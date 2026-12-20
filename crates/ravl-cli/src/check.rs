@@ -557,7 +557,10 @@ fn side_report(side: &Path, file: &AvlFile) -> Result<SideReport, String> {
 /// `YDUPLICATE` image) neither of whose sections has a polar in `polars`,
 /// so they keep the `CDCL` or zero profile drag (T1173); none when the
 /// spanwise spacing stops (the lattice reports that).
-fn uncovered_strips(polars: &ravl_aero::polar::SpanPolars, file: &AvlFile) -> Vec<usize> {
+pub(crate) fn uncovered_strips(
+    polars: &ravl_aero::polar::SpanPolars,
+    file: &AvlFile,
+) -> Vec<usize> {
     let Ok(weights) = ravl_aero::polar::strip_weights(file) else {
         return Vec::new();
     };

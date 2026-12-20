@@ -288,6 +288,19 @@ impl Model<'_> {
         if model.listings.json {
             return model.print_json(case);
         }
+        // T1461: a listing solved with swept polars (the side file's
+        // `swept` line) says so in one line before the listings; plain
+        // polars and no polars leave AVL's listings as they are. Not on
+        // the CSV or JSON of `ravl grid` and `ravl loads`, nor in `ravl
+        // check --solve`'s summary.
+        let l = &model.listings;
+        let avl_text = !l.check_solve && l.grid.is_none() && l.loads.is_none() && !l.loads_json;
+        if let (Some(p), Some(side)) = (&model.polars, &l.polars)
+            && p.swept
+            && avl_text
+        {
+            model.emit(&swept_header(side));
+        }
         // `ravl shear --mrf FILE` (T734): the MRF text of every case solved,
         // written once they are all done.
         let write_mrf = || match &model.listings.mrf_file {
@@ -575,6 +588,17 @@ impl Polars {
         }
         self
     }
+}
+
+/// `re_range` in JSON (T1484, T1485): `[lo, hi]`, or null for `None`.
+pub(crate) fn re_range_value(range: Option<(f64, f64)>) -> Value {
+    range.map_or(Value::Null, |(lo, hi)| json!([number(lo), number(hi)]))
+}
+
+/// T1461: the line before a text listing solved with swept polars read
+/// from `side`.
+pub(crate) fn swept_header(side: &Path) -> String {
+    format!("Section polars: {} (simple sweep theory)\n", side.display())
 }
 
 /// Reads `--polars FILE` (T1032) for the configuration `file` at
@@ -1352,6 +1376,58 @@ impl Model<'_> {
         }
     }
 
+    /// `--polars` (T1480): the smallest and largest of `reynolds` (each
+    /// strip's) over the strips with a polar; `None` without `--polars`
+    /// or when no strip has one.
+    fn strip_re_range(&self, reynolds: &[f64]) -> Option<(f64, f64)> {
+        let polars = self.polars.as_ref()?;
+        let uncovered = crate::check::uncovered_strips(&polars.span, self.file);
+        reynolds
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| !uncovered.contains(&(j + 1)))
+            .map(|(_, &re)| re)
+            .fold(None, |r: Option<(f64, f64)>, x| {
+                Some(r.map_or((x, x), |(lo, hi)| (lo.min(x), hi.max(x))))
+            })
+    }
+
+    /// `--polars --json` (T1484): run case `case`'s `re_range`, the
+    /// [`Model::strip_re_range`] of its strips' Reynolds numbers as
+    /// `[lo, hi]`, or null when no strip has a polar.
+    fn re_range_json(&self, case: usize) -> Result<Value, Stop> {
+        let Some(polars) = &self.polars else {
+            return Ok(Value::Null);
+        };
+        let reynolds = self.strip_reynolds(case, polars.scales)?;
+        Ok(re_range_value(self.strip_re_range(&reynolds)))
+    }
+
+    /// `--polars` (T1480): after a Reynolds number clamp, the smallest and
+    /// largest Reynolds number of the strips with a polar (`reynolds`,
+    /// each strip's), to choose the tables' runs by; text output only,
+    /// as `ravl polars` notes it (T1454).
+    fn note_re_range(&self, case: usize, clamps: &ravl_aero::polar::StripClamps, reynolds: &[f64]) {
+        let l = &self.listings;
+        if l.check_solve
+            || l.json
+            || l.loads_json
+            || l.grid.is_some()
+            || !clamps.iter().any(|(_, k)| k.reynolds)
+        {
+            return;
+        }
+        let Some((lo, hi)) = self.strip_re_range(reynolds) else {
+            return;
+        };
+        eprintln!(
+            "{}: note: run case {case} of {}: re_range: Re {lo} to Re {hi} over the strips \
+             with a polar",
+            self.command(),
+            self.name
+        );
+    }
+
     /// `--karman-tsien` (T1339): the polar tables are read with the
     /// Karman-Tsien rule.
     fn karman_tsien(&self) -> bool {
@@ -1482,6 +1558,7 @@ impl Model<'_> {
         )
         .map_err(|e| fail(e.to_string()))?;
         self.warn_clamps(case, &clamps);
+        self.note_re_range(case, &clamps, &reynolds);
         self.warn_critical_mach(case, point, &solution)?;
         Ok(clamps)
     }
@@ -1871,6 +1948,8 @@ impl Model<'_> {
                 let with_clamps = |mut v: Value| {
                     if self.polars.is_some() {
                         v["clamped"] = clamped_json(&s.clamps);
+                        // T1484: the strips' Reynolds number range.
+                        v["re_range"] = self.re_range_json(s.case)?;
                     }
                     self.add_critical_json(s, &mut v)?;
                     // T1415: and the wave drag's share of CD (T1412).
@@ -2102,6 +2181,9 @@ impl Model<'_> {
         // table's edge, by what was outside (the warning's strips).
         if self.polars.is_some() {
             case["clamped"] = clamped_json(&s.clamps);
+            // T1484: the strips' Reynolds number range (as `ravl polars
+            // --json` has it, T1453).
+            case["re_range"] = self.re_range_json(s.case)?;
         }
         self.add_critical_json(s, &mut case)?;
         // T1412: with --wave-drag, Lock's wave drag's share of CD (as T1371
@@ -2274,6 +2356,7 @@ impl Model<'_> {
                             })?;
                         // T1100: which strips read past a table's edge.
                         self.warn_clamps(case, &clamps);
+                        self.note_re_range(case, &clamps, &reynolds);
                         self.warn_critical_mach(case, &p, &solution)?;
                         clamped = clamps;
                         solution
@@ -2653,7 +2736,8 @@ impl Model<'_> {
             })
             .collect();
         if g.json {
-            return Ok(self.grid_json(case, &rows, g.derivatives, each.as_ref()));
+            let re_range = self.re_range_json(case)?;
+            return Ok(self.grid_json(case, &rows, g.derivatives, each.as_ref(), re_range));
         }
         table_csv(&rows)
             .map_err(|e| Stop::Error(format!("can't write the table of run case {case}: {e}")))
@@ -2711,6 +2795,7 @@ impl Model<'_> {
         rows: &[ravl_aero::sweep::SweepRow],
         derivatives: bool,
         clamps: Option<&GridPolarExtras>,
+        re_range: Value,
     ) -> String {
         use ravl_aero::sweep::{DERIVATIVES, OUTPUTS};
         let named = |names: &[&str], values: &[f64]| -> Value {
@@ -2771,6 +2856,10 @@ impl Model<'_> {
         if let Some(p) = &self.listings.polars {
             v["polars"] = Value::String(p.display().to_string());
             v["swept"] = swept_json(p);
+            // T1486: the strips' Reynolds number range, the same at every
+            // row (the run case's velocity and density set it; no --vary
+            // quantity moves it).
+            v["re_range"] = re_range;
         }
         // T1350: the tables read with the Karman-Tsien rule.
         if self.karman_tsien() {
@@ -2882,6 +2971,30 @@ impl Model<'_> {
                     for w in &s.solution.warnings {
                         warned += 1;
                         text.push_str(&format!("{}: run case {k}: warning: {w}\n", self.name));
+                    }
+                    // T1487: a Reynolds number clamp gets the strips'
+                    // range (T1480's note), not counted as a warning.
+                    if let Some(p) = &self.polars
+                        && s.clamps.iter().any(|(_, c)| c.reynolds)
+                    {
+                        let reynolds = match self.strip_reynolds(k, p.scales) {
+                            Ok(r) => r,
+                            Err(Stop::TrimFailed(msg) | Stop::Error(msg)) => {
+                                failed += 1;
+                                text.push_str(&format!(
+                                    "{}: run case {k}: error: {msg}\n",
+                                    self.name
+                                ));
+                                continue;
+                            }
+                        };
+                        if let Some((lo, hi)) = self.strip_re_range(&reynolds) {
+                            text.push_str(&format!(
+                                "{}: run case {k}: note: re_range: Re {lo} to Re {hi} over the \
+                                 strips with a polar\n",
+                                self.name
+                            ));
+                        }
                     }
                 }
                 Err(Stop::TrimFailed(why)) => {

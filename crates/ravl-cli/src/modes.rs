@@ -223,9 +223,9 @@ pub fn run(
     // Each case's modes with their unit-norm eigenvectors (T857), for
     // `--json`.
     let mut vectors: Vec<serde_json::Value> = Vec::new();
-    // With --polars (T1274), each case's clamped strips at its trimmed
+    // With --polars (T1274), each case's clamped strips (and, T1485, its re_range) at its trimmed
     // state, for `--json`.
-    let mut clamps: Vec<Option<serde_json::Value>> = Vec::new();
+    let mut clamps: Vec<Option<(serde_json::Value, serde_json::Value)>> = Vec::new();
     // With --polars --karman-tsien (T1385), each case's strips past Korn's
     // critical Mach and near it, for `--json`.
     let mut critical: Vec<Option<(Vec<usize>, Vec<usize>)>> = Vec::new();
@@ -267,7 +267,13 @@ pub fn run(
                     }
                 }
                 runs.push((k, values));
-                clamps.push(cs.clamped.as_ref().map(crate::solve::clamped_json));
+                // T1485: with the trimmed case's Reynolds number range.
+                clamps.push(cs.clamped.as_ref().map(|c| {
+                    (
+                        crate::solve::clamped_json(c),
+                        crate::solve::re_range_value(cs.re_range),
+                    )
+                }));
                 cdws.push(cs.cdw);
                 critical.push(if karman_tsien {
                     match crate::solve::case_critical_lists(
@@ -317,8 +323,9 @@ pub fn run(
                     let mut c = serde_json::json!(
                         {"case": k, "state": state, "eigenvalues": eig, "modes": modes}
                     );
-                    if let Some(clamped) = clamped {
+                    if let Some((clamped, re_range)) = clamped {
                         c["clamped"] = clamped;
+                        c["re_range"] = re_range;
                     }
                     // T1385: with --karman-tsien, the strips past Korn's
                     // critical Mach and near it.
@@ -383,6 +390,14 @@ pub fn run(
             }
         }
         eig_text
+    };
+    // T1481: text solved with swept polars names the sweep first, as the
+    // listings of T1461 do.
+    let out = match polars {
+        Some(p) if !json && crate::solve::swept_json(p) == serde_json::Value::Bool(true) => {
+            crate::solve::swept_header(p) + &out
+        }
+        _ => out,
     };
     if write!(std::io::stdout().lock(), "{out}").is_err() || failed {
         ExitCode::FAILURE

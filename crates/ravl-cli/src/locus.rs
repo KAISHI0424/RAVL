@@ -101,7 +101,8 @@ pub fn run(
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
-    let (inputs, r, terms, clamped, (critical, cdw)) = match outcomes.into_iter().next() {
+    let (inputs, r, terms, (clamped, re_range), (critical, cdw)) = match outcomes.into_iter().next()
+    {
         Some((_, Outcome::System(cs))) => {
             // T1393: with --karman-tsien, the strips past Korn's critical
             // Mach and near it at the trimmed state, for `--json`.
@@ -123,7 +124,7 @@ pub fn run(
                 cs.inputs,
                 cs.system.r,
                 cs.rate_terms,
-                cs.clamped,
+                (cs.clamped, cs.re_range),
                 (critical, cs.cdw),
             )
         }
@@ -176,6 +177,8 @@ pub fn run(
             v["swept"] = crate::solve::swept_json(p);
             if let Some(c) = &clamped {
                 v["clamped"] = crate::solve::clamped_json(c);
+                // T1485: the trimmed case's Reynolds number range.
+                v["re_range"] = crate::solve::re_range_value(re_range);
             }
         }
         if karman_tsien {
@@ -194,7 +197,15 @@ pub fn run(
         }
         format!("{v}\n")
     } else {
-        locus_table(label, &rows)
+        // T1481: with swept polars, the sweep named in a comment line
+        // before the table's own (T1461's line).
+        let header = match polars {
+            Some(p) if crate::solve::swept_json(p) == serde_json::Value::Bool(true) => {
+                format!("# {}", crate::solve::swept_header(p))
+            }
+            _ => String::new(),
+        };
+        header + &locus_table(label, &rows)
     };
     if std::io::stdout().lock().write_all(text.as_bytes()).is_err() {
         return ExitCode::FAILURE;

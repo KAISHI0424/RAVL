@@ -137,7 +137,7 @@ pub fn run(
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
-    let (system, clamped, (critical, cdw)) = match outcomes.into_iter().next() {
+    let (system, (clamped, re_range), (critical, cdw)) = match outcomes.into_iter().next() {
         Some((_, Outcome::System(cs))) => {
             // T1391: with --karman-tsien, the strips past Korn's critical
             // Mach and near it at the trimmed state, for `--json`.
@@ -155,7 +155,7 @@ pub fn run(
             } else {
                 None
             };
-            (cs.system, cs.clamped, (critical, cs.cdw))
+            (cs.system, (cs.clamped, cs.re_range), (critical, cs.cdw))
         }
         Some((_, Outcome::Skipped(lines))) => {
             for l in &lines {
@@ -197,6 +197,8 @@ pub fn run(
             v["swept"] = crate::solve::swept_json(p);
             if let Some(c) = &clamped {
                 v["clamped"] = crate::solve::clamped_json(c);
+                // T1485: the trimmed case's Reynolds number range.
+                v["re_range"] = crate::solve::re_range_value(re_range);
             }
         }
         if karman_tsien {

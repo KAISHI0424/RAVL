@@ -125,6 +125,63 @@ the least and greatest value and its row (from 1; NaN takes no part, the first r
 feature (on by default) both serialize, a range as `[value, row]` and a
 column without one as `null`, for the sweep editor.
 
+## How close the fast path is
+
+`solve_fast` and `solve_batch` reuse the setup's unit velocities, so their totals equal a fresh solve's to round-off rather than bit for bit. On every sample with a solver dump, at three states each (alpha, beta, rates at the file's Mach number and reference point), the largest gap in the totals over the fresh solve's peak is below 1e-15 on Linux; each sample's bound below is ten times its measured gap (at least 1e-17), as a power of ten; the deflected columns are the same at states with every control at 3 degrees and every design variable at 0.5, and the derivative columns bound the largest gap in the totals' derivatives (u, d and g columns of CF, CM, CL, CD and CY) over their peak, at the undeflected and at the deflected states, and the surface columns bound the largest gap in every surface's loads (images included) over their peak across the surfaces at the undeflected states, and the strip columns the same for every strip's force, moments and spanloading CNC, and the hinge columns the same for the hinge moments and their derivatives at the deflected states (none: the sample has no control). The Trefftz-plane forces and their derivatives need no column: they come from the circulation alone, which the fast path shares, and the test finds them bit for bit equal on every sample; so are the bodies' loads (forces, panel loads and unit derivatives) on the four samples with bodies (bd, supra, sub, supra-big), which come from the source strengths and the freestream (`fast_path_bound.rs` in crates/ravl-aero/tests). `gap` and `h`, whose off-glibc results move most against AVL, are no worse than the others here. The bounds were measured with glibc's libm; with another one (Windows, macOS, the musl CI job) the test allows ten times each and at least 1e-15 (btest's totals measured 1.2e-16 under musl against its 1e-16; Kaishi's choice, 2026-12-20, T1330).
+
+| Sample | Bound | Largest gap on Linux | Bound, deflected | Largest gap deflected | Bound, derivatives | Largest gap derivatives | Bound, derivatives deflected | Largest gap derivatives deflected | Bound, surfaces | Largest gap surfaces | Bound, strips | Largest gap strips | Bound, hinges | Largest gap hinges |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| vanilla | 1e-15 | 3.0e-17 | 1e-15 | 3.9e-17 | 1e-15 | 9.2e-17 | 1e-15 | 4.6e-17 | 1e-15 | 2.4e-17 | 1e-14 | 1.9e-16 | 1e-15 | 1.3e-17 |
+| plane | 1e-15 | 2.6e-17 | 1e-15 | 1.3e-17 | 1e-15 | 2.1e-17 | 1e-15 | 1.6e-17 | 1e-15 | 3.9e-17 | 1e-15 | 9.8e-17 | 1e-16 | 3.8e-21 |
+| bd | 1e-14 | 2.1e-16 | 1e-14 | 1.0e-16 | 1e-14 | 2.1e-16 | 1e-14 | 1.2e-16 | 1e-14 | 1.8e-16 | 1e-14 | 6.5e-16 | 1e-15 | 1.6e-17 |
+| b737 | 1e-14 | 7.2e-16 | 1e-14 | 6.6e-16 | 1e-14 | 3.5e-16 | 1e-14 | 6.8e-16 | 1e-13 | 1.0e-15 | 1e-13 | 2.1e-15 | 1e-14 | 2.8e-16 |
+| testdes | 1e-15 | 1.0e-17 | 1e-15 | 1.8e-17 | 1e-15 | 2.2e-17 | 1e-15 | 2.2e-17 | 1e-15 | 1.0e-17 | 1e-15 | 5.8e-17 | none | none |
+| supra | 1e-14 | 3.7e-16 | 1e-14 | 1.7e-16 | 1e-15 | 7.4e-17 | 1e-14 | 1.4e-16 | 1e-14 | 1.1e-16 | 1e-14 | 4.5e-16 | 1e-15 | 3.7e-17 |
+| testcdcl-section | 1e-16 | 6.2e-18 | 1e-16 | 6.2e-18 | 1e-14 | 1.7e-16 | 1e-14 | 1.7e-16 | 1e-16 | 6.2e-18 | 1e-15 | 4.9e-17 | none | none |
+| testcdcl_surface | 1e-15 | 1.0e-17 | 1e-15 | 1.0e-17 | 1e-15 | 3.2e-17 | 1e-15 | 3.2e-17 | 1e-15 | 1.2e-17 | 1e-15 | 5.1e-17 | none | none |
+| btest | 1e-16 | 2.5e-18 | 1e-16 | 2.5e-18 | 1e-15 | 1.8e-17 | 1e-15 | 1.8e-17 | 1e-16 | 5.6e-18 | 1e-15 | 6.9e-17 | none | none |
+| btest2 | 1e-15 | 4.0e-17 | 1e-15 | 4.0e-17 | 1e-14 | 2.7e-16 | 1e-14 | 2.7e-16 | 1e-15 | 8.1e-17 | 1e-15 | 9.0e-17 | none | none |
+| circle | 1e-15 | 1.5e-17 | 1e-15 | 1.5e-17 | 1e-15 | 1.7e-17 | 1e-15 | 1.7e-17 | 1e-15 | 1.5e-17 | 1e-14 | 2.8e-16 | none | none |
+| ellip | 1e-16 | 5.8e-18 | 1e-15 | 3.3e-17 | 1e-15 | 1.9e-17 | 1e-15 | 3.8e-17 | 1e-16 | 5.8e-18 | 1e-15 | 1.3e-17 | 1e-16 | 0 |
+| ellip2 | 1e-17 | 3.1e-19 | 1e-16 | 6.1e-19 | 1e-16 | 5.3e-19 | 1e-16 | 1.1e-18 | 1e-16 | 3.1e-19 | 1e-15 | 2.7e-17 | 1e-16 | 0 |
+| h0 | 1e-16 | 5.8e-18 | 1e-16 | 3.8e-18 | 1e-16 | 9.8e-18 | 1e-15 | 3.9e-17 | 1e-15 | 2.2e-17 | 1e-15 | 5.4e-17 | 1e-16 | 2.6e-18 |
+| h05 | 1e-16 | 8.5e-18 | 1e-15 | 1.5e-17 | 1e-15 | 5.6e-17 | 1e-15 | 1.4e-17 | 1e-15 | 1.6e-17 | 1e-14 | 1.3e-16 | 1e-16 | 0 |
+| h10 | 1e-15 | 1.4e-17 | 1e-16 | 6.0e-18 | 1e-15 | 1.1e-17 | 1e-16 | 5.7e-18 | 1e-15 | 1.3e-17 | 1e-15 | 6.8e-17 | 1e-16 | 0 |
+| h20 | 1e-16 | 3.1e-18 | 1e-15 | 1.1e-17 | 1e-15 | 2.0e-17 | 1e-15 | 2.0e-17 | 1e-16 | 5.3e-18 | 1e-15 | 6.7e-17 | 1e-16 | 0 |
+| har | 1e-17 | 6.5e-19 | 1e-16 | 6.5e-19 | 1e-15 | 3.6e-17 | 1e-15 | 3.6e-17 | 1e-15 | 6.2e-17 | 1e-14 | 1.8e-16 | none | none |
+| hers | 1e-15 | 1.7e-17 | 1e-15 | 1.3e-17 | 1e-15 | 4.2e-17 | 1e-14 | 1.7e-16 | 1e-15 | 1.9e-17 | 1e-14 | 2.0e-16 | 1e-16 | 0 |
+| hers-zimg05 | 1e-15 | 5.5e-17 | 1e-15 | 5.5e-17 | 1e-15 | 4.3e-17 | 1e-15 | 4.3e-17 | 1e-15 | 5.3e-17 | 1e-14 | 1.1e-16 | none | none |
+| hers-zsym05 | 1e-15 | 1.8e-17 | 1e-15 | 1.2e-17 | 1e-15 | 4.1e-17 | 1e-15 | 8.1e-17 | 1e-15 | 2.8e-17 | 1e-14 | 2.3e-16 | 1e-14 | 2.2e-16 |
+| hershey | 1e-16 | 9.5e-18 | 1e-16 | 4.9e-18 | 1e-15 | 4.2e-17 | 1e-15 | 2.1e-17 | 1e-15 | 1.2e-17 | 1e-15 | 7.4e-17 | 1e-16 | 0 |
+| sample | 1e-15 | 2.2e-17 | 1e-15 | 2.2e-17 | 1e-14 | 1.5e-16 | 1e-14 | 1.5e-16 | 1e-15 | 1.8e-17 | 1e-15 | 7.4e-17 | none | none |
+| square | 1e-15 | 3.0e-17 | 1e-15 | 3.0e-17 | 1e-15 | 2.7e-17 | 1e-15 | 2.7e-17 | 1e-15 | 3.0e-17 | 1e-15 | 5.6e-17 | none | none |
+| sub | 1e-17 | 1.8e-19 | 1e-16 | 0.0e+00 | 1e-14 | 1.7e-16 | 1e-15 | 4.4e-17 | 1e-15 | 2.8e-17 | 1e-16 | 8.0e-18 | 1e-14 | 1.6e-16 |
+| sweeptest | 1e-16 | 7.2e-18 | 1e-16 | 7.2e-18 | 1e-15 | 2.9e-17 | 1e-15 | 2.9e-17 | 1e-16 | 7.2e-18 | 1e-15 | 9.3e-17 | none | none |
+| test | 1e-14 | 2.0e-16 | 1e-15 | 4.4e-17 | 1e-15 | 6.8e-17 | 1e-15 | 9.1e-17 | 1e-14 | 2.0e-16 | 1e-14 | 1.5e-16 | 1e-15 | 5.0e-17 |
+| vanilla2 | 1e-14 | 1.2e-16 | 1e-15 | 1.4e-17 | 1e-15 | 9.1e-17 | 1e-15 | 3.5e-17 | 1e-14 | 1.2e-16 | 1e-14 | 1.5e-16 | 1e-16 | 4.5e-18 |
+| wing | 1e-15 | 2.1e-17 | 1e-15 | 1.8e-17 | 1e-15 | 4.2e-17 | 1e-15 | 8.6e-17 | 1e-15 | 3.0e-17 | 1e-14 | 1.2e-16 | 1e-16 | 0 |
+| asond | 1e-15 | 2.4e-17 | 1e-15 | 4.6e-17 | 1e-15 | 2.8e-17 | 1e-15 | 7.5e-17 | 1e-15 | 4.5e-17 | 1e-14 | 1.1e-16 | 1e-15 | 6.9e-17 |
+| asondnaca | 1e-15 | 6.1e-17 | 1e-15 | 9.0e-17 | 1e-15 | 3.7e-17 | 1e-15 | 7.5e-17 | 1e-15 | 4.5e-17 | 1e-14 | 1.5e-16 | 1e-15 | 6.9e-17 |
+| al | 1e-14 | 1.5e-16 | 1e-15 | 7.3e-17 | 1e-14 | 1.2e-16 | 1e-14 | 1.2e-16 | 1e-14 | 1.9e-16 | 1e-14 | 4.2e-16 | 1e-15 | 1.3e-17 |
+| allegro | 1e-14 | 1.5e-16 | 1e-15 | 7.3e-17 | 1e-14 | 1.2e-16 | 1e-14 | 1.2e-16 | 1e-14 | 1.9e-16 | 1e-14 | 4.2e-16 | 1e-15 | 1.3e-17 |
+| h03 | 1e-16 | 5.3e-18 | 1e-14 | 3.1e-16 | 1e-15 | 1.2e-17 | 1e-15 | 3.5e-17 | 1e-15 | 1.9e-17 | 1e-14 | 2.0e-16 | 1e-16 | 0 |
+| suprabad | 1e-14 | 5.6e-16 | 1e-14 | 3.3e-16 | 1e-14 | 1.5e-16 | 1e-14 | 2.9e-16 | 1e-14 | 3.4e-16 | 1e-14 | 6.0e-16 | 1e-15 | 1.8e-17 |
+| longwing | 1e-14 | 1.6e-16 | 1e-14 | 1.5e-16 | 1e-15 | 6.6e-17 | 1e-14 | 2.6e-16 | 1e-14 | 1.4e-16 | 1e-14 | 9.6e-16 | 1e-16 | 0 |
+| ow | 1e-14 | 2.3e-16 | 1e-14 | 2.3e-16 | 1e-14 | 2.7e-16 | 1e-14 | 2.7e-16 | 1e-14 | 2.0e-16 | 1e-14 | 4.7e-16 | none | none |
+| h6 | 1e-15 | 1.7e-17 | 1e-15 | 1.7e-17 | 1e-15 | 5.2e-17 | 1e-15 | 5.2e-17 | 1e-15 | 3.0e-17 | 1e-14 | 2.0e-16 | none | none |
+| ttest | 1e-15 | 4.8e-17 | 1e-15 | 6.9e-17 | 1e-14 | 1.8e-16 | 1e-15 | 9.0e-17 | 1e-14 | 1.4e-16 | 1e-14 | 2.6e-16 | 1e-15 | 1.0e-16 |
+| ttest0cam | 1e-15 | 6.0e-17 | 1e-15 | 6.0e-17 | 1e-15 | 9.6e-17 | 1e-15 | 9.6e-17 | 1e-15 | 7.9e-17 | 1e-14 | 2.7e-16 | none | none |
+| ellipg | 1e-15 | 3.4e-17 | 1e-15 | 3.4e-17 | 1e-15 | 3.5e-17 | 1e-15 | 3.5e-17 | 1e-15 | 3.4e-17 | 1e-15 | 5.4e-17 | none | none |
+| d81 | 1e-14 | 3.2e-16 | 1e-14 | 2.2e-16 | 1e-14 | 2.4e-16 | 1e-14 | 2.4e-16 | 1e-14 | 2.5e-16 | 1e-14 | 9.4e-16 | 1e-14 | 2.2e-16 |
+| supra-big | 1e-14 | 3.7e-16 | 1e-14 | 2.7e-16 | 1e-14 | 3.0e-16 | 1e-14 | 1.5e-16 | 1e-14 | 2.3e-16 | 1e-13 | 1.4e-15 | 1e-14 | 1.4e-16 |
+| hers-gp10 | 1e-16 | 7.0e-18 | 1e-15 | 3.4e-17 | 1e-14 | 1.7e-16 | 1e-15 | 2.2e-17 | 1e-15 | 4.1e-17 | 1e-14 | 2.1e-16 | 1e-14 | 1.1e-16 |
+| d81t | 1e-14 | 1.2e-16 | 1e-14 | 3.1e-16 | 1e-14 | 2.9e-16 | 1e-14 | 1.9e-16 | 1e-14 | 3.1e-16 | 1e-13 | 1.8e-15 | 1e-15 | 3.2e-17 |
+| h | 1e-15 | 1.8e-17 | 1e-15 | 1.7e-17 | 1e-15 | 3.5e-17 | 1e-15 | 7.1e-17 | 1e-15 | 2.9e-17 | 1e-14 | 1.9e-16 | 1e-16 | 0 |
+| gap | 1e-15 | 4.4e-17 | 1e-15 | 4.4e-17 | 1e-15 | 8.3e-17 | 1e-15 | 8.3e-17 | 1e-15 | 4.4e-17 | 1e-14 | 2.3e-16 | none | none |
+| vanilla-m03 | 1e-15 | 2.3e-17 | 1e-15 | 2.5e-17 | 1e-15 | 9.0e-17 | 1e-15 | 9.0e-17 | 1e-15 | 3.0e-17 | 1e-14 | 1.1e-16 | 1e-14 | 2.3e-16 |
+| vanilla-m06 | 1e-15 | 3.5e-17 | 1e-15 | 3.2e-17 | 1e-15 | 8.2e-17 | 1e-15 | 8.2e-17 | 1e-15 | 8.1e-17 | 1e-15 | 8.2e-17 | 1e-14 | 1.8e-16 |
+| vanilla-m08 | 1e-14 | 2.3e-16 | 1e-15 | 3.0e-17 | 1e-15 | 1.8e-17 | 1e-15 | 7.2e-17 | 1e-15 | 3.2e-17 | 1e-14 | 1.2e-16 | 1e-14 | 1.4e-16 |
+
 ## From the command line
 
 `ravl grid FILE.avl --vary VAR=FROM:TO:COUNT ...` runs `grid` and

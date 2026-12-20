@@ -308,6 +308,10 @@ Each case holds:
   section polar lookups went past a table's edge at the solved state
   (`strip`, from 1, and booleans `cl`, `reynolds`, `mach` for what was
   outside), the strips the stderr warning names; empty when none did;
+- `re_range` (T1484), only with `--polars`: the smallest and largest
+  Reynolds number of the strips that have a section polar at the case's
+  state, as `[lo, hi]` (null when none has one), as `ravl polars --json`
+  gives it and the stderr note after a Reynolds number clamp names it;
 - `critical_mach_strips` (T1347), only with `--karman-tsien`: the strips
   (from 1) whose Korn critical Mach number the case's Mach number passes,
   the strips the stderr warning names; empty when none does;
@@ -362,8 +366,8 @@ numbers at full precision with the geometry JSON's rules. The schema is
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`ravl solve --json`, and so is each case's `clamped` (with `--polars`,
-T1174) and its `critical_mach_strips` and `near_critical_strips` (with
+`ravl solve --json`, and so is each case's `clamped` and `re_range`
+(with `--polars`, T1174, T1484) and its `critical_mach_strips` and `near_critical_strips` (with
 `--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
 Each case holds `case` (from 1), `listing` and the listing's numbers under AVL's
 names:
@@ -402,8 +406,8 @@ shortened (`...`):
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`ravl solve --json`, and so is each case's `clamped` (with `--polars`,
-T1174) and its `critical_mach_strips` and `near_critical_strips` (with
+`ravl solve --json`, and so is each case's `clamped` and `re_range`
+(with `--polars`, T1174, T1484) and its `critical_mach_strips` and `near_critical_strips` (with
 `--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
 Each case holds `case` (from 1), `Sref` and `Cref` (the `.avl` file's), `density`
 and `velocity` (the run case's; 1 and 0 without a run file, as AVL starts
@@ -428,8 +432,8 @@ schema is `docs/schema/shear.schema.json`. For `test.avl`, shortened
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`ravl solve --json`, and so is each case's `clamped` (with `--polars`,
-T1174) and its `critical_mach_strips` and `near_critical_strips` (with
+`ravl solve --json`, and so is each case's `clamped` and `re_range`
+(with `--polars`, T1174, T1484) and its `critical_mach_strips` and `near_critical_strips` (with
 `--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
 Each case holds `case` (from 1), the listing's header: `title` (the `.avl` title),
 `Mach`, `alpha` and `beta` (degrees), `CL` (CLtot), `Sref` and `Bref`;
@@ -480,7 +484,9 @@ has none), as `ravl modes --table` prints them)
 and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
 `velocity` and `mass` parameters. With `--polars` each case also holds `clamped`
 (T1274): the strips whose polar lookups went past a table's edge at the
-trimmed point, the same list as `ravl trim --polars --json` gives for that case. With
+trimmed point, the same list as `ravl trim --polars --json` gives for that case,
+and `re_range` (T1485), the strips' Reynolds number range as `ravl solve
+--json` gives it. With
 `--karman-tsien` too (T1385) each case holds `critical_mach_strips` and
 `near_critical_strips`, as `ravl solve --json` gives them, and with
 `--wave-drag` (T1418) `cdw`, as `ravl trim --json` gives it. In JSON
@@ -502,7 +508,7 @@ angles and rates carry `_deg`, as in the CSV), and `series` each column's
 values by name, the CSV's numbers bit for bit. With `--polars FILE`,
 `polars` names the side file and `clamped` the strips whose polar lookups
 went past a table's edge at the trimmed state, as `ravl modes --json`
-names them (T1274). `karman_tsien` (true) and `wave_drag` (the kappa) are
+names them (T1274), and `re_range` as there (T1485). `karman_tsien` (true) and `wave_drag` (the kappa) are
 there only with those options; with `--karman-tsien`, `critical_mach_strips`
 and `near_critical_strips` name the trimmed state's strips as `ravl solve
 --json` does (T1391); with `--wave-drag`, `cdw` is the wave drag's share of
@@ -525,8 +531,9 @@ the swept quantity (`velocity` for `--speed`, also with `--level`, or
 mode with no eigenvalue in a row (a complex pair split, or the value was
 dropped) is null there, where the table prints `-` (test.avl's run case
 swept with `--speed 1:200:5` shows some, T1394). With
-`--polars FILE`, `polars` names the side file and `clamped` the strips
-clamped at the trimmed state; `karman_tsien` and `wave_drag` are there
+`--polars FILE`, `polars` names the side file, `clamped` the strips
+clamped at the trimmed state and `re_range` their Reynolds number range
+(T1485); `karman_tsien` and `wave_drag` are there
 only with those options; with `--karman-tsien`, `critical_mach_strips` and
 `near_critical_strips` name the trimmed state's strips as `ravl solve
 --json` does (T1393); with `--wave-drag`, `cdw` is the wave drag's share of
@@ -553,6 +560,7 @@ schema is `docs/schema/grid.schema.json`. For `test.avl` with
 | `rows` | array | One object per state, in the CSV's order (the first `--vary` slowest) |
 | `polars` | string | Only with `--polars FILE` (T1113): the side file as given; the outputs then hold the section polars' drag and moments |
 | `swept` | boolean | Only with `--polars FILE` (T1459): whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1456) |
+| `re_range` | array or null | Only with `--polars FILE` (T1486): the smallest and largest Reynolds number of the strips that have a section polar (null when none has one), the same at every row (the run case's velocity and density set it; no `--vary` quantity moves it), as `ravl solve --json`'s case `re_range` |
 
 Each row holds `alpha` and `beta` (radians), `wrot` (the rotation rate in
 geometry axes, per unit speed and length, as the CSV's `wx`, `wy`, `wz`),

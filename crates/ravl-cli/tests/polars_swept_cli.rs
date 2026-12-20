@@ -840,3 +840,135 @@ fn karman_tsien_combines_with_the_sweep() {
     );
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1461: a text listing solved with swept polars opens with one line
+/// naming the side file and the sweep; the same listing with plain
+/// polars, and without polars, has no such line (AVL's listing from its
+/// first line). `ravl derivs` equals `ravl solve --listing st` byte for
+/// byte with the line, `--case all` prints it once, and `--output` writes
+/// it too.
+#[test]
+fn swept_listings_name_the_sweep() {
+    let d = b737("listing");
+    let out = |args: &[&str]| {
+        let o = ravl(&d, args);
+        assert_eq!(
+            o.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+    let header = "Section polars: swept.polars (simple sweep theory)\n";
+    let swept = out(&["solve", "b737.avl", "--polars", "swept.polars"]);
+    let plain = out(&["solve", "b737.avl", "--polars", "plain.polars"]);
+    let none = out(&["solve", "b737.avl"]);
+    let body = swept.strip_prefix(header).expect("the header line first");
+    assert!(!body.contains("Section polars"));
+    let first = |t: &str| t.lines().next().unwrap().to_string();
+    assert_eq!(first(body), first(&none));
+    assert_eq!(first(&plain), first(&none));
+    assert!(!plain.contains("Section polars") && !none.contains("Section polars"));
+    // The sweep changes the numbers, not the listing's shape.
+    assert_ne!(body, plain);
+    assert_eq!(body.lines().count(), plain.lines().count());
+    let derivs = out(&["derivs", "b737.avl", "--polars", "swept.polars"]);
+    let st = out(&[
+        "solve",
+        "b737.avl",
+        "--polars",
+        "swept.polars",
+        "--listing",
+        "st",
+    ]);
+    assert_eq!(derivs, st);
+    assert!(derivs.starts_with(header));
+    let plain_derivs = out(&["derivs", "b737.avl", "--polars", "plain.polars"]);
+    assert!(!plain_derivs.contains("Section polars"));
+    let all = out(&[
+        "solve",
+        "b737.avl",
+        "--polars",
+        "swept.polars",
+        "--case",
+        "all",
+    ]);
+    assert!(all.starts_with(header));
+    assert_eq!(all.matches("Section polars").count(), 1);
+    out(&[
+        "solve",
+        "b737.avl",
+        "--polars",
+        "swept.polars",
+        "--output",
+        "listing.txt",
+    ]);
+    assert_eq!(
+        std::fs::read_to_string(d.join("listing.txt")).unwrap(),
+        swept
+    );
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// T1481: `ravl modes` (eigenvalues and `--table`) and `ravl locus`
+/// with the swept file open with T1461's line (locus as a `#` comment,
+/// like its table's own head); with plain polars the outputs carry no
+/// such line, and the rest is the same shape. `ravl response` stays a
+/// bare CSV.
+#[test]
+fn modes_and_locus_name_the_sweep() {
+    let d = b737("modes-header");
+    let out = |args: &[&str]| {
+        let o = ravl(&d, args);
+        assert_eq!(
+            o.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+    let header = "Section polars: swept.polars (simple sweep theory)\n";
+    for extra in [&[][..], &["--table"]] {
+        let run = |side: &str| {
+            let mut a = vec!["modes", "b737.avl", "--polars", side];
+            a.extend_from_slice(extra);
+            out(&a)
+        };
+        let (swept, plain) = (run("swept.polars"), run("plain.polars"));
+        let body = swept.strip_prefix(header).expect("the header line first");
+        assert!(!plain.contains("Section polars"), "{extra:?}");
+        assert_eq!(body.lines().count(), plain.lines().count(), "{extra:?}");
+        assert_ne!(body, plain, "{extra:?}");
+    }
+    let locus = |side: &str| {
+        out(&[
+            "locus",
+            "b737.avl",
+            "--polars",
+            side,
+            "--speed",
+            "200:240:2",
+        ])
+    };
+    let (swept, plain) = (locus("swept.polars"), locus("plain.polars"));
+    let body = swept
+        .strip_prefix(&format!("# {header}"))
+        .expect("the comment line first");
+    assert!(body.starts_with("# root locus over"));
+    assert!(plain.starts_with("# root locus over"));
+    assert_eq!(body.lines().count(), plain.lines().count());
+    let response = out(&[
+        "response",
+        "b737.avl",
+        "--polars",
+        "swept.polars",
+        "--control",
+        "elevator",
+        "--step",
+        "1",
+    ]);
+    assert!(!response.contains("Section polars"));
+    std::fs::remove_dir_all(d).unwrap();
+}

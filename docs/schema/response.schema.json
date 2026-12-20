@@ -100,6 +100,22 @@
         "additionalProperties": false
       }
     },
+    "re_range": {
+      "description": "Only with --polars (T1485): the smallest and largest Reynolds number of the strips that have a section polar at the trimmed case (null when none has one), as ravl solve --json's re_range",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "karman_tsien": {
       "description": "Only with --karman-tsien",
       "const": true

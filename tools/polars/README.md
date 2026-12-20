@@ -33,6 +33,12 @@ the strips with a polar; for test.avl with its run file (docs/polars.md's
 walk-through) the strips that have a polar run from Re 872386 to
 Re 2050270, so the sample's 500000 and 1000000 sets cover the low end only
 and a third set at about 2.1e6 would cover the rest.
+Without `--json`, a run in which any lookup clamps in Reynolds number
+(`ravl polars`, and `ravl solve`, `derivs`, `hinge` or `shear` with
+`--polars`) prints the same range on stderr after the clamp warning, as a note ending "re_range: Re LO
+to Re HI over the strips with a polar".
+`ravl check --polars SIDE --solve` prints it on stdout per such run case,
+before its summary line.
 
 ## Refused rows
 

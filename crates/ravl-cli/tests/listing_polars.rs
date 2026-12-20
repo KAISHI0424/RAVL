@@ -61,12 +61,21 @@ const CLAMPS: &str = "warning: run case 1 of test.avl: section polars read past 
 tables' edges (lift coefficient on strips 1-10, 13-22, 25, 31; Reynolds number on strips 1-2, \
 13-14)\n";
 
+/// T1480: the note after the Reynolds number clamps (strips 1-2, 13-14):
+/// the range of the strips with a polar, as `ravl polars` notes it.
+const RE_RANGE: &str = "note: run case 1 of test.avl: re_range: Re 872386.4824748174 to \
+Re 2050269.5977858643 over the strips with a polar\n";
+
 #[test]
 fn listings_equal_the_polar_solve() {
     let d = scratch("text");
     for (cmd, listing) in [("derivs", "st"), ("hinge", "hm"), ("shear", "vm")] {
         let (with, err) = ok(&d, &[cmd, "test.avl", "--polars", "test.polars"]);
-        assert_eq!(err, format!("ravl {cmd}: {CLAMPS}"), "{cmd}");
+        assert_eq!(
+            err,
+            format!("ravl {cmd}: {CLAMPS}ravl {cmd}: {RE_RANGE}"),
+            "{cmd}"
+        );
         let (want, solve_err) = ok(
             &d,
             &[
@@ -78,7 +87,10 @@ fn listings_equal_the_polar_solve() {
                 listing,
             ],
         );
-        assert_eq!(solve_err, format!("ravl solve: {CLAMPS}"));
+        assert_eq!(
+            solve_err,
+            format!("ravl solve: {CLAMPS}ravl solve: {RE_RANGE}")
+        );
         assert_eq!(with, want, "{cmd}");
         let (plain, plain_err) = ok(&d, &[cmd, "test.avl"]);
         assert_eq!(plain_err, "", "{cmd}");
@@ -111,4 +123,172 @@ fn json_names_the_side_file() {
         assert!(plain.get("polars").is_none(), "{cmd}");
         assert_ne!(with["cases"], plain["cases"], "{cmd}");
     }
+}
+
+/// T1482: `ravl trim --polars` and `ravl run --polars` give the same
+/// clamp warning and Reynolds number range note (T1480) as the listings
+/// above, under their own names; with `--json` only the warning.
+#[test]
+fn trim_and_run_note_the_reynolds_range() {
+    let d = scratch("trim-run");
+    for (cmd, file) in [("trim", "test.avl"), ("run", "test.run")] {
+        let (_, err) = ok(&d, &[cmd, file, "--polars", "test.polars"]);
+        assert_eq!(
+            err,
+            format!("ravl {cmd}: {CLAMPS}ravl {cmd}: {RE_RANGE}"),
+            "{cmd}"
+        );
+        let (_, err) = ok(&d, &[cmd, file, "--polars", "test.polars", "--json"]);
+        assert_eq!(err, format!("ravl {cmd}: {CLAMPS}"), "{cmd} --json");
+    }
+}
+
+/// T1484: every `--polars --json` case holds `re_range`, the numbers of
+/// the stderr note (T1480) for solve, derivs, hinge, shear, trim and run
+/// (and `ravl polars --json`'s, T1453); null with a side file that gives
+/// no strip a polar; no key without `--polars`.
+#[test]
+fn json_cases_hold_the_reynolds_range() {
+    let d = scratch("json-re-range");
+    let want = serde_json::json!([872_386.482_474_817_4, 2_050_269.597_785_864_3]);
+    std::fs::write(d.join("none.polars"), "# no section has a polar\n").unwrap();
+    let json =
+        |args: &[&str]| -> serde_json::Value { serde_json::from_str(&ok(&d, args).0).unwrap() };
+    for (cmd, file) in [
+        ("solve", "test.avl"),
+        ("derivs", "test.avl"),
+        ("hinge", "test.avl"),
+        ("shear", "test.avl"),
+        ("trim", "test.avl"),
+        ("run", "test.run"),
+    ] {
+        let v = json(&[cmd, file, "--polars", "test.polars", "--json"]);
+        assert_eq!(v["cases"][0]["re_range"], want, "{cmd}");
+        let v = json(&[cmd, file, "--polars", "none.polars", "--json"]);
+        assert_eq!(v["cases"][0]["re_range"], serde_json::Value::Null, "{cmd}");
+        let v = json(&[cmd, file, "--json"]);
+        assert!(v["cases"][0].get("re_range").is_none(), "{cmd}");
+    }
+    let v = json(&[
+        "polars",
+        "test.avl",
+        "--polars",
+        "test.polars",
+        "--alpha=4",
+        "--json",
+    ]);
+    assert_eq!(v["re_range"], want);
+}
+
+/// T1485: `ravl modes`, `response` and `locus` with `--polars --json`
+/// hold the trimmed case's `re_range`, solve's (T1484) on test.avl; null
+/// with a side file without polars; no key without `--polars`.
+#[test]
+fn dynamics_json_holds_the_reynolds_range() {
+    let d = scratch("dyn-re-range");
+    let want = serde_json::json!([872_386.482_474_817_4, 2_050_269.597_785_864_3]);
+    std::fs::write(d.join("none.polars"), "# no section has a polar\n").unwrap();
+    let json =
+        |args: &[&str]| -> serde_json::Value { serde_json::from_str(&ok(&d, args).0).unwrap() };
+    let (solve, _) = ok(
+        &d,
+        &["solve", "test.avl", "--polars", "test.polars", "--json"],
+    );
+    let solve: serde_json::Value = serde_json::from_str(&solve).unwrap();
+    assert_eq!(solve["cases"][0]["re_range"], want);
+    for args in [
+        &["modes", "test.avl", "--json"][..],
+        &[
+            "response",
+            "test.avl",
+            "--json",
+            "--control",
+            "elevator",
+            "--step",
+            "1",
+        ],
+        &["locus", "test.avl", "--json", "--speed", "20:30:2"],
+    ] {
+        let at = |v: &serde_json::Value| {
+            if args[0] == "modes" {
+                v["cases"][0].clone()
+            } else {
+                v.clone()
+            }
+        };
+        let run = |side: Option<&str>| {
+            let mut a = args.to_vec();
+            if let Some(s) = side {
+                a.extend(["--polars", s]);
+            }
+            at(&json(&a))
+        };
+        assert_eq!(run(Some("test.polars"))["re_range"], want, "{args:?}");
+        assert_eq!(
+            run(Some("none.polars"))["re_range"],
+            serde_json::Value::Null,
+            "{args:?}"
+        );
+        assert!(run(None).get("re_range").is_none(), "{args:?}");
+    }
+}
+
+/// T1486: `ravl grid --polars --json` holds one `re_range`, solve's
+/// (T1484) on test.avl: no `--vary` quantity (alpha, Mach here) moves
+/// the strips' Reynolds numbers; null with a side file without polars;
+/// no key without `--polars`.
+#[test]
+fn grid_json_holds_the_reynolds_range() {
+    let d = scratch("grid-re-range");
+    let want = serde_json::json!([872_386.482_474_817_4, 2_050_269.597_785_864_3]);
+    std::fs::write(d.join("none.polars"), "# no section has a polar\n").unwrap();
+    let grid = |side: Option<&str>| -> serde_json::Value {
+        let mut a = vec![
+            "grid",
+            "test.avl",
+            "--vary",
+            "alpha=0:4:2",
+            "--vary",
+            "mach=0:0.2:2",
+            "--json",
+        ];
+        if let Some(s) = side {
+            a.extend(["--polars", s]);
+        }
+        serde_json::from_str(&ok(&d, &a).0).unwrap()
+    };
+    let v = grid(Some("test.polars"));
+    assert_eq!(v["re_range"], want);
+    assert_eq!(v["rows"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        grid(Some("none.polars"))["re_range"],
+        serde_json::Value::Null
+    );
+    assert!(grid(None).get("re_range").is_none());
+}
+
+/// T1487: `ravl check --polars test.polars --solve` notes the Reynolds
+/// number range (T1480's numbers) of the case whose lookups clamp in
+/// Reynolds number, before the summary line, without counting it as a
+/// warning; no note without `--polars`.
+#[test]
+fn check_solve_notes_the_reynolds_range() {
+    let d = scratch("check-re-range");
+    let (out, _) = ok(
+        &d,
+        &["check", "test.avl", "--polars", "test.polars", "--solve"],
+    );
+    let tail: Vec<&str> = out.lines().rev().take(2).collect();
+    assert_eq!(
+        tail,
+        [
+            "test.avl: solved 1 run case, 0 failed, 0 warnings",
+            "test.avl: run case 1: note: re_range: Re 872386.4824748174 to Re \
+             2050269.5977858643 over the strips with a polar",
+        ]
+    );
+    assert_eq!(out.matches("re_range").count(), 1);
+    let (plain, _) = ok(&d, &["check", "test.avl", "--solve"]);
+    assert!(!plain.contains("re_range"));
+    assert!(plain.ends_with("test.avl: solved 1 run case, 0 failed, 0 warnings\n"));
 }

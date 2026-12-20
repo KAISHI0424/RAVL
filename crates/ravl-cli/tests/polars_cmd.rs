@@ -310,6 +310,10 @@ fn clamp_notes_name_the_library_clamps() {
                 assert_eq!(noted(line, kind), want, "{name} {a} {kind}");
             }
         }
+        // T1454: a Reynolds number clamp adds the strips' range.
+        if clamps.iter().flatten().any(|(_, k)| k.reynolds) {
+            assert_eq!(lines.next(), Some(re_note(&csv, name).as_str()), "{err}");
+        }
         assert_eq!(lines.next(), None, "{name}: {err}");
     }
     // The cases the page's acceptance names: section clamps only at 30
@@ -324,6 +328,58 @@ fn clamp_notes_name_the_library_clamps() {
     let (_, c) = library_with_clamps(&d, "test", &[0.0, 20.0]);
     let cl = |c: &StripClamps| c.iter().filter(|(_, k)| k.cl).count();
     assert!(cl(&c[0]) < cl(&c[1]) && cl(&c[1]) > 10, "{c:?}");
+}
+
+/// T1454's note for run case 1 of `name`: the smallest and largest `re`
+/// of the CSV's rows with a `table_cd`, as the CSV writes them.
+fn re_note(csv: &str, name: &str) -> String {
+    let rows: Vec<Vec<&str>> = csv
+        .lines()
+        .skip(1)
+        .map(|l| l.split(',').collect::<Vec<_>>())
+        .filter(|f| !f[7].is_empty())
+        .collect();
+    let re = |f: &Vec<&str>| f[1].parse::<f64>().unwrap();
+    let lo = rows.iter().min_by(|a, b| re(a).total_cmp(&re(b))).unwrap()[1];
+    let hi = rows.iter().max_by(|a, b| re(a).total_cmp(&re(b))).unwrap()[1];
+    format!(
+        "ravl polars: note: run case 1 of {name}.avl: re_range: Re {lo} to Re {hi} \
+         over the strips with a polar"
+    )
+}
+
+/// T1454: test.avl clamps Reynolds numbers on strips 1-2 and 13-14 at
+/// every alpha, so its CSV run gets the range note last on stderr (the
+/// JSON's `re_range` is that range, and `--json` prints no note); the
+/// section case clamps only cl and gets none.
+#[test]
+fn re_range_note_on_reynolds_clamps() {
+    let d = scratch("re-note");
+    let out = ravl(&d, &["polars", "test.avl", "--alpha=0,10,20", "-q"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let err = text(&out.stderr);
+    let note = re_note(&text(&out.stdout), "test");
+    assert_eq!(err.lines().last(), Some(note.as_str()), "{err}");
+    assert_eq!(err.matches("re_range").count(), 1, "{err}");
+    assert_eq!(
+        note,
+        "ravl polars: note: run case 1 of test.avl: re_range: Re 872386.4824748174 to \
+         Re 2050269.5977858643 over the strips with a polar"
+    );
+    let json = ravl(
+        &d,
+        &["polars", "test.avl", "--alpha=0,10,20", "-q", "--json"],
+    );
+    assert_eq!(json.status.code(), Some(0));
+    assert!(!text(&json.stderr).contains("re_range"));
+    let v: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(
+        v["re_range"],
+        serde_json::json!([872_386.482_474_817_4, 2_050_269.597_785_864_3])
+    );
+    let out = ravl(&d, &["polars", "testcdcl-section.avl", "--alpha=30", "-q"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(!text(&out.stderr).contains("re_range"));
 }
 
 /// T1168: `--case all -o DIR` writes `NAME_caseK.csv` per run case, each

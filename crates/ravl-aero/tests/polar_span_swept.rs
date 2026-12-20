@@ -241,3 +241,28 @@ fn sweeping_twice_panics() {
         &b.conditions.reynolds,
     );
 }
+
+/// T1464: a session made from polars already swept equals the plain
+/// polars' session switched on with `PolarSession::swept`, and solves
+/// bit for bit as it (the sweep is not applied twice).
+#[test]
+fn session_from_swept_polars_is_the_swept_session() {
+    let b = b737();
+    let (file, mesh) = (&b.case.avl, &b.mesh);
+    let from_swept = PolarSession::new(
+        b.polars.clone().swept(mesh),
+        file,
+        mesh,
+        b.conditions.clone(),
+    )
+    .unwrap();
+    let switched = PolarSession::new(b.polars.clone(), file, mesh, b.conditions.clone())
+        .unwrap()
+        .swept(mesh);
+    assert_eq!(from_swept, switched);
+    assert_eq!(from_swept.polars.sweep_cos, None);
+    assert_eq!(from_swept.clone().swept(mesh), switched);
+    let deldes = vec![0.0; mesh.n_designs];
+    let solve = |s: &PolarSession| s.solve(&b.prepared, file, mesh, &b.point, &deldes).unwrap();
+    assert_eq!(solve(&from_swept), solve(&switched));
+}

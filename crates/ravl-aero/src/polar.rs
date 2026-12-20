@@ -2671,6 +2671,9 @@ impl PolarSession {
 
     /// A session from polars and strip conditions held in memory (no
     /// files), for the GUI and Python callers.
+    /// Polars already swept ([`SpanPolars::swept`]) give the swept session
+    /// ([`PolarSession::swept`]) with plain polars, so the sweep is never
+    /// applied twice.
     ///
     /// # Errors
     /// [`PolarSolveError::Spacing`] for AVL's spacing stop;
@@ -2697,11 +2700,22 @@ impl PolarSession {
             });
         }
         let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
+        // T1464: polars already swept (`SpanPolars::swept`) hand their
+        // sweep to the session, which then equals the plain polars' session
+        // switched on with `PolarSession::swept`.
+        let mut polars = polars;
+        let sweep_cos = polars.sweep_cos.take();
+        let mut conditions = conditions;
+        if let Some(cos) = &sweep_cos {
+            for (m, c) in conditions.mach.iter_mut().zip(cos) {
+                *m *= c;
+            }
+        }
         Ok(Self {
             polars,
             weights,
             conditions,
-            sweep_cos: None,
+            sweep_cos,
         })
     }
 

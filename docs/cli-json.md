@@ -646,6 +646,7 @@ shortened (`...`):
 | `near_critical_strips` | array | Only with `--karman-tsien` (T1387): the strips within 0.05 below their Korn critical Mach number, as `ravl solve --json` gives them |
 | `cdw` | number | Only with `--polars` and `--wave-drag` (T1417): Lock's wave drag's share of CD at the case's state, as `ravl solve --json` gives it (T1412) |
 | `resultant` | object | Only with `--resultant`: for each kind of load present (`surface`, `viscous`, `body`, `couple`) and for all of them (`total`), `force` and `moment` (about the reference point) summed, as the stderr lines give them (a couple adds its moment and no force; with `--polars` the `couple` entry is always there) |
+| `coefficients` | object | Only with `--resultant`: `CX`, `CY`, `CZ`, `Cl`, `Cm`, `Cn`, the total in AVL's body axes (the force ones with the run case's `CDo` along the wind), as the stderr `coefficients` line gives them |
 
 Each load holds `kind` (`surface`, `viscous`, `body`, or `couple` with
 `--couples`), `surface_or_body`

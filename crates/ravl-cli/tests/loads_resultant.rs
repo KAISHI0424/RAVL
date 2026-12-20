@@ -26,6 +26,9 @@
 //!   miss them by 1e-2 without it); they equal `ravl solve --json`'s
 //!   totals to 1e-12 of the largest (test.avl with the polars, and bd
 //!   with its bodies), and `--q 2` prints the same line byte for byte.
+//! - T1503: with `--json` the object's `coefficients` holds that line's
+//!   numbers bit for bit (test.avl with the polars, and bd); without
+//!   `--resultant` the key is absent.
 //! - T1267: with `--json` the object's `resultant` holds each line's
 //!   numbers bit for bit (and `--q 2` doubles them exactly); without
 //!   `--resultant` the key is absent; the schema test in json_schema.rs
@@ -292,6 +295,20 @@ fn coefficients_match_the_solve(dir: &Path, args: &[&str]) {
             want[i]
         );
     }
+    // T1503: the JSON's coefficients are the line's numbers.
+    let json = ravl(
+        dir,
+        &[&["loads"], args, &["--resultant", "--json"]].concat(),
+    );
+    assert_eq!(json.status.code(), Some(0), "{}", text(&json.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    for (i, k) in ["CX", "CY", "CZ", "Cl", "Cm", "Cn"].iter().enumerate() {
+        assert_eq!(v["coefficients"][*k].as_f64(), Some(got[i]), "{args:?} {k}");
+    }
+    assert_eq!(coefficients(&text(&json.stderr)), got);
+    let plain = ravl(dir, &[&["loads"], args, &["--json"]].concat());
+    let v: serde_json::Value = serde_json::from_slice(&plain.stdout).unwrap();
+    assert!(v.get("coefficients").is_none());
     let doubled = ravl(
         dir,
         &[&["loads"], args, &["--resultant", "--q", "2"]].concat(),

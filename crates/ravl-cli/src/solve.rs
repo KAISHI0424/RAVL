@@ -763,13 +763,18 @@ fn resultant_coefficients(
     ]
 }
 
+/// The names of [`resultant_coefficients`]' numbers, in order.
+const COEFFICIENT_NAMES: [&str; 6] = ["CX", "CY", "CZ", "Cl", "Cm", "Cn"];
+
 /// The stderr line of [`resultant_coefficients`] for run case `case`,
 /// in full precision.
 fn coefficients_text(case: usize, c: &[f64; 6]) -> String {
-    format!(
-        "ravl loads: case {case}: coefficients CX {:e} CY {:e} CZ {:e} Cl {:e} Cm {:e} Cn {:e}\n",
-        c[0], c[1], c[2], c[3], c[4], c[5]
-    )
+    let words: String = COEFFICIENT_NAMES
+        .iter()
+        .zip(c)
+        .map(|(k, x)| format!(" {k} {x:e}"))
+        .collect();
+    format!("ravl loads: case {case}: coefficients{words}\n")
 }
 
 /// `ravl loads --resultant --json` (T1267): [`resultants`] as an object
@@ -2530,22 +2535,18 @@ impl Model<'_> {
             .listings
             .loads_resultant
             .then(|| resultants(&loads, point.xyz_ref, self.polars.is_some()));
-        if let Some(r) = &res {
+        // T1301: the total in coefficients, as the FT listing has them.
+        let coefficients = res.as_ref().map(|r| {
+            resultant_coefficients(
+                r,
+                q,
+                references(&file.header),
+                (point.cdref, vinfab(point.alpha, point.beta).v),
+            )
+        });
+        if let (Some(r), Some(c)) = (&res, &coefficients) {
             eprint!("{}", resultant_text(case, r));
-            // T1301: the total in coefficients, as the FT listing has them.
-            let refs = references(&file.header);
-            eprint!(
-                "{}",
-                coefficients_text(
-                    case,
-                    &resultant_coefficients(
-                        r,
-                        q,
-                        refs,
-                        (point.cdref, vinfab(point.alpha, point.beta).v)
-                    )
-                )
-            );
+            eprint!("{}", coefficients_text(case, c));
         }
         let loads: Vec<Load> = if self.listings.loads_couples {
             loads
@@ -2566,7 +2567,8 @@ impl Model<'_> {
             };
             // T1417: with --wave-drag, its share of CD.
             let cdw = self.wave_drag_share(case, point)?;
-            self.loads_json(case, q, &csv, clamps, res.as_deref(), (critical, cdw))
+            let res = res.as_deref().zip(coefficients);
+            self.loads_json(case, q, &csv, clamps, res, (critical, cdw))
         } else {
             csv
         })
@@ -2584,7 +2586,7 @@ impl Model<'_> {
         q: f64,
         csv: &str,
         clamps: &ravl_aero::polar::StripClamps,
-        res: Option<&[Resultant]>,
+        res: Option<(&[Resultant], [f64; 6])>,
         (critical, cdw): (Option<CriticalLists>, Option<f64>),
     ) -> String {
         let loads: Vec<Value> = csv
@@ -2647,8 +2649,16 @@ impl Model<'_> {
             // edges, as the listings' JSON names them (T1174).
             v["clamped"] = clamped_json(clamps);
         }
-        if let Some(r) = res {
+        if let Some((r, c)) = res {
             v["resultant"] = resultant_json(r);
+            // T1503: the coefficients line's numbers.
+            v["coefficients"] = Value::Object(
+                COEFFICIENT_NAMES
+                    .iter()
+                    .zip(c)
+                    .map(|(k, x)| ((*k).to_string(), number(x)))
+                    .collect(),
+            );
         }
         // T1387: the strips past Korn's critical Mach and near it, as
         // `ravl solve --json` names them.

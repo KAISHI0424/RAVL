@@ -910,3 +910,65 @@ fn swept_listings_name_the_sweep() {
     );
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1481: `ravl modes` (eigenvalues and `--table`) and `ravl locus`
+/// with the swept file open with T1461's line (locus as a `#` comment,
+/// like its table's own head); with plain polars the outputs carry no
+/// such line, and the rest is the same shape. `ravl response` stays a
+/// bare CSV.
+#[test]
+fn modes_and_locus_name_the_sweep() {
+    let d = b737("modes-header");
+    let out = |args: &[&str]| {
+        let o = ravl(&d, args);
+        assert_eq!(
+            o.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+    let header = "Section polars: swept.polars (simple sweep theory)\n";
+    for extra in [&[][..], &["--table"]] {
+        let run = |side: &str| {
+            let mut a = vec!["modes", "b737.avl", "--polars", side];
+            a.extend_from_slice(extra);
+            out(&a)
+        };
+        let (swept, plain) = (run("swept.polars"), run("plain.polars"));
+        let body = swept.strip_prefix(header).expect("the header line first");
+        assert!(!plain.contains("Section polars"), "{extra:?}");
+        assert_eq!(body.lines().count(), plain.lines().count(), "{extra:?}");
+        assert_ne!(body, plain, "{extra:?}");
+    }
+    let locus = |side: &str| {
+        out(&[
+            "locus",
+            "b737.avl",
+            "--polars",
+            side,
+            "--speed",
+            "200:240:2",
+        ])
+    };
+    let (swept, plain) = (locus("swept.polars"), locus("plain.polars"));
+    let body = swept
+        .strip_prefix(&format!("# {header}"))
+        .expect("the comment line first");
+    assert!(body.starts_with("# root locus over"));
+    assert!(plain.starts_with("# root locus over"));
+    assert_eq!(body.lines().count(), plain.lines().count());
+    let response = out(&[
+        "response",
+        "b737.avl",
+        "--polars",
+        "swept.polars",
+        "--control",
+        "elevator",
+        "--step",
+        "1",
+    ]);
+    assert!(!response.contains("Section polars"));
+    std::fs::remove_dir_all(d).unwrap();
+}

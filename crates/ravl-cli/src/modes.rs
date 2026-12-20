@@ -384,6 +384,14 @@ pub fn run(
         }
         eig_text
     };
+    // T1481: text solved with swept polars names the sweep first, as the
+    // listings of T1461 do.
+    let out = match polars {
+        Some(p) if !json && crate::solve::swept_json(p) == serde_json::Value::Bool(true) => {
+            crate::solve::swept_header(p) + &out
+        }
+        _ => out,
+    };
     if write!(std::io::stdout().lock(), "{out}").is_err() || failed {
         ExitCode::FAILURE
     } else {

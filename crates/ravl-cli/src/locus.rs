@@ -194,7 +194,15 @@ pub fn run(
         }
         format!("{v}\n")
     } else {
-        locus_table(label, &rows)
+        // T1481: with swept polars, the sweep named in a comment line
+        // before the table's own (T1461's line).
+        let header = match polars {
+            Some(p) if crate::solve::swept_json(p) == serde_json::Value::Bool(true) => {
+                format!("# {}", crate::solve::swept_header(p))
+            }
+            _ => String::new(),
+        };
+        header + &locus_table(label, &rows)
     };
     if std::io::stdout().lock().write_all(text.as_bytes()).is_err() {
         return ExitCode::FAILURE;

@@ -49,6 +49,10 @@ What the table shows:
   right-hand sides, 1505 vortices): 0.67 s on 4 cores once per geometry
   (`crates/ravl-aero/tests/decamber_sensitivity.rs::b737_cost`,
   2026-12-20); the sensitivity matrix at a flight state then takes
-  0.5 ms.
+  0.5 ms. A whole decambered state (strip lift, matrix and a warm-started
+  Newton solve) takes 0.77 ms on b737, 0.027 of an exact state, under
+  the plan's 5 ms (T1042; budgeted as `decamber_vs_exact` in
+  `tools/bench/budget.txt`, run by `cargo run --release -p ravl-aero
+  --example budget`).
 - **Velocity matrices** serial are slower in RAVL than AVL's VVOR; RAVL
   builds them in parallel, which brings them level.

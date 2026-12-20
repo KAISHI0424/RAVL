@@ -126,6 +126,18 @@ solver warning, then a summary (exit code 1 when a trim fails):
 $ ravl check vanilla.avl --solve
 ```
 
+## Quiet runs in scripts
+
+`-q` leaves the files' warnings off stderr (suprabad.avl's missing body
+file, here), so a script can treat any stderr text as a problem; errors
+still print there and set the exit code. The JSON on stdout is the same
+with or without it:
+
+```console
+$ ravl solve suprabad.avl --json -q
+$ ravl modes plane.avl --json -q
+```
+
 ## Loads for a structural model
 
 `ravl loads` writes the force on every vortex, strip drag polar and body

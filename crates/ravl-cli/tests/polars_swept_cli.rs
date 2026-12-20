@@ -251,3 +251,40 @@ fn check_solve_on_b737_names_the_sweep() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1462: `ravl check --json` reports the line as its polars object's
+/// `swept` (T1437); `--solve` refuses `--json`, so docs/cli-json.md says a
+/// script reads `swept` there and the text summary names the solve's sweep.
+#[test]
+fn check_json_reports_the_line_and_solve_is_text_only() {
+    let d = b737("check-json");
+    let v = json(&ravl(
+        &d,
+        &["check", "b737.avl", "--polars", "swept.polars", "--json"],
+    ));
+    assert_eq!(v["polars"]["swept"], true);
+    let both = ravl(
+        &d,
+        &[
+            "check",
+            "b737.avl",
+            "--polars",
+            "swept.polars",
+            "--solve",
+            "--json",
+        ],
+    );
+    assert_eq!(
+        both.status.code(),
+        Some(2),
+        "clap refuses --solve with --json"
+    );
+    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/cli-json.md"))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace('\n', " ");
+    assert!(page.contains(
+        "which every command reading the file uses, T1456; `--solve` is text only and names it in its summary line, T1458"
+    ));
+    std::fs::remove_dir_all(d).unwrap();
+}

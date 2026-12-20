@@ -125,7 +125,8 @@ per surface (file order) and section, `surface`, `section` (from 1),
 the text prints after its count, and (T1176) `uncovered_strips`: the
 strips (from 1) no section polar covers, as the text's note names them,
 and (T1437) `swept`: whether the side file has the `swept` line (simple
-sweep theory, as `ravl polars` uses it); or, when the side file stops, `error`
+sweep theory, which every command reading the file uses, T1456; `--solve`
+is text only and names it in its summary line, T1458); or, when the side file stops, `error`
 with its `line` and `message` (`line` is `null` when the file can't be
 read), and exit code 1. Without `--polars`, a side file `<name>.polars`
 beside the `.avl` file is reported the same way:

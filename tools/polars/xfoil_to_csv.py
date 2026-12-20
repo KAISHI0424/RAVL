@@ -17,7 +17,9 @@ coordinate file at the Reynolds numbers and alphas given:
 
 Each file's Reynolds and Mach number come from its `Mach = ... Re = ...`
 line; rows keep XFOIL's alpha order (RAVL wants alphas increasing within
-a Reynolds and Mach number). The numbers are copied as XFOIL printed them.
+a Reynolds and Mach number, and the script refuses rows that would break
+that, with read_polar_csv's message). The numbers are copied as XFOIL
+printed them.
 """
 
 import sys
@@ -59,6 +61,33 @@ def xfoil_rows(path):
     return rows
 
 
+def rust_number(text):
+    """A number as Rust's `{}` prints an f64 (RAVL's error messages)."""
+    from decimal import Decimal
+
+    out = format(Decimal(repr(float(text))), "f")
+    return out[:-2] if out.endswith(".0") else out
+
+
+def refusal(rows):
+    """The error `read_polar_csv` would give for these rows, or None.
+
+    Alphas must increase within each Reynolds and Mach number. Line 1 is
+    the header, so row k (from 0) is line k + 2.
+    """
+    last = {}
+    for k, (re, mach, alpha, *_rest) in enumerate(rows):
+        key = (float(re), float(mach))
+        a = float(alpha)
+        if key in last and a <= last[key]:
+            return (
+                f"line {k + 2}: alpha {rust_number(alpha)} does not increase from "
+                f"{rust_number(last[key])} (Re {rust_number(re)}, Mach {rust_number(mach)})"
+            )
+        last[key] = a
+    return None
+
+
 def float_text(x):
     return repr(float(x))
 
@@ -96,6 +125,10 @@ def main(argv):
         rows = neuralfoil_rows(args[1], ranged(opts["--re"]), ranged(opts["--alpha"]))
     else:
         rows = [r for path in args for r in xfoil_rows(path)]
+    error = refusal(rows)
+    if error is not None:
+        print(f"xfoil_to_csv.py: {error}; RAVL would refuse the CSV", file=sys.stderr)
+        return 1
     print("re,mach,alpha,cl,cd,cm")
     for r in rows:
         print(",".join(r))

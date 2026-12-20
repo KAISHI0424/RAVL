@@ -22,6 +22,26 @@ the CSV the script wrote from them. The test
 `crates/ravl-io/tests/polar_xfoil_csv.rs` checks that the CSV reads into the
 same sets as the two files.
 
+## Refused rows
+
+RAVL wants alpha to increase within each Reynolds and Mach number, so the
+script checks the rows before it writes anything. Rows that `read_polar_csv`
+would refuse, such as these (an XFOIL file whose last alpha goes back):
+
+```csv
+re,mach,alpha,cl,cd,cm
+0.500e6,0.000,-2.000,0.0120,0.00890,-0.0540
+0.500e6,0.000,2.000,0.4700,0.00840,-0.0570
+0.500e6,0.000,1.000,0.3600,0.00830,-0.0560
+```
+
+make it write no CSV, exit with status 1 and print `read_polar_csv`'s own
+message:
+
+```text
+xfoil_to_csv.py: line 4: alpha 1 does not increase from 2 (Re 500000, Mach 0); RAVL would refuse the CSV
+```
+
 ## Licences
 
 The script only reads the tools' output; neither tool is copied into RAVL.

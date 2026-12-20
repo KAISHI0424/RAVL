@@ -60,3 +60,28 @@ fn polars_doc_names_the_script() {
     }
     assert!(doc.contains("`polar_xfoil_csv.rs`"));
 }
+
+/// The text of the README's first fenced block of `kind` after `after`.
+fn block<'a>(text: &'a str, after: &str, kind: &str) -> &'a str {
+    let rest = &text[text.find(after).expect("heading")..];
+    let open = format!("```{kind}\n");
+    let start = rest.find(&open).expect("block") + open.len();
+    let end = start + rest[start..].find("```").expect("block end");
+    &rest[start..end]
+}
+
+/// T1443: the README's refused-rows example gives, with `read_polar_csv`,
+/// the very message the README says the script prints.
+#[test]
+fn readme_refusal_is_read_polar_csvs_message() {
+    let readme = read("tools/polars/README.md").replace("\r\n", "\n");
+    let rows = block(&readme, "## Refused rows", "csv");
+    let printed = block(&readme, "## Refused rows", "text").trim_end();
+    let error = read_polar_csv(rows).unwrap_err().to_string();
+    assert_eq!(
+        printed,
+        format!("xfoil_to_csv.py: {error}; RAVL would refuse the CSV")
+    );
+    let script = read("tools/polars/xfoil_to_csv.py");
+    assert!(script.contains("RAVL would refuse the CSV"));
+}

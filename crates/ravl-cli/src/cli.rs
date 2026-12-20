@@ -1212,14 +1212,17 @@ pub enum Command {
     /// their terminal text (a RAVL addition); a command RAVL does not
     /// replay stops it with exit code 2
     Replay {
-        /// The .avl file (with the .run and .mass files beside it)
+        /// The .avl file (with the .run and .mass files beside it). Without
+        /// a .run file, or with one that reads no run case, the replay
+        /// starts from AVL's default run case, which takes the mass file's
+        /// mass, inertia, gravity and density
         file: PathBuf,
         /// The keystroke file: oper and mode enter those menus, quit ends;
         /// - reads standard input
         keys: PathBuf,
-        /// Name the files the menus save and read (OPER's S, F and W,
-        /// MODE's D) from this folder, made if missing, instead of the
-        /// current one
+        /// Name the files the menus save and read (OPER's S, F, W and
+        /// listings to files, MODE's D, W and S) from this folder, made if
+        /// missing, instead of the current one
         #[arg(long, value_name = "DIR")]
         dir: Option<PathBuf>,
         /// Compare the text with AVL's terminal log of the same keystrokes

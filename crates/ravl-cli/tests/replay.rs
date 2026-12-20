@@ -54,6 +54,8 @@
 //!   number) gives the same start as no `.run` file: AVL's start-up calls
 //!   `RUNINI` on `RUNGET`'s error (avl.f, after "Trying to read file"),
 //!   whose case takes the mass file's `GEE0`, `RHO0`, `RMASS0`, `RINER0`.
+//! - T1535: `ravl replay --help` says what a replay without a usable
+//!   `.run` file starts from and which menus' files `--dir` holds.
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -1231,4 +1233,24 @@ fn bad_run_file_starts_like_no_run_file() {
     // With plane.run itself the menu starts from its own case.
     let with_run = text_in("plane-run", Some(&runs_dir().join("plane.run")));
     assert_ne!(with_run, without);
+}
+
+/// T1535: the help names the default run case and the `--dir` files.
+#[test]
+fn help_names_the_default_case_and_dir_files() {
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .args(["replay", "--help"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let help = String::from_utf8(out.stdout).unwrap();
+    let flat = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    for phrase in [
+        "Without a .run file, or with one that reads no run case, the replay starts from AVL's \
+         default run case, which takes the mass file's mass, inertia, gravity and density",
+        "(OPER's S, F, W and listings to files, MODE's D, W and S)",
+    ] {
+        assert!(flat.contains(phrase), "{phrase}\n{help}");
+    }
 }

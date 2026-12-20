@@ -10,7 +10,7 @@ Feed an AVL keystroke file (what one types after starting avl FILE) through RAVL
 .SH OPTIONS
 .TP
 \fB\-\-dir\fR \fI<DIR>\fR
-Name the files the menus save and read (OPER\*(Aqs S, F and W, MODE\*(Aqs D) from this folder, made if missing, instead of the current one
+Name the files the menus save and read (OPER\*(Aqs S, F, W and listings to files, MODE\*(Aqs D, W and S) from this folder, made if missing, instead of the current one
 .TP
 \fB\-\-check\fR \fI<LOG>\fR
 Compare the text with AVL\*(Aqs terminal log of the same keystrokes (from its first top\-level prompt) and report the first difference (exit code 1)
@@ -28,7 +28,7 @@ Print help
 Print version
 .TP
 <\fIFILE\fR>
-The .avl file (with the .run and .mass files beside it)
+The .avl file (with the .run and .mass files beside it). Without a .run file, or with one that reads no run case, the replay starts from AVL\*(Aqs default run case, which takes the mass file\*(Aqs mass, inertia, gravity and density
 .TP
 <\fIKEYS\fR>
 The keystroke file: oper and mode enter those menus, quit ends; \- reads standard input

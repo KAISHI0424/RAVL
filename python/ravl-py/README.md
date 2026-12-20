@@ -18,6 +18,14 @@ numpy arrays: each strip's `le` (N, 3) and `chord`, `area`, `c_cl`, `ai`,
 --json` names them per strip, `surface` (the strip's surface, from 0),
 `dcp` (one per vortex) and `outputs` (`evaluate`'s dict).
 
+Sweep files (T807, docs/sweep.md) run from Python too:
+`ravl.sweep_csv("sweep.toml")` is the CSV `ravl sweep` writes, byte for
+byte, and `ravl.sweep("sweep.toml")` the same table as columns, ready for
+`pandas.DataFrame(ravl.sweep("sweep.toml"))`: each column a float64 numpy
+array (NaN in a failed point's outputs) and `error` a list (None for a
+solved point). Both take `fast=True` or `fast=False` to override the
+file's `fast` key.
+
 `outputs`' moments are in geometry axes, as `ravl grid` writes them (AVL's
 listings and `ravl solve --json` print Cl and Cn with the opposite sign,
 in its standard axes). Angles are radians, `wrot` is the rotation rate in geometry axes per

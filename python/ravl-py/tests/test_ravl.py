@@ -182,3 +182,86 @@ def test_arrays_equal_ravl_solve_json_bit_for_bit(sample, tmp_path):
                 assert same(float(a[key][j]), strip[key]), (sample, j, key, a[key][j], strip[key])
             seen += 1
     assert seen == n
+
+
+# T807: sweep files from Python.
+
+SWEEPS = ROOT / "tests" / "data" / "sweepfile"
+
+
+def sweep_folder(tmp_path, extra=""):
+    import shutil
+
+    d = tmp_path / "sweep"
+    shutil.copytree(SWEEPS, d)
+    text = (d / "sweep.toml").read_text()
+    (d / "sweep.toml").write_text(text + extra)
+    return d / "sweep.toml"
+
+
+def cli_sweep(path, *more):
+    out = path.parent / "cli.csv"
+    subprocess.run(
+        [RAVL, "sweep", str(path), "--output", str(out), "--no-summary", *more],
+        check=True,
+        capture_output=True,
+    )
+    return out.read_text()
+
+
+@pytest.mark.parametrize("fast", [None, True])
+def test_sweep_csv_equals_ravl_sweep(tmp_path, fast):
+    path = sweep_folder(tmp_path)
+    more = ["--fast"] if fast else []
+    assert ravl.sweep_csv(path, fast=fast) == cli_sweep(path, *more)
+
+
+def test_sweep_columns_equal_the_csv(tmp_path):
+    import numpy as np
+
+    path = sweep_folder(tmp_path)
+    text = cli_sweep(path)
+    rows = list(csv.reader(io.StringIO(text)))
+    header, body = rows[0], rows[1:]
+    cols = ravl.sweep(path)
+    assert list(cols) == header
+    assert len(body) == 6
+    for k, name in enumerate(header):
+        if name == "error":
+            assert cols[name] == [None if r[k] == "" else r[k] for r in body]
+            continue
+        assert cols[name].dtype == np.float64
+        assert [float(x) for x in cols[name]] == [float(r[k]) for r in body], name
+    pd = pytest.importorskip("pandas")
+    frame = pd.DataFrame(cols)
+    assert list(frame.columns) == header
+    assert frame.shape == (6, len(header))
+
+
+def test_failed_points_hold_nan_and_their_message(tmp_path):
+    import numpy as np
+
+    # plane's case 1 needs trim; at Sref 1200 the trim needs an alpha past
+    # AVL's limit (as crates/ravl-aero/tests/sweep_trimmed.rs has it).
+    path = tmp_path / "sweep.toml"
+    path.write_text(
+        "[sweep]\n"
+        f"model = {json.dumps(str(RUNS / 'plane.avl'))}\n"
+        "case = 1\n\n"
+        "[[parameter]]\npath = \"Sref\"\nvalues = [12, 1200]\n\n"
+        "[[parameter]]\npath = \"Mach\"\nvalues = [0.0, 0.2]\n\n"
+        "[output]\ncolumns = [\"CL\", \"Cm\"]\n"
+    )
+    cols = ravl.sweep(path)
+    failed = [e is not None for e in cols["error"]]
+    assert failed == [False, False, True, True]
+    for k, bad in enumerate(failed):
+        assert np.isnan(cols["CL"][k]) == bad
+        if bad:
+            assert cols["error"][k].startswith("Cannot trim.  Alpha too large.")
+    assert ravl.sweep_csv(path) == cli_sweep(path)
+
+
+def test_sweep_errors_raise():
+    with pytest.raises(ValueError):
+        ravl.sweep(ROOT / "no-such-sweep.toml")

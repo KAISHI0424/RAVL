@@ -379,9 +379,62 @@ fn arrays<'py>(
     Ok(d)
 }
 
+/// A sweep file's CSV (T807): `ravl_aero::sweep::run_sweep_file`, what
+/// `ravl sweep FILE` writes, byte for byte. `fast` overrides the file's
+/// `fast` key when given.
+#[pyfunction]
+#[pyo3(signature = (path, *, fast = None))]
+fn sweep_csv(py: Python<'_>, path: std::path::PathBuf, fast: Option<bool>) -> PyResult<String> {
+    py.detach(|| {
+        ravl_aero::sweep::run_sweep_file(&path, ravl_aero::exec::AxisOptions::default(), fast)
+    })
+    .map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+/// A sweep file's results as columns (T807), ready for
+/// `pandas.DataFrame(...)`: each parameter and output column of
+/// `sweep_csv`'s table under its CSV name as a float64 numpy array (NaN
+/// in the outputs of a failed point), then `error`, a list holding each
+/// failed point's message and None for a solved one. The numbers equal
+/// the CSV's bit for bit.
+#[pyfunction]
+#[pyo3(signature = (path, *, fast = None))]
+fn sweep<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    fast: Option<bool>,
+) -> PyResult<Bound<'py, PyDict>> {
+    use numpy::PyArray1;
+    let text = sweep_csv(py, path, fast)?;
+    let table = ravl_aero::sweep::read_sweep_file_csv(&text)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let d = PyDict::new(py);
+    for (k, name) in table.parameters.iter().enumerate() {
+        let col: Vec<f64> = table.rows.iter().map(|r| r.values[k]).collect();
+        d.set_item(name, PyArray1::from_vec(py, col))?;
+    }
+    for (k, name) in table.outputs.iter().enumerate() {
+        let col: Vec<f64> = table
+            .rows
+            .iter()
+            .map(|r| r.result.as_ref().map_or(f64::NAN, |v| v[k]))
+            .collect();
+        d.set_item(name, PyArray1::from_vec(py, col))?;
+    }
+    let errors: Vec<Option<String>> = table
+        .rows
+        .iter()
+        .map(|r| r.result.as_ref().err().cloned())
+        .collect();
+    d.set_item("error", errors)?;
+    Ok(d)
+}
+
 #[pymodule]
 fn ravl(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(load, m)?)?;
+    m.add_function(wrap_pyfunction!(sweep_csv, m)?)?;
+    m.add_function(wrap_pyfunction!(sweep, m)?)?;
     m.add_class::<Model>()?;
     m.add_class::<Prepared>()?;
     m.add("OUTPUTS", OUTPUTS.to_vec())?;

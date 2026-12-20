@@ -9,7 +9,7 @@ set -eu
 case "${1:-}" in -h|--help) sed -n '2,7s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 here=$(cd "$(dirname "$0")" && pwd)
 fail() { echo "selftest: $*" >&2; exit 1; }
-for s in cascade.sh ci_state.sh open_prs.sh selftest.sh stacks.py resolve_tasks.py resolve_union.py; do
+for s in cascade.sh ci_state.sh open_prs.sh selftest.sh stacks.py train.py resolve_tasks.py resolve_union.py; do
   out=$("$here/$s" --help) || fail "$s --help exited $?"
   case "$out" in *usage:*) ;; *) fail "$s --help has no usage line" ;; esac
 done
@@ -18,6 +18,23 @@ trap 'rm -rf "$tmp"' EXIT
 python3 "$here/stacks.py" "$here/fixtures/prs.tsv" > "$tmp/out" 2> "$tmp/err"
 diff -u "$here/fixtures/stacks.expected" "$tmp/out" || fail "stacks.py output"
 diff -u "$here/fixtures/stacks.stderr" "$tmp/err" || fail "stacks.py warnings"
+
+# train.py (T1289): the train for tops 12,20 lists 10,11,12,20 in order;
+# an unknown top and a top on an unlisted base each exit 2 with the reason.
+python3 "$here/train.py" "$here/fixtures/prs.tsv" 12,20 > "$tmp/train" || fail "train.py exited $?"
+printf '10\tmain\ta1\n11\ta1\ta2\n12\ta2\ta3\n20\tmain\tb1\n' | diff -u - "$tmp/train" || fail "train.py output"
+expect2() {
+  set +e
+  python3 "$here/train.py" "$1" "$2" > "$tmp/out2" 2> "$tmp/err2"
+  code=$?
+  set -e
+  [ "$code" = 2 ] || fail "train.py $2: exit $code, not 2"
+  [ "$(cat "$tmp/err2")" = "$3" ] || fail "train.py $2: $(cat "$tmp/err2")"
+  [ ! -s "$tmp/out2" ] || fail "train.py $2 wrote a train"
+}
+expect2 "$here/fixtures/prs.tsv" 12,99 "train.py: 99 is not the top of a stack"
+{ cat "$here/fixtures/prs.tsv"; printf '50\tfeature\td1\n'; } > "$tmp/prs2.tsv"
+expect2 "$tmp/prs2.tsv" 12,50 "train.py: top 50: its stack is based on feature, not main or an earlier top"
 
 # Scratch repository: main has T1, T2 todo; x1 marks T1 done and adds
 # T3; y1 marks T2 done and adds T4 at the same place (a conflict).

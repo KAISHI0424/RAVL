@@ -64,6 +64,9 @@
 //!   sessions recorded with other files (no `plane.run`, a bad one, the
 //!   `.run` and `.eig` files `F` and `D` read, trimsing's own `.avl`) are
 //!   set up as their READMEs say, and match.
+//! - T1540: the top-level `MSET i` stores the mass file's values in run
+//!   case i (all for 0) as AVL's MASPUT does; out of range it does nothing;
+//!   without a number it stops the replay (AVL asks).
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -1272,7 +1275,7 @@ fn help_names_the_default_case_and_dir_files() {
 /// T1538: the recorded sessions that `--check` can't match, with the
 /// reason and the log's line (`None`: the replay stops before `quit`, so
 /// there is no verdict).
-const KNOWN_MISMATCHES: [(&str, Option<usize>, &str); 8] = [
+const KNOWN_MISMATCHES: [(&str, Option<usize>, &str); 7] = [
     (
         "conset/plane-shared",
         None,
@@ -1288,7 +1291,6 @@ const KNOWN_MISMATCHES: [(&str, Option<usize>, &str); 8] = [
         Some(363),
         "two real modes listed in the other order (T1018, T1531)",
     ),
-    ("norunparams/plane-mset", None, "MSET is not replayed"),
     (
         "operspan/supra-s",
         Some(521),
@@ -1330,9 +1332,10 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
         cwd.join("plane.avl")
     };
     match name {
-        "modenorun/plane-norun-n" | "norunparams/plane-norun" | "opernorun/plane-norun-x" => {
-            own_plane(None)
-        }
+        "modenorun/plane-norun-n"
+        | "norunparams/plane-norun"
+        | "norunparams/plane-mset"
+        | "opernorun/plane-norun-x" => own_plane(None),
         "norunparams/plane-badrun" => own_plane(Some(data.join("norunparams/plane-bad.run"))),
         "trimsing/plane-g0" => data.join("trimsing/plane-g0.avl"),
         "operfile/supra-file" => {
@@ -1441,4 +1444,45 @@ fn every_recorded_session_matches_or_is_known() {
             assert!(f.contains(&n), "{n} matches off glibc");
         }
     }
+}
+
+/// T1540: `MSET i` at the top level.
+#[test]
+fn mset_stores_the_mass_file() {
+    let dir = scratch("mset");
+    let text_of = |first: &str| -> Output {
+        let keys = format!("{first}oper\nm\n\n\nquit\n");
+        std::fs::write(dir.join("k.keys"), keys).unwrap();
+        replay(&dir, &runs_dir().join("plane.avl"), Path::new("k.keys"))
+    };
+    let plain = text_of("");
+    let all = text_of("mset 0\n");
+    let one = text_of("mset 1\n");
+    let past = text_of("mset 2\n");
+    for out in [&plain, &all, &one, &past] {
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    // plane.run's density against plane.mass's.
+    let (p, a) = (
+        String::from_utf8_lossy(&plain.stdout),
+        String::from_utf8_lossy(&all.stdout),
+    );
+    assert!(p.contains("      D  air dens. = 0.5846E-03  slug/ft^3"));
+    assert!(a.contains("      D  air dens. = 0.2378E-02  slug/ft^3"));
+    // MASPUT stores RINER0's off-diagonals, negated products of zero.
+    assert!(a.contains("      IXY Ixy      = -0.000      slug-ft^2"));
+    assert_eq!(all.stdout, one.stdout, "one case: 0 and 1 are the same");
+    assert_eq!(past.stdout, plain.stdout, "out of range: nothing");
+    // Without a number AVL asks; the replay stops.
+    let ask = text_of("mset\n");
+    assert_eq!(ask.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&ask.stderr)
+            .contains("the top-level command \"MSET\" is not replayed")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

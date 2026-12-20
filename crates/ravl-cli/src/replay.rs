@@ -37,6 +37,20 @@ fn default_tables(case: &ravl_io::case::Case, n_controls: usize) -> RunTables {
     ravl_aero::startup_tables(&missing, n_controls)
 }
 
+/// `MSET`'s index from its argument (`GETINT`'s first number, when
+/// `GETFLT` reads at least one), or `None` when AVL would ask for it or
+/// the argument is not a whole number.
+fn mset_index(arg: &str) -> Option<i64> {
+    let mut f = [0.0; 20];
+    let nf = ravl_io::userio::getflt(arg, &mut f, 20).ok()?;
+    if nf == 0 {
+        return None;
+    }
+    let mut a = [0; 20];
+    let ni = ravl_io::userio::getint(arg, &mut a, 20).ok()?;
+    (ni >= 1).then_some(i64::from(a[0]))
+}
+
 /// The message when the keystrokes end inside a menu.
 const ENDED: &str = "the keystrokes end inside the menu (a blank line leaves it)";
 
@@ -159,9 +173,22 @@ pub fn run(
     // line), for `--check`.
     let mut segments: Vec<Vec<u8>> = Vec::new();
     while let Some(line) = lines.next() {
-        let (com, _) = askc_split(line);
+        let (com, arg) = askc_split(line);
         match com.as_str() {
             "    " => segments.push(Vec::new()),
+            // T1540: `MSET i` (avl.f): MASPUT on run case i, or on all of
+            // them for 0; an index out of range does nothing. Prints
+            // nothing. Without a whole-number argument AVL asks (READI),
+            // which the replay does not do.
+            "MSET" if mset_index(&arg).is_some() => {
+                let i = mset_index(&arg).expect("checked");
+                if let Some(cases) = ravl_io::run::mass::mset_cases(i, tables.nrun) {
+                    ravl_io::run::mass::put_mass(&mut tables, cases, &mass);
+                    // LSOL and LSEN false.
+                    solver.last = None;
+                }
+                segments.push(Vec::new());
+            }
             "QUIT" | "Q   " => break,
             "OPER" => {
                 let (text, end) = {

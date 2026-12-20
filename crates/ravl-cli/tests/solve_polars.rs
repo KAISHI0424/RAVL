@@ -281,7 +281,18 @@ fn lookups_past_the_tables_are_named_on_stderr() {
         &["solve", "hb.avl", "--polars", "hb.polars", "--strips"],
     );
     assert_eq!(out.status.code(), Some(0));
-    assert_eq!(text(&out.stderr), note("Reynolds number on strips 1-10"));
+    // T1480: then the strips' Reynolds number range (every strip has a
+    // polar; equal chords give one number, to its last bits).
+    assert_eq!(
+        text(&out.stderr),
+        note("Reynolds number on strips 1-10")
+            + "ravl solve: note: run case 1 of hb.avl: re_range: Re 242346.47407496424 to \
+               Re 242346.47407496427 over the strips with a polar\n"
+    );
+    // --json: the clamp warning alone.
+    let json = ravl(&d, &["solve", "hb.avl", "--polars", "hb.polars", "--json"]);
+    assert_eq!(json.status.code(), Some(0));
+    assert_eq!(text(&json.stderr), note("Reynolds number on strips 1-10"));
     // The note leaves stdout as the library's listing.
     assert_eq!(text(&out.stdout), want);
     // 30 m/s at alpha 11 and 13: lift coefficients past the tables' 0.9

@@ -61,12 +61,21 @@ const CLAMPS: &str = "warning: run case 1 of test.avl: section polars read past 
 tables' edges (lift coefficient on strips 1-10, 13-22, 25, 31; Reynolds number on strips 1-2, \
 13-14)\n";
 
+/// T1480: the note after the Reynolds number clamps (strips 1-2, 13-14):
+/// the range of the strips with a polar, as `ravl polars` notes it.
+const RE_RANGE: &str = "note: run case 1 of test.avl: re_range: Re 872386.4824748174 to \
+Re 2050269.5977858643 over the strips with a polar\n";
+
 #[test]
 fn listings_equal_the_polar_solve() {
     let d = scratch("text");
     for (cmd, listing) in [("derivs", "st"), ("hinge", "hm"), ("shear", "vm")] {
         let (with, err) = ok(&d, &[cmd, "test.avl", "--polars", "test.polars"]);
-        assert_eq!(err, format!("ravl {cmd}: {CLAMPS}"), "{cmd}");
+        assert_eq!(
+            err,
+            format!("ravl {cmd}: {CLAMPS}ravl {cmd}: {RE_RANGE}"),
+            "{cmd}"
+        );
         let (want, solve_err) = ok(
             &d,
             &[
@@ -78,7 +87,10 @@ fn listings_equal_the_polar_solve() {
                 listing,
             ],
         );
-        assert_eq!(solve_err, format!("ravl solve: {CLAMPS}"));
+        assert_eq!(
+            solve_err,
+            format!("ravl solve: {CLAMPS}ravl solve: {RE_RANGE}")
+        );
         assert_eq!(with, want, "{cmd}");
         let (plain, plain_err) = ok(&d, &[cmd, "test.avl"]);
         assert_eq!(plain_err, "", "{cmd}");

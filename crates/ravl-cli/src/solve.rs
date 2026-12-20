@@ -1371,6 +1371,42 @@ impl Model<'_> {
         }
     }
 
+    /// `--polars` (T1480): after a Reynolds number clamp, the smallest and
+    /// largest Reynolds number of the strips with a polar (`reynolds`,
+    /// each strip's), to choose the tables' runs by; text output only,
+    /// as `ravl polars` notes it (T1454).
+    fn note_re_range(&self, case: usize, clamps: &ravl_aero::polar::StripClamps, reynolds: &[f64]) {
+        let l = &self.listings;
+        if l.check_solve
+            || l.json
+            || l.loads_json
+            || l.grid.is_some()
+            || !clamps.iter().any(|(_, k)| k.reynolds)
+        {
+            return;
+        }
+        let Some(polars) = &self.polars else {
+            return;
+        };
+        let uncovered = crate::check::uncovered_strips(&polars.span, self.file);
+        let covered = reynolds
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| !uncovered.contains(&(j + 1)))
+            .map(|(_, &re)| re);
+        let Some((lo, hi)) = covered.fold(None, |r: Option<(f64, f64)>, x| {
+            Some(r.map_or((x, x), |(lo, hi)| (lo.min(x), hi.max(x))))
+        }) else {
+            return;
+        };
+        eprintln!(
+            "{}: note: run case {case} of {}: re_range: Re {lo} to Re {hi} over the strips \
+             with a polar",
+            self.command(),
+            self.name
+        );
+    }
+
     /// `--karman-tsien` (T1339): the polar tables are read with the
     /// Karman-Tsien rule.
     fn karman_tsien(&self) -> bool {
@@ -1501,6 +1537,7 @@ impl Model<'_> {
         )
         .map_err(|e| fail(e.to_string()))?;
         self.warn_clamps(case, &clamps);
+        self.note_re_range(case, &clamps, &reynolds);
         self.warn_critical_mach(case, point, &solution)?;
         Ok(clamps)
     }
@@ -2293,6 +2330,7 @@ impl Model<'_> {
                             })?;
                         // T1100: which strips read past a table's edge.
                         self.warn_clamps(case, &clamps);
+                        self.note_re_range(case, &clamps, &reynolds);
                         self.warn_critical_mach(case, &p, &solution)?;
                         clamped = clamps;
                         solution

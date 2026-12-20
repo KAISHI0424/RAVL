@@ -29,6 +29,10 @@ insta = { workspace = true }
 predicates = { workspace = true }
 proptest = { workspace = true }
 ravl-testdata = { path = "../ravl-testdata" }
+# T118: tests/lsp_run.rs drives the language server with this crate's `ravl`.
+ravl-lsp = { path = "../ravl-lsp" }
+lsp-server = "0.10"
+lsp-types = "0.97"
 
 [lints]
 workspace = true

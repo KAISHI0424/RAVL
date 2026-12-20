@@ -7,7 +7,8 @@
 //! T505), the 3D geometry (`ravl/geometry`, T512), hover help on keywords and numbers (T507), column hints before
 //! each number (T508), links to airfoil and body files and folding of
 //! SURFACE, BODY and SECTION blocks (T509), keyword completion (T516), go to definition and references for
-//! CONTROL and DESIGN names (T517); for `.mass` files, hover help
+//! CONTROL and DESIGN names (T517), and runs a case with the `ravl` program
+//! (`ravl/run`, T118); for `.mass` files, hover help
 //! and column hints (T515); for sweep files (`ravl-sweep`), the parser's
 //! error, the parsed form (`ravl/sweep`, T1614) and form changes as text
 //! edits (`ravl/sweepEdit`, T1615).
@@ -23,11 +24,13 @@ pub mod links;
 pub mod mass;
 pub mod model;
 pub mod outline;
+pub mod run;
 pub mod sweep;
 pub mod sweep_edit;
 pub mod variables;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
 use lsp_types::notification::{
@@ -94,6 +97,9 @@ pub struct Server {
     /// Notifications for the client (diagnostics, log messages); drained by
     /// the main loop.
     outbox: Vec<Notification>,
+    /// The `ravl` program for `ravl/run`, when set by [`Server::set_cli`]
+    /// (otherwise [`run::cli_path`] finds it).
+    cli: Option<Option<PathBuf>>,
 }
 
 impl Server {
@@ -105,6 +111,12 @@ impl Server {
     /// An open document.
     pub fn document(&self, uri: &Uri) -> Option<&Document> {
         self.documents.get(uri).map(|(d, _)| d)
+    }
+
+    /// Use `cli` as the `ravl` program for `ravl/run` (`None`: no program,
+    /// as when none is found), instead of looking it up.
+    pub fn set_cli(&mut self, cli: Option<PathBuf>) {
+        self.cli = Some(cli);
     }
 
     /// How many documents are open.
@@ -208,7 +220,7 @@ impl Server {
     }
 
     /// Answer one request from the client (other than `initialize` and
-    /// `shutdown`, which [`run`] handles).
+    /// `shutdown`, which [`run()`] handles).
     pub fn handle_request(&mut self, r: Request) -> Response {
         use lsp_types::request::{DocumentSymbolRequest, Request as _};
         if r.method == DocumentSymbolRequest::METHOD {
@@ -384,6 +396,29 @@ impl Server {
                 Some((doc, language)) if language == AVL_LANGUAGE => {
                     let path = diagnostics::uri_to_path(&p.uri);
                     Response::new_ok(r.id, geometry::avl_geometry(doc.text(), path.as_deref()))
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
+        if r.method == run::METHOD {
+            let doc_id = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            );
+            let case = r.params.get("case").and_then(serde_json::Value::as_u64);
+            let (Ok(p), Some(case @ 1..)) = (doc_id, case) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad ravl/run parameters (case is a number from 1)".to_string(),
+                );
+            };
+            return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
+                    let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    Response::new_ok(
+                        r.id,
+                        run::run_case(cli.as_deref(), &path, case as usize, doc.text()),
+                    )
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };

@@ -1,4 +1,4 @@
-//! T1033 (plan P8): tools/polars/xfoil_to_csv.py's sample output
+//! T1033 (plan P8), T1442: tools/polars/xfoil_to_csv.py's sample output
 //! (tests/data/polars-xfoil/naca2412.csv, written from the two XFOIL-format
 //! files beside it) reads with `read_polar_csv` into the same sets, bit for
 //! bit, as reading each XFOIL file; the tool's README names both licences.
@@ -44,4 +44,19 @@ fn readme_names_the_licences() {
         assert!(readme.contains(name), "README lacks {name:?}");
     }
     assert!(repo("tools/polars/xfoil_to_csv.py").is_file());
+}
+
+/// T1442: docs/polars.md names the script and its sample output, and both
+/// paths exist.
+#[test]
+fn polars_doc_names_the_script() {
+    let doc = read("docs/polars.md");
+    for path in [
+        "tools/polars/xfoil_to_csv.py",
+        "tests/data/polars-xfoil/naca2412.csv",
+    ] {
+        assert!(doc.contains(&format!("`{path}`")), "polars.md lacks {path}");
+        assert!(repo(path).is_file(), "{path} is missing");
+    }
+    assert!(doc.contains("`polar_xfoil_csv.rs`"));
 }

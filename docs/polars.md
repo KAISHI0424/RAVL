@@ -40,6 +40,11 @@ re,mach,alpha,cl,cd,cm
 
 `read_polar_csv` reads it (errors: `PolarCsvError`, with the line) and
 `write_polar_csv` writes sets back so that they read back exactly.
+To make such a CSV from XFOIL or NeuralFoil runs, use
+`tools/polars/xfoil_to_csv.py` (outside the solver; its README gives the
+commands and the tools' licences). Its sample output,
+`tests/data/polars-xfoil/naca2412.csv`, reads into the same sets as the two
+XFOIL files it came from.
 `PolarSet::at_alpha` looks a set up in alpha, and `lookup` looks a list of
 sets up at a Reynolds number and alpha (linear in log Re between the two
 sets around it), with `LookupError` when it has no answer. `lookup_mach`
@@ -454,7 +459,7 @@ Every command that names strips near or past their Korn critical Mach number tak
 ## Tests
 
 The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
-`polar_lookup.rs`, `polar_reynolds.rs`, `polar_mach.rs` (ravl-io). The lookups and the
+`polar_lookup.rs`, `polar_reynolds.rs`, `polar_mach.rs`, `polar_xfoil_csv.rs` (ravl-io). The lookups and the
 side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side_file.rs`, `polar_side_file_props.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,

@@ -667,3 +667,121 @@ pub fn stall_sweep(
         onset,
     }
 }
+
+/// The decambered lift's derivatives with respect to the angle of attack
+/// at a solved state (T1038).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AlphaDerivative {
+    /// `d delta_i / d alpha`, per strip (zero for strips without a
+    /// section).
+    pub delta: Vec<f64>,
+    /// `d cl_i / d alpha`, per strip (per radian).
+    pub cl: Vec<f64>,
+    /// The wing's `d CL / d alpha` (area-weighted as in [`stall_sweep`]).
+    pub wing: f64,
+}
+
+/// Each strip's lift coefficient from unit circulations `units` (`[u][i]`)
+/// combined with the velocity components `w` (freestream x, y, z, rotation
+/// x, y, z), as GAMSUM sums them.
+fn strip_cl_units(mesh: &Mesh, units: &[Vec<f64>; UNITS], w: [f64; UNITS]) -> Vec<f64> {
+    let gam: Vec<f64> = (0..units[0].len())
+        .map(|i| {
+            let mut s = units[0][i] * w[0];
+            for u in 1..UNITS {
+                s += units[u][i] * w[u];
+            }
+            s
+        })
+        .collect();
+    strip_cl_gamma(mesh, &gam)
+}
+
+/// The derivatives with respect to alpha at a decambered state (T1038,
+/// plan D5), by the chain rule through the converged system: with
+/// `R(delta, alpha) = 0`, `d delta / d alpha = -J^-1 dR/d alpha` (`J` the
+/// Newton Jacobian at the solution, `dR/d alpha` at fixed decambering:
+/// the lattice lift's change `dcl0/d alpha + dS/d alpha delta` times
+/// `1 - cl_p' / slope`), then
+/// `d cl / d alpha = dcl0/d alpha + dS/d alpha delta + S d delta / d alpha`.
+/// The freestream's derivative is
+/// `(-sin alpha cos beta, 0, cos alpha cos beta)`; the rotation (geometry
+/// axes) is held.
+///
+/// # Errors
+/// [`DecamberError::SingularJacobian`] (step 0) when `J` is singular, and
+/// [`residuals`]' error.
+#[allow(clippy::too_many_arguments)]
+pub fn alpha_derivative(
+    prepared: &crate::exec::Prepared,
+    mesh: &Mesh,
+    camber: &StripCamber,
+    point: &crate::exec::OperatingPoint,
+    sections: &[Option<StripSection>],
+    solution: &Decambered,
+) -> Result<AlphaDerivative, DecamberError> {
+    let n = mesh.strips.len();
+    let vinf = crate::vinfab(point.alpha, point.beta).v;
+    let s = camber.matrix(mesh, vinf, point.wrot);
+    let dv = Vec3::new(
+        -point.alpha.sin() * point.beta.cos(),
+        0.0,
+        point.alpha.cos() * point.beta.cos(),
+    );
+    let ds = camber.matrix(mesh, dv, Vec3::ZERO);
+    let units = prepared.unit_gammas_at(point, &vec![0.0; mesh.n_designs]);
+    let dcl0 = strip_cl_units(mesh, &units, [dv.x, dv.y, dv.z, 0.0, 0.0, 0.0]);
+    let active: Vec<usize> = (0..n).filter(|&i| sections[i].is_some()).collect();
+    let delta = &solution.delta;
+    // The lattice lift's change at fixed decambering.
+    let dcl_fixed: Vec<f64> = (0..n)
+        .map(|i| {
+            let mut c = dcl0[i];
+            for &j in &active {
+                c += ds[i][j] * delta[j];
+            }
+            c
+        })
+        .collect();
+    let m = active.len();
+    let mut jac = vec![0.0; m * m];
+    let mut rhs = vec![0.0; m];
+    for (a, &i) in active.iter().enumerate() {
+        let sec = sections[i].as_ref().expect("active strips have a section");
+        let alpha = sec
+            .curve
+            .effective_alpha(solution.cl[i], delta[i])
+            .to_degrees();
+        let dp = polar_slope(&sec.polar, alpha);
+        for (b, &j) in active.iter().enumerate() {
+            let eye = if i == j { 1.0 } else { 0.0 };
+            jac[a * m + b] = s[i][j] - dp * (s[i][j] / sec.curve.slope - eye);
+        }
+        rhs[a] = -dcl_fixed[i] * (1.0 - dp / sec.curve.slope);
+    }
+    let dd = Lu::from_rows(m, &jac)
+        .ok()
+        .and_then(|lu| lu.solve(&rhs).ok())
+        .ok_or(DecamberError::SingularJacobian { iteration: 0 })?;
+    let mut ddelta = vec![0.0; n];
+    for (a, &j) in active.iter().enumerate() {
+        ddelta[j] = dd[a];
+    }
+    let cl: Vec<f64> = (0..n)
+        .map(|i| {
+            let mut c = dcl_fixed[i];
+            for &j in &active {
+                c += s[i][j] * ddelta[j];
+            }
+            c
+        })
+        .collect();
+    let area: Vec<f64> = mesh.strips.iter().map(|s| s.chord * s.width).collect();
+    let total: f64 = area.iter().sum();
+    let wing = cl.iter().zip(&area).map(|(c, a)| c * a).sum::<f64>() / total;
+    Ok(AlphaDerivative {
+        delta: ddelta,
+        cl,
+        wing,
+    })
+}

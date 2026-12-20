@@ -106,10 +106,15 @@ def neuralfoil_rows(dat, res, alphas):
     return rows
 
 
-def ranged(text):
+RANGE_ERROR = "xfoil_to_csv.py: {option} {text}: the step must not be 0 and must go from the first value towards the second"
+
+
+def ranged(text, option):
     """`-4:8:2` (from, to, step) or a comma list."""
     if ":" in text:
         lo, hi, step = (float(v) for v in text.split(":"))
+        if step == 0 or (hi - lo) / step < 0:
+            raise SystemExit(RANGE_ERROR.format(option=option, text=text))
         n = int(round((hi - lo) / step)) + 1
         return [lo + k * step for k in range(n)]
     return [float(v) for v in text.split(",")]
@@ -122,10 +127,12 @@ def main(argv):
         return 0 if args else 2
     if args[0] == "--neuralfoil":
         opts = dict(zip(args[2::2], args[3::2]))
-        rows = neuralfoil_rows(args[1], ranged(opts["--re"]), ranged(opts["--alpha"]))
+        rows = neuralfoil_rows(
+            args[1], ranged(opts["--re"], "--re"), ranged(opts["--alpha"], "--alpha")
+        )
     else:
         rows = [r for path in args for r in xfoil_rows(path)]
-    error = refusal(rows)
+    error = refusal(rows)  # also a NeuralFoil --alpha range that goes down
     if error is not None:
         print(f"xfoil_to_csv.py: {error}; RAVL would refuse the CSV", file=sys.stderr)
         return 1

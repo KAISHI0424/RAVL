@@ -42,6 +42,18 @@ message:
 xfoil_to_csv.py: line 4: alpha 1 does not increase from 2 (Re 500000, Mach 0); RAVL would refuse the CSV
 ```
 
+## NeuralFoil ranges
+
+A `--re` or `--alpha` range is `from:to:step`. A step of 0, or one that goes
+away from `to`, is refused before NeuralFoil runs, with exit status 1:
+
+```text
+xfoil_to_csv.py: --alpha 8:-4:2: the step must not be 0 and must go from the first value towards the second
+```
+
+A range that goes down (`8:-4:-2`) is allowed but gives decreasing alphas,
+which the check above refuses; give alphas from low to high.
+
 ## Licences
 
 The script only reads the tools' output; neither tool is copied into RAVL.

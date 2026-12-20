@@ -85,3 +85,19 @@ fn readme_refusal_is_read_polar_csvs_message() {
     let script = read("tools/polars/xfoil_to_csv.py");
     assert!(script.contains("RAVL would refuse the CSV"));
 }
+
+/// T1444: the README's range message is the script's `RANGE_ERROR`
+/// template filled in with the README's option and range.
+#[test]
+fn readme_range_message_is_the_scripts() {
+    let readme = read("tools/polars/README.md").replace("\r\n", "\n");
+    let printed = block(&readme, "## NeuralFoil ranges", "text").trim_end();
+    let script = read("tools/polars/xfoil_to_csv.py").replace("\r\n", "\n");
+    let start = script.find("RANGE_ERROR = \"").expect("RANGE_ERROR") + 15;
+    let template = &script[start..start + script[start..].find('"').unwrap()];
+    let filled = template
+        .replace("{option}", "--alpha")
+        .replace("{text}", "8:-4:2");
+    assert_eq!(printed, filled);
+    assert!(script.contains("RANGE_ERROR.format(option=option, text=text)"));
+}

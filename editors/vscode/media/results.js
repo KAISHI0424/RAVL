@@ -47,6 +47,11 @@ function draw(r) {
 window.addEventListener("message", (e) => {
   if (e.data?.type === "results") {
     draw(e.data.results);
+  } else if (e.data?.type === "scroll") {
+    // T136: a results node of the tree shows its table.
+    const h = [...document.querySelectorAll("h2")].find((x) => x.textContent === e.data.title);
+    h?.scrollIntoView({ block: "start" });
+    vscode.postMessage({ type: "scrolled", title: e.data.title, found: h !== undefined });
   }
 });
 // T131: after a reload, draw the tables this panel last showed.

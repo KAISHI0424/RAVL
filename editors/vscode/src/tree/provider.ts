@@ -5,9 +5,13 @@
 
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
+import type { RunEvent } from "../commands/report";
 import { RUN_CASE_COMMAND } from "../commands/run";
 import { SCHEMA, type Model, type RunCases } from "./model";
-import { badgeCount, buildNodes, type Node } from "./nodes";
+import { badgeCount, buildNodes, runSummary, type Node, type RunSummary } from "./nodes";
+
+/** T136: the command that shows a results panel table. */
+export const SHOW_RESULTS_COMMAND = "ravl.showResults";
 
 /** Delay after the last edit before the tree is rebuilt. */
 export const REFRESH_DELAY_MS = 300;
@@ -25,6 +29,8 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   readonly onDidRefresh = this.refreshed.event;
   private model: Model | undefined;
   private runCases: RunCases | undefined;
+  /** T136: the runs of the shown document's cases, by case number. */
+  private runs = new Map<number, RunSummary>();
   view: vscode.TreeView<Node> | undefined;
 
   constructor(private readonly client: LanguageClient) {}
@@ -37,6 +43,22 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   /** The run cases now shown (T119), if any. */
   get currentRunCases(): RunCases | undefined {
     return this.runCases;
+  }
+
+  /**
+   * T136: record a run of the shown document (a successful one) so its case
+   * shows its results nodes.
+   */
+  addRun(e: RunEvent): void {
+    const run = e.answer?.ok === true ? runSummary(e.answer.result) : undefined;
+    if (run === undefined || e.uri !== this.uri?.toString()) {
+      return;
+    }
+    this.runs.set(e.case, run);
+    if (this.model !== undefined) {
+      this.nodes = buildNodes(this.model, this.runCases, this.runs);
+      this.changed.fire(undefined);
+    }
   }
 
   /** The document the tree shows. */
@@ -62,7 +84,11 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
       n.icon,
       n.error === true ? new vscode.ThemeColor("errorForeground") : undefined,
     );
-    if (n.runCase !== undefined && this.uri !== undefined) {
+    if (n.results !== undefined) {
+      item.command = { command: SHOW_RESULTS_COMMAND, title: "Show results", arguments: [n.results] };
+    } else if (n.command !== undefined) {
+      item.command = { command: n.command, title: n.label };
+    } else if (n.runCase !== undefined && this.uri !== undefined) {
       item.command = {
         command: RUN_CASE_COMMAND,
         title: "Run case",
@@ -97,6 +123,9 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   async refresh(): Promise<void> {
     const editor = vscode.window.activeTextEditor;
     if (editor !== undefined && editor.document.languageId === "avl") {
+      if (editor.document.uri.toString() !== this.uri?.toString()) {
+        this.runs = new Map();
+      }
       this.uri = editor.document.uri;
     }
     let model: Model | undefined;
@@ -115,7 +144,7 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     }
     this.model = model;
     this.runCases = runCases;
-    this.nodes = model === undefined ? [] : buildNodes(model, runCases);
+    this.nodes = model === undefined ? [] : buildNodes(model, runCases, this.runs);
     if (this.view !== undefined) {
       const count = model === undefined ? 0 : badgeCount(model);
       this.view.badge =

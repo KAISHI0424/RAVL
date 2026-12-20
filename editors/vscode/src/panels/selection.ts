@@ -2,15 +2,24 @@
 // vscode module so the unit tests can load it; media/geometry-scene.js has
 // the same rule for the webview.
 
-/** What the panel selects: a surface or body by its 0-based file index. */
-export interface Selection {
-  readonly kind: "surface" | "body";
-  readonly index: number;
-}
+/**
+ * What the panel selects: a surface or body by its 0-based file index, or
+ * (T136) one strip of a drawn surface (`index`: the surface's place in the
+ * geometry, images included; `strip`: from 0).
+ */
+export type Selection =
+  | { readonly kind: "surface" | "body"; readonly index: number }
+  | { readonly kind: "strip"; readonly index: number; readonly strip: number };
 
 /** The selection for a model-tree item id (same rule as the webview's). */
 export function selectionOf(nodeId: string | undefined): Selection | null {
-  const m = nodeId === undefined ? null : /^(surface|body)\/(\d+)(\/|$)/.exec(nodeId);
-  return m === null ? null : { kind: m[1] as Selection["kind"], index: Number(m[2]) };
+  if (nodeId === undefined) {
+    return null;
+  }
+  const strip = /^runcase\/\d+\/strips\/(\d+)\/(\d+)$/.exec(nodeId);
+  if (strip !== null) {
+    return { kind: "strip", index: Number(strip[1]), strip: Number(strip[2]) };
+  }
+  const m = /^(surface|body)\/(\d+)(\/|$)/.exec(nodeId);
+  return m === null ? null : { kind: m[1] as "surface" | "body", index: Number(m[2]) };
 }
-

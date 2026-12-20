@@ -28,10 +28,12 @@ suite("results panel", () => {
     const a = await ext.activate();
     assert.ok(a.results && a.runner, "the server is running");
     const results = a.results;
-    const drawn = new Promise<ResultsReport>((resolve) => {
+    const drawn = new Promise<Extract<ResultsReport, { type: "drawn" }>>((resolve) => {
       const d = results.onDidReport((r) => {
-        d.dispose();
-        resolve(r);
+        if (r.type === "drawn") {
+          d.dispose();
+          resolve(r);
+        }
       });
     });
     await vscode.commands.executeCommand("ravl.runCase", uri, 1);

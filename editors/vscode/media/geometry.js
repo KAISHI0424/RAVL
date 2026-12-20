@@ -25,6 +25,7 @@ import {
   panelValues,
   QUANTITIES,
   restoredView,
+  stripOutline,
   summary,
   triadAxes,
   VIEWS,
@@ -179,6 +180,7 @@ function draw(geometry, keepView) {
   }
   current = { scene, objects };
   colourSurfaces(false);
+  outlineStrip();
   paint();
   const s = summary(scene);
   status.textContent =
@@ -269,8 +271,32 @@ for (const b of document.querySelectorAll("#toolbar button")) {
   });
 }
 
+let stripLines = null;
+
+/** T136: outline the selected strip. */
+function outlineStrip() {
+  if (stripLines !== null) {
+    scene3.remove(stripLines);
+    stripLines.geometry.dispose();
+    stripLines.material.dispose();
+    stripLines = null;
+  }
+  if (selection?.kind === "strip") {
+    const flat = stripOutline(geometryAnswer, selection.index, selection.strip);
+    if (flat.length > 0) {
+      stripLines = new THREE.LineSegments(
+        geometryOf(flat),
+        new THREE.LineBasicMaterial({ color: COLORS.selected, depthTest: false }),
+      );
+      stripLines.renderOrder = 1;
+      scene3.add(stripLines);
+    }
+  }
+}
+
 function select(sel) {
   selection = sel ?? null;
+  outlineStrip();
   paint();
   render();
   vscode.postMessage({

@@ -2,6 +2,7 @@
 // (built by `cargo build -p ravl-lsp` before the tests run).
 
 import * as assert from "assert";
+import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
@@ -151,5 +152,59 @@ suite("model tree", () => {
       assert.strictEqual(e.answer.stale, false);
       await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     }
+  });
+  test("T136: after a run of vanilla, its case shows Forces, Derivatives, Strips and Modes; a strip shows in 3D", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const a = await api();
+    assert.ok(a.tree && a.geometry);
+    const tree = a.tree;
+    const geometry = a.geometry;
+    await tree.refresh();
+    const runcases = await until("the run cases", () =>
+      tree.document?.toString() === uri.toString() ? tree.getChildren().find((n) => n.id === "runcases") : undefined,
+    );
+    // The run's answer (CI has no ravl program): vanilla case 1's strips,
+    // checked against `ravl solve --json` in crates/ravl-cli/tests/lsp_run.rs.
+    const fixture = path.resolve(
+      __dirname,
+      "..",
+      "..",
+      "..",
+      "..",
+      "crates",
+      "ravl-lsp",
+      "tests",
+      "run",
+      "vanilla-strips.json",
+    );
+    const result = JSON.parse(fs.readFileSync(fixture, "utf8"));
+    tree.addRun({ uri: uri.toString(), case: 1, answer: { schema: 1, ok: true, result, error: null, stale: false } });
+    const case1 = tree.getChildren(tree.getChildren().find((n) => n.id === "runcases") ?? runcases)[0];
+    assert.deepStrictEqual(
+      tree.getChildren(case1).map((n) => n.label),
+      ["Forces", "Derivatives", "Strips", "Modes"],
+    );
+    const forces = tree.getTreeItem(tree.getChildren(case1)[0]);
+    assert.deepStrictEqual(forces.command?.command, "ravl.showResults");
+    assert.deepStrictEqual(forces.command?.arguments, ["Forces and moments (FT)"]);
+    // Selecting a strip outlines it in the 3D panel.
+    const drawn = new Promise<void>((resolve) => {
+      const d = geometry.onDidDraw(() => {
+        d.dispose();
+        resolve();
+      });
+    });
+    await vscode.commands.executeCommand("ravl.showGeometry");
+    await drawn;
+    const selected = new Promise<number>((resolve) => {
+      const d = geometry.onDidSelect((r) => {
+        d.dispose();
+        resolve(r.highlighted);
+      });
+    });
+    geometry.select("runcase/1/strips/0/3");
+    assert.strictEqual(await selected, 1);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 });

@@ -15,7 +15,7 @@ import { registerCommands } from "./commands/palette";
 import { readSettings } from "./settings";
 import { CaseRunner } from "./commands/run";
 import { ModelStatusBar } from "./status/bar";
-import { ModelTreeProvider, REVEAL_COMMAND, revealLine } from "./tree/provider";
+import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine } from "./tree/provider";
 
 /** Language ids contributed in `package.json`, one per AVL file kind. */
 export const LANGUAGE_IDS = {
@@ -112,6 +112,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       }),
     );
     context.subscriptions.push(...registerCommands(client, r, tree, () => settings().defaultRunCase));
+    // T136: runs add their results nodes to the tree; those nodes show their table.
+    const t2 = tree;
+    context.subscriptions.push(
+      r.onDidRun((e) => t2.addRun(e)),
+      vscode.commands.registerCommand(SHOW_RESULTS_COMMAND, (title: string) => rp.reveal(title)),
+    );
     status = new ModelStatusBar(tree);
     context.subscriptions.push(status);
     const panel = new GeometryPanel(context.extensionUri, client, tree, () => settings().colourMap);

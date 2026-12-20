@@ -31,6 +31,10 @@ and the stability and control derivatives as its ST listing does. Saving the
 `.avl`, `.run` or `.mass` file, or an airfoil or body file it reads, re-runs
 the case shown (setting `ravl.autoRun`, on by default).
 
+**Results in the tree:** a case that has run shows Forces, Derivatives,
+Strips and Modes under it. Forces and Derivatives show their table in the
+results panel; selecting a strip outlines it in the 3D view.
+
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
 panel by its strip's lift coefficient, with a colour scale; the triad in
 the lower-left corner shows the axes, and Front, Top, Side and Iso set the

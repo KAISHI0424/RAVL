@@ -11,11 +11,9 @@ import { resultTables, type Results } from "./results-tables";
 export const RESULTS_VIEW_TYPE = "ravl.results";
 
 /** What the webview reports back (tests wait on it). */
-export interface ResultsReport {
-  readonly type: "drawn";
-  readonly heading: string;
-  readonly tables: number;
-}
+export type ResultsReport =
+  | { readonly type: "drawn"; readonly heading: string; readonly tables: number }
+  | { readonly type: "scrolled"; readonly title: string; readonly found: boolean };
 
 export class ResultsPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
@@ -83,18 +81,35 @@ export class ResultsPanel implements vscode.Disposable {
     this.panel = panel;
     this.ready = false;
     panel.webview.html = this.html(panel.webview, media);
-    panel.webview.onDidReceiveMessage((m: { type?: string; heading?: string; tables?: number }) => {
-      if (m.type === "ready") {
-        this.ready = true;
-        this.post();
-      } else if (m.type === "drawn") {
-        this.reports.fire({ type: "drawn", heading: String(m.heading), tables: Number(m.tables) });
-      }
-    });
+    panel.webview.onDidReceiveMessage(
+      (m: { type?: string; heading?: string; tables?: number; title?: string; found?: boolean }) => {
+        if (m.type === "ready") {
+          this.ready = true;
+          this.post();
+        } else if (m.type === "drawn") {
+          this.reports.fire({ type: "drawn", heading: String(m.heading), tables: Number(m.tables) });
+        } else if (m.type === "scrolled") {
+          this.reports.fire({ type: "scrolled", title: String(m.title), found: m.found === true });
+        }
+      },
+    );
     panel.onDidDispose(() => {
       this.panel = undefined;
       this.ready = false;
     });
+  }
+
+  /**
+   * T136: bring the panel forward and scroll to the table titled `title`
+   * (does nothing before a run has opened the panel).
+   */
+  reveal(title: string): boolean {
+    if (this.panel === undefined) {
+      return false;
+    }
+    this.panel.reveal(undefined, true);
+    void this.panel.webview.postMessage({ type: "scroll", title });
+    return true;
   }
 
   private post(): void {

@@ -6,7 +6,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import type { Model, RunCases } from "../tree/model";
-import { badgeCount, buildNodes, runCasesNode, type Node } from "../tree/nodes";
+import { badgeCount, buildNodes, resultNodes, runCasesNode, runSummary, type Node } from "../tree/nodes";
 
 const SNAPS = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "model");
 
@@ -210,4 +210,51 @@ test("a run-case error shows on the node, with no children", () => {
   assert.strictEqual(w.description, "a.run");
   assert.strictEqual(w.children[0].label, "Case 2: Cruise");
   assert.strictEqual(w.children[0].description, "untrimmed");
+});
+
+// T136: the results nodes under a case that has run (vanilla case 1's
+// strips: crates/ravl-lsp/tests/run/vanilla-strips.json).
+test("results nodes after a run of vanilla, exact", () => {
+  const strips = JSON.parse(fs.readFileSync(path.resolve(SNAPS, "..", "run", "vanilla-strips.json"), "utf8"));
+  const run = runSummary(strips);
+  assert.ok(run);
+  const nodes = resultNodes(1, run);
+  assert.deepStrictEqual(
+    nodes.map((n) => [n.id, n.label, n.description ?? "", n.results ?? n.command ?? ""]),
+    [
+      ["runcase/1/forces", "Forces", "", "Forces and moments (FT)"],
+      ["runcase/1/derivatives", "Derivatives", "", "Stability derivatives (ST)"],
+      ["runcase/1/strips", "Strips", "41 strips", ""],
+      ["runcase/1/modes", "Modes", "not available yet", "ravl.showModes"],
+    ],
+  );
+  assert.deepStrictEqual(
+    nodes[2].children.map((n) => `${n.id} ${n.label} [${n.description}]`),
+    [
+      "runcase/1/strips/0 Wing [12 strips]",
+      "runcase/1/strips/1 Wing (YDUP) [12 strips]",
+      "runcase/1/strips/2 H-stab [6 strips]",
+      "runcase/1/strips/3 H-stab (YDUP) [6 strips]",
+      "runcase/1/strips/4 V-stab [5 strips]",
+    ],
+  );
+  assert.deepStrictEqual(
+    nodes[2].children[0].children.slice(0, 3).map((n) => `${n.id} ${n.label} [${n.description}]`),
+    [
+      "runcase/1/strips/0/0 Strip 1 [cl 1.3234]",
+      "runcase/1/strips/0/1 Strip 2 [cl 1.2719]",
+      "runcase/1/strips/0/2 Strip 3 [cl 1.2763]",
+    ],
+  );
+  // Only cases that ran have them; ids stay unique.
+  const tree = runCasesNode(loadRunCases("vanilla"), new Map([[2, run]]));
+  assert.deepStrictEqual(
+    tree.children.map((c) => c.children.length),
+    [0, 4, 0, 0, 0],
+  );
+  const all = (ns: readonly Node[]): Node[] => ns.flatMap((n) => [n, ...all(n.children)]);
+  const ids = all([tree]).map((n) => n.id);
+  assert.strictEqual(new Set(ids).size, ids.length);
+  assert.strictEqual(runSummary(null), undefined);
+  assert.strictEqual(runSummary({ cases: [{}] }), undefined);
 });

@@ -21,6 +21,11 @@ export function selectionOf(nodeId) {
   if (typeof nodeId !== "string") {
     return null;
   }
+  // T136: a strip under a run case's results: runcase/<n>/strips/<surface>/<strip>.
+  const strip = /^runcase\/\d+\/strips\/(\d+)\/(\d+)$/.exec(nodeId);
+  if (strip !== null) {
+    return { kind: "strip", index: Number(strip[1]), strip: Number(strip[2]) };
+  }
   const m = /^(surface|body)\/(\d+)(\/|$)/.exec(nodeId);
   return m === null ? null : { kind: m[1], index: Number(m[2]) };
 }
@@ -105,6 +110,7 @@ export function buildScene(geometry) {
     image: s.image === true,
     component: s.component,
     panels: s.panels.length,
+    strips: Array.isArray(s.strips) ? s.strips.length : 0,
     triangles: quadTriangles(s.panels),
     grid: quadEdges(s.panels),
   }));
@@ -141,6 +147,9 @@ export function summary(scene) {
 export function highlighted(scene, selection) {
   if (scene === null) {
     return 0;
+  }
+  if (selection?.kind === "strip") {
+    return selection.strip < (scene.surfaces[selection.index]?.strips ?? 0) ? 1 : 0;
   }
   return (
     scene.surfaces.filter((s) => isSelected(selection, "surface", s)).length +
@@ -297,4 +306,10 @@ export function restoredView(state) {
     view: { target: [...v.target], distance: v.distance, azimuth: v.azimuth, elevation: v.elevation },
     selection,
   };
+}
+
+/** T136: the outline of strip `strip` of geometry surface `index`, as line segments (empty when there is none). */
+export function stripOutline(geometry, index, strip) {
+  const q = geometry?.surfaces?.[index]?.strips?.[strip];
+  return Array.isArray(q) ? quadEdges([q]) : [];
 }

@@ -59,6 +59,11 @@ What the table shows:
   after b737's fin moves (77 of 1505 vortices) that takes 3.9 ms instead
   of 51 ms (`aic_update_vs_full` in the budget). `Prepared::with_moved`
   builds the moved mesh's setup that way; the LU factorization and unit
-  solutions are still built in full (their update is T811).
+  solutions are still built in full (their update is T1608).
+- **Bordered LU** (T1607): `BorderedLu` factors the AIC's fixed block
+  once; after a move it solves through the Schur complement of the
+  moved vortices (`m` fixed-block solves and an `m` x `m` factorization
+  instead of a full one), to 1e-10 of a full solve, not bit for bit
+  (the pivots stay inside each block), so only the fast path will use it.
 - **Velocity matrices** serial are slower in RAVL than AVL's VVOR; RAVL
   builds them in parallel, which brings them level.

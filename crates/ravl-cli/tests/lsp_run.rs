@@ -109,3 +109,70 @@ fn a_missing_case_gives_the_commands_message() {
         )
     );
 }
+
+/// T119: `ravl/runCases` lists, for every sample with a `.run` file, the
+/// cases `ravl runcases FILE.run --json` reads (number, title, trimmed
+/// variables), and AVL's one default case for every sample without one.
+#[test]
+fn run_cases_are_ravl_runcases_json() {
+    let mut with_run = 0;
+    let mut names: Vec<String> = std::fs::read_dir(runs_dir())
+        .unwrap()
+        .filter_map(|e| {
+            let p = e.unwrap().path();
+            (p.extension()? == "avl").then(|| p.file_stem()?.to_str().map(str::to_string))?
+        })
+        .collect();
+    names.sort();
+    for name in &names {
+        let (mut s, uri) = server_with(name);
+        let got = s
+            .handle_request(Request::new(
+                RequestId::from(2),
+                ravl_lsp::run::CASES_METHOD.to_string(),
+                json!({"textDocument": {"uri": uri}}),
+            ))
+            .response_result
+            .unwrap();
+        let run = ravl_io::case::companion_path(&served_path(name), "run");
+        if !run.is_file() {
+            assert_eq!(
+                got,
+                json!({"schema": 1, "run": null, "error": null,
+                       "cases": [{"number": 1, "title": "-unnamed-", "trim": []}]}),
+                "{name}"
+            );
+            continue;
+        }
+        with_run += 1;
+        let out = Command::new(env!("CARGO_BIN_EXE_ravl"))
+            .arg("runcases")
+            .arg(&run)
+            .args(["--avl"])
+            .arg(served_path(name))
+            .arg("--json")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{name}");
+        let cli: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let want: Vec<Value> = cli["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                json!({
+                    "number": c["number"],
+                    "title": c["title"].as_str().unwrap_or("-unnamed-").trim(),
+                    "trim": c["trim"],
+                })
+            })
+            .collect();
+        assert!(!want.is_empty(), "{name}");
+        assert_eq!(
+            got,
+            json!({"schema": 1, "run": run.display().to_string(), "error": null, "cases": want}),
+            "{name}"
+        );
+    }
+    assert_eq!(with_run, 16, "samples with a .run file");
+}

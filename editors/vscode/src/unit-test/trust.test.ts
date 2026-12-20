@@ -47,6 +47,8 @@ test("the 3D view command is on the .avl editor title bar, the tree title bar an
       when: "editorLangId == avl || view == ravl.model || activeWebviewPanelId == ravl.geometry",
     },
     { command: "ravl.openSweepEditor", when: "editorLangId == ravl-sweep" },
+    // T119: runs a case from the tree only (it needs the case as an argument).
+    { command: "ravl.runCase", when: "false" },
   ]);
   const cmd = PKG.contributes.commands.find((c: { command: string }) => c.command === "ravl.showGeometry");
   assert.deepStrictEqual(cmd, { command: "ravl.showGeometry", title: "RAVL: Show 3D Geometry", icon: "$(globe)" });

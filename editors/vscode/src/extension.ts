@@ -9,6 +9,7 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import { startClient } from "./server";
 import { GeometryPanel, SHOW_GEOMETRY_COMMAND } from "./panels/geometry";
 import { OPEN_SWEEP_EDITOR_COMMAND, SWEEP_EDITOR_VIEW_TYPE, SweepEditorProvider } from "./panels/sweep";
+import { CaseRunner, RUN_CASE_COMMAND } from "./commands/run";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, revealLine } from "./tree/provider";
 
@@ -36,6 +37,8 @@ export interface RavlApi {
   readonly geometry: GeometryPanel | undefined;
   /** The sweep editor (T1616), if the server is running. */
   readonly sweepEditor: SweepEditorProvider | undefined;
+  /** Runs run cases from the tree (T119), if the server is running. */
+  readonly runner: CaseRunner | undefined;
 }
 
 let client: LanguageClient | undefined;
@@ -54,7 +57,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
   let status: ModelStatusBar | undefined;
   let geometry: GeometryPanel | undefined;
   let sweepEditor: SweepEditorProvider | undefined;
+  let runner: CaseRunner | undefined;
   if (client !== undefined) {
+    const r = new CaseRunner(client);
+    runner = r;
+    context.subscriptions.push(
+      r,
+      vscode.commands.registerCommand(RUN_CASE_COMMAND, (uri: vscode.Uri, n: number) => r.run(uri, n)),
+    );
     sweepEditor = new SweepEditorProvider(context.extensionUri, client);
     context.subscriptions.push(
       sweepEditor,
@@ -68,6 +78,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       tree,
       view,
       vscode.window.onDidChangeActiveTextEditor(() => t.schedule()),
+      // A saved .run file changes the run cases.
+      vscode.workspace.onDidSaveTextDocument((d) => {
+        if (d.languageId === LANGUAGE_IDS.run) {
+          t.schedule();
+        }
+      }),
       vscode.workspace.onDidChangeTextDocument((e) => {
         if (e.document.uri.toString() === t.document?.toString()) {
           t.schedule();
@@ -103,7 +119,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       await vscode.commands.executeCommand("vscode.openWith", target, SWEEP_EDITOR_VIEW_TYPE);
     }),
   );
-  return { version, client, tree, serverPath: started?.serverPath, status, geometry, sweepEditor };
+  return { version, client, tree, serverPath: started?.serverPath, status, geometry, sweepEditor, runner };
 }
 
 export async function deactivate(): Promise<void> {

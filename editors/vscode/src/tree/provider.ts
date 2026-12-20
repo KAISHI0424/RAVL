@@ -1,10 +1,12 @@
 // The RAVL Model tree view (T506): asks the server for `ravl/model` for the
 // active AVL editor, rebuilds the tree after each edit (debounced), and jumps
-// to an item's line when it is clicked.
+// to an item's line when it is clicked. T119: it also lists the run cases
+// of the companion `.run` file (`ravl/runCases`); clicking one runs it.
 
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
-import { SCHEMA, type Model } from "./model";
+import { RUN_CASE_COMMAND } from "../commands/run";
+import { SCHEMA, type Model, type RunCases } from "./model";
 import { badgeCount, buildNodes, type Node } from "./nodes";
 
 /** Delay after the last edit before the tree is rebuilt. */
@@ -22,6 +24,7 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   /** Fires after each rebuild with the model shown (tests wait on it). */
   readonly onDidRefresh = this.refreshed.event;
   private model: Model | undefined;
+  private runCases: RunCases | undefined;
   view: vscode.TreeView<Node> | undefined;
 
   constructor(private readonly client: LanguageClient) {}
@@ -29,6 +32,11 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   /** The model now shown, if any. */
   get current(): Model | undefined {
     return this.model;
+  }
+
+  /** The run cases now shown (T119), if any. */
+  get currentRunCases(): RunCases | undefined {
+    return this.runCases;
   }
 
   /** The document the tree shows. */
@@ -52,7 +60,13 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
       n.icon,
       n.error === true ? new vscode.ThemeColor("errorForeground") : undefined,
     );
-    if (n.line !== undefined && this.uri !== undefined) {
+    if (n.runCase !== undefined && this.uri !== undefined) {
+      item.command = {
+        command: RUN_CASE_COMMAND,
+        title: "Run case",
+        arguments: [this.uri, n.runCase],
+      };
+    } else if (n.line !== undefined && this.uri !== undefined) {
       item.command = {
         command: REVEAL_COMMAND,
         title: "Go to line",
@@ -84,14 +98,22 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
       this.uri = editor.document.uri;
     }
     let model: Model | undefined;
+    let runCases: RunCases | undefined;
     if (this.uri !== undefined) {
       const answer = await this.client.sendRequest<Model | null>("ravl/model", {
         textDocument: { uri: this.uri.toString() },
       });
       model = answer !== null && answer.schema === SCHEMA ? answer : undefined;
+      if (model !== undefined) {
+        const rc = await this.client.sendRequest<RunCases | null>("ravl/runCases", {
+          textDocument: { uri: this.uri.toString() },
+        });
+        runCases = rc !== null && rc.schema === SCHEMA ? rc : undefined;
+      }
     }
     this.model = model;
-    this.nodes = model === undefined ? [] : buildNodes(model);
+    this.runCases = runCases;
+    this.nodes = model === undefined ? [] : buildNodes(model, runCases);
     if (this.view !== undefined) {
       const count = model === undefined ? 0 : badgeCount(model);
       this.view.badge =

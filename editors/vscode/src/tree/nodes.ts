@@ -1,7 +1,7 @@
 // The RAVL Model tree's nodes, built from a `ravl/model` answer (T506).
 // Pure functions of the model, so they can be tested without a server.
 
-import type { Model, Variable } from "./model";
+import type { Model, RunCases, Variable } from "./model";
 
 /** A tree node: what it shows and where it jumps to. */
 export interface Node {
@@ -15,6 +15,8 @@ export interface Node {
   readonly error?: boolean;
   /** 0-based line to reveal when clicked. */
   readonly line?: number;
+  /** Run case (from 1) to run when clicked (T119). */
+  readonly runCase?: number;
   readonly children: readonly Node[];
 }
 
@@ -37,8 +39,47 @@ function variableNodes(kind: string, vars: readonly Variable[]): Node[] {
   }));
 }
 
-/** The top-level nodes for a model. */
-export function buildNodes(m: Model): Node[] {
+/** AVL's title of a run case without one. */
+export const UNNAMED = "-unnamed-";
+
+/**
+ * The "Run cases" node (T119) for a `ravl/runCases` answer: one child per
+ * case, which runs it when clicked; the reason on the node when there are
+ * none.
+ */
+export function runCasesNode(rc: RunCases): Node {
+  if (rc.error !== null) {
+    return {
+      id: "runcases",
+      label: "Run cases",
+      description: "error",
+      tooltip: rc.error,
+      icon: "error",
+      error: true,
+      children: [],
+    };
+  }
+  const base = rc.run === null ? undefined : rc.run.split(/[\\/]/).pop();
+  return {
+    id: "runcases",
+    label: `Run cases (${rc.cases.length})`,
+    description: base ?? "AVL's default case",
+    tooltip: rc.run ?? "No .run file beside the .avl file: AVL's one default case.",
+    icon: "run-all",
+    children: rc.cases.map((c) => ({
+      id: `runcase/${c.number}`,
+      label: c.title === UNNAMED || c.title === "" ? `Case ${c.number}` : `Case ${c.number}: ${c.title}`,
+      description: c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`,
+      tooltip: `Run case ${c.number}`,
+      icon: c.trim.length === 0 ? "play" : "debug-alt",
+      runCase: c.number,
+      children: [],
+    })),
+  };
+}
+
+/** The top-level nodes for a model, with its run cases when given (T119). */
+export function buildNodes(m: Model, runCases?: RunCases): Node[] {
   const config: Node = (() => {
     const base = { id: "config", icon: "settings-gear", line: m.title?.line, children: [] };
     if (m.status === "error" && m.error !== null) {
@@ -127,7 +168,8 @@ export function buildNodes(m: Model): Node[] {
     icon: "symbol-constant",
     children: variableNodes("design", m.designs),
   };
-  return [config, surfaces, bodies, controls, designs];
+  const nodes = [config, surfaces, bodies, controls, designs];
+  return runCases === undefined ? nodes : [...nodes, runCasesNode(runCases)];
 }
 
 /** The number on the view's badge: 1 for an error, else the warning count. */

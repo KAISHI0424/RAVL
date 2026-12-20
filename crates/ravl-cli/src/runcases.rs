@@ -202,19 +202,7 @@ pub fn run(
 /// `operating_point` refuses a direct solve). Unset constraints are not
 /// listed.
 pub fn trimmed_variables(tables: &RunTables, ir: usize) -> Vec<usize> {
-    tables.icon[ir]
-        .iter()
-        .enumerate()
-        .filter(|&(k, &ic)| {
-            let own = if k < IVTOT {
-                Variable::ALL[k].default_constraint().index()
-            } else {
-                ICTOT + (k - IVTOT + 1)
-            };
-            ic != 0 && ic != own
-        })
-        .map(|(k, _)| k)
-        .collect()
+    tables.trimmed_variables(ir)
 }
 
 /// Variable and constraint names as AVL keeps them (a control's name cut

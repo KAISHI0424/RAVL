@@ -22,7 +22,7 @@
 
 use super::lines::{LINE_LEN, NRMAX, RunLine, RunLines, out_of_range_message};
 use super::names::RunNames;
-use super::tables::{ICTOT, IPTOT, IVTOT, Slot};
+use super::tables::{ICTOT, IPTOT, IVTOT, Slot, Variable};
 use crate::userio::{ReadError, read_reals};
 
 /// AVL's run-case arrays as `RUNGET` leaves them. Case `ir` (1-based) is
@@ -56,6 +56,30 @@ impl RunTables {
         self.conval[to - 1] = self.conval[from - 1].clone();
         self.parval[to - 1] = self.parval[from - 1];
         self.titles[to - 1] = self.titles[from - 1].clone();
+    }
+
+    /// The variables (from 0: alpha, beta, pb/2V, qc/2V, rb/2V, then each
+    /// control) of run case `ir` (from 0) that a constraint other than
+    /// their own value drives, so that the case needs trim (task T909; as
+    /// ravl-aero's `operating_point` refuses a direct solve). Unset
+    /// constraints are not listed.
+    ///
+    /// # Panics
+    /// When `ir` is past the tables.
+    pub fn trimmed_variables(&self, ir: usize) -> Vec<usize> {
+        self.icon[ir]
+            .iter()
+            .enumerate()
+            .filter(|&(k, &ic)| {
+                let own = if k < IVTOT {
+                    Variable::ALL[k].default_constraint().index()
+                } else {
+                    ICTOT + (k - IVTOT + 1)
+                };
+                ic != 0 && ic != own
+            })
+            .map(|(k, _)| k)
+            .collect()
     }
 
     /// AVL's arrays at start-up: all zero, `NRUN = 0`, for a model with

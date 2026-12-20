@@ -78,3 +78,87 @@ pub fn run_case(cli: Option<&Path>, avl: &Path, case: usize, text: &str) -> Valu
 fn failure(message: String, stale: bool) -> Value {
     json!({"schema": 1, "ok": false, "result": null, "error": message, "stale": stale})
 }
+
+/// The request that lists the run cases (T119).
+pub const CASES_METHOD: &str = "ravl/runCases";
+
+/// The `ravl/runCases` answer for the `.avl` file at `avl` with the
+/// editor's `text`: `{"schema": 1, "run", "cases", "error"}`. `run` is the
+/// companion `.run` file read (null when it can't be opened); `cases`
+/// lists `{"number", "title", "trim"}` per run case as `ravl runcases
+/// --json` reads them (`trim`: the variables a constraint other than
+/// their own value drives, named as AVL names them). Without a `.run`
+/// file, or when AVL reads no case from it (a value that is not a
+/// number), it is AVL's one default case, as `ravl solve` uses it.
+/// `error` says why there are no cases: the configuration doesn't load,
+/// or AVL would stop on the `.run` file.
+pub fn run_cases(avl: &Path, text: &str) -> Value {
+    use ravl_io::run::names::RunNames;
+    use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
+    use ravl_io::run::tables::{IVTOT, UNNAMED, Variable};
+
+    let run = ravl_io::case::companion_path(avl, "run");
+    let run_name = run.display().to_string();
+    let answer = |run: Value, cases: Vec<Value>, error: Option<String>| json!({"schema": 1, "run": run, "cases": cases, "error": error});
+    let default = || vec![json!({"number": 1, "title": UNNAMED.trim(), "trim": []})];
+    let dir = avl.parent().unwrap_or(Path::new(""));
+    let bytes = crate::diagnostics::load_bytes(text, Some(avl));
+    let file = match ravl_geom::input::load_avl_bytes(&bytes, dir) {
+        Ok(f) => f,
+        Err(e) => {
+            return answer(
+                Value::Null,
+                Vec::new(),
+                Some(format!("the .avl file doesn't load: {e}")),
+            );
+        }
+    };
+    let Ok(run_bytes) = std::fs::read(&run) else {
+        return answer(Value::Null, default(), None);
+    };
+    let controls = file.control_name_bytes();
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(&run_bytes, &RunNames::new(&controls), &mut tables);
+    match report.error {
+        Some(RunGetError::AvlCrash { line }) => {
+            return answer(
+                run_name.clone().into(),
+                Vec::new(),
+                Some(format!(
+                    "{run_name}:{line}: a blank value or run-case index; AVL 3.52 stops with \
+                     \"Fortran runtime error: End of file\""
+                )),
+            );
+        }
+        Some(RunGetError::ReadError { .. }) => return answer(run_name.into(), default(), None),
+        None => {}
+    }
+    if tables.nrun == 0 {
+        return answer(run_name.into(), default(), None);
+    }
+    let name = |bytes: &[u8]| {
+        let end = bytes.iter().rposition(|&b| b != b' ').map_or(0, |e| e + 1);
+        ravl_io::run::lines::text_of(&bytes[..end], report.latin1)
+    };
+    let cases = (0..tables.nrun)
+        .map(|ir| {
+            let trim: Vec<String> = tables
+                .trimmed_variables(ir)
+                .into_iter()
+                .map(|k| {
+                    if k < IVTOT {
+                        name(&Variable::ALL[k].name())
+                    } else {
+                        let c = controls[k - IVTOT];
+                        name(&c[..c.len().min(12)])
+                    }
+                })
+                .collect();
+            let title = tables.titles[ir]
+                .clone()
+                .unwrap_or_else(|| UNNAMED.to_string());
+            json!({"number": ir + 1, "title": title.trim(), "trim": trim})
+        })
+        .collect();
+    answer(run_name.into(), cases, None)
+}

@@ -89,6 +89,11 @@
         "command": "ravl.openSweepEditor",
         "title": "RAVL: Open Sweep Editor",
         "icon": "$(list-tree)"
+      },
+      {
+        "command": "ravl.runCase",
+        "title": "RAVL: Run Case",
+        "icon": "$(play)"
       }
     ],
     "customEditors": [
@@ -176,6 +181,10 @@
         {
           "command": "ravl.openSweepEditor",
           "when": "editorLangId == ravl-sweep"
+        },
+        {
+          "command": "ravl.runCase",
+          "when": "false"
         }
       ]
     }

@@ -106,3 +106,142 @@ fn bad_parameters_and_other_documents() {
         Value::Null
     );
 }
+
+fn cases(s: &mut Server, uri: &str) -> Value {
+    s.handle_request(Request::new(
+        RequestId::from(4),
+        ravl_lsp::run::CASES_METHOD.to_string(),
+        json!({"textDocument": {"uri": uri}}),
+    ))
+    .response_result
+    .unwrap()
+}
+
+/// A unique scratch folder for one test.
+fn scratch(name: &str) -> std::path::PathBuf {
+    let d = std::env::temp_dir().join(format!("ravl-lsp-runcases-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// T119: `ravl/runCases` from the files alone: vanilla's five cases with
+/// their trimmed variables and titles, AVL's default case without a
+/// `.run` file or with a value that is not a number, the stop on a blank
+/// value, an `.avl` file that doesn't load, and no answer for other
+/// documents.
+#[test]
+fn run_cases_from_the_files() {
+    let path = runs_dir().join("vanilla.avl");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mut s = Server::new();
+    let uri = path_to_uri(&path).unwrap();
+    open(&mut s, uri.as_str(), AVL_LANGUAGE, &text);
+    let got = cases(&mut s, uri.as_str());
+    let trim = json!(["alpha", "aileron", "elevator", "rudder"]);
+    assert_eq!(got["error"], Value::Null);
+    assert_eq!(got["cases"].as_array().unwrap().len(), 5);
+    for (k, c) in got["cases"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(
+            c,
+            &json!({"number": k + 1, "title": "-unnamed-", "trim": trim})
+        );
+    }
+    // Copies in a scratch folder: titles, no .run, a bad number, a blank.
+    let d = scratch("files");
+    let avl = d.join("v.avl");
+    std::fs::write(&avl, &text).unwrap();
+    let run = std::fs::read_to_string(runs_dir().join("vanilla.run")).unwrap();
+    let uri = path_to_uri(&avl).unwrap();
+    open(&mut s, uri.as_str(), AVL_LANGUAGE, &text);
+    let default = json!([{"number": 1, "title": "-unnamed-", "trim": []}]);
+    assert_eq!(
+        cases(&mut s, uri.as_str()),
+        json!({"schema": 1, "run": null, "error": null, "cases": default})
+    );
+    let titled = run.replacen(
+        "Run case  1:   -unnamed-",
+        "Run case  1:   Cruise at 5 deg",
+        1,
+    );
+    assert_ne!(titled, run, "vanilla.run's first header");
+    std::fs::write(d.join("v.run"), &titled).unwrap();
+    let got = cases(&mut s, uri.as_str());
+    assert_eq!(got["run"], json!(d.join("v.run").display().to_string()));
+    assert_eq!(got["cases"][0]["title"], json!("Cruise at 5 deg"));
+    assert_eq!(got["cases"][1]["title"], json!("-unnamed-"));
+    // A value that is not a number: AVL reads no case and uses its default.
+    let bad = run.replacen("=   8.24035", "=   abc", 1);
+    assert_ne!(bad, run);
+    std::fs::write(d.join("v.run"), &bad).unwrap();
+    let got = cases(&mut s, uri.as_str());
+    assert_eq!(got["cases"], default, "{got}");
+    // A blank value: AVL stops.
+    let blank = run.replacen("CL          =   1.16647", "CL          =", 1);
+    assert_ne!(blank, run);
+    std::fs::write(d.join("v.run"), blank).unwrap();
+    let got = cases(&mut s, uri.as_str());
+    assert_eq!(got["cases"], json!([]));
+    let run_name = d.join("v.run").display().to_string();
+    assert_eq!(
+        got["error"],
+        json!(format!(
+            "{run_name}:5: a blank value or run-case index; AVL 3.52 stops with \
+             \"Fortran runtime error: End of file\""
+        ))
+    );
+    // An .avl file with an error: no cases, the reason.
+    let broken = format!("{text}\nSURFACE\n");
+    open(&mut s, uri.as_str(), AVL_LANGUAGE, &broken);
+    let got = cases(&mut s, uri.as_str());
+    assert_eq!(got["cases"], json!([]));
+    assert!(
+        got["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("the .avl file doesn't load: "),
+        "{got}"
+    );
+    // Other documents get no answer; parameters must name a document.
+    open(&mut s, "file:///tmp/m.mass", "avl-mass", "Lunit = 1 m\n");
+    assert_eq!(cases(&mut s, "file:///tmp/m.mass"), Value::Null);
+    let err = s
+        .handle_request(Request::new(
+            RequestId::from(5),
+            ravl_lsp::run::CASES_METHOD.to_string(),
+            json!({}),
+        ))
+        .response_result
+        .unwrap_err();
+    assert_eq!(err.message, "bad ravl/runCases parameters");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// T119: snapshots in `tests/runcases/` for the extension's node unit tests
+/// (the `.run` path cut to its file name, which is all the tree shows).
+/// Set `RAVL_UPDATE_SNAPSHOTS=1` to rewrite them.
+#[test]
+fn run_cases_snapshots() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/runcases");
+    for name in ["vanilla", "bd", "b737", "testdes"] {
+        let path = runs_dir().join(format!("{name}.avl"));
+        let text = ravl_io::text::decode(&std::fs::read(&path).unwrap())
+            .text
+            .into_owned();
+        let mut got = ravl_lsp::run::run_cases(&path, &text);
+        if let Some(run) = got["run"].as_str() {
+            let base = std::path::Path::new(run).file_name().unwrap();
+            got["run"] = json!(base.to_str().unwrap());
+        }
+        let got = serde_json::to_string_pretty(&got).unwrap() + "\n";
+        let snap = dir.join(format!("{name}.json"));
+        if std::env::var("RAVL_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(&snap, &got).unwrap();
+        }
+        let want = std::fs::read_to_string(&snap)
+            .unwrap()
+            .replace("\r\n", "\n");
+        assert_eq!(got, want, "{name}");
+    }
+}

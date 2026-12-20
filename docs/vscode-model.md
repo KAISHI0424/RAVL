@@ -139,3 +139,22 @@ not an open `.avl` file.
 | `result` | object or `null` | Its JSON (also when it fails after printing some) |
 | `error` | string or `null` | Its error output, or why it could not run (`can't find the ravl program: ...`, `can't run PATH: ...`) |
 | `stale` | boolean | Whether the editor's text differs from the file on disk (the disk file is what ran) |
+
+# `ravl/runCases`: the run cases in the tree (T119)
+
+Lists the run cases of an open `.avl` file for the RAVL Model tree's "Run
+cases" node. Parameters: `{"textDocument": {"uri": ...}}`. The server reads
+the companion `.run` file (the `.avl` name up to its first `.`, then
+`run`) itself, with the editor's configuration for the control names, as
+`ravl runcases FILE.run --json` reads it. Without a `.run` file, or when
+AVL reads no case from it (a value that is not a number), the list is
+AVL's one default case, as `ravl solve` uses it. `null` for a document
+that is not an open `.avl` file. Clicking a case in the tree sends
+[`ravl/run`](#ravlrun-run-a-case-t118) with its number.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `schema` | number | 1 |
+| `run` | string or `null` | The `.run` file read, or `null` when it can't be opened |
+| `cases` | array | One `{"number", "title", "trim"}` per case: number from 1, title (`-unnamed-` when the file gives none), and the variables a constraint other than their own value drives (the case needs trim) |
+| `error` | string or `null` | Why there are no cases: `the .avl file doesn't load: ...`, or `RUN:LINE: a blank value or run-case index; AVL 3.52 stops with ...` |

@@ -311,3 +311,64 @@ fn option_tables_match_the_command_line_snapshot() {
         ["ravl nosuch: no section on the page"]
     );
 }
+
+/// T1569: each subcommand's man page defines the same long options as
+/// the page's section for it, and a difference is named.
+#[test]
+fn man_pages_match_the_page() {
+    use ravl_xtask::{man_page_options, man_pages_of, option_differences};
+    let page = page();
+    let as_line = |pages: &[(String, Vec<u8>)]| -> String {
+        let mut text = String::new();
+        for (file, bytes) in pages {
+            let Some(sub) = file
+                .strip_prefix("ravl-")
+                .and_then(|f| f.strip_suffix(".1"))
+            else {
+                continue;
+            };
+            if sub == "help" {
+                continue;
+            }
+            let man = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
+            text += sub;
+            for o in man_page_options(&man) {
+                text += " --";
+                text += &o;
+            }
+            text.push('\n');
+        }
+        text
+    };
+    let dir = root().join("crates/ravl-xtask/tests/data/man");
+    let committed: Vec<(String, Vec<u8>)> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| {
+            let p = e.unwrap().path();
+            (
+                p.file_name().unwrap().to_string_lossy().to_string(),
+                std::fs::read(&p).unwrap(),
+            )
+        })
+        .collect();
+    let lines = as_line(&committed);
+    assert!(lines.lines().count() >= 20, "{lines}");
+    assert!(
+        lines.contains("sweep ") && lines.contains("--no-summary"),
+        "{lines}"
+    );
+    assert_eq!(option_differences(&page, &lines), Vec::<String>::new());
+    // A fixture with an extra option: its man page names it.
+    let more = ravl_xtask::command().mut_subcommand("mass", |s| {
+        s.arg(
+            clap::Arg::new("fixture-flag")
+                .long("fixture-flag")
+                .action(clap::ArgAction::SetTrue)
+                .help("A fixture flag"),
+        )
+    });
+    assert_eq!(
+        option_differences(&page, &as_line(&man_pages_of(more).unwrap())),
+        ["ravl mass: --fixture-flag only in the snapshot"]
+    );
+}

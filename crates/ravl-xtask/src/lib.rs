@@ -123,6 +123,32 @@ pub fn option_differences(page: &str, command_line: &str) -> Vec<String> {
     out
 }
 
+/// The long options a subcommand's man page (`ravl-<sub>.1`, as
+/// [`man_pages`] writes it) defines, in its order (task T1569): the
+/// `\-\-<long>` names of the lines that start an option's entry
+/// (`\fB...`), `--help` and `--version` left out, so the page can be
+/// checked against `docs/cli.md` with [`option_differences`].
+pub fn man_page_options(man: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in man.lines().filter(|l| l.starts_with("\\fB")) {
+        // The usage line lists every option in brackets: skip it.
+        if line.starts_with("\\fBravl") {
+            continue;
+        }
+        let line = line.replace("\\-", "-");
+        for part in line.split("--").skip(1) {
+            let name: String = part
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .collect();
+            if !name.is_empty() && name != "help" && name != "version" && !out.contains(&name) {
+                out.push(name);
+            }
+        }
+    }
+    out
+}
+
 /// The command line as text, one line per subcommand: its name and its
 /// long options (`check --json --controls ...`). The snapshot
 /// `tests/data/command-line.txt` holds it for `ravl`.

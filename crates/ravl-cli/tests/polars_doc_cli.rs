@@ -218,3 +218,155 @@ fn cdw_column_matches_the_schemas() {
     }
     assert_eq!(seen, 12);
 }
+
+/// T1439: docs/polars.md's `ravl check --polars` example for a swept side
+/// file is the command's output from the side file's count line on, byte
+/// for byte.
+#[test]
+fn swept_check_example_is_the_output() {
+    let page = read("docs/polars.md");
+    let start = page
+        .find("```text\ntest-swept.polars: ")
+        .expect("the example")
+        + "```text\n".len();
+    let want = &page[start..start + page[start..].find("```").unwrap()];
+    // Its own folder: `scratch()`'s is shared with the other tests.
+    let dir = std::env::temp_dir().join(format!("ravl-polars-doc-swept-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let side = std::fs::read_to_string(dir.join("test.polars")).unwrap();
+    std::fs::write(dir.join("test-swept.polars"), format!("swept\n{side}")).unwrap();
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["check", "test.avl", "--polars", "test-swept.polars"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let text = String::from_utf8(out.stdout).unwrap();
+    let got = &text[text.find("test-swept.polars: ").unwrap()..];
+    assert_eq!(got, want);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1450: docs/polars.md's `## From XFOIL to a side file` walk-through:
+/// the script's line names the sample files, and `ravl check` with the
+/// side file shown prints exactly the text shown, on the script's sample
+/// CSV (tests/data/polars-xfoil/naca2412.csv).
+#[test]
+fn xfoil_walk_through_check_is_the_output() {
+    let page = read("docs/polars.md");
+    let start = page
+        .find("\n## From XFOIL to a side file\n")
+        .expect("the section");
+    let rest = &page[start + 1..];
+    let sec = &rest[..rest[3..].find("\n## ").map_or(rest.len(), |e| e + 4)];
+    let blocks: Vec<&str> = sec.split("```").skip(1).step_by(2).collect();
+    assert_eq!(blocks.len(), 4, "console, side file, console, console");
+    let script = blocks[0].strip_prefix("console\n$ ").unwrap().trim_end();
+    assert_eq!(
+        script,
+        "python3 tools/polars/xfoil_to_csv.py naca2412_re5e5.pol naca2412_re1e6.pol > naca2412.csv"
+    );
+    let side = blocks[1].strip_prefix("text\n").unwrap();
+    let (command, shown) = blocks[2]
+        .strip_prefix("console\n$ ravl ")
+        .unwrap()
+        .split_once('\n')
+        .unwrap();
+    let dir = std::env::temp_dir().join(format!("ravl-polars-xfoil-doc-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    std::fs::copy(
+        workspace_root().join("tests/data/polars-xfoil/naca2412.csv"),
+        dir.join("naca2412.csv"),
+    )
+    .unwrap();
+    std::fs::write(dir.join("xfoil.polars"), side).unwrap();
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(command.split_whitespace())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), shown);
+    // T1451: the `ravl polars` line; strip 29 at alpha 4 is inside the
+    // table, and its table cd and cm are the lookup of naca2412.csv.
+    // test.run goes beside it only now (`ravl check` above lists it).
+    std::fs::copy(
+        workspace_root().join("tests/data/polars/test.run"),
+        dir.join("test.run"),
+    )
+    .unwrap();
+    let line = blocks[3]
+        .strip_prefix("console\n$ ravl ")
+        .unwrap()
+        .trim_end();
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(line.split_whitespace())
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let alpha4 = &json["alphas"][1];
+    assert_eq!(alpha4["alpha"], 4.0);
+    let strip = alpha4["strips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["strip"] == 29)
+        .unwrap();
+    let f = |k: &str| strip[k].as_f64().unwrap();
+    let table =
+        ravl_io::polar::read_polar_csv(&std::fs::read_to_string(dir.join("naca2412.csv")).unwrap())
+            .unwrap();
+    let (re, cl) = (f("re"), f("cl"));
+    assert!((5e5..1e6).contains(&re) && (-0.212..1.13).contains(&cl));
+    let want = ravl_aero::polar::lookup(&table, cl, re, f("mach"));
+    assert!(!want.clamped.reynolds && !want.clamped.cl, "{want:?}");
+    for (got, want) in [(f("table_cd"), want.cd), (f("table_cm"), want.cm)] {
+        assert!((got - want).abs() <= 1e-12 * want.abs(), "{got} vs {want}");
+    }
+    // T1452: tools/polars/README.md's Reynolds number range for this case
+    // is the strips' (those with a polar, every alpha).
+    let res: Vec<f64> = json["alphas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|a| a["strips"].as_array().unwrap())
+        .filter(|s| !s["table_cd"].is_null())
+        .map(|s| s["re"].as_f64().unwrap())
+        .collect();
+    let lo = res.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = res.iter().copied().fold(0.0, f64::max);
+    // T1453: the JSON's own re_range is that range.
+    assert_eq!(json["re_range"], serde_json::json!([lo, hi]));
+    let readme = read("tools/polars/README.md").replace('\n', " ");
+    assert!(
+        readme.contains(&format!("run from Re {lo:.0} to Re {hi:.0},")),
+        "{lo} {hi}"
+    );
+    let sec = sec.replace('\n', " ");
+    assert!(sec.contains("strip 29 sits at Re 946805 and cl 0.4356"));
+    assert!(sec.contains(&format!("`table_cd` of {:.6}", f("table_cd"))));
+    assert_eq!(format!("{re:.0} {cl:.4}"), "946805 0.4356");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -99,6 +99,7 @@ fn polar_trim_feeds_mode() {
     )
     .unwrap();
     let empty = SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![table.clone()],
@@ -116,6 +117,7 @@ fn polar_trim_feeds_mode() {
 
     // cm = -0.03 - 0.05 cl (no drag) on every section.
     let all = SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         sections: case

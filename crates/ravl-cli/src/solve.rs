@@ -212,7 +212,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
                         Err(msg) => return fail(format!("--wave-drag: {msg}")),
                     }
                 }
-                Some(polars)
+                Some(polars.with_mesh(&mesh))
             }
             Err(msg) => return fail(msg),
         },
@@ -560,6 +560,21 @@ pub struct Listings {
 pub(crate) struct Polars {
     pub(crate) span: ravl_aero::polar::SpanPolars,
     pub(crate) scales: ravl_aero::polar::UnitScales,
+    /// The side file's `swept` line (T1456): simple sweep theory on, set
+    /// on `span` by [`Polars::with_mesh`] once the mesh is built.
+    pub(crate) swept: bool,
+}
+
+impl Polars {
+    /// These polars on `mesh`: swept (`SpanPolars::swept`) when the side
+    /// file has the `swept` line (T1456, Kaishi's choice of 2026-12-20:
+    /// every `--polars` read honours it), unchanged otherwise.
+    pub(crate) fn with_mesh(mut self, mesh: &Mesh) -> Self {
+        if self.swept && self.span.sweep_cos.is_none() {
+            self.span = self.span.swept(mesh);
+        }
+        self
+    }
 }
 
 /// Reads `--polars FILE` (T1032) for the configuration `file` at
@@ -572,11 +587,28 @@ pub(crate) fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Resul
     let dir = side.parent().unwrap_or(Path::new(""));
     let span =
         ravl_aero::polar::read_side_file(&text, file, dir).map_err(|e| format!("{shown}: {e}"))?;
+    // T1456: the `swept` line switches on simple sweep theory
+    // (`Polars::with_mesh` applies it).
+    let swept = ravl_aero::polar::side_file_swept(&text);
     let mass_path = companion_path(avl_path, "mass");
     let mass = ravl_io::mass::read_mass_file(&mass_path).ok();
     let scales = ravl_aero::polar::unit_scales(mass.as_ref())
         .map_err(|e| format!("{}: {e}", mass_path.display()))?;
-    Ok(Polars { span, scales })
+    Ok(Polars {
+        span,
+        scales,
+        swept,
+    })
+}
+
+/// The JSON outputs' `swept` key (T1459): whether the side file at
+/// `side` has the `swept` line (simple sweep theory on); `false` when it
+/// can't be read.
+pub(crate) fn swept_json(side: &Path) -> serde_json::Value {
+    serde_json::Value::Bool(
+        std::fs::read(side)
+            .is_ok_and(|b| ravl_aero::polar::side_file_swept(&String::from_utf8_lossy(&b))),
+    )
 }
 
 /// `read_polars`, then the tables read with the Karman-Tsien rule when
@@ -594,7 +626,8 @@ pub(crate) fn read_polars_kt(
 
 /// `--wave-drag KAPPA` (T1354, T1355): `polars` with Lock's wave drag
 /// for `mesh`'s strips (the airfoils read beside `avl_path`); unchanged
-/// without a KAPPA.
+/// without a KAPPA. The polars are first put on `mesh`
+/// ([`Polars::with_mesh`]: swept when the side file says so, T1456).
 pub(crate) fn with_wave_drag(
     mut polars: Polars,
     file: &AvlFile,
@@ -602,6 +635,8 @@ pub(crate) fn with_wave_drag(
     avl_path: &Path,
     kappa: Option<f64>,
 ) -> Result<Polars, String> {
+    // T1456: the side file's `swept` line.
+    polars = polars.with_mesh(mesh);
     if let Some(kappa) = kappa {
         let dir = avl_path.parent().unwrap_or(Path::new(""));
         polars.span.wave_drag = Some(
@@ -1890,6 +1925,7 @@ impl Model<'_> {
         // T1101: the side file `--polars` read, as given.
         if let Some(p) = &self.listings.polars {
             out["polars"] = Value::String(p.display().to_string());
+            out["swept"] = swept_json(p);
         }
         // T1350: the tables read with the Karman-Tsien rule.
         if self.karman_tsien() {
@@ -2475,6 +2511,7 @@ impl Model<'_> {
         }
         if let Some(p) = &self.listings.polars {
             v["polars"] = Value::String(p.display().to_string());
+            v["swept"] = swept_json(p);
             // T1214: the strips whose polar lookups went past a table's
             // edges, as the listings' JSON names them (T1174).
             v["clamped"] = clamped_json(clamps);
@@ -2733,6 +2770,7 @@ impl Model<'_> {
         // T1113: the side file `--polars` read, as given.
         if let Some(p) = &self.listings.polars {
             v["polars"] = Value::String(p.display().to_string());
+            v["swept"] = swept_json(p);
         }
         // T1350: the tables read with the Karman-Tsien rule.
         if self.karman_tsien() {
@@ -2860,8 +2898,14 @@ impl Model<'_> {
         }
         let plural =
             |k: usize, one: &str, many: &str| format!("{k} {}", if k == 1 { one } else { many });
+        // T1458: a side file with the `swept` line was solved swept.
+        let swept = if self.polars.as_ref().is_some_and(|p| p.swept) {
+            ", with simple sweep theory"
+        } else {
+            ""
+        };
         text.push_str(&format!(
-            "{}: solved {}, {} failed, {}\n",
+            "{}: solved {}{swept}, {} failed, {}\n",
             self.name,
             plural(n - failed, "run case", "run cases"),
             failed,

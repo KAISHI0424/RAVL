@@ -42,6 +42,7 @@ fn loads_with_section_polars() {
     let p = Prepared::new(&file, &mesh, 0.0, xyz, xyz).unwrap();
     let n = mesh.strips.len();
     let polars = SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![read_polar_csv(CSV).unwrap()],
@@ -126,6 +127,7 @@ fn polar_loads_csv() {
     let p = Prepared::new(&file, &mesh, 0.0, xyz, xyz).unwrap();
     let n = mesh.strips.len();
     let polars = SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![read_polar_csv(CSV).unwrap()],
@@ -255,6 +257,7 @@ fn plane_polar_trim_with(csv: &str, couples: Couples) -> ([f64; 6], [f64; 6], f6
     )
     .unwrap();
     let polars = SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![read_polar_csv(csv).unwrap()],

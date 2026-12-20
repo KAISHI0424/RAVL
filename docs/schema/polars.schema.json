@@ -28,6 +28,10 @@
       "type": "string",
       "minLength": 1
     },
+    "swept": {
+      "description": "Whether the side file has the swept line: true when the strips were solved with simple sweep theory (T1459, T1456)",
+      "type": "boolean"
+    },
     "karman_tsien": {
       "description": "Only with --karman-tsien (T1342): true; the tables were read with the Karman-Tsien rule",
       "const": true
@@ -39,6 +43,22 @@
     "kappa": {
       "description": "Only with --critical-mach (T1377): the technology factor the strips' mcr use, 0.87 (conventional) or --wave-drag's",
       "$ref": "#/$defs/number"
+    },
+    "re_range": {
+      "description": "T1453: the smallest and largest Reynolds number of the strips that have a section polar, over every alpha (null when none has one); run the tables over it so no lookup clamps",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "alphas": {
       "type": "array",
@@ -75,6 +95,8 @@
     "case",
     "designs",
     "polars",
+    "swept",
+    "re_range",
     "alphas"
   ],
   "additionalProperties": false,

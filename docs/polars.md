@@ -40,6 +40,11 @@ re,mach,alpha,cl,cd,cm
 
 `read_polar_csv` reads it (errors: `PolarCsvError`, with the line) and
 `write_polar_csv` writes sets back so that they read back exactly.
+To make such a CSV from XFOIL or NeuralFoil runs, use
+`tools/polars/xfoil_to_csv.py` (outside the solver; its README gives the
+commands and the tools' licences). Its sample output,
+`tests/data/polars-xfoil/naca2412.csv`, reads into the same sets as the two
+XFOIL files it came from.
 `PolarSet::at_alpha` looks a set up in alpha, and `lookup` looks a list of
 sets up at a Reynolds number and alpha (linear in log Re between the two
 sets around it), with `LookupError` when it has no answer. `lookup_mach`
@@ -87,6 +92,37 @@ case's own `.avl`, mass, run or side file.
 and that table's Reynolds, Mach and cl ranges (`SectionPolarSummary`), for
 `ravl check` and the GUI's tree; `polar_summary_text` prints it, one line
 per section, `none` for a section without a polar.
+
+A side file whose first line is `swept` switches on simple sweep theory
+(`side_file_swept`), and `ravl check --polars` says so after its count
+line (T1438). Every command honours it (Kaishi's choice, 2026-12-20,
+T1456): `ravl polars` for NAME.polars or `--polars FILE` (T1457), and
+every other `--polars FILE` read (solve, trim, run, derivs, hinge, shear,
+loads, grid, modes, response, locus) puts the polars on the mesh swept (`SpanPolars::swept`), so
+`ravl solve b737.avl --polars swept.polars` trims as
+`trim_case_with_polars` with that file as b737.polars
+(ravl-cli test polars_swept_cli.rs), and `ravl check --polars FILE --solve`
+names it in its summary line (`NAME.avl: solved 1 run case, with simple
+sweep theory, 0 failed, 0 warnings`, T1458). On b737 with one table on every section
+(cd 0.0062 at cl 0.25 for Re 1e6, 0.004 for Re 1e8; the ravl-cli test
+polars_swept_cli.rs writes it), `ravl solve b737.avl --polars swept.polars`
+trims run case 1 to CDvis 0.01523, against 0.02144 with the same file
+without the line: the swept wing's strips read their polar at a larger
+cl over a smaller dynamic pressure (T1463). For `test.avl` with `test.polars` behind
+that line, the side file's part of `ravl check test.avl --polars
+test-swept.polars` is:
+
+```text
+test-swept.polars: 4 of 6 sections have a polar (2 polar tables)
+test-swept.polars: simple sweep theory on (swept)
+Wing    section 1: table 1, Re 5.000e5 to 2.000e6, Mach 0.00 to 0.00, cl -0.300 to 0.900
+Wing    section 2: table 2, Re 5.000e5 to 2.000e6, Mach 0.00 to 0.00, cl -0.280 to 0.850
+H-stab  section 1: table 1, Re 5.000e5 to 2.000e6, Mach 0.00 to 0.00, cl -0.300 to 0.900
+H-stab  section 2: table 1, Re 5.000e5 to 2.000e6, Mach 0.00 to 0.00, cl -0.300 to 0.900
+V-stab  section 1: none
+V-stab  section 2: none
+test-swept.polars: note: no section polar covers strips 37-41 (they keep the CDCL or zero profile drag)
+```
 
 ## How a strip's cd and cm are found (`ravl_aero::polar`)
 
@@ -205,6 +241,16 @@ per section, `none` for a section without a polar.
   `PolarSession::swept` switches it on for a session: the setup's lookups
   and the strips' Mach numbers (times their cosines, as
   `strip_conditions_swept` gives them) together.
+  `SpanPolars::swept` carries the same sweep with the polars themselves
+  (`SpanPolars::sweep_cos`): `polar_drag`, `polar_moment` and every solve
+  and trim through the polars then ask strip j's polar at `cl / cos^2` and
+  its Mach number times its cosine, and add the wave drag at that Mach
+  number, so a solve, trim or wave drag share equals the swept session's
+  bit for bit on b737 (`polar_span_swept.rs`). Sweeping both the polars
+  and their setup panics; `PolarSession::new` takes swept polars' sweep
+  over, so such a session is the plain polars' swept one (T1464); a sweep
+  built on a mesh of another strip count is refused
+  (`PolarSolveError::SweepCount`, T1465).
 
 ## Modes
 
@@ -261,6 +307,64 @@ $ ravl grid test.avl --polars test.polars --vary alpha=0:8:3
 $ ravl polars test.avl --alpha 0,4,8 --json
 ```
 
+## From XFOIL to a side file
+
+`tools/polars/xfoil_to_csv.py` joins XFOIL polar files into one polar CSV
+(see `tools/polars/README.md`). With the two sample files of
+`tests/data/polars-xfoil/` copied beside test.avl:
+
+```console
+$ python3 tools/polars/xfoil_to_csv.py naca2412_re5e5.pol naca2412_re1e6.pol > naca2412.csv
+```
+
+a side file `xfoil.polars` names the CSV for the wing and stabilizer
+sections:
+
+```text
+# test.avl: polars for the wing and the stabilizer
+Wing, 1, naca2412.csv
+Wing, 2, naca2412.csv
+H-stab, 1, naca2412.csv
+H-stab, 2, naca2412.csv
+```
+
+and `ravl check` shows what each section gets:
+
+```console
+$ ravl check test.avl --polars xfoil.polars
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   41 Strips
+  294 Vortices
+
+    4 Control variables
+    0 Design parameters
+test.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings
+xfoil.polars: 4 of 6 sections have a polar (1 polar table)
+Wing    section 1: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.212 to 1.130
+Wing    section 2: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.212 to 1.130
+H-stab  section 1: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.212 to 1.130
+H-stab  section 2: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.212 to 1.130
+V-stab  section 1: none
+V-stab  section 2: none
+xfoil.polars: note: no section polar covers strips 37-41 (they keep the CDCL or zero profile drag)
+```
+
+Every command of the section before then takes `--polars xfoil.polars`;
+with test.run beside it, for example:
+
+```console
+$ ravl polars test.avl --polars xfoil.polars --alpha 0,4 --json
+```
+
+At alpha 4, H-stab strip 29 sits at Re 946805 and cl 0.4356, inside the
+table, so its `table_cd` of 0.007087 is `ravl_aero::polar::lookup` of
+naca2412.csv there (between the Re 500000 and Re 1000000 sets). Most wing
+strips run at Re 2050000, past the table's largest Reynolds number, and
+`ravl polars` names them on stderr.
+
 ## Cost
 
 Polars add a table lookup per strip and state on top of the exact solve.
@@ -300,7 +404,7 @@ let table = read_polar_csv(
 )
 .unwrap();
 // Both sections of the one surface use the table.
-let polars = SpanPolars { tables: vec![table], sections: vec![vec![Some(0), Some(0)]], karman_tsien: false, wave_drag: None };
+let polars = SpanPolars { tables: vec![table], sections: vec![vec![Some(0), Some(0)]], karman_tsien: false, wave_drag: None, sweep_cos: None };
 // 30 m/s at 1000 m, the geometry in metres.
 let re = strip_reynolds(&mesh, 30.0, 1.0, &isa(1000.0).unwrap());
 let xref = [0.25, 0.0, 0.0];
@@ -432,8 +536,15 @@ Every command that names strips near or past their Korn critical Mach number tak
 ## Tests
 
 The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
-`polar_lookup.rs`, `polar_reynolds.rs`, `polar_mach.rs` (ravl-io). The lookups and the
+`polar_lookup.rs`, `polar_reynolds.rs`, `polar_mach.rs`, `polar_xfoil_csv.rs` (ravl-io). The lookups and the
 side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side_file.rs`, `polar_side_file_props.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
-`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `polar_swept_side_file.rs`, `polar_symmetry_warnings.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs`, `korn_critical_mach.rs`, `karman_tsien.rs`, `polar_karman_tsien.rs` (ravl-aero).
+`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `polar_swept_side_file.rs`, `polar_span_swept.rs`, `polar_symmetry_warnings.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs`, `korn_critical_mach.rs`, `karman_tsien.rs`, `polar_karman_tsien.rs` (ravl-aero).
+
+Swept side files through the command line (ravl-cli test
+polars_swept_cli.rs, on b737 with one table on every section): `ravl
+solve` trims as the library's swept session, `ravl grid` rows, `ravl
+modes` trims, `ravl loads` viscous loads and the `--wave-drag` share equal
+the swept session's to 1e-12, `ravl polars` strips carry the normal Mach
+number, and `ravl check` and every JSON output name the sweep.

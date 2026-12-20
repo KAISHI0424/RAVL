@@ -73,6 +73,7 @@ fn blends_equal_avls_polar_blend_bit_for_bit() {
     let w = strip_weights(&avl).unwrap();
     // Tables with cd 0, 1, 0 (as the sections' CDmin) blend like CDCL.
     let polars = SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![constant(0.0, 0.0), constant(1.0, 2.0)],
@@ -101,6 +102,7 @@ fn same_table_on_both_sides_is_that_table() {
     )
     .unwrap();
     let polars = SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![table.clone()],
@@ -124,6 +126,7 @@ fn a_section_without_a_polar_counts_as_zero() {
         frac: 0.25,
     };
     let polars = SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![constant(0.02, -0.04)],
@@ -143,6 +146,7 @@ fn polar_drag_is_strip_lookup_for_the_solver() {
     let (avl, mesh) = model([0.0, 1.0, 0.0]);
     let w = strip_weights(&avl).unwrap();
     let polars = SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![constant(0.01, 0.0), constant(0.03, 0.0)],

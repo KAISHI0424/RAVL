@@ -99,7 +99,9 @@ pub enum Command {
         /// (its lines and polar CSVs, as ravl solve --polars reads them):
         /// an error as a diagnostic line (exit code 1), else how many
         /// sections have a polar and each section's table; with --solve
-        /// the run cases are solved with the polars; with --json, a polars
+        /// the run cases are solved with the polars (swept when the side
+        /// file has the swept line, which the summary line then names);
+        /// with --json, a polars
         /// object [default: NAME.polars beside the .avl file, if any]
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,

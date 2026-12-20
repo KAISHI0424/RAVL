@@ -222,6 +222,7 @@ mod run {
         )
         .unwrap();
         let polars = ravl_aero::polar::SpanPolars {
+            sweep_cos: None,
             karman_tsien: false,
             wave_drag: None,
             tables: vec![table],

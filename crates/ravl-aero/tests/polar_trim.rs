@@ -195,6 +195,7 @@ fn polar_setup_trims_equal_the_closures() {
     )
     .unwrap();
     let polars = SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![table],
@@ -286,6 +287,7 @@ fn trims_and_sweeps_with_strip_conditions() {
     )
     .unwrap();
     let polars = SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![table],

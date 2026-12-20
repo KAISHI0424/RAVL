@@ -32,6 +32,7 @@ fn side_file_beside_the_avl_file() {
     let case = load(&d.join("wing.avl")).unwrap();
     let got = case_polars(&case).unwrap();
     let want = SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![read_polar_csv(CSV).unwrap()],
@@ -92,6 +93,7 @@ fn saved_polars_read_back() {
     let case = load(&d.join("wing.avl")).unwrap();
     let tip = "re,mach,alpha,cl,cd,cm\n5e5,0,-4,-0.28,0.011,-0.01\n5e5,0,8,0.85,0.015,-0.03\n";
     let polars = SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![read_polar_csv(tip).unwrap(), read_polar_csv(CSV).unwrap()],

@@ -22,6 +22,7 @@ fn b737_in_plane_surfaces_warn() {
     let (case, _) = load_case("b737");
     let in_plane = ["Fin", "Fuselage V Bottom", "Fuselage V Top"];
     let polars = |fix: bool| SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![
@@ -63,6 +64,7 @@ fn b737_in_plane_surfaces_warn() {
     );
     // No polars at all: nothing to warn about.
     let none = SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: Vec::new(),

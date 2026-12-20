@@ -358,6 +358,7 @@ pub fn run(
         }
         if let Some(p) = polars {
             v["polars"] = serde_json::Value::String(p.display().to_string());
+            v["swept"] = crate::solve::swept_json(p);
         }
         // T1350: the tables read with the Karman-Tsien rule.
         if karman_tsien {

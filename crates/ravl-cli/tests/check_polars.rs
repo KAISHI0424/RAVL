@@ -78,7 +78,22 @@ fn a_valid_side_file_is_counted() {
     assert_eq!(code, Some(0));
     assert_eq!(
         with,
-        plain + "section.polars: 2 of 2 sections have a polar (2 polar tables)\n" + SUMMARY
+        plain.clone() + "section.polars: 2 of 2 sections have a polar (2 polar tables)\n" + SUMMARY
+    );
+    // T1438: with the `swept` line, one line says so after the count.
+    let side = std::fs::read_to_string(d.join("section.polars")).unwrap();
+    std::fs::write(d.join("swept.polars"), format!("swept\n{side}")).unwrap();
+    let (code, swept) = check(
+        &d,
+        &["check", "testcdcl-section.avl", "--polars", "swept.polars"],
+    );
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        swept,
+        plain.clone()
+            + "swept.polars: 2 of 2 sections have a polar (2 polar tables)\n"
+            + "swept.polars: simple sweep theory on (swept)\n"
+            + SUMMARY
     );
     std::fs::write(d.join("one.polars"), "# the root only\nWING, 1, root.csv\n").unwrap();
     let (code, one) = check(
@@ -343,4 +358,61 @@ fn solve_with_the_polars() {
         text(&out.stdout),
         text(&out.stderr)
     );
+}
+
+/// T1440, T1456, T1458: a side file with the `swept` line given with `--polars`
+/// is solved with simple sweep theory (Kaishi's choice, 2026-12-20), so
+/// `ravl solve` and `ravl check --solve` print no note about the line, and
+/// a plain side file solves as before.
+#[test]
+fn swept_line_gets_no_note() {
+    let d = scratch("swept-ignored");
+    let side = std::fs::read_to_string(d.join("section.polars")).unwrap();
+    std::fs::write(d.join("swept.polars"), format!("swept\n{side}")).unwrap();
+    let noted = |out: &Output| text(&out.stderr).contains("swept line");
+    let solve = |side: &str| {
+        ravl(
+            &d,
+            &["solve", "testcdcl-section.avl", "--polars", side, "-q"],
+        )
+    };
+    let (plain, swept) = (solve("section.polars"), solve("swept.polars"));
+    assert_eq!(plain.status.code(), Some(0));
+    assert_eq!(swept.status.code(), Some(0));
+    assert!(!noted(&plain) && !noted(&swept));
+    let checked = ravl(
+        &d,
+        &[
+            "check",
+            "testcdcl-section.avl",
+            "--polars",
+            "swept.polars",
+            "--solve",
+        ],
+    );
+    assert_eq!(checked.status.code(), Some(0));
+    assert!(!noted(&checked));
+    // T1458: the summary line names the sweep; a plain file's does not.
+    assert!(
+        text(&checked.stdout).ends_with(
+            "testcdcl-section.avl: solved 1 run case, with simple sweep theory, 0 failed, 0 warnings\n"
+        ),
+        "{}",
+        text(&checked.stdout)
+    );
+    let plain_check = ravl(
+        &d,
+        &[
+            "check",
+            "testcdcl-section.avl",
+            "--polars",
+            "section.polars",
+            "--solve",
+        ],
+    );
+    assert!(
+        text(&plain_check.stdout)
+            .ends_with("testcdcl-section.avl: solved 1 run case, 0 failed, 0 warnings\n")
+    );
+    std::fs::remove_dir_all(d).unwrap();
 }

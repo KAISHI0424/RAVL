@@ -47,6 +47,7 @@ fn at(alpha: f64) -> OperatingPoint {
 
 fn polars() -> SpanPolars {
     SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![read_polar_csv(CSV).unwrap()],
@@ -124,9 +125,10 @@ fn swept_wing_uses_the_normal_section_coefficients() {
     }
 }
 
+/// A cosine list that is not one per strip: refused with
+/// `PolarSolveError::SweepCount` since T1465 (it panicked before).
 #[test]
-#[should_panic(expected = "one sweep cosine per strip")]
-fn a_short_cosine_list_panics() {
+fn a_short_cosine_list_is_refused() {
     let file = parse_avl(&wing(0.0)).unwrap();
     let mesh = Mesh::from_avl(&file, std::path::Path::new("."), false).unwrap();
     let xyz = [0.25, 0.0, 0.0];
@@ -135,7 +137,14 @@ fn a_short_cosine_list_panics() {
     let mut setup = PolarSetup::new(&polars, &file).unwrap();
     setup.sweep_cos = Some(vec![1.0; 3]);
     let re = vec![1e6; mesh.strips.len()];
-    let _ = solve_with_polar_setup(&p, &file, &mesh, &at(0.0), &[], Some(&setup), &re);
+    let got = solve_with_polar_setup(&p, &file, &mesh, &at(0.0), &[], Some(&setup), &re);
+    assert_eq!(
+        got.unwrap_err(),
+        ravl_aero::polar::PolarSolveError::SweepCount {
+            strips: mesh.strips.len(),
+            cosines: 3,
+        }
+    );
 }
 
 /// T1130: a polar session with sweep theory switched on solves as

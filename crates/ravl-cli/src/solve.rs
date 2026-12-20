@@ -212,7 +212,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
                         Err(msg) => return fail(format!("--wave-drag: {msg}")),
                     }
                 }
-                Some(polars)
+                Some(polars.with_mesh(&mesh))
             }
             Err(msg) => return fail(msg),
         },
@@ -560,6 +560,21 @@ pub struct Listings {
 pub(crate) struct Polars {
     pub(crate) span: ravl_aero::polar::SpanPolars,
     pub(crate) scales: ravl_aero::polar::UnitScales,
+    /// The side file's `swept` line (T1456): simple sweep theory on, set
+    /// on `span` by [`Polars::with_mesh`] once the mesh is built.
+    pub(crate) swept: bool,
+}
+
+impl Polars {
+    /// These polars on `mesh`: swept (`SpanPolars::swept`) when the side
+    /// file has the `swept` line (T1456, Kaishi's choice of 2026-12-20:
+    /// every `--polars` read honours it), unchanged otherwise.
+    pub(crate) fn with_mesh(mut self, mesh: &Mesh) -> Self {
+        if self.swept && self.span.sweep_cos.is_none() {
+            self.span = self.span.swept(mesh);
+        }
+        self
+    }
 }
 
 /// Reads `--polars FILE` (T1032) for the configuration `file` at
@@ -572,26 +587,18 @@ pub(crate) fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Resul
     let dir = side.parent().unwrap_or(Path::new(""));
     let span =
         ravl_aero::polar::read_side_file(&text, file, dir).map_err(|e| format!("{shown}: {e}"))?;
-    // T1440: the `swept` line switches on simple sweep theory only where
-    // `ravl polars` reads NAME.polars beside the .avl file
-    // (`PolarSession::for_case`); a side file given with --polars is
-    // solved without it, so say so.
-    if ravl_aero::polar::side_file_swept(&text) {
-        eprintln!("{}", swept_ignored_note(&shown.to_string()));
-    }
+    // T1456: the `swept` line switches on simple sweep theory
+    // (`Polars::with_mesh` applies it).
+    let swept = ravl_aero::polar::side_file_swept(&text);
     let mass_path = companion_path(avl_path, "mass");
     let mass = ravl_io::mass::read_mass_file(&mass_path).ok();
     let scales = ravl_aero::polar::unit_scales(mass.as_ref())
         .map_err(|e| format!("{}: {e}", mass_path.display()))?;
-    Ok(Polars { span, scales })
-}
-
-/// The stderr line for a side file with the `swept` line given with
-/// `--polars` (T1440): it is solved without simple sweep theory.
-pub(crate) fn swept_ignored_note(shown: &str) -> String {
-    format!(
-        "ravl: note: {shown}: its swept line is used only for NAME.polars beside the .avl file in ravl polars; with --polars the strips are solved without simple sweep theory"
-    )
+    Ok(Polars {
+        span,
+        scales,
+        swept,
+    })
 }
 
 /// `read_polars`, then the tables read with the Karman-Tsien rule when
@@ -609,7 +616,8 @@ pub(crate) fn read_polars_kt(
 
 /// `--wave-drag KAPPA` (T1354, T1355): `polars` with Lock's wave drag
 /// for `mesh`'s strips (the airfoils read beside `avl_path`); unchanged
-/// without a KAPPA.
+/// without a KAPPA. The polars are first put on `mesh`
+/// ([`Polars::with_mesh`]: swept when the side file says so, T1456).
 pub(crate) fn with_wave_drag(
     mut polars: Polars,
     file: &AvlFile,
@@ -617,6 +625,8 @@ pub(crate) fn with_wave_drag(
     avl_path: &Path,
     kappa: Option<f64>,
 ) -> Result<Polars, String> {
+    // T1456: the side file's `swept` line.
+    polars = polars.with_mesh(mesh);
     if let Some(kappa) = kappa {
         let dir = avl_path.parent().unwrap_or(Path::new(""));
         polars.span.wave_drag = Some(

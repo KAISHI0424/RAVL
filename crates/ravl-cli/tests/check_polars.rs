@@ -360,18 +360,16 @@ fn solve_with_the_polars() {
     );
 }
 
-/// T1440: a side file with the `swept` line given with `--polars` is
-/// solved without simple sweep theory, and `ravl solve` and `ravl check
-/// --solve` say so on stderr in one exact line (once), with the same
-/// numbers as the side file without the line; a plain side file gets no
-/// such line.
+/// T1440, T1456: a side file with the `swept` line given with `--polars`
+/// is solved with simple sweep theory (Kaishi's choice, 2026-12-20), so
+/// `ravl solve` and `ravl check --solve` print no note about the line, and
+/// a plain side file solves as before.
 #[test]
-fn swept_line_is_named_when_ignored() {
+fn swept_line_gets_no_note() {
     let d = scratch("swept-ignored");
     let side = std::fs::read_to_string(d.join("section.polars")).unwrap();
     std::fs::write(d.join("swept.polars"), format!("swept\n{side}")).unwrap();
-    let note = "ravl: note: swept.polars: its swept line is used only for NAME.polars beside the .avl file in ravl polars; with --polars the strips are solved without simple sweep theory";
-    let count = |out: &Output| text(&out.stderr).lines().filter(|l| *l == note).count();
+    let noted = |out: &Output| text(&out.stderr).contains("swept line");
     let solve = |side: &str| {
         ravl(
             &d,
@@ -381,9 +379,7 @@ fn swept_line_is_named_when_ignored() {
     let (plain, swept) = (solve("section.polars"), solve("swept.polars"));
     assert_eq!(plain.status.code(), Some(0));
     assert_eq!(swept.status.code(), Some(0));
-    assert_eq!(count(&plain), 0);
-    assert_eq!(count(&swept), 1);
-    assert_eq!(text(&swept.stdout), text(&plain.stdout));
+    assert!(!noted(&plain) && !noted(&swept));
     let checked = ravl(
         &d,
         &[
@@ -395,6 +391,6 @@ fn swept_line_is_named_when_ignored() {
         ],
     );
     assert_eq!(checked.status.code(), Some(0));
-    assert_eq!(count(&checked), 1);
+    assert!(!noted(&checked));
     std::fs::remove_dir_all(d).unwrap();
 }

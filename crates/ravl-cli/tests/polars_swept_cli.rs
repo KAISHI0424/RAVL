@@ -1,0 +1,148 @@
+//! T1456 (Kaishi's choice, 2026-12-20): every `--polars` read honours the
+//! side file's `swept` line. On a copy of b737 (a swept wing) with one
+//! table on every section: `ravl solve --polars swept.polars --json` trims
+//! run case 1 as `trim_case_with_polars` does with the same file as
+//! b737.polars (simple sweep theory on) to 1e-12; without the line the
+//! numbers differ; no "ignored" note is printed; every polar command runs
+//! with the swept file.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use assert_cmd::Command;
+use ravl_aero::polar::{case_polars_swept, trim_case_with_polars};
+use ravl_aero::{AxisOptions, Prepared, TRIM_ITERATIONS, TrimOptions};
+use ravl_geom::mesh::Mesh;
+
+const TABLE: &str = "re,mach,alpha,cl,cd,cm\n\
+     1e6,0,-8,-0.6,0.0105,-0.045\n1e6,0,0,0.25,0.0062,-0.05\n1e6,0,12,1.45,0.017,-0.05\n\
+     1e8,0,-8,-0.6,0.007,-0.045\n1e8,0,0,0.25,0.004,-0.05\n1e8,0,12,1.45,0.011,-0.05\n";
+
+/// b737 copied into a fresh folder with section.csv, plain.polars (every
+/// section on it) and swept.polars (the same with the `swept` line).
+fn b737(test: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ravl-polars-swept-{}-{test}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let src = ravl_testdata::sample_path("b737.avl");
+    for e in std::fs::read_dir(src.parent().unwrap()).unwrap() {
+        let p = e.unwrap().path();
+        let n = p.file_name().unwrap().to_string_lossy().into_owned();
+        if n.starts_with("b737") {
+            std::fs::copy(&p, d.join(&n)).unwrap();
+        }
+    }
+    std::fs::write(d.join("section.csv"), TABLE).unwrap();
+    let case = ravl_io::case::load(&d.join("b737.avl")).unwrap();
+    let mut lines = String::new();
+    for s in &case.avl.surfaces {
+        for k in 1..=s.sections.len() {
+            lines.push_str(&format!("{}, {k}, section.csv\n", s.name));
+        }
+    }
+    std::fs::write(d.join("plain.polars"), &lines).unwrap();
+    std::fs::write(d.join("swept.polars"), format!("swept\n{lines}")).unwrap();
+    d
+}
+
+fn ravl(dir: &Path, args: &[&str]) -> Output {
+    Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn json(out: &Output) -> serde_json::Value {
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+fn close(got: f64, want: f64, what: &str) {
+    assert!(
+        (got - want).abs() <= 1e-12 * want.abs().max(1e-3),
+        "{what}: {got} vs {want}"
+    );
+}
+
+#[test]
+fn solve_honours_the_swept_line() {
+    let d = b737("solve");
+    let swept = ravl(
+        &d,
+        &["solve", "b737.avl", "--polars", "swept.polars", "--json"],
+    );
+    let plain = ravl(
+        &d,
+        &["solve", "b737.avl", "--polars", "plain.polars", "--json"],
+    );
+    for out in [&swept, &plain] {
+        assert!(
+            !String::from_utf8_lossy(&out.stderr).contains("swept line"),
+            "no note"
+        );
+    }
+    let (s, p) = (json(&swept), json(&plain));
+    let total = |v: &serde_json::Value, k: &str| v["cases"][0]["totals"][k].as_f64().unwrap();
+    assert!((total(&s, "CDvis") - total(&p, "CDvis")).abs() > 1e-3);
+
+    // The library's trim of run case 1 with swept.polars as b737.polars.
+    std::fs::copy(d.join("swept.polars"), d.join("b737.polars")).unwrap();
+    let path = d.join("b737.avl");
+    let case = ravl_io::case::load(&path).unwrap();
+    assert!(case_polars_swept(&case).unwrap());
+    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+    let mesh = Mesh::from_avl(&case.avl, &d, latin1).unwrap();
+    let run = ravl_aero::case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+    let prep = Prepared::new(&case.avl, &mesh, run.mach, run.xyz_ref, run.xyz_ref).unwrap();
+    let t = trim_case_with_polars(
+        &prep,
+        &case,
+        &mesh,
+        0,
+        AxisOptions::default(),
+        TrimOptions::default(),
+        &vec![0.0; mesh.n_designs],
+        TRIM_ITERATIONS,
+    )
+    .unwrap();
+    close(total(&s, "CDvis"), t.solution.totals.cdv, "CDvis");
+    let alpha = s["cases"][0]["state"]["alpha"].as_f64().unwrap();
+    close(alpha, t.point.alpha.to_degrees(), "alpha");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn every_polar_command_runs_with_the_swept_file() {
+    let d = b737("commands");
+    for args in [
+        &["trim", "b737.avl", "--polars", "swept.polars"][..],
+        &["derivs", "b737.avl", "--polars", "swept.polars"],
+        &["loads", "b737.avl", "--polars", "swept.polars", "--json"],
+        &[
+            "grid",
+            "b737.avl",
+            "--polars",
+            "swept.polars",
+            "--vary",
+            "alpha=0:4:2",
+        ],
+        &["modes", "b737.avl", "--polars", "swept.polars"],
+    ] {
+        let out = ravl(&d, args);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("swept line"));
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}

@@ -37,6 +37,10 @@
 //!   sessions of plane and supra (`modew`, `modenc`, `modes`) match their
 //!   logs; modew's plane session needs both options; the rule's labels
 //!   stay exact.
+//! - T1531: bd2's and bdc's recorded MODE sessions still stop under both
+//!   options, at an eigenvalue line where two real modes are listed in
+//!   the other order (T1018's swap, `mode_nc.rs`); the line is pinned
+//!   with glibc's math only, as `mode_nc.rs` pins the swapped listings.
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -976,4 +980,72 @@ fn mode_shape_rules() {
     // So is the eigenvalue line.
     let moved = block("0.4632", "after 1").replace("-12.9031", "-12.9032");
     assert!(check_log_with(log.as_bytes(), &segs(moved), skip).is_err());
+}
+
+/// T1531: bd2 and bdc stop at a swapped pair of real modes.
+#[test]
+fn swapped_real_modes_stop_the_check() {
+    for (name, line) in [("bd2", 405), ("bdc", 363)] {
+        let data = workspace_root().join("tests/data/modenc");
+        let cwd = scratch(&format!("swap-{name}"));
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&cwd)
+            .arg("replay")
+            .arg(runs_dir().join(format!("{name}.avl")))
+            .arg(data.join(format!("{name}-n.keys")))
+            .arg("--check")
+            .arg(data.join(format!("{name}-n.log")))
+            .args(["--round-off", "--skip-mode-shapes"])
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&cwd);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{name}: {err}");
+        if ravl_testdata::GLIBC_MATH {
+            assert!(
+                err.contains(&format!("differs at line {line} of the log")),
+                "{name}: {err}"
+            );
+        }
+        let pick = |tag: &str| {
+            let l = err.lines().find(|l| l.starts_with(tag)).unwrap();
+            let words: Vec<&str> = l.split_whitespace().collect();
+            // `AVL: mode k: re im`
+            assert_eq!(words[1], "mode", "{name}: {l}");
+            (
+                words[2].to_string(),
+                words[3].to_string(),
+                words[4].to_string(),
+            )
+        };
+        let (avl_k, avl_re, avl_im) = pick("  AVL:");
+        let (ravl_k, ravl_re, ravl_im) = pick("  RAVL:");
+        assert_eq!(avl_k, ravl_k, "{name}");
+        // Both real, and AVL's eigenvalue is one RAVL lists elsewhere in
+        // the same listing: a swap, not a wrong value.
+        assert_eq!(
+            (avl_im.as_str(), ravl_im.as_str()),
+            ("0.00000", "0.00000"),
+            "{name}"
+        );
+        assert_ne!(avl_re, ravl_re, "{name}");
+        let text = String::from_utf8_lossy(&out.stdout);
+        let at = text
+            .find(&format!("  mode {avl_k}  {ravl_re} "))
+            .or_else(|| text.find(&format!("  mode {avl_k} {ravl_re} ")))
+            .unwrap_or_else(|| panic!("{name}: RAVL's line"));
+        let listing = &text[..at];
+        let start = listing.rfind("  mode 1:").unwrap();
+        // The listing ends where the next one's first mode begins.
+        let end = text[at..].find("  mode 1:").map_or(text.len(), |e| e + at);
+        let same_listing = &text[start..end];
+        assert!(
+            same_listing
+                .lines()
+                .any(|l| l.starts_with("  mode")
+                    && l.split_whitespace().nth(2) == Some(avl_re.as_str())),
+            "{name}: {avl_re} not in RAVL's listing"
+        );
+    }
 }

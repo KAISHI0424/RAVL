@@ -1235,7 +1235,8 @@ pub enum Command {
         /// With --check: let the numbers of MODE's eigenvector lines (the
         /// four lines after each "mode N:" line) differ, since an
         /// eigenvector's scale and sign are not unique; their labels stay
-        /// exact
+        /// exact. Eigenvalue lines stay exact, so two real modes listed in
+        /// the other order (bd2 and bdc's later run cases) still differ
         #[arg(long, requires = "check")]
         skip_mode_shapes: bool,
     },

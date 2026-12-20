@@ -185,6 +185,7 @@ pub mod exec;
 pub mod freestream;
 pub mod gamsum;
 pub mod gdcalc;
+pub mod geomsens;
 pub mod getvm;
 pub mod hinge;
 pub mod influence;

@@ -149,3 +149,18 @@ gives its rows the error `geometry: <message>` on one line. Tests:
 The sweep-file and run-case binding tests are `crates/ravl-io/tests/sweep_file.rs`,
 `crates/ravl-io/tests/sweep_points.rs` and
 `crates/ravl-aero/tests/sweep_bind.rs`.
+
+## Sensitivities
+
+`ravl_aero::geomsens::sensitivities` (T802, plan B6a) gives the
+derivative of every output column (`OUTPUTS`, then `DERIVATIVES`) with
+respect to model paths by central differences: the `.avl` file edited to
+`x + h` and `x - h` (`set_model_value`), each meshed and solved at the
+same state, divided by the exact difference of the two values. The step
+is the caller's, or `default_step(x) = 1e-4 max(|x|, 1)`; the paths run in
+parallel and equal a serial run bit for bit. A path that names no value,
+or a step that is not positive, is refused; a side whose geometry or
+solve fails gives that path its message. `geomsens::outputs` is the
+single evaluation behind it. Tests: `crates/ravl-aero/tests/geomsens.rs`
+(the 1/Sref scaling analytically, and a Richardson-extrapolated fine
+reference on plane to 1e-6).

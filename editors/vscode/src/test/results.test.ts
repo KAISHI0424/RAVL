@@ -57,7 +57,8 @@ suite("results panel", () => {
     assert.ok(folder);
     // A copy, so the samples stay as they are.
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-autorun-"));
-    for (const ext of ["avl", "run", "mass"]) {
+    // vanilla has no .mass file.
+    for (const ext of ["avl", "run"]) {
       fs.copyFileSync(path.join(folder.uri.fsPath, `vanilla.${ext}`), path.join(dir, `vanilla.${ext}`));
     }
     const uri = vscode.Uri.file(path.join(dir, "vanilla.avl"));

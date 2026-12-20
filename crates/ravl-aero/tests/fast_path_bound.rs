@@ -37,6 +37,21 @@ fn page_bound(listed: f64) -> f64 {
     }
 }
 
+/// docs/sweeps.md, line ends as on Linux (T1495: one reader for every
+/// test).
+fn sweeps_page() -> String {
+    std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
+        .unwrap()
+        .replace("\r\n", "\n")
+}
+
+/// Sample `name`'s row of the page's first table (the bounds).
+fn page_row<'a>(page: &'a str, name: &str) -> &'a str {
+    page.lines()
+        .find(|l| l.starts_with(&format!("| {name} | ")))
+        .unwrap_or_else(|| panic!("{name} not on the page"))
+}
+
 /// ravl-testdata's `VISCOUS_CASES` (not exported).
 const VISCOUS_CASES: [&str; 2] = ["testcdcl-section", "testcdcl_surface"];
 
@@ -274,9 +289,7 @@ fn gaps_of(name: &str, deflected: bool) -> (f64, f64, f64, f64) {
 
 #[test]
 fn every_solver_sample_is_within_its_bound() {
-    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = sweeps_page();
     let names: Vec<&str> = SOLVER_CASES
         .iter()
         .chain(&VISCOUS_CASES)
@@ -288,10 +301,7 @@ fn every_solver_sample_is_within_its_bound() {
     for name in names {
         let g = gap_of(name, false);
         assert!(g <= 1e-10, "{name}: {g:e}");
-        let row = page
-            .lines()
-            .find(|l| l.starts_with(&format!("| {name} | ")))
-            .unwrap_or_else(|| panic!("{name} not on the page"));
+        let row = page_row(&page, name);
         let bound: f64 = row.split('|').nth(2).unwrap().trim().parse().unwrap();
         assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         listed += 1;
@@ -302,9 +312,7 @@ fn every_solver_sample_is_within_its_bound() {
 
 #[test]
 fn deflected_states_stay_within_the_bounds() {
-    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = sweeps_page();
     let mut with_deflections = 0;
     for name in SOLVER_CASES
         .iter()
@@ -312,10 +320,7 @@ fn deflected_states_stay_within_the_bounds() {
         .chain(&EXTRA_SOLVER_CASES)
     {
         let g = gap_of(name, true);
-        let row = page
-            .lines()
-            .find(|l| l.starts_with(&format!("| {name} | ")))
-            .unwrap_or_else(|| panic!("{name} not on the page"));
+        let row = page_row(&page, name);
         let bound: f64 = row.split('|').nth(4).unwrap().trim().parse().unwrap();
         assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         with_deflections += 1;
@@ -325,9 +330,7 @@ fn deflected_states_stay_within_the_bounds() {
 
 #[test]
 fn derivatives_stay_within_their_bounds() {
-    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = sweeps_page();
     let mut n = 0;
     for name in SOLVER_CASES
         .iter()
@@ -336,10 +339,7 @@ fn derivatives_stay_within_their_bounds() {
     {
         let g = gaps_of(name, false).1;
         assert!(g <= 1e-10, "{name}: {g:e}");
-        let row = page
-            .lines()
-            .find(|l| l.starts_with(&format!("| {name} | ")))
-            .unwrap_or_else(|| panic!("{name} not on the page"));
+        let row = page_row(&page, name);
         let bound: f64 = row.split('|').nth(6).unwrap().trim().parse().unwrap();
         assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         n += 1;
@@ -349,9 +349,7 @@ fn derivatives_stay_within_their_bounds() {
 
 #[test]
 fn deflected_derivatives_stay_within_their_bounds() {
-    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = sweeps_page();
     let mut n = 0;
     for name in SOLVER_CASES
         .iter()
@@ -360,10 +358,7 @@ fn deflected_derivatives_stay_within_their_bounds() {
     {
         let g = gaps_of(name, true).1;
         assert!(g <= 1e-10, "{name}: {g:e}");
-        let row = page
-            .lines()
-            .find(|l| l.starts_with(&format!("| {name} | ")))
-            .unwrap_or_else(|| panic!("{name} not on the page"));
+        let row = page_row(&page, name);
         let bound: f64 = row.split('|').nth(8).unwrap().trim().parse().unwrap();
         assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         n += 1;
@@ -373,9 +368,7 @@ fn deflected_derivatives_stay_within_their_bounds() {
 
 #[test]
 fn surface_loads_stay_within_their_bounds() {
-    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = sweeps_page();
     let mut n = 0;
     for name in SOLVER_CASES
         .iter()
@@ -384,10 +377,7 @@ fn surface_loads_stay_within_their_bounds() {
     {
         let g = surface_gap_of(name);
         assert!(g <= 1e-10, "{name}: {g:e}");
-        let row = page
-            .lines()
-            .find(|l| l.starts_with(&format!("| {name} | ")))
-            .unwrap_or_else(|| panic!("{name} not on the page"));
+        let row = page_row(&page, name);
         let bound: f64 = row.split('|').nth(10).unwrap().trim().parse().unwrap();
         assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         n += 1;
@@ -397,9 +387,7 @@ fn surface_loads_stay_within_their_bounds() {
 
 #[test]
 fn strip_loads_stay_within_their_bounds() {
-    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = sweeps_page();
     let mut n = 0;
     for name in SOLVER_CASES
         .iter()
@@ -408,10 +396,7 @@ fn strip_loads_stay_within_their_bounds() {
     {
         let g = strip_gap_of(name);
         assert!(g <= 1e-10, "{name}: {g:e}");
-        let row = page
-            .lines()
-            .find(|l| l.starts_with(&format!("| {name} | ")))
-            .unwrap_or_else(|| panic!("{name} not on the page"));
+        let row = page_row(&page, name);
         let bound: f64 = row.split('|').nth(12).unwrap().trim().parse().unwrap();
         assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         n += 1;
@@ -421,9 +406,7 @@ fn strip_loads_stay_within_their_bounds() {
 
 #[test]
 fn hinges_and_far_field_stay_within_their_bounds() {
-    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = sweeps_page();
     let (mut n, mut with_hinges) = (0, 0);
     for name in SOLVER_CASES
         .iter()
@@ -433,10 +416,7 @@ fn hinges_and_far_field_stay_within_their_bounds() {
         let (hinge, far) = hinge_far_gaps_of(name);
         // The far field comes from the circulation alone, shared bit for bit.
         assert!(far == 0.0, "{name}: far field {far:e}");
-        let row = page
-            .lines()
-            .find(|l| l.starts_with(&format!("| {name} | ")))
-            .unwrap_or_else(|| panic!("{name} not on the page"));
+        let row = page_row(&page, name);
         let cell = row.split('|').nth(14).unwrap().trim();
         match hinge {
             None => assert_eq!(cell, "none", "{name}"),
@@ -455,9 +435,7 @@ fn hinges_and_far_field_stay_within_their_bounds() {
 
 #[test]
 fn body_loads_are_bit_for_bit() {
-    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = sweeps_page();
     assert!(page.contains("bodies' loads"));
     let mut with_bodies = Vec::new();
     for name in SOLVER_CASES
@@ -497,9 +475,7 @@ fn seven_gaps(name: &str) -> [String; 7] {
 /// measured gaps are the listed ones, to the two digits printed.
 #[test]
 fn musl_gaps_are_listed() {
-    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = sweeps_page();
     let at = page
         .find("\n### Largest gaps under musl\n")
         .expect("the musl table");
@@ -555,9 +531,7 @@ fn musl_gaps_are_listed() {
 /// tables.
 #[test]
 fn musl_sentence_counts_the_tables() {
-    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = sweeps_page();
     let cells = |l: &str| -> Vec<String> {
         l.trim()
             .trim_matches('|')

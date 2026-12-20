@@ -110,6 +110,16 @@ control names, then its design names. Any other name is refused with its
 parameter's line. `CaseValues::point` gives the operating point, as
 `operating_point` does for a run case.
 
+A base run case that needs trim (`alpha -> CL`, `elevator -> Cm
+pitchmom`) is trimmed at every point instead (T1553), as `ravl trim`
+trims it: a run-case variable or control that is a parameter is set
+directly at the point's value, the other driven variables are trimmed,
+and the CSV gains the columns `iterations` (the Newton steps) and
+`trim(VARIABLE)` for each variable still trimmed (degrees, `pb/2V`, ...,
+deflections, as the run file gives them). A point whose trim fails keeps
+AVL's message in `error` (`Cannot trim.  Alpha too large. ...`).
+Sensitivities of a trimmed sweep are refused for now (T1557).
+
 ## Model paths
 
 A parameter can also name a number of the `.avl` file itself

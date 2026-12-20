@@ -111,9 +111,19 @@ equal to the edited file's own sweep bit for bit (`sweep_geometry.rs`). With the
 `[output]` key `sensitivities` it adds `d(COLUMN)/d(PATH)` columns
 (`sensitivity_column` names them), each cell `geomsens::sensitivities`
 of the row's edited file at the row's state
-(`sweep_sensitivity_columns.rs`). A `RunSweepError` names an unreadable file by its
-resolved path and refuses a base case that needs trim with AVL's names
-(`alpha -> CL needs trim`). A sweep with more points than its `max_points`
+(`sweep_sensitivity_columns.rs`). A base case that needs trim
+(`alpha -> CL`) gives `sweep_file_csv_trimmed`'s text instead (T1553):
+each point sets its parameters as `ravl trim` sets its options (a
+run-case variable or control parameter becomes direct at the value) and
+is trimmed with EXEC from a fresh session's state, bit for bit what
+`ravl_aero::exec::exec` gives (`sweep_trimmed.rs`), points of one
+geometry, Mach number and reference point sharing their setup; after the
+outputs come `ITERATIONS_COLUMN` (`iterations`, the Newton steps) and a
+`trim_column` (`trim(alpha)`, `trim(elevator)`) per variable still
+trimmed, in the run file's units, and a failed trim leaves AVL's message
+(`Cannot trim.  Alpha too large. ...`) in `error`. A `RunSweepError`
+names an unreadable file by its resolved path and a run case that does
+not exist. A sweep with more points than its `max_points`
 is refused before anything is loaded. Its `fast` argument (`Option<bool>`) picks the
 solve path; `None` takes the file's `fast` key (default `false`). `run_sweep_file_to` also writes the text to
 the `[output]` `csv` file (resolved from the sweep file's folder) and

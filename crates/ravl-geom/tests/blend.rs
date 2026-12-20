@@ -232,6 +232,13 @@ fn bad_inputs_are_refused() {
 fn check_blend(d1: i32, d2: i32, a: f64, b: f64, f1: f64, f2: f64) {
     let l: SectionShape = naca4(d1, [a, b]).into();
     let r: SectionShape = naca4(d2, [a, b]).into();
+    check_shapes(&l, &r, f1, f2);
+}
+
+/// [`check_blend`]'s three checks on the sections `l` and `r` (the same
+/// stations) at the fractions `f1` and `f2`.
+fn check_shapes(l: &SectionShape, r: &SectionShape, f1: f64, f2: f64) {
+    let (l, r) = (l.clone(), r.clone());
     let p = blend_sections(&l, &r, f1).unwrap();
     let q = blend_sections(&r, &l, 1.0 - f1).unwrap();
     let s = blend_sections(&l, &r, f2).unwrap();
@@ -280,4 +287,41 @@ proptest! {
     ) {
         check_blend(d1, d2, a, b, f1, f2);
     }
+
+    /// T1491: [`check_shapes`] on the samples' neighbouring sections that
+    /// share their stations and are not flat plates (airfoil files, NACA
+    /// sections), at random fractions.
+    #[test]
+    fn sample_airfoil_blends_are_linear_and_symmetric(
+        k in 0usize..10_000, f1 in 0.0f64..=1.0, f2 in 0.0f64..=1.0,
+    ) {
+        let pairs = shaped_pairs();
+        let (_, l, r) = &pairs[k % pairs.len()];
+        check_shapes(l, r, f1, f2);
+    }
+}
+
+/// [`sample_pairs`] whose two sections share their stations, neither a
+/// flat plate (read once).
+fn shaped_pairs() -> &'static [(String, SectionShape, SectionShape)] {
+    static PAIRS: std::sync::OnceLock<Vec<(String, SectionShape, SectionShape)>> =
+        std::sync::OnceLock::new();
+    PAIRS.get_or_init(|| {
+        let out: Vec<_> = sample_pairs()
+            .into_iter()
+            .filter(|(_, l, r)| {
+                l.kind != SectionKind::Flat
+                    && r.kind != SectionKind::Flat
+                    && l.stations() == r.stations()
+                    && l.x == r.x
+            })
+            .collect();
+        assert!(out.len() > 20, "{} shaped pairs", out.len());
+        let files = out
+            .iter()
+            .filter(|(_, l, r)| l.kind == SectionKind::Airfoil && r.kind == SectionKind::Airfoil)
+            .count();
+        assert!(files > 0, "no pair of airfoil-file sections");
+        out
+    })
 }

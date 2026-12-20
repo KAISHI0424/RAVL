@@ -219,10 +219,16 @@ fn bad_inputs_are_refused() {
 }
 
 /// Blending is symmetric, stays between the ends, and is linear: the
-/// change from f1 to f2 is (f2 - f1) times the change from 0 to 1. The
-/// linearity check stacks four roundings (two blends, two differences),
-/// so it allows 2e-15 of the larger end (T1352, Kaishi's choice
-/// 2026-12-20; 8e-16 failed once under musl).
+/// change from f1 to f2 is (f2 - f1) times the change from 0 to 1.
+/// Each bound counts the roundings of its check, as multiples of the
+/// larger end `scale` (one rounding is at most 1.1e-16 of it):
+/// - symmetry, 4e-16: each blend `(1 - f) u + f v` rounds about three
+///   times, and the two blends of `p` and `q` round apart;
+/// - range, 2e-16: one blend's own roundings past an end;
+/// - linearity, 2e-15 (T1352, Kaishi's choice 2026-12-20; 8e-16 failed
+///   once under musl): two blends (about six roundings), their
+///   difference, and the right side's product and difference, each
+///   rounding up to 1.1e-16 of a number as large as `scale`.
 fn check_blend(d1: i32, d2: i32, a: f64, b: f64, f1: f64, f2: f64) {
     let l: SectionShape = naca4(d1, [a, b]).into();
     let r: SectionShape = naca4(d2, [a, b]).into();
@@ -264,7 +270,7 @@ fn blend_musl_case_of_train_708() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(300))]
+    #![proptest_config(ProptestConfig::with_cases(2000))]
 
     /// [`check_blend`] on random NACA 4-digit pairs and fractions.
     #[test]

@@ -16,6 +16,10 @@
 //!   `symmetry_plane_warnings` holds the same three; with a symmetric
 //!   polar on those surfaces, as docs/polars.md's example has it, there
 //!   is no warning and the list is empty.
+//! - T1509: `ravl solve --polars cambered.polars` prints the same three
+//!   warnings on stderr (prefixed `ravl solve: warning: `) once, also with
+//!   `--case all`; the example file and `-q` give none, and stdout is the
+//!   same byte for byte.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -528,5 +532,49 @@ fn symmetry_plane_warnings_in_text_and_json() {
         v["polars"]["symmetry_plane_warnings"],
         serde_json::json!([])
     );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn solve_names_the_symmetry_plane_warnings() {
+    let d = b737_side_files("solve");
+    let warned = |args: &[&str]| -> (Vec<String>, Vec<u8>) {
+        let out = ravl(&d, args);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        let lines = text(&out.stderr)
+            .lines()
+            .filter(|l| l.contains("lies in the plane of symmetry"))
+            .map(String::from)
+            .collect();
+        (lines, out.stdout)
+    };
+    let cm = -0.045 + (0.6 / 0.85) * (-0.05 + 0.045);
+    let want: Vec<String> = IN_PLANE
+        .iter()
+        .map(|s| {
+            format!(
+                "ravl solve: warning: cambered.polars: surface {s} lies in the plane of \
+                 symmetry, but polar table 1 has cm {cm} at cl 0: its section moments roll \
+                 and yaw the airplane (give it a symmetric polar)"
+            )
+        })
+        .collect();
+    let base = ["solve", "b737.avl", "--polars", "cambered.polars"];
+    let (lines, stdout) = warned(&base);
+    assert_eq!(lines, want);
+    // Two run cases (b737.run's, twice): still one set of warnings.
+    let run = std::fs::read_to_string(d.join("b737.run")).unwrap();
+    assert_eq!(run.matches("Run case  1:").count(), 1);
+    let twice = format!("{run}{}", run.replace("Run case  1:", "Run case  2:"));
+    std::fs::write(d.join("b737.run"), twice).unwrap();
+    let (all, all_out) = warned(&[&base[..], &["--case", "all"]].concat());
+    assert_eq!(all, want);
+    // Both cases were listed.
+    assert!(all_out.len() > stdout.len());
+    let (quiet, quiet_out) = warned(&[&base[..], &["-q"]].concat());
+    assert!(quiet.is_empty(), "{quiet:?}");
+    assert_eq!(quiet_out, stdout);
+    let (none, _) = warned(&["solve", "b737.avl", "--polars", "example.polars"]);
+    assert!(none.is_empty(), "{none:?}");
     let _ = std::fs::remove_dir_all(&d);
 }

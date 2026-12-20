@@ -477,7 +477,8 @@ Cm) and the phugoid picks up bank angle and side drift
 (`b737_polar_coupling_source`); `symmetry_plane_warnings` names such
 surfaces (`SymmetryPlaneWarning`), and `ravl check --polars` prints each
 as a `FILE: warning: ...` line after the side file's report (T1181; in
-the JSON, `symmetry_plane_warnings`). At an inner table point, and within
+the JSON, `symmetry_plane_warnings`); `ravl solve --polars` prints them
+once per run on stderr, unless `-q` (T1509). At an inner table point, and within
 `ROW_SLOPE_BAND` (round-off) of one, `set_at_cl` gives the mean of the two
 segments' slopes, so a symmetric section at zero lift has no one-sided
 drag slope.

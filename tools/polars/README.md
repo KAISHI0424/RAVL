@@ -65,6 +65,21 @@ re-plain.pol: 2 rows, Re 500000, Mach 0
 re-exponent.pol: 2 rows, Re 500000, Mach 0
 ```
 
+## One Reynolds number written two ways
+
+Rows belong to a set by the value of their Reynolds and Mach numbers, not
+by their text, so files that write the same Reynolds number differently
+join into one set (the alphas of the joined rows must still increase):
+
+```csv
+re,mach,alpha,cl,cd,cm
+0.500e6,0.000,-2.000,0.0120,0.00890,-0.0540
+500000,0.000,2.000,0.4700,0.00840,-0.0570
+0.50e6,0.000,4.000,0.6900,0.00900,-0.0580
+```
+
+reads as one set of three rows at Re 500000.
+
 ## NeuralFoil ranges
 
 A `--re` or `--alpha` range is `from:to:step`. A step of 0, or one that goes

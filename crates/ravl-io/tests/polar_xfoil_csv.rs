@@ -155,3 +155,17 @@ fn readme_edge_cases_are_the_readers() {
     names.sort();
     assert_eq!(files, names, "every file in edge/ is listed once");
 }
+
+/// T1448: the README's rows with one Reynolds number written three ways
+/// read into one set.
+#[test]
+fn reynolds_text_forms_join_one_set() {
+    let readme = read("tools/polars/README.md").replace("\r\n", "\n");
+    let rows = block(&readme, "## One Reynolds number written two ways", "csv");
+    let sets = read_polar_csv(rows).unwrap();
+    assert_eq!(sets.len(), 1);
+    assert_eq!(sets[0].reynolds, 5e5);
+    assert_eq!(sets[0].mach, 0.0);
+    assert_eq!(sets[0].alpha, [-2.0, 2.0, 4.0]);
+    assert!(readme.contains("reads as one set of three rows at Re 500000"));
+}

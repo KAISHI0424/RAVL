@@ -9,6 +9,10 @@
 //! - A changed help text, a new option or a changed default each change
 //!   the generated page.
 //! - `xtask cli-docs FILE` writes the page; an unwritable path fails.
+//! - T1514: every subcommand is listed below as quiet or not; each quiet
+//!   one has `-q, --quiet` with the one help text, and its page row says
+//!   the same; the others have no such option. A new subcommand fails
+//!   here until it is listed.
 
 use std::path::PathBuf;
 
@@ -155,4 +159,67 @@ fn xtask_writes_the_page() {
         format!("xtask cli-docs: {}: {os}\n", bad.display())
     );
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T1514: the subcommands with `-q, --quiet` (they solve a configuration
+/// and print the files' warnings on stderr).
+const QUIET: [&str; 12] = [
+    "solve", "derivs", "hinge", "modes", "trim", "shear", "run", "loads", "grid", "response",
+    "locus", "polars",
+];
+
+/// T1514: the subcommands without it: `check` reports the warnings as its
+/// output, `mass`, `fmt`, `diff-mrf`, `replay` and `completions` read no
+/// `.avl` warnings onto stderr (fmt and mass report their own files), and
+/// `stl` and `runcases` print them still (T1515 gives them -q).
+const NOT_QUIET: [&str; 8] = [
+    "check",
+    "mass",
+    "fmt",
+    "diff-mrf",
+    "replay",
+    "completions",
+    "stl",
+    "runcases",
+];
+
+/// `--quiet`'s help text, the same everywhere.
+const QUIET_HELP: &str =
+    "Leave out the .avl and .run files' warnings on stderr (errors are still printed)";
+
+#[test]
+fn every_solving_subcommand_is_quiet() {
+    let quiet = QUIET;
+    let cmd = ravl_xtask::command();
+    let page = page();
+    let mut seen = 0;
+    for sub in cmd.get_subcommands() {
+        let name = sub.get_name();
+        if name == "help" {
+            continue;
+        }
+        let arg = sub.get_arguments().find(|a| a.get_id() == "quiet");
+        if quiet.contains(&name) {
+            let a = arg.unwrap_or_else(|| panic!("ravl {name} has no --quiet"));
+            assert_eq!(a.get_short(), Some('q'), "{name}");
+            assert_eq!(a.get_long(), Some("quiet"), "{name}");
+            assert_eq!(
+                a.get_help().map(ToString::to_string).as_deref(),
+                Some(QUIET_HELP),
+                "{name}"
+            );
+            assert!(
+                section(&page, name).contains(&format!("| `-q`, `--quiet` |  |  | {QUIET_HELP} |")),
+                "{name}"
+            );
+        } else {
+            assert!(
+                NOT_QUIET.contains(&name),
+                "ravl {name}: list it in QUIET or NOT_QUIET"
+            );
+            assert!(arg.is_none(), "ravl {name} has --quiet: move it to QUIET");
+        }
+        seen += 1;
+    }
+    assert_eq!(seen, quiet.len() + NOT_QUIET.len());
 }

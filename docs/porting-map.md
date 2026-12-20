@@ -302,7 +302,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `PLROOT` | subroutine | 21 | | replace | plotting, replaced by the GUI |
+| `PLROOT` | subroutine | 21 | | replace | plotting, replaced by the GUI; `ravl modes --locus` writes the roots it draws as CSV (T1291) |
 | `PLTPAR` | subroutine | 207 | | replace | plotting, replaced by the GUI |
 | `PPNAME` | subroutine | 306 | | replace | plotting, replaced by the GUI |
 | `PLNUMS` | subroutine | 444 | | replace | plotting, replaced by the GUI |

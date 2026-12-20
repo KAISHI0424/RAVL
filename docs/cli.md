@@ -255,6 +255,7 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 | `--case` | `<N\|all>` | `all` | The run case to print, from 1, or all (the default), or a list of cases and ranges such as 1,3 or 2-4; every case is still trimmed in order, as the session does |
 | `--json` |  |  | Print each case's eigenvalues and state as one JSON object instead (see docs/cli-json.md) |
 | `--eig` | `<FILE>` |  | Also write AVL's eigenvalue file (what the MODE menu's W command writes; the text output) into this file |
+| `--locus` | `<FILE>` |  | Also write the root-locus points the MODE menu's plot draws after N into this file, as CSV (case, sigma, omega): each case's eigenvalues with omega >= -1e-4, in the listing's order (a RAVL addition, for plotting elsewhere) |
 | `--table` |  |  | Print each case's modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a RAVL addition); with --polars a footer names the side file and the strips clamped at the trimmed state |
 | `--order` | `real, eispack` | `real` | The order of each case's eigenvalues (in the text, --table and --json): real (by real part, then imaginary part from the top; the default) or eispack (EISPACK RG's order, as AVL's MODE menu lists them after N) |
 | `--approximate` |  |  | Take each case's dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them, instead of the full system of its N command |
@@ -270,7 +271,7 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 | `--movie-time` | `<SECONDS>` | `10` | With --animate: the length of the animation, seconds (the MODE menu's T value TMOVIE) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
-| `--force` |  |  | Replace an existing --output or --eig file (AVL's W command asks before it overwrites one) |
+| `--force` |  |  | Replace an existing --output, --eig or --locus file (AVL's W command asks before it overwrites one) |
 
 ## `ravl trim`
 

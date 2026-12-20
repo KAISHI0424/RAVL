@@ -131,7 +131,8 @@ pub(crate) fn wanted_cases(case: CaseArg, n: usize, run_name: &str) -> Result<Ve
 /// listed under `skipped` with the reason instead of on stderr.
 ///
 /// With `eig` (task T913) the eigenvalue file is also written there, as
-/// the MODE menu's `W` command writes it.
+/// the MODE menu's `W` command writes it; with `locus` (T1291) the roots
+/// its root-locus plot draws, as CSV (`locus_csv`).
 ///
 /// With `quiet` (task T916) the `.avl` and `.run` files' warnings are left
 /// out.
@@ -147,6 +148,10 @@ fn polars_footer(side: &Path, clamped: Option<&ravl_aero::polar::StripClamps>) -
         side.display()
     )
 }
+
+/// A file written beside the output: its path and whether --force
+/// replaces an existing one.
+type Written<'a> = Option<(&'a Path, bool)>;
 
 /// With `table` (task T116) each case's modes print as a table for people
 /// instead (`ravl_dyn::listing::mode_summary`: name, eigenvalue, natural
@@ -168,7 +173,7 @@ pub fn run(
     path: &Path,
     case: CaseArg,
     (json, table, eispack): (bool, bool, bool),
-    eig: Option<(&Path, bool)>,
+    [eig, locus]: [Written<'_>; 2],
     quiet: bool,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
@@ -181,12 +186,15 @@ pub fn run(
     };
     // T1523: an existing --output file is refused before any work; T1524:
     // so is an existing --eig file (AVL's W command asks first).
-    if let Some(msg) =
-        crate::solve::refuse_existing(output).or_else(|| crate::solve::refuse_existing(eig))
+    // T1291: and an existing --locus file.
+    if let Some(msg) = crate::solve::refuse_existing(output)
+        .or_else(|| crate::solve::refuse_existing(eig))
+        .or_else(|| crate::solve::refuse_existing(locus))
     {
         return fail(msg);
     }
     let eig = eig.map(|(p, _)| p);
+    let locus = locus.map(|(p, _)| p);
     let loaded = match load(path, quiet, "modes") {
         Ok(l) => l,
         Err(code) => return code,
@@ -348,6 +356,11 @@ pub fn run(
     {
         return fail(format!("can't write {}: {e}", eig.display()));
     }
+    if let Some(locus) = locus
+        && let Err(e) = std::fs::write(locus, locus_csv(&runs))
+    {
+        return fail(format!("can't write {}: {e}", locus.display()));
+    }
     let out = if json {
         let cases: Vec<serde_json::Value> = runs
             .iter()
@@ -452,6 +465,21 @@ pub fn run(
 
 /// The order `ravl modes` prints eigenvalues in: by real part, then the
 /// positive imaginary part first.
+/// `--locus`'s CSV (T1291): `case,sigma,omega`, then one row per
+/// eigenvalue that the MODE menu's root-locus plot draws (PLROOT draws
+/// those with an imaginary part of at least -1e-4), case by case in the
+/// order given; numbers as Rust's shortest round-trip text.
+// The roots AVL 3.52 plsubs.f PLROOT draws (the plot itself is not ported).
+fn locus_csv(runs: &[(usize, Vec<Eigenvalue>)]) -> String {
+    let mut s = String::from("case,sigma,omega\n");
+    for (k, values) in runs {
+        for v in values.iter().filter(|v| v.im >= -1.0e-4) {
+            s.push_str(&format!("{k},{},{}\n", v.re, v.im));
+        }
+    }
+    s
+}
+
 fn order(a: &Eigenvalue, b: &Eigenvalue) -> std::cmp::Ordering {
     a.re.total_cmp(&b.re).then(b.im.total_cmp(&a.im))
 }

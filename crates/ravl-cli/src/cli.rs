@@ -492,7 +492,7 @@ pub enum Command {
     /// Trim every run case of a configuration as AVL's session does before
     /// its MODE menu, and print the eigenvalues of each case's dynamics as
     /// AVL's eigenvalue file (eig.txt) holds them
-    #[command(group(clap::ArgGroup::new("written").multiple(true).args(["output", "eig"])))]
+    #[command(group(clap::ArgGroup::new("written").multiple(true).args(["output", "eig", "locus"])))]
     Modes {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit, beside it)
@@ -510,6 +510,12 @@ pub enum Command {
         /// command writes; the text output) into this file
         #[arg(long, value_name = "FILE")]
         eig: Option<PathBuf>,
+        /// Also write the root-locus points the MODE menu's plot draws
+        /// after N into this file, as CSV (case, sigma, omega): each case's
+        /// eigenvalues with omega >= -1e-4, in the listing's order (a RAVL
+        /// addition, for plotting elsewhere)
+        #[arg(long, value_name = "FILE")]
+        locus: Option<PathBuf>,
         /// Print each case's modes as a table instead: name, eigenvalue,
         /// natural frequency, damping ratio, period and time to half or
         /// double amplitude (a RAVL addition); with --polars a footer names
@@ -565,7 +571,7 @@ pub enum Command {
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
         /// from a fresh session as MODE's N does, and list the files with
         /// each mode's name (a RAVL addition)
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "approximate", "rate_terms", "polars"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "approximate", "rate_terms", "polars"])]
         animate: Option<PathBuf>,
         /// With --animate: the time between two frames, seconds (the MODE
         /// menu's T value DTMOVIE)
@@ -595,8 +601,8 @@ pub enum Command {
         /// standard output; an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output or --eig file (AVL's W command asks
-        /// before it overwrites one)
+        /// Replace an existing --output, --eig or --locus file (AVL's W
+        /// command asks before it overwrites one)
         #[arg(long, requires = "written")]
         force: bool,
     },

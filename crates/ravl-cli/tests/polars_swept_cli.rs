@@ -541,3 +541,89 @@ fn modes_trim_with_the_swept_polars() {
     close(alpha, trimmed.point.alpha.to_degrees(), "alpha");
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1471: `ravl loads --polars swept.polars --json` on b737: every strip's
+/// viscous load equals the library's swept session's
+/// (`PolarSession::loads`) at the session's trimmed state, to 1e-12 of
+/// the largest; the plain file's differ.
+#[test]
+fn loads_viscous_forces_are_the_swept_sessions() {
+    use ravl_aero::OperatingPoint;
+    use ravl_aero::loads::Load;
+    use ravl_aero::polar::PolarSession;
+    let d = b737("loads");
+    let viscous = |side: &str| -> Vec<[f64; 3]> {
+        let v = json(&ravl(
+            &d,
+            &["loads", "b737.avl", "--polars", side, "--json"],
+        ));
+        assert_eq!(v["q"], 1.0);
+        v["loads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|l| l["kind"] == "viscous")
+            .map(|l| {
+                let f = l["force"].as_array().unwrap();
+                [0, 1, 2].map(|i| f[i].as_f64().unwrap())
+            })
+            .collect()
+    };
+    let (s, p) = (viscous("swept.polars"), viscous("plain.polars"));
+    assert_ne!(s, p);
+    std::fs::copy(d.join("swept.polars"), d.join("b737.polars")).unwrap();
+    let path = d.join("b737.avl");
+    let case = ravl_io::case::load(&path).unwrap();
+    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+    let mesh = Mesh::from_avl(&case.avl, &d, latin1).unwrap();
+    let session = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
+    let run = ravl_aero::case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+    let prep = Prepared::new(&case.avl, &mesh, run.mach, run.xyz_ref, run.xyz_ref).unwrap();
+    let start = OperatingPoint {
+        alpha: 0.0,
+        beta: 0.0,
+        wrot: ravl_geom::Vec3::ZERO,
+        delcon: vec![0.0; mesh.n_controls],
+        mach: run.mach,
+        xyz_ref: run.xyz_ref,
+        cdref: run.cdref,
+    };
+    let deldes = vec![0.0; mesh.n_designs];
+    let (trimmed, _) = session
+        .trim(
+            &prep,
+            &case.avl,
+            &mesh,
+            &run.icon,
+            &run.conval,
+            &start,
+            &deldes,
+            TRIM_ITERATIONS,
+            AxisOptions::default(),
+            TrimOptions::default(),
+        )
+        .unwrap();
+    let want: Vec<[f64; 3]> = session
+        .loads(&prep, &mesh, &trimmed.point, &deldes)
+        .unwrap()
+        .into_iter()
+        .filter_map(|l| match l {
+            Load::Viscous(v) => Some([v.force.x, v.force.y, v.force.z]),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(s.len(), want.len());
+    assert!(!want.is_empty());
+    let peak = want.iter().flatten().fold(0.0f64, |m, x| m.max(x.abs()));
+    for (j, (got, want)) in s.iter().zip(&want).enumerate() {
+        for i in 0..3 {
+            assert!(
+                (got[i] - want[i]).abs() <= 1e-12 * peak,
+                "viscous load {j}, component {i}: {} vs {}",
+                got[i],
+                want[i]
+            );
+        }
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}

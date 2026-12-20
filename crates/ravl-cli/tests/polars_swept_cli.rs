@@ -738,3 +738,38 @@ fn derivs_slopes_match_the_swept_grid() {
     assert!((f(&plain["CDa"]) - f(&der["CDa"])).abs() > 1e-4);
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1476: `ravl hinge --polars swept.polars --json` on b737: every
+/// control's `chinge` equals the library's swept session solved at its own
+/// trimmed state (`Solution::hinges`), to 1e-12 of the largest; `ravl
+/// hinge` and `ravl shear` with the swept file differ from the plain
+/// file's (another trimmed state).
+#[test]
+fn hinge_and_shear_use_the_swept_trim() {
+    let d = b737("hinge");
+    let f = |v: &serde_json::Value| v.as_f64().unwrap();
+    let run =
+        |cmd: &str, side: &str| json(&ravl(&d, &[cmd, "b737.avl", "--polars", side, "--json"]));
+    let hinge = run("hinge", "swept.polars");
+    assert_ne!(hinge, run("hinge", "plain.polars"));
+    assert_ne!(run("shear", "swept.polars"), run("shear", "plain.polars"));
+    let b = Swept::new(&d);
+    let trimmed = b.trim();
+    let sol = b
+        .session
+        .solve(&b.prep, &b.case.avl, &b.mesh, &trimmed.point, &b.deldes)
+        .unwrap();
+    let got: Vec<f64> = hinge["cases"][0]["hinges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| f(&h["chinge"]))
+        .collect();
+    assert_eq!(got.len(), sol.hinges.len());
+    let peak = sol.hinges.iter().fold(0.0f64, |m, h| m.max(h.value.abs()));
+    assert!(peak > 1e-3);
+    for (g, h) in got.iter().zip(&sol.hinges) {
+        assert!((g - h.value).abs() <= 1e-12 * peak, "{g} vs {}", h.value);
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}

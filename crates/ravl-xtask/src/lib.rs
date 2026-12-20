@@ -149,6 +149,107 @@ pub fn man_page_options(man: &str) -> Vec<String> {
     out
 }
 
+/// The long options a completion script ([`completion_of`]) offers for
+/// subcommand `name`, in its order, `--help` and `--version` left out
+/// (task T1570); `None` when the script has no block for it.
+pub fn completion_options(script: &str, shell: Shell, name: &str) -> Option<Vec<String>> {
+    let lines: Vec<&str> = script.lines().collect();
+    let long_of = |s: &str| -> String {
+        s.chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .collect()
+    };
+    let mut out: Vec<String> = Vec::new();
+    match shell {
+        Shell::Bash => {
+            let key = format!("ravl__subcmd__{})", name.replace('-', "__subcmd__"));
+            let at = lines.iter().position(|l| l.trim() == key)?;
+            let opts = lines[at..].iter().find_map(|l| {
+                l.trim()
+                    .strip_prefix("opts=\"")
+                    .and_then(|o| o.strip_suffix('"'))
+            })?;
+            out.extend(
+                opts.split_whitespace()
+                    .filter_map(|w| w.strip_prefix("--"))
+                    .map(long_of),
+            );
+        }
+        Shell::Zsh => {
+            let key = format!("({name})");
+            let at = lines.iter().position(|l| l.trim() == key)?;
+            for l in lines[at + 1..].iter().take_while(|l| l.trim() != ";;") {
+                let Some(spec) = l.strip_prefix('\'') else {
+                    continue;
+                };
+                let head = &spec[..spec.find('[').unwrap_or(spec.len())];
+                if let Some(k) = head.rfind("--") {
+                    out.push(long_of(&head[k + 2..]));
+                }
+            }
+        }
+        Shell::Fish => {
+            let key = format!("-n \"__fish_ravl_using_subcommand {name}\"");
+            let mine: Vec<&&str> = lines.iter().filter(|l| l.contains(&key)).collect();
+            if mine.is_empty() {
+                return None;
+            }
+            for l in mine {
+                if let Some(k) = l.find(" -l ") {
+                    out.push(long_of(&l[k + 4..]));
+                }
+            }
+        }
+        Shell::PowerShell => {
+            let key = format!("'ravl;{name}' {{");
+            let at = lines.iter().position(|l| l.trim() == key)?;
+            for l in lines[at + 1..]
+                .iter()
+                .take_while(|l| !l.trim().starts_with("break"))
+            {
+                if let Some(o) = l.trim().strip_prefix("[CompletionResult]::new('--") {
+                    out.push(long_of(o));
+                }
+            }
+        }
+        _ => return None,
+    }
+    out.retain(|o| !o.is_empty() && o != "help" && o != "version");
+    out.dedup();
+    Some(out)
+}
+
+/// Where a completion script for `shell` and `cmd`'s long options
+/// ([`subcommands_of`]) disagree (task T1570), one line each:
+/// `<shell>: ravl <sub>: --<long> not offered`, `... --<long> offered but
+/// not an option`, or `<shell>: ravl <sub>: no block`. Empty when they
+/// agree.
+pub fn completion_differences(script: &str, shell: Shell, cmd: &clap::Command) -> Vec<String> {
+    let mut out = Vec::new();
+    for (name, longs) in subcommands_of(cmd) {
+        if name == "help" {
+            continue;
+        }
+        let Some(offered) = completion_options(script, shell, &name) else {
+            out.push(format!("{shell}: ravl {name}: no block"));
+            continue;
+        };
+        for l in &longs {
+            if !offered.contains(l) {
+                out.push(format!("{shell}: ravl {name}: --{l} not offered"));
+            }
+        }
+        for o in &offered {
+            if !longs.contains(o) {
+                out.push(format!(
+                    "{shell}: ravl {name}: --{o} offered but not an option"
+                ));
+            }
+        }
+    }
+    out
+}
+
 /// The command line as text, one line per subcommand: its name and its
 /// long options (`check --json --controls ...`). The snapshot
 /// `tests/data/command-line.txt` holds it for `ravl`.

@@ -1,0 +1,56 @@
+// T135: every RAVL command is registered and runs, or answers with its
+// exact "not yet" message.
+
+import * as assert from "assert";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import * as vscode from "vscode";
+import { COMMANDS, MESSAGES } from "../commands/messages";
+import type { RavlApi } from "../extension";
+
+suite("commands", () => {
+  teardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  test("all registered; Trim and Show Modes say not yet; Export STL and Run Sweep start a terminal", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.client, "the server is running");
+    const all = await vscode.commands.getCommands(true);
+    for (const c of Object.values(COMMANDS)) {
+      assert.ok(all.includes(c), c);
+    }
+    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.trim), MESSAGES.trimNotYet);
+    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.showModes), MESSAGES.modesNotYet);
+    // Copies, so nothing is written next to the samples.
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-commands-"));
+    fs.copyFileSync(path.join(folder.uri.fsPath, "vanilla.avl"), path.join(dir, "vanilla.avl"));
+    fs.writeFileSync(path.join(dir, "v.sweep.toml"), 'schema = 1\nmodel = "vanilla.avl"\n');
+    const trusted = vscode.workspace.isTrusted;
+    const before = vscode.window.terminals.length;
+    assert.strictEqual(
+      await vscode.commands.executeCommand(COMMANDS.exportStl, vscode.Uri.file(path.join(dir, "vanilla.avl"))),
+      trusted,
+    );
+    assert.strictEqual(
+      await vscode.commands.executeCommand(COMMANDS.runSweep, vscode.Uri.file(path.join(dir, "v.sweep.toml"))),
+      trusted,
+    );
+    if (trusted) {
+      const names = vscode.window.terminals.slice(before).map((t) => t.name);
+      assert.deepStrictEqual(names, ["RAVL STL", "RAVL sweep"]);
+    }
+    vscode.window.terminals.slice(before).forEach((t) => t.dispose());
+    // Run Case with a case number runs it (the results panel shows it).
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const answer = await vscode.commands.executeCommand<{ schema: number } | null>(COMMANDS.runCase, uri, 3);
+    assert.strictEqual(answer?.schema, 1);
+    assert.strictEqual(a.results?.last?.case, 3);
+  });
+});

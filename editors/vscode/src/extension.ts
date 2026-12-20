@@ -11,7 +11,8 @@ import { GeometryPanel, SHOW_GEOMETRY_COMMAND } from "./panels/geometry";
 import { ResultsPanel } from "./panels/results";
 import { OPEN_SWEEP_EDITOR_COMMAND, SWEEP_EDITOR_VIEW_TYPE, SweepEditorProvider } from "./panels/sweep";
 import { Debouncer, affects } from "./commands/autorun";
-import { CaseRunner, RUN_CASE_COMMAND } from "./commands/run";
+import { registerCommands } from "./commands/palette";
+import { CaseRunner } from "./commands/run";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, revealLine } from "./tree/provider";
 
@@ -73,7 +74,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       rp,
       r.onDidRun((e) => rp.show(e)),
       ...autoRun(client, r, rp),
-      vscode.commands.registerCommand(RUN_CASE_COMMAND, (uri: vscode.Uri, n: number) => r.run(uri, n)),
     );
     sweepEditor = new SweepEditorProvider(context.extensionUri, client);
     context.subscriptions.push(
@@ -100,6 +100,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
         }
       }),
     );
+    context.subscriptions.push(...registerCommands(client, r, tree));
     status = new ModelStatusBar(tree);
     context.subscriptions.push(status);
     const panel = new GeometryPanel(context.extensionUri, client, tree);

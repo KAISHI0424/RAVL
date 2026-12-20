@@ -94,6 +94,26 @@
         "command": "ravl.runCase",
         "title": "RAVL: Run Case",
         "icon": "$(play)"
+      },
+      {
+        "command": "ravl.trim",
+        "title": "RAVL: Trim",
+        "icon": "$(target)"
+      },
+      {
+        "command": "ravl.showModes",
+        "title": "RAVL: Show Modes",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "ravl.runSweep",
+        "title": "RAVL: Run Sweep",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "ravl.exportStl",
+        "title": "RAVL: Export STL",
+        "icon": "$(export)"
       }
     ],
     "customEditors": [
@@ -168,6 +188,11 @@
       ],
       "editor/title": [
         {
+          "command": "ravl.runCase",
+          "when": "resourceLangId == avl",
+          "group": "navigation"
+        },
+        {
           "command": "ravl.showGeometry",
           "when": "resourceLangId == avl",
           "group": "navigation"
@@ -176,6 +201,26 @@
           "command": "ravl.openSweepEditor",
           "when": "resourceLangId == ravl-sweep",
           "group": "navigation"
+        },
+        {
+          "command": "ravl.runSweep",
+          "when": "resourceLangId == ravl-sweep",
+          "group": "navigation"
+        },
+        {
+          "command": "ravl.exportStl",
+          "when": "resourceLangId == avl",
+          "group": "1_ravl"
+        },
+        {
+          "command": "ravl.trim",
+          "when": "resourceLangId == avl",
+          "group": "1_ravl"
+        },
+        {
+          "command": "ravl.showModes",
+          "when": "resourceLangId == avl",
+          "group": "1_ravl"
         }
       ],
       "commandPalette": [
@@ -189,7 +234,55 @@
         },
         {
           "command": "ravl.runCase",
-          "when": "false"
+          "when": "editorLangId == avl || view == ravl.model"
+        },
+        {
+          "command": "ravl.trim",
+          "when": "editorLangId == avl || view == ravl.model"
+        },
+        {
+          "command": "ravl.showModes",
+          "when": "editorLangId == avl || view == ravl.model"
+        },
+        {
+          "command": "ravl.runSweep",
+          "when": "editorLangId == ravl-sweep"
+        },
+        {
+          "command": "ravl.exportStl",
+          "when": "editorLangId == avl || view == ravl.model"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "ravl.runCase",
+          "when": "view == ravl.model && viewItem == runCase",
+          "group": "inline"
+        },
+        {
+          "command": "ravl.runCase",
+          "when": "view == ravl.model && viewItem == runCase",
+          "group": "1_run@1"
+        },
+        {
+          "command": "ravl.trim",
+          "when": "view == ravl.model && viewItem == runCase",
+          "group": "1_run@2"
+        },
+        {
+          "command": "ravl.showModes",
+          "when": "view == ravl.model && viewItem == runCase",
+          "group": "1_run@3"
+        },
+        {
+          "command": "ravl.exportStl",
+          "when": "view == ravl.model && viewItem == configuration",
+          "group": "1_export"
+        },
+        {
+          "command": "ravl.showGeometry",
+          "when": "view == ravl.model && viewItem == configuration",
+          "group": "1_export"
         }
       ]
     }

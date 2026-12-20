@@ -1,0 +1,84 @@
+// T135: the RAVL commands in the manifest (palette, editor title bar, tree
+// context menus, codicons) and their fixed texts.
+
+import * as assert from "assert";
+import * as fs from "fs";
+import * as path from "path";
+import { test } from "node:test";
+import { COMMANDS, MESSAGES, quoted, stlCommand, sweepCommand } from "../commands/messages";
+
+const PKG = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf8"));
+
+test("the commands, their titles and codicons, exact", () => {
+  assert.deepStrictEqual(PKG.contributes.commands, [
+    { command: "ravl.showVersion", title: "RAVL: Show Version" },
+    { command: "ravl.showGeometry", title: "RAVL: Show 3D Geometry", icon: "$(globe)" },
+    { command: "ravl.openSweepEditor", title: "RAVL: Open Sweep Editor", icon: "$(list-tree)" },
+    { command: "ravl.runCase", title: "RAVL: Run Case", icon: "$(play)" },
+    { command: "ravl.trim", title: "RAVL: Trim", icon: "$(target)" },
+    { command: "ravl.showModes", title: "RAVL: Show Modes", icon: "$(pulse)" },
+    { command: "ravl.runSweep", title: "RAVL: Run Sweep", icon: "$(run-all)" },
+    { command: "ravl.exportStl", title: "RAVL: Export STL", icon: "$(export)" },
+  ]);
+  assert.deepStrictEqual(Object.values(COMMANDS), [
+    "ravl.runCase",
+    "ravl.trim",
+    "ravl.showModes",
+    "ravl.runSweep",
+    "ravl.exportStl",
+  ]);
+});
+
+test("menus and when clauses, exact", () => {
+  const m = PKG.contributes.menus;
+  assert.deepStrictEqual(m["editor/title"], [
+    { command: "ravl.runCase", when: "resourceLangId == avl", group: "navigation" },
+    { command: "ravl.showGeometry", when: "resourceLangId == avl", group: "navigation" },
+    { command: "ravl.openSweepEditor", when: "resourceLangId == ravl-sweep", group: "navigation" },
+    { command: "ravl.runSweep", when: "resourceLangId == ravl-sweep", group: "navigation" },
+    { command: "ravl.exportStl", when: "resourceLangId == avl", group: "1_ravl" },
+    { command: "ravl.trim", when: "resourceLangId == avl", group: "1_ravl" },
+    { command: "ravl.showModes", when: "resourceLangId == avl", group: "1_ravl" },
+  ]);
+  const runCase = "view == ravl.model && viewItem == runCase";
+  const config = "view == ravl.model && viewItem == configuration";
+  assert.deepStrictEqual(m["view/item/context"], [
+    { command: "ravl.runCase", when: runCase, group: "inline" },
+    { command: "ravl.runCase", when: runCase, group: "1_run@1" },
+    { command: "ravl.trim", when: runCase, group: "1_run@2" },
+    { command: "ravl.showModes", when: runCase, group: "1_run@3" },
+    { command: "ravl.exportStl", when: config, group: "1_export" },
+    { command: "ravl.showGeometry", when: config, group: "1_export" },
+  ]);
+  const avl = "editorLangId == avl || view == ravl.model";
+  assert.deepStrictEqual(m.commandPalette, [
+    {
+      command: "ravl.showGeometry",
+      when: "editorLangId == avl || view == ravl.model || activeWebviewPanelId == ravl.geometry",
+    },
+    { command: "ravl.openSweepEditor", when: "editorLangId == ravl-sweep" },
+    { command: "ravl.runCase", when: avl },
+    { command: "ravl.trim", when: avl },
+    { command: "ravl.showModes", when: avl },
+    { command: "ravl.runSweep", when: "editorLangId == ravl-sweep" },
+    { command: "ravl.exportStl", when: avl },
+  ]);
+});
+
+test("terminal command lines and messages, exact", () => {
+  assert.strictEqual(stlCommand("/r/b737.avl"), 'ravl stl "/r/b737.avl" -o "/r/b737.stl"');
+  assert.strictEqual(
+    stlCommand("C:\\dev\\My Planes\\w.AVL"),
+    'ravl stl "C:\\\\dev\\\\My Planes\\\\w.AVL" -o "C:\\\\dev\\\\My Planes\\\\w.stl"',
+  );
+  assert.strictEqual(sweepCommand("/r/fin.sweep.toml"), 'ravl sweep "/r/fin.sweep.toml"');
+  assert.strictEqual(quoted('a "b"'), '"a \\"b\\""');
+  assert.strictEqual(
+    MESSAGES.trimNotYet,
+    "RAVL: Trim is not available yet. Run Case already trims a case whose .run file sets trim constraints.",
+  );
+  assert.strictEqual(
+    MESSAGES.modesNotYet,
+    "RAVL: Show Modes is not available yet. Run `ravl modes FILE --case N` in a terminal meanwhile.",
+  );
+});

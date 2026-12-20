@@ -54,6 +54,8 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
           : vscode.TreeItemCollapsibleState.Collapsed,
     );
     item.id = n.id;
+    // T135: the context menus' `viewItem` (package.json).
+    item.contextValue = n.runCase !== undefined ? "runCase" : n.id === "config" ? "configuration" : undefined;
     item.description = n.description;
     item.tooltip = n.tooltip;
     item.iconPath = new vscode.ThemeIcon(

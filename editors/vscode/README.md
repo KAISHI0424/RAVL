@@ -31,6 +31,13 @@ and the stability and control derivatives as its ST listing does. Saving the
 `.avl`, `.run` or `.mass` file, or an airfoil or body file it reads, re-runs
 the case shown (setting `ravl.autoRun`, on by default).
 
+**Commands:** **RAVL: Run Case**, **RAVL: Trim**, **RAVL: Show Modes**,
+**RAVL: Run Sweep** and **RAVL: Export STL** are in the command palette, on
+the editor's title bar (play button; the rest under `...`) and in the RAVL
+Model tree's right-click menus. Run Sweep and Export STL start the `ravl`
+program in a terminal (trusted folders only); Trim and Show Modes are not
+available yet.
+
 **Restricted Mode:** the extension also works in folders you have not
 trusted, because it only reads AVL files. The one difference: a folder's own
 `ravl.serverPath` setting is ignored until you trust the folder (your user

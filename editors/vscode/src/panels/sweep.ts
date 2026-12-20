@@ -9,6 +9,7 @@
 import * as crypto from "crypto";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
+import { COMMANDS } from "../commands/messages";
 
 export const SWEEP_EDITOR_VIEW_TYPE = "ravl.sweepEditor";
 export const OPEN_SWEEP_EDITOR_COMMAND = "ravl.openSweepEditor";
@@ -97,13 +98,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   }
 
   private run(document: vscode.TextDocument): void {
-    if (!vscode.workspace.isTrusted) {
-      void vscode.window.showWarningMessage("RAVL: trust this folder to run sweeps.");
-      return;
-    }
-    const term = vscode.window.createTerminal({ name: "RAVL sweep" });
-    term.show();
-    term.sendText(`ravl sweep ${JSON.stringify(document.uri.fsPath)}`);
+    // T135: the same as RAVL: Run Sweep.
+    void vscode.commands.executeCommand(COMMANDS.runSweep, document.uri);
   }
 
   private html(webview: vscode.Webview, media: vscode.Uri): string {

@@ -248,7 +248,7 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 | `--case` | `<N\|all>` | `all` | The run case to print, from 1, or all (the default), or a list of cases and ranges such as 1,3 or 2-4; every case is still trimmed in order, as the session does |
 | `--json` |  |  | Print each case's eigenvalues and state as one JSON object instead (see docs/cli-json.md) |
 | `--eig` | `<FILE>` |  | Also write AVL's eigenvalue file (what the MODE menu's W command writes; the text output) into this file |
-| `--table` |  |  | Print each case's modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a RAVL addition) |
+| `--table` |  |  | Print each case's modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a RAVL addition); with --polars a footer names the side file and the strips clamped at the trimmed state |
 | `--approximate` |  |  | Take each case's dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them, instead of the full system of its N command |
 | `--rate-terms` |  |  | Add RAVL's alpha-dot and beta-dot terms (from the lagged wake; not in AVL) to each case's system, as the MODE menu's N and C build it with the O menu's RT switch on |
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at each case's alpha and beta |

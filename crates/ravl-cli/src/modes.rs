@@ -136,6 +136,18 @@ pub(crate) fn wanted_cases(case: CaseArg, n: usize, run_name: &str) -> Result<Ve
 /// With `quiet` (task T916) the `.avl` and `.run` files' warnings are left
 /// out.
 ///
+/// `ravl modes --polars --table` (T1299): the line under a case's table
+/// naming the side file and how many strips' polar lookups were clamped
+/// at the case's trimmed state (the JSON's `clamped`, T1274).
+fn polars_footer(side: &Path, clamped: Option<&ravl_aero::polar::StripClamps>) -> String {
+    let n = clamped.map_or(0, |c| c.len());
+    let strips = if n == 1 { "strip" } else { "strips" };
+    format!(
+        "   polars: {}, {n} {strips} clamped at the trimmed state\n",
+        side.display()
+    )
+}
+
 /// With `table` (task T116) each case's modes print as a table for people
 /// instead (`ravl_dyn::listing::mode_summary`: name, eigenvalue, natural
 /// frequency, damping ratio, period, time to half or double), the cases
@@ -255,7 +267,13 @@ pub fn run(
                                 modes.sort_by(|a, b| order(&a.value, &b.value));
                                 let infos = mode_infos(&modes, cs.parval[ip::VEE]);
                                 let title = run_title(&loaded.run, k);
-                                tables.push(mode_summary(k, &title, &modes, &infos));
+                                let mut t = mode_summary(k, &title, &modes, &infos);
+                                // T1299: with --polars, a footer naming the side
+                                // file and the strips clamped at the trimmed state.
+                                if let Some(side) = polars {
+                                    t.push_str(&polars_footer(side, cs.clamped.as_ref()));
+                                }
+                                tables.push(t);
                             } else {
                                 vectors.push(modes_json(modes, cs.parval[ip::VEE]));
                             }

@@ -503,7 +503,8 @@ pub enum Command {
         eig: Option<PathBuf>,
         /// Print each case's modes as a table instead: name, eigenvalue,
         /// natural frequency, damping ratio, period and time to half or
-        /// double amplitude (a RAVL addition)
+        /// double amplitude (a RAVL addition); with --polars a footer names
+        /// the side file and the strips clamped at the trimmed state
         #[arg(long, conflicts_with = "json")]
         table: bool,
         /// Take each case's dynamics by Etkin's approximate expressions

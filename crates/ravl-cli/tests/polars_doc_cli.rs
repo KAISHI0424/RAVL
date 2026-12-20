@@ -255,3 +255,51 @@ fn swept_check_example_is_the_output() {
     assert_eq!(got, want);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1450: docs/polars.md's `## From XFOIL to a side file` walk-through:
+/// the script's line names the sample files, and `ravl check` with the
+/// side file shown prints exactly the text shown, on the script's sample
+/// CSV (tests/data/polars-xfoil/naca2412.csv).
+#[test]
+fn xfoil_walk_through_check_is_the_output() {
+    let page = read("docs/polars.md");
+    let start = page
+        .find("\n## From XFOIL to a side file\n")
+        .expect("the section");
+    let rest = &page[start + 1..];
+    let sec = &rest[..rest[3..].find("\n## ").map_or(rest.len(), |e| e + 4)];
+    let blocks: Vec<&str> = sec.split("```").skip(1).step_by(2).collect();
+    assert_eq!(blocks.len(), 3, "console, side file, console");
+    let script = blocks[0].strip_prefix("console\n$ ").unwrap().trim_end();
+    assert_eq!(
+        script,
+        "python3 tools/polars/xfoil_to_csv.py naca2412_re5e5.pol naca2412_re1e6.pol > naca2412.csv"
+    );
+    let side = blocks[1].strip_prefix("text\n").unwrap();
+    let (command, shown) = blocks[2]
+        .strip_prefix("console\n$ ravl ")
+        .unwrap()
+        .split_once('\n')
+        .unwrap();
+    let dir = std::env::temp_dir().join(format!("ravl-polars-xfoil-doc-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    std::fs::copy(
+        workspace_root().join("tests/data/polars-xfoil/naca2412.csv"),
+        dir.join("naca2412.csv"),
+    )
+    .unwrap();
+    std::fs::write(dir.join("xfoil.polars"), side).unwrap();
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(command.split_whitespace())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), shown);
+    let _ = std::fs::remove_dir_all(&dir);
+}

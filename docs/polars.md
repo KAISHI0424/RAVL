@@ -288,6 +288,53 @@ $ ravl grid test.avl --polars test.polars --vary alpha=0:8:3
 $ ravl polars test.avl --alpha 0,4,8 --json
 ```
 
+## From XFOIL to a side file
+
+`tools/polars/xfoil_to_csv.py` joins XFOIL polar files into one polar CSV
+(see `tools/polars/README.md`). With the two sample files of
+`tests/data/polars-xfoil/` copied beside test.avl:
+
+```console
+$ python3 tools/polars/xfoil_to_csv.py naca2412_re5e5.pol naca2412_re1e6.pol > naca2412.csv
+```
+
+a side file `xfoil.polars` names the CSV for the wing and stabilizer
+sections:
+
+```text
+# test.avl: polars for the wing and the stabilizer
+Wing, 1, naca2412.csv
+Wing, 2, naca2412.csv
+H-stab, 1, naca2412.csv
+H-stab, 2, naca2412.csv
+```
+
+and `ravl check` shows what each section gets:
+
+```console
+$ ravl check test.avl --polars xfoil.polars
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   41 Strips
+  294 Vortices
+
+    4 Control variables
+    0 Design parameters
+test.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings
+xfoil.polars: 4 of 6 sections have a polar (1 polar table)
+Wing    section 1: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.212 to 1.130
+Wing    section 2: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.212 to 1.130
+H-stab  section 1: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.212 to 1.130
+H-stab  section 2: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.212 to 1.130
+V-stab  section 1: none
+V-stab  section 2: none
+xfoil.polars: note: no section polar covers strips 37-41 (they keep the CDCL or zero profile drag)
+```
+
+Every command of the section before then takes `--polars xfoil.polars`.
+
 ## Cost
 
 Polars add a table lookup per strip and state on top of the exact solve.

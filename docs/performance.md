@@ -43,5 +43,12 @@ What the table shows:
   (`all_unit_solutions_from_lu`, T1292, 2026-12-20: 33 ms on 4 cores,
   benchmark `unit_solutions`), bit for bit the separate functions'
   vectors on any number of threads (`unit_solutions_once.rs`).
+- **Decambering's strip camber solutions** (T1034, `Prepared::strip_camber`,
+  RAVL's own): six right-hand sides per strip, back-substituted with the
+  setup's factors and refined once, in parallel. b737 (137 strips, 822
+  right-hand sides, 1505 vortices): 0.67 s on 4 cores once per geometry
+  (`crates/ravl-aero/tests/decamber_sensitivity.rs::b737_cost`,
+  2026-12-20); the sensitivity matrix at a flight state then takes
+  0.5 ms.
 - **Velocity matrices** serial are slower in RAVL than AVL's VVOR; RAVL
   builds them in parallel, which brings them level.

@@ -74,6 +74,42 @@ pub fn design_unit_rhs(
     rhs_with(mesh, lvnc, xyzref, bodies, |v| v.normal_control_g[n])
 }
 
+/// GUCALC's unit velocity `VUNIT` of unit `u` at vortex `i`'s control
+/// point: the unit freestream (when the vortex sees it) or the rotation
+/// about `xyzref`, plus the bodies' `WCSRD_U` when given (T1034 uses it
+/// for the strips' camber right-hand sides).
+pub(crate) fn unit_velocity(
+    mesh: &Mesh,
+    i: usize,
+    u: usize,
+    xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
+) -> Vec3 {
+    let v = &mesh.vortices[i];
+    let mut unit = [0.0; 3];
+    if v.sees_freestream {
+        unit[u % 3] += 1.0;
+    }
+    let unit = Vec3::new(unit[0], unit[1], unit[2]);
+    let vel = if u < 3 {
+        unit
+    } else {
+        let r = Vec3::new(
+            v.control_point.x - xyzref[0],
+            v.control_point.y - xyzref[1],
+            v.control_point.z - xyzref[2],
+        );
+        cross(r, unit)
+    };
+    match bodies {
+        Some(b) => {
+            let w = b[i * UNITS + u];
+            Vec3::new(vel.x + w.x, vel.y + w.y, vel.z + w.z)
+        }
+        None => vel,
+    }
+}
+
 /// GUCALC's right-hand sides `-normal(v) . VUNIT` for every unit.
 fn rhs_with(
     mesh: &Mesh,

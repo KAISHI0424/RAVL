@@ -1866,6 +1866,19 @@ impl Prepared {
         })
     }
 
+    /// Decambering's strip camber solutions on this setup (T1034,
+    /// [`crate::decamber::StripCamber`]): six unit right-hand sides per
+    /// strip solved with the stored LU factors, the bodies' velocities
+    /// about the setup's reference point included.
+    ///
+    /// # Errors
+    /// [`SolveError::Singular`] when the stored factors refuse a solve.
+    pub fn strip_camber(&self, mesh: &Mesh) -> Result<crate::decamber::StripCamber, SolveError> {
+        let bodies = self.body_v.as_ref().map(|b| b.at_control.as_slice());
+        crate::decamber::StripCamber::new(mesh, &self.aic, &self.lu, self.xyz_ref, bodies)
+            .map_err(SolveError::Singular)
+    }
+
     /// The normalwash AIC matrix this setup was factored from.
     #[must_use]
     pub fn aic(&self) -> &crate::aic::Aic {

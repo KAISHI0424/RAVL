@@ -185,6 +185,26 @@ const NOT_QUIET: [&str; 6] = [
 const QUIET_HELP: &str =
     "Leave out the .avl and .run files' warnings on stderr (errors are still printed)";
 
+/// T1518: the page's "Warnings and `-q`" paragraph names every quiet
+/// command, and no other.
+#[test]
+fn quiet_paragraph_names_the_quiet_commands() {
+    let page = page();
+    let start = page
+        .find("\n## Warnings and `-q`\n")
+        .expect("the paragraph");
+    let end = start + 1 + page[start + 1..].find("\n## ").unwrap();
+    let para = &page[start..end];
+    for name in QUIET.iter().chain(&NOT_QUIET) {
+        assert_eq!(
+            para.contains(&format!("`ravl {name}`")),
+            QUIET.contains(name),
+            "{name}"
+        );
+    }
+    assert!(para.contains("the same byte for byte"));
+}
+
 #[test]
 fn every_solving_subcommand_is_quiet() {
     let quiet = QUIET;

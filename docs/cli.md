@@ -30,6 +30,10 @@ Usage: `ravl <COMMAND>`
 | [`ravl replay`](#ravl-replay) | Feed an AVL keystroke file (what one types after starting avl FILE) through RAVL's replays of AVL's OPER and MODE menus and print their terminal text (a RAVL addition); a command RAVL does not replay stops it with exit code 2 |
 | [`ravl completions`](#ravl-completions) | Print a completion script for ravl's subcommands and options in the given shell's language (install it as the shell's docs say) |
 
+## Warnings and `-q`
+
+These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `ravl polars`, `ravl fmt` and `ravl stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `ravl fmt`, `ravl stl`, `ravl solve`, `ravl derivs`, `ravl hinge`, `ravl modes`, `ravl trim`, `ravl shear`, `ravl run`, `ravl loads`, `ravl grid`, `ravl response`, `ravl locus`, `ravl polars`. Their `-q, --quiet` leaves out only those warnings. Errors, the solve's own warnings (such as polar lookups past a table's edges) and notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
+
 ## `ravl check`
 
 Load a configuration (.avl) as AVL does and report its problems

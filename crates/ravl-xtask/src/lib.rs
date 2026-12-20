@@ -231,6 +231,25 @@ pub fn cli_markdown_of(mut cmd: clap::Command) -> String {
             cell(&about)
         ));
     }
+    // T1518: which commands take -q and what it leaves out.
+    let quiet: Vec<String> = subs
+        .iter()
+        .filter(|s| s.get_arguments().any(|a| a.get_id() == "quiet"))
+        .map(|s| format!("`ravl {}`", s.get_name()))
+        .collect();
+    md.push_str(&format!(
+        "\n## Warnings and `-q`\n\n\
+         These commands print the warnings of the files they read (the \
+         `.avl` file and, where they read one, the `.run` file) on stderr, \
+         and where they solve with `--polars` (all but `ravl polars`, `ravl \
+         fmt` and `ravl stl`) the side file's warnings about polars that \
+         would roll and yaw a symmetric airplane: {}. Their `-q, --quiet` \
+         leaves out only those warnings. Errors, the solve's own warnings \
+         (such as polar lookups past a table's edges) and notes still print, \
+         and standard output, text or `--json`, is the same byte for byte \
+         with or without `-q`.\n",
+        quiet.join(", ")
+    ));
     for s in subs {
         // Rendering the usage needs `&mut`.
         let mut s = s.clone();

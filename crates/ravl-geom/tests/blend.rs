@@ -324,6 +324,43 @@ proptest! {
         prop_assert_eq!(&other, &blend_sections(&shaped, &plate, f1).unwrap());
         check_shapes(&plate, &shaped, f1, f2);
     }
+
+    /// T1497: two of AVL's two-station plates blend to the plate at every
+    /// fraction, bit for bit; a two-station plate with a plate at a
+    /// shaped section's stations (the fraction-0 end of a blend) gives
+    /// that wide plate from either side: its stations and zero fields
+    /// exactly, its chordwise positions to two roundings.
+    #[test]
+    fn two_flat_plates_blend_to_a_plate(
+        d in 0i32..10000, f in 0.0f64..=1.0,
+    ) {
+        let flat = flat_plate();
+        prop_assert_eq!(&blend_sections(flat, flat, f).unwrap(), flat);
+        let shaped: SectionShape = naca4(d, [0.0, 1.0]).into();
+        let wide = blend_sections(flat, &shaped, 0.0).unwrap();
+        for got in [
+            blend_sections(flat, &wide, f).unwrap(),
+            blend_sections(&wide, flat, f).unwrap(),
+        ] {
+            // x is copied; the zero fields stay zero; x_lower and x_upper
+            // blend a number with itself, (1 - f) x + f x, two roundings
+            // off x (at most 1 on [0, 1]).
+            prop_assert_eq!(&got.x, &wide.x);
+            for (g, w) in [
+                (&got.slope, &wide.slope),
+                (&got.thickness, &wide.thickness),
+                (&got.z_lower, &wide.z_lower),
+                (&got.z_upper, &wide.z_upper),
+            ] {
+                prop_assert_eq!(g, w);
+            }
+            for (g, w) in got.x_lower.iter().chain(&got.x_upper)
+                .zip(wide.x_lower.iter().chain(&wide.x_upper))
+            {
+                prop_assert!((g - w).abs() <= 2.3e-16, "{g} vs {w}");
+            }
+        }
+    }
 }
 
 /// [`sample_pairs`] whose two sections share their stations, neither a

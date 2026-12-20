@@ -51,6 +51,13 @@ fn mset_index(arg: &str) -> Option<i64> {
     (ni >= 1).then_some(i64::from(a[0]))
 }
 
+/// Whether `MSET` asks for its index: `GETFLT` reads no number from the
+/// argument (blank, or text, which sets its count to 0).
+fn mset_asks(arg: &str) -> bool {
+    let mut f = [0.0; 20];
+    !matches!(ravl_io::userio::getflt(arg, &mut f, 20), Ok(n) if n >= 1)
+}
+
 /// The message when the keystrokes end inside a menu.
 const ENDED: &str = "the keystrokes end inside the menu (a blank line leaves it)";
 
@@ -178,16 +185,41 @@ pub fn run(
             "    " => segments.push(Vec::new()),
             // T1540: `MSET i` (avl.f): MASPUT on run case i, or on all of
             // them for 0; an index out of range does nothing. Prints
-            // nothing. Without a whole-number argument AVL asks (READI),
-            // which the replay does not do.
-            "MSET" if mset_index(&arg).is_some() => {
-                let i = mset_index(&arg).expect("checked");
+            // nothing. A number that is not whole stops the replay.
+            "MSET" if mset_index(&arg).is_some() || mset_asks(&arg) => {
+                // T1541: without a number, label 60 asks with READI until
+                // an answer reads (a blank one keeps 0).
+                let mut text = Vec::new();
+                let i = match mset_index(&arg) {
+                    Some(i) => Some(i),
+                    None => {
+                        let mut ir1 = [0_i32];
+                        loop {
+                            text.extend_from_slice(
+                                b"\n Enter index of target run case (0=all, -1=abort):  0\n",
+                            );
+                            let Some(answer) = lines.next() else {
+                                break None;
+                            };
+                            if !ravl_io::userio::readi(answer, &mut ir1) {
+                                break Some(i64::from(ir1[0]));
+                            }
+                        }
+                    }
+                };
+                if !json {
+                    let _ = stdout.write_all(&text);
+                }
+                segments.push(text);
+                let Some(i) = i else {
+                    stop = Some(stop_message(&keys_name, "MSET", None, ENDED.to_string()));
+                    break;
+                };
                 if let Some(cases) = ravl_io::run::mass::mset_cases(i, tables.nrun) {
                     ravl_io::run::mass::put_mass(&mut tables, cases, &mass);
                     // LSOL and LSEN false.
                     solver.last = None;
                 }
-                segments.push(Vec::new());
             }
             "QUIT" | "Q   " => break,
             "OPER" => {

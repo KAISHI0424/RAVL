@@ -380,7 +380,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `ASKS` | subroutine | 104 | | replace | terminal I/O |
 | `ASKC` | subroutine | 126 | `ravl_io::userio::askc_split` | ported | the command and argument split (PARMOD, T854); equal to AVL's on all 347 lines of the `askc` probe (T926: leading blanks, both cases, `+-.,` and digits after letters, tabs, lines past 80 and 128 characters; the argument's 80 characters count from the stop character, blanks included) |
 | `LC2UC` | subroutine | 195 | | replace | terminal I/O |
-| `READI` | subroutine | 214 | | replace | terminal I/O |
+| `READI` | subroutine | 214 | `ravl_io::userio::readi` | ported | One answer line (80 characters) through `getint` into a copy, kept only without an error, so a blank answer keeps the value; used by `ravl replay`'s asked `MSET` (T1541, against a recorded session, `tests/data/msetask`) |
 | `READR` | subroutine | 245 | | replace | terminal I/O |
 | `GETINT` | subroutine | 277 | `ravl_io::userio::getint`, `ravl_io::userio::getint_fields` | ported | GETFLT's field count, then a list-directed read of default-kind integers (reals, `1e0` and values past `i32` set ERROR); all 822 rows of the `getint` probe (the GETFLT probe's 411 lines with N = 0 and 3) equal AVL's (T895); PARMOD's case selection uses it |
 | `GETFLT` | subroutine | 350 | `ravl_io::userio::getflt`, `ravl_io::userio::getflt_fields`, `ravl_io::lexer::Line::getflt` | ported | `userio::getflt` is exact (field count, null values, `/`, repeat counts, 128 columns, `1 ,2` reported as an error where AVL crashes), checked on 411 probe lines; `Line::getflt` uses it and rejects null fields |

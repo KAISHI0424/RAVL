@@ -1,0 +1,16 @@
+mset
+-1
+oper
+m
+
+
+mset
+x
+7
+mset
+
+oper
+m
+
+
+quit

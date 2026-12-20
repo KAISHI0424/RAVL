@@ -67,6 +67,10 @@
 //! - T1540: the top-level `MSET i` stores the mass file's values in run
 //!   case i (all for 0) as AVL's MASPUT does; out of range it does nothing;
 //!   without a number it stops the replay (AVL asks).
+//! - T1541: `MSET` without a number asks as AVL's READI does
+//!   (`tests/data/msetask`, byte for byte: an abort, a bad answer asked
+//!   again, an index past the cases, a blank answer that keeps 0); the
+//!   keystrokes ending inside the question stop with exit code 1.
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -1435,7 +1439,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if ravl_testdata::GLIBC_MATH {
-        assert_eq!(sessions.len(), 93);
+        assert_eq!(sessions.len(), 94);
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -1477,12 +1481,64 @@ fn mset_stores_the_mass_file() {
     assert!(a.contains("      IXY Ixy      = -0.000      slug-ft^2"));
     assert_eq!(all.stdout, one.stdout, "one case: 0 and 1 are the same");
     assert_eq!(past.stdout, plain.stdout, "out of range: nothing");
-    // Without a number AVL asks; the replay stops.
-    let ask = text_of("mset\n");
-    assert_eq!(ask.status.code(), Some(2));
+    // A number that is not whole: AVL's GETINT fails; the replay stops.
+    let half = text_of("mset 1.5\n");
+    assert_eq!(half.status.code(), Some(2));
     assert!(
-        String::from_utf8_lossy(&ask.stderr)
+        String::from_utf8_lossy(&half.stderr)
             .contains("the top-level command \"MSET\" is not replayed")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1541: `MSET`'s question, against AVL's recorded session.
+#[test]
+fn mset_asks_as_avl_does() {
+    let data = workspace_root().join("tests/data/msetask");
+    let dir = scratch("mset-ask");
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .arg("replay")
+        .arg(runs_dir().join("plane.avl"))
+        .arg(data.join("plane-mset-ask.keys"))
+        .arg("--check")
+        .arg(data.join("plane-mset-ask.log"))
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    assert!(
+        err.contains("the text matches AVL's log (5 top-level commands)"),
+        "{err}"
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        text.matches(" Enter index of target run case (0=all, -1=abort):  0\n")
+            .count(),
+        4
+    );
+    let dens: Vec<&str> = text.lines().filter(|l| l.contains("air dens.")).collect();
+    assert_eq!(
+        dens,
+        [
+            "      D  air dens. = 0.5846E-03  slug/ft^3",
+            "      D  air dens. = 0.2378E-02  slug/ft^3"
+        ]
+    );
+    // The keystrokes end inside the question.
+    std::fs::write(dir.join("end.keys"), "mset\nx\n").unwrap();
+    let out = replay(&dir, &runs_dir().join("plane.avl"), Path::new("end.keys"));
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout)
+            .matches("Enter index of target run case")
+            .count(),
+        2
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("MSET stopped: the keystrokes end inside the menu")
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

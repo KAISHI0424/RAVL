@@ -1963,8 +1963,9 @@ pub fn solve_with_polar_setup(
 /// As [`crate::exec::exec`].
 ///
 /// # Panics
-/// As [`crate::exec::exec_with_setup`], or if `reynolds` or the setup's
-/// weights do not cover the mesh's strips.
+/// As [`crate::exec::exec_with_setup`], or if `reynolds`, the setup's
+/// weights or a sweep cosine list (the polars' or the setup's, T1466) do
+/// not cover the mesh's strips.
 #[allow(clippy::too_many_arguments)]
 pub fn trim_with_polar_setup(
     prepared: &crate::exec::Prepared,
@@ -2053,6 +2054,13 @@ fn trim_inner(
         reynolds.len() == n && setup.weights.len() == n,
         "one Reynolds number and one weight per strip"
     );
+    // T1466: as the solves refuse it (`PolarSolveError::SweepCount`).
+    if let Err(e) = check_sweep(
+        n,
+        [setup.polars.sweep_cos.as_ref(), setup.sweep_cos.as_ref()],
+    ) {
+        panic!("{e}");
+    }
     let mut shared = SharedLookup::new(setup, reynolds, start.mach);
     shared.machs = machs;
     let drag = |j: usize, cl: f64| shared.drag(j, cl);

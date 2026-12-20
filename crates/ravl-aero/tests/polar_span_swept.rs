@@ -318,3 +318,30 @@ fn sweep_from_another_mesh_is_refused() {
     let got = PolarSession::new(short, file, mesh, b.conditions.clone());
     assert_eq!(got.unwrap_err(), want);
 }
+
+/// T1466: a polar trim with a sweep list of another strip count panics
+/// with the solves' `SweepCount` message (the trims' documented panic, as
+/// for a short Reynolds list).
+#[test]
+#[should_panic(expected = "3 sweep cosines for")]
+fn trim_with_a_sweep_from_another_mesh_panics_with_the_message() {
+    let b = b737();
+    let (file, mesh) = (&b.case.avl, &b.mesh);
+    let mut short = b.polars.clone();
+    short.sweep_cos = Some(vec![1.0; 3]);
+    let setup = PolarSetup::new(&short, file).unwrap();
+    let _ = trim_with_polar_setup(
+        &b.prepared,
+        file,
+        mesh,
+        &b.run.icon,
+        &b.run.conval,
+        &b.point,
+        &vec![0.0; mesh.n_designs],
+        TRIM_ITERATIONS,
+        AxisOptions::default(),
+        TrimOptions::default(),
+        &setup,
+        &b.conditions.reynolds,
+    );
+}

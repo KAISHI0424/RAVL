@@ -28,7 +28,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 
 **CI (2026-12-06):** GitHub Actions stopped starting jobs overnight (private-repo minutes used up); Kaishi made the repository public that morning, so CI is free again and the held pull requests are merged in stack order as they turn green.
 
-**Parked (2026-12-06):** the native `eframe` app tasks (Phase 7: T118, T119, T120, T121, T131, T135, T136, T137, T138), superseded for now by the VS Code extension (Phase 7a, Kaishi approved 2026-12-06; its tasks T500+ are worked by the extension thread). They stay in the list but are not picked until then.
+**Unparked (2026-12-20):** the Phase 7 rows (T118, T119, T120, T121, T131, T135, T136, T137, T138) were rewritten for the VS Code-style GUI (Kaishi said go on 2026-12-20); they are worked like any other `[auto]` row.
 
 **Theory check (Phase 8b) unparked (Kaishi, 2026-12-06):** worked in its own thread (tasks T400+); its analytic force checks come once the solver gives forces.
 
@@ -841,17 +841,19 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 
 ## Phase 7: GUI to v1.0
 
+Rewritten 2026-12-20 for the VS Code-style look (Kaishi: "yes, you can start this with VS Code-style look"). The GUI is the VS Code extension of Phase 7a (`editors/vscode/` and `crates/ravl-lsp`), not a native `eframe` app: these rows add running cases and showing results (milestone M3) and the extension's commands and settings. The Siemens look in `docs/gui-look.md` no longer applies.
+
 | ID | Tag | Size | Task | Deps | Check | Status |
 |---|---|---|---|---|---|---|
-| T118 | [auto] | S | `ravl-app` window skeleton with `eframe` (title, menu bar, About box); CI builds it on all three systems | T003 | CI green; unit test of the app state | todo |
-| T119 | [auto] | S | Open an `.avl` file in the app and list its surfaces and sections in a side panel | T118, T060 | App-state tests | todo |
-| T120 | [auto] | M | 3D viewport (`wgpu` through `eframe`) drawing section leading and trailing edges, with orbit and zoom | T119, T037 | Screenshot test in CI | todo |
-| T121 | [auto] | S | Reload the file automatically when it changes on disk (`notify`) | T119 | Test with a temporary file | todo |
-| T135 | [auto] | S | Ribbon toolbar in the Siemens style (`docs/gui-look.md`): tabs File, Geometry, Analysis, Results, View with grouped labelled buttons wired to placeholder actions | T118 | UI test: every button has a label, tooltip and action id; tab switch shows the right groups | todo |
-| T136 | [auto] | S | Project tree panel docked on the left (input data and results, icon per item type); selection is shared app state | T118 | Unit test: the tree built from a loaded sample lists every surface, body and run case | todo |
-| T137 | [auto] | S | Colour legend widget for contour plots: vertical scale bar, min/max and tick labels, rainbow and blue-white-red maps | T118 | Unit tests: colour at min, max and middle values exact; tick labels formatted like the Siemens example | todo |
-| T138 | [auto] | S | Viewport styling: light grey gradient background, orientation triad in the lower-left corner, document tab above | T120 | Screenshot test renders without error; triad axes follow the camera rotation (unit test on the matrix) | todo |
-| T131 | [auto] | S | App settings kept between runs (window size, recent files, dark or light theme) with `eframe` storage | T118 | Unit test: settings save and load round trip; missing or corrupt settings fall back to defaults | todo |
+| T118 | [auto] | S | `ravl/run` request in `ravl-lsp` (VS Code-style GUI, Kaishi 2026-12-20): solve run case N of the open `.avl` file with its companion `.run` and `.mass` files and answer with the totals, stability derivatives and strip forces as JSON (the `ravl solve --json` schema), schema in `docs/vscode-model.md` | T505 | Protocol tests: answers for vanilla, b737 and bd equal `ravl solve --json` byte for byte; an unsolvable case and a missing run file give the exact error | todo |
+| T119 | [auto] | S | Run cases in the RAVL Model tree: a "Run cases" node listing the companion `.run` file's cases (name, trimmed or not); clicking one runs it through `ravl/run` and opens the results panel | T118, T506 | Extension tests: vanilla and b737 trees list their run cases exactly; a click sends `ravl/run` with the case number; node unit tests on the tree items | todo |
+| T120 | [auto] | S | Results panel (webview, VS Code theme colours): the run case's totals and derivatives as tables like AVL's FT and ST listings, numbers in AVL's format, refreshed on each run | T118 | Unit tests: tables built from the b737 and bd `ravl/run` answers equal snapshots; extension test opens the panel for vanilla | todo |
+| T121 | [auto] | S | Re-run on save: when the `.avl`, its `.run` or `.mass` file, or an `AFILE`/`BFILE` it reads is saved, the open results panel re-runs its case (debounced 300 ms; `ravl.autoRun` setting, default on) | T120 | Extension test: a save of vanilla.avl with a changed chord updates the panel's CL; with `ravl.autoRun` off it does not; unit test of the debounce | todo |
+| T135 | [auto] | S | Commands in the VS Code style (replaces the Siemens ribbon): `RAVL: Run Case`, `RAVL: Trim`, `RAVL: Show Modes`, `RAVL: Run Sweep`, `RAVL: Export STL` in the command palette, the `.avl` editor title bar and the tree's context menus, with icons from the codicon set | T119 | Unit tests: the manifest's commands, menus and `when` clauses exact; extension test: every command is registered and runs or shows its exact "not yet" message | todo |
+| T136 | [auto] | S | Results nodes in the RAVL Model tree under each run case that has been run (Forces, Derivatives, Strips, Modes), each opening its part of the results panel; the selection is shared with the 3D panel | T119, T513 | Extension tests: after a run of vanilla the case shows its 4 nodes; selecting a strip highlights it in the 3D panel (message round trip) | todo |
+| T137 | [auto] | S | Colour legend for the 3D panel's contour plots: vertical scale bar, min/max and tick labels, rainbow and blue-white-red maps, readable in light and dark themes | T513 | Unit tests: colour at min, max and middle exact for both maps; tick labels for 4 ranges exact; legend text uses the theme's foreground colour | todo |
+| T138 | [auto] | S | 3D panel colours panels by the run's strip lift coefficient or Delta Cp (from `ravl/run`), with the legend, an orientation triad in the lower-left corner and view buttons (front, top, side, iso) in the panel's toolbar | T137, T118 | Unit tests: per-panel colours for vanilla equal a snapshot; triad axes follow the camera rotation (matrix test); extension test: the panel reports a coloured draw after a run | todo |
+| T131 | [auto] | S | Extension settings (`ravl.*` in the VS Code settings UI): default run case, auto-run, colour map, number format; panels restore their layout and selection after a reload (webview state) | T120 | Unit tests: the manifest's settings schema exact (types, defaults, descriptions); missing or invalid values fall back to defaults; webview state round trip | todo |
 
 ## Phase 7a: VS Code extension
 

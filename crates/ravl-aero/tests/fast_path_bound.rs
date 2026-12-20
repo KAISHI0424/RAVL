@@ -14,14 +14,28 @@
 //! strip's loads within the strip bound column. T1328: the hinge
 //! moments at the deflected states within the hinge bound column, and the
 //! Trefftz-plane forces bit for bit equal. T1329: the bodies' loads bit
-//! for bit equal on the 4 samples with bodies.
+//! for bit equal on the 4 samples with bodies. T1330 (Kaishi's choice,
+//! 2026-12-20): the page's bounds were measured with glibc's libm; off
+//! glibc (Windows, macOS, musl) each is allowed one more power of ten,
+//! and at least 1e-15 ([`page_bound`]), the 1e-10 ceiling unchanged.
 
 use ravl_aero::exec::{OperatingPoint, Prepared, Solution, solve};
 use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
-use ravl_testdata::{EXTRA_SOLVER_CASES, SOLVER_CASES};
+use ravl_testdata::{EXTRA_SOLVER_CASES, GLIBC_MATH, SOLVER_CASES};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
+
+/// T1330: a bound from docs/sweeps.md as checked here: as listed with
+/// glibc's libm (where it was measured); off glibc ten times it, and at
+/// least 1e-15 (Kaishi's choice, option A "1e-15 off glibc").
+fn page_bound(listed: f64) -> f64 {
+    if GLIBC_MATH {
+        listed
+    } else {
+        (10.0 * listed).max(1e-15)
+    }
+}
 
 /// ravl-testdata's `VISCOUS_CASES` (not exported).
 const VISCOUS_CASES: [&str; 2] = ["testcdcl-section", "testcdcl_surface"];
@@ -279,7 +293,7 @@ fn every_solver_sample_is_within_its_bound() {
             .find(|l| l.starts_with(&format!("| {name} | ")))
             .unwrap_or_else(|| panic!("{name} not on the page"));
         let bound: f64 = row.split('|').nth(2).unwrap().trim().parse().unwrap();
-        assert!(g <= bound, "{name}: {g:e} over {bound:e}");
+        assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         listed += 1;
     }
     assert_eq!(listed, 50);
@@ -303,7 +317,7 @@ fn deflected_states_stay_within_the_bounds() {
             .find(|l| l.starts_with(&format!("| {name} | ")))
             .unwrap_or_else(|| panic!("{name} not on the page"));
         let bound: f64 = row.split('|').nth(4).unwrap().trim().parse().unwrap();
-        assert!(g <= bound, "{name}: {g:e} over {bound:e}");
+        assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         with_deflections += 1;
     }
     assert_eq!(with_deflections, 50);
@@ -327,7 +341,7 @@ fn derivatives_stay_within_their_bounds() {
             .find(|l| l.starts_with(&format!("| {name} | ")))
             .unwrap_or_else(|| panic!("{name} not on the page"));
         let bound: f64 = row.split('|').nth(6).unwrap().trim().parse().unwrap();
-        assert!(g <= bound, "{name}: {g:e} over {bound:e}");
+        assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         n += 1;
     }
     assert_eq!(n, 50);
@@ -351,7 +365,7 @@ fn deflected_derivatives_stay_within_their_bounds() {
             .find(|l| l.starts_with(&format!("| {name} | ")))
             .unwrap_or_else(|| panic!("{name} not on the page"));
         let bound: f64 = row.split('|').nth(8).unwrap().trim().parse().unwrap();
-        assert!(g <= bound, "{name}: {g:e} over {bound:e}");
+        assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         n += 1;
     }
     assert_eq!(n, 50);
@@ -375,7 +389,7 @@ fn surface_loads_stay_within_their_bounds() {
             .find(|l| l.starts_with(&format!("| {name} | ")))
             .unwrap_or_else(|| panic!("{name} not on the page"));
         let bound: f64 = row.split('|').nth(10).unwrap().trim().parse().unwrap();
-        assert!(g <= bound, "{name}: {g:e} over {bound:e}");
+        assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         n += 1;
     }
     assert_eq!(n, 50);
@@ -399,7 +413,7 @@ fn strip_loads_stay_within_their_bounds() {
             .find(|l| l.starts_with(&format!("| {name} | ")))
             .unwrap_or_else(|| panic!("{name} not on the page"));
         let bound: f64 = row.split('|').nth(12).unwrap().trim().parse().unwrap();
-        assert!(g <= bound, "{name}: {g:e} over {bound:e}");
+        assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         n += 1;
     }
     assert_eq!(n, 50);
@@ -429,7 +443,7 @@ fn hinges_and_far_field_stay_within_their_bounds() {
             Some(g) => {
                 assert!(g <= 1e-10, "{name}: {g:e}");
                 let bound: f64 = cell.parse().unwrap();
-                assert!(g <= bound, "{name}: {g:e} over {bound:e}");
+                assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
                 with_hinges += 1;
             }
         }

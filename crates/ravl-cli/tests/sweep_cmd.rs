@@ -69,10 +69,14 @@ fn csv_on_stdout_and_the_summary_on_stderr() {
             format!("  {:3}  {lo} (row {i}) to {hi} (row {j})", c.name)
         );
     }
-    assert_eq!(
-        lines[1],
-        "  CL   -0.01666664145605879 (row 1) to 0.15104171188076249 (row 5)"
-    );
+    // The recorded numbers (shortest round-trip digits) need glibc's math
+    // library; off glibc the lines above still equal the CSV's summary.
+    if ravl_testdata::GLIBC_MATH {
+        assert_eq!(
+            lines[1],
+            "  CL   -0.01666664145605879 (row 1) to 0.15104171188076249 (row 5)"
+        );
+    }
     // --no-summary leaves it out.
     let out = ravl(&dir, &["s.toml", "--no-summary"]);
     assert_eq!(out.status.code(), Some(0));
@@ -240,13 +244,48 @@ fn summary_of_a_written_csv() {
     assert!(out.stderr.is_empty());
     // The same lines the run printed on stderr.
     assert_eq!(out.stdout, run.stderr);
-    assert_eq!(
-        String::from_utf8(out.stdout).unwrap(),
-        "ravl sweep: 6 points: 6 solved, 0 failed\n\
-         \x20 CL   -0.01666664145605879 (row 1) to 0.15104171188076249 (row 5)\n\
-         \x20 Cn   -0.029084029246949833 (row 4) to 0.00000000000000000040517771151562166 (row 5)\n\
-         \x20 CYb  -1.6065347090690172 (row 3) to -1.6026082342316246 (row 5)\n"
-    );
+    // The recorded numbers need glibc's math library (Windows printed
+    // other last digits); everywhere the run's own stderr above.
+    if ravl_testdata::GLIBC_MATH {
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap(),
+            "ravl sweep: 6 points: 6 solved, 0 failed\n\
+             \x20 CL   -0.01666664145605879 (row 1) to 0.15104171188076249 (row 5)\n\
+             \x20 Cn   -0.029084029246949833 (row 4) to 0.00000000000000000040517771151562166 (row 5)\n\
+             \x20 CYb  -1.6065347090690172 (row 3) to -1.6026082342316246 (row 5)\n"
+        );
+    } else {
+        // Off glibc: the same words and rows, each number within 1e-12 of
+        // its line's peak (`exact_match_tol`).
+        let want = [
+            "ravl sweep: 6 points: 6 solved, 0 failed",
+            "  CL   -0.01666664145605879 (row 1) to 0.15104171188076249 (row 5)",
+            "  Cn   -0.029084029246949833 (row 4) to 0.00000000000000000040517771151562166 (row 5)",
+            "  CYb  -1.6065347090690172 (row 3) to -1.6026082342316246 (row 5)",
+        ];
+        let got = String::from_utf8(out.stdout).unwrap();
+        let tol = ravl_testdata::exact_match_tol().unwrap();
+        assert_eq!(got.lines().count(), want.len());
+        for (g, w) in got.lines().zip(want) {
+            let (gw, ww): (Vec<&str>, Vec<&str>) = (
+                g.split_whitespace().collect(),
+                w.split_whitespace().collect(),
+            );
+            assert_eq!(gw.len(), ww.len(), "{g}");
+            let peak = ww
+                .iter()
+                .filter_map(|t| t.parse::<f64>().ok())
+                .fold(0.0_f64, |m, x| m.max(x.abs()));
+            for (a, b) in gw.iter().zip(&ww) {
+                match (a.parse::<f64>(), b.parse::<f64>()) {
+                    (Ok(x), Ok(y)) if a.contains('.') => {
+                        assert!((x - y).abs() <= tol * peak, "{g}\n{w}");
+                    }
+                    _ => assert_eq!(a, b, "{g}\n{w}"),
+                }
+            }
+        }
+    }
     // A ragged CSV: the reader's line message.
     let text = std::fs::read_to_string(dir.join("w.csv")).unwrap();
     std::fs::write(dir.join("r.csv"), format!("{text}1,2\n")).unwrap();

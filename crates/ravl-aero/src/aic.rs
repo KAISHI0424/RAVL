@@ -73,7 +73,21 @@ pub fn normalwash_aic_serial(mesh: &Mesh, beta: f64, planes: &ImagePlanes, core:
     assemble(mesh, beta, planes, core, false)
 }
 
+/// Full AIC assemblies ([`normalwash_aic`], [`normalwash_aic_serial`])
+/// made by this process so far, for tests that pin how often a sweep
+/// assembles (T1606).
+static FULL_ASSEMBLIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The number of full AIC assemblies this process has made
+/// ([`normalwash_aic`] and [`normalwash_aic_serial`]; [`update_aic`] does
+/// not count).
+#[must_use]
+pub fn full_assemblies() -> usize {
+    FULL_ASSEMBLIES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn assemble(mesh: &Mesh, beta: f64, planes: &ImagePlanes, core: &CoreSize, par: bool) -> Aic {
+    FULL_ASSEMBLIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let hs = horseshoes(mesh);
     let cps = control_points(mesh);
     let n = hs.len();

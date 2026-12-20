@@ -225,8 +225,8 @@ pub mod velsum;
 pub mod vortex;
 
 pub use aic::{
-    Aic, changed_vortices, core_size, image_planes, normalwash_aic, normalwash_aic_serial,
-    update_aic,
+    Aic, changed_vortices, core_size, full_assemblies, image_planes, normalwash_aic,
+    normalwash_aic_serial, update_aic,
 };
 pub use bdforc::{BodyForce, bodies_total_u, body_force, body_forces};
 pub use body::{

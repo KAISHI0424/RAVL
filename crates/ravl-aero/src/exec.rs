@@ -1921,6 +1921,100 @@ impl Prepared {
         )
     }
 
+    /// [`Prepared::with_moved`] taking this setup by value (T1606): its AIC
+    /// and velocity matrices are updated in place instead of copied, so a
+    /// chain of moves (a geometry sweep) copies nothing. Bit for bit
+    /// [`Prepared::new`] of the moved mesh.
+    ///
+    /// # Errors
+    /// As [`Prepared::new`].
+    pub fn into_moved(self, old: &Mesh, file: &AvlFile, mesh: &Mesh) -> Result<Self, SolveError> {
+        let (mach, xyz_ref, body_ref) = (self.mach, self.xyz_ref, self.body_ref);
+        match self.into_moved_matrices(old, file, mesh) {
+            Some((aic, mats, _)) => {
+                Self::build(file, mesh, mach, xyz_ref, body_ref, aic, mats, None)
+            }
+            None => Self::new(file, mesh, mach, xyz_ref, body_ref),
+        }
+    }
+
+    /// [`Prepared::with_moved_fast`] taking this setup by value (T1609),
+    /// its matrices updated in place. `bordered` must come from a setup
+    /// whose AIC matrix has this one's fixed block (the chain's first
+    /// setup); otherwise, or when a vortex outside its moving set moved,
+    /// it is [`Prepared::into_moved`].
+    ///
+    /// # Errors
+    /// As [`Prepared::new`].
+    pub fn into_moved_fast(
+        self,
+        bordered: &crate::linsolve::BorderedLu,
+        old: &Mesh,
+        file: &AvlFile,
+        mesh: &Mesh,
+    ) -> Result<Self, SolveError> {
+        let (mach, xyz_ref, body_ref) = (self.mach, self.xyz_ref, self.body_ref);
+        let Some((aic, mats, changed)) = self.into_moved_matrices(old, file, mesh) else {
+            return Self::new(file, mesh, mach, xyz_ref, body_ref);
+        };
+        let exact = |aic, mats| Self::build(file, mesh, mach, xyz_ref, body_ref, aic, mats, None);
+        if bordered.dim() != mesh.vortices.len() {
+            return exact(aic, mats);
+        }
+        let mut is_moving = vec![false; mesh.vortices.len()];
+        for &k in bordered.moving() {
+            is_moving[k] = true;
+        }
+        if !changed.iter().all(|&k| is_moving[k]) {
+            return exact(aic, mats);
+        }
+        match bordered.update(&aic.matrix) {
+            Ok(solver) => Self::build(
+                file,
+                mesh,
+                mach,
+                xyz_ref,
+                body_ref,
+                aic,
+                mats,
+                Some(&solver),
+            ),
+            Err(_) => exact(aic, mats),
+        }
+    }
+
+    /// [`Prepared::moved_matrices`] on this setup's own matrices.
+    fn into_moved_matrices(
+        self,
+        old: &Mesh,
+        file: &AvlFile,
+        mesh: &Mesh,
+    ) -> Option<(crate::aic::Aic, crate::velsum::VelocityMatrices, Vec<usize>)> {
+        if setup_options(&file.header) != self.options {
+            return None;
+        }
+        let changed = crate::aic::changed_vortices(old, mesh)?;
+        let mut aic = std::sync::Arc::try_unwrap(self.aic).unwrap_or_else(|a| (*a).clone());
+        crate::aic::update_aic(
+            &mut aic,
+            mesh,
+            self.beta,
+            &self.planes,
+            &self.core,
+            &changed,
+        );
+        let mut mats = self.mats;
+        crate::velsum::update_velocity_matrices(
+            &mut mats,
+            mesh,
+            self.beta,
+            &self.planes,
+            &self.core,
+            &changed,
+        );
+        Some((aic, mats, changed))
+    }
+
     /// This setup's AIC and velocity matrices updated to `mesh` and the
     /// vortices that moved, or `None` when only a new setup fits.
     fn moved_matrices(

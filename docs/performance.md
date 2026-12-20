@@ -70,5 +70,12 @@ What the table shows:
   and columns (bit for bit, also in `with_moved`): after b737's fin moves
   a fresh setup takes 289 ms, `with_moved` 197 ms (bit for bit) and
   `with_moved_fast` 130 ms (to 1e-10).
+- **Geometry sweeps** (T1606, T1609): a sweep of model paths at one
+  Mach number and reference point chains its setups
+  (`Prepared::into_moved`, `into_moved_fast`, no copies of the
+  matrices), and `BorderedSolve` solves all right-hand sides as one
+  block: a 20-point fast sweep of b737's fin position takes 2.3 s
+  against 7.6 s for 20 fresh setups (`moved_sweep_vs_fresh` 0.31 in the
+  budget); exact, 3.6 s against 6.2 s.
 - **Velocity matrices** serial are slower in RAVL than AVL's VVOR; RAVL
   builds them in parallel, which brings them level.

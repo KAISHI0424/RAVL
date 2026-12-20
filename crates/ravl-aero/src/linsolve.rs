@@ -152,6 +152,14 @@ impl Lu {
         Ok(())
     }
 
+    /// Solve `A X = B` for all columns of `b` at once (blocked; each
+    /// column agrees with [`Lu::solve`] to rounding, not bit for bit).
+    pub(crate) fn solve_block_in_place(&self, b: MatMut<'_, f64>) -> Result<(), LuError> {
+        self.check_len(b.nrows())?;
+        self.lu.solve_in_place(b);
+        Ok(())
+    }
+
     /// Solve `A x = b` and return `x`.
     pub fn solve(&self, b: &[f64]) -> Result<Vec<f64>, LuError> {
         let mut x = b.to_vec();
@@ -628,11 +636,10 @@ pub struct BorderedLu {
 #[derive(Debug, Clone)]
 pub struct BorderedSolve<'a> {
     base: &'a BorderedLu,
-    /// `A_MF`, row-major over moving x fixed.
-    a_mf: Vec<f64>,
-    /// `Y = A_FF^-1 A_FM`, column `k` (moving index `k`) at
-    /// `y[k * nf..(k + 1) * nf]`.
-    y: Vec<f64>,
+    /// `A_MF` (moving x fixed).
+    a_mf: Mat<f64>,
+    /// `Y = A_FF^-1 A_FM` (fixed x moving).
+    y: Mat<f64>,
     lu_s: Lu,
 }
 
@@ -710,36 +717,18 @@ impl BorderedLu {
             }
         }
         let m = self.moving.len();
-        // Y = A_FF^-1 A_FM, one column per moving index (in parallel; each
-        // column as `Lu::solve` gives it).
-        let columns: Vec<Vec<f64>> = {
-            use rayon::prelude::*;
-            self.moving
-                .par_iter()
-                .map(|&j| {
-                    let mut c: Vec<f64> = self.fixed.iter().map(|&i| rows[i * n + j]).collect();
-                    if nf > 0 {
-                        self.lu_ff.solve_in_place(&mut c).expect("nf values");
-                    }
-                    c
-                })
-                .collect()
-        };
-        let mut a_mf = Vec::with_capacity(m * nf);
-        for &i in &self.moving {
-            a_mf.extend(self.fixed.iter().map(|&j| rows[i * n + j]));
+        // Y = A_FF^-1 A_FM, all columns in one blocked solve.
+        let mut y = Mat::<f64>::from_fn(nf, m, |a, k| rows[self.fixed[a] * n + self.moving[k]]);
+        if nf > 0 && m > 0 {
+            self.lu_ff
+                .solve_block_in_place(y.as_mut())
+                .map_err(BorderError::Fixed)?;
         }
+        let a_mf = Mat::<f64>::from_fn(m, nf, |r, a| rows[self.moving[r] * n + self.fixed[a]]);
         // S = A_MM - A_MF Y.
-        let mut s = Vec::with_capacity(m * m);
-        for (r, &i) in self.moving.iter().enumerate() {
-            let row = &a_mf[r * nf..(r + 1) * nf];
-            for (col, &j) in columns.iter().zip(&self.moving) {
-                let dot: f64 = row.iter().zip(col).map(|(x, y)| x * y).sum();
-                s.push(rows[i * n + j] - dot);
-            }
-        }
-        let lu_s = Lu::from_rows(m, &s).map_err(BorderError::Schur)?;
-        let y = columns.concat();
+        let a_mm = Mat::<f64>::from_fn(m, m, |r, k| rows[self.moving[r] * n + self.moving[k]]);
+        let s = if nf > 0 { &a_mm - &a_mf * &y } else { a_mm };
+        let lu_s = Lu::new(s.as_ref()).map_err(BorderError::Schur)?;
         Ok(BorderedSolve {
             base: self,
             a_mf,
@@ -771,40 +760,43 @@ impl BorderedSolve<'_> {
     /// # Errors
     /// A right-hand side of another length.
     pub fn solve_in_place(&self, b: &mut [f64]) -> Result<(), LuError> {
+        let mut cols = vec![b.to_vec()];
+        self.solve_many_in_place(&mut cols)?;
+        b.copy_from_slice(&cols[0]);
+        Ok(())
+    }
+
+    /// [`BorderedSolve::solve_in_place`] for every vector of `cols` at
+    /// once (blocked solves and products).
+    ///
+    /// # Errors
+    /// A right-hand side of another length.
+    pub fn solve_many_in_place(&self, cols: &mut [Vec<f64>]) -> Result<(), LuError> {
         let base = self.base;
-        if b.len() != base.n {
+        if let Some(c) = cols.iter().find(|c| c.len() != base.n) {
             return Err(LuError::RhsLength {
                 expected: base.n,
-                got: b.len(),
+                got: c.len(),
             });
         }
-        let nf = base.fixed.len();
-        let mut z: Vec<f64> = base.fixed.iter().map(|&i| b[i]).collect();
-        if nf > 0 {
-            base.lu_ff.solve_in_place(&mut z)?;
+        let (nf, m, k) = (base.fixed.len(), base.moving.len(), cols.len());
+        let mut z = Mat::<f64>::from_fn(nf, k, |a, c| cols[c][base.fixed[a]]);
+        if nf > 0 && k > 0 {
+            base.lu_ff.solve_block_in_place(z.as_mut())?;
         }
-        let mut xm: Vec<f64> = base
-            .moving
-            .iter()
-            .enumerate()
-            .map(|(r, &i)| {
-                let row = &self.a_mf[r * nf..(r + 1) * nf];
-                b[i] - row.iter().zip(&z).map(|(a, x)| a * x).sum::<f64>()
-            })
-            .collect();
-        if !xm.is_empty() {
-            self.lu_s.solve_in_place(&mut xm)?;
+        let bm = Mat::<f64>::from_fn(m, k, |r, c| cols[c][base.moving[r]]);
+        let mut xm = if nf > 0 { &bm - &self.a_mf * &z } else { bm };
+        if m > 0 && k > 0 {
+            self.lu_s.solve_block_in_place(xm.as_mut())?;
         }
-        for (k, &x) in xm.iter().enumerate() {
-            for (zv, yv) in z.iter_mut().zip(&self.y[k * nf..(k + 1) * nf]) {
-                *zv -= yv * x;
+        let xf = if m > 0 { &z - &self.y * &xm } else { z };
+        for (c, col) in cols.iter_mut().enumerate() {
+            for (a, &i) in base.fixed.iter().enumerate() {
+                col[i] = xf[(a, c)];
             }
-        }
-        for (&i, v) in base.fixed.iter().zip(z) {
-            b[i] = v;
-        }
-        for (&i, v) in base.moving.iter().zip(xm) {
-            b[i] = v;
+            for (r, &i) in base.moving.iter().enumerate() {
+                col[i] = xm[(r, c)];
+            }
         }
         Ok(())
     }

@@ -867,17 +867,148 @@ pub fn sweep_file_csv_models_with(
             .collect();
         (members.clone(), points, results, refs, sens)
     };
-    // The groups in parallel, a thread's worth at a time, so `progress`
-    // (not `Send`) is called here after each batch.
-    let batch = rayon::current_num_threads().max(1);
-    let mut solved: Vec<Solved> = Vec::with_capacity(groups.len());
-    let mut n_done = 0;
-    for chunk in groups.chunks(batch) {
-        let part: Vec<Solved> = chunk.par_iter().map(|(_, m)| solve_group(m)).collect();
-        n_done += part.iter().map(|g| g.0.len()).sum::<usize>();
-        solved.extend(part);
-        progress(n_done, total);
-    }
+    // T1606/T1609: one Mach number and reference point for every row and
+    // every geometry meshed: the groups' setups as a chain of moves, each
+    // from the previous one (`Prepared::into_moved`, bit for bit a fresh
+    // setup; with `fast`, `into_moved_fast` through the first setup's
+    // bordered factors), the groups one after another.
+    let chained = |progress: &mut dyn FnMut(usize, usize)| -> Option<Vec<Solved>> {
+        if !sweep.sensitivities.is_empty() || groups.len() < 2 {
+            return None;
+        }
+        let mut parts = Vec::with_capacity(groups.len());
+        for (_, members) in &groups {
+            let mut edited = file.clone();
+            for &k in &model {
+                let x = rows[members[0]][k];
+                ravl_io::avl::set_model_value(&mut edited, &sweep.parameters[k].path, x)
+                    .expect("checked above");
+            }
+            for (d, &x) in sweep.derived.iter().zip(&derived[members[0]]) {
+                ravl_io::avl::set_model_value(&mut edited, &d.path, x).expect("checked above");
+            }
+            let m = ravl_geom::mesh::Mesh::from_avl(&edited, model_dir, latin1).ok()?;
+            let values: Vec<Vec<f64>> = members
+                .iter()
+                .map(|&i| run.iter().map(|&k| rows[i][k]).collect())
+                .collect();
+            let bound = bind_rows(&run_params, values, base, base_deldes, &controls, &designs)
+                .expect("checked above");
+            let points: Vec<OperatingPoint> = bound
+                .iter()
+                .map(|(v, _)| v.point(&edited.header, axes))
+                .collect();
+            parts.push((edited, m, bound, points));
+        }
+        let key = |p: &OperatingPoint| (p.mach.to_bits(), p.xyz_ref.map(f64::to_bits));
+        let first_key = key(&parts[0].3[0]);
+        if parts
+            .iter()
+            .any(|(_, _, _, pts)| pts.iter().any(|p| key(p) != first_key))
+        {
+            return None;
+        }
+        let (mach, xyz_ref) = (parts[0].3[0].mach, parts[0].3[0].xyz_ref);
+        let mut moving = Vec::new();
+        if fast {
+            let mut any = vec![false; parts[0].1.vortices.len()];
+            for (_, m, _, _) in &parts[1..] {
+                for k in crate::aic::changed_vortices(&parts[0].1, m)? {
+                    any[k] = true;
+                }
+            }
+            moving = (0..any.len()).filter(|&k| any[k]).collect();
+            // A move of most of the lattice gains nothing.
+            if moving.len() * 2 > any.len() {
+                return None;
+            }
+        }
+        let mut prep =
+            crate::Prepared::new(&parts[0].0, &parts[0].1, mach, xyz_ref, xyz_ref).ok()?;
+        let bordered = if fast {
+            Some(prep.bordered(&moving).ok()?)
+        } else {
+            None
+        };
+        let mut out: Vec<Solved> = Vec::with_capacity(groups.len());
+        let mut n_done = 0;
+        let n_parts = parts.len();
+        for g in 0..n_parts {
+            if g > 0 {
+                let (prev, cur) = (&parts[g - 1].1, &parts[g]);
+                prep = match &bordered {
+                    Some(b) => prep.into_moved_fast(b, prev, &cur.0, &cur.1),
+                    None => prep.into_moved(prev, &cur.0, &cur.1),
+                }
+                .ok()?;
+            }
+            let (edited, m, bound, points) = &parts[g];
+            // One solve per design-change set, as `solve_bound` groups them.
+            let mut results: Vec<Option<Result<Solution, SolveError>>> = vec![None; points.len()];
+            for i in 0..points.len() {
+                if results[i].is_some() {
+                    continue;
+                }
+                let set: Vec<usize> = (i..points.len())
+                    .filter(|&j| {
+                        results[j].is_none()
+                            && bound[j]
+                                .1
+                                .iter()
+                                .map(|x| x.to_bits())
+                                .eq(bound[i].1.iter().map(|x| x.to_bits()))
+                    })
+                    .collect();
+                let pts: Vec<OperatingPoint> = set.iter().map(|&j| points[j].clone()).collect();
+                // The fast path's unit velocities cost a few exact
+                // states, so a set with fewer is solved exactly.
+                let solved: Vec<Result<Solution, SolveError>> =
+                    if fast && pts.len() >= CHAIN_BATCH_MIN {
+                        prep.solve_batch(edited, m, &pts, &bound[i].1)
+                    } else {
+                        pts.par_iter()
+                            .map(|p| prep.solve(edited, m, p, &bound[i].1))
+                            .collect()
+                    };
+                for (j, r) in set.into_iter().zip(solved) {
+                    results[j] = Some(r);
+                }
+            }
+            let results: Vec<Result<Solution, SolveError>> = results
+                .into_iter()
+                .map(|r| r.expect("every point solved"))
+                .collect();
+            let members = groups[g].1.clone();
+            n_done += members.len();
+            out.push((
+                members.clone(),
+                points.clone(),
+                Ok(results),
+                crate::exec::references(&edited.header),
+                vec![Vec::new(); members.len()],
+            ));
+            progress(n_done, total);
+        }
+        Some(out)
+    };
+    let chain = chained(progress);
+    // Otherwise the groups in parallel, a thread's worth at a time, so
+    // `progress` (not `Send`) is called here after each batch.
+    let solved: Vec<Solved> = match chain {
+        Some(s) => s,
+        None => {
+            let batch = rayon::current_num_threads().max(1);
+            let mut solved: Vec<Solved> = Vec::with_capacity(groups.len());
+            let mut n_done = 0;
+            for chunk in groups.chunks(batch) {
+                let part: Vec<Solved> = chunk.par_iter().map(|(_, m)| solve_group(m)).collect();
+                n_done += part.iter().map(|g| g.0.len()).sum::<usize>();
+                solved.extend(part);
+                progress(n_done, total);
+            }
+            solved
+        }
+    };
     let mut order: Vec<Option<(usize, usize)>> = vec![None; total];
     for (g, (members, ..)) in solved.iter().enumerate() {
         for (j, &i) in members.iter().enumerate() {
@@ -943,6 +1074,13 @@ fn derived_rows(
         })
         .collect()
 }
+
+/// The fewest states of one design-change set that a chained fast
+/// geometry sweep (T1609) solves on the fast path
+/// ([`crate::Prepared::solve_batch`]); a set with fewer is solved exactly,
+/// because the fast path's unit velocities, built anew for every moved
+/// setup, cost about as much as three exact states (b737).
+pub const CHAIN_BATCH_MIN: usize = 4;
 
 /// The CSV name of the column of a trimmed variable (T1553):
 /// `trim(alpha)`, `trim(pb2V)`, `trim(elevator)`.

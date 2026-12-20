@@ -23,6 +23,10 @@
 #                   (T1605: its rows and columns only) over a full assembly
 #                   (b737 3.9 of 51 ms, 77 of 1505 vortices; plane is
 #                   too small to gain)                      0.08, 0.9
+#   moved_sweep_vs_fresh  a 20-point fast sweep of the fin's x, its setups
+#                   chained through the first one's bordered factors
+#                   (T1609), over 20 fresh one-point fast sweeps (b737
+#                   only: 2.3 of 7.6 s)                     0.31
 # Limits leave about 3x room (plane's setup is ~1 ms, so it is noisy).
 b737.fast_vs_exact = 0.25
 b737.setup_with_fast = 2.0
@@ -39,3 +43,5 @@ b737.decamber_vs_exact = 0.08
 plane.decamber_vs_exact = 1.2
 b737.aic_update_vs_full = 0.2
 plane.aic_update_vs_full = 3.0
+# Fresh setups dominate both sides, so 0.5 leaves room for noise only.
+b737.moved_sweep_vs_fresh = 0.5

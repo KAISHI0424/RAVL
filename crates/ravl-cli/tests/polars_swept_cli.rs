@@ -221,3 +221,33 @@ fn json_outputs_say_whether_the_polars_were_swept() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1460: `ravl check --polars FILE --solve` on b737: the summary line
+/// names the sweep for the swept file only, and the run case passes as it
+/// does in `ravl solve --polars` with the same file.
+#[test]
+fn check_solve_on_b737_names_the_sweep() {
+    let d = b737("check");
+    for (side, summary) in [
+        (
+            "swept.polars",
+            "b737.avl: solved 1 run case, with simple sweep theory, 0 failed, 0 warnings\n",
+        ),
+        (
+            "plain.polars",
+            "b737.avl: solved 1 run case, 0 failed, 0 warnings\n",
+        ),
+    ] {
+        let checked = ravl(&d, &["check", "b737.avl", "--polars", side, "--solve"]);
+        let solved = ravl(&d, &["solve", "b737.avl", "--polars", side, "-q"]);
+        assert_eq!(checked.status.code(), Some(0), "{side}");
+        assert_eq!(solved.status.code(), checked.status.code(), "{side}");
+        let out = String::from_utf8_lossy(&checked.stdout);
+        assert!(out.ends_with(summary), "{side}: {out}");
+        assert_eq!(
+            out.matches("simple sweep theory on (swept)").count(),
+            usize::from(side == "swept.polars")
+        );
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}

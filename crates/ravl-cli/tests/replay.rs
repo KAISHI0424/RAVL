@@ -47,6 +47,9 @@
 //!   without a `.run` file matches too, now that the replay's default run
 //!   case takes the mass file's mass, inertia, gravity and density as
 //!   AVL's `RUNINI` case does (it printed density 1.000 before).
+//! - T1533: OPER on plane without a `.run` file (`tests/data/opernorun`:
+//!   `M`, `v 20`, `X`, `FT`) matches AVL's log with `--round-off`, the
+//!   `M` menu showing the mass file's density, mass and inertia.
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -1144,4 +1147,46 @@ fn other_mode_sessions_match_their_logs() {
     );
     assert!(!text.contains("air dens. =  1.000"));
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// T1533: OPER without a `.run` file starts from AVL's `RUNINI` case with
+/// the mass file's values.
+#[test]
+fn oper_without_a_run_file_matches_avl() {
+    let dir = scratch("oper-norun");
+    for f in ["plane.avl", "plane.mass"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let data = workspace_root().join("tests/data/opernorun");
+    let run = |round_off: bool| {
+        let mut cmd = Command::cargo_bin("ravl").unwrap();
+        cmd.current_dir(&dir)
+            .arg("replay")
+            .arg("plane.avl")
+            .arg(data.join("plane-norun-x.keys"))
+            .arg("--check")
+            .arg(data.join("plane-norun-x.log"));
+        if round_off {
+            cmd.arg("--round-off");
+        }
+        cmd.output().unwrap()
+    };
+    let out = run(true);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    assert!(err.contains("(1 top-level command, apart from "), "{err}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    for line in [
+        "      D  air dens. = 0.2378E-02  slug/ft^3",
+        "      M  mass      = 0.1773      slug",
+        "      IXX Ixx      =  1.350      slug-ft^2",
+    ] {
+        assert!(text.contains(line), "{line}");
+    }
+    // Byte for byte only the trim step's signed zeros differ.
+    let out = run(false);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains("-0.000E+00"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -9,7 +9,8 @@
 //! SURFACE, BODY and SECTION blocks (T509), keyword completion (T516), go to definition and references for
 //! CONTROL and DESIGN names (T517); for `.mass` files, hover help
 //! and column hints (T515); for sweep files (`ravl-sweep`), the parser's
-//! error and the parsed form (`ravl/sweep`, T1614).
+//! error, the parsed form (`ravl/sweep`, T1614) and form changes as text
+//! edits (`ravl/sweepEdit`, T1615).
 
 pub mod completion;
 pub mod diagnostics;
@@ -23,6 +24,7 @@ pub mod mass;
 pub mod model;
 pub mod outline;
 pub mod sweep;
+pub mod sweep_edit;
 pub mod variables;
 
 use std::collections::HashMap;
@@ -399,6 +401,41 @@ impl Server {
             return match self.documents.get(&p.uri) {
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
                     Response::new_ok(r.id, sweep::sweep_form(doc.text()))
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
+        if r.method == sweep_edit::METHOD {
+            let doc_id = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            );
+            let change = serde_json::from_value::<sweep_edit::Change>(
+                r.params.get("change").cloned().unwrap_or_default(),
+            );
+            let (Ok(p), Ok(change)) = (doc_id, change) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad ravl/sweepEdit parameters".to_string(),
+                );
+            };
+            return match self.documents.get(&p.uri) {
+                Some((doc, language)) if language == SWEEP_LANGUAGE => {
+                    match sweep_edit::apply(doc.text(), &change) {
+                        Ok(new) => {
+                            let edits: Vec<_> = sweep_edit::minimal_edit(doc.text(), &new)
+                                .into_iter()
+                                .collect();
+                            Response::new_ok(
+                                r.id,
+                                lsp_types::WorkspaceEdit {
+                                    changes: Some(std::iter::once((p.uri, edits)).collect()),
+                                    ..lsp_types::WorkspaceEdit::default()
+                                },
+                            )
+                        }
+                        Err(e) => Response::new_err(r.id, ErrorCode::RequestFailed as i32, e),
+                    }
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };

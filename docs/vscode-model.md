@@ -96,3 +96,27 @@ line) and `S` is `null`; otherwise `E` is `null` and `S` is:
 | `parameters` | array | In file order: `path`, `line` (of its `[[parameter]]` header, from 1) and `values`: `{"kind": "list", "values"}`, `{"kind": "count", "start", "stop", "count"}`, `{"kind": "step", "start", "stop", "step"}` or `{"kind": "bounds", "start", "stop"}` (Latin hypercube) |
 | `derived` | array | `[[derived]]` values: `path`, `expr` (as written), `line` |
 | `columns`, `sensitivities` | array | `[output]` entries: `name`, `line` |
+
+# `ravl/sweepEdit`: form changes as text edits (T1615)
+
+Applies one change of the sweep editor's form to an open sweep file.
+Parameters: `{"textDocument": {"uri": ...}, "change": C}`. The file is
+edited with `toml_edit`, so comments, key order and every untouched line
+stay byte for byte, and the answer is a `WorkspaceEdit` with one
+`TextEdit` over the changed span only (none when nothing changes); the
+client applies it like a hand edit (one undo step). `null` for a document
+that is not a sweep file. When the result would not parse, the request
+fails with the parser's message (`line N: ...`) and nothing changes.
+
+| `C.op` | Other keys | Change |
+|---|---|---|
+| `set` | `table` (`sweep` or `output`), `key`, `value` | Sets the key (string, number, boolean or array); `value: null` removes it. A missing table is added at the end |
+| `addParameter` | `path`, `values` | A new `[[parameter]]` right after the last one |
+| `removeParameter` | `index` | Removes it with its comments |
+| `moveParameter` | `from`, `to` | Reorders the parameters; each keeps its text |
+| `setParameterPath` | `index`, `path` | |
+| `setParameterValues` | `index`, `values` | Replaces `values`/`start`/`stop`/`count`/`step` (the kind may change) |
+| `addDerived`, `removeDerived`, `setDerived` | `path`, `expr`; `index`; `index`, `path`?, `expr`? | The same for `[[derived]]` |
+
+`values` is the `values` object of `ravl/sweep` (`list`, `count`, `step`
+or `bounds`); whole numbers are written as integers, as by hand.

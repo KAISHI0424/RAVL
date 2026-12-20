@@ -1587,6 +1587,7 @@ dependencies = [
  "ravl-testdata",
  "serde",
  "serde_json",
+ "toml_edit",
 ]
 
 [[package]]
@@ -2033,6 +2034,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

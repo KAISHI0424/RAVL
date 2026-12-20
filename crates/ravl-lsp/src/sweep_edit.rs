@@ -1,0 +1,374 @@
+//! Sweep edits (T1615, second part of the sweep editor T813): one change
+//! of the sweep editor's form applied to the sweep file's text as the
+//! edit a hand edit would make. The file is edited with `toml_edit`, so
+//! comments, key order and every untouched line stay byte for byte; the
+//! answer is a single `TextEdit` over the changed span only. A change
+//! whose result `parse_sweep` refuses is refused with the parser's
+//! message.
+
+use lsp_types::{Position, Range, TextEdit};
+use ravl_io::sweep::parse_sweep;
+use serde::Deserialize;
+use serde_json::Value;
+use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
+
+/// The request that applies one form change to an open sweep file.
+pub const METHOD: &str = "ravl/sweepEdit";
+
+/// A parameter's values as the form gives them (the `values` object of
+/// `ravl/sweep`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum ValuesForm {
+    /// `values = [...]`.
+    List {
+        /// The values.
+        values: Vec<f64>,
+    },
+    /// `start`, `stop`, `count`.
+    Count {
+        /// First value.
+        start: f64,
+        /// Last value.
+        stop: f64,
+        /// Number of values.
+        count: i64,
+    },
+    /// `start`, `stop`, `step`.
+    Step {
+        /// First value.
+        start: f64,
+        /// Bound.
+        stop: f64,
+        /// Increment.
+        step: f64,
+    },
+    /// `start`, `stop` (Latin hypercube).
+    Bounds {
+        /// Lower end.
+        start: f64,
+        /// Upper end.
+        stop: f64,
+    },
+}
+
+/// One change of the sweep editor's form.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
+pub enum Change {
+    /// Set (or, with `value` null, remove) `key` of the `[sweep]` or
+    /// `[output]` table; the table is added at the end when missing.
+    Set {
+        /// `sweep` or `output`.
+        table: String,
+        /// The key.
+        key: String,
+        /// A string, number, boolean or array of them; null removes it.
+        value: Value,
+    },
+    /// Append a `[[parameter]]` after the last one.
+    AddParameter {
+        /// What it sets.
+        path: String,
+        /// Its values.
+        values: ValuesForm,
+    },
+    /// Remove parameter `index` (from 0, file order).
+    RemoveParameter {
+        /// The parameter.
+        index: usize,
+    },
+    /// Move parameter `from` to place `to` (both from 0).
+    MoveParameter {
+        /// Its place now.
+        from: usize,
+        /// Its new place.
+        to: usize,
+    },
+    /// Change parameter `index`'s `path`.
+    SetParameterPath {
+        /// The parameter.
+        index: usize,
+        /// The new path.
+        path: String,
+    },
+    /// Replace parameter `index`'s value keys (`values`, `start`, `stop`,
+    /// `count`, `step`), which may change their kind.
+    SetParameterValues {
+        /// The parameter.
+        index: usize,
+        /// The new values.
+        values: ValuesForm,
+    },
+    /// Append a `[[derived]]` after the last one.
+    AddDerived {
+        /// The model path it sets.
+        path: String,
+        /// The expression.
+        expr: String,
+    },
+    /// Remove derived value `index`.
+    RemoveDerived {
+        /// The derived value.
+        index: usize,
+    },
+    /// Change derived value `index`'s `path` and `expr` (when given).
+    SetDerived {
+        /// The derived value.
+        index: usize,
+        /// The new path, if it changes.
+        path: Option<String>,
+        /// The new expression, if it changes.
+        expr: Option<String>,
+    },
+}
+
+/// The new text of a sweep file after `change`.
+///
+/// # Errors
+/// The text is not TOML; the change names a table, key, index or value
+/// the form does not have; or [`parse_sweep`] refuses the result
+/// (`line N: <message>`, the parser's own).
+pub fn apply(text: &str, change: &Change) -> Result<String, String> {
+    let mut doc: DocumentMut = text
+        .parse()
+        .map_err(|_| "the file is not valid TOML; fix it in the text first".to_string())?;
+    match change {
+        Change::Set { table, key, value } => {
+            if table != "sweep" && table != "output" {
+                return Err(format!("no table `{table}` in a sweep file"));
+            }
+            if value.is_null() {
+                if let Some(t) = doc.get_mut(table).and_then(Item::as_table_mut) {
+                    t.remove(key);
+                }
+            } else {
+                let v = toml_value(value)?;
+                if doc.get(table).is_none() {
+                    doc.insert(table, Item::Table(Table::new()));
+                }
+                let t = doc[table.as_str()]
+                    .as_table_mut()
+                    .ok_or_else(|| format!("`{table}` is not a table"))?;
+                match t.get_mut(key).and_then(Item::as_value_mut) {
+                    // Keep the key's own spacing and comment.
+                    Some(old) => {
+                        let decor = old.decor().clone();
+                        *old = v;
+                        *old.decor_mut() = decor;
+                    }
+                    None => {
+                        t.insert(key, Item::Value(v));
+                    }
+                }
+            }
+        }
+        Change::AddParameter { path, values } => {
+            add_table(&mut doc, "parameter", |t| {
+                t.insert("path", toml_edit::value(path.as_str()));
+                set_values(t, values);
+            });
+        }
+        Change::RemoveParameter { index } => remove_table(&mut doc, "parameter", *index)?,
+        Change::MoveParameter { from, to } => move_table(&mut doc, "parameter", *from, *to)?,
+        Change::SetParameterPath { index, path } => {
+            let t = nth_table(&mut doc, "parameter", *index)?;
+            set_string(t, "path", path);
+        }
+        Change::SetParameterValues { index, values } => {
+            let t = nth_table(&mut doc, "parameter", *index)?;
+            for k in ["values", "start", "stop", "count", "step"] {
+                t.remove(k);
+            }
+            set_values(t, values);
+        }
+        Change::AddDerived { path, expr } => {
+            add_table(&mut doc, "derived", |t| {
+                t.insert("path", toml_edit::value(path.as_str()));
+                t.insert("expr", toml_edit::value(expr.as_str()));
+            });
+        }
+        Change::RemoveDerived { index } => remove_table(&mut doc, "derived", *index)?,
+        Change::SetDerived { index, path, expr } => {
+            let t = nth_table(&mut doc, "derived", *index)?;
+            if let Some(p) = path {
+                set_string(t, "path", p);
+            }
+            if let Some(e) = expr {
+                set_string(t, "expr", e);
+            }
+        }
+    }
+    let new = doc.to_string();
+    parse_sweep(&new).map_err(|e| e.to_string())?;
+    Ok(new)
+}
+
+/// The smallest single edit that turns `old` into `new` (their common
+/// start and end left alone), in LSP positions (UTF-16 columns); `None`
+/// when they are equal.
+pub fn minimal_edit(old: &str, new: &str) -> Option<TextEdit> {
+    if old == new {
+        return None;
+    }
+    let prefix = old
+        .char_indices()
+        .zip(new.chars())
+        .find(|((_, a), b)| a != b)
+        .map_or(old.len().min(new.len()), |((i, _), _)| i);
+    let (o, n) = (&old[prefix..], &new[prefix..]);
+    let suffix = o
+        .chars()
+        .rev()
+        .zip(n.chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum::<usize>();
+    Some(TextEdit {
+        range: Range::new(position(old, prefix), position(old, old.len() - suffix)),
+        new_text: new[prefix..new.len() - suffix].to_string(),
+    })
+}
+
+/// The LSP position of byte `offset` of `text` (lines end at `\n`).
+fn position(text: &str, offset: usize) -> Position {
+    let before = &text[..offset];
+    let line = before.matches('\n').count();
+    let start = before.rfind('\n').map_or(0, |i| i + 1);
+    let col: usize = before[start..].chars().map(char::len_utf16).sum();
+    Position::new(line as u32, col as u32)
+}
+
+fn toml_value(v: &Value) -> Result<toml_edit::Value, String> {
+    Ok(match v {
+        Value::String(s) => s.as_str().into(),
+        Value::Bool(b) => (*b).into(),
+        Value::Number(n) => match n.as_i64() {
+            Some(i) => i.into(),
+            None => n.as_f64().ok_or("a number out of range")?.into(),
+        },
+        Value::Array(a) => {
+            let mut arr = toml_edit::Array::new();
+            for x in a {
+                arr.push(toml_value(x)?);
+            }
+            toml_edit::Value::Array(arr)
+        }
+        _ => return Err("a value must be a string, number, boolean or array".to_string()),
+    })
+}
+
+/// A number as a hand edit writes it: an integer when it is one.
+fn number(x: f64) -> toml_edit::Value {
+    if x.fract() == 0.0 && x.abs() < 9.0e15 {
+        (x as i64).into()
+    } else {
+        x.into()
+    }
+}
+
+fn set_values(t: &mut Table, values: &ValuesForm) {
+    let mut put = |k: &str, v: toml_edit::Value| {
+        t.insert(k, Item::Value(v));
+    };
+    match values {
+        ValuesForm::List { values } => {
+            let arr: toml_edit::Array = values.iter().map(|&x| number(x)).collect();
+            put("values", toml_edit::Value::Array(arr));
+        }
+        ValuesForm::Count { start, stop, count } => {
+            put("start", number(*start));
+            put("stop", number(*stop));
+            put("count", (*count).into());
+        }
+        ValuesForm::Step { start, stop, step } => {
+            put("start", number(*start));
+            put("stop", number(*stop));
+            put("step", number(*step));
+        }
+        ValuesForm::Bounds { start, stop } => {
+            put("start", number(*start));
+            put("stop", number(*stop));
+        }
+    }
+}
+
+fn set_string(t: &mut Table, key: &str, s: &str) {
+    match t.get_mut(key).and_then(Item::as_value_mut) {
+        Some(old) => {
+            let decor = old.decor().clone();
+            *old = s.into();
+            *old.decor_mut() = decor;
+        }
+        None => {
+            t.insert(key, toml_edit::value(s));
+        }
+    }
+}
+
+fn tables<'d>(doc: &'d mut DocumentMut, name: &str) -> Option<&'d mut ArrayOfTables> {
+    doc.get_mut(name).and_then(Item::as_array_of_tables_mut)
+}
+
+fn nth_table<'d>(
+    doc: &'d mut DocumentMut,
+    name: &str,
+    index: usize,
+) -> Result<&'d mut Table, String> {
+    tables(doc, name)
+        .and_then(|a| a.get_mut(index))
+        .ok_or_else(|| format!("no {name} {index}"))
+}
+
+/// Append a table to the array `name`, printed right after its last
+/// table (or at the end of the file for the first one).
+fn add_table(doc: &mut DocumentMut, name: &str, fill: impl FnOnce(&mut Table)) {
+    let mut t = Table::new();
+    fill(&mut t);
+    match tables(doc, name) {
+        Some(a) if !a.is_empty() => {
+            let last = a.iter().filter_map(Table::position).max();
+            if let Some(p) = last {
+                t.set_position(Some(p));
+            }
+            a.push(t);
+        }
+        _ => {
+            let mut a = ArrayOfTables::new();
+            a.push(t);
+            doc.insert(name, Item::ArrayOfTables(a));
+        }
+    }
+}
+
+fn remove_table(doc: &mut DocumentMut, name: &str, index: usize) -> Result<(), String> {
+    let a = tables(doc, name).filter(|a| index < a.len());
+    let a = a.ok_or_else(|| format!("no {name} {index}"))?;
+    a.remove(index);
+    if a.is_empty() {
+        doc.remove(name);
+    }
+    Ok(())
+}
+
+/// Move table `from` of the array `name` to place `to`: the tables keep
+/// their text, and their places in the file are dealt out again in the
+/// new order.
+fn move_table(doc: &mut DocumentMut, name: &str, from: usize, to: usize) -> Result<(), String> {
+    let a = tables(doc, name).ok_or_else(|| format!("no {name} {from}"))?;
+    if from >= a.len() || to >= a.len() {
+        return Err(format!("no {name} {}", from.max(to)));
+    }
+    let mut list: Vec<Table> = a.iter().cloned().collect();
+    let places: Vec<Option<isize>> = list.iter().map(Table::position).collect();
+    let t = list.remove(from);
+    list.insert(to, t);
+    for (t, p) in list.iter_mut().zip(places) {
+        t.set_position(p);
+    }
+    a.clear();
+    for t in list {
+        a.push(t);
+    }
+    Ok(())
+}

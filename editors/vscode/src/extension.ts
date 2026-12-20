@@ -8,6 +8,7 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { startClient } from "./server";
 import { GeometryPanel, SHOW_GEOMETRY_COMMAND } from "./panels/geometry";
+import { ResultsPanel } from "./panels/results";
 import { OPEN_SWEEP_EDITOR_COMMAND, SWEEP_EDITOR_VIEW_TYPE, SweepEditorProvider } from "./panels/sweep";
 import { CaseRunner, RUN_CASE_COMMAND } from "./commands/run";
 import { ModelStatusBar } from "./status/bar";
@@ -39,6 +40,8 @@ export interface RavlApi {
   readonly sweepEditor: SweepEditorProvider | undefined;
   /** Runs run cases from the tree (T119), if the server is running. */
   readonly runner: CaseRunner | undefined;
+  /** The results panel (T120), if the server is running. */
+  readonly results: ResultsPanel | undefined;
 }
 
 let client: LanguageClient | undefined;
@@ -58,11 +61,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
   let geometry: GeometryPanel | undefined;
   let sweepEditor: SweepEditorProvider | undefined;
   let runner: CaseRunner | undefined;
+  let results: ResultsPanel | undefined;
   if (client !== undefined) {
     const r = new CaseRunner(client);
     runner = r;
+    const rp = new ResultsPanel(context.extensionUri);
+    results = rp;
     context.subscriptions.push(
       r,
+      rp,
+      r.onDidRun((e) => rp.show(e)),
       vscode.commands.registerCommand(RUN_CASE_COMMAND, (uri: vscode.Uri, n: number) => r.run(uri, n)),
     );
     sweepEditor = new SweepEditorProvider(context.extensionUri, client);
@@ -119,7 +127,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       await vscode.commands.executeCommand("vscode.openWith", target, SWEEP_EDITOR_VIEW_TYPE);
     }),
   );
-  return { version, client, tree, serverPath: started?.serverPath, status, geometry, sweepEditor, runner };
+  return { version, client, tree, serverPath: started?.serverPath, status, geometry, sweepEditor, runner, results };
 }
 
 export async function deactivate(): Promise<void> {

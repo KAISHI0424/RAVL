@@ -176,3 +176,112 @@ fn run_cases_are_ravl_runcases_json() {
     }
     assert_eq!(with_run, 16, "samples with a .run file");
 }
+
+/// The `ravl/run` answer with derivatives (T120).
+fn run_with_derivatives(s: &mut Server, uri: &str, case: usize) -> Value {
+    s.handle_request(Request::new(
+        RequestId::from(3),
+        ravl_lsp::run::METHOD.to_string(),
+        json!({"textDocument": {"uri": uri}, "case": case, "derivatives": true}),
+    ))
+    .response_result
+    .unwrap()
+}
+
+/// The answer with its file names cut to the base name (snapshots must
+/// not hold this machine's folders).
+fn portable(mut v: Value) -> Value {
+    for part in ["result", "derivatives"] {
+        for key in ["file", "run"] {
+            if let Some(p) = v[part][key].as_str() {
+                let base = std::path::Path::new(p).file_name().unwrap();
+                v[part][key] = json!(base.to_str().unwrap());
+            }
+        }
+    }
+    v
+}
+
+/// The largest magnitude of any number in `v`.
+fn peak(v: &Value) -> f64 {
+    match v {
+        Value::Number(n) => n.as_f64().unwrap().abs(),
+        Value::Array(a) => a.iter().map(peak).fold(0.0, f64::max),
+        Value::Object(o) => o.values().map(peak).fold(0.0, f64::max),
+        _ => 0.0,
+    }
+}
+
+/// `a` equals `b`, numbers within `tol`.
+fn assert_close(a: &Value, b: &Value, tol: f64, at: &str) {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => {
+            let (x, y) = (x.as_f64().unwrap(), y.as_f64().unwrap());
+            assert!((x - y).abs() <= tol, "{at}: {x} vs {y}");
+        }
+        (Value::Array(x), Value::Array(y)) => {
+            assert_eq!(x.len(), y.len(), "{at}");
+            for (i, (x, y)) in x.iter().zip(y).enumerate() {
+                assert_close(x, y, tol, &format!("{at}[{i}]"));
+            }
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            assert_eq!(
+                x.keys().collect::<Vec<_>>(),
+                y.keys().collect::<Vec<_>>(),
+                "{at}"
+            );
+            for (k, x) in x {
+                assert_close(x, &y[k], tol, &format!("{at}.{k}"));
+            }
+        }
+        _ => assert_eq!(a, b, "{at}"),
+    }
+}
+
+/// T120: with `derivatives`, the answer adds `ravl derivs --json` for the
+/// case; the b737 and bd answers are the extension's results-panel
+/// fixtures in crates/ravl-lsp/tests/run/ (bit for bit with glibc's math,
+/// 1e-12 of the answer's peak off it, Kaishi's 2026-12-07 rule). Set
+/// `RAVL_UPDATE_SNAPSHOTS=1` to rewrite them.
+#[test]
+fn derivatives_are_ravl_derivs_json_and_the_panel_fixtures() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ravl-lsp/tests/run");
+    for name in ["vanilla", "b737", "bd"] {
+        let (mut s, uri) = server_with(name);
+        let got = run_with_derivatives(&mut s, &uri, 1);
+        assert_eq!(got["ok"], json!(true), "{name}: {got}");
+        assert_eq!(got["error"], Value::Null, "{name}");
+        let (_, stdout, _) = solve_json(name, 1);
+        assert_eq!(
+            got["result"],
+            serde_json::from_str::<Value>(&stdout).unwrap()
+        );
+        let out = Command::new(env!("CARGO_BIN_EXE_ravl"))
+            .current_dir(runs_dir())
+            .arg("derivs")
+            .arg(served_path(name))
+            .args(["--case", "1", "--json", "--quiet"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{name}");
+        let want: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(got["derivatives"], want, "{name}");
+        assert_eq!(got["derivatives"]["cases"][0]["listing"], json!("ST"));
+        if name == "vanilla" {
+            continue;
+        }
+        let got = portable(got);
+        let snap = dir.join(format!("{name}.json"));
+        if std::env::var("RAVL_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+        }
+        let fixture: Value =
+            serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+        match ravl_testdata::exact_match_tol() {
+            None => assert_eq!(got, fixture, "{name}"),
+            Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), name),
+        }
+    }
+}

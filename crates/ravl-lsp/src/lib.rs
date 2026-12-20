@@ -405,11 +405,16 @@ impl Server {
                 r.params.get("textDocument").cloned().unwrap_or_default(),
             );
             let case = r.params.get("case").and_then(serde_json::Value::as_u64);
-            let (Ok(p), Some(case @ 1..)) = (doc_id, case) else {
+            // `derivatives` is optional: absent means false.
+            let derivatives = r
+                .params
+                .get("derivatives")
+                .map_or(Some(false), serde_json::Value::as_bool);
+            let (Ok(p), Some(case @ 1..), Some(derivatives)) = (doc_id, case, derivatives) else {
                 return Response::new_err(
                     r.id,
                     ErrorCode::InvalidParams as i32,
-                    "bad ravl/run parameters (case is a number from 1)".to_string(),
+                    "bad ravl/run parameters (case is a number from 1; derivatives is true or false)".to_string(),
                 );
             };
             return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
@@ -417,7 +422,13 @@ impl Server {
                     let cli = self.cli.clone().unwrap_or_else(run::cli_path);
                     Response::new_ok(
                         r.id,
-                        run::run_case(cli.as_deref(), &path, case as usize, doc.text()),
+                        run::run_case_with(
+                            cli.as_deref(),
+                            &path,
+                            case as usize,
+                            doc.text(),
+                            derivatives,
+                        ),
                     )
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),

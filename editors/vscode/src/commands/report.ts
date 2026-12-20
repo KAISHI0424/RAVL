@@ -9,6 +9,8 @@ export interface RunAnswer {
   readonly error: string | null;
   /** The editor's text differs from the saved file, which is what ran. */
   readonly stale: boolean;
+  /** `ravl derivs --json` for the case (T120), when asked for. */
+  readonly derivatives?: unknown;
 }
 
 /** One finished run: what was asked and the answer. */
@@ -32,6 +34,9 @@ export function runReport(file: string, n: number, a: RunAnswer | null): string[
   }
   if (a.result !== null) {
     lines.push(JSON.stringify(a.result, null, 2));
+  }
+  if (a.derivatives !== undefined && a.derivatives !== null) {
+    lines.push(JSON.stringify(a.derivatives, null, 2));
   }
   return lines;
 }

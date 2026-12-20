@@ -124,7 +124,8 @@ or `bounds`); whole numbers are written as integers, as by hand.
 # `ravl/run`: run a case (T118)
 
 Runs run case `case` (from 1) of an open `.avl` file. Parameters:
-`{"textDocument": {"uri": ...}, "case": N}`. The server runs the `ravl`
+`{"textDocument": {"uri": ...}, "case": N}`, and optionally
+`"derivatives": true` or `false` (default `false`). The server runs the `ravl`
 program, `ravl solve FILE --case N --json --quiet` in the file's folder,
 on the file **as saved** (with its companion `.run` and `.mass` files), so
 `result` is exactly `ravl solve --json`'s object (docs/cli-json.md). The
@@ -139,6 +140,7 @@ not an open `.avl` file.
 | `result` | object or `null` | Its JSON (also when it fails after printing some) |
 | `error` | string or `null` | Its error output, or why it could not run (`can't find the ravl program: ...`, `can't run PATH: ...`) |
 | `stale` | boolean | Whether the editor's text differs from the file on disk (the disk file is what ran) |
+| `derivatives` | object or `null` | Only when the request has `"derivatives": true` (T120, the results panel): `ravl derivs FILE --case N --json --quiet` once the solve succeeded (docs/cli-json.md), else `null`; a failure's output goes to `error` as `ravl derivs: ...` |
 
 # `ravl/runCases`: the run cases in the tree (T119)
 

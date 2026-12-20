@@ -53,6 +53,20 @@ fn without_the_program_the_answer_says_so() {
             "error": "can't find the ravl program: set RAVL_CLI, put ravl beside ravl-lsp, or add it to PATH",
         })
     );
+    // T120: asked for derivatives without the program: null under the key.
+    let got = ask(
+        &mut s,
+        json!({"textDocument": {"uri": uri.as_str()}, "case": 1, "derivatives": true}),
+    )
+    .unwrap();
+    assert_eq!(got["derivatives"], Value::Null);
+    assert_eq!(got["ok"], json!(false));
+    let got = ask(
+        &mut s,
+        json!({"textDocument": {"uri": uri.as_str()}, "case": 1, "derivatives": false}),
+    )
+    .unwrap();
+    assert!(got.get("derivatives").is_none(), "{got}");
     // An edited, unsaved document is stale: the file on disk is what runs.
     let edited = format!("{text}\n");
     assert_eq!(run_case(None, &path, 1, &edited)["stale"], json!(true));
@@ -82,10 +96,12 @@ fn bad_parameters_and_other_documents() {
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 0}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": "1"}),
         json!({"textDocument": 3, "case": 1}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "derivatives": 1}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "derivatives": null}),
     ] {
         assert_eq!(
             ask(&mut s, p.clone()).unwrap_err(),
-            "bad ravl/run parameters (case is a number from 1)",
+            "bad ravl/run parameters (case is a number from 1; derivatives is true or false)",
             "{p}"
         );
     }

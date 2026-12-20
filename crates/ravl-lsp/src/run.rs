@@ -43,6 +43,61 @@ pub fn cli_path() -> Option<PathBuf> {
 /// whether the editor's text differs from the file on disk (`text`), which
 /// is what was solved.
 pub fn run_case(cli: Option<&Path>, avl: &Path, case: usize, text: &str) -> Value {
+    run_case_with(cli, avl, case, text, false)
+}
+
+/// [`run_case`], and with `derivatives` (T120) also `ravl derivs FILE --case
+/// N --json --quiet` once the solve succeeds: its JSON under
+/// `"derivatives"` (null when it fails; its error output is then added to
+/// `error`), for the results panel's stability-derivative tables.
+pub fn run_case_with(
+    cli: Option<&Path>,
+    avl: &Path,
+    case: usize,
+    text: &str,
+    derivatives: bool,
+) -> Value {
+    let mut answer = solve_case(cli, avl, case, text);
+    if derivatives {
+        let mut d = Value::Null;
+        if answer["ok"] == json!(true)
+            && let Some(cli) = cli
+        {
+            match ravl_json(cli, "derivs", avl, case) {
+                Ok((true, v, _)) => d = v,
+                Ok((false, _, e)) | Err(e) => {
+                    answer["error"] = json!(format!("ravl derivs: {e}"));
+                }
+            }
+        }
+        answer["derivatives"] = d;
+    }
+    answer
+}
+
+/// Runs `ravl COMMAND FILE --case N --json --quiet` in the file's folder:
+/// whether it succeeded, its JSON (null when stdout isn't JSON) and its
+/// error output; `Err` when the program can't start.
+fn ravl_json(
+    cli: &Path,
+    command: &str,
+    avl: &Path,
+    case: usize,
+) -> Result<(bool, Value, String), String> {
+    let out = Command::new(cli)
+        .arg(command)
+        .arg(avl)
+        .args(["--case", &case.to_string(), "--json", "--quiet"])
+        .current_dir(avl.parent().unwrap_or(Path::new(".")))
+        .output()
+        .map_err(|e| format!("can't run {}: {e}", cli.display()))?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr).trim_end().to_string();
+    let result = serde_json::from_str::<Value>(&stdout).unwrap_or(Value::Null);
+    Ok((out.status.success(), result, stderr))
+}
+
+fn solve_case(cli: Option<&Path>, avl: &Path, case: usize, text: &str) -> Value {
     let stale = std::fs::read(avl)
         .map(|disk| ravl_io::text::decode(&disk).text != text)
         .unwrap_or(true);
@@ -53,22 +108,13 @@ pub fn run_case(cli: Option<&Path>, avl: &Path, case: usize, text: &str) -> Valu
             stale,
         );
     };
-    let out = Command::new(cli)
-        .arg("solve")
-        .arg(avl)
-        .args(["--case", &case.to_string(), "--json", "--quiet"])
-        .current_dir(avl.parent().unwrap_or(Path::new(".")))
-        .output();
-    let out = match out {
-        Ok(o) => o,
-        Err(e) => return failure(format!("can't run {}: {e}", cli.display()), stale),
+    let (ok, result, stderr) = match ravl_json(cli, "solve", avl, case) {
+        Ok(r) => r,
+        Err(e) => return failure(e, stale),
     };
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let stderr = String::from_utf8_lossy(&out.stderr).trim_end().to_string();
-    let result = serde_json::from_str::<Value>(&stdout).unwrap_or(Value::Null);
     json!({
         "schema": 1,
-        "ok": out.status.success(),
+        "ok": ok,
         "result": result,
         "error": if stderr.is_empty() { Value::Null } else { Value::String(stderr) },
         "stale": stale,

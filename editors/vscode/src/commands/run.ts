@@ -1,7 +1,8 @@
 // Running a run case from the RAVL Model tree (T119): the click sends
-// `ravl/run` for the case and shows the answer. The results panel (T120)
-// takes over the display; until then the answer goes to the "RAVL
-// Results" output channel as the JSON `ravl solve --json` prints.
+// `ravl/run` for the case (with its derivatives, T120). The results panel
+// shows the answer (it listens to onDidRun); the "RAVL Results" output
+// channel keeps the JSON `ravl solve --json` and `ravl derivs --json`
+// print.
 
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
@@ -31,6 +32,7 @@ export class CaseRunner implements vscode.Disposable {
         this.client.sendRequest<RunAnswer | null>("ravl/run", {
           textDocument: { uri: uri.toString() },
           case: n,
+          derivatives: true,
         }),
     );
     this.channel ??= vscode.window.createOutputChannel("RAVL Results");
@@ -38,7 +40,6 @@ export class CaseRunner implements vscode.Disposable {
     for (const line of runReport(name, n, answer)) {
       this.channel.appendLine(line);
     }
-    this.channel.show(true);
     if (answer !== null && !answer.ok) {
       void vscode.window.showErrorMessage(`RAVL: ${name} case ${n} failed: ${answer.error ?? "no message"}`);
     }

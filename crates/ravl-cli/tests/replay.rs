@@ -50,6 +50,10 @@
 //! - T1533: OPER on plane without a `.run` file (`tests/data/opernorun`:
 //!   `M`, `v 20`, `X`, `FT`) matches AVL's log with `--round-off`, the
 //!   `M` menu showing the mass file's density, mass and inertia.
+//! - T1534: a `.run` file that reads no case (a value that is not a
+//!   number) gives the same start as no `.run` file: AVL's start-up calls
+//!   `RUNINI` on `RUNGET`'s error (avl.f, after "Trying to read file"),
+//!   whose case takes the mass file's `GEE0`, `RHO0`, `RMASS0`, `RINER0`.
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -1189,4 +1193,42 @@ fn oper_without_a_run_file_matches_avl() {
     assert_eq!(out.status.code(), Some(1), "{err}");
     assert!(err.contains("-0.000E+00"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1534: a bad `.run` file starts the replay from `RUNINI`'s case, as a
+/// missing one does.
+#[test]
+fn bad_run_file_starts_like_no_run_file() {
+    let keys = "oper\nm\n\n\nquit\n";
+    let text_in = |tag: &str, run: Option<&Path>| {
+        let dir = scratch(tag);
+        for f in ["plane.avl", "plane.mass"] {
+            std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+        }
+        if let Some(r) = run {
+            std::fs::copy(r, dir.join("plane.run")).unwrap();
+        }
+        std::fs::write(dir.join("m.keys"), keys).unwrap();
+        let out = replay(&dir, Path::new("plane.avl"), Path::new("m.keys"));
+        assert!(
+            out.status.success(),
+            "{tag}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let bad = workspace_root().join("tests/data/operfile/bad.run");
+    let with_bad = text_in("bad-run", Some(&bad));
+    let without = text_in("no-run", None);
+    assert_eq!(with_bad, without);
+    for line in [
+        "      D  air dens. = 0.2378E-02  slug/ft^3",
+        "      M  mass      = 0.1773      slug",
+    ] {
+        assert!(with_bad.contains(line), "{line}");
+    }
+    // With plane.run itself the menu starts from its own case.
+    let with_run = text_in("plane-run", Some(&runs_dir().join("plane.run")));
+    assert_ne!(with_run, without);
 }

@@ -260,3 +260,41 @@ export function panelColours(panels, values, map, min, max) {
   });
   return out;
 }
+
+/** The 3D panel's saved webview state (T131): the file, camera and selection. */
+export function viewStateOf(uri, view, selection) {
+  return { schema: SCHEMA, uri, view: { ...view, target: [...view.target] }, selection };
+}
+
+/**
+ * The camera and selection in a restored `state`, or null when it isn't one
+ * this panel saved (each number finite, the distance positive, the
+ * elevation within the orbit's limits).
+ */
+export function restoredView(state) {
+  const v = state?.schema === SCHEMA ? state.view : undefined;
+  const num = (x) => typeof x === "number" && Number.isFinite(x);
+  if (
+    typeof state?.uri !== "string" ||
+    v === null ||
+    typeof v !== "object" ||
+    !Array.isArray(v.target) ||
+    v.target.length !== 3 ||
+    !v.target.every(num) ||
+    !num(v.distance) ||
+    v.distance <= 0 ||
+    !num(v.azimuth) ||
+    !num(v.elevation) ||
+    Math.abs(v.elevation) > Math.PI / 2
+  ) {
+    return null;
+  }
+  const sel = state.selection;
+  const selection =
+    sel !== null && typeof sel === "object" && typeof sel.kind === "string" && Number.isInteger(sel.index) ? sel : null;
+  return {
+    uri: state.uri,
+    view: { target: [...v.target], distance: v.distance, azimuth: v.azimuth, elevation: v.elevation },
+    selection,
+  };
+}

@@ -43,6 +43,12 @@ Model tree's right-click menus. Run Sweep and Export STL start the `ravl`
 program in a terminal (trusted folders only); Trim and Show Modes are not
 available yet.
 
+**Settings:** `ravl.defaultRunCase` (the case Run Case runs without
+asking; 0 asks), `ravl.autoRun`, `ravl.colourMap` (rainbow or
+blue-white-red) and `ravl.numberFormat` (AVL's decimals or 6 significant
+digits). The results and 3D panels come back after a reload, with their
+tables, camera and selection.
+
 **Restricted Mode:** the extension also works in folders you have not
 trusted, because it only reads AVL files. The one difference: a folder's own
 `ravl.serverPath` setting is ignored until you trust the folder (your user

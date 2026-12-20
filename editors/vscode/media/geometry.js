@@ -24,9 +24,11 @@ import {
   panelColours,
   panelValues,
   QUANTITIES,
+  restoredView,
   summary,
   triadAxes,
   VIEWS,
+  viewStateOf,
 } from "./geometry-scene.js";
 import { legendSvg } from "./legend.js";
 
@@ -66,6 +68,13 @@ let selection = null;
 let run = null; // T138: {uri, result, quantity, map}
 let geometryAnswer = null;
 const view = { target: [0, 0, 0], distance: 5, azimuth: Math.PI / 5, elevation: Math.PI / 7 };
+// T131: after a reload, keep the camera and selection this panel last had.
+const saved = restoredView(vscode.getState());
+if (saved !== null) {
+  Object.assign(view, saved.view);
+  model = { uri: saved.uri };
+  selection = saved.selection;
+}
 
 function background() {
   const css = getComputedStyle(document.body).getPropertyValue("--vscode-editor-background").trim();
@@ -84,6 +93,9 @@ function placeCamera() {
 }
 
 function render() {
+  if (model !== null) {
+    vscode.setState(viewStateOf(model.uri, view, selection));
+  }
   if (renderer === null) {
     drawTriad();
     return;
@@ -273,7 +285,7 @@ window.addEventListener("message", (e) => {
   if (msg.type === "geometry") {
     const same = model !== null && msg.uri === model.uri;
     model = { uri: msg.uri };
-    selection = msg.selection ?? null;
+    selection = msg.selection ?? (same ? selection : null);
     draw(msg.geometry, same);
   } else if (msg.type === "select") {
     select(msg.selection);

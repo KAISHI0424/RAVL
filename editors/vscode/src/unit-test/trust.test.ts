@@ -15,9 +15,10 @@ test("the extension runs in Restricted Mode with the server path restricted", ()
   // Every setting is restricted unless it is known to be safe in an
   // untrusted folder; ravl.serverPath names a program to run. T121's
   // ravl.autoRun only re-runs a case the user ran (the `ravl` program
-  // comes from RAVL_CLI, beside ravl-lsp or PATH, never from the folder).
+  // comes from RAVL_CLI, beside ravl-lsp or PATH, never from the folder);
+  // T131's other settings only choose a case, colours and number format.
   const settings = Object.keys(PKG.contributes.configuration.properties).sort();
-  const SAFE: string[] = ["ravl.autoRun"];
+  const SAFE: string[] = ["ravl.autoRun", "ravl.defaultRunCase", "ravl.colourMap", "ravl.numberFormat"];
   assert.deepStrictEqual(
     [...u.restrictedConfigurations].sort(),
     settings.filter((s) => !SAFE.includes(s)),
@@ -31,6 +32,9 @@ test("activation needs no trust-only event", () => {
     "onLanguage:avl-mass",
     "onLanguage:avl-run",
     "onLanguage:ravl-sweep",
+    // T131: the results and 3D panels come back after a reload.
+    "onWebviewPanel:ravl.results",
+    "onWebviewPanel:ravl.geometry",
   ]);
 });
 

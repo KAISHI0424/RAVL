@@ -7,11 +7,12 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { startClient } from "./server";
-import { GeometryPanel, SHOW_GEOMETRY_COMMAND } from "./panels/geometry";
-import { ResultsPanel } from "./panels/results";
+import { GeometryPanel, SHOW_GEOMETRY_COMMAND, VIEW_TYPE } from "./panels/geometry";
+import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
 import { OPEN_SWEEP_EDITOR_COMMAND, SWEEP_EDITOR_VIEW_TYPE, SweepEditorProvider } from "./panels/sweep";
 import { Debouncer, affects } from "./commands/autorun";
 import { registerCommands } from "./commands/palette";
+import { readSettings } from "./settings";
 import { CaseRunner } from "./commands/run";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, revealLine } from "./tree/provider";
@@ -48,6 +49,12 @@ export interface RavlApi {
 
 let client: LanguageClient | undefined;
 
+/** The `ravl.*` settings now (T131). */
+export function settings() {
+  const c = vscode.workspace.getConfiguration("ravl");
+  return readSettings((k) => c.get(k));
+}
+
 export async function activate(context: vscode.ExtensionContext): Promise<RavlApi> {
   const version: string = context.extension.packageJSON.version;
   context.subscriptions.push(
@@ -67,12 +74,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
   if (client !== undefined) {
     const r = new CaseRunner(client);
     runner = r;
-    const rp = new ResultsPanel(context.extensionUri);
+    const rp = new ResultsPanel(context.extensionUri, () => settings().numberFormat);
     results = rp;
     context.subscriptions.push(
       r,
       rp,
       r.onDidRun((e) => rp.show(e)),
+      // T131: panels come back after a reload.
+      vscode.window.registerWebviewPanelSerializer(RESULTS_VIEW_TYPE, {
+        deserializeWebviewPanel: async (p) => rp.restore(p),
+      }),
       ...autoRun(client, r, rp),
     );
     sweepEditor = new SweepEditorProvider(context.extensionUri, client);
@@ -100,10 +111,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
         }
       }),
     );
-    context.subscriptions.push(...registerCommands(client, r, tree));
+    context.subscriptions.push(...registerCommands(client, r, tree, () => settings().defaultRunCase));
     status = new ModelStatusBar(tree);
     context.subscriptions.push(status);
-    const panel = new GeometryPanel(context.extensionUri, client, tree);
+    const panel = new GeometryPanel(context.extensionUri, client, tree, () => settings().colourMap);
+    context.subscriptions.push(
+      vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (p) => panel.restore(p) }),
+    );
     geometry = panel;
     // T138: a run colours the 3D view of its file.
     context.subscriptions.push(r.onDidRun((e) => panel.colour(e)));
@@ -149,11 +163,7 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
   });
   const save = vscode.workspace.onDidSaveTextDocument(async (doc) => {
     const last = panel.last;
-    if (
-      last === undefined ||
-      !panel.isOpen ||
-      !vscode.workspace.getConfiguration("ravl").get<boolean>("autoRun", true)
-    ) {
+    if (last === undefined || !panel.isOpen || !settings().autoRun) {
       return;
     }
     let links: string[] = [];

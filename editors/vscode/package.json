@@ -21,7 +21,9 @@
     "onLanguage:avl",
     "onLanguage:avl-mass",
     "onLanguage:avl-run",
-    "onLanguage:ravl-sweep"
+    "onLanguage:ravl-sweep",
+    "onWebviewPanel:ravl.results",
+    "onWebviewPanel:ravl.geometry"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -175,6 +177,38 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Re-run the case shown in the RAVL Results panel when its `.avl` file, its `.run` or `.mass` file, or an airfoil or body file it reads is saved."
+        },
+        "ravl.defaultRunCase": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "markdownDescription": "The run case **RAVL: Run Case** runs from the command palette and the editor title bar (from 1). `0` asks which case when the file has more than one."
+        },
+        "ravl.colourMap": {
+          "type": "string",
+          "default": "rainbow",
+          "enum": [
+            "rainbow",
+            "blue-white-red"
+          ],
+          "enumDescriptions": [
+            "Blue (lowest) through green to red (highest).",
+            "Blue (lowest) through white to red (highest)."
+          ],
+          "markdownDescription": "The colour map of the 3D view after a run."
+        },
+        "ravl.numberFormat": {
+          "type": "string",
+          "default": "avl",
+          "enum": [
+            "avl",
+            "significant"
+          ],
+          "enumDescriptions": [
+            "Fixed decimals as AVL's listings print them (5 for totals, 6 for derivatives).",
+            "6 significant digits."
+          ],
+          "markdownDescription": "How the RAVL Results panel writes numbers."
         }
       }
     },

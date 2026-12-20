@@ -42,6 +42,7 @@ export function registerCommands(
   client: LanguageClient,
   runner: CaseRunner,
   tree: ModelTreeProvider | undefined,
+  defaultCase: () => number = () => 0,
 ): vscode.Disposable[] {
   return [
     // From the tree: (uri, n) on a click, the node from the context menu;
@@ -66,18 +67,22 @@ export function registerCommands(
         void vscode.window.showWarningMessage(rc?.error ?? MESSAGES.noCases);
         return undefined;
       }
+      // T131: the default run case, when set and in the file, runs without asking.
+      const preset = cases.find((c) => c.number === defaultCase());
       const pick =
         cases.length === 1
           ? { n: cases[0].number }
-          : await vscode.window.showQuickPick(
-              cases.map((c) => ({
-                label: `Case ${c.number}`,
-                description: c.title,
-                detail: c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`,
-                n: c.number,
-              })),
-              { placeHolder: "Run case" },
-            );
+          : preset !== undefined
+            ? { n: preset.number }
+            : await vscode.window.showQuickPick(
+                cases.map((c) => ({
+                  label: `Case ${c.number}`,
+                  description: c.title,
+                  detail: c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`,
+                  n: c.number,
+                })),
+                { placeHolder: "Run case" },
+              );
       return pick === undefined ? undefined : runner.run(uri, pick.n);
     }),
     // Not yet: the message (also returned, for tests; showing it is not awaited).

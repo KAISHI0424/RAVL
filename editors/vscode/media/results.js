@@ -1,6 +1,8 @@
 // The results panel's webview (T120): draws the tables the extension sends
 // (src/panels/results-tables.ts) and reports back when it has drawn them.
 
+import { restoredResults, stateOf } from "./results-state.js";
+
 const vscode = acquireVsCodeApi();
 
 function el(tag, text) {
@@ -38,6 +40,7 @@ function draw(r) {
     }
     root.append(table);
   }
+  vscode.setState(stateOf(r));
   vscode.postMessage({ type: "drawn", heading: r.heading, tables: r.tables.length });
 }
 
@@ -46,4 +49,9 @@ window.addEventListener("message", (e) => {
     draw(e.data.results);
   }
 });
+// T131: after a reload, draw the tables this panel last showed.
+const saved = restoredResults(vscode.getState());
+if (saved !== null) {
+  draw(saved);
+}
 vscode.postMessage({ type: "ready" });

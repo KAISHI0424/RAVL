@@ -4,6 +4,7 @@
 // Free of the vscode module so unit tests can load it.
 
 import type { RunAnswer } from "../commands/report";
+import type { NumberFormat } from "../settings";
 
 /** One table: a title, column headings and rows of text cells. */
 export interface Table {
@@ -38,11 +39,19 @@ export function avlNumber(v: unknown, d: number): string {
   return Object.is(v, -0) ? `-${(0).toFixed(d)}` : v.toFixed(d);
 }
 
+/** A number in the panel's format (T131): AVL's `F` format, or 6 significant digits. */
+export function formatNumber(v: unknown, d: number, format: NumberFormat): string {
+  if (format === "significant" && typeof v === "number") {
+    return Object.is(v, -0) ? "-0.00000" : v.toPrecision(6);
+  }
+  return avlNumber(v, d);
+}
+
 const obj = (v: unknown): Json => (typeof v === "object" && v !== null ? (v as Json) : {});
 
 /** Two-column rows `[name, value]` for `keys` of `o` (`[label, key]` pairs). */
-function pairs(o: Json, keys: readonly (readonly [string, string])[], d: number): string[][] {
-  return keys.filter(([, k]) => k in o).map(([label, k]) => [label, avlNumber(o[k], d)]);
+function pairs(o: Json, keys: readonly (readonly [string, string])[], d: number, format: NumberFormat): string[][] {
+  return keys.filter(([, k]) => k in o).map(([label, k]) => [label, formatNumber(o[k], d, format)]);
 }
 
 /** FT's totals, in its order. */
@@ -87,8 +96,9 @@ const RATES = [
 ] as const;
 const CONTROL_COLUMNS = ["CL", "CD", "CY", "Cl", "Cm", "Cn", "CDff", "e"] as const;
 
-/** The panel's content for answer `a` of run case `n`. */
-export function resultTables(a: RunAnswer, n: number): Results {
+/** The panel's content for answer `a` of run case `n`, numbers in `format` (T131). */
+export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "avl"): Results {
+  const num = (v: unknown, d: number) => formatNumber(v, d, format);
   const c = obj((obj(a.result).cases as unknown[] | undefined)?.[0]);
   const d = obj((obj((a as unknown as Json).derivatives).cases as unknown[] | undefined)?.[0]);
   const tables: Table[] = [];
@@ -110,42 +120,47 @@ export function resultTables(a: RunAnswer, n: number): Results {
             ["Bref", "Bref"],
           ],
           5,
+          format,
         ),
-        ...["Xref", "Yref", "Zref"].map((l, i) => [l, avlNumber(xyz[i], 5)]),
+        ...["Xref", "Yref", "Zref"].map((l, i) => [l, num(xyz[i], 5)]),
       ],
     });
-    tables.push({ title: "Flight state", columns: ["", "value"], rows: pairs(obj(c.state), STATE, 5) });
+    tables.push({ title: "Flight state", columns: ["", "value"], rows: pairs(obj(c.state), STATE, 5, format) });
     const controls = Array.isArray(c.controls) ? (c.controls as Json[]) : [];
     if (controls.length > 0) {
       tables.push({
         title: "Control deflections",
         columns: ["", "deflection"],
-        rows: controls.map((k) => [String(k.name), avlNumber(k.deflection, 5)]),
+        rows: controls.map((k) => [String(k.name), num(k.deflection, 5)]),
       });
     }
-    tables.push({ title: "Forces and moments (FT)", columns: ["", "value"], rows: pairs(obj(c.totals), TOTALS, 5) });
+    tables.push({
+      title: "Forces and moments (FT)",
+      columns: ["", "value"],
+      rows: pairs(obj(c.totals), TOTALS, 5, format),
+    });
   }
   if (Object.keys(d).length > 0) {
     const der = obj(d.derivatives);
     tables.push({
       title: "Stability derivatives (ST)",
       columns: ["", ...RATES.map(([l]) => l)],
-      rows: COEFFICIENTS.map((k) => [k, ...RATES.map(([, s]) => avlNumber(der[`${k}${s}`], 6))]),
+      rows: COEFFICIENTS.map((k) => [k, ...RATES.map(([, s]) => num(der[`${k}${s}`], 6))]),
     });
     const controls = Array.isArray(d.controls) ? (d.controls as Json[]) : [];
     if (controls.length > 0) {
       tables.push({
         title: "Control derivatives (ST, per degree)",
         columns: ["", ...CONTROL_COLUMNS],
-        rows: controls.map((k) => [String(k.name), ...CONTROL_COLUMNS.map((s) => avlNumber(k[s], 6))]),
+        rows: controls.map((k) => [String(k.name), ...CONTROL_COLUMNS.map((s) => num(k[s], 6))]),
       });
     }
     tables.push({
       title: "Stability",
       columns: ["", "value"],
       rows: [
-        ["Neutral point Xnp", d.neutral_point === null ? "none" : avlNumber(d.neutral_point, 6)],
-        ["Clb Cnr / Clr Cnb", d.spiral === null ? "none" : avlNumber(d.spiral, 6)],
+        ["Neutral point Xnp", d.neutral_point === null ? "none" : num(d.neutral_point, 6)],
+        ["Clb Cnr / Clr Cnb", d.spiral === null ? "none" : num(d.spiral, 6)],
       ],
     });
   }

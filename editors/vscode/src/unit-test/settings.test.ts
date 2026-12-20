@@ -1,0 +1,155 @@
+// T131: the settings in the manifest, their fallbacks, the significant-digit
+// number format, and the panels' saved webview states.
+
+import * as assert from "assert";
+import * as fs from "fs";
+import * as path from "path";
+import { test } from "node:test";
+import { pathToFileURL } from "url";
+import type { RunAnswer } from "../commands/report";
+import { formatNumber, resultTables } from "../panels/results-tables";
+import { DEFAULTS, readSettings } from "../settings";
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+const media = async <T>(name: string) => (await import(pathToFileURL(path.join(ROOT, "media", name)).href)) as T;
+
+test("the settings schema, exact", () => {
+  const p = PKG.contributes.configuration.properties;
+  assert.deepStrictEqual(Object.keys(p), [
+    "ravl.serverPath",
+    "ravl.autoRun",
+    "ravl.defaultRunCase",
+    "ravl.colourMap",
+    "ravl.numberFormat",
+  ]);
+  assert.deepStrictEqual(
+    Object.fromEntries(
+      Object.entries(p).map(([k, v]) => [k, [(v as { type: string }).type, (v as { default: unknown }).default]]),
+    ),
+    {
+      "ravl.serverPath": ["string", ""],
+      "ravl.autoRun": ["boolean", true],
+      "ravl.defaultRunCase": ["integer", 0],
+      "ravl.colourMap": ["string", "rainbow"],
+      "ravl.numberFormat": ["string", "avl"],
+    },
+  );
+  assert.strictEqual(p["ravl.defaultRunCase"].minimum, 0);
+  assert.deepStrictEqual(p["ravl.colourMap"].enum, ["rainbow", "blue-white-red"]);
+  assert.deepStrictEqual(p["ravl.numberFormat"].enum, ["avl", "significant"]);
+  assert.strictEqual(
+    p["ravl.defaultRunCase"].markdownDescription,
+    "The run case **RAVL: Run Case** runs from the command palette and the editor title bar (from 1). `0` asks which case when the file has more than one.",
+  );
+  assert.strictEqual(p["ravl.colourMap"].markdownDescription, "The colour map of the 3D view after a run.");
+  assert.strictEqual(p["ravl.numberFormat"].markdownDescription, "How the RAVL Results panel writes numbers.");
+  // The manifest's defaults are the code's.
+  assert.deepStrictEqual(
+    readSettings((k) => p[`ravl.${k}`]?.default),
+    DEFAULTS,
+  );
+});
+
+test("missing or invalid values fall back to the defaults", () => {
+  assert.deepStrictEqual(
+    readSettings(() => undefined),
+    DEFAULTS,
+  );
+  const bad: Record<string, unknown> = { defaultRunCase: -1, autoRun: "yes", colourMap: "grey", numberFormat: 3 };
+  assert.deepStrictEqual(
+    readSettings((k) => bad[k]),
+    DEFAULTS,
+  );
+  assert.strictEqual(readSettings((k) => (k === "defaultRunCase" ? 2.5 : undefined)).defaultRunCase, 0);
+  const good: Record<string, unknown> = {
+    defaultRunCase: 3,
+    autoRun: false,
+    colourMap: "blue-white-red",
+    numberFormat: "significant",
+  };
+  assert.deepStrictEqual(
+    readSettings((k) => good[k]),
+    good,
+  );
+});
+
+test("6 significant digits", () => {
+  assert.strictEqual(formatNumber(4.770992030640923, 6, "significant"), "4.77099");
+  assert.strictEqual(formatNumber(-1.6125974519322633e-17, 5, "significant"), "-1.61260e-17");
+  assert.strictEqual(formatNumber(1000, 5, "significant"), "1000.00");
+  assert.strictEqual(formatNumber(1.16647, 5, "avl"), "1.16647");
+  assert.strictEqual(formatNumber("NaN", 5, "significant"), "NaN");
+  const b737 = JSON.parse(
+    fs.readFileSync(path.resolve(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "run", "b737.json"), "utf8"),
+  ) as RunAnswer;
+  const ft = resultTables(b737, 1, "significant").tables.find((t) => t.title === "Forces and moments (FT)");
+  const avl = resultTables(b737, 1).tables.find((t) => t.title === "Forces and moments (FT)");
+  assert.ok(ft && avl);
+  assert.deepStrictEqual(
+    ft.rows.map((r) => r[0]),
+    avl.rows.map((r) => r[0]),
+  );
+  const totals = (b737.result as { cases: { totals: Record<string, number> }[] }).cases[0].totals;
+  assert.deepStrictEqual(
+    ft.rows.find((r) => r[0] === "CLtot"),
+    ["CLtot", totals.CL.toPrecision(6)],
+  );
+  assert.deepStrictEqual(
+    ft.rows.find((r) => r[0] === "CDind"),
+    ["CDind", totals.CDind.toPrecision(6)],
+  );
+});
+
+interface ResultsState {
+  stateOf(r: unknown): unknown;
+  restoredResults(s: unknown): unknown;
+}
+interface ViewState {
+  viewStateOf(uri: string, view: object, selection: unknown): unknown;
+  restoredView(s: unknown): unknown;
+}
+
+test("the results panel's state round trip", async () => {
+  const m = await media<ResultsState>("results-state.js");
+  const b737 = JSON.parse(
+    fs.readFileSync(path.resolve(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "run", "b737.json"), "utf8"),
+  ) as RunAnswer;
+  const r = resultTables(b737, 1);
+  assert.deepStrictEqual(m.restoredResults(JSON.parse(JSON.stringify(m.stateOf(r)))), r);
+  for (const bad of [
+    null,
+    undefined,
+    3,
+    {},
+    { schema: 2, results: r },
+    { schema: 1, results: { ...r, tables: [{}] } },
+  ]) {
+    assert.strictEqual(m.restoredResults(bad), null, JSON.stringify(bad));
+  }
+});
+
+test("the 3D panel's state round trip", async () => {
+  const m = await media<ViewState>("geometry-scene.js");
+  const view = { target: [1, 2, 3], distance: 7.5, azimuth: 0.3, elevation: -0.4 };
+  const sel = { kind: "surface", index: 2 };
+  assert.deepStrictEqual(m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel)))), {
+    uri: "file:///a.avl",
+    view,
+    selection: sel,
+  });
+  assert.deepStrictEqual(m.restoredView(m.viewStateOf("file:///a.avl", view, { kind: "surface", index: 1.5 })), {
+    uri: "file:///a.avl",
+    view,
+    selection: null,
+  });
+  for (const v of [
+    { ...view, distance: 0 },
+    { ...view, elevation: 2 },
+    { ...view, target: [1, 2] },
+    { ...view, azimuth: Number.NaN },
+  ]) {
+    assert.strictEqual(m.restoredView(m.viewStateOf("file:///a.avl", v, null)), null, JSON.stringify(v));
+  }
+  assert.strictEqual(m.restoredView({ schema: 1, view }), null);
+});

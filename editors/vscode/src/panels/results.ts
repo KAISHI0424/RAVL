@@ -5,6 +5,7 @@
 import * as crypto from "crypto";
 import * as vscode from "vscode";
 import type { RunEvent } from "../commands/report";
+import type { NumberFormat } from "../settings";
 import { resultTables, type Results } from "./results-tables";
 
 export const RESULTS_VIEW_TYPE = "ravl.results";
@@ -26,7 +27,10 @@ export class ResultsPanel implements vscode.Disposable {
   /** The run the panel shows. */
   last: RunEvent | undefined;
 
-  constructor(private readonly extensionUri: vscode.Uri) {}
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly format: () => NumberFormat = () => "avl",
+  ) {}
 
   /** Whether the panel is open (T121 re-runs only then). */
   get isOpen(): boolean {
@@ -44,7 +48,7 @@ export class ResultsPanel implements vscode.Disposable {
     this.shown =
       e.answer === null
         ? { heading: `run case ${e.case}`, tables: [], error: "the server gave no answer", stale: false }
-        : resultTables(e.answer, e.case);
+        : resultTables(e.answer, e.case, this.format());
     if (this.panel === undefined) {
       this.open();
     } else {
@@ -61,6 +65,21 @@ export class ResultsPanel implements vscode.Disposable {
       { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
       { enableScripts: true, localResourceRoots: [media], retainContextWhenHidden: true },
     );
+    this.attach(panel);
+  }
+
+  /**
+   * T131: take back the panel VS Code restores after a reload; the webview
+   * draws its last tables from its saved state (media/results-state.js).
+   */
+  restore(panel: vscode.WebviewPanel): void {
+    const media = vscode.Uri.joinPath(this.extensionUri, "media");
+    panel.webview.options = { enableScripts: true, localResourceRoots: [media] };
+    this.attach(panel);
+  }
+
+  private attach(panel: vscode.WebviewPanel): void {
+    const media = vscode.Uri.joinPath(this.extensionUri, "media");
     this.panel = panel;
     this.ready = false;
     panel.webview.html = this.html(panel.webview, media);

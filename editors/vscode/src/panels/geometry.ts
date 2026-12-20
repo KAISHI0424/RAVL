@@ -9,6 +9,7 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { revealLine, type ModelTreeProvider } from "../tree/provider";
 import type { RunEvent } from "../commands/report";
+import type { ColourMap } from "../settings";
 import { selectionOf, type Selection } from "./selection";
 
 export { selectionOf, type Selection };
@@ -75,6 +76,7 @@ export class GeometryPanel implements vscode.Disposable {
     private readonly extensionUri: vscode.Uri,
     private readonly client: LanguageClient,
     private readonly tree: ModelTreeProvider,
+    private readonly colourMap: () => ColourMap = () => "rainbow",
   ) {
     this.subscriptions.push(tree.onDidRefresh(() => void this.update()));
     if (tree.view !== undefined) {
@@ -90,26 +92,48 @@ export class GeometryPanel implements vscode.Disposable {
   /** Open the panel (or bring it forward) and draw the tree's document. */
   async show(): Promise<void> {
     if (this.panel === undefined) {
-      const media = vscode.Uri.joinPath(this.extensionUri, "media");
-      const vendor = vscode.Uri.joinPath(this.extensionUri, "out", "vendor", "three");
-      this.panel = vscode.window.createWebviewPanel(
-        VIEW_TYPE,
-        "RAVL 3D Geometry",
-        { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
-        { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [media, vendor] },
+      this.attach(
+        vscode.window.createWebviewPanel(
+          VIEW_TYPE,
+          "RAVL 3D Geometry",
+          { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+          { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: this.roots() },
+        ),
       );
-      this.ready = false;
-      this.shownUri = undefined;
-      this.panel.webview.html = this.html(this.panel.webview, media, vendor);
-      this.panel.webview.onDidReceiveMessage((m) => this.receive(m));
-      this.panel.onDidDispose(() => {
-        this.panel = undefined;
-        this.ready = false;
-        this.queue = [];
-      });
     } else {
       this.panel.reveal(undefined, true);
     }
+    await this.update();
+  }
+
+  private roots(): vscode.Uri[] {
+    return [
+      vscode.Uri.joinPath(this.extensionUri, "media"),
+      vscode.Uri.joinPath(this.extensionUri, "out", "vendor", "three"),
+    ];
+  }
+
+  private attach(panel: vscode.WebviewPanel): void {
+    const [media, vendor] = this.roots();
+    this.panel = panel;
+    this.ready = false;
+    this.shownUri = undefined;
+    panel.webview.html = this.html(panel.webview, media, vendor);
+    panel.webview.onDidReceiveMessage((m) => this.receive(m));
+    panel.onDidDispose(() => {
+      this.panel = undefined;
+      this.ready = false;
+      this.queue = [];
+    });
+  }
+
+  /**
+   * T131: take back the panel VS Code restores after a reload; the webview
+   * keeps its camera from its saved state, and the tree's document is drawn.
+   */
+  async restore(panel: vscode.WebviewPanel): Promise<void> {
+    panel.webview.options = { enableScripts: true, localResourceRoots: this.roots() };
+    this.attach(panel);
     await this.update();
   }
 
@@ -138,7 +162,7 @@ export class GeometryPanel implements vscode.Disposable {
     if (this.panel === undefined || e.uri !== this.shownUri || e.answer?.ok !== true) {
       return;
     }
-    this.post({ type: "run", uri: e.uri, result: e.answer.result, quantity: "cl", map: "rainbow" });
+    this.post({ type: "run", uri: e.uri, result: e.answer.result, quantity: "cl", map: this.colourMap() });
   }
 
   /** Highlight what a model-tree item (by id) selects. */

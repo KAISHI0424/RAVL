@@ -28,6 +28,11 @@
 //!   library's `out.txt` and `out2.txt` into `--dir`; an old `out.txt`
 //!   there is rewritten without a question, as AVL's `OPEN` with
 //!   `STATUS='UNKNOWN'` does (W never calls LOWRIT).
+//! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
+//!   recorded `tests/data/operlistfile` plane session (new file, append,
+//!   overwrite, cancels, a name asked, a missing folder) prints the
+//!   library's text byte for byte and leaves the library's files in
+//!   `--dir`.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -642,6 +647,76 @@ fn oper_w_writes_as_the_library() {
         .collect();
     left.sort();
     assert_eq!(left, ["out.txt", "out2.txt"]);
+    assert_eq!(std::fs::read_dir(&cwd).unwrap().count(), 0);
+    for d in [&cwd, &dir, &lib_dir] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// T1528: OPER's listing commands to files in `ravl replay` (GETFILE's
+/// append, overwrite and cancel) leave the library's files in `--dir`.
+#[test]
+fn listing_files_go_into_dir_as_the_library() {
+    let data = workspace_root().join("tests/data/operlistfile");
+    let keys_path = data.join("plane-file.keys");
+    let keys = std::fs::read_to_string(&keys_path)
+        .unwrap()
+        .replace("\r\n", "\n");
+    let cwd = scratch("listfile-cwd");
+    let dir = scratch("listfile-cli");
+    let lib_dir = scratch("listfile-lib");
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&cwd)
+        .arg("replay")
+        .arg(runs_dir().join("plane.avl"))
+        .arg(&keys_path)
+        .arg("--dir")
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty());
+    let text = library_text_in("plane", &keys, &lib_dir);
+    assert!(out.stdout == text, "differs from the library");
+    let shown = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(shown.matches("* Data not written").count(), 2);
+    assert_eq!(shown.matches("* Filename error *").count(), 1);
+    let listing = |d: &Path| -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    };
+    assert_eq!(listing(&dir), ["out1.txt", "out2.txt"]);
+    assert_eq!(listing(&dir), listing(&lib_dir));
+    for name in ["out1.txt", "out2.txt"] {
+        let cli = std::fs::read(dir.join(name)).unwrap();
+        assert!(!cli.is_empty(), "{name}");
+        assert_eq!(cli, std::fs::read(lib_dir.join(name)).unwrap(), "{name}");
+    }
+    // `hm` overwrote out1.txt (the `fn` answers cancelled); out2.txt holds `fs`.
+    let avl_lines = |f: &str| {
+        std::fs::read_to_string(data.join(f))
+            .unwrap()
+            .replace("\r\n", "\n")
+            .lines()
+            .count()
+    };
+    let lines = |f: &str| {
+        std::fs::read_to_string(dir.join(f))
+            .unwrap()
+            .lines()
+            .count()
+    };
+    assert_eq!(lines("out1.txt"), avl_lines("hm-overwritten.txt"));
+    assert_eq!(lines("out2.txt"), avl_lines("fs.txt"));
     assert_eq!(std::fs::read_dir(&cwd).unwrap().count(), 0);
     for d in [&cwd, &dir, &lib_dir] {
         let _ = std::fs::remove_dir_all(d);

@@ -1887,9 +1887,14 @@ fn mass_warnings_print_nothing_as_avl() {
         .output()
         .unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(0), "{err}");
-    assert!(err.contains("(10 top-level commands)"), "{err}");
+    if ravl_testdata::GLIBC_MATH {
+        assert_eq!(out.status.code(), Some(0), "{err}");
+        assert!(err.contains("(10 top-level commands)"), "{err}");
+    } else {
+        same_or_only_noise(out.status.code(), &err);
+    }
     let _ = std::fs::remove_dir_all(&dir);
+}
 
 /// Off glibc, a `--check` that stops only where the apparent mass's
 /// round-off entries print other noise (ravl-geom's `apparent_report`

@@ -137,6 +137,10 @@ pub enum Command {
         /// alone
         #[arg(long)]
         write: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
     },
     /// List the run cases of a run-case file (.run) as AVL reads them, in
     /// the layout AVL saves them in (OPER, S)
@@ -198,6 +202,10 @@ pub enum Command {
         /// and bounding box (after any scaling) on stderr
         #[arg(long)]
         info: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
     },
     /// Compare two MRF files (AVL's machine-readable output) as RAVL's tests
     /// do: equal text and layout, numbers within a tolerance

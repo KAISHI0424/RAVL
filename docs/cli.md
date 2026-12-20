@@ -80,6 +80,7 @@ Usage: `ravl fmt [OPTIONS] <FILE>`
 |--------|-------|---------|---------|
 | `--check` |  |  | Print nothing but whether the file would change; exit code 1 if it would |
 | `--write` |  |  | Rewrite the file in place, first saving the original as FILE.bak (refused if that exists); an unchanged file is left alone |
+| `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `ravl runcases`
 
@@ -118,6 +119,7 @@ Usage: `ravl stl [OPTIONS] <FILE>`
 | `--body-points` | `<N>` | `24` | Points around each body ring |
 | `--scale` | `<K\|m>` |  | Multiply every coordinate by K, or give m to convert to metres with the Lunit of FILE's .mass file (FILE with the extension .mass; units m, cm, mm, ft, in) |
 | `--info` |  |  | Also print each solid's triangle count, area, enclosed volume and bounding box (after any scaling) on stderr |
+| `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `ravl diff-mrf`
 

@@ -52,13 +52,13 @@ pub fn backup_path(path: &Path) -> PathBuf {
     name.into()
 }
 
-/// Runs `ravl fmt`: the file's warnings (as `ravl check` prints them) on
-/// stderr, then, by `mode`, the formatted file on stdout, nothing or a
+/// Runs `ravl fmt`: the file's warnings (as `ravl check` prints them;
+/// none with `quiet`, T1515) on stderr, then, by `mode`, the formatted file on stdout, nothing or a
 /// line saying the file would change, or the file rewritten. A file that
 /// can't be read, that AVL refuses, or that can't be written gives exit
 /// code 1 and nothing on stdout, as does a file `--check` finds would
 /// change.
-pub fn run(path: &Path, mode: Mode) -> ExitCode {
+pub fn run(path: &Path, mode: Mode, quiet: bool) -> ExitCode {
     let name = path.display().to_string();
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
@@ -78,9 +78,11 @@ pub fn run(path: &Path, mode: Mode) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let _ = std::io::stderr()
-        .lock()
-        .write_all(&warning_lines(&name, &file, latin1));
+    if !quiet {
+        let _ = std::io::stderr()
+            .lock()
+            .write_all(&warning_lines(&name, &file, latin1));
+    }
     let out = match formatted(&file, latin1) {
         Ok(out) => out,
         Err(e) => {

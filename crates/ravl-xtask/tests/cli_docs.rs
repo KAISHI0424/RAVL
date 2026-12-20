@@ -106,7 +106,7 @@ fn every_option_is_on_the_page() {
             }
         }
     }
-    assert_eq!(options, 227);
+    assert_eq!(options, 229);
 }
 
 #[test]
@@ -161,26 +161,24 @@ fn xtask_writes_the_page() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// T1514: the subcommands with `-q, --quiet` (they solve a configuration
-/// and print the files' warnings on stderr).
-const QUIET: [&str; 12] = [
-    "solve", "derivs", "hinge", "modes", "trim", "shear", "run", "loads", "grid", "response",
-    "locus", "polars",
+/// T1514: the subcommands with `-q, --quiet` (they read a configuration
+/// and print its files' warnings on stderr).
+const QUIET: [&str; 14] = [
+    "fmt", "stl", "solve", "derivs", "hinge", "modes", "trim", "shear", "run", "loads", "grid",
+    "response", "locus", "polars",
 ];
 
 /// T1514: the subcommands without it: `check` reports the warnings as its
-/// output, `mass`, `fmt`, `diff-mrf`, `replay` and `completions` read no
-/// `.avl` warnings onto stderr (fmt and mass report their own files), and
-/// `stl` and `runcases` print them still (T1515 gives them -q).
-const NOT_QUIET: [&str; 8] = [
+/// output, `mass` and `runcases` report their own file's warnings as
+/// theirs, and `diff-mrf`, `replay` and `completions` print no `.avl`
+/// warnings on stderr. (T1515 gave `fmt` and `stl` -q.)
+const NOT_QUIET: [&str; 6] = [
     "check",
     "mass",
-    "fmt",
+    "runcases",
     "diff-mrf",
     "replay",
     "completions",
-    "stl",
-    "runcases",
 ];
 
 /// `--quiet`'s help text, the same everywhere.

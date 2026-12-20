@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-stl \- Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each
 .SH SYNOPSIS
-\fBravl stl\fR [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-format\fR] [\fB\-\-ascii\fR] [\fB\-\-chord\-points\fR] [\fB\-\-sharp\-te\fR] [\fB\-\-body\-points\fR] [\fB\-\-scale\fR] [\fB\-\-info\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl stl\fR [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-format\fR] [\fB\-\-ascii\fR] [\fB\-\-chord\-points\fR] [\fB\-\-sharp\-te\fR] [\fB\-\-body\-points\fR] [\fB\-\-scale\fR] [\fB\-\-info\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each
 .SH OPTIONS
@@ -44,6 +44,9 @@ Multiply every coordinate by K, or give m to convert to metres with the Lunit of
 .TP
 \fB\-\-info\fR
 Also print each solid\*(Aqs triangle count, area, enclosed volume and bounding box (after any scaling) on stderr
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

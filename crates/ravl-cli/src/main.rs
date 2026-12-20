@@ -69,7 +69,12 @@ fn run(cli: Cli) -> ExitCode {
             json,
             apparent,
         } => mass::run(&file, avl.as_deref(), json, apparent),
-        Command::Fmt { file, check, write } => fmt::run(&file, fmt::Mode::of(check, write)),
+        Command::Fmt {
+            file,
+            check,
+            write,
+            quiet,
+        } => fmt::run(&file, fmt::Mode::of(check, write), quiet),
         Command::Runcases {
             file,
             avl,
@@ -638,6 +643,7 @@ fn run(cli: Cli) -> ExitCode {
             body_points,
             scale,
             info,
+            quiet,
         } => stl::run(
             &file,
             output.as_deref(),
@@ -649,6 +655,7 @@ fn run(cli: Cli) -> ExitCode {
                 body_points,
                 scale,
                 info,
+                quiet,
             },
         ),
     }

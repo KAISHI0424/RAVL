@@ -188,9 +188,20 @@ fn run_with_derivatives(s: &mut Server, uri: &str, case: usize) -> Value {
     .unwrap()
 }
 
-/// The answer with its file names cut to the base name (snapshots must
-/// not hold this machine's folders).
+/// The answer as the results panel reads it: file names cut to the base
+/// name (snapshots must not hold this machine's folders), and without the
+/// per-surface strips and the trim history, which the panel doesn't show
+/// (a strip's x_cp of a strip with almost no lift is rounding noise off
+/// glibc, and Newton's history can take another step there).
 fn portable(mut v: Value) -> Value {
+    if let Some(cases) = v["result"]["cases"].as_array_mut() {
+        for c in cases {
+            if let Some(c) = c.as_object_mut() {
+                c.remove("surfaces");
+                c.remove("trim");
+            }
+        }
+    }
     for part in ["result", "derivatives"] {
         for key in ["file", "run"] {
             if let Some(p) = v[part][key].as_str() {
@@ -240,8 +251,8 @@ fn assert_close(a: &Value, b: &Value, tol: f64, at: &str) {
 }
 
 /// T120: with `derivatives`, the answer adds `ravl derivs --json` for the
-/// case; the b737 and bd answers are the extension's results-panel
-/// fixtures in crates/ravl-lsp/tests/run/ (bit for bit with glibc's math,
+/// case; the b737 and bd answers, as the panel reads them, are the
+/// extension's results-panel fixtures in crates/ravl-lsp/tests/run/ (bit for bit with glibc's math,
 /// 1e-12 of the answer's peak off it, Kaishi's 2026-12-07 rule). Set
 /// `RAVL_UPDATE_SNAPSHOTS=1` to rewrite them.
 #[test]

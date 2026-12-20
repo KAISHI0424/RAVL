@@ -518,6 +518,9 @@ enum SideReport {
         /// The strips (from 1, in the lattice's order) neither of whose
         /// sections has a polar (T1173).
         uncovered: Vec<usize>,
+        /// The polars that would roll and yaw a symmetric airplane
+        /// (`ravl_aero::polar::symmetry_plane_warnings`, T1181).
+        symmetry: Vec<ravl_aero::polar::SymmetryPlaneWarning>,
     },
     /// It stops at `line` with `message`.
     Stop { line: usize, message: String },
@@ -536,6 +539,7 @@ fn side_report(side: &Path, file: &AvlFile) -> Result<SideReport, String> {
             tables: p.tables.len(),
             summary: ravl_aero::polar::polar_summary(&p, file),
             uncovered: uncovered_strips(&p, file),
+            symmetry: ravl_aero::polar::symmetry_plane_warnings(&p, file),
         },
         Err(e) => {
             let line = match &e {
@@ -600,8 +604,9 @@ fn strip_runs(strips: &[usize]) -> String {
 /// polar tables)`, the line `FILE: simple sweep theory on (swept)` when
 /// the side file has the `swept` line (T1438), followed by one line per section
 /// (`ravl_aero::polar::polar_summary_text`, T1132) and, when some strips
-/// have no section polar, a note naming them (T1173). `Err` when the side
-/// file can't be read.
+/// have no section polar, a note naming them (T1173), then one
+/// `FILE: warning: ...` line per polar that would roll and yaw a
+/// symmetric airplane (T1181). `Err` when the side file can't be read.
 pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String> {
     let name = side.display().to_string();
     Ok(match side_report(side, file)? {
@@ -611,6 +616,7 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
             tables,
             summary,
             uncovered,
+            symmetry,
         } => {
             // T1438: a side file with the `swept` line says so.
             let swept = if std::fs::read(side)
@@ -633,6 +639,10 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
                     strip_runs(&uncovered)
                 ));
             }
+            // T1181: the polars that roll and yaw a symmetric airplane.
+            for w in &symmetry {
+                text.push_str(&format!("{name}: warning: {w}\n"));
+            }
             (text, false)
         }
         SideReport::Stop { line, message } => (format!("{name}:{line}: error: {message}\n"), true),
@@ -643,7 +653,9 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
 /// as given and the counts of [`polars_text`]'s line (`sections_with_polar`,
 /// `sections`, `tables`) with the per-section `summary` (T1132:
 /// `ravl_aero::polar::SectionPolarSummary` as serde writes it) and the
-/// `uncovered_strips` of the text's note (T1176) and whether it has the
+/// `uncovered_strips` of the text's note (T1176), its
+/// `symmetry_plane_warnings` (T1181: surface, table from 1, cm, message)
+/// and whether it has the
 /// `swept` line (T1437), or its stop
 /// as `error` (`line`, `message`; a file that can't be read has line
 /// `null`). `true` when it stops (exit code 1).
@@ -657,6 +669,7 @@ pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
             tables,
             summary,
             uncovered,
+            symmetry,
         }) => (
             json!({
                 "file": name,
@@ -666,6 +679,16 @@ pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
                 "summary": serde_json::to_value(&summary).expect("the summary serializes"),
                 // T1176: the strips no section polar covers (T1173).
                 "uncovered_strips": uncovered,
+                // T1181: the text's warnings, one object each.
+                "symmetry_plane_warnings": symmetry
+                    .iter()
+                    .map(|w| json!({
+                        "surface": w.name.trim(),
+                        "table": w.table + 1,
+                        "cm": w.cm,
+                        "message": w.to_string(),
+                    }))
+                    .collect::<Vec<_>>(),
                 // T1437: the side file's `swept` line.
                 "swept": std::fs::read(side).is_ok_and(|b| {
                     ravl_aero::polar::side_file_swept(&String::from_utf8_lossy(&b))

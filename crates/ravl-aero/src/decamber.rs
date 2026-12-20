@@ -831,3 +831,83 @@ pub fn alpha_derivative(
         wing,
     })
 }
+
+/// One strip's stall margin at a decambered state (T1041, plan D8): its
+/// section's stall angle ([`stall_alpha`]) minus the strip's effective
+/// angle, in degrees. Negative: past the section's CLmax (stalled).
+/// `None` for a strip without a section.
+#[must_use]
+pub fn stall_margins(sections: &[Option<StripSection>], solution: &Decambered) -> Vec<Option<f64>> {
+    sections
+        .iter()
+        .enumerate()
+        .map(|(i, sec)| {
+            sec.as_ref().map(|sec| {
+                stall_alpha(&sec.polar)
+                    - sec
+                        .curve
+                        .effective_alpha(solution.cl[i], solution.delta[i])
+                        .to_degrees()
+            })
+        })
+        .collect()
+}
+
+/// RAVL's spanwise stall block for a strip listing (T1041, plan D8): a
+/// header with the state's angle of attack (radians in, degrees out),
+/// one line per strip (AVL's strip number from 1, the strip's leading
+/// edge `Yle`, its decambered `cl`, effective angle, its section's stall
+/// angle and the margin, all angles in degrees, and `stalled` when the
+/// margin is negative; a strip without a section shows `no polar`), and
+/// a count of stalled strips.
+///
+/// # Panics
+/// If `sections` and the solution do not hold one entry per strip.
+#[must_use]
+pub fn stall_listing(
+    mesh: &Mesh,
+    sections: &[Option<StripSection>],
+    solution: &Decambered,
+    alpha: f64,
+) -> String {
+    use std::fmt::Write as _;
+    assert_eq!(sections.len(), mesh.strips.len(), "one section per strip");
+    assert_eq!(solution.cl.len(), mesh.strips.len(), "one cl per strip");
+    let margins = stall_margins(sections, solution);
+    let mut out = format!(
+        " RAVL decambering: stall margins at alpha {:.4} deg\n\
+         \x20    j      Yle        cl    alpha_eff  alpha_stall    margin\n",
+        alpha.to_degrees()
+    );
+    let mut stalled = 0;
+    for (i, s) in mesh.strips.iter().enumerate() {
+        let _ = write!(out, " {:5} {:9.4} {:9.5}", i + 1, s.le.y, solution.cl[i]);
+        match (&sections[i], margins[i]) {
+            (Some(sec), Some(m)) => {
+                let eff = sec
+                    .curve
+                    .effective_alpha(solution.cl[i], solution.delta[i])
+                    .to_degrees();
+                let _ = write!(
+                    out,
+                    " {:12.4} {:12.4} {:9.4}",
+                    eff,
+                    stall_alpha(&sec.polar),
+                    m
+                );
+                if m < 0.0 {
+                    stalled += 1;
+                    out.push_str("  stalled");
+                }
+                out.push('\n');
+            }
+            _ => out.push_str("  no polar\n"),
+        }
+    }
+    let _ = writeln!(
+        out,
+        " RAVL: {stalled} of {} strips stalled",
+        mesh.strips.len()
+    );
+    out
+}

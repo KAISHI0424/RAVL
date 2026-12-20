@@ -157,7 +157,7 @@ fn every_row_gives_its_code() {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 152);
+    assert_eq!(rows.len(), 167);
     assert_eq!(untrim_rows, 2);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",
@@ -187,4 +187,48 @@ fn codes_are_the_explained_ones() {
     assert_eq!(explained, BTreeSet::from([0, 1, 2]));
     let used: BTreeSet<i32> = rows(&page).into_iter().map(|r| r.1).collect();
     assert_eq!(used, explained);
+}
+
+/// T1516: every subcommand whose help lists `-q, --quiet` has a row that
+/// runs it with `-q` and exits 0.
+#[test]
+fn every_quiet_command_has_a_row() {
+    let page = page();
+    let rows = rows(&page);
+    let help = Command::cargo_bin("ravl")
+        .unwrap()
+        .arg("--help")
+        .output()
+        .unwrap();
+    let help = String::from_utf8(help.stdout).unwrap();
+    let subs: Vec<String> = help
+        .lines()
+        .skip_while(|l| !l.starts_with("Commands:"))
+        .skip(1)
+        .take_while(|l| l.starts_with("  "))
+        .filter_map(|l| l.split_whitespace().next().map(String::from))
+        .filter(|s| s != "help")
+        .collect();
+    assert!(subs.len() > 15, "{subs:?}");
+    let mut quiet = 0;
+    for sub in &subs {
+        let h = Command::cargo_bin("ravl")
+            .unwrap()
+            .args([sub.as_str(), "--help"])
+            .output()
+            .unwrap();
+        if !String::from_utf8_lossy(&h.stdout).contains("-q, --quiet") {
+            continue;
+        }
+        quiet += 1;
+        assert!(
+            rows.iter().any(|(c, code)| {
+                *code == 0
+                    && c.starts_with(&format!("ravl {sub} "))
+                    && c.split_whitespace().any(|w| w == "-q")
+            }),
+            "ravl {sub} has -q but no row runs it"
+        );
+    }
+    assert_eq!(quiet, 14);
 }

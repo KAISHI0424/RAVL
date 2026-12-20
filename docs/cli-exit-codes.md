@@ -183,3 +183,18 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `ravl loads polar.avl --polars polar.polars -q` | Writes the loads without the files' warnings | 0 |
 | `ravl run polar.avl --polars missing.polars` | The side file can't be read | 1 |
 | `ravl grid polar.avl --polars missing.polars --vary alpha=0:2:2` | The side file can't be read | 1 |
+| `ravl fmt vanilla.avl -q` | Prints the file in RAVL's layout without its warnings | 0 |
+| `ravl fmt refused.avl -q` | AVL refuses the file; `-q` keeps the error | 1 |
+| `ravl stl vanilla.avl -q` | Writes vanilla.stl without the file's warnings | 0 |
+| `ravl solve vanilla.avl -q` | Solves without the files' warnings | 0 |
+| `ravl solve refused.avl -q` | AVL refuses the file; `-q` keeps the error | 1 |
+| `ravl derivs vanilla.avl -q` | Prints the derivatives without the files' warnings | 0 |
+| `ravl hinge vanilla.avl -q` | Prints the hinge moments without the files' warnings | 0 |
+| `ravl modes vanilla.avl -q` | Prints the eigenvalues without the files' warnings | 0 |
+| `ravl trim vanilla.avl -q` | Trims without the files' warnings | 0 |
+| `ravl shear vanilla.avl -q` | Prints the shear and bending moments without the files' warnings | 0 |
+| `ravl run vanilla.run -q` | Runs every case without the files' warnings | 0 |
+| `ravl grid vanilla.avl --vary alpha=0:2:2 -q` | Solves the grid without the files' warnings | 0 |
+| `ravl response vanilla.avl --control elevator --step 1 -q` | Prints the time response without the files' warnings | 0 |
+| `ravl locus vanilla.avl --speed 10:20:5 -q` | Prints the root locus without the files' warnings | 0 |
+| `ravl polars polar.avl --alpha 0 -q` | Writes the strips' polars without the files' warnings | 0 |

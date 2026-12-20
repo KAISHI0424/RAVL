@@ -524,7 +524,7 @@ fn run(cli: Cli) -> ExitCode {
                 &file,
                 case,
                 (json, table),
-                eig.as_deref(),
+                eig.as_deref().map(|p| (p, force)),
                 quiet,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),

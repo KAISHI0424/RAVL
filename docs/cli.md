@@ -268,7 +268,7 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 | `--movie-time` | `<SECONDS>` | `10` | With --animate: the length of the animation, seconds (the MODE menu's T value TMOVIE) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
-| `--force` |  |  | Replace an existing --output file |
+| `--force` |  |  | Replace an existing --output or --eig file (AVL's W command asks before it overwrites one) |
 
 ## `ravl trim`
 

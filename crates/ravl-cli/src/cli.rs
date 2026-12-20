@@ -492,6 +492,7 @@ pub enum Command {
     /// Trim every run case of a configuration as AVL's session does before
     /// its MODE menu, and print the eigenvalues of each case's dynamics as
     /// AVL's eigenvalue file (eig.txt) holds them
+    #[command(group(clap::ArgGroup::new("written").multiple(true).args(["output", "eig"])))]
     Modes {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit, beside it)
@@ -588,8 +589,9 @@ pub enum Command {
         /// standard output; an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file
-        #[arg(long, requires = "output")]
+        /// Replace an existing --output or --eig file (AVL's W command asks
+        /// before it overwrites one)
+        #[arg(long, requires = "written")]
         force: bool,
     },
     /// Trim one run case of a configuration with AVL's Newton loop (EXEC,

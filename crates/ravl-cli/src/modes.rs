@@ -168,7 +168,7 @@ pub fn run(
     path: &Path,
     case: CaseArg,
     (json, table): (bool, bool),
-    eig: Option<&Path>,
+    eig: Option<(&Path, bool)>,
     quiet: bool,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
@@ -179,10 +179,14 @@ pub fn run(
         eprintln!("ravl modes: {msg}");
         ExitCode::FAILURE
     };
-    // T1523: an existing --output file is refused before any work.
-    if let Some(msg) = crate::solve::refuse_existing(output) {
+    // T1523: an existing --output file is refused before any work; T1524:
+    // so is an existing --eig file (AVL's W command asks first).
+    if let Some(msg) =
+        crate::solve::refuse_existing(output).or_else(|| crate::solve::refuse_existing(eig))
+    {
         return fail(msg);
     }
+    let eig = eig.map(|(p, _)| p);
     let loaded = match load(path, quiet, "modes") {
         Ok(l) => l,
         Err(code) => return code,

@@ -432,3 +432,60 @@ fn solve_swept_wave_drag_share_is_the_sessions() {
     close(cdw, share, "cdw");
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1469: `ravl grid --polars swept.polars --vary alpha=0:4:3 --json` on
+/// b737: each row's CL and CD equal the library's swept session
+/// (`PolarSession::for_case` with the file as b737.polars) solved at the
+/// row's state, to 1e-12; the plain file's rows differ.
+#[test]
+fn grid_rows_are_the_swept_sessions_solves() {
+    use ravl_aero::OperatingPoint;
+    use ravl_aero::polar::PolarSession;
+    let d = b737("grid");
+    let grid = |side: &str| {
+        json(&ravl(
+            &d,
+            &[
+                "grid",
+                "b737.avl",
+                "--polars",
+                side,
+                "--vary",
+                "alpha=0:4:3",
+                "--json",
+            ],
+        ))
+    };
+    let (s, p) = (grid("swept.polars"), grid("plain.polars"));
+    std::fs::copy(d.join("swept.polars"), d.join("b737.polars")).unwrap();
+    let path = d.join("b737.avl");
+    let case = ravl_io::case::load(&path).unwrap();
+    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+    let mesh = Mesh::from_avl(&case.avl, &d, latin1).unwrap();
+    let session = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
+    let run = ravl_aero::case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+    let prep = Prepared::new(&case.avl, &mesh, run.mach, run.xyz_ref, run.xyz_ref).unwrap();
+    let deldes = vec![0.0; mesh.n_designs];
+    let f = |v: &serde_json::Value| v.as_f64().unwrap();
+    let rows = s["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    for (row, plain) in rows.iter().zip(p["rows"].as_array().unwrap()) {
+        let w = row["wrot"].as_array().unwrap();
+        let point = OperatingPoint {
+            alpha: f(&row["alpha"]),
+            beta: f(&row["beta"]),
+            wrot: ravl_geom::Vec3::new(f(&w[0]), f(&w[1]), f(&w[2])),
+            delcon: row["delcon"].as_array().unwrap().iter().map(f).collect(),
+            mach: run.mach,
+            xyz_ref: run.xyz_ref,
+            cdref: run.cdref,
+        };
+        let sol = session
+            .solve(&prep, &case.avl, &mesh, &point, &deldes)
+            .unwrap();
+        close(f(&row["outputs"]["CL"]), sol.totals.loads.cl, "CL");
+        close(f(&row["outputs"]["CD"]), sol.totals.loads.cd, "CD");
+        assert!((f(&plain["outputs"]["CD"]) - f(&row["outputs"]["CD"])).abs() > 1e-4);
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}

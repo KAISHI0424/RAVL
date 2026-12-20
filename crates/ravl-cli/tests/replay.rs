@@ -71,6 +71,9 @@
 //!   (`tests/data/msetask`, byte for byte: an abort, a bad answer asked
 //!   again, an index past the cases, a blank answer that keeps 0); the
 //!   keystrokes ending inside the question stop with exit code 1.
+//! - T1542: the top-level `CINI` (RUNINI's message, one default case
+//!   with the mass file's values, IRUN 1) and `?` (the menu), against a
+//!   recorded plane session byte for byte (`tests/data/cini`).
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -1439,7 +1442,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if ravl_testdata::GLIBC_MATH {
-        assert_eq!(sessions.len(), 94);
+        assert_eq!(sessions.len(), 95);
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -1540,5 +1543,35 @@ fn mset_asks_as_avl_does() {
         String::from_utf8_lossy(&out.stderr)
             .contains("MSET stopped: the keystrokes end inside the menu")
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1542: `CINI` and `?` against AVL's recorded session.
+#[test]
+fn cini_and_menu_as_avl() {
+    let data = workspace_root().join("tests/data/cini");
+    let dir = scratch("cini");
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .arg("replay")
+        .arg(runs_dir().join("plane.avl"))
+        .arg(data.join("plane-cini.keys"))
+        .arg("--check")
+        .arg(data.join("plane-cini.log"))
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    assert!(
+        err.contains("the text matches AVL's log (4 top-level commands)"),
+        "{err}"
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(text.matches("\n Initializing run cases...\n").count(), 1);
+    let after = &text[text.find("Initializing run cases").unwrap()..];
+    assert!(after.contains(" Operation of run case 1/1:   -unnamed-"));
+    assert!(after.contains("      D  air dens. = 0.2378E-02  slug/ft^3"));
+    assert!(text.ends_with("   NAME s  Specify new configuration name\n"));
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -58,6 +58,9 @@ fn mset_asks(arg: &str) -> bool {
     !matches!(ravl_io::userio::getflt(arg, &mut f, 20), Ok(n) if n >= 1)
 }
 
+/// AVL's top-level menu (avl.f FORMAT 2000), as `?` prints it.
+const TOP_MENU: &str = "\n ==========================================================\n   Quit    Exit program\n\n  .OPER    Compute operating-point run cases\n  .MODE    Eigenvalue analysis of run cases\n  .TIME    Time-domain calculations\n\n   LOAD f  Read configuration input file\n   MASS f  Read mass distribution file\n   MSHO    Show mass distribution\n   CASE f  Read run case file\n\n   CINI    Clear and initialize run cases\n   MSET i  Apply mass file data to stored run case(s)\n\n  .PLOP    Plotting options\n   NAME s  Specify new configuration name\n";
+
 /// The message when the keystrokes end inside a menu.
 const ENDED: &str = "the keystrokes end inside the menu (a blank line leaves it)";
 
@@ -170,6 +173,8 @@ pub fn run(
         default_name: format!("{fildef}.run"),
     };
     let avl = case.avl.clone();
+    // T1542: CINI's RUNINI case, as at start-up without a .run file.
+    let runini = default_tables(&case, mesh.n_controls);
     let mut solver = OperSolver::new(case, mesh);
     let mut session = ModeSession::default();
     let (mut irun, mut irune) = (1, 0);
@@ -186,6 +191,25 @@ pub fn run(
             // T1540: `MSET i` (avl.f): MASPUT on run case i, or on all of
             // them for 0; an index out of range does nothing. Prints
             // nothing. A number that is not whole stops the replay.
+            // T1542: `CINI` (avl.f): RUNINI, which says so and sets up one
+            // default run case (the mass file's values), IRUN 1, IRUNE 0.
+            "CINI" => {
+                tables = runini.clone();
+                irun = 1;
+                irune = 0;
+                let text = b"\n Initializing run cases...\n";
+                if !json {
+                    let _ = stdout.write_all(text);
+                }
+                segments.push(text.to_vec());
+            }
+            // T1542: `?` prints the top-level menu (FORMAT 2000).
+            "?   " => {
+                if !json {
+                    let _ = stdout.write_all(TOP_MENU.as_bytes());
+                }
+                segments.push(TOP_MENU.as_bytes().to_vec());
+            }
             "MSET" if mset_index(&arg).is_some() || mset_asks(&arg) => {
                 // T1541: without a number, label 60 asks with READI until
                 // an answer reads (a blank one keeps 0).

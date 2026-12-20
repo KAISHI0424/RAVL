@@ -611,3 +611,69 @@ fn polars_doc_lists_the_swept_checks() {
     }
     assert!(para.contains("--wave-drag"));
 }
+
+/// T1474: `ravl locus --polars swept.polars --speed 240:260:3 --json` on
+/// b737 holds, at the run case's own speed (250), the eigenvalues of
+/// `ravl modes --polars swept.polars` (bit for bit: the same trim and
+/// system); `ravl response` with the swept file differs from the plain
+/// file's.
+#[test]
+fn locus_and_response_use_the_swept_system() {
+    let d = b737("locus");
+    let f = |v: &serde_json::Value| v.as_f64().unwrap();
+    let locus = json(&ravl(
+        &d,
+        &[
+            "locus",
+            "b737.avl",
+            "--polars",
+            "swept.polars",
+            "--speed",
+            "240:260:3",
+            "--json",
+        ],
+    ));
+    let modes = json(&ravl(
+        &d,
+        &["modes", "b737.avl", "--polars", "swept.polars", "--json"],
+    ));
+    let series = &locus["series"];
+    assert_eq!(series["velocity"][1], 250.0);
+    let mut at_250: Vec<(u64, u64)> = (1..=8)
+        .map(|i| {
+            let re = f(&series[format!("re{i}")][1]);
+            let im = f(&series[format!("im{i}")][1]);
+            (re.to_bits(), im.to_bits())
+        })
+        .collect();
+    let mut want: Vec<(u64, u64)> = modes["cases"][0]["eigenvalues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| (f(&e["re"]).to_bits(), f(&e["im"]).to_bits()))
+        .collect();
+    at_250.sort_unstable();
+    want.sort_unstable();
+    assert_eq!(at_250, want);
+    let response = |side: &str| {
+        json(&ravl(
+            &d,
+            &[
+                "response",
+                "b737.avl",
+                "--polars",
+                side,
+                "--control",
+                "elevator",
+                "--step",
+                "1",
+                "--time",
+                "1",
+                "--json",
+            ],
+        ))["series"]
+            .clone()
+    };
+    assert_ne!(response("swept.polars"), response("plain.polars"));
+    std::fs::remove_dir_all(d).unwrap();
+}

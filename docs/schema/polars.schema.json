@@ -40,6 +40,22 @@
       "description": "Only with --critical-mach (T1377): the technology factor the strips' mcr use, 0.87 (conventional) or --wave-drag's",
       "$ref": "#/$defs/number"
     },
+    "re_range": {
+      "description": "T1453: the smallest and largest Reynolds number of the strips that have a section polar, over every alpha (null when none has one); run the tables over it so no lookup clamps",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "alphas": {
       "type": "array",
       "minItems": 1,
@@ -75,6 +91,7 @@
     "case",
     "designs",
     "polars",
+    "re_range",
     "alphas"
   ],
   "additionalProperties": false,

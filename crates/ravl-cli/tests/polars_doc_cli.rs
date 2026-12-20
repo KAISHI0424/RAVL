@@ -357,6 +357,8 @@ fn xfoil_walk_through_check_is_the_output() {
         .collect();
     let lo = res.iter().copied().fold(f64::INFINITY, f64::min);
     let hi = res.iter().copied().fold(0.0, f64::max);
+    // T1453: the JSON's own re_range is that range.
+    assert_eq!(json["re_range"], serde_json::json!([lo, hi]));
     let readme = read("tools/polars/README.md").replace('\n', " ");
     assert!(
         readme.contains(&format!("run from Re {lo:.0} to Re {hi:.0},")),

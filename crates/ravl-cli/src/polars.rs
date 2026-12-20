@@ -601,7 +601,18 @@ fn polars_json(
         }
         alphas[k % n_alpha].push(Value::Object(strip));
     }
+    // T1453: the Reynolds numbers of the strips with a polar, over every
+    // alpha (null when no strip has one), to choose the tables' runs by.
+    let res = alphas
+        .iter()
+        .flatten()
+        .filter(|s| !s["table_cd"].is_null())
+        .filter_map(|s| s["re"].as_f64());
+    let re_range = res.fold(None, |r: Option<(f64, f64)>, x| {
+        Some(r.map_or((x, x), |(lo, hi)| (lo.min(x), hi.max(x))))
+    });
     json!({
+        "re_range": re_range.map_or(Value::Null, |(lo, hi)| json!([number(lo), number(hi)])),
         "file": path.display().to_string(),
         "run": run,
         "case": case,

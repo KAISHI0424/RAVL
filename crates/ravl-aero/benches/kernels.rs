@@ -41,10 +41,10 @@ use std::hint::black_box;
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use ravl_aero::{
     BodyLine, CoreSize, FieldPoint, Flow, Horseshoe, ImagePlanes, Lu, UNIT_COMPONENTS, UNITS,
-    VelocityMatrices, bound_points, cdcl, control_points, control_unit_solutions, core_size,
-    gamsum, horseshoes, image_planes, normalwash_aic, normalwash_aic_serial, prandtl_glauert,
-    srdset, unit_solutions, velocity_matrices, velsum, vinfab, vorvelc, vsrd, vsrd_par, vvor,
-    vvor_par,
+    VelocityMatrices, all_unit_solutions_from_lu, bound_points, cdcl, control_points,
+    control_unit_solutions, core_size, gamsum, horseshoes, image_planes, normalwash_aic,
+    normalwash_aic_serial, prandtl_glauert, srdset, unit_solutions, velocity_matrices, velsum,
+    vinfab, vorvelc, vsrd, vsrd_par, vvor, vvor_par,
 };
 use ravl_geom::Vec3;
 use ravl_geom::input::load_avl_bytes;
@@ -375,7 +375,16 @@ fn bench_solve_chain(c: &mut Criterion) {
     group.bench_function("lu", |bch| {
         bch.iter(|| Lu::from_rows(aic.n, black_box(&aic.matrix)).unwrap())
     });
+    // T1292: GUCALC's back-substitutions with the stored factors (what a
+    // setup does after its LU), and the separate functions, which each
+    // factor again.
+    let lu = Lu::from_rows(aic.n, &aic.matrix).unwrap();
     group.bench_function("unit_solutions", |bch| {
+        bch.iter(|| {
+            all_unit_solutions_from_lu(&case.mesh, &aic, black_box(&lu), case.xyzref, None).unwrap()
+        })
+    });
+    group.bench_function("unit_solutions/separate", |bch| {
         bch.iter(|| {
             let g0 = unit_solutions(&case.mesh, &aic, case.xyzref, None).unwrap();
             let gd = control_unit_solutions(&case.mesh, &aic, case.xyzref, None).unwrap();

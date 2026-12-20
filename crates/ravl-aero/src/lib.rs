@@ -290,8 +290,8 @@ pub use tpforc::{
     pg_matrix, strip_circulations, trace_velocities, trefftz_trace,
 };
 pub use unit::{
-    UNITS, UnitSolutions, all_unit_solutions, control_unit_rhs, control_unit_solutions,
-    design_unit_rhs, design_unit_solutions, unit_rhs, unit_solutions,
+    UNITS, UnitSolutions, all_unit_solutions, all_unit_solutions_from_lu, control_unit_rhs,
+    control_unit_solutions, design_unit_rhs, design_unit_solutions, unit_rhs, unit_solutions,
 };
 pub use velsum::{
     PointVelocities, UnitVelocities, Velocities, VelocityMatrices, unit_velocities,

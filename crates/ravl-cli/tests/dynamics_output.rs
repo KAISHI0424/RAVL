@@ -1,8 +1,9 @@
 //! T1522: `ravl modes`, `ravl response` and `ravl locus` take `-o,
 //! --output FILE` (with `--force`) as the listings do (T904): the file
 //! holds exactly what stdout would (text, `--table` and `--json`), stdout
-//! stays empty, and an existing file is refused (exit 1, `ravl CMD: can't
-//! write FILE: ...`) unless `--force`.
+//! stays empty, and an existing file is refused before any work (exit 1,
+//! T1523: `ravl CMD: FILE exists; add --force to replace it`, as the
+//! listings, grid and polars say it) unless `--force`.
 
 use std::path::Path;
 use std::process::Output;
@@ -81,13 +82,16 @@ fn output_files_hold_the_stdout() {
         let refused = ravl(&d, &[args, &["-o", &file][..]].concat());
         assert_eq!(refused.status.code(), Some(1), "{args:?}");
         let err = String::from_utf8_lossy(&refused.stderr);
+        // T1523: refused before any work, as the listings refuse it.
         assert_eq!(
-            err.lines()
-                .filter(|l| l.starts_with(&format!("ravl {}: can't write {file}: ", args[0])))
-                .count(),
-            1,
-            "{args:?}: {err}"
+            err,
+            format!(
+                "ravl {}: {file} exists; add --force to replace it\n",
+                args[0]
+            ),
+            "{args:?}"
         );
+        assert!(refused.stdout.is_empty());
         assert_eq!(std::fs::read(d.join(&file)).unwrap(), b"old");
         let forced = ravl(&d, &[args, &["-o", &file, "--force"][..]].concat());
         assert_eq!(forced.status.code(), Some(0), "{args:?}");

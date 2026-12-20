@@ -179,6 +179,10 @@ pub fn run(
         eprintln!("ravl modes: {msg}");
         ExitCode::FAILURE
     };
+    // T1523: an existing --output file is refused before any work.
+    if let Some(msg) = crate::solve::refuse_existing(output) {
+        return fail(msg);
+    }
     let loaded = match load(path, quiet, "modes") {
         Ok(l) => l,
         Err(code) => return code,

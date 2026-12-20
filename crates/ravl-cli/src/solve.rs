@@ -649,6 +649,19 @@ pub(crate) fn warn_symmetry_plane(
     }
 }
 
+/// T1523: the refusal of an existing `--output` FILE without `--force`,
+/// before any work, as the listings refuse it (T904): `FILE exists; add
+/// --force to replace it`.
+pub(crate) fn refuse_existing(output: Option<(&Path, bool)>) -> Option<String> {
+    match output {
+        Some((out, false)) if std::fs::symlink_metadata(out).is_ok() => Some(format!(
+            "{} exists; add --force to replace it",
+            out.display()
+        )),
+        _ => None,
+    }
+}
+
 /// T1522: `text` on standard output, or with `output` = (FILE, force)
 /// into FILE as `--output` writes a listing (T904: an existing file is
 /// refused unless `force`). `Err` holds the message (`can't write ...`)

@@ -74,6 +74,10 @@ pub fn run(
         eprintln!("ravl response: {msg}");
         ExitCode::FAILURE
     };
+    // T1523: an existing --output file is refused before any work.
+    if let Some(msg) = crate::solve::refuse_existing(output) {
+        return fail(msg);
+    }
     let loaded = match load(path, quiet, "response") {
         Ok(l) => l,
         Err(code) => return code,

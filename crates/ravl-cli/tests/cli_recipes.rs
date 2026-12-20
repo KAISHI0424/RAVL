@@ -186,7 +186,11 @@ fn every_recipe_runs() {
         .filter_map(|l| l.strip_prefix("ravl loads: case 1: "))
         .map(|l| l.split(' ').next().unwrap().to_string())
         .collect();
-    assert_eq!(kinds, ["surface", "viscous", "couple", "total"]);
+    // T1301: then the total as coefficients.
+    assert_eq!(
+        kinds,
+        ["surface", "viscous", "couple", "total", "coefficients"]
+    );
     // T1263: the run file's cases with the twist set.
     let cases: serde_json::Value = serde_json::from_str(&read("test-design-run.json")).unwrap();
     assert!(!cases["cases"].as_array().unwrap().is_empty());

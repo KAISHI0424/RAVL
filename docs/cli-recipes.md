@@ -413,7 +413,10 @@ $ ravl loads test-polars.avl --polars wing-stab.polars -o test-loads.csv
 
 `--resultant` sums the loads per kind (surface, viscous, body, couple) and in all,
 with the moment about the reference point, on stderr: a check that the
-file adds up to the solve's forces.
+file adds up to the solve's forces. A last `coefficients` line gives the
+total as `CX CY CZ Cl Cm Cn` in AVL's body axes (force over q Sref plus
+the run case's `CDo` along the wind, moment over q Sref Bref or Cref), to
+read against `ravl solve` directly.
 
 ```console
 $ ravl loads test-polars.avl --polars wing-stab.polars --resultant -o test-loads-summed.csv

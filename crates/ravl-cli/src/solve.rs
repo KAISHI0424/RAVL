@@ -738,6 +738,40 @@ fn resultant_text(case: usize, res: &[Resultant]) -> String {
         .collect()
 }
 
+/// `ravl loads --resultant` (T1301): the `total` line of [`resultants`]
+/// as coefficients in AVL's body axes (x forward, z down: a half turn
+/// about y from the geometry axes), so it reads against the FT listing:
+/// CX, CY, CZ = the force over `q` Sref plus the run case's baseline
+/// drag `cdref` along the freestream `wind` (as AVL adds `CDREF` to
+/// `CFTOT`; it is no load, and it adds no moment), Cl and Cn = the moment
+/// over `q` Sref Bref, Cm = over `q` Sref Cref.
+fn resultant_coefficients(
+    res: &[Resultant],
+    q: f64,
+    refs: ravl_aero::sfforc::References,
+    (cdref, wind): (f64, ravl_geom::Vec3),
+) -> [f64; 6] {
+    let (_, f, m) = res.last().expect("resultants end with the total");
+    let qs = q * refs.sref;
+    [
+        -(f[0] / qs + cdref * wind.x),
+        f[1] / qs + cdref * wind.y,
+        -(f[2] / qs + cdref * wind.z),
+        -m[0] / (qs * refs.bref),
+        m[1] / (qs * refs.cref),
+        -m[2] / (qs * refs.bref),
+    ]
+}
+
+/// The stderr line of [`resultant_coefficients`] for run case `case`,
+/// in full precision.
+fn coefficients_text(case: usize, c: &[f64; 6]) -> String {
+    format!(
+        "ravl loads: case {case}: coefficients CX {:e} CY {:e} CZ {:e} Cl {:e} Cm {:e} Cn {:e}\n",
+        c[0], c[1], c[2], c[3], c[4], c[5]
+    )
+}
+
 /// `ravl loads --resultant --json` (T1267): [`resultants`] as an object
 /// keyed by kind, each with `force` and `moment`.
 fn resultant_json(res: &[Resultant]) -> Value {
@@ -2498,6 +2532,20 @@ impl Model<'_> {
             .then(|| resultants(&loads, point.xyz_ref, self.polars.is_some()));
         if let Some(r) = &res {
             eprint!("{}", resultant_text(case, r));
+            // T1301: the total in coefficients, as the FT listing has them.
+            let refs = references(&file.header);
+            eprint!(
+                "{}",
+                coefficients_text(
+                    case,
+                    &resultant_coefficients(
+                        r,
+                        q,
+                        refs,
+                        (point.cdref, vinfab(point.alpha, point.beta).v)
+                    )
+                )
+            );
         }
         let loads: Vec<Load> = if self.listings.loads_couples {
             loads

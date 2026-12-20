@@ -98,3 +98,84 @@ fn every_run_case_of_the_multi_case_samples() {
     eprintln!("{rows} run cases, worst {worst:e} of the largest total");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1562: every trimmed run case of the same samples as the base of a
+/// sweep whose one point sets only its own Mach number: the sweep trims
+/// it (T1553) from a fresh state, where AVL's session started from the
+/// previous case's state, so the two agree to the trim's convergence:
+/// each trimmed variable (`trim(...)` columns) to AVL's FT header
+/// (degrees, rates as `pb/2V`, deflections), CL, CD and Cm to the largest
+/// total. The task asks 1e-8; Newton's last step leaves 2e-13 at worst,
+/// so both are held to 1e-11.
+#[test]
+fn every_trimmed_run_case_trims_to_avls_state() {
+    let dir = std::env::temp_dir().join(format!("ravl-sweep-trim-cases-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (mut trimmed, mut worst) = (0, 0.0f64);
+    for name in SAMPLES {
+        let reference = reference_case(name).unwrap();
+        let model = runs_dir().join(format!("{name}.avl"));
+        for (k, ft) in reference.forces.iter().enumerate() {
+            let ir = k + 1;
+            let what = format!("{name} case {ir}");
+            let s = |key: &str| ft.scalar(key).unwrap_or_else(|| panic!("{what}: no {key}"));
+            let path = dir.join(format!("{name}-{ir}.toml"));
+            std::fs::write(
+                &path,
+                format!(
+                    "[sweep]\nmodel = {:?}\ncase = {ir}\n\n[[parameter]]\npath = \"Mach\"\n\
+                     values = [{:?}]\n\n[output]\ncolumns = [\"CL\", \"CD\", \"Cm\"]\n",
+                    model.display().to_string(),
+                    s("Mach")
+                ),
+            )
+            .unwrap();
+            let text = run_sweep_file(&path, AxisOptions::default(), Some(false))
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            let table = read_sweep_file_csv(&text).unwrap();
+            if !table.outputs.iter().any(|c| c == "iterations") {
+                continue; // a directly set case: T1285 covers it
+            }
+            trimmed += 1;
+            let got = table.rows[0]
+                .result
+                .as_ref()
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            let want = [s("CLtot"), s("CDtot"), s("Cmtot")];
+            let size = want.iter().fold(1e-3f64, |a, x| a.max(x.abs()));
+            for (j, w) in want.iter().enumerate() {
+                let err = (got[j] - w).abs() / size;
+                assert!(err <= 1e-11, "{what}: column {j}: {} vs {w}", got[j]);
+                worst = worst.max(err);
+            }
+            for (col, x) in table.outputs.iter().zip(got) {
+                let Some(v) = col.strip_prefix("trim(").and_then(|c| c.strip_suffix(')')) else {
+                    continue;
+                };
+                let want = match v {
+                    "alpha" => s("Alpha"),
+                    "beta" => s("Beta"),
+                    "pb2V" => s("p'b/2V"),
+                    "qc2V" => s("qc/2V"),
+                    "rb2V" => s("r'b/2V"),
+                    c => {
+                        ft.controls
+                            .iter()
+                            .find(|(n, _)| n == c)
+                            .unwrap_or_else(|| panic!("{what}: no control {c}"))
+                            .1
+                    }
+                };
+                let err = (x - want).abs() / want.abs().max(1.0);
+                assert!(err <= 1e-11, "{what}: {col} {x} vs AVL's {want}");
+                worst = worst.max(err);
+            }
+        }
+    }
+    eprintln!("{trimmed} trimmed run cases, worst {worst:e}");
+    // Every case of these samples drives some variable by another
+    // constraint.
+    assert_eq!(trimmed, 36);
+    let _ = std::fs::remove_dir_all(&dir);
+}

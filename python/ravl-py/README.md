@@ -47,4 +47,7 @@ pytest tests
 The tests compare every state of `ravl grid` tables (plane, supra, bd,
 b737) with the module's values bit for bit, and each strip's arrays with
 `ravl solve --json`'s. This folder is its own Cargo
-workspace, so the root workspace's build and tests need no Python.
+workspace, so the root workspace's build and tests need no Python. CI
+(`.github/workflows/python.yml`, T808) builds the wheel on Linux, Windows
+and macOS, installs it and runs these tests against the `ravl` program of
+the same commit; the wheels are kept as the run's artifacts.

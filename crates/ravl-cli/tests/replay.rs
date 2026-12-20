@@ -1300,7 +1300,7 @@ fn help_names_the_default_case_and_dir_files() {
 /// T1538: the recorded sessions that `--check` can't match, with the
 /// reason and the log's line (`None`: the replay stops before `quit`, so
 /// there is no verdict).
-const KNOWN_MISMATCHES: [(&str, Option<usize>, &str); 7] = [
+const KNOWN_MISMATCHES: [(&str, Option<usize>, &str); 6] = [
     (
         "conset/plane-shared",
         None,
@@ -1325,11 +1325,6 @@ const KNOWN_MISMATCHES: [(&str, Option<usize>, &str); 7] = [
         "refreset/bd-re-y",
         Some(156),
         "AVL prints OPER's unset local YREF; RAVL starts it at 0 (T779)",
-    ),
-    (
-        "runchk/supra-shared",
-        None,
-        "the keystrokes end inside MODE's menu",
     ),
     (
         "trimsing/plane-g0",
@@ -1398,6 +1393,13 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             std::fs::create_dir_all(&up).unwrap();
             copy(data.join("modeoverlay/bad.eig"), up.join("bad.eig"));
             runs_dir().join(format!("{sample}.avl"))
+        }
+        "runchk/supra-shared" => {
+            // Its `W` writes /tmp/runchk.eig, which AVL found absent when
+            // the log was recorded; an old copy would add RAVL's
+            // overwrite question.
+            let _ = std::fs::remove_file("/tmp/runchk.eig");
+            runs_dir().join("supra.avl")
         }
         _ => runs_dir().join(format!("{sample}.avl")),
     }

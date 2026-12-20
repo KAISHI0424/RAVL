@@ -1,0 +1,100 @@
+//! T1285: run-case sweeps against AVL. For every run case of the
+//! multi-case samples (bd, bd2, bdc, supra, supra0, suprad), a sweep file
+//! whose base is that case (its Mach number, reference point and `CDo`)
+//! and whose one zipped point sets the state AVL printed in the case's FT
+//! output (alpha, beta, the stability-axis rates, Mach, every deflection)
+//! goes through `run_sweep_file` with fresh solves (a trimmed case has
+//! every variable set by the point, so EXEC solves the state once). Its
+//! CL, CD and Cm equal AVL's `ft-N.txt` totals to 1e-13 of the largest of
+//! them (the task asks 1e-10; the worst measured is 7e-16). (AVL's
+//! session keeps the first case's body setup in bd2's and bdc's later
+//! cases; it moves only the bodies' rate terms, and the fresh solves
+//! still match these totals.)
+
+mod common;
+
+use common::load_case;
+use ravl_aero::AxisOptions;
+use ravl_aero::sweep::{read_sweep_file_csv, run_sweep_file};
+use ravl_testdata::{MrfFile, reference_case, runs_dir};
+
+const SAMPLES: [&str; 6] = ["bd", "bd2", "bdc", "supra", "supra0", "suprad"];
+
+/// The sweep file of run case `ir` (from 1) at the state `ft` printed.
+fn sweep_text(name: &str, ir: usize, ft: &MrfFile) -> String {
+    let s = |k: &str| {
+        ft.scalar(k)
+            .unwrap_or_else(|| panic!("{name} {ir}: no {k}"))
+    };
+    let model = runs_dir().join(format!("{name}.avl"));
+    let mut text = format!(
+        "[sweep]\nmodel = {:?}\ncase = {ir}\nsampling = \"zip\"\n",
+        model.display().to_string()
+    );
+    let mut param = |path: &str, x: f64| {
+        text.push_str(&format!(
+            "\n[[parameter]]\npath = {path:?}\nvalues = [{x:?}]\n"
+        ));
+    };
+    param("alpha", s("Alpha"));
+    param("beta", s("Beta"));
+    // The run file's rates are the stability-axis ones (AVL's default).
+    param("pb2V", s("p'b/2V"));
+    param("qc2V", s("qc/2V"));
+    param("rb2V", s("r'b/2V"));
+    param("Mach", s("Mach"));
+    for (c, x) in &ft.controls {
+        param(c, *x);
+    }
+    text.push_str("\n[output]\ncolumns = [\"CL\", \"CD\", \"Cm\"]\n");
+    text
+}
+
+#[test]
+fn every_run_case_of_the_multi_case_samples() {
+    let dir = std::env::temp_dir().join(format!("ravl-sweep-run-cases-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (mut rows, mut cases, mut worst) = (0, 0, 0.0f64);
+    for name in SAMPLES {
+        let reference = reference_case(name).unwrap();
+        let (case, _) = load_case(name);
+        let nrun = match &case.run {
+            ravl_io::case::RunFile::Read { tables, .. } => tables.nrun,
+            _ => panic!("{name}: a run file"),
+        };
+        assert_eq!(reference.forces.len(), nrun, "{name}");
+        cases += nrun;
+        for (k, ft) in reference.forces.iter().enumerate() {
+            let ir = k + 1;
+            let what = format!("{name} case {ir}");
+            let path = dir.join(format!("{name}-{ir}.toml"));
+            std::fs::write(&path, sweep_text(name, ir, ft)).unwrap();
+            let text = run_sweep_file(&path, AxisOptions::default(), Some(false))
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            let table = read_sweep_file_csv(&text).unwrap();
+            assert_eq!(table.rows.len(), 1, "{what}");
+            rows += 1;
+            let got = table.rows[0]
+                .result
+                .as_ref()
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            let s = |key: &str| ft.scalar(key).unwrap();
+            let want = [s("CLtot"), s("CDtot"), s("Cmtot")];
+            let size = want.iter().fold(1e-3f64, |a, x| a.max(x.abs()));
+            let off = |a: &[f64], b: &[f64]| {
+                a.iter()
+                    .zip(b)
+                    .map(|(x, y)| (x - y).abs() / size)
+                    .fold(0.0f64, f64::max)
+            };
+            let err = off(got, &want);
+            assert!(err <= 1e-13, "{what}: {got:?} vs AVL {want:?} ({err:e})");
+            worst = worst.max(err);
+        }
+    }
+    assert_eq!(rows, cases);
+    assert_eq!(cases, 36);
+    eprintln!("{rows} run cases, worst {worst:e} of the largest total");
+    let _ = std::fs::remove_dir_all(&dir);
+}

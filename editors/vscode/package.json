@@ -150,6 +150,11 @@
           "type": "string",
           "default": "",
           "markdownDescription": "Path to the `ravl-lsp` server. Empty: use the copy bundled with the extension, or `target/debug/ravl-lsp` when running from the RAVL repository."
+        },
+        "ravl.autoRun": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Re-run the case shown in the RAVL Results panel when its `.avl` file, its `.run` or `.mass` file, or an airfoil or body file it reads is saved."
         }
       }
     },

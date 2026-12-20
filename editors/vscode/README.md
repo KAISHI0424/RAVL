@@ -22,6 +22,15 @@ comments stay and Undo works; a value the sweep parser refuses shows its
 message above the form. **Run sweep** runs `ravl sweep` on the file in a
 terminal (trusted folders only).
 
+**Run cases and results:** the RAVL Model tree lists the run cases of the
+`.run` file beside the `.avl` file (or AVL's one default case). Click one to
+solve it with the `ravl` program (from `RAVL_CLI`, beside `ravl-lsp`, or on
+`PATH`): the RAVL Results panel opens beside the editor with the reference
+values, flight state, deflections and totals as AVL's FT listing prints them
+and the stability and control derivatives as its ST listing does. Saving the
+`.avl`, `.run` or `.mass` file, or an airfoil or body file it reads, re-runs
+the case shown (setting `ravl.autoRun`, on by default).
+
 **Restricted Mode:** the extension also works in folders you have not
 trusted, because it only reads AVL files. The one difference: a folder's own
 `ravl.serverPath` setting is ignored until you trust the folder (your user

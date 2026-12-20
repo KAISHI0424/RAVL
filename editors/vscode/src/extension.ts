@@ -10,6 +10,7 @@ import { startClient } from "./server";
 import { GeometryPanel, SHOW_GEOMETRY_COMMAND } from "./panels/geometry";
 import { ResultsPanel } from "./panels/results";
 import { OPEN_SWEEP_EDITOR_COMMAND, SWEEP_EDITOR_VIEW_TYPE, SweepEditorProvider } from "./panels/sweep";
+import { Debouncer, affects } from "./commands/autorun";
 import { CaseRunner, RUN_CASE_COMMAND } from "./commands/run";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, revealLine } from "./tree/provider";
@@ -71,6 +72,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       r,
       rp,
       r.onDidRun((e) => rp.show(e)),
+      ...autoRun(client, r, rp),
       vscode.commands.registerCommand(RUN_CASE_COMMAND, (uri: vscode.Uri, n: number) => r.run(uri, n)),
     );
     sweepEditor = new SweepEditorProvider(context.extensionUri, client);
@@ -128,6 +130,43 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
     }),
   );
   return { version, client, tree, serverPath: started?.serverPath, status, geometry, sweepEditor, runner, results };
+}
+
+/**
+ * T121: re-run the results panel's case when a file it reads is saved
+ * (the `.avl` file, its `.run` and `.mass` files, its AFILE and BFILE
+ * files), 300 ms after the last such save, while `ravl.autoRun` is on.
+ */
+function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vscode.Disposable[] {
+  const rerun = new Debouncer(() => {
+    const last = panel.last;
+    if (last !== undefined && panel.isOpen) {
+      void runner.run(vscode.Uri.parse(last.uri), last.case);
+    }
+  });
+  const save = vscode.workspace.onDidSaveTextDocument(async (doc) => {
+    const last = panel.last;
+    if (
+      last === undefined ||
+      !panel.isOpen ||
+      !vscode.workspace.getConfiguration("ravl").get<boolean>("autoRun", true)
+    ) {
+      return;
+    }
+    let links: string[] = [];
+    try {
+      const answer = await c.sendRequest<{ target?: string }[] | null>("textDocument/documentLink", {
+        textDocument: { uri: last.uri },
+      });
+      links = (answer ?? []).flatMap((l) => (l.target === undefined ? [] : [vscode.Uri.parse(l.target).fsPath]));
+    } catch {
+      // The .avl file is not open in the server: its own files still count.
+    }
+    if (affects(doc.uri.fsPath, vscode.Uri.parse(last.uri).fsPath, links, process.platform === "win32")) {
+      rerun.trigger();
+    }
+  });
+  return [save, { dispose: () => rerun.cancel() }];
 }
 
 export async function deactivate(): Promise<void> {

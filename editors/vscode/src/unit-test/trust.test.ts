@@ -13,9 +13,11 @@ test("the extension runs in Restricted Mode with the server path restricted", ()
   assert.strictEqual(u.supported, "limited");
   assert.match(u.description, /ravl\.serverPath/);
   // Every setting is restricted unless it is known to be safe in an
-  // untrusted folder; today the only setting names a program to run.
+  // untrusted folder; ravl.serverPath names a program to run. T121's
+  // ravl.autoRun only re-runs a case the user ran (the `ravl` program
+  // comes from RAVL_CLI, beside ravl-lsp or PATH, never from the folder).
   const settings = Object.keys(PKG.contributes.configuration.properties).sort();
-  const SAFE: string[] = [];
+  const SAFE: string[] = ["ravl.autoRun"];
   assert.deepStrictEqual(
     [...u.restrictedConfigurations].sort(),
     settings.filter((s) => !SAFE.includes(s)),

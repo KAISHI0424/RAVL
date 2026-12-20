@@ -28,6 +28,11 @@ export class ResultsPanel implements vscode.Disposable {
 
   constructor(private readonly extensionUri: vscode.Uri) {}
 
+  /** Whether the panel is open (T121 re-runs only then). */
+  get isOpen(): boolean {
+    return this.panel !== undefined;
+  }
+
   /** The content now shown, if any. */
   get current(): Results | undefined {
     return this.shown;

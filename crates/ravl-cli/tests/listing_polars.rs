@@ -232,3 +232,37 @@ fn dynamics_json_holds_the_reynolds_range() {
         assert!(run(None).get("re_range").is_none(), "{args:?}");
     }
 }
+
+/// T1486: `ravl grid --polars --json` holds one `re_range`, solve's
+/// (T1484) on test.avl: no `--vary` quantity (alpha, Mach here) moves
+/// the strips' Reynolds numbers; null with a side file without polars;
+/// no key without `--polars`.
+#[test]
+fn grid_json_holds_the_reynolds_range() {
+    let d = scratch("grid-re-range");
+    let want = serde_json::json!([872_386.482_474_817_4, 2_050_269.597_785_864_3]);
+    std::fs::write(d.join("none.polars"), "# no section has a polar\n").unwrap();
+    let grid = |side: Option<&str>| -> serde_json::Value {
+        let mut a = vec![
+            "grid",
+            "test.avl",
+            "--vary",
+            "alpha=0:4:2",
+            "--vary",
+            "mach=0:0.2:2",
+            "--json",
+        ];
+        if let Some(s) = side {
+            a.extend(["--polars", s]);
+        }
+        serde_json::from_str(&ok(&d, &a).0).unwrap()
+    };
+    let v = grid(Some("test.polars"));
+    assert_eq!(v["re_range"], want);
+    assert_eq!(v["rows"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        grid(Some("none.polars"))["re_range"],
+        serde_json::Value::Null
+    );
+    assert!(grid(None).get("re_range").is_none());
+}

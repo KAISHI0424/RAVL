@@ -560,6 +560,7 @@ schema is `docs/schema/grid.schema.json`. For `test.avl` with
 | `rows` | array | One object per state, in the CSV's order (the first `--vary` slowest) |
 | `polars` | string | Only with `--polars FILE` (T1113): the side file as given; the outputs then hold the section polars' drag and moments |
 | `swept` | boolean | Only with `--polars FILE` (T1459): whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1456) |
+| `re_range` | array or null | Only with `--polars FILE` (T1486): the smallest and largest Reynolds number of the strips that have a section polar (null when none has one), the same at every row (the run case's velocity and density set it; no `--vary` quantity moves it), as `ravl solve --json`'s case `re_range` |
 
 Each row holds `alpha` and `beta` (radians), `wrot` (the rotation rate in
 geometry axes, per unit speed and length, as the CSV's `wx`, `wy`, `wz`),

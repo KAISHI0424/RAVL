@@ -2736,7 +2736,8 @@ impl Model<'_> {
             })
             .collect();
         if g.json {
-            return Ok(self.grid_json(case, &rows, g.derivatives, each.as_ref()));
+            let re_range = self.re_range_json(case)?;
+            return Ok(self.grid_json(case, &rows, g.derivatives, each.as_ref(), re_range));
         }
         table_csv(&rows)
             .map_err(|e| Stop::Error(format!("can't write the table of run case {case}: {e}")))
@@ -2794,6 +2795,7 @@ impl Model<'_> {
         rows: &[ravl_aero::sweep::SweepRow],
         derivatives: bool,
         clamps: Option<&GridPolarExtras>,
+        re_range: Value,
     ) -> String {
         use ravl_aero::sweep::{DERIVATIVES, OUTPUTS};
         let named = |names: &[&str], values: &[f64]| -> Value {
@@ -2854,6 +2856,10 @@ impl Model<'_> {
         if let Some(p) = &self.listings.polars {
             v["polars"] = Value::String(p.display().to_string());
             v["swept"] = swept_json(p);
+            // T1486: the strips' Reynolds number range, the same at every
+            // row (the run case's velocity and density set it; no --vary
+            // quantity moves it).
+            v["re_range"] = re_range;
         }
         // T1350: the tables read with the Karman-Tsien rule.
         if self.karman_tsien() {

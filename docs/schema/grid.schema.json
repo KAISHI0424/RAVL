@@ -36,6 +36,22 @@
       "description": "Only with --polars (T1459): whether the side file has the swept line, so the strips were solved with simple sweep theory (T1456)",
       "type": "boolean"
     },
+    "re_range": {
+      "description": "Only with --polars (T1486): the smallest and largest Reynolds number of the strips that have a section polar (null when none has one), the same at every row: the run case's velocity and density set it and no --vary quantity moves it; as ravl solve --json's re_range",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "karman_tsien": {
       "description": "Only with --karman-tsien (T1350): true; the polar tables were read with the Karman-Tsien rule at the case's Mach number",
       "const": true

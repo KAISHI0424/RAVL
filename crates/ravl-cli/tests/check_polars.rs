@@ -78,7 +78,22 @@ fn a_valid_side_file_is_counted() {
     assert_eq!(code, Some(0));
     assert_eq!(
         with,
-        plain + "section.polars: 2 of 2 sections have a polar (2 polar tables)\n" + SUMMARY
+        plain.clone() + "section.polars: 2 of 2 sections have a polar (2 polar tables)\n" + SUMMARY
+    );
+    // T1438: with the `swept` line, one line says so after the count.
+    let side = std::fs::read_to_string(d.join("section.polars")).unwrap();
+    std::fs::write(d.join("swept.polars"), format!("swept\n{side}")).unwrap();
+    let (code, swept) = check(
+        &d,
+        &["check", "testcdcl-section.avl", "--polars", "swept.polars"],
+    );
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        swept,
+        plain.clone()
+            + "swept.polars: 2 of 2 sections have a polar (2 polar tables)\n"
+            + "swept.polars: simple sweep theory on (swept)\n"
+            + SUMMARY
     );
     std::fs::write(d.join("one.polars"), "# the root only\nWING, 1, root.csv\n").unwrap();
     let (code, one) = check(

@@ -594,7 +594,8 @@ fn strip_runs(strips: &[usize]) -> String {
 /// What `ravl check --polars FILE` (T1102) prints for the side file
 /// `side` of `file`: a stopping problem as `FILE:LINE: error: ...`
 /// (`true`: exit code 1), else `FILE: K of N sections have a polar (T
-/// polar tables)` followed by one line per section
+/// polar tables)`, the line `FILE: simple sweep theory on (swept)` when
+/// the side file has the `swept` line (T1438), followed by one line per section
 /// (`ravl_aero::polar::polar_summary_text`, T1132) and, when some strips
 /// have no section polar, a note naming them (T1173). `Err` when the side
 /// file can't be read.
@@ -608,8 +609,16 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
             summary,
             uncovered,
         } => {
+            // T1438: a side file with the `swept` line says so.
+            let swept = if std::fs::read(side)
+                .is_ok_and(|b| ravl_aero::polar::side_file_swept(&String::from_utf8_lossy(&b)))
+            {
+                format!("{name}: simple sweep theory on (swept)\n")
+            } else {
+                String::new()
+            };
             let mut text = format!(
-                "{name}: {with} of {total} sections have a polar ({tables} polar table{})\n{}",
+                "{name}: {with} of {total} sections have a polar ({tables} polar table{})\n{swept}{}",
                 if tables == 1 { "" } else { "s" },
                 ravl_aero::polar::polar_summary_text(&summary)
             );

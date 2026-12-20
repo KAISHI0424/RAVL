@@ -299,6 +299,31 @@ proptest! {
         let (_, l, r) = &pairs[k % pairs.len()];
         check_shapes(l, r, f1, f2);
     }
+
+    /// T1492: a flat plate (AVL's two-station default) blended with a
+    /// shaped section is, bit for bit, the blend of the plate at the
+    /// shaped side's stations (the fraction-0 or fraction-1 end) with
+    /// it, from either side; that blend passes [`check_shapes`].
+    #[test]
+    fn flat_and_shaped_blend_as_the_plate_at_its_stations(
+        d in 0i32..10000, a in 0.0f64..0.4, b in 0.6f64..1.0,
+        f1 in 0.0f64..=1.0, f2 in 0.0f64..=1.0,
+    ) {
+        let shaped: SectionShape = naca4(d, [a, b]).into();
+        let flat = flat_plate();
+        let plate = blend_sections(flat, &shaped, 0.0).unwrap();
+        prop_assert_eq!(&plate.x, &shaped.x);
+        prop_assert!(
+            [&plate.slope, &plate.thickness, &plate.z_lower, &plate.z_upper]
+                .iter()
+                .all(|f| f.iter().all(|&v| v == 0.0))
+        );
+        let one = blend_sections(flat, &shaped, f1).unwrap();
+        prop_assert_eq!(&one, &blend_sections(&plate, &shaped, f1).unwrap());
+        let other = blend_sections(&shaped, flat, f1).unwrap();
+        prop_assert_eq!(&other, &blend_sections(&shaped, &plate, f1).unwrap());
+        check_shapes(&plate, &shaped, f1, f2);
+    }
 }
 
 /// [`sample_pairs`] whose two sections share their stations, neither a
@@ -323,5 +348,16 @@ fn shaped_pairs() -> &'static [(String, SectionShape, SectionShape)] {
             .count();
         assert!(files > 0, "no pair of airfoil-file sections");
         out
+    })
+}
+
+/// A flat plate of the samples (two stations, read once).
+fn flat_plate() -> &'static SectionShape {
+    static FLAT: std::sync::OnceLock<SectionShape> = std::sync::OnceLock::new();
+    FLAT.get_or_init(|| {
+        sample_pairs()
+            .into_iter()
+            .find_map(|(_, l, _)| is_flat2(&l).then_some(l))
+            .expect("a flat sample section")
     })
 }

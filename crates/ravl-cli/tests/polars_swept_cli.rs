@@ -71,6 +71,73 @@ fn close(got: f64, want: f64, what: &str) {
     );
 }
 
+/// b737 with `swept.polars` copied to b737.polars, as the library reads
+/// it (T1472): its case, mesh, swept session (`PolarSession::for_case`),
+/// prepared setup at run case 1 and that case's constraints.
+struct Swept {
+    case: ravl_io::case::Case,
+    mesh: Mesh,
+    session: ravl_aero::polar::PolarSession,
+    prep: Prepared,
+    run: ravl_aero::exec::RunConstraints,
+    deldes: Vec<f64>,
+}
+
+impl Swept {
+    fn new(d: &Path) -> Self {
+        std::fs::copy(d.join("swept.polars"), d.join("b737.polars")).unwrap();
+        let path = d.join("b737.avl");
+        let case = ravl_io::case::load(&path).unwrap();
+        let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+        let mesh = Mesh::from_avl(&case.avl, d, latin1).unwrap();
+        let session = ravl_aero::polar::PolarSession::for_case(&case, &mesh, 0)
+            .unwrap()
+            .unwrap();
+        assert!(session.sweep_cos.is_some());
+        let run =
+            ravl_aero::case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+        let prep = Prepared::new(&case.avl, &mesh, run.mach, run.xyz_ref, run.xyz_ref).unwrap();
+        let deldes = vec![0.0; mesh.n_designs];
+        Self {
+            case,
+            mesh,
+            session,
+            prep,
+            run,
+            deldes,
+        }
+    }
+
+    /// Run case 1 trimmed by the session from a fresh start (every
+    /// variable zero, as `ravl solve` trims it).
+    fn trim(&self) -> ravl_aero::Trimmed {
+        let start = ravl_aero::OperatingPoint {
+            alpha: 0.0,
+            beta: 0.0,
+            wrot: ravl_geom::Vec3::ZERO,
+            delcon: vec![0.0; self.mesh.n_controls],
+            mach: self.run.mach,
+            xyz_ref: self.run.xyz_ref,
+            cdref: self.run.cdref,
+        };
+        self.session
+            .trim(
+                &self.prep,
+                &self.case.avl,
+                &self.mesh,
+                &self.run.icon,
+                &self.run.conval,
+                &start,
+                &self.deldes,
+                TRIM_ITERATIONS,
+                AxisOptions::default(),
+                TrimOptions::default(),
+            )
+            .unwrap()
+            .0
+    }
+}
+
 #[test]
 fn solve_honours_the_swept_line() {
     let d = b737("solve");
@@ -373,8 +440,7 @@ fn polars_swept_strips_carry_the_normal_mach_number() {
 /// `PolarSession::wave_drag_share` there, to 1e-12.
 #[test]
 fn solve_swept_wave_drag_share_is_the_sessions() {
-    use ravl_aero::OperatingPoint;
-    use ravl_aero::polar::{PolarSession, WaveDrag};
+    use ravl_aero::polar::WaveDrag;
     let d = b737("cdw");
     let v = json(&ravl(
         &d,
@@ -390,44 +456,14 @@ fn solve_swept_wave_drag_share_is_the_sessions() {
     ));
     let cdw = v["cases"][0]["cdw"].as_f64().unwrap();
     assert!(cdw > 1e-4, "{cdw}");
-    std::fs::copy(d.join("swept.polars"), d.join("b737.polars")).unwrap();
-    let path = d.join("b737.avl");
-    let case = ravl_io::case::load(&path).unwrap();
-    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
-    let mesh = Mesh::from_avl(&case.avl, &d, latin1).unwrap();
-    let mut session = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
-    assert!(session.sweep_cos.is_some());
-    session.polars.wave_drag = Some(WaveDrag::new(&case.avl, &mesh, &d, 0.75).unwrap());
-    let run = ravl_aero::case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
-    let prep = Prepared::new(&case.avl, &mesh, run.mach, run.xyz_ref, run.xyz_ref).unwrap();
-    let start = OperatingPoint {
-        alpha: 0.0,
-        beta: 0.0,
-        wrot: ravl_geom::Vec3::ZERO,
-        delcon: vec![0.0; mesh.n_controls],
-        mach: run.mach,
-        xyz_ref: run.xyz_ref,
-        cdref: run.cdref,
-    };
-    let deldes = vec![0.0; mesh.n_designs];
-    let (trimmed, _) = session
-        .trim(
-            &prep,
-            &case.avl,
-            &mesh,
-            &run.icon,
-            &run.conval,
-            &start,
-            &deldes,
-            TRIM_ITERATIONS,
-            AxisOptions::default(),
-            TrimOptions::default(),
-        )
-        .unwrap();
+    let mut b = Swept::new(&d);
+    b.session.polars.wave_drag = Some(WaveDrag::new(&b.case.avl, &b.mesh, &d, 0.75).unwrap());
+    let trimmed = b.trim();
     let alpha = v["cases"][0]["state"]["alpha"].as_f64().unwrap();
     close(alpha, trimmed.point.alpha.to_degrees(), "alpha");
-    let share = session
-        .wave_drag_share(&prep, &case.avl, &mesh, &trimmed.point, &deldes)
+    let share = b
+        .session
+        .wave_drag_share(&b.prep, &b.case.avl, &b.mesh, &trimmed.point, &b.deldes)
         .unwrap();
     close(cdw, share, "cdw");
     std::fs::remove_dir_all(d).unwrap();
@@ -440,7 +476,6 @@ fn solve_swept_wave_drag_share_is_the_sessions() {
 #[test]
 fn grid_rows_are_the_swept_sessions_solves() {
     use ravl_aero::OperatingPoint;
-    use ravl_aero::polar::PolarSession;
     let d = b737("grid");
     let grid = |side: &str| {
         json(&ravl(
@@ -457,15 +492,7 @@ fn grid_rows_are_the_swept_sessions_solves() {
         ))
     };
     let (s, p) = (grid("swept.polars"), grid("plain.polars"));
-    std::fs::copy(d.join("swept.polars"), d.join("b737.polars")).unwrap();
-    let path = d.join("b737.avl");
-    let case = ravl_io::case::load(&path).unwrap();
-    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
-    let mesh = Mesh::from_avl(&case.avl, &d, latin1).unwrap();
-    let session = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
-    let run = ravl_aero::case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
-    let prep = Prepared::new(&case.avl, &mesh, run.mach, run.xyz_ref, run.xyz_ref).unwrap();
-    let deldes = vec![0.0; mesh.n_designs];
+    let b = Swept::new(&d);
     let f = |v: &serde_json::Value| v.as_f64().unwrap();
     let rows = s["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 3);
@@ -476,12 +503,13 @@ fn grid_rows_are_the_swept_sessions_solves() {
             beta: f(&row["beta"]),
             wrot: ravl_geom::Vec3::new(f(&w[0]), f(&w[1]), f(&w[2])),
             delcon: row["delcon"].as_array().unwrap().iter().map(f).collect(),
-            mach: run.mach,
-            xyz_ref: run.xyz_ref,
-            cdref: run.cdref,
+            mach: b.run.mach,
+            xyz_ref: b.run.xyz_ref,
+            cdref: b.run.cdref,
         };
-        let sol = session
-            .solve(&prep, &case.avl, &mesh, &point, &deldes)
+        let sol = b
+            .session
+            .solve(&b.prep, &b.case.avl, &b.mesh, &point, &b.deldes)
             .unwrap();
         close(f(&row["outputs"]["CL"]), sol.totals.loads.cl, "CL");
         close(f(&row["outputs"]["CD"]), sol.totals.loads.cd, "CD");
@@ -495,8 +523,6 @@ fn grid_rows_are_the_swept_sessions_solves() {
 /// and its eigenvalues differ from the plain file's.
 #[test]
 fn modes_trim_with_the_swept_polars() {
-    use ravl_aero::OperatingPoint;
-    use ravl_aero::polar::PolarSession;
     let d = b737("modes");
     let modes = |side: &str| {
         json(&ravl(
@@ -506,37 +532,7 @@ fn modes_trim_with_the_swept_polars() {
     };
     let (s, p) = (modes("swept.polars"), modes("plain.polars"));
     assert_ne!(s["cases"][0]["eigenvalues"], p["cases"][0]["eigenvalues"]);
-    std::fs::copy(d.join("swept.polars"), d.join("b737.polars")).unwrap();
-    let path = d.join("b737.avl");
-    let case = ravl_io::case::load(&path).unwrap();
-    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
-    let mesh = Mesh::from_avl(&case.avl, &d, latin1).unwrap();
-    let session = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
-    let run = ravl_aero::case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
-    let prep = Prepared::new(&case.avl, &mesh, run.mach, run.xyz_ref, run.xyz_ref).unwrap();
-    let start = OperatingPoint {
-        alpha: 0.0,
-        beta: 0.0,
-        wrot: ravl_geom::Vec3::ZERO,
-        delcon: vec![0.0; mesh.n_controls],
-        mach: run.mach,
-        xyz_ref: run.xyz_ref,
-        cdref: run.cdref,
-    };
-    let (trimmed, _) = session
-        .trim(
-            &prep,
-            &case.avl,
-            &mesh,
-            &run.icon,
-            &run.conval,
-            &start,
-            &vec![0.0; mesh.n_designs],
-            TRIM_ITERATIONS,
-            AxisOptions::default(),
-            TrimOptions::default(),
-        )
-        .unwrap();
+    let trimmed = Swept::new(&d).trim();
     let alpha = s["cases"][0]["state"]["alpha"].as_f64().unwrap();
     close(alpha, trimmed.point.alpha.to_degrees(), "alpha");
     std::fs::remove_dir_all(d).unwrap();
@@ -548,9 +544,7 @@ fn modes_trim_with_the_swept_polars() {
 /// the largest; the plain file's differ.
 #[test]
 fn loads_viscous_forces_are_the_swept_sessions() {
-    use ravl_aero::OperatingPoint;
     use ravl_aero::loads::Load;
-    use ravl_aero::polar::PolarSession;
     let d = b737("loads");
     let viscous = |side: &str| -> Vec<[f64; 3]> {
         let v = json(&ravl(
@@ -571,40 +565,11 @@ fn loads_viscous_forces_are_the_swept_sessions() {
     };
     let (s, p) = (viscous("swept.polars"), viscous("plain.polars"));
     assert_ne!(s, p);
-    std::fs::copy(d.join("swept.polars"), d.join("b737.polars")).unwrap();
-    let path = d.join("b737.avl");
-    let case = ravl_io::case::load(&path).unwrap();
-    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
-    let mesh = Mesh::from_avl(&case.avl, &d, latin1).unwrap();
-    let session = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
-    let run = ravl_aero::case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
-    let prep = Prepared::new(&case.avl, &mesh, run.mach, run.xyz_ref, run.xyz_ref).unwrap();
-    let start = OperatingPoint {
-        alpha: 0.0,
-        beta: 0.0,
-        wrot: ravl_geom::Vec3::ZERO,
-        delcon: vec![0.0; mesh.n_controls],
-        mach: run.mach,
-        xyz_ref: run.xyz_ref,
-        cdref: run.cdref,
-    };
-    let deldes = vec![0.0; mesh.n_designs];
-    let (trimmed, _) = session
-        .trim(
-            &prep,
-            &case.avl,
-            &mesh,
-            &run.icon,
-            &run.conval,
-            &start,
-            &deldes,
-            TRIM_ITERATIONS,
-            AxisOptions::default(),
-            TrimOptions::default(),
-        )
-        .unwrap();
-    let want: Vec<[f64; 3]> = session
-        .loads(&prep, &mesh, &trimmed.point, &deldes)
+    let b = Swept::new(&d);
+    let trimmed = b.trim();
+    let want: Vec<[f64; 3]> = b
+        .session
+        .loads(&b.prep, &b.mesh, &trimmed.point, &b.deldes)
         .unwrap()
         .into_iter()
         .filter_map(|l| match l {

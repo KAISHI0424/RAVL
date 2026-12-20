@@ -269,7 +269,7 @@ fn xfoil_walk_through_check_is_the_output() {
     let rest = &page[start + 1..];
     let sec = &rest[..rest[3..].find("\n## ").map_or(rest.len(), |e| e + 4)];
     let blocks: Vec<&str> = sec.split("```").skip(1).step_by(2).collect();
-    assert_eq!(blocks.len(), 3, "console, side file, console");
+    assert_eq!(blocks.len(), 4, "console, side file, console, console");
     let script = blocks[0].strip_prefix("console\n$ ").unwrap().trim_end();
     assert_eq!(
         script,
@@ -301,5 +301,53 @@ fn xfoil_walk_through_check_is_the_output() {
         .unwrap();
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&out.stdout), shown);
+    // T1451: the `ravl polars` line; strip 29 at alpha 4 is inside the
+    // table, and its table cd and cm are the lookup of naca2412.csv.
+    // test.run goes beside it only now (`ravl check` above lists it).
+    std::fs::copy(
+        workspace_root().join("tests/data/polars/test.run"),
+        dir.join("test.run"),
+    )
+    .unwrap();
+    let line = blocks[3]
+        .strip_prefix("console\n$ ravl ")
+        .unwrap()
+        .trim_end();
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(line.split_whitespace())
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let alpha4 = &json["alphas"][1];
+    assert_eq!(alpha4["alpha"], 4.0);
+    let strip = alpha4["strips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["strip"] == 29)
+        .unwrap();
+    let f = |k: &str| strip[k].as_f64().unwrap();
+    let table =
+        ravl_io::polar::read_polar_csv(&std::fs::read_to_string(dir.join("naca2412.csv")).unwrap())
+            .unwrap();
+    let (re, cl) = (f("re"), f("cl"));
+    assert!((5e5..1e6).contains(&re) && (-0.212..1.13).contains(&cl));
+    let want = ravl_aero::polar::lookup(&table, cl, re, f("mach"));
+    assert!(!want.clamped.reynolds && !want.clamped.cl, "{want:?}");
+    for (got, want) in [(f("table_cd"), want.cd), (f("table_cm"), want.cm)] {
+        assert!((got - want).abs() <= 1e-12 * want.abs(), "{got} vs {want}");
+    }
+    let sec = sec.replace('\n', " ");
+    assert!(sec.contains("strip 29 sits at Re 946805 and cl 0.4356"));
+    assert!(sec.contains(&format!("`table_cd` of {:.6}", f("table_cd"))));
+    assert_eq!(format!("{re:.0} {cl:.4}"), "946805 0.4356");
     let _ = std::fs::remove_dir_all(&dir);
 }

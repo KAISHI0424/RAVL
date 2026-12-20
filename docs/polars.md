@@ -333,7 +333,18 @@ V-stab  section 2: none
 xfoil.polars: note: no section polar covers strips 37-41 (they keep the CDCL or zero profile drag)
 ```
 
-Every command of the section before then takes `--polars xfoil.polars`.
+Every command of the section before then takes `--polars xfoil.polars`;
+with test.run beside it, for example:
+
+```console
+$ ravl polars test.avl --polars xfoil.polars --alpha 0,4 --json
+```
+
+At alpha 4, H-stab strip 29 sits at Re 946805 and cl 0.4356, inside the
+table, so its `table_cd` of 0.007087 is `ravl_aero::polar::lookup` of
+naca2412.csv there (between the Re 500000 and Re 1000000 sets). Most wing
+strips run at Re 2050000, past the table's largest Reynolds number, and
+`ravl polars` names them on stderr.
 
 ## Cost
 

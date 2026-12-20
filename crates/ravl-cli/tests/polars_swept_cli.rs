@@ -592,3 +592,22 @@ fn loads_viscous_forces_are_the_swept_sessions() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1473: docs/polars.md's Tests section names this file and each command
+/// it cross-checks.
+#[test]
+fn polars_doc_lists_the_swept_checks() {
+    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/polars.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let tests = &page[page.find("\n## Tests\n").expect("Tests section")..];
+    let para = tests
+        .split("\n\n")
+        .find(|p| p.contains("polars_swept_cli.rs"))
+        .expect("a paragraph naming polars_swept_cli.rs")
+        .replace('\n', " ");
+    for cmd in ["solve", "grid", "modes", "loads", "polars", "check"] {
+        assert!(para.contains(&format!("`ravl {cmd}")), "{cmd}");
+    }
+    assert!(para.contains("--wave-drag"));
+}

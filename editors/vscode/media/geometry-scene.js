@@ -7,6 +7,8 @@
 // Coordinates stay in AVL's axes (x aft, y right, z up); the panel's camera
 // uses z as up.
 
+import { colourAt, fraction } from "./legend.js";
+
 /** The `ravl/geometry` shape this panel reads. */
 export const SCHEMA = 1;
 
@@ -173,4 +175,88 @@ export function orbitPosition(target, distance, azimuth, elevation) {
     target[1] - distance * c * Math.sin(azimuth),
     target[2] + distance * Math.sin(elevation),
   ];
+}
+
+/** The strip quantities the panel can colour by (T138): `ravl solve --json` strip keys. */
+export const QUANTITIES = { cl: "Strip cl", cl_norm: "Strip cl (normal)", c_cl: "Strip c cl / Cref" };
+
+/**
+ * Per-panel values of strip quantity `quantity` for `geometry` (the
+ * `ravl/geometry` answer) from a run's `result` (`ravl solve --json`):
+ * each panel takes its strip's value (the panels of a strip are
+ * consecutive, `chordwise` of them). `null` when the run's surfaces or
+ * strips don't match the geometry's (the file changed since the run).
+ */
+export function panelValues(geometry, result, quantity) {
+  const runSurfaces = result?.cases?.[0]?.surfaces;
+  const surfaces = geometry?.surfaces;
+  if (!Array.isArray(runSurfaces) || !Array.isArray(surfaces) || runSurfaces.length !== surfaces.length) {
+    return null;
+  }
+  let min = Infinity;
+  let max = -Infinity;
+  const values = [];
+  for (let i = 0; i < surfaces.length; i++) {
+    const s = surfaces[i];
+    const strips = runSurfaces[i].strips;
+    if (!Array.isArray(strips) || strips.length !== s.spanwise || s.panels.length !== s.spanwise * s.chordwise) {
+      return null;
+    }
+    const per = [];
+    for (let k = 0; k < s.panels.length; k++) {
+      const v = Number(strips[Math.floor(k / s.chordwise)][quantity]);
+      per.push(v);
+      if (Number.isFinite(v)) {
+        min = Math.min(min, v);
+        max = Math.max(max, v);
+      }
+    }
+    values.push(per);
+  }
+  return Number.isFinite(min) ? { quantity, min, max, values } : null;
+}
+
+/**
+ * The screen directions of the x, y and z axes for the orbit camera at
+ * `azimuth` and `elevation` (see `orbitPosition`): for each axis, [right,
+ * up] components on the screen, for the orientation triad.
+ */
+export function triadAxes(azimuth, elevation) {
+  const c = Math.cos(elevation);
+  const f = [c * Math.cos(azimuth), c * Math.sin(azimuth), -Math.sin(elevation)];
+  // right = f x z, normalized; up = right x f.
+  let r = [f[1], -f[0], 0];
+  const n = Math.hypot(r[0], r[1]);
+  r = n < 1e-12 ? [Math.sin(azimuth), -Math.cos(azimuth), 0] : [r[0] / n, r[1] / n, 0];
+  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+  const axis = (k) => [r[k], u[k]];
+  return { x: axis(0), y: axis(1), z: axis(2) };
+}
+
+/** The view buttons' camera angles (radians). */
+export const VIEWS = {
+  front: { azimuth: 0, elevation: 0 },
+  top: { azimuth: Math.PI, elevation: Math.PI / 2 - 1e-6 },
+  side: { azimuth: Math.PI / 2, elevation: 0 },
+  iso: { azimuth: Math.PI / 5, elevation: Math.PI / 7 },
+};
+
+/**
+ * Vertex colours (r, g, b in 0..1, 6 vertices per panel, as
+ * `quadTriangles` draws them: panels with a non-finite corner are left
+ * out) for one surface's panels coloured by `values` on `map` over
+ * [min, max].
+ */
+export function panelColours(panels, values, map, min, max) {
+  const out = [];
+  panels.forEach((q, k) => {
+    if (q.length !== 4 || !q.every(finite)) {
+      return;
+    }
+    const [r, g, b] = colourAt(map, fraction(values[k], min, max));
+    for (let v = 0; v < 6; v++) {
+      out.push(r / 255, g / 255, b / 255);
+    }
+  });
+  return out;
 }

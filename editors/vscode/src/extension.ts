@@ -105,6 +105,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
     context.subscriptions.push(status);
     const panel = new GeometryPanel(context.extensionUri, client, tree);
     geometry = panel;
+    // T138: a run colours the 3D view of its file.
+    context.subscriptions.push(r.onDidRun((e) => panel.colour(e)));
     context.subscriptions.push(panel);
     await tree.refresh();
   }

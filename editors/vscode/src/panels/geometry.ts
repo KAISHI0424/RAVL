@@ -8,6 +8,7 @@ import * as crypto from "crypto";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { revealLine, type ModelTreeProvider } from "../tree/provider";
+import type { RunEvent } from "../commands/report";
 import { selectionOf, type Selection } from "./selection";
 
 export { selectionOf, type Selection };
@@ -33,6 +34,17 @@ export interface DrawnReport {
   readonly error: string | null;
 }
 
+/** The panel's report after colouring by a run (T138). */
+export interface ColouredReport {
+  readonly uri: string;
+  /** The strip quantity, or null when the run didn't match the geometry. */
+  readonly quantity: string | null;
+  readonly min: number | null;
+  readonly max: number | null;
+  /** Panels coloured. */
+  readonly panels: number;
+}
+
 /** The panel's report after a selection. */
 export interface SelectedReport {
   readonly selection: Selection | null;
@@ -47,6 +59,9 @@ export class GeometryPanel implements vscode.Disposable {
   private selection: Selection | null = null;
   private readonly drawn = new vscode.EventEmitter<DrawnReport>();
   private readonly selected = new vscode.EventEmitter<SelectedReport>();
+  private readonly coloured = new vscode.EventEmitter<ColouredReport>();
+  /** Fires after the panel colours its surfaces by a run (T138). */
+  readonly onDidColour = this.coloured.event;
   private readonly subscriptions: vscode.Disposable[] = [];
   private shownUri: string | undefined;
   /** Fires after each drawing (tests wait on it). */
@@ -115,6 +130,17 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "geometry", uri: uri.toString(), geometry, selection: this.selection });
   }
 
+  /**
+   * T138: colour the surfaces by run `e`'s strip lift coefficients, when
+   * the panel shows its file and the run succeeded.
+   */
+  colour(e: RunEvent): void {
+    if (this.panel === undefined || e.uri !== this.shownUri || e.answer?.ok !== true) {
+      return;
+    }
+    this.post({ type: "run", uri: e.uri, result: e.answer.result, quantity: "cl", map: "rainbow" });
+  }
+
   /** Highlight what a model-tree item (by id) selects. */
   select(nodeId: string | undefined): void {
     this.selection = selectionOf(nodeId);
@@ -147,6 +173,14 @@ export class GeometryPanel implements vscode.Disposable {
       };
       this.lastDrawn = report;
       this.drawn.fire(report);
+    } else if (m.type === "coloured") {
+      this.coloured.fire({
+        uri: this.shownUri ?? "",
+        quantity: (m.quantity as string | null) ?? null,
+        min: (m.min as number | null) ?? null,
+        max: (m.max as number | null) ?? null,
+        panels: Number(m.panels),
+      });
     } else if (m.type === "selected") {
       this.selected.fire({
         selection: (m.selection as Selection | null) ?? null,
@@ -185,11 +219,18 @@ export class GeometryPanel implements vscode.Disposable {
   body { background: var(--vscode-editor-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); }
   canvas { display: block; }
   #status { padding: 4px 8px; font-size: 12px; opacity: 0.8; }
+  #toolbar { position: absolute; top: 4px; right: 8px; }
+  #toolbar button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; margin-left: 4px; cursor: pointer; font-family: inherit; }
+  #legend { position: absolute; top: 36px; right: 8px; pointer-events: none; }
+  #triad { position: absolute; left: 8px; bottom: 8px; pointer-events: none; }
 </style>
 <script type="importmap" nonce="${nonce}">{"imports": {"three": "${three.toString()}"}}</script>
 </head>
 <body>
 <div id="status">Loading…</div>
+<div id="toolbar"><button data-view="front">Front</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="iso">Iso</button></div>
+<div id="legend" hidden></div>
+<svg id="triad" width="90" height="90" viewBox="-45 -45 90 90" font-size="12"></svg>
 <script type="module" nonce="${nonce}" src="${main.toString()}"></script>
 </body>
 </html>`;
@@ -198,6 +239,7 @@ export class GeometryPanel implements vscode.Disposable {
   dispose(): void {
     this.panel?.dispose();
     this.subscriptions.forEach((s) => s.dispose());
+    this.coloured.dispose();
     this.drawn.dispose();
     this.selected.dispose();
   }

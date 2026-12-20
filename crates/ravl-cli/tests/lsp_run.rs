@@ -296,3 +296,40 @@ fn derivatives_are_ravl_derivs_json_and_the_panel_fixtures() {
         }
     }
 }
+
+/// T138: vanilla case 1's strip lift coefficients for the 3D panel's
+/// colour test (crates/ravl-lsp/tests/run/vanilla-strips.json): each
+/// surface's name and per strip `cl`, `cl_norm` and `c_cl`, as `ravl solve
+/// --json` gives them (bit for bit with glibc's math, 1e-12 of the peak
+/// off it). Set `RAVL_UPDATE_SNAPSHOTS=1` to rewrite it.
+#[test]
+fn vanilla_strip_fixture() {
+    let (mut s, uri) = server_with("vanilla");
+    let got = run(&mut s, &uri, 1);
+    let surfaces: Vec<Value> = got["result"]["cases"][0]["surfaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            let strips: Vec<Value> = f["strips"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| json!({"cl": t["cl"], "cl_norm": t["cl_norm"], "c_cl": t["c_cl"]}))
+                .collect();
+            json!({"name": f["name"], "strips": strips})
+        })
+        .collect();
+    assert_eq!(surfaces.len(), 5);
+    let got = json!({"cases": [{"surfaces": surfaces}]});
+    let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../ravl-lsp/tests/run/vanilla-strips.json");
+    if std::env::var("RAVL_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+    }
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    match ravl_testdata::exact_match_tol() {
+        None => assert_eq!(got, fixture),
+        Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "vanilla strips"),
+    }
+}

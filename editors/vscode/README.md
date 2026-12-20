@@ -31,6 +31,11 @@ and the stability and control derivatives as its ST listing does. Saving the
 `.avl`, `.run` or `.mass` file, or an airfoil or body file it reads, re-runs
 the case shown (setting `ravl.autoRun`, on by default).
 
+**Coloured 3D view:** after a run, the 3D view of the same file colours each
+panel by its strip's lift coefficient, with a colour scale; the triad in
+the lower-left corner shows the axes, and Front, Top, Side and Iso set the
+camera.
+
 **Commands:** **RAVL: Run Case**, **RAVL: Trim**, **RAVL: Show Modes**,
 **RAVL: Run Sweep** and **RAVL: Export STL** are in the command palette, on
 the editor's title bar (play button; the rest under `...`) and in the RAVL

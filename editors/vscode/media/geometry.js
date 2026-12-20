@@ -4,10 +4,12 @@
 //
 //   extension -> panel: {type: "geometry", geometry, selection}
 //                       {type: "select", selection}
+//                       {type: "run", uri, result, quantity, map}   (T138)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
 //                       {type: "selected", selection, highlighted}
 //                       {type: "pick", selection}   (a click on a surface)
+//                       {type: "coloured", quantity, min, max, panels}
 //
 // Drag: orbit. Shift+drag or right drag: pan. Wheel: zoom. Double-click:
 // frame the whole model again.
@@ -19,8 +21,14 @@ import {
   highlighted,
   isSelected,
   orbitPosition,
+  panelColours,
+  panelValues,
+  QUANTITIES,
   summary,
+  triadAxes,
+  VIEWS,
 } from "./geometry-scene.js";
+import { legendSvg } from "./legend.js";
 
 const vscode = acquireVsCodeApi();
 const status = document.getElementById("status");
@@ -55,6 +63,8 @@ scene3.add(light);
 let model = null;
 let current = null; // {scene, objects: [{kind, item, mesh, lines}]}
 let selection = null;
+let run = null; // T138: {uri, result, quantity, map}
+let geometryAnswer = null;
 const view = { target: [0, 0, 0], distance: 5, azimuth: Math.PI / 5, elevation: Math.PI / 7 };
 
 function background() {
@@ -75,11 +85,13 @@ function placeCamera() {
 
 function render() {
   if (renderer === null) {
+    drawTriad();
     return;
   }
   const w = window.innerWidth;
   const h = Math.max(window.innerHeight - status.offsetHeight, 1);
   renderer.setSize(w, h);
+  drawTriad();
   camera.aspect = w / h;
   placeCamera();
   renderer.render(scene3, camera);
@@ -114,7 +126,8 @@ function paint() {
   for (const o of current.objects) {
     const on = isSelected(selection, o.kind, o.item);
     if (o.mesh) {
-      o.mesh.material.color.setHex(on ? COLORS.selected : o.item.image ? COLORS.image : COLORS.surface);
+      const plain = o.item.image ? COLORS.image : COLORS.surface;
+      o.mesh.material.color.setHex(on ? COLORS.selected : o.mesh.material.vertexColors ? 0xffffff : plain);
       o.mesh.material.opacity = selection === null || on ? 0.85 : 0.35;
     }
     if (o.lines) {
@@ -126,6 +139,7 @@ function paint() {
 
 function draw(geometry, keepView) {
   clear();
+  geometryAnswer = geometry;
   const scene = buildScene(geometry);
   const objects = [];
   if (scene !== null) {
@@ -152,6 +166,7 @@ function draw(geometry, keepView) {
     }
   }
   current = { scene, objects };
+  colourSurfaces(false);
   paint();
   const s = summary(scene);
   status.textContent =
@@ -163,6 +178,83 @@ function draw(geometry, keepView) {
           (renderer === null ? ` (3D view unavailable: ${rendererError})` : "");
   render();
   vscode.postMessage({ type: "drawn", summary: s, renderer: renderer === null ? "none" : "webgl", error: rendererError });
+}
+
+/**
+ * T138: colour each surface's panels by the run's strip quantity, with the
+ * legend; plain colours when there is no run or it doesn't match.
+ */
+function colourSurfaces(report) {
+  const legend = document.getElementById("legend");
+  const values =
+    run !== null && model !== null && run.uri === model.uri
+      ? panelValues(geometryAnswer, run.result, run.quantity)
+      : null;
+  let panels = 0;
+  if (current !== null) {
+    current.objects
+      .filter((o) => o.mesh)
+      .forEach((o, i) => {
+        const g = o.mesh.geometry;
+        if (values === null) {
+          g.deleteAttribute("color");
+          o.mesh.material.vertexColors = false;
+        } else {
+          const s = geometryAnswer.surfaces[i];
+          g.setAttribute(
+            "color",
+            new THREE.Float32BufferAttribute(
+              panelColours(s.panels, values.values[i], run.map, values.min, values.max),
+              3,
+            ),
+          );
+          o.mesh.material.vertexColors = true;
+          panels += s.panels.length;
+        }
+        o.mesh.material.needsUpdate = true;
+      });
+  }
+  legend.hidden = values === null;
+  legend.innerHTML =
+    values === null
+      ? ""
+      : legendSvg({ title: QUANTITIES[run.quantity] ?? run.quantity, min: values.min, max: values.max, map: run.map });
+  if (report) {
+    vscode.postMessage({
+      type: "coloured",
+      quantity: values === null ? null : run.quantity,
+      min: values === null ? null : values.min,
+      max: values === null ? null : values.max,
+      panels,
+    });
+  }
+}
+
+/** T138: the orientation triad, turned with the camera. */
+function drawTriad() {
+  const svg = document.getElementById("triad");
+  const axes = triadAxes(view.azimuth, view.elevation);
+  const colours = { x: "#e05050", y: "#50b050", z: "#5080e0" };
+  svg.innerHTML = ["x", "y", "z"]
+    .map((k) => {
+      const [dx, dy] = axes[k];
+      const x = (dx * 30).toFixed(1);
+      const y = (-dy * 30).toFixed(1);
+      return (
+        `<line x1="0" y1="0" x2="${x}" y2="${y}" stroke="${colours[k]}" stroke-width="2"/>` +
+        `<text x="${(dx * 38).toFixed(1)}" y="${(-dy * 38).toFixed(1)}" fill="currentColor" text-anchor="middle" dominant-baseline="middle">${k}</text>`
+      );
+    })
+    .join("");
+}
+
+for (const b of document.querySelectorAll("#toolbar button")) {
+  b.addEventListener("click", () => {
+    const v = VIEWS[b.dataset.view];
+    view.azimuth = v.azimuth;
+    view.elevation = v.elevation;
+    render();
+  });
 }
 
 function select(sel) {
@@ -185,6 +277,11 @@ window.addEventListener("message", (e) => {
     draw(msg.geometry, same);
   } else if (msg.type === "select") {
     select(msg.selection);
+  } else if (msg.type === "run") {
+    run = { uri: msg.uri, result: msg.result, quantity: msg.quantity, map: msg.map };
+    colourSurfaces(true);
+    paint();
+    render();
   }
 });
 

@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-replay \- Feed an AVL keystroke file (what one types after starting avl FILE) through RAVL\*(Aqs replays of AVL\*(Aqs OPER and MODE menus and print their terminal text (a RAVL addition); a command RAVL does not replay stops it with exit code 2
 .SH SYNOPSIS
-\fBravl replay\fR [\fB\-\-dir\fR] [\fB\-\-check\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> <\fIKEYS\fR> 
+\fBravl replay\fR [\fB\-\-dir\fR] [\fB\-\-check\fR] [\fB\-\-round\-off\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> <\fIKEYS\fR> 
 .SH DESCRIPTION
 Feed an AVL keystroke file (what one types after starting avl FILE) through RAVL\*(Aqs replays of AVL\*(Aqs OPER and MODE menus and print their terminal text (a RAVL addition); a command RAVL does not replay stops it with exit code 2
 .SH OPTIONS
@@ -14,6 +14,9 @@ Name the files the menus save and read (OPER\*(Aqs S, F and W, MODE\*(Aqs D) fro
 .TP
 \fB\-\-check\fR \fI<LOG>\fR
 Compare the text with AVL\*(Aqs terminal log of the same keystrokes (from its first top\-level prompt) and report the first difference (exit code 1)
+.TP
+\fB\-\-round\-off\fR
+With \-\-check: let a line differ in round\-off numbers (below 1e\-9 on both sides, one unit in AVL\*(Aqs last printed digit, or 15\-digit numbers within 1e\-12 relative); everything else stays exact
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

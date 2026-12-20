@@ -69,6 +69,10 @@ fn every_row_gives_its_code() {
 
     // T1058: keystrokes for `ravl replay`.
     std::fs::write(dir.join("oper.keys"), "oper\nx\n\nquit\n").unwrap();
+    // T1529: AVL's recorded W session and its log, for `--round-off`.
+    let operw = ravl_testdata::workspace_root().join("tests/data/operw");
+    std::fs::copy(operw.join("plane-w.keys"), dir.join("w.keys")).unwrap();
+    std::fs::copy(operw.join("plane-w.log"), dir.join("w.log")).unwrap();
     // T1138: test.avl with section polars beside it, for `ravl polars`.
     let polars = ravl_testdata::workspace_root().join("tests/data/polars");
     std::fs::copy(dir.join("test.avl"), dir.join("polar.avl")).unwrap();
@@ -157,7 +161,7 @@ fn every_row_gives_its_code() {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 167);
+    assert_eq!(rows.len(), 170);
     assert_eq!(untrim_rows, 2);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",

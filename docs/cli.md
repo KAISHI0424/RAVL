@@ -521,6 +521,7 @@ Usage: `ravl replay [OPTIONS] <FILE> <KEYS>`
 |--------|-------|---------|---------|
 | `--dir` | `<DIR>` |  | Name the files the menus save and read (OPER's S, F and W, MODE's D) from this folder, made if missing, instead of the current one |
 | `--check` | `<LOG>` |  | Compare the text with AVL's terminal log of the same keystrokes (from its first top-level prompt) and report the first difference (exit code 1) |
+| `--round-off` |  |  | With --check: let a line differ in round-off numbers (below 1e-9 on both sides, one unit in AVL's last printed digit, or 15-digit numbers within 1e-12 relative); everything else stays exact |
 
 ## `ravl completions`
 

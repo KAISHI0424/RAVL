@@ -1227,6 +1227,11 @@ pub enum Command {
         /// difference (exit code 1)
         #[arg(long, value_name = "LOG")]
         check: Option<PathBuf>,
+        /// With --check: let a line differ in round-off numbers (below 1e-9
+        /// on both sides, one unit in AVL's last printed digit, or 15-digit
+        /// numbers within 1e-12 relative); everything else stays exact
+        #[arg(long, requires = "check")]
+        round_off: bool,
     },
     /// Print a completion script for ravl's subcommands and options in
     /// the given shell's language (install it as the shell's docs say)

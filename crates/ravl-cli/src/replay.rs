@@ -90,7 +90,15 @@ fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String
 /// With `check` (task T959), once the replay reaches `quit` (or the end of
 /// the keystrokes) its text is compared with AVL's terminal log there
 /// (`ravl_cli::logcheck::check_log`); a difference gives exit code 1.
-pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>, check: Option<&Path>) -> ExitCode {
+/// With `round_off` (T1529) lines may differ in round-off numbers
+/// (`ravl_cli::logcheck::same_apart_from_round_off`).
+pub fn run(
+    path: &Path,
+    keys_path: &Path,
+    dir: Option<&Path>,
+    check: Option<&Path>,
+    round_off: bool,
+) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("ravl replay: {msg}");
         ExitCode::FAILURE
@@ -258,12 +266,21 @@ pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>, check: Option<&Pat
         let log_name = log_path.display().to_string();
         let verdict = std::fs::read(log_path)
             .map_err(|e| format!("can't read {log_name}: {e}"))
-            .and_then(|log| ravl_cli::logcheck::check_log(&log, &segments));
+            .and_then(|log| ravl_cli::logcheck::check_log_with(&log, &segments, round_off));
         return match verdict {
-            Ok(()) => {
+            Ok(noise) => {
+                // T1529: with --round-off, how many numbers differed.
+                let apart = if round_off {
+                    format!(
+                        ", apart from {noise} round-off number{}",
+                        if noise == 1 { "" } else { "s" }
+                    )
+                } else {
+                    String::new()
+                };
                 eprintln!(
                     "ravl replay: --check {log_name}: the text matches AVL's log ({} top-level \
-                     command{})",
+                     command{}{apart})",
                     segments.len(),
                     if segments.len() == 1 { "" } else { "s" }
                 );

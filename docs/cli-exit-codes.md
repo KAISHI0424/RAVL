@@ -159,6 +159,9 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `ravl replay plane.avl oper.keys` | Prints OPER's text for the keystrokes | 0 |
 | `ravl replay plane.avl missing.keys` | The keystroke file can't be read | 1 |
 | `ravl replay plane.avl` | The keystroke file is missing | 2 |
+| `ravl replay plane.avl w.keys --dir wfiles --check w.log --round-off` | AVL's log of the same keystrokes matches apart from round-off numbers | 0 |
+| `ravl replay plane.avl w.keys --dir wfiles --check w.log` | The same log, byte for byte: the trim steps' round-off numbers differ | 1 |
+| `ravl replay plane.avl oper.keys --round-off` | `--round-off` without `--check` | 2 |
 | `ravl completions bash` | Prints the bash completion script | 0 |
 | `ravl completions tcsh` | Not a shell it knows | 2 |
 | `ravl grid polar.avl --polars polar.polars --fast --vary alpha=0:2:2` | `--polars` needs the full solve, not `--fast` | 2 |

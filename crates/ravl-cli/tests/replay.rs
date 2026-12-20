@@ -28,6 +28,11 @@
 //!   library's `out.txt` and `out2.txt` into `--dir`; an old `out.txt`
 //!   there is rewritten without a question, as AVL's `OPEN` with
 //!   `STATUS='UNKNOWN'` does (W never calls LOWRIT).
+//! - T1529: `--check LOG --round-off`: the recorded plane sessions of
+//!   `operw`, `operlistfile` and `opermrf` match their logs apart from
+//!   round-off numbers and fail without the option; `modew` still fails,
+//!   at a mode-shape line (another eigenvector sign), not at round-off;
+//!   `same_apart_from_round_off`'s rule on single lines.
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -721,4 +726,132 @@ fn listing_files_go_into_dir_as_the_library() {
     for d in [&cwd, &dir, &lib_dir] {
         let _ = std::fs::remove_dir_all(d);
     }
+}
+
+/// T1529: `--check --round-off` on AVL's recorded plane sessions.
+#[test]
+fn check_round_off_on_recorded_sessions() {
+    let run = |set: &str, keys: &str, round_off: bool| -> Output {
+        let data = workspace_root().join("tests/data").join(set);
+        let cwd = scratch(&format!("round-off-{set}-{round_off}"));
+        let mut cmd = Command::cargo_bin("ravl").unwrap();
+        cmd.current_dir(&cwd)
+            .arg("replay")
+            .arg(runs_dir().join("plane.avl"))
+            .arg(data.join(format!("{keys}.keys")))
+            .arg("--check")
+            .arg(data.join(format!("{keys}.log")));
+        if round_off {
+            cmd.arg("--round-off");
+        }
+        let out = cmd.output().unwrap();
+        let _ = std::fs::remove_dir_all(&cwd);
+        out
+    };
+    for (set, keys, commands) in [
+        ("operw", "plane-w", 1),
+        ("operlistfile", "plane-file", 1),
+        ("opermrf", "plane-mrf", 3),
+    ] {
+        let out = run(set, keys, true);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{set}: {err}");
+        let s = if commands == 1 { "" } else { "s" };
+        let head =
+            format!("the text matches AVL's log ({commands} top-level command{s}, apart from ");
+        let at = err.find(&head).unwrap_or_else(|| panic!("{set}: {err}")) + head.len();
+        let n: usize = err[at..].split(' ').next().unwrap().parse().unwrap();
+        assert!(n > 0, "{set}");
+        assert!(err.ends_with(" round-off numbers)\n"), "{set}: {err}");
+        // Byte for byte, the trim's first step differs.
+        let out = run(set, keys, false);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{set}: {err}");
+        assert!(err.contains(": differs at line "), "{set}: {err}");
+    }
+    // MODE's W session: a mode shape differs by more than round-off.
+    let out = run("modew", "plane-w", true);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    let avl_line = err.lines().find(|l| l.starts_with("  AVL:")).unwrap();
+    assert!(
+        avl_line.contains(" u  :") && avl_line.contains(" v  :"),
+        "{err}"
+    );
+    // Without --check the option is refused.
+    let cwd = scratch("round-off-alone");
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&cwd)
+        .arg("replay")
+        .arg(runs_dir().join("plane.avl"))
+        .arg(workspace_root().join("tests/data/operw/plane-w.keys"))
+        .arg("--round-off")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--check <LOG>"));
+    assert_eq!(std::fs::read_dir(&cwd).unwrap().count(), 0);
+    let _ = std::fs::remove_dir_all(&cwd);
+}
+
+/// T1529: the round-off rule on single lines, and in `check_log_with`.
+#[test]
+fn round_off_rules() {
+    use ravl_cli::logcheck::{check_log_with, same_apart_from_round_off as same};
+    assert_eq!(same("  CL = 0.1234", "  CL = 0.1234"), Some(0));
+    // Both below 1e-9.
+    assert_eq!(
+        same(" -0.782E-34  0.187E-18", "  0.547E-33  0.468E-19"),
+        Some(2)
+    );
+    // One unit of the last printed digit, not two.
+    assert_eq!(same("  CL =   0.12345", "  CL =   0.12346"), Some(1));
+    assert_eq!(same("  CL =   0.12345", "  CL =   0.12347"), None);
+    assert_eq!(same(" 0.123E-04", " 0.124E-04"), Some(1));
+    assert_eq!(same(" 0.123E-04", " 0.125E-04"), None);
+    // `=` touching a number.
+    assert_eq!(same(" x=-0.11337E-35", " x=-0.21337E-35"), Some(1));
+    // Full precision: 1e-12 relative.
+    assert_eq!(
+        same(" 1.234567890123456E+00", " 1.234567890123457E+00"),
+        Some(1)
+    );
+    assert_eq!(
+        same(" 1.234567890123456E+00", " 1.234567890133456E+00"),
+        None
+    );
+    // Touching fixed-width fields.
+    assert_eq!(
+        same(" -0.558E-01-0.335E-14", " -0.558E-01-0.912E-15"),
+        Some(1)
+    );
+    // Words and lengths stay exact.
+    assert_eq!(same("  CL = 0.1234", "  CD = 0.1234"), None);
+    assert_eq!(same("  CL = 0.1234", "  CL = 0.12345"), None);
+    assert_eq!(same("  CL =  0.1234", "  CL = 0.1234 "), None);
+    // A sign takes a blank.
+    assert_eq!(same("  x  0.1E-20", "  x -0.3E-20"), Some(1));
+    // In a log: the number of round-off numbers, and the first line that
+    // is not round-off named as without the option.
+    let log = b"x\n AVL   c>  a 0.1234\nb 0.111E-20\n AVL   c>  ";
+    let segs = |s: &str| vec![s.as_bytes().to_vec()];
+    assert_eq!(
+        check_log_with(log, &segs("a 0.1235\nb 0.222E-20"), true),
+        Ok(2)
+    );
+    assert!(check_log_with(log, &segs("a 0.1235\nb 0.222E-20"), false).is_err());
+    assert_eq!(
+        check_log_with(log, &segs("a 0.1235\nc 0.111E-20"), true),
+        Err("differs at line 3 of the log (top-level command 1):\n  AVL:  b 0.111E-20\n  RAVL: c 0.111E-20".into())
+    );
+    assert_eq!(
+        check_log_with(log, &segs("a 0.1237\nb 0.111E-20"), true),
+        Err("differs at line 2 of the log (top-level command 1):\n  AVL:  a 0.1234\n  RAVL: a 0.1237".into())
+    );
+    assert_eq!(
+        check_log_with(log, &segs("a 0.1234\nb 0.111E-20"), true),
+        Ok(0)
+    );
 }

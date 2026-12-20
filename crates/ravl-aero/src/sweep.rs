@@ -514,13 +514,32 @@ pub fn bind_points(
     control_names: &[&str],
     design_names: &[&str],
 ) -> Result<Vec<(crate::exec::CaseValues, Vec<f64>)>, BindError> {
+    let params: Vec<&ravl_io::sweep::Parameter> = sweep.parameters.iter().collect();
+    bind_rows(
+        &params,
+        sweep.points(),
+        base,
+        base_deldes,
+        control_names,
+        design_names,
+    )
+}
+
+/// [`bind_points`] for `rows` of values of `params` (in that order).
+fn bind_rows(
+    params: &[&ravl_io::sweep::Parameter],
+    rows: Vec<Vec<f64>>,
+    base: &crate::exec::CaseValues,
+    base_deldes: &[f64],
+    control_names: &[&str],
+    design_names: &[&str],
+) -> Result<Vec<(crate::exec::CaseValues, Vec<f64>)>, BindError> {
     enum Slot {
         Run(usize),
         Control(usize),
         Design(usize),
     }
-    let slots = sweep
-        .parameters
+    let slots = params
         .iter()
         .map(|p| {
             let name = p.path.as_str();
@@ -540,8 +559,7 @@ pub fn bind_points(
             }
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(sweep
-        .points()
+    Ok(rows
         .into_iter()
         .map(|row| {
             let mut v = base.clone();
@@ -645,6 +663,193 @@ pub fn sweep_file_csv_with(
     fast: bool,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<String, SweepFileError> {
+    let (columns, pick) = output_columns(sweep)?;
+    let controls = file.control_names();
+    let designs = file.design_names();
+    let bound =
+        bind_points(sweep, base, base_deldes, &controls, &designs).map_err(SweepFileError::Bind)?;
+    let total = bound.len();
+    let (points, results) = solve_bound(file, mesh, &bound, axes, fast, &mut |done| {
+        progress(done, total);
+    });
+    let refs = crate::exec::references(&file.header);
+    let rows = sweep.points();
+    Ok(csv_text(
+        sweep,
+        &columns,
+        &pick,
+        axes,
+        rows.iter()
+            .zip(&points)
+            .zip(&results)
+            .map(|((v, p), r)| (v.as_slice(), p, Ok(r), refs)),
+    ))
+}
+
+/// [`sweep_file_csv_with`] with model paths too (T798, plan B4e): a
+/// parameter whose path is not a run-case, control or design name but a
+/// model path ([`ravl_io::avl::is_model_path`]) sets that number of the
+/// `.avl` file ([`ravl_io::avl::set_model_value`]). The points are grouped
+/// by their model values (bit for bit, in order of first appearance);
+/// each group's geometry is built from the edited file
+/// ([`ravl_geom::mesh::Mesh::from_avl`] in `model_dir`, `latin1` as the
+/// file was read) and its states solved as [`sweep_file_csv_with`] solves
+/// them, the groups in parallel. Each row equals [`sweep_file_csv`] on
+/// that group's edited file and mesh. A geometry that can't be built
+/// gives its rows the error `geometry: <message>`. The header's values
+/// (`Sref`, ...) are the edited file's; a run case's own values (its
+/// Mach number, its `X_cg`) still win, as in AVL. Without model paths the
+/// text is [`sweep_file_csv_with`]'s.
+///
+/// # Errors
+/// [`SweepFileError`]: an unknown parameter name (a model path that
+/// names no value of the file, with [`ravl_io::avl::model_value`]'s
+/// message) or output column.
+#[allow(clippy::too_many_arguments)]
+pub fn sweep_file_csv_models_with(
+    sweep: &ravl_io::sweep::SweepFile,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    model_dir: &std::path::Path,
+    latin1: bool,
+    base: &crate::exec::CaseValues,
+    base_deldes: &[f64],
+    axes: AxisOptions,
+    fast: bool,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<String, SweepFileError> {
+    use rayon::prelude::*;
+    let controls = file.control_names();
+    let designs = file.design_names();
+    let is_model = |path: &str| {
+        !RUN_CASE_NAMES.contains(&path)
+            && !controls.contains(&path)
+            && !designs.contains(&path)
+            && ravl_io::avl::is_model_path(path)
+    };
+    let model: Vec<usize> = (0..sweep.parameters.len())
+        .filter(|&k| is_model(&sweep.parameters[k].path))
+        .collect();
+    if model.is_empty() {
+        return sweep_file_csv_with(sweep, file, mesh, base, base_deldes, axes, fast, progress);
+    }
+    let (columns, pick) = output_columns(sweep)?;
+    for &k in &model {
+        let p = &sweep.parameters[k];
+        ravl_io::avl::model_value(file, &p.path).map_err(|message| {
+            SweepFileError::Bind(BindError {
+                line: p.line,
+                message,
+            })
+        })?;
+    }
+    let run: Vec<usize> = (0..sweep.parameters.len())
+        .filter(|k| !model.contains(k))
+        .collect();
+    let run_params: Vec<&ravl_io::sweep::Parameter> =
+        run.iter().map(|&k| &sweep.parameters[k]).collect();
+    let rows = sweep.points();
+    // Check the run-case names once, before any geometry is built.
+    bind_rows(
+        &run_params,
+        Vec::new(),
+        base,
+        base_deldes,
+        &controls,
+        &designs,
+    )
+    .map_err(SweepFileError::Bind)?;
+    // The geometry groups: model values (bits) and their rows, in order.
+    let mut groups: Vec<(Vec<u64>, Vec<usize>)> = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        let key: Vec<u64> = model.iter().map(|&k| row[k].to_bits()).collect();
+        match groups.iter_mut().find(|(g, _)| *g == key) {
+            Some((_, members)) => members.push(i),
+            None => groups.push((key, vec![i])),
+        }
+    }
+    let total = rows.len();
+    type Solved = (
+        Vec<usize>,
+        Vec<OperatingPoint>,
+        Result<Vec<Result<Solution, SolveError>>, String>,
+        References,
+    );
+    let solve_group = |members: &Vec<usize>| -> Solved {
+        let mut edited = file.clone();
+        for &k in &model {
+            let x = rows[members[0]][k];
+            ravl_io::avl::set_model_value(&mut edited, &sweep.parameters[k].path, x)
+                .expect("checked above");
+        }
+        let values: Vec<Vec<f64>> = members
+            .iter()
+            .map(|&i| run.iter().map(|&k| rows[i][k]).collect())
+            .collect();
+        let bound = bind_rows(&run_params, values, base, base_deldes, &controls, &designs)
+            .expect("checked above");
+        let refs = crate::exec::references(&edited.header);
+        let (points, results) = match ravl_geom::mesh::Mesh::from_avl(&edited, model_dir, latin1) {
+            Ok(m) => {
+                let (p, r) = solve_bound(&edited, &m, &bound, axes, fast, &mut |_| {});
+                (p, Ok(r))
+            }
+            Err(e) => {
+                let points = bound
+                    .iter()
+                    .map(|(v, _)| v.point(&edited.header, axes))
+                    .collect();
+                // One line: the CSV row holds the message.
+                let text = e.to_string();
+                let lines: Vec<&str> = text.lines().map(str::trim).collect();
+                (points, Err(lines.join(" ")))
+            }
+        };
+        (members.clone(), points, results, refs)
+    };
+    // The groups in parallel, a thread's worth at a time, so `progress`
+    // (not `Send`) is called here after each batch.
+    let batch = rayon::current_num_threads().max(1);
+    let mut solved: Vec<Solved> = Vec::with_capacity(groups.len());
+    let mut n_done = 0;
+    for chunk in groups.chunks(batch) {
+        let part: Vec<Solved> = chunk.par_iter().map(|(_, m)| solve_group(m)).collect();
+        n_done += part.iter().map(|g| g.0.len()).sum::<usize>();
+        solved.extend(part);
+        progress(n_done, total);
+    }
+    let mut order: Vec<Option<(usize, usize)>> = vec![None; total];
+    for (g, (members, ..)) in solved.iter().enumerate() {
+        for (j, &i) in members.iter().enumerate() {
+            order[i] = Some((g, j));
+        }
+    }
+    Ok(csv_text(
+        sweep,
+        &columns,
+        &pick,
+        axes,
+        rows.iter().zip(order).map(|(v, o)| {
+            let (g, j) = o.expect("every row in a group");
+            let (_, points, results, refs) = &solved[g];
+            let r = match results {
+                Ok(r) => Ok(&r[j]),
+                Err(e) => Err(e.as_str()),
+            };
+            (v.as_slice(), &points[j], r, *refs)
+        }),
+    ))
+}
+
+/// Where each output column comes from (see [`output_columns`]).
+type Picks = Vec<(bool, usize)>;
+
+/// The `[output]` columns ([`OUTPUTS`] when none are given) and where each
+/// comes from: `(true, k)` for [`DERIVATIVES`]`[k]`, `(false, k)` for
+/// [`OUTPUTS`]`[k]`.
+fn output_columns(
+    sweep: &ravl_io::sweep::SweepFile,
+) -> Result<(Vec<String>, Picks), SweepFileError> {
     let columns: Vec<String> = if sweep.columns.is_empty() {
         OUTPUTS.iter().map(|s| (*s).to_string()).collect()
     } else {
@@ -666,11 +871,22 @@ pub fn sweep_file_csv_with(
             }
         }
     }
-    let with_derivatives = pick.iter().any(|(d, _)| *d);
-    let controls = file.control_names();
-    let designs = file.design_names();
-    let bound =
-        bind_points(sweep, base, base_deldes, &controls, &designs).map_err(SweepFileError::Bind)?;
+    Ok((columns, pick))
+}
+
+type Bound = (crate::exec::CaseValues, Vec<f64>);
+
+/// The operating points of `bound` on `file`'s header and their results:
+/// one [`solve_grid`] per distinct set of design changes, results in
+/// order; `progress(done)` after each set.
+fn solve_bound(
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    bound: &[Bound],
+    axes: AxisOptions,
+    fast: bool,
+    progress: &mut dyn FnMut(usize),
+) -> (Vec<OperatingPoint>, Vec<Result<Solution, SolveError>>) {
     let points: Vec<OperatingPoint> = bound
         .iter()
         .map(|(v, _)| v.point(&file.header, axes))
@@ -701,22 +917,54 @@ pub fn sweep_file_csv_with(
             done[j] = true;
             n_done += 1;
         }
-        progress(n_done, points.len());
+        progress(n_done);
     }
-    let refs = crate::exec::references(&file.header);
+    let results = results
+        .into_iter()
+        .map(|r| r.expect("every point solved"))
+        .collect();
+    (points, results)
+}
+
+/// [`sweep_file_csv`]'s text from each row's parameter values, operating
+/// point, result and reference quantities.
+fn csv_text<'a>(
+    sweep: &ravl_io::sweep::SweepFile,
+    columns: &[String],
+    pick: &[(bool, usize)],
+    axes: AxisOptions,
+    rows: impl Iterator<
+        Item = (
+            &'a [f64],
+            &'a OperatingPoint,
+            Result<&'a Result<Solution, SolveError>, &'a str>,
+            References,
+        ),
+    >,
+) -> String {
+    let with_derivatives = pick.iter().any(|(d, _)| *d);
     let mut out: Vec<String> = sweep.parameters.iter().map(|p| p.path.clone()).collect();
     out.extend(columns.iter().cloned());
     out.push("error".to_string());
     let mut text = out.join(",");
     text.push('\n');
-    for ((row_values, p), r) in sweep.points().iter().zip(&points).zip(&results) {
-        let r = r.as_ref().expect("every point solved");
+    for (row_values, p, r, refs) in rows {
+        let mut cells: Vec<String> = row_values.iter().map(f64::to_string).collect();
+        let r = match r {
+            Ok(r) => r,
+            Err(geometry) => {
+                cells.extend(pick.iter().map(|_| String::new()));
+                cells.push(format!("geometry: {geometry}"));
+                text.push_str(&cells.join(","));
+                text.push('\n');
+                continue;
+            }
+        };
         let row = if with_derivatives {
             row_with_derivatives(p, r, refs, axes)
         } else {
             row(p, r)
         };
-        let mut cells: Vec<String> = row_values.iter().map(f64::to_string).collect();
         match &row.result {
             Ok(v) => {
                 let d = row.derivatives.unwrap_or([f64::NAN; 6]);
@@ -734,7 +982,7 @@ pub fn sweep_file_csv_with(
         text.push_str(&cells.join(","));
         text.push('\n');
     }
-    Ok(text)
+    text
 }
 
 /// A sweep file's results read back from [`sweep_file_csv`]'s text (T1256).
@@ -1049,7 +1297,7 @@ fn base_message(e: &crate::exec::DirectError, controls: &[&str]) -> String {
 /// sweep file's folder; the `.avl` file's companions when not given,
 /// [`ravl_io::case::companion_path`]), take run case `case` (or 1) as the
 /// base ([`crate::exec::case_values`], design changes zero) and return
-/// [`sweep_file_csv`]'s text. A `mass` or `run` file the sweep names must
+/// [`sweep_file_csv_models_with`]'s text (model paths sweep the geometry). A `mass` or `run` file the sweep names must
 /// exist; companions may be missing, as at AVL's start-up. A sweep with
 /// more points than its `max_points` is refused before anything is
 /// loaded. `fast` picks the solve path as [`sweep_file_csv`] takes it;
@@ -1180,8 +1428,8 @@ fn run_parsed(
         })?;
     let deldes = vec![0.0; case.avl.design_names().len()];
     let fast = fast.or(sweep.fast).unwrap_or(false);
-    let text = sweep_file_csv_with(
-        &sweep, &case.avl, &mesh, &base, &deldes, axes, fast, progress,
+    let text = sweep_file_csv_models_with(
+        &sweep, &case.avl, &mesh, model_dir, latin1, &base, &deldes, axes, fast, progress,
     )
     .map_err(RunSweepError::Sweep)?;
     Ok((sweep, text))

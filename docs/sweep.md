@@ -118,6 +118,18 @@ or anything with a dot) from a run-case, control or design name. Tests:
 `crates/ravl-io/tests/avl_bind.rs` (tests/data/sweepbind holds the
 hand-edited files).
 
+`ravl_aero::sweep::run_sweep_file` (through
+`sweep_file_csv_models_with`, T798) sweeps the geometry with them: a
+parameter that is not a run-case, control or design name but a model
+path edits the `.avl` file. The points are grouped by their model values;
+each group's edited file is meshed once and its states solved as before,
+the groups in parallel. Each row equals the run-case sweep of that
+group's edited file bit for bit. `Mach` stays the run case's Mach number
+(run-case names come first), and a run case's own values (its `X_cg`)
+still win over the header's, as in AVL. A geometry that can't be built
+gives its rows the error `geometry: <message>` on one line. Tests:
+`crates/ravl-aero/tests/sweep_geometry.rs`.
+
 The sweep-file and run-case binding tests are `crates/ravl-io/tests/sweep_file.rs`,
 `crates/ravl-io/tests/sweep_points.rs` and
 `crates/ravl-aero/tests/sweep_bind.rs`.

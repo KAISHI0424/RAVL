@@ -104,7 +104,10 @@ column gives a `SweepFileError`.
 `model` with its `mass` and `run` files (relative to the sweep file's
 folder; the `.avl` file's companions when not named), takes run case
 `case` (or 1) as the base (`ravl_aero::exec::case_values`) and returns
-`sweep_file_csv`'s text. A `RunSweepError` names an unreadable file by its
+`sweep_file_csv_models_with`'s text: `sweep_file_csv`'s, and with model
+paths (`WING.section2.chord`, `Sref`, ...; docs/sweep.md) the geometry
+swept too, one mesh per geometry group, the groups in parallel, each row
+equal to the edited file's own sweep bit for bit (`sweep_geometry.rs`). A `RunSweepError` names an unreadable file by its
 resolved path and refuses a base case that needs trim with AVL's names
 (`alpha -> CL needs trim`). A sweep with more points than its `max_points`
 is refused before anything is loaded. Its `fast` argument (`Option<bool>`) picks the

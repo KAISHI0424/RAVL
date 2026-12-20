@@ -24,8 +24,8 @@
 //!   lines (prefixed with their own command); the example file and `-q`
 //!   give none, and stdout is the same byte for byte.
 //! - T1511: so do `ravl derivs`, `ravl run`, `ravl response` and `ravl
-//!   locus`; T1512: `ravl hinge`, `ravl shear`, `ravl loads` (which has
-//!   no -q) and `ravl grid`.
+//!   locus`; T1512: `ravl hinge`, `ravl shear`, `ravl loads` and `ravl
+//!   grid`. T1513: `ravl loads -q` (new) leaves them out too.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -604,12 +604,10 @@ fn symmetry_plane_warnings_of(command: &str, file: &str, extra: &[&str], all: Op
     let base = [&[command, file, "--polars", "cambered.polars"][..], extra].concat();
     let (lines, stdout) = warned(&base);
     assert_eq!(lines, want);
-    // `ravl loads` has no -q.
-    if command != "loads" {
-        let (quiet, quiet_out) = warned(&[&base[..], &["-q"]].concat());
-        assert!(quiet.is_empty(), "{quiet:?}");
-        assert_eq!(quiet_out, stdout);
-    }
+    // T1513: `ravl loads` has -q too.
+    let (quiet, quiet_out) = warned(&[&base[..], &["-q"]].concat());
+    assert!(quiet.is_empty(), "{quiet:?}");
+    assert_eq!(quiet_out, stdout);
     let (none, _) = warned(&[&[command, file, "--polars", "example.polars"][..], extra].concat());
     assert!(none.is_empty(), "{none:?}");
     // Two run cases (b737.run's, twice): still one set of warnings.

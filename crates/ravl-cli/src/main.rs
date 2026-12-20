@@ -374,6 +374,7 @@ fn run(cli: Cli) -> ExitCode {
             couples,
             output,
             force,
+            quiet,
         } => solve::run(
             &file,
             case,
@@ -393,6 +394,7 @@ fn run(cli: Cli) -> ExitCode {
                 wave_drag,
                 kappa,
                 run,
+                quiet,
                 ..solve::Listings::default()
             },
         ),

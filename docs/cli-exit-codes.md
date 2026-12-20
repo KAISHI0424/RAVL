@@ -180,5 +180,6 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `ravl hinge polar.avl --polars missing.polars` | The side file can't be read | 1 |
 | `ravl shear polar.avl --polars missing.polars` | The side file can't be read | 1 |
 | `ravl loads polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `ravl loads polar.avl --polars polar.polars -q` | Writes the loads without the files' warnings | 0 |
 | `ravl run polar.avl --polars missing.polars` | The side file can't be read | 1 |
 | `ravl grid polar.avl --polars missing.polars --vary alpha=0:2:2` | The side file can't be read | 1 |

@@ -11,7 +11,7 @@ modes --case --json --eig --table --approximate --rate-terms --lag --lag-pairs -
 trim --case --run --alpha --beta --mach --control --design --max-iterations --polars --karman-tsien --wave-drag --kappa --cl --mrf --json --output --force --quiet
 shear --case --run --alpha --beta --mach --control --design --mrf --polars --karman-tsien --wave-drag --kappa --json --output --force --quiet
 run --avl --json --polars --karman-tsien --wave-drag --kappa --design --output --force --quiet
-loads --case --run --q --polars --karman-tsien --wave-drag --kappa --design --json --resultant --couples --output --force
+loads --case --run --q --polars --karman-tsien --wave-drag --kappa --design --json --resultant --couples --output --force --quiet
 grid --case --run --design --vary --states --fast --polars --karman-tsien --wave-drag --kappa --derivatives --json --timing --output --force --quiet
 response --case --control --gust --step --doublet --time --dt --degrees --approximate --rate-terms --lag --lag-pairs --polars --karman-tsien --wave-drag --kappa --json --quiet
 locus --case --speed --level --mass --approximate --rate-terms --lag --lag-pairs --polars --karman-tsien --wave-drag --kappa --json --quiet

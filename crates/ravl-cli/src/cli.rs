@@ -825,6 +825,10 @@ pub enum Command {
         /// Replace an existing --output file (or case files in the folder)
         #[arg(long, requires = "output")]
         force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
     },
     /// Solve a full-factorial grid of states about a run case's state (a
     /// RAVL addition): every combination of the --vary values, as a CSV

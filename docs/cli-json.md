@@ -27,7 +27,7 @@ The file loads (exit code 0):
 | `file` | string | The file name as given on the command line |
 | `status` | `"loaded"` | The file loads as AVL loads it |
 | `latin1` | bool | The file is not UTF-8 and was read as Latin-1 (the text output's note) |
-| `warnings` | array | One `{"line": n, "message": text}` per warning, in the order AVL meets them (the text output's `file:n: warning: text` lines) |
+| `warnings` | array | One `{"line": n, "message": text}` per warning, in the order AVL meets them (the text output's `file:n: warning: text` lines; with `--json` they are here and not on stderr, which stays empty, so `ravl check` needs no `-q`) |
 | `surfaces` | number | Surfaces AVL builds, `YDUPLICATE` images included |
 | `bodies` | number | Bodies AVL builds, `YDUPLICATE` images included |
 | `summary` | object | AVL's own summary after `LOAD` (the text output's ` Mach =` ... lines; T271), below |

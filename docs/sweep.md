@@ -164,3 +164,12 @@ solve fails gives that path its message. `geomsens::outputs` is the
 single evaluation behind it. Tests: `crates/ravl-aero/tests/geomsens.rs`
 (the 1/Sref scaling analytically, and a Richardson-extrapolated fine
 reference on plane to 1e-6).
+
+`geomsens::estimated_sensitivities` (T803, plan B6b) adds step-size
+control and an error bound per column: central differences at `2h` and
+`h` give `D(h)` and Richardson's estimate `|D(2h) - D(h)| / 3`, plus a
+rounding term `4 eps max|f| / h`; the step is halved (at most
+`MAX_HALVINGS` times) until every column's bound is within `tol` of its
+scale, keeping the best step tried. On the analytic cases (`Sref` for
+every column, `Cref` for Cm, CL, CD and CY) the bound holds the true
+error for coarse and fine steps and tolerances (`geomsens.rs`).

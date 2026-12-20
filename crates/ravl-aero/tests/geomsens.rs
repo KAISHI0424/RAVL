@@ -203,3 +203,123 @@ fn refusals_and_failed_sides() {
     assert_eq!(default_step(0.0), 1e-4);
     assert_eq!(default_step(-50.0), 5e-3);
 }
+
+/// T803: the error estimate bounds the true error where the derivative is
+/// known: d/dSref = -value/Sref for every column (e: 0), and for Cref
+/// dCm/dCref = -Cm/Cref with CL, CD and CY unchanged.
+#[test]
+fn error_estimate_bounds_the_true_error() {
+    use ravl_aero::geomsens::estimated_sensitivities;
+    let (avl, base) = plane();
+    let f = outputs(
+        &avl,
+        &runs(),
+        false,
+        &base,
+        &[],
+        AxisOptions::default(),
+        false,
+    )
+    .unwrap();
+    let names: Vec<&str> = OUTPUTS.iter().chain(&DERIVATIVES).copied().collect();
+    for (h, tol) in [
+        (None, 1e-6),
+        (Some(0.5), 1e-6),
+        (Some(2.0), 1e-3),
+        (Some(0.5), 1e-12),
+    ] {
+        let p = vec![("Sref".to_string(), h), ("Cref".to_string(), h)];
+        let est = estimated_sensitivities(
+            &avl,
+            &runs(),
+            false,
+            &base,
+            &[],
+            &p,
+            tol,
+            AxisOptions::default(),
+            false,
+        )
+        .unwrap();
+        let sref = &est[0];
+        let d = sref.sensitivity.derivatives.as_ref().unwrap();
+        for k in 0..COLUMNS {
+            let want = if names[k] == "e" { 0.0 } else { -f[k] / 12.0 };
+            assert!(
+                (d[k] - want).abs() <= sref.error[k],
+                "Sref {}: |{} - {want}| > {} (h {:?}, tol {tol})",
+                names[k],
+                d[k],
+                sref.error[k],
+                h
+            );
+        }
+        let cref = &est[1];
+        let d = cref.sensitivity.derivatives.as_ref().unwrap();
+        for (name, want) in [("Cm", -f[4] / 1.0), ("CL", 0.0), ("CD", 0.0), ("CY", 0.0)] {
+            let k = names.iter().position(|n| *n == name).unwrap();
+            assert!(
+                (d[k] - want).abs() <= cref.error[k],
+                "Cref {name}: |{} - {want}| > {}",
+                d[k],
+                cref.error[k]
+            );
+        }
+        // The bounds are small where the step is.
+        for e in [sref, cref] {
+            assert!(e.halvings <= ravl_aero::geomsens::MAX_HALVINGS);
+            assert!(e.error.iter().all(|x| x.is_finite() && *x > 0.0));
+        }
+    }
+}
+
+/// A coarse start is halved until the bound meets the tolerance; a loose
+/// tolerance keeps the start.
+#[test]
+fn step_control_halves_until_the_tolerance() {
+    use ravl_aero::geomsens::estimated_sensitivities;
+    let (avl, base) = plane();
+    let run = |h: f64, tol: f64| {
+        estimated_sensitivities(
+            &avl,
+            &runs(),
+            false,
+            &base,
+            &[],
+            &[("Sref".to_string(), Some(h))],
+            tol,
+            AxisOptions::default(),
+            false,
+        )
+        .unwrap()
+        .remove(0)
+    };
+    let loose = run(0.5, 1e-1);
+    assert_eq!((loose.halvings, loose.sensitivity.step), (0, 0.5));
+    let tight = run(2.0, 1e-7);
+    assert!(tight.halvings > 0, "{}", tight.halvings);
+    assert_eq!(
+        tight.sensitivity.step,
+        2.0 / f64::from(1u32 << tight.halvings)
+    );
+    let worst = tight
+        .error
+        .iter()
+        .zip(tight.sensitivity.derivatives.as_ref().unwrap())
+        .map(|(e, d)| e / d.abs().max(1e-3))
+        .fold(0.0f64, f64::max);
+    assert!(worst <= 1e-7 * 10.0, "{worst}");
+    let e = estimated_sensitivities(
+        &avl,
+        &runs(),
+        false,
+        &base,
+        &[],
+        &[],
+        0.0,
+        AxisOptions::default(),
+        false,
+    )
+    .unwrap_err();
+    assert_eq!(e, "the tolerance must be positive, not 0");
+}

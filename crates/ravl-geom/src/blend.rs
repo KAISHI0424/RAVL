@@ -13,7 +13,11 @@
 //! station by station. AVL's flat default section has only 2 stations
 //! (with all outline points at 0); next to a shaped section it is taken as
 //! the flat plate at that section's stations: zero slope and thickness, and
-//! both surfaces on the shaped section's chord line points.
+//! both surfaces on the shaped section's chord line points. Only that
+//! 2-station plate is widened: any other section counts as shaped, so a
+//! plate already at 50 stations (the end of a blend with a plate) is
+//! blended with the 2-station plate like a shaped one, and the result is
+//! that wide plate (its chordwise positions to rounding).
 
 use crate::section::{SectionKind, SectionShape};
 
@@ -65,6 +69,21 @@ fn flat_like(shaped: &SectionShape) -> SectionShape {
 /// kind is the shaped one's when the other is flat, the common kind when
 /// both have the same, and [`SectionKind::Airfoil`] for a NACA section
 /// blended with an airfoil.
+///
+/// ```
+/// use ravl_geom::blend::blend_sections;
+/// use ravl_geom::naca::naca4;
+/// use ravl_geom::section::SectionShape;
+///
+/// let (a, b): (SectionShape, SectionShape) =
+///     (naca4(12, [0.0, 1.0]).into(), naca4(6, [0.0, 1.0]).into());
+/// let mid = blend_sections(&a, &b, 0.5).unwrap();
+/// // The thickness is linear in the span fraction: NACA 0009's, halfway.
+/// let i = 15;
+/// let want = 0.5 * (a.thickness[i] + b.thickness[i]);
+/// assert!((mid.thickness[i] - want).abs() <= 1e-16);
+/// assert_eq!(blend_sections(&a, &b, 0.0).unwrap().thickness, a.thickness);
+/// ```
 ///
 /// # Errors
 /// [`BlendError::BadFraction`] for `f` outside 0..=1, and

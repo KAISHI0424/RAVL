@@ -510,13 +510,36 @@ fn sweeps_tables(page: &str) -> (Rows, Rows) {
     (rows(main, 15), rows(musl, 8))
 }
 
+/// T1501: the musl table's gap column names, in order ("Gap", "Gap
+/// deflected", ...), and the bounds table's column for each ("Bound",
+/// "Bound, deflected", ...).
+fn musl_columns(page: &str) -> Vec<(String, String)> {
+    page.lines()
+        .find(|l| l.starts_with("| Sample | Gap |"))
+        .expect("the musl table's header")
+        .split('|')
+        .map(str::trim)
+        .filter(|h| h.starts_with("Gap"))
+        .map(|h| {
+            let bound = match h.strip_prefix("Gap ") {
+                Some(rest) => format!("Bound, {rest}"),
+                None => "Bound".to_string(),
+            };
+            (h.to_string(), bound)
+        })
+        .collect()
+}
+
 /// T1489: docs/sweeps.md's table of the gaps measured under musl's libm
 /// (the off-glibc CI job) lists every sample, each gap within its
 /// column's off-glibc bound (T1330's `page_bound`); under musl the
 /// measured gaps are the listed ones, to the two digits printed.
 #[test]
 fn musl_gaps_are_listed() {
-    let (bounds, musl) = sweeps_tables(&sweeps_page());
+    let page = sweeps_page();
+    let (bounds, musl) = sweeps_tables(&page);
+    let columns = musl_columns(&page);
+    assert_eq!(columns.len(), 7);
     let names: Vec<&str> = SOLVER_CASES
         .iter()
         .chain(&VISCOUS_CASES)
@@ -526,18 +549,16 @@ fn musl_gaps_are_listed() {
     let mut want = String::new();
     let mut wrong = false;
     for name in &names {
-        let bounds = bounds
-            .get(*name)
-            .unwrap_or_else(|| panic!("{name} not on the page"));
+        assert!(bounds.contains_key(*name), "{name} not on the page");
         let listed = musl
             .get(*name)
             .unwrap_or_else(|| panic!("{name} not in the musl table"));
         assert_eq!(listed.len(), 8, "{name}");
         // Each listed gap within its column's off-glibc bound.
         for (c, cell) in listed[1..].iter().enumerate() {
-            let bound = &bounds[1 + 2 * c];
+            let bound = page_cell(&page, name, &columns[c].1);
             if cell == "none" || bound == "none" {
-                assert_eq!(cell, bound, "{name} column {c}");
+                assert_eq!(cell, bound, "{name} column {}", columns[c].0);
                 continue;
             }
             let (g, b): (f64, f64) = (cell.parse().unwrap(), bound.parse().unwrap());
@@ -561,29 +582,26 @@ fn musl_gaps_are_listed() {
 #[test]
 fn musl_sentence_counts_the_tables() {
     let page = sweeps_page();
-    let (bounds, musl) = sweeps_tables(&page);
+    let (_, musl) = sweeps_tables(&page);
+    let columns = musl_columns(&page);
     let (mut over, mut total) = (0, 0);
     let mut furthest = (0.0f64, String::new(), String::new(), String::new());
     let mut names: Vec<&String> = musl.keys().collect();
     names.sort();
     for name in names {
-        let (c, b) = (&musl[name], &bounds[name]);
-        for k in 0..7 {
+        let c = &musl[name];
+        for (k, (_, bound_column)) in columns.iter().enumerate() {
+            let limit = page_cell(&page, name, bound_column);
             if c[1 + k] == "none" {
                 continue;
             }
             total += 1;
-            let (g, lim): (f64, f64) = (c[1 + k].parse().unwrap(), b[1 + 2 * k].parse().unwrap());
+            let (g, lim): (f64, f64) = (c[1 + k].parse().unwrap(), limit.parse().unwrap());
             if g > lim {
                 over += 1;
             }
             if g / lim > furthest.0 {
-                furthest = (
-                    g / lim,
-                    c[0].clone(),
-                    c[1 + k].clone(),
-                    b[1 + 2 * k].clone(),
-                );
+                furthest = (g / lim, c[0].clone(), c[1 + k].clone(), limit.to_string());
             }
         }
     }

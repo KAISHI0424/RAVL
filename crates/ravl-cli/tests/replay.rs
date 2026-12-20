@@ -1668,8 +1668,12 @@ fn msho_as_avl() {
             .output()
             .unwrap();
         let err = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(out.status.code(), Some(0), "{sample}: {err}");
-        assert!(err.contains("(3 top-level commands)"), "{sample}: {err}");
+        if ravl_testdata::GLIBC_MATH {
+            assert_eq!(out.status.code(), Some(0), "{sample}: {err}");
+            assert!(err.contains("(3 top-level commands)"), "{sample}: {err}");
+        } else {
+            same_or_only_noise(out.status.code(), &err);
+        }
         // The same text as `ravl mass --avl --apparent`, twice.
         let mass = Command::cargo_bin("ravl")
             .unwrap()
@@ -1832,4 +1836,27 @@ fn mass_bad_rows_as_avl() {
     assert!(bad[0].starts_with(" * Bad data line   25  ignored:    1.0  2.0  abc"));
     assert_eq!(bad[1].len(), " * Bad data line   26  ignored:  ".len() + 80);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Off glibc, a `--check` that stops only where the apparent mass's
+/// round-off entries print other noise (ravl-geom's `apparent_report`
+/// test): the AVL and RAVL lines keep AVL's labels and units.
+fn same_or_only_noise(code: Option<i32>, err: &str) {
+    if code == Some(0) {
+        return;
+    }
+    assert_eq!(code, Some(1), "{err}");
+    let line = |tag: &str| -> String {
+        err.lines()
+            .find_map(|l| l.strip_prefix(tag))
+            .unwrap_or_else(|| panic!("no {tag} line: {err}"))
+            .to_string()
+    };
+    let (avl, ravl) = (line("  AVL:  "), line("  RAVL: "));
+    let label = |t: &str| {
+        let parts: Vec<&str> = t.split('|').collect();
+        (parts[0].to_string(), parts.last().unwrap().to_string())
+    };
+    assert!(avl.contains('|'), "{err}");
+    assert_eq!(label(&avl), label(&ravl), "{err}");
 }

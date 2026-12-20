@@ -12,6 +12,8 @@ XFOIL or NeuralFoil.
 
   The numbers are copied as XFOIL printed them, so the CSV gives the same
   values as reading each `.pol` file with `ravl_io::polar::read_xfoil_polar`.
+  Files with CRLF line endings (XFOIL on Windows) work the same
+  (`naca2412_re5e5_crlf.pol` in the sample).
 - **NeuralFoil**, for an airfoil coordinate file at the Reynolds numbers and
   alphas given (needs `pip install neuralfoil`):
 

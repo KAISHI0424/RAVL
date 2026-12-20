@@ -101,3 +101,21 @@ fn readme_range_message_is_the_scripts() {
     assert_eq!(printed, filled);
     assert!(script.contains("RANGE_ERROR.format(option=option, text=text)"));
 }
+
+/// T1445: a CRLF copy of an XFOIL file (as XFOIL writes on Windows) reads
+/// into the same set, bit for bit, as the LF file and as the script's CSV.
+#[test]
+fn crlf_xfoil_file_reads_the_same() {
+    let dir = "tests/data/polars-xfoil";
+    let crlf = read(&format!("{dir}/naca2412_re5e5_crlf.pol"));
+    let lf = read(&format!("{dir}/naca2412_re5e5.pol"));
+    assert!(crlf.contains("\r\n"), "the CRLF file lost its CRs");
+    assert!(!lf.contains('\r'));
+    assert_eq!(crlf.replace("\r\n", "\n"), lf);
+    let set = |text: &str| read_xfoil_polar(text).unwrap().to_set().unwrap();
+    assert_eq!(set(&crlf), set(&lf));
+    let csv = read_polar_csv(&read(&format!("{dir}/naca2412.csv"))).unwrap();
+    assert_eq!(set(&crlf), csv[0]);
+    let readme = read("tools/polars/README.md");
+    assert!(readme.contains("CRLF line endings"));
+}

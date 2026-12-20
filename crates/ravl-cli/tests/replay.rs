@@ -56,6 +56,11 @@
 //!   whose case takes the mass file's `GEE0`, `RHO0`, `RMASS0`, `RINER0`.
 //! - T1535: `ravl replay --help` says what a replay without a usable
 //!   `.run` file starts from and which menus' files `--dir` holds.
+//! - T1538: every recorded session in `tests/data` (a `.keys` file with
+//!   its `.log`, for a sample in `reference/avl-3.52/runs`) checked with
+//!   `--check --json --round-off --skip-mode-shapes` from a folder of its
+//!   own: the sessions that do not match are a pinned list, each with why
+//!   (with glibc's math; elsewhere each of them still fails).
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -1258,5 +1263,163 @@ fn help_names_the_default_case_and_dir_files() {
         "(OPER's S, F, W and listings to files, MODE's D, W and S)",
     ] {
         assert!(flat.contains(phrase), "{phrase}\n{help}");
+    }
+}
+
+/// T1538: the recorded sessions that `--check` can't match as they are
+/// run here (from the samples' folder, files saved in a fresh folder),
+/// with the reason and the log's line (`None`: the replay stops before
+/// `quit`, so there is no verdict).
+const KNOWN_MISMATCHES: [(&str, Option<usize>, &str); 16] = [
+    (
+        "conset/plane-shared",
+        None,
+        "a shared constraint makes the trim singular: RAVL stops where AVL goes on with NaN (T767)",
+    ),
+    (
+        "modenc/bd2-n",
+        Some(405),
+        "two real modes listed in the other order (T1018, T1531)",
+    ),
+    (
+        "modenc/bdc-n",
+        Some(363),
+        "two real modes listed in the other order (T1018, T1531)",
+    ),
+    (
+        "modenorun/plane-norun-n",
+        Some(92),
+        "recorded without plane.run beside plane.avl",
+    ),
+    (
+        "modeoverlay/plane-overlay",
+        Some(124),
+        "D reads .eig files that are not in the fresh folder",
+    ),
+    (
+        "modesession/supra-session",
+        Some(312),
+        "D reads supra.eig, not in the fresh folder",
+    ),
+    (
+        "norunparams/plane-badrun",
+        Some(92),
+        "recorded with a bad plane.run",
+    ),
+    ("norunparams/plane-mset", None, "MSET is not replayed"),
+    (
+        "norunparams/plane-norun",
+        Some(92),
+        "recorded without plane.run",
+    ),
+    (
+        "operfile/supra-file",
+        Some(354),
+        "F reads .run files that are not in the fresh folder",
+    ),
+    (
+        "opermach/plane-machs",
+        Some(130),
+        "F reads a .run file that is not in the fresh folder",
+    ),
+    (
+        "opernorun/plane-norun-x",
+        Some(92),
+        "recorded without plane.run",
+    ),
+    (
+        "operspan/supra-s",
+        Some(521),
+        "the C.P. of a strip whose loads are round-off (noise C.P.)",
+    ),
+    (
+        "refreset/bd-re-y",
+        Some(156),
+        "AVL prints OPER's unset local YREF; RAVL starts it at 0 (T779)",
+    ),
+    (
+        "runchk/supra-shared",
+        None,
+        "the keystrokes end inside MODE's menu",
+    ),
+    ("trimsing/plane-g0", Some(69), "recorded without plane.run"),
+];
+
+#[test]
+fn every_recorded_session_matches_or_is_known() {
+    let data = workspace_root().join("tests/data");
+    let mut sessions = Vec::new();
+    for set in std::fs::read_dir(&data).unwrap() {
+        let set = set.unwrap().path();
+        if !set.is_dir() {
+            continue;
+        }
+        for f in std::fs::read_dir(&set).unwrap() {
+            let keys = f.unwrap().path();
+            if keys.extension().is_none_or(|x| x != "keys") || !keys.with_extension("log").exists()
+            {
+                continue;
+            }
+            let stem = keys.file_stem().unwrap().to_string_lossy().into_owned();
+            let sample = stem.split('-').next().unwrap().to_string();
+            if runs_dir().join(format!("{sample}.avl")).exists() {
+                let name = format!("{}/{stem}", set.file_name().unwrap().to_string_lossy());
+                sessions.push((name, sample, keys));
+            }
+        }
+    }
+    sessions.sort();
+    let root = scratch("every-session");
+    let mut failed: Vec<(String, Option<usize>)> = Vec::new();
+    for (k, (name, sample, keys)) in sessions.iter().enumerate() {
+        let cwd = root.join(k.to_string());
+        std::fs::create_dir_all(&cwd).unwrap();
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&cwd)
+            .arg("replay")
+            .arg(runs_dir().join(format!("{sample}.avl")))
+            .arg(keys)
+            .args(["--dir", "files", "--check"])
+            .arg(keys.with_extension("log"))
+            .args(["--json", "--round-off", "--skip-mode-shapes"])
+            .output()
+            .unwrap();
+        if out.stdout.is_empty() {
+            assert_ne!(out.status.code(), Some(0), "{name}");
+            failed.push((name.clone(), None));
+            continue;
+        }
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        if v["matched"] == true {
+            assert_eq!(out.status.code(), Some(0), "{name}");
+        } else {
+            assert_eq!(out.status.code(), Some(1), "{name}");
+            let line = v["line"].as_u64().map(|l| usize::try_from(l).unwrap());
+            failed.push((name.clone(), line));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+    let known: Vec<(String, Option<usize>)> = KNOWN_MISMATCHES
+        .iter()
+        .map(|(n, l, _)| ((*n).to_string(), *l))
+        .collect();
+    let names =
+        |v: &[(String, Option<usize>)]| v.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
+    for (n, _) in &known {
+        assert!(
+            sessions.iter().any(|(s, _, _)| s == n),
+            "{n} is not recorded"
+        );
+    }
+    if ravl_testdata::GLIBC_MATH {
+        assert_eq!(sessions.len(), 93);
+        assert_eq!(failed, known);
+    } else {
+        // Each known mismatch still fails, whatever the last digits.
+        let f = names(&failed);
+        for n in names(&known) {
+            assert!(f.contains(&n), "{n} matches off glibc");
+        }
     }
 }

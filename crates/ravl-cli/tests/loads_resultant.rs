@@ -29,6 +29,10 @@
 //! - T1503: with `--json` the object's `coefficients` holds that line's
 //!   numbers bit for bit (test.avl with the polars, and bd); without
 //!   `--resultant` the key is absent.
+//! - T1504: `--case all -o DIR` prints one coefficients line per case,
+//!   cases 1..N in order, each equal to that case's `ravl solve --case
+//!   all --json` totals to 1e-12 of its largest (vanilla, and test.avl
+//!   with the polars).
 //! - T1267: with `--json` the object's `resultant` holds each line's
 //!   numbers bit for bit (and `--q 2` doubles them exactly); without
 //!   `--resultant` the key is absent; the schema test in json_schema.rs
@@ -328,6 +332,85 @@ fn coefficients_read_against_the_solve() {
     coefficients_match_the_solve(&d, &["test.avl", "--polars", "test.polars"]);
     // In the sample folder itself (bd's bodies come from files beside it).
     coefficients_match_the_solve(&runs_dir(), &["bd.avl"]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// T1504: every case's coefficients line against the solve's totals.
+fn every_case_matches_the_solve(dir: &Path, args: &[&str]) {
+    let loads = ravl(
+        dir,
+        &[
+            &["loads"],
+            args,
+            &["--case", "all", "-o", "out", "--resultant"],
+        ]
+        .concat(),
+    );
+    assert_eq!(loads.status.code(), Some(0), "{}", text(&loads.stderr));
+    let found: Vec<(usize, [f64; 6])> = text(&loads.stderr)
+        .lines()
+        .filter_map(|l| l.strip_prefix("ravl loads: case "))
+        .filter_map(|l| l.split_once(": coefficients "))
+        .map(|(k, rest)| {
+            let one = format!("ravl loads: case 1: coefficients {rest}");
+            (k.parse().unwrap(), coefficients(&one))
+        })
+        .collect();
+    let solved = ravl(
+        dir,
+        &[&["solve"], args, &["--case", "all", "--json", "-q"]].concat(),
+    );
+    assert_eq!(solved.status.code(), Some(0), "{}", text(&solved.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&solved.stdout).unwrap();
+    let cases = v["cases"].as_array().unwrap();
+    assert!(cases.len() > 1, "{args:?}: {} cases", cases.len());
+    let order: Vec<usize> = found.iter().map(|c| c.0).collect();
+    assert_eq!(order, (1..=cases.len()).collect::<Vec<_>>(), "{args:?}");
+    for ((k, got), case) in found.iter().zip(cases) {
+        assert_eq!(case["case"].as_u64(), Some(*k as u64));
+        let want: Vec<f64> = ["CX", "CY", "CZ", "Cl", "Cm", "Cn"]
+            .iter()
+            .map(|n| case["totals"][*n].as_f64().unwrap())
+            .collect();
+        let peak = want.iter().fold(0.0_f64, |a, x| a.max(x.abs()));
+        for i in 0..6 {
+            assert!(
+                (got[i] - want[i]).abs() <= 1e-12 * peak,
+                "{args:?} case {k} {i}: {:e} against {:e}",
+                got[i],
+                want[i]
+            );
+        }
+    }
+}
+
+#[test]
+fn every_case_reads_against_the_solve() {
+    let d = scratch("every-case");
+    for f in ["vanilla.avl", "vanilla.run"] {
+        std::fs::copy(runs_dir().join(f), d.join(f)).unwrap();
+    }
+    every_case_matches_the_solve(&d, &["vanilla.avl"]);
+    let _ = std::fs::remove_dir_all(d.join("out"));
+    // test.run's case, then a copy at alpha 2 and beta 3 degrees (side
+    // force and roll and yaw moments too).
+    let one = std::fs::read_to_string(d.join("test.run")).unwrap();
+    let two = one
+        .replace("Run case  1:", "Run case  2:")
+        .replace(
+            "alpha        ->  alpha       =   4.00000",
+            "alpha        ->  alpha       =   2.00000",
+        )
+        .replace(
+            "beta         ->  beta        =   0.00000",
+            "beta         ->  beta        =   3.00000",
+        );
+    assert_eq!(
+        two.matches("=   2.00000").count() + two.matches("=   3.00000").count(),
+        2
+    );
+    std::fs::write(d.join("test.run"), one + &two).unwrap();
+    every_case_matches_the_solve(&d, &["test.avl", "--polars", "test.polars"]);
     let _ = std::fs::remove_dir_all(&d);
 }
 

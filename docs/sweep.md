@@ -35,6 +35,19 @@ columns = ["CL", "CD", "Cm"]
 csv = "out.csv"
 ```
 
+## Command line
+
+`ravl sweep FILE.toml` (T801) runs a sweep file: the CSV goes to
+`--output FILE`, else to the file's `csv` key (beside the sweep file),
+else to standard output; an existing file needs `--force`. `--fast` or
+`--exact` override the file's `fast` key, `--progress` prints `ravl
+sweep: N of M points` on stderr as it runs, and a summary follows on
+stderr (points solved and failed, then each output column's least and
+greatest value with its row; `--no-summary` leaves it out). Exit code 1
+for a sweep the library refuses or a file that can't be written; rows
+that fail are in the CSV and the summary. Tests:
+`crates/ravl-cli/tests/sweep_cmd.rs`.
+
 ## Rules
 
 - The file holds only the tables `[sweep]`, `[[parameter]]` and

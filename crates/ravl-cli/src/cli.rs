@@ -1207,6 +1207,42 @@ pub enum Command {
         #[arg(short, long)]
         quiet: bool,
     },
+    /// Run a sweep file (a RAVL addition, docs/sweep.md): every point of
+    /// its parameters (run-case values, controls, design variables and
+    /// model paths such as WING.section2.chord) solved about its base run
+    /// case, as CSV: the parameters, the output columns and an error
+    /// column
+    ///
+    /// The CSV goes to --output, else to the sweep file's csv key (beside
+    /// the sweep file), else to standard output. A summary (points solved
+    /// and failed, each column's range) follows on stderr.
+    Sweep {
+        /// The sweep file (TOML); its model, mass and run files are read
+        /// relative to its folder
+        file: PathBuf,
+        /// Solve each geometry's states in batches with a shared setup
+        /// (equal to round-off) instead of each alone; overrides the
+        /// file's fast key
+        #[arg(long, conflicts_with = "exact")]
+        fast: bool,
+        /// Solve each state alone (bit for bit ravl solve's); overrides
+        /// the file's fast key
+        #[arg(long)]
+        exact: bool,
+        /// Print the points solved so far on stderr as the sweep runs
+        #[arg(long)]
+        progress: bool,
+        /// Write the CSV into this file instead of the sweep file's csv
+        /// key or standard output
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing output file
+        #[arg(long)]
+        force: bool,
+        /// Leave out the summary on stderr (errors are still printed)
+        #[arg(long)]
+        no_summary: bool,
+    },
     /// Feed an AVL keystroke file (what one types after starting avl
     /// FILE) through RAVL's replays of AVL's OPER and MODE menus and print
     /// their terminal text (a RAVL addition); a command RAVL does not
@@ -1621,6 +1657,7 @@ impl Command {
             | Command::Locus { .. }
             | Command::Polars { .. }
             | Command::Grid { .. }
+            | Command::Sweep { .. }
             | Command::Replay { .. }
             | Command::Trim { .. }
             | Command::Modes { .. } => None,
@@ -1705,6 +1742,7 @@ mod tests {
                 "response",
                 "locus",
                 "polars",
+                "sweep",
                 "replay",
                 "completions"
             ]

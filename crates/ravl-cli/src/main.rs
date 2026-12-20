@@ -17,6 +17,7 @@ mod response;
 mod runcases;
 mod solve;
 mod stl;
+mod sweep;
 
 use std::process::ExitCode;
 
@@ -623,6 +624,27 @@ fn run(cli: Cli) -> ExitCode {
                 kappa,
                 ..Default::default()
             },
+        ),
+        Command::Sweep {
+            file,
+            fast,
+            exact,
+            progress,
+            output,
+            force,
+            no_summary,
+        } => sweep::run(
+            &file,
+            if fast {
+                Some(true)
+            } else if exact {
+                Some(false)
+            } else {
+                None
+            },
+            progress,
+            (output.as_deref(), force),
+            no_summary,
         ),
         Command::Replay {
             file,

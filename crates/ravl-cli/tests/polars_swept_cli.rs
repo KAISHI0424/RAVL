@@ -146,3 +146,39 @@ fn every_polar_command_runs_with_the_swept_file() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1457: `ravl polars --polars swept.polars` gives the same JSON as with
+/// the file copied to b737.polars (only the `polars` name differs), and
+/// differs from the plain file's.
+#[test]
+fn polars_given_with_the_flag_sweep_like_name_polars() {
+    let d = b737("polars");
+    let sweep = |side: Option<&str>| {
+        let mut args = vec!["polars", "b737.avl", "--alpha", "0,4", "--json"];
+        if let Some(s) = side {
+            args.extend(["--polars", s]);
+        }
+        let mut v = json(&ravl(&d, &args));
+        v["polars"] = serde_json::Value::Null;
+        v
+    };
+    let given = sweep(Some("swept.polars"));
+    let plain = sweep(Some("plain.polars"));
+    std::fs::copy(d.join("swept.polars"), d.join("b737.polars")).unwrap();
+    let beside = sweep(None);
+    assert_eq!(given, beside);
+    assert_ne!(given, plain);
+    // The clamp notes come from the swept lookups too: at alpha 4 two
+    // nacelle strips ask past the table's largest cl only when swept.
+    let note = |side: &str| {
+        let out = ravl(
+            &d,
+            &["polars", "b737.avl", "--polars", side, "--alpha", "0,4"],
+        );
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    let cl = "at alpha 4: section polars read past their tables' edges (lift coefficient on strips 98, 103;";
+    assert!(note("swept.polars").contains(cl));
+    assert!(!note("plain.polars").contains("lift coefficient"));
+    std::fs::remove_dir_all(d).unwrap();
+}

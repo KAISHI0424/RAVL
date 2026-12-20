@@ -96,9 +96,9 @@ per section, `none` for a section without a polar.
 A side file whose first line is `swept` switches on simple sweep theory
 (`side_file_swept`), and `ravl check --polars` says so after its count
 line (T1438). Every command honours it (Kaishi's choice, 2026-12-20,
-T1456): `ravl polars` for NAME.polars, and every `--polars FILE` read
-(solve, trim, run, derivs, hinge, shear, loads, grid, modes, response,
-locus) puts the polars on the mesh swept (`SpanPolars::swept`), so
+T1456): `ravl polars` for NAME.polars or `--polars FILE` (T1457), and
+every other `--polars FILE` read (solve, trim, run, derivs, hinge, shear,
+loads, grid, modes, response, locus) puts the polars on the mesh swept (`SpanPolars::swept`), so
 `ravl solve b737.avl --polars swept.polars` trims as
 `trim_case_with_polars` with that file as b737.polars
 (ravl-cli test polars_swept_cli.rs). For `test.avl` with `test.polars` behind

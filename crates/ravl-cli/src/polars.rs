@@ -344,8 +344,14 @@ impl Sweep<'_> {
                     p.scales,
                 )
                 .map_err(|e| format!("run case {k} of {}: {e}", self.run_name))?;
-                PolarSession::new(p.span.clone(), file, mesh, conditions)
-                    .map_err(|e| format!("run case {k} of {}: {e}", path.display()))?
+                let session = PolarSession::new(p.span.clone(), file, mesh, conditions)
+                    .map_err(|e| format!("run case {k} of {}: {e}", path.display()))?;
+                // T1457: the given file's `swept` line, as for NAME.polars.
+                if p.swept {
+                    session.swept(mesh)
+                } else {
+                    session
+                }
             }
         };
         session.polars.karman_tsien = self.karman_tsien;
@@ -409,17 +415,21 @@ impl Sweep<'_> {
             eprintln!("ravl polars: case {k}: total {:.3} ms", ms(begun.elapsed()));
         }
         // T1169: the strips whose lookups went past a table's edge at each
-        // alpha, as `solve --polars` notes them (the same solves: the
-        // session is not swept, so every strip's Mach number is the run
-        // case's, and the design variables of `--design`, as
-        // `strip_polars_csv_for_with` solves).
+        // alpha, as `solve --polars` notes them (the same solves, with the
+        // design variables of `--design`, as `strip_polars_csv_for_with`
+        // solves; T1457: a swept session's lookups through the polars
+        // swept the same way, `SpanPolars::swept`, bit for bit).
+        let checked = match &session.sweep_cos {
+            Some(_) => session.polars.clone().swept(mesh),
+            None => session.polars.clone(),
+        };
         let clamps = ravl_aero::polar::solve_batch_with_polars_clamps(
             &prep,
             file,
             mesh,
             &points,
             deldes,
-            Some(&session.polars),
+            Some(&checked),
             &session.conditions.reynolds,
         );
         for (a, r) in self.alphas.iter().zip(&clamps) {

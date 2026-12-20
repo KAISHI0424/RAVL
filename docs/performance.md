@@ -54,5 +54,11 @@ What the table shows:
   the plan's 5 ms (T1042; budgeted as `decamber_vs_exact` in
   `tools/bench/budget.txt`, run by `cargo run --release -p ravl-aero
   --example budget`).
+- **A moved surface** (T1604, T1605): `update_aic` recomputes only the
+  moved vortices' AIC rows and columns, bit for bit the full matrix;
+  after b737's fin moves (77 of 1505 vortices) that takes 3.9 ms instead
+  of 51 ms (`aic_update_vs_full` in the budget). `Prepared::with_moved`
+  builds the moved mesh's setup that way; the LU factorization and unit
+  solutions are still built in full (their update is T811).
 - **Velocity matrices** serial are slower in RAVL than AVL's VVOR; RAVL
   builds them in parallel, which brings them level.

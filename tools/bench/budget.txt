@@ -19,6 +19,10 @@
 #                   matrix and Newton, warm-started, mean over 0-10 deg)
 #                   over an exact state (b737 0.77 ms of 29 ms; the plan's
 #                   target is under 5 ms a state)          0.027, 0.39
+#   aic_update_vs_full  the AIC matrix after the fin moves by `update_aic`
+#                   (T1605: its rows and columns only) over a full assembly
+#                   (b737 3.9 of 51 ms, 77 of 1505 vortices; plane is
+#                   too small to gain)                      0.08, 0.9
 # Limits leave about 3x room (plane's setup is ~1 ms, so it is noisy).
 b737.fast_vs_exact = 0.25
 b737.setup_with_fast = 2.0
@@ -33,3 +37,5 @@ plane.polar_sweep = 3.0
 bd.grid_vs_fresh = 0.04
 b737.decamber_vs_exact = 0.08
 plane.decamber_vs_exact = 1.2
+b737.aic_update_vs_full = 0.2
+plane.aic_update_vs_full = 3.0

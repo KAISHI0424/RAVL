@@ -7,7 +7,9 @@
 //!   (`Prepared::solve_fast`), the best of several runs;
 //! - a 48-state batch (`Prepared::solve_batch`) against 48 exact states;
 //! - a decambered state (T1042: `decamber::decamber` with its lattice lift
-//!   and sensitivity matrix) against an exact state.
+//!   and sensitivity matrix) against an exact state;
+//! - the AIC matrix after the fin moves (T1605: `update_aic` on the fin's
+//!   rows and columns) against a full `normalwash_aic`.
 //!
 //! It prints the timings and the ratios, and exits with status 1 when a
 //! ratio passes its limit in `tools/bench/budget.txt`. Ratios of timings
@@ -309,6 +311,34 @@ mod run {
             mesh.strips.len()
         );
         ratios.insert(format!("{name}.decamber_vs_exact"), decamber_state / exact);
+        // T1605 (plan B8a): the AIC matrix after the fin moves, by
+        // updating its rows and columns over a full assembly.
+        let fin = if name == "b737" { "Fin" } else { "FIN" };
+        let path = format!("{fin}.translate_x");
+        let mut moved = case.avl.clone();
+        let x = ravl_io::avl::model_value(&moved, &path).unwrap();
+        ravl_io::avl::set_model_value(&mut moved, &path, x + 0.1).unwrap();
+        let moved_mesh = ravl_geom::mesh::Mesh::from_avl(&moved, &dir, latin1).unwrap();
+        let beta = ravl_aero::prandtl_glauert(h.mach).unwrap();
+        let (planes, core) = (ravl_aero::image_planes(h), ravl_aero::core_size(h));
+        let full = best(3, || {
+            drop(ravl_aero::normalwash_aic(&moved_mesh, beta, &planes, &core));
+        });
+        let changed = ravl_aero::changed_vortices(&mesh, &moved_mesh).unwrap();
+        // The update in place (the copy of the old matrix is not timed).
+        let mut a = prep.aic().clone();
+        let updated = best(3, || {
+            ravl_aero::update_aic(&mut a, &moved_mesh, beta, &planes, &core, &changed);
+            std::thread::sleep(slowdown);
+        });
+        println!(
+            "{name}: AIC after the fin moves {:.2} ms updated ({} of {} vortices), {:.2} ms in full",
+            updated * 1e3,
+            changed.len(),
+            mesh.vortices.len(),
+            full * 1e3
+        );
+        ratios.insert(format!("{name}.aic_update_vs_full"), updated / full);
         ratios.insert(format!("{name}.fast_vs_exact"), fast / exact);
         ratios.insert(format!("{name}.setup_with_fast"), setup_on / setup_off);
         ratios.insert(format!("{name}.batch_vs_exact"), batch / exact_all);
@@ -365,7 +395,7 @@ mod tests {
             std::fs::read_to_string(ravl_testdata::workspace_root().join("tools/bench/budget.txt"))
                 .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 13);
+        assert_eq!(b.len(), 15);
         assert!(b.contains_key("bd.grid_vs_fresh"));
         for s in ["b737", "plane"] {
             for r in [
@@ -375,6 +405,7 @@ mod tests {
                 "grid_vs_fresh",
                 "polar_sweep",
                 "decamber_vs_exact",
+                "aic_update_vs_full",
             ] {
                 assert!(b.contains_key(&format!("{s}.{r}")), "{s}.{r}");
             }

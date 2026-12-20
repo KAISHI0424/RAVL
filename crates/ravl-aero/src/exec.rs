@@ -1820,13 +1820,59 @@ impl Prepared {
         xyz_ref: [f64; 3],
         body_ref: [f64; 3],
     ) -> Result<Self, SolveError> {
+        let beta = prandtl_glauert(mach).map_err(SolveError::Mach)?;
+        let planes = image_planes(&file.header);
+        let core = core_size(&file.header);
+        let aic = normalwash_aic(mesh, beta, &planes, &core);
+        Self::with_aic(file, mesh, mach, xyz_ref, body_ref, aic)
+    }
+
+    /// [`Prepared::new`] for `mesh`, a moved copy of `old` (the mesh this
+    /// setup was built for), at this setup's Mach number and points (T1605,
+    /// plan B8a): the AIC matrix comes from this setup's through
+    /// [`crate::aic::update_aic`], recomputing only the rows and columns
+    /// of the vortices that moved ([`crate::aic::changed_vortices`]); the
+    /// factorization, unit solutions and the rest are built as `new`
+    /// builds them. Bit for bit [`Prepared::new`]`(file, mesh, ...)`. When
+    /// the meshes differ in layout or `file`'s image planes or cores
+    /// differ from this setup's, it is `new` itself.
+    ///
+    /// # Errors
+    /// As [`Prepared::new`].
+    pub fn with_moved(&self, old: &Mesh, file: &AvlFile, mesh: &Mesh) -> Result<Self, SolveError> {
+        let changed = (setup_options(&file.header) == self.options)
+            .then(|| crate::aic::changed_vortices(old, mesh))
+            .flatten();
+        let Some(changed) = changed else {
+            return Self::new(file, mesh, self.mach, self.xyz_ref, self.body_ref);
+        };
+        let mut aic = (*self.aic).clone();
+        crate::aic::update_aic(
+            &mut aic,
+            mesh,
+            self.beta,
+            &self.planes,
+            &self.core,
+            &changed,
+        );
+        Self::with_aic(file, mesh, self.mach, self.xyz_ref, self.body_ref, aic)
+    }
+
+    /// [`Prepared::new`] around the AIC matrix `aic` of `mesh`.
+    fn with_aic(
+        file: &AvlFile,
+        mesh: &Mesh,
+        mach: f64,
+        xyz_ref: [f64; 3],
+        body_ref: [f64; 3],
+        aic: crate::aic::Aic,
+    ) -> Result<Self, SolveError> {
         let header = &file.header;
         let r = xyz_ref;
         let rv = Vec3::new(body_ref[0], body_ref[1], body_ref[2]);
         let beta = prandtl_glauert(mach).map_err(SolveError::Mach)?;
         let planes = image_planes(header);
         let core = core_size(header);
-        let aic = normalwash_aic(mesh, beta, &planes, &core);
         let body_v = (!mesh.bodies.is_empty())
             .then(|| body_velocities(mesh, beta, &planes, source_core(header), rv));
         let at_control = body_v.as_ref().map(|b| b.at_control.as_slice());

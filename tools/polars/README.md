@@ -80,6 +80,15 @@ re,mach,alpha,cl,cd,cm
 
 reads as one set of three rows at Re 500000.
 
+Two files of one Reynolds number whose alphas overlap are refused even
+when the number is written differently: `naca2412_re5e5.pol` (`0.500 e 6`,
+alphas -4 to 8) followed by a copy of it written `Re = 500000` gives
+lines 2 to 8 of `naca2412.csv` and then, on line 9, alpha -4 again:
+
+```text
+xfoil_to_csv.py: line 9: alpha -4 does not increase from 8 (Re 500000, Mach 0); RAVL would refuse the CSV
+```
+
 ## NeuralFoil ranges
 
 A `--re` or `--alpha` range is `from:to:step`. A step of 0, or one that goes

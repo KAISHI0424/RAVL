@@ -169,3 +169,24 @@ fn reynolds_text_forms_join_one_set() {
     assert_eq!(sets[0].alpha, [-2.0, 2.0, 4.0]);
     assert!(readme.contains("reads as one set of three rows at Re 500000"));
 }
+
+/// T1449: the README's overlap example (naca2412_re5e5.pol followed by a
+/// copy written `Re = 500000`) is refused with `read_polar_csv`'s message
+/// for the CSV the script would write.
+#[test]
+fn readme_overlap_refusal_is_read_polar_csvs() {
+    let readme = read("tools/polars/README.md").replace("\r\n", "\n");
+    let printed = block(&readme, "Two files of one Reynolds number", "text").trim_end();
+    let sample = read("tests/data/polars-xfoil/naca2412.csv").replace("\r\n", "\n");
+    let first: Vec<&str> = sample.lines().take(8).collect();
+    let copy: Vec<String> = first[1..]
+        .iter()
+        .map(|l| l.replacen("0.500e6", "500000", 1))
+        .collect();
+    let csv = format!("{}\n{}\n", first.join("\n"), copy.join("\n"));
+    let error = read_polar_csv(&csv).unwrap_err().to_string();
+    assert_eq!(
+        printed,
+        format!("xfoil_to_csv.py: {error}; RAVL would refuse the CSV")
+    );
+}

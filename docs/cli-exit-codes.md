@@ -168,9 +168,11 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `ravl modes polar.avl --polars missing.polars` | The side file can't be read | 1 |
 | `ravl modes untrim.avl --polars untrim.polars` | Run case 1's trim with the polars fails (its CL of 50 needs alpha past 90 degrees) | 1 |
 | `ravl modes polar.avl --polars polar.polars --approximate` | `--polars` builds the full system only | 2 |
+| `ravl response polar.avl --polars polar.polars --control elevator --step 1` | Trims each run case with the polars, then prints its time response | 0 |
 | `ravl response polar.avl --polars missing.polars --control elevator --step 1` | The side file can't be read | 1 |
 | `ravl response untrim.avl --polars untrim.polars --control elevator --step 1` | Run case 1's trim with the polars fails | 1 |
 | `ravl response polar.avl --polars polar.polars --control elevator --step 1 --approximate` | `--polars` builds the full system only | 2 |
+| `ravl locus polar.avl --polars polar.polars --speed 10:20:5` | Trims each speed's state with the polars, then prints the root locus | 0 |
 | `ravl locus polar.avl --polars missing.polars --speed 10:20:5` | The side file can't be read | 1 |
 | `ravl locus untrim.avl --polars untrim.polars --speed 10:20:5` | Run case 1's trim with the polars fails | 1 |
 | `ravl locus polar.avl --polars polar.polars --speed 10:20:5 --approximate` | `--polars` builds the full system only | 2 |

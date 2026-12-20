@@ -103,7 +103,12 @@ loads, grid, modes, response, locus) puts the polars on the mesh swept (`SpanPol
 `trim_case_with_polars` with that file as b737.polars
 (ravl-cli test polars_swept_cli.rs), and `ravl check --polars FILE --solve`
 names it in its summary line (`NAME.avl: solved 1 run case, with simple
-sweep theory, 0 failed, 0 warnings`, T1458). For `test.avl` with `test.polars` behind
+sweep theory, 0 failed, 0 warnings`, T1458). On b737 with one table on every section
+(cd 0.0062 at cl 0.25 for Re 1e6, 0.004 for Re 1e8; the ravl-cli test
+polars_swept_cli.rs writes it), `ravl solve b737.avl --polars swept.polars`
+trims run case 1 to CDvis 0.01523, against 0.02144 with the same file
+without the line: the swept wing's strips read their polar at a larger
+cl over a smaller dynamic pressure (T1463). For `test.avl` with `test.polars` behind
 that line, the side file's part of `ravl check test.avl --polars
 test-swept.polars` is:
 

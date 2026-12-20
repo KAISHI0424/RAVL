@@ -288,3 +288,25 @@ fn check_json_reports_the_line_and_solve_is_text_only() {
     ));
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1463: docs/polars.md's b737 numbers are `ravl solve --json`'s CDvis
+/// for the swept and the plain side file, to five decimals.
+#[test]
+fn polars_doc_b737_numbers_are_the_solves() {
+    let d = b737("doc");
+    let cdvis = |side: &str| {
+        let v = json(&ravl(
+            &d,
+            &["solve", "b737.avl", "--polars", side, "--json"],
+        ));
+        v["cases"][0]["totals"]["CDvis"].as_f64().unwrap()
+    };
+    let (s, p) = (cdvis("swept.polars"), cdvis("plain.polars"));
+    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/polars.md"))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace('\n', " ");
+    let want = format!("trims run case 1 to CDvis {s:.5}, against {p:.5} with the same file");
+    assert!(page.contains(&want), "{want}");
+    std::fs::remove_dir_all(d).unwrap();
+}

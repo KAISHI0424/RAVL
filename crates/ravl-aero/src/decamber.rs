@@ -173,6 +173,19 @@ pub enum DecamberError {
     NoZeroLift,
     /// The two rows around zero lift have the same lift (no slope).
     FlatLiftCurve,
+    /// The Newton iteration did not bring the largest residual below the
+    /// tolerance within the iteration limit (T1036).
+    NotConverged {
+        /// Newton steps taken.
+        iterations: usize,
+        /// The largest residual left.
+        residual: f64,
+    },
+    /// The Newton system's matrix is singular at `iteration` (from 1).
+    SingularJacobian {
+        /// The step that failed, from 1.
+        iteration: usize,
+    },
     /// Strip `strip`'s effective angle (degrees) lies outside its polar's
     /// alpha range.
     OutsidePolar {
@@ -190,6 +203,19 @@ impl std::fmt::Display for DecamberError {
         match self {
             Self::NoZeroLift => write!(f, "the polar's lift does not cross zero between two rows"),
             Self::FlatLiftCurve => write!(f, "the polar's lift curve is flat at zero lift"),
+            Self::NotConverged {
+                iterations,
+                residual,
+            } => write!(
+                f,
+                "decambering did not converge in {iterations} steps (largest residual {residual:e})"
+            ),
+            Self::SingularJacobian { iteration } => {
+                write!(
+                    f,
+                    "decambering's Newton matrix is singular at step {iteration}"
+                )
+            }
             Self::OutsidePolar {
                 strip,
                 alpha,
@@ -304,4 +330,226 @@ pub fn residuals(
             Ok(cl - p.cl)
         })
         .collect()
+}
+
+/// The lift slope (per radian) of a polar set at `alpha` (degrees): the
+/// slope of the rows' interval holding it (the interval above a row's own
+/// alpha, the last interval at the last row).
+fn polar_slope(set: &ravl_io::polar::PolarSet, alpha: f64) -> f64 {
+    let n = set.alpha.len();
+    if n < 2 {
+        return 0.0;
+    }
+    let i = set.alpha.partition_point(|&a| a <= alpha).clamp(1, n - 1);
+    (set.cl[i] - set.cl[i - 1]) / (set.alpha[i] - set.alpha[i - 1]).to_radians()
+}
+
+/// A Newton trial point: decambering, lattice lift, residuals and the
+/// largest residual.
+type Trial = (Vec<f64>, Vec<f64>, Vec<f64>, f64);
+
+/// Settings of [`decamber`] (T1036).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DecamberOptions {
+    /// Converged once the largest residual is at most this.
+    pub tolerance: f64,
+    /// The most Newton steps.
+    pub max_iterations: usize,
+    /// The largest change of any strip's decambering in one step,
+    /// radians (a longer Newton step is scaled down to it).
+    pub max_step: f64,
+}
+
+impl Default for DecamberOptions {
+    fn default() -> Self {
+        Self {
+            tolerance: 1e-10,
+            // Past stall the steps stay short (about a degree) and many:
+            // with 0.1 rad and 50 steps the rectangular wing of T1036's
+            // test stops 2 degrees past CLmax.
+            max_iterations: 200,
+            max_step: 0.02,
+        }
+    }
+}
+
+/// [`decamber`]'s result: each strip's decambering (radians, zero for a
+/// strip without a section), its lattice lift coefficient with it, the
+/// Newton steps taken and the largest residual left.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Decambered {
+    /// `delta`, per strip.
+    pub delta: Vec<f64>,
+    /// `cl0 + S delta`, per strip.
+    pub cl: Vec<f64>,
+    /// Newton steps taken (0 when the start already converged).
+    pub iterations: usize,
+    /// The largest residual left.
+    pub residual: f64,
+}
+
+/// Decambering's damped Newton iteration at one flight state (T1036, plan
+/// D3): the strips' decambering `delta` (radians) that brings every
+/// sectioned strip's [`residuals`] to zero, with the lattice lift
+/// `cl0 + S delta` (`cl0` the strips' lift without decambering, `S` the
+/// [`StripCamber::matrix`] at the same state), from `start`. Strips
+/// without a section keep zero decambering and are left out of the
+/// system. The Jacobian is `S - diag(cl_p') (S diag(1/slope) - I)` with
+/// `cl_p'` each polar's slope at the strip's effective angle; a step is
+/// scaled down to `max_step` and then halved (up to 30 times) until the
+/// largest residual drops (or the effective angles stay inside the
+/// polars).
+///
+/// # Errors
+/// [`DecamberError::NotConverged`] after `max_iterations` steps,
+/// [`DecamberError::SingularJacobian`], and [`residuals`]' error for an
+/// effective angle outside a polar at the start.
+///
+/// # Panics
+/// If the lengths of `cl0`, `s`, `sections` and `start` differ.
+pub fn decamber(
+    cl0: &[f64],
+    s: &[Vec<f64>],
+    sections: &[Option<StripSection>],
+    start: &[f64],
+    opts: DecamberOptions,
+) -> Result<Decambered, DecamberError> {
+    let n = cl0.len();
+    assert!(
+        s.len() == n && sections.len() == n && start.len() == n,
+        "one row per strip"
+    );
+    let active: Vec<usize> = (0..n).filter(|&i| sections[i].is_some()).collect();
+    let lift = |delta: &[f64]| -> Vec<f64> {
+        (0..n)
+            .map(|i| {
+                let mut c = cl0[i];
+                for &j in &active {
+                    c += s[i][j] * delta[j];
+                }
+                c
+            })
+            .collect()
+    };
+    let largest = |r: &[f64]| r.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+    let squares = |r: &[f64]| r.iter().map(|x| x * x).sum::<f64>();
+    let mut delta: Vec<f64> = (0..n)
+        .map(|i| if sections[i].is_some() { start[i] } else { 0.0 })
+        .collect();
+    let mut cl = lift(&delta);
+    let mut r = residuals(&cl, &delta, sections)?;
+    let mut norm = largest(&r);
+    let m = active.len();
+    for iteration in 1..=opts.max_iterations {
+        if norm <= opts.tolerance {
+            return Ok(Decambered {
+                delta,
+                cl,
+                iterations: iteration - 1,
+                residual: norm,
+            });
+        }
+        // J[a][b] = dR_i/d delta_j for active strips i = active[a], j = active[b].
+        let mut jac = vec![0.0; m * m];
+        for (a, &i) in active.iter().enumerate() {
+            let sec = sections[i].as_ref().expect("active strips have a section");
+            let alpha = sec.curve.effective_alpha(cl[i], delta[i]).to_degrees();
+            let dp = polar_slope(&sec.polar, alpha);
+            for (b, &j) in active.iter().enumerate() {
+                let eye = if i == j { 1.0 } else { 0.0 };
+                jac[a * m + b] = s[i][j] - dp * (s[i][j] / sec.curve.slope - eye);
+            }
+        }
+        // Newton's step first (scaled to `max_step`, then halved while it
+        // does not lower the residuals' sum of squares); when halving
+        // fails, Levenberg-Marquardt steps (J'J + mu diag(J'J)) step =
+        // -J'R with growing mu, which turn towards steepest descent.
+        let rr: Vec<f64> = active.iter().map(|&i| r[i]).collect();
+        let try_step = |step: &[f64]| -> Option<Trial> {
+            let mut trial = delta.clone();
+            for (a, &j) in active.iter().enumerate() {
+                trial[j] += step[a];
+            }
+            let tcl = lift(&trial);
+            let tr = residuals(&tcl, &trial, sections).ok()?;
+            (squares(&tr) < squares(&r)).then(|| {
+                let tn = largest(&tr);
+                (trial, tcl, tr, tn)
+            })
+        };
+        let clip = |mut step: Vec<f64>| {
+            let big = largest(&step);
+            if big > opts.max_step {
+                for x in &mut step {
+                    *x *= opts.max_step / big;
+                }
+            }
+            step
+        };
+        let mut accepted = None;
+        if let Some(newton) = Lu::from_rows(m, &jac)
+            .ok()
+            .and_then(|lu| lu.solve(&rr.iter().map(|x| -x).collect::<Vec<_>>()).ok())
+        {
+            let mut step = clip(newton);
+            for _ in 0..=8 {
+                if let Some(a) = try_step(&step) {
+                    accepted = Some(a);
+                    break;
+                }
+                for x in &mut step {
+                    *x *= 0.5;
+                }
+            }
+        }
+        if accepted.is_none() {
+            let mut jtj = vec![0.0; m * m];
+            let mut jtr = vec![0.0; m];
+            for a in 0..m {
+                for b in 0..m {
+                    jtj[a * m + b] = (0..m).map(|k| jac[k * m + a] * jac[k * m + b]).sum();
+                }
+                jtr[a] = (0..m).map(|k| jac[k * m + a] * rr[k]).sum();
+            }
+            let mut mu = 1e-4;
+            for _ in 0..=40 {
+                let mut a = jtj.clone();
+                for d in 0..m {
+                    a[d * m + d] += mu * jtj[d * m + d].max(1e-12);
+                }
+                let step = Lu::from_rows(m, &a)
+                    .ok()
+                    .and_then(|lu| lu.solve(&jtr.iter().map(|x| -x).collect::<Vec<_>>()).ok());
+                if let Some(step) = step
+                    && let Some(a) = try_step(&clip(step))
+                {
+                    accepted = Some(a);
+                    break;
+                }
+                mu *= 4.0;
+            }
+        }
+        let Some((d, c, rr, nn)) = accepted else {
+            return Err(DecamberError::NotConverged {
+                iterations: iteration,
+                residual: norm,
+            });
+        };
+        delta = d;
+        cl = c;
+        r = rr;
+        norm = nn;
+    }
+    if norm <= opts.tolerance {
+        return Ok(Decambered {
+            delta,
+            cl,
+            iterations: opts.max_iterations,
+            residual: norm,
+        });
+    }
+    Err(DecamberError::NotConverged {
+        iterations: opts.max_iterations,
+        residual: norm,
+    })
 }

@@ -74,6 +74,10 @@
 //! - T1542: the top-level `CINI` (RUNINI's message, one default case
 //!   with the mass file's values, IRUN 1) and `?` (the menu), against a
 //!   recorded plane session byte for byte (`tests/data/cini`).
+//! - T1543: the top-level `NAME s` and `NAME` asked: the listings and
+//!   MODE's W file show the new title, against a recorded plane session
+//!   (`tests/data/name`, with round-off and mode-shape numbers let
+//!   through) and AVL's `.eig` file's header.
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -1442,7 +1446,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if ravl_testdata::GLIBC_MATH {
-        assert_eq!(sessions.len(), 95);
+        assert_eq!(sessions.len(), 96);
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -1573,5 +1577,45 @@ fn cini_and_menu_as_avl() {
     assert!(after.contains(" Operation of run case 1/1:   -unnamed-"));
     assert!(after.contains("      D  air dens. = 0.2378E-02  slug/ft^3"));
     assert!(text.ends_with("   NAME s  Specify new configuration name\n"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1543: `NAME` against AVL's recorded session and `.eig` file.
+#[test]
+fn name_as_avl() {
+    let data = workspace_root().join("tests/data/name");
+    let dir = scratch("name");
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .arg("replay")
+        .arg(runs_dir().join("plane.avl"))
+        .arg(data.join("plane-name.keys"))
+        .args(["--round-off", "--skip-mode-shapes", "--check"])
+        .arg(data.join("plane-name.log"))
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    assert!(
+        err.contains("the text matches AVL's log (4 top-level commands, apart from "),
+        "{err}"
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(text.matches(" Configuration: My Plane ").count(), 2);
+    assert_eq!(text.matches("\nEnter new name   s>  ").count(), 1);
+    let eig = std::fs::read_to_string(dir.join("plane.eig")).unwrap();
+    let avl = std::fs::read_to_string(data.join("plane-name.eig"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let head = |t: &str| t.lines().take(3).map(String::from).collect::<Vec<_>>();
+    assert_eq!(head(&eig), head(&avl));
+    assert!(eig.starts_with("# Other "));
+    assert_eq!(eig.lines().count(), avl.lines().count());
+    // Keystrokes that end at the question.
+    std::fs::write(dir.join("end.keys"), "name\n").unwrap();
+    let out = replay(&dir, &runs_dir().join("plane.avl"), Path::new("end.keys"));
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(out.stdout, b"\nEnter new name   s>  ");
     let _ = std::fs::remove_dir_all(&dir);
 }

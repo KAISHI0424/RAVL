@@ -172,7 +172,7 @@ pub fn run(
         dir: files_dir.clone(),
         default_name: format!("{fildef}.run"),
     };
-    let avl = case.avl.clone();
+    let mut avl = case.avl.clone();
     // T1542: CINI's RUNINI case, as at start-up without a .run file.
     let runini = default_tables(&case, mesh.n_controls);
     let mut solver = OperSolver::new(case, mesh);
@@ -191,6 +191,35 @@ pub fn run(
             // T1540: `MSET i` (avl.f): MASPUT on run case i, or on all of
             // them for 0; an index out of range does nothing. Prints
             // nothing. A number that is not whole stops the replay.
+            // T1543: `NAME s` (avl.f): TITLE (CHARACTER*80) from the
+            // argument, or asked with ASKS when there is none; the listings
+            // and MODE's W files show it.
+            "NAME" => {
+                let (text, title): (&[u8], String) = if arg.trim_matches(' ').is_empty() {
+                    let Some(answer) = lines.next() else {
+                        let text = b"\nEnter new name   s>  ";
+                        if !json {
+                            let _ = stdout.write_all(text);
+                        }
+                        segments.push(text.to_vec());
+                        stop = Some(stop_message(&keys_name, "NAME", None, ENDED.to_string()));
+                        break;
+                    };
+                    (
+                        b"\nEnter new name   s>  ",
+                        answer.chars().take(80).collect(),
+                    )
+                } else {
+                    (b"", arg.chars().take(80).collect())
+                };
+                let title = title.trim_end_matches(' ').to_string();
+                avl.header.title.clone_from(&title);
+                solver.case.avl.header.title = title;
+                if !json {
+                    let _ = stdout.write_all(text);
+                }
+                segments.push(text.to_vec());
+            }
             // T1542: `CINI` (avl.f): RUNINI, which says so and sets up one
             // default run case (the mass file's values), IRUN 1, IRUNE 0.
             "CINI" => {

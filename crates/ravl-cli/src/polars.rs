@@ -467,6 +467,23 @@ impl Sweep<'_> {
                 out
             }
         };
+        // T1454: in CSV, a Reynolds number clamp gets the strips' range
+        // (those with a polar, every alpha, the rows printed), as the
+        // JSON's `re_range` has it, to choose the tables' runs by.
+        let re_clamped = clamps
+            .iter()
+            .flatten()
+            .any(|(_, c)| c.iter().any(|(_, k)| k.reynolds));
+        if !self.json
+            && re_clamped
+            && let Some((lo, hi)) = re_range(&csv)
+        {
+            eprintln!(
+                "ravl polars: note: run case {k} of {}: re_range: Re {lo} to Re {hi} \
+                 over the strips with a polar",
+                path.display()
+            );
+        }
         // T1218: every design variable of the case with its value.
         let designs: Vec<(String, f64)> = file
             .design_names()
@@ -558,6 +575,22 @@ fn with_critical_mach(
         }
     }
     Ok(out)
+}
+
+/// The smallest and largest Reynolds numbers of the CSV's rows with a
+/// section table (a `table_cd`), as the CSV writes them (T1454), or
+/// `None` when no row has one.
+fn re_range(csv: &str) -> Option<(&str, &str)> {
+    let res: Vec<(f64, &str)> = csv
+        .lines()
+        .skip(1)
+        .map(|line| line.split(',').collect::<Vec<_>>())
+        .filter(|f| !f[7].is_empty())
+        .map(|f| (f[1].parse::<f64>().expect("the CSV's own number"), f[1]))
+        .collect();
+    let lo = res.iter().min_by(|a, b| a.0.total_cmp(&b.0))?;
+    let hi = res.iter().max_by(|a, b| a.0.total_cmp(&b.0))?;
+    Some((lo.1, hi.1))
 }
 
 /// The sweep's CSV as `ravl polars --json` gives it (T1166,

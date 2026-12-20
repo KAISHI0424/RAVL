@@ -24,33 +24,17 @@ use ravl_geom::mesh::Mesh;
 use ravl_io::case::RunFile;
 use ravl_io::run::mass::MassValues;
 use ravl_io::run::read::RunTables;
-use ravl_io::run::tables::{CaseDefaults, ICTOT, RunCase, Slot, UnitNames};
+use ravl_io::run::tables::UnitNames;
 use ravl_io::userio::askc_split;
 
-/// AVL's default run case (`RUNINI`) when the `.run` file gives none.
-fn default_tables(file: &ravl_io::avl::AvlFile, n_controls: usize) -> RunTables {
-    let h = &file.header;
-    let d = CaseDefaults {
-        mach: h.mach,
-        xyz_ref: h.xyz_ref,
-        cd_ref: h.cdp_used(),
-        ..CaseDefaults::default()
-    };
-    let rc = RunCase::initial(n_controls, &d);
-    let mut t = RunTables::zeroed(n_controls);
-    t.nrun = 1;
-    t.icon[0] = rc
-        .constraints
-        .iter()
-        .map(|c| match c {
-            Slot::Fixed(c) => c.index(),
-            Slot::Control(n) => ICTOT + n,
-        })
-        .collect();
-    t.conval[0] = rc.constraint_values;
-    t.parval[0] = rc.parameters;
-    t.titles[0] = Some(rc.title);
-    t
+/// AVL's default run case (`RUNINI`) when the `.run` file gives none:
+/// `ravl_aero::startup_tables`, whose case takes the mass file's mass,
+/// inertia, gravity and density (T1532: this replay used to leave them
+/// at their defaults), also for a `.run` file that read no case.
+fn default_tables(case: &ravl_io::case::Case, n_controls: usize) -> RunTables {
+    let mut missing = case.clone();
+    missing.run = RunFile::Missing;
+    ravl_aero::startup_tables(&missing, n_controls)
 }
 
 /// The message when the keystrokes end inside a menu.
@@ -141,7 +125,7 @@ pub fn run(
     };
     let mut tables = match &case.run {
         RunFile::Read { tables, .. } if tables.nrun > 0 => tables.clone(),
-        _ => default_tables(&case.avl, mesh.n_controls),
+        _ => default_tables(&case, mesh.n_controls),
     };
     let units = case
         .mass

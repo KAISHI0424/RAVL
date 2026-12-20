@@ -162,8 +162,8 @@ fn lenient_lines(avl: &[u8], seg: &[u8], rules: Rules) -> Result<usize, usize> {
 /// A mode-shape line under `--skip-mode-shapes`: the same words apart from
 /// numbers (any value). `Some` with how many numbers differ.
 fn same_labels(avl: &str, ravl: &str) -> Option<usize> {
-    let wa = split_touching(&avl.split_whitespace().collect::<Vec<_>>());
-    let wr = split_touching(&ravl.split_whitespace().collect::<Vec<_>>());
+    let wa: Vec<&str> = tokens(avl).into_iter().map(|(s, e)| &avl[s..e]).collect();
+    let wr: Vec<&str> = tokens(ravl).into_iter().map(|(s, e)| &ravl[s..e]).collect();
     if wa.len() != wr.len() {
         return None;
     }
@@ -182,7 +182,8 @@ fn same_labels(avl: &str, ravl: &str) -> Option<usize> {
 
 /// `--round-off`'s rule for one line of AVL's log against RAVL's (T1529),
 /// the rule of the library's replay tests: the lines have the same length,
-/// the blanks in the same places (a sign may take one) and the same words, apart from numbers that are below 1e-9 on both
+/// the blanks in the same places (except inside a differing number) and
+/// the same words, apart from numbers that are below 1e-9 on both
 /// sides, within one unit of AVL's last printed digit (another libm), or
 /// full-precision (15 digits after the point) within 1e-12 relative.
 /// `Some` with how many numbers differ; `None` when the lines differ in
@@ -195,24 +196,16 @@ pub fn same_apart_from_round_off(avl: &str, ravl: &str) -> Option<usize> {
     if avl.len() != ravl.len() {
         return None;
     }
-    // The blanks stay where they are, apart from a sign that takes one.
-    let blanks_move = avl.bytes().zip(ravl.bytes()).any(|(a, b)| {
-        (a == b' ') != (b == b' ') && !matches!(if a == b' ' { b } else { a }, b'-' | b'+')
-    });
-    if blanks_move {
-        return None;
-    }
-    // Numbers may follow `=` with no blank (`=-0.11337E-35`).
-    let (a, r) = (avl.replace('=', "= "), ravl.replace('=', "= "));
-    // Fixed-width fields can touch: always split where a sign follows a
-    // digit or a point.
-    let wa = split_touching(&a.split_whitespace().collect::<Vec<_>>());
-    let wr = split_touching(&r.split_whitespace().collect::<Vec<_>>());
-    if wa.len() != wr.len() {
+    let (ta, tr) = (tokens(avl), tokens(ravl));
+    if ta.len() != tr.len() {
         return None;
     }
     let mut noise = 0;
-    for (x, y) in wa.iter().zip(&wr) {
+    // Where the differing numbers lie: a blank may move only inside one
+    // (a fixed-width field printed `0.2427E-34` against `0.000`).
+    let mut moved_ok = vec![false; avl.len()];
+    for (&(sa, ea), &(sr, er)) in ta.iter().zip(&tr) {
+        let (x, y) = (&avl[sa..ea], &ravl[sr..er]);
         if x == y {
             continue;
         }
@@ -228,6 +221,15 @@ pub fn same_apart_from_round_off(avl: &str, ravl: &str) -> Option<usize> {
             return None;
         }
         noise += 1;
+        moved_ok[sa.min(sr)..ea.max(er)].fill(true);
+    }
+    let blanks_move = avl
+        .bytes()
+        .zip(ravl.bytes())
+        .enumerate()
+        .any(|(k, (a, b))| (a == b' ') != (b == b' ') && !moved_ok[k]);
+    if blanks_move {
+        return None;
     }
     Some(noise)
 }
@@ -242,20 +244,34 @@ fn last_digit(x: &str) -> Option<f64> {
     Some(10f64.powi(exp - i32::try_from(decimals).ok()?))
 }
 
-/// Fixed-width fields that touch (`-0.558E-01-0.335E-14`), split where a
-/// sign follows a digit or a point.
-fn split_touching<'a>(words: &[&'a str]) -> Vec<&'a str> {
+/// The words of a line as byte ranges: split at blanks, after `=`
+/// (`=-0.11337E-35`), and where a sign follows a digit or a point
+/// (fixed-width fields that touch, `-0.558E-01-0.335E-14`).
+fn tokens(line: &str) -> Vec<(usize, usize)> {
+    let b = line.as_bytes();
     let mut out = Vec::new();
-    for w in words {
-        let b = w.as_bytes();
-        let mut start = 0;
-        for k in 1..b.len() {
-            if (b[k] == b'-' || b[k] == b'+') && (b[k - 1].is_ascii_digit() || b[k - 1] == b'.') {
-                out.push(&w[start..k]);
-                start = k;
+    let mut start: Option<usize> = None;
+    for k in 0..b.len() {
+        if b[k] == b' ' {
+            if let Some(s) = start.take() {
+                out.push((s, k));
             }
+            continue;
         }
-        out.push(&w[start..]);
+        if let Some(s) = start
+            && ((b[k - 1] == b'=')
+                || ((b[k] == b'-' || b[k] == b'+')
+                    && (b[k - 1].is_ascii_digit() || b[k - 1] == b'.')))
+        {
+            out.push((s, k));
+            start = Some(k);
+        }
+        if start.is_none() {
+            start = Some(k);
+        }
+    }
+    if let Some(s) = start {
+        out.push((s, b.len()));
     }
     out
 }

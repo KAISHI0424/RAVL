@@ -41,6 +41,12 @@
 //!   options, at an eigenvalue line where two real modes are listed in
 //!   the other order (T1018's swap, `mode_nc.rs`); the line is pinned
 //!   with glibc's math only, as `mode_nc.rs` pins the swapped listings.
+//! - T1532: the other recorded MODE sessions under both options: the
+//!   eigenvalue overlays (`D`, with the `.eig` files they read placed in
+//!   `--dir`), supra's session and plane's `S` match their logs; plane
+//!   without a `.run` file matches too, now that the replay's default run
+//!   case takes the mass file's mass, inertia, gravity and density as
+//!   AVL's `RUNINI` case does (it printed density 1.000 before).
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -843,6 +849,9 @@ fn round_off_rules() {
     assert_eq!(same("  CL = 0.1234", "  CD = 0.1234"), None);
     assert_eq!(same("  CL = 0.1234", "  CL = 0.12345"), None);
     assert_eq!(same("  CL =  0.1234", "  CL = 0.1234 "), None);
+    // T1532: a blank may move inside a differing number only.
+    assert_eq!(same(" a  0.2427E-34  b", " a  0.000       b"), Some(1));
+    assert_eq!(same(" a  0.2427E-34  b", " a  0.000      b "), None);
     // A sign takes a blank.
     assert_eq!(same("  x  0.1E-20", "  x -0.3E-20"), Some(1));
     // In a log: the number of round-off numbers, and the first line that
@@ -1048,4 +1057,91 @@ fn swapped_real_modes_stop_the_check() {
             "{name}: {avl_re} not in RAVL's listing"
         );
     }
+}
+
+/// T1532: the remaining recorded MODE sessions, and plane without a
+/// `.run` file (the default run case takes the mass file's values).
+#[test]
+fn other_mode_sessions_match_their_logs() {
+    let both = ["--round-off", "--skip-mode-shapes"];
+    let check = |cwd: &Path, avl: &Path, set: &str, keys: &str, dir: Option<&Path>| -> Output {
+        let data = workspace_root().join("tests/data").join(set);
+        let mut cmd = Command::cargo_bin("ravl").unwrap();
+        cmd.current_dir(cwd)
+            .arg("replay")
+            .arg(avl)
+            .arg(data.join(format!("{keys}.keys")))
+            .arg("--check")
+            .arg(data.join(format!("{keys}.log")))
+            .args(both);
+        if let Some(d) = dir {
+            cmd.arg("--dir").arg(d);
+        }
+        cmd.output().unwrap()
+    };
+    // `D` reads plane.eig and supra.eig from the folder, and
+    // ../../../tests/data/modeoverlay/bad.eig from it as AVL did from
+    // reference/avl-3.52/runs.
+    let root = scratch("other-modes");
+    let dir = root.join("a/b/c");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(root.join("tests/data/modeoverlay")).unwrap();
+    for f in ["plane.eig", "supra.eig"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    std::fs::copy(
+        workspace_root().join("tests/data/modeoverlay/bad.eig"),
+        root.join("tests/data/modeoverlay/bad.eig"),
+    )
+    .unwrap();
+    for (set, keys, sample, commands) in [
+        ("modeoverlay", "plane-overlay", "plane", 2),
+        ("modesession", "supra-session", "supra", 2),
+        ("modes", "plane-s", "plane", 1),
+    ] {
+        let out = check(
+            &root,
+            &runs_dir().join(format!("{sample}.avl")),
+            set,
+            keys,
+            Some(&dir),
+        );
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{keys}: {err}");
+        let s = if commands == 1 { "" } else { "s" };
+        assert!(
+            err.contains(&format!("({commands} top-level command{s}, apart from ")),
+            "{keys}: {err}"
+        );
+    }
+    // The overlays only read; plane's S wrote plane.sys (mode_s.rs
+    // checks its numbers against AVL's).
+    let mut left: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["plane.eig", "plane.sys", "supra.eig"]);
+    // Plane without a .run file, as AVL was started for modenorun.
+    let norun = root.join("norun");
+    std::fs::create_dir_all(&norun).unwrap();
+    for f in ["plane.avl", "plane.mass"] {
+        std::fs::copy(runs_dir().join(f), norun.join(f)).unwrap();
+    }
+    let out = check(
+        &norun,
+        Path::new("plane.avl"),
+        "modenorun",
+        "plane-norun-n",
+        None,
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("  D  air dens. = 0.2378E-02  slug/ft^3"),
+        "{text}"
+    );
+    assert!(!text.contains("air dens. =  1.000"));
+    let _ = std::fs::remove_dir_all(&root);
 }

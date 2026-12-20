@@ -86,6 +86,70 @@ pub fn short_period_level(zeta: f64, cat: Category) -> Level {
     first([within(l1), within(l2), zeta >= 0.15])
 }
 
+/// Short-period frequency (3.2.2.1.1, figures 1 to 3, pp. 14-16): the
+/// level of an undamped natural frequency `omega_sp` (rad/s) at a load
+/// factor per angle of attack `n_alpha` (g/rad), from the bands of the
+/// control anticipation parameter `omega_sp^2 / (n/alpha)` and the
+/// figures' frequency and `n/alpha` floors. Level 1, Level 2 and the
+/// Level 3 floor of the CAP: Category A 0.28 to 3.6, 0.16 to 10, 0.16;
+/// B 0.085 to 3.6, 0.038 to 10, 0.038; C 0.16 to 3.6, 0.096 to 10,
+/// 0.096. Floors: Category A `omega_sp` 1.0 (Level 1) and 0.6 (Level 2);
+/// Category C `omega_sp` and `n/alpha` 0.87 and 2.7 (Level 1), 0.6 and
+/// 1.7 (Level 2) for Classes I, II-C and IV, 0.7 and 2.0, 0.4 and 1.0
+/// for II-L and III, and `omega_sp` 0.6 for Level 3 for Classes I, II-C
+/// and IV (figure 3's note). The floors are read off the figures (the
+/// copy prints no numbers for them; within 1 % of the round values but
+/// Category C's Level 2 `n/alpha` 1.7, read 1.66). Above the Level 2
+/// band (CAP over 10) is Level 3.
+#[must_use]
+pub fn short_period_frequency_level(
+    omega_sp: f64,
+    n_alpha: f64,
+    cat: Category,
+    class: AircraftClass,
+) -> Level {
+    use AircraftClass as K;
+    let cap = omega_sp * omega_sp / n_alpha;
+    let light = matches!(class, K::I | K::IIC | K::IV);
+    // (CAP low, CAP high, omega floor, n/alpha floor) of Levels 1 and 2,
+    // and (CAP low, omega floor) of Level 3.
+    let (l1, l2, l3) = match cat {
+        Category::A => ((0.28, 3.6, 1.0, 0.0), (0.16, 10.0, 0.6, 0.0), (0.16, 0.0)),
+        Category::B => (
+            (0.085, 3.6, 0.0, 0.0),
+            (0.038, 10.0, 0.0, 0.0),
+            (0.038, 0.0),
+        ),
+        Category::C if light => (
+            (0.16, 3.6, 0.87, 2.7),
+            (0.096, 10.0, 0.6, 1.7),
+            (0.096, 0.6),
+        ),
+        Category::C => ((0.16, 3.6, 0.7, 2.0), (0.096, 10.0, 0.4, 1.0), (0.096, 0.0)),
+    };
+    let band = |(lo, hi, w, n): (f64, f64, f64, f64)| {
+        cap >= lo && cap <= hi && omega_sp >= w && n_alpha >= n
+    };
+    if !(n_alpha > 0.0 && omega_sp >= 0.0) {
+        return Level::Worse;
+    }
+    first([band(l1), band(l2), cap >= l3.0 && omega_sp >= l3.1])
+}
+
+/// The level of a short period (T885): the worse of its frequency level
+/// ([`short_period_frequency_level`]) and its damping level
+/// ([`short_period_level`], Table IV).
+#[must_use]
+pub fn short_period_pair_level(
+    zeta: f64,
+    omega_sp: f64,
+    n_alpha: f64,
+    cat: Category,
+    class: AircraftClass,
+) -> Level {
+    short_period_level(zeta, cat).max(short_period_frequency_level(omega_sp, n_alpha, cat, class))
+}
+
 /// Phugoid (3.2.1.2, p. 12): damping ratio at least 0.04 for Level 1 and
 /// 0 for Level 2; Level 3 allows an unstable phugoid whose time to double
 /// is at least 55 s.

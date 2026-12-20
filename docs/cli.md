@@ -513,7 +513,7 @@ Run a sweep file (a RAVL addition, docs/sweep.md): every point of its parameters
 
 The CSV goes to --output, else to the sweep file's csv key (beside the sweep file), else to standard output. A summary (points solved and failed, each column's range) follows on stderr.
 
-Usage: `ravl sweep [OPTIONS] <FILE>`
+Usage: `ravl sweep [OPTIONS] [FILE]`
 
 | Argument | Meaning |
 |----------|---------|
@@ -521,6 +521,8 @@ Usage: `ravl sweep [OPTIONS] <FILE>`
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
+| `--summary` | `<CSV>` |  | Instead of running a sweep, print the summary of a CSV it wrote (points solved and failed, each column's range) on standard output, without solving again |
+| `--json` |  |  | With --summary: print it as one JSON object (see docs/cli-json.md) |
 | `--fast` |  |  | Solve each geometry's states in batches with a shared setup (equal to round-off) instead of each alone; overrides the file's fast key |
 | `--exact` |  |  | Solve each state alone (bit for bit ravl solve's); overrides the file's fast key |
 | `--progress` |  |  | Print the points solved so far on stderr as the sweep runs |

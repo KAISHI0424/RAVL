@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/sweep-summary.schema.json",
+  "title": "ravl sweep --summary CSV --json",
+  "description": "The summary of a CSV ravl sweep wrote (T1309): how many points were solved and how many failed, and each output column's least and greatest value with its row. See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "solved": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Rows whose state was solved."
+    },
+    "failed": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Rows whose state failed (an error text in the CSV)."
+    },
+    "columns": {
+      "type": "array",
+      "description": "Each output column, in the CSV's order.",
+      "items": {
+        "$ref": "#/$defs/column"
+      }
+    }
+  },
+  "required": [
+    "solved",
+    "failed",
+    "columns"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "range_end": {
+      "description": "A value and its row (from 1), or null for a column without values (every row failed, or only NaN).",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "column": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The output column's name, as the CSV's header gives it."
+        },
+        "least": {
+          "$ref": "#/$defs/range_end"
+        },
+        "greatest": {
+          "$ref": "#/$defs/range_end"
+        }
+      },
+      "required": [
+        "name",
+        "least",
+        "greatest"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

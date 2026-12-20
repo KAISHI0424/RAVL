@@ -45,7 +45,10 @@ sweep: N of M points` on stderr as it runs, and a summary follows on
 stderr (points solved and failed, then each output column's least and
 greatest value with its row; `--no-summary` leaves it out). Exit code 1
 for a sweep the library refuses or a file that can't be written; rows
-that fail are in the CSV and the summary. Tests:
+that fail are in the CSV and the summary. `ravl sweep --summary CSV`
+(T1307) prints the summary of a CSV a sweep wrote without solving again,
+on standard output; with `--json` as one object
+(`docs/schema/sweep-summary.schema.json`, T1309). Tests:
 `crates/ravl-cli/tests/sweep_cmd.rs`.
 
 ## Rules

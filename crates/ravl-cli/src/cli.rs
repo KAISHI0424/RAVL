@@ -1219,7 +1219,17 @@ pub enum Command {
     Sweep {
         /// The sweep file (TOML); its model, mass and run files are read
         /// relative to its folder
-        file: PathBuf,
+        #[arg(required_unless_present = "summary")]
+        file: Option<PathBuf>,
+        /// Instead of running a sweep, print the summary of a CSV it wrote
+        /// (points solved and failed, each column's range) on standard
+        /// output, without solving again
+        #[arg(long, value_name = "CSV", conflicts_with_all = ["file", "fast", "exact", "progress", "output", "force", "no_summary"])]
+        summary: Option<PathBuf>,
+        /// With --summary: print it as one JSON object (see
+        /// docs/cli-json.md)
+        #[arg(long, requires = "summary", conflicts_with = "file")]
+        json: bool,
         /// Solve each geometry's states in batches with a shared setup
         /// (equal to round-off) instead of each alone; overrides the
         /// file's fast key

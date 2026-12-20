@@ -226,3 +226,83 @@ fn refusals_are_exact() {
     assert!(!dir.join("x.csv").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1307: `--summary CSV` prints a written CSV's summary on stdout
+/// without solving again.
+#[test]
+fn summary_of_a_written_csv() {
+    let dir = folder(&sweep_text());
+    let out = ravl(&dir, &["s.toml", "-o", "w.csv", "--no-summary"]);
+    assert_eq!(out.status.code(), Some(0));
+    let run = ravl(&dir, &["s.toml"]);
+    let out = ravl(&dir, &["--summary", "w.csv"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(out.stderr.is_empty());
+    // The same lines the run printed on stderr.
+    assert_eq!(out.stdout, run.stderr);
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "ravl sweep: 6 points: 6 solved, 0 failed\n\
+         \x20 CL   -0.01666664145605879 (row 1) to 0.15104171188076249 (row 5)\n\
+         \x20 Cn   -0.029084029246949833 (row 4) to 0.00000000000000000040517771151562166 (row 5)\n\
+         \x20 CYb  -1.6065347090690172 (row 3) to -1.6026082342316246 (row 5)\n"
+    );
+    // A ragged CSV: the reader's line message.
+    let text = std::fs::read_to_string(dir.join("w.csv")).unwrap();
+    std::fs::write(dir.join("r.csv"), format!("{text}1,2\n")).unwrap();
+    let out = ravl(&dir, &["--summary", "r.csv"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8(out.stderr).unwrap();
+    let csv_err = ravl_aero::sweep::read_sweep_file_csv(&format!("{text}1,2\n")).unwrap_err();
+    assert_eq!(err, format!("ravl sweep: r.csv: {csv_err}\n"));
+    assert!(err.contains("line 8"), "{err}");
+    // A missing file is named.
+    let out = ravl(&dir, &["--summary", "none.csv"]);
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        err.starts_with("ravl sweep: can't read none.csv: "),
+        "{err}"
+    );
+    // --summary takes no sweep file and none of the run's options.
+    for extra in [
+        &["s.toml"][..],
+        &["--fast"],
+        &["-o", "x.csv"],
+        &["--progress"],
+    ] {
+        let mut args = vec!["--summary", "w.csv"];
+        args.extend_from_slice(extra);
+        assert_eq!(ravl(&dir, &args).status.code(), Some(2), "{extra:?}");
+    }
+    // Without either, clap asks for the sweep file.
+    assert_eq!(ravl(&dir, &[]).status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1309: `--summary CSV --json` prints `SweepSummary` as JSON.
+#[test]
+fn summary_as_json() {
+    let dir = folder(&sweep_text());
+    ravl(&dir, &["s.toml", "-o", "w.csv", "--no-summary"]);
+    let out = ravl(&dir, &["--summary", "w.csv", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let text = std::fs::read_to_string(dir.join("w.csv")).unwrap();
+    let want = serde_json::to_value(sweep_summary(&text).unwrap()).unwrap();
+    assert_eq!(v, want);
+    assert_eq!(v["solved"], 6);
+    assert_eq!(v["columns"][0]["least"][1], 1);
+    // Back into the summary, bit for bit.
+    let back: ravl_aero::sweep::SweepSummary = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(back, sweep_summary(&text).unwrap());
+    // Errors stay on stderr with nothing on stdout.
+    std::fs::write(dir.join("r.csv"), format!("{text}1,2\n")).unwrap();
+    let out = ravl(&dir, &["--summary", "r.csv", "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    // --json needs --summary.
+    assert_eq!(ravl(&dir, &["s.toml", "--json"]).status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&dir);
+}

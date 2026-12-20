@@ -74,6 +74,38 @@ pub fn run(
     ExitCode::SUCCESS
 }
 
+/// `ravl sweep --summary CSV` (T1307, T1309): the summary of a CSV a
+/// sweep wrote, read with `read_sweep_file_csv`, on stdout: the lines
+/// [`summary_text`] gives, or with `json` the `SweepSummary` as one JSON
+/// object (rows from 1, `null` for a column without values). Exit code 1
+/// when the file can't be read or is not a sweep CSV.
+pub fn summary(csv: &Path, json: bool) -> ExitCode {
+    let fail = |msg: String| {
+        eprintln!("ravl sweep: {msg}");
+        ExitCode::FAILURE
+    };
+    let text = match std::fs::read(csv) {
+        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+        Err(e) => return fail(format!("can't read {}: {e}", csv.display())),
+    };
+    let s = match sweep_summary(&text) {
+        Ok(s) => s,
+        Err(e) => return fail(format!("{}: {e}", csv.display())),
+    };
+    let out = if json {
+        match serde_json::to_string(&s) {
+            Ok(j) => j + "\n",
+            Err(e) => return fail(format!("can't write the JSON: {e}")),
+        }
+    } else {
+        summary_text(&s, None)
+    };
+    if let Err(e) = std::io::stdout().lock().write_all(out.as_bytes()) {
+        return fail(format!("can't write the output: {e}"));
+    }
+    ExitCode::SUCCESS
+}
+
 /// The summary lines: the point counts (and the file written), then each
 /// output column's least and greatest value with its row (from 1), as
 /// `ravl sweep` prints them on stderr.

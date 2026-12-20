@@ -3398,3 +3398,44 @@ fn replay_check_outputs() {
     assert!(String::from_utf8_lossy(&out.stdout).contains("  mode 1:"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1309: `ravl sweep --summary CSV --json` against its schema, with a
+/// failed row (null ranges come from a column without values).
+#[test]
+fn sweep_summary_outputs() {
+    let s = schema("sweep-summary.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-sweep-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let csv = "alpha,CL,CD,error\n0,0.1,0.01,\n2,0.3,0.02,\n4,,,singular\n";
+    std::fs::write(dir.join("a.csv"), csv).unwrap();
+    std::fs::write(dir.join("b.csv"), "alpha,CL,error\n0,,bad\n").unwrap();
+    for (name, solved, failed) in [("a.csv", 2, 1), ("b.csv", 0, 1)] {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["sweep", "--summary", name, "--json"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{name}");
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{v}");
+        assert_mutations_fail(&v, &s, "sweep summary");
+        assert_eq!(v["solved"], solved);
+        assert_eq!(v["failed"], failed);
+        let c = &v["columns"][0];
+        assert_eq!(check_against(&c.clone(), &s["$defs"]["column"]), None);
+    }
+    let v: Value = serde_json::from_slice(
+        &Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["sweep", "--summary", "b.csv", "--json"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    assert_eq!(v["columns"][0]["least"], Value::Null);
+    std::fs::remove_dir_all(dir).unwrap();
+}

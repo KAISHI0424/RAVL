@@ -626,6 +626,11 @@ fn run(cli: Cli) -> ExitCode {
             },
         ),
         Command::Sweep {
+            summary: Some(csv),
+            json,
+            ..
+        } => sweep::summary(&csv, json),
+        Command::Sweep {
             file,
             fast,
             exact,
@@ -633,8 +638,9 @@ fn run(cli: Cli) -> ExitCode {
             output,
             force,
             no_summary,
+            ..
         } => sweep::run(
-            &file,
+            &file.expect("clap requires FILE without --summary"),
             if fast {
                 Some(true)
             } else if exact {

@@ -131,6 +131,28 @@ fn apparent_block(avl: &Path, mass: &ravl_io::mass::MassFile) -> Result<String, 
     ))
 }
 
+/// AVL's top-level `MSHO` (T1544): MASSHO about the `.avl` file's
+/// reference point (`XYZREF0`), the dashed line, then APPSHO with the
+/// apparent mass of `mesh` (APPGET's sums at LOAD), as the bytes AVL
+/// prints (Latin-1 for a file read as Latin-1). The same text as
+/// `ravl mass --avl --apparent`.
+pub fn msho_bytes(
+    file: &ravl_io::mass::MassFile,
+    xyz_ref: [f64; 3],
+    mesh: &ravl_geom::mesh::Mesh,
+) -> Vec<u8> {
+    let a = ravl_geom::apparent::apparent_mass(mesh, file.length_unit.value);
+    let text = format!(
+        "{}{APPARENT_RULE}{}",
+        file.report(xyz_ref),
+        file.apparent_report(&a.mass, &a.inertia)
+    );
+    match ravl_io::text::latin1_bytes(&text).filter(|_| file.latin1) {
+        Some(b) => b,
+        None => text.into_bytes(),
+    }
+}
+
 /// Run `ravl mass`: the summary on stdout, the reader's warnings on stderr
 /// (`<file>:<line>: warning: <message>`, as `ravl check` prints them).
 /// AVL prints unit names byte for byte, so the summary of a file read as

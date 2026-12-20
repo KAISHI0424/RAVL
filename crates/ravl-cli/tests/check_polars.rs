@@ -20,6 +20,9 @@
 //!   warnings on stderr (prefixed `ravl solve: warning: `) once, also with
 //!   `--case all`; the example file and `-q` give none, and stdout is the
 //!   same byte for byte.
+//! - T1510: `ravl trim` and `ravl modes` with `--polars` print the same
+//!   lines (prefixed with their own command); the example file and `-q`
+//!   give none, and stdout is the same byte for byte.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -537,7 +540,18 @@ fn symmetry_plane_warnings_in_text_and_json() {
 
 #[test]
 fn solve_names_the_symmetry_plane_warnings() {
-    let d = b737_side_files("solve");
+    symmetry_plane_warnings_of("solve");
+}
+
+#[test]
+fn trim_and_modes_name_the_symmetry_plane_warnings() {
+    symmetry_plane_warnings_of("trim");
+    symmetry_plane_warnings_of("modes");
+}
+
+/// T1509, T1510: `ravl COMMAND --polars` on b737's side files.
+fn symmetry_plane_warnings_of(command: &str) {
+    let d = b737_side_files(command);
     let warned = |args: &[&str]| -> (Vec<String>, Vec<u8>) {
         let out = ravl(&d, args);
         assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
@@ -553,15 +567,18 @@ fn solve_names_the_symmetry_plane_warnings() {
         .iter()
         .map(|s| {
             format!(
-                "ravl solve: warning: cambered.polars: surface {s} lies in the plane of \
+                "ravl {command}: warning: cambered.polars: surface {s} lies in the plane of \
                  symmetry, but polar table 1 has cm {cm} at cl 0: its section moments roll \
                  and yaw the airplane (give it a symmetric polar)"
             )
         })
         .collect();
-    let base = ["solve", "b737.avl", "--polars", "cambered.polars"];
+    let base = [command, "b737.avl", "--polars", "cambered.polars"];
     let (lines, stdout) = warned(&base);
     assert_eq!(lines, want);
+    let (quiet, quiet_out) = warned(&[&base[..], &["-q"]].concat());
+    assert!(quiet.is_empty(), "{quiet:?}");
+    assert_eq!(quiet_out, stdout);
     // Two run cases (b737.run's, twice): still one set of warnings.
     let run = std::fs::read_to_string(d.join("b737.run")).unwrap();
     assert_eq!(run.matches("Run case  1:").count(), 1);
@@ -571,10 +588,7 @@ fn solve_names_the_symmetry_plane_warnings() {
     assert_eq!(all, want);
     // Both cases were listed.
     assert!(all_out.len() > stdout.len());
-    let (quiet, quiet_out) = warned(&[&base[..], &["-q"]].concat());
-    assert!(quiet.is_empty(), "{quiet:?}");
-    assert_eq!(quiet_out, stdout);
-    let (none, _) = warned(&["solve", "b737.avl", "--polars", "example.polars"]);
+    let (none, _) = warned(&[command, "b737.avl", "--polars", "example.polars"]);
     assert!(none.is_empty(), "{none:?}");
     let _ = std::fs::remove_dir_all(&d);
 }

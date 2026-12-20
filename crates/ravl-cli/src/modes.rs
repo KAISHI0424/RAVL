@@ -204,6 +204,13 @@ pub fn run(
                 crate::solve::with_wave_drag(p, &loaded.file, &loaded.mesh, path, wave_drag)
             }) {
             Ok(p) => {
+                // T1510: the polars that roll and yaw a symmetric airplane,
+                // once per run (as `ravl solve`, T1509).
+                if !quiet {
+                    for w in ravl_aero::polar::symmetry_plane_warnings(&p.span, &loaded.file) {
+                        eprintln!("ravl modes: warning: {}: {w}", side.display());
+                    }
+                }
                 let o = ravl_cli::dynamics::polar_systems(&loaded, &wanted, (&p.span, p.scales));
                 // T1384: the trimmed cases' critical Mach lines.
                 if let Ok(o) = &o

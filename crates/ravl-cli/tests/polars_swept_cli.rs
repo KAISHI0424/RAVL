@@ -310,3 +310,58 @@ fn polars_doc_b737_numbers_are_the_solves() {
     assert!(page.contains(&want), "{want}");
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1467: `ravl polars --polars swept.polars --wave-drag 0.87 --json` on
+/// b737: each strip's `mach` is the run case's times the strip's
+/// quarter-chord sweep cosine (the plain file's is the run case's), and
+/// the swept wing's lower normal Mach numbers leave no wave drag at alpha
+/// 8, where the plain file has some.
+#[test]
+fn polars_swept_strips_carry_the_normal_mach_number() {
+    let d = b737("mach");
+    let run = |side: &str| {
+        json(&ravl(
+            &d,
+            &[
+                "polars",
+                "b737.avl",
+                "--polars",
+                side,
+                "--wave-drag",
+                "0.87",
+                "--alpha",
+                "0,8",
+                "--json",
+            ],
+        ))
+    };
+    let (s, p) = (run("swept.polars"), run("plain.polars"));
+    let path = d.join("b737.avl");
+    let case = ravl_io::case::load(&path).unwrap();
+    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+    let mesh = Mesh::from_avl(&case.avl, &d, latin1).unwrap();
+    let mach = 0.7;
+    for alpha in [&s["alphas"][1], &p["alphas"][1]] {
+        assert_eq!(alpha["alpha"], 8.0);
+    }
+    for (j, strip) in s["alphas"][1]["strips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
+        let c = ravl_aero::polar::quarter_chord_sweep_cos(&mesh.strips[j]);
+        assert_eq!(
+            strip["mach"].as_f64().unwrap().to_bits(),
+            (mach * c).to_bits(),
+            "strip {}",
+            j + 1
+        );
+    }
+    for strip in p["alphas"][1]["strips"].as_array().unwrap() {
+        assert_eq!(strip["mach"], mach);
+    }
+    assert_eq!(s["alphas"][1]["cdw"], 0.0);
+    assert!(p["alphas"][1]["cdw"].as_f64().unwrap() > 0.0);
+    std::fs::remove_dir_all(d).unwrap();
+}

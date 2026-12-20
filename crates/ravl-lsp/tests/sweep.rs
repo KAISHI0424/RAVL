@@ -250,3 +250,31 @@ fn other_languages_get_no_form_and_no_sweep_checks() {
         "bad ravl/sweep parameters"
     );
 }
+
+/// The forms the extension's unit tests read (T1616):
+/// `tests/sweep/{full,kinds,error}.json`, rewritten with
+/// `RAVL_UPDATE_SNAPSHOTS=1`; exact text (no floating-point arithmetic).
+#[test]
+fn form_snapshots_for_the_extension() {
+    let kinds = "[sweep]\nmodel = \"m.avl\"\nsampling = \"zip\"\n\
+                 [[parameter]]\npath = \"alpha\"\nvalues = [0, 2.5]\n\
+                 [[parameter]]\npath = \"beta\"\nstart = 0\nstop = 1\nstep = 1\n\
+                 [[parameter]]\npath = \"Mach\"\nstart = 0.1\nstop = 0.3\ncount = 2\n";
+    let error = "[sweep]\nmodel = \"m.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = []\n";
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sweep");
+    for (name, text) in [("full", FULL), ("kinds", kinds), ("error", error)] {
+        let got = serde_json::to_string_pretty(&sweep_form(text)).unwrap() + "\n";
+        let path = dir.join(format!("{name}.json"));
+        if std::env::var("RAVL_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(&path, &got).unwrap();
+        }
+        let want = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("\r\n", "\n");
+        assert_eq!(
+            got, want,
+            "{name}; rerun with RAVL_UPDATE_SNAPSHOTS=1 and review"
+        );
+    }
+}

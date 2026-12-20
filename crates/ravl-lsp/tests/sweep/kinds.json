@@ -1,0 +1,52 @@
+{
+  "error": null,
+  "schema": 1,
+  "sweep": {
+    "case": null,
+    "columns": [],
+    "csv": null,
+    "derived": [],
+    "fast": null,
+    "mass": null,
+    "max_points": null,
+    "model": "m.avl",
+    "parameters": [
+      {
+        "line": 4,
+        "path": "alpha",
+        "values": {
+          "kind": "list",
+          "values": [
+            0.0,
+            2.5
+          ]
+        }
+      },
+      {
+        "line": 7,
+        "path": "beta",
+        "values": {
+          "kind": "step",
+          "start": 0.0,
+          "step": 1.0,
+          "stop": 1.0
+        }
+      },
+      {
+        "line": 12,
+        "path": "Mach",
+        "values": {
+          "count": 2,
+          "kind": "count",
+          "start": 0.1,
+          "stop": 0.3
+        }
+      }
+    ],
+    "run": null,
+    "sampling": {
+      "kind": "zip"
+    },
+    "sensitivities": []
+  }
+}

@@ -36,6 +36,7 @@ test("the 3D view command is on the .avl editor title bar, the tree title bar an
   const menus = PKG.contributes.menus;
   assert.deepStrictEqual(menus["editor/title"], [
     { command: "ravl.showGeometry", when: "resourceLangId == avl", group: "navigation" },
+    { command: "ravl.openSweepEditor", when: "resourceLangId == ravl-sweep", group: "navigation" },
   ]);
   assert.deepStrictEqual(menus["view/title"], [
     { command: "ravl.showGeometry", when: "view == ravl.model", group: "navigation" },
@@ -45,6 +46,7 @@ test("the 3D view command is on the .avl editor title bar, the tree title bar an
       command: "ravl.showGeometry",
       when: "editorLangId == avl || view == ravl.model || activeWebviewPanelId == ravl.geometry",
     },
+    { command: "ravl.openSweepEditor", when: "editorLangId == ravl-sweep" },
   ]);
   const cmd = PKG.contributes.commands.find((c: { command: string }) => c.command === "ravl.showGeometry");
   assert.deepStrictEqual(cmd, { command: "ravl.showGeometry", title: "RAVL: Show 3D Geometry", icon: "$(globe)" });

@@ -8,6 +8,7 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { startClient } from "./server";
 import { GeometryPanel, SHOW_GEOMETRY_COMMAND } from "./panels/geometry";
+import { OPEN_SWEEP_EDITOR_COMMAND, SWEEP_EDITOR_VIEW_TYPE, SweepEditorProvider } from "./panels/sweep";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, revealLine } from "./tree/provider";
 
@@ -33,6 +34,8 @@ export interface RavlApi {
   readonly status: ModelStatusBar | undefined;
   /** The 3D geometry panel (T513), if the server is running. */
   readonly geometry: GeometryPanel | undefined;
+  /** The sweep editor (T1616), if the server is running. */
+  readonly sweepEditor: SweepEditorProvider | undefined;
 }
 
 let client: LanguageClient | undefined;
@@ -50,7 +53,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
   let tree: ModelTreeProvider | undefined;
   let status: ModelStatusBar | undefined;
   let geometry: GeometryPanel | undefined;
+  let sweepEditor: SweepEditorProvider | undefined;
   if (client !== undefined) {
+    sweepEditor = new SweepEditorProvider(context.extensionUri, client);
+    context.subscriptions.push(
+      sweepEditor,
+      vscode.window.registerCustomEditorProvider(SWEEP_EDITOR_VIEW_TYPE, sweepEditor),
+    );
     tree = new ModelTreeProvider(client);
     const view = vscode.window.createTreeView("ravl.model", { treeDataProvider: tree, showCollapseAll: true });
     tree.view = view;
@@ -81,7 +90,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       await geometry.show();
     }),
   );
-  return { version, client, tree, serverPath: started?.serverPath, status, geometry };
+  context.subscriptions.push(
+    vscode.commands.registerCommand(OPEN_SWEEP_EDITOR_COMMAND, async (uri?: vscode.Uri) => {
+      const target = uri ?? vscode.window.activeTextEditor?.document.uri;
+      if (target === undefined) {
+        return;
+      }
+      if (sweepEditor === undefined) {
+        void vscode.window.showWarningMessage("RAVL: the sweep editor needs the ravl-lsp server, which is not running.");
+        return;
+      }
+      await vscode.commands.executeCommand("vscode.openWith", target, SWEEP_EDITOR_VIEW_TYPE);
+    }),
+  );
+  return { version, client, tree, serverPath: started?.serverPath, status, geometry, sweepEditor };
 }
 
 export async function deactivate(): Promise<void> {

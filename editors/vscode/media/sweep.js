@@ -1,0 +1,138 @@
+// The sweep editor's webview (T1616): draws the form of media/sweep-form.js
+// in VS Code's theme colours and sends each edit to the extension as a
+// `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
+
+import { addParameter, changeOf, fieldsOf } from "./sweep-form.js";
+
+const vscode = acquireVsCodeApi();
+let answer = null;
+let trusted = false;
+
+const root = document.getElementById("form");
+const banner = document.getElementById("banner");
+
+function el(tag, attrs = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") {
+      e.className = v;
+    } else if (k.startsWith("on")) {
+      e.addEventListener(k.slice(2), v);
+    } else {
+      e.setAttribute(k, v);
+    }
+  }
+  for (const c of children) {
+    e.append(c);
+  }
+  return e;
+}
+
+function showError(message) {
+  banner.textContent = message ?? "";
+  banner.hidden = !message;
+}
+
+function send(id, text) {
+  const r = changeOf(answer, id, text);
+  if (r.error !== undefined) {
+    showError(r.error);
+    return;
+  }
+  showError(null);
+  vscode.postMessage({ type: "change", change: r.change });
+}
+
+function input(f) {
+  if (f.kind === "choice") {
+    const s = el("select", { id: f.id, onchange: (e) => send(f.id, e.target.value) });
+    for (const c of f.choices) {
+      const o = el("option", { value: c }, c);
+      if (c === f.value) {
+        o.selected = true;
+      }
+      s.append(o);
+    }
+    return s;
+  }
+  if (f.kind === "bool") {
+    const s = el("select", { id: f.id, onchange: (e) => send(f.id, e.target.value) });
+    for (const [v, label] of [["", "default"], ["true", "yes"], ["false", "no"]]) {
+      const o = el("option", { value: v }, label);
+      if (v === f.value) {
+        o.selected = true;
+      }
+      s.append(o);
+    }
+    return s;
+  }
+  const i = el("input", { id: f.id, type: "text", spellcheck: "false" });
+  i.value = f.value;
+  i.addEventListener("change", () => send(f.id, i.value));
+  return i;
+}
+
+function row(f) {
+  return el("div", { class: "row" }, el("label", { for: f.id }, f.label), input(f));
+}
+
+function draw() {
+  root.replaceChildren();
+  const { error, fields } = fieldsOf(answer);
+  if (error !== null) {
+    showError(error.line > 0 ? `line ${error.line}: ${error.message}` : error.message);
+    root.append(el("p", {}, "Fix the file in the text editor; the form comes back when it parses."));
+    return;
+  }
+  const section = (title) => {
+    const s = el("section", {}, el("h2", {}, title));
+    root.append(s);
+    return s;
+  };
+  const files = section("Model");
+  const params = section("Parameters");
+  const derived = section("Derived values");
+  const output = section("Output");
+  for (const f of fields) {
+    const [head, k, key] = f.id.split(".");
+    if (head === "parameter") {
+      if (key === "path") {
+        const n = Number(k);
+        const tools = el("div", { class: "tools" },
+          el("button", { title: "Move up", onclick: () => vscode.postMessage({ type: "change", change: { op: "moveParameter", from: n, to: Math.max(0, n - 1) } }) }, "↑"),
+          el("button", { title: "Remove", onclick: () => vscode.postMessage({ type: "change", change: { op: "removeParameter", index: n } }) }, "✕"));
+        params.append(el("div", { class: "group" }, tools));
+      }
+      params.lastChild.append(row(f));
+    } else if (head === "derived") {
+      derived.append(row(f));
+    } else if (head === "output" || f.id === "sweep.max_points" || f.id === "sweep.fast") {
+      output.append(row(f));
+    } else {
+      files.append(row(f));
+    }
+  }
+  params.append(el("button", { onclick: () => vscode.postMessage({ type: "change", change: addParameter(answer) }) }, "Add parameter"));
+  const run = el("button", { class: "primary", onclick: () => vscode.postMessage({ type: "run" }) }, "Run sweep");
+  if (!trusted) {
+    run.disabled = true;
+    run.title = "Trust this folder to run sweeps";
+  }
+  root.append(el("div", { class: "actions" }, run));
+}
+
+window.addEventListener("message", (e) => {
+  const m = e.data;
+  if (m.type === "form") {
+    answer = m.answer;
+    trusted = m.trusted;
+    showError(null);
+    draw();
+    vscode.postMessage({ type: "drawn", fields: fieldsOf(answer).fields.length });
+  } else if (m.type === "error") {
+    showError(m.message);
+    vscode.postMessage({ type: "shownError", message: m.message });
+  }
+});
+
+vscode.postMessage({ type: "ready" });

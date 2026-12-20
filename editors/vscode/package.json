@@ -84,6 +84,23 @@
         "command": "ravl.showGeometry",
         "title": "RAVL: Show 3D Geometry",
         "icon": "$(globe)"
+      },
+      {
+        "command": "ravl.openSweepEditor",
+        "title": "RAVL: Open Sweep Editor",
+        "icon": "$(list-tree)"
+      }
+    ],
+    "customEditors": [
+      {
+        "viewType": "ravl.sweepEditor",
+        "displayName": "RAVL Sweep Editor",
+        "selector": [
+          {
+            "filenamePattern": "*.sweep.toml"
+          }
+        ],
+        "priority": "option"
       }
     ],
     "grammars": [
@@ -144,12 +161,21 @@
           "command": "ravl.showGeometry",
           "when": "resourceLangId == avl",
           "group": "navigation"
+        },
+        {
+          "command": "ravl.openSweepEditor",
+          "when": "resourceLangId == ravl-sweep",
+          "group": "navigation"
         }
       ],
       "commandPalette": [
         {
           "command": "ravl.showGeometry",
           "when": "editorLangId == avl || view == ravl.model || activeWebviewPanelId == ravl.geometry"
+        },
+        {
+          "command": "ravl.openSweepEditor",
+          "when": "editorLangId == ravl-sweep"
         }
       ]
     }

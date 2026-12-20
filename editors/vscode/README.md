@@ -13,6 +13,15 @@ double-click to frame the whole model. Selecting a tree item highlights its
 surface (and its `YDUPLICATE` image); clicking a surface jumps to its
 `SURFACE` line. The view redraws as you edit.
 
+**Sweep editor:** name a `ravl sweep` file `*.sweep.toml` and click the
+tree button at the top right (or run **RAVL: Open Sweep Editor**, or use
+**Open With...**) to edit it as a form: model files, sampling, one group per
+parameter (a list, a count, a step or bounds), derived values and outputs.
+Each change is written to the file as the edit you would make by hand, so
+comments stay and Undo works; a value the sweep parser refuses shows its
+message above the form. **Run sweep** runs `ravl sweep` on the file in a
+terminal (trusted folders only).
+
 **Restricted Mode:** the extension also works in folders you have not
 trusted, because it only reads AVL files. The one difference: a folder's own
 `ravl.serverPath` setting is ignored until you trust the folder (your user

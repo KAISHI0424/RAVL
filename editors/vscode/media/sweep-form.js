@@ -1,0 +1,218 @@
+// The sweep editor's form model (T1616): pure functions, run in the
+// webview (media/sweep.js) and in node unit tests. `fieldsOf` turns the
+// server's `ravl/sweep` answer (docs/vscode-model.md) into the form's
+// fields; `changeOf` turns a field's new text into one `ravl/sweepEdit`
+// change, or an error message for text the form cannot take.
+
+export const SCHEMA = 1;
+
+/** The value kinds a parameter can have, in the form's order. */
+export const KINDS = ["list", "count", "step", "bounds"];
+
+/** The keys of each value kind, in the order the form shows them. */
+export const KIND_KEYS = {
+  list: ["values"],
+  count: ["start", "stop", "count"],
+  step: ["start", "stop", "step"],
+  bounds: ["start", "stop"],
+};
+
+/** A number as the form shows it: JavaScript's shortest round trip. */
+export function numberText(x) {
+  return x === null || x === undefined ? "" : String(x);
+}
+
+/** A list of numbers or names as the form shows it: `0, 2, 4`. */
+export function listText(xs) {
+  return xs.map((x) => (typeof x === "number" ? numberText(x) : String(x))).join(", ");
+}
+
+/**
+ * The form's fields of a `ravl/sweep` answer: `{error, fields}`. `error`
+ * is `{line, message}` when the file does not parse (the form then shows
+ * only that). Each field is `{id, label, kind, value, line}` with `kind`
+ * one of `text`, `number`, `integer`, `list`, `names`, `bool`, `choice`.
+ */
+export function fieldsOf(answer) {
+  if (answer === null || answer === undefined || answer.schema !== SCHEMA) {
+    return { error: { line: 0, message: "not a RAVL sweep file" }, fields: [] };
+  }
+  if (answer.error !== null) {
+    return { error: answer.error, fields: [] };
+  }
+  const s = answer.sweep;
+  const f = [];
+  const add = (id, label, kind, value, line = 0, extra = {}) =>
+    f.push({ id, label, kind, value, line, ...extra });
+  add("sweep.model", "Model (.avl)", "text", s.model);
+  add("sweep.mass", "Mass file", "text", s.mass ?? "");
+  add("sweep.run", "Run file", "text", s.run ?? "");
+  add("sweep.case", "Run case", "integer", numberText(s.case));
+  add("sweep.sampling", "Sampling", "choice", s.sampling.kind, 0, { choices: ["factorial", "zip", "lhs"] });
+  if (s.sampling.kind === "lhs") {
+    add("sweep.samples", "Samples", "integer", numberText(s.sampling.samples));
+    add("sweep.seed", "Seed", "integer", s.sampling.seed);
+  }
+  s.parameters.forEach((p, k) => {
+    add(`parameter.${k}.path`, `Parameter ${k + 1}`, "text", p.path, p.line);
+    add(`parameter.${k}.kind`, "Values", "choice", p.values.kind, p.line, { choices: KINDS });
+    for (const key of KIND_KEYS[p.values.kind]) {
+      const v = p.values[key];
+      add(`parameter.${k}.${key}`, key, key === "values" ? "list" : key === "count" ? "integer" : "number",
+        key === "values" ? listText(v) : numberText(v), p.line);
+    }
+  });
+  s.derived.forEach((d, k) => {
+    add(`derived.${k}.path`, `Derived ${k + 1}`, "text", d.path, d.line);
+    add(`derived.${k}.expr`, "Expression", "text", d.expr, d.line);
+  });
+  add("output.columns", "Columns", "names", listText(s.columns.map((c) => c.name)), s.columns[0]?.line ?? 0);
+  add("output.sensitivities", "Sensitivities", "names", listText(s.sensitivities.map((c) => c.name)),
+    s.sensitivities[0]?.line ?? 0);
+  add("output.csv", "CSV file", "text", s.csv ?? "");
+  add("sweep.max_points", "Most points", "integer", numberText(s.max_points));
+  add("sweep.fast", "Fast path", "bool", s.fast === null ? "" : String(s.fast));
+  return { error: null, fields: f };
+}
+
+/** A number typed in the form, or an error message. */
+export function parseNumber(text, label) {
+  const t = text.trim();
+  const x = t === "" ? NaN : Number(t);
+  return Number.isFinite(x) ? { value: x } : { error: `${label}: "${text}" is not a number` };
+}
+
+/** An integer typed in the form, or an error message. */
+export function parseInteger(text, label) {
+  const n = parseNumber(text, label);
+  if (n.error !== undefined) {
+    return n;
+  }
+  return Number.isInteger(n.value) ? n : { error: `${label}: "${text}" is not a whole number` };
+}
+
+/** Numbers separated by commas or spaces, or an error message. */
+export function parseList(text, label) {
+  const parts = text.split(/[\s,]+/).filter((p) => p !== "");
+  if (parts.length === 0) {
+    return { error: `${label}: give at least one number` };
+  }
+  const values = [];
+  for (const p of parts) {
+    const n = parseNumber(p, label);
+    if (n.error !== undefined) {
+      return n;
+    }
+    values.push(n.value);
+  }
+  return { value: values };
+}
+
+/** Names separated by commas or spaces. */
+export function parseNames(text) {
+  return text.split(/[\s,]+/).filter((p) => p !== "");
+}
+
+/**
+ * The values object of parameter `k` with `key` set to `text`, or with
+ * its kind changed to `text` (keeping `start` and `stop`, or taking them
+ * from a list's ends).
+ */
+function valuesWith(p, key, text) {
+  const v = p.values;
+  const ends = () => {
+    if (v.kind === "list") {
+      return { start: Math.min(...v.values), stop: Math.max(...v.values) };
+    }
+    return { start: v.start, stop: v.stop };
+  };
+  if (key === "kind") {
+    const { start, stop } = ends();
+    switch (text) {
+      case "list":
+        return { value: { kind: "list", values: v.kind === "list" ? v.values : start === stop ? [start] : [start, stop] } };
+      case "count":
+        return { value: { kind: "count", start, stop, count: v.kind === "count" ? v.count : 2 } };
+      case "step":
+        return { value: { kind: "step", start, stop, step: v.kind === "step" ? v.step : stop - start || 1 } };
+      case "bounds":
+        return { value: { kind: "bounds", start, stop } };
+      default:
+        return { error: `no value kind "${text}"` };
+    }
+  }
+  const parsed = key === "values" ? parseList(text, key) : key === "count" ? parseInteger(text, key) : parseNumber(text, key);
+  if (parsed.error !== undefined) {
+    return parsed;
+  }
+  return { value: { ...v, [key]: parsed.value } };
+}
+
+/**
+ * The `ravl/sweepEdit` change for field `id` given `text`, as
+ * `{change}`, or `{error}` for text the field cannot take; `answer` is
+ * the `ravl/sweep` answer the form shows.
+ */
+export function changeOf(answer, id, text) {
+  const s = answer.sweep;
+  const set = (table, key, value) => ({ change: { op: "set", table, key, value } });
+  const [head, second, third] = id.split(".");
+  if (head === "parameter") {
+    const k = Number(second);
+    const p = s.parameters[k];
+    if (p === undefined) {
+      return { error: `no parameter ${k + 1}` };
+    }
+    if (third === "path") {
+      const path = text.trim();
+      return path === "" ? { error: "a parameter needs a path" } : { change: { op: "setParameterPath", index: k, path } };
+    }
+    const v = valuesWith(p, third, text);
+    return v.error !== undefined ? v : { change: { op: "setParameterValues", index: k, values: v.value } };
+  }
+  if (head === "derived") {
+    const k = Number(second);
+    if (s.derived[k] === undefined) {
+      return { error: `no derived value ${k + 1}` };
+    }
+    return { change: { op: "setDerived", index: k, [third]: text.trim() } };
+  }
+  const key = second;
+  const t = text.trim();
+  switch (id) {
+    case "sweep.model":
+      return t === "" ? { error: "a sweep needs a model" } : set("sweep", key, t);
+    case "sweep.mass":
+    case "sweep.run":
+    case "output.csv":
+      return set(head, key, t === "" ? null : t);
+    case "sweep.case":
+    case "sweep.max_points":
+    case "sweep.samples":
+    case "sweep.seed": {
+      if (t === "") {
+        return set("sweep", key, null);
+      }
+      const n = parseInteger(t, key);
+      return n.error !== undefined ? n : set("sweep", key, n.value);
+    }
+    case "sweep.sampling":
+      return set("sweep", key, t === "factorial" ? null : t);
+    case "sweep.fast":
+      return set("sweep", key, t === "" ? null : t === "true");
+    case "output.columns":
+    case "output.sensitivities": {
+      const names = parseNames(t);
+      return set("output", key, names.length === 0 ? null : names);
+    }
+    default:
+      return { error: `no field ${id}` };
+  }
+}
+
+/** The change that adds a parameter: `alpha` 0 to 10 in 6 values, or the next free name. */
+export function addParameter(answer) {
+  const used = new Set(answer.sweep.parameters.map((p) => p.path));
+  const path = ["alpha", "beta", "Mach", "pb2V", "qc2V", "rb2V"].find((n) => !used.has(n)) ?? "";
+  return { op: "addParameter", path, values: { kind: "count", start: 0, stop: 10, count: 6 } };
+}

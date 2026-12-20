@@ -1,0 +1,81 @@
+// T1616: the sweep editor in a real VS Code: a *.sweep.toml file opens in
+// it and its form is drawn; a form change edits the document exactly as
+// ravl/sweepEdit says; a change the parser refuses changes nothing and
+// returns its message.
+
+import * as assert from "assert";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import * as vscode from "vscode";
+import type { RavlApi } from "../extension";
+import type { SweepReport } from "../panels/sweep";
+
+const TEXT = `# a sweep (this comment stays)
+[sweep]
+model = "vanilla.avl"
+
+[[parameter]]
+path = "alpha"
+values = [0, 2, 4]
+`;
+
+async function api(): Promise<RavlApi> {
+  const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+  assert.ok(ext);
+  return ext.activate();
+}
+
+function next(event: vscode.Event<SweepReport>, ok: (r: SweepReport) => boolean, ms = 30000): Promise<SweepReport> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      sub.dispose();
+      reject(new Error("timed out waiting for the sweep editor"));
+    }, ms);
+    const sub = event((r) => {
+      if (ok(r)) {
+        clearTimeout(timer);
+        sub.dispose();
+        resolve(r);
+      }
+    });
+  });
+}
+
+suite("sweep editor", () => {
+  teardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  test("opens, draws the form and applies form changes", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT);
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.strictEqual(doc.languageId, "ravl-sweep");
+    const drawn = next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === file.toString());
+    await vscode.commands.executeCommand("ravl.openSweepEditor", file);
+    const r = await drawn;
+    assert.ok(r.type === "drawn" && r.fields > 5, JSON.stringify(r));
+
+    const error = await editor.applyChange(doc, {
+      op: "setParameterValues",
+      index: 0,
+      values: { kind: "list", values: [-2, 0.5, 4] },
+    });
+    assert.strictEqual(error, undefined);
+    assert.strictEqual(doc.getText(), TEXT.replace("values = [0, 2, 4]", "values = [-2, 0.5, 4]"));
+
+    const before = doc.getText();
+    const refused = await editor.applyChange(doc, {
+      op: "setParameterValues",
+      index: 0,
+      values: { kind: "list", values: [] },
+    });
+    assert.ok(refused !== undefined && /^line 7: /.test(refused), refused);
+    assert.strictEqual(doc.getText(), before);
+  });
+});

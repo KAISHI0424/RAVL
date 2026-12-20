@@ -773,3 +773,29 @@ fn hinge_and_shear_use_the_swept_trim() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1477: `ravl run b737.run --polars swept.polars --json` gives
+/// `ravl solve b737.avl --polars swept.polars --json`'s cases (the same
+/// swept trim), and differs from the plain file's.
+#[test]
+fn run_uses_the_swept_polars_as_solve_does() {
+    let d = b737("run");
+    let run = |side: &str| json(&ravl(&d, &["run", "b737.run", "--polars", side, "--json"]));
+    let solve = json(&ravl(
+        &d,
+        &[
+            "solve",
+            "b737.avl",
+            "--polars",
+            "swept.polars",
+            "--case",
+            "all",
+            "--json",
+        ],
+    ));
+    let swept = run("swept.polars");
+    assert_eq!(swept["cases"], solve["cases"]);
+    assert_eq!(swept["swept"], true);
+    assert_ne!(swept["cases"], run("plain.polars")["cases"]);
+    std::fs::remove_dir_all(d).unwrap();
+}

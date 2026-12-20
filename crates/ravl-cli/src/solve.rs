@@ -590,6 +590,11 @@ impl Polars {
     }
 }
 
+/// `re_range` in JSON (T1484, T1485): `[lo, hi]`, or null for `None`.
+pub(crate) fn re_range_value(range: Option<(f64, f64)>) -> Value {
+    range.map_or(Value::Null, |(lo, hi)| json!([number(lo), number(hi)]))
+}
+
 /// T1461: the line before a text listing solved with swept polars read
 /// from `side`.
 pub(crate) fn swept_header(side: &Path) -> String {
@@ -1395,9 +1400,7 @@ impl Model<'_> {
             return Ok(Value::Null);
         };
         let reynolds = self.strip_reynolds(case, polars.scales)?;
-        Ok(self
-            .strip_re_range(&reynolds)
-            .map_or(Value::Null, |(lo, hi)| json!([number(lo), number(hi)])))
+        Ok(re_range_value(self.strip_re_range(&reynolds)))
     }
 
     /// `--polars` (T1480): after a Reynolds number clamp, the smallest and

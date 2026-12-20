@@ -179,3 +179,56 @@ fn json_cases_hold_the_reynolds_range() {
     ]);
     assert_eq!(v["re_range"], want);
 }
+
+/// T1485: `ravl modes`, `response` and `locus` with `--polars --json`
+/// hold the trimmed case's `re_range`, solve's (T1484) on test.avl; null
+/// with a side file without polars; no key without `--polars`.
+#[test]
+fn dynamics_json_holds_the_reynolds_range() {
+    let d = scratch("dyn-re-range");
+    let want = serde_json::json!([872_386.482_474_817_4, 2_050_269.597_785_864_3]);
+    std::fs::write(d.join("none.polars"), "# no section has a polar\n").unwrap();
+    let json =
+        |args: &[&str]| -> serde_json::Value { serde_json::from_str(&ok(&d, args).0).unwrap() };
+    let (solve, _) = ok(
+        &d,
+        &["solve", "test.avl", "--polars", "test.polars", "--json"],
+    );
+    let solve: serde_json::Value = serde_json::from_str(&solve).unwrap();
+    assert_eq!(solve["cases"][0]["re_range"], want);
+    for args in [
+        &["modes", "test.avl", "--json"][..],
+        &[
+            "response",
+            "test.avl",
+            "--json",
+            "--control",
+            "elevator",
+            "--step",
+            "1",
+        ],
+        &["locus", "test.avl", "--json", "--speed", "20:30:2"],
+    ] {
+        let at = |v: &serde_json::Value| {
+            if args[0] == "modes" {
+                v["cases"][0].clone()
+            } else {
+                v.clone()
+            }
+        };
+        let run = |side: Option<&str>| {
+            let mut a = args.to_vec();
+            if let Some(s) = side {
+                a.extend(["--polars", s]);
+            }
+            at(&json(&a))
+        };
+        assert_eq!(run(Some("test.polars"))["re_range"], want, "{args:?}");
+        assert_eq!(
+            run(Some("none.polars"))["re_range"],
+            serde_json::Value::Null,
+            "{args:?}"
+        );
+        assert!(run(None).get("re_range").is_none(), "{args:?}");
+    }
+}

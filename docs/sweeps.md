@@ -121,7 +121,11 @@ geometry, Mach number and reference point sharing their setup; after the
 outputs come `ITERATIONS_COLUMN` (`iterations`, the Newton steps) and a
 `trim_column` (`trim(alpha)`, `trim(elevator)`) per variable still
 trimmed, in the run file's units, and a failed trim leaves AVL's message
-(`Cannot trim.  Alpha too large. ...`) in `error`. A `RunSweepError`
+(`Cannot trim.  Alpha too large. ...`) in `error`. With any of
+the `MODE_COLUMNS` in `[output]` (T1554) every point goes this way, and
+its `ModeBase` (the base case's `PARVAL` and the mass file's length
+unit) builds each point's system as `ravl modes` does (docs/sweep.md,
+"Mode columns"). A `RunSweepError`
 names an unreadable file by its resolved path and a run case that does
 not exist. A sweep with more points than its `max_points`
 is refused before anything is loaded. Its `fast` argument (`Option<bool>`) picks the

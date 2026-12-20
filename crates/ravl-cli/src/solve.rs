@@ -649,6 +649,31 @@ pub(crate) fn warn_symmetry_plane(
     }
 }
 
+/// T1522: `text` on standard output, or with `output` = (FILE, force)
+/// into FILE as `--output` writes a listing (T904: an existing file is
+/// refused unless `force`). `Err` holds the message (`can't write ...`)
+/// or is empty when stdout can't be written.
+pub(crate) fn emit(text: &str, output: Option<(&Path, bool)>) -> Result<(), String> {
+    match output {
+        None => std::io::stdout()
+            .lock()
+            .write_all(text.as_bytes())
+            .map_err(|_| String::new()),
+        Some((out, force)) => {
+            let written = if force {
+                std::fs::write(out, text.as_bytes())
+            } else {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(out)
+                    .and_then(|mut f| f.write_all(text.as_bytes()))
+            };
+            written.map_err(|e| format!("can't write {}: {e}", out.display()))
+        }
+    }
+}
+
 /// The JSON outputs' `swept` key (T1459): whether the side file at
 /// `side` has the `swept` line (simple sweep theory on); `false` when it
 /// can't be read.

@@ -172,6 +172,7 @@ pub fn run(
     quiet: bool,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
+    output: Option<(&Path, bool)>,
 ) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
@@ -422,10 +423,12 @@ pub fn run(
         }
         _ => out,
     };
-    if write!(std::io::stdout().lock(), "{out}").is_err() || failed {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
+    // T1522: or into the --output file.
+    match crate::solve::emit(&out, output) {
+        Ok(()) if !failed => ExitCode::SUCCESS,
+        Ok(()) => ExitCode::FAILURE,
+        Err(msg) if msg.is_empty() => ExitCode::FAILURE,
+        Err(msg) => fail(msg),
     }
 }
 

@@ -273,6 +273,8 @@ fn run(cli: Cli) -> ExitCode {
             kappa,
             json,
             quiet,
+            output,
+            force,
         } => {
             let swept = match (speed, mass) {
                 (Some(s), _) if level => locus::Swept::LevelSpeed(s),
@@ -286,7 +288,7 @@ fn run(cli: Cli) -> ExitCode {
                 swept,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
-                (quiet, json),
+                (quiet, json, output.as_deref().map(|p| (p, force))),
             )
         }
         Command::Polars {
@@ -468,6 +470,8 @@ fn run(cli: Cli) -> ExitCode {
             kappa,
             json,
             quiet,
+            output,
+            force,
         } => {
             let input = match (control, gust) {
                 (Some(name), _) => response::Input::Control {
@@ -491,7 +495,7 @@ fn run(cli: Cli) -> ExitCode {
                 (time, dt),
                 (degrees, approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
-                (quiet, json),
+                (quiet, json, output.as_deref().map(|p| (p, force))),
             )
         }
         Command::Modes {
@@ -512,6 +516,8 @@ fn run(cli: Cli) -> ExitCode {
             animate,
             dt_frame,
             movie_time,
+            output,
+            force,
         } => match animate {
             Some(dir) => modes::animate(&file, case, &dir, quiet, (dt_frame, movie_time)),
             None => modes::run(
@@ -522,6 +528,7 @@ fn run(cli: Cli) -> ExitCode {
                 quiet,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
+                output.as_deref().map(|p| (p, force)),
             ),
         },
         Command::Trim {

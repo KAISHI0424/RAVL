@@ -584,6 +584,13 @@ pub enum Command {
         /// are still printed)
         #[arg(short, long)]
         quiet: bool,
+        /// Write the output (text or JSON) into this file instead of
+        /// standard output; an existing file is refused unless --force
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
     },
     /// Trim one run case of a configuration with AVL's Newton loop (EXEC,
     /// as OPER's X command does, also for a case that needs no trim) and
@@ -1007,6 +1014,13 @@ pub enum Command {
         /// are still printed)
         #[arg(short, long)]
         quiet: bool,
+        /// Write the output (text or JSON) into this file instead of
+        /// standard output; an existing file is refused unless --force
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
     },
     /// Print the root locus of a run case (a RAVL addition): the
     /// eigenvalues of its dynamics (as `ravl modes` builds them) over a
@@ -1083,6 +1097,13 @@ pub enum Command {
         /// are still printed)
         #[arg(short, long)]
         quiet: bool,
+        /// Write the output (text or JSON) into this file instead of
+        /// standard output; an existing file is refused unless --force
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
     },
     /// Write each strip's polar over an alpha sweep (a RAVL addition): the
     /// run case's state solved with the section polars beside the .avl

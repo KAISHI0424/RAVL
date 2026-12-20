@@ -267,6 +267,8 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 | `--dt-frame` | `<SECONDS>` | `0.05` | With --animate: the time between two frames, seconds (the MODE menu's T value DTMOVIE) |
 | `--movie-time` | `<SECONDS>` | `10` | With --animate: the length of the animation, seconds (the MODE menu's T value TMOVIE) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
+| `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
+| `--force` |  |  | Replace an existing --output file |
 
 ## `ravl trim`
 
@@ -439,6 +441,8 @@ Usage: `ravl response [OPTIONS] --step <SIZE> <FILE>`
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
 | `--json` |  |  | Print one JSON object instead of the CSV: the file, run file and case, the CSV's column names in order (columns) and each column's values (series), and with --polars the side file and the strips clamped at the trimmed state (clamped) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
+| `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
+| `--force` |  |  | Replace an existing --output file |
 
 ## `ravl locus`
 
@@ -468,6 +472,8 @@ Usage: `ravl locus [OPTIONS] <FILE>`
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
 | `--json` |  |  | Print one JSON object instead of the table: the file, run file, case and swept parameter, the column names in order (columns) and each column's values at full precision (series; null where the table prints -), and with --polars the side file and the strips clamped at the trimmed state (clamped) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
+| `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
+| `--force` |  |  | Replace an existing --output file |
 
 ## `ravl polars`
 

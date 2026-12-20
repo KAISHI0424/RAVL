@@ -3,7 +3,6 @@
 //! session does, as `ravl modes` builds it) after a control step or
 //! doublet, or a step gust, from rest, as CSV (`ravl_dyn::response`).
 
-use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -68,7 +67,7 @@ pub fn run(
     (end, dt): (f64, f64),
     (degrees, approximate, rate_terms, lag): (bool, bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
-    (quiet, json): (bool, bool),
+    (quiet, json, output): (bool, bool, Option<(&Path, bool)>),
 ) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
@@ -223,10 +222,12 @@ pub fn run(
     } else {
         csv
     };
-    if std::io::stdout().lock().write_all(out.as_bytes()).is_err() {
-        return ExitCode::FAILURE;
+    // T1522: or into the --output file.
+    match crate::solve::emit(&out, output) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(msg) if msg.is_empty() => ExitCode::FAILURE,
+        Err(msg) => fail(msg),
     }
-    ExitCode::SUCCESS
 }
 
 /// `ravl response --json` (T1296): the CSV `csv` (as `response_csv` or

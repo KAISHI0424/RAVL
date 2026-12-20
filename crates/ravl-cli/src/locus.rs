@@ -4,7 +4,6 @@
 //! of the flight speed (at the case's density or in level flight) or of
 //! the mass, as `ravl_dyn::locus::locus_table` writes them.
 
-use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -47,7 +46,7 @@ pub fn run(
     swept: Swept,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
-    (quiet, json): (bool, bool),
+    (quiet, json, output): (bool, bool, Option<(&Path, bool)>),
 ) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("ravl locus: {msg}");
@@ -211,10 +210,12 @@ pub fn run(
         };
         header + &locus_table(label, &rows)
     };
-    if std::io::stdout().lock().write_all(text.as_bytes()).is_err() {
-        return ExitCode::FAILURE;
+    // T1522: or into the --output file.
+    match crate::solve::emit(&text, output) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(msg) if msg.is_empty() => ExitCode::FAILURE,
+        Err(msg) => fail(msg),
     }
-    ExitCode::SUCCESS
 }
 
 /// `ravl locus --json` (T1392): the rows `locus_table` prints, at full

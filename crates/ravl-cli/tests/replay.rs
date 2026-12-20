@@ -80,8 +80,8 @@
 //!   through) and AVL's `.eig` file's header.
 //! - T1544: the top-level `MSHO` against recorded plane and supra
 //!   sessions byte for byte (`tests/data/msho`), its text equal to
-//!   `ravl mass --avl --apparent`'s; without a mass file it stops the
-//!   replay (exit code 2).
+//!   `ravl mass --avl --apparent`'s; T1545: vanilla without a mass file
+//!   shows AVL's internal defaults.
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -1450,7 +1450,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if ravl_testdata::GLIBC_MATH {
-        assert_eq!(sessions.len(), 98);
+        assert_eq!(sessions.len(), 99);
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -1660,10 +1660,22 @@ fn msho_as_avl() {
         assert!(report.contains(" Apparent mass, inertia"));
         assert_eq!(text.matches(report.as_ref()).count(), 2, "{sample}");
     }
-    // vanilla has no mass file: AVL would show its defaults.
-    std::fs::write(dir.join("m.keys"), "msho\nquit\n").unwrap();
-    let out = replay(&dir, &runs_dir().join("vanilla.avl"), Path::new("m.keys"));
-    assert_eq!(out.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("\"MSHO\" is not replayed"));
+    // T1545: vanilla has no mass file: AVL's internal defaults, with
+    // products of inertia printed as +0 and no apparent mass.
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .arg("replay")
+        .arg(runs_dir().join("vanilla.avl"))
+        .arg(data.join("vanilla-msho.keys"))
+        .arg("--check")
+        .arg(data.join("vanilla-msho.log"))
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains(" Ixx -Ixy -Ixz   |    1.000       0.000       0.000      |"));
+    assert!(!text.contains("-0.000"));
     let _ = std::fs::remove_dir_all(&dir);
 }

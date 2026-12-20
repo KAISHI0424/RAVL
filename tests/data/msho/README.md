@@ -13,4 +13,8 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-msho.keys > <he
 
 `MSHO` (MASSHO about the `.avl` file's reference point, a dashed line,
 APPSHO), OPER and a blank line out, `MSHO` again, `quit`.
-`crates/ravl-cli/tests/replay.rs` replays both byte for byte.
+`vanilla-msho.keys` / `vanilla-msho.log` (T1545): `avl vanilla`, which
+has no mass file ("Internal mass defaults used"), then `MSHO` and `quit`:
+mass 1 at the origin, unit inertias, no apparent mass.
+
+`crates/ravl-cli/tests/replay.rs` replays all three byte for byte.

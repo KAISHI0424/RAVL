@@ -174,10 +174,11 @@ pub fn run(
     };
     let mut avl = case.avl.clone();
     // T1544: MSHO's text, from the configuration as loaded.
-    let msho = case
-        .mass
-        .as_ref()
-        .map(|m| crate::mass::msho_bytes(m, case.avl.header.xyz_ref, &mesh));
+    let msho = match case.mass.as_ref() {
+        Some(m) => crate::mass::msho_bytes(m, case.avl.header.xyz_ref, &mesh),
+        // T1545: AVL's internal mass defaults.
+        None => crate::mass::msho_default_bytes(case.avl.header.xyz_ref),
+    };
     // T1542: CINI's RUNINI case, as at start-up without a .run file.
     let runini = default_tables(&case, mesh.n_controls);
     let mut solver = OperSolver::new(case, mesh);
@@ -225,14 +226,13 @@ pub fn run(
                 }
                 segments.push(text.to_vec());
             }
-            // T1544: `MSHO` (avl.f): MASSHO, a dashed line, APPSHO. Without
-            // a mass file AVL shows its defaults, which the replay does not.
-            "MSHO" if msho.is_some() => {
-                let text = msho.as_deref().expect("checked");
+            // T1544: `MSHO` (avl.f): MASSHO, a dashed line, APPSHO (T1545:
+            // AVL's defaults without a mass file).
+            "MSHO" => {
                 if !json {
-                    let _ = stdout.write_all(text);
+                    let _ = stdout.write_all(&msho);
                 }
-                segments.push(text.to_vec());
+                segments.push(msho.clone());
             }
             // T1542: `CINI` (avl.f): RUNINI, which says so and sets up one
             // default run case (the mass file's values), IRUN 1, IRUNE 0.

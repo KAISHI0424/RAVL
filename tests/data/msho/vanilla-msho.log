@@ -1,0 +1,97 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ ** Open error on file: vanilla
+    Trying alternative: vanilla.avl
+
+ Reading file: vanilla.avl  ...
+
+ Configuration: Plane Vanilla                                               
+
+   Building surface: Wing                                    
+     Reading airfoil from file: sd7037.dat
+     Reading airfoil from file: sd7037.dat
+  
+   Building duplicate image-surface: Wing (YDUP)                             
+
+   Building surface: H-stab                                  
+  
+   Building duplicate image-surface: H-stab (YDUP)                           
+
+   Building surface: V-stab                                  
+
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   41 Strips
+  294 Vortices
+
+    4 Control variables
+    0 Design parameters
+
+ ---------------------------------------------------------------
+ Trying to read file: vanilla.mass  ...
+
+ Mass file  vanilla.mass  open error
+ Internal mass defaults used
+
+ ---------------------------------------------------------------
+ Trying to read file: vanilla.run  ...
+
+
+ Run cases read  ...
+    1: -unnamed-                               
+    2: -unnamed-                               
+    3: -unnamed-                               
+    4: -unnamed-                               
+    5: -unnamed-                               
+
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>  
+ Mass        =    1.000      Munit
+
+ Ref. x,y,z  =   0.5000       0.000       0.000      Lunit
+ C.G. x,y,z  =    0.000       0.000       0.000      Lunit
+
+ Ixx -Ixy -Ixz   |    1.000       0.000       0.000      |
+      Iyy -Iyz = |                1.000       0.000      |  Munit-Lunit^2
+           Izz   |                            1.000      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |                0.000       0.000      |  Munit
+           mzz   |                            0.000      |
+
+ Ixx -Ixy -Ixz   |    0.000       0.000       0.000      |
+      Iyy -Iyz = |                0.000       0.000      |  Munit-Lunit^2
+           Izz   |                            0.000      |
+
+ AVL   c>  

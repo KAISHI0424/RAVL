@@ -153,6 +153,28 @@ pub fn msho_bytes(
     }
 }
 
+/// [`msho_bytes`] without a mass file (T1545): AVL's internal defaults
+/// (mass 1 at the origin, unit inertias with `+0` products, units `Munit`
+/// and `Lunit`, so no converted lines) and no apparent mass (APPGET runs
+/// only after a mass file is read).
+pub fn msho_default_bytes(xyz_ref: [f64; 3]) -> Vec<u8> {
+    let g = |v: f64| ravl_io::fortran_fmt::fortran_g(v, 12, 4);
+    let (one, zero) = (g(1.0), g(0.0));
+    let xyz: String = xyz_ref.map(g).concat();
+    let origin = [0.0; 3].map(g).concat();
+    let unit_names = ravl_io::mass::MassFile::default();
+    let zeros = [[0.0; 3]; 3];
+    format!(
+        "\n Mass        = {one}  Munit\n\n Ref. x,y,z  = {xyz}  Lunit\n C.G. x,y,z  = {origin}  Lunit\n\n \
+         Ixx -Ixy -Ixz   | {one}{zero}{zero}  |\n      Iyy -Iyz = | {:12}{one}{zero}  |  Munit-Lunit^2\n           \
+         Izz   | {:24}{one}  |\n{APPARENT_RULE}{}",
+        "",
+        "",
+        unit_names.apparent_report(&zeros, &zeros)
+    )
+    .into_bytes()
+}
+
 /// Run `ravl mass`: the summary on stdout, the reader's warnings on stderr
 /// (`<file>:<line>: warning: <message>`, as `ravl check` prints them).
 /// AVL prints unit names byte for byte, so the summary of a file read as

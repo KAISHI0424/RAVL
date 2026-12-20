@@ -741,7 +741,7 @@ pub fn sweep_file_csv_models_with(
     let model: Vec<usize> = (0..sweep.parameters.len())
         .filter(|&k| is_model(&sweep.parameters[k].path))
         .collect();
-    if model.is_empty() && sweep.sensitivities.is_empty() {
+    if model.is_empty() && sweep.sensitivities.is_empty() && sweep.derived.is_empty() {
         return sweep_file_csv_with(sweep, file, mesh, base, base_deldes, axes, fast, progress);
     }
     let (columns, pick) = output_columns(sweep)?;
@@ -769,6 +769,7 @@ pub fn sweep_file_csv_models_with(
     let run_params: Vec<&ravl_io::sweep::Parameter> =
         run.iter().map(|&k| &sweep.parameters[k]).collect();
     let rows = sweep.points();
+    let derived = derived_rows(sweep, file, &controls, &designs, &rows)?;
     // Check the run-case names once, before any geometry is built.
     bind_rows(
         &run_params,
@@ -782,7 +783,11 @@ pub fn sweep_file_csv_models_with(
     // The geometry groups: model values (bits) and their rows, in order.
     let mut groups: Vec<(Vec<u64>, Vec<usize>)> = Vec::new();
     for (i, row) in rows.iter().enumerate() {
-        let key: Vec<u64> = model.iter().map(|&k| row[k].to_bits()).collect();
+        let key: Vec<u64> = model
+            .iter()
+            .map(|&k| row[k].to_bits())
+            .chain(derived[i].iter().map(|x| x.to_bits()))
+            .collect();
         match groups.iter_mut().find(|(g, _)| *g == key) {
             Some((_, members)) => members.push(i),
             None => groups.push((key, vec![i])),
@@ -802,6 +807,9 @@ pub fn sweep_file_csv_models_with(
             let x = rows[members[0]][k];
             ravl_io::avl::set_model_value(&mut edited, &sweep.parameters[k].path, x)
                 .expect("checked above");
+        }
+        for (d, &x) in sweep.derived.iter().zip(&derived[members[0]]) {
+            ravl_io::avl::set_model_value(&mut edited, &d.path, x).expect("checked above");
         }
         let values: Vec<Vec<f64>> = members
             .iter()
@@ -892,6 +900,48 @@ pub fn sweep_file_csv_models_with(
             (v.as_slice(), &points[j], r, *refs, sens[j].as_slice())
         }),
     ))
+}
+
+/// The derived values (T1551) of every row, after checking that each
+/// derived path is a model value of `file`: a run-case, control or
+/// design name is refused, so is a path the file has no value for, and
+/// a row whose expression divides by zero, each with its line.
+fn derived_rows(
+    sweep: &ravl_io::sweep::SweepFile,
+    file: &ravl_io::avl::AvlFile,
+    controls: &[&str],
+    designs: &[&str],
+    rows: &[Vec<f64>],
+) -> Result<Vec<Vec<f64>>, SweepFileError> {
+    for d in &sweep.derived {
+        let path = d.path.as_str();
+        let message = if RUN_CASE_NAMES.contains(&path)
+            || controls.contains(&path)
+            || designs.contains(&path)
+        {
+            Some(format!(
+                "derived path `{path}` must be a model value, not a run-case, control or design variable"
+            ))
+        } else {
+            ravl_io::avl::model_value(file, path).err()
+        };
+        if let Some(message) = message {
+            return Err(SweepFileError::Bind(BindError {
+                line: d.line,
+                message,
+            }));
+        }
+    }
+    rows.iter()
+        .map(|row| {
+            sweep.derived_values(row).map_err(|e| {
+                SweepFileError::Bind(BindError {
+                    line: e.line,
+                    message: e.message,
+                })
+            })
+        })
+        .collect()
 }
 
 /// The CSV name of the column of a trimmed variable (T1553):
@@ -1040,9 +1090,14 @@ pub fn sweep_file_csv_trimmed(
         .filter(|&k| matches!(slots[k], Slot::Model))
         .collect();
     let rows = sweep.points();
+    let derived = derived_rows(sweep, file, &controls, &designs, &rows)?;
     let mut groups: Vec<(Vec<u64>, Vec<usize>)> = Vec::new();
     for (i, row) in rows.iter().enumerate() {
-        let key: Vec<u64> = model.iter().map(|&k| row[k].to_bits()).collect();
+        let key: Vec<u64> = model
+            .iter()
+            .map(|&k| row[k].to_bits())
+            .chain(derived[i].iter().map(|x| x.to_bits()))
+            .collect();
         match groups.iter_mut().find(|(g, _)| *g == key) {
             Some((_, members)) => members.push(i),
             None => groups.push((key, vec![i])),
@@ -1068,10 +1123,13 @@ pub fn sweep_file_csv_trimmed(
             )
             .expect("checked above");
         }
+        for (d, &x) in sweep.derived.iter().zip(&derived[members[0]]) {
+            ravl_io::avl::set_model_value(&mut edited, &d.path, x).expect("checked above");
+        }
         let refs = crate::exec::references(&edited.header);
         let (bref, cref) = (edited.header.bref_used(), edited.header.cref_used());
         let built;
-        let mesh = if model.is_empty() {
+        let mesh = if model.is_empty() && sweep.derived.is_empty() {
             Ok(mesh)
         } else {
             built = ravl_geom::mesh::Mesh::from_avl(&edited, model_dir, latin1);

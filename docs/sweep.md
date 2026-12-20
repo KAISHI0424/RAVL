@@ -168,6 +168,36 @@ The sweep-file and run-case binding tests are `crates/ravl-io/tests/sweep_file.r
 `crates/ravl-io/tests/sweep_points.rs` and
 `crates/ravl-aero/tests/sweep_bind.rs`.
 
+## Derived values
+
+A `[[derived]]` table (T1551, plan B4c) sets a model path from the
+parameters at every point, after the parameters are set, so a taper
+sweep can keep the tip chord at a fraction of the root chord:
+
+```toml
+[[parameter]]
+path = "WING.section1.chord"
+values = [0.9, 1.1, 1.37]
+
+[[derived]]
+path = "WING.section2.chord"
+expr = "0.45 * WING.section1.chord + 0.02"
+```
+
+`expr` holds numbers, the sweep's parameter paths (matched as written,
+the longest first), `+ - * /`, unary minus and parentheses, with the
+usual precedence (`ravl_io::sweep::Expr`). The path must be a model
+path: a run-case, control or design name is refused, so is a path the
+file has no value for, a path that is also a parameter or is derived
+twice, and an expression that does not parse (with its column). A point
+whose expression divides by zero stops the sweep with the
+`[[derived]]` line. Each derived value is set with `set_model_value`
+exactly as a parameter would be, so a derived chord gives the rows a
+zip sweep over the same values by hand gives, bit for bit; the CSV has
+no column for it. Derived values work in plain and trimmed sweeps.
+Tests: `crates/ravl-io/tests/sweep_derived.rs` and
+`crates/ravl-aero/tests/sweep_derived.rs`.
+
 ## Sensitivities
 
 `ravl_aero::geomsens::sensitivities` (T802, plan B6a) gives the

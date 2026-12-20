@@ -58,6 +58,184 @@ pub struct SweepFile {
     pub max_points_line: usize,
     /// Whether to solve on the fast path (`fast`), if given.
     pub fast: Option<bool>,
+    /// Derived model values (`[[derived]]`, T1551), in file order.
+    pub derived: Vec<Derived>,
+}
+
+/// A derived model value (T1551, plan B4c): a model path set at each
+/// point from an expression of the sweep's parameters, after the
+/// parameters are set.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Derived {
+    /// The model path it sets.
+    pub path: String,
+    /// The expression as written.
+    pub text: String,
+    /// The parsed expression.
+    pub expr: Expr,
+    /// The line of its `[[derived]]` header, from 1.
+    pub line: usize,
+}
+
+/// An arithmetic expression of a [`Derived`] value: numbers, the sweep's
+/// parameters (by index), `+ - * /`, unary minus and parentheses.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expr {
+    /// A number.
+    Number(f64),
+    /// The value of parameter `k` (from 0, file order) at the point.
+    Parameter(usize),
+    /// `-x`.
+    Neg(Box<Expr>),
+    /// `a op b` with `op` one of `+ - * /`.
+    Binary(char, Box<Expr>, Box<Expr>),
+}
+
+impl Expr {
+    /// The value at a point whose parameters have the values `params`.
+    ///
+    /// # Errors
+    /// `"division by zero"` when a divisor is zero.
+    pub fn eval(&self, params: &[f64]) -> Result<f64, &'static str> {
+        Ok(match self {
+            Self::Number(x) => *x,
+            Self::Parameter(k) => params[*k],
+            Self::Neg(a) => -a.eval(params)?,
+            Self::Binary(op, a, b) => {
+                let (a, b) = (a.eval(params)?, b.eval(params)?);
+                match op {
+                    '+' => a + b,
+                    '-' => a - b,
+                    '*' => a * b,
+                    _ => {
+                        if b == 0.0 {
+                            return Err("division by zero");
+                        }
+                        a / b
+                    }
+                }
+            }
+        })
+    }
+
+    /// Parses `text` with the parameter paths `params` (a path is matched
+    /// as written, the longest first).
+    ///
+    /// # Errors
+    /// The reason, with the 1-based character column where it was found.
+    pub fn parse(text: &str, params: &[&str]) -> Result<Self, String> {
+        let chars: Vec<char> = text.chars().collect();
+        let mut order: Vec<usize> = (0..params.len()).collect();
+        order.sort_by_key(|&k| std::cmp::Reverse(params[k].chars().count()));
+        let mut p = ExprParser {
+            chars: &chars,
+            at: 0,
+            params,
+            order,
+        };
+        let e = p.sum()?;
+        p.skip();
+        if p.at < chars.len() {
+            return Err(format!(
+                "unexpected `{}` at column {}",
+                chars[p.at],
+                p.at + 1
+            ));
+        }
+        Ok(e)
+    }
+}
+
+struct ExprParser<'a> {
+    chars: &'a [char],
+    at: usize,
+    params: &'a [&'a str],
+    order: Vec<usize>,
+}
+
+impl ExprParser<'_> {
+    fn skip(&mut self) {
+        while self.at < self.chars.len() && self.chars[self.at].is_whitespace() {
+            self.at += 1;
+        }
+    }
+
+    fn peek(&mut self) -> Option<char> {
+        self.skip();
+        self.chars.get(self.at).copied()
+    }
+
+    fn sum(&mut self) -> Result<Expr, String> {
+        let mut e = self.product()?;
+        while let Some(op @ ('+' | '-')) = self.peek() {
+            self.at += 1;
+            e = Expr::Binary(op, Box::new(e), Box::new(self.product()?));
+        }
+        Ok(e)
+    }
+
+    fn product(&mut self) -> Result<Expr, String> {
+        let mut e = self.factor()?;
+        while let Some(op @ ('*' | '/')) = self.peek() {
+            self.at += 1;
+            e = Expr::Binary(op, Box::new(e), Box::new(self.factor()?));
+        }
+        Ok(e)
+    }
+
+    fn factor(&mut self) -> Result<Expr, String> {
+        let Some(c) = self.peek() else {
+            return Err(format!("expression ends early at column {}", self.at + 1));
+        };
+        if c == '-' {
+            self.at += 1;
+            return Ok(Expr::Neg(Box::new(self.factor()?)));
+        }
+        if c == '(' {
+            let open = self.at;
+            self.at += 1;
+            let e = self.sum()?;
+            if self.peek() != Some(')') {
+                return Err(format!("`(` at column {} is not closed", open + 1));
+            }
+            self.at += 1;
+            return Ok(e);
+        }
+        if c.is_ascii_digit() || c == '.' {
+            let start = self.at;
+            let mut end = start;
+            while end < self.chars.len() {
+                let d = self.chars[end];
+                let exp_sign = (d == '+' || d == '-')
+                    && end > start
+                    && matches!(self.chars[end - 1], 'e' | 'E');
+                if d.is_ascii_digit() || d == '.' || d == 'e' || d == 'E' || exp_sign {
+                    end += 1;
+                } else {
+                    break;
+                }
+            }
+            let word: String = self.chars[start..end].iter().collect();
+            return match word.parse::<f64>() {
+                Ok(x) if x.is_finite() => {
+                    self.at = end;
+                    Ok(Expr::Number(x))
+                }
+                _ => Err(format!("bad number `{word}` at column {}", start + 1)),
+            };
+        }
+        for &k in &self.order {
+            let path: Vec<char> = self.params[k].chars().collect();
+            if self.chars[self.at..].starts_with(&path) {
+                self.at += path.len();
+                return Ok(Expr::Parameter(k));
+            }
+        }
+        Err(format!(
+            "`{c}` at column {} starts no number, parameter path or `(`",
+            self.at + 1
+        ))
+    }
 }
 
 /// How a sweep combines its parameters' values.
@@ -236,14 +414,20 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         line: cx.line(e.span().map_or(0, |s| s.start)),
         message: e.message().to_string(),
     })?;
-    let top = cx.items(doc.get_ref(), "the file", &["sweep", "parameter", "output"])?;
+    let top = cx.items(
+        doc.get_ref(),
+        "the file",
+        &["sweep", "parameter", "output", "derived"],
+    )?;
     let mut sweep = None;
     let mut params = None;
     let mut output = None;
+    let mut derived = None;
     for (k, v) in top {
         match k.get_ref().as_ref() {
             "sweep" => sweep = Some((k, v)),
             "parameter" => params = Some((k, v)),
+            "derived" => derived = Some((k, v)),
             _ => output = Some((k, v)),
         }
     }
@@ -268,6 +452,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         max_points: None,
         max_points_line: 0,
         fast: None,
+        derived: Vec::new(),
     };
     let (mut sampling, mut samples, mut seed) = (None, None, None);
     let mut model = None;
@@ -472,6 +657,50 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         }
     }
 
+    // Derived values (T1551).
+    if let Some((dk, dv)) = derived {
+        let DeValue::Array(list) = dv.get_ref() else {
+            return cx.err(dk.span().start, "`derived` must be [[derived]] tables");
+        };
+        let names: Vec<&str> = file.parameters.iter().map(|p| p.path.as_str()).collect();
+        for item in list {
+            let DeValue::Table(t) = item.get_ref() else {
+                return cx.err(item.span().start, "`derived` must be [[derived]] tables");
+            };
+            let at = item.span().start;
+            let (mut path, mut expr) = (None, None);
+            for (k, v) in cx.items(t, "[[derived]]", &["path", "expr"])? {
+                let key = k.get_ref().as_ref();
+                let text = cx.string(key, v)?;
+                if key == "path" {
+                    path = Some(text);
+                } else {
+                    expr = Some((text, v.span().start));
+                }
+            }
+            let Some(path) = path else {
+                return cx.err(at, "[[derived]] needs `path`");
+            };
+            let Some((text, ex)) = expr else {
+                return cx.err(at, "[[derived]] needs `expr`");
+            };
+            if names.contains(&path.as_str()) {
+                return cx.err(at, format!("derived path `{path}` is also a parameter"));
+            }
+            if file.derived.iter().any(|d| d.path == path) {
+                return cx.err(at, format!("path `{path}` is derived twice"));
+            }
+            let parsed =
+                Expr::parse(&text, &names).or_else(|m| cx.err(ex, format!("`expr`: {m}")))?;
+            file.derived.push(Derived {
+                path,
+                text,
+                expr: parsed,
+                line: cx.line(at),
+            });
+        }
+    }
+
     // Output.
     if let Some((ok, ov)) = output {
         let DeValue::Table(t) = ov.get_ref() else {
@@ -584,6 +813,14 @@ pub fn write_sweep(file: &SweepFile) -> String {
                 toml_float(*stop)
             ),
         };
+    }
+    for d in &file.derived {
+        let _ = writeln!(
+            out,
+            "\n[[derived]]\npath = {}\nexpr = {}",
+            toml_string(&d.path),
+            toml_string(&d.text)
+        );
     }
     if !file.columns.is_empty() || file.csv.is_some() || !file.sensitivities.is_empty() {
         out.push_str("\n[output]\n");
@@ -703,6 +940,23 @@ fn step_count(start: f64, stop: f64, step: f64) -> usize {
 }
 
 impl SweepFile {
+    /// The derived values (T1551) at a point whose parameters have the
+    /// values `row`, in [`SweepFile::derived`] order.
+    ///
+    /// # Errors
+    /// The derived value's line and `"`expr` divides by zero"`.
+    pub fn derived_values(&self, row: &[f64]) -> Result<Vec<f64>, SweepError> {
+        self.derived
+            .iter()
+            .map(|d| {
+                d.expr.eval(row).map_err(|_| SweepError {
+                    line: d.line,
+                    message: format!("`expr` of `{}` divides by zero", d.path),
+                })
+            })
+            .collect()
+    }
+
     /// The number of points [`SweepFile::points`] gives, without building
     /// them: the product of the parameters' counts for `factorial`, the
     /// first parameter's count for `zip` (the counts are equal in a file

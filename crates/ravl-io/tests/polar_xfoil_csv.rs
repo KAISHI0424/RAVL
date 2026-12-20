@@ -120,7 +120,7 @@ fn crlf_xfoil_file_reads_the_same() {
     assert!(readme.contains("CRLF line endings"));
 }
 
-/// T1446: every edge-case XFOIL file the README lists reads, or is
+/// T1446, T1447: every edge-case XFOIL file the README lists reads, or is
 /// refused, with `read_xfoil_polar` and `to_set` exactly as it says (the
 /// script prints the same messages).
 #[test]
@@ -137,8 +137,10 @@ fn readme_edge_cases_are_the_readers() {
             Ok(polar) => match polar.to_set() {
                 Err(e) => e.to_string(),
                 Ok(set) => format!(
-                    "{} rows (blank lines between rows are skipped)",
-                    set.alpha.len()
+                    "{} rows, Re {}, Mach {}",
+                    set.alpha.len(),
+                    set.reynolds,
+                    set.mach
                 ),
             },
         };

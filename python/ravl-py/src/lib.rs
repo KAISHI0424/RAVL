@@ -1,0 +1,301 @@
+//! `ravl`, RAVL from Python (T805, improvement plan B7a): load a
+//! configuration, prepare a setup (one factorization per Mach number and
+//! reference point), evaluate states on it one by one or as a batch.
+//!
+//! ```python
+//! import ravl
+//! model = ravl.load("plane.avl")          # with plane.run beside it
+//! setup = model.prepare(case=1)            # the run case's Mach, CG, CDo
+//! out = setup.evaluate(alpha=0.05)         # radians
+//! out["CL"], out["Cm"]
+//! ```
+//!
+//! The numbers are `ravl_aero::Prepared::solve`'s (`solve_batch`'s for a
+//! batch) bit for bit: the same calls the `ravl` program makes, so
+//! `ravl grid`'s table holds the same values.
+
+use std::sync::Arc;
+
+use pyo3::exceptions::{PyIndexError, PyOSError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::PyDict;
+use ravl_aero::exec::{
+    OperatingPoint, Prepared as RustPrepared, Solution, SolveError, case_constraints,
+};
+use ravl_geom::Vec3;
+use ravl_geom::mesh::Mesh;
+use ravl_io::case::{Case, RunFile};
+
+/// The names of a solved state's outputs, in [`outputs`]' order (as
+/// `ravl_aero::sweep::OUTPUTS` and `ravl grid`'s columns).
+const OUTPUTS: [&str; 10] = ravl_aero::sweep::OUTPUTS;
+
+/// A loaded configuration: the .avl file, its mesh and its run cases.
+struct Loaded {
+    case: Case,
+    mesh: Mesh,
+}
+
+/// A configuration loaded by `ravl.load`.
+#[pyclass(frozen, module = "ravl")]
+struct Model {
+    inner: Arc<Loaded>,
+}
+
+/// A setup about one Mach number and reference point
+/// (`ravl_aero::Prepared`), made by `Model.prepare`.
+#[pyclass(frozen, module = "ravl")]
+struct Prepared {
+    model: Arc<Loaded>,
+    prepared: RustPrepared,
+    mach: f64,
+    xyz_ref: [f64; 3],
+    cdref: f64,
+}
+
+fn solve_err(e: &SolveError) -> PyErr {
+    PyValueError::new_err(e.to_string())
+}
+
+/// Load `path` (an .avl file) with the .run and .mass files beside it, as
+/// the `ravl` program does, and build its mesh.
+#[pyfunction]
+fn load(path: std::path::PathBuf) -> PyResult<Model> {
+    let case = ravl_io::case::load(&path).map_err(|e| PyOSError::new_err(e.to_string()))?;
+    let dir = path.parent().unwrap_or_else(|| std::path::Path::new(""));
+    let mesh =
+        Mesh::from_avl(&case.avl, dir, false).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    Ok(Model {
+        inner: Arc::new(Loaded { case, mesh }),
+    })
+}
+
+#[pymethods]
+impl Model {
+    /// The configuration's title (the .avl file's first line).
+    #[getter]
+    fn title(&self) -> String {
+        self.inner.case.avl.header.title.clone()
+    }
+
+    /// The control variables' names, in the order `delcon` takes them.
+    #[getter]
+    fn controls(&self) -> Vec<String> {
+        self.inner
+            .case
+            .avl
+            .control_names()
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect()
+    }
+
+    /// How many run cases the .run file holds (0 without one).
+    #[getter]
+    fn n_cases(&self) -> usize {
+        match &self.inner.case.run {
+            RunFile::Read { tables, .. } => tables.nrun,
+            _ => 0,
+        }
+    }
+
+    /// A setup about run case `case`'s (from 1) Mach number, reference
+    /// point and CDo, each of which `mach`, `xyz_ref` and `cdref` replace
+    /// when given.
+    #[pyo3(signature = (case = 1, *, mach = None, xyz_ref = None, cdref = None))]
+    fn prepare(
+        &self,
+        case: usize,
+        mach: Option<f64>,
+        xyz_ref: Option<[f64; 3]>,
+        cdref: Option<f64>,
+    ) -> PyResult<Prepared> {
+        let m = &self.inner;
+        if case == 0 {
+            return Err(PyIndexError::new_err("run cases count from 1"));
+        }
+        let run = case_constraints(&m.case.run, &m.case.avl.header, m.mesh.n_controls, case - 1)
+            .map_err(|e| PyIndexError::new_err(e.to_string()))?;
+        let mach = mach.unwrap_or(run.mach);
+        let xyz_ref = xyz_ref.unwrap_or(run.xyz_ref);
+        let prepared = RustPrepared::new(&m.case.avl, &m.mesh, mach, xyz_ref, xyz_ref)
+            .map_err(|e| solve_err(&e))?;
+        Ok(Prepared {
+            model: Arc::clone(m),
+            prepared,
+            mach,
+            xyz_ref,
+            cdref: cdref.unwrap_or(run.cdref),
+        })
+    }
+}
+
+/// A state's outputs (`OUTPUTS`) as a dict of floats.
+fn outputs<'py>(py: Python<'py>, s: &Solution) -> PyResult<Bound<'py, PyDict>> {
+    let (t, ff) = (&s.totals.loads, &s.far_field.value);
+    let values = [
+        t.cl, t.cd, t.cy, t.cm.x, t.cm.y, t.cm.z, ff.cl, ff.cd, ff.cy, ff.spanef,
+    ];
+    let d = PyDict::new(py);
+    for (k, v) in OUTPUTS.iter().zip(values) {
+        d.set_item(*k, v)?;
+    }
+    Ok(d)
+}
+
+impl Prepared {
+    fn point(
+        &self,
+        alpha: f64,
+        beta: f64,
+        wrot: [f64; 3],
+        delcon: Option<Vec<f64>>,
+    ) -> PyResult<OperatingPoint> {
+        let n = self.model.mesh.n_controls;
+        let delcon = delcon.unwrap_or_else(|| vec![0.0; n]);
+        if delcon.len() != n {
+            return Err(PyValueError::new_err(format!(
+                "delcon holds {} values; the configuration has {n} controls",
+                delcon.len()
+            )));
+        }
+        Ok(OperatingPoint {
+            alpha,
+            beta,
+            wrot: Vec3::new(wrot[0], wrot[1], wrot[2]),
+            delcon,
+            mach: self.mach,
+            xyz_ref: self.xyz_ref,
+            cdref: self.cdref,
+        })
+    }
+
+    fn deldes(&self) -> Vec<f64> {
+        vec![0.0; self.model.mesh.n_designs]
+    }
+
+    /// One state, exact (`Prepared::solve`) or `fast` (`solve_fast`).
+    fn solve(&self, p: &OperatingPoint, fast: bool) -> Result<Solution, SolveError> {
+        let m = &self.model;
+        let deldes = self.deldes();
+        if fast {
+            self.prepared.solve_fast(&m.case.avl, &m.mesh, p, &deldes)
+        } else {
+            self.prepared.solve(&m.case.avl, &m.mesh, p, &deldes)
+        }
+    }
+}
+
+#[pymethods]
+impl Prepared {
+    /// The setup's Mach number.
+    #[getter]
+    fn mach(&self) -> f64 {
+        self.mach
+    }
+
+    /// The setup's reference point.
+    #[getter]
+    fn xyz_ref(&self) -> [f64; 3] {
+        self.xyz_ref
+    }
+
+    /// The baseline drag added to CD (the run case's CDo).
+    #[getter]
+    fn cdref(&self) -> f64 {
+        self.cdref
+    }
+
+    /// Solve one state: `alpha` and `beta` in radians, `wrot` the rotation
+    /// rate in geometry axes per unit speed and length (AVL's WROT),
+    /// `delcon` the control deflections in degrees (zero when left out).
+    /// Returns a dict of CL, CD, CY, Cl, Cm, Cn, CLff, CDff, CYff, e.
+    /// With `fast`, the velocities come from the stored unit velocities
+    /// (`Prepared::solve_fast`, equal to round-off, as `ravl grid --fast`).
+    #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, fast = false))]
+    fn evaluate<'py>(
+        &self,
+        py: Python<'py>,
+        alpha: f64,
+        beta: f64,
+        wrot: [f64; 3],
+        delcon: Option<Vec<f64>>,
+        fast: bool,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let p = self.point(alpha, beta, wrot, delcon)?;
+        let s = py
+            .detach(|| self.solve(&p, fast))
+            .map_err(|e| solve_err(&e))?;
+        outputs(py, &s)
+    }
+
+    /// Solve many states at once, in parallel over the states, each as
+    /// `evaluate` solves it (bit for bit; with `fast`, as
+    /// `Prepared::solve_batch`): `states` is a list of dicts with any of
+    /// `evaluate`'s state keywords. Returns one dict per state, in order;
+    /// a state that fails raises ValueError naming its index.
+    #[pyo3(signature = (states, *, fast = false))]
+    fn evaluate_batch<'py>(
+        &self,
+        py: Python<'py>,
+        states: Vec<Bound<'py, PyDict>>,
+        fast: bool,
+    ) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        let mut points = Vec::with_capacity(states.len());
+        for (k, s) in states.iter().enumerate() {
+            let get = |key: &str| -> PyResult<Option<Bound<'py, PyAny>>> { s.get_item(key) };
+            for key in s.keys() {
+                let key: String = key.extract()?;
+                if !["alpha", "beta", "wrot", "delcon"].contains(&key.as_str()) {
+                    return Err(PyValueError::new_err(format!(
+                        "state {k}: unknown key {key:?}"
+                    )));
+                }
+            }
+            let alpha = get("alpha")?
+                .map(|v| v.extract())
+                .transpose()?
+                .unwrap_or(0.0);
+            let beta = get("beta")?
+                .map(|v| v.extract())
+                .transpose()?
+                .unwrap_or(0.0);
+            let wrot = get("wrot")?
+                .map(|v| v.extract())
+                .transpose()?
+                .unwrap_or([0.0; 3]);
+            let delcon = get("delcon")?.map(|v| v.extract()).transpose()?;
+            points.push(
+                self.point(alpha, beta, wrot, delcon)
+                    .map_err(|e| PyValueError::new_err(format!("state {k}: {}", e.value(py))))?,
+            );
+        }
+        let solved: Vec<Result<Solution, SolveError>> = py.detach(|| {
+            if fast {
+                let m = &self.model;
+                self.prepared
+                    .solve_batch(&m.case.avl, &m.mesh, &points, &self.deldes())
+            } else {
+                use rayon::prelude::*;
+                points.par_iter().map(|p| self.solve(p, false)).collect()
+            }
+        });
+        solved
+            .iter()
+            .enumerate()
+            .map(|(k, r)| match r {
+                Ok(s) => outputs(py, s),
+                Err(e) => Err(PyValueError::new_err(format!("state {k}: {e}"))),
+            })
+            .collect()
+    }
+}
+
+#[pymodule]
+fn ravl(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(load, m)?)?;
+    m.add_class::<Model>()?;
+    m.add_class::<Prepared>()?;
+    m.add("OUTPUTS", OUTPUTS.to_vec())?;
+    Ok(())
+}

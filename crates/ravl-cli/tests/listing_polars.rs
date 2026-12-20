@@ -266,3 +266,29 @@ fn grid_json_holds_the_reynolds_range() {
     );
     assert!(grid(None).get("re_range").is_none());
 }
+
+/// T1487: `ravl check --polars test.polars --solve` notes the Reynolds
+/// number range (T1480's numbers) of the case whose lookups clamp in
+/// Reynolds number, before the summary line, without counting it as a
+/// warning; no note without `--polars`.
+#[test]
+fn check_solve_notes_the_reynolds_range() {
+    let d = scratch("check-re-range");
+    let (out, _) = ok(
+        &d,
+        &["check", "test.avl", "--polars", "test.polars", "--solve"],
+    );
+    let tail: Vec<&str> = out.lines().rev().take(2).collect();
+    assert_eq!(
+        tail,
+        [
+            "test.avl: solved 1 run case, 0 failed, 0 warnings",
+            "test.avl: run case 1: note: re_range: Re 872386.4824748174 to Re \
+             2050269.5977858643 over the strips with a polar",
+        ]
+    );
+    assert_eq!(out.matches("re_range").count(), 1);
+    let (plain, _) = ok(&d, &["check", "test.avl", "--solve"]);
+    assert!(!plain.contains("re_range"));
+    assert!(plain.ends_with("test.avl: solved 1 run case, 0 failed, 0 warnings\n"));
+}

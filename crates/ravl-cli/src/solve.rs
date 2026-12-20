@@ -2972,6 +2972,30 @@ impl Model<'_> {
                         warned += 1;
                         text.push_str(&format!("{}: run case {k}: warning: {w}\n", self.name));
                     }
+                    // T1487: a Reynolds number clamp gets the strips'
+                    // range (T1480's note), not counted as a warning.
+                    if let Some(p) = &self.polars
+                        && s.clamps.iter().any(|(_, c)| c.reynolds)
+                    {
+                        let reynolds = match self.strip_reynolds(k, p.scales) {
+                            Ok(r) => r,
+                            Err(Stop::TrimFailed(msg) | Stop::Error(msg)) => {
+                                failed += 1;
+                                text.push_str(&format!(
+                                    "{}: run case {k}: error: {msg}\n",
+                                    self.name
+                                ));
+                                continue;
+                            }
+                        };
+                        if let Some((lo, hi)) = self.strip_re_range(&reynolds) {
+                            text.push_str(&format!(
+                                "{}: run case {k}: note: re_range: Re {lo} to Re {hi} over the \
+                                 strips with a polar\n",
+                                self.name
+                            ));
+                        }
+                    }
                 }
                 Err(Stop::TrimFailed(why)) => {
                     failed += 1;

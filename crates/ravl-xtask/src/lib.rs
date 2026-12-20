@@ -80,6 +80,49 @@ pub fn subcommand_rows_missing(page: &str, cmd: &clap::Command) -> (Vec<String>,
     (missing, extra)
 }
 
+/// Where a command-line page (`docs/cli.md`) and a command-line snapshot
+/// ([`command_line_of`]'s text, `tests/data/command-line.txt`) disagree
+/// on a subcommand's long options (task T1295), one line each, in the
+/// snapshot's order: `ravl <sub>: --<long> only in the snapshot`, `...
+/// only on the page`, or `ravl <sub>: no section on the page`. Empty
+/// when they agree. The page's options are the `--` names in the first
+/// cell of each section's option table.
+pub fn option_differences(page: &str, command_line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in command_line.lines() {
+        let mut words = line.split_whitespace();
+        let Some(name) = words.next() else { continue };
+        let snap: Vec<&str> = words.map(|w| w.trim_start_matches("--")).collect();
+        let head = format!("\n## `ravl {name}`\n");
+        let Some(start) = page.find(&head) else {
+            out.push(format!("ravl {name}: no section on the page"));
+            continue;
+        };
+        let rest = &page[start + head.len()..];
+        let section = &rest[..rest.find("\n## ").unwrap_or(rest.len())];
+        let listed: Vec<&str> = section
+            .lines()
+            .skip_while(|l| !l.starts_with("| Option |"))
+            .skip(2)
+            .take_while(|l| l.starts_with('|'))
+            .filter_map(|l| l.split('|').nth(1))
+            .flat_map(|cell| cell.split('`'))
+            .filter_map(|w| w.strip_prefix("--"))
+            .collect();
+        for long in &snap {
+            if !listed.contains(long) {
+                out.push(format!("ravl {name}: --{long} only in the snapshot"));
+            }
+        }
+        for long in &listed {
+            if !snap.contains(long) {
+                out.push(format!("ravl {name}: --{long} only on the page"));
+            }
+        }
+    }
+    out
+}
+
 /// The command line as text, one line per subcommand: its name and its
 /// long options (`check --json --controls ...`). The snapshot
 /// `tests/data/command-line.txt` holds it for `ravl`.

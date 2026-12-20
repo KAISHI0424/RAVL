@@ -275,3 +275,39 @@ fn the_table_names_every_subcommand() {
         (vec![], vec!["gone".to_string()])
     );
 }
+
+/// T1295: the page's option tables and the command-line snapshot list the
+/// same long options per subcommand, and a difference is named.
+#[test]
+fn option_tables_match_the_command_line_snapshot() {
+    use ravl_xtask::{command_line_of, option_differences};
+    let page = page();
+    let snapshot =
+        std::fs::read_to_string(root().join("crates/ravl-xtask/tests/data/command-line.txt"))
+            .unwrap()
+            .replace("\r\n", "\n");
+    assert_eq!(option_differences(&page, &snapshot), Vec::<String>::new());
+    // A fixture command with an extra flag: its snapshot names it, and so
+    // does the page generated from it against the real snapshot.
+    let more = ravl_xtask::command().mut_subcommand("mass", |s| {
+        s.arg(
+            clap::Arg::new("fixture")
+                .long("fixture")
+                .action(clap::ArgAction::SetTrue)
+                .help("A fixture flag"),
+        )
+    });
+    assert_eq!(
+        option_differences(&page, &command_line_of(&more)),
+        ["ravl mass: --fixture only in the snapshot"]
+    );
+    assert_eq!(
+        option_differences(&ravl_xtask::cli_markdown_of(more), &snapshot),
+        ["ravl mass: --fixture only on the page"]
+    );
+    // A subcommand without a section.
+    assert_eq!(
+        option_differences(&page, "nosuch --x\n"),
+        ["ravl nosuch: no section on the page"]
+    );
+}

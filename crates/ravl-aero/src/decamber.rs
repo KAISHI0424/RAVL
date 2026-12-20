@@ -153,3 +153,155 @@ impl StripCamber {
             .collect()
     }
 }
+
+/// A section's lift curve in its linear range (T1035): the slope per
+/// radian and the zero-lift angle (radians), as the decambering residual
+/// turns a lattice lift coefficient into an effective angle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LiftCurve {
+    /// `dcl/dalpha`, per radian.
+    pub slope: f64,
+    /// The angle of zero lift, radians.
+    pub zero_lift: f64,
+}
+
+/// Why a polar gives no lift curve or a strip no residual.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DecamberError {
+    /// The polar's lift never changes sign between two rows (or has fewer
+    /// than two rows): no zero-lift angle.
+    NoZeroLift,
+    /// The two rows around zero lift have the same lift (no slope).
+    FlatLiftCurve,
+    /// Strip `strip`'s effective angle (degrees) lies outside its polar's
+    /// alpha range.
+    OutsidePolar {
+        /// The strip, from 0.
+        strip: usize,
+        /// The effective angle, degrees.
+        alpha: f64,
+        /// The polar's first and last alpha, degrees.
+        range: (f64, f64),
+    },
+}
+
+impl std::fmt::Display for DecamberError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoZeroLift => write!(f, "the polar's lift does not cross zero between two rows"),
+            Self::FlatLiftCurve => write!(f, "the polar's lift curve is flat at zero lift"),
+            Self::OutsidePolar {
+                strip,
+                alpha,
+                range,
+            } => write!(
+                f,
+                "strip {}: effective alpha {alpha} deg is outside its polar's range {} to {} deg",
+                strip + 1,
+                range.0,
+                range.1
+            ),
+        }
+    }
+}
+
+impl std::error::Error for DecamberError {}
+
+impl LiftCurve {
+    /// The lift curve of a polar set (alpha in degrees, as polar files
+    /// hold it): the slope of the first pair of neighbouring rows whose
+    /// lift changes sign (or touches zero), per radian, and the angle where
+    /// the straight line between them gives zero lift.
+    ///
+    /// # Errors
+    /// [`DecamberError::NoZeroLift`] when no such pair exists,
+    /// [`DecamberError::FlatLiftCurve`] when the pair's lifts are equal.
+    pub fn from_set(set: &ravl_io::polar::PolarSet) -> Result<Self, DecamberError> {
+        let k = (1..set.cl.len())
+            .find(|&k| set.cl[k - 1] * set.cl[k] <= 0.0)
+            .ok_or(DecamberError::NoZeroLift)?;
+        let (a0, a1) = (set.alpha[k - 1].to_radians(), set.alpha[k].to_radians());
+        let (c0, c1) = (set.cl[k - 1], set.cl[k]);
+        if c1 == c0 {
+            return Err(DecamberError::FlatLiftCurve);
+        }
+        let slope = (c1 - c0) / (a1 - a0);
+        Ok(Self {
+            slope,
+            zero_lift: a0 - c0 / slope,
+        })
+    }
+
+    /// The effective angle (radians) of a strip whose lattice lift
+    /// coefficient is `cl_lattice` with decambering `delta` (radians):
+    /// `cl_lattice / slope + zero_lift - delta` (Mukherjee and
+    /// Gopalarathnam: the angle the section sees once the decambering is
+    /// taken off the lattice's camber).
+    #[must_use]
+    pub fn effective_alpha(&self, cl_lattice: f64, delta: f64) -> f64 {
+        cl_lattice / self.slope + self.zero_lift - delta
+    }
+}
+
+/// One strip's decambering data (T1035): its lift curve and its polar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StripSection {
+    /// The linear range's lift curve.
+    pub curve: LiftCurve,
+    /// The section's polar (alpha in degrees).
+    pub polar: ravl_io::polar::PolarSet,
+}
+
+impl StripSection {
+    /// A strip section with the polar's own lift curve
+    /// ([`LiftCurve::from_set`]).
+    ///
+    /// # Errors
+    /// As [`LiftCurve::from_set`].
+    pub fn new(polar: ravl_io::polar::PolarSet) -> Result<Self, DecamberError> {
+        Ok(Self {
+            curve: LiftCurve::from_set(&polar)?,
+            polar,
+        })
+    }
+}
+
+/// The decambering residual of every strip (T1035, plan D2): lattice lift
+/// coefficient minus the polar's lift at the strip's effective angle,
+/// `cl_lattice[i] - cl_polar(effective_alpha(cl_lattice[i], delta[i]))`.
+/// A strip without a section (`None`) is not decambered: its residual is
+/// zero.
+///
+/// # Errors
+/// [`DecamberError::OutsidePolar`] for the first strip whose effective
+/// angle lies outside its polar.
+///
+/// # Panics
+/// If the three slices differ in length.
+pub fn residuals(
+    cl_lattice: &[f64],
+    delta: &[f64],
+    sections: &[Option<StripSection>],
+) -> Result<Vec<f64>, DecamberError> {
+    assert_eq!(cl_lattice.len(), delta.len(), "one delta per strip");
+    assert_eq!(cl_lattice.len(), sections.len(), "one section per strip");
+    cl_lattice
+        .iter()
+        .zip(delta)
+        .zip(sections)
+        .enumerate()
+        .map(|(strip, ((&cl, &d), s))| {
+            let Some(s) = s else { return Ok(0.0) };
+            let alpha = s.curve.effective_alpha(cl, d).to_degrees();
+            let p = s
+                .polar
+                .at_alpha(alpha)
+                .map_err(|e| DecamberError::OutsidePolar {
+                    strip,
+                    alpha,
+                    range: (e.first, e.last),
+                })?;
+            Ok(cl - p.cl)
+        })
+        .collect()
+}

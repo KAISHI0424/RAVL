@@ -582,6 +582,36 @@ pub struct StallPoint {
     pub solution: Result<Decambered, DecamberError>,
     /// `sum(cl_i area_i) / sum(area_i)` over every strip.
     pub cl: Option<f64>,
+    /// The branch followed (T1039): the angle (radians) of the solved
+    /// state whose decambering started this one's Newton iteration, or
+    /// `None` when it started from zero decambering (no earlier solved
+    /// state).
+    pub from: Option<f64>,
+    /// Set when the state is solved and some strip is past its section's
+    /// CLmax ([`stall_alpha`]): post-stall decambering can have several
+    /// solutions, so the text says which branch this one is
+    /// ([`branch_warning`]).
+    pub warning: Option<String>,
+}
+
+/// The warning of a solved post-stall state (T1039, plan D6): `past`
+/// strips of `total` past their section's CLmax at angle `alpha`
+/// (radians), continued from the state at `from` (radians; `None`: from
+/// zero decambering). Angles print in degrees with 3 decimals, e.g.
+/// `alpha 17.000 deg: 4 of 24 strips past their section's CLmax;
+/// post-stall solutions are not unique, this one continues the branch
+/// from alpha 16.500 deg`.
+#[must_use]
+pub fn branch_warning(alpha: f64, past: usize, total: usize, from: Option<f64>) -> String {
+    let start = from.map_or_else(
+        || "zero decambering".to_owned(),
+        |a| format!("alpha {:.3} deg", a.to_degrees()),
+    );
+    format!(
+        "alpha {:.3} deg: {past} of {total} strips past their section's CLmax; \
+         post-stall solutions are not unique, this one continues the branch from {start}",
+        alpha.to_degrees()
+    )
 }
 
 /// [`stall_sweep`]'s result (T1037, plan D4).
@@ -605,7 +635,10 @@ pub struct StallSweep {
 /// the previous solved state's decambering. Reports each state, the
 /// largest wing lift with its angle, and where stall starts: the first
 /// state with a strip whose effective angle passes its section's stall
-/// angle, and that strip.
+/// angle, and that strip. Each state records the branch it followed
+/// ([`StallPoint::from`]) and, past a section's CLmax, a warning (T1039):
+/// a sweep that goes up past stall and back down follows the stalled
+/// branch on the way down, so a sharp stall polar gives a hysteresis loop.
 #[must_use]
 pub fn stall_sweep(
     prepared: &crate::exec::Prepared,
@@ -620,6 +653,7 @@ pub fn stall_sweep(
     let total: f64 = area.iter().sum();
     let deldes = vec![0.0; mesh.n_designs];
     let mut start = vec![0.0; mesh.strips.len()];
+    let mut from: Option<f64> = None;
     let mut points = Vec::with_capacity(alphas.len());
     let mut clmax: Option<(f64, f64)> = None;
     let mut onset: Option<(f64, usize)> = None;
@@ -636,29 +670,41 @@ pub fn stall_sweep(
             .as_ref()
             .ok()
             .map(|d| d.cl.iter().zip(&area).map(|(c, a)| c * a).sum::<f64>() / total);
+        let mut warning = None;
+        let started = from;
         if let Ok(d) = &solution {
             start.clone_from(&d.delta);
+            from = Some(alpha);
             let c = cl.expect("a solved state has a lift");
             if clmax.is_none_or(|(m, _)| c > m) {
                 clmax = Some((c, alpha));
             }
-            if onset.is_none() {
-                let mut worst: Option<(f64, usize)> = None;
-                for (i, sec) in sections.iter().enumerate() {
-                    let Some(sec) = sec else { continue };
-                    let past = sec.curve.effective_alpha(d.cl[i], d.delta[i]).to_degrees()
-                        - stall_alpha(&sec.polar);
-                    if past > 0.0 && worst.is_none_or(|(w, _)| past > w) {
+            let mut worst: Option<(f64, usize)> = None;
+            let mut past_count = 0;
+            for (i, sec) in sections.iter().enumerate() {
+                let Some(sec) = sec else { continue };
+                let past = sec.curve.effective_alpha(d.cl[i], d.delta[i]).to_degrees()
+                    - stall_alpha(&sec.polar);
+                if past > 0.0 {
+                    past_count += 1;
+                    if worst.is_none_or(|(w, _)| past > w) {
                         worst = Some((past, i));
                     }
                 }
+            }
+            if onset.is_none() {
                 onset = worst.map(|(_, i)| (alpha, i));
+            }
+            if past_count > 0 {
+                warning = Some(branch_warning(alpha, past_count, sections.len(), started));
             }
         }
         points.push(StallPoint {
             alpha,
             solution,
             cl,
+            from: started,
+            warning,
         });
     }
     StallSweep {

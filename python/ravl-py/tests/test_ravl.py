@@ -10,6 +10,7 @@ workspace's target/release/ravl.
 """
 
 import csv
+import json
 import io
 import math
 import os
@@ -116,3 +117,68 @@ def test_errors_name_the_problem():
     with pytest.raises(OSError):
         ravl.load(RUNS / "no-such-file.avl")
     assert setup.evaluate_batch([]) == []
+
+
+# T806: numpy arrays of a solved state.
+
+STRIP_KEYS = ["chord", "area", "c_cl", "ai", "cl_norm", "cl", "cd", "cdv", "cm_c4", "cm_LE", "xcp"]
+
+
+def no_run_copy(tmp_path):
+    """The sample folder without its .run files: AVL's one default case,
+    which `ravl solve --alpha/--beta/--control` sets directly."""
+    import shutil
+
+    d = tmp_path / "runs"
+    shutil.copytree(RUNS, d)
+    for f in d.glob("*.run"):
+        f.unlink()
+    return d
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_arrays_equal_ravl_solve_json_bit_for_bit(sample, tmp_path):
+    import numpy as np
+
+    d = no_run_copy(tmp_path)
+    avl = d / f"{sample}.avl"
+    model = ravl.load(avl)
+    controls = model.controls
+    defl = {name: 3.0 for name in controls[:1]}
+    args = [RAVL, "solve", str(avl), "-q", "--json", "--alpha", "4", "--beta", "2"]
+    for name, v in defl.items():
+        args += ["--control", f"{name}={v}"]
+    out = json.loads(subprocess.run(args, check=True, capture_output=True, text=True).stdout)
+    case = out["cases"][0] if "cases" in out else out
+    setup = model.prepare(case=1)
+    a = setup.evaluate_arrays(
+        alpha=math.radians(4.0),
+        beta=math.radians(2.0),
+        delcon=[defl.get(name, 0.0) for name in controls],
+    )
+    n = case["counts"]["strips"]
+    assert a["le"].shape == (n, 3)
+    assert a["le"].dtype == np.float64
+    for key in STRIP_KEYS:
+        assert a[key].shape == (n,), key
+    assert a["surface"].shape == (n,)
+    assert a["dcp"].shape == (case["counts"]["vortices"],)
+    assert np.any(a["dcp"] != 0.0)
+    # The totals first: the same state. `outputs` are in geometry axes, as
+    # `ravl grid` writes them; the JSON's Cl and Cn are in AVL's standard
+    # axes (x and z reversed).
+    for name in ["CL", "CD", "CY", "Cl", "Cm", "Cn", "CLff", "CDff", "CYff", "e"]:
+        want = case["totals"][name]
+        if name in ("Cl", "Cn"):
+            want = -want
+        assert same(a["outputs"][name], want), (sample, name)
+    seen = 0
+    for k, surface in enumerate(case["surfaces"]):
+        for strip in surface["strips"]:
+            j = strip["number"] - 1
+            assert a["surface"][j] == k
+            assert list(a["le"][j]) == [strip["Xle"], strip["Yle"], strip["Zle"]], (sample, j)
+            for key in STRIP_KEYS:
+                assert same(float(a[key][j]), strip[key]), (sample, j, key, a[key][j], strip[key])
+            seen += 1
+    assert seen == n

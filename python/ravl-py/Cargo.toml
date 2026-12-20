@@ -21,5 +21,6 @@ ravl-aero = { path = "../../crates/ravl-aero" }
 ravl-geom = { path = "../../crates/ravl-geom" }
 ravl-io = { path = "../../crates/ravl-io" }
 rayon = "1.11"
+numpy = "0.30"
 
 [workspace]

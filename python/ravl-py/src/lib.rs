@@ -209,7 +209,8 @@ impl Prepared {
     /// Solve one state: `alpha` and `beta` in radians, `wrot` the rotation
     /// rate in geometry axes per unit speed and length (AVL's WROT),
     /// `delcon` the control deflections in degrees (zero when left out).
-    /// Returns a dict of CL, CD, CY, Cl, Cm, Cn, CLff, CDff, CYff, e.
+    /// Returns a dict of CL, CD, CY, Cl, Cm, Cn, CLff, CDff, CYff, e (the
+    /// moments in geometry axes, as `ravl grid` writes them).
     /// With `fast`, the velocities come from the stored unit velocities
     /// (`Prepared::solve_fast`, equal to round-off, as `ravl grid --fast`).
     #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, fast = false))]
@@ -227,6 +228,30 @@ impl Prepared {
             .detach(|| self.solve(&p, fast))
             .map_err(|e| solve_err(&e))?;
         outputs(py, &s)
+    }
+
+    /// `evaluate`'s state as numpy arrays (T806): a dict of each strip's
+    /// `le` (N, 3) and `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`,
+    /// `cd`, `cdv`, `cm_c4`, `cm_LE`, `xcp` (N), as `ravl solve --json`
+    /// names them per strip, `surface` (N, the strip's surface from 0)
+    /// and `dcp` (one per vortex), plus `outputs`, `evaluate`'s dict.
+    #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, fast = false))]
+    fn evaluate_arrays<'py>(
+        &self,
+        py: Python<'py>,
+        alpha: f64,
+        beta: f64,
+        wrot: [f64; 3],
+        delcon: Option<Vec<f64>>,
+        fast: bool,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let p = self.point(alpha, beta, wrot, delcon)?;
+        let s = py
+            .detach(|| self.solve(&p, fast))
+            .map_err(|e| solve_err(&e))?;
+        let d = arrays(py, &self.model, &s, self.xyz_ref)?;
+        d.set_item("outputs", outputs(py, &s)?)?;
+        Ok(d)
     }
 
     /// Solve many states at once, in parallel over the states, each as
@@ -289,6 +314,69 @@ impl Prepared {
             })
             .collect()
     }
+}
+
+/// The strip keys of `Prepared.evaluate_arrays`, as `ravl solve --json`
+/// names a strip's values (T806).
+const STRIP_KEYS: [&str; 12] = [
+    "chord", "area", "c_cl", "ai", "cl_norm", "cl", "cd", "cdv", "cm_c4", "cm_LE", "xcp", "surface",
+];
+
+/// A solved state's arrays (T806): each strip's values in strip order
+/// (`ravl_aero::outsurf::strip_force_blocks`, the numbers `ravl solve
+/// --json` writes per strip), `le` as an (N, 3) array, `surface` the
+/// strip's surface (from 0), and `dcp`, each vortex's loading (SFFORC's
+/// DCP) in vortex order.
+fn arrays<'py>(
+    py: Python<'py>,
+    model: &Loaded,
+    s: &Solution,
+    xyz_ref: [f64; 3],
+) -> PyResult<Bound<'py, PyDict>> {
+    use numpy::{PyArray1, PyArray2};
+    let blocks = ravl_aero::outsurf::strip_force_blocks(
+        &model.mesh,
+        s,
+        xyz_ref,
+        ravl_aero::exec::AxisOptions::default().dir(),
+    );
+    let n = model.mesh.strips.len();
+    let mut le: Vec<Vec<f64>> = Vec::with_capacity(n);
+    let mut cols: Vec<Vec<f64>> = vec![Vec::with_capacity(n); STRIP_KEYS.len() - 1];
+    let mut surface: Vec<i64> = Vec::with_capacity(n);
+    for (k, b) in blocks.iter().enumerate() {
+        for t in &b.strips {
+            le.push(t.le.to_vec());
+            let v = [
+                t.chord,
+                t.area,
+                t.cnc,
+                t.dwwake,
+                t.cl_perp,
+                t.cl,
+                t.cd,
+                t.cdv,
+                t.cm_c4,
+                t.cm_le,
+                t.xcp_raw(),
+            ];
+            for (c, x) in cols.iter_mut().zip(v) {
+                c.push(x);
+            }
+            surface.push(i64::try_from(k).expect("surface count fits i64"));
+        }
+    }
+    let d = PyDict::new(py);
+    d.set_item(
+        "le",
+        PyArray2::from_vec2(py, &le).map_err(|e| PyValueError::new_err(e.to_string()))?,
+    )?;
+    for (key, c) in STRIP_KEYS.iter().zip(cols) {
+        d.set_item(*key, PyArray1::from_vec(py, c))?;
+    }
+    d.set_item("surface", PyArray1::from_vec(py, surface))?;
+    d.set_item("dcp", PyArray1::from_slice(py, &s.dcp))?;
+    Ok(d)
 }
 
 #[pymodule]

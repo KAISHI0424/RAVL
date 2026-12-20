@@ -12,7 +12,15 @@ out["CL"], out["Cm"]                  # ravl.OUTPUTS: CL CD CY Cl Cm Cn CLff CDf
 setup.evaluate_batch([{"alpha": a} for a in (0.0, 0.05, 0.1)])
 ```
 
-Angles are radians, `wrot` is the rotation rate in geometry axes per
+`setup.evaluate_arrays(...)` (T806) takes the same state and returns
+numpy arrays: each strip's `le` (N, 3) and `chord`, `area`, `c_cl`, `ai`,
+`cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`, `cm_LE`, `xcp` as `ravl solve
+--json` names them per strip, `surface` (the strip's surface, from 0),
+`dcp` (one per vortex) and `outputs` (`evaluate`'s dict).
+
+`outputs`' moments are in geometry axes, as `ravl grid` writes them (AVL's
+listings and `ravl solve --json` print Cl and Cn with the opposite sign,
+in its standard axes). Angles are radians, `wrot` is the rotation rate in geometry axes per
 unit speed and length (AVL's WROT), `delcon` the control deflections in
 degrees. `evaluate` and `evaluate_batch` (parallel over the states) give
 the `ravl` program's exact solves bit for bit; `fast=True` gives `ravl
@@ -29,5 +37,6 @@ pytest tests
 ```
 
 The tests compare every state of `ravl grid` tables (plane, supra, bd,
-b737) with the module's values bit for bit. This folder is its own Cargo
+b737) with the module's values bit for bit, and each strip's arrays with
+`ravl solve --json`'s. This folder is its own Cargo
 workspace, so the root workspace's build and tests need no Python.

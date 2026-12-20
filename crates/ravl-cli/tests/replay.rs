@@ -90,6 +90,8 @@
 //!   apparent-mass report in the new units, MSHO, MSET and OPER's `M`
 //!   using the new file, open errors) against a recorded plane session
 //!   byte for byte (`tests/data/masscmd`).
+//! - T1548: `MASS` of a file with rows AVL skips prints MASGET's
+//!   "* Bad data line" messages (`plane-badmass`, byte for byte).
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -1379,6 +1381,10 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             copy(runs_dir().join("supra.mass"), files.join("supra.mass"));
             runs_dir().join("plane.avl")
         }
+        "masscmd/plane-badmass" => {
+            copy(data.join("masscmd/bad.mass"), files.join("bad.mass"));
+            runs_dir().join("plane.avl")
+        }
         "opermach/plane-machs" => {
             copy(data.join("opermach/machs.run"), files.join("machs.run"));
             runs_dir().join("plane.avl")
@@ -1469,7 +1475,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if ravl_testdata::GLIBC_MATH {
-        assert_eq!(sessions.len(), 102);
+        assert_eq!(sessions.len(), 103);
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -1776,9 +1782,14 @@ fn mass_as_avl() {
     );
     assert!(text.contains(" Enter mass filename: missing.mass\n"));
     assert_eq!(text.matches(" Mass        =    1.358      kg").count(), 2);
-    // A mass file with a line AVL skips stops the replay.
-    std::fs::write(dir.join("bad.mass"), "Lunit = 1 m\n1 2 3 x\n").unwrap();
-    std::fs::write(dir.join("b.keys"), "mass bad.mass\nquit\n").unwrap();
+    // T1548: a mass file with a warning other than a skipped row (here a
+    // row of more than ten numbers) stops the replay.
+    std::fs::write(
+        dir.join("long.mass"),
+        "Lunit = 1 m\n1 0 0 0 1 1 1 0 0 0 5\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("b.keys"), "mass long.mass\nquit\n").unwrap();
     let out = Command::cargo_bin("ravl")
         .unwrap()
         .current_dir(&dir)
@@ -1788,6 +1799,35 @@ fn mass_as_avl() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("bad.mass has lines AVL skips"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("long.mass has lines AVL skips"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1548: MASGET's messages for skipped rows, against AVL's recording.
+#[test]
+fn mass_bad_rows_as_avl() {
+    let data = workspace_root().join("tests/data/masscmd");
+    let dir = scratch("badmass");
+    std::fs::copy(data.join("bad.mass"), dir.join("bad.mass")).unwrap();
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .arg("replay")
+        .arg(runs_dir().join("plane.avl"))
+        .arg(data.join("plane-badmass.keys"))
+        .arg("--check")
+        .arg(data.join("plane-badmass.log"))
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    let bad: Vec<&str> = text
+        .lines()
+        .filter(|l| l.starts_with(" * Bad data line"))
+        .collect();
+    assert_eq!(bad.len(), 2);
+    assert!(bad[0].starts_with(" * Bad data line   25  ignored:    1.0  2.0  abc"));
+    assert_eq!(bad[1].len(), " * Bad data line   26  ignored:  ".len() + 80);
     let _ = std::fs::remove_dir_all(&dir);
 }

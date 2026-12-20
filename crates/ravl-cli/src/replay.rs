@@ -320,7 +320,12 @@ pub fn run(
                     }
                     Ok(bytes) => {
                         let file = ravl_io::mass::parse_mass_bytes(&bytes);
-                        if !file.warnings.is_empty() {
+                        // T1548: MASGET's FORMAT 1500 for each table row it
+                        // skips (the line's first 80 characters, padded);
+                        // other warnings stop the replay.
+                        let bad =
+                            |w: &&ravl_io::Warning| w.message.starts_with("bad data line ignored");
+                        if !file.warnings.iter().all(|w| bad(&w)) {
                             stop = Some((
                                 format!(
                                     "{keys_name}: the top-level command \"MASS\" is not replayed by \
@@ -329,6 +334,20 @@ pub fn run(
                                 2,
                             ));
                             break;
+                        }
+                        let decoded = ravl_io::text::decode(&bytes);
+                        let rows: Vec<&str> = decoded.text.split('\n').collect();
+                        for w in &file.warnings {
+                            let row = rows
+                                .get(w.line - 1)
+                                .map_or("", |r| r.trim_end_matches('\r'));
+                            let row: String = row.chars().take(80).collect();
+                            let msg =
+                                format!(" * Bad data line{:5}  ignored:  {row:<80}\n", w.line);
+                            match ravl_io::text::latin1_bytes(&msg).filter(|_| file.latin1) {
+                                Some(b) => text.extend(b),
+                                None => text.extend_from_slice(msg.as_bytes()),
+                            }
                         }
                         msho = crate::mass::msho_bytes(&file, avl.header.xyz_ref, &solver.mesh);
                         text.extend_from_slice(b"\n Mass distribution read ...\n");

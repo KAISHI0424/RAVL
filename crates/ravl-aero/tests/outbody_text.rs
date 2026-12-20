@@ -21,13 +21,15 @@ use ravl_aero::{
     AxisOptions, BodyForceHeader, BodyForceRow, Listing, SolvedState, body_force_row,
     body_forces_mrf, body_forces_text, references, total_force_values,
 };
-use ravl_testdata::{CommandFormat, SIDESLIP_CASES, SOLVER_CASES, parse_mrf};
+use ravl_testdata::{CASE2_CASES, CommandFormat, SIDESLIP_CASES, SOLVER_CASES, parse_mrf};
 
 /// Lines of the six listings, and how many of them RAVL's own text
 /// equals byte for byte.
 const COVERED: (usize, usize) = (92, 92);
 /// The same at the sideslipped state (vanilla and bd).
 const COVERED_S: (usize, usize) = (31, 31);
+/// The same at run case 2 of bd and supra (T1284).
+const COVERED_2: (usize, usize) = (32, 32);
 
 /// RAVL's own MRF file against AVL's: every number to this part of its
 /// line's largest (labels and layout byte for byte).
@@ -143,8 +145,8 @@ fn check(src: Source) -> (usize, usize) {
 
     // RAVL's own listing at the state AVL printed.
     let st = &src.st();
-    let p = printed_point(&case, st, 0, name);
-    let sol = solved(&case, &mesh, &p, 0, true).unwrap();
+    let p = printed_point(&case, st, src.run_index(), name);
+    let sol = solved(&case, &mesh, &p, src.run_index(), true).unwrap();
     let own_head = BodyForceHeader {
         xyz_ref: p.xyz_ref,
         ..head.clone()
@@ -175,7 +177,7 @@ fn check(src: Source) -> (usize, usize) {
         mesh: &mesh,
         point: &p,
         solution: &sol,
-        run_case: 0,
+        run_case: src.run_index(),
         axes: AxisOptions::default(),
     };
     assert_eq!(state.text(Listing::Fb), mine, "{name}: the listing builder");
@@ -220,4 +222,17 @@ fn the_sideslipped_body_force_listing_is_avls() {
         total = (total.0 + lines, total.1 + exact);
     }
     assert_lines_covered("byte-for-byte lines", total, COVERED_S);
+}
+
+/// T1284: run case 2 of bd and supra (T727's `<cmd>-2.txt`), as the
+/// first run case is checked.
+#[test]
+fn the_sideslipped_body_force_listing_is_avls_at_run_case_2() {
+    let mut total = (0, 0);
+    for name in CASE2_CASES {
+        let (lines, exact) = check(Source::second_case(name));
+        eprintln!("{name} -2: {exact} of {lines} lines byte for byte");
+        total = (total.0 + lines, total.1 + exact);
+    }
+    assert_lines_covered("byte-for-byte lines", total, COVERED_2);
 }

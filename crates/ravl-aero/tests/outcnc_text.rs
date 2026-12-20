@@ -17,13 +17,15 @@ use common::{Source, compare_mrf, load_case, printed_point, solved, unsigned_zer
 use ravl_aero::{
     AxisOptions, Listing, SolvedState, SpanloadRow, spanload_mrf, spanload_rows, spanload_text,
 };
-use ravl_testdata::{CommandFormat, SIDESLIP_CASES, SOLVER_CASES};
+use ravl_testdata::{CASE2_CASES, CommandFormat, SIDESLIP_CASES, SOLVER_CASES};
 
 /// Lines of the six files, and how many of them RAVL's own text equals
 /// byte for byte.
 const COVERED: (usize, usize) = (421, 409);
 /// The same at the sideslipped state (vanilla and bd).
 const COVERED_S: (usize, usize) = (124, 124);
+/// The same at run case 2 of bd and supra (T1284).
+const COVERED_2: (usize, usize) = (171, 171);
 
 const TOL: f64 = 1e-10;
 
@@ -86,8 +88,8 @@ fn check(src: Source) -> (usize, usize, f64) {
 
     // RAVL's own values and text at the state AVL printed.
     let st = &src.st();
-    let p = printed_point(&case, st, 0, name);
-    let sol = solved(&case, &mesh, &p, 0, true).unwrap();
+    let p = printed_point(&case, st, src.run_index(), name);
+    let sol = solved(&case, &mesh, &p, src.run_index(), true).unwrap();
     let mine = spanload_rows(&mesh, &sol, p.xyz_ref);
     // A column AVL has all zero (no lift at zero incidence: testdes) is
     // measured against the file's largest value instead.
@@ -123,7 +125,7 @@ fn check(src: Source) -> (usize, usize, f64) {
         mesh: &mesh,
         point: &p,
         solution: &sol,
-        run_case: 0,
+        run_case: src.run_index(),
         axes: AxisOptions::default(),
     };
     assert_eq!(
@@ -172,4 +174,17 @@ fn the_sideslipped_spanloading_file_is_avls() {
         total = (total.0 + lines, total.1 + exact);
     }
     assert_lines_covered("byte-for-byte lines", total, COVERED_S);
+}
+
+/// T1284: run case 2 of bd and supra (T727's `<cmd>-2.txt`), as the
+/// first run case is checked.
+#[test]
+fn the_sideslipped_spanloading_file_is_avls_at_run_case_2() {
+    let mut total = (0, 0);
+    for name in CASE2_CASES {
+        let (lines, exact, worst) = check(Source::second_case(name));
+        eprintln!("{name} -2: {exact} of {lines} lines byte for byte, worst {worst:e}");
+        total = (total.0 + lines, total.1 + exact);
+    }
+    assert_lines_covered("byte-for-byte lines", total, COVERED_2);
 }

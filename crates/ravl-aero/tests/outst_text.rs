@@ -13,7 +13,9 @@ mod common;
 
 use common::assert_lines_covered;
 
-use common::{as_refs, load_case, mrf_titles, mrf_values, printed_point, solved, unsigned_zeros};
+use common::{
+    Source, as_refs, load_case, mrf_titles, mrf_values, printed_point, solved, unsigned_zeros,
+};
 use ravl_aero::tpforc::FarFieldValues;
 use ravl_aero::{
     AxisOptions, ForceDerivatives, Listing, MomentDerivatives, SolvedState, StabilityDeriv,
@@ -21,11 +23,13 @@ use ravl_aero::{
     moment_derivatives, references, stability_derivatives_text, stability_rates, stability_summary,
     total_force_values, total_forces_text, variable_derivatives, vinfab,
 };
-use ravl_testdata::{CommandFormat, MrfFile, SOLVER_CASES, command_output, reference_case};
+use ravl_testdata::{CASE2_CASES, CommandFormat, MrfFile, SOLVER_CASES};
 
 /// Lines of the six listings, and how many of them RAVL's own text
 /// equals byte for byte.
 const COVERED: (usize, usize) = (443, 368);
+/// The same at run case 2 of bd and supra (T1284).
+const COVERED_2: (usize, usize) = (156, 135);
 
 const XNP: &str = "Neutral point Xnp";
 const SPIRAL: &str = "Clb Cnr / Clr Cnb ( > 1 if spirally stable )";
@@ -98,16 +102,23 @@ fn missing(x: f64) -> Option<f64> {
 }
 
 /// (lines, lines equal byte for byte) for one sample.
-fn check(name: &str) -> (usize, usize) {
-    let (case, mesh) = load_case(name);
-    let main = reference_case(name).unwrap();
-    let st = &main.stability[0];
-    let text = command_output(name, CommandFormat::Text, "st")
-        .unwrap()
-        .replace("\r\n", "\n");
+fn check(src: Source) -> (usize, usize) {
+    let name = &src.label();
+    let (case, mesh) = load_case(src.name);
+    // Run case 1: the main session's ST file; run case 2: the command
+    // session's own (its printed noise signs go with its text).
+    let st = &src.st();
+    let text = src.output(CommandFormat::Text, "st").replace("\r\n", "\n");
     let refs = references(&case.avl.header);
     let s = |k: &str| st.scalar(k).unwrap_or_else(|| panic!("{name}: no {k}"));
-    let (title, run_title) = mrf_titles(name, "st-1.txt");
+    let (title, run_title) = mrf_titles(
+        src.name,
+        if src.second {
+            "mrf/st-2.txt"
+        } else {
+            "st-1.txt"
+        },
+    );
     let axes = AxisOptions::default();
 
     // AVL's numbers through the writers: AVL's text, byte for byte.
@@ -148,14 +159,14 @@ fn check(name: &str) -> (usize, usize) {
     assert_eq!(written, text, "{name}: AVL's numbers through the writers");
 
     // RAVL's own listing at the state AVL printed.
-    let p = printed_point(&case, st, 0, name);
-    let sol = solved(&case, &mesh, &p, 0, true).unwrap();
+    let p = printed_point(&case, st, src.run_index(), name);
+    let sol = solved(&case, &mesh, &p, src.run_index(), true).unwrap();
     let dir = axes.dir();
     let fs = vinfab(p.alpha, p.beta);
     let rates = stability_rates(p.wrot, p.alpha, dir);
     let t = &sol.totals;
     let run_name = match &case.run {
-        ravl_io::case::RunFile::Read { tables, .. } => tables.titles[0]
+        ravl_io::case::RunFile::Read { tables, .. } => tables.titles[src.run_index()]
             .clone()
             .unwrap_or_else(|| ravl_io::run::tables::UNNAMED.to_string()),
         _ => ravl_io::run::tables::UNNAMED.to_string(),
@@ -222,7 +233,7 @@ fn check(name: &str) -> (usize, usize) {
         mesh: &mesh,
         point: &p,
         solution: &sol,
-        run_case: 0,
+        run_case: src.run_index(),
         axes: AxisOptions::default(),
     };
     assert_eq!(state.text(Listing::St), mine, "{name}: the listing builder");
@@ -249,9 +260,22 @@ fn check(name: &str) -> (usize, usize) {
 fn the_stability_listing_is_avls() {
     let mut total = (0, 0);
     for name in SOLVER_CASES {
-        let (lines, exact) = check(name);
+        let (lines, exact) = check(Source::first(name));
         eprintln!("{name}: {exact} of {lines} lines byte for byte");
         total = (total.0 + lines, total.1 + exact);
     }
     assert_lines_covered("byte-for-byte lines", total, COVERED);
+}
+
+/// T1284: run case 2 of bd and supra (T727's `<cmd>-2.txt`), as the
+/// first run case is checked.
+#[test]
+fn the_stability_listing_is_avls_at_run_case_2() {
+    let mut total = (0, 0);
+    for name in CASE2_CASES {
+        let (lines, exact) = check(Source::second_case(name));
+        eprintln!("{name} -2: {exact} of {lines} lines byte for byte");
+        total = (total.0 + lines, total.1 + exact);
+    }
+    assert_lines_covered("byte-for-byte lines", total, COVERED_2);
 }

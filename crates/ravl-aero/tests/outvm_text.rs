@@ -21,19 +21,23 @@ use ravl_aero::{
     references, shear_bending, shear_bending_mrf, shear_bending_text, total_force_values,
 };
 use ravl_io::fortran_fmt::fortran_es;
-use ravl_testdata::{CommandFormat, IMAGE_CASES, SIDESLIP_CASES, SOLVER_CASES};
+use ravl_testdata::{CASE2_CASES, CommandFormat, IMAGE_CASES, SIDESLIP_CASES, SOLVER_CASES};
 
 /// Lines of the six text files, and how many of them RAVL's own text equals
 /// byte for byte (with glibc).
 const COVERED: (usize, usize) = (747, 683);
 /// The same at the sideslipped state (vanilla and bd).
 const COVERED_S: (usize, usize) = (222, 222);
+/// The same at run case 2 of bd and supra (T1284).
+const COVERED_2: (usize, usize) = (285, 272);
 
 /// Curve rows of a surface without load, where RAVL's and AVL's rounding
 /// noise (below 1e-12 of the listing's largest value) print differently.
 const NOISE: usize = 64;
 /// The same at the sideslipped state.
 const NOISE_S: usize = 0;
+/// The same at run case 2 of bd and supra (T1284).
+const NOISE_2: usize = 13;
 /// Lines and noise rows of the Z-image sample (T724).
 const COVERED_Z: (usize, usize) = (75, 75);
 const NOISE_Z: usize = 0;
@@ -204,8 +208,8 @@ fn check(src: Source) -> (usize, usize, usize, f64) {
 
     // RAVL's own at the state AVL printed.
     let st = &src.st();
-    let p = printed_point(&case, st, 0, name);
-    let sol = solved(&case, &mesh, &p, 0, true).unwrap();
+    let p = printed_point(&case, st, src.run_index(), name);
+    let sol = solved(&case, &mesh, &p, src.run_index(), true).unwrap();
     let cnc: Vec<f64> = sol.strips.iter().map(|s| s.cnc).collect();
     let curves = shear_bending(&mesh, &cnc, refs);
     let cl = total_force_values(&p, &sol, refs, AxisOptions::default()).cl;
@@ -232,7 +236,7 @@ fn check(src: Source) -> (usize, usize, usize, f64) {
         mesh: &mesh,
         point: &p,
         solution: &sol,
-        run_case: 0,
+        run_case: src.run_index(),
         axes: AxisOptions::default(),
     };
     assert_eq!(
@@ -303,6 +307,23 @@ fn the_sideslipped_vm_listings_are_avls() {
     }
     assert_lines_covered("byte-for-byte lines", total, COVERED_S);
     assert_glibc_count("rows of rounding noise", noise, NOISE_S);
+}
+
+/// T1284: run case 2 of bd and supra (T727's `<cmd>-2.txt`), as the
+/// first run case is checked.
+#[test]
+fn the_sideslipped_vm_listings_are_avls_at_run_case_2() {
+    let (mut total, mut noise) = ((0, 0), 0);
+    for name in CASE2_CASES {
+        let (lines, exact, n, worst) = check(Source::second_case(name));
+        eprintln!(
+            "{name} -2: {exact} of {lines} lines byte for byte, {n} of noise, worst MRF error {worst:e}"
+        );
+        total = (total.0 + lines, total.1 + exact);
+        noise += n;
+    }
+    assert_lines_covered("byte-for-byte lines", total, COVERED_2);
+    assert_glibc_count("rows of rounding noise", noise, NOISE_2);
 }
 
 /// T724: the same checks on a sample with an image plane: hers-zsym05, a

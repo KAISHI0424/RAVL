@@ -288,6 +288,19 @@ impl Model<'_> {
         if model.listings.json {
             return model.print_json(case);
         }
+        // T1461: a listing solved with swept polars (the side file's
+        // `swept` line) says so in one line before the listings; plain
+        // polars and no polars leave AVL's listings as they are. Not on
+        // the CSV or JSON of `ravl grid` and `ravl loads`, nor in `ravl
+        // check --solve`'s summary.
+        let l = &model.listings;
+        let avl_text = !l.check_solve && l.grid.is_none() && l.loads.is_none() && !l.loads_json;
+        if let (Some(p), Some(side)) = (&model.polars, &l.polars)
+            && p.swept
+            && avl_text
+        {
+            model.emit(&swept_header(side));
+        }
         // `ravl shear --mrf FILE` (T734): the MRF text of every case solved,
         // written once they are all done.
         let write_mrf = || match &model.listings.mrf_file {
@@ -575,6 +588,12 @@ impl Polars {
         }
         self
     }
+}
+
+/// T1461: the line before a text listing solved with swept polars read
+/// from `side`.
+pub(crate) fn swept_header(side: &Path) -> String {
+    format!("Section polars: {} (simple sweep theory)\n", side.display())
 }
 
 /// Reads `--polars FILE` (T1032) for the configuration `file` at

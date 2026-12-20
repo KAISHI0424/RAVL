@@ -840,3 +840,73 @@ fn karman_tsien_combines_with_the_sweep() {
     );
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1461: a text listing solved with swept polars opens with one line
+/// naming the side file and the sweep; the same listing with plain
+/// polars, and without polars, has no such line (AVL's listing from its
+/// first line). `ravl derivs` equals `ravl solve --listing st` byte for
+/// byte with the line, `--case all` prints it once, and `--output` writes
+/// it too.
+#[test]
+fn swept_listings_name_the_sweep() {
+    let d = b737("listing");
+    let out = |args: &[&str]| {
+        let o = ravl(&d, args);
+        assert_eq!(
+            o.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+    let header = "Section polars: swept.polars (simple sweep theory)\n";
+    let swept = out(&["solve", "b737.avl", "--polars", "swept.polars"]);
+    let plain = out(&["solve", "b737.avl", "--polars", "plain.polars"]);
+    let none = out(&["solve", "b737.avl"]);
+    let body = swept.strip_prefix(header).expect("the header line first");
+    assert!(!body.contains("Section polars"));
+    let first = |t: &str| t.lines().next().unwrap().to_string();
+    assert_eq!(first(body), first(&none));
+    assert_eq!(first(&plain), first(&none));
+    assert!(!plain.contains("Section polars") && !none.contains("Section polars"));
+    // The sweep changes the numbers, not the listing's shape.
+    assert_ne!(body, plain);
+    assert_eq!(body.lines().count(), plain.lines().count());
+    let derivs = out(&["derivs", "b737.avl", "--polars", "swept.polars"]);
+    let st = out(&[
+        "solve",
+        "b737.avl",
+        "--polars",
+        "swept.polars",
+        "--listing",
+        "st",
+    ]);
+    assert_eq!(derivs, st);
+    assert!(derivs.starts_with(header));
+    let plain_derivs = out(&["derivs", "b737.avl", "--polars", "plain.polars"]);
+    assert!(!plain_derivs.contains("Section polars"));
+    let all = out(&[
+        "solve",
+        "b737.avl",
+        "--polars",
+        "swept.polars",
+        "--case",
+        "all",
+    ]);
+    assert!(all.starts_with(header));
+    assert_eq!(all.matches("Section polars").count(), 1);
+    out(&[
+        "solve",
+        "b737.avl",
+        "--polars",
+        "swept.polars",
+        "--output",
+        "listing.txt",
+    ]);
+    assert_eq!(
+        std::fs::read_to_string(d.join("listing.txt")).unwrap(),
+        swept
+    );
+    std::fs::remove_dir_all(d).unwrap();
+}

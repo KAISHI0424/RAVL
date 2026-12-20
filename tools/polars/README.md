@@ -24,6 +24,15 @@ the CSV the script wrote from them. The test
 `crates/ravl-io/tests/polar_xfoil_csv.rs` checks that the CSV reads into the
 same sets as the two files.
 
+## Which Reynolds numbers to run
+
+Run XFOIL (or NeuralFoil) over the Reynolds numbers the strips see, so no
+lookup clamps. `ravl polars CASE.avl --polars SIDE --json` gives each
+strip's `re`; for test.avl with its run file (docs/polars.md's
+walk-through) the strips that have a polar run from Re 872386 to
+Re 2050270, so the sample's 500000 and 1000000 sets cover the low end only
+and a third set at about 2.1e6 would cover the rest.
+
 ## Refused rows
 
 RAVL wants alpha to increase within each Reynolds and Mach number, so the

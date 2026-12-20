@@ -345,6 +345,23 @@ fn xfoil_walk_through_check_is_the_output() {
     for (got, want) in [(f("table_cd"), want.cd), (f("table_cm"), want.cm)] {
         assert!((got - want).abs() <= 1e-12 * want.abs(), "{got} vs {want}");
     }
+    // T1452: tools/polars/README.md's Reynolds number range for this case
+    // is the strips' (those with a polar, every alpha).
+    let res: Vec<f64> = json["alphas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|a| a["strips"].as_array().unwrap())
+        .filter(|s| !s["table_cd"].is_null())
+        .map(|s| s["re"].as_f64().unwrap())
+        .collect();
+    let lo = res.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = res.iter().copied().fold(0.0, f64::max);
+    let readme = read("tools/polars/README.md").replace('\n', " ");
+    assert!(
+        readme.contains(&format!("run from Re {lo:.0} to Re {hi:.0},")),
+        "{lo} {hi}"
+    );
     let sec = sec.replace('\n', " ");
     assert!(sec.contains("strip 29 sits at Re 946805 and cl 0.4356"));
     assert!(sec.contains(&format!("`table_cd` of {:.6}", f("table_cd"))));

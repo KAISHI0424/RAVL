@@ -23,6 +23,11 @@
 //!   folder of its own, byte for byte, and leaves the same `plane.eig` and
 //!   `other.eig` (whose header lines equal AVL's; `mode_w.rs` checks the
 //!   library against AVL's files); "Eigenvalues not saved." twice.
+//! - T1526: OPER's `W` from the CLI: the recorded `tests/data/operw`
+//!   plane session prints the library's text byte for byte and writes the
+//!   library's `out.txt` and `out2.txt` into `--dir`; an old `out.txt`
+//!   there is rewritten without a question, as AVL's `OPEN` with
+//!   `STATUS='UNKNOWN'` does (W never calls LOWRIT).
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -63,6 +68,11 @@ fn replay(dir: &Path, avl: &Path, keys: &Path) -> Output {
 /// driven as the library tests drive them: OPER with its full context,
 /// MODE with OPER's solver, sharing the run cases.
 fn library_text(name: &str, keys: &str) -> Vec<u8> {
+    library_text_in(name, keys, Path::new("."))
+}
+
+/// [`library_text`] with OPER's files (`S`, `F`, `W`) in `dir`.
+fn library_text_in(name: &str, keys: &str, dir: &Path) -> Vec<u8> {
     let path = runs_dir().join(format!("{name}.avl"));
     let case = ravl_io::case::load(&path).unwrap();
     let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
@@ -75,7 +85,7 @@ fn library_text(name: &str, keys: &str) -> Vec<u8> {
     let mut options = OperOptions::new(&case.avl);
     let mut references = References::new(&case.avl);
     let mut files = RunFiles {
-        dir: PathBuf::from("."),
+        dir: dir.to_path_buf(),
         default_name: format!("{name}.run"),
     };
     let avl = case.avl.clone();
@@ -576,4 +586,64 @@ fn mode_w_writes_and_asks_as_the_library() {
     assert_eq!(left, ["other.eig", "plane.eig"]);
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&lib_dir);
+}
+
+/// T1526: OPER's `W` in `ravl replay` writes the forces files into
+/// `--dir` as the library does, rewriting an old file without asking.
+#[test]
+fn oper_w_writes_as_the_library() {
+    let data = workspace_root().join("tests/data/operw");
+    let keys_path = data.join("plane-w.keys");
+    let keys = std::fs::read_to_string(&keys_path)
+        .unwrap()
+        .replace("\r\n", "\n");
+    let cwd = scratch("oper-w-cwd");
+    let dir = scratch("oper-w-cli");
+    let lib_dir = scratch("oper-w-lib");
+    // An old out.txt in both folders: W rewrites it (STATUS='UNKNOWN').
+    for d in [&dir, &lib_dir] {
+        std::fs::write(d.join("out.txt"), "stale forces\n").unwrap();
+    }
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&cwd)
+        .arg("replay")
+        .arg(runs_dir().join("plane.avl"))
+        .arg(&keys_path)
+        .arg("--dir")
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty());
+    let text = library_text_in("plane", &keys, &lib_dir);
+    assert!(out.stdout == text, "differs from the library");
+    let shown = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(shown.matches("No action taken.").count(), 1);
+    assert_eq!(shown.matches("Enter forces output file:").count(), 5);
+    assert!(!shown.contains("overwrite"), "W asks nothing");
+    for name in ["out.txt", "out2.txt"] {
+        let cli = std::fs::read(dir.join(name)).unwrap();
+        assert_eq!(cli, std::fs::read(lib_dir.join(name)).unwrap(), "{name}");
+        let cli = String::from_utf8(cli).unwrap();
+        assert!(!cli.contains("stale"), "{name} was rewritten");
+        let avl_text = std::fs::read_to_string(data.join(name))
+            .unwrap()
+            .replace("\r\n", "\n");
+        assert_eq!(cli.lines().count(), avl_text.lines().count(), "{name}");
+    }
+    let mut left: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["out.txt", "out2.txt"]);
+    assert_eq!(std::fs::read_dir(&cwd).unwrap().count(), 0);
+    for d in [&cwd, &dir, &lib_dir] {
+        let _ = std::fs::remove_dir_all(d);
+    }
 }

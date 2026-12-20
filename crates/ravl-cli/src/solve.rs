@@ -572,11 +572,26 @@ pub(crate) fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Resul
     let dir = side.parent().unwrap_or(Path::new(""));
     let span =
         ravl_aero::polar::read_side_file(&text, file, dir).map_err(|e| format!("{shown}: {e}"))?;
+    // T1440: the `swept` line switches on simple sweep theory only where
+    // `ravl polars` reads NAME.polars beside the .avl file
+    // (`PolarSession::for_case`); a side file given with --polars is
+    // solved without it, so say so.
+    if ravl_aero::polar::side_file_swept(&text) {
+        eprintln!("{}", swept_ignored_note(&shown.to_string()));
+    }
     let mass_path = companion_path(avl_path, "mass");
     let mass = ravl_io::mass::read_mass_file(&mass_path).ok();
     let scales = ravl_aero::polar::unit_scales(mass.as_ref())
         .map_err(|e| format!("{}: {e}", mass_path.display()))?;
     Ok(Polars { span, scales })
+}
+
+/// The stderr line for a side file with the `swept` line given with
+/// `--polars` (T1440): it is solved without simple sweep theory.
+pub(crate) fn swept_ignored_note(shown: &str) -> String {
+    format!(
+        "ravl: note: {shown}: its swept line is used only for NAME.polars beside the .avl file in ravl polars; with --polars the strips are solved without simple sweep theory"
+    )
 }
 
 /// `read_polars`, then the tables read with the Karman-Tsien rule when

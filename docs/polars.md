@@ -90,7 +90,11 @@ per section, `none` for a section without a polar.
 
 A side file whose first line is `swept` switches on simple sweep theory
 for `ravl polars` (`side_file_swept`), and `ravl check --polars` says so
-after its count line (T1438). For `test.avl` with `test.polars` behind
+after its count line (T1438). A side file given with `--polars` is
+solved without simple sweep theory, by every command; when it has the
+line, the command says so on stderr (`ravl: note: FILE: its swept line is
+used only for NAME.polars beside the .avl file in ravl polars; ...`,
+T1440). For `test.avl` with `test.polars` behind
 that line, the side file's part of `ravl check test.avl --polars
 test-swept.polars` is:
 

@@ -359,3 +359,42 @@ fn solve_with_the_polars() {
         text(&out.stderr)
     );
 }
+
+/// T1440: a side file with the `swept` line given with `--polars` is
+/// solved without simple sweep theory, and `ravl solve` and `ravl check
+/// --solve` say so on stderr in one exact line (once), with the same
+/// numbers as the side file without the line; a plain side file gets no
+/// such line.
+#[test]
+fn swept_line_is_named_when_ignored() {
+    let d = scratch("swept-ignored");
+    let side = std::fs::read_to_string(d.join("section.polars")).unwrap();
+    std::fs::write(d.join("swept.polars"), format!("swept\n{side}")).unwrap();
+    let note = "ravl: note: swept.polars: its swept line is used only for NAME.polars beside the .avl file in ravl polars; with --polars the strips are solved without simple sweep theory";
+    let count = |out: &Output| text(&out.stderr).lines().filter(|l| *l == note).count();
+    let solve = |side: &str| {
+        ravl(
+            &d,
+            &["solve", "testcdcl-section.avl", "--polars", side, "-q"],
+        )
+    };
+    let (plain, swept) = (solve("section.polars"), solve("swept.polars"));
+    assert_eq!(plain.status.code(), Some(0));
+    assert_eq!(swept.status.code(), Some(0));
+    assert_eq!(count(&plain), 0);
+    assert_eq!(count(&swept), 1);
+    assert_eq!(text(&swept.stdout), text(&plain.stdout));
+    let checked = ravl(
+        &d,
+        &[
+            "check",
+            "testcdcl-section.avl",
+            "--polars",
+            "swept.polars",
+            "--solve",
+        ],
+    );
+    assert_eq!(checked.status.code(), Some(0));
+    assert_eq!(count(&checked), 1);
+    std::fs::remove_dir_all(d).unwrap();
+}

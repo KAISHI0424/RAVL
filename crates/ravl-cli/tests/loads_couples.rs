@@ -228,3 +228,62 @@ fn q_json_and_usage() {
         text(&out.stderr)
     );
 }
+
+/// T1300: the library's loads (`PolarSession::loads_with_couples`, through
+/// `Prepared::loads_with_polar_moments`, the loop the CLI calls) at the
+/// state the case trims to with the polars equal the CLI's `--couples`
+/// CSV read back bit for bit, couples included; the kinds keep their
+/// order (surface, viscous, body), couples last.
+#[test]
+fn library_loads_equal_the_cli_csv() {
+    use ravl_aero::exec::{AxisOptions, Prepared, TRIM_ITERATIONS, TrimOptions, case_constraints};
+    use ravl_aero::polar::{PolarSession, trim_case_with_polars_clamps};
+    use ravl_geom::mesh::Mesh;
+    let d = scratch("library");
+    // The case's own side file (`NAME.polars`), as `PolarSession::for_case`
+    // finds it.
+    std::fs::copy(d.join("section.polars"), d.join("testcdcl-section.polars")).unwrap();
+    for (avl, side) in [
+        ("test.avl", "test.polars"),
+        ("testcdcl-section.avl", "section.polars"),
+    ] {
+        let csv = ok(
+            &d,
+            &["loads", avl, "--polars", side, "--couples", "--quiet"],
+        );
+        let cli = read_csv(&csv).unwrap();
+        let case = ravl_io::case::load(&d.join(avl)).unwrap();
+        let mesh = Mesh::from_avl(&case.avl, &d, false).unwrap();
+        let run = case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+        let x = run.xyz_ref;
+        let prep = Prepared::new(&case.avl, &mesh, run.mach, x, x).unwrap();
+        let (trimmed, _) = trim_case_with_polars_clamps(
+            &prep,
+            &case,
+            &mesh,
+            0,
+            AxisOptions::default(),
+            TrimOptions::default(),
+            &[],
+            TRIM_ITERATIONS,
+        )
+        .unwrap();
+        let session = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
+        let lib = session
+            .loads_with_couples(&prep, &mesh, &trimmed.point, &[])
+            .unwrap();
+        assert_eq!(lib.len(), cli.len(), "{avl}");
+        for (k, (a, b)) in lib.iter().zip(&cli).enumerate() {
+            assert_eq!(a, b, "{avl}: load {k}");
+        }
+        let kind = |l: &Load| match l {
+            Load::Surface(_) => 0,
+            Load::Viscous(_) => 1,
+            Load::Body(_) => 2,
+            Load::Couple(_) => 3,
+        };
+        let kinds: Vec<u8> = lib.iter().map(kind).collect();
+        assert!(kinds.windows(2).all(|w| w[0] <= w[1]), "{avl}: {kinds:?}");
+        assert!(kinds.contains(&3), "{avl}: couples written");
+    }
+}

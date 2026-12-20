@@ -108,7 +108,7 @@ alpha 6.421272104175518 degrees, no polars):
 | `coefficients` (`CX`, `CZ`) | 0.049962826754651496 | -0.6987961851972492 |
 
 `ravl solve bd.avl --json` gives `CX` 0.04996282675465158 and `CZ`
--0.6987961851972504, the same to round-off. `crates/ravl-cli/tests/loads_resultant.rs`
+-0.6987961851972504, the same to round-off. crates/ravl-cli/tests/loads_resultant.rs
 (`docs_worked_example_holds`) runs both examples and checks every
 number here against the run and the solve's JSON to 1e-12.
 

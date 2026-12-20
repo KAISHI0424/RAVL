@@ -207,9 +207,7 @@ pub fn run(
                 // T1510: the polars that roll and yaw a symmetric airplane,
                 // once per run (as `ravl solve`, T1509).
                 if !quiet {
-                    for w in ravl_aero::polar::symmetry_plane_warnings(&p.span, &loaded.file) {
-                        eprintln!("ravl modes: warning: {}: {w}", side.display());
-                    }
+                    crate::solve::warn_symmetry_plane("ravl modes", side, &p.span, &loaded.file);
                 }
                 let o = ravl_cli::dynamics::polar_systems(&loaded, &wanted, (&p.span, p.scales));
                 // T1384: the trimmed cases' critical Mach lines.

@@ -23,6 +23,8 @@
 //! - T1510: `ravl trim` and `ravl modes` with `--polars` print the same
 //!   lines (prefixed with their own command); the example file and `-q`
 //!   give none, and stdout is the same byte for byte.
+//! - T1511: so do `ravl derivs`, `ravl run`, `ravl response` and `ravl
+//!   locus`.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -540,17 +542,33 @@ fn symmetry_plane_warnings_in_text_and_json() {
 
 #[test]
 fn solve_names_the_symmetry_plane_warnings() {
-    symmetry_plane_warnings_of("solve");
+    symmetry_plane_warnings_of("solve", "b737.avl", &[], Some(ALL));
 }
 
 #[test]
 fn trim_and_modes_name_the_symmetry_plane_warnings() {
-    symmetry_plane_warnings_of("trim");
-    symmetry_plane_warnings_of("modes");
+    symmetry_plane_warnings_of("trim", "b737.avl", &[], Some(ALL));
+    symmetry_plane_warnings_of("modes", "b737.avl", &[], Some(ALL));
 }
 
-/// T1509, T1510: `ravl COMMAND --polars` on b737's side files.
-fn symmetry_plane_warnings_of(command: &str) {
+/// T1511: the other commands that read `--polars`.
+#[test]
+fn derivs_run_response_and_locus_name_the_symmetry_plane_warnings() {
+    symmetry_plane_warnings_of("derivs", "b737.avl", &[], Some(ALL));
+    // `ravl run` runs every case of the run file.
+    symmetry_plane_warnings_of("run", "b737.run", &[], Some(&[]));
+    let step = ["--control", "elevator", "--step", "1"];
+    symmetry_plane_warnings_of("response", "b737.avl", &step, None);
+    symmetry_plane_warnings_of("locus", "b737.avl", &["--speed", "200:240:2"], None);
+}
+
+/// `--case all`.
+const ALL: &[&str] = &["--case", "all"];
+
+/// T1509-T1511: `ravl COMMAND FILE --polars ... EXTRA` on b737's side
+/// files; `all` holds the arguments that solve every run case (`None`
+/// for a one-case command).
+fn symmetry_plane_warnings_of(command: &str, file: &str, extra: &[&str], all: Option<&[&str]>) {
     let d = b737_side_files(command);
     let warned = |args: &[&str]| -> (Vec<String>, Vec<u8>) {
         let out = ravl(&d, args);
@@ -573,22 +591,24 @@ fn symmetry_plane_warnings_of(command: &str) {
             )
         })
         .collect();
-    let base = [command, "b737.avl", "--polars", "cambered.polars"];
+    let base = [&[command, file, "--polars", "cambered.polars"][..], extra].concat();
     let (lines, stdout) = warned(&base);
     assert_eq!(lines, want);
     let (quiet, quiet_out) = warned(&[&base[..], &["-q"]].concat());
     assert!(quiet.is_empty(), "{quiet:?}");
     assert_eq!(quiet_out, stdout);
-    // Two run cases (b737.run's, twice): still one set of warnings.
-    let run = std::fs::read_to_string(d.join("b737.run")).unwrap();
-    assert_eq!(run.matches("Run case  1:").count(), 1);
-    let twice = format!("{run}{}", run.replace("Run case  1:", "Run case  2:"));
-    std::fs::write(d.join("b737.run"), twice).unwrap();
-    let (all, all_out) = warned(&[&base[..], &["--case", "all"]].concat());
-    assert_eq!(all, want);
-    // Both cases were listed.
-    assert!(all_out.len() > stdout.len());
-    let (none, _) = warned(&[command, "b737.avl", "--polars", "example.polars"]);
+    let (none, _) = warned(&[&[command, file, "--polars", "example.polars"][..], extra].concat());
     assert!(none.is_empty(), "{none:?}");
+    // Two run cases (b737.run's, twice): still one set of warnings.
+    if let Some(all) = all {
+        let run = std::fs::read_to_string(d.join("b737.run")).unwrap();
+        assert_eq!(run.matches("Run case  1:").count(), 1);
+        let twice = format!("{run}{}", run.replace("Run case  1:", "Run case  2:"));
+        std::fs::write(d.join("b737.run"), twice).unwrap();
+        let (lines, all_out) = warned(&[&base[..], all].concat());
+        assert_eq!(lines, want);
+        // Both cases were listed.
+        assert!(all_out.len() > stdout.len());
+    }
     let _ = std::fs::remove_dir_all(&d);
 }

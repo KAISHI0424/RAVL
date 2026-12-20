@@ -241,18 +241,21 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     if model.listings.check_solve {
         return model.check_cases(&run);
     }
-    // T1509: `ravl solve` (and, T1510, `ravl trim`) names the polars that
-    // roll and yaw a symmetric airplane once per run, as `ravl check
-    // --polars` does (T1181).
-    if let (Some(p), Some(side), command @ ("ravl solve" | "ravl trim"), false) = (
+    // T1509: `ravl solve` (and, T1510, `ravl trim`; T1511, `ravl derivs`
+    // and `ravl run`) names the polars that roll and yaw a symmetric
+    // airplane once per run, as `ravl check --polars` does (T1181).
+    if let (
+        Some(p),
+        Some(side),
+        command @ ("ravl solve" | "ravl trim" | "ravl derivs" | "ravl run"),
+        false,
+    ) = (
         &model.polars,
         &model.listings.polars,
         model.command(),
         model.listings.quiet,
     ) {
-        for w in ravl_aero::polar::symmetry_plane_warnings(&p.span, &file) {
-            eprintln!("{command}: warning: {}: {w}", side.display());
-        }
+        warn_symmetry_plane(command, side, &p.span, &file);
     }
     if loads_dir {
         return model.loads_files(case, &run, &fail);
@@ -636,6 +639,21 @@ pub(crate) fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Resul
         scales,
         swept,
     })
+}
+
+/// T1509: `command`'s stderr lines for the section polars `span` (read
+/// from `side`) that would roll and yaw the symmetric airplane `file`
+/// (`ravl_aero::polar::symmetry_plane_warnings`), one per table and
+/// surface, as `ravl check --polars` prints them (T1181).
+pub(crate) fn warn_symmetry_plane(
+    command: &str,
+    side: &Path,
+    span: &ravl_aero::polar::SpanPolars,
+    file: &AvlFile,
+) {
+    for w in ravl_aero::polar::symmetry_plane_warnings(span, file) {
+        eprintln!("{command}: warning: {}: {w}", side.display());
+    }
 }
 
 /// The JSON outputs' `swept` key (T1459): whether the side file at

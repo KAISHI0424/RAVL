@@ -17,7 +17,9 @@ use ravl_aero::oper::{OperContext, OperStop, RunFiles, oper_session};
 use ravl_aero::operx::OperSolver;
 use ravl_aero::options::OperOptions;
 use ravl_aero::refmenu::References;
-use ravl_dyn::modemenu::{ModeContext, ModeSession, ModeStop, mode_session};
+use ravl_dyn::modemenu::{
+    EigFolder, EigSave, ModeContext, ModeSession, ModeStop, mode_session_with_files,
+};
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::RunFile;
 use ravl_io::run::mass::MassValues;
@@ -209,9 +211,20 @@ pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>, check: Option<&Pat
                         fildef: &fildef,
                         solver: Some(&mut solver),
                     };
-                    mode_session(&mut session, &mut cx, lines.by_ref(), |p| {
-                        std::fs::read_to_string(files_dir.join(p))
-                    })
+                    // T1525: MODE's W writes into the files' folder, asking
+                    // before it overwrites as AVL's LOWRIT does.
+                    let mut eig_files = EigFolder(files_dir.clone());
+                    let save = EigSave {
+                        title: &avl.header.title,
+                        files: &mut eig_files,
+                    };
+                    mode_session_with_files(
+                        &mut session,
+                        &mut cx,
+                        lines.by_ref(),
+                        |p| std::fs::read_to_string(files_dir.join(p)),
+                        Some(save),
+                    )
                 };
                 let _ = stdout.write_all(text.as_bytes());
                 segments.push(text.into_bytes());

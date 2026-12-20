@@ -16,6 +16,13 @@
 //!   is refused; `check_log`'s rules on small logs.
 //! - T956: `--dir` names the menus' files from a folder: supra's recorded
 //!   `S`/`F` session prints AVL's text and saves AVL's files there.
+//! - T1525: MODE's `W` from the CLI: the recorded `tests/data/modew`
+//!   plane session (W before N, an `n` and a `No` to the overwrite
+//!   question, `y` and a blank answer that overwrite, a folder that does
+//!   not exist) prints the text of `mode_session_with_files` driven with a
+//!   folder of its own, byte for byte, and leaves the same `plane.eig` and
+//!   `other.eig` (whose header lines equal AVL's; `mode_w.rs` checks the
+//!   library against AVL's files); "Eigenvalues not saved." twice.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -25,7 +32,9 @@ use ravl_aero::oper::{OperContext, RunFiles, oper_session};
 use ravl_aero::operx::OperSolver;
 use ravl_aero::options::OperOptions;
 use ravl_aero::refmenu::References;
-use ravl_dyn::modemenu::{ModeContext, ModeSession, mode_session};
+use ravl_dyn::modemenu::{
+    EigFolder, EigSave, ModeContext, ModeSession, mode_session, mode_session_with_files,
+};
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::RunFile;
 use ravl_io::run::mass::MassValues;
@@ -481,4 +490,90 @@ fn check_log_rules() {
     );
     let crlf = b"x\r\n AVL   c>  a\r\nb\r\n AVL   c>  ";
     assert_eq!(check_log(crlf, &segs(&["a\nb"])), Ok(()));
+}
+
+#[test]
+fn mode_w_writes_and_asks_as_the_library() {
+    let keys_path = workspace_root().join("tests/data/modew/plane-w.keys");
+    let keys = std::fs::read_to_string(&keys_path)
+        .unwrap()
+        .replace("\r\n", "\n");
+    let dir = scratch("mode-w-cli");
+    let out = replay(&dir, &runs_dir().join("plane.avl"), &keys_path);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty());
+    // The library, with a folder of its own.
+    let lib_dir = scratch("mode-w-lib");
+    let path = runs_dir().join("plane.avl");
+    let case = ravl_io::case::load(&path).unwrap();
+    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+    let mesh = Mesh::from_avl(&case.avl, &runs_dir(), latin1).unwrap();
+    let RunFile::Read { mut tables, .. } = case.run.clone() else {
+        panic!("plane has a .run file");
+    };
+    let units = UnitNames::from_mass(case.mass.as_ref().unwrap());
+    let title = case.avl.header.title.clone();
+    let mut solver = OperSolver::new(case, mesh);
+    let mut lines = keys.lines();
+    assert_eq!(lines.next(), Some("mode"));
+    let mut irun = 1;
+    let mut files = EigFolder(lib_dir.clone());
+    let (text, end) = {
+        let mut cx = ModeContext {
+            tables: &mut tables,
+            irun: &mut irun,
+            units: &units,
+            fildef: "plane",
+            solver: Some(&mut solver),
+        };
+        let save = EigSave {
+            title: &title,
+            files: &mut files,
+        };
+        let here = lib_dir.clone();
+        mode_session_with_files(
+            &mut ModeSession::default(),
+            &mut cx,
+            lines.by_ref(),
+            |p| std::fs::read_to_string(here.join(p)),
+            Some(save),
+        )
+    };
+    assert_eq!(end, Ok(()));
+    assert_eq!(lines.next(), Some("quit"));
+    assert!(out.stdout == text.as_bytes(), "differs from the library");
+    assert_eq!(text.matches("Eigenvalues not saved.").count(), 2);
+    let avl = workspace_root().join("tests/data/modew");
+    let header = |t: &str| -> Vec<String> {
+        t.lines()
+            .filter(|l| l.starts_with('#'))
+            .map(String::from)
+            .collect()
+    };
+    for (name, recorded) in [("plane.eig", "plane-w.eig"), ("other.eig", "other-w.eig")] {
+        let cli = std::fs::read_to_string(dir.join(name)).unwrap();
+        assert_eq!(
+            cli,
+            std::fs::read_to_string(lib_dir.join(name)).unwrap(),
+            "{name}"
+        );
+        let avl_text = std::fs::read_to_string(avl.join(recorded))
+            .unwrap()
+            .replace("\r\n", "\n");
+        assert_eq!(header(&cli), header(&avl_text), "{name}");
+        assert_eq!(cli.lines().count(), avl_text.lines().count(), "{name}");
+    }
+    // Only the two eigenvalue files are left (nodir/x.eig was not made).
+    let mut left: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["other.eig", "plane.eig"]);
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&lib_dir);
 }

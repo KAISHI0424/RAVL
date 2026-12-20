@@ -104,7 +104,12 @@ fn every_run_case_at_its_printed_state() {
                     .fold(0.0f64, f64::max)
             };
             let err = off(got, &want);
-            assert!(err <= 1e-13, "{what}: {got:?} vs AVL {want:?} ({err:e})");
+            // 1e-13 with glibc's libm (AVL's outputs were made with it);
+            // elsewhere the standing off-glibc allowance, 1e-12 of the
+            // largest (hers-gp10 case 1 is 1.1e-13 with musl). Both well
+            // inside the row's 1e-10.
+            let tol = ravl_testdata::exact_match_tol().unwrap_or(1e-13);
+            assert!(err <= tol, "{what}: {got:?} vs AVL {want:?} ({err:e})");
             worst = worst.max(err);
         }
     }

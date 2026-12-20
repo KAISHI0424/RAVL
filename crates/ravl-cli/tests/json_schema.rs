@@ -41,6 +41,9 @@
 //!   non-empty names;
 //! - the geometry JSON (`ravl_geom::json`) of every sample that meshes
 //!   against `geometry.schema.json`;
+//! - T1537: `ravl replay --check LOG --json` (a match, a differing line,
+//!   a log that ends early, a log with no prompt) against
+//!   `replay.schema.json`, the JSON matching standard error's verdict;
 //! - outputs with a required key removed, an unknown key added, or a value
 //!   of the wrong type fail, with the path of the problem.
 
@@ -3305,4 +3308,86 @@ fn plot_script_uses_schema_keys() {
             .unwrap()
             .contains(&json!("parameter"))
     );
+}
+
+/// T1537: `ravl replay --check LOG --json`'s verdicts.
+#[test]
+fn replay_check_outputs() {
+    let s = schema("replay.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-replay-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let modew = workspace_root().join("tests/data/modew");
+    let operw = workspace_root().join("tests/data/operw");
+    std::fs::write(dir.join("short.log"), " AVL   c>  ").unwrap();
+    std::fs::write(dir.join("none.log"), "no prompt here\n").unwrap();
+    // Each replay saves into a folder of its own: MODE's W asks before
+    // it overwrites a file an earlier replay left.
+    let runs = std::cell::Cell::new(0);
+    let run = |keys: &Path, log: &Path, extra: &[&str]| {
+        runs.set(runs.get() + 1);
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .arg("replay")
+            .arg(runs_dir().join("plane.avl"))
+            .arg(keys)
+            .arg("--dir")
+            .arg(format!("files{}", runs.get()))
+            .arg("--check")
+            .arg(log)
+            .arg("--json")
+            .args(extra)
+            .output()
+            .unwrap();
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        (out.status.code(), v, String::from_utf8(out.stderr).unwrap())
+    };
+    let w_keys = modew.join("plane-w.keys");
+    let cases = [
+        run(
+            &w_keys,
+            &modew.join("plane-w.log"),
+            &["--round-off", "--skip-mode-shapes"],
+        ),
+        run(&operw.join("plane-w.keys"), &operw.join("plane-w.log"), &[]),
+        run(&w_keys, &dir.join("short.log"), &[]),
+        run(&w_keys, &dir.join("none.log"), &["--round-off"]),
+    ];
+    let reasons: Vec<&str> = cases
+        .iter()
+        .map(|(_, v, _)| v.get("reason").and_then(Value::as_str).unwrap_or("match"))
+        .collect();
+    assert_eq!(reasons, ["match", "differs", "log_ends", "no_prompt"]);
+    for (code, v, err) in &cases {
+        assert_eq!(check_against(v, &s), None, "{v}");
+        assert_mutations_fail(v, &s, "replay");
+        let matched = v["matched"].as_bool().unwrap();
+        assert_eq!(*code, Some(if matched { 0 } else { 1 }), "{v}");
+        if let Some(m) = v.get("message").and_then(Value::as_str) {
+            assert!(err.ends_with(&format!(": {m}\n")), "{err}");
+        } else {
+            assert!(err.contains("the text matches AVL's log"), "{err}");
+        }
+    }
+    assert_eq!(cases[0].1["numbers_let_through"], 139);
+    assert_eq!(cases[0].1["commands"], 1);
+    assert_eq!(cases[1].1["command"], 1);
+    assert!(cases[1].1["avl"].as_str().unwrap().contains("-0.782E-34"));
+    assert_eq!(cases[2].1["command"], 1);
+    // Without --json the stdout is the menus' text, not JSON.
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .arg("replay")
+        .arg(runs_dir().join("plane.avl"))
+        .arg(&w_keys)
+        .args(["--dir", "files-text", "--check"])
+        .arg(modew.join("plane-w.log"))
+        .args(["--round-off", "--skip-mode-shapes"])
+        .output()
+        .unwrap();
+    assert!(serde_json::from_slice::<Value>(&out.stdout).is_err());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("  mode 1:"));
+    let _ = std::fs::remove_dir_all(&dir);
 }

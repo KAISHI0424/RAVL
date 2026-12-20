@@ -13,7 +13,52 @@ const PROMPT: &[u8] = b" AVL   c>  ";
 /// # Errors
 /// The log has no prompt, ends early, or differs.
 pub fn check_log(log: &[u8], segments: &[Vec<u8>]) -> Result<(), String> {
-    check_log_with(log, segments, Rules::default()).map(|_| ())
+    check_log_with(log, segments, Rules::default())
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Why `--check` failed (T1537: the JSON verdict names its parts).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CheckError {
+    /// The log has no top-level prompt.
+    NoPrompt,
+    /// The log ends before this top-level command (from 1).
+    LogEnds {
+        /// The command's number, from 1.
+        command: usize,
+    },
+    /// A line differs.
+    Differs {
+        /// The log's line number, from 1.
+        line: usize,
+        /// The top-level command's number, from 1.
+        command: usize,
+        /// AVL's line.
+        avl: String,
+        /// RAVL's line.
+        ravl: String,
+    },
+}
+
+impl std::fmt::Display for CheckError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoPrompt => write!(f, "the log has no top-level prompt (\" AVL   c>  \")"),
+            Self::LogEnds { command } => {
+                write!(f, "the log ends before top-level command {command}")
+            }
+            Self::Differs {
+                line,
+                command,
+                avl,
+                ravl,
+            } => write!(
+                f,
+                "differs at line {line} of the log (top-level command {command}):\n  AVL:  {avl}\n  RAVL: {ravl}"
+            ),
+        }
+    }
 }
 
 /// What `--check` lets differ beyond the bytes (T1529, T1530).
@@ -35,7 +80,7 @@ pub struct Rules {
 ///
 /// # Errors
 /// As [`check_log`].
-pub fn check_log_with(log: &[u8], segments: &[Vec<u8>], rules: Rules) -> Result<usize, String> {
+pub fn check_log_with(log: &[u8], segments: &[Vec<u8>], rules: Rules) -> Result<usize, CheckError> {
     let lenient = rules.round_off || rules.skip_mode_shapes;
     let mut noise = 0;
     let log: Vec<u8> = String::from_utf8_lossy(log)
@@ -48,7 +93,7 @@ pub fn check_log_with(log: &[u8], segments: &[Vec<u8>], rules: Rules) -> Result<
             .map(|k| k + from)
     };
     let Some(first) = find(0, PROMPT) else {
-        return Err("the log has no top-level prompt (\" AVL   c>  \")".to_string());
+        return Err(CheckError::NoPrompt);
     };
     let line_of = |at: usize| log[..at].iter().filter(|&&b| b == b'\n').count() + 1;
     let line_text = |text: &[u8], at: usize| {
@@ -65,7 +110,7 @@ pub fn check_log_with(log: &[u8], segments: &[Vec<u8>], rules: Rules) -> Result<
     let mut at = first + PROMPT.len();
     for (k, seg) in segments.iter().enumerate() {
         if at >= log.len() && !seg.is_empty() {
-            return Err(format!("the log ends before top-level command {}", k + 1));
+            return Err(CheckError::LogEnds { command: k + 1 });
         }
         let next = [b"\n".as_slice(), PROMPT].concat();
         let end = find(at, &next).unwrap_or(log.len());
@@ -89,13 +134,12 @@ pub fn check_log_with(log: &[u8], segments: &[Vec<u8>], rules: Rules) -> Result<
                     .unwrap_or(avl.len().min(seg.len())),
             };
             let d_seg = if lenient { seg_offset(avl, seg, d) } else { d };
-            return Err(format!(
-                "differs at line {} of the log (top-level command {}):\n  AVL:  {}\n  RAVL: {}",
-                line_of(at + d),
-                k + 1,
-                line_text(avl, d.min(avl.len())),
-                line_text(seg, d_seg.min(seg.len()))
-            ));
+            return Err(CheckError::Differs {
+                line: line_of(at + d),
+                command: k + 1,
+                avl: line_text(avl, d.min(avl.len())),
+                ravl: line_text(seg, d_seg.min(seg.len())),
+            });
         }
         at = (end + next.len()).min(log.len());
     }
@@ -274,4 +318,52 @@ fn tokens(line: &str) -> Vec<(usize, usize)> {
         out.push((s, b.len()));
     }
     out
+}
+
+/// `ravl replay --check LOG --json` (T1537): the verdict as one JSON
+/// object (`docs/schema/replay.schema.json`).
+#[must_use]
+pub fn verdict_json(
+    commands: usize,
+    rules: Rules,
+    verdict: &Result<usize, CheckError>,
+) -> serde_json::Value {
+    let mut v = serde_json::json!({
+        "commands": commands,
+        "round_off": rules.round_off,
+        "skip_mode_shapes": rules.skip_mode_shapes,
+    });
+    let o = v.as_object_mut().expect("an object");
+    match verdict {
+        Ok(n) => {
+            o.insert("matched".into(), true.into());
+            o.insert("numbers_let_through".into(), (*n).into());
+        }
+        Err(e) => {
+            o.insert("matched".into(), false.into());
+            o.insert("message".into(), e.to_string().into());
+            match e {
+                CheckError::NoPrompt => {
+                    o.insert("reason".into(), "no_prompt".into());
+                }
+                CheckError::LogEnds { command } => {
+                    o.insert("reason".into(), "log_ends".into());
+                    o.insert("command".into(), (*command).into());
+                }
+                CheckError::Differs {
+                    line,
+                    command,
+                    avl,
+                    ravl,
+                } => {
+                    o.insert("reason".into(), "differs".into());
+                    o.insert("line".into(), (*line).into());
+                    o.insert("command".into(), (*command).into());
+                    o.insert("avl".into(), avl.clone().into());
+                    o.insert("ravl".into(), ravl.clone().into());
+                }
+            }
+        }
+    }
+    v
 }

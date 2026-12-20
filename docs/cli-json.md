@@ -658,3 +658,22 @@ null for the other kinds), `point` and `force` (x, y, z in geometry
 axes; for a `couple`, its moment, as in the CSV). With several run cases and `--output DIR`, each case's object goes
 into `DIR/NAME_caseK.json`.
 
+## `ravl replay --json <file.avl> <keys> --check <log>` (T1537)
+
+With `--check LOG`, `--json` prints the verdict as one JSON object on
+standard output instead of the menus' text; standard error still names
+it, and the exit code is the same (0 for a match, 1 otherwise). The
+schema is `docs/schema/replay.schema.json`. For `tests/data/modew`'s
+plane session with `--round-off --skip-mode-shapes`:
+
+```json
+{"commands":1,"matched":true,"numbers_let_through":139,"round_off":true,"skip_mode_shapes":true}
+```
+
+`commands`, `round_off` and `skip_mode_shapes` are always there. A match
+adds `numbers_let_through` (numbers that differ from AVL's but the options
+let through; 0 without them). A failure has `matched` false, the `message`
+standard error shows, and a `reason`: `differs` (with the log's `line`,
+the top-level `command`, and the `avl` and `ravl` lines), `log_ends` (with
+the `command` the log ends before) or `no_prompt`. A replay that stops
+before `quit` (a command RAVL does not replay) prints no JSON.

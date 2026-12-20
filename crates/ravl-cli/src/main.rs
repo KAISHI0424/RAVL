@@ -631,6 +631,7 @@ fn run(cli: Cli) -> ExitCode {
             check,
             round_off,
             skip_mode_shapes,
+            json,
         } => replay::run(
             &file,
             &keys,
@@ -640,6 +641,7 @@ fn run(cli: Cli) -> ExitCode {
                 round_off,
                 skip_mode_shapes,
             },
+            json,
         ),
         Command::Completions { shell } => {
             // T915: the script on stdout, as `ravl-xtask assets` writes it.

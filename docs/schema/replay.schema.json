@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/replay.schema.json",
+  "title": "ravl replay --check LOG --json",
+  "description": "The verdict of comparing a replay's text with AVL's terminal log (T1537): a match, with how many numbers --round-off and --skip-mode-shapes let through, or why it failed (the first differing line, the log ending early, or a log with no top-level prompt). See docs/cli-json.md.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/matched"
+    },
+    {
+      "$ref": "#/$defs/differs"
+    },
+    {
+      "$ref": "#/$defs/log_ends"
+    },
+    {
+      "$ref": "#/$defs/no_prompt"
+    }
+  ],
+  "$defs": {
+    "matched": {
+      "type": "object",
+      "description": "The text matches the log (exit code 0).",
+      "properties": {
+        "commands": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many top-level commands the replay ran (blank lines count)."
+        },
+        "round_off": {
+          "type": "boolean",
+          "description": "--round-off was given."
+        },
+        "skip_mode_shapes": {
+          "type": "boolean",
+          "description": "--skip-mode-shapes was given."
+        },
+        "matched": {
+          "const": true
+        },
+        "numbers_let_through": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Numbers that differ from AVL's but were let through (0 without the options)."
+        }
+      },
+      "required": [
+        "commands",
+        "round_off",
+        "skip_mode_shapes",
+        "matched",
+        "numbers_let_through"
+      ],
+      "additionalProperties": false
+    },
+    "differs": {
+      "type": "object",
+      "description": "A line differs (exit code 1).",
+      "properties": {
+        "commands": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many top-level commands the replay ran (blank lines count)."
+        },
+        "round_off": {
+          "type": "boolean",
+          "description": "--round-off was given."
+        },
+        "skip_mode_shapes": {
+          "type": "boolean",
+          "description": "--skip-mode-shapes was given."
+        },
+        "matched": {
+          "const": false
+        },
+        "message": {
+          "type": "string",
+          "description": "The message standard error shows after `--check LOG: `."
+        },
+        "reason": {
+          "const": "differs"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The log's line number."
+        },
+        "command": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The top-level command's number."
+        },
+        "avl": {
+          "type": "string",
+          "description": "AVL's line."
+        },
+        "ravl": {
+          "type": "string",
+          "description": "RAVL's line."
+        }
+      },
+      "required": [
+        "commands",
+        "round_off",
+        "skip_mode_shapes",
+        "matched",
+        "message",
+        "reason",
+        "line",
+        "command",
+        "avl",
+        "ravl"
+      ],
+      "additionalProperties": false
+    },
+    "log_ends": {
+      "type": "object",
+      "description": "The log ends before a command (exit code 1).",
+      "properties": {
+        "commands": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many top-level commands the replay ran (blank lines count)."
+        },
+        "round_off": {
+          "type": "boolean",
+          "description": "--round-off was given."
+        },
+        "skip_mode_shapes": {
+          "type": "boolean",
+          "description": "--skip-mode-shapes was given."
+        },
+        "matched": {
+          "const": false
+        },
+        "message": {
+          "type": "string",
+          "description": "The message standard error shows after `--check LOG: `."
+        },
+        "reason": {
+          "const": "log_ends"
+        },
+        "command": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The top-level command the log ends before."
+        }
+      },
+      "required": [
+        "commands",
+        "round_off",
+        "skip_mode_shapes",
+        "matched",
+        "message",
+        "reason",
+        "command"
+      ],
+      "additionalProperties": false
+    },
+    "no_prompt": {
+      "type": "object",
+      "description": "The log has no top-level prompt (exit code 1).",
+      "properties": {
+        "commands": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many top-level commands the replay ran (blank lines count)."
+        },
+        "round_off": {
+          "type": "boolean",
+          "description": "--round-off was given."
+        },
+        "skip_mode_shapes": {
+          "type": "boolean",
+          "description": "--skip-mode-shapes was given."
+        },
+        "matched": {
+          "const": false
+        },
+        "message": {
+          "type": "string",
+          "description": "The message standard error shows after `--check LOG: `."
+        },
+        "reason": {
+          "const": "no_prompt"
+        }
+      },
+      "required": [
+        "commands",
+        "round_off",
+        "skip_mode_shapes",
+        "matched",
+        "message",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

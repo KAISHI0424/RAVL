@@ -1242,6 +1242,10 @@ pub enum Command {
         /// the other order (bd2 and bdc's later run cases) still differ
         #[arg(long, requires = "check")]
         skip_mode_shapes: bool,
+        /// With --check: print the verdict as one JSON object on standard
+        /// output instead of the menus' text (docs/schema/replay.schema.json)
+        #[arg(long, requires = "check")]
+        json: bool,
     },
     /// Print a completion script for ravl's subcommands and options in
     /// the given shell's language (install it as the shell's docs say)

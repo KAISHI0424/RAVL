@@ -822,7 +822,10 @@ fn check_round_off_on_recorded_sessions() {
 /// T1529: the round-off rule on single lines, and in `check_log_with`.
 #[test]
 fn round_off_rules() {
-    use ravl_cli::logcheck::{Rules, check_log_with, same_apart_from_round_off as same};
+    use ravl_cli::logcheck::{Rules, same_apart_from_round_off as same};
+    let check_log_with = |log: &[u8], segs: &[Vec<u8>], rules: Rules| {
+        ravl_cli::logcheck::check_log_with(log, segs, rules).map_err(|e| e.to_string())
+    };
     let on = Rules {
         round_off: true,
         skip_mode_shapes: false,
@@ -960,7 +963,10 @@ fn check_mode_sessions_skipping_mode_shapes() {
 /// exact.
 #[test]
 fn mode_shape_rules() {
-    use ravl_cli::logcheck::{Rules, check_log_with};
+    use ravl_cli::logcheck::Rules;
+    let check_log_with = |log: &[u8], segs: &[Vec<u8>], rules: Rules| {
+        ravl_cli::logcheck::check_log_with(log, segs, rules).map_err(|e| e.to_string())
+    };
     let skip = Rules {
         round_off: false,
         skip_mode_shapes: true,

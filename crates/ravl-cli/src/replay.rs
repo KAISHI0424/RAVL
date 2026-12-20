@@ -82,6 +82,7 @@ pub fn run(
     dir: Option<&Path>,
     check: Option<&Path>,
     rules: ravl_cli::logcheck::Rules,
+    json: bool,
 ) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("ravl replay: {msg}");
@@ -179,7 +180,10 @@ pub fn run(
                     };
                     oper_session(&mut cx, lines.by_ref())
                 };
-                let _ = stdout.write_all(&text);
+                // T1537: with --json the verdict replaces the menus' text.
+                if !json {
+                    let _ = stdout.write_all(&text);
+                }
                 segments.push(text);
                 if let Err(e) = end {
                     let unsupported = match &e {
@@ -218,7 +222,9 @@ pub fn run(
                         Some(save),
                     )
                 };
-                let _ = stdout.write_all(text.as_bytes());
+                if !json {
+                    let _ = stdout.write_all(text.as_bytes());
+                }
                 segments.push(text.into_bytes());
                 if let Err(e) = end {
                     let unsupported = match &e {
@@ -248,9 +254,18 @@ pub fn run(
     drop(stdout);
     if let (None, Some(log_path)) = (&stop, check) {
         let log_name = log_path.display().to_string();
-        let verdict = std::fs::read(log_path)
-            .map_err(|e| format!("can't read {log_name}: {e}"))
-            .and_then(|log| ravl_cli::logcheck::check_log_with(&log, &segments, rules));
+        let log = match std::fs::read(log_path) {
+            Ok(l) => l,
+            Err(e) => return fail(format!("--check {log_name}: can't read {log_name}: {e}")),
+        };
+        let verdict = ravl_cli::logcheck::check_log_with(&log, &segments, rules);
+        if json {
+            let v = ravl_cli::logcheck::verdict_json(segments.len(), rules, &verdict);
+            let mut out = std::io::stdout().lock();
+            if writeln!(out, "{v}").and_then(|()| out.flush()).is_err() {
+                return ExitCode::FAILURE;
+            }
+        }
         return match verdict {
             Ok(noise) => {
                 // T1529, T1530: how many numbers differed.

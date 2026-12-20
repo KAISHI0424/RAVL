@@ -219,8 +219,8 @@ then for two that it can:
 $ ravl replay plane.avl plane-xfail.keys
 ```
 
-`--dir` names the files the menus save and read (OPER's `S`, `F`, `W`,
-MODE's `D`) from a folder instead of the current one, and `--check LOG`
+`--dir` names the files the menus save and read (OPER's `S`, `F`, `W`
+and listings to files, MODE's `D`, `W` and `S`) from a folder instead of the current one, and `--check LOG`
 compares the text with AVL's own terminal log of the same keystrokes,
 byte for byte from its first top-level prompt, naming the first line that
 differs (exit code 1). Round-off lines of a flow solution or eigenmodes
@@ -228,6 +228,22 @@ can differ in their last digits; the menus' own text matches:
 
 ```console
 $ ravl replay plane.avl plane-xfail.keys --dir session
+```
+
+Two options let `--check` look past what is not the menus' text.
+`--round-off` lets a line differ in numbers that are round-off (below
+1e-9 on both sides, one unit in AVL's last printed digit, or 15-digit
+numbers within 1e-12 relative), such as a trim's steps; the words, the
+line lengths and every other number stay exact. `--skip-mode-shapes`
+leaves out the numbers of MODE's four eigenvector lines after each
+`mode N:` line, since an eigenvector's scale and sign are not unique; the
+eigenvalue lines stay exact, so two real modes listed in the other order
+still differ. Here `plane-w.keys` and `plane-w.log` (from
+`tests/data/modew`) are MODE's `N` and `W` with AVL's log; with both
+options the check reports how many numbers it let through:
+
+```console
+$ ravl replay plane.avl plane-w.keys --dir eig --check plane-w.log --round-off --skip-mode-shapes
 ```
 
 ## RAVL's own switches: alpha-dot and rate terms

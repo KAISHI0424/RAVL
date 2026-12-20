@@ -76,3 +76,23 @@ y right, z up), in the file's length unit.
 | `surfaces[].boundLegs` | array | Per vortex element, `[RV1, RV2]` |
 | `surfaces[].controlPoints` | array | Per vortex element, `RC` |
 | `bodies` | array | One per AVL body, images included: `name`, `source` (0-based `BODY` index in the file), `image`, `nodes` (each `[x, y, z, radius]` of the source line, `RL` and `RADL`) |
+
+# `ravl/sweep`: the sweep editor's form JSON (T1614)
+
+The form of an open sweep file (language `ravl-sweep`: files named
+`*.sweep.toml`), for the sweep editor. Parameters: `{"textDocument":
+{"uri": ...}}`. The answer is `null` for a document that is not a sweep
+file; otherwise `{"schema": 1, "error": E, "sweep": S}`. When
+`ravl_io::sweep::parse_sweep` refuses the file, `E` is `{"line",
+"message"}` (the same message the editor shows as an error over that
+line) and `S` is `null`; otherwise `E` is `null` and `S` is:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `model`, `mass`, `run`, `csv` | string (`mass`, `run`, `csv` or `null`) | The file names as written |
+| `case`, `max_points` | number or `null` | `[sweep]` `case` and `max_points` |
+| `fast` | boolean or `null` | `[sweep]` `fast` |
+| `sampling` | object | `{"kind": "factorial"}`, `{"kind": "zip"}` or `{"kind": "lhs", "samples", "seed"}`; `seed` is a string (a u64 does not fit a JavaScript number) |
+| `parameters` | array | In file order: `path`, `line` (of its `[[parameter]]` header, from 1) and `values`: `{"kind": "list", "values"}`, `{"kind": "count", "start", "stop", "count"}`, `{"kind": "step", "start", "stop", "step"}` or `{"kind": "bounds", "start", "stop"}` (Latin hypercube) |
+| `derived` | array | `[[derived]]` values: `path`, `expr` (as written), `line` |
+| `columns`, `sensitivities` | array | `[output]` entries: `name`, `line` |

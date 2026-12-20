@@ -16,6 +16,7 @@ export const LANGUAGE_IDS = {
   configuration: "avl",
   mass: "avl-mass",
   run: "avl-run",
+  sweep: "ravl-sweep",
 } as const;
 
 /** What `activate` returns; tests use it to reach the extension's parts. */

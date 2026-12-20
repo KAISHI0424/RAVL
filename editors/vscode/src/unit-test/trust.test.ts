@@ -24,7 +24,12 @@ test("the extension runs in Restricted Mode with the server path restricted", ()
 });
 
 test("activation needs no trust-only event", () => {
-  assert.deepStrictEqual(PKG.activationEvents, ["onLanguage:avl", "onLanguage:avl-mass", "onLanguage:avl-run"]);
+  assert.deepStrictEqual(PKG.activationEvents, [
+    "onLanguage:avl",
+    "onLanguage:avl-mass",
+    "onLanguage:avl-run",
+    "onLanguage:ravl-sweep",
+  ]);
 });
 
 test("the 3D view command is on the .avl editor title bar, the tree title bar and the palette", () => {

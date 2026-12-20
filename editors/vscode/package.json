@@ -20,7 +20,8 @@
   "activationEvents": [
     "onLanguage:avl",
     "onLanguage:avl-mass",
-    "onLanguage:avl-run"
+    "onLanguage:avl-run",
+    "onLanguage:ravl-sweep"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -63,6 +64,15 @@
           ".run"
         ],
         "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "ravl-sweep",
+        "aliases": [
+          "RAVL sweep file"
+        ],
+        "filenamePatterns": [
+          "*.sweep.toml"
+        ]
       }
     ],
     "commands": [

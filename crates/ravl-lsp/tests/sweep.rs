@@ -1,0 +1,252 @@
+//! T1614: sweep files (`ravl-sweep`) in the language server: the
+//! parser's error as one diagnostic over its line (none when the file
+//! parses, cleared on close), and `ravl/sweep`'s form of the file, exact
+//! for a file with every key and checked against the parser on every
+//! edge-case file.
+
+use lsp_server::{Notification, Request, RequestId};
+use lsp_types::notification::{DidCloseTextDocument, DidOpenTextDocument, Notification as _};
+use lsp_types::{
+    DiagnosticSeverity, DidCloseTextDocumentParams, DidOpenTextDocumentParams, Position,
+    PublishDiagnosticsParams, Range, TextDocumentIdentifier, TextDocumentItem,
+};
+use ravl_lsp::sweep::{METHOD, sweep_diagnostics, sweep_form};
+use ravl_lsp::{SWEEP_LANGUAGE, Server};
+use serde_json::{Value, json};
+
+const URI: &str = "file:///tmp/s.sweep.toml";
+
+fn open(s: &mut Server, language: &str, text: &str) -> Vec<Notification> {
+    s.handle_notification(Notification::new(
+        DidOpenTextDocument::METHOD.to_string(),
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: URI.parse().unwrap(),
+                language_id: language.into(),
+                version: 1,
+                text: text.into(),
+            },
+        },
+    ));
+    s.take_outbox()
+}
+
+fn published(n: &[Notification]) -> Vec<PublishDiagnosticsParams> {
+    n.iter()
+        .filter(|n| n.method == "textDocument/publishDiagnostics")
+        .map(|n| serde_json::from_value(n.params.clone()).unwrap())
+        .collect()
+}
+
+fn request(s: &mut Server) -> Value {
+    let r = s.handle_request(Request::new(
+        RequestId::from(7),
+        METHOD.to_string(),
+        json!({"textDocument": {"uri": URI}}),
+    ));
+    r.response_result.unwrap()
+}
+
+const FULL: &str = r#"# every key
+[sweep]
+model = "plane.avl"
+mass = "plane.mass"
+run = "plane.run"
+case = 2
+sampling = "lhs"
+samples = 5
+seed = 9007199254740993
+max_points = 100
+fast = true
+
+[[parameter]]
+path = "alpha"
+start = -2
+stop = 8
+
+[[parameter]]
+path = "WING.section2.chord"
+start = 0.5
+stop = 0.7
+
+[[derived]]
+path = "Sref"
+expr = "2 * WING.section2.chord"
+
+[output]
+columns = ["CL", "Cm"]
+sensitivities = ["Sref"]
+csv = "out.csv"
+"#;
+
+#[test]
+fn the_form_of_a_file_with_every_key_is_exact() {
+    let mut s = Server::new();
+    let n = open(&mut s, SWEEP_LANGUAGE, FULL);
+    let p = published(&n);
+    assert_eq!(p.len(), 1);
+    assert!(p[0].diagnostics.is_empty(), "{:?}", p[0].diagnostics);
+    let want = json!({
+        "schema": 1,
+        "error": null,
+        "sweep": {
+            "model": "plane.avl",
+            "mass": "plane.mass",
+            "run": "plane.run",
+            "case": 2,
+            "sampling": {"kind": "lhs", "samples": 5, "seed": "9007199254740993"},
+            "parameters": [
+                {"path": "alpha", "line": 13,
+                 "values": {"kind": "bounds", "start": -2.0, "stop": 8.0}},
+                {"path": "WING.section2.chord", "line": 18,
+                 "values": {"kind": "bounds", "start": 0.5, "stop": 0.7}},
+            ],
+            "derived": [{"path": "Sref", "expr": "2 * WING.section2.chord", "line": 23}],
+            "columns": [{"name": "CL", "line": 28}, {"name": "Cm", "line": 28}],
+            "sensitivities": [{"name": "Sref", "line": 29}],
+            "csv": "out.csv",
+            "max_points": 100,
+            "fast": true,
+        }
+    });
+    assert_eq!(request(&mut s), want);
+}
+
+#[test]
+fn value_kinds_and_defaults() {
+    let text = "[sweep]\nmodel = \"m.avl\"\nsampling = \"zip\"\n\
+                [[parameter]]\npath = \"alpha\"\nvalues = [0, 2.5]\n\
+                [[parameter]]\npath = \"beta\"\nstart = 0\nstop = 1\nstep = 1\n\
+                [[parameter]]\npath = \"Mach\"\nstart = 0.1\nstop = 0.3\ncount = 2\n";
+    let f = sweep_form(text);
+    assert_eq!(f["error"], Value::Null);
+    let w = &f["sweep"];
+    assert_eq!(w["sampling"], json!({"kind": "zip"}));
+    assert_eq!(
+        w["parameters"][0]["values"],
+        json!({"kind": "list", "values": [0.0, 2.5]})
+    );
+    assert_eq!(
+        w["parameters"][1]["values"],
+        json!({"kind": "step", "start": 0.0, "stop": 1.0, "step": 1.0})
+    );
+    assert_eq!(
+        w["parameters"][2]["values"],
+        json!({"kind": "count", "start": 0.1, "stop": 0.3, "count": 2})
+    );
+    for k in ["mass", "run", "case", "csv", "max_points", "fast"] {
+        assert_eq!(w[k], Value::Null, "{k}");
+    }
+    assert_eq!(w["columns"], json!([]));
+    assert_eq!(w["derived"], json!([]));
+    let f = sweep_form("[sweep]\nmodel = \"m.avl\"\n[[parameter]]\npath = \"a\"\nvalues = [1]\n");
+    assert_eq!(f["sweep"]["sampling"], json!({"kind": "factorial"}));
+}
+
+#[test]
+fn an_error_is_one_diagnostic_over_its_line_and_the_form_names_it() {
+    let text = "[sweep]\nmodel = \"m.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = []\n";
+    let err = ravl_io::sweep::parse_sweep(text).unwrap_err();
+    let mut s = Server::new();
+    let p = published(&open(&mut s, SWEEP_LANGUAGE, text));
+    assert_eq!(p.len(), 1);
+    let d = &p[0].diagnostics;
+    assert_eq!(d.len(), 1);
+    let row = (err.line - 1) as u32;
+    let len = text.lines().nth(err.line - 1).unwrap().len() as u32;
+    assert_eq!(
+        d[0].range,
+        Range::new(Position::new(row, 0), Position::new(row, len))
+    );
+    assert_eq!(d[0].severity, Some(DiagnosticSeverity::ERROR));
+    assert_eq!(d[0].message, err.message);
+    assert_eq!(d[0].source.as_deref(), Some("ravl"));
+    assert_eq!(
+        request(&mut s),
+        json!({"schema": 1, "error": {"line": err.line, "message": err.message}, "sweep": null})
+    );
+    // Closing clears it.
+    s.handle_notification(Notification::new(
+        DidCloseTextDocument::METHOD.to_string(),
+        DidCloseTextDocumentParams {
+            text_document: TextDocumentIdentifier {
+                uri: URI.parse().unwrap(),
+            },
+        },
+    ));
+    let p = published(&s.take_outbox());
+    assert_eq!(p.len(), 1);
+    assert!(p[0].diagnostics.is_empty());
+}
+
+/// Edge cases: every one gives the parser's own result, as a diagnostic
+/// and in the form.
+#[test]
+fn every_edge_case_follows_the_parser() {
+    let cases = [
+        "",
+        "[sweep]\n",
+        "[sweep]\nmodel = 3\n",
+        "[sweep]\nmodel = \"m.avl\"\n",
+        "[sweep]\nmodel = \"m.avl\"\n[[parameter]]\npath = \"a\"\nvalues = [1]\nstart = 0\n",
+        "[sweep]\nmodel = \"m.avl\"\nsampling = \"lhs\"\n[[parameter]]\npath = \"a\"\nvalues = [1]\n",
+        "[sweep]\nmodel = \"m.avl\"\n[[parameter]]\npath = \"a\"\nvalues = [1]\n[output]\ncolumns = [\"CL\"]\nbogus = 1\n",
+        "[sweep]\nmodel = \"m.avl\"\n[[parameter]]\npath = \"a\"\nvalues = [1]\n[[derived]]\npath = \"Sref\"\nexpr = \"a /\"\n",
+        "not toml = = 1\n",
+        "[sweep]\r\nmodel = \"m.avl\"\r\n[[parameter]]\r\npath = \"a\"\r\nvalues = [1, 2]\r\n",
+        "[sweep]\nmodel = \"m\u{e9}.avl\"\n[[parameter]]\npath = \"\u{3b1}\"\nvalues = [1]\n",
+        &std::fs::read_to_string(
+            ravl_testdata::workspace_root().join("tests/data/sweepfile/sweep.toml"),
+        )
+        .unwrap(),
+    ];
+    let (mut ok, mut bad) = (0, 0);
+    for text in cases {
+        let d = sweep_diagnostics(text);
+        let f = sweep_form(text);
+        match ravl_io::sweep::parse_sweep(text) {
+            Ok(p) => {
+                ok += 1;
+                assert!(d.is_empty(), "{text:?}");
+                assert_eq!(f["error"], Value::Null);
+                let w = &f["sweep"];
+                assert_eq!(w["model"], json!(p.model));
+                assert_eq!(
+                    w["parameters"].as_array().unwrap().len(),
+                    p.parameters.len()
+                );
+                for (j, q) in p.parameters.iter().enumerate() {
+                    assert_eq!(w["parameters"][j]["path"], json!(q.path));
+                    assert_eq!(w["parameters"][j]["line"], json!(q.line));
+                }
+                assert_eq!(w["columns"].as_array().unwrap().len(), p.columns.len());
+            }
+            Err(e) => {
+                bad += 1;
+                assert_eq!(d.len(), 1, "{text:?}");
+                assert_eq!(d[0].message, e.message);
+                assert_eq!(d[0].range.start.line, e.line.saturating_sub(1) as u32);
+                assert_eq!(f["error"]["line"], json!(e.line));
+                assert_eq!(f["sweep"], Value::Null);
+            }
+        }
+    }
+    assert!(ok >= 3 && bad >= 6, "{ok} {bad}");
+}
+
+#[test]
+fn other_languages_get_no_form_and_no_sweep_checks() {
+    let mut s = Server::new();
+    let p = published(&open(&mut s, "plaintext", "[sweep]\n"));
+    assert!(p.is_empty());
+    assert_eq!(request(&mut s), Value::Null);
+    let r = s.handle_request(Request::new(
+        RequestId::from(8),
+        METHOD.to_string(),
+        json!({"textDocument": 3}),
+    ));
+    assert_eq!(
+        r.response_result.unwrap_err().message,
+        "bad ravl/sweep parameters"
+    );
+}

@@ -8,7 +8,8 @@
 //! each number (T508), links to airfoil and body files and folding of
 //! SURFACE, BODY and SECTION blocks (T509), keyword completion (T516), go to definition and references for
 //! CONTROL and DESIGN names (T517); for `.mass` files, hover help
-//! and column hints (T515).
+//! and column hints (T515); for sweep files (`ravl-sweep`), the parser's
+//! error and the parsed form (`ravl/sweep`, T1614).
 
 pub mod completion;
 pub mod diagnostics;
@@ -21,6 +22,7 @@ pub mod links;
 pub mod mass;
 pub mod model;
 pub mod outline;
+pub mod sweep;
 pub mod variables;
 
 use std::collections::HashMap;
@@ -79,6 +81,9 @@ pub const AVL_LANGUAGE: &str = "avl";
 /// The language id of AVL mass files.
 pub const MASS_LANGUAGE: &str = "avl-mass";
 
+/// The language id of RAVL sweep files (`ravl sweep`'s TOML).
+pub const SWEEP_LANGUAGE: &str = "ravl-sweep";
+
 /// The server's state: the open documents and the messages waiting to go
 /// to the client.
 #[derive(Debug, Default)]
@@ -130,6 +135,7 @@ impl Server {
         let found = match language.as_str() {
             AVL_LANGUAGE => diagnostics::avl_diagnostics(doc.text(), path.as_deref()),
             MASS_LANGUAGE => diagnostics::mass_diagnostics(doc.text(), path.as_deref()),
+            SWEEP_LANGUAGE => sweep::sweep_diagnostics(doc.text()),
             _ => return,
         };
         let params = lsp_types::PublishDiagnosticsParams {
@@ -190,7 +196,7 @@ impl Server {
             DidCloseTextDocument::METHOD => {
                 if let Some(p) = params::<lsp_types::DidCloseTextDocumentParams>(&n)
                     && let Some((_, language)) = self.documents.remove(&p.text_document.uri)
-                    && (language == AVL_LANGUAGE || language == MASS_LANGUAGE)
+                    && [AVL_LANGUAGE, MASS_LANGUAGE, SWEEP_LANGUAGE].contains(&language.as_str())
                 {
                     self.clear(p.text_document.uri);
                 }
@@ -376,6 +382,23 @@ impl Server {
                 Some((doc, language)) if language == AVL_LANGUAGE => {
                     let path = diagnostics::uri_to_path(&p.uri);
                     Response::new_ok(r.id, geometry::avl_geometry(doc.text(), path.as_deref()))
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
+        if r.method == sweep::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad ravl/sweep parameters".to_string(),
+                );
+            };
+            return match self.documents.get(&p.uri) {
+                Some((doc, language)) if language == SWEEP_LANGUAGE => {
+                    Response::new_ok(r.id, sweep::sweep_form(doc.text()))
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };

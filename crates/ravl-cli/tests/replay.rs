@@ -60,7 +60,10 @@
 //!   its `.log`, for a sample in `reference/avl-3.52/runs`) checked with
 //!   `--check --json --round-off --skip-mode-shapes` from a folder of its
 //!   own: the sessions that do not match are a pinned list, each with why
-//!   (with glibc's math; elsewhere each of them still fails).
+//!   (with glibc's math; elsewhere each of them still fails). T1539: the
+//!   sessions recorded with other files (no `plane.run`, a bad one, the
+//!   `.run` and `.eig` files `F` and `D` read, trimsing's own `.avl`) are
+//!   set up as their READMEs say, and match.
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -1266,11 +1269,10 @@ fn help_names_the_default_case_and_dir_files() {
     }
 }
 
-/// T1538: the recorded sessions that `--check` can't match as they are
-/// run here (from the samples' folder, files saved in a fresh folder),
-/// with the reason and the log's line (`None`: the replay stops before
-/// `quit`, so there is no verdict).
-const KNOWN_MISMATCHES: [(&str, Option<usize>, &str); 16] = [
+/// T1538: the recorded sessions that `--check` can't match, with the
+/// reason and the log's line (`None`: the replay stops before `quit`, so
+/// there is no verdict).
+const KNOWN_MISMATCHES: [(&str, Option<usize>, &str); 8] = [
     (
         "conset/plane-shared",
         None,
@@ -1286,47 +1288,7 @@ const KNOWN_MISMATCHES: [(&str, Option<usize>, &str); 16] = [
         Some(363),
         "two real modes listed in the other order (T1018, T1531)",
     ),
-    (
-        "modenorun/plane-norun-n",
-        Some(92),
-        "recorded without plane.run beside plane.avl",
-    ),
-    (
-        "modeoverlay/plane-overlay",
-        Some(124),
-        "D reads .eig files that are not in the fresh folder",
-    ),
-    (
-        "modesession/supra-session",
-        Some(312),
-        "D reads supra.eig, not in the fresh folder",
-    ),
-    (
-        "norunparams/plane-badrun",
-        Some(92),
-        "recorded with a bad plane.run",
-    ),
     ("norunparams/plane-mset", None, "MSET is not replayed"),
-    (
-        "norunparams/plane-norun",
-        Some(92),
-        "recorded without plane.run",
-    ),
-    (
-        "operfile/supra-file",
-        Some(354),
-        "F reads .run files that are not in the fresh folder",
-    ),
-    (
-        "opermach/plane-machs",
-        Some(130),
-        "F reads a .run file that is not in the fresh folder",
-    ),
-    (
-        "opernorun/plane-norun-x",
-        Some(92),
-        "recorded without plane.run",
-    ),
     (
         "operspan/supra-s",
         Some(521),
@@ -1342,8 +1304,61 @@ const KNOWN_MISMATCHES: [(&str, Option<usize>, &str); 16] = [
         None,
         "the keystrokes end inside MODE's menu",
     ),
-    ("trimsing/plane-g0", Some(69), "recorded without plane.run"),
+    (
+        "trimsing/plane-g0",
+        None,
+        "the aileron moves nothing, so the Newton system is singular: RAVL stops where AVL goes on with NaN (T767)",
+    ),
 ];
+
+/// T1539: a recorded session's folder as its README describes: `cwd`
+/// gets the files AVL had beside the `.avl` file, `files` (the `--dir`
+/// folder) those the menus read. Returns the `.avl` file to replay.
+fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
+    let data = workspace_root().join("tests/data");
+    std::fs::create_dir_all(files).unwrap();
+    let copy = |from: PathBuf, to: PathBuf| {
+        std::fs::copy(&from, &to).unwrap_or_else(|e| panic!("{}: {e}", from.display()));
+    };
+    let own_plane = |run: Option<PathBuf>| {
+        for f in ["plane.avl", "plane.mass"] {
+            copy(runs_dir().join(f), cwd.join(f));
+        }
+        if let Some(r) = run {
+            copy(r, cwd.join("plane.run"));
+        }
+        cwd.join("plane.avl")
+    };
+    match name {
+        "modenorun/plane-norun-n" | "norunparams/plane-norun" | "opernorun/plane-norun-x" => {
+            own_plane(None)
+        }
+        "norunparams/plane-badrun" => own_plane(Some(data.join("norunparams/plane-bad.run"))),
+        "trimsing/plane-g0" => data.join("trimsing/plane-g0.avl"),
+        "operfile/supra-file" => {
+            copy(runs_dir().join("supra.run"), files.join("supra.run"));
+            for f in ["bad.run", "warn.run"] {
+                copy(data.join("operfile").join(f), files.join(f));
+            }
+            runs_dir().join("supra.avl")
+        }
+        "opermach/plane-machs" => {
+            copy(data.join("opermach/machs.run"), files.join("machs.run"));
+            runs_dir().join("plane.avl")
+        }
+        "modeoverlay/plane-overlay" | "modesession/supra-session" => {
+            // `D` reads ../../../tests/data/modeoverlay/bad.eig too.
+            for f in ["plane.eig", "supra.eig"] {
+                copy(runs_dir().join(f), files.join(f));
+            }
+            let up = files.join("../../../tests/data/modeoverlay");
+            std::fs::create_dir_all(&up).unwrap();
+            copy(data.join("modeoverlay/bad.eig"), up.join("bad.eig"));
+            runs_dir().join(format!("{sample}.avl"))
+        }
+        _ => runs_dir().join(format!("{sample}.avl")),
+    }
+}
 
 #[test]
 fn every_recorded_session_matches_or_is_known() {
@@ -1373,14 +1388,18 @@ fn every_recorded_session_matches_or_is_known() {
     let mut failed: Vec<(String, Option<usize>)> = Vec::new();
     for (k, (name, sample, keys)) in sessions.iter().enumerate() {
         let cwd = root.join(k.to_string());
+        let files = cwd.join("a/b/c");
         std::fs::create_dir_all(&cwd).unwrap();
+        let avl = set_up(name, sample, &cwd, &files);
         let out = Command::cargo_bin("ravl")
             .unwrap()
             .current_dir(&cwd)
             .arg("replay")
-            .arg(runs_dir().join(format!("{sample}.avl")))
+            .arg(avl)
             .arg(keys)
-            .args(["--dir", "files", "--check"])
+            .arg("--dir")
+            .arg(&files)
+            .arg("--check")
             .arg(keys.with_extension("log"))
             .args(["--json", "--round-off", "--skip-mode-shapes"])
             .output()

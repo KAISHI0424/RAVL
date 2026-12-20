@@ -55,6 +55,51 @@ pub fn velocity_matrices(
     }
 }
 
+/// `mats`, the velocity matrices of another mesh with the layout of
+/// `mesh`, brought up to `mesh` by recomputing only the rows and columns
+/// of the vortices `changed` (T1608, as [`crate::aic::update_aic`] does
+/// for the AIC matrix): bit for bit [`velocity_matrices`] of `mesh`.
+///
+/// # Panics
+/// When `mats` is not `mesh`'s size or an index is out of range.
+pub fn update_velocity_matrices(
+    mats: &mut VelocityMatrices,
+    mesh: &Mesh,
+    beta: f64,
+    planes: &ImagePlanes,
+    core: &CoreSize,
+    changed: &[usize],
+) {
+    let n = mats.n;
+    assert_eq!(n, mesh.vortices.len(), "update_velocity_matrices: size");
+    if changed.is_empty() {
+        return;
+    }
+    let hs = horseshoes(mesh);
+    let mut whole = vec![false; n];
+    for &i in changed {
+        whole[i] = true;
+    }
+    for (points, self_test, out) in [
+        (control_points(mesh), false, &mut mats.at_control),
+        (bound_points(mesh), true, &mut mats.at_bound),
+    ] {
+        let parts = crate::influence::vvor_rows_cols(
+            beta, planes, core, &hs, &points, self_test, changed, changed,
+        );
+        for (i, part) in parts.into_iter().enumerate() {
+            let row = &mut out[i * n..(i + 1) * n];
+            if whole[i] {
+                row.copy_from_slice(&part);
+            } else {
+                for (&j, w) in changed.iter().zip(part) {
+                    row[j] = w;
+                }
+            }
+        }
+    }
+}
+
 /// One velocity at the control point (`WC...`) and one at the bound-leg
 /// midpoint (`WV...`) per vortex element.
 #[derive(Debug, Clone, PartialEq, Default)]

@@ -300,6 +300,55 @@ pub fn all_unit_solutions_from_lu(
     xyzref: [f64; 3],
     bodies: Option<&[Vec3]>,
 ) -> Result<UnitSolutions, LuError> {
+    let mut s = all_unit_solutions_with(mesh, aic, xyzref, bodies, |b| solve_refined(lu, aic, b))?;
+    s.warning = lu.warning();
+    Ok(s)
+}
+
+/// [`all_unit_solutions`] solved through a [`crate::linsolve::BorderedSolve`]
+/// of `aic` (T1608, the fast setup of a moved surface), each right-hand
+/// side with one step of iterative refinement against `aic` as
+/// [`all_unit_solutions_from_lu`] does. Equal to it to rounding, not bit
+/// for bit; no condition warning (`warning` is `None`).
+///
+/// # Errors
+/// [`LuError`] when `solver` is not `aic`'s size.
+pub fn all_unit_solutions_bordered(
+    mesh: &Mesh,
+    aic: &Aic,
+    solver: &crate::linsolve::BorderedSolve<'_>,
+    xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
+) -> Result<UnitSolutions, LuError> {
+    all_unit_solutions_with(mesh, aic, xyzref, bodies, |b| {
+        let mut x = solver.solve(b)?;
+        let r: Vec<f64> = (0..aic.n)
+            .map(|i| {
+                let ax = aic
+                    .row(i)
+                    .iter()
+                    .zip(x.iter())
+                    .fold(0.0, |s, (a, g)| s + a * g);
+                b[i] - ax
+            })
+            .collect();
+        let dx = solver.solve(&r)?;
+        for (g, d) in x.iter_mut().zip(&dx) {
+            *g += d;
+        }
+        Ok(x)
+    })
+}
+
+/// Every unit, control and design right-hand side of `mesh` solved with
+/// `solve`, in parallel (`warning` left `None`).
+fn all_unit_solutions_with(
+    mesh: &Mesh,
+    aic: &Aic,
+    xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
+    solve: impl Fn(&[f64]) -> Result<Vec<f64>, LuError> + Sync,
+) -> Result<UnitSolutions, LuError> {
     use rayon::prelude::*;
     let mut rhs: Vec<Vec<f64>> = Vec::with_capacity(UNITS * (1 + mesh.n_controls + mesh.n_designs));
     rhs.extend(unit_rhs(mesh, &aic.lvnc, xyzref, bodies));
@@ -309,10 +358,7 @@ pub fn all_unit_solutions_from_lu(
     for n in 0..mesh.n_designs {
         rhs.extend(design_unit_rhs(mesh, &aic.lvnc, xyzref, bodies, n));
     }
-    let solved: Vec<Vec<f64>> = rhs
-        .par_iter()
-        .map(|b| solve_refined(lu, aic, b))
-        .collect::<Result<_, _>>()?;
+    let solved: Vec<Vec<f64>> = rhs.par_iter().map(|b| solve(b)).collect::<Result<_, _>>()?;
     let mut it = solved.into_iter();
     let mut take = || -> [Vec<f64>; UNITS] {
         std::array::from_fn(|_| it.next().expect("one solution per right-hand side"))
@@ -324,7 +370,7 @@ pub fn all_unit_solutions_from_lu(
         g0,
         gd,
         gg,
-        warning: lu.warning(),
+        warning: None,
     })
 }
 

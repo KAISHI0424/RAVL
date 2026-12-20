@@ -1800,7 +1800,9 @@ pub struct Prepared {
     /// The normalwash AIC matrix and its LU factors, kept for RAVL's own
     /// extra right-hand sides (wake-lag derivatives).
     aic: std::sync::Arc<crate::aic::Aic>,
-    lu: std::sync::Arc<crate::linsolve::Lu>,
+    /// Built with the setup, or on the first [`Prepared::lu`] for a fast
+    /// moved setup ([`Prepared::with_moved_fast`]), which has none.
+    lu: std::sync::Arc<std::sync::OnceLock<crate::linsolve::Lu>>,
     lines: Vec<crate::body::BodyLine>,
     trace: Vec<crate::tpforc::TraceStrip>,
 }
@@ -1824,28 +1826,113 @@ impl Prepared {
         let planes = image_planes(&file.header);
         let core = core_size(&file.header);
         let aic = normalwash_aic(mesh, beta, &planes, &core);
-        Self::with_aic(file, mesh, mach, xyz_ref, body_ref, aic)
+        let mats = velocity_matrices(mesh, beta, &planes, &core);
+        Self::build(file, mesh, mach, xyz_ref, body_ref, aic, mats, None)
     }
 
     /// [`Prepared::new`] for `mesh`, a moved copy of `old` (the mesh this
     /// setup was built for), at this setup's Mach number and points (T1605,
-    /// plan B8a): the AIC matrix comes from this setup's through
-    /// [`crate::aic::update_aic`], recomputing only the rows and columns
-    /// of the vortices that moved ([`crate::aic::changed_vortices`]); the
-    /// factorization, unit solutions and the rest are built as `new`
-    /// builds them. Bit for bit [`Prepared::new`]`(file, mesh, ...)`. When
-    /// the meshes differ in layout or `file`'s image planes or cores
-    /// differ from this setup's, it is `new` itself.
+    /// plan B8a): the AIC matrix and (T1608) the velocity matrices come
+    /// from this setup's through [`crate::aic::update_aic`] and
+    /// [`crate::velsum::update_velocity_matrices`], recomputing only the
+    /// rows and columns of the vortices that moved
+    /// ([`crate::aic::changed_vortices`]); the factorization, unit
+    /// solutions and the rest are built as `new` builds them. Bit for bit
+    /// [`Prepared::new`]`(file, mesh, ...)`. When the meshes differ in
+    /// layout or `file`'s image planes or cores differ from this setup's,
+    /// it is `new` itself.
     ///
     /// # Errors
     /// As [`Prepared::new`].
     pub fn with_moved(&self, old: &Mesh, file: &AvlFile, mesh: &Mesh) -> Result<Self, SolveError> {
-        let changed = (setup_options(&file.header) == self.options)
-            .then(|| crate::aic::changed_vortices(old, mesh))
-            .flatten();
-        let Some(changed) = changed else {
+        match self.moved_matrices(old, file, mesh) {
+            Some((aic, mats, _)) => Self::build(
+                file,
+                mesh,
+                self.mach,
+                self.xyz_ref,
+                self.body_ref,
+                aic,
+                mats,
+                None,
+            ),
+            None => Self::new(file, mesh, self.mach, self.xyz_ref, self.body_ref),
+        }
+    }
+
+    /// The factors of this setup's AIC matrix with the vortices `moving`
+    /// left out of the fixed block (T1608): what
+    /// [`Prepared::with_moved_fast`] solves moved setups with. Build it
+    /// once per base setup with every vortex the moves will touch.
+    ///
+    /// # Errors
+    /// As [`crate::linsolve::BorderedLu::new`].
+    pub fn bordered(
+        &self,
+        moving: &[usize],
+    ) -> Result<crate::linsolve::BorderedLu, crate::linsolve::BorderError> {
+        crate::linsolve::BorderedLu::new(self.aic.n, &self.aic.matrix, moving)
+    }
+
+    /// [`Prepared::with_moved`] for the fast path (T1608, plan B8b): the
+    /// unit, control and design solutions come through `bordered` (this
+    /// setup's [`Prepared::bordered`]) and the Schur complement of the
+    /// moved vortices, with one step of iterative refinement each, instead
+    /// of a new factorization. Equal to a fresh setup to rounding, not bit
+    /// for bit, so the AVL-compatible path never uses it; no condition
+    /// warning; [`Prepared::lu`] factors in full on first use. When a
+    /// vortex outside `bordered`'s moving set moved, or the Schur
+    /// complement can't be factored, it is [`Prepared::with_moved`].
+    ///
+    /// # Errors
+    /// As [`Prepared::new`].
+    pub fn with_moved_fast(
+        &self,
+        bordered: &crate::linsolve::BorderedLu,
+        old: &Mesh,
+        file: &AvlFile,
+        mesh: &Mesh,
+    ) -> Result<Self, SolveError> {
+        let Some((aic, mats, changed)) = self.moved_matrices(old, file, mesh) else {
             return Self::new(file, mesh, self.mach, self.xyz_ref, self.body_ref);
         };
+        if bordered.dim() != aic.n {
+            return self.with_moved(old, file, mesh);
+        }
+        let mut is_moving = vec![false; aic.n];
+        for &k in bordered.moving() {
+            is_moving[k] = true;
+        }
+        if !changed.iter().all(|&k| is_moving[k]) {
+            return self.with_moved(old, file, mesh);
+        }
+        let Ok(solver) = bordered.update(&aic.matrix) else {
+            return self.with_moved(old, file, mesh);
+        };
+        Self::build(
+            file,
+            mesh,
+            self.mach,
+            self.xyz_ref,
+            self.body_ref,
+            aic,
+            mats,
+            Some(&solver),
+        )
+    }
+
+    /// This setup's AIC and velocity matrices updated to `mesh` and the
+    /// vortices that moved, or `None` when only a new setup fits.
+    fn moved_matrices(
+        &self,
+        old: &Mesh,
+        file: &AvlFile,
+        mesh: &Mesh,
+    ) -> Option<(crate::aic::Aic, crate::velsum::VelocityMatrices, Vec<usize>)> {
+        if setup_options(&file.header) != self.options {
+            return None;
+        }
+        let changed = crate::aic::changed_vortices(old, mesh)?;
         let mut aic = (*self.aic).clone();
         crate::aic::update_aic(
             &mut aic,
@@ -1855,17 +1942,31 @@ impl Prepared {
             &self.core,
             &changed,
         );
-        Self::with_aic(file, mesh, self.mach, self.xyz_ref, self.body_ref, aic)
+        let mut mats = self.mats.clone();
+        crate::velsum::update_velocity_matrices(
+            &mut mats,
+            mesh,
+            self.beta,
+            &self.planes,
+            &self.core,
+            &changed,
+        );
+        Some((aic, mats, changed))
     }
 
-    /// [`Prepared::new`] around the AIC matrix `aic` of `mesh`.
-    fn with_aic(
+    /// [`Prepared::new`] around the AIC matrix `aic` and the velocity
+    /// matrices `mats` of `mesh`, the unit solutions through `bordered`
+    /// when given, else a full factorization.
+    #[allow(clippy::too_many_arguments)]
+    fn build(
         file: &AvlFile,
         mesh: &Mesh,
         mach: f64,
         xyz_ref: [f64; 3],
         body_ref: [f64; 3],
         aic: crate::aic::Aic,
+        mats: crate::velsum::VelocityMatrices,
+        bordered: Option<&crate::linsolve::BorderedSolve<'_>>,
     ) -> Result<Self, SolveError> {
         let header = &file.header;
         let r = xyz_ref;
@@ -1884,8 +1985,18 @@ impl Prepared {
                 warning,
             },
             lu,
-        ) = all_unit_solutions_with_lu(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
-        let mats = velocity_matrices(mesh, beta, &planes, &core);
+        ) = match bordered {
+            None => {
+                let (s, lu) = all_unit_solutions_with_lu(mesh, &aic, r, at_control)
+                    .map_err(SolveError::Singular)?;
+                (s, std::sync::OnceLock::from(lu))
+            }
+            Some(b) => (
+                crate::unit::all_unit_solutions_bordered(mesh, &aic, b, r, at_control)
+                    .map_err(SolveError::Singular)?,
+                std::sync::OnceLock::new(),
+            ),
+        };
         let lines = body_lines(mesh, beta, rv, planes.iysym);
         let trace = trefftz_trace(mesh, mach);
         Ok(Self {
@@ -1921,7 +2032,7 @@ impl Prepared {
     /// [`SolveError::Singular`] when the stored factors refuse a solve.
     pub fn strip_camber(&self, mesh: &Mesh) -> Result<crate::decamber::StripCamber, SolveError> {
         let bodies = self.body_v.as_ref().map(|b| b.at_control.as_slice());
-        crate::decamber::StripCamber::new(mesh, &self.aic, &self.lu, self.xyz_ref, bodies)
+        crate::decamber::StripCamber::new(mesh, &self.aic, self.lu(), self.xyz_ref, bodies)
             .map_err(SolveError::Singular)
     }
 
@@ -1946,8 +2057,16 @@ impl Prepared {
 
     /// The LU factors of [`Prepared::aic`].
     #[must_use]
+    ///
+    /// # Panics
+    /// When a fast moved setup ([`Prepared::with_moved_fast`]) factors in
+    /// full on first use and its AIC matrix is singular (its unit
+    /// solutions were solved, so this does not happen in practice).
     pub fn lu(&self) -> &crate::linsolve::Lu {
-        &self.lu
+        self.lu.get_or_init(|| {
+            crate::linsolve::Lu::from_rows(self.aic.n, &self.aic.matrix)
+                .expect("the moved AIC matrix factors")
+        })
     }
 
     /// The unit solution of flow unit `u` (`GAM_U`: 0, 1, 2 the

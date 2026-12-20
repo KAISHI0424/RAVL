@@ -232,6 +232,13 @@ test-swept.polars: note: no section polar covers strips 37-41 (they keep the CDC
   `PolarSession::swept` switches it on for a session: the setup's lookups
   and the strips' Mach numbers (times their cosines, as
   `strip_conditions_swept` gives them) together.
+  `SpanPolars::swept` carries the same sweep with the polars themselves
+  (`SpanPolars::sweep_cos`): `polar_drag`, `polar_moment` and every solve
+  and trim through the polars then ask strip j's polar at `cl / cos^2` and
+  its Mach number times its cosine, and add the wave drag at that Mach
+  number, so a solve, trim or wave drag share equals the swept session's
+  bit for bit on b737 (`polar_span_swept.rs`). Sweeping both the polars
+  and their setup panics.
 
 ## Modes
 
@@ -385,7 +392,7 @@ let table = read_polar_csv(
 )
 .unwrap();
 // Both sections of the one surface use the table.
-let polars = SpanPolars { tables: vec![table], sections: vec![vec![Some(0), Some(0)]], karman_tsien: false, wave_drag: None };
+let polars = SpanPolars { tables: vec![table], sections: vec![vec![Some(0), Some(0)]], karman_tsien: false, wave_drag: None, sweep_cos: None };
 // 30 m/s at 1000 m, the geometry in metres.
 let re = strip_reynolds(&mesh, 30.0, 1.0, &isa(1000.0).unwrap());
 let xref = [0.25, 0.0, 0.0];
@@ -521,4 +528,4 @@ The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
 side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side_file.rs`, `polar_side_file_props.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
-`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `polar_swept_side_file.rs`, `polar_symmetry_warnings.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs`, `korn_critical_mach.rs`, `karman_tsien.rs`, `polar_karman_tsien.rs` (ravl-aero).
+`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `polar_swept_side_file.rs`, `polar_span_swept.rs`, `polar_symmetry_warnings.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs`, `korn_critical_mach.rs`, `karman_tsien.rs`, `polar_karman_tsien.rs` (ravl-aero).

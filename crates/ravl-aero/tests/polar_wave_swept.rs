@@ -44,6 +44,7 @@ fn swept_rise_is_the_law_at_the_strip_cl() {
     };
     let p = Prepared::new(&file, &mesh, mach, xyz, xyz).unwrap();
     let plain = SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![read_polar_csv(CSV).unwrap()],

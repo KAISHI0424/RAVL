@@ -61,6 +61,7 @@ const SYMMETRIC: &str = "re,mach,alpha,cl,cd,cm\n\
 /// horizontal fuselage and nacelles, [`SYMMETRIC`] on [`IN_PLANE`].
 fn example_polars(file: &ravl_io::avl::AvlFile) -> SpanPolars {
     SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![
@@ -170,6 +171,7 @@ fn b737_trim_and_modes_with_polars() {
     let conditions =
         strip_conditions_in_units(&mesh, &parval, unit_scales(Some(mass)).unwrap()).unwrap();
     let all = |t: Vec<ravl_io::polar::PolarSet>| SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![t],
@@ -502,6 +504,7 @@ fn b737_polar_coupling_source() {
                      1e8,0,-8,-0.8,0.007,0\n1e8,0,-4,-0.4,0.0045,0\n\
                      1e8,0,4,0.4,0.0045,0\n1e8,0,8,0.8,0.007,0\n";
     let polars = |fix: Option<&str>| SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![

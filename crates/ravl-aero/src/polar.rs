@@ -369,6 +369,58 @@ pub struct SpanPolars {
     /// strip's profile drag ([`WaveDrag::add`]); `None` when read from a
     /// side file.
     pub wave_drag: Option<WaveDrag>,
+    /// RAVL's own option (T1455): simple sweep theory carried with the
+    /// polars, each strip's cosine of sweep ([`quarter_chord_sweep_cos`],
+    /// [`SpanPolars::swept`]). Every lookup made through the polars with a
+    /// strip number ([`polar_drag`], [`polar_moment`], the solves and
+    /// trims of a [`PolarSetup`]) asks strip `j`'s polar at `cl / c^2`
+    /// and its Mach number times `c`, scales cd and cm by `c^2`, and adds
+    /// the wave drag at that Mach number, as [`PolarSession::swept`]
+    /// does. Not to be combined with [`PolarSetup::swept`] or
+    /// [`PolarSession::swept`] (a solve through both panics). `None` when
+    /// read from a side file.
+    pub sweep_cos: Option<Vec<f64>>,
+}
+
+impl SpanPolars {
+    /// These polars with simple sweep theory on ([`SpanPolars::sweep_cos`],
+    /// each strip's [`quarter_chord_sweep_cos`] from `mesh`), as a side
+    /// file's [`SWEPT_KEYWORD`] line asks.
+    #[must_use]
+    pub fn swept(self, mesh: &ravl_geom::mesh::Mesh) -> Self {
+        Self {
+            sweep_cos: Some(mesh.strips.iter().map(quarter_chord_sweep_cos).collect()),
+            ..self
+        }
+    }
+
+    /// Strip `j`'s Mach number for its lookups: `mach` times its cosine of
+    /// sweep with [`SpanPolars::sweep_cos`], `mach` without.
+    fn strip_mach(&self, j: usize, mach: f64) -> f64 {
+        self.sweep_cos.as_ref().map_or(mach, |c| mach * c[j])
+    }
+
+    /// Strip `j`'s lookup at `cl`, Reynolds number `reynolds` and the
+    /// free-stream Mach number `mach`, with [`SpanPolars::sweep_cos`] when
+    /// set ([`strip_lookup`] otherwise), and the Mach number the lookup
+    /// used (for the wave drag).
+    fn lookup_strip(
+        &self,
+        weight: &StripWeight,
+        j: usize,
+        cl: f64,
+        reynolds: f64,
+        mach: f64,
+    ) -> (Option<SectionPolar>, f64) {
+        match &self.sweep_cos {
+            Some(c) => {
+                let m = self.strip_mach(j, mach);
+                let at = |cl: f64| strip_lookup(self, weight, cl, reynolds, m);
+                (swept_lookup(at, cl, c[j]), m)
+            }
+            None => (strip_lookup(self, weight, cl, reynolds, mach), mach),
+        }
+    }
 }
 
 /// Lock's wave drag for a polar solve (T1354, plan C4): each strip's
@@ -664,6 +716,7 @@ pub fn read_side_file(
     dir: &std::path::Path,
 ) -> Result<SpanPolars, SideFileError> {
     let mut polars = SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: Vec::new(),
@@ -1395,12 +1448,12 @@ pub fn polar_drag<'a>(
     mach: f64,
 ) -> impl Fn(usize, f64) -> Option<(f64, f64)> + 'a {
     move |j, cl| {
-        strip_lookup(polars, &weights[j], cl, reynolds[j], mach)
-            .map(|p| match &polars.wave_drag {
-                Some(w) => w.add(j, cl, mach, p),
-                None => p,
-            })
-            .map(|p| (p.cd, p.dcd_dcl))
+        let (p, mach) = polars.lookup_strip(&weights[j], j, cl, reynolds[j], mach);
+        p.map(|p| match &polars.wave_drag {
+            Some(w) => w.add(j, cl, mach, p),
+            None => p,
+        })
+        .map(|p| (p.cd, p.dcd_dcl))
     }
 }
 
@@ -1416,7 +1469,12 @@ pub fn polar_moment<'a>(
     reynolds: &'a [f64],
     mach: f64,
 ) -> impl Fn(usize, f64) -> Option<(f64, f64)> + 'a {
-    move |j, cl| strip_lookup(polars, &weights[j], cl, reynolds[j], mach).map(|p| (p.cm, p.dcm_dcl))
+    move |j, cl| {
+        polars
+            .lookup_strip(&weights[j], j, cl, reynolds[j], mach)
+            .0
+            .map(|p| (p.cm, p.dcm_dcl))
+    }
 }
 
 /// A side file that could not be read, with its path.
@@ -1762,6 +1820,18 @@ impl<'s, 'p> SharedLookup<'s, 'p> {
                 .is_none_or(|c| c.len() == setup.weights.len()),
             "one sweep cosine per strip"
         );
+        assert!(
+            setup.sweep_cos.is_none() || setup.polars.sweep_cos.is_none(),
+            "simple sweep theory switched on twice (the setup's and the polars')"
+        );
+        assert!(
+            setup
+                .polars
+                .sweep_cos
+                .as_ref()
+                .is_none_or(|c| c.len() == setup.weights.len()),
+            "one sweep cosine per strip"
+        );
         Self {
             setup,
             reynolds,
@@ -1781,10 +1851,16 @@ impl<'s, 'p> SharedLookup<'s, 'p> {
         }
         let w = &self.setup.weights[j];
         let mach = self.machs.map_or(self.mach, |m| m[j]);
-        let at = |cl: f64| strip_lookup(self.setup.polars, w, cl, self.reynolds[j], mach);
-        let p = match &self.setup.sweep_cos {
-            Some(c) => swept_lookup(at, cl, c[j]),
-            None => at(cl),
+        let (p, mach) = match &self.setup.sweep_cos {
+            Some(c) => {
+                let at = |cl: f64| strip_lookup(self.setup.polars, w, cl, self.reynolds[j], mach);
+                (swept_lookup(at, cl, c[j]), mach)
+            }
+            // T1455: the polars' own sweep, if any.
+            None => self
+                .setup
+                .polars
+                .lookup_strip(w, j, cl, self.reynolds[j], mach),
         };
         // T1354: Lock's wave drag on top.
         let p = match &self.setup.polars.wave_drag {
@@ -2226,7 +2302,10 @@ pub fn wave_drag_share(
     }
     let setup = PolarSetup::new(polars, file).map_err(PolarSolveError::Spacing)?;
     let shared = SharedLookup::new(&setup, reynolds, point.mach);
-    let drag = |j: usize, cl: f64| shared.at(j, cl).map(|_| wave.at(j, cl, point.mach));
+    let drag = |j: usize, cl: f64| {
+        let m = polars.strip_mach(j, point.mach);
+        shared.at(j, cl).map(|_| wave.at(j, cl, m))
+    };
     let solution = prepared
         .solve_with_polars(file, mesh, point, deldes, &drag)
         .map_err(PolarSolveError::Solve)?;
@@ -2498,7 +2577,10 @@ pub fn wave_drag_share_with_conditions(
     };
     let mut shared = SharedLookup::new(setup, reynolds, point.mach);
     shared.machs = Some(mach);
-    let drag = |j: usize, cl: f64| shared.at(j, cl).map(|_| wave.at(j, cl, mach[j]));
+    let drag = |j: usize, cl: f64| {
+        let m = setup.polars.strip_mach(j, mach[j]);
+        shared.at(j, cl).map(|_| wave.at(j, cl, m))
+    };
     let solution = prepared
         .solve_with_polars(file, mesh, point, deldes, &drag)
         .map_err(PolarSolveError::Solve)?;

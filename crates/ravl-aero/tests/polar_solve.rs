@@ -176,6 +176,7 @@ fn strip_conditions_set_each_strips_mach() {
     )
     .unwrap();
     let polars = SpanPolars {
+        sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
         tables: vec![table],

@@ -33,6 +33,10 @@
 //!   round-off numbers and fail without the option; `modew` still fails,
 //!   at a mode-shape line (another eigenvector sign), not at round-off;
 //!   `same_apart_from_round_off`'s rule on single lines.
+//! - T1530: `--skip-mode-shapes` (with `--round-off`): recorded MODE
+//!   sessions of plane and supra (`modew`, `modenc`, `modes`) match their
+//!   logs; modew's plane session needs both options; the rule's labels
+//!   stay exact.
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -799,7 +803,11 @@ fn check_round_off_on_recorded_sessions() {
 /// T1529: the round-off rule on single lines, and in `check_log_with`.
 #[test]
 fn round_off_rules() {
-    use ravl_cli::logcheck::{check_log_with, same_apart_from_round_off as same};
+    use ravl_cli::logcheck::{Rules, check_log_with, same_apart_from_round_off as same};
+    let on = Rules {
+        round_off: true,
+        skip_mode_shapes: false,
+    };
     assert_eq!(same("  CL = 0.1234", "  CL = 0.1234"), Some(0));
     // Both below 1e-9.
     assert_eq!(
@@ -838,20 +846,134 @@ fn round_off_rules() {
     let log = b"x\n AVL   c>  a 0.1234\nb 0.111E-20\n AVL   c>  ";
     let segs = |s: &str| vec![s.as_bytes().to_vec()];
     assert_eq!(
-        check_log_with(log, &segs("a 0.1235\nb 0.222E-20"), true),
+        check_log_with(log, &segs("a 0.1235\nb 0.222E-20"), on),
         Ok(2)
     );
-    assert!(check_log_with(log, &segs("a 0.1235\nb 0.222E-20"), false).is_err());
+    assert!(check_log_with(log, &segs("a 0.1235\nb 0.222E-20"), Rules::default()).is_err());
     assert_eq!(
-        check_log_with(log, &segs("a 0.1235\nc 0.111E-20"), true),
+        check_log_with(log, &segs("a 0.1235\nc 0.111E-20"), on),
         Err("differs at line 3 of the log (top-level command 1):\n  AVL:  b 0.111E-20\n  RAVL: c 0.111E-20".into())
     );
     assert_eq!(
-        check_log_with(log, &segs("a 0.1237\nb 0.111E-20"), true),
+        check_log_with(log, &segs("a 0.1237\nb 0.111E-20"), on),
         Err("differs at line 2 of the log (top-level command 1):\n  AVL:  a 0.1234\n  RAVL: a 0.1237".into())
     );
     assert_eq!(
-        check_log_with(log, &segs("a 0.1234\nb 0.111E-20"), true),
+        check_log_with(log, &segs("a 0.1234\nb 0.111E-20"), on),
         Ok(0)
     );
+}
+
+/// T1530: `--check --round-off --skip-mode-shapes` on recorded MODE
+/// sessions.
+#[test]
+fn check_mode_sessions_skipping_mode_shapes() {
+    let run = |set: &str, keys: &str, flags: &[&str]| -> Output {
+        let data = workspace_root().join("tests/data").join(set);
+        let sample = keys.split('-').next().unwrap();
+        let cwd = scratch(&format!("shapes-{set}-{keys}-{}", flags.len()));
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&cwd)
+            .arg("replay")
+            .arg(runs_dir().join(format!("{sample}.avl")))
+            .arg(data.join(format!("{keys}.keys")))
+            .arg("--check")
+            .arg(data.join(format!("{keys}.log")))
+            .args(flags)
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&cwd);
+        out
+    };
+    let both = ["--round-off", "--skip-mode-shapes"];
+    for (set, keys) in [
+        ("modew", "plane-w"),
+        ("modew", "plane-cw"),
+        ("modew", "supra-w"),
+        ("modenc", "plane-nc"),
+        ("modenc", "supra-n"),
+        ("modes", "supra-s"),
+    ] {
+        let out = run(set, keys, &both);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{set}/{keys}: {err}");
+        assert!(
+            err.contains(" round-off or mode-shape numbers)"),
+            "{set}/{keys}: {err}"
+        );
+    }
+    // Each option alone stops modew's plane session: round-off trim
+    // steps without --round-off, a mode shape without --skip-mode-shapes.
+    let err_of = |flags: &[&str]| {
+        let out = run("modew", "plane-w", flags);
+        assert_eq!(out.status.code(), Some(1));
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    let shapes = err_of(&["--skip-mode-shapes"]);
+    let avl = shapes.lines().find(|l| l.starts_with("  AVL:")).unwrap();
+    assert!(avl.contains("-0.145E+00"), "{shapes}");
+    let round = err_of(&["--round-off"]);
+    let avl = round.lines().find(|l| l.starts_with("  AVL:")).unwrap();
+    assert!(avl.contains(" u  :") && avl.contains(" v  :"), "{round}");
+    // Without --check the option is refused.
+    let cwd = scratch("shapes-alone");
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&cwd)
+        .arg("replay")
+        .arg(runs_dir().join("plane.avl"))
+        .arg(workspace_root().join("tests/data/modew/plane-w.keys"))
+        .arg("--skip-mode-shapes")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    assert_eq!(std::fs::read_dir(&cwd).unwrap().count(), 0);
+    let _ = std::fs::remove_dir_all(&cwd);
+}
+
+/// T1530: the mode-shape rule: the four lines after `  mode N:` may
+/// differ in numbers only; labels, other lines and a fifth line stay
+/// exact.
+#[test]
+fn mode_shape_rules() {
+    use ravl_cli::logcheck::{Rules, check_log_with};
+    let skip = Rules {
+        round_off: false,
+        skip_mode_shapes: true,
+    };
+    let block = |v: &str, last: &str| {
+        format!(
+            "  mode 1:  -12.9031       0.00000    \n u  :     0.0000      v  :    {v}\n w  :  1.0\n q  :  1.0\n the:  1.0\n{last}"
+        )
+    };
+    let log = format!(" AVL   c>  {}\n AVL   c>  ", block("0.4632", "after 1"));
+    let segs = |s: String| vec![s.into_bytes()];
+    assert_eq!(
+        check_log_with(log.as_bytes(), &segs(block("-0.4332", "after 1")), skip),
+        Ok(1)
+    );
+    assert!(
+        check_log_with(
+            log.as_bytes(),
+            &segs(block("-0.4332", "after 1")),
+            Rules::default()
+        )
+        .is_err()
+    );
+    // A label is not a number.
+    let relabelled = block("-0.4332", "after 1").replace(" v  :", " r  :");
+    assert!(check_log_with(log.as_bytes(), &segs(relabelled), skip).is_err());
+    // The line after the four vector lines is compared exactly.
+    assert_eq!(
+        check_log_with(log.as_bytes(), &segs(block("0.4632", "after 2")), skip),
+        Err(
+            "differs at line 6 of the log (top-level command 1):\n  AVL:  after 1\n  RAVL: after 2"
+                .into()
+        )
+    );
+    // So is the eigenvalue line.
+    let moved = block("0.4632", "after 1").replace("-12.9031", "-12.9032");
+    assert!(check_log_with(log.as_bytes(), &segs(moved), skip).is_err());
 }

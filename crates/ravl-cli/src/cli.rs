@@ -1232,6 +1232,12 @@ pub enum Command {
         /// numbers within 1e-12 relative); everything else stays exact
         #[arg(long, requires = "check")]
         round_off: bool,
+        /// With --check: let the numbers of MODE's eigenvector lines (the
+        /// four lines after each "mode N:" line) differ, since an
+        /// eigenvector's scale and sign are not unique; their labels stay
+        /// exact
+        #[arg(long, requires = "check")]
+        skip_mode_shapes: bool,
     },
     /// Print a completion script for ravl's subcommands and options in
     /// the given shell's language (install it as the shell's docs say)

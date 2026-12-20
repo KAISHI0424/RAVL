@@ -13,16 +13,30 @@ const PROMPT: &[u8] = b" AVL   c>  ";
 /// # Errors
 /// The log has no prompt, ends early, or differs.
 pub fn check_log(log: &[u8], segments: &[Vec<u8>]) -> Result<(), String> {
-    check_log_with(log, segments, false).map(|_| ())
+    check_log_with(log, segments, Rules::default()).map(|_| ())
 }
 
-/// [`check_log`], and with `round_off` (`--round-off`, task T1529) a line
-/// may also differ in numbers that are round-off: see [`same_apart_from_round_off`].
-/// `Ok` holds how many numbers differed.
+/// What `--check` lets differ beyond the bytes (T1529, T1530).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rules {
+    /// `--round-off`: numbers that are round-off
+    /// ([`same_apart_from_round_off`]).
+    pub round_off: bool,
+    /// `--skip-mode-shapes`: the numbers of the four eigenvector lines
+    /// after each of MODE's `  mode N:` lines (an eigenvector's scale and
+    /// sign are not unique), as the library's MODE tests mask them; their
+    /// labels stay exact.
+    pub skip_mode_shapes: bool,
+}
+
+/// [`check_log`], letting lines differ as `rules` say. `Ok` holds how
+/// many numbers differed (round-off numbers and skipped mode-shape
+/// numbers).
 ///
 /// # Errors
 /// As [`check_log`].
-pub fn check_log_with(log: &[u8], segments: &[Vec<u8>], round_off: bool) -> Result<usize, String> {
+pub fn check_log_with(log: &[u8], segments: &[Vec<u8>], rules: Rules) -> Result<usize, String> {
+    let lenient = rules.round_off || rules.skip_mode_shapes;
     let mut noise = 0;
     let log: Vec<u8> = String::from_utf8_lossy(log)
         .replace("\r\n", "\n")
@@ -56,8 +70,8 @@ pub fn check_log_with(log: &[u8], segments: &[Vec<u8>], round_off: bool) -> Resu
         let next = [b"\n".as_slice(), PROMPT].concat();
         let end = find(at, &next).unwrap_or(log.len());
         let avl = &log[at..end];
-        let near = if round_off && avl != seg.as_slice() {
-            round_off_lines(avl, seg)
+        let near = if lenient && avl != seg.as_slice() {
+            lenient_lines(avl, seg, rules)
         } else {
             Err(0)
         };
@@ -67,18 +81,14 @@ pub fn check_log_with(log: &[u8], segments: &[Vec<u8>], round_off: bool) -> Resu
             // Without `round_off`, the first differing byte; with it, the
             // first line that is not round-off apart.
             let d = match near {
-                Err(d) if round_off => d,
+                Err(d) if lenient => d,
                 _ => avl
                     .iter()
                     .zip(seg)
                     .position(|(a, b)| a != b)
                     .unwrap_or(avl.len().min(seg.len())),
             };
-            let d_seg = if round_off {
-                seg_offset(avl, seg, d)
-            } else {
-                d
-            };
+            let d_seg = if lenient { seg_offset(avl, seg, d) } else { d };
             return Err(format!(
                 "differs at line {} of the log (top-level command {}):\n  AVL:  {}\n  RAVL: {}",
                 line_of(at + d),
@@ -110,17 +120,35 @@ fn seg_offset(avl: &[u8], seg: &[u8], d: usize) -> usize {
 }
 
 /// `avl` and `seg` line by line: `Ok` with how many numbers differ when
-/// every line is equal or [`same_apart_from_round_off`]; `Err` with the
-/// byte offset in `avl` of the first line that is not.
-fn round_off_lines(avl: &[u8], seg: &[u8]) -> Result<usize, usize> {
+/// every line is equal or allowed by `rules`; `Err` with the byte offset
+/// in `avl` of the first line that is not.
+fn lenient_lines(avl: &[u8], seg: &[u8], rules: Rules) -> Result<usize, usize> {
     let (a, s) = (String::from_utf8_lossy(avl), String::from_utf8_lossy(seg));
     let (al, sl): (Vec<&str>, Vec<&str>) = (a.split('\n').collect(), s.split('\n').collect());
     let mut noise = 0;
     let mut at = 0;
+    // Eigenvector lines left after AVL's last `  mode N:` line.
+    let mut shape_lines: usize = 0;
     for (k, x) in al.iter().enumerate() {
-        match sl.get(k).map(|y| same_apart_from_round_off(x, y)) {
-            Some(Some(n)) => noise += n,
-            _ => return Err(at),
+        let Some(y) = sl.get(k) else {
+            return Err(at);
+        };
+        let in_shape = shape_lines > 0;
+        shape_lines = if x.starts_with("  mode ") {
+            4
+        } else {
+            shape_lines.saturating_sub(1)
+        };
+        let n = if rules.skip_mode_shapes && in_shape {
+            same_labels(x, y)
+        } else if rules.round_off {
+            same_apart_from_round_off(x, y)
+        } else {
+            (x == y).then_some(0)
+        };
+        match n {
+            Some(n) => noise += n,
+            None => return Err(at),
         }
         at += x.len() + 1;
     }
@@ -129,6 +157,27 @@ fn round_off_lines(avl: &[u8], seg: &[u8]) -> Result<usize, usize> {
     } else {
         Err(avl.len())
     }
+}
+
+/// A mode-shape line under `--skip-mode-shapes`: the same words apart from
+/// numbers (any value). `Some` with how many numbers differ.
+fn same_labels(avl: &str, ravl: &str) -> Option<usize> {
+    let wa = split_touching(&avl.split_whitespace().collect::<Vec<_>>());
+    let wr = split_touching(&ravl.split_whitespace().collect::<Vec<_>>());
+    if wa.len() != wr.len() {
+        return None;
+    }
+    let mut n = 0;
+    for (x, y) in wa.iter().zip(&wr) {
+        if x == y {
+            continue;
+        }
+        if x.parse::<f64>().is_err() || y.parse::<f64>().is_err() {
+            return None;
+        }
+        n += 1;
+    }
+    Some(n)
 }
 
 /// `--round-off`'s rule for one line of AVL's log against RAVL's (T1529),

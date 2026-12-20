@@ -90,14 +90,14 @@ fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String
 /// With `check` (task T959), once the replay reaches `quit` (or the end of
 /// the keystrokes) its text is compared with AVL's terminal log there
 /// (`ravl_cli::logcheck::check_log`); a difference gives exit code 1.
-/// With `round_off` (T1529) lines may differ in round-off numbers
-/// (`ravl_cli::logcheck::same_apart_from_round_off`).
+/// `rules` (T1529, T1530) let lines differ in round-off numbers and in
+/// MODE's eigenvector numbers (`ravl_cli::logcheck::Rules`).
 pub fn run(
     path: &Path,
     keys_path: &Path,
     dir: Option<&Path>,
     check: Option<&Path>,
-    round_off: bool,
+    rules: ravl_cli::logcheck::Rules,
 ) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("ravl replay: {msg}");
@@ -266,13 +266,18 @@ pub fn run(
         let log_name = log_path.display().to_string();
         let verdict = std::fs::read(log_path)
             .map_err(|e| format!("can't read {log_name}: {e}"))
-            .and_then(|log| ravl_cli::logcheck::check_log_with(&log, &segments, round_off));
+            .and_then(|log| ravl_cli::logcheck::check_log_with(&log, &segments, rules));
         return match verdict {
             Ok(noise) => {
-                // T1529: with --round-off, how many numbers differed.
-                let apart = if round_off {
+                // T1529, T1530: how many numbers differed.
+                let what = match (rules.round_off, rules.skip_mode_shapes) {
+                    (true, true) => " round-off or mode-shape",
+                    (true, false) => " round-off",
+                    _ => " mode-shape",
+                };
+                let apart = if rules.round_off || rules.skip_mode_shapes {
                     format!(
-                        ", apart from {noise} round-off number{}",
+                        ", apart from {noise}{what} number{}",
                         if noise == 1 { "" } else { "s" }
                     )
                 } else {

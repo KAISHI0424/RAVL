@@ -630,7 +630,17 @@ fn run(cli: Cli) -> ExitCode {
             dir,
             check,
             round_off,
-        } => replay::run(&file, &keys, dir.as_deref(), check.as_deref(), round_off),
+            skip_mode_shapes,
+        } => replay::run(
+            &file,
+            &keys,
+            dir.as_deref(),
+            check.as_deref(),
+            ravl_cli::logcheck::Rules {
+                round_off,
+                skip_mode_shapes,
+            },
+        ),
         Command::Completions { shell } => {
             // T915: the script on stdout, as `ravl-xtask assets` writes it.
             let mut cmd = <Cli as clap::CommandFactory>::command();

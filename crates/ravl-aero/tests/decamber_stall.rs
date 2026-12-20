@@ -62,9 +62,12 @@ fn stalling() -> PolarSet {
     polar(&rows)
 }
 
+/// Two numbers.
+type Pair = (f64, f64);
+
 /// The onset strip's spanwise station as a part of the semi-span, the
 /// onset and CLmax angles (degrees) and CLmax.
-fn sweep(text: &str, set: PolarSet) -> (Option<(f64, f64)>, Option<(f64, f64)>) {
+fn sweep(text: &str, set: PolarSet) -> (Option<Pair>, Option<Pair>) {
     let file = parse_avl(text).unwrap();
     let mesh = Mesh::from_avl(&file, std::path::Path::new("."), false).unwrap();
     let r = [0.25, 0.0, 0.0];

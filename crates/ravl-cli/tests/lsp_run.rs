@@ -105,7 +105,13 @@ fn a_missing_case_gives_the_commands_message() {
         stderr.trim_end(),
         format!(
             "ravl solve: {}: run case 9 does not exist (5 read)",
-            served_path("vanilla").with_extension("run").display()
+            // The server finds the .run file beside the .avl one (a join, so
+            // Windows writes a backslash before the name).
+            served_path("vanilla")
+                .parent()
+                .unwrap()
+                .join("vanilla.run")
+                .display()
         )
     );
 }

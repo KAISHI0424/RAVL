@@ -321,23 +321,29 @@ pub fn run(
                     Ok(bytes) => {
                         let file = ravl_io::mass::parse_mass_bytes(&bytes);
                         // T1548: MASGET's FORMAT 1500 for each table row it
-                        // skips (the line's first 80 characters, padded);
-                        // other warnings stop the replay.
-                        let bad =
-                            |w: &&ravl_io::Warning| w.message.starts_with("bad data line ignored");
-                        if !file.warnings.iter().all(|w| bad(&w)) {
+                        // skips (the line's first 80 characters, padded).
+                        // T1549: AVL prints nothing for RAVL's other mass
+                        // warnings (text past a column, more than ten
+                        // numbers, a short row, a value set again) or for a
+                        // unit name cut at 32 bytes, recorded in
+                        // tests/data/masscmd.
+                        // A unit name cut inside a character: AVL prints the
+                        // character's first bytes, which RAVL does not keep.
+                        if file.unit_partial_bytes.iter().any(|&k| k > 0) {
                             stop = Some((
                                 format!(
                                     "{keys_name}: the top-level command \"MASS\" is not replayed by \
-                                     RAVL here: {name} has lines AVL skips"
+                                     RAVL here: AVL cuts a unit name of {name} inside a character"
                                 ),
                                 2,
                             ));
                             break;
                         }
+                        let bad =
+                            |w: &&ravl_io::Warning| w.message.starts_with("bad data line ignored");
                         let decoded = ravl_io::text::decode(&bytes);
                         let rows: Vec<&str> = decoded.text.split('\n').collect();
-                        for w in &file.warnings {
+                        for w in file.warnings.iter().filter(bad) {
                             let row = rows
                                 .get(w.line - 1)
                                 .map_or("", |r| r.trim_end_matches('\r'));

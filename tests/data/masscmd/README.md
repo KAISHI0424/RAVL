@@ -22,3 +22,13 @@ for a number, one `x`). `plane-badmass.keys` / `plane-badmass.log`
 (T1548), recorded the same way with `bad.mass` in the folder: `MASS
 bad.mass` prints MASGET's "* Bad data line" message for each (the line's
 first 80 characters, padded), then reads the rest; `MSHO`, `quit`.
+
+`plane-masswarn.keys` / `plane-masswarn.log` (T1549), recorded the same
+way with the `.mass` files below in the folder: `MASS` and `MSHO` of
+each. Each file is plane.mass with one change that gives a RAVL warning
+(or, for `unitcut.mass`, is cut without one) and no AVL message: `past.mass` (a second row with a number past column
+128), `eleven.mass` (a row of eleven numbers), `short.mass` (a row of
+only mass and x), `again.mass` (`g` set twice), `unitcut.mass` (a mass
+unit name longer than 32 bytes, printed cut). `splitunit.mass` (a mass
+unit name cut inside `€`) is not in the session: AVL prints the
+character's first bytes, which RAVL does not keep, so the replay stops.

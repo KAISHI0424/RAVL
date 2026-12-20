@@ -92,6 +92,9 @@
 //!   byte for byte (`tests/data/masscmd`).
 //! - T1548: `MASS` of a file with rows AVL skips prints MASGET's
 //!   "* Bad data line" messages (`plane-badmass`, byte for byte).
+//! - T1549: `MASS` prints nothing for RAVL's other mass warnings
+//!   (`plane-masswarn`, byte for byte); a unit name cut inside a
+//!   character stops the replay.
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -1380,6 +1383,13 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             copy(data.join("masscmd/bad.mass"), files.join("bad.mass"));
             runs_dir().join("plane.avl")
         }
+        "masscmd/plane-masswarn" => {
+            for f in ["past", "eleven", "short", "again", "unitcut"] {
+                let name = format!("{f}.mass");
+                copy(data.join("masscmd").join(&name), files.join(&name));
+            }
+            runs_dir().join("plane.avl")
+        }
         "opermach/plane-machs" => {
             copy(data.join("opermach/machs.run"), files.join("machs.run"));
             runs_dir().join("plane.avl")
@@ -1477,7 +1487,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if ravl_testdata::GLIBC_MATH {
-        assert_eq!(sessions.len(), 103);
+        assert_eq!(sessions.len(), 104);
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -1784,11 +1794,11 @@ fn mass_as_avl() {
     );
     assert!(text.contains(" Enter mass filename: missing.mass\n"));
     assert_eq!(text.matches(" Mass        =    1.358      kg").count(), 2);
-    // T1548: a mass file with a warning other than a skipped row (here a
-    // row of more than ten numbers) stops the replay.
-    std::fs::write(
+    // T1549: a unit name AVL cuts inside a character (it prints the
+    // character's first bytes) stops the replay.
+    std::fs::copy(
+        workspace_root().join("tests/data/masscmd/splitunit.mass"),
         dir.join("long.mass"),
-        "Lunit = 1 m\n1 0 0 0 1 1 1 0 0 0 5\n",
     )
     .unwrap();
     std::fs::write(dir.join("b.keys"), "mass long.mass\nquit\n").unwrap();
@@ -1801,7 +1811,10 @@ fn mass_as_avl() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("long.mass has lines AVL skips"));
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("AVL cuts a unit name of long.mass inside a character")
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1831,5 +1844,46 @@ fn mass_bad_rows_as_avl() {
     assert_eq!(bad.len(), 2);
     assert!(bad[0].starts_with(" * Bad data line   25  ignored:    1.0  2.0  abc"));
     assert_eq!(bad[1].len(), " * Bad data line   26  ignored:  ".len() + 80);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1549: RAVL's other mass warnings (text past column 128, more than ten
+/// numbers, a short row, a value set again) and a unit name past 32 bytes
+/// (cut without a warning): AVL prints nothing for them, against its
+/// recording.
+#[test]
+fn mass_warnings_print_nothing_as_avl() {
+    let data = workspace_root().join("tests/data/masscmd");
+    let dir = scratch("masswarn");
+    for f in ["past", "eleven", "short", "again", "unitcut"] {
+        let name = format!("{f}.mass");
+        std::fs::copy(data.join(&name), dir.join(&name)).unwrap();
+        let file = ravl_io::mass::parse_mass_bytes(&std::fs::read(data.join(&name)).unwrap());
+        if f == "unitcut" {
+            // No warning: the name is cut at 32 bytes, as AVL prints it.
+            assert_eq!(file.mass_unit.unit, format!("slug{}", "x".repeat(28)));
+            continue;
+        }
+        assert!(!file.warnings.is_empty(), "{name} gives no warning");
+        assert!(
+            file.warnings
+                .iter()
+                .all(|w| !w.message.starts_with("bad data line ignored")),
+            "{name}"
+        );
+    }
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .arg("replay")
+        .arg(runs_dir().join("plane.avl"))
+        .arg(data.join("plane-masswarn.keys"))
+        .arg("--check")
+        .arg(data.join("plane-masswarn.log"))
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    assert!(err.contains("(10 top-level commands)"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }

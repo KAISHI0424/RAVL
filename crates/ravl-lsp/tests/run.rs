@@ -183,7 +183,16 @@ fn run_cases_from_the_files() {
     assert_ne!(titled, run, "vanilla.run's first header");
     std::fs::write(d.join("v.run"), &titled).unwrap();
     let got = cases(&mut s, uri.as_str());
-    assert_eq!(got["run"], json!(d.join("v.run").display().to_string()));
+    // The server names the .run file as it finds it: beside the document's
+    // path (on Windows, forward slashes from the URI, then a backslash).
+    let run_name = ravl_lsp::diagnostics::uri_to_path(&uri)
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("v.run")
+        .display()
+        .to_string();
+    assert_eq!(got["run"], json!(run_name));
     assert_eq!(got["cases"][0]["title"], json!("Cruise at 5 deg"));
     assert_eq!(got["cases"][1]["title"], json!("-unnamed-"));
     // A value that is not a number: AVL reads no case and uses its default.
@@ -198,7 +207,6 @@ fn run_cases_from_the_files() {
     std::fs::write(d.join("v.run"), blank).unwrap();
     let got = cases(&mut s, uri.as_str());
     assert_eq!(got["cases"], json!([]));
-    let run_name = d.join("v.run").display().to_string();
     assert_eq!(
         got["error"],
         json!(format!(

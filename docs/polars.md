@@ -88,6 +88,24 @@ and that table's Reynolds, Mach and cl ranges (`SectionPolarSummary`), for
 `ravl check` and the GUI's tree; `polar_summary_text` prints it, one line
 per section, `none` for a section without a polar.
 
+A side file whose first line is `swept` switches on simple sweep theory
+for `ravl polars` (`side_file_swept`), and `ravl check --polars` says so
+after its count line (T1438). For `test.avl` with `test.polars` behind
+that line, the side file's part of `ravl check test.avl --polars
+test-swept.polars` is:
+
+```text
+test-swept.polars: 4 of 6 sections have a polar (2 polar tables)
+test-swept.polars: simple sweep theory on (swept)
+Wing    section 1: table 1, Re 5.000e5 to 2.000e6, Mach 0.00 to 0.00, cl -0.300 to 0.900
+Wing    section 2: table 2, Re 5.000e5 to 2.000e6, Mach 0.00 to 0.00, cl -0.280 to 0.850
+H-stab  section 1: table 1, Re 5.000e5 to 2.000e6, Mach 0.00 to 0.00, cl -0.300 to 0.900
+H-stab  section 2: table 1, Re 5.000e5 to 2.000e6, Mach 0.00 to 0.00, cl -0.300 to 0.900
+V-stab  section 1: none
+V-stab  section 2: none
+test-swept.polars: note: no section polar covers strips 37-41 (they keep the CDCL or zero profile drag)
+```
+
 ## How a strip's cd and cm are found (`ravl_aero::polar`)
 
 - `lookup` gives a `SectionPolar` (cd, cm and their slopes `dcd/dcl` and

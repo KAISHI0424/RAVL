@@ -218,3 +218,40 @@ fn cdw_column_matches_the_schemas() {
     }
     assert_eq!(seen, 12);
 }
+
+/// T1439: docs/polars.md's `ravl check --polars` example for a swept side
+/// file is the command's output from the side file's count line on, byte
+/// for byte.
+#[test]
+fn swept_check_example_is_the_output() {
+    let page = read("docs/polars.md");
+    let start = page
+        .find("```text\ntest-swept.polars: ")
+        .expect("the example")
+        + "```text\n".len();
+    let want = &page[start..start + page[start..].find("```").unwrap()];
+    // Its own folder: `scratch()`'s is shared with the other tests.
+    let dir = std::env::temp_dir().join(format!("ravl-polars-doc-swept-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let side = std::fs::read_to_string(dir.join("test.polars")).unwrap();
+    std::fs::write(dir.join("test-swept.polars"), format!("swept\n{side}")).unwrap();
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["check", "test.avl", "--polars", "test-swept.polars"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let text = String::from_utf8(out.stdout).unwrap();
+    let got = &text[text.find("test-swept.polars: ").unwrap()..];
+    assert_eq!(got, want);
+    std::fs::remove_dir_all(dir).unwrap();
+}

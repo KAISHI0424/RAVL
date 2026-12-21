@@ -502,3 +502,36 @@ test("T1753: the names fields complete the name after the last comma", async () 
   assert.deepStrictEqual(f.namesFor(withModel, "sweep.model"), []);
   assert.deepStrictEqual(f.namesFor(answer("error"), "output.columns"), []);
 });
+
+test("T1754: unknown columns and sensitivities get a note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; paths: string[] };
+  const notes = (a: unknown) =>
+    f
+      .fieldsOf(a)
+      .fields.filter((x) => x.id.startsWith("output.") && x.note !== undefined)
+      .map((x) => [x.id, x.note]);
+  // CL, Cm are known; the model did not read, so Sref is not checked.
+  assert.deepStrictEqual(notes(full), []);
+  const withModel = { ...full, paths: [...full.paths, "flap", "Sref", "WING.section2.chord"] };
+  assert.deepStrictEqual(notes(withModel), []);
+  const bad = {
+    ...withModel,
+    sweep: {
+      ...full.sweep,
+      columns: [
+        { name: "CL", line: 28 },
+        { name: "CLtot", line: 28 },
+        { name: "dutch_roll.zeta", line: 28 },
+      ],
+      sensitivities: [
+        { name: "flap", line: 29 },
+        { name: "Bref", line: 29 },
+      ],
+    },
+  };
+  assert.deepStrictEqual(notes(bad), [
+    ["output.columns", "`CLtot` is not a column ravl sweep knows"],
+    ["output.sensitivities", "`flap`, `Bref` are not model paths of the model"],
+  ]);
+});

@@ -128,6 +128,33 @@ export function namesFor(answer, id) {
   return [];
 }
 
+/**
+ * T1754: `{note}` naming the entries of a columns or sensitivities field
+ * that `ravl sweep` would refuse: a column not in the answer's `columns`,
+ * a sensitivity not among the model's paths (only when the model read,
+ * so its paths are known); `{}` when all are known.
+ */
+export function unknownNames(answer, id, names) {
+  const known = namesFor(answer, id);
+  if (id === "output.sensitivities" && pathOptions(answer).length <= RUN_CASE_NAMES.length) {
+    return {};
+  }
+  if (known.length === 0) {
+    return {};
+  }
+  const unknown = names.filter((n) => !known.includes(n));
+  if (unknown.length === 0) {
+    return {};
+  }
+  const list = unknown.map((n) => `\`${n}\``).join(", ");
+  const one = unknown.length === 1;
+  const what =
+    id === "output.columns"
+      ? one ? "is not a column ravl sweep knows" : "are not columns ravl sweep knows"
+      : one ? "is not a model path of the model" : "are not model paths of the model";
+  return { note: `${list} ${what}` };
+}
+
 /** T1752: the run-case names (the start of every answer's `paths`). */
 export const RUN_CASE_NAMES = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
 
@@ -244,9 +271,10 @@ export function fieldsOf(answer) {
     add(`derived.${k}.path`, `Derived ${k + 1}`, "text", d.path, d.line);
     add(`derived.${k}.expr`, "Expression", "text", d.expr, d.line);
   });
-  add("output.columns", "Columns", "names", listText(s.columns.map((c) => c.name)), s.columns[0]?.line ?? 0);
+  add("output.columns", "Columns", "names", listText(s.columns.map((c) => c.name)), s.columns[0]?.line ?? 0,
+    unknownNames(answer, "output.columns", s.columns.map((c) => c.name)));
   add("output.sensitivities", "Sensitivities", "names", listText(s.sensitivities.map((c) => c.name)),
-    s.sensitivities[0]?.line ?? 0);
+    s.sensitivities[0]?.line ?? 0, unknownNames(answer, "output.sensitivities", s.sensitivities.map((c) => c.name)));
   add("output.csv", "CSV file", "text", s.csv ?? "");
   add("sweep.max_points", "Most points", "integer", numberText(s.max_points));
   add("sweep.fast", "Fast path", "bool", s.fast === null ? "" : String(s.fast));

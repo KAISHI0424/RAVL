@@ -172,6 +172,26 @@ program of its choosing.
 is checked against that command's JSON schema from `docs/schema`, with
 hovers and completion from it.
 
+## Results panel
+
+The toolbar above the tables, left to right (each button shows only when it
+applies):
+
+- **Back to all cases**: the All cases table again, without running anything.
+- **Copy report**: every table as one Markdown report on the clipboard.
+- **Save report**: the same report saved to a `.md` file.
+- **Save JSON**: the run's answer as `NAME-case-N.ravl-solve.json` (with its
+  derivatives and modes beside it), checked against the JSON schemas.
+- **Export CSV**: every table in one CSV file.
+- **Pin** (then **Unpin**): compare later runs of the case with this run.
+- **Compare...**: each number's difference from another run case of the file.
+- **Clear differences**: hide the differences.
+- **Percent** (or **Absolute**): show the differences as percentages (or
+  plain changes).
+- **Filter rows**: a row name or table title, or a bound on the numbers
+  (`>0.5`, `alpha>0.5`); recent filters are in the list beside it.
+- **?**: the keyboard shortcuts.
+
 ## Running cases
 
 - **RAVL: Run Case** runs one run case of the `.avl` file (a click on a run

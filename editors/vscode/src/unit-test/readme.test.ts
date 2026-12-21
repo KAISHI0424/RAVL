@@ -1,5 +1,5 @@
-// T1825: the README's "Running cases" section explains every command that
-// runs cases, by the title the command palette shows.
+// T1825, T1826: the README sections that explain running cases and the
+// results panel, by the titles and labels the user sees.
 
 import * as assert from "assert";
 import * as fs from "fs";
@@ -28,4 +28,24 @@ test("T1825: README's Running cases section names every run command", () => {
   for (const words of ["run queue", "status bar", "Back to all cases", "still follow", "Run N failed"]) {
     assert.ok(section.includes(words), words);
   }
+});
+
+test("T1826: README's Results panel section names every toolbar button", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  const start = readme.indexOf("\n## Results panel\n");
+  assert.ok(start >= 0, "no Results panel section");
+  const section = readme.slice(start, readme.indexOf("\n## ", start + 1)).replace(/\s+/g, " ");
+  const html = fs.readFileSync(path.join(ROOT, "src", "panels", "results.ts"), "utf8");
+  const toolbar = html.slice(
+    html.indexOf('<div id="actions"'),
+    html.indexOf("</div>", html.indexOf('<div id="actions"')),
+  );
+  const labels = [...toolbar.matchAll(/<button id="([^"]+)"[^>]*>([^<]+)<\/button>/g)].map((m) => m[2]);
+  assert.ok(labels.length >= 10, labels.join(", "));
+  for (const label of labels) {
+    assert.ok(section.includes(`**${label}**`), `the section does not name **${label}**`);
+  }
+  // The filter box too.
+  assert.ok(/<input id="filter"/.test(toolbar));
+  assert.ok(section.includes("**Filter rows**"));
 });

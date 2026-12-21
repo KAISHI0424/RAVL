@@ -420,6 +420,28 @@ suite("model tree", () => {
     } finally {
       stopSub.dispose();
     }
+    // T1816: a Run Case during Run All Cases waits for the case that runs
+    // and goes before the next one; the table keeps its rows.
+    const queuedRuns: number[] = [];
+    let single: Thenable<unknown> | undefined;
+    const queueSub = a.runner.onDidRun((e) => {
+      queuedRuns.push(e.case);
+      if (queuedRuns.length === 1) {
+        single = vscode.commands.executeCommand("ravl.runCase", uri, 4);
+      }
+    });
+    try {
+      await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
+      await single;
+      assert.deepStrictEqual(queuedRuns, [1, 4, 2, 3, 4, 5]);
+      assert.strictEqual(rp.current?.tables[0]?.title, "All cases");
+      assert.deepStrictEqual(
+        rp.current?.tables[0]?.rows.map((r) => r[0]),
+        ["1", "2", "3", "4", "5"],
+      );
+    } finally {
+      queueSub.dispose();
+    }
     // T1732: the ravl.allCasesColumns setting picks the table's numbers on the next Run All Cases.
     const config = vscode.workspace.getConfiguration("ravl");
     await config.update("allCasesColumns", ["Xnp", "CL"], vscode.ConfigurationTarget.Global);

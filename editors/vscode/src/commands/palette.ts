@@ -81,6 +81,28 @@ export function registerCommands(
   const showProgress = progress;
   /** T1814: the running Run All Cases' own cancel (ravl.cancelRuns), if one runs. */
   let running: vscode.CancellationTokenSource | undefined;
+  /**
+   * T1816: the runs of Run All Cases and a Run Case started meanwhile go
+   * one after the other in this queue, so a Run Case waits for the case
+   * that runs and goes before the next one.
+   */
+  let queue: Promise<unknown> = Promise.resolve();
+  function queued<T>(run: () => Promise<T>): Promise<T> {
+    const next = queue.then(run, run);
+    queue = next.catch(() => undefined);
+    return next;
+  }
+  /** T1816: a place in the queue now, for a run whose case is known only later; call `done` after it. */
+  function reserve(): { start: Promise<void>; done: () => void } {
+    let done = () => {};
+    const finished = new Promise<void>((resolve) => (done = resolve));
+    const start = queue.then(
+      () => undefined,
+      () => undefined,
+    );
+    queue = start.then(() => finished);
+    return { start, done };
+  }
   /** T1731: the last Run All Cases answers of each file (by URI), for Run Failed Cases. */
   const allCasesRuns = new Map<string, readonly { n: number; answer: RunAnswer | null }[]>();
 
@@ -140,7 +162,7 @@ export function registerCommands(
             progress.report({ message: `case ${n} of ${cases.length}`, increment: 100 / cases.length });
             // T1813: the status bar too.
             showProgress(progressText(answers.length + 1, cases.length, name));
-            const answer = await runner.run(uri, n);
+            const answer = await queued(() => runner.run(uri, n));
             solved.push(answer?.ok === true);
             answers.push({ n, answer });
             table(before.length === 0 ? cases.slice(answers.length) : []);
@@ -305,8 +327,26 @@ export function registerCommands(
     // From the tree: (uri, n) on a click, the node from the context menu;
     // from the palette or title bar: the active .avl file, asking which case.
     vscode.commands.registerCommand(COMMANDS.runCase, async (arg?: unknown, n?: number) => {
-      const target = await chooseCase(arg, n);
-      return target === undefined ? undefined : runner.run(target.uri, target.n);
+      // T1816: during Run All Cases, after the case that runs and before
+      // the next (the table keeps its rows). A case given (a click) takes
+      // its place at once; a case asked for, once it is picked.
+      const given = typeof n === "number" || (typeof arg === "object" && arg !== null && "runCase" in arg);
+      const slot = running !== undefined && given ? reserve() : undefined;
+      try {
+        const target = await chooseCase(arg, n);
+        if (target === undefined) {
+          return undefined;
+        }
+        if (slot !== undefined) {
+          await slot.start;
+          return await runner.run(target.uri, target.n);
+        }
+        return running === undefined
+          ? runner.run(target.uri, target.n)
+          : queued(() => runner.run(target.uri, target.n));
+      } finally {
+        slot?.done();
+      }
     }),
     // T1630, T1648: the case chosen as Run Case chooses it, trimmed to the
     // targets picked: a lift coefficient, a velocity (level flight) or the

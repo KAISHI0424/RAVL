@@ -95,6 +95,20 @@ export function previewOf(points) {
   return { caption, header, rows };
 }
 
+/**
+ * T1749: the key of the sweep an answer describes (its parsed `sweep`),
+ * so a preview is kept across a redraw only while the sweep is the same;
+ * null for an answer without a sweep.
+ */
+export function sweepKey(answer) {
+  return answer?.sweep ? JSON.stringify(answer.sweep) : null;
+}
+
+/** T1749: whether a preview taken at `key` still fits `answer`. */
+export function keepPreview(key, answer) {
+  return key !== null && key === sweepKey(answer);
+}
+
 /** T1743: the hint under a file name that leaves the sweep file's folder. */
 export const OUTSIDE_HINT = "outside the sweep file's folder: moving the folder breaks this name";
 

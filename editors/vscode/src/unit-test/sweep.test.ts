@@ -30,6 +30,8 @@ interface FormModule {
   outsideFolder(name: unknown): boolean;
   runState(a: unknown, trusted: boolean): { disabled: boolean; title: string };
   pointsText(a: unknown): string;
+  sweepKey(a: unknown): string | null;
+  keepPreview(key: string | null, a: unknown): boolean;
   previewOf(p: unknown): { caption: string; header: string[]; rows: string[][] };
   OUTSIDE_HINT: string;
 }
@@ -401,4 +403,20 @@ test("T1748: the points preview's rows", async () => {
     header: [],
     rows: [],
   });
+});
+
+test("T1749: a preview stays while the sweep is the same", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; points: number };
+  const key = f.sweepKey(full);
+  assert.strictEqual(key, JSON.stringify(full.sweep));
+  // The same sweep (a redraw, or a change of a file's note) keeps it.
+  assert.strictEqual(f.keepPreview(key, JSON.parse(JSON.stringify(full))), true);
+  assert.strictEqual(f.keepPreview(key, { ...full, files: { model: "x", mass: null, run: null } }), true);
+  // Another sweep drops it.
+  assert.strictEqual(f.keepPreview(key, { ...full, sweep: { ...full.sweep, case: 3 } }), false);
+  assert.strictEqual(f.keepPreview(key, answer("kinds")), false);
+  assert.strictEqual(f.keepPreview(key, answer("error")), false);
+  assert.strictEqual(f.sweepKey(answer("error")), null);
+  assert.strictEqual(f.keepPreview(null, answer("error")), false);
 });

@@ -2,11 +2,13 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { addParameter, changeOf, fieldsOf, pointsText, previewOf, runState } from "./sweep-form.js";
+import { addParameter, changeOf, fieldsOf, keepPreview, pointsText, previewOf, runState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
 let trusted = false;
+// T1749: the last preview and the sweep it was taken of.
+let preview = null;
 
 const root = document.getElementById("form");
 const banner = document.getElementById("banner");
@@ -117,6 +119,7 @@ function showPreview(points) {
   if (box === null) {
     return;
   }
+  preview = { key: sweepKey(answer), points };
   const p = previewOf(points);
   box.replaceChildren(el("p", {}, p.caption));
   if (p.rows.length > 0) {
@@ -174,9 +177,15 @@ function draw() {
   run.title = state.title;
   // T1746: how many points the run takes.
   // T1748: "Preview points" lists the first points under the form.
-  const preview = el("button", { class: "preview-points", onclick: () => vscode.postMessage({ type: "preview-points" }) }, "Preview points");
-  root.append(el("div", { class: "actions" }, run, preview, el("span", { class: "points", role: "status" }, pointsText(answer))));
+  const previewButton = el("button", { class: "preview-points", onclick: () => vscode.postMessage({ type: "preview-points" }) }, "Preview points");
+  root.append(el("div", { class: "actions" }, run, previewButton, el("span", { class: "points", role: "status" }, pointsText(answer))));
   root.append(el("div", { id: "preview" }));
+  // T1749: a preview of another sweep is dropped; the same one stays.
+  if (preview !== null && keepPreview(preview.key, answer)) {
+    showPreview(preview.points);
+  } else {
+    preview = null;
+  }
 }
 
 window.addEventListener("message", (e) => {

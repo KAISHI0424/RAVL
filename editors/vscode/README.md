@@ -23,7 +23,8 @@ message above the form, and a model, mass or run key whose file is missing
 gets an error on its line in the text editor and a note under its field in
 the form. The **...** button beside the model, mass and run fields (and the CSV
 file, with a save dialog) picks the file and writes its name relative to
-the sweep file. **Run sweep** runs `ravl sweep` on the file in a
+the sweep file; a name that leaves the sweep file's folder gets a grey hint
+under its field. **Run sweep** runs `ravl sweep` on the file in a
 terminal (trusted folders only).
 
 **Run cases and results:** the RAVL Model tree lists the run cases of the

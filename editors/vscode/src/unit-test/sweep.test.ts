@@ -18,6 +18,7 @@ interface Field {
   line: number;
   choices?: string[];
   note?: string;
+  hint?: string;
 }
 type Answer = { schema: number; error: unknown; sweep: unknown };
 type Result = { change?: Record<string, unknown>; error?: string };
@@ -26,6 +27,8 @@ interface FormModule {
   changeOf(a: Answer, id: string, text: string): Result;
   addParameter(a: Answer): Record<string, unknown>;
   parseList(t: string, l: string): { value?: number[]; error?: string };
+  outsideFolder(name: unknown): boolean;
+  OUTSIDE_HINT: string;
 }
 
 const ROOT = path.resolve(__dirname, "..", "..");
@@ -237,4 +240,50 @@ test("T1741: a picked file's name is relative to the sweep file, with / between 
     run: { label: "AVL run cases", extension: "run", table: "sweep", save: false },
     csv: { label: "CSV", extension: "csv", table: "output", save: true },
   });
+});
+
+test("T1743: a name that leaves the sweep file's folder gets a hint, a missing file's note wins", async () => {
+  const f = await form();
+  assert.strictEqual(f.OUTSIDE_HINT, "outside the sweep file's folder: moving the folder breaks this name");
+  for (const name of [
+    "../plane.avl",
+    "sub/../../plane.avl",
+    "..\\plane.avl",
+    "/w/plane.avl",
+    "C:\\w\\plane.avl",
+    "c:plane.avl",
+    "\\\\server\\p.avl",
+  ]) {
+    assert.strictEqual(f.outsideFolder(name), true, name);
+  }
+  for (const name of [
+    "plane.avl",
+    "sub/plane.avl",
+    "sub\\plane.avl",
+    "..plane.avl",
+    "a..b/x.avl",
+    "",
+    null,
+    undefined,
+  ]) {
+    assert.strictEqual(f.outsideFolder(name), false, String(name));
+  }
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; files: Record<string, string | null> };
+  const outside = { ...full, sweep: { ...full.sweep, model: "../plane.avl", mass: "sub/plane.mass" } };
+  assert.deepStrictEqual(
+    f
+      .fieldsOf(outside)
+      .fields.filter((x) => x.hint !== undefined || x.note !== undefined)
+      .map((x) => [x.id, x.hint, x.note]),
+    [["sweep.model", f.OUTSIDE_HINT, undefined]],
+  );
+  const missing = "model file ../plane.avl: No such file or directory (os error 2)";
+  const both = { ...outside, files: { model: missing, mass: null, run: null } };
+  assert.deepStrictEqual(
+    f
+      .fieldsOf(both)
+      .fields.filter((x) => x.hint !== undefined || x.note !== undefined)
+      .map((x) => [x.id, x.hint, x.note]),
+    [["sweep.model", undefined, missing]],
+  );
 });

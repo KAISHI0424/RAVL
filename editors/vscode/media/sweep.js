@@ -95,6 +95,9 @@ function row(f) {
   // T1740: why ravl sweep would stop at this file.
   if (typeof f.note === "string") {
     r.append(el("div", { class: "note", role: "status" }, f.note));
+  } else if (typeof f.hint === "string") {
+    // T1743: a name that leaves the sweep file's folder.
+    r.append(el("div", { class: "hint" }, f.hint));
   }
   return r;
 }

@@ -27,13 +27,31 @@ export function listText(xs) {
   return xs.map((x) => (typeof x === "number" ? numberText(x) : String(x))).join(", ");
 }
 
+/** T1743: the hint under a file name that leaves the sweep file's folder. */
+export const OUTSIDE_HINT = "outside the sweep file's folder: moving the folder breaks this name";
+
+/**
+ * T1743: whether a model, mass or run name leaves the sweep file's folder:
+ * an absolute name (/x, C:\x, \\server) or one with a ".." part.
+ */
+export function outsideFolder(name) {
+  if (typeof name !== "string" || name === "") {
+    return false;
+  }
+  if (/^([A-Za-z]:|[\\/])/.test(name)) {
+    return true;
+  }
+  return name.split(/[\\/]/).includes("..");
+}
+
 /**
  * The form's fields of a `ravl/sweep` answer: `{error, fields}`. `error`
  * is `{line, message}` when the file does not parse (the form then shows
  * only that). Each field is `{id, label, kind, value, line}` with `kind`
  * one of `text`, `number`, `integer`, `list`, `names`, `bool`, `choice`;
  * T1740: the model, mass and run fields have a `note` when their file
- * does not read.
+ * does not read; T1743: else a `hint` when their name leaves the sweep
+ * file's folder (an absolute name or one through "..").
  */
 export function fieldsOf(answer) {
   if (answer === null || answer === undefined || answer.schema !== SCHEMA) {
@@ -47,10 +65,15 @@ export function fieldsOf(answer) {
   const add = (id, label, kind, value, line = 0, extra = {}) =>
     f.push({ id, label, kind, value, line, ...extra });
   // T1740: a named file that does not read says so under its field.
-  const note = (key) => (typeof answer.files?.[key] === "string" ? { note: answer.files[key] } : {});
-  add("sweep.model", "Model (.avl)", "text", s.model, 0, note("model"));
-  add("sweep.mass", "Mass file", "text", s.mass ?? "", 0, note("mass"));
-  add("sweep.run", "Run file", "text", s.run ?? "", 0, note("run"));
+  const note = (key, name) =>
+    typeof answer.files?.[key] === "string"
+      ? { note: answer.files[key] }
+      : outsideFolder(name)
+        ? { hint: OUTSIDE_HINT }
+        : {};
+  add("sweep.model", "Model (.avl)", "text", s.model, 0, note("model", s.model));
+  add("sweep.mass", "Mass file", "text", s.mass ?? "", 0, note("mass", s.mass));
+  add("sweep.run", "Run file", "text", s.run ?? "", 0, note("run", s.run));
   add("sweep.case", "Run case", "integer", numberText(s.case));
   add("sweep.sampling", "Sampling", "choice", s.sampling.kind, 0, { choices: ["factorial", "zip", "lhs"] });
   if (s.sampling.kind === "lhs") {

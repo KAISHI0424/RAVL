@@ -415,3 +415,38 @@ fn an_unknown_column_is_refused_with_every_known_name() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1767: `--dry-run` prints the points and the files, solving nothing.
+#[test]
+fn dry_run_prints_the_points_and_the_files() {
+    let dir = folder(&sweep_text());
+    let out = ravl(&dir, &["s.toml", "--dry-run"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "alpha,rudder\n-2,0\n-2,3\n0,0\n0,3\n4,0\n4,3\n"
+    );
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        format!(
+            "ravl sweep: 6 points; model {}, mass none, run {}\n",
+            Path::new("sub.avl").display(),
+            Path::new("sub.run").display()
+        )
+    );
+    // The same refusals as a run, and no file written.
+    let out = ravl(&dir, &["s.toml", "--dry-run", "-o", "x.csv"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!dir.join("x.csv").exists());
+    let bad = folder(&sweep_text().replace("sub.avl", "nope.avl"));
+    let out = ravl(&bad, &["s.toml", "--dry-run"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        err.starts_with("ravl sweep: line 3: model file nope.avl: "),
+        "{err}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&bad);
+}

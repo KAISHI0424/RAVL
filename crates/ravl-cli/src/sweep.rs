@@ -88,6 +88,53 @@ pub fn run(
     ExitCode::SUCCESS
 }
 
+/// `ravl sweep --dry-run FILE` (T1767): the checks `ravl sweep` makes
+/// before solving ([`ravl_aero::sweep::checked_sweep_file`]), then the
+/// points on stdout as CSV (a header of the parameter paths, one row per
+/// point, values as Rust prints them) and the files on stderr: `ravl
+/// sweep: N points; model M, mass X, run R` (a companion that does not
+/// exist: `none`). Nothing is loaded or solved. Exit code 1 when a check
+/// fails, with `ravl sweep`'s message.
+pub fn dry_run(path: &Path) -> ExitCode {
+    let (sweep, model, mass, run) = match ravl_aero::sweep::checked_sweep_file(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("ravl sweep: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut out = String::new();
+    let header: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();
+    out.push_str(&header.join(","));
+    out.push('\n');
+    let points = sweep.points();
+    for p in &points {
+        let row: Vec<String> = p.iter().map(|v| format!("{v}")).collect();
+        out.push_str(&row.join(","));
+        out.push('\n');
+    }
+    if let Err(e) = std::io::stdout().lock().write_all(out.as_bytes()) {
+        eprintln!("ravl sweep: can't write the output: {e}");
+        return ExitCode::FAILURE;
+    }
+    let shown = |p: &Path| {
+        if std::fs::read(p).is_ok() {
+            p.display().to_string()
+        } else {
+            "none".to_string()
+        }
+    };
+    let n = points.len();
+    eprintln!(
+        "ravl sweep: {n} point{}; model {}, mass {}, run {}",
+        if n == 1 { "" } else { "s" },
+        model.display(),
+        shown(&mass),
+        shown(&run)
+    );
+    ExitCode::SUCCESS
+}
+
 /// `ravl sweep --summary CSV` (T1307, T1309): the summary of a CSV a
 /// sweep wrote, read with `read_sweep_file_csv`, on stdout: the lines
 /// [`summary_text`] gives, or with `json` the `SweepSummary` as one JSON

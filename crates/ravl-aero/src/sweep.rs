@@ -2104,13 +2104,25 @@ pub fn run_sweep_file_to(
     }
 }
 
-/// [`run_sweep_file`] keeping the parsed sweep file.
-fn run_parsed(
+/// What [`run_sweep_file`] reads before solving (T1767): the parsed sweep
+/// file and its model, mass and run paths (a mass or run path not named
+/// is the model's companion, which may not exist), after the same checks
+/// in the same order: the sweep file reads and parses, its point count is
+/// within `max_points`, and the model and each named file read.
+///
+/// # Errors
+/// The [`RunSweepError`] `run_sweep_file` stops with first.
+pub fn checked_sweep_file(
     path: &std::path::Path,
-    axes: AxisOptions,
-    fast: Option<bool>,
-    progress: &mut dyn FnMut(usize, usize),
-) -> Result<(ravl_io::sweep::SweepFile, String), RunSweepError> {
+) -> Result<
+    (
+        ravl_io::sweep::SweepFile,
+        std::path::PathBuf,
+        std::path::PathBuf,
+        std::path::PathBuf,
+    ),
+    RunSweepError,
+> {
     let read_at = |what, line, p: &std::path::Path, e: std::io::Error| RunSweepError::Read {
         what,
         line,
@@ -2149,6 +2161,23 @@ fn run_parsed(
     std::fs::read(&model).map_err(|e| read_at("model", sweep.model_line, &model, e))?;
     let mass = named("mass", &sweep.mass, sweep.mass_line, "mass")?;
     let run = named("run", &sweep.run, sweep.run_line, "run")?;
+    Ok((sweep, model, mass, run))
+}
+
+/// [`run_sweep_file`] keeping the parsed sweep file.
+fn run_parsed(
+    path: &std::path::Path,
+    axes: AxisOptions,
+    fast: Option<bool>,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<(ravl_io::sweep::SweepFile, String), RunSweepError> {
+    let read_err = |what, p: &std::path::Path, e: std::io::Error| RunSweepError::Read {
+        what,
+        line: 0,
+        path: p.to_path_buf(),
+        message: e.to_string(),
+    };
+    let (sweep, model, mass, run) = checked_sweep_file(path)?;
     let case = ravl_io::case::load_with(&model, &mass, &run).map_err(RunSweepError::Load)?;
     let model_dir = model.parent().unwrap_or(std::path::Path::new(""));
     let latin1 =

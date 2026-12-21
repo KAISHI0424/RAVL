@@ -1377,6 +1377,10 @@ pub enum Command {
         /// Leave out the summary on stderr (errors are still printed)
         #[arg(long)]
         no_summary: bool,
+        /// Check the sweep file and print its points (a CSV of the
+        /// parameters) and the files it reads, without solving
+        #[arg(long, conflicts_with_all = ["summary", "fast", "exact", "progress", "output", "parquet", "force", "no_summary"])]
+        dry_run: bool,
     },
     /// Feed an AVL keystroke file (what one types after starting avl
     /// FILE) through RAVL's replays of AVL's OPER and MODE menus and print

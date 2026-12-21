@@ -713,6 +713,11 @@ fn run(cli: Cli) -> ExitCode {
             ..
         } => sweep::summary(&csv, json),
         Command::Sweep {
+            file: Some(file),
+            dry_run: true,
+            ..
+        } => sweep::dry_run(&file),
+        Command::Sweep {
             file,
             fast,
             exact,

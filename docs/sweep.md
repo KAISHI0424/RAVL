@@ -45,7 +45,12 @@ sweep: N of M points` on stderr as it runs, and a summary follows on
 stderr (points solved and failed, then each output column's least and
 greatest value with its row; `--no-summary` leaves it out). Exit code 1
 for a sweep the library refuses or a file that can't be written; rows
-that fail are in the CSV and the summary. `ravl sweep --summary CSV`
+that fail are in the CSV and the summary. `ravl sweep --dry-run FILE`
+(T1767) makes the same checks as a run before its first solve, then
+prints the points as CSV (a header of the parameter paths, one row per
+point) on stdout and `ravl sweep: N points; model M, mass X, run R` on
+stderr (`none` for a companion file that does not exist), solving
+nothing. `ravl sweep --summary CSV`
 (T1307) prints the summary of a CSV a sweep wrote without solving again,
 on standard output; with `--json` as one object
 (`docs/schema/sweep-summary.schema.json`, T1309). Tests:

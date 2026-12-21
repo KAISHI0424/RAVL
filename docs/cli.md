@@ -556,6 +556,7 @@ Usage: `ravl sweep [OPTIONS] [FILE]`
 | `--parquet` | `<FILE>` |  | Also write the results as a Parquet file (one column per CSV column, null outputs in failed rows, an error column) |
 | `--force` |  |  | Replace an existing output file |
 | `--no-summary` |  |  | Leave out the summary on stderr (errors are still printed) |
+| `--dry-run` |  |  | Check the sweep file and print its points (a CSV of the parameters) and the files it reads, without solving |
 
 ## `ravl replay`
 

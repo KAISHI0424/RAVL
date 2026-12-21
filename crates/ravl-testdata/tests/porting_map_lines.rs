@@ -191,3 +191,87 @@ fn every_declared_routine_has_a_row() {
     );
     assert!(names >= 150, "{names}");
 }
+
+/// The words of a Fortran line, upper case.
+fn words(line: &str) -> Vec<String> {
+    line.to_uppercase()
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// T1873: the EISPACK table lists exactly `RG` and the routines it
+/// reaches through eispack.f (CALLs and function references), as the
+/// page says.
+#[test]
+fn the_eispack_table_is_what_rg_reaches() {
+    let root = workspace_root();
+    let text = std::fs::read_to_string(root.join("reference/avl-3.52/eispack/eispack.f")).unwrap();
+    // Routine bodies and the declared functions.
+    let mut bodies: HashMap<String, Vec<String>> = HashMap::new();
+    let mut functions = Vec::new();
+    let mut current = String::new();
+    for line in text.lines() {
+        if line.starts_with(['c', 'C', '*', '!']) {
+            continue;
+        }
+        let w = words(line);
+        if let Some(k) = w.iter().position(|x| x == "SUBROUTINE" || x == "FUNCTION")
+            && k + 1 < w.len()
+            && w[..k]
+                .iter()
+                .all(|x| matches!(x.as_str(), "REAL" | "DOUBLE" | "PRECISION" | "INTEGER"))
+        {
+            current = w[k + 1].clone();
+            if w[k] == "FUNCTION" {
+                functions.push(current.clone());
+            }
+            bodies.insert(current.clone(), Vec::new());
+            continue;
+        }
+        if !current.is_empty() {
+            bodies.get_mut(&current).unwrap().push(line.to_uppercase());
+        }
+    }
+    let calls = |name: &str| -> Vec<String> {
+        let mut out = Vec::new();
+        for l in &bodies[name] {
+            let w = words(l);
+            for (i, x) in w.iter().enumerate() {
+                if x == "CALL" && i + 1 < w.len() {
+                    out.push(w[i + 1].clone());
+                }
+            }
+            for f in &functions {
+                if l.contains(&format!("{f}(")) || l.contains(&format!("{f} (")) {
+                    out.push(f.clone());
+                }
+            }
+        }
+        out
+    };
+    let mut reached = vec!["RG".to_string()];
+    let mut i = 0;
+    while i < reached.len() {
+        for c in calls(&reached[i].clone()) {
+            if bodies.contains_key(&c) && !reached.contains(&c) {
+                reached.push(c);
+            }
+        }
+        i += 1;
+    }
+    reached.sort();
+    let map = std::fs::read_to_string(root.join("docs/porting-map.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let table = &map[map.find("### `eispack.f`").unwrap()..];
+    let mut rows: Vec<String> = table
+        .lines()
+        .filter_map(|l| l.strip_prefix("| `"))
+        .map(|r| r.split('`').next().unwrap().to_string())
+        .collect();
+    rows.sort();
+    assert_eq!(rows, reached);
+    assert_eq!(rows.len(), 8);
+}

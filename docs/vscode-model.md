@@ -92,9 +92,10 @@ diagnostic on that line says; else `null`; T1922: the editor also marks an
 `sp_level` column without `hq_category` and `hq_class` on its line, with
 `ravl sweep`'s message, when the mass file reads, T1923 the first
 mode column when no mass file reads, T1924 the first column
-`ravl sweep` does not know, with its "is none of" message, and T1925 the
+`ravl sweep` does not know, with its "is none of" message, T1925 the
 parameter `ravl sweep` can't bind, with its message, when the model
-reads), `"points"` (T1746: the
+reads, T1926 first an `[output]` sensitivity path the model does not
+have), `"points"` (T1746: the
 number of points the sweep runs, the count `ravl sweep` checks against
 `max_points`; `null` when it is too large to count), `"paths"` (T1751:
 the names a parameter may set, in the order `ravl sweep` binds them: the

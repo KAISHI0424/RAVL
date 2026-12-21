@@ -53,7 +53,8 @@ fn read_model(s: &SweepFile, path: Option<&std::path::Path>) -> Option<ravl_io::
 /// `ravl_aero::sweep::sweep_file_csv_models_with` checks them, a model path
 /// (`ravl_io::avl::is_model_path`, not a run-case, control or design name)
 /// that names no value of the model comes first, with
-/// `ravl_io::avl::model_value`'s message; then any other name that is none
+/// `ravl_io::avl::model_value`'s message (T1926: after an `[output]`
+/// sensitivity path that names none); then any other name that is none
 /// of the run-case, control and design names.
 fn parameter_error(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usize, String)> {
     let avl = read_model(s, path)?;
@@ -70,7 +71,15 @@ fn parameter_error(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usi
                 .err()
                 .map(|m| (p.line, m))
         });
-    model.or_else(|| {
+    // T1926: a sensitivity path naming no value of the model comes first,
+    // as `ravl sweep` checks those before the parameters.
+    let sensitivity = || {
+        s.sensitivities
+            .iter()
+            .zip(&s.sensitivity_lines)
+            .find_map(|(p, &line)| ravl_io::avl::model_value(&avl, p).err().map(|m| (line, m)))
+    };
+    sensitivity().or(model).or_else(|| {
         s.parameters
             .iter()
             .find(|p| !named(&p.path) && !ravl_io::avl::is_model_path(&p.path))

@@ -524,6 +524,37 @@ fn an_unknown_parameter_gets_ravl_sweeps_message() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T1926: a sensitivity path that names no value of the model gets
+/// `ravl_io::avl::model_value`'s message on its line, before a parameter's
+/// error, as `ravl sweep` checks it first.
+#[test]
+fn an_unknown_sensitivity_gets_its_line() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-sens-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"WING.nope\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"CL\"]\nsensitivities = [\"Sref\",\n  \"STAB.nope\"]\n";
+    let d = sweep_diagnostics_at(text, Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 10);
+    let avl =
+        ravl_io::avl::parse_avl(&std::fs::read_to_string(dir.join("plane.avl")).unwrap()).unwrap();
+    assert_eq!(
+        d[0].message,
+        ravl_io::avl::model_value(&avl, "STAB.nope").unwrap_err()
+    );
+    let known = text
+        .replace("\"STAB.nope\"", "\"Cref\"")
+        .replace("WING.nope", "alpha");
+    assert!(sweep_diagnostics_at(&known, Some(&here)).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1746: `points` is the point count `ravl sweep` checks, for each
 /// sampling, and null when it does not fit.
 #[test]

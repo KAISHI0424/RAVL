@@ -45,7 +45,15 @@ interface Displaced {
   heading: string;
 }
 interface State {
-  stateOf(r: unknown, filter?: string, recent?: string[], opened?: string[], top?: string | null): unknown;
+  stateOf(
+    r: unknown,
+    filter?: string,
+    recent?: string[],
+    opened?: string[],
+    top?: string | null,
+    chart?: unknown,
+  ): unknown;
+  restoredChart(state: unknown): { table: string; lines: { label: string; points: number[][] }[] } | null;
   restoredTop(state: unknown): string | null;
   restoredOpened(state: unknown): string[];
   restoredFilter(state: unknown): string;
@@ -474,4 +482,45 @@ test("a displaced table returns to the top", async () => {
   // Nothing moved: nothing remembered.
   assert.deepStrictEqual(f.keptTitle(st, h, null, full, full), { keep: st, displaced: null });
   assert.deepStrictEqual(f.keptTitle(null, h, null, full, short), { keep: null, displaced: null });
+});
+
+// T1702: the Delta Cp chart in the saved state.
+test("the Delta Cp chart's state round trip", async () => {
+  const s = await media<State>("results-state.js");
+  const r = { heading: "h", tables: [], error: null, stale: false };
+  const lines = [
+    {
+      label: "Wing strip 1",
+      points: [
+        [0.01, 4.2],
+        [0.5, 1],
+      ],
+    },
+    { label: "H-stab strip 3", points: [[0.02, -0.5]] },
+  ];
+  const saved = s.stateOf(r, "", [], [], null, { table: "Delta Cp: Wing", lines });
+  assert.deepStrictEqual(s.restoredChart(JSON.parse(JSON.stringify(saved))), { table: "Delta Cp: Wing", lines });
+  assert.deepStrictEqual(s.stateOf(r), { schema: 1, results: r });
+  assert.strictEqual(s.restoredChart(s.stateOf(r)), null);
+  // Bad lines are dropped; none left, or no table, is no chart.
+  const bad = [
+    { label: 3, points: [] },
+    { label: "x", points: [[0.1, NaN]] },
+    { label: "y", points: [[0.1]] },
+    { label: "z", points: "no" },
+    lines[1],
+  ];
+  assert.deepStrictEqual(s.restoredChart({ schema: 1, chart: { table: "T", lines: bad } }), {
+    table: "T",
+    lines: [lines[1]],
+  });
+  assert.strictEqual(s.restoredChart({ schema: 1, chart: { table: "T", lines: bad.slice(0, 4) } }), null);
+  assert.strictEqual(s.restoredChart({ schema: 1, chart: { lines } }), null);
+  assert.strictEqual(s.restoredChart({ schema: 2, chart: { table: "T", lines } }), null);
+  // At most 4, the last kept.
+  const many = ["a", "b", "c", "d", "e"].map((label) => ({ label, points: [] }));
+  assert.deepStrictEqual(
+    s.restoredChart({ schema: 1, chart: { table: "T", lines: many } })?.lines.map((l) => l.label),
+    ["b", "c", "d", "e"],
+  );
 });

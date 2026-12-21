@@ -9,9 +9,10 @@ export const STATE_SCHEMA = 1;
  * The state to save for drawn results `r` (T1643: and the filter box's
  * text, when not blank; T1668: and the recent filters, when there are any;
  * T1683: and the folded tables opened, by title, when there are any;
- * T1685: and the title of the table at the top of the view, if any).
+ * T1685: and the title of the table at the top of the view, if any;
+ * T1702: and the Delta Cp chart, `{table, lines}`, when one is shown).
  */
-export function stateOf(r, filter = "", recent = [], opened = [], top = null) {
+export function stateOf(r, filter = "", recent = [], opened = [], top = null, chart = null) {
   return {
     schema: STATE_SCHEMA,
     results: r,
@@ -19,7 +20,27 @@ export function stateOf(r, filter = "", recent = [], opened = [], top = null) {
     ...(recent.length > 0 ? { recent } : {}),
     ...(opened.length > 0 ? { opened } : {}),
     ...(typeof top === "string" ? { top } : {}),
+    ...(chart !== null ? { chart } : {}),
   };
+}
+
+/**
+ * T1702: the Delta Cp chart in a restored `state`, `{table, lines}` (the
+ * table's title and the charted strips, `{label, points}` with finite
+ * [x/c, Delta Cp] pairs, at most 4, the last kept); lines that aren't such
+ * are dropped; null when none is left or there is no table title.
+ */
+export function restoredChart(state) {
+  const c = state?.schema === STATE_SCHEMA ? state.chart : undefined;
+  if (typeof c?.table !== "string" || !Array.isArray(c.lines)) {
+    return null;
+  }
+  const pair = (p) => Array.isArray(p) && p.length === 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+  const lines = c.lines
+    .filter((l) => typeof l?.label === "string" && Array.isArray(l.points) && l.points.every(pair))
+    .slice(-4)
+    .map((l) => ({ label: l.label, points: l.points }));
+  return lines.length === 0 ? null : { table: c.table, lines };
 }
 
 /** T1685: the title of the table at the top of the view in a restored `state`, or null. */

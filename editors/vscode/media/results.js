@@ -17,6 +17,7 @@ import {
   recalled,
   rememberedFilters,
   restoredFilter,
+  restoredChart,
   restoredOpened,
   restoredRecent,
   restoredTop,
@@ -45,7 +46,8 @@ const opened = new Set();
 function saveState() {
   if (shown !== undefined) {
     const top = topOfView(document.getElementById("tables"));
-    vscode.setState(stateOf(shown, filterBox.value, recent, [...opened], top?.title ?? null));
+    const chart = chartTable === null || chartLines.length === 0 ? null : { table: chartTable, lines: chartLines };
+    vscode.setState(stateOf(shown, filterBox.value, recent, [...opened], top?.title ?? null, chart));
   }
 }
 
@@ -66,6 +68,7 @@ function setOpen(h, table, open) {
 function draw(r) {
   // T1700: a new drawing starts without a chart.
   chartLines = [];
+  chartTable = null;
   document.getElementById("heading").textContent = r.heading;
   const note = document.getElementById("note");
   note.hidden = !r.stale;
@@ -348,7 +351,9 @@ function onKey(e) {
   if (e.key === "Escape" && e.target !== filterBox && chartLines.length > 0) {
     e.preventDefault();
     chartLines = [];
+    chartTable = null;
     removeCharts();
+    saveState();
     vscode.postMessage({ type: "chart", title: null, row: null, points: 0, lines: [] });
     return;
   }
@@ -444,8 +449,10 @@ function topOfView(root) {
   return k < 0 ? null : { title: heads[k].dataset.title, offset: tops[k], titles };
 }
 
-// T1700: the strips charted, {label, points}, oldest first.
+// T1700: the strips charted, {label, points}, oldest first; T1702: the
+// title of the table that shows them, kept in the webview state.
 let chartLines = [];
+let chartTable = null;
 
 /** T1699, T1700: the chart rows of every table, removed. */
 function removeCharts() {
@@ -463,13 +470,27 @@ function showChart(table, t, row) {
   const surface = t.title.replace(/^Delta Cp: /, "");
   const strip = t.rows[row]?.[0] ?? String(row + 1);
   chartLines = addedLine(chartLines, { label: `${surface} strip ${strip}`, points: t.points[row] });
+  renderChart(table, t.columns.length);
+  chartTable = t.title;
+  saveState();
+  vscode.postMessage({
+    type: "chart",
+    title: t.title,
+    row,
+    points: t.points[row].length,
+    lines: chartLines.map((l) => l.label),
+  });
+}
+
+/** T1699, T1700: draw `chartLines` in the chart row of `table` (made if missing, spanning `columns`). */
+function renderChart(table, columns) {
   let tr = table.querySelector("tr.chart");
   if (tr === null) {
     removeCharts();
     tr = el("tr");
     tr.className = "chart";
     const td = el("td");
-    td.colSpan = t.columns.length;
+    td.colSpan = columns;
     tr.append(td);
     table.append(tr);
   }
@@ -489,13 +510,6 @@ function showChart(table, t, row) {
     }),
   );
   tr.firstChild.prepend(copy, el("br"));
-  vscode.postMessage({
-    type: "chart",
-    title: t.title,
-    row,
-    points: t.points[row].length,
-    lines: chartLines.map((l) => l.label),
-  });
 }
 
 /** T1657: mark row `tr` (row `row` of the table titled `title`) and report the click. */
@@ -640,8 +654,19 @@ recent = restoredRecent(vscode.getState());
 for (const t of restoredOpened(vscode.getState())) {
   opened.add(t);
 }
+// T1702: read before drawing, which saves the state again.
+const chart = restoredChart(vscode.getState());
 if (saved !== null) {
   draw(saved);
+  // T1702: the chart, back in its table.
+  const chartHead = [...document.querySelectorAll("#tables h2")].find((x) => x.dataset.title === chart?.table);
+  const chartOf = saved.tables.find((x) => x.title === chart?.table);
+  if (chart !== null && chartHead?.nextElementSibling && chartOf !== undefined) {
+    chartLines = chart.lines;
+    chartTable = chart.table;
+    renderChart(chartHead.nextElementSibling, chartOf.columns.length);
+    saveState();
+  }
   // T1685: back to the table that was at the top.
   const top = restoredTop(vscode.getState());
   const h = [...document.querySelectorAll("#tables h2")].find((x) => x.dataset.title === top);

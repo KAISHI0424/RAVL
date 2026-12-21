@@ -41,6 +41,20 @@ test("T1838: the stand-in answers from the fixtures", () => {
   }
 });
 
+test("T1839: the stand-in prints its sweep summary, valid against the schema's keys", () => {
+  const r = ravl("sweep", "--summary", path.join("x", "stand-in.csv"), "--json");
+  assert.strictEqual(r.status, 0, r.stderr);
+  const summary = JSON.parse(r.stdout);
+  const schema = JSON.parse(
+    fs.readFileSync(path.resolve(ROOT, "..", "..", "docs", "schema", "sweep-summary.schema.json"), "utf8"),
+  ) as { required: string[] };
+  assert.deepStrictEqual(Object.keys(summary).sort(), [...schema.required].sort());
+  assert.deepStrictEqual(summary.failed_rows, [3, 6]);
+  const other = ravl("sweep", "--summary", "out.csv", "--json");
+  assert.strictEqual(other.status, 1);
+  assert.match(other.stderr, /^stand-in ravl: no summary/);
+});
+
 test("T1838: the stand-in refuses what it cannot answer", () => {
   const bd = path.join(RUNS, "bd.avl");
   for (const args of [

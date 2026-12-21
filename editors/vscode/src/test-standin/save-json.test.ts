@@ -182,4 +182,38 @@ suite("stand-in ravl", () => {
     assert.strictEqual(c.min, -0.09183646212004226);
     assert.strictEqual(c.max, 1.3234354070366574);
   });
+
+  test("T1839: Show summary draws the stand-in's summary and its failed rows", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ravl-standin-sweep-")));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(
+      file.fsPath,
+      '[sweep]\nmodel = "vanilla.avl"\n\n[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4]\n\n[output]\ncsv = "stand-in.csv"\n',
+    );
+    fs.writeFileSync(path.join(dir, "stand-in.csv"), "alpha,CL,CD,error\n");
+    const doc = await vscode.workspace.openTextDocument(file);
+    const report = (want: string) =>
+      new Promise<{ type: string; uri?: string; rows?: number; caption?: string }>((resolve) => {
+        const d = editor.onDidReport((r) => {
+          if (r.type === want && "uri" in r && r.uri === file.toString()) {
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
+    const drawn = report("drawn");
+    await vscode.commands.executeCommand("ravl.openSweepEditor", file);
+    await drawn;
+    const summarised = report("summarised");
+    assert.strictEqual(await editor.showSummary(doc), true);
+    const s = await summarised;
+    assert.strictEqual(s.caption, "stand-in.csv: 4 solved, 2 failed (rows 3, 6)");
+    assert.strictEqual(s.rows, 2);
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+  });
 });

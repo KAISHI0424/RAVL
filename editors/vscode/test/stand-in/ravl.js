@@ -10,6 +10,15 @@ const fs = require("fs");
 const path = require("path");
 
 const [command, file, ...rest] = process.argv.slice(2);
+// T1839: `ravl sweep --summary stand-in.csv --json` prints test/stand-in/summary.json.
+if (command === "sweep" && file === "--summary" && rest.includes("--json")) {
+  if (path.basename(rest[0] ?? "") !== "stand-in.csv") {
+    process.stderr.write(`stand-in ravl: no summary for ${rest[0]}\n`);
+    process.exit(1);
+  }
+  process.stdout.write(fs.readFileSync(path.join(__dirname, "summary.json"), "utf8"));
+  process.exit(0);
+}
 const n = Number(rest[rest.indexOf("--case") + 1]);
 // T1837: vanilla.avl case 1 from vanilla-strips.json (a solve answer with its strips, no derivatives).
 const fixtures = { "bd.avl": { 1: "bd.json", 2: "bd-2.json" }, "vanilla.avl": { 1: "vanilla-strips.json" } };

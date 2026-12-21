@@ -1,0 +1,9 @@
+{
+  "solved": 4,
+  "failed": 2,
+  "failed_rows": [3, 6],
+  "columns": [
+    { "name": "CL", "least": [0.1, 1], "greatest": [0.5, 5] },
+    { "name": "CD", "least": [0.01, 1], "greatest": [0.03, 5] }
+  ]
+}

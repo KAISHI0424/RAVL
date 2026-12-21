@@ -82,14 +82,31 @@ export function sweepDescription(answer: unknown, summary?: unknown): SweepDescr
   if (typeof answer !== "object" || answer === null) {
     return undefined;
   }
-  const a = answer as { error?: unknown; sweep?: { sampling?: { kind?: unknown } }; points?: unknown };
+  const a = answer as {
+    error?: unknown;
+    sweep?: {
+      sampling?: { kind?: unknown };
+      hq?: { category?: unknown; class?: unknown } | null;
+      columns?: readonly { name?: unknown }[];
+    };
+    points?: unknown;
+  };
   if (a.error !== null) {
     return { text: "does not parse", error: true };
   }
   const n = a.points;
   const count = typeof n === "number" ? (n === 1 ? "1 point" : `${n} points`) : "too many points";
   const kind = a.sweep?.sampling?.kind;
-  const text = typeof kind === "string" ? `${count}, ${kind}` : count;
+  const sampled = typeof kind === "string" ? `${count}, ${kind}` : count;
+  // T1918: a sweep with the sp_level column names the levels' category and class.
+  const hq = a.sweep?.hq;
+  const levels =
+    typeof hq?.category === "string" &&
+    typeof hq.class === "string" &&
+    (a.sweep?.columns ?? []).some((c) => c.name === "sp_level")
+      ? `, levels ${hq.category},${hq.class}`
+      : "";
+  const text = `${sampled}${levels}`;
   // T1782: the written CSV's counts (`ravl/sweepSummary`), when there is one.
   const s = (
     summary as { summary?: { solved?: unknown; failed?: unknown; failed_rows?: unknown } | null } | null | undefined

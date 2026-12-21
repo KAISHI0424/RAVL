@@ -311,6 +311,9 @@ export const FIELD_HINTS = {
 /** T1913: a category and class the Levels for field takes ("A,IIL"), as `ravl modes --levels` names them. */
 export const LEVELS_TEXT = /^([ABC]),(I|IIL|IIC|III|IV)$/;
 
+/** T1918: every category and class the Levels for field suggests, in order. */
+export const LEVEL_CHOICES = ["A", "B", "C"].flatMap((c) => ["I", "IIL", "IIC", "III", "IV"].map((k) => `${c},${k}`));
+
 /** T1743: the hint under a file name that leaves the sweep file's folder. */
 export const OUTSIDE_HINT = "outside the sweep file's folder: moving the folder breaks this name";
 

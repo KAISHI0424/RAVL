@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { addParameter, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { LEVEL_CHOICES, addParameter, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -88,6 +88,12 @@ function input(f) {
       i.after(list);
       fill();
     });
+  }
+  // T1918: the Levels for field suggests every category and class.
+  if (f.id === "output.hq") {
+    const list = el("datalist", { id: "output.hq.names" }, ...LEVEL_CHOICES.map((v) => el("option", { value: v })));
+    i.setAttribute("list", list.id);
+    queueMicrotask(() => i.after(list));
   }
   // T1751: a parameter's path suggests the names it may take.
   if (/^parameter\.\d+\.path$/.test(f.id)) {

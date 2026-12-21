@@ -61,6 +61,7 @@ interface FormModule {
   OUTSIDE_HINT: string;
   summaryOf(r: unknown): { caption: string; header: string[]; rows: string[][] };
   levelCounts(counts: unknown): string;
+  LEVEL_CHOICES: string[];
   summaryState(a: unknown): { disabled: boolean; title: string };
   summaryCsv(r: unknown): string | null;
   captionLinks(r: unknown): { before: string; rows: number[]; after: string } | null;
@@ -591,6 +592,12 @@ test("T1913: the Levels for field", async () => {
     change: { op: "setLevels", levels: ["B", "IIC"] },
   });
   assert.deepStrictEqual(f.changeOf(full, "output.hq", ""), { change: { op: "setLevels", levels: null } });
+  // T1918: the field suggests all 15 pairs, each one the field takes.
+  assert.strictEqual(f.LEVEL_CHOICES.length, 15);
+  assert.deepStrictEqual(f.LEVEL_CHOICES.slice(0, 6), ["A,I", "A,IIL", "A,IIC", "A,III", "A,IV", "B,I"]);
+  for (const c of f.LEVEL_CHOICES) {
+    assert.ok("change" in f.changeOf(full, "output.hq", c), c);
+  }
   for (const bad of ["a,iil", "D,I", "A", "A,II-L"]) {
     assert.deepStrictEqual(f.changeOf(full, "output.hq", bad), {
       error: `Levels for: "${bad}" is not CAT,CLASS such as A,IIL (A, B or C; I, IIL, IIC, III or IV)`,

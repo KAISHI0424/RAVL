@@ -242,6 +242,11 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "view", view });
   }
 
+  /** T1688, for tests: press key `key` on the view (Escape clears the selection; onDidSelect answers). */
+  key(key: string): void {
+    this.post({ type: "key", key });
+  }
+
   /** T1651, for tests: click panel `panel` of geometry surface `surface` as the mouse does. */
   click(surface: number, panel: number): void {
     this.post({ type: "click", surface, panel });

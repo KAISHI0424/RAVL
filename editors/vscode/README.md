@@ -11,7 +11,7 @@ syntax colours, error checks and a model tree of the airplane.
 the editor. Drag to orbit, Shift+drag or right-drag to pan, scroll to zoom,
 double-click to frame the whole model. Selecting a tree item highlights its
 surface (and its `YDUPLICATE` image); clicking a surface jumps to its
-`SURFACE` line. The view redraws as you edit.
+`SURFACE` line; Escape clears the highlight. The view redraws as you edit.
 
 **Sweep editor:** name a `ravl sweep` file `*.sweep.toml` and click the
 tree button at the top right (or run **RAVL: Open Sweep Editor**, or use

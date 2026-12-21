@@ -11,6 +11,7 @@
 //                       {type: "click", surface, panel}   (T1651, as if that panel were clicked)
 //                       {type: "strip", surface, strip}   (T1657, a results row: outline it, turn to it)
 //                       {type: "view", view}   (T1659, for tests: point the camera)
+//                       {type: "key", key}   (T1688, for tests: a key pressed on the view)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
 //                       {type: "selected", selection, highlighted}
@@ -392,6 +393,8 @@ window.addEventListener("message", (e) => {
     draw(msg.geometry, same);
   } else if (msg.type === "select") {
     select(msg.selection);
+  } else if (msg.type === "key") {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: String(msg.key), cancelable: true }));
   } else if (msg.type === "run") {
     run = { uri: msg.uri, result: msg.result, map: msg.map };
     colourSurfaces(true);
@@ -617,5 +620,13 @@ target.addEventListener("dblclick", () => {
   }
 });
 window.addEventListener("resize", render);
+// T1688: Escape clears the selection (not while typing in the range box).
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && selection !== null && !(e.target instanceof HTMLInputElement)) {
+    e.preventDefault();
+    clearTimeout(turning);
+    select(null);
+  }
+});
 
 vscode.postMessage({ type: "ready" });

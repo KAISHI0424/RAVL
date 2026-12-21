@@ -273,6 +273,10 @@ suite("3D geometry panel", () => {
     results.clickRow("Strips: H-stab", 2);
     const again = await turned;
     assert.deepStrictEqual([again.moved, again.target], [false, t.target]);
+    // T1688: Escape on the view clears the selection.
+    const cleared = next(geometry.onDidSelect, "the selection cleared", (r) => r.selection === null);
+    geometry.key("Escape");
+    assert.deepStrictEqual(await cleared, { selection: null, highlighted: 0 });
     // A row of another table, or past the last strip, picks no strip.
     row = rowReport(STRIPS_TABLE);
     results.clickRow(STRIPS_TABLE, 0);

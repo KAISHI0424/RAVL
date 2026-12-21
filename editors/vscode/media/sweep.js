@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { addParameter, changeOf, casesOf, fieldsOf, openTarget, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, sweepKey } from "./sweep-form.js";
+import { addParameter, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -158,9 +158,14 @@ function showPreview(points) {
   preview = { key: sweepKey(answer), points };
   const p = previewOf(points);
   box.replaceChildren(el("p", {}, p.caption));
+  // T1770: the files the sweep reads, as the dry run names them.
+  const files = previewFiles(answer);
+  if (files !== null) {
+    box.prepend(el("p", { class: "preview-files" }, files));
+  }
   if (p.rows.length > 0) {
     // T1750: the rows as tab-separated text for a spreadsheet.
-    box.firstChild.append(" ", el("button", {
+    box.lastChild.append(" ", el("button", {
       class: "copy-preview",
       title: "Copy the points as tab-separated text",
       onclick: () => vscode.postMessage({ type: "copy-text", text: previewText(p) }),

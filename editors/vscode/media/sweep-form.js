@@ -249,6 +249,19 @@ export function pathOptions(answer) {
 }
 
 /**
+ * T1770: the files line above the points preview, as the dry run names
+ * them: "Reads model M, mass X, run R" (file names; "none" for a mass or
+ * run file that does not exist), or null when the files are unknown.
+ */
+export function previewFiles(answer) {
+  if (!answer?.sweep || answer.uses === null || answer.uses === undefined) {
+    return null;
+  }
+  const name = (p) => (typeof p === "string" ? p.split(/[\\/]/).pop() : "none");
+  return `Reads model ${answer.sweep.model}, mass ${name(answer.uses.mass)}, run ${name(answer.uses.run)}`;
+}
+
+/**
  * T1750: a points preview (`previewOf`) as tab-separated text, header
  * first, one line per point, LF line ends; "" without rows.
  */

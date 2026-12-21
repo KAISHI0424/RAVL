@@ -38,6 +38,7 @@ interface FormModule {
   casesOf(a: unknown): { number: number; title: string }[];
   openTarget(a: unknown, key: string, value: string): string | null;
   titleOf(name: string, a: unknown): string;
+  previewFiles(a: unknown): string | null;
   listCompletions(text: string, names: string[]): string[];
   namesFor(a: unknown, id: string): string[];
   previewText(p: { caption: string; header: string[]; rows: string[][] }): string;
@@ -675,4 +676,19 @@ test("T1762: the starter sweep file and its free name", () => {
   );
   const cmd = PKG.contributes.commands.find((c: { command: string }) => c.command === "ravl.newSweepFile");
   assert.deepStrictEqual(cmd, { command: "ravl.newSweepFile", title: "RAVL: New Sweep File", icon: "$(new-file)" });
+});
+
+test("T1770: the preview names the files the sweep reads", async () => {
+  const f = await form();
+  const full = answer("full");
+  assert.strictEqual(f.previewFiles(full), null, "files unknown without a path");
+  assert.strictEqual(
+    f.previewFiles({ ...full, uses: { mass: "/w/plane.mass", run: null } }),
+    "Reads model plane.avl, mass plane.mass, run none",
+  );
+  assert.strictEqual(
+    f.previewFiles({ ...full, uses: { mass: null, run: "C:\\w\\plane.run" } }),
+    "Reads model plane.avl, mass none, run plane.run",
+  );
+  assert.strictEqual(f.previewFiles(answer("error")), null);
 });

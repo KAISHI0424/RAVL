@@ -22,15 +22,7 @@ pub use ravl_io::sweep::RUN_CASE_NAMES;
 /// and its model paths (`ravl_io::avl::model_paths`).
 fn parameter_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String> {
     let mut out: Vec<String> = RUN_CASE_NAMES.iter().map(|n| (*n).to_string()).collect();
-    let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))) else {
-        return out;
-    };
-    let model = dir.join(&s.model);
-    let Ok(bytes) = std::fs::read(&model) else {
-        return out;
-    };
-    let folder = model.parent().unwrap_or(std::path::Path::new(""));
-    let Ok(avl) = ravl_io::avl::parse_avl_bytes_in_checking(&bytes, folder, |_| Ok(())) else {
+    let Some(avl) = read_model(s, path) else {
         return out;
     };
     for n in avl.control_names().into_iter().chain(avl.design_names()) {
@@ -45,6 +37,53 @@ fn parameter_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String>
         }
     }
     out
+}
+
+/// The model beside the sweep file at `path`, when it reads and parses.
+fn read_model(s: &SweepFile, path: Option<&std::path::Path>) -> Option<ravl_io::avl::AvlFile> {
+    let dir = path.map(|p| p.parent().unwrap_or(std::path::Path::new("")))?;
+    let model = dir.join(&s.model);
+    let bytes = std::fs::read(&model).ok()?;
+    let folder = model.parent().unwrap_or(std::path::Path::new(""));
+    ravl_io::avl::parse_avl_bytes_in_checking(&bytes, folder, |_| Ok(())).ok()
+}
+
+/// T1925: the parameter `ravl sweep` refuses to bind, when the model beside
+/// the sweep file reads: its line and `ravl sweep`'s message. As
+/// `ravl_aero::sweep::sweep_file_csv_models_with` checks them, a model path
+/// (`ravl_io::avl::is_model_path`, not a run-case, control or design name)
+/// that names no value of the model comes first, with
+/// `ravl_io::avl::model_value`'s message; then any other name that is none
+/// of the run-case, control and design names.
+fn parameter_error(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usize, String)> {
+    let avl = read_model(s, path)?;
+    let controls = avl.control_names();
+    let designs = avl.design_names();
+    let named =
+        |p: &str| RUN_CASE_NAMES.contains(&p) || controls.contains(&p) || designs.contains(&p);
+    let model = s
+        .parameters
+        .iter()
+        .filter(|p| !named(&p.path) && ravl_io::avl::is_model_path(&p.path))
+        .find_map(|p| {
+            ravl_io::avl::model_value(&avl, &p.path)
+                .err()
+                .map(|m| (p.line, m))
+        });
+    model.or_else(|| {
+        s.parameters
+            .iter()
+            .find(|p| !named(&p.path) && !ravl_io::avl::is_model_path(&p.path))
+            .map(|p| {
+                (
+                    p.line,
+                    format!(
+                        "`{}` is not a run-case variable, control or design variable",
+                        p.path
+                    ),
+                )
+            })
+    })
 }
 
 /// The mass and run files `ravl sweep` reads for the sweep at `path`
@@ -440,6 +479,15 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                         names[..16].join(", "),
                         names[16..].join(", ")
                     ),
+                ));
+            }
+            // T1925: the parameter `ravl sweep` can't bind.
+            if let Some((line, message)) = parameter_error(&s, path) {
+                d.push(diagnostics::line_diagnostic(
+                    text,
+                    line,
+                    DiagnosticSeverity::ERROR,
+                    &message,
                 ));
             }
             // T1923: the first mode column when no mass file reads (with a

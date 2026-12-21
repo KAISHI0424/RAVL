@@ -463,6 +463,67 @@ fn an_unknown_column_gets_ravl_sweeps_message() {
     );
 }
 
+/// T1925: with the model beside the sweep file, a parameter `ravl sweep`
+/// can't bind gets its message on its `[[parameter]]` line: a model path
+/// naming no value first (`ravl_io::avl::model_value`'s message), then a
+/// name that is none of the run-case, control and design names.
+#[test]
+fn an_unknown_parameter_gets_ravl_sweeps_message() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-bind-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let head = "[sweep]\nmodel = \"plane.avl\"\n\n";
+    let param = |p: &str| format!("[[parameter]]\npath = \"{p}\"\nvalues = [0]\n");
+    let ok = format!(
+        "{head}{}{}{}",
+        param("alpha"),
+        param("elevator"),
+        param("WING.angle")
+    );
+    assert!(
+        sweep_diagnostics_at(&ok, Some(&here)).is_empty(),
+        "{:?}",
+        sweep_diagnostics_at(&ok, Some(&here))
+    );
+    // The `[[parameter]]` of `nope` is line 7, of `WING.nope` line 10: the
+    // model path is reported, as `ravl sweep` checks model paths first.
+    let both = format!(
+        "{head}{}{}{}",
+        param("alpha"),
+        param("nope"),
+        param("WING.nope")
+    );
+    let d = sweep_diagnostics_at(&both, Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 9);
+    assert_eq!(d[0].severity, Some(DiagnosticSeverity::ERROR));
+    let avl =
+        ravl_io::avl::parse_avl(&std::fs::read_to_string(dir.join("plane.avl")).unwrap()).unwrap();
+    assert_eq!(
+        d[0].message,
+        ravl_io::avl::model_value(&avl, "WING.nope").unwrap_err()
+    );
+    let plain = format!("{head}{}{}", param("alpha"), param("nope"));
+    let d = sweep_diagnostics_at(&plain, Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 6);
+    assert_eq!(
+        d[0].message,
+        "`nope` is not a run-case variable, control or design variable"
+    );
+    // Without a path, or without the model, nothing is checked.
+    assert!(sweep_diagnostics(&both).is_empty());
+    std::fs::remove_file(dir.join("plane.avl")).unwrap();
+    let d = sweep_diagnostics_at(&both, Some(&here));
+    assert!(d.iter().all(|d| !d.message.contains("nope")), "{d:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1746: `points` is the point count `ravl sweep` checks, for each
 /// sampling, and null when it does not fit.
 #[test]

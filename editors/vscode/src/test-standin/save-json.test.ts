@@ -8,6 +8,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
+import { MODES_TABLE } from "../panels/results-tables";
 
 const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run");
 
@@ -74,6 +75,31 @@ suite("stand-in ravl", () => {
     assert.deepStrictEqual(
       JSON.parse(fs.readFileSync(path.join(dir, "bd-case-2.ravl-derivs.json"), "utf8")),
       JSON.parse(JSON.stringify(fixture("bd-2").derivatives)),
+    );
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("T1834: Show Modes on bd case 1, and its modes saved beside the run", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.results);
+    const rp = a.results;
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    await vscode.commands.executeCommand("ravl.showModes", uri, 1);
+    assert.strictEqual(rp.last?.case, 1);
+    const modes = rp.current?.tables.find((t) => t.title === MODES_TABLE);
+    assert.ok(modes, (rp.current?.tables ?? []).map((t) => t.title).join(", "));
+    assert.strictEqual(modes.rows.length, 8);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-standin-"));
+    const single = vscode.Uri.file(path.join(dir, "bd-case-1.ravl-solve.json"));
+    assert.strictEqual((await rp.saveJson(single))?.fsPath, single.fsPath);
+    const want = JSON.parse(fs.readFileSync(path.join(FIXTURES, "bd-modes.json"), "utf8")).modes;
+    assert.deepStrictEqual(
+      JSON.parse(fs.readFileSync(path.join(dir, "bd-case-1.ravl-modes.json"), "utf8")),
+      JSON.parse(JSON.stringify(want)),
     );
     fs.rmSync(dir, { recursive: true, force: true });
   });

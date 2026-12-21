@@ -424,3 +424,15 @@ def test_docstrings():
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
     assert seen == 17
+
+
+def test_arrays_stub_keys():
+    """T1781: the stub's _Arrays TypedDict names exactly evaluate_arrays'
+    keys."""
+    import ast
+
+    tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text())
+    (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_Arrays"]
+    keys = [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
+    got = ravl.load(RUNS / "plane.avl").prepare().evaluate_arrays(0.1)
+    assert keys == list(got.keys())

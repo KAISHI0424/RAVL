@@ -33,6 +33,23 @@ class _SweepPoints(TypedDict):
     mass: Optional[Path]
     run: Optional[Path]
 
+class _Arrays(TypedDict):
+    le: _Floats
+    chord: _Floats
+    area: _Floats
+    c_cl: _Floats
+    ai: _Floats
+    cl_norm: _Floats
+    cl: _Floats
+    cd: _Floats
+    cdv: _Floats
+    cm_c4: _Floats
+    cm_LE: _Floats
+    xcp: _Floats
+    surface: npt.NDArray[np.int64]
+    dcp: _Floats
+    outputs: dict[str, float]
+
 class Model:
     """A configuration loaded by `ravl.load`."""
 
@@ -77,7 +94,7 @@ class Prepared:
         delcon: Optional[Sequence[float]] = None,
         *,
         fast: bool = False,
-    ) -> dict[str, object]: ...
+    ) -> _Arrays: ...
     def evaluate_batch(
         self, states: Sequence[dict[str, object]], *, fast: bool = False
     ) -> list[dict[str, float]]: ...

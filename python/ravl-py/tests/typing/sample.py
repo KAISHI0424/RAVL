@@ -15,7 +15,9 @@ def main(folder: pathlib.Path) -> None:
     outputs: dict[str, float] = prepared.evaluate(0.1, 0.0, [0.0, 0.0, 0.0], [1.0], fast=True)
     arrays = prepared.evaluate_arrays(alpha=0.1)
     batch: list[dict[str, float]] = prepared.evaluate_batch([{"alpha": 0.1}], fast=False)
-    print(outputs["CL"], arrays["chord"], batch[0]["CD"])
+    rows: int = arrays["le"].shape[0]
+    first: float = float(arrays["chord"][0])
+    print(outputs["CL"], rows, first, arrays["outputs"]["CL"], batch[0]["CD"])
     sweep_file = folder / "sweep.toml"
     text: str = ravl.sweep_csv(sweep_file, fast=None)
     columns = ravl.sweep(sweep_file)

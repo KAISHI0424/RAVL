@@ -586,6 +586,17 @@ fn solve_outputs() {
     assert_mutations_fail(&v, &s, "test.avl");
     let v = ravl(&dir, &["solve", "--json", "vanilla.avl"]);
     assert_mutations_fail(&v, &s, "vanilla.avl");
+    // T1690: --elements adds each strip's "dcp".
+    let v = ravl(&dir, &["solve", "--json", "--elements", "vanilla.avl"]);
+    if let Some(e) = check_against(&v, &s) {
+        panic!("vanilla --elements: {e}");
+    }
+    assert_mutations_fail(&v, &s, "vanilla.avl --elements");
+    for wrong in [json!(1.0), json!(["x"]), json!([null])] {
+        let mut bad = v.clone();
+        *bad.pointer_mut("/cases/0/surfaces/0/strips/0/dcp").unwrap() = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "dcp {wrong}");
+    }
     for (ptr, wrong) in [
         ("/cases/0/case", json!(0)),
         ("/cases/0/state/alpha", json!("nan")),

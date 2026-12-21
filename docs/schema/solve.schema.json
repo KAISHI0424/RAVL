@@ -127,6 +127,12 @@
         "xcp": {
           "$ref": "#/$defs/float"
         },
+        "dcp": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/float"
+          }
+        },
         "number": {
           "type": "integer",
           "minimum": 1

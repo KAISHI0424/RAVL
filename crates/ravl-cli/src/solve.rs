@@ -2208,6 +2208,14 @@ impl Model<'_> {
                             ("xcp", t.xcp_raw()),
                         ]);
                         o["number"] = json!(b.first_strip + jj);
+                        // T1690: each vortex's Delta Cp (FE's dCp), front
+                        // to back, with --elements.
+                        if self.listings.elements {
+                            let st = &mesh.strips[b.first_strip - 1 + jj];
+                            let dcp =
+                                &s.solution.dcp[st.first_vortex..st.first_vortex + st.n_vortices];
+                            o["dcp"] = dcp.iter().map(|x| number(*x)).collect::<Vec<_>>().into();
+                        }
                         o
                     })
                     .collect();

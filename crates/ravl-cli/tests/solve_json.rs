@@ -13,7 +13,8 @@
 //!   residuals) equals `exec`'s bit for bit; a direct case lists EXEC's
 //!   one step.
 //! - Cases whose trim fails are listed under `skipped` with the text's
-//!   message (exit code 1); `--json` refuses the text-listing flags.
+//!   message (exit code 1); `--json` refuses the text-listing flags
+//!   (`--elements` adds strip Delta Cp instead, T1690).
 
 use std::path::Path;
 use std::process::Output;
@@ -572,7 +573,7 @@ fn one_case_and_refused_flags() {
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(text(&out.stdout), "");
     assert!(text(&out.stderr).starts_with("ravl solve: "));
-    for flag in ["--surfaces", "--strips", "--elements", "--bodies"] {
+    for flag in ["--surfaces", "--strips", "--bodies"] {
         let out = ravl(&dir, &["solve", "circle.avl", "--json", flag]);
         assert_eq!(out.status.code(), Some(2), "{flag}");
         assert!(

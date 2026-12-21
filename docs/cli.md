@@ -166,7 +166,7 @@ Usage: `ravl solve [OPTIONS] <FILE>`
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
 | `--surfaces` |  |  | Also print the forces of each surface (AVL's FN listing) |
 | `--strips` |  |  | Also print the forces of each strip (AVL's FS listing) |
-| `--elements` |  |  | Also print the vortex strengths and loads of each element (AVL's FE listing) |
+| `--elements` |  |  | Also print the vortex strengths and loads of each element (AVL's FE listing); with --json, each strip gains its vortices' Delta Cp as "dcp" |
 | `--bodies` |  |  | Also print the forces of each body (AVL's FB listing) |
 | `--json` |  |  | Print the state, total forces, and each surface's and strip's forces as one JSON object instead (see docs/cli-json.md) |
 | `--mrf` | `<DIR>` |  | Also write AVL's machine-readable files of each solved case (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and fs-N.txt for run case N) into this folder, made if missing |

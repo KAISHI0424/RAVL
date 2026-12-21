@@ -276,7 +276,8 @@ pub enum Command {
         #[arg(long)]
         strips: bool,
         /// Also print the vortex strengths and loads of each element (AVL's
-        /// FE listing)
+        /// FE listing); with --json, each strip gains its vortices' Delta Cp
+        /// as "dcp"
         #[arg(long)]
         elements: bool,
         /// Also print the forces of each body (AVL's FB listing)
@@ -284,7 +285,7 @@ pub enum Command {
         bodies: bool,
         /// Print the state, total forces, and each surface's and strip's
         /// forces as one JSON object instead (see docs/cli-json.md)
-        #[arg(long, conflicts_with_all = ["surfaces", "strips", "elements", "bodies"])]
+        #[arg(long, conflicts_with_all = ["surfaces", "strips", "bodies"])]
         json: bool,
         /// Also write AVL's machine-readable files of each solved case
         /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and

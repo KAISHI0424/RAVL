@@ -31,6 +31,7 @@ interface FormModule {
   runState(a: unknown, trusted: boolean): { disabled: boolean; title: string };
   pointsText(a: unknown): string;
   sweepKey(a: unknown): string | null;
+  previewText(p: { caption: string; header: string[]; rows: string[][] }): string;
   keepPreview(key: string | null, a: unknown): boolean;
   previewOf(p: unknown): { caption: string; header: string[]; rows: string[][] };
   OUTSIDE_HINT: string;
@@ -419,4 +420,18 @@ test("T1749: a preview stays while the sweep is the same", async () => {
   assert.strictEqual(f.keepPreview(key, answer("error")), false);
   assert.strictEqual(f.sweepKey(answer("error")), null);
   assert.strictEqual(f.keepPreview(null, answer("error")), false);
+});
+
+test("T1750: the preview copies as tab-separated text", async () => {
+  const f = await form();
+  const p = f.previewOf({
+    parameters: ["alpha", "WING.section2.chord"],
+    total: 24,
+    points: [
+      [0, 0.5],
+      [2.5, -1e-7],
+    ],
+  });
+  assert.strictEqual(f.previewText(p), "#\talpha\tWING.section2.chord\n1\t0\t0.5\n2\t2.5\t-1e-7\n");
+  assert.strictEqual(f.previewText(f.previewOf(null)), "");
 });

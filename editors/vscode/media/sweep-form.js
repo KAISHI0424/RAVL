@@ -96,6 +96,17 @@ export function previewOf(points) {
 }
 
 /**
+ * T1750: a points preview (`previewOf`) as tab-separated text, header
+ * first, one line per point, LF line ends; "" without rows.
+ */
+export function previewText(preview) {
+  if (preview.rows.length === 0) {
+    return "";
+  }
+  return [preview.header, ...preview.rows].map((r) => r.join("\t")).join("\n") + "\n";
+}
+
+/**
  * T1749: the key of the sweep an answer describes (its parsed `sweep`),
  * so a preview is kept across a redraw only while the sweep is the same;
  * null for an answer without a sweep.

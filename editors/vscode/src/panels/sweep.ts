@@ -21,7 +21,8 @@ export const OPEN_SWEEP_EDITOR_COMMAND = "ravl.openSweepEditor";
 export type SweepReport =
   | { readonly type: "drawn"; readonly uri: string; readonly fields: number }
   | { readonly type: "shownError"; readonly uri: string; readonly message: string }
-  | { readonly type: "previewed"; readonly uri: string; readonly rows: number };
+  | { readonly type: "previewed"; readonly uri: string; readonly rows: number }
+  | { readonly type: "copied"; readonly uri: string; readonly text: string };
 
 /** A `ravl/sweepEdit` change (see docs/vscode-model.md). */
 export type SweepChange = { readonly op: string } & Record<string, unknown>;
@@ -77,6 +78,10 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         } else if (m.type === "preview-points") {
           const points = await this.previewPoints(document);
           void panel.webview.postMessage({ type: "points", points });
+        } else if (m.type === "copy-text") {
+          // T1750: the points preview as tab-separated text.
+          await vscode.env.clipboard.writeText(String(m.text));
+          this.reports.fire({ type: "copied", uri, text: String(m.text) });
         } else if (m.type === "previewed") {
           this.reports.fire({ type: "previewed", uri, rows: Number(m.rows) });
         } else if (m.type === "run") {

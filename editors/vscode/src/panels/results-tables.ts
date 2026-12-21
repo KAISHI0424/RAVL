@@ -139,6 +139,15 @@ export function dcpTableTitle(name: string): string {
   return `Delta Cp: ${name}`;
 }
 
+/**
+ * T1657, T1695: the surface (index into `names`) whose strips the table
+ * titled `title` lists a row each of: its Strips or (T1695) Delta Cp table;
+ * -1 for any other table.
+ */
+export function stripTableSurface(title: string, names: readonly string[]): number {
+  return names.findIndex((n) => stripTableTitle(n) === title || dcpTableTitle(n) === title);
+}
+
 /** AVL's FS listing columns: label and `ravl solve --json` key. */
 const STRIP_COLUMNS = [
   ["Xle", "Xle"],

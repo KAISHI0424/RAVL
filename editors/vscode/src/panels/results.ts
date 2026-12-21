@@ -13,6 +13,7 @@ import {
   resultsCsv,
   resultsMarkdown,
   resultTables,
+  stripTableSurface,
   stripTableTitle,
   trimmedAs,
   withTargets,
@@ -324,13 +325,14 @@ export class ResultsPanel implements vscode.Disposable {
 
   /**
    * T1657: the strip (surface and strip, from 0) that row `row` of the
-   * table titled `title` lists, when that is a strip table of the run shown.
+   * table titled `title` lists, when that is a strip table (T1695: or a
+   * Delta Cp table) of the run shown.
    */
   private stripOfRow(title: string, row: number): { surface: number; strip: number } | null {
     const c = (
       this.last?.answer?.result as { cases?: { surfaces?: { name?: unknown; strips?: unknown[] }[] }[] } | null
     )?.cases?.[0];
-    const surface = c?.surfaces?.findIndex((f) => stripTableTitle(String(f.name)) === title) ?? -1;
+    const surface = stripTableSurface(title, c?.surfaces?.map((f) => String(f.name)) ?? []);
     const strips = c?.surfaces?.[surface]?.strips;
     return surface < 0 || !Array.isArray(strips) || row < 0 || row >= strips.length ? null : { surface, strip: row };
   }

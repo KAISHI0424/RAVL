@@ -243,7 +243,12 @@ suite("3D geometry panel", () => {
         }
       });
     });
-    results.show({ uri: uri.toString(), case: 1, answer: JSON.parse(fs.readFileSync(tableFixture, "utf8")) });
+    // T1695: with each strip's Delta Cp too (vanilla-dcp.json), for its tables.
+    const tableAnswer = JSON.parse(fs.readFileSync(tableFixture, "utf8"));
+    tableAnswer.result.cases[0].surfaces.forEach((f: { strips: { dcp?: number[] }[] }, i: number) =>
+      f.strips.forEach((t, j) => (t.dcp = dcp.cases[0].surfaces[i].strips[j].dcp)),
+    );
+    results.show({ uri: uri.toString(), case: 1, answer: tableAnswer });
     await drawnResults;
     const scrolled = new Promise<unknown>((resolve) => {
       const d = results.onDidReport((r) => {
@@ -305,6 +310,18 @@ suite("3D geometry panel", () => {
     results.clickRow("Strips: H-stab", 2);
     const again = await turned;
     assert.deepStrictEqual([again.moved, again.target], [false, t.target]);
+    // T1695: a row of a Delta Cp table picks its strip the same way.
+    row = rowReport("Delta Cp: H-stab");
+    const dcpShown = next(geometry.onDidShowStrip, "the Delta Cp row's strip");
+    results.clickRow("Delta Cp: H-stab", 4);
+    assert.deepStrictEqual(await row, {
+      type: "row",
+      title: "Delta Cp: H-stab",
+      row: 4,
+      strip: { surface: 2, strip: 4 },
+    });
+    const ds = await dcpShown;
+    assert.deepStrictEqual([ds.surface, ds.strip, ds.found], [2, 4, true]);
     // T1688: Escape on the view clears the selection.
     const cleared = next(geometry.onDidSelect, "the selection cleared", (r) => r.selection === null);
     geometry.key("Escape");

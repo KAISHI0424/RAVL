@@ -26,6 +26,7 @@ import {
   resultsMarkdown,
   resultTables,
   dcpTableTitle,
+  stripTableSurface,
   stripTableTitle,
   tableMarkdown,
   tableText,
@@ -632,4 +633,17 @@ test("vanilla's Delta Cp tables: one row per strip, one column per vortex", () =
   assert.strictEqual(dumpResults({ ...r, tables: dcp.slice(0, 1) }) + "\n", want("vanilla-dcp"));
   // A run without Delta Cp has no such table.
   assert.ok(resultTables(load("vanilla-strip-table"), 1).tables.every((t) => !t.title.startsWith("Delta Cp")));
+});
+
+// T1695: the Strips and Delta Cp tables list a row per strip of their surface.
+test("the surface a strip or Delta Cp table lists", () => {
+  const names = ["Wing", "Wing (YDUP)", "H-stab", "H-stab (YDUP)", "V-stab"];
+  assert.strictEqual(stripTableSurface("Strips: H-stab", names), 2);
+  assert.strictEqual(stripTableSurface("Delta Cp: H-stab", names), 2);
+  assert.strictEqual(stripTableSurface("Delta Cp: V-stab", names), 4);
+  assert.strictEqual(stripTableSurface("Delta Cp: Wing (YDUP)", names), 1);
+  assert.strictEqual(stripTableSurface("Strips", names), -1);
+  assert.strictEqual(stripTableSurface("Delta Cp: Fin", names), -1);
+  assert.strictEqual(stripTableSurface("Forces and moments (FT)", names), -1);
+  assert.strictEqual(stripTableSurface("Delta Cp: Wing", []), -1);
 });

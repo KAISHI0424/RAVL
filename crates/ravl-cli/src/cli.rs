@@ -726,6 +726,11 @@ pub enum Command {
         /// `NAME -> Cn yaw mom = 0` does; may be given once per control
         #[arg(long = "yaw-zero", value_name = "CONTROL")]
         yaw_zero: Vec<String>,
+        /// Also print the vortex strengths and loads of each element (AVL's
+        /// FE listing) after each trimmed case; with --json, each strip
+        /// gains its vortices' Delta Cp as "dcp"
+        #[arg(long)]
+        elements: bool,
         /// Also write AVL's machine-readable files of each trimmed case
         /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and
         /// fs-N.txt for run case N) into this folder, made if missing, as

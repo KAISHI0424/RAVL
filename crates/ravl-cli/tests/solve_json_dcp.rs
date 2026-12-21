@@ -9,6 +9,9 @@
 //!   `ravl solve --case all --elements` prints, and with the `"dcp"` keys
 //!   taken out the JSON equals the one without `--elements` exactly.
 //! - Without `--elements` no strip has a `"dcp"` key.
+//! - T1692: `ravl trim --elements` the same way, and its text (as
+//!   `ravl solve --elements`'s) is the plain text with an FE block after
+//!   each case.
 
 use std::path::Path;
 use std::process::Output;
@@ -130,20 +133,40 @@ fn without_dcp(mut v: Value) -> Value {
     v
 }
 
-/// The FE listings `--case all --elements` prints, one per case.
-fn per_case(listing: &str) -> Vec<&str> {
-    const HEAD: &str = " ---------------------------------------------------------------\n Vortex Lattice Output -- Total Forces\n";
-    let starts: Vec<usize> = listing.match_indices(HEAD).map(|(i, _)| i).collect();
-    assert_eq!(starts.first(), Some(&0));
-    starts
-        .iter()
-        .zip(starts.iter().skip(1).chain([&listing.len()]))
-        .map(|(a, b)| &listing[*a..*b])
-        .collect()
+/// The FE blocks of a listing (from the rule above "Vortex Strengths" to
+/// the rule after the last vortex), and the listing without them.
+fn fe_blocks(listing: &str) -> (Vec<&str>, String) {
+    const RULE: &str = " ---------------------------------------------------------------\n";
+    let (mut blocks, mut rest, mut at) = (Vec::new(), String::new(), 0);
+    while let Some(i) = listing[at..].find(FE_HEAD) {
+        let start = at + i;
+        let body = start + RULE.len();
+        let end = body + listing[body..].find(RULE).expect("FE's closing rule") + RULE.len();
+        rest += &listing[at..start];
+        blocks.push(&listing[start..end]);
+        at = end;
+    }
+    rest += &listing[at..];
+    (blocks, rest)
 }
 
 #[test]
 fn every_case_matches_its_fe_listing() {
+    assert_eq!(every_case("solve"), (51, 0, 26091));
+}
+
+/// T1692: `ravl trim --elements` prints the FE listing after each trimmed
+/// case, and its JSON gains `dcp` the same way.
+#[test]
+fn trim_prints_and_gives_elements() {
+    assert_eq!(every_case("trim"), (51, 0, 26091));
+}
+
+/// Every run case of every sample through `ravl COMMAND`: the JSON's
+/// `dcp` against the `--elements` text, the JSON without `dcp` against the
+/// plain JSON, the text without its FE blocks against the plain text.
+/// Returns the cases, the skipped cases and the vortices checked.
+fn every_case(command: &str) -> (usize, usize, usize) {
     let dir = runs_dir();
     let mut names: Vec<String> = std::fs::read_dir(&dir)
         .unwrap()
@@ -153,14 +176,16 @@ fn every_case_matches_its_fe_listing() {
         .collect();
     names.sort();
     names.push("testdes".into());
-    let (mut cases, mut vortices) = (0, 0);
+    let (mut cases, mut skipped, mut vortices) = (0, 0, 0);
     for name in &names {
         let file = format!("{name}.avl");
-        let with = ravl(
-            &dir,
-            &["solve", &file, "--case", "all", "--json", "--elements"],
-        );
-        let plain = ravl(&dir, &["solve", &file, "--case", "all", "--json"]);
+        let run = |extra: &[&str]| {
+            let mut a = vec![command, file.as_str(), "--case", "all", "-q"];
+            a.extend(extra);
+            ravl(&dir, &a)
+        };
+        let with = run(&["--json", "--elements"]);
+        let plain = run(&["--json"]);
         assert_eq!(with.status.code(), plain.status.code(), "{name}");
         let with: Value = serde_json::from_slice(&with.stdout).unwrap();
         let plain: Value = serde_json::from_slice(&plain.stdout).unwrap();
@@ -171,18 +196,23 @@ fn every_case_matches_its_fe_listing() {
                 }
             }
         }
-        let fe = ravl(&dir, &["solve", &file, "--case", "all", "--elements"]);
-        let fe = text(&fe.stdout);
-        let listings = per_case(&fe);
+        let fe = text(&run(&["--elements"]).stdout);
+        let (blocks, bare_text) = fe_blocks(&fe);
         let list = with["cases"].as_array().unwrap();
-        assert_eq!(listings.len(), list.len(), "{name}");
-        for (c, l) in list.iter().zip(listings) {
-            let what = format!("{name} case {}", c["case"]);
+        assert_eq!(blocks.len(), list.len(), "{name}");
+        for (c, l) in list.iter().zip(&blocks) {
+            let what = format!("{command} {name} case {}", c["case"]);
             vortices += rounds(&what, &json_dcp(c), &printed_dcp(l));
             cases += 1;
         }
+        skipped += with["skipped"].as_array().unwrap().len();
         assert_eq!(without_dcp(with), plain, "{name}");
+        // The text is the plain text with an FE block after each case.
+        assert_eq!(bare_text, text(&run(&[]).stdout), "{command} {name}");
     }
-    assert_eq!(cases, 51);
-    assert_eq!(vortices, 26091);
+    (cases, skipped, vortices)
 }
+
+/// Where an FE listing starts.
+const FE_HEAD: &str =
+    " ---------------------------------------------------------------\n Vortex Strengths";

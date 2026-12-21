@@ -599,6 +599,7 @@ fn run(cli: Cli) -> ExitCode {
             cm_zero,
             roll_zero,
             yaw_zero,
+            elements,
             mrf,
             json,
         } => solve::run(
@@ -621,6 +622,7 @@ fn run(cli: Cli) -> ExitCode {
                 max_iterations,
                 output,
                 force,
+                elements,
                 trim: true,
                 trace: !json,
                 json,

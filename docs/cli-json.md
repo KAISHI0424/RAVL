@@ -345,7 +345,7 @@ with the same overrides, as one object in the form of `ravl solve
 the converged `state`, `controls` and `totals`, the surfaces and strips,
 and `trim`, EXEC's Newton steps (one step for a case that needs no
 trim). A case whose trim fails is listed under `skipped` with AVL's
-message (exit code 1).
+message (exit code 1). `--elements` adds each strip's `dcp` (T1692).
 For `plane.avl` (trimmed in 3 steps), shortened (`...`):
 
 ```text

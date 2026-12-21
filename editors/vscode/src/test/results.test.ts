@@ -44,12 +44,30 @@ suite("results panel", () => {
     assert.ok(shown);
     if (results.last?.answer?.ok === true) {
       assert.strictEqual(r.heading, "Plane Vanilla, run case 1: -unnamed-");
-      assert.strictEqual(r.tables, 7);
+      // 7, then the 5 surfaces' strip tables (T1626).
+      assert.strictEqual(r.tables, 12);
       assert.strictEqual(shown.error, null);
     } else {
       assert.strictEqual(r.heading, "run case 1");
       assert.strictEqual(r.tables, 0);
       assert.ok(shown.error?.startsWith("can't find the ravl program"), String(shown.error));
+    }
+    // T1626: a strip node scrolls the panel to its row (only after a run
+    // that gave the strips; another case or no strips: nothing).
+    assert.strictEqual(results.revealStrip(2, 0, 3), false, "another case");
+    if (results.last?.answer?.ok === true) {
+      const scrolled = new Promise<ResultsReport>((resolve) => {
+        const d = results.onDidReport((m) => {
+          if (m.type === "scrolled") {
+            d.dispose();
+            resolve(m);
+          }
+        });
+      });
+      assert.strictEqual(results.revealStrip(1, 2, 3), true);
+      assert.deepStrictEqual(await scrolled, { type: "scrolled", title: "Strips: H-stab", found: true, row: 3 });
+    } else {
+      assert.strictEqual(results.revealStrip(1, 0, 0), false, "no strips");
     }
   });
   test("saving the .avl file re-runs the shown case, unless ravl.autoRun is off", async () => {

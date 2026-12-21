@@ -33,7 +33,9 @@ the case shown (setting `ravl.autoRun`, on by default).
 
 **Results in the tree:** a case that has run shows Forces, Derivatives,
 Strips and Modes under it. Forces and Derivatives show their table in the
-results panel; selecting a strip outlines it in the 3D view. Modes (or
+results panel; selecting a strip outlines it in the 3D view and marks its
+row in the panel's strip tables (each surface's strips as AVL's FS listing
+prints them). Modes (or
 **RAVL: Show Modes**) runs the case again with its dynamic modes and adds an
 eigenvalue table (name, eigenvalue, natural frequency, damping, period and
 time to half or double amplitude, as `ravl modes --table` prints them).

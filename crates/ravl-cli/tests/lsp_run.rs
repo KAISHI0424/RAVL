@@ -463,3 +463,58 @@ fn a_cl_target_is_ravl_trim_cl_and_derivs_at_its_state() {
         assert_ne!(got["derivatives"], own, "{name}");
     }
 }
+
+/// T1626: vanilla case 1's surfaces and strips as the results panel's strip
+/// tables read them (crates/ravl-lsp/tests/run/vanilla-strip-table.json):
+/// each surface's name and each strip's FS listing values from `ravl solve
+/// --json` (bit for bit with glibc's math, 1e-12 of the peak off it),
+/// without `xcp`: a strip with almost no lift (the fin's) has a centre of
+/// pressure that is rounding noise off glibc (0.43 against 0.29 under
+/// musl). Set `RAVL_UPDATE_SNAPSHOTS=1` to rewrite it.
+#[test]
+fn vanilla_strip_table_fixture() {
+    const KEYS: [&str; 14] = [
+        "number", "Xle", "Yle", "Zle", "chord", "area", "c_cl", "ai", "cl_norm", "cl", "cd", "cdv",
+        "cm_c4", "cm_LE",
+    ];
+    let (mut s, uri) = server_with("vanilla");
+    let got = run(&mut s, &uri, 1);
+    let (_, stdout, _) = solve_json("vanilla", 1);
+    assert_eq!(
+        got["result"],
+        serde_json::from_str::<Value>(&stdout).unwrap()
+    );
+    let surfaces: Vec<Value> = got["result"]["cases"][0]["surfaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            let strips: Vec<Value> = f["strips"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| {
+                    let mut o = serde_json::Map::new();
+                    for k in KEYS {
+                        assert!(!t[k].is_null(), "strip key {k}");
+                        o.insert(k.to_string(), t[k].clone());
+                    }
+                    Value::Object(o)
+                })
+                .collect();
+            json!({"name": f["name"], "strips": strips})
+        })
+        .collect();
+    let got = json!({"schema": 1, "ok": true, "error": null, "stale": false,
+                     "result": {"cases": [{"surfaces": surfaces}]}});
+    let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../ravl-lsp/tests/run/vanilla-strip-table.json");
+    if std::env::var("RAVL_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+    }
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    match ravl_testdata::exact_match_tol() {
+        None => assert_eq!(got, fixture),
+        Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "vanilla strip table"),
+    }
+}

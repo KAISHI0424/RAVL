@@ -6,14 +6,14 @@ import * as crypto from "crypto";
 import * as vscode from "vscode";
 import type { RunEvent } from "../commands/report";
 import type { NumberFormat } from "../settings";
-import { resultTables, type Results } from "./results-tables";
+import { resultTables, stripTableTitle, type Results } from "./results-tables";
 
 export const RESULTS_VIEW_TYPE = "ravl.results";
 
 /** What the webview reports back (tests wait on it). */
 export type ResultsReport =
   | { readonly type: "drawn"; readonly heading: string; readonly tables: number }
-  | { readonly type: "scrolled"; readonly title: string; readonly found: boolean };
+  | { readonly type: "scrolled"; readonly title: string; readonly found: boolean; readonly row?: number };
 
 export class ResultsPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
@@ -84,14 +84,19 @@ export class ResultsPanel implements vscode.Disposable {
     this.ready = false;
     panel.webview.html = this.html(panel.webview, media);
     panel.webview.onDidReceiveMessage(
-      (m: { type?: string; heading?: string; tables?: number; title?: string; found?: boolean }) => {
+      (m: { type?: string; heading?: string; tables?: number; title?: string; found?: boolean; row?: number }) => {
         if (m.type === "ready") {
           this.ready = true;
           this.post();
         } else if (m.type === "drawn") {
           this.reports.fire({ type: "drawn", heading: String(m.heading), tables: Number(m.tables) });
         } else if (m.type === "scrolled") {
-          this.reports.fire({ type: "scrolled", title: String(m.title), found: m.found === true });
+          this.reports.fire({
+            type: "scrolled",
+            title: String(m.title),
+            found: m.found === true,
+            ...(typeof m.row === "number" ? { row: m.row } : {}),
+          });
         }
       },
     );
@@ -111,6 +116,24 @@ export class ResultsPanel implements vscode.Disposable {
     }
     this.panel.reveal(undefined, true);
     void this.panel.webview.postMessage({ type: "scroll", title });
+    return true;
+  }
+
+  /**
+   * T1626: scroll to strip `strip` (from 0) of surface `index` of run case
+   * `n`, when the panel shows that case (false otherwise), without
+   * bringing the panel forward.
+   */
+  revealStrip(n: number, index: number, strip: number): boolean {
+    const c = (this.last?.answer?.result as { cases?: { surfaces?: { name?: unknown }[] }[] } | null)?.cases?.[0];
+    const name = c?.surfaces?.[index]?.name;
+    if (this.panel === undefined || this.last?.case !== n || name === undefined) {
+      return false;
+    }
+    // No reveal: the 3D view may share the panel's group, and the strip's
+    // outline there is what the click is for (the panel keeps its context
+    // while hidden, so it is scrolled when next shown).
+    void this.panel.webview.postMessage({ type: "scroll", title: stripTableTitle(String(name)), row: strip });
     return true;
   }
 
@@ -144,6 +167,7 @@ export class ResultsPanel implements vscode.Disposable {
   th:first-child, td:first-child { text-align: left; }
   td { text-align: right; padding: 2px 10px; font-family: var(--vscode-editor-font-family); white-space: pre; }
   tr:nth-child(even) td { background: var(--vscode-list-hoverBackground); }
+  tr.picked td { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; white-space: pre-wrap; }
   #note { color: var(--vscode-editorWarning-foreground); margin-bottom: 8px; }
 </style>

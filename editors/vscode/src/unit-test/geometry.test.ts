@@ -7,7 +7,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
-import { selectionOf } from "../panels/selection";
+import { selectionOf, stripNodeOf } from "../panels/selection";
 
 type Sel = { kind: string; index: number; strip?: number } | null;
 type Quad = number[][];
@@ -87,10 +87,7 @@ test("a quad is two triangles and four edges; non-finite quads are skipped", asy
     [1, 0, 0],
   ];
   assert.deepStrictEqual(m.quadTriangles([q]), [0, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0]);
-  assert.deepStrictEqual(
-    m.quadEdges([q]),
-    [0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0],
-  );
+  assert.deepStrictEqual(m.quadEdges([q]), [0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0]);
   const bad = [q[0], q[1], [1, null as unknown as number, 0], q[3]];
   assert.deepStrictEqual(m.quadTriangles([bad, q]).length, 18);
   assert.deepStrictEqual(m.quadEdges([bad]).length, 0);
@@ -242,4 +239,13 @@ test("the vendored three.js files are copied by the compile step", () => {
   }
   const head = fs.readFileSync(path.join(ROOT, "out", "vendor", "three", "three.module.js"), "utf8").slice(0, 20000);
   assert.ok(head.includes("from './three.core.js'"));
+});
+
+// T1626: the run case of a strip node, for the results panel's row.
+test("strip nodes for the results panel", () => {
+  assert.deepStrictEqual(stripNodeOf("runcase/1/strips/2/5"), { case: 1, index: 2, strip: 5 });
+  assert.deepStrictEqual(stripNodeOf("runcase/12/strips/0/0"), { case: 12, index: 0, strip: 0 });
+  for (const id of ["runcase/1/strips/2", "runcase/1/forces", "runcase/1/strips/2/5/x", "surface/1", "", undefined]) {
+    assert.strictEqual(stripNodeOf(id), null, String(id));
+  }
 });

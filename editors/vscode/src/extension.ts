@@ -9,6 +9,7 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import { startClient } from "./server";
 import { GeometryPanel, SHOW_GEOMETRY_COMMAND, VIEW_TYPE } from "./panels/geometry";
 import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
+import { stripNodeOf } from "./panels/selection";
 import { OPEN_SWEEP_EDITOR_COMMAND, SWEEP_EDITOR_VIEW_TYPE, SweepEditorProvider } from "./panels/sweep";
 import { Debouncer, affects } from "./commands/autorun";
 import { registerCommands } from "./commands/palette";
@@ -117,6 +118,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
     context.subscriptions.push(
       r.onDidRun((e) => t2.addRun(e)),
       vscode.commands.registerCommand(SHOW_RESULTS_COMMAND, (title: string) => rp.reveal(title)),
+      // T1626: a strip node also scrolls the results panel to its row.
+      view.onDidChangeSelection((e) => {
+        const s = stripNodeOf(e.selection[0]?.id);
+        if (s !== null) {
+          rp.revealStrip(s.case, s.index, s.strip);
+        }
+      }),
     );
     status = new ModelStatusBar(tree);
     context.subscriptions.push(status);

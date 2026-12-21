@@ -48,10 +48,27 @@ window.addEventListener("message", (e) => {
   if (e.data?.type === "results") {
     draw(e.data.results);
   } else if (e.data?.type === "scroll") {
-    // T136: a results node of the tree shows its table.
+    // T136: a results node of the tree shows its table; T1626: a strip
+    // node, its row (marked until the next scroll).
     const h = [...document.querySelectorAll("h2")].find((x) => x.textContent === e.data.title);
-    h?.scrollIntoView({ block: "start" });
-    vscode.postMessage({ type: "scrolled", title: e.data.title, found: h !== undefined });
+    for (const r of document.querySelectorAll("tr.picked")) {
+      r.classList.remove("picked");
+    }
+    const row =
+      typeof e.data.row === "number" ? h?.nextElementSibling?.querySelectorAll("tr")[e.data.row + 1] : undefined;
+    if (row !== undefined) {
+      row.classList.add("picked");
+      row.scrollIntoView({ block: "center" });
+    } else {
+      h?.scrollIntoView({ block: "start" });
+    }
+    const found = h !== undefined && (typeof e.data.row !== "number" || row !== undefined);
+    vscode.postMessage({
+      type: "scrolled",
+      title: e.data.title,
+      found,
+      ...(typeof e.data.row === "number" ? { row: e.data.row } : {}),
+    });
   }
 });
 // T131: after a reload, draw the tables this panel last showed.

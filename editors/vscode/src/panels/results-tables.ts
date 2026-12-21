@@ -96,6 +96,29 @@ const RATES = [
 ] as const;
 const CONTROL_COLUMNS = ["CL", "CD", "CY", "Cl", "Cm", "Cn", "CDff", "e"] as const;
 
+/** T1626: the title of surface `name`'s strip table (a strip node scrolls to its row). */
+export function stripTableTitle(name: string): string {
+  return `Strips: ${name}`;
+}
+
+/** AVL's FS listing columns: label and `ravl solve --json` key. */
+const STRIP_COLUMNS = [
+  ["Xle", "Xle"],
+  ["Yle", "Yle"],
+  ["Zle", "Zle"],
+  ["Chord", "chord"],
+  ["Area", "area"],
+  ["c cl", "c_cl"],
+  ["ai", "ai"],
+  ["cl norm", "cl_norm"],
+  ["cl", "cl"],
+  ["cd", "cd"],
+  ["cdv", "cdv"],
+  ["cm c/4", "cm_c4"],
+  ["cm LE", "cm_LE"],
+  ["C.P.x/c", "xcp"],
+] as const;
+
 /** T1629: the title of the modes table (the tree's Modes node scrolls to it). */
 export const MODES_TABLE = "Modes (eigenvalues)";
 
@@ -199,6 +222,20 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         v(k.period, 4),
         v(k.time_to_half, 4),
         v(k.time_to_double, 4),
+      ]),
+    });
+  }
+  // T1626: each surface's strips as AVL's FS listing shows them (4 decimals,
+  // 3 for the centre of pressure).
+  const surfaces = Array.isArray(c.surfaces) ? (c.surfaces as Json[]) : [];
+  for (const f of surfaces) {
+    const strips = Array.isArray(f.strips) ? (f.strips as Json[]) : [];
+    tables.push({
+      title: stripTableTitle(String(f.name)),
+      columns: ["j", ...STRIP_COLUMNS.map(([l]) => l)],
+      rows: strips.map((t, k) => [
+        String(t.number ?? k + 1),
+        ...STRIP_COLUMNS.map(([, key]) => num(t[key], key === "xcp" ? 3 : 4)),
       ]),
     });
   }

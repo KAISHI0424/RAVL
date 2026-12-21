@@ -7,7 +7,14 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import type { RunAnswer } from "../commands/report";
-import { MODES_TABLE, avlNumber, modeLabel, resultTables, type Results } from "../panels/results-tables";
+import {
+  MODES_TABLE,
+  avlNumber,
+  modeLabel,
+  resultTables,
+  stripTableTitle,
+  type Results,
+} from "../panels/results-tables";
 
 const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run");
 
@@ -83,4 +90,58 @@ test("mode names", () => {
     "heave like",
     "3",
   ]);
+});
+
+// T1626: vanilla case 1's strip tables (crates/ravl-lsp/tests/run/
+// vanilla-strip-table.json, checked against `ravl solve --json` in
+// crates/ravl-cli/tests/lsp_run.rs; it has no x_cp, so that column is blank).
+test("vanilla strip tables, exact", () => {
+  const r = resultTables(load("vanilla-strip-table"), 1);
+  // The fixture holds only the surfaces, so the other tables are blank.
+  const strips = { ...r, tables: r.tables.filter((t) => t.title.startsWith("Strips: ")) };
+  assert.deepStrictEqual(
+    strips.tables.map((t) => [t.title, t.rows.length]),
+    [
+      ["Strips: Wing", 12],
+      ["Strips: Wing (YDUP)", 12],
+      ["Strips: H-stab", 6],
+      ["Strips: H-stab (YDUP)", 6],
+      ["Strips: V-stab", 5],
+    ],
+  );
+  assert.deepStrictEqual(r.tables.slice(-5), strips.tables, "the strip tables come last");
+  assert.strictEqual(stripTableTitle("Fin"), "Strips: Fin");
+  assert.strictEqual(dumpResults(strips) + "\n", want("vanilla-strips"));
+  // Each row as AVL 3.52 printed it (reference/outputs/vanilla/text/fs-1.txt),
+  // all but the centre of pressure, which the fixture leaves out.
+  const fs1 = fs
+    .readFileSync(
+      path.resolve(FIXTURES, "..", "..", "..", "..", "reference", "outputs", "vanilla", "text", "fs-1.txt"),
+      "utf8",
+    )
+    .split(/\r?\n/);
+  const avl: string[][][] = [];
+  for (let i = 0; i < fs1.length; i++) {
+    if (/^\s+j\s+Xle\s+Yle/.test(fs1[i])) {
+      const rows: string[][] = [];
+      for (let k = i + 1; k < fs1.length && /^\s+\d+\s/.test(fs1[k]); k++) {
+        rows.push(fs1[k].trim().split(/\s+/));
+      }
+      avl.push(rows);
+    }
+  }
+  assert.strictEqual(avl.length, 5);
+  // Equal numbers as printed; a printed -0.0000 equals 0.0000 (the sign of
+  // a strip force that is rounding noise, as on the fin, is not compared).
+  strips.tables.forEach((t, i) => {
+    assert.strictEqual(t.rows.length, avl[i].length, t.title);
+    t.rows.forEach((r, k) => {
+      for (let c = 0; c < 14; c++) {
+        assert.ok(
+          Number(r[c]) === Number(avl[i][k][c]),
+          `${t.title} row ${k + 1} column ${c}: ${r[c]} vs ${avl[i][k][c]}`,
+        );
+      }
+    });
+  });
 });

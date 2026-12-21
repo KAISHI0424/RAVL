@@ -23,3 +23,9 @@ export function selectionOf(nodeId: string | undefined): Selection | null {
   const m = /^(surface|body)\/(\d+)(\/|$)/.exec(nodeId);
   return m === null ? null : { kind: m[1] as "surface" | "body", index: Number(m[2]) };
 }
+
+/** T1626: the run case, surface and strip (from 0) of a tree's strip node. */
+export function stripNodeOf(nodeId: string | undefined): { case: number; index: number; strip: number } | null {
+  const m = nodeId === undefined ? null : /^runcase\/(\d+)\/strips\/(\d+)\/(\d+)$/.exec(nodeId);
+  return m === null ? null : { case: Number(m[1]), index: Number(m[2]), strip: Number(m[3]) };
+}

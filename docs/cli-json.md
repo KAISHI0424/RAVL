@@ -693,11 +693,15 @@ prints them as one JSON object (the schema is
 For the `tests/data/sweepfile` sweep, run in its folder:
 
 ```json
-{"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run"}
+{"design_sets":1,"geometries":1,"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run"}
 ```
 
 `mass` and `run` are `null` when the sweep names no such file and the
-model's companion does not exist. A sweep the checks refuse prints its
+model's companion does not exist. `geometries` (T1556) is how many
+geometries the points build (their distinct model-path values, 1 without
+model paths) and `design_sets` how many distinct design-variable
+settings they hold (1 without design parameters); both are `null` when
+the model does not parse. A sweep the checks refuse prints its
 message on standard error, nothing on standard output, and exits 1.
 
 ## `ravl sweep FILE --rerun-failed <file.csv> --json` (T1792)

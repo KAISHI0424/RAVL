@@ -6,7 +6,7 @@
 use assert_cmd::Command;
 use ravl_aero::exec::AxisOptions;
 use ravl_aero::sweep::{run_sweep_file, sweep_summary};
-use ravl_testdata::workspace_root;
+use ravl_testdata::{runs_dir, workspace_root};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -457,6 +457,70 @@ fn dry_run_prints_the_points_and_the_files() {
     let _ = std::fs::remove_dir_all(&bad);
 }
 
+/// T1556: `--dry-run` counts the geometries (model paths) and design
+/// sets (design variables) the points make; plain text and JSON agree.
+#[test]
+fn dry_run_counts_geometries_and_design_sets() {
+    let dir = folder(
+        "[sweep]\nmodel = \"sub.avl\"\ncase = 1\n\n\
+         [[parameter]]\npath = \"Sref\"\nvalues = [10, 12, 10]\n\n\
+         [[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n",
+    );
+    let out = ravl(&dir, &["s.toml", "--dry-run"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        format!(
+            "ravl sweep: 6 points; model {}, mass none, run {}\n\
+             ravl sweep: 2 geometries from Sref\n",
+            Path::new("sub.avl").display(),
+            Path::new("sub.run").display()
+        )
+    );
+    let out = ravl(&dir, &["s.toml", "--dry-run", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        (v["geometries"].clone(), v["design_sets"].clone()),
+        (2.into(), 1.into())
+    );
+    // Design variables (testdes): Des1 x Des2 settings, alpha left out.
+    std::fs::copy(runs_dir().join("testdes.avl"), dir.join("testdes.avl")).unwrap();
+    std::fs::write(
+        dir.join("d.toml"),
+        "[sweep]\nmodel = \"testdes.avl\"\ncase = 1\n\n\
+         [[parameter]]\npath = \"Des1\"\nvalues = [0, 1]\n\n\
+         [[parameter]]\npath = \"Des2\"\nvalues = [0, 1, 2]\n\n\
+         [[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n",
+    )
+    .unwrap();
+    let out = ravl(&dir, &["d.toml", "--dry-run"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        format!(
+            "ravl sweep: 12 points; model {}, mass none, run none\n\
+             ravl sweep: 6 design sets from Des1, Des2\n",
+            Path::new("testdes.avl").display()
+        )
+    );
+    let out = ravl(&dir, &["d.toml", "--dry-run", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        (v["geometries"].clone(), v["design_sets"].clone()),
+        (1.into(), 6.into())
+    );
+    // A model that does not parse: no counts (the run reports it).
+    std::fs::write(dir.join("sub.avl"), "not an avl file\n").unwrap();
+    let out = ravl(&dir, &["s.toml", "--dry-run", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        (v["geometries"].clone(), v["design_sets"].clone()),
+        (serde_json::Value::Null, serde_json::Value::Null)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1769: `--dry-run --json` prints the dry run as one JSON object.
 #[test]
 fn dry_run_as_json() {
@@ -473,6 +537,8 @@ fn dry_run_as_json() {
             "model": Path::new("sub.avl").display().to_string(),
             "mass": null,
             "run": Path::new("sub.run").display().to_string(),
+            "geometries": 1,
+            "design_sets": 1,
         })
     );
     // --json goes with --summary or --dry-run only.

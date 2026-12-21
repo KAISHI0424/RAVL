@@ -197,6 +197,15 @@ pub fn rerun_line(before: usize, after: usize) -> String {
 /// fails, with `ravl sweep`'s message. With `json` (T1769) stdout holds
 /// one JSON object instead (`parameters`, `points`, `model`, `mass`,
 /// `run`; `null` for a companion that does not exist) and stderr nothing.
+///
+/// T1556: when a parameter is not a run-case name, the model is parsed
+/// (not built) to tell model paths and design variables apart, and the
+/// files line is followed by `ravl sweep: G geometries from P, Q` and
+/// `ravl sweep: D design sets from X, Y` for the kinds present
+/// ([`ravl_aero::sweep::point_groups`]); the JSON always holds
+/// `geometries` and `design_sets` (each 1 without such parameters). A
+/// model that does not parse leaves the counts out (`null` in the JSON):
+/// the run itself reports it.
 pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     let (sweep, model, mass, run) = match ravl_aero::sweep::checked_sweep_file(path) {
         Ok(c) => c,
@@ -206,6 +215,25 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         }
     };
     let exists = |p: &Path| std::fs::read(p).is_ok();
+    let all_run_case = sweep
+        .parameters
+        .iter()
+        .all(|p| ravl_aero::sweep::RUN_CASE_NAMES.contains(&p.path.as_str()));
+    let groups = if all_run_case {
+        Some(ravl_aero::sweep::PointGroups {
+            model_paths: Vec::new(),
+            geometries: 1,
+            designs: Vec::new(),
+            design_sets: 1,
+        })
+    } else {
+        std::fs::read(&model).ok().and_then(|bytes| {
+            let dir = model.parent().unwrap_or(Path::new(""));
+            ravl_geom::input::load_avl_bytes(&bytes, dir)
+                .ok()
+                .map(|file| ravl_aero::sweep::point_groups(&sweep, &file))
+        })
+    };
     if json {
         let file = |p: &Path| p.display().to_string();
         let v = serde_json::json!({
@@ -214,6 +242,8 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
             "model": file(&model),
             "mass": exists(&mass).then(|| file(&mass)),
             "run": exists(&run).then(|| file(&run)),
+            "geometries": groups.as_ref().map(|g| g.geometries),
+            "design_sets": groups.as_ref().map(|g| g.design_sets),
         });
         println!("{v}");
         return ExitCode::SUCCESS;
@@ -247,6 +277,24 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         shown(&mass),
         shown(&run)
     );
+    if let Some(g) = groups {
+        let plural =
+            |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        if !g.model_paths.is_empty() {
+            eprintln!(
+                "ravl sweep: {} from {}",
+                plural(g.geometries, "geometry", "geometries"),
+                g.model_paths.join(", ")
+            );
+        }
+        if !g.designs.is_empty() {
+            eprintln!(
+                "ravl sweep: {} from {}",
+                plural(g.design_sets, "design set", "design sets"),
+                g.designs.join(", ")
+            );
+        }
+    }
     ExitCode::SUCCESS
 }
 

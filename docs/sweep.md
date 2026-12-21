@@ -54,7 +54,9 @@ that fail are in the CSV and the summary. `ravl sweep --dry-run FILE`
 (T1767) makes the same checks as a run before its first solve, then
 prints the points as CSV (a header of the parameter paths, one row per
 point) on stdout and `ravl sweep: N points; model M, mass X, run R` on
-stderr (`none` for a companion file that does not exist), solving
+stderr (`none` for a companion file that does not exist), then (T1556)
+`ravl sweep: G geometries from P` when model paths are swept and `ravl
+sweep: D design sets from X` when design variables are, solving
 nothing; with `--json` (T1769) one JSON object instead
 (`docs/schema/sweep-dry-run.schema.json`). `ravl sweep --summary CSV`
 (T1307) prints the summary of a CSV a sweep wrote without solving again,

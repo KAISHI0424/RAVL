@@ -2290,6 +2290,61 @@ pub fn run_sweep_file_to(
     }
 }
 
+/// The geometries and design sets a sweep's points make (T1556), as
+/// `ravl sweep --dry-run` reports them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PointGroups {
+    /// The parameters that are model paths, in the file's order.
+    pub model_paths: Vec<String>,
+    /// How many geometries the points build: their distinct model-path
+    /// values (bit for bit), 1 without model paths.
+    pub geometries: usize,
+    /// The parameters that are design variables, in the file's order.
+    pub designs: Vec<String>,
+    /// How many distinct design-variable settings the points hold (bit
+    /// for bit), 1 without design parameters.
+    pub design_sets: usize,
+}
+
+/// The [`PointGroups`] of `sweep` over the model `file`: a parameter is a
+/// design variable when `file` names it, a model path when it is no
+/// run-case, control or design name and [`ravl_io::avl::is_model_path`]
+/// says so (as [`sweep_file_csv_models_with`] splits them); the points
+/// are those of [`ravl_io::sweep::SweepFile::points`].
+#[must_use]
+pub fn point_groups(
+    sweep: &ravl_io::sweep::SweepFile,
+    file: &ravl_io::avl::AvlFile,
+) -> PointGroups {
+    let controls = file.control_names();
+    let designs = file.design_names();
+    let paths: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();
+    let is_design =
+        |p: &str| !RUN_CASE_NAMES.contains(&p) && !controls.contains(&p) && designs.contains(&p);
+    let is_model = |p: &str| {
+        !RUN_CASE_NAMES.contains(&p)
+            && !controls.contains(&p)
+            && !designs.contains(&p)
+            && ravl_io::avl::is_model_path(p)
+    };
+    let model: Vec<usize> = (0..paths.len()).filter(|&k| is_model(paths[k])).collect();
+    let design: Vec<usize> = (0..paths.len()).filter(|&k| is_design(paths[k])).collect();
+    let points = sweep.points();
+    let distinct = |cols: &[usize]| {
+        let seen: std::collections::HashSet<Vec<u64>> = points
+            .iter()
+            .map(|p| cols.iter().map(|&k| p[k].to_bits()).collect())
+            .collect();
+        seen.len().max(1)
+    };
+    PointGroups {
+        model_paths: model.iter().map(|&k| paths[k].to_string()).collect(),
+        geometries: distinct(&model),
+        designs: design.iter().map(|&k| paths[k].to_string()).collect(),
+        design_sets: distinct(&design),
+    }
+}
+
 /// What [`run_sweep_file`] reads before solving (T1767): the parsed sweep
 /// file and its model, mass and run paths (a mass or run path not named
 /// is the model's companion, which may not exist), after the same checks

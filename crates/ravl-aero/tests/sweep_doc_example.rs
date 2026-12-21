@@ -46,6 +46,12 @@ fn the_documented_example_solves() {
     }
     std::fs::write(dir.join("sweep.toml"), &text).unwrap();
     let csv = run_sweep_file(&dir.join("sweep.toml"), AxisOptions::default(), None).unwrap();
+    // T1847: the header the page states under the block.
+    let page = page();
+    assert_eq!(
+        csv.lines().next(),
+        Some(stated_header(&page, page.find("```toml\n").unwrap() + "```toml\n".len()).as_str())
+    );
     let table = read_sweep_file_csv(&csv).unwrap();
     assert_eq!(table.parameters, ["alpha", "beta", "Wing.section2.chord"]);
     assert_eq!(
@@ -108,6 +114,12 @@ fn run_example(name: &str) -> (ravl_io::sweep::SweepFile, ravl_aero::sweep::Swee
     }
     std::fs::write(dir.join("sweep.toml"), &text).unwrap();
     let csv = run_sweep_file(&dir.join("sweep.toml"), AxisOptions::default(), None).unwrap();
+    let page = page();
+    assert_eq!(
+        csv.lines().next(),
+        Some(stated_header(&page, page.find(&text).unwrap()).as_str()),
+        "{name}"
+    );
     let table = read_sweep_file_csv(&csv).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(table.parameters, ["alpha", "rudder"]);
@@ -209,6 +221,15 @@ fn sub_rows(text: &str, tag: &str) -> ravl_aero::sweep::SweepFileTable {
     std::fs::write(dir.join("sweep.toml"), text).unwrap();
     let csv = run_sweep_file(&dir.join("sweep.toml"), AxisOptions::default(), None).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
+    // T1847: a block of the page states its header under it.
+    let page = page();
+    if let Some(at) = page.find(text) {
+        assert_eq!(
+            csv.lines().next(),
+            Some(stated_header(&page, at).as_str()),
+            "{tag}"
+        );
+    }
     read_sweep_file_csv(&csv).unwrap()
 }
 
@@ -299,4 +320,26 @@ fn the_sensitivity_example_gives_minus_the_coefficient_over_sref() {
     let at = page.find("d(CL)/d(Sref) = ").expect("the stated value") + "d(CL)/d(Sref) = ".len();
     let stated = &page[at..at + page[at..].find(' ').unwrap()];
     assert_eq!(stated, format!("{first:.6}"), "the page's row-1 value");
+}
+
+/// docs/sweep.md with LF line ends.
+fn page() -> String {
+    std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
+        .unwrap()
+        .replace("\r\n", "\n")
+}
+
+/// T1847: the "CSV header: `...`" line the page states after the ```toml
+/// block whose text starts at `at` (before the next block).
+fn stated_header(page: &str, at: usize) -> String {
+    let close = at + page[at..].find("```").expect("its end") + 3;
+    let next = page[close..]
+        .find("```toml\n")
+        .map_or(page.len(), |k| close + k);
+    let rest = &page[close..next];
+    let k = rest
+        .find("CSV header: `")
+        .unwrap_or_else(|| panic!("no CSV header stated after the block at {at}"))
+        + "CSV header: `".len();
+    rest[k..k + rest[k..].find('`').unwrap()].to_string()
 }

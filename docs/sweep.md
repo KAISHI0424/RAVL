@@ -35,6 +35,8 @@ columns = ["CL", "CD", "Cm"]
 csv = "out.csv"
 ```
 
+CSV header: `alpha,beta,Wing.section2.chord,CL,CD,Cm,iterations,trim(elevator),error`
+
 ## Command line
 
 `ravl sweep FILE.toml` (T801) runs a sweep file: the CSV goes to
@@ -179,6 +181,8 @@ values = [0, 3, 6]
 columns = ["CL", "Cn"]
 ```
 
+CSV header: `alpha,rudder,CL,Cn,error`
+
 A `factorial` sweep (the default) takes every combination, the last
 parameter varying fastest. Alpha steps by 0.1 from 0 to 0.3; three steps
 of 0.1 add up to 0.30000000000000004, past 0.3 only by rounding, so the
@@ -208,6 +212,8 @@ count = 3
 columns = ["CL", "Cn"]
 ```
 
+CSV header: `alpha,rudder,CL,Cn,error`
+
 An `lhs` sweep of 4 samples, seed 7, over alpha from -2 to 4 and the
 rudder from 0 to 6 degrees:
 
@@ -233,6 +239,8 @@ stop = 6
 [output]
 columns = ["CL", "Cn"]
 ```
+
+CSV header: `alpha,rudder,CL,Cn,error`
 
 Its first point is alpha = 0.3743954395421172, rudder = 0.15533992101751776
 (the same on every system). Test: `crates/ravl-aero/tests/sweep_doc_example.rs`.
@@ -379,6 +387,8 @@ expr = "0.05 * Bref"
 columns = ["CL", "Cn"]
 ```
 
+CSV header: `Bref,CL,Cn,error`
+
 ## Sensitivities
 
 `ravl_aero::geomsens::sensitivities` (T802, plan B6a) gives the
@@ -432,7 +442,7 @@ columns = ["CL", "Cn"]
 sensitivities = ["Sref"]
 ```
 
-The CSV's columns are `alpha,CL,Cn,d(CL)/d(Sref),d(Cn)/d(Sref)`. A
+CSV header: `alpha,CL,Cn,d(CL)/d(Sref),d(Cn)/d(Sref),error`. A
 coefficient is a force over `q Sref`, so its derivative with respect to
 `Sref` is the coefficient over `-Sref`: on row 1 (alpha 2 degrees),
 d(CL)/d(Sref) = -0.381562 (Sref = 0.25; test:

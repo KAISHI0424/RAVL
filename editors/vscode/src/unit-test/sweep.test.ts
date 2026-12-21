@@ -8,6 +8,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
+import { PICKED_FILES, relativeName } from "../panels/sweep-files";
 
 interface Field {
   id: string;
@@ -217,4 +218,22 @@ test("T1740: a named file that does not read gets a note under its field", async
     f.fieldsOf(old).fields.filter((x) => x.note !== undefined),
     [],
   );
+});
+
+test("T1741: a picked file's name is relative to the sweep file, with / between folders", () => {
+  const posix = "/w/sweeps/a.sweep.toml";
+  assert.strictEqual(relativeName(posix, "/w/sweeps/plane.avl", false), "plane.avl");
+  assert.strictEqual(relativeName(posix, "/w/sweeps/sub/deep/plane.mass", false), "sub/deep/plane.mass");
+  assert.strictEqual(relativeName(posix, "/w/models/plane.run", false), "../models/plane.run");
+  assert.strictEqual(relativeName(posix, "/w/sweeps", false), undefined);
+  const win = "C:\\w\\sweeps\\a.sweep.toml";
+  assert.strictEqual(relativeName(win, "C:\\w\\sweeps\\plane.avl", true), "plane.avl");
+  assert.strictEqual(relativeName(win, "c:\\w\\sweeps\\sub\\plane.mass", true), "sub/plane.mass");
+  assert.strictEqual(relativeName(win, "C:\\w\\models\\plane.run", true), "../models/plane.run");
+  assert.strictEqual(relativeName(win, "D:\\w\\sweeps\\plane.avl", true), undefined);
+  assert.deepStrictEqual(PICKED_FILES, {
+    model: { label: "AVL geometry", extension: "avl" },
+    mass: { label: "AVL mass file", extension: "mass" },
+    run: { label: "AVL run cases", extension: "run" },
+  });
 });

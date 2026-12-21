@@ -1,7 +1,7 @@
 // T1616: the sweep editor in a real VS Code: a *.sweep.toml file opens in
 // it and its form is drawn; a form change edits the document exactly as
 // ravl/sweepEdit says; a change the parser refuses changes nothing and
-// returns its message.
+// returns its message. T1741: the "..." file pickers set their key.
 
 import * as assert from "assert";
 import * as fs from "fs";
@@ -76,6 +76,27 @@ suite("sweep editor", () => {
       values: { kind: "list", values: [] },
     });
     assert.ok(refused !== undefined && /^line 7: /.test(refused), refused);
+    assert.strictEqual(doc.getText(), before);
+  });
+  test("T1741: a picked file sets its key, named relative to the sweep file", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-pick-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT);
+    const doc = await vscode.workspace.openTextDocument(file);
+    const model = vscode.Uri.file(path.join(dir, "b737.avl"));
+    assert.strictEqual(await editor.pickFile(doc, "model", model), undefined);
+    assert.strictEqual(doc.getText(), TEXT.replace('model = "vanilla.avl"', 'model = "b737.avl"'));
+    const mass = vscode.Uri.file(path.join(dir, "sub", "b737.mass"));
+    assert.strictEqual(await editor.pickFile(doc, "mass", mass), undefined);
+    assert.strictEqual(
+      doc.getText(),
+      TEXT.replace('model = "vanilla.avl"\n', 'model = "b737.avl"\nmass = "sub/b737.mass"\n'),
+    );
+    const before = doc.getText();
+    assert.strictEqual(await editor.pickFile(doc, "case", model), "no file to pick for case");
     assert.strictEqual(doc.getText(), before);
   });
 });

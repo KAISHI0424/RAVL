@@ -72,8 +72,25 @@ function input(f) {
   return i;
 }
 
+// T1741: the model, mass and run fields pick their file with "...".
+const PICKED = { "sweep.model": "model", "sweep.mass": "mass", "sweep.run": "run" };
+
+function control(f) {
+  const key = PICKED[f.id];
+  if (key === undefined) {
+    return input(f);
+  }
+  const pick = el("button", {
+    class: "pick-file",
+    title: `Pick the ${key} file`,
+    "aria-label": `Pick the ${key} file`,
+    onclick: () => vscode.postMessage({ type: "pick-file", key }),
+  }, "...");
+  return el("span", { class: "pick" }, input(f), pick);
+}
+
 function row(f) {
-  const r = el("div", { class: "row" }, el("label", { for: f.id }, f.label), input(f));
+  const r = el("div", { class: "row" }, el("label", { for: f.id }, f.label), control(f));
   // T1740: why ravl sweep would stop at this file.
   if (typeof f.note === "string") {
     r.append(el("div", { class: "note", role: "status" }, f.note));

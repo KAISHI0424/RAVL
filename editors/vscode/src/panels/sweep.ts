@@ -10,6 +10,7 @@ import * as crypto from "crypto";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
+import { PICKED_FILES, relativeName } from "./sweep-files";
 
 export const SWEEP_EDITOR_VIEW_TYPE = "ravl.sweepEditor";
 export const OPEN_SWEEP_EDITOR_COMMAND = "ravl.openSweepEditor";
@@ -60,6 +61,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           if (error !== undefined) {
             void panel.webview.postMessage({ type: "error", message: error });
           }
+        } else if (m.type === "pick-file") {
+          const error = await this.pickFile(document, String(m.key));
+          if (error !== undefined) {
+            void panel.webview.postMessage({ type: "error", message: error });
+          }
         } else if (m.type === "run") {
           this.run(document);
         } else if (m.type === "drawn") {
@@ -97,6 +103,37 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     }
   }
 
+  /**
+   * T1741: set the model, mass or run key of `document` to a file picked in
+   * an open dialog (or to `picked`, which skips the dialog), named relative
+   * to the sweep file; the refusal message, if any. Cancelling changes
+   * nothing.
+   */
+  async pickFile(document: vscode.TextDocument, key: string, picked?: vscode.Uri): Promise<string | undefined> {
+    const kind = Object.prototype.hasOwnProperty.call(PICKED_FILES, key) ? PICKED_FILES[key] : undefined;
+    if (kind === undefined) {
+      return `no file to pick for ${key}`;
+    }
+    let file = picked;
+    if (file === undefined) {
+      const chosen = await vscode.window.showOpenDialog({
+        canSelectMany: false,
+        defaultUri: vscode.Uri.joinPath(document.uri, ".."),
+        filters: { [kind.label]: [kind.extension] },
+        openLabel: `Use as ${key} file`,
+      });
+      if (chosen === undefined || chosen.length === 0) {
+        return undefined;
+      }
+      file = chosen[0];
+    }
+    const name = relativeName(document.uri.fsPath, file.fsPath);
+    if (name === undefined) {
+      return `${file.fsPath} has no name relative to the sweep file's folder (another drive?)`;
+    }
+    return this.applyChange(document, { op: "set", table: "sweep", key, value: name });
+  }
+
   private run(document: vscode.TextDocument): void {
     // T135: the same as RAVL: Run Sweep.
     void vscode.commands.executeCommand(COMMANDS.runSweep, document.uri);
@@ -121,6 +158,9 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   body { color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 8px 16px; }
   h2 { font-size: 1.1em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; }
   .row { display: grid; grid-template-columns: 10em 1fr; gap: 8px; align-items: center; margin: 3px 0; max-width: 40em; }
+  .pick { display: flex; gap: 4px; }
+  .pick input { flex: 1; }
+  .pick button { margin: 0; padding: 2px 8px; }
   .row .note { grid-column: 2; color: var(--vscode-errorForeground); font-size: 0.9em; }
   .group { border-left: 2px solid var(--vscode-textLink-foreground); padding-left: 8px; margin: 8px 0; }
   .tools { float: right; }

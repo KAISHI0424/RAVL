@@ -32,6 +32,8 @@ export type ResultsReport =
       readonly folded: number;
       /** T1646: the ids of the toolbar buttons shown, in order. */
       readonly buttons: readonly string[];
+      /** T1643: how many table rows show under the filter box's text. */
+      readonly rows: number;
     }
   | {
       readonly type: "scrolled";
@@ -46,7 +48,9 @@ export type ResultsReport =
   /** T1641: the report was copied (false without tables). */
   | { readonly type: "reported"; readonly copied: boolean }
   /** T1637: after Open all or Fold all under the table titled `title`: how many tables are folded. */
-  | { readonly type: "folds"; readonly title: string; readonly folded: number };
+  | { readonly type: "folds"; readonly title: string; readonly folded: number }
+  /** T1643: after the filter box changed: how many table rows and tables show. */
+  | { readonly type: "filtered"; readonly filter: string; readonly rows: number; readonly tables: number };
 
 export class ResultsPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
@@ -134,6 +138,8 @@ export class ResultsPanel implements vscode.Disposable {
         row?: number;
         as?: string;
         buttons?: unknown[];
+        rows?: number;
+        filter?: string;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -146,6 +152,7 @@ export class ResultsPanel implements vscode.Disposable {
             differences: Number(m.differences ?? 0),
             folded: Number(m.folded ?? 0),
             buttons: Array.isArray(m.buttons) ? m.buttons.map(String) : [],
+            rows: Number(m.rows ?? 0),
           });
         } else if (m.type === "scrolled") {
           this.reports.fire({
@@ -154,6 +161,13 @@ export class ResultsPanel implements vscode.Disposable {
             found: m.found === true,
             unfolded: m.unfolded === true,
             ...(typeof m.row === "number" ? { row: m.row } : {}),
+          });
+        } else if (m.type === "filtered") {
+          this.reports.fire({
+            type: "filtered",
+            filter: String(m.filter),
+            rows: Number(m.rows),
+            tables: Number(m.tables),
           });
         } else if (m.type === "folds") {
           this.reports.fire({ type: "folds", title: String(m.title), folded: Number(m.folded) });
@@ -325,6 +339,15 @@ export class ResultsPanel implements vscode.Disposable {
     return true;
   }
 
+  /** T1643, for tests: type `text` into the filter box (its "filtered" report follows). */
+  filter(text: string): boolean {
+    if (this.panel === undefined) {
+      return false;
+    }
+    void this.panel.webview.postMessage({ type: "filter", text });
+    return true;
+  }
+
   private post(): void {
     if (this.panel !== undefined && this.ready && this.shown !== undefined) {
       void this.panel.webview.postMessage({ type: "results", results: this.shown });
@@ -369,6 +392,8 @@ export class ResultsPanel implements vscode.Disposable {
   td a:hover { text-decoration: underline; }
   tr.picked td { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; white-space: pre-wrap; }
+  #filter { margin-left: auto; min-width: 10em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 1px 6px; font-family: inherit; font-size: 0.85em; }
+  #tables .filtered { display: none; }
   #note { color: var(--vscode-editorWarning-foreground); margin-bottom: 8px; }
 </style>
 </head>
@@ -381,6 +406,7 @@ export class ResultsPanel implements vscode.Disposable {
 <span id="sep" class="sep" hidden aria-hidden="true"></span>
 <button id="pin" hidden title="Compare later runs of this case with this run">Pin</button>
 <button id="clear" hidden title="Hide the changes since the previous run of this case">Clear differences</button>
+<input id="filter" type="search" hidden placeholder="Filter rows" aria-label="Filter rows by name or table title">
 </div>
 <div id="note" hidden></div>
 <div id="banner" hidden></div>

@@ -1,7 +1,8 @@
 // The results panel's webview (T120): draws the tables the extension sends
 // (src/panels/results-tables.ts) and reports back when it has drawn them.
 
-import { restoredResults, stateOf } from "./results-state.js";
+import { normalizedFilter, shownRows } from "./results-filter.js";
+import { restoredFilter, restoredResults, stateOf } from "./results-state.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -139,11 +140,60 @@ function draw(r) {
       }
     }
   }
-  vscode.setState(stateOf(r));
+  shown = r;
+  const rows = applyFilter(false);
   // T1646: the toolbar buttons shown, in order.
   const buttons = [...document.querySelectorAll("#actions button")].filter((b) => !b.hidden).map((b) => b.id);
-  vscode.postMessage({ type: "drawn", heading: r.heading, tables: r.tables.length, differences, folded, buttons });
+  vscode.postMessage({
+    type: "drawn",
+    heading: r.heading,
+    tables: r.tables.length,
+    differences,
+    folded,
+    buttons,
+    rows,
+  });
 }
+
+// T1643: the results drawn last, for the filter box.
+let shown;
+const filterBox = document.getElementById("filter");
+
+/**
+ * T1643: hide the rows (and tables with no row left) that don't match the
+ * filter box; save it with the results; with `report`, say how many rows
+ * and tables show.
+ */
+function applyFilter(report) {
+  if (shown === undefined) {
+    return 0;
+  }
+  const filter = filterBox.value;
+  let rows = 0;
+  let tables = 0;
+  const heads = [...document.querySelectorAll("#tables h2")];
+  shown.tables.forEach((t, k) => {
+    const h = heads[k];
+    const keep = new Set(shownRows(filter, t));
+    [...h.nextElementSibling.querySelectorAll("tr")].slice(1).forEach((tr, i) => {
+      tr.hidden = !keep.has(i);
+    });
+    // A table shows while any row of it does, and every table without a filter.
+    const any = keep.size > 0 || normalizedFilter(filter) === "";
+    h.classList.toggle("filtered", !any);
+    h.nextElementSibling.classList.toggle("filtered", !any);
+    rows += keep.size;
+    tables += any ? 1 : 0;
+  });
+  filterBox.hidden = shown.tables.length === 0;
+  vscode.setState(stateOf(shown, filter));
+  if (report) {
+    vscode.postMessage({ type: "filtered", filter, rows, tables });
+  }
+  return rows;
+}
+
+filterBox.addEventListener("input", () => applyFilter(true));
 
 /**
  * T136: show the table titled `title` (T1626: and mark its row `row`, until
@@ -204,12 +254,17 @@ window.addEventListener("message", (e) => {
             .find((x) => x.dataset.title === e.data.title)
             ?.querySelector(`button.${e.data.button}`);
     b?.click();
+  } else if (e.data?.type === "filter") {
+    // T1643: the extension's tests type into the filter box.
+    filterBox.value = String(e.data.text ?? "");
+    applyFilter(true);
   } else if (e.data?.type === "scroll") {
     scrollTo(e.data.title, e.data.row);
   }
 });
 // T131: after a reload, draw the tables this panel last showed.
 const saved = restoredResults(vscode.getState());
+filterBox.value = restoredFilter(vscode.getState());
 if (saved !== null) {
   draw(saved);
 }

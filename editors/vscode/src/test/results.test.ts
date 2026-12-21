@@ -142,6 +142,31 @@ suite("results panel", () => {
     const mdFile = vscode.Uri.file(path.join(dir, "bd-case-1.md"));
     assert.strictEqual((await results.saveReport(mdFile))?.fsPath, mdFile.fsPath);
     assert.strictEqual(fs.readFileSync(mdFile.fsPath, "utf8"), resultsMarkdown(shown));
+    // T1643: the filter box keeps the rows named with "Cl" in any case
+    // (and every row of a table whose title holds it), hides the tables
+    // left empty, and stays across a re-run; blank shows every row again.
+    const all = shown.tables.reduce((n, t) => n + t.rows.length, 0);
+    assert.strictEqual(d.rows, all);
+    const kept = shown.tables.map(
+      (t) =>
+        t.rows.filter((r) => t.title.toLowerCase().includes("cl") || (r[0] ?? "").toLowerCase().includes("cl")).length,
+    );
+    const clRows = kept.reduce((n, k) => n + k, 0);
+    assert.ok(clRows > 0 && clRows < all, `${clRows} of ${all}`);
+    let filtered = next("filtered");
+    assert.strictEqual(results.filter("Cl"), true);
+    assert.deepStrictEqual(await filtered, {
+      type: "filtered",
+      filter: "Cl",
+      rows: clRows,
+      tables: kept.filter((k) => k > 0).length,
+    });
+    const again = next("drawn");
+    results.show({ uri, case: 1, answer });
+    assert.strictEqual((await again).rows, clRows);
+    filtered = next("filtered");
+    assert.strictEqual(results.filter("  "), true);
+    assert.deepStrictEqual(await filtered, { type: "filtered", filter: "  ", rows: all, tables: 7 });
   });
   // T1621: a second run of the same case shows each changed number's
   // change; Clear differences removes them; another case starts afresh.

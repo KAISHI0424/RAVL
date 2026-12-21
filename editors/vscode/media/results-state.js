@@ -5,9 +5,14 @@
 
 export const STATE_SCHEMA = 1;
 
-/** The state to save for drawn results `r`. */
-export function stateOf(r) {
-  return { schema: STATE_SCHEMA, results: r };
+/** The state to save for drawn results `r` (T1643: and the filter box's text, when not blank). */
+export function stateOf(r, filter = "") {
+  return { schema: STATE_SCHEMA, results: r, ...(filter !== "" ? { filter } : {}) };
+}
+
+/** T1643: the filter box's text in a restored `state` ("" when it has none). */
+export function restoredFilter(state) {
+  return state?.schema === STATE_SCHEMA && typeof state.filter === "string" ? state.filter : "";
 }
 
 const strings = (a) => Array.isArray(a) && a.every((x) => typeof x === "string");

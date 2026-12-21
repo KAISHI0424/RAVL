@@ -150,6 +150,13 @@ suite("results panel", () => {
       JSON.parse(fs.readFileSync(jsonFile.fsPath, "utf8")),
       JSON.parse(JSON.stringify(answer?.result)),
     );
+    // T1819: and the run's derivatives beside it (this run asked for no modes).
+    const derivs = path.join(dir, "bd-case-1.ravl-derivs.json");
+    assert.deepStrictEqual(
+      JSON.parse(fs.readFileSync(derivs, "utf8")),
+      JSON.parse(JSON.stringify(answer?.derivatives)),
+    );
+    assert.ok(!fs.existsSync(path.join(dir, "bd-case-1.ravl-modes.json")));
     // T1669: a re-run keeps the table at the top of the view there.
     const scrolledSt = next("scrolled");
     assert.strictEqual(results.reveal("Stability derivatives (ST)"), true);

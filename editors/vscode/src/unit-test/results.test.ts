@@ -24,6 +24,7 @@ import {
   cellDifference,
   csvCell,
   csvFileName,
+  extraJsonFiles,
   solveJsonFileName,
   solveJsonText,
   modeLabel,
@@ -269,6 +270,42 @@ test("T1818: Save JSON's file name and text match the solve schema", () => {
   assert.strictEqual(solveJsonText(failed), undefined);
   assert.strictEqual(solveJsonText({ ...failed, result: [1] }), undefined);
   assert.strictEqual(solveJsonText(null), undefined);
+});
+
+test("T1819: Save JSON's derivatives and modes files, each for its schema", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf8"));
+  const patterns = (pkg.contributes.jsonValidation as { fileMatch: string }[]).map((v) => v.fileMatch);
+  const matches = (file: string) =>
+    patterns.filter((p) => new RegExp(`^${p.replace(/[.]/g, "\\.").replace("*", ".*")}$`).test(file));
+  const schemaOf = (n: string) =>
+    JSON.parse(
+      fs.readFileSync(path.resolve(FIXTURES, "..", "..", "..", "..", "docs", "schema", `${n}.schema.json`), "utf8"),
+    ) as { required: string[] };
+  const bd = load("bd");
+  const files = extraJsonFiles(bd, "/x/bd-case-1.ravl-solve.json");
+  assert.deepStrictEqual(
+    files.map((f) => f.path),
+    ["/x/bd-case-1.ravl-derivs.json"],
+  );
+  assert.deepStrictEqual(matches("bd-case-1.ravl-derivs.json"), ["*.ravl-derivs.json"]);
+  const derivs = JSON.parse(files[0].text) as Record<string, unknown>;
+  assert.deepStrictEqual(derivs, JSON.parse(JSON.stringify(bd.derivatives)));
+  for (const key of schemaOf("derivs").required) {
+    assert.ok(key in derivs, key);
+  }
+  // A run with modes: its modes file too (the fixture holds only the
+  // modes table; the CLI tests check ravl modes --json against its schema).
+  const modes = { ...bd, modes: load("bd-modes").modes };
+  const both = extraJsonFiles(modes, "C:/y/plane.json");
+  assert.deepStrictEqual(
+    both.map((f) => f.path),
+    ["C:/y/plane.ravl-derivs.json", "C:/y/plane.ravl-modes.json"],
+  );
+  assert.deepStrictEqual(matches("plane.ravl-modes.json"), ["*.ravl-modes.json"]);
+  assert.deepStrictEqual(JSON.parse(both[1].text), modes.modes);
+  // Neither: nothing more to write.
+  assert.deepStrictEqual(extraJsonFiles({ ...bd, derivatives: undefined }, "/x/a.ravl-solve.json"), []);
+  assert.deepStrictEqual(extraJsonFiles(null, "/x/a.ravl-solve.json"), []);
 });
 
 // T1621: a re-run of bd case 1 with a changed state, compared with the run

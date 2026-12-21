@@ -738,8 +738,38 @@ export function solveJsonFileName(avlPath: string, n: number): string {
  * no JSON object.
  */
 export function solveJsonText(answer: RunAnswer | null | undefined): string | undefined {
-  const r = answer?.result;
-  return r !== null && typeof r === "object" && !Array.isArray(r) ? `${JSON.stringify(r, null, 2)}\n` : undefined;
+  return jsonObjectText(answer?.result);
+}
+
+/**
+ * T1819: the files Save JSON writes beside the solve file at `solvePath`:
+ * the run's derivatives (`ravl derivs --json`) and modes (`ravl modes
+ * --json`) answers, when the run gave them, each named for its own schema
+ * ("bd-case-2.ravl-derivs.json" beside "bd-case-2.ravl-solve.json"; a
+ * solve file named otherwise, "x.json", gets "x.ravl-derivs.json").
+ */
+export function extraJsonFiles(
+  answer: RunAnswer | null | undefined,
+  solvePath: string,
+): { readonly path: string; readonly text: string }[] {
+  const stem = solvePath.endsWith(".ravl-solve.json")
+    ? solvePath.slice(0, -".ravl-solve.json".length)
+    : solvePath.replace(/\.json$/i, "");
+  const files: { path: string; text: string }[] = [];
+  for (const [command, value] of [
+    ["derivs", answer?.derivatives],
+    ["modes", answer?.modes],
+  ] as const) {
+    const text = jsonObjectText(value);
+    if (text !== undefined) {
+      files.push({ path: `${stem}.ravl-${command}.json`, text });
+    }
+  }
+  return files;
+}
+
+function jsonObjectText(v: unknown): string | undefined {
+  return v !== null && typeof v === "object" && !Array.isArray(v) ? `${JSON.stringify(v, null, 2)}\n` : undefined;
 }
 
 /**

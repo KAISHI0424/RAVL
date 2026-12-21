@@ -19,6 +19,7 @@ import {
   resultsCsv,
   resultsMarkdown,
   resultTables,
+  extraJsonFiles,
   solveJsonFileName,
   solveJsonText,
   pickedTableTitle,
@@ -685,7 +686,8 @@ export class ResultsPanel implements vscode.Disposable {
   /**
    * T1818: write the shown run's JSON answer to `target`, or to a file the
    * user picks (offered beside the .avl file as NAME-case-N.ravl-solve.json,
-   * which VS Code checks against the solve schema); the file written, if any.
+   * which VS Code checks against the solve schema), and (T1819) the run's
+   * derivatives and modes beside it; the solve file written, if any.
    */
   async saveJson(target?: vscode.Uri): Promise<vscode.Uri | undefined> {
     const last = this.last;
@@ -705,6 +707,10 @@ export class ResultsPanel implements vscode.Disposable {
       return undefined;
     }
     await vscode.workspace.fs.writeFile(uri, Buffer.from(text, "utf8"));
+    // T1819: and the run's derivatives and modes beside it, each for its own schema.
+    for (const f of extraJsonFiles(last.answer, uri.path)) {
+      await vscode.workspace.fs.writeFile(uri.with({ path: f.path }), Buffer.from(f.text, "utf8"));
+    }
     return uri;
   }
 

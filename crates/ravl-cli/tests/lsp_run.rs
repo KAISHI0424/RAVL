@@ -599,6 +599,44 @@ fn velocity_and_zero_moment_targets_are_ravl_trim() {
         derivs.extend(ravl_lsp::run::trimmed_state(&got["result"]));
         assert_eq!(got["derivatives"], ravl(&derivs), "{params}");
     }
+    // T1649: bd case 2, a banked turn: the velocity turns its rates, and
+    // the derivatives take them (and beta) from the trim.
+    let (mut bd, bd_uri) = server_with("bd");
+    let got = bd
+        .handle_request(Request::new(
+            RequestId::from(5),
+            ravl_lsp::run::METHOD.to_string(),
+            json!({"textDocument": {"uri": bd_uri}, "case": 2, "derivatives": true, "trimVelocity": 7}),
+        ))
+        .response_result
+        .unwrap();
+    assert_eq!(got["ok"], json!(true), "{got}");
+    let at = ravl_lsp::run::trimmed_state(&got["result"]);
+    // (p'b/2V is trimmed to zero: round-off with glibc, exactly zero with
+    // musl, so --roll-rate may be left out.)
+    for flag in [
+        "--alpha",
+        "--beta",
+        "--pitch-rate",
+        "--yaw-rate",
+        "--control",
+    ] {
+        assert!(at.iter().any(|a| a == flag), "{flag} in {at:?}");
+    }
+    let bd_file = served_path("bd").display().to_string();
+    let mut derivs: Vec<String> = ["derivs", &bd_file, "--case", "2", "--json", "--quiet"]
+        .map(String::from)
+        .to_vec();
+    derivs.extend(at);
+    assert_eq!(got["derivatives"], ravl(&derivs));
+    let mut own: Vec<String> = ["derivs", &bd_file, "--case", "2", "--json", "--quiet"]
+        .map(String::from)
+        .to_vec();
+    own.extend([
+        "--alpha".to_string(),
+        format!("{}", got["result"]["cases"][0]["state"]["alpha"]),
+    ]);
+    assert_ne!(got["derivatives"], ravl(&own));
     // A control the trim can't use: ravl trim's own error, no derivatives.
     let got = s
         .handle_request(Request::new(

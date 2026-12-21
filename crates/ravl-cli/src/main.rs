@@ -167,6 +167,9 @@ fn run(cli: Cli) -> ExitCode {
             alpha,
             beta,
             mach,
+            roll_rate,
+            pitch_rate,
+            yaw_rate,
             controls,
             designs,
             body,
@@ -190,6 +193,7 @@ fn run(cli: Cli) -> ExitCode {
                 controls,
                 designs,
                 cl: None,
+                rates: [roll_rate, pitch_rate, yaw_rate],
                 ..Default::default()
             },
             solve::Listings {
@@ -576,6 +580,7 @@ fn run(cli: Cli) -> ExitCode {
                 cl,
                 velocity,
                 zero_moments: zero_moments(&cm_zero, &roll_zero, &yaw_zero),
+                ..Default::default()
             },
             solve::Listings {
                 run,

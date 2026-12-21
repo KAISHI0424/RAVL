@@ -351,6 +351,18 @@ pub enum Command {
         /// Use this Mach number instead of the run case's
         #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
         mach: Option<f64>,
+        /// Set the roll rate p'b/2V (stability axes) directly, as a .run
+        /// file's `pb/2V -> pb/2V = P` line does (a run case of a .run file)
+        #[arg(long, value_name = "P", value_parser = finite, allow_negative_numbers = true)]
+        roll_rate: Option<f64>,
+        /// Set the pitch rate qc/2V directly, as a .run file's `qc/2V ->
+        /// qc/2V = Q` line does (a run case of a .run file)
+        #[arg(long, value_name = "Q", value_parser = finite, allow_negative_numbers = true)]
+        pitch_rate: Option<f64>,
+        /// Set the yaw rate r'b/2V (stability axes) directly, as a .run
+        /// file's `rb/2V -> rb/2V = R` line does (a run case of a .run file)
+        #[arg(long, value_name = "R", value_parser = finite, allow_negative_numbers = true)]
+        yaw_rate: Option<f64>,
         /// Set a control's deflection directly (degrees); may be given
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]

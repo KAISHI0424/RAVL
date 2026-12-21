@@ -129,8 +129,9 @@ Runs run case `case` (from 1) of an open `.avl` file. Parameters:
 `false`), and `"trimCl"`: a finite number (T1630, RAVL: Trim; not with
 `modes`), which runs `ravl trim FILE --case N --json --quiet --cl X` in
 the solve's place (the same JSON, with the Newton steps under `trim`) and
-takes the derivatives at the trimmed state (`ravl derivs` with `--alpha`
-and every `--control` the trim reached). T1648: `"trimVelocity"`, a
+takes the derivatives at the trimmed state (`ravl derivs` with `--alpha`,
+`--beta`, every `--control` the trim reached and, T1649, its nonzero
+stability-axis rates as `--roll-rate`, `--pitch-rate`, `--yaw-rate`). T1648: `"trimVelocity"`, a
 positive finite number (not with `trimCl`), trims for level flight at that
 velocity (`--velocity V`), and `"zeroMoments"`, an object whose optional
 `cm`, `roll` and `yaw` are lists of control names (no other key), trims

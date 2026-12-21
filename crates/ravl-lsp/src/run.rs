@@ -185,14 +185,28 @@ pub fn run_case_opts(
     answer
 }
 
-/// `--alpha A --control NAME=DEG ...` for the state of the first case of
-/// `ravl trim --json`'s object `result` (empty when it has none); Rust's
-/// shortest round-trip form keeps each number bit for bit.
+/// `--alpha A --beta B [--roll-rate P --pitch-rate Q --yaw-rate R]
+/// --control NAME=DEG ...` for the state of the first case of `ravl trim
+/// --json`'s object `result` (empty when it has none): T1649 adds beta and
+/// the stability-axis rates p'b/2V, qc/2V, r'b/2V (a velocity trim turns
+/// them; a rate that is zero is left out, so a case without a `.run` file,
+/// whose rates are zero, needs none). Rust's shortest round-trip form keeps
+/// each number bit for bit.
 pub fn trimmed_state(result: &Value) -> Vec<String> {
     let c = &result["cases"][0];
     let mut args = Vec::new();
-    if let Some(a) = c["state"]["alpha"].as_f64() {
-        args.extend(["--alpha".to_string(), format!("{a}")]);
+    for (key, flag, always) in [
+        ("alpha", "--alpha", true),
+        ("beta", "--beta", true),
+        ("p'b/2V", "--roll-rate", false),
+        ("qc/2V", "--pitch-rate", false),
+        ("r'b/2V", "--yaw-rate", false),
+    ] {
+        if let Some(x) = c["state"][key].as_f64()
+            && (always || x != 0.0)
+        {
+            args.extend([flag.to_string(), format!("{x}")]);
+        }
     }
     for k in c["controls"].as_array().into_iter().flatten() {
         if let (Some(name), Some(d)) = (k["name"].as_str(), k["deflection"].as_f64()) {

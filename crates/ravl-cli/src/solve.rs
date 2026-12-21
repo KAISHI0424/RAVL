@@ -208,11 +208,17 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             }
         }
     }
-    if (overrides.velocity.is_some() || !moment_zero.is_empty())
+    const RATE_FLAGS: [&str; 3] = ["--roll-rate", "--pitch-rate", "--yaw-rate"];
+    let rate_flag = (0..3)
+        .find(|&i| overrides.rates[i].is_some())
+        .map(|i| RATE_FLAGS[i]);
+    if (overrides.velocity.is_some() || !moment_zero.is_empty() || rate_flag.is_some())
         && !matches!(run, RunFile::Read { .. })
     {
         let flag = if overrides.velocity.is_some() {
             "--velocity"
+        } else if let Some(f) = rate_flag {
+            f
         } else {
             overrides.zero_moments[0].2
         };
@@ -455,6 +461,9 @@ pub struct Overrides {
     /// `ravl trim --cm-zero`, `--roll-zero`, `--yaw-zero` (T1631): each
     /// control driven to zero of that moment, with the option's name.
     pub zero_moments: Vec<(Constraint, String, &'static str)>,
+    /// `ravl derivs --roll-rate`, `--pitch-rate`, `--yaw-rate` (T1649):
+    /// p'b/2V, qc/2V and r'b/2V set directly, as a .run file's rate lines.
+    pub rates: [Option<f64>; 3],
 }
 
 /// Why one run case printed no listing.
@@ -2358,6 +2367,7 @@ impl Model<'_> {
             && o.velocity.is_none()
             && self.controls.is_empty()
             && self.moment_zero.is_empty()
+            && o.rates.iter().all(Option::is_none)
         {
             return None;
         }
@@ -2376,6 +2386,9 @@ impl Model<'_> {
             set(Variable::Alpha, Constraint::Alpha, o.alpha);
             set(Variable::Alpha, Constraint::Cl, o.cl);
             set(Variable::Beta, Constraint::Beta, o.beta);
+            set(Variable::RollRate, Constraint::RollRate, o.rates[0]);
+            set(Variable::PitchRate, Constraint::PitchRate, o.rates[1]);
+            set(Variable::YawRate, Constraint::YawRate, o.rates[2]);
             for &(i, deg) in &self.controls {
                 tables.icon[ir][IVTOT + i] = ICTOT + i + 1;
                 tables.conval[ir][ICTOT + i] = deg;

@@ -219,3 +219,24 @@ export function topHeading(tops) {
   });
   return at;
 }
+
+/**
+ * T1672: the table a redraw keeps at the top of the view: `title` when the
+ * new tables (`after`, titles) still have it, else the nearest one before
+ * it in the old order (`before`) that they have, else null (the page's
+ * start).
+ */
+export function nearestTitle(title, before, after) {
+  if (title === null || title === undefined) {
+    return null;
+  }
+  if (after.includes(title)) {
+    return title;
+  }
+  for (let i = before.indexOf(title) - 1; i >= 0; i--) {
+    if (after.includes(before[i])) {
+      return before[i];
+    }
+  }
+  return null;
+}

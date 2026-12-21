@@ -5,6 +5,7 @@ import {
   edgeHeading,
   filterNote as filterNoteText,
   markedParts,
+  nearestTitle,
   nextHeading,
   normalizedFilter,
   shownRows,
@@ -196,7 +197,11 @@ function draw(r) {
     refocus.tabIndex = refocus.tabIndex >= 0 ? refocus.tabIndex : -1;
     refocus.focus({ preventScroll: true });
   }
-  const again = [...root.querySelectorAll("h2")].find((h) => top !== null && h.dataset.title === top.title);
+  // T1672: or, when that table is gone, the nearest one before it.
+  const heads = [...root.querySelectorAll("h2")];
+  const now = heads.map((h) => h.dataset.title);
+  const keep = top === null ? null : nearestTitle(top.title, top.titles, now);
+  const again = heads.find((h) => keep !== null && h.dataset.title === keep);
   if (again !== undefined) {
     window.scrollBy(0, again.getBoundingClientRect().top - top.offset);
   }
@@ -358,7 +363,9 @@ function topOfView(root) {
   const heads = [...root.querySelectorAll("h2")].filter((h) => !h.classList.contains("filtered"));
   const tops = heads.map((h) => h.getBoundingClientRect().top);
   const k = topHeading(tops);
-  return k < 0 ? null : { title: heads[k].dataset.title, offset: tops[k] };
+  // T1672: and every table's title, in order, to find the nearest one later.
+  const titles = [...root.querySelectorAll("h2")].map((h) => h.dataset.title);
+  return k < 0 ? null : { title: heads[k].dataset.title, offset: tops[k], titles };
 }
 
 /** T1657: mark row `tr` (row `row` of the table titled `title`) and report the click. */

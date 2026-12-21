@@ -13,7 +13,7 @@ import type { RavlApi } from "../extension";
 import { COMMANDS } from "../commands/messages";
 import type { RunEvent } from "../commands/report";
 import type { ResultsReport } from "../panels/results";
-import { resultsCsv, resultsMarkdown, tableMarkdown, tableText } from "../panels/results-tables";
+import { resultTables, resultsCsv, resultsMarkdown, tableMarkdown, tableText } from "../panels/results-tables";
 
 suite("results panel", () => {
   teardown(async () => {
@@ -152,6 +152,27 @@ suite("results panel", () => {
     const topKept = await keptDrawn;
     assert.notStrictEqual(topKept.keptTop, null);
     assert.strictEqual(topKept.topTitle, topKept.keptTop);
+    // T1672: a re-run without the derivatives keeps the nearest table
+    // before them at the top instead.
+    const before = shown.tables.map((t) => t.title);
+    const noDerivs = { ...(answer as object), derivatives: null } as RunEvent["answer"];
+    const after = resultTables(noDerivs as NonNullable<RunEvent["answer"]>, 1).tables.map((t) => t.title);
+    assert.ok(!after.includes("Stability derivatives (ST)"));
+    const st = before.indexOf("Stability derivatives (ST)");
+    const nearest = before
+      .slice(0, st)
+      .reverse()
+      .find((t) => after.includes(t));
+    assert.ok(nearest !== undefined);
+    const nearDrawn = next("drawn");
+    results.show({ uri, case: 1, answer: noDerivs });
+    const near = await nearDrawn;
+    assert.strictEqual(near.keptTop, "Stability derivatives (ST)");
+    assert.strictEqual(near.topTitle, nearest);
+    // And back: the full answer again (the ST table is not at the top now).
+    const backDrawn = next("drawn");
+    results.show({ uri, case: 1, answer });
+    assert.strictEqual((await backDrawn).keptTop, nearest);
     // T1643: the filter box keeps the rows named with "Cl" in any case
     // (and every row of a table whose title holds it), hides the tables
     // left empty, and stays across a re-run; blank shows every row again.

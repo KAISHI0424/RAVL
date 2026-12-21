@@ -30,6 +30,7 @@ interface Filter {
   nextHeading(shown: boolean[], at: number, step: number): number;
   edgeHeading(shown: boolean[], last: boolean): number;
   topHeading(tops: number[]): number;
+  nearestTitle(title: string | null, before: string[], after: string[]): string | null;
 }
 interface State {
   stateOf(r: unknown, filter?: string): unknown;
@@ -338,4 +339,19 @@ test("the heading at the top of the view", async () => {
   assert.strictEqual(f.topHeading([-900, -600, -300]), 2, "all above: the last");
   assert.strictEqual(f.topHeading([-50, 0.5, 30]), 1, "within a pixel counts as at the edge");
   assert.strictEqual(f.topHeading([]), -1);
+});
+
+// T1672: a redraw without that table keeps the nearest one before it.
+test("the nearest table kept at the top", async () => {
+  const f = await media<Filter>("results-filter.js");
+  const before = ["Reference", "Flight state", "Forces and moments (FT)", "Stability derivatives (ST)", "Stability"];
+  const after = ["Reference", "Flight state", "Forces and moments (FT)"];
+  assert.strictEqual(f.nearestTitle("Flight state", before, after), "Flight state", "still there");
+  assert.strictEqual(f.nearestTitle("Stability", before, after), "Forces and moments (FT)");
+  assert.strictEqual(f.nearestTitle("Stability derivatives (ST)", before, after), "Forces and moments (FT)");
+  assert.strictEqual(f.nearestTitle("Stability", before, ["Stability derivatives (ST)"]), "Stability derivatives (ST)");
+  assert.strictEqual(f.nearestTitle("Flight state", before, ["Stability"]), null, "none before it: the start");
+  assert.strictEqual(f.nearestTitle("Reference", before, []), null, "a failed run: the start");
+  assert.strictEqual(f.nearestTitle(null, before, after), null);
+  assert.strictEqual(f.nearestTitle("Gone", before, after), null, "not in the old order");
 });

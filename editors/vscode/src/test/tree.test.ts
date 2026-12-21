@@ -504,5 +504,14 @@ suite("model tree", () => {
     assert.strictEqual(item.command?.command, "ravl.openSweepEditor");
     // T1764: its menu runs the sweep.
     assert.strictEqual(item.contextValue, "sweepFile");
+    // T1765: the node follows the folder's sweep files.
+    const sweepsLabel = () => {
+      const nodes = tree.getChildren();
+      return nodes[nodes.length - 1]?.label;
+    };
+    fs.writeFileSync(path.join(dir, "beta.sweep.toml"), '[sweep]\nmodel = "vanilla.avl"\n');
+    await until("the new sweep file", () => (sweepsLabel() === "Sweeps (2)" ? true : undefined), 5000);
+    fs.unlinkSync(path.join(dir, "beta.sweep.toml"));
+    await until("the deleted sweep file", () => (sweepsLabel() === "Sweeps (1)" ? true : undefined), 5000);
   });
 });

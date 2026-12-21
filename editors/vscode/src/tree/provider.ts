@@ -36,6 +36,8 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   private runCases: RunCases | undefined;
   /** T1763: the sweep files beside the .avl file that sweep it. */
   private sweeps: string[] = [];
+  /** T1765: watches the sweep files of the shown file's folder. */
+  private watcher: { folder: string; watcher: vscode.FileSystemWatcher } | undefined;
   /** T136: the runs of the shown document's cases, by case number. */
   private runs = new Map<number, RunSummary>();
   view: vscode.TreeView<Node> | undefined;
@@ -174,6 +176,7 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     this.model = model;
     this.runCases = runCases;
     this.sweeps = this.uri === undefined || model === undefined ? [] : await sweepFilesOf(this.uri);
+    this.watchSweeps();
     this.nodes = model === undefined ? [] : buildNodes(model, runCases, this.runs, this.sweeps);
     if (this.view !== undefined) {
       const count = model === undefined ? 0 : badgeCount(model);
@@ -187,10 +190,35 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     this.refreshed.fire(model);
   }
 
+  /**
+   * T1765: rebuild when a sweep file in the shown file's folder is created,
+   * changed or deleted (one watcher, moved when the folder changes).
+   */
+  private watchSweeps(): void {
+    const folder = this.uri?.scheme === "file" ? path.dirname(this.uri.fsPath) : undefined;
+    if (this.watcher?.folder === folder) {
+      return;
+    }
+    this.watcher?.watcher.dispose();
+    this.watcher = undefined;
+    if (folder === undefined) {
+      return;
+    }
+    const watcher = vscode.workspace.createFileSystemWatcher(
+      new vscode.RelativePattern(vscode.Uri.file(folder), "*.sweep.toml"),
+    );
+    const again = () => this.schedule();
+    watcher.onDidCreate(again);
+    watcher.onDidChange(again);
+    watcher.onDidDelete(again);
+    this.watcher = { folder, watcher };
+  }
+
   dispose(): void {
     if (this.timer !== undefined) {
       clearTimeout(this.timer);
     }
+    this.watcher?.watcher.dispose();
     this.changed.dispose();
     this.refreshed.dispose();
   }

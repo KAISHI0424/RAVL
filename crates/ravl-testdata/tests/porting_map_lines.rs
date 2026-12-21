@@ -275,3 +275,105 @@ fn the_eispack_table_is_what_rg_reaches() {
     assert_eq!(rows, reached);
     assert_eq!(rows.len(), 8);
 }
+
+/// Every `.rs` file below `dir` (no `target`).
+fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            if !p.ends_with("target") {
+                rs_files(&p, out);
+            }
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            out.push(p);
+        }
+    }
+}
+
+/// Whether `text` holds `word` as a whole identifier.
+fn has_word(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(i, _)| {
+        let before = text[..i].chars().next_back();
+        let after = text[i + word.len()..].chars().next();
+        !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+            && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
+    })
+}
+
+/// T1874: every `ported` or `partial` row names a Rust item that some test
+/// names (a file under crates/*/tests, or a `#[cfg(test)]` module), except
+/// three private helpers tested through their callers: TRISOL (SPLIND's
+/// probes), GETFILE (OPER's listing replays) and ASKR (PARMOD replays).
+/// RCOPY's `copy_case` had no test before this one (run_copy_case.rs).
+#[test]
+fn every_port_is_named_by_a_test() {
+    let root = workspace_root();
+    let mut files = Vec::new();
+    rs_files(&root.join("crates"), &mut files);
+    let mut tests = String::new();
+    for f in &files {
+        let text = std::fs::read_to_string(f).unwrap_or_default();
+        if f.components().any(|c| c.as_os_str() == "tests") {
+            tests.push_str(&text);
+        } else if let Some(k) = text.find("#[cfg(test)]") {
+            tests.push_str(&text[k..]);
+        }
+    }
+    let map = std::fs::read_to_string(root.join("docs/porting-map.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut file = String::new();
+    let (mut rows, mut untested) = (0, Vec::new());
+    for l in map.lines() {
+        if let Some(h) = l.strip_prefix("### `") {
+            file = h.split('`').next().unwrap().to_string();
+            continue;
+        }
+        if l.starts_with("## ") {
+            file.clear();
+            continue;
+        }
+        if !l.starts_with("| `") || file.is_empty() {
+            continue;
+        }
+        let cells: Vec<&str> = l
+            .trim()
+            .trim_matches('|')
+            .split('|')
+            .map(str::trim)
+            .collect();
+        let k = if cells.len() == 5 { 1 } else { 2 };
+        if !matches!(cells[k + 2], "ported" | "partial") {
+            continue;
+        }
+        let items: Vec<&str> = cells[k + 1]
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter(|s| {
+                !s.is_empty()
+                    && s.chars()
+                        .all(|c| c.is_alphanumeric() || c == '_' || c == ':')
+            })
+            .collect();
+        if items.is_empty() {
+            continue;
+        }
+        rows += 1;
+        if !items
+            .iter()
+            .any(|i| has_word(&tests, i.rsplit("::").next().unwrap()))
+        {
+            untested.push(format!("{file} {}", cells[0].trim_matches('`')));
+        }
+    }
+    untested.sort();
+    assert_eq!(
+        untested,
+        ["aoper.f GETFILE", "spline.f TRISOL", "userio.f ASKR"]
+    );
+    assert!(rows >= 100, "{rows}");
+}

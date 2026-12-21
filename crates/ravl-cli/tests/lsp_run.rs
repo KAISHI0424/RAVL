@@ -222,6 +222,7 @@ fn portable(mut v: Value) -> Value {
 /// An eigenvector (`[{"state", "re", "im"}, ...]`) times the unit complex
 /// number that makes its largest component real and positive (the first
 /// of equal ones); the component itself gets exactly zero imaginary part.
+/// Only IEEE-exact operations, so the result is the same with every libm.
 fn phase_fixed(vector: &Value) -> Value {
     let parts: Vec<(f64, f64)> = vector
         .as_array()
@@ -233,11 +234,14 @@ fn phase_fixed(vector: &Value) -> Value {
         .iter()
         .enumerate()
         .fold((0, -1.0), |(bk, bm), (i, &(re, im))| {
-            let m = re.hypot(im);
+            let m = re * re + im * im;
             if m > bm { (i, m) } else { (bk, bm) }
         });
+    // sqrt and the four basic operations round the same everywhere (IEEE
+    // 754); hypot comes from the math library, whose last bit differs
+    // between glibc versions (CI's Ubuntu against this fixture's).
     let (br, bi) = parts[k];
-    let r = br.hypot(bi);
+    let r = (br * br + bi * bi).sqrt();
     let (pr, pi) = (br / r, -bi / r);
     let fixed: Vec<Value> = vector
         .as_array()

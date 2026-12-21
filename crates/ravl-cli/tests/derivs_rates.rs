@@ -39,7 +39,7 @@ fn ok(out: &Output, what: &str) {
 }
 
 /// A fresh copy of the sample folder, with `edits` (from, to) applied to
-/// bd.run, each matching once.
+/// bd.run (its line ends made LF), each matching once.
 fn copy(tag: &str, edits: &[(&str, &str)]) -> PathBuf {
     let d = std::env::temp_dir().join(format!("ravl-derivs-rates-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -51,7 +51,10 @@ fn copy(tag: &str, edits: &[(&str, &str)]) -> PathBuf {
         }
     }
     let path = d.join("bd.run");
-    let mut run = std::fs::read_to_string(&path).unwrap();
+    // Windows checks the sample folder out with CRLF line ends.
+    let mut run = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("\r\n", "\n");
     for (from, to) in edits {
         assert_eq!(run.matches(from).count(), 1, "{from:?}");
         run = run.replace(from, to);

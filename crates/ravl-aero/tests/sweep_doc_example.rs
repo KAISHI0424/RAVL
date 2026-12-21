@@ -472,3 +472,54 @@ fn every_complete_example_is_run() {
     );
     assert_eq!(complete.len(), 8);
 }
+
+/// The fragment blocks of the page (no `[sweep]` table), in page order.
+fn fragments(page: &str) -> Vec<String> {
+    block_starts(page)
+        .into_iter()
+        .map(|s| page[s..s + page[s..].find("```").unwrap()].to_string())
+        .filter(|b| !b.contains("[sweep]\n"))
+        .collect()
+}
+
+/// A fragment made into a whole file: the first example's `[sweep]` table,
+/// then the fragment, then one parameter when the fragment has none.
+fn with_sweep_table(fragment: &str) -> String {
+    let first = example();
+    let table = &first[..first.find("\n[[parameter]]").expect("the first parameter")];
+    let mut text = format!("{table}\n\n{fragment}");
+    if !fragment.contains("[[parameter]]") {
+        text.push_str("\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n");
+    }
+    text
+}
+
+/// T1851: every fragment parses as part of a sweep file, and a misspelled
+/// key in it is refused, so a typo on the page can't go unnoticed.
+#[test]
+fn every_fragment_parses_and_a_misspelled_key_fails() {
+    let page = page();
+    let frags = fragments(&page);
+    assert_eq!(frags.len(), 3, "{frags:#?}");
+    let mut keys_checked = 0;
+    for frag in &frags {
+        let text = with_sweep_table(frag);
+        let file = ravl_io::sweep::parse_sweep(&text).unwrap_or_else(|e| panic!("{e:?}\n{text}"));
+        if frag.contains("[[derived]]") {
+            assert_eq!(file.derived.len(), 1, "{text}");
+        }
+        for key in ["path", "values", "columns", "expr"] {
+            let line = format!("\n{key} =");
+            if !frag.contains(&line) {
+                continue;
+            }
+            let bad = with_sweep_table(&frag.replacen(&line, &format!("\n{key}x ="), 1));
+            let err = ravl_io::sweep::parse_sweep(&bad)
+                .expect_err(&format!("a misspelled `{key}` must fail:\n{bad}"));
+            assert!(format!("{err:?}").contains(&format!("{key}x")), "{err:?}");
+            keys_checked += 1;
+        }
+    }
+    // path and values twice (first and third fragments), columns, expr.
+    assert_eq!(keys_checked, 6);
+}

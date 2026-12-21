@@ -2,6 +2,7 @@
 // filter box's saved state (media/results-state.js).
 
 import * as assert from "assert";
+import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
@@ -17,8 +18,9 @@ interface Condition {
 interface Filter {
   normalizedFilter(f: unknown): string;
   rowShown(filter: string, title: string, name: string, cells?: string[]): boolean;
-  parsedFilter(f: unknown): { name: string; value: Condition | null; values: Condition[] };
+  parsedFilter(f: unknown): { name: string; value: Condition | null; values: Condition[]; extra: number };
   MAX_CONDITIONS: number;
+  filterNote(filter: string, tables: { columns: string[] }[]): string;
   cellPast(cell: unknown, value: { op: string; bound: number }): boolean;
   conditionColumn(value: { column: string | null } | null, columns: string[]): number;
   unknownColumn(filter: string, tables: { columns: string[] }[]): string | null;
@@ -153,7 +155,7 @@ test("value conditions: parser and the rows they keep", async () => {
   for (const text of [">x", ">", "=1", "> 1e", ">1.2.3", ">-", "1.0"]) {
     assert.deepStrictEqual(parsed(text), { name: text.trim().toLowerCase(), value: null }, text);
   }
-  assert.deepStrictEqual(f.parsedFilter(undefined), { name: "", value: null, values: [] });
+  assert.deepStrictEqual(f.parsedFilter(undefined), { name: "", value: null, values: [], extra: 0 });
   // Cells: only numbers as the tables print them count.
   const gt = { op: ">", bound: 0.5 };
   assert.strictEqual(f.cellPast("0.50001", gt), true);
@@ -263,11 +265,12 @@ test("several conditions at once", async () => {
   const f = await media<Filter>("results-filter.js");
   const gt = (bound: number, column: string | null = null) => ({ op: ">", bound, column });
   const lt = (bound: number, column: string | null = null) => ({ op: "<", bound, column });
-  assert.deepStrictEqual(f.parsedFilter(">0 <1"), { name: "", value: gt(0), values: [gt(0), lt(1)] });
+  assert.deepStrictEqual(f.parsedFilter(">0 <1"), { name: "", value: gt(0), values: [gt(0), lt(1)], extra: 0 });
   assert.deepStrictEqual(f.parsedFilter("alpha>0.1 alpha<1"), {
     name: "",
     value: gt(0.1, "alpha"),
     values: [gt(0.1, "alpha"), lt(1, "alpha")],
+    extra: 0,
   });
   // The order typed, the name part around them, at most MAX_CONDITIONS.
   assert.strictEqual(f.MAX_CONDITIONS, 4);
@@ -275,6 +278,7 @@ test("several conditions at once", async () => {
     name: "cl x b<2",
     value: lt(2),
     values: [lt(2), gt(1), gt(0, "beta"), gt(1, "a")],
+    extra: 1,
   });
   const st = {
     title: "Stability derivatives (ST)",
@@ -296,4 +300,30 @@ test("several conditions at once", async () => {
   assert.deepStrictEqual(f.shownRows("c beta<-0.1 >0.2", st), [2]);
   assert.deepStrictEqual(f.shownRows("alpha>1 alpha<0", st), [], "none meets both");
   assert.strictEqual(f.unknownColumn("alpha>0 gamma<1 delta>2", [st]), "gamma");
+});
+
+// T1667: the note under the filter box, and the help that names the limit.
+test("the filter note and the syntax help", async () => {
+  const f = await media<Filter>("results-filter.js");
+  const st = { columns: ["", "alpha", "beta"] };
+  assert.strictEqual(f.filterNote("cl", [st]), "");
+  assert.strictEqual(f.filterNote(">0 <1 >2 <3", [st]), "");
+  assert.strictEqual(f.parsedFilter(">0 <1 >2 <3").extra, 0);
+  assert.strictEqual(
+    f.filterNote(">0 <1 >2 <3 >4", [st]),
+    "Only the first 4 conditions are used; the next one is read as text.",
+  );
+  assert.strictEqual(f.parsedFilter(">0 <1 >2 <3 >4 beta<5").extra, 2);
+  assert.strictEqual(
+    f.filterNote(">0 <1 >2 <3 >4 beta<5", [st]),
+    "Only the first 4 conditions are used; the next 2 are read as text.",
+  );
+  assert.strictEqual(f.filterNote("gamma>0", [st]), 'No table has a column "gamma".');
+  assert.strictEqual(
+    f.filterNote(">0 <1 >2 <3 gamma>4", [st]),
+    "Only the first 4 conditions are used; the next one is read as text.",
+  );
+  // The panel's help line and the box's tooltip give the same limit.
+  const html = fs.readFileSync(path.join(ROOT, "src", "panels", "results.ts"), "utf8");
+  assert.strictEqual(html.split(`up to ${f.MAX_CONDITIONS} conditions, all met`).length - 1, 2);
 });

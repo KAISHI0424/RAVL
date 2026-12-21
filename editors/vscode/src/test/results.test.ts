@@ -212,6 +212,18 @@ suite("results panel", () => {
       tables: 0,
       marked: 0,
       unknownColumn: "gamma",
+      note: 'No table has a column "gamma".',
+    });
+    // T1667: a fifth condition is read as text (so no row's name holds it), and the note says so.
+    filtered = next("filtered");
+    assert.strictEqual(results.filter(">0.5 <1 >0 <2 <-100"), true);
+    assert.deepStrictEqual(await filtered, {
+      type: "filtered",
+      filter: ">0.5 <1 >0 <2 <-100",
+      rows: 0,
+      tables: 0,
+      marked: 0,
+      note: "Only the first 4 conditions are used; the next one is read as text.",
     });
     // T1650: Escape in the box clears it.
     filtered = next("filtered");

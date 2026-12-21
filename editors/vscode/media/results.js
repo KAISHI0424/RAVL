@@ -3,6 +3,7 @@
 
 import {
   edgeHeading,
+  filterNote as filterNoteText,
   markedParts,
   nextHeading,
   normalizedFilter,
@@ -241,13 +242,15 @@ function applyFilter(report) {
     tables += any ? 1 : 0;
   });
   filterBox.hidden = shown.tables.length === 0;
-  // T1661: a column condition whose column no table has says so.
+  // T1661: a column condition whose column no table has says so (T1667:
+  // and conditions past the most a filter holds).
   const unknown = unknownColumn(filter, shown.tables);
-  filterNote.hidden = unknown === null;
-  filterNote.textContent = unknown === null ? "" : `No table has a column "${unknown}".`;
+  const note = filterNoteText(filter, shown.tables);
+  filterNote.hidden = note === "";
+  filterNote.textContent = note;
   vscode.setState(stateOf(shown, filter));
   if (report) {
-    vscode.postMessage({ type: "filtered", filter, rows, tables, marked, unknownColumn: unknown });
+    vscode.postMessage({ type: "filtered", filter, rows, tables, marked, unknownColumn: unknown, note });
   }
   return rows;
 }

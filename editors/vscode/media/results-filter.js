@@ -30,9 +30,11 @@ export function parsedFilter(filter) {
   const values = [];
   let rest = "";
   let at = 0;
+  let extra = 0;
   for (const m of text.matchAll(CONDITIONS)) {
     if (values.length === MAX_CONDITIONS) {
-      break;
+      extra += 1;
+      continue;
     }
     values.push(
       m[1] === undefined
@@ -44,7 +46,8 @@ export function parsedFilter(filter) {
   }
   rest += ` ${text.slice(at)}`;
   const name = normalizedFilter(rest.replace(/\s+/g, " "));
-  return { name: values.length === 0 ? normalizedFilter(text) : name, value: values[0] ?? null, values };
+  // T1667: `extra` counts the conditions past MAX_CONDITIONS (left as text).
+  return { name: values.length === 0 ? normalizedFilter(text) : name, value: values[0] ?? null, values, extra };
 }
 
 /**
@@ -184,4 +187,19 @@ export function nextHeading(shown, at, step) {
  */
 export function edgeHeading(shown, last) {
   return nextHeading(shown, -1, last ? -1 : 1);
+}
+
+/**
+ * T1661, T1667: the note under the filter box for `filter` over `tables`:
+ * a column no table has, or conditions past MAX_CONDITIONS; "" for none.
+ */
+export function filterNote(filter, tables) {
+  const unknown = unknownColumn(filter, tables);
+  if (unknown !== null) {
+    return `No table has a column "${unknown}".`;
+  }
+  const { extra } = parsedFilter(filter);
+  return extra > 0
+    ? `Only the first ${MAX_CONDITIONS} conditions are used; ${extra === 1 ? "the next one is" : `the next ${extra} are`} read as text.`
+    : "";
 }

@@ -75,6 +75,8 @@ export type ResultsReport =
       readonly marked: number;
       /** T1661: the column a condition names that no table has (only then). */
       readonly unknownColumn?: string;
+      /** T1667: the note under the filter box (only when there is one). */
+      readonly note?: string;
     };
 
 export class ResultsPanel implements vscode.Disposable {
@@ -186,6 +188,7 @@ export class ResultsPanel implements vscode.Disposable {
         comparedWith?: number | null;
         marked?: number;
         unknownColumn?: string | null;
+        note?: string;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -233,6 +236,7 @@ export class ResultsPanel implements vscode.Disposable {
             tables: Number(m.tables),
             marked: Number(m.marked ?? 0),
             ...(typeof m.unknownColumn === "string" ? { unknownColumn: m.unknownColumn } : {}),
+            ...(typeof m.note === "string" && m.note !== "" ? { note: m.note } : {}),
           });
         } else if (m.type === "folds") {
           this.reports.fire({ type: "folds", title: String(m.title), folded: Number(m.folded) });
@@ -538,11 +542,11 @@ export class ResultsPanel implements vscode.Disposable {
 <button id="pin" hidden title="Compare later runs of this case with this run">Pin</button>
 <button id="compare" hidden title="Show each number's difference from another run case of this file">Compare...</button>
 <button id="clear" hidden title="Hide the differences">Clear differences</button>
-<input id="filter" type="search" hidden placeholder="Filter rows (name, &gt;0.5)" title="A row name or table title, a value condition such as &gt;0.5 or &lt;-1e-3 (any column) or alpha&gt;0.5 (that column), or both" aria-label="Filter rows by name or table title, or by value">
+<input id="filter" type="search" hidden placeholder="Filter rows (name, &gt;0.5)" title="A row name or table title (cl); a number past a bound in any column (&gt;0.5, &lt;-1e-3) or in one column (alpha&gt;0.5); up to 4 conditions, all met (cl alpha&gt;0 alpha&lt;1)" aria-label="Filter rows by name or table title, or by value">
 <span id="filter-note" hidden role="status"></span>
 <button id="keys" hidden title="Keyboard shortcuts" aria-expanded="false">?</button>
 </div>
-<div id="keys-help" hidden>Ctrl+F (Cmd+F): filter rows. Alt+Up, Alt+Down: previous, next table; Home, End: first, last. Enter or Space on a folded table's title: open or fold it; Alt+Right, Alt+Left: open, fold. Enter on a row link: open its table. Escape in the filter box: clear it.</div>
+<div id="keys-help" hidden>Ctrl+F (Cmd+F): filter rows. Alt+Up, Alt+Down: previous, next table; Home, End: first, last. Enter or Space on a folded table's title: open or fold it; Alt+Right, Alt+Left: open, fold. Enter on a row link: open its table. Escape in the filter box: clear it. Filter: a row name or table title (cl), a number past a bound in any column (&gt;0.5, &lt;-1e-3) or in one column (alpha&gt;0.5), up to 4 conditions, all met (cl alpha&gt;0 alpha&lt;1).</div>
 <div id="note" hidden></div>
 <div id="compared" hidden></div>
 <div id="banner" hidden></div>

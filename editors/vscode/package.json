@@ -114,6 +114,11 @@
         "icon": "$(pulse)"
       },
       {
+        "command": "ravl.runAllCases",
+        "title": "RAVL: Run All Cases",
+        "icon": "$(run-all)"
+      },
+      {
         "command": "ravl.compareCase",
         "title": "RAVL: Compare with Case...",
         "icon": "$(diff)"
@@ -322,6 +327,10 @@
           "when": "editorLangId == avl || view == ravl.model"
         },
         {
+          "command": "ravl.runAllCases",
+          "when": "editorLangId == avl || view == ravl.model"
+        },
+        {
           "command": "ravl.compareCase",
           "when": "activeWebviewPanelId == ravl.results"
         },
@@ -359,6 +368,16 @@
           "command": "ravl.showModes",
           "when": "view == ravl.model && viewItem == runCase",
           "group": "1_run@4"
+        },
+        {
+          "command": "ravl.runAllCases",
+          "when": "view == ravl.model && viewItem == runCases",
+          "group": "inline"
+        },
+        {
+          "command": "ravl.runAllCases",
+          "when": "view == ravl.model && viewItem == runCases",
+          "group": "1_run@1"
         },
         {
           "command": "ravl.exportStl",

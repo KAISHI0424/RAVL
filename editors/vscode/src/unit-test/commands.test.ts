@@ -5,7 +5,15 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
-import { COMMANDS, MESSAGES, SETTINGS_QUERY, quoted, stlCommand, sweepCommand } from "../commands/messages";
+import {
+  COMMANDS,
+  MESSAGES,
+  SETTINGS_QUERY,
+  quoted,
+  runAllSummary,
+  stlCommand,
+  sweepCommand,
+} from "../commands/messages";
 
 const PKG = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf8"));
 
@@ -18,6 +26,7 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "ravl.trim", title: "RAVL: Trim", icon: "$(target)" },
     { command: "ravl.trimToCl", title: "RAVL: Trim to This CL...", icon: "$(target)" },
     { command: "ravl.showModes", title: "RAVL: Show Modes", icon: "$(pulse)" },
+    { command: "ravl.runAllCases", title: "RAVL: Run All Cases", icon: "$(run-all)" },
     { command: "ravl.compareCase", title: "RAVL: Compare with Case...", icon: "$(diff)" },
     { command: "ravl.runSweep", title: "RAVL: Run Sweep", icon: "$(run-all)" },
     { command: "ravl.exportStl", title: "RAVL: Export STL", icon: "$(export)" },
@@ -28,6 +37,7 @@ test("the commands, their titles and codicons, exact", () => {
     "ravl.trim",
     "ravl.trimToCl",
     "ravl.showModes",
+    "ravl.runAllCases",
     "ravl.compareCase",
     "ravl.runSweep",
     "ravl.exportStl",
@@ -57,6 +67,9 @@ test("menus and when clauses, exact", () => {
     { command: "ravl.trim", when: runCase, group: "1_run@2" },
     { command: "ravl.trimToCl", when: runCase, group: "1_run@3" },
     { command: "ravl.showModes", when: runCase, group: "1_run@4" },
+    // T1721: the Run cases node runs them all.
+    { command: "ravl.runAllCases", when: "view == ravl.model && viewItem == runCases", group: "inline" },
+    { command: "ravl.runAllCases", when: "view == ravl.model && viewItem == runCases", group: "1_run@1" },
     { command: "ravl.exportStl", when: config, group: "1_export" },
     { command: "ravl.showGeometry", when: config, group: "1_export" },
   ]);
@@ -72,6 +85,7 @@ test("menus and when clauses, exact", () => {
     // T1679: a run case's own CL needs the case: the tree's menu only.
     { command: "ravl.trimToCl", when: "false" },
     { command: "ravl.showModes", when: avl },
+    { command: "ravl.runAllCases", when: avl },
     { command: "ravl.compareCase", when: "activeWebviewPanelId == ravl.results" },
     { command: "ravl.runSweep", when: "editorLangId == ravl-sweep" },
     { command: "ravl.exportStl", when: avl },
@@ -87,4 +101,17 @@ test("terminal command lines and messages, exact", () => {
   assert.strictEqual(sweepCommand("/r/fin.sweep.toml"), 'ravl sweep "/r/fin.sweep.toml"');
   assert.strictEqual(quoted('a "b"'), '"a \\"b\\""');
   assert.strictEqual(MESSAGES.noCases, "RAVL: this file has no run cases.");
+});
+
+// T1721: what Run All Cases says when done.
+test("Run All Cases' summary, exact", () => {
+  assert.strictEqual(runAllSummary([true, true, true, true, true], [1, 2, 3, 4, 5]), "RAVL: 5 cases run.");
+  assert.strictEqual(
+    runAllSummary([true, true, false, true, true], [1, 2, 3, 4, 5]),
+    "RAVL: 5 cases run, 1 failed (case 3).",
+  );
+  assert.strictEqual(runAllSummary([false, true, false], [2, 4, 7]), "RAVL: 3 cases run, 2 failed (cases 2, 7).");
+  assert.strictEqual(runAllSummary([true], [1]), "RAVL: 1 case run.");
+  assert.strictEqual(runAllSummary([true, true], [1, 2, 3], true), "RAVL: 2 cases run, then cancelled.");
+  assert.strictEqual(runAllSummary([], [1, 2], true), "RAVL: 0 cases run, then cancelled.");
 });

@@ -187,6 +187,34 @@ suite("model tree", () => {
       await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     }
   });
+  // T1721: Run All Cases on the Run cases node runs each case in turn and marks it.
+  test("Run All Cases runs and marks vanilla's five cases", async () => {
+    const a = await api();
+    assert.ok(a.tree && a.runner);
+    const tree = a.tree;
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    await tree.refresh();
+    const node = await until("vanilla's run cases", () =>
+      tree.document?.toString() === uri.toString() && tree.currentRunCases !== undefined
+        ? tree.getChildren().find((n) => n.id === "runcases")
+        : undefined,
+    );
+    assert.strictEqual(tree.getTreeItem(node).contextValue, "runCases");
+    const ran: number[] = [];
+    const sub = a.runner.onDidRun((e) => ran.push(e.case));
+    const summary = await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
+    sub.dispose();
+    assert.deepStrictEqual(ran, [1, 2, 3, 4, 5]);
+    assert.match(summary, /^RAVL: 5 cases run/);
+    // Each case now ends its tooltip with its last run, or its failure.
+    const cases = tree.getChildren(tree.getChildren().find((n) => n.id === "runcases"));
+    assert.strictEqual(cases.length, 5);
+    for (const c of cases) {
+      assert.match(c.tooltip ?? "", /\nlast run(: CL | failed: )/, c.tooltip);
+    }
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+  });
   test("T1619: editing the .run file updates the run cases before saving; closing it unsaved restores them", async () => {
     const a = await api();
     assert.ok(a.tree);

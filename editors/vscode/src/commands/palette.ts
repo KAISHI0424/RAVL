@@ -8,7 +8,7 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { Model, RunCases } from "../tree/model";
 import type { Node } from "../tree/nodes";
-import { COMMANDS, MESSAGES, stlCommand, sweepCommand } from "./messages";
+import { COMMANDS, MESSAGES, runAllSummary, stlCommand, sweepCommand } from "./messages";
 import { MODES_TABLE } from "../panels/results-tables";
 import { SHOW_RESULTS_COMMAND, type ModelTreeProvider } from "../tree/provider";
 import {
@@ -254,6 +254,44 @@ export function registerCommands(
         return answer;
       },
     ),
+    // T1721: every run case of the file in turn, with one cancellable
+    // progress notification; each run marks its case in the tree.
+    vscode.commands.registerCommand(COMMANDS.runAllCases, async (arg?: unknown) => {
+      const node = arg as Node | undefined;
+      const uri =
+        node !== undefined && typeof node === "object" && "id" in node && node.id === "runcases"
+          ? tree?.document
+          : avlTarget(arg, tree);
+      if (uri === undefined) {
+        void vscode.window.showWarningMessage(MESSAGES.noAvl);
+        return undefined;
+      }
+      const cases = ((await runCasesOf(uri))?.cases ?? []).map((c) => c.number);
+      if (cases.length === 0) {
+        void vscode.window.showWarningMessage(MESSAGES.noCases);
+        return undefined;
+      }
+      const name = uri.path.split("/").pop() ?? uri.toString();
+      const solved: boolean[] = [];
+      let cancelled = false;
+      await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: `RAVL: running ${name}`, cancellable: true },
+        async (progress, token) => {
+          for (const n of cases) {
+            if (token.isCancellationRequested) {
+              cancelled = true;
+              break;
+            }
+            progress.report({ message: `case ${n} of ${cases.length}`, increment: 100 / cases.length });
+            const answer = await runner.run(uri, n);
+            solved.push(answer?.ok === true);
+          }
+        },
+      );
+      const summary = runAllSummary(solved, cases, cancelled);
+      void vscode.window.showInformationMessage(summary);
+      return summary;
+    }),
     // T1629: the case chosen as Run Case chooses it, run with its modes; the
     // results panel then shows its modes table.
     vscode.commands.registerCommand(COMMANDS.showModes, async (arg?: unknown, n?: number) => {

@@ -155,12 +155,23 @@ pub fn run_case_opts(
 ) -> Value {
     let trim = opts.trim_args();
     let mut answer = solve_case(cli, avl, case, text, trim.as_deref());
-    // The state the trim reached, for the derivatives.
-    let at_state: Vec<String> = match trim {
-        None => Vec::new(),
-        Some(_) => trimmed_state(&answer["result"]),
-    };
     let mut errors = Vec::new();
+    // The state the trim reached, for the derivatives (T1662: the trim's
+    // JSON in a file of its own for `ravl derivs --state-from`, removed
+    // when this function returns).
+    let state = match trim {
+        Some(_) if opts.derivatives && answer["ok"] == json!(true) => {
+            match StateFile::new(&answer["result"]) {
+                Ok(f) => Some(f),
+                Err(e) => {
+                    errors.push(format!("ravl derivs: can't write the trimmed state: {e}"));
+                    None
+                }
+            }
+        }
+        _ => None,
+    };
+    let at_state = state.as_ref().map(StateFile::args).unwrap_or_default();
     for (asked, command, key, extra) in [
         (opts.derivatives, "derivs", "derivatives", &at_state[..]),
         (opts.modes, "modes", "modes", &[][..]),
@@ -183,6 +194,45 @@ pub fn run_case_opts(
         answer["error"] = json!(errors.join("\n"));
     }
     answer
+}
+
+/// T1662: a `ravl trim --json` answer written to a file of its own in the
+/// temporary folder for `ravl derivs --state-from`; dropping it removes
+/// the file.
+#[derive(Debug)]
+pub struct StateFile {
+    path: PathBuf,
+}
+
+impl StateFile {
+    /// Writes `result` (`ravl trim --json`'s object) to a new file.
+    pub fn new(result: &Value) -> std::io::Result<StateFile> {
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("ravl-lsp-trim-{}-{n}.json", std::process::id()));
+        std::fs::write(&path, result.to_string())?;
+        Ok(StateFile { path })
+    }
+
+    /// The file's path.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// `--state-from FILE`, the `ravl derivs` arguments for the state.
+    pub fn args(&self) -> Vec<String> {
+        vec![
+            "--state-from".to_string(),
+            self.path.to_string_lossy().into_owned(),
+        ]
+    }
+}
+
+impl Drop for StateFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
 }
 
 /// `--alpha A --beta B [--roll-rate P --pitch-rate Q --yaw-rate R]

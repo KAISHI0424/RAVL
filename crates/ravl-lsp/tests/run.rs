@@ -418,6 +418,35 @@ fn run_cases_snapshots() {
     }
 }
 
+/// T1662: the trim's JSON goes to `ravl derivs` as `--state-from FILE`:
+/// the file holds the answer exactly, each state file is new, and dropping
+/// it removes the file.
+#[test]
+fn trimmed_state_file() {
+    let result = json!({"cases": [{"case": 2, "state": {"alpha": 1.5, "beta": -0.25}}]});
+    let one = ravl_lsp::run::StateFile::new(&result).unwrap();
+    let two = ravl_lsp::run::StateFile::new(&result).unwrap();
+    assert_ne!(one.path(), two.path());
+    let path = one.path().to_path_buf();
+    assert_eq!(
+        one.args(),
+        [
+            "--state-from".to_string(),
+            path.to_string_lossy().into_owned()
+        ]
+    );
+    assert!(path.is_absolute(), "{}", path.display());
+    let back: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(back, result);
+    drop(one);
+    assert!(!path.exists(), "{}", path.display());
+    assert!(two.path().exists());
+    let other = two.path().to_path_buf();
+    drop(two);
+    assert!(!other.exists());
+}
+
 /// T1630: the arguments that put `ravl derivs` at the state `ravl trim
 /// --json` reached: alpha and every control, in the shortest form that
 /// reads back to the same f64 (T1649: and beta always, each nonzero

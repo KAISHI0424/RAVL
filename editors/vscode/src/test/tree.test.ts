@@ -424,16 +424,20 @@ suite("model tree", () => {
     // and goes before the next one; the table keeps its rows.
     const queuedRuns: number[] = [];
     let single: Thenable<unknown> | undefined;
+    let trimmed: Thenable<unknown> | undefined;
     const queueSub = a.runner.onDidRun((e) => {
       queuedRuns.push(e.case);
       if (queuedRuns.length === 1) {
         single = vscode.commands.executeCommand("ravl.runCase", uri, 4);
+        // T1821: a Trim with its targets given (the case's own constraints) waits its turn too.
+        trimmed = vscode.commands.executeCommand("ravl.trim", uri, 3, null);
       }
     });
     try {
       await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
       await single;
-      assert.deepStrictEqual(queuedRuns, [1, 4, 2, 3, 4, 5]);
+      await trimmed;
+      assert.deepStrictEqual(queuedRuns, [1, 4, 3, 2, 3, 4, 5]);
       assert.strictEqual(rp.current?.tables[0]?.title, "All cases");
       assert.deepStrictEqual(
         rp.current?.tables[0]?.rows.map((r) => r[0]),

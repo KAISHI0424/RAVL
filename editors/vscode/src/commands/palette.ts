@@ -10,6 +10,7 @@ import type { Model, RunCases } from "../tree/model";
 import type { Node } from "../tree/nodes";
 import { COMMANDS, MESSAGES, runAllSummary, stlCommand, sweepCommand } from "./messages";
 import { allCasesTables, failedCases, mergedRuns, MODES_TABLE } from "../panels/results-tables";
+import { DEFAULTS } from "../settings";
 import { SHOW_RESULTS_COMMAND, type ModelTreeProvider } from "../tree/provider";
 import {
   TRIM_KINDS,
@@ -62,6 +63,7 @@ export function registerCommands(
   tree: ModelTreeProvider | undefined,
   defaultCase: () => number = () => 0,
   results?: ResultsPanel,
+  allCasesColumns: () => readonly string[] = () => DEFAULTS.allCasesColumns,
 ): vscode.Disposable[] {
   /** T1731: the last Run All Cases answers of each file (by URI), for Run Failed Cases. */
   const allCasesRuns = new Map<string, readonly { n: number; answer: RunAnswer | null }[]>();
@@ -91,9 +93,11 @@ export function registerCommands(
     let cancelled = false;
     const file = uri.toString();
     // The runs themselves don't replace the table in the panel meanwhile.
+    // T1732: the quantity columns the setting asks for (read once per run).
+    const columns = allCasesColumns();
     const table = (waiting: readonly number[]) => {
       const rows = mergedRuns(before, answers);
-      results?.showTables((format) => allCasesTables(rows, format, file, waiting));
+      results?.showTables((format) => allCasesTables(rows, format, file, waiting, columns));
       return rows;
     };
     if (results !== undefined) {

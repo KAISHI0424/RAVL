@@ -253,6 +253,45 @@
             "In percent of the other value (3 significant digits; n/a where that value is zero)."
           ],
           "markdownDescription": "How the RAVL Results panel writes a number's change from another run (its differences, Copy, the report and the CSV)."
+        },
+        "ravl.allCasesColumns": {
+          "type": "array",
+          "default": [
+            "alpha",
+            "CL",
+            "CD",
+            "Cm",
+            "e"
+          ],
+          "items": {
+            "type": "string",
+            "enum": [
+                "alpha",
+                "beta",
+                "Mach",
+                "pb/2V",
+                "qc/2V",
+                "rb/2V",
+                "CL",
+                "CD",
+                "CDind",
+                "CDvis",
+                "CDff",
+                "CLff",
+                "CYff",
+                "CX",
+                "CY",
+                "CZ",
+                "Cl",
+                "Cm",
+                "Cn",
+                "e",
+                "Xnp",
+                "spiral"
+            ]
+          },
+          "uniqueItems": true,
+          "markdownDescription": "The numbers the **All cases** table shows for each run case, in order: flight state (`alpha`, `beta`, `Mach`, rates), totals (`CL`, `CD`, `CDind`, `CDvis`, `Cl`, `Cm`, `Cn`, `e`, ...), the neutral point `Xnp` and the `spiral` stability parameter. Unknown names are ignored; none left gives the default."
         }
       }
     },

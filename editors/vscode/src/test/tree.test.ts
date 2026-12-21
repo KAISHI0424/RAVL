@@ -356,6 +356,16 @@ suite("model tree", () => {
       rp.current?.tables[0]?.rows.map((r) => r[0]),
       ["1", "2", "3", "4", "5"],
     );
+    // T1732: the ravl.allCasesColumns setting picks the table's numbers on the next Run All Cases.
+    const config = vscode.workspace.getConfiguration("ravl");
+    await config.update("allCasesColumns", ["Xnp", "CL"], vscode.ConfigurationTarget.Global);
+    try {
+      await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
+      assert.deepStrictEqual(rp.current?.tables[0]?.columns, ["case", "title", "Xnp", "CL"]);
+      assert.strictEqual(rp.current?.tables[0]?.rows.length, 5);
+    } finally {
+      await config.update("allCasesColumns", undefined, vscode.ConfigurationTarget.Global);
+    }
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   });
   test("T1619: editing the .run file updates the run cases before saving; closing it unsaved restores them", async () => {

@@ -136,7 +136,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
         }
       }),
     );
-    context.subscriptions.push(...registerCommands(client, r, tree, () => settings().defaultRunCase, rp));
+    context.subscriptions.push(
+      ...registerCommands(
+        client,
+        r,
+        tree,
+        () => settings().defaultRunCase,
+        rp,
+        () => settings().allCasesColumns,
+      ),
+    );
     // T136: runs add their results nodes to the tree; those nodes show their table.
     const t2 = tree;
     context.subscriptions.push(

@@ -924,3 +924,41 @@ test("T1731: the failed cases of a Run All Cases, and the runs merged again", ()
   assert.deepStrictEqual(mergedRuns([], again), again);
   assert.deepStrictEqual(mergedRuns(runs, []), runs);
 });
+
+test("T1732: the All cases table's quantity columns from the setting, exact", () => {
+  const bd = load("bd");
+  const failed: RunAnswer = { schema: 1, ok: false, result: null, error: "x", stale: false };
+  const c = (bd.result as { cases: { state: Record<string, number>; totals: Record<string, number> }[] }).cases[0];
+  const d = (bd as unknown as { derivatives: { cases: { neutral_point: number; spiral: number }[] } }).derivatives
+    .cases[0];
+  const r = allCasesTables(
+    [
+      { n: 1, answer: bd },
+      { n: 2, answer: failed },
+    ],
+    "avl",
+    undefined,
+    [3],
+    ["Xnp", "beta", "CDind", "Cn", "spiral"],
+  );
+  assert.deepStrictEqual(r.tables[0].columns, ["case", "title", "Xnp", "beta", "CDind", "Cn", "spiral"]);
+  assert.deepStrictEqual(r.tables[0].rows, [
+    [
+      "1",
+      "0 deg. bank",
+      ...[d.neutral_point, c.state.beta, c.totals.CDind, c.totals.Cn, d.spiral].map((v) => avlNumber(v, 5)),
+    ],
+    ["2", "failed: x", "", "", "", "", ""],
+    ["3", "waiting", "", "", "", "", ""],
+  ]);
+  assert.strictEqual(r.tables[0].rows[0][2], "4.99297");
+  // A run without derivatives leaves Xnp and spiral blank; the default columns are alpha, CL, CD, Cm, e.
+  const noDerivs = { ...bd, derivatives: null } as unknown as RunAnswer;
+  const blank = allCasesTables([{ n: 1, answer: noDerivs }], "avl", undefined, [], ["CL", "Xnp", "spiral"]);
+  assert.deepStrictEqual(blank.tables[0].rows[0].slice(2), [avlNumber(c.totals.CL, 5), "", ""]);
+  assert.deepStrictEqual(allCasesTables([]).tables[0].columns, ["case", "title", "alpha", "CL", "CD", "Cm", "e"]);
+  // One column only.
+  assert.deepStrictEqual(allCasesTables([{ n: 4, answer: failed }], "avl", undefined, [], ["e"]).tables[0].rows, [
+    ["4", "failed: x"].concat([""]),
+  ]);
+});

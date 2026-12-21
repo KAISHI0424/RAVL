@@ -7,6 +7,35 @@ export type NumberFormat = "avl" | "significant";
 /** T1665: how the results panel writes a change: the difference itself, or in percent of the other value. */
 export type DifferenceMode = "absolute" | "relative";
 
+/**
+ * T1732: the quantities the All cases table can show, from each run's
+ * flight state, its totals, or (Xnp, spiral) its derivatives.
+ */
+export const ALL_CASES_QUANTITIES = [
+  "alpha",
+  "beta",
+  "Mach",
+  "pb/2V",
+  "qc/2V",
+  "rb/2V",
+  "CL",
+  "CD",
+  "CDind",
+  "CDvis",
+  "CDff",
+  "CLff",
+  "CYff",
+  "CX",
+  "CY",
+  "CZ",
+  "Cl",
+  "Cm",
+  "Cn",
+  "e",
+  "Xnp",
+  "spiral",
+] as const;
+
 export interface Settings {
   /** Run case Run Case runs without asking (from 1); 0 asks. */
   readonly defaultRunCase: number;
@@ -18,6 +47,8 @@ export interface Settings {
   readonly numberFormat: NumberFormat;
   /** T1665: changes as differences or percentages. */
   readonly differences: DifferenceMode;
+  /** T1732: the All cases table's quantity columns, in order. */
+  readonly allCasesColumns: readonly string[];
 }
 
 export const DEFAULTS: Settings = {
@@ -26,6 +57,7 @@ export const DEFAULTS: Settings = {
   colourMap: "rainbow",
   numberFormat: "avl",
   differences: "absolute",
+  allCasesColumns: ["alpha", "CL", "CD", "Cm", "e"],
 };
 
 /** The settings from `get` (VS Code's `getConfiguration("ravl").get`), each checked. */
@@ -35,11 +67,18 @@ export function readSettings(get: (key: string) => unknown): Settings {
   const map = get("colourMap");
   const fmt = get("numberFormat");
   const diff = get("differences");
+  // T1732: known names only, each once, in the order given; none: the default.
+  const cols = get("allCasesColumns");
+  const known: readonly string[] = ALL_CASES_QUANTITIES;
+  const columns = Array.isArray(cols)
+    ? [...new Set(cols.filter((c): c is string => typeof c === "string" && known.includes(c)))]
+    : [];
   return {
     defaultRunCase: typeof n === "number" && Number.isInteger(n) && n >= 0 ? n : DEFAULTS.defaultRunCase,
     autoRun: typeof auto === "boolean" ? auto : DEFAULTS.autoRun,
     colourMap: map === "rainbow" || map === "blue-white-red" ? map : DEFAULTS.colourMap,
     numberFormat: fmt === "avl" || fmt === "significant" ? fmt : DEFAULTS.numberFormat,
     differences: diff === "absolute" || diff === "relative" ? diff : DEFAULTS.differences,
+    allCasesColumns: columns.length > 0 ? columns : DEFAULTS.allCasesColumns,
   };
 }

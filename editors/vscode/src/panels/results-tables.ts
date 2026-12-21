@@ -287,7 +287,24 @@ export function modeLabel(name: unknown): string {
 
 /** T1722: the All cases table's title and columns. */
 export const ALL_CASES_TABLE = "All cases";
-const ALL_CASES_COLUMNS = ["case", "title", "alpha", "CL", "CD", "Cm", "e"];
+/** T1732: the quantity columns by default (the `ravl.allCasesColumns` setting). */
+const ALL_CASES_QUANTITIES = ["alpha", "CL", "CD", "Cm", "e"];
+
+/**
+ * T1732: quantity `name` of a run: from its flight state, its totals, or
+ * its derivatives (Xnp: the neutral point; spiral).
+ */
+function quantityOf(c: Json, d: Json, name: string): unknown {
+  const state = obj(c.state);
+  const totals = obj(c.totals);
+  if (name in state) {
+    return state[name];
+  }
+  if (name in totals) {
+    return totals[name];
+  }
+  return name === "Xnp" ? d.neutral_point : name === "spiral" ? d.spiral : undefined;
+}
 
 /**
  * T1722: one table comparing the run cases of a file after Run All Cases:
@@ -301,8 +318,10 @@ export function allCasesTables(
   format: NumberFormat = "avl",
   uri?: string,
   waiting: readonly number[] = [],
+  quantities: readonly string[] = ALL_CASES_QUANTITIES,
 ): Results {
-  const num = (v: unknown) => formatNumber(v, 5, format);
+  const num = (v: unknown) => (v === undefined || v === null ? "" : formatNumber(v, 5, format));
+  const blank = quantities.map(() => "");
   let config = "";
   const rows = runs.map(({ n, answer }) => {
     const c = obj((obj(answer?.result).cases as unknown[] | undefined)?.[0]);
@@ -311,21 +330,21 @@ export function allCasesTables(
     }
     if (answer?.ok !== true) {
       const first = (answer?.error ?? "the server gave no answer").split("\n").find((l) => l.trim() !== "");
-      return [String(n), `failed: ${(first ?? "no message").trim()}`, "", "", "", "", ""];
+      return [String(n), `failed: ${(first ?? "no message").trim()}`, ...blank];
     }
-    const t = obj(c.totals);
+    const d = obj((obj((answer as unknown as Json).derivatives).cases as unknown[] | undefined)?.[0]);
     const title = typeof c.title === "string" ? c.title.trim() : "";
-    return [String(n), title, num(obj(c.state).alpha), num(t.CL), num(t.CD), num(t.Cm), num(t.e)];
+    return [String(n), title, ...quantities.map((q) => num(quantityOf(c, d, q)))];
   });
   // T1730: the cases still to run, while Run All Cases runs.
   for (const n of waiting) {
-    rows.push([String(n), "waiting", "", "", "", "", ""]);
+    rows.push([String(n), "waiting", ...blank]);
   }
   const total = runs.length + waiting.length;
   const count = `${total} run case${total === 1 ? "" : "s"}${waiting.length === 0 ? "" : `, ${runs.length} run so far`}`;
   return {
     heading: config === "" ? `All cases: ${count}` : `${config}, all cases: ${count}`,
-    tables: [{ title: ALL_CASES_TABLE, columns: ALL_CASES_COLUMNS, rows, sortable: true }],
+    tables: [{ title: ALL_CASES_TABLE, columns: ["case", "title", ...quantities], rows, sortable: true }],
     error: null,
     stale: runs.some((r) => r.answer?.stale === true),
     ...(uri === undefined ? {} : { allCasesOf: uri }),

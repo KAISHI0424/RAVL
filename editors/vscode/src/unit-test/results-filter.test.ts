@@ -45,7 +45,8 @@ interface Displaced {
   heading: string;
 }
 interface State {
-  stateOf(r: unknown, filter?: string, recent?: string[], opened?: string[]): unknown;
+  stateOf(r: unknown, filter?: string, recent?: string[], opened?: string[], top?: string | null): unknown;
+  restoredTop(state: unknown): string | null;
   restoredOpened(state: unknown): string[];
   restoredFilter(state: unknown): string;
   MAX_RECENT: number;
@@ -115,6 +116,19 @@ test("the opened tables are saved", async () => {
     { schema: 1, results: r, opened: ["a", 1] },
   ]) {
     assert.deepStrictEqual(s.restoredOpened(bad), [], JSON.stringify(bad));
+  }
+});
+
+// T1685: the table at the top is saved with the results.
+test("the top table is saved", async () => {
+  const s = await media<State>("results-state.js");
+  const r = { heading: "h", stale: false, error: null, tables: [] };
+  const st = "Stability derivatives (ST)";
+  assert.deepStrictEqual(s.stateOf(r, "", [], [], st), { schema: 1, results: r, top: st });
+  assert.deepStrictEqual(s.stateOf(r, "", [], [], null), { schema: 1, results: r });
+  assert.strictEqual(s.restoredTop(JSON.parse(JSON.stringify(s.stateOf(r, "", [], ["x"], st)))), st);
+  for (const bad of [undefined, null, { schema: 2, results: r, top: st }, { schema: 1, results: r, top: 3 }]) {
+    assert.strictEqual(s.restoredTop(bad), null, JSON.stringify(bad));
   }
 });
 

@@ -8,16 +8,23 @@ export const STATE_SCHEMA = 1;
 /**
  * The state to save for drawn results `r` (T1643: and the filter box's
  * text, when not blank; T1668: and the recent filters, when there are any;
- * T1683: and the folded tables opened, by title, when there are any).
+ * T1683: and the folded tables opened, by title, when there are any;
+ * T1685: and the title of the table at the top of the view, if any).
  */
-export function stateOf(r, filter = "", recent = [], opened = []) {
+export function stateOf(r, filter = "", recent = [], opened = [], top = null) {
   return {
     schema: STATE_SCHEMA,
     results: r,
     ...(filter !== "" ? { filter } : {}),
     ...(recent.length > 0 ? { recent } : {}),
     ...(opened.length > 0 ? { opened } : {}),
+    ...(typeof top === "string" ? { top } : {}),
   };
+}
+
+/** T1685: the title of the table at the top of the view in a restored `state`, or null. */
+export function restoredTop(state) {
+  return state?.schema === STATE_SCHEMA && typeof state.top === "string" ? state.top : null;
 }
 
 /** T1683: the opened folded tables' titles in a restored `state` ([] when none or not strings). */

@@ -19,6 +19,7 @@ import {
   restoredFilter,
   restoredOpened,
   restoredRecent,
+  restoredTop,
   restoredResults,
   stateOf,
 } from "./results-state.js";
@@ -36,10 +37,14 @@ function el(tag, text) {
 // T1632: the folded tables the user opened (kept open across re-runs).
 const opened = new Set();
 
-/** T1643, T1668, T1683: save the drawn results, the filter box, the recent filters and the opened tables. */
+/**
+ * T1643, T1668, T1683, T1685: save the drawn results, the filter box, the
+ * recent filters, the opened tables and the table at the top of the view.
+ */
 function saveState() {
   if (shown !== undefined) {
-    vscode.setState(stateOf(shown, filterBox.value, recent, [...opened]));
+    const top = topOfView(document.getElementById("tables"));
+    vscode.setState(stateOf(shown, filterBox.value, recent, [...opened], top?.title ?? null));
   }
 }
 
@@ -562,5 +567,22 @@ for (const t of restoredOpened(vscode.getState())) {
 }
 if (saved !== null) {
   draw(saved);
+  // T1685: back to the table that was at the top.
+  const top = restoredTop(vscode.getState());
+  const h = [...document.querySelectorAll("#tables h2")].find((x) => x.dataset.title === top);
+  if (h !== undefined) {
+    window.scrollBy(0, h.getBoundingClientRect().top);
+  }
 }
+// T1685: the table at the top is saved as the view scrolls (once a frame).
+let scrollSave = false;
+window.addEventListener("scroll", () => {
+  if (!scrollSave) {
+    scrollSave = true;
+    requestAnimationFrame(() => {
+      scrollSave = false;
+      saveState();
+    });
+  }
+});
 vscode.postMessage({ type: "ready" });

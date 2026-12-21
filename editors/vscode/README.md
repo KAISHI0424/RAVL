@@ -76,7 +76,8 @@ program in a terminal (trusted folders only). Trim asks what sets the lift
 (a lift coefficient to trim alpha to, a velocity for level flight, or the
 run case's own constraints), then which controls to trim to zero Cm, Cl or
 Cn, and whether to add the trimmed modes, and shows the trimmed answer, its
-derivatives and (when asked) its modes table in the results panel.
+derivatives and (when asked) its modes table in the results panel, whose
+heading names the targets ("... (trimmed to CL 0.5)").
 **RAVL: Compare with Case...** (also the results panel's Compare... button)
 runs another case of the same file in the background and shows each
 number's difference from it; Clear differences removes them.

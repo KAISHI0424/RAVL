@@ -3,8 +3,18 @@
 // them, and its stability and control derivatives as the ST listing does.
 // Free of the vscode module so unit tests can load it.
 
-import type { RunAnswer } from "../commands/report";
+import { runDescription, type RunAnswer, type RunOptions } from "../commands/report";
 import type { NumberFormat } from "../settings";
+
+/**
+ * T1674: results of a trimmed run name its targets after the heading, as
+ * the run's description words them ("... (trimmed to CL 0.5)"), so its
+ * tables, copies and reports are told apart from an untrimmed run's.
+ */
+export function withTargets(r: Results, opts: RunOptions): Results {
+  const d = runDescription(opts);
+  return d === "solving" ? r : { ...r, heading: `${r.heading} (${d.replace(/^trimming/, "trimmed")})` };
+}
 
 /** One table: a title, column headings and rows of text cells. */
 export interface Table {

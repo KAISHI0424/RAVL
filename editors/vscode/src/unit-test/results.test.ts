@@ -9,6 +9,7 @@ import { test } from "node:test";
 import type { RunAnswer } from "../commands/report";
 import { comparedCases, withPinned } from "../panels/history";
 import {
+  withTargets,
   MODES_TABLE,
   STRIPS_TABLE,
   avlNumber,
@@ -512,4 +513,35 @@ test("bd FT compared with case 2: Copy and MD", () => {
     copiedTable(same, ref, "text"),
     tableText(ref).replace(/^Reference\n/, "Reference\nDifferences from the previous run\n"),
   );
+});
+
+// T1674: a trimmed run's heading names its targets; nothing else changes.
+test("a trimmed run's heading names its targets", () => {
+  const a = { ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer;
+  const r = resultTables(a, 1);
+  const h = "Bubble Dancer RES, run case 1: 0 deg. bank";
+  assert.strictEqual(r.heading, h);
+  for (const [opts, want] of [
+    [{}, h],
+    [{ modes: true }, h],
+    [{ zeroMoments: { cm: [] } }, h],
+    [{ trimCl: 0.5 }, `${h} (trimmed to CL 0.5)`],
+    [{ trimVelocity: 7, modes: true }, `${h} (trimmed to level flight at V 7)`],
+    [
+      { trimCl: -0.25, zeroMoments: { cm: ["elevator"], roll: [], yaw: ["rudder"] } },
+      `${h} (trimmed to CL -0.25, elevator to Cm = 0, rudder to Cn = 0)`,
+    ],
+    [{ zeroMoments: { roll: ["aileron"] } }, `${h} (trimmed aileron to Cl = 0)`],
+  ] as const) {
+    const t = withTargets(r, opts);
+    assert.strictEqual(t.heading, want, JSON.stringify(opts));
+    assert.deepStrictEqual({ ...t, heading: h }, r, JSON.stringify(opts));
+  }
+  // The Markdown report of a trimmed run with modes: the heading line
+  // names the targets, the tables (the modes table last) are the same.
+  const t = withTargets(r, { trimCl: 0.5, modes: true });
+  const [first, ...rest] = resultsMarkdown(t).split("\n");
+  assert.strictEqual(first, `## ${h} (trimmed to CL 0.5)`);
+  assert.deepStrictEqual(rest, resultsMarkdown(r).split("\n").slice(1));
+  assert.ok(rest.includes(`### ${MODES_TABLE}`));
 });

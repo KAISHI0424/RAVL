@@ -14,6 +14,7 @@ import {
   resultsMarkdown,
   resultTables,
   stripTableTitle,
+  withTargets,
   type Results,
 } from "./results-tables";
 
@@ -130,7 +131,7 @@ export class ResultsPanel implements vscode.Disposable {
     const fresh: Results =
       e.answer === null
         ? { heading: `run case ${e.case}`, tables: [], error: "the server gave no answer", stale: false }
-        : resultTables(e.answer, e.case, this.format());
+        : withTargets(resultTables(e.answer, e.case, this.format()), e);
     // T1621: a new run of the case shown is compared with its last tables
     // (T1636: or its pinned baseline); another case starts afresh.
     this.last = e;

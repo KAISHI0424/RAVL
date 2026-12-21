@@ -6,6 +6,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import type { Model, RunCases } from "../tree/model";
+import { constraintSummary } from "../commands/report";
 import {
   badgeCount,
   buildNodes,
@@ -281,4 +282,31 @@ test("the .run file beside an .avl file, and same-file checks", () => {
   assert.strictEqual(sameFile("d:\\x\\v.run", "D:\\x\\v.run", "win32"), true);
   assert.strictEqual(sameFile("/x/V.run", "/x/v.run", "linux"), false);
   assert.strictEqual(sameFile("/x/v.run", "/x/v.run", "darwin"), true);
+});
+
+// T1676: Compare with Case lists each case with what it trims, from the
+// ravl/runCases snapshots.
+test("each run case's constraint summary", () => {
+  const bd = loadRunCases("bd");
+  assert.strictEqual(bd.cases.length, 7);
+  for (const c of bd.cases) {
+    assert.strictEqual(
+      constraintSummary(c),
+      "alpha → CL 0.7, beta → Cl roll mom 0, elevator → Cm pitchmom 0, rudder → Cn yaw mom 0",
+    );
+  }
+  const vanilla = loadRunCases("vanilla");
+  assert.strictEqual(
+    constraintSummary(vanilla.cases[0]),
+    "alpha → CL 1.16647, aileron → Cl roll mom 0, elevator → Cm pitchmom 0, rudder → Cn yaw mom 0",
+  );
+  const testdes = loadRunCases("testdes");
+  assert.strictEqual(constraintSummary(testdes.cases[0]), "untrimmed");
+  // An older server's answer without constraints.
+  assert.strictEqual(constraintSummary({ trim: ["alpha", "elevator"] }), "trims alpha, elevator");
+  assert.strictEqual(constraintSummary({ trim: [], constraints: [] }), "untrimmed");
+  assert.strictEqual(
+    constraintSummary({ trim: ["alpha"], constraints: [{ variable: "alpha", constraint: "CL", value: -0.25 }] }),
+    "alpha → CL -0.25",
+  );
 });

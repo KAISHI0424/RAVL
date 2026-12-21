@@ -415,12 +415,13 @@ pub const CASES_METHOD: &str = "ravl/runCases";
 pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
     use ravl_io::run::names::RunNames;
     use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
-    use ravl_io::run::tables::{IVTOT, UNNAMED, Variable};
+    use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, UNNAMED, Variable};
 
     let run = ravl_io::case::companion_path(avl, "run");
     let run_name = run.display().to_string();
     let answer = |run: Value, cases: Vec<Value>, error: Option<String>| json!({"schema": 1, "run": run, "cases": cases, "error": error});
-    let default = || vec![json!({"number": 1, "title": UNNAMED.trim(), "trim": []})];
+    let default =
+        || vec![json!({"number": 1, "title": UNNAMED.trim(), "trim": [], "constraints": []})];
     let dir = avl.parent().unwrap_or(Path::new(""));
     let bytes = crate::diagnostics::load_bytes(text, Some(avl));
     let file = match ravl_geom::input::load_avl_bytes(&bytes, dir) {
@@ -478,10 +479,26 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
                     }
                 })
                 .collect();
+            // T1676: each trimmed variable's constraint and target value.
+            let constraints: Vec<Value> = tables
+                .trimmed_variables(ir)
+                .into_iter()
+                .zip(&trim)
+                .map(|(k, variable)| {
+                    let ic = tables.icon[ir][k];
+                    let constraint = if ic <= ICTOT {
+                        name(&Constraint::ALL[ic - 1].name())
+                    } else {
+                        let c = controls[ic - ICTOT - 1];
+                        name(&c[..c.len().min(12)])
+                    };
+                    json!({"variable": variable, "constraint": constraint, "value": tables.conval[ir][ic - 1]})
+                })
+                .collect();
             let title = tables.titles[ir]
                 .clone()
                 .unwrap_or_else(|| UNNAMED.to_string());
-            json!({"number": ir + 1, "title": title.trim(), "trim": trim})
+            json!({"number": ir + 1, "title": title.trim(), "trim": trim, "constraints": constraints})
         })
         .collect();
     answer(run_name.into(), cases, None)

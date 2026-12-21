@@ -76,6 +76,8 @@ export interface RunCase {
   readonly title: string;
   /** The variables trimmed to a constraint other than their own value. */
   readonly trim: readonly string[];
+  /** T1676: each of those variables' constraint and target value. */
+  readonly constraints?: readonly { readonly variable: string; readonly constraint: string; readonly value: number }[];
 }
 
 /** The `ravl/runCases` answer (T119, docs/vscode-model.md). */

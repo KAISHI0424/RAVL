@@ -118,7 +118,7 @@ fn a_missing_case_gives_the_commands_message() {
 
 /// T119: `ravl/runCases` lists, for every sample with a `.run` file, the
 /// cases `ravl runcases FILE.run --json` reads (number, title, trimmed
-/// variables), and AVL's one default case for every sample without one.
+/// variables and, T1676, their constraints), and AVL's one default case for every sample without one.
 #[test]
 fn run_cases_are_ravl_runcases_json() {
     let mut with_run = 0;
@@ -145,7 +145,7 @@ fn run_cases_are_ravl_runcases_json() {
             assert_eq!(
                 got,
                 json!({"schema": 1, "run": null, "error": null,
-                       "cases": [{"number": 1, "title": "-unnamed-", "trim": []}]}),
+                       "cases": [{"number": 1, "title": "-unnamed-", "trim": [], "constraints": []}]}),
                 "{name}"
             );
             continue;
@@ -166,10 +166,20 @@ fn run_cases_are_ravl_runcases_json() {
             .unwrap()
             .iter()
             .map(|c| {
+                // T1676: the trimmed variables' lines of `variables`.
+                let trim = c["trim"].as_array().unwrap();
+                let constraints: Vec<&Value> = c["variables"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|v| trim.contains(&v["variable"]))
+                    .collect();
+                assert_eq!(constraints.len(), trim.len(), "{name}");
                 json!({
                     "number": c["number"],
                     "title": c["title"].as_str().unwrap_or("-unnamed-").trim(),
                     "trim": c["trim"],
+                    "constraints": constraints,
                 })
             })
             .collect();

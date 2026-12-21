@@ -207,3 +207,19 @@ export function runReport(file: string, n: number, a: RunAnswer | null): string[
   }
   return lines;
 }
+
+/**
+ * T1676: what run case `c` trims, for Compare with Case's list: each
+ * trimmed variable with its constraint and target ("alpha → CL 0.7,
+ * elevator → Cm pitchmom 0"), or "untrimmed".
+ */
+export function constraintSummary(c: {
+  readonly trim: readonly string[];
+  readonly constraints?: readonly { readonly variable: string; readonly constraint: string; readonly value: number }[];
+}): string {
+  const list = c.constraints ?? [];
+  if (list.length === 0) {
+    return c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`;
+  }
+  return list.map((k) => `${k.variable} → ${k.constraint.replace(/\s+/g, " ")} ${k.value}`).join(", ");
+}

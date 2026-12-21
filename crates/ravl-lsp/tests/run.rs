@@ -197,12 +197,20 @@ fn run_cases_from_the_files() {
     open(&mut s, uri.as_str(), AVL_LANGUAGE, &text);
     let got = cases(&mut s, uri.as_str());
     let trim = json!(["alpha", "aileron", "elevator", "rudder"]);
+    // T1676: each trimmed variable's constraint and target, as the .run
+    // file's lines read them.
+    let constraints = json!([
+        {"variable": "alpha", "constraint": "CL", "value": 1.16647},
+        {"variable": "aileron", "constraint": "Cl roll mom", "value": 0.0},
+        {"variable": "elevator", "constraint": "Cm pitchmom", "value": 0.0},
+        {"variable": "rudder", "constraint": "Cn yaw  mom", "value": 0.0},
+    ]);
     assert_eq!(got["error"], Value::Null);
     assert_eq!(got["cases"].as_array().unwrap().len(), 5);
     for (k, c) in got["cases"].as_array().unwrap().iter().enumerate() {
         assert_eq!(
             c,
-            &json!({"number": k + 1, "title": "-unnamed-", "trim": trim})
+            &json!({"number": k + 1, "title": "-unnamed-", "trim": trim, "constraints": constraints})
         );
     }
     // Copies in a scratch folder: titles, no .run, a bad number, a blank.
@@ -212,7 +220,7 @@ fn run_cases_from_the_files() {
     let run = std::fs::read_to_string(runs_dir().join("vanilla.run")).unwrap();
     let uri = path_to_uri(&avl).unwrap();
     open(&mut s, uri.as_str(), AVL_LANGUAGE, &text);
-    let default = json!([{"number": 1, "title": "-unnamed-", "trim": []}]);
+    let default = json!([{"number": 1, "title": "-unnamed-", "trim": [], "constraints": []}]);
     assert_eq!(
         cases(&mut s, uri.as_str()),
         json!({"schema": 1, "run": null, "error": null, "cases": default})

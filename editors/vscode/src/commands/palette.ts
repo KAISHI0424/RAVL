@@ -17,6 +17,7 @@ import {
   trimTarget,
   velocityTarget,
   TRIM_MODES_ITEMS,
+  constraintSummary,
   zeroMomentItems,
   zeroMomentsOf,
   zeroMomentsParam,
@@ -229,7 +230,13 @@ export function registerCommands(
           return false;
         }
         const pick = await vscode.window.showQuickPick(
-          cases.map((c) => ({ label: `Case ${c.number}`, description: c.title, n: c.number })),
+          // T1676: each case with what it trims.
+          cases.map((c) => ({
+            label: `Case ${c.number}`,
+            description: c.title,
+            detail: constraintSummary(c),
+            n: c.number,
+          })),
           { placeHolder: `Compare case ${last.case} with` },
         );
         if (pick === undefined) {

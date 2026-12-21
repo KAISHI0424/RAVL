@@ -1,6 +1,28 @@
 {
   "cases": [
     {
+      "constraints": [
+        {
+          "constraint": "CL",
+          "value": 0.7,
+          "variable": "alpha"
+        },
+        {
+          "constraint": "Cl roll mom",
+          "value": 0.0,
+          "variable": "beta"
+        },
+        {
+          "constraint": "Cm pitchmom",
+          "value": 0.0,
+          "variable": "elevator"
+        },
+        {
+          "constraint": "Cn yaw  mom",
+          "value": 0.0,
+          "variable": "rudder"
+        }
+      ],
       "number": 1,
       "title": "0 deg. bank",
       "trim": [
@@ -11,6 +33,28 @@
       ]
     },
     {
+      "constraints": [
+        {
+          "constraint": "CL",
+          "value": 0.7,
+          "variable": "alpha"
+        },
+        {
+          "constraint": "Cl roll mom",
+          "value": 0.0,
+          "variable": "beta"
+        },
+        {
+          "constraint": "Cm pitchmom",
+          "value": 0.0,
+          "variable": "elevator"
+        },
+        {
+          "constraint": "Cn yaw  mom",
+          "value": 0.0,
+          "variable": "rudder"
+        }
+      ],
       "number": 2,
       "title": "10 deg. bank",
       "trim": [
@@ -21,6 +65,28 @@
       ]
     },
     {
+      "constraints": [
+        {
+          "constraint": "CL",
+          "value": 0.7,
+          "variable": "alpha"
+        },
+        {
+          "constraint": "Cl roll mom",
+          "value": 0.0,
+          "variable": "beta"
+        },
+        {
+          "constraint": "Cm pitchmom",
+          "value": 0.0,
+          "variable": "elevator"
+        },
+        {
+          "constraint": "Cn yaw  mom",
+          "value": 0.0,
+          "variable": "rudder"
+        }
+      ],
       "number": 3,
       "title": "20 deg. bank",
       "trim": [
@@ -31,6 +97,28 @@
       ]
     },
     {
+      "constraints": [
+        {
+          "constraint": "CL",
+          "value": 0.7,
+          "variable": "alpha"
+        },
+        {
+          "constraint": "Cl roll mom",
+          "value": 0.0,
+          "variable": "beta"
+        },
+        {
+          "constraint": "Cm pitchmom",
+          "value": 0.0,
+          "variable": "elevator"
+        },
+        {
+          "constraint": "Cn yaw  mom",
+          "value": 0.0,
+          "variable": "rudder"
+        }
+      ],
       "number": 4,
       "title": "30 deg. bank",
       "trim": [
@@ -41,6 +129,28 @@
       ]
     },
     {
+      "constraints": [
+        {
+          "constraint": "CL",
+          "value": 0.7,
+          "variable": "alpha"
+        },
+        {
+          "constraint": "Cl roll mom",
+          "value": 0.0,
+          "variable": "beta"
+        },
+        {
+          "constraint": "Cm pitchmom",
+          "value": 0.0,
+          "variable": "elevator"
+        },
+        {
+          "constraint": "Cn yaw  mom",
+          "value": 0.0,
+          "variable": "rudder"
+        }
+      ],
       "number": 5,
       "title": "40 deg. bank",
       "trim": [
@@ -51,6 +161,28 @@
       ]
     },
     {
+      "constraints": [
+        {
+          "constraint": "CL",
+          "value": 0.7,
+          "variable": "alpha"
+        },
+        {
+          "constraint": "Cl roll mom",
+          "value": 0.0,
+          "variable": "beta"
+        },
+        {
+          "constraint": "Cm pitchmom",
+          "value": 0.0,
+          "variable": "elevator"
+        },
+        {
+          "constraint": "Cn yaw  mom",
+          "value": 0.0,
+          "variable": "rudder"
+        }
+      ],
       "number": 6,
       "title": "50 deg. bank",
       "trim": [
@@ -61,6 +193,28 @@
       ]
     },
     {
+      "constraints": [
+        {
+          "constraint": "CL",
+          "value": 0.7,
+          "variable": "alpha"
+        },
+        {
+          "constraint": "Cl roll mom",
+          "value": 0.0,
+          "variable": "beta"
+        },
+        {
+          "constraint": "Cm pitchmom",
+          "value": 0.0,
+          "variable": "elevator"
+        },
+        {
+          "constraint": "Cn yaw  mom",
+          "value": 0.0,
+          "variable": "rudder"
+        }
+      ],
       "number": 7,
       "title": "60 deg. bank",
       "trim": [

@@ -1,6 +1,18 @@
 {
   "cases": [
     {
+      "constraints": [
+        {
+          "constraint": "CL",
+          "value": 0.544438,
+          "variable": "alpha"
+        },
+        {
+          "constraint": "Cm pitchmom",
+          "value": 0.0,
+          "variable": "elevator"
+        }
+      ],
       "number": 1,
       "title": "-unnamed-",
       "trim": [

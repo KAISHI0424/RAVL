@@ -1,6 +1,28 @@
 {
   "cases": [
     {
+      "constraints": [
+        {
+          "constraint": "CL",
+          "value": 1.16647,
+          "variable": "alpha"
+        },
+        {
+          "constraint": "Cl roll mom",
+          "value": 0.0,
+          "variable": "aileron"
+        },
+        {
+          "constraint": "Cm pitchmom",
+          "value": 0.0,
+          "variable": "elevator"
+        },
+        {
+          "constraint": "Cn yaw  mom",
+          "value": 0.0,
+          "variable": "rudder"
+        }
+      ],
       "number": 1,
       "title": "-unnamed-",
       "trim": [
@@ -11,6 +33,28 @@
       ]
     },
     {
+      "constraints": [
+        {
+          "constraint": "CL",
+          "value": 1.16647,
+          "variable": "alpha"
+        },
+        {
+          "constraint": "Cl roll mom",
+          "value": 0.0,
+          "variable": "aileron"
+        },
+        {
+          "constraint": "Cm pitchmom",
+          "value": 0.0,
+          "variable": "elevator"
+        },
+        {
+          "constraint": "Cn yaw  mom",
+          "value": 0.0,
+          "variable": "rudder"
+        }
+      ],
       "number": 2,
       "title": "-unnamed-",
       "trim": [
@@ -21,6 +65,28 @@
       ]
     },
     {
+      "constraints": [
+        {
+          "constraint": "CL",
+          "value": 1.16647,
+          "variable": "alpha"
+        },
+        {
+          "constraint": "Cl roll mom",
+          "value": 0.0,
+          "variable": "aileron"
+        },
+        {
+          "constraint": "Cm pitchmom",
+          "value": 0.0,
+          "variable": "elevator"
+        },
+        {
+          "constraint": "Cn yaw  mom",
+          "value": 0.0,
+          "variable": "rudder"
+        }
+      ],
       "number": 3,
       "title": "-unnamed-",
       "trim": [
@@ -31,6 +97,28 @@
       ]
     },
     {
+      "constraints": [
+        {
+          "constraint": "CL",
+          "value": 1.16647,
+          "variable": "alpha"
+        },
+        {
+          "constraint": "Cl roll mom",
+          "value": 0.0,
+          "variable": "aileron"
+        },
+        {
+          "constraint": "Cm pitchmom",
+          "value": 0.0,
+          "variable": "elevator"
+        },
+        {
+          "constraint": "Cn yaw  mom",
+          "value": 0.0,
+          "variable": "rudder"
+        }
+      ],
       "number": 4,
       "title": "-unnamed-",
       "trim": [
@@ -41,6 +129,28 @@
       ]
     },
     {
+      "constraints": [
+        {
+          "constraint": "CL",
+          "value": 1.16647,
+          "variable": "alpha"
+        },
+        {
+          "constraint": "Cl roll mom",
+          "value": 0.0,
+          "variable": "aileron"
+        },
+        {
+          "constraint": "Cm pitchmom",
+          "value": 0.0,
+          "variable": "elevator"
+        },
+        {
+          "constraint": "Cn yaw  mom",
+          "value": 0.0,
+          "variable": "rudder"
+        }
+      ],
       "number": 5,
       "title": "-unnamed-",
       "trim": [

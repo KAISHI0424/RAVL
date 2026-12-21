@@ -62,13 +62,18 @@ suite("commands", () => {
     })) as RunAnswer | null;
     sub3?.dispose();
     assert.ok(level !== null && level !== undefined && level.schema === 1, JSON.stringify(level));
+    // T1673: with modes, the trimmed case's modes come too.
     assert.deepStrictEqual(ran[2], {
       uri: vanilla.toString(),
       case: 1,
       answer: level,
       trimVelocity: 30,
       zeroMoments: { roll: ["aileron"] },
+      modes: true,
     });
+    if (level.ok) {
+      assert.ok(level.modes !== null && level.modes !== undefined, "the trimmed modes JSON");
+    }
     // T1625: Open Settings searches VS Code's settings for RAVL's own.
     assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.openSettings), "@ext:ravl.ravl");
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");

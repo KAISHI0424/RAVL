@@ -6,6 +6,7 @@ import {
   runDescription,
   runParams,
   runReport,
+  TRIM_MODES_ITEMS,
   trimOptions,
   trimTarget,
   velocityTarget,
@@ -129,11 +130,21 @@ test("Trim's velocity, third argument and progress text", () => {
   }
   assert.deepStrictEqual(trimOptions(null), {});
   assert.deepStrictEqual(trimOptions(0.8), { trimCl: 0.8 });
+  // T1673: modes stay when true (the trimmed case's modes).
   assert.deepStrictEqual(trimOptions({ trimVelocity: 30, modes: true, zeroMoments: { cm: [], yaw: ["rudder"] } }), {
     trimVelocity: 30,
     zeroMoments: { yaw: ["rudder"] },
+    modes: true,
   });
-  assert.deepStrictEqual(trimOptions({ modes: true }), {});
+  assert.deepStrictEqual(trimOptions({ trimCl: 0.5, modes: false }), { trimCl: 0.5 });
+  assert.deepStrictEqual(trimOptions({ modes: true }), { modes: true });
+  assert.deepStrictEqual(
+    TRIM_MODES_ITEMS.map((k) => [k.label, k.modes]),
+    [
+      ["Forces only", false],
+      ["Forces and the trimmed modes", true],
+    ],
+  );
   assert.strictEqual(runDescription({}), "solving");
   assert.strictEqual(runDescription({ modes: true }), "solving");
   assert.strictEqual(runDescription({ trimCl: 0.5 }), "trimming to CL 0.5");

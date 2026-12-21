@@ -16,6 +16,7 @@ import {
   trimOptions,
   trimTarget,
   velocityTarget,
+  TRIM_MODES_ITEMS,
   zeroMomentItems,
   zeroMomentsOf,
   zeroMomentsParam,
@@ -139,19 +140,28 @@ export function registerCommands(
     }
     const model = await client.sendRequest<Model | null>("ravl/model", { textDocument: { uri: uri.toString() } });
     const controls = (model?.controls ?? []).map((c) => c.name);
-    if (controls.length === 0) {
-      return lift;
+    let opts = lift;
+    if (controls.length > 0) {
+      const picked = await vscode.window.showQuickPick(zeroMomentItems(controls), {
+        title: `RAVL: Trim case ${n}`,
+        placeHolder: "Controls to trim to zero moment (none: the run case's own)",
+        canPickMany: true,
+      });
+      if (picked === undefined) {
+        return undefined;
+      }
+      const zeroMoments = zeroMomentsParam(zeroMomentsOf(picked));
+      opts = zeroMoments === undefined ? lift : { ...lift, zeroMoments };
     }
-    const picked = await vscode.window.showQuickPick(zeroMomentItems(controls), {
-      title: `RAVL: Trim case ${n}`,
-      placeHolder: "Controls to trim to zero moment (none: the run case's own)",
-      canPickMany: true,
-    });
-    if (picked === undefined) {
+    // T1673: the trimmed case's modes too (ravl modes at the same targets).
+    const shown = await vscode.window.showQuickPick(
+      TRIM_MODES_ITEMS.map((k) => ({ ...k })),
+      { title: `RAVL: Trim case ${n}`, placeHolder: "Show the trimmed modes too?" },
+    );
+    if (shown === undefined) {
       return undefined;
     }
-    const zeroMoments = zeroMomentsParam(zeroMomentsOf(picked));
-    return zeroMoments === undefined ? lift : { ...lift, zeroMoments };
+    return shown.modes ? { ...opts, modes: true } : opts;
   }
 
   return [
@@ -164,9 +174,10 @@ export function registerCommands(
     // T1630, T1648: the case chosen as Run Case chooses it, trimmed to the
     // targets picked: a lift coefficient, a velocity (level flight) or the
     // run case's own constraints, then any controls to drive to zero Cm, Cl
-    // or Cn. A third argument skips the questions: a CL, null for the run
-    // case's own constraints, or the run options themselves
-    // ({trimCl, trimVelocity, zeroMoments}).
+    // or Cn, and (T1673) whether to add the trimmed modes. A third argument
+    // skips the questions: a CL, null for the run case's own constraints,
+    // or the run options themselves ({trimCl, trimVelocity, zeroMoments,
+    // modes}).
     vscode.commands.registerCommand(
       COMMANDS.trim,
       async (arg?: unknown, n?: number, targets?: number | null | RunOptions) => {
@@ -175,7 +186,15 @@ export function registerCommands(
           return undefined;
         }
         const opts = targets === undefined ? await askTrim(target.uri, target.n) : trimOptions(targets);
-        return opts === undefined ? undefined : runner.run(target.uri, target.n, opts);
+        if (opts === undefined) {
+          return undefined;
+        }
+        const answer = await runner.run(target.uri, target.n, opts);
+        // T1673: with the modes, the results panel shows their table.
+        if (opts.modes === true) {
+          void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, MODES_TABLE);
+        }
+        return answer;
       },
     ),
     // T1629: the case chosen as Run Case chooses it, run with its modes; the

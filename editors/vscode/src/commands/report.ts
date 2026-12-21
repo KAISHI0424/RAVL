@@ -113,6 +113,12 @@ export const TRIM_KINDS = [
   { label: "The run case's own constraints", description: "", target: "own" },
 ] as const;
 
+/** T1673: Trim's last question: whether to add the trimmed case's modes. */
+export const TRIM_MODES_ITEMS = [
+  { label: "Forces only", description: "", modes: false },
+  { label: "Forces and the trimmed modes", description: "ravl modes at the same targets", modes: true },
+] as const;
+
 /** T1648: Trim's choices of controls to drive to zero moment: each control with each moment. */
 export function zeroMomentItems(
   controls: readonly string[],
@@ -134,7 +140,8 @@ export function zeroMomentsOf(picked: readonly { key: "cm" | "roll" | "yaw"; con
 /**
  * T1648: Trim's third argument as run options: a CL, null for the run
  * case's own constraints, or the options themselves (only the trim's
- * targets are kept, and only those that are set).
+ * targets are kept, and only those that are set, and T1673: `modes` when
+ * true, for the trimmed case's modes).
  */
 export function trimOptions(t: number | null | RunOptions): RunOptions {
   if (t === null) {
@@ -148,6 +155,7 @@ export function trimOptions(t: number | null | RunOptions): RunOptions {
     ...(t.trimCl !== undefined ? { trimCl: t.trimCl } : {}),
     ...(t.trimVelocity !== undefined ? { trimVelocity: t.trimVelocity } : {}),
     ...(zeroMoments !== undefined ? { zeroMoments } : {}),
+    ...(t.modes === true ? { modes: true } : {}),
   };
 }
 

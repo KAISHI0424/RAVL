@@ -16,6 +16,7 @@ import {
   runCasesNode,
   runFileOf,
   runSummary,
+  failedRun,
   sameFile,
   type Node,
 } from "../tree/nodes";
@@ -390,4 +391,30 @@ test("a run case's tooltip names its last run", () => {
   assert.ok(!node.children[1].tooltip?.includes("last run"));
   assert.ok(!caseTooltip(cases.cases[0], { surfaces: [] }).includes("last run"));
   assert.deepStrictEqual(runSummary({ cases: [{ surfaces: [] }] }), { surfaces: [] });
+});
+
+// T1720: a case whose last run failed is marked until it runs again.
+test("a failed run marks its case", () => {
+  const cases = loadRunCases("bd");
+  const failed = failedRun("\n  trim convergence failed for run case 1  \nsecond line");
+  assert.deepStrictEqual(failed, { surfaces: [], failed: "trim convergence failed for run case 1" });
+  assert.deepStrictEqual(failedRun(null), { surfaces: [], failed: "no message" });
+  assert.deepStrictEqual(failedRun(" \n "), { surfaces: [], failed: "no message" });
+  const node = runCasesNode(cases, new Map([[1, failed]]));
+  const c = node.children[0];
+  assert.strictEqual(c.icon, "error");
+  assert.deepStrictEqual(c.children, [], "no results nodes");
+  assert.ok(c.tooltip?.endsWith("\nlast run failed: trim convergence failed for run case 1"), c.tooltip);
+  assert.ok(!c.tooltip?.includes("last run: CL"));
+  // The other cases are as before; a good run clears the mark.
+  assert.strictEqual(node.children[1].icon, "debug-alt");
+  const bd = JSON.parse(fs.readFileSync(path.resolve(SNAPS, "..", "run", "bd.json"), "utf8")) as {
+    result: { cases: Record<string, unknown>[] };
+  };
+  const good = runSummary({ cases: [{ ...bd.result.cases[0], surfaces: [] }] });
+  assert.ok(good);
+  const again = runCasesNode(cases, new Map([[1, good]])).children[0];
+  assert.strictEqual(again.icon, "debug-alt");
+  assert.ok(!again.tooltip?.includes("failed"));
+  assert.strictEqual(again.children.length, 4);
 });

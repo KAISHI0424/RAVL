@@ -169,6 +169,21 @@ suite("model tree", () => {
         });
         assert.match(tip, /\nlast run: CL -?\d+\.\d{3} at alpha -?\d+\.\d{2} deg$/);
       }
+      // T1720: a failed run marks the case; the good run again clears it.
+      const caseNode = () =>
+        tree.getChildren(tree.getChildren().find((n) => n.id === "runcases")).find((n) => n.runCase === labels.length);
+      tree.addRun({
+        uri: uri.toString(),
+        case: labels.length,
+        answer: { schema: 1, ok: false, result: null, error: "test failure\nsecond line", stale: false },
+      });
+      assert.strictEqual(caseNode()?.icon, "error");
+      assert.ok(caseNode()?.tooltip?.endsWith("\nlast run failed: test failure"), caseNode()?.tooltip);
+      tree.addRun(e);
+      if (e.answer.ok) {
+        assert.notStrictEqual(caseNode()?.icon, "error");
+        assert.ok(!caseNode()?.tooltip?.includes("failed"));
+      }
       await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     }
   });

@@ -59,6 +59,17 @@ export interface RunSummary {
   /** T1719: the solve's total CL and alpha (degrees), when it gives them. */
   readonly CL?: number;
   readonly alpha?: number;
+  /** T1720: the run failed: the first line of its error (no results then). */
+  readonly failed?: string;
+}
+
+/** T1720: the summary of a failed run: the first line of its error. */
+export function failedRun(error: string | null): RunSummary {
+  const first = (error ?? "")
+    .split("\n")
+    .find((l) => l.trim() !== "")
+    ?.trim();
+  return { surfaces: [], failed: first ?? "no message" };
 }
 
 /** The run summary of a `ravl solve --json` result, or undefined. */
@@ -151,9 +162,13 @@ export function runCasesNode(rc: RunCases, runs: ReadonlyMap<number, RunSummary>
       label: c.title === UNNAMED || c.title === "" ? `Case ${c.number}` : `Case ${c.number}: ${c.title}`,
       description: caseDescription(c),
       tooltip: caseTooltip(c, runs.get(c.number)),
-      icon: c.trim.length === 0 ? "play" : "debug-alt",
+      // T1720: a case whose last run failed shows an error icon (and no results).
+      icon: runs.get(c.number)?.failed !== undefined ? "error" : c.trim.length === 0 ? "play" : "debug-alt",
       runCase: c.number,
-      children: runs.has(c.number) ? resultNodes(c.number, runs.get(c.number) as RunSummary) : [],
+      children:
+        runs.has(c.number) && runs.get(c.number)?.failed === undefined
+          ? resultNodes(c.number, runs.get(c.number) as RunSummary)
+          : [],
     })),
   };
 }
@@ -176,7 +191,8 @@ export function caseDescription(c: RunCases["cases"][number]): string {
  * variable's constraint and target on its own line ("alpha → CL 0.7"), or
  * "untrimmed"; T1718: then the case's level-flight pair, "level flight:
  * CL 0.7 at velocity 5.64806 m/s", when it has a velocity; T1719: then,
- * once it has run (`run`), "last run: CL 0.700 at alpha 2.78 deg".
+ * once it has run (`run`), "last run: CL 0.700 at alpha 2.78 deg"
+ * (T1720: or "last run failed: MESSAGE").
  */
 export function caseTooltip(c: RunCases["cases"][number], run?: RunSummary): string {
   const list = c.constraints ?? [];
@@ -194,7 +210,9 @@ export function caseTooltip(c: RunCases["cases"][number], run?: RunSummary): str
     run?.CL !== undefined && run.alpha !== undefined
       ? [`last run: CL ${run.CL.toFixed(3)} at alpha ${run.alpha.toFixed(2)} deg`]
       : [];
-  return [`Run case ${c.number}`, ...lines, ...level, ...last].join("\n");
+  // T1720: or the failure of the last run.
+  const failed = run?.failed !== undefined ? [`last run failed: ${run.failed}`] : [];
+  return [`Run case ${c.number}`, ...lines, ...level, ...last, ...failed].join("\n");
 }
 
 /** The top-level nodes for a model, with its run cases when given (T119). */

@@ -11,6 +11,7 @@ import { comparedCases, withPinned } from "../panels/history";
 import {
   ALL_CASES_TABLE,
   allCasesTables,
+  errorsText,
   failedCases,
   mergedRuns,
   canGoBack,
@@ -972,4 +973,19 @@ test("T1732: the All cases table's quantity columns from the setting, exact", ()
   assert.deepStrictEqual(allCasesTables([{ n: 4, answer: failed }], "avl", undefined, [], ["e"]).tables[0].rows, [
     ["4", "failed: x"].concat([""]),
   ]);
+});
+
+test("T1798: the failed cases' errors as text", () => {
+  const bd = load("bd");
+  const failed = (error: string): RunAnswer => ({ schema: 1, ok: false, result: null, error, stale: false });
+  const r = allCasesTables([
+    { n: 1, answer: bd },
+    { n: 3, answer: failed("\nravl trim: trim convergence failed\r\nafter 20 steps\n") },
+    { n: 7, answer: null },
+  ]);
+  assert.strictEqual(
+    errorsText(r.tables[0]),
+    "case 3: ravl trim: trim convergence failed\n  after 20 steps\ncase 7: the server gave no answer\n",
+  );
+  assert.strictEqual(errorsText(allCasesTables([{ n: 1, answer: bd }]).tables[0]), "");
 });

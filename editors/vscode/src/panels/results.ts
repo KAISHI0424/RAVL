@@ -15,6 +15,7 @@ import {
   caseOfRow,
   rowOfCase,
   copiedTable,
+  errorsText,
   resultsCsv,
   resultsMarkdown,
   resultTables,
@@ -63,7 +64,12 @@ export type ResultsReport =
       readonly unfolded: boolean;
       readonly row?: number;
     }
-  | { readonly type: "copied"; readonly title: string; readonly found: boolean; readonly as: "text" | "markdown" }
+  | {
+      readonly type: "copied";
+      readonly title: string;
+      readonly found: boolean;
+      readonly as: "text" | "markdown" | "errors";
+    }
   | { readonly type: "exported"; readonly path: string | undefined }
   /** T1682: the Recent dropdown's filters, newest first, after they changed. */
   | { readonly type: "recent"; readonly items: readonly string[]; readonly pinned: readonly string[] }
@@ -387,6 +393,12 @@ export class ResultsPanel implements vscode.Disposable {
           void this.copy(title, as).then((text) =>
             this.reports.fire({ type: "copied", title, found: text !== undefined, as }),
           );
+        } else if (m.type === "copy-errors") {
+          // T1798: the failed cases' whole errors.
+          const title = String(m.title);
+          void this.copyErrors(title).then((text) =>
+            this.reports.fire({ type: "copied", title, found: text !== undefined, as: "errors" }),
+          );
         } else if (m.type === "recent") {
           this.reports.fire({
             type: "recent",
@@ -615,6 +627,17 @@ export class ResultsPanel implements vscode.Disposable {
     }
     // T1660: a compared table keeps its comparison and differences.
     const text = copiedTable(shown, t, as);
+    await vscode.env.clipboard.writeText(text);
+    return text;
+  }
+
+  /** T1798: put the errors of table `title`'s failed rows on the clipboard; the text, or undefined without any. */
+  async copyErrors(title: string): Promise<string | undefined> {
+    const t = this.shown?.tables.find((x) => x.title === title);
+    const text = t === undefined ? "" : errorsText(t);
+    if (text === "") {
+      return undefined;
+    }
     await vscode.env.clipboard.writeText(text);
     return text;
   }

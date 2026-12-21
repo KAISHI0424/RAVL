@@ -164,6 +164,14 @@ function draw(r) {
       cols.addEventListener("click", () => vscode.postMessage({ type: "pick-columns" }));
       h.append(cols);
     }
+    // T1798: the failed cases' whole errors as text.
+    if (Array.isArray(t.notes) && t.notes.some((n) => typeof n === "string" && n !== "")) {
+      const errs = el("button", "Copy errors");
+      errs.className = "copy-errors";
+      errs.title = "Copy each failed case's number and whole message";
+      errs.addEventListener("click", () => vscode.postMessage({ type: "copy-errors", title: t.title }));
+      h.append(errs);
+    }
     root.append(h);
     const table = el("table");
     if (t.folded === true) {

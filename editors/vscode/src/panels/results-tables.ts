@@ -584,6 +584,25 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
  * its title, the column headings, then one line per row, the cells as the
  * panel shows them (AVL's `F` format by default), lines ending in "\n".
  */
+/**
+ * T1798: the errors of a table's noted rows (the All cases table's failed
+ * cases) as text: "case N: " and the message's first line, its further
+ * lines indented by two spaces, one block per row in row order; "" when no
+ * row has a note.
+ */
+export function errorsText(t: Table): string {
+  const notes = t.notes ?? [];
+  const blocks: string[] = [];
+  t.rows.forEach((row, i) => {
+    const note = notes[i];
+    if (typeof note === "string" && note !== "") {
+      const [first, ...rest] = note.split(/\r?\n/);
+      blocks.push([`case ${row[0]}: ${first}`, ...rest.map((l) => `  ${l}`)].join("\n"));
+    }
+  });
+  return blocks.length === 0 ? "" : blocks.join("\n") + "\n";
+}
+
 export function tableText(t: Table): string {
   return [t.title, t.columns.join("\t"), ...t.rows.map((r) => r.join("\t"))].map((l) => `${l}\n`).join("");
 }

@@ -297,7 +297,12 @@ plan B5a): `MODE.QUANTITY`, MODE one of `short_period`, `phugoid`,
 eigenvalue, 1/s), `zeta` (damping ratio), `wn` (natural frequency,
 rad/s) and `cond` (T1888: the eigenvalue's condition number, as
 `ravl modes --json --conditions` gives it; a large value means the
-eigenvalue moves a lot for a small change of the system):
+eigenvalue moves a lot for a small change of the system). Two
+handling-qualities columns come from the same system (T1283): `n_alpha`,
+the load factor per angle of attack in level flight (`CL_alpha / CL`, g
+per radian), and `cap`, the control anticipation parameter
+`short_period.wn^2 / n_alpha` (rad/s^2 per g; `NaN` without a short
+period) behind MIL-F-8785C's short-period frequency limits:
 
 ```toml
 [output]

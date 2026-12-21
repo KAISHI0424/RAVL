@@ -151,7 +151,7 @@ fn unknown_column_and_name() {
          short_period.zeta, short_period.wn, short_period.cond, phugoid.re, phugoid.im, \
          phugoid.zeta, phugoid.wn, phugoid.cond, dutch_roll.re, dutch_roll.im, dutch_roll.zeta, \
          dutch_roll.wn, dutch_roll.cond, roll.re, roll.im, roll.zeta, roll.wn, roll.cond, \
-         spiral.re, spiral.im, spiral.zeta, spiral.wn, spiral.cond"
+         spiral.re, spiral.im, spiral.zeta, spiral.wn, spiral.cond, n_alpha, cap"
     );
     let g = parse_sweep("[sweep]\nmodel='m'\n[[parameter]]\npath='flapz'\nvalues=[1]\n").unwrap();
     let e = sweep_file_csv(&g, &case.avl, &mesh, &base, &[], axes, false).unwrap_err();

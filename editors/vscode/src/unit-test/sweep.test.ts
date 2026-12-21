@@ -516,7 +516,7 @@ test("T1753: the names fields complete the name after the last comma", async () 
   const f = await form();
   const full = answer("full");
   const columns = f.namesFor(full, "output.columns");
-  assert.strictEqual(columns.length, 41); // 16 outputs and 25 mode columns (T1888 added MODE.cond)
+  assert.strictEqual(columns.length, 43); // 16 outputs, 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283)
   assert.deepStrictEqual(columns.slice(0, 3), ["CL", "CD", "CY"]);
   assert.deepStrictEqual(f.listCompletions("CL, C", columns), [
     "CL, CD",

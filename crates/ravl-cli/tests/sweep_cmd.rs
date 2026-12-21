@@ -416,7 +416,7 @@ fn an_unknown_column_is_refused_with_every_known_name() {
              short_period.cond, phugoid.re, phugoid.im, phugoid.zeta, phugoid.wn, \
              phugoid.cond, dutch_roll.re, dutch_roll.im, dutch_roll.zeta, dutch_roll.wn, \
              dutch_roll.cond, roll.re, roll.im, roll.zeta, roll.wn, roll.cond, spiral.re, \
-             spiral.im, spiral.zeta, spiral.wn, spiral.cond\n"
+             spiral.im, spiral.zeta, spiral.wn, spiral.cond, n_alpha, cap\n"
         )
     );
     let _ = std::fs::remove_dir_all(&dir);

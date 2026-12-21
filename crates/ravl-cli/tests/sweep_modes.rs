@@ -327,3 +327,56 @@ fn run_summary_notes_nan_mode_cells() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1283: the handling-qualities columns. `cap` is
+/// `ravl_dyn::hq::control_anticipation` of the row's own `short_period.wn`
+/// and `n_alpha` (bit for bit), and `n_alpha` is the row's `CLa / CL` (the
+/// level-flight load factor per angle of attack) to 1e-12, on plane and
+/// b737.
+#[test]
+fn cap_and_n_alpha_columns() {
+    for (name, extra, values) in [
+        ("plane", &[][..], "[0, 0.1, 0.2]"),
+        ("b737", &["a1.dat"][..], "[0.5, 0.7]"),
+    ] {
+        let dir = folder(&format!("{name}-cap"), name, extra, &[]);
+        std::fs::write(
+            dir.join("s.toml"),
+            format!(
+                "[sweep]\nmodel = \"{name}.avl\"\ncase = 1\n\n[[parameter]]\npath = \"Mach\"\n\
+                 values = {values}\n\n[output]\ncolumns = [\"CL\", \"CLa\", \"short_period.wn\", \
+                 \"n_alpha\", \"cap\"]\n"
+            ),
+        )
+        .unwrap();
+        let out = ravl(&dir, &["sweep", "s.toml", "-q", "--no-summary"]);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = String::from_utf8(out.stdout).unwrap();
+        let mut lines = text.lines();
+        let header: Vec<&str> = lines.next().unwrap().split(',').collect();
+        let at = |c: &str| header.iter().position(|h| *h == c).unwrap();
+        let mut rows = 0;
+        for line in lines {
+            let cells: Vec<&str> = line.split(',').collect();
+            assert_eq!(cells[at("error")], "", "{line}");
+            let v = |c: &str| cells[at(c)].parse::<f64>().unwrap();
+            let want = ravl_dyn::hq::control_anticipation(v("short_period.wn"), v("n_alpha"));
+            assert_eq!(v("cap").to_bits(), want.to_bits(), "{name}: {line}");
+            let ratio = v("CLa") / v("CL");
+            assert!(
+                (v("n_alpha") - ratio).abs() <= 1e-12 * ratio.abs(),
+                "{name}: {} vs {ratio}",
+                v("n_alpha")
+            );
+            assert!(v("cap") > 0.0, "{name}: {line}");
+            rows += 1;
+        }
+        assert_eq!(rows, values.matches(',').count() + 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

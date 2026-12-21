@@ -1111,8 +1111,14 @@ const MODE_QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
 /// `dutch_roll`, `roll` and `spiral` and the quantities `re`, `im`
 /// (the eigenvalue, 1/s), `zeta` (damping ratio), `wn` (natural
 /// frequency, rad/s) and `cond` (T1888: the eigenvalue's condition
-/// number), as `ravl modes --json --conditions` names and gives them.
-pub const MODE_COLUMNS: [&str; 25] = [
+/// number), as `ravl modes --json --conditions` names and gives them;
+/// then (T1283) the handling-qualities columns `n_alpha` (load factor per
+/// angle of attack, g per radian, [`ravl_dyn::hq::load_factor_per_alpha`]
+/// of [`ravl_dyn::hq::lift_and_slope`] at the point's system) and `cap`
+/// (the control anticipation parameter,
+/// [`ravl_dyn::hq::control_anticipation`] of the short period's natural
+/// frequency; `NaN` without a short period), built from the same system.
+pub const MODE_COLUMNS: [&str; 27] = [
     "short_period.re",
     "short_period.im",
     "short_period.zeta",
@@ -1138,7 +1144,13 @@ pub const MODE_COLUMNS: [&str; 25] = [
     "spiral.zeta",
     "spiral.wn",
     "spiral.cond",
+    "n_alpha",
+    "cap",
 ];
+
+/// The index in [`MODE_COLUMNS`] of the first handling-qualities column
+/// (`n_alpha`, then `cap`; T1283).
+const HQ_FIRST: usize = MODE_PREFIXES.len() * MODE_QUANTITIES.len();
 
 /// What a sweep's mode columns (T1554) need besides each point's trimmed
 /// state: the base run case's parameters (`PARVAL`: velocity, density,
@@ -1192,9 +1204,27 @@ fn mode_cells(
     } else {
         Vec::new()
     };
+    // T1283: the handling-qualities columns.
+    let n_alpha = {
+        let (cl, cl_a) = ravl_dyn::hq::lift_and_slope(&inp);
+        ravl_dyn::hq::load_factor_per_alpha(cl, cl_a)
+    };
+    let omega_sp = modes
+        .iter()
+        .zip(&infos)
+        .find(|(m, i)| i.name == ravl_dyn::ModeName::ShortPeriod && m.value.im >= 0.0)
+        .map(|(_, i)| i.natural_frequency);
     Ok(wanted
         .iter()
         .map(|&c| {
+            if c == HQ_FIRST {
+                return n_alpha.to_string();
+            }
+            if c == HQ_FIRST + 1 {
+                return omega_sp
+                    .map_or(f64::NAN, |w| ravl_dyn::hq::control_anticipation(w, n_alpha))
+                    .to_string();
+            }
             let (name, _) = MODE_PREFIXES[c / MODE_QUANTITIES.len()];
             modes
                 .iter()

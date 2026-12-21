@@ -41,7 +41,9 @@
     "spiral.im",
     "spiral.zeta",
     "spiral.wn",
-    "spiral.cond"
+    "spiral.cond",
+    "n_alpha",
+    "cap"
   ],
   "error": null,
   "files": {

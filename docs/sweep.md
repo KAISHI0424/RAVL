@@ -343,6 +343,28 @@ columns = ["CL", "short_period.zeta", "short_period.wn", "dutch_roll.zeta"]
 
 CSV header: `alpha,CL,iterations,trim(elevator),short_period.zeta,short_period.wn,dutch_roll.zeta,error`
 
+bd's run case 4 (a 30 degree bank, trimmed in alpha, elevator and
+rudder) has no mode named spiral: in the bank the longitudinal and
+lateral motions couple, and `ravl modes` names its slow real root a
+phugoid root. Both points' `spiral.re` cells are then `NaN` while
+`roll.re` has numbers (T1901). The summary counts
+them: its `spiral.re` line reads `no values; 2 rows NaN`.
+
+```toml
+[sweep]
+model = "bd.avl"
+case = 4
+
+[[parameter]]
+path = "beta"
+values = [0, 1]
+
+[output]
+columns = ["CL", "spiral.re", "roll.re"]
+```
+
+CSV header: `beta,CL,iterations,trim(alpha),trim(elevator),trim(rudder),spiral.re,roll.re,error`
+
 ## Model paths
 
 A parameter can also name a number of the `.avl` file itself

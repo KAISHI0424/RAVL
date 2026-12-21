@@ -412,6 +412,52 @@ fn the_mode_columns_example_names_the_modes() {
     }
 }
 
+/// T1901: the page's example of a mode the points lack (bd case 4, no
+/// spiral mode) runs, has the stated header, `NaN` spiral cells beside a
+/// numeric roll column, and a summary that counts the two `NaN` rows.
+#[test]
+fn the_missing_mode_example_gives_nan() {
+    let page = page();
+    let marker = "columns = [\"CL\", \"spiral.re\", \"roll.re\"]\n```";
+    let at = page.find(marker).expect("the missing-mode example");
+    let start = page[..at].rfind("```toml\n").unwrap() + "```toml\n".len();
+    let text = &page[start..start + page[start..].find("```").unwrap()];
+    assert!(text.contains("model = \"bd.avl\"\ncase = 4\n"));
+    assert!(page.contains("its `spiral.re` line reads `no values; 2 rows NaN`"));
+    let dir = std::env::temp_dir().join(format!("ravl-sweep-nan-doc-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in std::fs::read_dir(runs_dir()).unwrap() {
+        let p = f.unwrap().path();
+        let name = p.file_name().unwrap().to_string_lossy().to_string();
+        if name.starts_with("bd.") || name.ends_with(".dat") {
+            std::fs::copy(&p, dir.join(&name)).unwrap();
+        }
+    }
+    std::fs::write(dir.join("sweep.toml"), text).unwrap();
+    let csv = run_sweep_file(&dir.join("sweep.toml"), AxisOptions::default(), None).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        csv.lines().next(),
+        Some(stated_header(&page, start).as_str())
+    );
+    let table = read_sweep_file_csv(&csv).unwrap();
+    assert_eq!(table.rows.len(), 2);
+    let k = |name: &str| table.outputs.iter().position(|o| o == name).unwrap();
+    for r in &table.rows {
+        let v = r.result.as_ref().unwrap_or_else(|e| panic!("{r:?}: {e}"));
+        assert!(v[k("roll.re")] < 0.0, "{r:?}");
+        if ravl_testdata::GLIBC_MATH {
+            assert!(v[k("spiral.re")].is_nan(), "{r:?}");
+        }
+    }
+    let s = ravl_aero::sweep::sweep_summary(&csv).unwrap();
+    let spiral = s.columns.iter().find(|c| c.name == "spiral.re").unwrap();
+    if ravl_testdata::GLIBC_MATH {
+        assert_eq!((spiral.least, spiral.missing), (None, 2));
+    }
+}
+
 /// The start (just past the opening fence) of every ```toml block of the page.
 fn block_starts(page: &str) -> Vec<usize> {
     let mut starts = Vec::new();
@@ -451,6 +497,7 @@ fn every_complete_example_is_run() {
             "columns = [\"CL\", \"short_period.zeta\", \"short_period.wn\", \"dutch_roll.zeta\"]\n```",
             true,
         ),
+        ("columns = [\"CL\", \"spiral.re\", \"roll.re\"]\n```", false),
     ] {
         let at = if last {
             page.rfind(marker)
@@ -470,7 +517,7 @@ fn every_complete_example_is_run() {
         run, complete,
         "a [sweep] example no test runs (or a test runs a fragment)"
     );
-    assert_eq!(complete.len(), 8);
+    assert_eq!(complete.len(), 9);
 }
 
 /// The fragment blocks of the page (no `[sweep]` table), in page order.

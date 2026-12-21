@@ -1957,6 +1957,14 @@ pub struct ColumnRange {
     /// mode the point does not have); left out of the JSON when 0.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "is_zero"))]
     pub missing: usize,
+    /// T1915: for the `sp_level` column (T1905), how many solved rows are
+    /// at level 1, 2 and 3 and worse (the values 1 to 4); `None` for any
+    /// other column, and left out of the JSON then.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub level_counts: Option<[usize; 4]>,
 }
 
 /// Whether `n` is 0 (serde's `skip_serializing_if` for
@@ -1998,6 +2006,7 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
             least: None,
             greatest: None,
             missing: 0,
+            level_counts: (name == "sp_level").then_some([0; 4]),
         })
         .collect();
     let mut solved = 0;
@@ -2018,6 +2027,12 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
             }
             if c.greatest.is_none_or(|(m, _)| v > m) {
                 c.greatest = Some((v, k + 1));
+            }
+            // T1915: the sp_level column's rows at each level.
+            if let Some(counts) = &mut c.level_counts
+                && let Some(slot) = [1.0, 2.0, 3.0, 4.0].iter().position(|&l| l == v)
+            {
+                counts[slot] += 1;
             }
         }
     }

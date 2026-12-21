@@ -411,7 +411,21 @@ pub fn summary_text(s: &SweepSummary, written: Option<&Path>) -> String {
             1 => "; 1 row NaN".to_string(),
             n => format!("; {n} rows NaN"),
         };
-        out.push_str(&format!("  {:width$}  {line}{missing}\n", c.name));
+        // T1915: the sp_level column's rows at each level.
+        let levels = c.level_counts.map_or_else(String::new, |n| {
+            let parts: Vec<String> = n
+                .iter()
+                .zip(["at level 1", "at level 2", "at level 3", "worse"])
+                .filter(|(k, _)| **k > 0)
+                .map(|(k, what)| format!("{k} {what}"))
+                .collect();
+            if parts.is_empty() {
+                String::new()
+            } else {
+                format!("; {}", parts.join(", "))
+            }
+        });
+        out.push_str(&format!("  {:width$}  {line}{missing}{levels}\n", c.name));
     }
     out
 }

@@ -53,6 +53,7 @@ fn hand_scan(text: &str, outputs: usize) -> SweepSummary {
                 least: None,
                 greatest: None,
                 missing: 0,
+                level_counts: (*n == "sp_level").then_some([0; 4]),
             })
             .collect(),
     };
@@ -77,6 +78,15 @@ fn hand_scan(text: &str, outputs: usize) -> SweepSummary {
             match c.greatest {
                 Some((m, _)) if m >= v => {}
                 _ => c.greatest = Some((v, k + 1)),
+            }
+            if let Some(n) = &mut c.level_counts {
+                match v {
+                    1.0 => n[0] += 1,
+                    2.0 => n[1] += 1,
+                    3.0 => n[2] += 1,
+                    4.0 => n[3] += 1,
+                    _ => {}
+                }
             }
         }
     }
@@ -227,5 +237,24 @@ fn columns_without_a_range_are_null_in_json() {
     assert_eq!(
         serde_json::to_string(&s).unwrap(),
         r#"{"solved":0,"failed":0,"failed_rows":[],"columns":[{"name":"CL","least":null,"greatest":null}]}"#
+    );
+}
+
+/// T1915: the `sp_level` column counts its solved rows at each level (the
+/// values 1 to 4; NaN and failed rows not counted); other columns have no
+/// counts, and the JSON names them only on that column.
+#[test]
+fn sp_level_rows_are_counted() {
+    let text = "alpha,CL,sp_level,error\n0,0.5,1,\n2,0.6,1,\n4,0.7,3,\n6,,,singular\n8,0.9,NaN,\n10,1.0,4,\n";
+    let s = sweep_summary(text).unwrap();
+    assert_eq!(s, hand_scan(text, 2));
+    assert_eq!(s.columns[0].level_counts, None);
+    assert_eq!(s.columns[1].level_counts, Some([2, 0, 1, 1]));
+    assert_eq!(s.columns[1].missing, 1);
+    let v = serde_json::to_value(&s).unwrap();
+    assert!(v["columns"][0].get("level_counts").is_none());
+    assert_eq!(
+        v["columns"][1]["level_counts"],
+        serde_json::json!([2, 0, 1, 1])
     );
 }

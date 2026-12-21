@@ -403,6 +403,12 @@ def test_sweep_summary_equals_the_cli(tmp_path):
         # T1898: the solved rows' NaN cells counted, as the CLI counts them.
         {"name": "CD", "least": None, "greatest": None, "missing": 2},
     ]
+    # T1915: an sp_level column counts its rows at each level, as the CLI does.
+    levels = tmp_path / "levels.csv"
+    levels.write_text("alpha,sp_level,error\n0,1,\n2,3,\n4,1,\n6,,singular\n")
+    got = ravl.sweep_summary(levels)
+    assert got == cli_summary(levels)
+    assert got["columns"] == [{"name": "sp_level", "least": (1.0, 1), "greatest": (3.0, 2), "level_counts": [2, 0, 1, 0]}]
 
 
 def test_sweep_summary_errors(tmp_path):

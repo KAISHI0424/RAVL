@@ -573,6 +573,36 @@ fn summary_counts_nan_cells() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T1915: `--summary` names how many rows of an `sp_level` column are at
+/// each level (levels with no rows left out), and `--json` gives
+/// `level_counts` on that column only.
+#[test]
+fn summary_counts_sp_levels() {
+    let dir = folder(&sweep_text());
+    std::fs::write(
+        dir.join("f.csv"),
+        "alpha,CL,sp_level,error\n0,0.5,1,\n2,0.7,1,\n4,,,singular\n6,0.9,4,\n8,1.1,NaN,\n",
+    )
+    .unwrap();
+    let out = ravl(&dir, &["--summary", "f.csv"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "ravl sweep: 5 points: 4 solved, 1 failed\n\
+         \x20 failed rows: 3\n\
+         \x20 CL        0.5 (row 1) to 1.1 (row 5)\n\
+         \x20 sp_level  1 (row 1) to 4 (row 4); 1 row NaN; 2 at level 1, 1 worse\n"
+    );
+    let out = ravl(&dir, &["--summary", "f.csv", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v["columns"][0].get("level_counts").is_none());
+    assert_eq!(
+        v["columns"][1]["level_counts"],
+        serde_json::json!([2, 0, 0, 1])
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1784: `--summary` of a CSV with more than ten failed rows names the
 /// first ten and how many more.
 #[test]

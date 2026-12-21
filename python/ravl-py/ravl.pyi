@@ -17,7 +17,11 @@ OUTPUTS: list[str]
 RUN_CASE_NAMES: list[str]
 MODE_COLUMNS: list[str]
 
-class _SweepColumnRange(TypedDict):
+class _SweepColumnCounts(TypedDict, total=False):
+    missing: int
+    level_counts: list[int]
+
+class _SweepColumnRange(_SweepColumnCounts):
     name: str
     least: Optional[tuple[float, int]]
     greatest: Optional[tuple[float, int]]

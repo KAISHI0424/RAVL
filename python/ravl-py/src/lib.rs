@@ -626,6 +626,10 @@ fn summary_dict(py: Python<'_>, s: ravl_aero::sweep::SweepSummary) -> PyResult<B
             if c.missing > 0 {
                 col.set_item("missing", c.missing)?;
             }
+            // T1915: the sp_level column's rows at each level.
+            if let Some(n) = c.level_counts {
+                col.set_item("level_counts", n.to_vec())?;
+            }
             Ok(col)
         })
         .collect::<PyResult<Vec<_>>>()?;

@@ -27,9 +27,9 @@ Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
 | Phase 9: Bridge to CFD and FEM (STL export) | 40 | 1 | 0 | 2 | 43 |
 | Phase 10: Fast iteration (improvement plan, Wave B) | 25 | 1 | 0 | 4 | 30 |
 | Phase 11: Accuracy (improvement plan, Wave A) | 409 | 29 | 2 | 4 | 444 |
-| Phase 12: Follow-ups | 298 | 60 | 0 | 2 | 360 |
+| Phase 12: Follow-ups | 299 | 60 | 0 | 2 | 361 |
 | Things only Kaishi can provide | 6 | 0 | 0 | 0 | 6 |
-| **All** | **1778** | **97** | **3** | **38** | **1916** |
+| **All** | **1779** | **97** | **3** | **38** | **1917** |
 <!-- status:end -->
 
 ## License

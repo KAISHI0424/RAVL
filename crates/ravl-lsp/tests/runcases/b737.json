@@ -13,6 +13,10 @@
           "variable": "elevator"
         }
       ],
+      "level": {
+        "CL": 0.544438,
+        "velocity": 250.0
+      },
       "number": 1,
       "title": "-unnamed-",
       "trim": [

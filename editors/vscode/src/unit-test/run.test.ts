@@ -7,6 +7,8 @@ import { test } from "node:test";
 import {
   HIGH_ALPHA_DEG,
   highAlphaWarning,
+  levelFlightCl,
+  velocityWarning,
   type RunAnswer,
   runDescription,
   runParams,
@@ -247,4 +249,36 @@ test("a CL that needs a high alpha warns, from the case's last answer", () => {
   assert.strictEqual(highAlphaWarning({ ...bd, derivatives: flat }, 3), undefined);
   assert.strictEqual(highAlphaWarning(bd, undefined), undefined);
   assert.strictEqual(highAlphaWarning(bd, NaN), undefined);
+});
+
+// T1717: Trim's velocity box warns when the level-flight CL needs a high alpha.
+test("a velocity whose level-flight CL needs a high alpha warns", () => {
+  const root = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests");
+  const bd = JSON.parse(fs.readFileSync(path.join(root, "run", "bd.json"), "utf8")) as RunAnswer;
+  const cases = JSON.parse(fs.readFileSync(path.join(root, "runcases", "bd.json"), "utf8")) as {
+    cases: { number: number; level?: { CL: number; velocity: number } }[];
+  };
+  const level = cases.cases[0].level;
+  assert.deepStrictEqual(level, { CL: 0.7, velocity: 5.64806 });
+  // The case's own velocity gives its own CL; half the speed, four times the CL.
+  assert.strictEqual(levelFlightCl(level, 5.64806), 0.7);
+  assert.strictEqual(levelFlightCl(level, 5.64806 / 2), 0.7 * 4);
+  assert.strictEqual(levelFlightCl(level, 10), 0.7 * (5.64806 / 10) ** 2);
+  // 3 velocity units: CL 2.481, alpha near 20.8 deg: a warning.
+  assert.strictEqual(
+    velocityWarning(level, bd, 3),
+    "Velocity 3 gives level-flight CL 2.481 (from the case's CL 0.7 at velocity 5.64806), which needs alpha " +
+      "near 20.8 deg (from the last run: CL 0.700 at alpha 2.78 deg, CLa 5.675 per radian); past about 20 deg " +
+      "AVL's linear model is unreliable and the trim may not converge",
+  );
+  // 4 velocity units: CL 1.396, alpha near 9.8 deg: none.
+  assert.strictEqual(velocityWarning(level, bd, 4), undefined);
+  // No answer, no level pair, a zero pair: no warning.
+  assert.strictEqual(velocityWarning(level, undefined, 3), undefined);
+  assert.strictEqual(velocityWarning(undefined, bd, 3), undefined);
+  assert.strictEqual(velocityWarning({ CL: 0, velocity: 5 }, bd, 3), undefined);
+  assert.strictEqual(velocityWarning({ CL: 0.7, velocity: 0 }, bd, 3), undefined);
+  assert.strictEqual(levelFlightCl(level, 0), undefined);
+  // The CL box's text is unchanged by the refactor.
+  assert.ok(highAlphaWarning(bd, 3)?.startsWith("CL 3 needs alpha near 26.0 deg"));
 });

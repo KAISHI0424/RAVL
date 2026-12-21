@@ -186,5 +186,5 @@ that is not an open `.avl` file. Clicking a case in the tree sends
 |---|---|---|
 | `schema` | number | 1 |
 | `run` | string or `null` | The `.run` file read, or `null` when it can't be opened |
-| `cases` | array | One `{"number", "title", "trim", "constraints"}` per case: number from 1, title (`-unnamed-` when the file gives none), the variables a constraint other than their own value drives (the case needs trim), and (T1676) for each of them `{"variable", "constraint", "value"}`: the constraint's name as the `.run` file writes it (`CL`, `Cm pitchmom`, a control's name) and its target |
+| `cases` | array | One `{"number", "title", "trim", "constraints", "level"}` per case: number from 1, title (`-unnamed-` when the file gives none), the variables a constraint other than their own value drives (the case needs trim), and (T1676) for each of them `{"variable", "constraint", "value"}`: the constraint's name as the `.run` file writes it (`CL`, `Cm pitchmom`, a control's name) and its target; and (T1717) `"level": {"CL", "velocity"}`, the case's `CL =` and `velocity =` values (AVL's level-flight pair; absent for AVL's default case) |
 | `error` | string or `null` | Why there are no cases: `the .avl file doesn't load: ...`, or `RUN:LINE: a blank value or run-case index; AVL 3.52 stops with ...` |

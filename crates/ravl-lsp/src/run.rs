@@ -430,7 +430,7 @@ pub const CASES_METHOD: &str = "ravl/runCases";
 pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
     use ravl_io::run::names::RunNames;
     use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
-    use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, UNNAMED, Variable};
+    use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, UNNAMED, Variable};
 
     let run = ravl_io::case::companion_path(avl, "run");
     let run_name = run.display().to_string();
@@ -513,7 +513,11 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
             let title = tables.titles[ir]
                 .clone()
                 .unwrap_or_else(|| UNNAMED.to_string());
-            json!({"number": ir + 1, "title": title.trim(), "trim": trim, "constraints": constraints})
+            // T1717: the level-flight CL and velocity the case keeps (AVL's
+            // C1 sets each from the other), for Trim's velocity warning.
+            let p = &tables.parval[ir];
+            let level = json!({"CL": p[Parameter::Cl as usize], "velocity": p[Parameter::Velocity as usize]});
+            json!({"number": ir + 1, "title": title.trim(), "trim": trim, "constraints": constraints, "level": level})
         })
         .collect();
     answer(run_name.into(), cases, None)

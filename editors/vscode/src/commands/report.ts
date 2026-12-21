@@ -190,13 +190,14 @@ export function trimTarget(text: string): { cl: number | undefined } | { error: 
 export const HIGH_ALPHA_DEG = 20;
 
 /**
- * T1680: a warning for trimming case to lift coefficient `cl`, from the
- * case's last answer `last`: the alpha the CL needs, alpha + (cl - CL) /
- * CLa (the last run's state, total CL and CLa per radian), when it is past
- * HIGH_ALPHA_DEG either way; undefined when it isn't, or the answer lacks
- * those numbers or has CLa <= 0. A warning, not a refusal.
+ * T1680: what trimming to lift coefficient `cl` needs, from the case's
+ * last answer `last`: "needs alpha near ... deg (from the last run: ...);
+ * past about 20 deg ..." when alpha + (cl - CL) / CLa (the last run's
+ * state, total CL and CLa per radian) is past HIGH_ALPHA_DEG either way;
+ * undefined when it isn't, or the answer lacks those numbers or has CLa
+ * <= 0.
  */
-export function highAlphaWarning(last: RunAnswer | null | undefined, cl: number | undefined): string | undefined {
+function highAlphaNote(last: RunAnswer | null | undefined, cl: number | undefined): string | undefined {
   if (cl === undefined || !Number.isFinite(cl) || last?.ok !== true) {
     return undefined;
   }
@@ -214,10 +215,54 @@ export function highAlphaWarning(last: RunAnswer | null | undefined, cl: number 
     return undefined;
   }
   return (
-    `CL ${cl} needs alpha near ${needed.toFixed(1)} deg (from the last run: CL ${now.toFixed(3)} at alpha ` +
+    `needs alpha near ${needed.toFixed(1)} deg (from the last run: CL ${now.toFixed(3)} at alpha ` +
     `${alpha.toFixed(2)} deg, CLa ${cla.toFixed(3)} per radian); past about ${HIGH_ALPHA_DEG} deg AVL's ` +
     `linear model is unreliable and the trim may not converge`
   );
+}
+
+/**
+ * T1680: Trim's CL box warning for lift coefficient `cl` (see
+ * `highAlphaNote`), such as "CL 3 needs alpha near 26.0 deg (...)"; a
+ * warning, not a refusal.
+ */
+export function highAlphaWarning(last: RunAnswer | null | undefined, cl: number | undefined): string | undefined {
+  const note = highAlphaNote(last, cl);
+  return note === undefined ? undefined : `CL ${cl} ${note}`;
+}
+
+/**
+ * T1717: the level-flight CL at velocity `v` from a run case's own pair
+ * `level` (its `CL =` and `velocity =` values, which AVL's C1 keeps
+ * matched for its mass, gravity and density): CL (V_case / v)^2;
+ * undefined without a positive pair or velocity.
+ */
+export function levelFlightCl(
+  level: { readonly CL: number; readonly velocity: number } | undefined,
+  v: number | undefined,
+): number | undefined {
+  if (level === undefined || !(level.CL > 0) || !(level.velocity > 0) || v === undefined || !(v > 0)) {
+    return undefined;
+  }
+  return level.CL * (level.velocity / v) ** 2;
+}
+
+/**
+ * T1717: Trim's velocity box warning: the level-flight CL at `v`
+ * (`levelFlightCl`) when it needs an alpha past HIGH_ALPHA_DEG
+ * (`highAlphaNote`, from the case's last answer `last`).
+ */
+export function velocityWarning(
+  level: { readonly CL: number; readonly velocity: number } | undefined,
+  last: RunAnswer | null | undefined,
+  v: number | undefined,
+): string | undefined {
+  const cl = levelFlightCl(level, v);
+  const note = highAlphaNote(last, cl);
+  return note === undefined || cl === undefined || level === undefined
+    ? undefined
+    : `Velocity ${v} gives level-flight CL ${cl.toFixed(3)} (from the case's CL ${level.CL} at velocity ` +
+        `${level.velocity}), which ${note}`;
 }
 
 /** The lines the output channel shows for a run. */

@@ -16,6 +16,7 @@ import {
   trimOptions,
   trimTarget,
   highAlphaWarning,
+  velocityWarning,
   velocityTarget,
   TRIM_MODES_ITEMS,
   clTarget,
@@ -101,6 +102,13 @@ export function registerCommands(
             );
     return pick === undefined ? undefined : { uri, n: pick.n };
   }
+  /** T1679, T1717: the run cases of `uri`, from the tree when it shows that file. */
+  async function runCasesOf(uri: vscode.Uri): Promise<RunCases | null | undefined> {
+    return tree?.document?.toString() === uri.toString()
+      ? tree.currentRunCases
+      : await client.sendRequest<RunCases | null>("ravl/runCases", { textDocument: { uri: uri.toString() } });
+  }
+
   /**
    * T1648: Trim's questions; undefined when one is dismissed. T1679: with
    * `cl`, the lift is a CL and its input box starts with that value.
@@ -141,12 +149,20 @@ export function registerCommands(
       const r = trimTarget(typed);
       lift = "cl" in r && r.cl !== undefined ? { trimCl: r.cl } : {};
     } else if (kind.target === "velocity") {
+      // T1717: the case's level-flight CL and velocity, for the warning.
+      const level = (await runCasesOf(uri))?.cases.find((c) => c.number === n)?.level;
       const typed = await vscode.window.showInputBox({
         title: `RAVL: Trim case ${n}`,
         prompt: "Trim for level flight at this velocity (in the .mass file's units)",
         validateInput: (t) => {
           const r = velocityTarget(t);
-          return "error" in r ? r.error : undefined;
+          if ("error" in r) {
+            return r.error;
+          }
+          const warning = velocityWarning(level, runner.lastAnswer(uri, n), r.velocity);
+          return warning === undefined
+            ? undefined
+            : { message: warning, severity: vscode.InputBoxValidationSeverity.Warning };
         },
       });
       if (typed === undefined) {
@@ -223,12 +239,7 @@ export function registerCommands(
         if (target === undefined) {
           return undefined;
         }
-        const rc =
-          tree?.document?.toString() === target.uri.toString()
-            ? tree.currentRunCases
-            : await client.sendRequest<RunCases | null>("ravl/runCases", {
-                textDocument: { uri: target.uri.toString() },
-              });
+        const rc = await runCasesOf(target.uri);
         const opts =
           targets === undefined
             ? await askTrim(target.uri, target.n, clTarget(rc ?? undefined, target.n))

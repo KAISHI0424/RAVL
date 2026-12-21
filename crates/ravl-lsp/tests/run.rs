@@ -200,7 +200,8 @@ fn run_cases_from_the_files() {
     let got = cases(&mut s, uri.as_str());
     let trim = json!(["alpha", "aileron", "elevator", "rudder"]);
     // T1676: each trimmed variable's constraint and target, as the .run
-    // file's lines read them.
+    // file's lines read them (T1717: and the case's level-flight CL and
+    // velocity, its `CL =` and `velocity =` lines).
     let constraints = json!([
         {"variable": "alpha", "constraint": "CL", "value": 1.16647},
         {"variable": "aileron", "constraint": "Cl roll mom", "value": 0.0},
@@ -212,7 +213,8 @@ fn run_cases_from_the_files() {
     for (k, c) in got["cases"].as_array().unwrap().iter().enumerate() {
         assert_eq!(
             c,
-            &json!({"number": k + 1, "title": "-unnamed-", "trim": trim, "constraints": constraints})
+            &json!({"number": k + 1, "title": "-unnamed-", "trim": trim, "constraints": constraints,
+                    "level": {"CL": 1.16647, "velocity": 30.8633}})
         );
     }
     // Copies in a scratch folder: titles, no .run, a bad number, a blank.

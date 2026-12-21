@@ -23,6 +23,10 @@
           "variable": "rudder"
         }
       ],
+      "level": {
+        "CL": 1.16647,
+        "velocity": 30.8633
+      },
       "number": 1,
       "title": "-unnamed-",
       "trim": [
@@ -55,6 +59,10 @@
           "variable": "rudder"
         }
       ],
+      "level": {
+        "CL": 1.16647,
+        "velocity": 30.8633
+      },
       "number": 2,
       "title": "-unnamed-",
       "trim": [
@@ -87,6 +95,10 @@
           "variable": "rudder"
         }
       ],
+      "level": {
+        "CL": 1.16647,
+        "velocity": 30.8633
+      },
       "number": 3,
       "title": "-unnamed-",
       "trim": [
@@ -119,6 +131,10 @@
           "variable": "rudder"
         }
       ],
+      "level": {
+        "CL": 1.16647,
+        "velocity": 30.8633
+      },
       "number": 4,
       "title": "-unnamed-",
       "trim": [
@@ -151,6 +167,10 @@
           "variable": "rudder"
         }
       ],
+      "level": {
+        "CL": 1.16647,
+        "velocity": 30.8633
+      },
       "number": 5,
       "title": "-unnamed-",
       "trim": [

@@ -1,0 +1,80 @@
+// T1833: Save JSON end to end, with a stand-in `ravl` program (see
+// .vscode-test.mjs) that answers bd.avl's cases 1 and 2 from the ravl-lsp
+// fixtures and fails the others.
+
+import * as assert from "assert";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import * as vscode from "vscode";
+import type { RavlApi } from "../extension";
+
+const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run");
+
+function fixture(name: string): { result: unknown; derivatives: unknown } {
+  return JSON.parse(fs.readFileSync(path.join(FIXTURES, `${name}.json`), "utf8"));
+}
+
+async function until<T>(what: string, get: () => T | undefined, ms = 20000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = get();
+    if (v !== undefined) {
+      return v;
+    }
+    if (Date.now() > end) {
+      throw new Error(`timed out waiting for ${what}`);
+    }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+suite("stand-in ravl", () => {
+  test("Save JSON: the All cases table and a single run of bd", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.tree && a.results);
+    const tree = a.tree;
+    const rp = a.results;
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    await tree.refresh();
+    const node = await until("bd's run cases", () =>
+      tree.document?.toString() === uri.toString() && tree.currentRunCases !== undefined
+        ? tree.getChildren().find((n) => n.id === "runcases")
+        : undefined,
+    );
+    const summary = await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
+    assert.strictEqual(summary, "RAVL: 7 cases run, 5 failed (cases 3, 4, 5, 6, 7).");
+    assert.strictEqual(rp.current?.tables[0]?.title, "All cases");
+    assert.strictEqual(rp.current?.json, true);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-standin-"));
+    // The All cases table: one document of cases 1 and 2, the others skipped.
+    const all = vscode.Uri.file(path.join(dir, "bd-all-cases.ravl-solve.json"));
+    assert.strictEqual((await rp.saveJson(all))?.fsPath, all.fsPath);
+    const doc = JSON.parse(fs.readFileSync(all.fsPath, "utf8"));
+    const one = fixture("bd").result as { file: string; cases: unknown[] };
+    const two = fixture("bd-2").result as { cases: unknown[] };
+    assert.strictEqual(doc.file, one.file);
+    assert.deepStrictEqual(doc.cases, JSON.parse(JSON.stringify([...one.cases, ...two.cases])));
+    assert.deepStrictEqual(
+      (doc.skipped as { case: number }[]).map((s) => s.case),
+      [3, 4, 5, 6, 7],
+    );
+    // A single run: its answer, and its derivatives beside it.
+    await vscode.commands.executeCommand("ravl.runCase", uri, 2);
+    assert.strictEqual(rp.last?.case, 2);
+    assert.strictEqual(rp.current?.json, true);
+    const single = vscode.Uri.file(path.join(dir, "bd-case-2.ravl-solve.json"));
+    assert.strictEqual((await rp.saveJson(single))?.fsPath, single.fsPath);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(single.fsPath, "utf8")), JSON.parse(JSON.stringify(two)));
+    assert.deepStrictEqual(
+      JSON.parse(fs.readFileSync(path.join(dir, "bd-case-2.ravl-derivs.json"), "utf8")),
+      JSON.parse(JSON.stringify(fixture("bd-2").derivatives)),
+    );
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});

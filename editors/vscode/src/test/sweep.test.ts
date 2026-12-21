@@ -270,6 +270,22 @@ suite("sweep editor", () => {
     fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL,error\n0,0.1,\n");
     assert.strictEqual(await editor.rerunFailed(doc), "no point of out.csv failed");
   });
+  test("T1805: Copy Failed Points as Parameters puts the failed points on the clipboard", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-copy-failed-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
+    // No CSV yet: a warning and nothing copied.
+    await vscode.env.clipboard.writeText("before");
+    assert.strictEqual(await vscode.commands.executeCommand("ravl.copyFailedParameters", file), undefined);
+    assert.strictEqual(await vscode.env.clipboard.readText(), "before");
+    fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL,error\n0,0.1,\n2,,singular\n4,,no, trim\n");
+    const text = await vscode.commands.executeCommand<string>("ravl.copyFailedParameters", file);
+    const want = '[[parameter]]\npath = "alpha"\nvalues = [2, 4]\n';
+    assert.strictEqual(text, want);
+    assert.strictEqual(await vscode.env.clipboard.readText(), want);
+  });
   test("T1788: Complete the CSV passes the server's refusals on", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");

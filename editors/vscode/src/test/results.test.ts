@@ -279,6 +279,18 @@ suite("results panel", () => {
     assert.strictEqual(await recall("ArrowUp"), ">0.5 <1 >0 <2 <-100");
     assert.strictEqual(await recall("ArrowDown"), "Cl");
     assert.strictEqual(await recall("ArrowDown"), "", "back to the text typed");
+    // T1682: the Recent dropdown: a pick filters and moves to the top;
+    // Clear recent empties the list.
+    const picked = next("filtered");
+    const listed = next("recent");
+    results.pickRecent("gamma>0");
+    assert.strictEqual(((await picked) as { filter: string }).filter, "gamma>0");
+    const items = [...(await listed).items];
+    assert.deepStrictEqual(items.slice(0, 3), ["gamma>0", "Cl", ">0.5 <1 >0 <2 <-100"]);
+    assert.strictEqual(new Set(items).size, items.length, "no filter twice");
+    const cleared = next("recent");
+    results.pickRecent("\u0000clear");
+    assert.deepStrictEqual(await cleared, { type: "recent", items: [] });
   });
   // T1621: a second run of the same case shows each changed number's
   // change; Clear differences removes them; another case starts afresh.

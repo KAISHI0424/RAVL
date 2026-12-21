@@ -48,7 +48,8 @@ whose name or table title holds the typed text; a value condition such as
 with a number past it, and one written against a column's heading, such as
 `alpha>0.5` or `Cm<0`, tests that column only; several conditions
 (`alpha>0 alpha<1`) keep the rows that meet them all. Up and Down in the
-box recall the last 10 filters used.
+box recall the last 10 filters used, and the **Recent** list beside it
+holds them too (pick one to filter by it; Clear recent empties the list).
 
 **Results in the tree:** a case that has run shows Forces, Derivatives,
 Strips and Modes under it. Forces and Derivatives show their table in the

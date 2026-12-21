@@ -60,6 +60,8 @@ export type ResultsReport =
     }
   | { readonly type: "copied"; readonly title: string; readonly found: boolean; readonly as: "text" | "markdown" }
   | { readonly type: "exported"; readonly path: string | undefined }
+  /** T1682: the Recent dropdown's filters, newest first, after they changed. */
+  | { readonly type: "recent"; readonly items: readonly string[] }
   /** T1701: the chart's data was copied: how many strips and rows. */
   | { readonly type: "chart-copied"; readonly lines: number; readonly rows: number }
   /** T1641: the report was copied (false without tables). */
@@ -234,6 +236,7 @@ export class ResultsPanel implements vscode.Disposable {
         lines?: unknown[] | number;
         text?: string;
         mode?: string;
+        items?: unknown[];
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -304,6 +307,8 @@ export class ResultsPanel implements vscode.Disposable {
           void this.copy(title, as).then((text) =>
             this.reports.fire({ type: "copied", title, found: text !== undefined, as }),
           );
+        } else if (m.type === "recent") {
+          this.reports.fire({ type: "recent", items: Array.isArray(m.items) ? m.items.map(String) : [] });
         } else if (m.type === "copy-chart") {
           const lines = Number(m.lines);
           const rows = Number(m.rows);
@@ -389,6 +394,11 @@ export class ResultsPanel implements vscode.Disposable {
     const surface = stripTableSurface(title, c?.surfaces?.map((f) => String(f.name)) ?? []);
     const strips = c?.surfaces?.[surface]?.strips;
     return surface < 0 || !Array.isArray(strips) || row < 0 || row >= strips.length ? null : { surface, strip: row };
+  }
+
+  /** T1682, for tests: pick `value` in the Recent dropdown (a filter, or "Clear recent" with CLEAR_RECENT). */
+  pickRecent(value: string): void {
+    void this.panel?.webview.postMessage({ type: "pick-recent", value });
   }
 
   /** T1657, for tests: click row `row` (from 0) of the table titled `title` as the mouse does. */
@@ -629,6 +639,7 @@ export class ResultsPanel implements vscode.Disposable {
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; white-space: pre-wrap; }
   #filter { margin-left: auto; min-width: 10em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 1px 6px; font-family: inherit; font-size: 0.85em; }
   #tables .filtered { display: none; }
+  #recent { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; font-size: 0.85em; max-width: 12em; }
   #filter-note { color: var(--vscode-editorWarning-foreground); margin-left: 8px; }
   #keys-help { color: var(--vscode-descriptionForeground); font-size: 0.9em; margin: 0 0 8px; }
   #compared { color: var(--vscode-charts-orange); margin-bottom: 8px; }
@@ -659,6 +670,7 @@ export class ResultsPanel implements vscode.Disposable {
 <button id="clear" hidden title="Hide the differences">Clear differences</button>
 <button id="diff-mode" hidden title="Show the differences as percentages or as plain changes">Percent</button>
 <input id="filter" type="search" hidden placeholder="Filter rows (name, &gt;0.5)" title="A row name or table title (cl); a number past a bound in any column (&gt;0.5, &lt;-1e-3) or in one column (alpha&gt;0.5); up to 4 conditions, all met (cl alpha&gt;0 alpha&lt;1)" aria-label="Filter rows by name or table title, or by value">
+<select id="recent" hidden title="Recent filters" aria-label="Recent filters"></select>
 <span id="filter-note" hidden role="status"></span>
 <button id="keys" hidden title="Keyboard shortcuts" aria-expanded="false">?</button>
 </div>

@@ -117,3 +117,20 @@ export function restoredResults(state) {
   }
   return r;
 }
+
+/** T1682: the Recent dropdown's "Clear recent" item's value (no filter can be it). */
+export const CLEAR_RECENT = "\u0000clear";
+
+/**
+ * T1682: the Recent dropdown's items for the recent filters `recent`
+ * (newest first): a "Recent" heading, each filter, then "Clear recent";
+ * only the heading when there are none.
+ */
+export function recentOptions(recent) {
+  const items = (Array.isArray(recent) ? recent : []).filter((f) => typeof f === "string" && f !== "");
+  return [
+    { value: "", label: "Recent" },
+    ...items.map((f) => ({ value: f, label: f })),
+    ...(items.length > 0 ? [{ value: CLEAR_RECENT, label: "Clear recent" }] : []),
+  ];
+}

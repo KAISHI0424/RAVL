@@ -19,6 +19,8 @@ import {
   restoredFilter,
   restoredChart,
   restoredOpened,
+  recentOptions,
+  CLEAR_RECENT,
   restoredRecent,
   restoredTop,
   restoredResults,
@@ -320,6 +322,7 @@ function applyFilter(report) {
     tables += any ? 1 : 0;
   });
   filterBox.hidden = shown.tables.length === 0;
+  recentBox.hidden = filterBox.hidden || recent.length === 0;
   // T1661: a column condition whose column no table has says so (T1667:
   // and conditions past the most a filter holds).
   const unknown = unknownColumn(filter, shown.tables);
@@ -342,7 +345,38 @@ let typed = "";
 function remember() {
   recent = rememberedFilters(recent, filterBox.value);
   saveState();
+  showRecent();
 }
+
+// T1682: the Recent dropdown beside the box: picking a filter fills the box
+// and filters; Clear recent empties the list.
+const recentBox = document.getElementById("recent");
+function showRecent() {
+  const items = recentOptions(recent);
+  recentBox.replaceChildren(
+    ...items.map((o) => {
+      const opt = el("option", o.label);
+      opt.value = o.value;
+      return opt;
+    }),
+  );
+  recentBox.value = "";
+  recentBox.hidden = filterBox.hidden || items.length === 1;
+  vscode.postMessage({ type: "recent", items: items.slice(1).map((o) => o.label) });
+}
+recentBox.addEventListener("change", () => {
+  const v = recentBox.value;
+  if (v === CLEAR_RECENT) {
+    recent = [];
+    saveState();
+    showRecent();
+  } else if (v !== "") {
+    filterBox.value = v;
+    recallAt = -1;
+    applyFilter(true);
+    remember();
+  }
+});
 filterBox.addEventListener("input", () => {
   recallAt = -1;
   applyFilter(true);
@@ -649,6 +683,10 @@ window.addEventListener("message", (e) => {
       // T1668: typed text counts as used, as Enter would.
       remember();
     }
+  } else if (e.data?.type === "pick-recent") {
+    // T1682: the extension's tests pick an item of the Recent dropdown.
+    recentBox.value = String(e.data.value);
+    recentBox.dispatchEvent(new Event("change"));
   } else if (e.data?.type === "click-row") {
     // T1657: the extension's tests click a table row the way the mouse does.
     const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title);
@@ -666,6 +704,7 @@ window.addEventListener("message", (e) => {
 const saved = restoredResults(vscode.getState());
 filterBox.value = restoredFilter(vscode.getState());
 recent = restoredRecent(vscode.getState());
+showRecent();
 for (const t of restoredOpened(vscode.getState())) {
   opened.add(t);
 }

@@ -60,6 +60,8 @@ interface State {
   MAX_RECENT: number;
   rememberedFilters(recent: string[], filter: string): string[];
   restoredRecent(state: unknown): string[];
+  recentOptions(recent: unknown): { value: string; label: string }[];
+  CLEAR_RECENT: string;
   recalled(recent: string[], at: number, step: number, typed: string): { at: number; filter: string } | null;
 }
 
@@ -523,4 +525,23 @@ test("the Delta Cp chart's state round trip", async () => {
     s.restoredChart({ schema: 1, chart: { table: "T", lines: many } })?.lines.map((l) => l.label),
     ["b", "c", "d", "e"],
   );
+});
+
+// T1682: the Recent dropdown's items.
+test("the Recent dropdown lists the recent filters, newest first", async () => {
+  const s = await media<State>("results-state.js");
+  assert.deepStrictEqual(s.recentOptions([]), [{ value: "", label: "Recent" }]);
+  assert.deepStrictEqual(s.recentOptions(undefined), [{ value: "", label: "Recent" }]);
+  const saved = s.stateOf({ heading: "h", tables: [], error: null, stale: false }, "", ["Cl", "alpha>0"]);
+  assert.deepStrictEqual(s.recentOptions(s.restoredRecent(saved)), [
+    { value: "", label: "Recent" },
+    { value: "Cl", label: "Cl" },
+    { value: "alpha>0", label: "alpha>0" },
+    { value: s.CLEAR_RECENT, label: "Clear recent" },
+  ]);
+  assert.deepStrictEqual(
+    s.recentOptions(["x", "", 3, "y"]).map((o) => o.label),
+    ["Recent", "x", "y", "Clear recent"],
+  );
+  assert.strictEqual(s.CLEAR_RECENT, "\u0000clear");
 });

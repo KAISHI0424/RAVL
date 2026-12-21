@@ -154,7 +154,14 @@ fn the_rerun_completes_the_csv() {
         .response_result
         .unwrap()
     };
-    let csv = dir.join("out.csv").to_string_lossy().into_owned();
+    // As the server builds it (see the_summary_is_the_programs).
+    let csv = uri_to_path(&uri)
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("out.csv")
+        .to_string_lossy()
+        .into_owned();
     assert_eq!(ask(), json!({"csv": csv, "ok": true, "error": null}));
     assert_eq!(std::fs::read_to_string(dir.join("out.csv")).unwrap(), fresh);
     // Not this sweep's CSV: the program's message, the file unchanged.

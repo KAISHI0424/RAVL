@@ -325,6 +325,14 @@ export function allCasesTables(
 }
 
 /**
+ * T1724: whether the results of a run of `shownUri` offer "Back to all
+ * cases": the panel keeps an All cases table of that same file.
+ */
+export function canGoBack(allCasesOf: string | undefined, shownUri: string | undefined): boolean {
+  return allCasesOf !== undefined && shownUri !== undefined && allCasesOf === shownUri;
+}
+
+/**
  * T1723: the file and run case that row `row` of the table titled `title`
  * stands for, when `r` is an All cases table of a file; undefined otherwise.
  */

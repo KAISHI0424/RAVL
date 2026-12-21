@@ -665,6 +665,7 @@ function setAll(h, open) {
 }
 
 document.getElementById("export").addEventListener("click", () => vscode.postMessage({ type: "export" }));
+document.getElementById("back").addEventListener("click", () => vscode.postMessage({ type: "back" }));
 document.getElementById("report").addEventListener("click", () => vscode.postMessage({ type: "report" }));
 document.getElementById("save-report").addEventListener("click", () => vscode.postMessage({ type: "save-report" }));
 document.getElementById("clear").addEventListener("click", () => vscode.postMessage({ type: "clear" }));
@@ -687,9 +688,13 @@ window.addEventListener("message", (e) => {
     // T1684: the difference mode of a comparison shown.
     differenceMode = e.data.differences === "relative" ? "relative" : "absolute";
     draw(e.data.results);
+    // T1724: a run picked in the All cases table can go back to it.
+    document.getElementById("back").hidden = e.data.back !== true;
   } else if (e.data?.type === "press") {
     // T1620: the extension's tests press a button the way a click does.
-    const b = ["export", "report", "save-report", "clear", "pin", "compare", "diff-mode"].includes(e.data.button)
+    const b = ["export", "report", "save-report", "clear", "pin", "compare", "diff-mode", "back"].includes(
+      e.data.button,
+    )
       ? document.getElementById(e.data.button)
       : e.data.button === "chart-copy"
         ? document.querySelector("button.chart-copy")

@@ -11,6 +11,7 @@ import { comparedCases, withPinned } from "../panels/history";
 import {
   ALL_CASES_TABLE,
   allCasesTables,
+  canGoBack,
   caseOfRow,
   trimmedAs,
   withTargets,
@@ -751,4 +752,13 @@ test("T1723: a row of the All cases table stands for its file's run case", () =>
   assert.strictEqual("allCasesOf" in allCasesTables(runs), false);
   assert.strictEqual(caseOfRow(undefined, ALL_CASES_TABLE, 0), undefined);
   assert.strictEqual(caseOfRow(resultTables(bd, 1), ALL_CASES_TABLE, 0), undefined);
+});
+
+test("T1724: Back to all cases shows only for a run of the All cases table's file", () => {
+  assert.strictEqual(canGoBack("file:///w/bd.avl", "file:///w/bd.avl"), true);
+  assert.strictEqual(canGoBack("file:///w/bd.avl", "file:///w/vanilla.avl"), false);
+  // No All cases table kept, or no run shown (the table itself shows).
+  assert.strictEqual(canGoBack(undefined, "file:///w/bd.avl"), false);
+  assert.strictEqual(canGoBack("file:///w/bd.avl", undefined), false);
+  assert.strictEqual(canGoBack(undefined, undefined), false);
 });

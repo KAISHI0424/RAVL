@@ -239,6 +239,24 @@ suite("model tree", () => {
     assert.strictEqual(await again, 3);
     assert.strictEqual(rp.last?.case, 3);
     assert.notStrictEqual(rp.current?.tables[0]?.title, "All cases");
+    // T1724: Back to all cases shows the five-row table again and runs nothing.
+    let runs = 0;
+    const counting = a.runner.onDidRun(() => runs++);
+    const back = new Promise<unknown>((resolve) => {
+      const d = rp.onDidReport((m) => {
+        if (m.type === "back") {
+          d.dispose();
+          resolve(m);
+        }
+      });
+    });
+    assert.ok(rp.press("back"));
+    assert.deepStrictEqual(await back, { type: "back", shown: true });
+    counting.dispose();
+    assert.strictEqual(runs, 0);
+    assert.strictEqual(rp.last, undefined);
+    assert.strictEqual(rp.current?.tables[0]?.title, "All cases");
+    assert.strictEqual(rp.current?.tables[0]?.rows.length, 5);
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   });
   test("T1619: editing the .run file updates the run cases before saving; closing it unsaved restores them", async () => {

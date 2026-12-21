@@ -9,6 +9,7 @@ import type { DifferenceMode, NumberFormat } from "../settings";
 import { COMMANDS } from "../commands/messages";
 import {
   csvFileName,
+  canGoBack,
   caseOfRow,
   copiedTable,
   resultsCsv,
@@ -95,6 +96,8 @@ export type ResultsReport =
       readonly points: number;
       readonly lines: readonly string[];
     }
+  /** T1724: after Back to all cases: whether the All cases table shows now. */
+  | { readonly type: "back"; readonly shown: boolean }
   /** T1647: after Enter or Space on the folded table titled `title`: whether it is open now. */
   | { readonly type: "keyed"; readonly title: string; readonly open: boolean }
   /** T1643: after the filter box changed: how many table rows and tables show. */
@@ -115,6 +118,8 @@ export class ResultsPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
   private shown: Results | undefined;
+  /** T1724: the last All cases table, rebuilt in the current number format, and its file. */
+  private allCases: { readonly uri: string; readonly build: (format: NumberFormat) => Results } | undefined;
   /** T1621, T1636: what a new run of the shown case is compared with. */
   private readonly history = new RunHistory();
   private readonly reports = new vscode.EventEmitter<ResultsReport>();
@@ -195,6 +200,9 @@ export class ResultsPanel implements vscode.Disposable {
   showTables(build: (format: NumberFormat) => Results): void {
     this.last = undefined;
     this.shown = build(this.format());
+    // T1724: an All cases table stays one step back from the runs of its file.
+    const uri = this.shown.allCasesOf;
+    this.allCases = uri === undefined ? undefined : { uri, build };
     this.redo = undefined;
     if (this.panel === undefined) {
       this.open();
@@ -369,6 +377,13 @@ export class ResultsPanel implements vscode.Disposable {
           void this.saveReport().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
         } else if (m.type === "export") {
           void this.exportCsv().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
+        } else if (m.type === "back") {
+          // T1724: the All cases table again, without running anything.
+          const back = this.allCases;
+          if (back !== undefined && canGoBack(back.uri, this.last?.uri)) {
+            this.showTables(back.build);
+          }
+          this.reports.fire({ type: "back", shown: this.last === undefined && this.allCases !== undefined });
         }
       },
     );
@@ -597,7 +612,8 @@ export class ResultsPanel implements vscode.Disposable {
       | "fold-all"
       | "link"
       | "chart-copy"
-      | "diff-mode",
+      | "diff-mode"
+      | "back",
     title?: string,
     row?: number,
   ): boolean {
@@ -635,7 +651,13 @@ export class ResultsPanel implements vscode.Disposable {
 
   private post(): void {
     if (this.panel !== undefined && this.ready && this.shown !== undefined) {
-      void this.panel.webview.postMessage({ type: "results", results: this.shown, differences: this.shownMode });
+      void this.panel.webview.postMessage({
+        type: "results",
+        results: this.shown,
+        differences: this.shownMode,
+        // T1724: the run shown came from a click on its file's All cases table.
+        back: canGoBack(this.allCases?.uri, this.last?.uri),
+      });
     }
   }
 
@@ -703,6 +725,7 @@ export class ResultsPanel implements vscode.Disposable {
 <body>
 <h1 id="heading">Run a case from the RAVL Model tree.</h1>
 <div id="actions" role="toolbar" aria-label="Results">
+<button id="back" hidden title="Show the All cases table again, without running anything">Back to all cases</button>
 <button id="report" hidden title="Copy all tables as one Markdown report">Copy report</button>
 <button id="save-report" hidden title="Save all tables as one Markdown file">Save report</button>
 <button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>

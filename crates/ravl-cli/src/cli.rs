@@ -1393,6 +1393,11 @@ pub enum Command {
         /// the csv key with --force, or standard output)
         #[arg(long, value_name = "CSV", conflicts_with_all = ["summary", "dry_run"])]
         rerun_failed: Option<PathBuf>,
+        /// Print the failed points of a CSV this sweep file wrote as
+        /// `[[parameter]]` tables (zip value lists) to paste into a sweep
+        /// file, without solving
+        #[arg(long, value_name = "CSV", conflicts_with_all = ["summary", "dry_run", "rerun_failed", "fast", "exact", "progress", "output", "parquet", "force", "no_summary", "json"])]
+        failed_parameters: Option<PathBuf>,
     },
     /// Feed an AVL keystroke file (what one types after starting avl
     /// FILE) through RAVL's replays of AVL's OPER and MODE menus and print

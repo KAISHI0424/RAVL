@@ -64,7 +64,11 @@ others as in the file, where a sweep writes its CSV (`--output`, the csv
 key with `--force` to replace it in place, or standard output). With exact
 solves (the default) the result equals a fresh sweep's CSV byte for byte. Its stderr
 first names the rerun (`ravl sweep: 2 failed points run again: 2 solved,
-0 still failed`, T1790), then the merged table's summary. Tests:
+0 still failed`, T1790), then the merged table's summary.
+`ravl sweep FILE --failed-parameters CSV` (T1803) solves nothing: it
+prints the CSV's failed points as `[[parameter]]` tables (one value list
+per parameter, for `sampling = "zip"`) to paste into a sweep file, with
+the same checks and refusals. Tests:
 `crates/ravl-cli/tests/sweep_cmd.rs`.
 
 `--parquet FILE` (T800) also writes the table as one Parquet file

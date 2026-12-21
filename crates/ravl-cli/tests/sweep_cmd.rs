@@ -706,3 +706,61 @@ fn rerun_json_needs_a_file() {
     assert_eq!(v["summary"]["failed_rows"], serde_json::json!([]));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1803: `--failed-parameters CSV` prints the failed points as
+/// `[[parameter]]` tables (rows 2 and 5 of the sweepfile sweep), nothing
+/// for a CSV without failed rows, and the `--rerun-failed` refusals; it
+/// solves nothing and takes none of the run options.
+#[test]
+fn failed_parameters_prints_the_tables() {
+    let dir = folder(&sweep_text());
+    let fresh = ravl(&dir, &["s.toml"]);
+    let fresh = String::from_utf8(fresh.stdout).unwrap();
+    let lines: Vec<&str> = fresh.lines().collect();
+    let width = lines[0].split(',').count();
+    let mut broken: Vec<String> = lines.iter().map(|l| (*l).to_string()).collect();
+    for k in [2, 5] {
+        let cells: Vec<&str> = lines[k].split(',').collect();
+        broken[k] = format!(
+            "{},{},{}singular",
+            cells[0],
+            cells[1],
+            ",".repeat(width - 3)
+        );
+    }
+    std::fs::write(dir.join("f.csv"), broken.join("\n") + "\n").unwrap();
+    let out = ravl(&dir, &["s.toml", "--failed-parameters", "f.csv"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "[[parameter]]\npath = \"alpha\"\nvalues = [-2, 4]\n\n[[parameter]]\npath = \"rudder\"\nvalues = [3, 0]\n"
+    );
+    assert!(out.stderr.is_empty());
+    std::fs::write(dir.join("ok.csv"), &fresh).unwrap();
+    let out = ravl(&dir, &["s.toml", "--failed-parameters", "ok.csv"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(out.stdout.is_empty());
+    // The refusals --rerun-failed gives.
+    std::fs::write(
+        dir.join("other.csv"),
+        fresh.replacen("rudder", "elevator", 1),
+    )
+    .unwrap();
+    for csv in ["other.csv", "missing.csv"] {
+        let rerun = ravl(&dir, &["s.toml", "--rerun-failed", csv]);
+        let out = ravl(&dir, &["s.toml", "--failed-parameters", csv]);
+        assert_eq!(out.status.code(), Some(1), "{csv}");
+        assert_eq!(out.stderr, rerun.stderr, "{csv}");
+        assert!(out.stdout.is_empty());
+    }
+    for extra in ["--fast", "--json", "--no-summary", "--force"] {
+        let out = ravl(&dir, &["s.toml", "--failed-parameters", "f.csv", extra]);
+        assert_eq!(out.status.code(), Some(2), "{extra}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -283,6 +283,31 @@ pub fn failed_rows(csv: &Path) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// T1803: `ravl sweep FILE --failed-parameters CSV`: the failed points of
+/// `csv` as `[[parameter]]` tables on stdout
+/// ([`ravl_aero::sweep::failed_parameters`]); nothing when no row failed.
+/// Exit code 1 with the `--rerun-failed` refusals.
+pub fn failed_parameters(file: &Path, csv: &Path) -> ExitCode {
+    let fail = |msg: String| {
+        eprintln!("ravl sweep: {msg}");
+        ExitCode::FAILURE
+    };
+    let text = match std::fs::read(csv) {
+        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+        Err(e) => return fail(format!("can't read {}: {e}", csv.display())),
+    };
+    match ravl_aero::sweep::failed_parameters(file, &text) {
+        Ok(tables) => {
+            if let Err(e) = std::io::stdout().lock().write_all(tables.as_bytes()) {
+                return fail(format!("can't write the output: {e}"));
+            }
+            ExitCode::SUCCESS
+        }
+        Err(ravl_aero::sweep::RerunError::Sweep(e)) => fail(e.to_string()),
+        Err(e) => fail(format!("{}: {e}", csv.display())),
+    }
+}
+
 /// The summary lines: the point counts (and the file written), the failed
 /// rows when any failed (T1784), then each
 /// output column's least and greatest value with its row (from 1), as

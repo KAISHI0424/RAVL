@@ -76,8 +76,18 @@ export type ResultsReport =
       readonly row: number | null;
       readonly strip: { readonly surface: number; readonly strip: number } | null;
     }
-  /** T1699: after a row click charted row `row` of the table titled `title` with `points` points. */
-  | { readonly type: "chart"; readonly title: string; readonly row: number; readonly points: number }
+  /**
+   * T1699: after a row click charted row `row` of the table titled `title`
+   * with `points` points; T1700: `lines`, the strips charted, oldest first
+   * (Escape clears them: title and row null, no lines).
+   */
+  | {
+      readonly type: "chart";
+      readonly title: string | null;
+      readonly row: number | null;
+      readonly points: number;
+      readonly lines: readonly string[];
+    }
   /** T1647: after Enter or Space on the folded table titled `title`: whether it is open now. */
   | { readonly type: "keyed"; readonly title: string; readonly open: boolean }
   /** T1643: after the filter box changed: how many table rows and tables show. */
@@ -212,6 +222,7 @@ export class ResultsPanel implements vscode.Disposable {
         keptTop?: string | null;
         topTitle?: string | null;
         points?: number;
+        lines?: unknown[];
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -255,7 +266,13 @@ export class ResultsPanel implements vscode.Disposable {
             this.pickedStrip.fire({ uri: this.last.uri, case: this.last.case, ...strip });
           }
         } else if (m.type === "chart") {
-          this.reports.fire({ type: "chart", title: String(m.title), row: Number(m.row), points: Number(m.points) });
+          this.reports.fire({
+            type: "chart",
+            title: typeof m.title === "string" ? m.title : null,
+            row: typeof m.row === "number" ? m.row : null,
+            points: Number(m.points),
+            lines: Array.isArray(m.lines) ? m.lines.map(String) : [],
+          });
         } else if (m.type === "keyed") {
           this.reports.fire({ type: "keyed", title: String(m.title), open: m.open === true });
         } else if (m.type === "filtered") {
@@ -573,7 +590,13 @@ export class ResultsPanel implements vscode.Disposable {
   svg.chart .frame { fill: none; stroke: var(--vscode-panel-border); }
   svg.chart .zero { stroke: var(--vscode-descriptionForeground); stroke-dasharray: 3 3; }
   svg.chart .line { fill: none; stroke: var(--vscode-charts-blue); stroke-width: 1.5; }
-  svg.chart .dots { fill: var(--vscode-charts-blue); }
+  svg.chart .line-0 .dots, svg.chart text.line-0 { fill: var(--vscode-charts-blue); }
+  svg.chart .line-1 .line { stroke: var(--vscode-charts-orange); }
+  svg.chart .line-1 .dots, svg.chart text.line-1 { fill: var(--vscode-charts-orange); }
+  svg.chart .line-2 .line { stroke: var(--vscode-charts-green); }
+  svg.chart .line-2 .dots, svg.chart text.line-2 { fill: var(--vscode-charts-green); }
+  svg.chart .line-3 .line { stroke: var(--vscode-charts-purple); }
+  svg.chart .line-3 .dots, svg.chart text.line-3 { fill: var(--vscode-charts-purple); }
 </style>
 </head>
 <body>

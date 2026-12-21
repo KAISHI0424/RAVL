@@ -23,7 +23,7 @@ import {
   restoredResults,
   stateOf,
 } from "./results-state.js";
-import { chartSvg } from "./chart.js";
+import { addedLine, linesSvg } from "./chart.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -64,6 +64,8 @@ function setOpen(h, table, open) {
 }
 
 function draw(r) {
+  // T1700: a new drawing starts without a chart.
+  chartLines = [];
   document.getElementById("heading").textContent = r.heading;
   const note = document.getElementById("note");
   note.hidden = !r.stale;
@@ -286,7 +288,9 @@ function applyFilter(report) {
     const keep = new Set(kept);
     const striped = stripes(t.rows.length, kept);
     // T1699: the chart row (last, after a Delta Cp row click) is no table row.
-    const trs = [...h.nextElementSibling.querySelectorAll("tr")].slice(1).filter((tr) => !tr.classList.contains("chart"));
+    const trs = [...h.nextElementSibling.querySelectorAll("tr")]
+      .slice(1)
+      .filter((tr) => !tr.classList.contains("chart"));
     trs.forEach((tr, i) => {
       tr.hidden = !keep.has(i);
       // T1650: stripes over the rows that show; the match marked in each name.
@@ -340,6 +344,14 @@ filterBox.addEventListener("change", remember);
 // and Alt+Up move the focus from table heading to table heading (those
 // that show); each move reports the focused title.
 function onKey(e) {
+  // T1700: Escape (outside the filter box) clears the chart.
+  if (e.key === "Escape" && e.target !== filterBox && chartLines.length > 0) {
+    e.preventDefault();
+    chartLines = [];
+    removeCharts();
+    vscode.postMessage({ type: "chart", title: null, row: null, points: 0, lines: [] });
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "f" || e.key === "F")) {
     e.preventDefault();
     filterBox.focus();
@@ -432,13 +444,28 @@ function topOfView(root) {
   return k < 0 ? null : { title: heads[k].dataset.title, offset: tops[k], titles };
 }
 
+// T1700: the strips charted, {label, points}, oldest first.
+let chartLines = [];
+
+/** T1699, T1700: the chart rows of every table, removed. */
+function removeCharts() {
+  for (const tr of document.querySelectorAll("tr.chart")) {
+    tr.remove();
+  }
+}
+
 /**
  * T1699: chart row `row` of table `t` (its points) in a last row of
- * `table`, so it folds with the table, and report it.
+ * `table`, so it folds with the table, and report it; T1700: with the
+ * strips charted before (up to 4, from any Delta Cp table), one line each.
  */
 function showChart(table, t, row) {
+  const surface = t.title.replace(/^Delta Cp: /, "");
+  const strip = t.rows[row]?.[0] ?? String(row + 1);
+  chartLines = addedLine(chartLines, { label: `${surface} strip ${strip}`, points: t.points[row] });
   let tr = table.querySelector("tr.chart");
   if (tr === null) {
+    removeCharts();
     tr = el("tr");
     tr.className = "chart";
     const td = el("td");
@@ -446,10 +473,15 @@ function showChart(table, t, row) {
     tr.append(td);
     table.append(tr);
   }
-  const points = t.points[row];
-  const strip = t.rows[row]?.[0] ?? String(row + 1);
-  tr.firstChild.innerHTML = chartSvg(points, `Strip ${strip}: Delta Cp against x/c`);
-  vscode.postMessage({ type: "chart", title: t.title, row, points: points.length });
+  const title = chartLines.length === 1 ? `${chartLines[0].label}: Delta Cp against x/c` : "Delta Cp against x/c";
+  tr.firstChild.innerHTML = linesSvg(chartLines, title);
+  vscode.postMessage({
+    type: "chart",
+    title: t.title,
+    row,
+    points: t.points[row].length,
+    lines: chartLines.map((l) => l.label),
+  });
 }
 
 /** T1657: mark row `tr` (row `row` of the table titled `title`) and report the click. */

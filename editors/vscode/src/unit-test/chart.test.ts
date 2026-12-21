@@ -93,3 +93,36 @@ test("charts of nothing, of zeros and of points outside [0, 1]", async () => {
   assert.deepStrictEqual(dcpPoints({ dcp: [1, 2] }), []);
   assert.deepStrictEqual(dcpPoints({ dcp: [1, null], x_c: [0.1, 0.2] }), [[0.1, 1]]);
 });
+
+// T1700: several strips on one chart.
+test("two strips share the chart's range, each its own colour, with a legend", async () => {
+  const c = (await chart()) as Chart & {
+    MAX_LINES: number;
+    addedLine(lines: { label: string }[], line: { label: string; points: unknown }): { label: string }[];
+    linesRange(lines: unknown): { xmin: number; xmax: number; ymin: number; ymax: number } | null;
+    linesSvg(lines: unknown, title: string): string;
+  };
+  const result = JSON.parse(fs.readFileSync(FIXTURE, "utf8"));
+  const wing = { label: "Wing strip 1", points: dcpPoints(result.cases[0].surfaces[0].strips[0]) };
+  const tail = { label: "H-stab strip 3", points: dcpPoints(result.cases[0].surfaces[2].strips[2]) };
+  const both = [wing, tail];
+  const r = c.linesRange(both);
+  assert.deepStrictEqual(r, c.chartRange([...wing.points, ...tail.points]));
+  const svg = c.linesSvg(both, "Delta Cp against x/c");
+  assert.strictEqual((svg.match(/<g class="line-0">/g) ?? []).length, 1);
+  assert.strictEqual((svg.match(/<g class="line-1">/g) ?? []).length, 1);
+  assert.strictEqual((svg.match(/<circle /g) ?? []).length, 14);
+  assert.ok(svg.includes('<text class="line-0" x="330" y="42" text-anchor="end">Wing strip 1</text>'), svg);
+  assert.ok(svg.includes('<text class="line-1" x="330" y="54" text-anchor="end">H-stab strip 3</text>'), svg);
+  // One line: no legend.
+  assert.ok(!c.linesSvg([wing], "x").includes('class="legend"'));
+  // Adding: the same label moves to the end; at most MAX_LINES, the oldest dropped.
+  const label = (lines: { label: string }[]) => lines.map((l) => l.label);
+  let lines: { label: string }[] = [];
+  for (const k of ["a", "b", "a", "c", "d", "e"]) {
+    lines = c.addedLine(lines, { label: k, points: [] });
+  }
+  assert.strictEqual(c.MAX_LINES, 4);
+  assert.deepStrictEqual(label(lines), ["a", "c", "d", "e"]);
+  assert.deepStrictEqual(label(c.addedLine([{ label: "a" }, { label: "b" }], { label: "a", points: [] })), ["b", "a"]);
+});

@@ -492,9 +492,28 @@ suite("results panel", () => {
     assert.strictEqual(dd.tables, 14);
     assert.strictEqual(dd.folded, 10);
     // T1699: a Delta Cp row charts its strip (8 vortices on the wing).
-    const charted = next("chart");
+    let charted = next("chart");
     results.clickRow("Delta Cp: Wing", 0);
-    assert.deepStrictEqual(await charted, { type: "chart", title: "Delta Cp: Wing", row: 0, points: 8 });
+    assert.deepStrictEqual(await charted, {
+      type: "chart",
+      title: "Delta Cp: Wing",
+      row: 0,
+      points: 8,
+      lines: ["Wing strip 1"],
+    });
+    // T1700: a row of another table adds a second line; Escape clears them.
+    charted = next("chart");
+    results.clickRow("Delta Cp: H-stab", 2);
+    assert.deepStrictEqual(await charted, {
+      type: "chart",
+      title: "Delta Cp: H-stab",
+      row: 2,
+      points: 6,
+      lines: ["Wing strip 1", "H-stab strip 3"],
+    });
+    charted = next("chart");
+    results.key("Escape");
+    assert.deepStrictEqual(await charted, { type: "chart", title: null, row: null, points: 0, lines: [] });
     const again = next("drawn");
     results.show({ uri, case: 7, answer });
     assert.strictEqual((await again).tables, 9);

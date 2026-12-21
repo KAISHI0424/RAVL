@@ -44,9 +44,28 @@ function pixel([x, y], r, size) {
  */
 export function chartPath(points, size = CHART) {
   const r = chartRange(points);
-  if (r === null) {
-    return "";
-  }
+  return r === null ? "" : pathOn(points, r, size);
+}
+
+/** T1700: at most this many strips share the chart. */
+export const MAX_LINES = 4;
+
+/**
+ * T1700: the chart's lines after a click on `line` ({label, points}): the
+ * same label moves to the end, the oldest goes past `MAX_LINES`.
+ */
+export function addedLine(lines, line) {
+  const kept = lines.filter((l) => l.label !== line.label);
+  return [...kept, line].slice(-MAX_LINES);
+}
+
+/** T1700: the range over every line's points (as `chartRange`). */
+export function linesRange(lines) {
+  return chartRange(lines.flatMap((l) => (Array.isArray(l.points) ? l.points : [])));
+}
+
+/** T1700: the path of `points` on range `r` (as `chartPath`). */
+export function pathOn(points, r, size = CHART) {
   return points
     .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))
     .map((p, i) => {
@@ -64,28 +83,53 @@ const escape = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").rep
  * and the ends of both axes.
  */
 export function chartSvg(points, title, size = CHART) {
-  const r = chartRange(points);
+  return linesSvg([{ label: "", points }], title, size);
+}
+
+/**
+ * T1700: the chart of several `lines` ({label, points}, one colour each:
+ * classes line-0 to line-3) on one range, with a legend of their labels at
+ * the top right when there are two or more; "" when no point is finite.
+ */
+export function linesSvg(lines, title, size = CHART) {
+  const r = linesRange(lines);
   if (r === null) {
     return "";
   }
   const { width, height, pad } = size;
   const [, zero] = pixel([0, 0], r, size);
-  const dots = points
-    .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))
-    .map((p) => {
-      const [x, y] = pixel(p, r, size);
-      return `<circle cx="${x}" cy="${y}" r="2"/>`;
-    })
-    .join("");
   const label = (v) => String(Number(v.toPrecision(3)));
   const t = escape(title);
+  const drawn = lines
+    .map((l, k) => {
+      const points = (Array.isArray(l.points) ? l.points : []).filter(
+        (p) => Number.isFinite(p[0]) && Number.isFinite(p[1]),
+      );
+      const dots = points
+        .map((p) => {
+          const [x, y] = pixel(p, r, size);
+          return `<circle cx="${x}" cy="${y}" r="2"/>`;
+        })
+        .join("");
+      return `<g class="line-${k}"><path class="line" d="${pathOn(points, r, size)}"/><g class="dots">${dots}</g></g>`;
+    })
+    .join("");
+  const legend =
+    lines.length < 2
+      ? ""
+      : `<g class="legend">${lines
+          .map(
+            (l, k) =>
+              `<text class="line-${k}" x="${width - pad}" y="${pad + 12 + 12 * k}" text-anchor="end">${escape(l.label)}</text>`,
+          )
+          .join("")}</g>`;
   return (
     `<svg class="chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${t}">` +
     `<title>${t}</title>` +
     `<rect class="frame" x="${pad}" y="${pad}" width="${width - 2 * pad}" height="${height - 2 * pad}"/>` +
     `<line class="zero" x1="${pad}" y1="${zero}" x2="${width - pad}" y2="${zero}"/>` +
-    `<path class="line" d="${chartPath(points, size)}"/>` +
-    `<g class="dots">${dots}</g>` +
+    drawn +
+    legend +
     `<text x="${pad}" y="${height - pad + 14}">${label(r.xmin)}</text>` +
     `<text x="${width - pad}" y="${height - pad + 14}" text-anchor="end">${label(r.xmax)}</text>` +
     `<text x="${width / 2}" y="${height - 4}" text-anchor="middle">x/c</text>` +

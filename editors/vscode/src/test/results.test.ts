@@ -314,12 +314,52 @@ suite("results panel", () => {
     results.show({ uri, case: 3, answer: changed });
     const compared = await next;
     assert.strictEqual(compared.differences, 2);
-    assert.deepStrictEqual(compared.buttons, ["report", "save-report", "export", "pin", "compare", "clear", "keys"]);
+    assert.deepStrictEqual(compared.buttons, [
+      "report",
+      "save-report",
+      "export",
+      "pin",
+      "compare",
+      "clear",
+      "diff-mode",
+      "keys",
+    ]);
     assert.strictEqual(results.current?.compared, true);
+    // T1684: the switch shows the same comparison in percent, then back,
+    // without a re-run, and keeps the choice in ravl.differences.
+    const diffCells = () =>
+      (results.current?.tables ?? []).flatMap((t) => (t.diffs ?? []).flat()).filter((d) => d !== "");
+    const setting = async (want: string) => {
+      const get = () => vscode.workspace.getConfiguration("ravl").get("differences");
+      for (let i = 0; i < 100 && get() !== want; i++) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return get();
+    };
+    const absolute = diffCells();
+    assert.strictEqual(absolute.length, 2);
+    assert.ok(
+      absolute.every((d) => !d.endsWith("%")),
+      String(absolute),
+    );
+    next = drawn();
+    assert.strictEqual(results.press("diff-mode"), true);
+    assert.strictEqual((await next).differences, 2);
+    assert.ok(
+      diffCells().every((d) => d.endsWith("%")),
+      String(diffCells()),
+    );
+    assert.strictEqual(await setting("relative"), "relative");
+    next = drawn();
+    assert.strictEqual(results.press("diff-mode"), true);
+    await next;
+    assert.deepStrictEqual(diffCells(), absolute);
+    assert.strictEqual(await setting("absolute"), "absolute");
     next = drawn();
     assert.strictEqual(results.press("clear"), true);
     assert.strictEqual((await next).differences, 0);
     assert.strictEqual(results.current?.compared, undefined);
+    assert.strictEqual(results.showDifferencesAs("relative"), false, "no comparison to redraw");
     assert.strictEqual(results.clearDifferences(), false, "nothing left to clear");
     // T1636: Pin this run (alpha 3), then two more runs: both compare with it.
     next = drawn();
@@ -367,7 +407,16 @@ suite("results panel", () => {
     const vs2 = await next;
     assert.strictEqual(vs2.comparedWith, 2);
     assert.ok(vs2.differences > 10, String(vs2.differences));
-    assert.deepStrictEqual(vs2.buttons, ["report", "save-report", "export", "pin", "compare", "clear", "keys"]);
+    assert.deepStrictEqual(vs2.buttons, [
+      "report",
+      "save-report",
+      "export",
+      "pin",
+      "compare",
+      "clear",
+      "diff-mode",
+      "keys",
+    ]);
     assert.strictEqual(results.current?.comparedWith, 2);
     // T1654: Save report of the compared panel names the comparison and holds the differences.
     const compareDir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-compare-"));

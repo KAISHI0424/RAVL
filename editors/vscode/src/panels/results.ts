@@ -128,6 +128,10 @@ export class ResultsPanel implements vscode.Disposable {
   readonly onDidPickStrip = this.pickedStrip.event;
   /** The run the panel shows. */
   last: RunEvent | undefined;
+  /** T1684: the shown comparison in another difference mode, while one is shown. */
+  private redo: ((mode: DifferenceMode) => Results | undefined) | undefined;
+  /** T1684: the difference mode of the comparison shown. */
+  private shownMode: DifferenceMode = "absolute";
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -156,6 +160,9 @@ export class ResultsPanel implements vscode.Disposable {
     // (T1636: or its pinned baseline); another case starts afresh.
     this.last = e;
     this.shown = this.history.next(`${e.case} ${e.uri}`, fresh, this.differences());
+    // T1684: a comparison with the run before (or the pin) redraws from the history.
+    this.redo = this.shown.compared === true ? (m) => this.history.again(m) : undefined;
+    this.shownMode = this.differences();
     // T1653: a case compared with another stays compared: that case is run
     // again (onDidNeedComparison) and compareWith shows the new differences.
     const other = this.history.comparing;
@@ -226,6 +233,7 @@ export class ResultsPanel implements vscode.Disposable {
         points?: number;
         lines?: unknown[] | number;
         text?: string;
+        mode?: string;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -302,6 +310,15 @@ export class ResultsPanel implements vscode.Disposable {
           void vscode.env.clipboard
             .writeText(String(m.text ?? ""))
             .then(() => this.reports.fire({ type: "chart-copied", lines, rows }));
+        } else if (m.type === "difference-mode") {
+          // T1684: the switch redraws the comparison and keeps the choice.
+          const mode: DifferenceMode = m.mode === "relative" ? "relative" : "absolute";
+          if (this.showDifferencesAs(mode)) {
+            void vscode.workspace
+              .getConfiguration("ravl")
+              .update("differences", mode, vscode.ConfigurationTarget.Global)
+              .then(undefined, () => undefined);
+          }
         } else if (m.type === "clear") {
           this.clearDifferences();
         } else if (m.type === "compare") {
@@ -394,7 +411,10 @@ export class ResultsPanel implements vscode.Disposable {
       return false;
     }
     // T1675: the other case was trimmed to this run's targets.
-    this.shown = comparedCases(plain, other, n, trimmedAs(this.last), this.differences());
+    const as = trimmedAs(this.last);
+    this.shown = comparedCases(plain, other, n, as, this.differences());
+    this.redo = (m) => comparedCases(plain, other, n, as, m);
+    this.shownMode = this.differences();
     // T1653: later runs of the case compare with case n again.
     this.history.compareWith(n);
     if (this.panel === undefined) {
@@ -411,6 +431,23 @@ export class ResultsPanel implements vscode.Disposable {
       return false;
     }
     this.shown = plain;
+    this.redo = undefined;
+    this.post();
+    return true;
+  }
+
+  /**
+   * T1684: show the comparison shown in difference mode `mode` without a
+   * re-run (the toolbar's switch, which also writes `ravl.differences`);
+   * false when no comparison is shown.
+   */
+  showDifferencesAs(mode: DifferenceMode): boolean {
+    const again = this.redo?.(mode);
+    if (again === undefined) {
+      return false;
+    }
+    this.shownMode = mode;
+    this.shown = again;
     this.post();
     return true;
   }
@@ -507,7 +544,8 @@ export class ResultsPanel implements vscode.Disposable {
       | "open-all"
       | "fold-all"
       | "link"
-      | "chart-copy",
+      | "chart-copy"
+      | "diff-mode",
     title?: string,
     row?: number,
   ): boolean {
@@ -545,7 +583,7 @@ export class ResultsPanel implements vscode.Disposable {
 
   private post(): void {
     if (this.panel !== undefined && this.ready && this.shown !== undefined) {
-      void this.panel.webview.postMessage({ type: "results", results: this.shown });
+      void this.panel.webview.postMessage({ type: "results", results: this.shown, differences: this.shownMode });
     }
   }
 
@@ -619,6 +657,7 @@ export class ResultsPanel implements vscode.Disposable {
 <button id="pin" hidden title="Compare later runs of this case with this run">Pin</button>
 <button id="compare" hidden title="Show each number's difference from another run case of this file">Compare...</button>
 <button id="clear" hidden title="Hide the differences">Clear differences</button>
+<button id="diff-mode" hidden title="Show the differences as percentages or as plain changes">Percent</button>
 <input id="filter" type="search" hidden placeholder="Filter rows (name, &gt;0.5)" title="A row name or table title (cl); a number past a bound in any column (&gt;0.5, &lt;-1e-3) or in one column (alpha&gt;0.5); up to 4 conditions, all met (cl alpha&gt;0 alpha&lt;1)" aria-label="Filter rows by name or table title, or by value">
 <span id="filter-note" hidden role="status"></span>
 <button id="keys" hidden title="Keyboard shortcuts" aria-expanded="false">?</button>

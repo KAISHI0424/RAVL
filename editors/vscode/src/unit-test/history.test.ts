@@ -105,3 +105,28 @@ test("the compared case stays until cleared or another case", () => {
   h.next("2 bd", a);
   assert.strictEqual(h.comparing, undefined, "another case ends it");
 });
+
+// T1684: the shown comparison redrawn in the other mode from the stored tables.
+test("the last comparison again in the other difference mode", () => {
+  const h = new RunHistory();
+  const [r1, r2, r3] = [bd(2), bd(3), bd(4)];
+  assert.strictEqual(h.again("relative"), undefined, "nothing run");
+  h.next("1 bd", r1);
+  assert.strictEqual(h.again("relative"), undefined, "the first run is not compared");
+  const shown = h.next("1 bd", r2);
+  assert.deepStrictEqual(h.again("absolute"), shown);
+  const relative = h.again("relative");
+  assert.deepStrictEqual(relative, withDifferences(r2, r1, "relative"));
+  assert.strictEqual(alphaDiff(relative as Results), "+50.0%");
+  // Pinned: from the pin, kept marked.
+  assert.strictEqual(h.pin(), true);
+  h.next("1 bd", r3);
+  assert.deepStrictEqual(h.again("relative"), withPinned(withDifferences(r3, r2, "relative"), true));
+  assert.strictEqual(alphaDiff(h.again("relative") as Results), "+33.3%");
+  // Cleared, or another case: nothing to redraw.
+  h.cleared();
+  assert.strictEqual(h.again("relative"), undefined);
+  h.next("1 bd", r1);
+  h.next("2 bd", r2);
+  assert.strictEqual(h.again("absolute"), undefined);
+});

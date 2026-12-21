@@ -13,6 +13,8 @@ export class RunHistory {
   private pinned: Results | undefined;
   /** T1653: the other run case the case is compared with, if any. */
   private other: number | undefined;
+  /** T1684: what the last run was compared with (for a redraw in the other mode). */
+  private base: Results | undefined;
 
   /**
    * The tables to show for a run of case `key` (file and case number):
@@ -28,19 +30,29 @@ export class RunHistory {
       this.other = undefined;
     }
     const before = this.pinned ?? this.plain;
-    const shown =
-      before !== undefined && before.tables.length > 0 && fresh.tables.length > 0
-        ? withDifferences(fresh, before, mode)
-        : fresh;
+    const compare = before !== undefined && before.tables.length > 0 && fresh.tables.length > 0;
+    const shown = compare ? withDifferences(fresh, before, mode) : fresh;
+    this.base = compare ? before : undefined;
     if (fresh.tables.length > 0 || this.plain === undefined) {
       this.plain = fresh;
     }
     return this.mark(shown);
   }
 
+  /**
+   * T1684: the last run compared again in difference mode `mode` (the
+   * same tables it was compared with), or undefined when it wasn't compared.
+   */
+  again(mode: DifferenceMode): Results | undefined {
+    return this.base === undefined || this.plain === undefined
+      ? undefined
+      : this.mark(withDifferences(this.plain, this.base, mode));
+  }
+
   /** The last tables without differences (the Clear differences button; T1653: it also ends a comparison with another case). */
   cleared(): Results | undefined {
     this.other = undefined;
+    this.base = undefined;
     return this.plain === undefined ? undefined : this.mark(this.plain);
   }
 

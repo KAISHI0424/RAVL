@@ -90,6 +90,11 @@ function draw(r) {
   // T1646: the toolbar's separator, between the export and comparison buttons.
   document.getElementById("sep").hidden = r.tables.length === 0;
   document.getElementById("clear").hidden = r.compared !== true;
+  // T1684: switch the differences between plain changes and percentages.
+  const diffMode = document.getElementById("diff-mode");
+  diffMode.hidden = r.compared !== true;
+  diffMode.textContent = differenceMode === "relative" ? "Absolute" : "Percent";
+  diffMode.dataset.mode = differenceMode === "relative" ? "absolute" : "relative";
   // T1642: compare with another run case, and which case the differences are from.
   document.getElementById("compare").hidden = r.tables.length === 0;
   document.getElementById("keys").hidden = r.tables.length === 0;
@@ -449,6 +454,9 @@ function topOfView(root) {
   return k < 0 ? null : { title: heads[k].dataset.title, offset: tops[k], titles };
 }
 
+// T1684: the difference mode of the comparison shown ("absolute" or "relative").
+let differenceMode = "absolute";
+
 // T1700: the strips charted, {label, points}, oldest first; T1702: the
 // title of the table that shows them, kept in the webview state.
 let chartLines = [];
@@ -562,6 +570,11 @@ document.getElementById("export").addEventListener("click", () => vscode.postMes
 document.getElementById("report").addEventListener("click", () => vscode.postMessage({ type: "report" }));
 document.getElementById("save-report").addEventListener("click", () => vscode.postMessage({ type: "save-report" }));
 document.getElementById("clear").addEventListener("click", () => vscode.postMessage({ type: "clear" }));
+document
+  .getElementById("diff-mode")
+  .addEventListener("click", (e) =>
+    vscode.postMessage({ type: "difference-mode", mode: e.currentTarget.dataset.mode }),
+  );
 document.getElementById("pin").addEventListener("click", () => vscode.postMessage({ type: "pin" }));
 document.getElementById("compare").addEventListener("click", () => vscode.postMessage({ type: "compare" }));
 // T1652: the ? button shows the keyboard shortcuts.
@@ -573,10 +586,12 @@ document.getElementById("keys").addEventListener("click", () => {
 
 window.addEventListener("message", (e) => {
   if (e.data?.type === "results") {
+    // T1684: the difference mode of a comparison shown.
+    differenceMode = e.data.differences === "relative" ? "relative" : "absolute";
     draw(e.data.results);
   } else if (e.data?.type === "press") {
     // T1620: the extension's tests press a button the way a click does.
-    const b = ["export", "report", "save-report", "clear", "pin", "compare"].includes(e.data.button)
+    const b = ["export", "report", "save-report", "clear", "pin", "compare", "diff-mode"].includes(e.data.button)
       ? document.getElementById(e.data.button)
       : e.data.button === "chart-copy"
         ? document.querySelector("button.chart-copy")

@@ -36,7 +36,9 @@ table as one Markdown report (**Save report** writes it to a `.md` file),
 and **Export CSV** saves all tables in one
 CSV file. When the same
 case runs again (after a save, for example), each changed number shows its
-change since the run before; **Clear differences** hides them, and **Pin**
+change since the run before; **Percent** (or **Absolute**) shows the same
+changes as percentages (or plain changes) without a re-run and keeps the
+choice in `ravl.differences`; **Clear differences** hides them, and **Pin**
 keeps comparing later runs with this one until **Unpin**. A report or CSV
 file saved (or a table copied) while differences show names what they are from (for example
 "Differences from run case 2") and holds them in a "change" column beside

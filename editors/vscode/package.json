@@ -129,6 +129,11 @@
         "icon": "$(debug-rerun)"
       },
       {
+        "command": "ravl.cancelRuns",
+        "title": "RAVL: Stop Running Cases",
+        "icon": "$(debug-stop)"
+      },
+      {
         "command": "ravl.compareCase",
         "title": "RAVL: Compare with Case...",
         "icon": "$(diff)"
@@ -406,6 +411,10 @@
         {
           "command": "ravl.runFailedCases",
           "when": "editorLangId == avl || view == ravl.model"
+        },
+        {
+          "command": "ravl.cancelRuns",
+          "when": "ravl.runningCases"
         },
         {
           "command": "ravl.compareCase",

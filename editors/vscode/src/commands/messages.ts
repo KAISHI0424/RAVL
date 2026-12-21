@@ -8,6 +8,8 @@ export const COMMANDS = {
   showModes: "ravl.showModes",
   runAllCases: "ravl.runAllCases",
   runFailedCases: "ravl.runFailedCases",
+  // T1814: stop a running Run All Cases (or Run Failed Cases).
+  cancelRuns: "ravl.cancelRuns",
   compareCase: "ravl.compareCase",
   allCasesColumns: "ravl.allCasesColumns",
   runSweep: "ravl.runSweep",

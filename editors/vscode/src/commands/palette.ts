@@ -79,6 +79,8 @@ export function registerCommands(
 ): vscode.Disposable[] {
   /** T1813: the status bar's progress (named apart from withProgress's `progress`). */
   const showProgress = progress;
+  /** T1814: the running Run All Cases' own cancel (ravl.cancelRuns), if one runs. */
+  let running: vscode.CancellationTokenSource | undefined;
   /** T1731: the last Run All Cases answers of each file (by URI), for Run Failed Cases. */
   const allCasesRuns = new Map<string, readonly { n: number; answer: RunAnswer | null }[]>();
 
@@ -118,12 +120,15 @@ export function registerCommands(
       results.quiet = true;
     }
     table(before.length === 0 ? cases : []);
+    const own = new vscode.CancellationTokenSource();
+    running = own;
+    void vscode.commands.executeCommand("setContext", "ravl.runningCases", true);
     try {
       await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: `RAVL: running ${name}`, cancellable: true },
         async (progress, token) => {
           for (const n of cases) {
-            if (token.isCancellationRequested) {
+            if (token.isCancellationRequested || own.token.isCancellationRequested) {
               cancelled = true;
               break;
             }
@@ -142,6 +147,11 @@ export function registerCommands(
         results.quiet = false;
       }
       showProgress(undefined);
+      if (running === own) {
+        running = undefined;
+        void vscode.commands.executeCommand("setContext", "ravl.runningCases", false);
+      }
+      own.dispose();
     }
     if (answers.length > 0 || before.length > 0) {
       // T1812: a rerun of failed cases says how many solved now.
@@ -360,6 +370,14 @@ export function registerCommands(
     }),
     // T1731: only the cases whose last Run All Cases run failed, again; the
     // All cases table keeps the other rows.
+    vscode.commands.registerCommand(COMMANDS.cancelRuns, () => {
+      // T1814: stop after the case that runs now; whether one was running.
+      if (running === undefined) {
+        return false;
+      }
+      running.cancel();
+      return true;
+    }),
     vscode.commands.registerCommand(COMMANDS.runFailedCases, async (arg?: unknown) => {
       const uri = runCasesTarget(arg);
       if (uri === undefined) {

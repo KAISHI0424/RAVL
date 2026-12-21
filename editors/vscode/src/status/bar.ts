@@ -37,6 +37,8 @@ export class ModelStatusBar implements vscode.Disposable {
 
   /** Show `model`'s counts while an .avl editor showing it is active. */
   update(model: Model | undefined): void {
+    // T1814: while cases run, a click stops them.
+    this.item.command = this.progress !== undefined ? "ravl.cancelRuns" : "ravl.model.focus";
     if (this.progress !== undefined) {
       this.shown = true;
       this.item.text = this.progress.text;

@@ -51,6 +51,6 @@ test("warnings and errors", () => {
 test("T1813: the status bar text while cases run", () => {
   assert.deepStrictEqual(progressText(2, 5, "vanilla.avl"), {
     text: "$(sync~spin) RAVL: case 2 of 5",
-    tooltip: "Running the cases of vanilla.avl",
+    tooltip: "Running the cases of vanilla.avl; click to stop",
   });
 });

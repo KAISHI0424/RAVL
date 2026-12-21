@@ -40,5 +40,5 @@ export function statusText(model: Model | undefined): StatusText | undefined {
 
 /** T1813: the status bar text while Run All Cases (or Run Failed Cases) runs case `k` of `n` of `file`. */
 export function progressText(k: number, n: number, file: string): StatusText {
-  return { text: `$(sync~spin) RAVL: case ${k} of ${n}`, tooltip: `Running the cases of ${file}` };
+  return { text: `$(sync~spin) RAVL: case ${k} of ${n}`, tooltip: `Running the cases of ${file}; click to stop` };
 }

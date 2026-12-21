@@ -399,6 +399,22 @@ suite("model tree", () => {
         askedSub.dispose();
       }
     }
+    // T1814: Stop Running Cases stops Run All Cases after the case that runs.
+    assert.strictEqual(await vscode.commands.executeCommand("ravl.cancelRuns"), false, "nothing runs");
+    const stopped: number[] = [];
+    const stopSub = a.runner.onDidRun((e) => {
+      stopped.push(e.case);
+      if (stopped.length === 1) {
+        void vscode.commands.executeCommand("ravl.cancelRuns");
+      }
+    });
+    try {
+      const stopSummary = await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
+      assert.match(stopSummary, /^RAVL: 1 case run.*, then cancelled\.$/);
+      assert.deepStrictEqual(stopped, [1]);
+    } finally {
+      stopSub.dispose();
+    }
     // T1732: the ravl.allCasesColumns setting picks the table's numbers on the next Run All Cases.
     const config = vscode.workspace.getConfiguration("ravl");
     await config.update("allCasesColumns", ["Xnp", "CL"], vscode.ConfigurationTarget.Global);

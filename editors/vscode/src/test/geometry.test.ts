@@ -347,6 +347,18 @@ suite("3D geometry panel", () => {
     const cleared = next(geometry.onDidSelect, "the selection cleared", (r) => r.selection === null);
     geometry.key("Escape");
     assert.deepStrictEqual(await cleared, { selection: null, highlighted: 0 });
+    // T1689: 2 turns to the top view; 0 frames the whole model (the target
+    // back where the first drawing framed it).
+    let turned2 = next(geometry.onDidTurn, "the top view");
+    geometry.key("2");
+    let k = await turned2;
+    assert.deepStrictEqual([k.view, k.azimuth, k.elevation], ["top", Math.PI, Math.PI / 2 - 1e-6]);
+    turned2 = next(geometry.onDidTurn, "the framed model");
+    geometry.key("0");
+    k = await turned2;
+    assert.strictEqual(k.view, "frame");
+    assert.strictEqual(k.target.length, 3);
+    assert.ok(k.distance > 0);
     // A row of another table, or past the last strip, picks no strip.
     row = rowReport(STRIPS_TABLE);
     results.clickRow(STRIPS_TABLE, 0);

@@ -22,6 +22,7 @@
 //                       {type: "strip-shown", surface, strip, found, moved, target}   (T1657, after a "strip"
 //                       message; T1659: once the eased turn ends, with the camera's target)
 //                       {type: "viewed", target}   (T1659, after a "view" message)
+//                       {type: "turned", view, azimuth, elevation, target, distance}   (T1689, after a view key)
 //
 // Drag: orbit. Shift+drag or right drag: pan. Wheel: zoom. Double-click:
 // frame the whole model again.
@@ -41,6 +42,7 @@ import {
   panelValues,
   QUANTITIES,
   DCP_MAP,
+  viewForKey,
   legendTitle,
   restoredView,
   stripCentre,
@@ -618,24 +620,53 @@ target.addEventListener(
   },
   { passive: false },
 );
-target.addEventListener("dblclick", () => {
-  // T1659: a double-click ends a turn to a strip and frames the whole model.
-  clearTimeout(turning);
+/** T1659, T1689: frame the whole model. */
+function frameAll() {
   if (current !== null && current.scene !== null) {
     const f = frame(current.scene.bounds, camera.fov);
     view.target = f.target;
     view.distance = f.distance;
     render();
   }
+}
+target.addEventListener("dblclick", () => {
+  // T1659: a double-click ends a turn to a strip and frames the whole model.
+  clearTimeout(turning);
+  frameAll();
 });
 window.addEventListener("resize", render);
 // T1688: Escape clears the selection (not while typing in the range box).
+// T1689: 1 to 4 turn to the toolbar's views, 0 frames the whole model (not
+// in the range box or the quantity picker, nor with a modifier).
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && selection !== null && !(e.target instanceof HTMLInputElement)) {
+  const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
+  if (e.key === "Escape" && selection !== null && !typing) {
     e.preventDefault();
     clearTimeout(turning);
     select(null);
+    return;
   }
+  const what = typing || e.altKey || e.ctrlKey || e.metaKey ? null : viewForKey(e.key);
+  if (what === null) {
+    return;
+  }
+  e.preventDefault();
+  clearTimeout(turning);
+  if (what === "frame") {
+    frameAll();
+  } else {
+    view.azimuth = VIEWS[what].azimuth;
+    view.elevation = VIEWS[what].elevation;
+    render();
+  }
+  vscode.postMessage({
+    type: "turned",
+    view: what,
+    azimuth: view.azimuth,
+    elevation: view.elevation,
+    target: [...view.target],
+    distance: view.distance,
+  });
 });
 
 vscode.postMessage({ type: "ready" });

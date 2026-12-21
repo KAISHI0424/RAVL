@@ -32,6 +32,7 @@ interface Scene {
   ): boolean;
   orbitPosition(t: Vec, d: number, az: number, el: number): Vec;
   VIEWS: Record<string, { azimuth: number; elevation: number }>;
+  viewForKey(key: string): string | null;
 }
 interface Surface {
   name: string;
@@ -364,4 +365,19 @@ test("legend titles, and the README names every 3D quantity", async () => {
     assert.ok(readme.includes(label), label);
   }
   assert.deepStrictEqual(Object.keys(s.QUANTITIES), ["cl", "cl_norm", "c_cl", "dcp"]);
+});
+
+// T1689: the view keys.
+test("the view keys turn to the toolbar's views, 0 frames the model", async () => {
+  const s = await scene();
+  assert.deepStrictEqual(
+    ["1", "2", "3", "4", "0"].map((k) => s.viewForKey(k)),
+    ["front", "top", "side", "iso", "frame"],
+  );
+  for (const k of ["5", "9", "a", "Escape", "", "toString", "constructor"]) {
+    assert.strictEqual(s.viewForKey(k), null, k);
+  }
+  for (const v of ["front", "top", "side", "iso"]) {
+    assert.ok(s.VIEWS[v], v);
+  }
 });

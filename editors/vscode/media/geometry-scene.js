@@ -261,6 +261,17 @@ export function triadAxes(azimuth, elevation) {
   return { x: axis(0), y: axis(1), z: axis(2) };
 }
 
+/**
+ * T1689: the view keys: 1, 2, 3 and 4 turn to the front, top, side and iso
+ * views (the toolbar's buttons, in order), 0 frames the whole model.
+ */
+export const VIEW_KEYS = { 1: "front", 2: "top", 3: "side", 4: "iso", 0: "frame" };
+
+/** T1689: what key `key` does to the view ("front" ... "iso", "frame"), or null for other keys. */
+export function viewForKey(key) {
+  return Object.hasOwn(VIEW_KEYS, key) ? VIEW_KEYS[key] : null;
+}
+
 /** The view buttons' camera angles (radians). */
 export const VIEWS = {
   front: { azimuth: 0, elevation: 0 },

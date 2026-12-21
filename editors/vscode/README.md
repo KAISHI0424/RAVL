@@ -67,7 +67,7 @@ buttons, Strip cl (normal), Strip c cl / Cref, or Delta Cp), with a colour
 scale (the box beside the view buttons sets its range: `auto`, `symmetric`
 about zero, or a min and max such as `0 1.5`); the triad in
 the lower-left corner shows the axes, and Front, Top, Side and Iso set the
-camera.
+camera (keys 1 to 4; 0 frames the whole model, as a double-click does).
 
 **Delta Cp:** Delta Cp is AVL's DCP, the pressure difference across the
 surface at each panel's vortex (the loading: positive where the panel

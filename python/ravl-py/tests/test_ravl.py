@@ -402,3 +402,25 @@ def test_stubs_cover_the_module():
         obj = getattr(ravl, name)
         if inspect.isclass(obj):
             assert stubs[name] == {m for m in dir(obj) if not m.startswith("_")}, name
+
+
+def test_docstrings():
+    """T1780: help(ravl.X) shows a docstring for every public function,
+    class and member, without the project's task numbers."""
+    import inspect
+    import re
+
+    seen = 0
+    for name in dir(ravl):
+        obj = getattr(ravl, name)
+        if name.startswith("_") or inspect.ismodule(obj) or name == "OUTPUTS":
+            continue
+        members = [(name, obj)]
+        if inspect.isclass(obj):
+            members += [(f"{name}.{m}", getattr(obj, m)) for m in dir(obj) if not m.startswith("_")]
+        for label, x in members:
+            doc = (x.__doc__ or "").strip()
+            assert doc, f"{label} has no docstring"
+            assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
+            seen += 1
+    assert seen == 17

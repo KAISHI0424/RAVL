@@ -194,7 +194,7 @@ impl Prepared {
         self.mach
     }
 
-    /// The setup's reference point.
+    /// The setup's reference point (x, y, z in the .avl file's length unit).
     #[getter]
     fn xyz_ref(&self) -> [f64; 3] {
         self.xyz_ref
@@ -230,7 +230,8 @@ impl Prepared {
         outputs(py, &s)
     }
 
-    /// `evaluate`'s state as numpy arrays (T806): a dict of each strip's
+    // T806.
+    /// `evaluate`'s state as numpy arrays: a dict of each strip's
     /// `le` (N, 3) and `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`,
     /// `cd`, `cdv`, `cm_c4`, `cm_LE`, `xcp` (N), as `ravl solve --json`
     /// names them per strip, `surface` (N, the strip's surface from 0)
@@ -379,8 +380,9 @@ fn arrays<'py>(
     Ok(d)
 }
 
-/// A sweep file's CSV (T807): `ravl_aero::sweep::run_sweep_file`, what
-/// `ravl sweep FILE` writes, byte for byte. `fast` overrides the file's
+// T807.
+/// A sweep file's CSV, what `ravl sweep FILE` writes, byte for byte
+/// (`ravl_aero::sweep::run_sweep_file`). `fast` overrides the file's
 /// `fast` key when given.
 #[pyfunction]
 #[pyo3(signature = (path, *, fast = None))]
@@ -391,12 +393,13 @@ fn sweep_csv(py: Python<'_>, path: std::path::PathBuf, fast: Option<bool>) -> Py
     .map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
-/// A sweep file's results as columns (T807), ready for
+// T807; T1778 added `summary`.
+/// A sweep file's results as columns, ready for
 /// `pandas.DataFrame(...)`: each parameter and output column of
 /// `sweep_csv`'s table under its CSV name as a float64 numpy array (NaN
 /// in the outputs of a failed point), then `error`, a list holding each
 /// failed point's message and None for a solved one. The numbers equal
-/// the CSV's bit for bit. T1778: with `summary=True` it returns the pair
+/// the CSV's bit for bit. With `summary=True` it returns the pair
 /// `(columns, summary)`, `summary` being `sweep_summary`'s dict of the
 /// same points (the columns dict stays ready for pandas).
 #[pyfunction]
@@ -439,7 +442,8 @@ fn sweep<'py>(
     Ok(pair.into_any())
 }
 
-/// A sweep file's points and files (T1768), as `ravl sweep --dry-run`
+// T1768.
+/// A sweep file's points and files, as `ravl sweep --dry-run`
 /// gives them, without solving: a dict with `parameters` (the paths),
 /// `points` (a float64 numpy array, one row per point, one column per
 /// parameter), `model`, `mass` and `run` (the paths `ravl sweep` reads;
@@ -467,13 +471,14 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
     Ok(d)
 }
 
-/// The summary of a CSV `ravl sweep` wrote (T1776), as `ravl sweep
+// T1776; T1777 added `text=`.
+/// The summary of a CSV `ravl sweep` wrote, as `ravl sweep
 /// --summary CSV --json` prints it: a dict with `solved`, `failed`,
 /// `failed_rows` (rows from 1) and `columns`, a list of dicts with `name`,
 /// `least` and `greatest`, each a `(value, row)` tuple or None for a
 /// column without values. Raises OSError when the file can't be read and
 /// ValueError with `ravl sweep`'s message for a file that is not a sweep
-/// CSV. T1777: `text=` summarises the CSV text itself (what `sweep_csv`
+/// CSV. `text=` summarises the CSV text itself (what `sweep_csv`
 /// returns) instead of a file; give one of the two (TypeError otherwise).
 #[pyfunction]
 #[pyo3(signature = (path=None, *, text=None))]

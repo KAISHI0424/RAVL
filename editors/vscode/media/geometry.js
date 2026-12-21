@@ -46,6 +46,7 @@ import {
   triadAxes,
   VIEWS,
   viewStateOf,
+  keptSelection,
 } from "./geometry-scene.js";
 import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
 
@@ -203,6 +204,10 @@ function draw(geometry, keepView) {
   }
   current = { scene, objects };
   colourSurfaces(false);
+  // T1687: a strip the new geometry lacks is no longer selected, and the
+  // hover outline (drawn on the old geometry) goes.
+  selection = keptSelection(geometry, selection);
+  outlineHover(null);
   outlineStrip();
   paint();
   const s = summary(scene);

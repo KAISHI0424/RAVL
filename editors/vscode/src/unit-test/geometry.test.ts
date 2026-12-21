@@ -249,3 +249,21 @@ test("strip nodes for the results panel", () => {
     assert.strictEqual(stripNodeOf(id), null, String(id));
   }
 });
+
+// T1687: a redrawn geometry keeps a strip selection only while it has that strip.
+test("the selection kept across a redraw", async () => {
+  const m = (await import(pathToFileURL(path.join(ROOT, "media", "geometry-scene.js")).href)) as unknown as {
+    keptSelection(g: unknown, sel: unknown): unknown;
+  };
+  const g = vanilla();
+  const strip = { kind: "strip", index: 0, strip: 11 };
+  assert.deepStrictEqual(m.keptSelection(g, strip), strip, "vanilla's wing has 12 strips");
+  assert.strictEqual(m.keptSelection(g, { kind: "strip", index: 0, strip: 12 }), null);
+  assert.strictEqual(m.keptSelection(g, { kind: "strip", index: 9, strip: 0 }), null);
+  assert.strictEqual(m.keptSelection({ schema: 1, surfaces: [] }, strip), null);
+  assert.strictEqual(m.keptSelection(null, strip), null);
+  const surface = { kind: "surface", index: 7 };
+  assert.deepStrictEqual(m.keptSelection(g, surface), surface, "other selections stay");
+  assert.strictEqual(m.keptSelection(g, null), null);
+  assert.strictEqual(m.keptSelection(g, undefined), null);
+});

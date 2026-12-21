@@ -325,6 +325,18 @@ export function restoredView(state) {
 }
 
 /** T136: the outline of strip `strip` of geometry surface `index`, as line segments (empty when there is none). */
+/**
+ * T1687: `selection` after the geometry is redrawn as `geometry`: a strip
+ * selection stays while that surface still has that strip, else it goes
+ * (null); other selections stay.
+ */
+export function keptSelection(geometry, selection) {
+  if (selection?.kind !== "strip") {
+    return selection ?? null;
+  }
+  return Array.isArray(geometry?.surfaces?.[selection.index]?.strips?.[selection.strip]) ? selection : null;
+}
+
 export function stripOutline(geometry, index, strip) {
   const q = geometry?.surfaces?.[index]?.strips?.[strip];
   return Array.isArray(q) ? quadEdges([q]) : [];

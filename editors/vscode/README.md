@@ -45,7 +45,8 @@ whose name or table title holds the typed text; a value condition such as
 `>0.5` or `<-1e-3` (alone or after a name, as in `cl >0.5`) keeps the rows
 with a number past it, and one written against a column's heading, such as
 `alpha>0.5` or `Cm<0`, tests that column only; several conditions
-(`alpha>0 alpha<1`) keep the rows that meet them all.
+(`alpha>0 alpha<1`) keep the rows that meet them all. Up and Down in the
+box recall the last 10 filters used.
 
 **Results in the tree:** a case that has run shows Forces, Derivatives,
 Strips and Modes under it. Forces and Derivatives show their table in the

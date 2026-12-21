@@ -13,7 +13,14 @@ import {
   topHeading,
   unknownColumn,
 } from "./results-filter.js";
-import { restoredFilter, restoredResults, stateOf } from "./results-state.js";
+import {
+  recalled,
+  rememberedFilters,
+  restoredFilter,
+  restoredRecent,
+  restoredResults,
+  stateOf,
+} from "./results-state.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -278,14 +285,28 @@ function applyFilter(report) {
   const note = filterNoteText(filter, shown.tables);
   filterNote.hidden = note === "";
   filterNote.textContent = note;
-  vscode.setState(stateOf(shown, filter));
+  vscode.setState(stateOf(shown, filter, recent));
   if (report) {
     vscode.postMessage({ type: "filtered", filter, rows, tables, marked, unknownColumn: unknown, note });
   }
   return rows;
 }
 
-filterBox.addEventListener("input", () => applyFilter(true));
+// T1668: the filters used last (newest first), and which one Up recalled
+// (-1: none; `typed` holds the text typed before the first Up).
+let recent = [];
+let recallAt = -1;
+let typed = "";
+/** T1668: remember the box's text as used (Enter, leaving the box). */
+function remember() {
+  recent = rememberedFilters(recent, filterBox.value);
+  vscode.setState(stateOf(shown, filterBox.value, recent));
+}
+filterBox.addEventListener("input", () => {
+  recallAt = -1;
+  applyFilter(true);
+});
+filterBox.addEventListener("change", remember);
 // T1652: keyboard shortcuts: Ctrl/Cmd+F focuses the filter box; Alt+Down
 // and Alt+Up move the focus from table heading to table heading (those
 // that show); each move reports the focused title.
@@ -349,8 +370,22 @@ function onKey(e) {
 }
 document.addEventListener("keydown", onKey);
 
-// T1650: Escape clears the box.
+// T1650: Escape clears the box. T1668: Up and Down recall the recent
+// filters.
 filterBox.addEventListener("keydown", (e) => {
+  if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    if (recallAt === -1) {
+      typed = filterBox.value;
+    }
+    const r = recalled(recent, recallAt, e.key === "ArrowUp" ? 1 : -1, typed);
+    if (r !== null) {
+      e.preventDefault();
+      recallAt = r.at;
+      filterBox.value = r.filter;
+      applyFilter(true);
+    }
+    return;
+  }
   if (e.key === "Escape" && filterBox.value !== "") {
     e.preventDefault();
     filterBox.value = "";
@@ -483,7 +518,10 @@ window.addEventListener("message", (e) => {
       filterBox.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     } else {
       filterBox.value = String(e.data.text ?? "");
+      recallAt = -1;
       applyFilter(true);
+      // T1668: typed text counts as used, as Enter would.
+      remember();
     }
   } else if (e.data?.type === "click-row") {
     // T1657: the extension's tests click a table row the way the mouse does.
@@ -501,6 +539,7 @@ window.addEventListener("message", (e) => {
 // T131: after a reload, draw the tables this panel last showed.
 const saved = restoredResults(vscode.getState());
 filterBox.value = restoredFilter(vscode.getState());
+recent = restoredRecent(vscode.getState());
 if (saved !== null) {
   draw(saved);
 }

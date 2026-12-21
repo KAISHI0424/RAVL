@@ -5,9 +5,55 @@
 
 export const STATE_SCHEMA = 1;
 
-/** The state to save for drawn results `r` (T1643: and the filter box's text, when not blank). */
-export function stateOf(r, filter = "") {
-  return { schema: STATE_SCHEMA, results: r, ...(filter !== "" ? { filter } : {}) };
+/**
+ * The state to save for drawn results `r` (T1643: and the filter box's
+ * text, when not blank; T1668: and the recent filters, when there are any).
+ */
+export function stateOf(r, filter = "", recent = []) {
+  return {
+    schema: STATE_SCHEMA,
+    results: r,
+    ...(filter !== "" ? { filter } : {}),
+    ...(recent.length > 0 ? { recent } : {}),
+  };
+}
+
+/** T1668: how many filters Up and Down in the filter box recall. */
+export const MAX_RECENT = 10;
+
+/**
+ * T1668: the recent filters after `filter` is used: it comes first (its
+ * text trimmed; blank changes nothing), an earlier copy goes, and only
+ * the last MAX_RECENT stay.
+ */
+export function rememberedFilters(recent, filter) {
+  const f = String(filter).trim();
+  if (f === "") {
+    return recent;
+  }
+  return [f, ...recent.filter((x) => x !== f)].slice(0, MAX_RECENT);
+}
+
+/** T1668: the recent filters in a restored `state` ([] when it has none or they aren't strings). */
+export function restoredRecent(state) {
+  const r = state?.schema === STATE_SCHEMA ? state.recent : undefined;
+  return Array.isArray(r) && r.every((x) => typeof x === "string" && x.trim() !== "") ? r.slice(0, MAX_RECENT) : [];
+}
+
+/**
+ * T1668: Up (step 1) or Down (step -1) in the filter box from recalled
+ * filter `at` (-1: none, the text typed): the next one at and its text,
+ * Down past the newest giving back `typed`; null when there is nothing
+ * further that way. The first Up skips the newest when it is the text
+ * typed (just used).
+ */
+export function recalled(recent, at, step, typed) {
+  const same = at === -1 && step === 1 && recent[0] === String(typed).trim();
+  const next = at + step + (same ? 1 : 0);
+  if (next >= recent.length || next < -1) {
+    return null;
+  }
+  return { at: next, filter: next === -1 ? typed : recent[next] };
 }
 
 /** T1643: the filter box's text in a restored `state` ("" when it has none). */

@@ -33,8 +33,12 @@ interface Filter {
   nearestTitle(title: string | null, before: string[], after: string[]): string | null;
 }
 interface State {
-  stateOf(r: unknown, filter?: string): unknown;
+  stateOf(r: unknown, filter?: string, recent?: string[]): unknown;
   restoredFilter(state: unknown): string;
+  MAX_RECENT: number;
+  rememberedFilters(recent: string[], filter: string): string[];
+  restoredRecent(state: unknown): string[];
+  recalled(recent: string[], at: number, step: number, typed: string): { at: number; filter: string } | null;
 }
 
 const NAMES = ["CL", "Cl'", "CLa", "Cla", "Cma", "CDff", "Clp", "Cnr", "e", "Xnp"];
@@ -79,6 +83,48 @@ test("the filter box's text is saved with the results", async () => {
   assert.strictEqual(s.restoredFilter({ schema: 2, results: r, filter: "Cl" }), "");
   assert.strictEqual(s.restoredFilter({ schema: 1, results: r, filter: 3 }), "");
   assert.strictEqual(s.restoredFilter(undefined), "");
+});
+
+// T1668: the recent filters: newest first, no repeats, 10 kept, saved.
+test("the filter box's recent filters", async () => {
+  const s = await media<State>("results-state.js");
+  assert.strictEqual(s.MAX_RECENT, 10);
+  let recent: string[] = [];
+  for (const f of ["Cl", " cm ", "", "   ", "Cl"]) {
+    recent = s.rememberedFilters(recent, f);
+  }
+  assert.deepStrictEqual(recent, ["Cl", "cm"]);
+  for (let i = 0; i < 12; i++) {
+    recent = s.rememberedFilters(recent, `f${i}`);
+  }
+  assert.deepStrictEqual(recent, ["f11", "f10", "f9", "f8", "f7", "f6", "f5", "f4", "f3", "f2"]);
+  const r = { heading: "h", stale: false, error: null, tables: [] };
+  assert.deepStrictEqual(s.stateOf(r, "", ["a"]), { schema: 1, results: r, recent: ["a"] });
+  assert.deepStrictEqual(s.stateOf(r, "", []), { schema: 1, results: r });
+  assert.deepStrictEqual(s.restoredRecent(JSON.parse(JSON.stringify(s.stateOf(r, "x", recent)))), recent);
+  for (const bad of [
+    undefined,
+    null,
+    { schema: 2, results: r, recent: ["a"] },
+    { schema: 1, results: r, recent: "a" },
+    { schema: 1, results: r, recent: ["a", 3] },
+    { schema: 1, results: r, recent: ["a", " "] },
+  ]) {
+    assert.deepStrictEqual(s.restoredRecent(bad), [], JSON.stringify(bad));
+  }
+  const many = Array.from({ length: 14 }, (_, i) => `g${i}`);
+  assert.deepStrictEqual(s.restoredRecent({ schema: 1, results: r, recent: many }), many.slice(0, 10));
+  // Up and Down.
+  const list = ["CL", "Cl", "e"];
+  assert.deepStrictEqual(s.recalled(list, -1, 1, "x"), { at: 0, filter: "CL" });
+  assert.deepStrictEqual(s.recalled(list, -1, 1, "CL"), { at: 1, filter: "Cl" }, "the text just used is skipped");
+  assert.deepStrictEqual(s.recalled(list, 1, 1, "CL"), { at: 2, filter: "e" });
+  assert.strictEqual(s.recalled(list, 2, 1, "CL"), null, "the oldest");
+  assert.deepStrictEqual(s.recalled(list, 1, -1, "CL"), { at: 0, filter: "CL" });
+  assert.deepStrictEqual(s.recalled(list, 0, -1, "typed"), { at: -1, filter: "typed" });
+  assert.strictEqual(s.recalled(list, -1, -1, "typed"), null);
+  assert.strictEqual(s.recalled([], -1, 1, ""), null);
+  assert.strictEqual(s.recalled(["a"], -1, 1, "a"), null, "only the text used");
 });
 
 // T1650: the match marked in a row name, and stripes over the rows shown.

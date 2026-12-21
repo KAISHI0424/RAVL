@@ -262,6 +262,20 @@ suite("results panel", () => {
     filtered = next("filtered");
     assert.strictEqual(results.filter("\u001b"), true);
     assert.deepStrictEqual(await filtered, { type: "filtered", filter: "", rows: all, tables: 7, marked: 0 });
+    // T1668: Up in the filter box recalls the filters used, newest first
+    // ("Cl", then the conditions before it), and Down goes back.
+    const focusedBox = next("focused");
+    assert.strictEqual(results.key("Ctrl+F"), true);
+    assert.deepStrictEqual(await focusedBox, { type: "focused", title: null, filter: true });
+    const recall = async (key: string) => {
+      const f = next("filtered");
+      assert.strictEqual(results.key(key), true);
+      return ((await f) as { filter: string }).filter;
+    };
+    assert.strictEqual(await recall("ArrowUp"), "Cl");
+    assert.strictEqual(await recall("ArrowUp"), ">0.5 <1 >0 <2 <-100");
+    assert.strictEqual(await recall("ArrowDown"), "Cl");
+    assert.strictEqual(await recall("ArrowDown"), "", "back to the text typed");
   });
   // T1621: a second run of the same case shows each changed number's
   // change; Clear differences removes them; another case starts afresh.

@@ -20,6 +20,8 @@ interface Scene {
   stripOfPanel(g: unknown, index: number, panel: number): { surface: number; strip: number } | null;
   stripOutline(g: unknown, index: number, strip: number): number[];
   stripCentre(g: unknown, index: number, strip: number): number[] | null;
+  easedTargets(from: number[], to: number[], steps?: number): number[][];
+  TURN_FRAMES: number;
   inView(
     p: number[],
     view: { target: number[]; distance: number; azimuth: number; elevation: number },
@@ -245,4 +247,32 @@ test("the middle of a strip and whether a point shows in the camera", async () =
   assert.strictEqual(s.inView([1, 0, 0], behind), true);
   assert.strictEqual(s.inView([1, 8, 0], behind), false);
   assert.strictEqual(s.inView(c, at(0, 0, c)), true, "a camera turned to the strip shows it");
+});
+
+// T1659: the eased turn's camera targets.
+test("an eased turn of the camera", async () => {
+  const s = await scene();
+  const steps = s.easedTargets([0, 0, 0], [3, 6, 9], 3);
+  assert.strictEqual(steps.length, 3);
+  // Smoothstep at 1/3 and 2/3: 7/27 and 20/27 of the way; the last exactly there.
+  for (const [k, f] of [
+    [0, 7 / 27],
+    [1, 20 / 27],
+  ]) {
+    steps[k].forEach((x, i) => assert.ok(Math.abs(x - [3, 6, 9][i] * f) < 1e-12, `${k}: ${steps[k]}`));
+  }
+  assert.deepStrictEqual(steps[2], [3, 6, 9]);
+  const from = [1.5, -2, 0.25];
+  const to = [-0.1, 0.3, 1e-3];
+  const many = s.easedTargets(from, to);
+  assert.strictEqual(many.length, s.TURN_FRAMES);
+  assert.deepStrictEqual(many[many.length - 1], to);
+  // Each coordinate moves one way only, without overshoot.
+  for (let i = 0; i < 3; i++) {
+    const xs = [from[i], ...many.map((p) => p[i])];
+    const dir = Math.sign(to[i] - from[i]);
+    xs.slice(1).forEach((x, k) => assert.ok((x - xs[k]) * dir >= 0, `${i}: ${xs}`));
+  }
+  assert.deepStrictEqual(s.easedTargets(from, to, 1), [to]);
+  assert.deepStrictEqual(s.easedTargets(from, to, 0), []);
 });

@@ -255,6 +255,24 @@ suite("3D geometry panel", () => {
     const s = await shown;
     assert.deepStrictEqual([s.surface, s.strip, s.found, typeof s.moved], [2, 2, true, "boolean"]);
     assert.deepStrictEqual((await selected).selection, { kind: "strip", index: 2, strip: 2 });
+    // T1659: with the camera pointed far away, the row turns the camera
+    // (eased) to the strip; a second click finds it in view.
+    const viewed = next(geometry.onDidView, "the camera pointed");
+    geometry.setView({ target: [500, 500, 500], distance: 1, azimuth: 0, elevation: 0 });
+    assert.deepStrictEqual(await viewed, [500, 500, 500]);
+    let turned = next(geometry.onDidShowStrip, "the turn to the strip");
+    results.clickRow("Strips: H-stab", 2);
+    const t = await turned;
+    assert.deepStrictEqual([t.surface, t.strip, t.found, t.moved], [2, 2, true, true]);
+    assert.strictEqual(t.target.length, 3);
+    assert.ok(
+      t.target.every((x) => Math.abs(x) < 100),
+      String(t.target),
+    );
+    turned = next(geometry.onDidShowStrip, "the strip in view");
+    results.clickRow("Strips: H-stab", 2);
+    const again = await turned;
+    assert.deepStrictEqual([again.moved, again.target], [false, t.target]);
     // A row of another table, or past the last strip, picks no strip.
     row = rowReport(STRIPS_TABLE);
     results.clickRow(STRIPS_TABLE, 0);

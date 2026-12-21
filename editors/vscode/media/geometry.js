@@ -10,13 +10,16 @@
 //                       {type: "hover", surface, panel}   (T1644, as if the mouse were over it)
 //                       {type: "click", surface, panel}   (T1651, as if that panel were clicked)
 //                       {type: "strip", surface, strip}   (T1657, a results row: outline it, turn to it)
+//                       {type: "view", view}   (T1659, for tests: point the camera)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
 //                       {type: "selected", selection, highlighted}
 //                       {type: "pick", selection, surface, strip}   (a click on a surface; T1651: its strip)
 //                       {type: "coloured", quantity, min, max, panels, range, rangeError}
 //                       {type: "hovered", label}   (T1644, after a "hover" message)
-//                       {type: "strip-shown", surface, strip, found, moved}   (T1657, after a "strip" message)
+//                       {type: "strip-shown", surface, strip, found, moved, target}   (T1657, after a "strip"
+//                       message; T1659: once the eased turn ends, with the camera's target)
+//                       {type: "viewed", target}   (T1659, after a "view" message)
 //
 // Drag: orbit. Shift+drag or right drag: pan. Wheel: zoom. Double-click:
 // frame the whole model again.
@@ -26,6 +29,7 @@ import {
   buildScene,
   frame,
   highlighted,
+  easedTargets,
   inView,
   isSelected,
   orbitPosition,
@@ -396,6 +400,11 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "click") {
     // T1651: the extension's tests click a panel the way the mouse does.
     pick(Number(msg.surface), Number(msg.panel));
+  } else if (msg.type === "view") {
+    // T1659, for tests: point the camera (target, distance, azimuth, elevation).
+    Object.assign(view, msg.view);
+    render();
+    vscode.postMessage({ type: "viewed", target: [...view.target] });
   } else if (msg.type === "strip") {
     showStrip(Number(msg.surface), Number(msg.strip));
   } else if (msg.type === "hover") {
@@ -474,17 +483,41 @@ function pick(surface, panel) {
  */
 function showStrip(surface, strip) {
   const centre = stripCentre(geometryAnswer, surface, strip);
-  let moved = false;
-  if (centre !== null) {
-    select({ kind: "strip", index: surface, strip });
-    if (!inView(centre, view, camera.fov, camera.aspect)) {
-      view.target = centre;
-      moved = true;
-      render();
-    }
+  const report = (moved) =>
+    vscode.postMessage({
+      type: "strip-shown",
+      surface,
+      strip,
+      found: centre !== null,
+      moved,
+      target: [...view.target],
+    });
+  clearTimeout(turning);
+  if (centre === null) {
+    report(false);
+    return;
   }
-  vscode.postMessage({ type: "strip-shown", surface, strip, found: centre !== null, moved });
+  select({ kind: "strip", index: surface, strip });
+  if (inView(centre, view, camera.fov, camera.aspect)) {
+    report(false);
+    return;
+  }
+  // T1659: ease the turn over a few frames (timers, not animation frames,
+  // which a hidden panel doesn't get); the report follows the last, and a
+  // later pick or a double-click ends the turn without one.
+  const steps = easedTargets(view.target, centre);
+  const next = () => {
+    view.target = steps.shift();
+    render();
+    if (steps.length > 0) {
+      turning = setTimeout(next, 16);
+    } else {
+      report(true);
+    }
+  };
+  turning = setTimeout(next, 16);
 }
+let turning = 0;
 
 // T1644: hovering a panel shows its surface, strip and coloured value.
 const tip = document.getElementById("tip");
@@ -569,6 +602,8 @@ target.addEventListener(
   { passive: false },
 );
 target.addEventListener("dblclick", () => {
+  // T1659: a double-click ends a turn to a strip and frames the whole model.
+  clearTimeout(turning);
   if (current !== null && current.scene !== null) {
     const f = frame(current.scene.bounds, camera.fov);
     view.target = f.target;

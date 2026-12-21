@@ -412,3 +412,25 @@ export function inView(point, view, fovDeg = 40, aspect = 1) {
   const half = depth * Math.tan(((fovDeg / 2) * Math.PI) / 180);
   return Math.abs(dot(d, up)) <= half && Math.abs(dot(d, right)) <= half * aspect;
 }
+
+/** T1659: how many frames the camera takes to turn to a strip picked in the results. */
+export const TURN_FRAMES = 12;
+
+/**
+ * T1659: the camera targets of an eased turn from `from` to `to` over
+ * `steps` frames (smoothstep: slow, fast, slow), one per frame; the last
+ * is `to` itself. No steps for `steps` below 1.
+ */
+export function easedTargets(from, to, steps = TURN_FRAMES) {
+  const out = [];
+  for (let k = 1; k <= steps; k++) {
+    if (k === steps) {
+      out.push([...to]);
+    } else {
+      const t = k / steps;
+      const s = t * t * (3 - 2 * t);
+      out.push([0, 1, 2].map((i) => from[i] + (to[i] - from[i]) * s));
+    }
+  }
+  return out;
+}

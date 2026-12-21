@@ -64,3 +64,22 @@ export function sweepItemFile(arg: unknown): string | undefined {
     ? n.commandUri
     : undefined;
 }
+
+/**
+ * T1766: a Sweeps item's description from its `ravl/sweep` answer: "N
+ * points, SAMPLING" ("1 point", "too many points" without a count), or
+ * "does not parse" (`error` true); undefined without an answer.
+ */
+export function sweepDescription(answer: unknown): { text: string; error: boolean } | undefined {
+  if (typeof answer !== "object" || answer === null) {
+    return undefined;
+  }
+  const a = answer as { error?: unknown; sweep?: { sampling?: { kind?: unknown } }; points?: unknown };
+  if (a.error !== null) {
+    return { text: "does not parse", error: true };
+  }
+  const n = a.points;
+  const count = typeof n === "number" ? (n === 1 ? "1 point" : `${n} points`) : "too many points";
+  const kind = a.sweep?.sampling?.kind;
+  return { text: typeof kind === "string" ? `${count}, ${kind}` : count, error: false };
+}

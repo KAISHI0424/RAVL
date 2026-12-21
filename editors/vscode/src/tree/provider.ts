@@ -12,7 +12,7 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import type { RunEvent } from "../commands/report";
 import { RUN_CASE_COMMAND } from "../commands/run";
 import { SCHEMA, type Model, type RunCases } from "./model";
-import { sweepsModel } from "./sweeps";
+import { sweepDescription, sweepsModel } from "./sweeps";
 import { badgeCount, buildNodes, failedRun, runSummary, type Node, type RunSummary } from "./nodes";
 
 /** T136: the command that shows a results panel table. */
@@ -36,6 +36,8 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   private runCases: RunCases | undefined;
   /** T1763: the sweep files beside the .avl file that sweep it. */
   private sweeps: string[] = [];
+  /** T1766: each sweep file's description. */
+  private sweepDescriptions = new Map<string, { text: string; error: boolean }>();
   /** T1765: watches the sweep files of the shown file's folder. */
   private watcher: { folder: string; watcher: vscode.FileSystemWatcher } | undefined;
   /** T136: the runs of the shown document's cases, by case number. */
@@ -71,7 +73,7 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     }
     this.runs.set(e.case, run);
     if (this.model !== undefined) {
-      this.nodes = buildNodes(this.model, this.runCases, this.runs, this.sweeps);
+      this.nodes = buildNodes(this.model, this.runCases, this.runs, this.sweeps, this.sweepDescriptions);
       this.changed.fire(undefined);
     }
   }
@@ -177,7 +179,8 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     this.runCases = runCases;
     this.sweeps = this.uri === undefined || model === undefined ? [] : await sweepFilesOf(this.uri);
     this.watchSweeps();
-    this.nodes = model === undefined ? [] : buildNodes(model, runCases, this.runs, this.sweeps);
+    this.sweepDescriptions = await this.describeSweeps(this.sweeps);
+    this.nodes = model === undefined ? [] : buildNodes(model, runCases, this.runs, this.sweeps, this.sweepDescriptions);
     if (this.view !== undefined) {
       const count = model === undefined ? 0 : badgeCount(model);
       this.view.badge =
@@ -188,6 +191,27 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     }
     this.changed.fire(undefined);
     this.refreshed.fire(model);
+  }
+
+  /** T1766: each sweep file's `ravl/sweep` answer as a description. */
+  private async describeSweeps(files: readonly string[]): Promise<Map<string, { text: string; error: boolean }>> {
+    const out = new Map<string, { text: string; error: boolean }>();
+    for (const f of files) {
+      try {
+        // Opening the document (no editor) lets the server answer for it.
+        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(f));
+        const answer = await this.client.sendRequest<unknown>("ravl/sweep", {
+          textDocument: { uri: doc.uri.toString() },
+        });
+        const d = sweepDescription(answer);
+        if (d !== undefined) {
+          out.set(f, d);
+        }
+      } catch {
+        // No description for a file that does not open.
+      }
+    }
+    return out;
   }
 
   /**

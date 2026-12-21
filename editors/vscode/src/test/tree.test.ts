@@ -482,7 +482,10 @@ suite("model tree", () => {
   test("T1763: a Sweeps node lists the sweep files that sweep the model", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-tree-sweeps-"));
     fs.copyFileSync(sample("vanilla.avl").fsPath, path.join(dir, "vanilla.avl"));
-    fs.writeFileSync(path.join(dir, "alpha.sweep.toml"), '[sweep]\nmodel = "vanilla.avl"\n');
+    fs.writeFileSync(
+      path.join(dir, "alpha.sweep.toml"),
+      '[sweep]\nmodel = "vanilla.avl"\n\n[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4]\n',
+    );
     fs.writeFileSync(path.join(dir, "other.sweep.toml"), '[sweep]\nmodel = "b737.avl"\n');
     const uri = vscode.Uri.file(path.join(dir, "vanilla.avl"));
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
@@ -500,6 +503,8 @@ suite("model tree", () => {
       tree.getChildren(sweeps).map((n) => [n.label, n.command, n.commandUri]),
       [["alpha.sweep.toml", "ravl.openSweepEditor", path.join(dir, "alpha.sweep.toml")]],
     );
+    // T1766: the sweep's size.
+    assert.strictEqual(tree.getChildren(sweeps)[0].description, "3 points, factorial");
     const item = tree.getTreeItem(tree.getChildren(sweeps)[0]);
     assert.strictEqual(item.command?.command, "ravl.openSweepEditor");
     // T1764: its menu runs the sweep.

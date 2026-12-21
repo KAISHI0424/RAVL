@@ -221,7 +221,10 @@ export function caseTooltip(c: RunCases["cases"][number], run?: RunSummary): str
  * T1763: the "Sweeps" node: one child per sweep file (paths) that sweeps
  * the model; a click opens it in the sweep editor.
  */
-export function sweepsNode(files: readonly string[]): Node {
+export function sweepsNode(
+  files: readonly string[],
+  descriptions: ReadonlyMap<string, { text: string; error: boolean }> = new Map(),
+): Node {
   return {
     id: "sweeps",
     label: `Sweeps (${files.length})`,
@@ -233,7 +236,10 @@ export function sweepsNode(files: readonly string[]): Node {
         id: `sweeps/${name}`,
         label: name,
         tooltip: f,
-        icon: "list-tree",
+        // T1766: the point count and sampling, or why it does not parse.
+        ...(descriptions.get(f) === undefined ? {} : { description: descriptions.get(f)?.text }),
+        icon: descriptions.get(f)?.error === true ? "error" : "list-tree",
+        ...(descriptions.get(f)?.error === true ? { error: true } : {}),
         command: "ravl.openSweepEditor",
         commandUri: f,
         children: [],
@@ -248,6 +254,7 @@ export function buildNodes(
   runCases?: RunCases,
   runs?: ReadonlyMap<number, RunSummary>,
   sweeps: readonly string[] = [],
+  sweepDescriptions: ReadonlyMap<string, { text: string; error: boolean }> = new Map(),
 ): Node[] {
   const config: Node = (() => {
     const base = { id: "config", icon: "settings-gear", line: m.title?.line, children: [] };
@@ -340,7 +347,7 @@ export function buildNodes(
   const nodes = [config, surfaces, bodies, controls, designs];
   const all = runCases === undefined ? nodes : [...nodes, runCasesNode(runCases, runs)];
   // T1763: only when some sweep file sweeps this model.
-  return sweeps.length === 0 ? all : [...all, sweepsNode(sweeps)];
+  return sweeps.length === 0 ? all : [...all, sweepsNode(sweeps, sweepDescriptions)];
 }
 
 /** The number on the view's badge: 1 for an error, else the warning count. */

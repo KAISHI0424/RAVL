@@ -3,7 +3,7 @@
 
 import * as assert from "assert";
 import { test } from "node:test";
-import { sweepItemFile, sweepModel, sweepsModel } from "../tree/sweeps";
+import { sweepDescription, sweepItemFile, sweepModel, sweepsModel } from "../tree/sweeps";
 import { sweepsNode } from "../tree/nodes";
 
 test("T1763: the model key of a sweep file", () => {
@@ -67,4 +67,37 @@ test("T1764: Run Sweep takes a Sweeps tree item's file", () => {
   assert.strictEqual(sweepItemFile({ id: "config", commandUri: "/x" }), undefined);
   assert.strictEqual(sweepItemFile("/w/a.sweep.toml"), undefined);
   assert.strictEqual(sweepItemFile(null), undefined);
+});
+
+test("T1766: a Sweeps item's description", () => {
+  const ok = { schema: 1, error: null, sweep: { sampling: { kind: "factorial" } }, points: 8 };
+  assert.deepStrictEqual(sweepDescription(ok), { text: "8 points, factorial", error: false });
+  assert.deepStrictEqual(sweepDescription({ ...ok, points: 1, sweep: { sampling: { kind: "lhs" } } }), {
+    text: "1 point, lhs",
+    error: false,
+  });
+  assert.deepStrictEqual(sweepDescription({ ...ok, points: null }), {
+    text: "too many points, factorial",
+    error: false,
+  });
+  assert.deepStrictEqual(sweepDescription({ schema: 1, error: { line: 2, message: "x" }, sweep: null }), {
+    text: "does not parse",
+    error: true,
+  });
+  assert.strictEqual(sweepDescription(null), undefined);
+  const node = sweepsNode(
+    ["/w/a.sweep.toml", "/w/b.sweep.toml", "/w/c.sweep.toml"],
+    new Map([
+      ["/w/a.sweep.toml", { text: "8 points, factorial", error: false }],
+      ["/w/b.sweep.toml", { text: "does not parse", error: true }],
+    ]),
+  );
+  assert.deepStrictEqual(
+    node.children.map((n) => [n.label, n.description, n.icon, n.error]),
+    [
+      ["a.sweep.toml", "8 points, factorial", "list-tree", undefined],
+      ["b.sweep.toml", "does not parse", "error", true],
+      ["c.sweep.toml", undefined, "list-tree", undefined],
+    ],
+  );
 });

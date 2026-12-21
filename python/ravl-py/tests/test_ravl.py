@@ -423,7 +423,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 18
+    assert seen == 19
 
 
 def test_arrays_stub_keys():
@@ -477,3 +477,37 @@ def test_rerun_failed_and_points(tmp_path):
     assert str(e.value) == cli.stderr.strip().removeprefix("ravl sweep: ")
     with pytest.raises(OSError):
         ravl.rerun_failed(path, tmp_path / "missing.csv")
+
+
+def test_failed_parameters(tmp_path):
+    """T1802: failed_parameters gives the failed points as the [[parameter]]
+    tables the VS Code editor's "Copy as parameters" copies (its
+    parameterBlocks format), from a CSV path or the csv key."""
+    path = sweep_folder(tmp_path)
+    fresh = ravl.sweep_csv(path)
+    lines = fresh.splitlines()
+    width = len(lines[0].split(","))
+    broken = list(lines)
+    for k in (2, 5):
+        cells = lines[k].split(",")
+        broken[k] = f"{cells[0]},{cells[1]}," + "," * (width - 4) + ",singular"
+    bad = tmp_path / "bad.csv"
+    bad.write_text("\n".join(broken) + "\n")
+    want = '[[parameter]]\npath = "alpha"\nvalues = [-2, 4]\n\n[[parameter]]\npath = "rudder"\nvalues = [3, 0]\n'
+    assert ravl.failed_parameters(path, bad) == want
+    good = tmp_path / "good.csv"
+    good.write_text(fresh)
+    assert ravl.failed_parameters(path, good) == ""
+    # Without csv: the sweep file's csv key, or a refusal without one.
+    with pytest.raises(ValueError) as e:
+        ravl.failed_parameters(path)
+    assert str(e.value).endswith("the sweep file has no csv key")
+    keyed = path.with_name("keyed.sweep.toml")
+    keyed.write_text(path.read_text().replace("[output]\n", '[output]\ncsv = "../bad.csv"\n'))
+    assert ravl.failed_parameters(keyed) == want
+    other = tmp_path / "other.csv"
+    other.write_text(fresh.replace("rudder", "elevator", 1))
+    with pytest.raises(ValueError):
+        ravl.failed_parameters(path, other)
+    with pytest.raises(OSError):
+        ravl.failed_parameters(path, tmp_path / "missing.csv")

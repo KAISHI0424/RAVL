@@ -451,6 +451,43 @@ fn rerun_failed(
     })
 }
 
+// T1802.
+/// The failed points of the CSV the sweep file at `path` wrote (`csv`, a
+/// path; the sweep file's `csv` key when not given) as `[[parameter]]`
+/// TOML tables to paste into a sweep file, as the VS Code sweep editor's
+/// "Copy as parameters" copies them; "" when no point failed. Raises
+/// OSError when the CSV can't be read and ValueError when it is not this
+/// sweep's CSV, the file names no CSV, or the sweep file is refused.
+#[pyfunction]
+#[pyo3(signature = (path, csv = None))]
+fn failed_parameters(
+    path: std::path::PathBuf,
+    csv: Option<std::path::PathBuf>,
+) -> PyResult<String> {
+    let csv = match csv {
+        Some(c) => c,
+        None => {
+            let text = std::fs::read_to_string(&path).map_err(|e| {
+                pyo3::exceptions::PyOSError::new_err(format!("can't read {}: {e}", path.display()))
+            })?;
+            let sweep = ravl_io::sweep::parse_sweep(&text)
+                .map_err(|e| PyValueError::new_err(format!("{}: {e}", path.display())))?;
+            let name = sweep.csv.ok_or_else(|| {
+                PyValueError::new_err(format!("{}: the sweep file has no csv key", path.display()))
+            })?;
+            path.parent().unwrap_or(std::path::Path::new("")).join(name)
+        }
+    };
+    let bytes = std::fs::read(&csv).map_err(|e| {
+        pyo3::exceptions::PyOSError::new_err(format!("can't read {}: {e}", csv.display()))
+    })?;
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    ravl_aero::sweep::failed_parameters(&path, &text).map_err(|e| match e {
+        ravl_aero::sweep::RerunError::Sweep(e) => PyValueError::new_err(e.to_string()),
+        other => PyValueError::new_err(format!("{}: {other}", csv.display())),
+    })
+}
+
 // T807; T1778 added `summary`.
 /// A sweep file's results as columns, ready for
 /// `pandas.DataFrame(...)`: each parameter and output column of
@@ -593,6 +630,7 @@ fn ravl(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sweep_points, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;
     m.add_function(wrap_pyfunction!(rerun_failed, m)?)?;
+    m.add_function(wrap_pyfunction!(failed_parameters, m)?)?;
     m.add_class::<Model>()?;
     m.add_class::<Prepared>()?;
     m.add("OUTPUTS", OUTPUTS.to_vec())?;

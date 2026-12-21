@@ -123,7 +123,10 @@ given points only (one value per axis, in the axes' order; `ravl sweep
 --rerun-failed`, tested in ravl-cli);
 `rerun_failed_csv` reruns a CSV's failed rows that way and returns the
 table with those rows replaced, or a `RerunError` when the CSV is
-unreadable or its columns don't match the file. `checked_sweep_file` makes the same reads and checks
+unreadable or its columns don't match the file. `failed_parameters` makes the
+same checks and returns the failed points as `[[parameter]]` tables, as
+the editor's "Copy as parameters" copies them
+(`sweep_failed_parameters.rs`). `checked_sweep_file` makes the same reads and checks
 without solving and returns the parsed file with its model, mass and run
 paths (`ravl sweep --dry-run`). With the
 `[output]` key `sensitivities` it adds `d(COLUMN)/d(PATH)` columns

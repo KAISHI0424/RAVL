@@ -4,7 +4,7 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
-import { serverPathSetting } from "../trust";
+import { serverEnv, serverPathSetting } from "../trust";
 
 const PKG = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf8"));
 
@@ -12,6 +12,7 @@ test("the extension runs in Restricted Mode with the server path restricted", ()
   const u = PKG.capabilities.untrustedWorkspaces;
   assert.strictEqual(u.supported, "limited");
   assert.match(u.description, /ravl\.serverPath/);
+  assert.match(u.description, /ravl\.cliPath/);
   // Every setting is restricted unless it is known to be safe in an
   // untrusted folder; ravl.serverPath names a program to run. T121's
   // ravl.autoRun only re-runs a case the user ran (the `ravl` program
@@ -23,7 +24,8 @@ test("the extension runs in Restricted Mode with the server path restricted", ()
     [...u.restrictedConfigurations].sort(),
     settings.filter((s) => !SAFE.includes(s)),
   );
-  assert.deepStrictEqual(u.restrictedConfigurations, ["ravl.serverPath"]);
+  // T1633: ravl.cliPath names a program to run too.
+  assert.deepStrictEqual(u.restrictedConfigurations, ["ravl.serverPath", "ravl.cliPath"]);
 });
 
 test("activation needs no trust-only event", () => {
@@ -83,4 +85,19 @@ test("untrusted folders use only the user's own ravl.serverPath", () => {
     "/u/ravl-lsp",
   );
   assert.strictEqual(serverPathSetting({ globalValue: "  " }, false), "");
+});
+
+// T1633: ravl.cliPath reaches the server as RAVL_CLI; an untrusted folder's
+// own value is ignored (the same pick as ravl.serverPath).
+test("the server's environment for ravl.cliPath", () => {
+  const base = { PATH: "/usr/bin", HOME: "/h" };
+  assert.strictEqual(serverEnv("", base), undefined);
+  assert.deepStrictEqual(serverEnv("/u/ravl", base), { PATH: "/usr/bin", HOME: "/h", RAVL_CLI: "/u/ravl" });
+  assert.deepStrictEqual(serverEnv("C:\\dev\\RAVL\\ravl.exe", { RAVL_CLI: "/old" }), {
+    RAVL_CLI: "C:\\dev\\RAVL\\ravl.exe",
+  });
+  assert.deepStrictEqual(base, { PATH: "/usr/bin", HOME: "/h" }, "base unchanged");
+  const untrusted = serverPathSetting({ globalValue: "/u/ravl", workspaceValue: "./evil" }, false);
+  assert.deepStrictEqual(serverEnv(untrusted, base), { ...base, RAVL_CLI: "/u/ravl" });
+  assert.strictEqual(serverEnv(serverPathSetting({ workspaceValue: "./evil" }, false), base), undefined);
 });

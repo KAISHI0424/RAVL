@@ -28,9 +28,10 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "RAVL only reads AVL files, so it works in Restricted Mode. A folder's own `ravl.serverPath` setting is ignored until you trust the folder; your user setting still applies.",
+      "description": "RAVL only reads AVL files, so it works in Restricted Mode. A folder's own `ravl.serverPath` and `ravl.cliPath` settings are ignored until you trust the folder; your user settings still apply.",
       "restrictedConfigurations": [
-        "ravl.serverPath"
+        "ravl.serverPath",
+        "ravl.cliPath"
       ]
     }
   },
@@ -177,6 +178,11 @@
           "type": "string",
           "default": "",
           "markdownDescription": "Path to the `ravl-lsp` server. Empty: use the copy bundled with the extension, or `target/debug/ravl-lsp` when running from the RAVL repository."
+        },
+        "ravl.cliPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the `ravl` program that runs cases, trims and modes. Empty: the `RAVL_CLI` environment variable, else `ravl` beside the `ravl-lsp` server, else the first `ravl` on `PATH`. Takes effect when VS Code reloads the window."
         },
         "ravl.autoRun": {
           "type": "boolean",

@@ -9,7 +9,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import { LanguageClient, LanguageClientOptions, ServerOptions } from "vscode-languageclient/node";
-import { serverPathSetting } from "./trust";
+import { serverEnv, serverPathSetting } from "./trust";
 
 /** The server's file name on this system. */
 export const EXE = process.platform === "win32" ? "ravl-lsp.exe" : "ravl-lsp";
@@ -46,7 +46,13 @@ export async function startClient(context: vscode.ExtensionContext): Promise<Sta
     );
     return undefined;
   }
-  const serverOptions: ServerOptions = { run: { command }, debug: { command } };
+  // T1633: `ravl.cliPath` names the `ravl` program the server runs.
+  const env = serverEnv(
+    serverPathSetting(vscode.workspace.getConfiguration("ravl").inspect<string>("cliPath"), vscode.workspace.isTrusted),
+    process.env,
+  );
+  const options = env === undefined ? undefined : { env };
+  const serverOptions: ServerOptions = { run: { command, options }, debug: { command, options } };
   const clientOptions: LanguageClientOptions = {
     documentSelector: [
       { scheme: "file", language: "avl" },

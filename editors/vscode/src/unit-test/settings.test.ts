@@ -18,6 +18,7 @@ test("the settings schema, exact", () => {
   const p = PKG.contributes.configuration.properties;
   assert.deepStrictEqual(Object.keys(p), [
     "ravl.serverPath",
+    "ravl.cliPath",
     "ravl.autoRun",
     "ravl.defaultRunCase",
     "ravl.colourMap",
@@ -29,6 +30,7 @@ test("the settings schema, exact", () => {
     ),
     {
       "ravl.serverPath": ["string", ""],
+      "ravl.cliPath": ["string", ""],
       "ravl.autoRun": ["boolean", true],
       "ravl.defaultRunCase": ["integer", 0],
       "ravl.colourMap": ["string", "rainbow"],
@@ -43,6 +45,10 @@ test("the settings schema, exact", () => {
     "The run case **RAVL: Run Case** runs from the command palette and the editor title bar (from 1). `0` asks which case when the file has more than one.",
   );
   assert.strictEqual(p["ravl.colourMap"].markdownDescription, "The colour map of the 3D view after a run.");
+  assert.strictEqual(
+    p["ravl.cliPath"].markdownDescription,
+    "Path to the `ravl` program that runs cases, trims and modes. Empty: the `RAVL_CLI` environment variable, else `ravl` beside the `ravl-lsp` server, else the first `ravl` on `PATH`. Takes effect when VS Code reloads the window.",
+  );
   assert.strictEqual(p["ravl.numberFormat"].markdownDescription, "How the RAVL Results panel writes numbers.");
   // The manifest's defaults are the code's.
   assert.deepStrictEqual(

@@ -110,6 +110,9 @@ export class GeometryPanel implements vscode.Disposable {
   private readonly turned = new vscode.EventEmitter<TurnedReport>();
   /** T1689: fires after a view key (1 to 4, 0) turned or framed the camera. */
   readonly onDidTurn = this.turned.event;
+  private readonly keysHelp = new vscode.EventEmitter<{ readonly shown: boolean; readonly text: string }>();
+  /** T1711: fires after the ? button showed or hid the view's keys (and their text). */
+  readonly onDidShowKeys = this.keysHelp.event;
   private readonly shownStrip = new vscode.EventEmitter<StripShownReport>();
   /** T1657: fires after showStrip: whether the strip exists and the camera turned to it. */
   readonly onDidShowStrip = this.shownStrip.event;
@@ -258,6 +261,11 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "view", view });
   }
 
+  /** T1711, for tests: press the toolbar's ? button (onDidShowKeys answers). */
+  pressKeys(): void {
+    this.post({ type: "press", button: "keys" });
+  }
+
   /**
    * T1688, for tests: press key `key` on the view (Escape clears the
    * selection; onDidSelect answers); T1705: with Shift held when `shift`.
@@ -330,6 +338,8 @@ export class GeometryPanel implements vscode.Disposable {
         distance: Number(m.distance),
         target: Array.isArray(m.target) ? m.target.map(Number) : [],
       });
+    } else if (m.type === "keys-help") {
+      this.keysHelp.fire({ shown: m.shown === true, text: String(m.text) });
     } else if (m.type === "viewed") {
       this.viewed.fire(Array.isArray(m.target) ? m.target.map(Number) : []);
     } else if (m.type === "hovered") {
@@ -386,13 +396,15 @@ export class GeometryPanel implements vscode.Disposable {
   #range { width: 9em; margin-left: 8px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 1px 4px; }
   #quantity { margin-left: 8px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; }
   #range.bad { border-color: var(--vscode-inputValidation-errorBorder); }
+  #keys-help { position: absolute; top: 32px; right: 8px; max-width: 26em; padding: 4px 8px; font-size: 12px; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); z-index: 2; }
   #triad { position: absolute; left: 8px; bottom: 8px; pointer-events: none; }
 </style>
 <script type="importmap" nonce="${nonce}">{"imports": {"three": "${three.toString()}"}}</script>
 </head>
 <body>
 <div id="status">Loading…</div>
-<div id="toolbar"><button data-view="front" title="Front view (1)">Front</button><button data-view="top" title="Top view (2)">Top</button><button data-view="side" title="Side view (3)">Side</button><button data-view="iso" title="Iso view (4); 0 frames the whole model">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"></div>
+<div id="toolbar"><button data-view="front" title="Front view (1)">Front</button><button data-view="top" title="Top view (2)">Top</button><button data-view="side" title="Side view (3)">Side</button><button data-view="iso" title="Iso view (4); 0 frames the whole model">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"><button id="keys" title="Keyboard shortcuts" aria-expanded="false">?</button></div>
+<div id="keys-help" hidden></div>
 <div id="legend" hidden></div>
 <div id="tip" hidden role="tooltip"></div>
 <svg id="triad" width="90" height="90" viewBox="-45 -45 90 90" font-size="12"></svg>
@@ -410,6 +422,7 @@ export class GeometryPanel implements vscode.Disposable {
     this.shownStrip.dispose();
     this.viewed.dispose();
     this.turned.dispose();
+    this.keysHelp.dispose();
     this.drawn.dispose();
     this.selected.dispose();
   }

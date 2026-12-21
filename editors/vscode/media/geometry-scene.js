@@ -272,6 +272,12 @@ export function viewForKey(key) {
   return Object.hasOwn(VIEW_KEYS, key) ? VIEW_KEYS[key] : null;
 }
 
+/** T1711: the view's keys, as the toolbar's ? button lists them. */
+export const KEYS_HELP =
+  "1, 2, 3, 4: front, top, side, iso view. 0 (or a double-click): frame the whole model. " +
+  "Left, Right, Up, Down: orbit 15 degrees (with Shift: 5). + and -: zoom in and out. " +
+  "Escape: clear the selection. Click a panel: select its strip; drag: orbit; right-drag or Shift-drag: pan; wheel: zoom.";
+
 /** T1705: the highest the camera orbits above (or below) the model, radians (as a mouse drag). */
 export const MAX_ELEVATION = 1.55;
 

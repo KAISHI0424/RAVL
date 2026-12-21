@@ -46,6 +46,7 @@ import {
   keyStep,
   steppedView,
   MAX_ELEVATION,
+  KEYS_HELP,
   legendTitle,
   restoredView,
   stripCentre,
@@ -354,7 +355,17 @@ function applyQuantity(q) {
 
 quantityBox.addEventListener("change", () => applyQuantity(quantityBox.value));
 
-for (const b of document.querySelectorAll("#toolbar button")) {
+// T1711: the ? button shows and hides the view's keys.
+const keysButton = document.getElementById("keys");
+const keysHelp = document.getElementById("keys-help");
+keysHelp.textContent = KEYS_HELP;
+keysButton.addEventListener("click", () => {
+  keysHelp.hidden = !keysHelp.hidden;
+  keysButton.setAttribute("aria-expanded", String(!keysHelp.hidden));
+  vscode.postMessage({ type: "keys-help", shown: !keysHelp.hidden, text: keysHelp.textContent });
+});
+
+for (const b of document.querySelectorAll("#toolbar button[data-view]")) {
   b.addEventListener("click", () => {
     const v = VIEWS[b.dataset.view];
     view.azimuth = v.azimuth;
@@ -411,6 +422,9 @@ window.addEventListener("message", (e) => {
     window.dispatchEvent(
       new KeyboardEvent("keydown", { key: String(msg.key), shiftKey: msg.shift === true, cancelable: true }),
     );
+  } else if (msg.type === "press" && msg.button === "keys") {
+    // T1711: the extension's tests press the ? button.
+    document.getElementById("keys").click();
   } else if (msg.type === "run") {
     run = { uri: msg.uri, result: msg.result, map: msg.map };
     colourSurfaces(true);

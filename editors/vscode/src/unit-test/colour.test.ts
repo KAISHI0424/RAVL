@@ -33,12 +33,14 @@ interface Scene {
   orbitPosition(t: Vec, d: number, az: number, el: number): Vec;
   VIEWS: Record<string, { azimuth: number; elevation: number }>;
   viewForKey(key: string): string | null;
+  VIEW_KEYS: Record<string, string>;
   keyStep(key: string, shift?: boolean): { move: string; azimuth: number; elevation: number; zoom: number } | null;
   steppedView(
     v: { azimuth: number; elevation: number; distance: number },
     step: { azimuth: number; elevation: number; zoom: number },
   ): { azimuth: number; elevation: number; distance: number };
   MAX_ELEVATION: number;
+  KEYS_HELP: string;
 }
 interface Surface {
   name: string;
@@ -428,4 +430,22 @@ test("the arrow keys orbit by 15 degrees (5 with Shift), + and - zoom by 1.25", 
   }
   assert.strictEqual(down.elevation, -1.55);
   assert.deepStrictEqual(v, { azimuth: 0.3, elevation: 0.2, distance: 10 }, "the view given is left alone");
+});
+
+// T1711: the ? button's list of the view's keys.
+test("the 3D view's key list", async () => {
+  const s = await scene();
+  assert.strictEqual(
+    s.KEYS_HELP,
+    "1, 2, 3, 4: front, top, side, iso view. 0 (or a double-click): frame the whole model. " +
+      "Left, Right, Up, Down: orbit 15 degrees (with Shift: 5). + and -: zoom in and out. " +
+      "Escape: clear the selection. Click a panel: select its strip; drag: orbit; right-drag or Shift-drag: pan; wheel: zoom.",
+  );
+  // Every view key and every key step is in it.
+  for (const k of Object.keys(s.VIEW_KEYS)) {
+    assert.ok(s.KEYS_HELP.includes(k), k);
+  }
+  for (const k of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
+    assert.ok(s.keyStep(k) && s.KEYS_HELP.includes(k.slice(5)), k);
+  }
 });

@@ -359,6 +359,15 @@ suite("3D geometry panel", () => {
     assert.strictEqual(k.view, "frame");
     assert.strictEqual(k.target.length, 3);
     assert.ok(k.distance > 0);
+    // T1711: the ? button shows the view's keys, and hides them again.
+    let help = next(geometry.onDidShowKeys, "the key list shown");
+    geometry.pressKeys();
+    const shownHelp = await help;
+    assert.strictEqual(shownHelp.shown, true);
+    assert.ok(shownHelp.text.startsWith("1, 2, 3, 4: front, top, side, iso view."), shownHelp.text);
+    help = next(geometry.onDidShowKeys, "the key list hidden");
+    geometry.pressKeys();
+    assert.strictEqual((await help).shown, false);
     // T1705: ArrowLeft orbits 15 degrees, + zooms in by 1.25, Shift+ArrowUp raises 5 degrees.
     const framed = k;
     turned2 = next(geometry.onDidTurn, "the orbit left");

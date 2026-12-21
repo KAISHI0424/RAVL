@@ -380,7 +380,9 @@ export function panelOfTriangle(panels, face) {
  * the surface's name and its strip's number (the run's strip `number`
  * when it has one, else the strip's place on the surface from 1), and,
  * when `result` (`ravl solve --json`) matches the geometry, the coloured
- * quantity's value to 5 significant digits. `null` for no such panel.
+ * quantity's value to 5 significant digits; T1693: for Delta Cp also the
+ * panel's chordwise vortex, from 1 at the leading edge. `null` for no such
+ * panel.
  */
 export function panelLabel(geometry, result, quantity, index, panel) {
   const s = geometry?.surfaces?.[index];
@@ -396,7 +398,8 @@ export function panelLabel(geometry, result, quantity, index, panel) {
     return name;
   }
   const v = values.values[index][panel];
-  return `${name}: ${QUANTITIES[quantity] ?? quantity} ${Number.isFinite(v) ? String(Number(v.toPrecision(5))) : String(v)}`;
+  const where = quantity === "dcp" ? `${name}, vortex ${(panel % s.chordwise) + 1}` : name;
+  return `${where}: ${QUANTITIES[quantity] ?? quantity} ${Number.isFinite(v) ? String(Number(v.toPrecision(5))) : String(v)}`;
 }
 
 /**

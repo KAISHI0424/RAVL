@@ -217,6 +217,28 @@ test("vanilla's hover labels, exact against the strip fixture", async () => {
   assert.strictEqual(s.panelLabel(null, r, "cl", 0, 0), null);
 });
 
+// T1693: with Delta Cp the label names the panel's chordwise vortex.
+test("vanilla's Delta Cp hover labels name the vortex, exact", async () => {
+  const s = await scene();
+  const g = json(path.join(CRATE, "geometry", "vanilla.avl.json"));
+  const r = json(path.join(CRATE, "run", "vanilla-dcp.json"));
+  const label = (i: number, k: number, q = "dcp") => s.panelLabel(g, r, q, i, k);
+  const dcp = (i: number, j: number, v: number) =>
+    String(Number(r.cases[0].surfaces[i].strips[j].dcp[v].toPrecision(5)));
+  assert.strictEqual(label(0, 0), `Wing, strip 1, vortex 1: Delta Cp ${dcp(0, 0, 0)}`);
+  assert.strictEqual(label(0, 0), "Wing, strip 1, vortex 1: Delta Cp 4.2493");
+  assert.strictEqual(label(0, 7), `Wing, strip 1, vortex 8: Delta Cp ${dcp(0, 0, 7)}`);
+  assert.strictEqual(label(0, 95), `Wing, strip 12, vortex 8: Delta Cp ${dcp(0, 11, 7)}`);
+  assert.strictEqual(label(2, 12), `H-stab, strip 3, vortex 1: Delta Cp ${dcp(2, 2, 0)}`);
+  assert.strictEqual(label(2, 17), `H-stab, strip 3, vortex 6: Delta Cp ${dcp(2, 2, 5)}`);
+  // The strip quantities keep their label; a run without Delta Cp gives the strip only.
+  assert.strictEqual(label(0, 7, "cl"), "Wing, strip 1");
+  assert.strictEqual(
+    s.panelLabel(g, json(path.join(CRATE, "run", "vanilla-strips.json")), "dcp", 0, 7),
+    "Wing, strip 1",
+  );
+});
+
 test("the panel a mesh triangle belongs to", async () => {
   const s = await scene();
   const q = [

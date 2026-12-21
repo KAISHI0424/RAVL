@@ -213,6 +213,10 @@ suite("3D geometry panel", () => {
       [r.quantity, r.min, r.max, r.map, r.panels, r.range],
       ["dcp", -peak, peak, "blue-white-red", 294, "auto"],
     );
+    // T1693: the hover names the vortex.
+    const dcpHover = next<string | null>(geometry.onDidHover, "the Delta Cp hover");
+    geometry.hover(0, 2);
+    assert.strictEqual(await dcpHover, `Wing, strip 1, vortex 3: Delta Cp ${Number(values[2].toPrecision(5))}`);
     r = await picked("cl");
     assert.deepStrictEqual([r.quantity, r.min, r.max], ["cl", -0.09183646212004226, 1.3234354070366574]);
     assert.strictEqual(r.map, c.map);

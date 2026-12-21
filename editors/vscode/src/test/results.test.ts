@@ -437,6 +437,17 @@ suite("results panel", () => {
     results.key("a", "Strips: Wing");
     results.key(" ", "Strips: Wing");
     assert.deepStrictEqual(await keyed, { type: "keyed", title: "Strips: Wing", open: false });
+    // T1658: Alt+Right opens a folded table and Alt+Left folds it; from a
+    // heading, End and Home go to the last and first heading.
+    keyed = next("keyed");
+    results.key("Alt+ArrowRight", "Strips: H-stab");
+    assert.deepStrictEqual(await keyed, { type: "keyed", title: "Strips: H-stab", open: true });
+    keyed = next("keyed");
+    results.key("Alt+ArrowLeft", "Strips: H-stab");
+    assert.deepStrictEqual(await keyed, { type: "keyed", title: "Strips: H-stab", open: false });
+    assert.deepStrictEqual(await press("End"), at("Strips: V-stab"));
+    assert.deepStrictEqual(await press("Home"), at("Reference"));
+    assert.deepStrictEqual(await press("End"), at("Strips: V-stab"));
     scrolled = next("scrolled");
     assert.strictEqual(results.key("Enter", "Strips", 2), true);
     assert.deepStrictEqual(await scrolled, { type: "scrolled", title: "Strips: H-stab", found: true, unfolded: true });

@@ -124,3 +124,11 @@ export function nextHeading(shown, at, step) {
   }
   return step > 0 ? later[0] : later[later.length - 1];
 }
+
+/**
+ * T1658: the heading Home (`last` false) or End (true) moves to: the first
+ * or last of the headings whose flag in `shown` is set; -1 when none shows.
+ */
+export function edgeHeading(shown, last) {
+  return nextHeading(shown, -1, last ? -1 : 1);
+}

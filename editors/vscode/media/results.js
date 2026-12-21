@@ -1,7 +1,7 @@
 // The results panel's webview (T120): draws the tables the extension sends
 // (src/panels/results-tables.ts) and reports back when it has drawn them.
 
-import { markedParts, nextHeading, normalizedFilter, shownRows, stripes } from "./results-filter.js";
+import { edgeHeading, markedParts, nextHeading, normalizedFilter, shownRows, stripes } from "./results-filter.js";
 import { restoredFilter, restoredResults, stateOf } from "./results-state.js";
 
 const vscode = acquireVsCodeApi();
@@ -267,6 +267,38 @@ function onKey(e) {
       h.scrollIntoView({ block: "nearest" });
     }
     vscode.postMessage({ type: "focused", title: h?.dataset.title ?? null, filter: false });
+    return;
+  }
+  // T1658: on a table heading, Alt+Left folds its table and Alt+Right
+  // opens it (folded tables only); Home and End move to the first and last
+  // heading that shows.
+  const on = document.activeElement?.closest?.("#tables h2") ?? null;
+  if (on === null) {
+    return;
+  }
+  if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    const table = on.nextElementSibling;
+    if (on.classList.contains("fold") && table !== null) {
+      e.preventDefault();
+      setOpen(on, table, e.key === "ArrowRight");
+      vscode.postMessage({ type: "keyed", title: on.dataset.title, open: !table.hidden });
+    }
+  } else if (!e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "Home" || e.key === "End")) {
+    e.preventDefault();
+    const heads = [...document.querySelectorAll("#tables h2")];
+    const h =
+      heads[
+        edgeHeading(
+          heads.map((x) => !x.classList.contains("filtered")),
+          e.key === "End",
+        )
+      ];
+    if (h !== undefined) {
+      h.tabIndex = h.tabIndex >= 0 ? h.tabIndex : -1;
+      h.focus();
+      h.scrollIntoView({ block: "nearest" });
+    }
+    vscode.postMessage({ type: "focused", title: h?.dataset.title ?? null, filter: false });
   }
 }
 document.addEventListener("keydown", onKey);
@@ -378,7 +410,17 @@ window.addEventListener("message", (e) => {
         ? h?.nextElementSibling?.querySelectorAll("tr")[e.data.row + 1]?.querySelector("a")
         : h;
     at?.focus();
-    at?.dispatchEvent(new KeyboardEvent("keydown", { key: String(e.data.key), bubbles: true, cancelable: true }));
+    // T1658: "Alt+ArrowLeft" presses ArrowLeft with Alt.
+    const [mod, key] = String(e.data.key).includes("+") ? String(e.data.key).split("+") : ["", String(e.data.key)];
+    at?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key,
+        altKey: mod === "Alt",
+        ctrlKey: mod === "Ctrl",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
   } else if (e.data?.type === "filter") {
     // T1643: the extension's tests type into the filter box.
     if (e.data.key === "Escape") {

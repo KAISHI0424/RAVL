@@ -448,7 +448,8 @@ export class ResultsPanel implements vscode.Disposable {
   /**
    * T1647, for tests: press `key` on the heading of the table titled
    * `title`, or on its row `row`'s link; T1652: without a title, a shortcut
-   * ("Ctrl+f", "Alt+ArrowDown") where the focus is.
+   * ("Ctrl+f", "Alt+ArrowDown") where the focus is (T1658: with a title,
+   * "Alt+ArrowLeft" too).
    */
   key(key: string, title?: string, row?: number): boolean {
     if (this.panel === undefined) {
@@ -535,7 +536,7 @@ export class ResultsPanel implements vscode.Disposable {
 <input id="filter" type="search" hidden placeholder="Filter rows (name, &gt;0.5)" title="A row name or table title, a value condition such as &gt;0.5 or &lt;-1e-3, or both" aria-label="Filter rows by name or table title, or by value">
 <button id="keys" hidden title="Keyboard shortcuts" aria-expanded="false">?</button>
 </div>
-<div id="keys-help" hidden>Ctrl+F (Cmd+F): filter rows. Alt+Up, Alt+Down: previous, next table. Enter or Space on a folded table's title: open or fold it. Enter on a row link: open its table. Escape in the filter box: clear it.</div>
+<div id="keys-help" hidden>Ctrl+F (Cmd+F): filter rows. Alt+Up, Alt+Down: previous, next table; Home, End: first, last. Enter or Space on a folded table's title: open or fold it; Alt+Right, Alt+Left: open, fold. Enter on a row link: open its table. Escape in the filter box: clear it.</div>
 <div id="note" hidden></div>
 <div id="compared" hidden></div>
 <div id="banner" hidden></div>

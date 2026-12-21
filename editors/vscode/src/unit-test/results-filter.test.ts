@@ -18,6 +18,7 @@ interface Filter {
   markedParts(name: string, filter: string | undefined): { text: string; match: boolean }[];
   stripes(count: number, shown: number[]): boolean[];
   nextHeading(shown: boolean[], at: number, step: number): number;
+  edgeHeading(shown: boolean[], last: boolean): number;
 }
 interface State {
   stateOf(r: unknown, filter?: string): unknown;
@@ -176,4 +177,18 @@ test("value conditions: parser and the rows they keep", async () => {
   // Only the name part is marked.
   assert.deepStrictEqual(f.markedParts("CL", "cl >0.5"), [{ text: "CL", match: true }]);
   assert.deepStrictEqual(f.markedParts("CL", ">0.5"), [{ text: "CL", match: false }]);
+});
+
+// T1658: Home and End: the first and last heading that shows.
+test("the first and last heading", async () => {
+  const f = await media<Filter>("results-filter.js");
+  assert.strictEqual(f.edgeHeading([true, true, true], false), 0);
+  assert.strictEqual(f.edgeHeading([true, true, true], true), 2);
+  const filtered = [false, true, false, true, false];
+  assert.strictEqual(f.edgeHeading(filtered, false), 1);
+  assert.strictEqual(f.edgeHeading(filtered, true), 3);
+  assert.strictEqual(f.edgeHeading([false, false, true], false), 2, "one shows");
+  assert.strictEqual(f.edgeHeading([false, false, true], true), 2);
+  assert.strictEqual(f.edgeHeading([false, false], true), -1);
+  assert.strictEqual(f.edgeHeading([], false), -1);
 });

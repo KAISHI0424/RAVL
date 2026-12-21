@@ -8,9 +8,11 @@ import type { RunEvent } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
 import { COMMANDS } from "../commands/messages";
 import {
+  ALL_CASES_TABLE,
   csvFileName,
   canGoBack,
   caseOfRow,
+  rowOfCase,
   copiedTable,
   resultsCsv,
   resultsMarkdown,
@@ -381,7 +383,13 @@ export class ResultsPanel implements vscode.Disposable {
           // T1724: the All cases table again, without running anything.
           const back = this.allCases;
           if (back !== undefined && canGoBack(back.uri, this.last?.uri)) {
+            const viewed = this.last?.case;
             this.showTables(back.build);
+            // T1725: the case just viewed stays picked in the table.
+            const row = viewed === undefined ? undefined : rowOfCase(this.shown, viewed);
+            if (row !== undefined) {
+              void this.panel?.webview.postMessage({ type: "scroll", title: ALL_CASES_TABLE, row });
+            }
           }
           this.reports.fire({ type: "back", shown: this.last === undefined && this.allCases !== undefined });
         }

@@ -29,6 +29,7 @@ import {
   resultsCsv,
   resultsMarkdown,
   resultTables,
+  rowOfCase,
   dcpColumns,
   dcpTableTitle,
   pickedTableTitle,
@@ -761,4 +762,26 @@ test("T1724: Back to all cases shows only for a run of the All cases table's fil
   assert.strictEqual(canGoBack(undefined, "file:///w/bd.avl"), false);
   assert.strictEqual(canGoBack("file:///w/bd.avl", undefined), false);
   assert.strictEqual(canGoBack(undefined, undefined), false);
+});
+
+test("T1725: the All cases row of a run case", () => {
+  const bd = load("bd");
+  const failed: RunAnswer = { schema: 1, ok: false, result: null, error: "x", stale: false };
+  const r = allCasesTables(
+    [
+      { n: 2, answer: bd },
+      { n: 5, answer: failed },
+      { n: 12, answer: bd },
+    ],
+    "avl",
+    "file:///w/bd.avl",
+  );
+  assert.strictEqual(rowOfCase(r, 2), 0);
+  assert.strictEqual(rowOfCase(r, 5), 1);
+  assert.strictEqual(rowOfCase(r, 12), 2);
+  // Not a case of the table (1 is not 12's prefix match), no table, nothing shown.
+  assert.strictEqual(rowOfCase(r, 1), undefined);
+  assert.strictEqual(rowOfCase(r, 3), undefined);
+  assert.strictEqual(rowOfCase(resultTables(bd, 1), 1), undefined);
+  assert.strictEqual(rowOfCase(undefined, 1), undefined);
 });

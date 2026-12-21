@@ -250,8 +250,24 @@ suite("model tree", () => {
         }
       });
     });
+    // T1725: and case 3's row is picked and scrolled to.
+    const scrolled = new Promise<unknown>((resolve) => {
+      const d = rp.onDidReport((m) => {
+        if (m.type === "scrolled") {
+          d.dispose();
+          resolve(m);
+        }
+      });
+    });
     assert.ok(rp.press("back"));
     assert.deepStrictEqual(await back, { type: "back", shown: true });
+    assert.deepStrictEqual(await scrolled, {
+      type: "scrolled",
+      title: "All cases",
+      found: true,
+      unfolded: false,
+      row: 2,
+    });
     counting.dispose();
     assert.strictEqual(runs, 0);
     assert.strictEqual(rp.last, undefined);

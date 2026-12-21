@@ -332,6 +332,13 @@ export function canGoBack(allCasesOf: string | undefined, shownUri: string | und
   return allCasesOf !== undefined && shownUri !== undefined && allCasesOf === shownUri;
 }
 
+/** T1725: the row (from 0) of run case `n` in the All cases table of `r`, if it has one. */
+export function rowOfCase(r: Results | undefined, n: number): number | undefined {
+  const rows = r?.tables.find((t) => t.title === ALL_CASES_TABLE)?.rows ?? [];
+  const i = rows.findIndex((row) => row[0] === String(n));
+  return i < 0 ? undefined : i;
+}
+
 /**
  * T1723: the file and run case that row `row` of the table titled `title`
  * stands for, when `r` is an All cases table of a file; undefined otherwise.

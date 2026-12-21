@@ -151,14 +151,22 @@ after a redraw or a reload, and Copy, Export CSV and the report keep the
 sorted order. **Run Failed Cases** runs again only the cases that failed in
 the last Run All Cases and keeps the other rows.
 
-**Settings:** `ravl.defaultRunCase` (the case Run Case runs without
-asking; 0 asks), `ravl.autoRun`, `ravl.colourMap` (rainbow or
-blue-white-red), `ravl.numberFormat` (AVL's decimals or 6 significant
-digits), `ravl.differences` (changes as differences or in percent) and
-`ravl.cliPath` (the `ravl` program, when it is not beside the
-server or on `PATH`). The results and 3D panels come back after a reload, with their
-tables, camera and selection. The gear button on the RAVL Model tree (or **RAVL: Open Settings**) opens
-them in the Settings editor.
+**Settings:**
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ravl.serverPath` | `""` | the `ravl-lsp` server; empty: the bundled copy |
+| `ravl.cliPath` | `""` | the `ravl` program that runs cases; empty: `RAVL_CLI`, beside the server, or on `PATH` |
+| `ravl.autoRun` | `true` | re-run the case shown when its files are saved |
+| `ravl.defaultRunCase` | `0` | the case Run Case runs without asking (0 asks) |
+| `ravl.colourMap` | `"rainbow"` | the 3D view's colours after a run (`rainbow` or `blue-white-red`) |
+| `ravl.numberFormat` | `"avl"` | the results panel's numbers (AVL's decimals or 6 significant digits) |
+| `ravl.differences` | `"absolute"` | a change from another run as a difference or in percent |
+| `ravl.allCasesColumns` | `["alpha", "CL", "CD", "Cm", "e"]` | the All cases table's numbers, in order |
+
+The results and 3D panels come back after a reload, with their tables,
+camera and selection. The gear button on the RAVL Model tree (or **RAVL:
+Open Settings**) opens the settings in the Settings editor.
 
 **Restricted Mode:** the extension also works in folders you have not
 trusted, because it only reads AVL files. The one difference: a folder's own

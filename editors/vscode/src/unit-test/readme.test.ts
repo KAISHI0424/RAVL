@@ -110,3 +110,22 @@ test("T1828: README's Keyboard shortcuts section quotes both key lists", async (
     assert.ok(scene.KEYS_HELP.includes(k), k);
   }
 });
+
+test("T1829: README's Settings table lists every setting with its default", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  const configs = Array.isArray(pkg.contributes.configuration)
+    ? pkg.contributes.configuration
+    : [pkg.contributes.configuration];
+  const properties: Record<string, { default?: unknown }> = Object.assign(
+    {},
+    ...configs.map((c: { properties: object }) => c.properties),
+  );
+  const rows = new Map(
+    [...readme.matchAll(/^\| `(ravl\.[A-Za-z]+)` \| `([^`]*)` \| [^|]+ \|$/gm)].map((m) => [m[1], m[2]]),
+  );
+  assert.deepStrictEqual([...rows.keys()].sort(), Object.keys(properties).sort());
+  for (const [key, p] of Object.entries(properties)) {
+    assert.deepStrictEqual(JSON.parse(rows.get(key) ?? "null"), p.default ?? null, key);
+  }
+});

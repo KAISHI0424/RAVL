@@ -10,6 +10,8 @@ export class RunHistory {
   private plain: Results | undefined;
   /** T1636: the pinned baseline of the case, if any. */
   private pinned: Results | undefined;
+  /** T1653: the other run case the case is compared with, if any. */
+  private other: number | undefined;
 
   /**
    * The tables to show for a run of case `key` (file and case number):
@@ -22,6 +24,7 @@ export class RunHistory {
       this.key = key;
       this.plain = undefined;
       this.pinned = undefined;
+      this.other = undefined;
     }
     const before = this.pinned ?? this.plain;
     const shown =
@@ -34,9 +37,25 @@ export class RunHistory {
     return this.mark(shown);
   }
 
-  /** The last tables without differences (the Clear differences button). */
+  /** The last tables without differences (the Clear differences button; T1653: it also ends a comparison with another case). */
   cleared(): Results | undefined {
+    this.other = undefined;
     return this.plain === undefined ? undefined : this.mark(this.plain);
+  }
+
+  /** The last tables without differences, keeping any comparison (T1642: the base of one). */
+  get last(): Results | undefined {
+    return this.plain === undefined ? undefined : this.mark(this.plain);
+  }
+
+  /** T1653: compare later runs of the case with run case `n` until cleared or another case is shown. */
+  compareWith(n: number): void {
+    this.other = n;
+  }
+
+  /** T1653: the other run case the case is compared with, or undefined. */
+  get comparing(): number | undefined {
+    return this.other;
   }
 
   /** T1636: pin the last tables as the baseline; false when there are none. */

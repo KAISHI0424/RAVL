@@ -136,6 +136,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
     const t2 = tree;
     context.subscriptions.push(
       r.onDidRun((e) => t2.addRun(e)),
+      // T1653: a re-run of a case compared with another runs that one too.
+      rp.onDidNeedComparison(async (c) => {
+        const answer = await r.answer(vscode.Uri.parse(c.uri), c.case);
+        if (rp.last?.uri === c.uri) {
+          rp.compareWith(c.case, answer);
+        }
+      }),
       vscode.commands.registerCommand(SHOW_RESULTS_COMMAND, (title: string) => rp.reveal(title)),
       // T1626: a strip node also scrolls the results panel to its row.
       view.onDidChangeSelection((e) => {

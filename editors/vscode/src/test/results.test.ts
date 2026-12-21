@@ -258,10 +258,33 @@ suite("results panel", () => {
     assert.ok(vs2.differences > 10, String(vs2.differences));
     assert.deepStrictEqual(vs2.buttons, ["report", "save-report", "export", "pin", "compare", "clear"]);
     assert.strictEqual(results.current?.comparedWith, 2);
+    // T1653: a re-run of case 4 asks for case 2 again (no ravl program
+    // here, so its answer is given as the extension's handler would).
+    const needed = new Promise<{ uri: string; case: number }>((resolve) => {
+      const d = results.onDidNeedComparison((c) => {
+        d.dispose();
+        resolve(c);
+      });
+    });
+    next = drawn();
+    results.show({ uri, case: 4, answer: answer() });
+    await next;
+    assert.deepStrictEqual(await needed, { uri, case: 2 });
+    next = drawn();
+    assert.strictEqual(results.compareWith(2, two), true);
+    assert.strictEqual((await next).comparedWith, 2);
     next = drawn();
     assert.strictEqual(results.press("clear"), true);
     const cleared = await next;
     assert.deepStrictEqual([cleared.differences, cleared.comparedWith], [0, null]);
+    // Cleared: a re-run no longer asks for case 2.
+    let asked = 0;
+    const sub = results.onDidNeedComparison(() => asked++);
+    next = drawn();
+    results.show({ uri, case: 4, answer: answer() });
+    await next;
+    sub.dispose();
+    assert.strictEqual(asked, 0);
     // Not with the case itself, nor with a failed run.
     assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.compareCase, 4, two), false);
     assert.strictEqual(

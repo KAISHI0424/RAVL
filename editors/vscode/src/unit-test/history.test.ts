@@ -84,3 +84,24 @@ test("one run case compared with another", () => {
     [],
   );
 });
+
+// T1653: a comparison with another case lasts until Clear or another case.
+test("the compared case stays until cleared or another case", () => {
+  const h = new RunHistory();
+  assert.strictEqual(h.comparing, undefined);
+  assert.strictEqual(h.last, undefined);
+  const [a, b] = [bd(2), bd(3)];
+  h.next("1 bd", a);
+  assert.deepStrictEqual(h.last, a);
+  h.compareWith(2);
+  assert.strictEqual(h.comparing, 2);
+  assert.deepStrictEqual(h.last, a, "last keeps the comparison");
+  assert.strictEqual(h.comparing, 2);
+  h.next("1 bd", b);
+  assert.strictEqual(h.comparing, 2, "a re-run keeps it");
+  assert.deepStrictEqual(h.cleared(), b);
+  assert.strictEqual(h.comparing, undefined, "Clear ends it");
+  h.compareWith(3);
+  h.next("2 bd", a);
+  assert.strictEqual(h.comparing, undefined, "another case ends it");
+});

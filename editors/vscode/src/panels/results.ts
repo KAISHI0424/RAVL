@@ -66,6 +66,9 @@ export class ResultsPanel implements vscode.Disposable {
   private readonly reports = new vscode.EventEmitter<ResultsReport>();
   /** Fires each time the webview has drawn the tables. */
   readonly onDidReport = this.reports.event;
+  private readonly needComparison = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
+  /** T1653: fires when a new run of a compared case needs the other case's answer again. */
+  readonly onDidNeedComparison = this.needComparison.event;
   /** The run the panel shows. */
   last: RunEvent | undefined;
 
@@ -94,6 +97,12 @@ export class ResultsPanel implements vscode.Disposable {
     // (T1636: or its pinned baseline); another case starts afresh.
     this.last = e;
     this.shown = this.history.next(`${e.case} ${e.uri}`, fresh);
+    // T1653: a case compared with another stays compared: that case is run
+    // again (onDidNeedComparison) and compareWith shows the new differences.
+    const other = this.history.comparing;
+    if (other !== undefined && fresh.tables.length > 0) {
+      this.needComparison.fire({ uri: e.uri, case: other });
+    }
     if (this.panel === undefined) {
       this.open();
     } else {
@@ -245,7 +254,7 @@ export class ResultsPanel implements vscode.Disposable {
    * panel shows no tables, `n` is the case shown, or `answer` has none.
    */
   compareWith(n: number, answer: RunEvent["answer"]): boolean {
-    const plain = this.history.cleared();
+    const plain = this.history.last;
     if (this.last === undefined || n === this.last.case || plain === undefined || plain.tables.length === 0) {
       return false;
     }
@@ -254,6 +263,8 @@ export class ResultsPanel implements vscode.Disposable {
       return false;
     }
     this.shown = comparedCases(plain, other, n);
+    // T1653: later runs of the case compare with case n again.
+    this.history.compareWith(n);
     if (this.panel === undefined) {
       this.open();
     }
@@ -466,5 +477,6 @@ export class ResultsPanel implements vscode.Disposable {
   dispose(): void {
     this.panel?.dispose();
     this.reports.dispose();
+    this.needComparison.dispose();
   }
 }

@@ -256,10 +256,10 @@ test("a velocity whose level-flight CL needs a high alpha warns", () => {
   const root = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests");
   const bd = JSON.parse(fs.readFileSync(path.join(root, "run", "bd.json"), "utf8")) as RunAnswer;
   const cases = JSON.parse(fs.readFileSync(path.join(root, "runcases", "bd.json"), "utf8")) as {
-    cases: { number: number; level?: { CL: number; velocity: number } }[];
+    cases: { number: number; level?: { CL: number; velocity: number; velocityUnit?: string } }[];
   };
   const level = cases.cases[0].level;
-  assert.deepStrictEqual(level, { CL: 0.7, velocity: 5.64806 });
+  assert.deepStrictEqual(level, { CL: 0.7, velocity: 5.64806, velocityUnit: "m/s" });
   // The case's own velocity gives its own CL; half the speed, four times the CL.
   assert.strictEqual(levelFlightCl(level, 5.64806), 0.7);
   assert.strictEqual(levelFlightCl(level, 5.64806 / 2), 0.7 * 4);

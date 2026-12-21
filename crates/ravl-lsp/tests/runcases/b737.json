@@ -15,7 +15,8 @@
       ],
       "level": {
         "CL": 0.544438,
-        "velocity": 250.0
+        "velocity": 250.0,
+        "velocityUnit": "m/s"
       },
       "number": 1,
       "title": "-unnamed-",

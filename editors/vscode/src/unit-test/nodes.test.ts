@@ -318,13 +318,30 @@ test("run case tooltips", () => {
   const bd = runCasesNode(loadRunCases("bd"));
   assert.strictEqual(
     bd.children[0].tooltip,
-    "Run case 1\nalpha → CL 0.7\nbeta → Cl roll mom 0\nelevator → Cm pitchmom 0\nrudder → Cn yaw mom 0",
+    "Run case 1\nalpha → CL 0.7\nbeta → Cl roll mom 0\nelevator → Cm pitchmom 0\nrudder → Cn yaw mom 0\n" +
+      "level flight: CL 0.7 at velocity 5.64806 m/s",
+  );
+  // T1718: the level-flight line, last, for every bd case; vanilla (no .mass file) names AVL's units.
+  assert.ok(bd.children.every((n) => /\nlevel flight: CL 0\.7 at velocity [0-9.]+ m\/s$/.test(n.tooltip ?? "")));
+  assert.ok(
+    runCasesNode(loadRunCases("vanilla")).children[0].tooltip?.endsWith(
+      "\nlevel flight: CL 1.16647 at velocity 30.8633 Lunit/Tunit",
+    ),
   );
   assert.strictEqual(bd.children.length, 7);
   assert.ok(bd.children.every((n, i) => n.tooltip?.startsWith(`Run case ${i + 1}\nalpha → CL 0.7\n`)));
   const testdes = runCasesNode(loadRunCases("testdes"));
   assert.strictEqual(testdes.children[0].tooltip, "Run case 1\nuntrimmed");
   assert.strictEqual(caseTooltip({ number: 2, title: "", trim: ["alpha"] }), "Run case 2\ntrims alpha");
+  // No velocity (AVL's default case has no pair; a zero velocity says nothing): no level line.
+  assert.strictEqual(
+    caseTooltip({ number: 1, title: "", trim: [], level: { CL: 0, velocity: 0, velocityUnit: "m/s" } }),
+    "Run case 1\nuntrimmed",
+  );
+  assert.strictEqual(
+    caseTooltip({ number: 1, title: "", trim: [], level: { CL: 0.5, velocity: 20 } }),
+    "Run case 1\nuntrimmed\nlevel flight: CL 0.5 at velocity 20",
+  );
 });
 
 // T1678: a run case node's description names its CL target.

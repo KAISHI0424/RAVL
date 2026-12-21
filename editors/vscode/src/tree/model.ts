@@ -78,8 +78,11 @@ export interface RunCase {
   readonly trim: readonly string[];
   /** T1676: each of those variables' constraint and target value. */
   readonly constraints?: readonly { readonly variable: string; readonly constraint: string; readonly value: number }[];
-  /** T1717: the case's level-flight CL and velocity (its `CL =` and `velocity =` values). */
-  readonly level?: { readonly CL: number; readonly velocity: number };
+  /**
+   * T1717: the case's level-flight CL and velocity (its `CL =` and
+   * `velocity =` values); T1718: and the velocity's unit.
+   */
+  readonly level?: { readonly CL: number; readonly velocity: number; readonly velocityUnit?: string };
 }
 
 /** The `ravl/runCases` answer (T119, docs/vscode-model.md). */

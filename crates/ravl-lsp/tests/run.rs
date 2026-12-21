@@ -214,7 +214,7 @@ fn run_cases_from_the_files() {
         assert_eq!(
             c,
             &json!({"number": k + 1, "title": "-unnamed-", "trim": trim, "constraints": constraints,
-                    "level": {"CL": 1.16647, "velocity": 30.8633}})
+                    "level": {"CL": 1.16647, "velocity": 30.8633, "velocityUnit": "Lunit/Tunit"}})
         );
     }
     // Copies in a scratch folder: titles, no .run, a bad number, a blank.

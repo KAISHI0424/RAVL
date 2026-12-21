@@ -25,7 +25,8 @@
       ],
       "level": {
         "CL": 0.7,
-        "velocity": 5.64806
+        "velocity": 5.64806,
+        "velocityUnit": "m/s"
       },
       "number": 1,
       "title": "0 deg. bank",
@@ -61,7 +62,8 @@
       ],
       "level": {
         "CL": 0.7,
-        "velocity": 5.69146
+        "velocity": 5.69146,
+        "velocityUnit": "m/s"
       },
       "number": 2,
       "title": "10 deg. bank",
@@ -97,7 +99,8 @@
       ],
       "level": {
         "CL": 0.7,
-        "velocity": 5.82648
+        "velocity": 5.82648,
+        "velocityUnit": "m/s"
       },
       "number": 3,
       "title": "20 deg. bank",
@@ -133,7 +136,8 @@
       ],
       "level": {
         "CL": 0.7,
-        "velocity": 6.06924
+        "velocity": 6.06924,
+        "velocityUnit": "m/s"
       },
       "number": 4,
       "title": "30 deg. bank",
@@ -169,7 +173,8 @@
       ],
       "level": {
         "CL": 0.7,
-        "velocity": 6.45316
+        "velocity": 6.45316,
+        "velocityUnit": "m/s"
       },
       "number": 5,
       "title": "40 deg. bank",
@@ -205,7 +210,8 @@
       ],
       "level": {
         "CL": 0.7,
-        "velocity": 7.04475
+        "velocity": 7.04475,
+        "velocityUnit": "m/s"
       },
       "number": 6,
       "title": "50 deg. bank",
@@ -241,7 +247,8 @@
       ],
       "level": {
         "CL": 0.7,
-        "velocity": 7.98756
+        "velocity": 7.98756,
+        "velocityUnit": "m/s"
       },
       "number": 7,
       "title": "60 deg. bank",

@@ -119,7 +119,7 @@ fn a_missing_case_gives_the_commands_message() {
 /// T119: `ravl/runCases` lists, for every sample with a `.run` file, the
 /// cases `ravl runcases FILE.run --json` reads (number, title, trimmed
 /// variables and, T1676, their constraints; T1717: the CL and velocity
-/// parameters as `"level"`), and AVL's one default case for every sample without one.
+/// parameters as `"level"`, T1718: with the velocity's unit), and AVL's one default case for every sample without one.
 #[test]
 fn run_cases_are_ravl_runcases_json() {
     let mut with_run = 0;
@@ -177,13 +177,13 @@ fn run_cases_are_ravl_runcases_json() {
                     .collect();
                 assert_eq!(constraints.len(), trim.len(), "{name}");
                 // T1717: the case's CL and velocity parameters.
-                let parameter = |n: &str| {
+                let parameter = |n: &str, key: &str| {
                     c["parameters"]
                         .as_array()
                         .unwrap()
                         .iter()
                         .find(|p| p["name"] == n)
-                        .unwrap_or_else(|| panic!("{name}: no {n}"))["value"]
+                        .unwrap_or_else(|| panic!("{name}: no {n}"))[key]
                         .clone()
                 };
                 json!({
@@ -191,7 +191,8 @@ fn run_cases_are_ravl_runcases_json() {
                     "title": c["title"].as_str().unwrap_or("-unnamed-").trim(),
                     "trim": c["trim"],
                     "constraints": constraints,
-                    "level": {"CL": parameter("CL"), "velocity": parameter("velocity")},
+                    "level": {"CL": parameter("CL", "value"), "velocity": parameter("velocity", "value"),
+                              "velocityUnit": parameter("velocity", "unit")},
                 })
             })
             .collect();

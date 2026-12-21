@@ -133,6 +133,15 @@ suite("model tree", () => {
       // The click: the item's command runs the case through ravl/run.
       const last = cases[cases.length - 1];
       const item = tree.getTreeItem(last);
+      // T1718: the item's tooltip ends with the case's level-flight pair.
+      assert.ok(
+        String(item.tooltip).endsWith(
+          name === "b737.avl"
+            ? "\nlevel flight: CL 0.544438 at velocity 250 m/s"
+            : "\nlevel flight: CL 1.16647 at velocity 30.8633 Lunit/Tunit",
+        ),
+        String(item.tooltip),
+      );
       assert.ok(item.command);
       assert.strictEqual(item.command.command, "ravl.runCase");
       assert.deepStrictEqual(item.command.arguments?.[1], labels.length);

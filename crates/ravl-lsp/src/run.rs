@@ -430,7 +430,7 @@ pub const CASES_METHOD: &str = "ravl/runCases";
 pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
     use ravl_io::run::names::RunNames;
     use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
-    use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, UNNAMED, Variable};
+    use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, UNNAMED, UnitNames, Variable};
 
     let run = ravl_io::case::companion_path(avl, "run");
     let run_name = run.display().to_string();
@@ -480,6 +480,9 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
         let end = bytes.iter().rposition(|&b| b != b' ').map_or(0, |e| e + 1);
         ravl_io::run::lines::text_of(&bytes[..end], report.latin1)
     };
+    // T1718: the unit names of the `.mass` file beside the `.avl` file.
+    let units = ravl_io::mass::read_mass_file(&ravl_io::case::companion_path(avl, "mass"))
+        .map_or_else(|_| UnitNames::default(), |m| UnitNames::from_mass(&m));
     let cases = (0..tables.nrun)
         .map(|ir| {
             let trim: Vec<String> = tables
@@ -515,8 +518,10 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
                 .unwrap_or_else(|| UNNAMED.to_string());
             // T1717: the level-flight CL and velocity the case keeps (AVL's
             // C1 sets each from the other), for Trim's velocity warning.
+            // T1718: with the velocity's unit, as `ravl runcases` names it.
             let p = &tables.parval[ir];
-            let level = json!({"CL": p[Parameter::Cl as usize], "velocity": p[Parameter::Velocity as usize]});
+            let level = json!({"CL": p[Parameter::Cl as usize], "velocity": p[Parameter::Velocity as usize],
+                               "velocityUnit": Parameter::Velocity.unit(&units)});
             json!({"number": ir + 1, "title": title.trim(), "trim": trim, "constraints": constraints, "level": level})
         })
         .collect();

@@ -165,7 +165,8 @@ export function caseDescription(c: RunCases["cases"][number]): string {
 /**
  * T1677: a run case node's tooltip: "Run case N", then each trimmed
  * variable's constraint and target on its own line ("alpha → CL 0.7"), or
- * "untrimmed".
+ * "untrimmed"; T1718: then the case's level-flight pair, "level flight:
+ * CL 0.7 at velocity 5.64806 m/s", when it has a velocity.
  */
 export function caseTooltip(c: RunCases["cases"][number]): string {
   const list = c.constraints ?? [];
@@ -173,7 +174,12 @@ export function caseTooltip(c: RunCases["cases"][number]): string {
     list.length > 0
       ? list.map((k) => `${k.variable} → ${k.constraint.replace(/\s+/g, " ")} ${k.value}`)
       : [c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`];
-  return [`Run case ${c.number}`, ...lines].join("\n");
+  const l = c.level;
+  const level =
+    l !== undefined && l.velocity > 0
+      ? [`level flight: CL ${l.CL} at velocity ${l.velocity}${l.velocityUnit ? ` ${l.velocityUnit}` : ""}`]
+      : [];
+  return [`Run case ${c.number}`, ...lines, ...level].join("\n");
 }
 
 /** The top-level nodes for a model, with its run cases when given (T119). */

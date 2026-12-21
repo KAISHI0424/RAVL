@@ -537,8 +537,12 @@ export function summaryOf(reply) {
   const s = reply.summary;
   const name = typeof reply.csv === "string" ? reply.csv.split(/[\\/]/).pop() : "the CSV";
   const end = (e) => (e === null || e === undefined ? ["", ""] : [String(e[0]), String(e[1])]);
+  // T1775: which rows failed (the first ten).
+  const failed = Array.isArray(s.failed_rows) ? s.failed_rows : [];
+  const more = failed.length > 10 ? ` and ${failed.length - 10} more` : "";
+  const rows = failed.length > 0 ? ` (row${failed.length === 1 ? "" : "s"} ${failed.slice(0, 10).join(", ")}${more})` : "";
   return {
-    caption: `${name}: ${s.solved} solved, ${s.failed} failed`,
+    caption: `${name}: ${s.solved} solved, ${s.failed} failed${rows}`,
     header: ["Column", "Least", "Row", "Greatest", "Row"],
     rows: s.columns.map((c) => [c.name, ...end(c.least), ...end(c.greatest)]),
   };

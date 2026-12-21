@@ -792,3 +792,20 @@ test("T1774: Open CSV opens the written file", async () => {
   assert.strictEqual(f.summaryCsv({ csv: null, summary: null, error: "the sweep file has no csv key" }), null);
   assert.strictEqual(f.summaryCsv(null), null);
 });
+
+test("T1775: the summary names the failed rows", async () => {
+  const f = await form();
+  const caption = (failed_rows: number[]) =>
+    f.summaryOf({
+      csv: "out.csv",
+      summary: { solved: 1, failed: failed_rows.length, failed_rows, columns: [] },
+      error: null,
+    }).caption;
+  assert.strictEqual(caption([]), "out.csv: 1 solved, 0 failed");
+  assert.strictEqual(caption([3]), "out.csv: 1 solved, 1 failed (row 3)");
+  assert.strictEqual(caption([2, 4]), "out.csv: 1 solved, 2 failed (rows 2, 4)");
+  assert.strictEqual(
+    caption([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+    "out.csv: 1 solved, 12 failed (rows 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more)",
+  );
+});

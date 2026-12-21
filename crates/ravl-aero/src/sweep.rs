@@ -1865,13 +1865,15 @@ pub struct SweepSummary {
     pub solved: usize,
     /// Rows whose state failed.
     pub failed: usize,
+    /// T1775: the failed rows, from 1, in file order (`failed` of them).
+    pub failed_rows: Vec<usize>,
     /// Each output column's range over the solved rows, in column order.
     pub columns: Vec<ColumnRange>,
 }
 
 /// A summary of [`sweep_file_csv`]'s text (T1254): how many states were
-/// solved and how many failed, and each output column's least and
-/// greatest value with its row. NaN values (a derivative AVL leaves
+/// solved and how many failed (and, T1775, which rows failed), and each
+/// output column's least and greatest value with its row. NaN values (a derivative AVL leaves
 /// undefined) take no part in the ranges.
 ///
 /// # Errors
@@ -1888,8 +1890,10 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
         })
         .collect();
     let mut solved = 0;
+    let mut failed_rows = Vec::new();
     for (k, r) in t.rows.iter().enumerate() {
         let Ok(values) = &r.result else {
+            failed_rows.push(k + 1);
             continue;
         };
         solved += 1;
@@ -1908,6 +1912,7 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
     Ok(SweepSummary {
         solved,
         failed: t.rows.len() - solved,
+        failed_rows,
         columns,
     })
 }

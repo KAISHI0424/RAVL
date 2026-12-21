@@ -706,9 +706,9 @@ summary without solving again; `--json` prints it as one JSON object
 `tests/data/sweepfile` sweep:
 
 ```json
-{"solved":6,"failed":0,"columns":[{"name":"CL","least":[-0.01666664145605879,1],"greatest":[0.15104171188076249,5]},{"name":"Cn","least":[-0.029084029246949833,4],"greatest":[4.0517771151562166e-19,5]},{"name":"CYb","least":[-1.6065347090690172,3],"greatest":[-1.6026082342316246,5]}]}
+{"solved":6,"failed":0,"failed_rows":[],"columns":[{"name":"CL","least":[-0.01666664145605879,1],"greatest":[0.15104171188076249,5]},{"name":"Cn","least":[-0.029084029246949833,4],"greatest":[4.0517771151562166e-19,5]},{"name":"CYb","least":[-1.6065347090690172,3],"greatest":[-1.6026082342316246,5]}]}
 ```
 
 A range end is `[value, row]` (rows from 1) or `null` for a column with
-no values. A file that can't be read or is not a sweep CSV prints its
+no values. `failed_rows` lists the failed rows, from 1 (T1775). A file that can't be read or is not a sweep CSV prints its
 message on standard error, nothing on standard output, and exits 1.

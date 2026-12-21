@@ -45,6 +45,7 @@ fn hand_scan(text: &str, outputs: usize) -> SweepSummary {
     let mut s = SweepSummary {
         solved: 0,
         failed: 0,
+        failed_rows: Vec::new(),
         columns: head[first..head.len() - 1]
             .iter()
             .map(|n| ColumnRange {
@@ -58,6 +59,7 @@ fn hand_scan(text: &str, outputs: usize) -> SweepSummary {
         let cells: Vec<&str> = line.split(',').collect();
         if !cells[head.len() - 1..].concat().is_empty() {
             s.failed += 1;
+            s.failed_rows.push(k + 1);
             continue;
         }
         s.solved += 1;
@@ -124,6 +126,9 @@ fn failed_states_are_counted_and_left_out() {
     let s = sweep_summary(&text).unwrap();
     assert_eq!(s, hand_scan(&text, 3));
     assert_eq!((s.solved, s.failed), (6, 6));
+    // T1775: the Mach 1 rows failed (the factorial's last index runs
+    // fastest: every second row).
+    assert_eq!(s.failed_rows, vec![2, 4, 6, 8, 10, 12]);
     // Every extreme sits on a solved (Mach 0) row.
     let rows: Vec<&str> = text.lines().skip(1).collect();
     for c in &s.columns {
@@ -146,6 +151,7 @@ fn a_header_only_text_gives_zero_rows() {
     // Only failed rows: still no ranges.
     let s = sweep_summary("alpha,CL,error\n1,,failed\n2,,failed\n").unwrap();
     assert_eq!((s.solved, s.failed), (0, 2));
+    assert_eq!(s.failed_rows, vec![1, 2]);
     assert_eq!(s.columns[0].least, None);
 }
 
@@ -212,11 +218,11 @@ fn columns_without_a_range_are_null_in_json() {
     let s = sweep_summary("alpha,CL,Cm,error\n1,NaN,0.5,\n").unwrap();
     assert_eq!(
         serde_json::to_string(&s).unwrap(),
-        r#"{"solved":1,"failed":0,"columns":[{"name":"CL","least":null,"greatest":null},{"name":"Cm","least":[0.5,1],"greatest":[0.5,1]}]}"#
+        r#"{"solved":1,"failed":0,"failed_rows":[],"columns":[{"name":"CL","least":null,"greatest":null},{"name":"Cm","least":[0.5,1],"greatest":[0.5,1]}]}"#
     );
     let s = sweep_summary("alpha,CL,error\n").unwrap();
     assert_eq!(
         serde_json::to_string(&s).unwrap(),
-        r#"{"solved":0,"failed":0,"columns":[{"name":"CL","least":null,"greatest":null}]}"#
+        r#"{"solved":0,"failed":0,"failed_rows":[],"columns":[{"name":"CL","least":null,"greatest":null}]}"#
     );
 }

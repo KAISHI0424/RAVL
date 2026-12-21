@@ -129,3 +129,27 @@ test("T1829: README's Settings table lists every setting with its default", () =
     assert.deepStrictEqual(JSON.parse(rows.get(key) ?? "null"), p.default ?? null, key);
   }
 });
+
+test("T1830: README's Commands table says where each command is, as package.json does", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  type Item = { command: string; when?: string };
+  const menus = pkg.contributes.menus as Record<string, Item[]>;
+  const has = (menu: string, id: string) => ((menus[menu] ?? []).some((i) => i.command === id) ? "yes" : "");
+  const want = (pkg.contributes.commands as { command: string; title: string }[]).map((c) =>
+    [
+      `**${c.title}**`,
+      menus.commandPalette.some((i) => i.command === c.command && i.when === "false") ? "" : "yes",
+      has("editor/title", c.command),
+      has("view/title", c.command),
+      has("view/item/context", c.command),
+    ].join(" | "),
+  );
+  const got = [...readme.matchAll(/^\| (\*\*RAVL: [^|]+\*\* \|[^\n]*) \|$/gm)].map((m) =>
+    m[1]
+      .split("|")
+      .map((c) => c.trim())
+      .join(" | "),
+  );
+  assert.deepStrictEqual(got, want);
+});

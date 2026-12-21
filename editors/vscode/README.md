@@ -106,14 +106,8 @@ one colour each; **Copy data** copies the numbers, **Flip** draws Delta Cp negat
 Escape clears the chart),
 and a click on a chart's dot opens its strip's row and outlines the strip.
 
-**Commands:** **RAVL: Run Case**, **RAVL: Run All Cases**, **RAVL: Run
-Failed Cases**, **RAVL: Stop Running Cases** (while cases run; a click on
-the status bar's "case k of n" does the same; a Run Case, Trim or Show Modes meanwhile waits
-for the case that runs and goes before the next, and its answer shows once
-the table is done), **RAVL: Trim**, **RAVL: Show Modes**,
-**RAVL: Run Sweep** and **RAVL: Export STL** are in the command palette, on
-the editor's title bar (play button; the rest under `...`) and in the RAVL
-Model tree's right-click menus. Run Sweep and Export STL start the `ravl`
+**Commands:** the Commands table below says where each command is (the
+editor's title bar has the play button; the rest are under `...`). Run Sweep and Export STL start the `ravl`
 program in a terminal (trusted folders only). **RAVL: Copy Failed Points as
 Parameters** (a sweep file's palette entry and its Sweeps item's menu)
 puts the failed points of the sweep's CSV on the clipboard as
@@ -179,6 +173,32 @@ program of its choosing.
 `out.ravl-sweep-summary.json` from `ravl sweep --summary out.csv --json`)
 is checked against that command's JSON schema from `docs/schema`, with
 hovers and completion from it.
+
+## Commands
+
+Where each command is: the command palette, the editor's title bar, the
+RAVL Model tree's title bar, and the right-click menu of a tree item.
+
+| Command | Palette | Editor title | Tree title | Tree item menu |
+| --- | --- | --- | --- | --- |
+| **RAVL: Show Version** | yes |  |  |  |
+| **RAVL: Show 3D Geometry** | yes | yes | yes | yes |
+| **RAVL: Open Sweep Editor** | yes | yes |  |  |
+| **RAVL: New Sweep File** | yes | yes |  |  |
+| **RAVL: Run Case** | yes | yes |  | yes |
+| **RAVL: Trim** | yes | yes |  | yes |
+| **RAVL: Trim to This CL...** |  |  |  | yes |
+| **RAVL: Show Modes** | yes | yes |  | yes |
+| **RAVL: Run All Cases** | yes |  |  | yes |
+| **RAVL: Run Failed Cases** | yes |  |  | yes |
+| **RAVL: Stop Running Cases** | yes |  |  |  |
+| **RAVL: Compare with Case...** | yes |  |  |  |
+| **RAVL: All Cases Columns...** | yes |  |  |  |
+| **RAVL: Run Sweep** | yes | yes |  | yes |
+| **RAVL: Copy Failed Points as Parameters** | yes |  |  | yes |
+| **RAVL: Rerun Failed Sweep Points** | yes |  |  | yes |
+| **RAVL: Export STL** | yes | yes |  | yes |
+| **RAVL: Open Settings** | yes |  | yes |  |
 
 ## Results panel
 

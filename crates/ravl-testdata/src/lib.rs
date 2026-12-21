@@ -118,13 +118,23 @@ pub fn workspace_root() -> PathBuf {
 /// # Panics
 /// When the page can't be read or a block has no closing fence.
 pub fn doc_toml_blocks(page: &str) -> Vec<String> {
+    doc_blocks(page, "toml")
+}
+
+/// The fenced blocks of a page of the workspace whose fence names
+/// `lang` (```` ```text ````, ```` ```rust ````, ...), as [`doc_toml_blocks`].
+///
+/// # Panics
+/// When the page can't be read or a block has no closing fence.
+pub fn doc_blocks(page: &str, lang: &str) -> Vec<String> {
     let text = std::fs::read_to_string(workspace_root().join(page))
         .unwrap_or_else(|e| panic!("{page}: {e}"))
         .replace("\r\n", "\n");
+    let fence = format!("```{lang}\n");
     let mut blocks = Vec::new();
     let mut at = 0;
-    while let Some(k) = text[at..].find("```toml\n") {
-        let start = at + k + "```toml\n".len();
+    while let Some(k) = text[at..].find(&fence) {
+        let start = at + k + fence.len();
         let len = text[start..].find("```").expect("a closing fence");
         blocks.push(text[start..start + len].to_string());
         at = start + len + 3;

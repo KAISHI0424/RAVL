@@ -554,6 +554,7 @@ fn run(cli: Cli) -> ExitCode {
             locus,
             quiet,
             table,
+            conditions,
             order,
             approximate,
             rate_terms,
@@ -584,7 +585,12 @@ fn run(cli: Cli) -> ExitCode {
             None => modes::run(
                 &file,
                 (case, run.as_deref()),
-                (json, table, order == ravl_cli::cli::ModeOrder::Eispack),
+                (
+                    json,
+                    table,
+                    order == ravl_cli::cli::ModeOrder::Eispack,
+                    conditions,
+                ),
                 [
                     eig.as_deref().map(|p| (p, force)),
                     locus.as_deref().map(|p| (p, force)),

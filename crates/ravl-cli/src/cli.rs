@@ -565,6 +565,11 @@ pub enum Command {
         /// the side file and the strips clamped at the trimmed state
         #[arg(long, conflicts_with = "json")]
         table: bool,
+        /// With --table or --json: each mode's eigenvalue condition number
+        /// (how far the eigenvalue can move per unit change of the system
+        /// matrix; a RAVL addition), as a table column or a JSON field
+        #[arg(long)]
+        conditions: bool,
         /// The order of each case's eigenvalues (in the text, --table and
         /// --json): real (by real part, then imaginary part from the top;
         /// the default) or eispack (EISPACK RG's order, as AVL's MODE

@@ -487,7 +487,9 @@ unscaled vectors, so its listing differs by a complex factor per mode;
 T742: also each mode's `name` (`short_period`, `phugoid`, `dutch_roll`,
 `roll` or `spiral`), `natural_frequency` (rad/s), `damping_ratio`,
 `period`, `time_to_half` and `time_to_double` (s; `null` where the mode
-has none), as `ravl modes --table` prints them)
+has none), as `ravl modes --table` prints them; with `--conditions`
+(T1191) also `condition`, the eigenvalue's condition number from
+`ravl_dyn::eigen::condition_numbers`)
 and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
 `velocity` and `mass` parameters. With `--polars` each case also holds `clamped`
 (T1274): the strips whose polar lookups went past a table's edge at the

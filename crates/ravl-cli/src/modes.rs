@@ -19,7 +19,7 @@ use ravl_aero::references;
 use ravl_cli::cli::CaseArg;
 use ravl_cli::dynamics::{LagModel, Loaded, Outcome, session_systems_model};
 use ravl_dyn::eigen::{Mode, eigenmodes};
-use ravl_dyn::listing::mode_summary;
+use ravl_dyn::listing::{mode_summary, mode_summary_with_conditions};
 use ravl_dyn::names::mode_infos;
 use ravl_dyn::sysmat::ip;
 use ravl_dyn::sysmat::je;
@@ -225,7 +225,7 @@ pub struct Targets {
 pub fn run(
     path: &Path,
     (case, run_path): (CaseArg, Option<&Path>),
-    (json, table, eispack): (bool, bool, bool),
+    (json, table, eispack, conditions): (bool, bool, bool, bool),
     [eig, locus]: [Written<'_>; 2],
     quiet: bool,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
@@ -355,10 +355,30 @@ pub fn run(
                             } else {
                                 modes.sort_by(|a, b| order(&a.value, &b.value));
                             }
+                            // T1191: each eigenvalue's condition number.
+                            let kappas = if conditions {
+                                match ravl_dyn::eigen::condition_numbers(&cs.system.a, &modes) {
+                                    Ok(c) => Some(c),
+                                    Err(e) => {
+                                        skipped.push((
+                                            k,
+                                            vec![format!("run case {k} of {run_name}: {}", e.0)],
+                                        ));
+                                        continue;
+                                    }
+                                }
+                            } else {
+                                None
+                            };
                             if table {
                                 let infos = mode_infos(&modes, cs.parval[ip::VEE]);
                                 let title = run_title(&loaded.run, k);
-                                let mut t = mode_summary(k, &title, &modes, &infos);
+                                let mut t = match &kappas {
+                                    Some(c) => {
+                                        mode_summary_with_conditions(k, &title, &modes, &infos, c)
+                                    }
+                                    None => mode_summary(k, &title, &modes, &infos),
+                                };
                                 // T1299: with --polars, a footer naming the side
                                 // file and the strips clamped at the trimmed state.
                                 if let Some(side) = polars {
@@ -366,7 +386,13 @@ pub fn run(
                                 }
                                 tables.push(t);
                             } else {
-                                vectors.push(modes_json(&modes, cs.parval[ip::VEE]));
+                                let mut v = modes_json(&modes, cs.parval[ip::VEE]);
+                                if let (Some(c), Some(list)) = (&kappas, v.as_array_mut()) {
+                                    for (m, kappa) in list.iter_mut().zip(c) {
+                                        m["condition"] = number(*kappa);
+                                    }
+                                }
+                                vectors.push(v);
                             }
                         }
                         Err(e) => {

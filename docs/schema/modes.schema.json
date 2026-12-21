@@ -281,6 +281,10 @@
         },
         "time_to_double": {
           "$ref": "#/$defs/optional_float"
+        },
+        "condition": {
+          "description": "Only with --conditions (T1191): the eigenvalue's condition number (ravl_dyn::eigen::condition_numbers; a RAVL addition)",
+          "$ref": "#/$defs/float"
         }
       },
       "required": [

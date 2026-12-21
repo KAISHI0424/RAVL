@@ -411,3 +411,64 @@ fn the_mode_columns_example_names_the_modes() {
         assert!(v[k("short_period.wn")] > 0.0, "{r:?}");
     }
 }
+
+/// The start (just past the opening fence) of every ```toml block of the page.
+fn block_starts(page: &str) -> Vec<usize> {
+    let mut starts = Vec::new();
+    let mut at = 0;
+    while let Some(k) = page[at..].find("```toml\n") {
+        let start = at + k + "```toml\n".len();
+        starts.push(start);
+        at = start + page[start..].find("```").expect("its end") + 3;
+    }
+    starts
+}
+
+/// T1850: every complete sweep file on the page (a block with a `[sweep]`
+/// table) is one the tests above run; the others are fragments (tables
+/// of a file, or `ravl sweep` output that crates/ravl-cli's sweep_cmd.rs
+/// compares), which can't run alone.
+#[test]
+fn every_complete_example_is_run() {
+    let page = page();
+    let mut run: Vec<usize> = Vec::new();
+    // The first block (the_documented_example_solves).
+    run.push(page.find("```toml\n").unwrap() + "```toml\n".len());
+    // The sub examples, found by their text as their tests find them.
+    for text in [
+        sampling_example("zip"),
+        sampling_example("factorial"),
+        sampling_example("lhs"),
+        derived_example(),
+        sensitivity_example(),
+    ] {
+        run.push(page.find(&text).unwrap());
+    }
+    // The trimmed and mode examples, by their markers.
+    for (marker, last) in [
+        ("case = 2\n\n[[parameter]]\npath = \"rudder\"", false),
+        (
+            "columns = [\"CL\", \"short_period.zeta\", \"short_period.wn\", \"dutch_roll.zeta\"]\n```",
+            true,
+        ),
+    ] {
+        let at = if last {
+            page.rfind(marker)
+        } else {
+            page.find(marker)
+        }
+        .unwrap();
+        run.push(page[..at].rfind("```toml\n").unwrap() + "```toml\n".len());
+    }
+    run.sort_unstable();
+    run.dedup();
+    let complete: Vec<usize> = block_starts(&page)
+        .into_iter()
+        .filter(|&s| page[s..s + page[s..].find("```").unwrap()].contains("[sweep]\n"))
+        .collect();
+    assert_eq!(
+        run, complete,
+        "a [sweep] example no test runs (or a test runs a fragment)"
+    );
+    assert_eq!(complete.len(), 8);
+}

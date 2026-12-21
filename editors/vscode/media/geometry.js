@@ -41,6 +41,7 @@ import {
   panelValues,
   QUANTITIES,
   DCP_MAP,
+  legendTitle,
   restoredView,
   stripCentre,
   stripOfPanel,
@@ -272,7 +273,7 @@ function colourSurfaces(report) {
   legend.innerHTML =
     values === null
       ? ""
-      : legendSvg({ title: QUANTITIES[quantity] ?? quantity, min: values.min, max: values.max, map });
+      : legendSvg({ title: legendTitle(quantity), min: values.min, max: values.max, map });
   if (report) {
     vscode.postMessage({
       type: "coloured",

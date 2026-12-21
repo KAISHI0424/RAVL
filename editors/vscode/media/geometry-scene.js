@@ -197,6 +197,11 @@ export const QUANTITIES = {
   dcp: "Delta Cp",
 };
 
+/** T1697: the colour scale's title for `quantity`. */
+export function legendTitle(quantity) {
+  return quantity === "dcp" ? "Delta Cp (loading)" : (QUANTITIES[quantity] ?? quantity);
+}
+
 /** T1691: Delta Cp's colour map, white at zero over a range symmetric about it. */
 export const DCP_MAP = "blue-white-red";
 

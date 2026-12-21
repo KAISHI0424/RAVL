@@ -62,12 +62,22 @@ with each mode's shape folded under it (every state's magnitude and phase,
 relative to the mode's largest angle).
 
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
-panel by its strip's lift coefficient (or, picked beside the view buttons,
-its normal-force cl or c cl / Cref), with a colour scale (the box beside
-the view buttons sets its range: `auto`, `symmetric` about zero, or a min
-and max such as `0 1.5`); the triad in
+panel by its strip's lift coefficient (Strip cl; or, picked beside the view
+buttons, Strip cl (normal), Strip c cl / Cref, or Delta Cp), with a colour
+scale (the box beside the view buttons sets its range: `auto`, `symmetric`
+about zero, or a min and max such as `0 1.5`); the triad in
 the lower-left corner shows the axes, and Front, Top, Side and Iso set the
 camera.
+
+**Delta Cp:** Delta Cp is AVL's DCP, the pressure difference across the
+surface at each panel's vortex (the loading: positive where the panel
+lifts, as AVL's FE listing prints it). Picked as the 3D view's quantity, it
+colours each panel by its own vortex's value, blue-white-red over a range
+symmetric about zero (white is no loading); hovering a panel names its strip
+and vortex (from 1 at the leading edge). The results panel lists each
+surface's Delta Cp as a folded table (a row per strip, a column per vortex);
+a click on one of its rows outlines that strip in the 3D view, and a click
+on a panel while Delta Cp is shown scrolls to its row.
 
 **Commands:** **RAVL: Run Case**, **RAVL: Trim**, **RAVL: Show Modes**,
 **RAVL: Run Sweep** and **RAVL: Export STL** are in the command palette, on

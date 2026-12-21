@@ -17,6 +17,8 @@ interface Scene {
   triadAxes(az: number, el: number): { x: Vec; y: Vec; z: Vec };
   panelOfTriangle(panels: unknown[], face: number): number;
   panelLabel(g: unknown, r: unknown, q: string, index: number, panel: number): string | null;
+  legendTitle(q: string): string;
+  QUANTITIES: Record<string, string>;
   stripOfPanel(g: unknown, index: number, panel: number): { surface: number; strip: number } | null;
   stripOutline(g: unknown, index: number, strip: number): number[];
   stripCentre(g: unknown, index: number, strip: number): number[] | null;
@@ -348,4 +350,18 @@ test("an eased turn of the camera", async () => {
   }
   assert.deepStrictEqual(s.easedTargets(from, to, 1), [to]);
   assert.deepStrictEqual(s.easedTargets(from, to, 0), []);
+});
+
+// T1697: the colour scale's titles, and the README names every quantity.
+test("legend titles, and the README names every 3D quantity", async () => {
+  const s = await scene();
+  assert.strictEqual(s.legendTitle("dcp"), "Delta Cp (loading)");
+  assert.strictEqual(s.legendTitle("cl"), "Strip cl");
+  assert.strictEqual(s.legendTitle("c_cl"), "Strip c cl / Cref");
+  assert.strictEqual(s.legendTitle("other"), "other");
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\s+/g, " ");
+  for (const label of Object.values(s.QUANTITIES)) {
+    assert.ok(readme.includes(label), label);
+  }
+  assert.deepStrictEqual(Object.keys(s.QUANTITIES), ["cl", "cl_norm", "c_cl", "dcp"]);
 });

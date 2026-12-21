@@ -396,14 +396,17 @@ fn sweep_csv(py: Python<'_>, path: std::path::PathBuf, fast: Option<bool>) -> Py
 /// `sweep_csv`'s table under its CSV name as a float64 numpy array (NaN
 /// in the outputs of a failed point), then `error`, a list holding each
 /// failed point's message and None for a solved one. The numbers equal
-/// the CSV's bit for bit.
+/// the CSV's bit for bit. T1778: with `summary=True` it returns the pair
+/// `(columns, summary)`, `summary` being `sweep_summary`'s dict of the
+/// same points (the columns dict stays ready for pandas).
 #[pyfunction]
-#[pyo3(signature = (path, *, fast = None))]
+#[pyo3(signature = (path, *, fast = None, summary = false))]
 fn sweep<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
     fast: Option<bool>,
-) -> PyResult<Bound<'py, PyDict>> {
+    summary: bool,
+) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyArray1;
     let text = sweep_csv(py, path, fast)?;
     let table = ravl_aero::sweep::read_sweep_file_csv(&text)
@@ -427,7 +430,13 @@ fn sweep<'py>(
         .map(|r| r.result.as_ref().err().cloned())
         .collect();
     d.set_item("error", errors)?;
-    Ok(d)
+    if !summary {
+        return Ok(d.into_any());
+    }
+    let s =
+        ravl_aero::sweep::sweep_summary(&text).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let pair = pyo3::types::PyTuple::new(py, [d.into_any(), summary_dict(py, s)?.into_any()])?;
+    Ok(pair.into_any())
 }
 
 /// A sweep file's points and files (T1768), as `ravl sweep --dry-run`
@@ -489,6 +498,11 @@ fn sweep_summary<'py>(
                 .map_err(|e| PyValueError::new_err(format!("{}: {e}", path.display())))?
         }
     };
+    summary_dict(py, s)
+}
+
+/// The `sweep_summary` dict of a summary (T1776).
+fn summary_dict(py: Python<'_>, s: ravl_aero::sweep::SweepSummary) -> PyResult<Bound<'_, PyDict>> {
     let d = PyDict::new(py);
     d.set_item("solved", s.solved)?;
     d.set_item("failed", s.failed)?;

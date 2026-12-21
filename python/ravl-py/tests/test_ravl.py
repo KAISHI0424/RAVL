@@ -354,3 +354,24 @@ def test_sweep_summary_of_text(tmp_path):
     with pytest.raises(ValueError) as from_file:
         ravl.sweep_summary(bad)
     assert str(from_file.value) == f"{bad}: {e.value}"
+
+
+@pytest.mark.parametrize("extra", ["", "\n[[parameter]]\npath = 'Mach'\nvalues = [0, 1]\n"])
+def test_sweep_with_summary(tmp_path, extra):
+    import numpy as np
+
+    path = sweep_folder(tmp_path, extra)
+    columns, summary = ravl.sweep(path, summary=True)
+    assert summary == ravl.sweep_summary(text=ravl.sweep_csv(path))
+    plain = ravl.sweep(path)
+    assert columns.keys() == plain.keys()
+    for k, v in plain.items():
+        if k == "error":
+            assert columns[k] == v
+        else:
+            assert np.array_equal(columns[k], v, equal_nan=True)
+    if extra:
+        # Mach 1 points fail: every second row.
+        assert summary["failed_rows"] == [2, 4, 6, 8, 10, 12]
+    else:
+        assert summary["failed_rows"] == []

@@ -339,6 +339,35 @@ def test_mode_columns(tmp_path):
     assert "short_period.cond" in ravl.MODE_COLUMNS
 
 
+def test_sweep_mode_columns_hold_nan_where_the_csv_does(tmp_path):
+    """T1896: mode columns come back as float64 arrays, NaN where the CLI's
+    CSV cell is empty (a failed point: at Sref 1200 plane's trim fails) or
+    `NaN` (a mode not found), and equal bit for bit elsewhere."""
+    import numpy as np
+
+    path = tmp_path / "sweep.toml"
+    path.write_text(
+        "[sweep]\n"
+        f"model = {json.dumps(str(RUNS / 'plane.avl'))}\n"
+        "case = 1\n\n"
+        "[[parameter]]\npath = \"Sref\"\nvalues = [12, 1200]\n\n"
+        "[output]\ncolumns = [\"CL\", \"spiral.cond\", \"phugoid.zeta\"]\n"
+    )
+    text = cli_sweep(path)
+    rows = list(csv.reader(io.StringIO(text)))
+    header, body = rows[0], rows[1:]
+    cols = ravl.sweep(path)
+    for name in ["spiral.cond", "phugoid.zeta"]:
+        k = header.index(name)
+        assert cols[name].dtype == np.float64
+        want = [float(r[k]) if r[k] != "" else math.nan for r in body]
+        got = [float(x) for x in cols[name]]
+        assert [r[k] == "" for r in body] == [False, True], name
+        assert [math.isnan(x) for x in got] == [math.isnan(x) for x in want] == [False, True], name
+        assert got[0] == want[0], name
+    assert cols["error"][0] is None and cols["error"][1] is not None
+
+
 def test_sweep_points_refusal(tmp_path):
     path = tmp_path / "s.toml"
     path.write_text('[sweep]\nmodel = "nope.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n')

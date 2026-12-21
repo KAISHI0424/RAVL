@@ -139,6 +139,9 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         "paths": ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"],
         // T1753: the column names ravl sweep knows.
         "columns": ravl_lsp::sweep::column_names(),
+        // T1758: no mass or run file reads, so no run cases.
+        "uses": {"mass": null, "run": null},
+        "cases": [],
     });
     assert_eq!(request(&mut s), want);
 }
@@ -540,4 +543,38 @@ fn the_column_names_are_the_clis() {
         .collect();
     assert_eq!(ravl_lsp::sweep::column_names(), want);
     assert_eq!(sweep_form(FULL)["columns"], json!(want));
+}
+
+/// T1758: the mass and run files ravl sweep reads (named, or the model's
+/// companions) and the run file's cases.
+#[test]
+fn the_form_names_the_files_used_and_the_run_cases() {
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/sweepfile");
+    let here = data.join("s.sweep.toml");
+    let text = std::fs::read_to_string(data.join("sweep.toml")).unwrap();
+    let f = sweep_form_at(&text, Some(&here));
+    assert_eq!(
+        f["uses"],
+        json!({"mass": null, "run": data.join("sub.run").display().to_string()})
+    );
+    assert_eq!(
+        f["cases"],
+        json!([{"number": 1, "title": "direct"}, {"number": 2, "title": "trimmed"}])
+    );
+    // Without a run key the model's companion sub.run is used.
+    let companion = text.replace("run = \"sub.run\"\n", "");
+    assert_ne!(companion, text);
+    let f = sweep_form_at(&companion, Some(&here));
+    assert_eq!(
+        f["uses"]["run"],
+        json!(data.join("sub.run").display().to_string())
+    );
+    assert_eq!(f["cases"].as_array().unwrap().len(), 2);
+    // A run file that does not read: no cases (the named file's note says why).
+    let missing = text.replace("sub.run", "nope.run");
+    let f = sweep_form_at(&missing, Some(&here));
+    assert_eq!(f["uses"]["run"], json!(null));
+    assert_eq!(f["cases"], json!([]));
+    assert_eq!(sweep_form(&text)["cases"], json!([]));
+    assert_eq!(sweep_form(&text)["uses"], json!(null));
 }

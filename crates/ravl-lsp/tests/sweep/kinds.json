@@ -1,4 +1,5 @@
 {
+  "cases": [],
   "columns": [
     "CL",
     "CD",
@@ -101,5 +102,6 @@
       "kind": "zip"
     },
     "sensitivities": []
-  }
+  },
+  "uses": null
 }

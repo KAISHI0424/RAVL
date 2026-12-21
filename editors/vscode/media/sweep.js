@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { addParameter, changeOf, fieldsOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, sweepKey } from "./sweep-form.js";
+import { addParameter, changeOf, casesOf, fieldsOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -69,6 +69,13 @@ function input(f) {
     return s;
   }
   const i = el("input", { id: f.id, type: "text", spellcheck: "false" });
+  // T1758: the run case suggests the run file's cases with their titles.
+  if (f.id === "sweep.case" && casesOf(answer).length > 0) {
+    const list = el("datalist", { id: "sweep.case.names" },
+      ...casesOf(answer).map((c) => el("option", { value: String(c.number), label: `${c.number}: ${c.title}` })));
+    i.setAttribute("list", list.id);
+    queueMicrotask(() => i.after(list));
+  }
   // T1753: the columns and sensitivities fields suggest names as you type.
   const names = namesFor(answer, f.id);
   if (names.length > 0) {

@@ -96,7 +96,12 @@ run-case names `alpha`, `beta`, `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`,
 then, when the model beside the sweep file reads, its control and design
 names and its model paths, each once), `"columns"` (T1753: the `[output]`
 column names `ravl sweep` knows: its outputs, derivatives and mode
-columns), and `S` is:
+columns), `"uses"` (T1758: `{"mass", "run"}`, the files `ravl sweep`
+reads: the named file beside the sweep file, or else the model's
+companion, when it reads; `null` when none does; `uses` itself is `null`
+for a document without a file path), `"cases"` (T1758: the run cases of
+that run file, `{"number", "title"}` each; empty without one), and `S`
+is:
 
 | Key | Type | Meaning |
 |---|---|---|

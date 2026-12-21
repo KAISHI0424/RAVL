@@ -145,7 +145,10 @@ export function unknownNames(answer, id, names) {
   const unknown = names.filter((n) => !known.includes(n));
   if (unknown.length === 0) {
     // T1756: mode columns need the sweep's mass file, as ravl sweep says.
-    const mode = id === "output.columns" && !answer.sweep?.mass ? names.find((n) => n.includes(".")) : undefined;
+    // T1758: the mass file ravl sweep reads may be the model's companion,
+    // so only an answer that names the files used can tell.
+    const noMass = answer.uses?.mass === null;
+    const mode = id === "output.columns" && noMass ? names.find((n) => n.includes(".")) : undefined;
     return mode === undefined
       ? {}
       : { note: `mode column \`${mode}\` needs a mass file (the system's mass and inertia)` };
@@ -157,6 +160,23 @@ export function unknownNames(answer, id, names) {
       ? one ? "is not a column ravl sweep knows" : "are not columns ravl sweep knows"
       : one ? "is not a model path of the model" : "are not model paths of the model";
   return { note: `${list} ${what}` };
+}
+
+/**
+ * T1758: the run cases of the run file ravl sweep reads (`{number,
+ * title}`), [] when unknown.
+ */
+export function casesOf(answer) {
+  return Array.isArray(answer?.cases) ? answer.cases : [];
+}
+
+/** T1758: `{note}` for a run case the run file does not have, else `{}`. */
+export function caseNote(answer, n) {
+  const cases = casesOf(answer);
+  if (cases.length === 0 || cases.some((c) => c.number === n)) {
+    return {};
+  }
+  return { note: `run case ${n} does not exist (${cases.length} read)` };
 }
 
 /** T1752: the run-case names (the start of every answer's `paths`). */
@@ -267,7 +287,7 @@ export function fieldsOf(answer) {
   add("sweep.model", "Model (.avl)", "text", s.model, 0, note("model", s.model));
   add("sweep.mass", "Mass file", "text", s.mass ?? "", 0, note("mass", s.mass));
   add("sweep.run", "Run file", "text", s.run ?? "", 0, note("run", s.run));
-  add("sweep.case", "Run case", "integer", numberText(s.case));
+  add("sweep.case", "Run case", "integer", numberText(s.case), 0, caseNote(answer, s.case ?? 1));
   add("sweep.sampling", "Sampling", "choice", s.sampling.kind, 0, {
     choices: ["factorial", "zip", "lhs"],
     hint: FIELD_HINTS.sampling,

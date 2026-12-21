@@ -34,6 +34,7 @@ interface FormModule {
   pathOptions(a: unknown): string[];
   RUN_CASE_NAMES: string[];
   FIELD_HINTS: Record<string, string>;
+  casesOf(a: unknown): { number: number; title: string }[];
   listCompletions(text: string, names: string[]): string[];
   namesFor(a: unknown, id: string): string[];
   previewText(p: { caption: string; header: string[]; rows: string[][] }): string;
@@ -554,9 +555,32 @@ test("T1756: a mode column without a mass file gets ravl sweep's note", async ()
     },
   };
   assert.strictEqual(note(modes), undefined, "full.json names a mass file");
-  const noMass = { ...modes, sweep: { ...modes.sweep, mass: null } };
+  // T1758: the answer says no mass file reads (named or the companion).
+  const noMass = { ...modes, uses: { mass: null, run: null } };
+  // Without `uses` (an older server) nothing is claimed.
+  assert.strictEqual(note({ ...modes, sweep: { ...modes.sweep, mass: null }, uses: undefined }), undefined);
   assert.strictEqual(note(noMass), "mode column `dutch_roll.zeta` needs a mass file (the system's mass and inertia)");
-  assert.strictEqual(note({ ...full, sweep: { ...full.sweep, mass: null } }), undefined);
+  assert.strictEqual(note({ ...full, uses: { mass: null, run: null } }), undefined);
+  assert.strictEqual(note({ ...modes, uses: { mass: "/w/plane.mass", run: null } }), undefined);
+});
+
+test("T1758: a run case the run file does not have gets a note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const note = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "sweep.case")?.note;
+  const cases = [
+    { number: 1, title: "direct" },
+    { number: 2, title: "trimmed" },
+  ];
+  assert.strictEqual(note(full), undefined, "no cases known");
+  assert.strictEqual(note({ ...full, cases }), undefined, "case 2 exists");
+  assert.strictEqual(
+    note({ ...full, cases, sweep: { ...full.sweep, case: 99 } }),
+    "run case 99 does not exist (2 read)",
+  );
+  assert.strictEqual(note({ ...full, cases, sweep: { ...full.sweep, case: null } }), undefined, "case 1 by default");
+  assert.deepStrictEqual(f.casesOf({ ...full, cases }), cases);
+  assert.deepStrictEqual(f.casesOf(null), []);
 });
 
 test("T1757: the explained fields carry their hints", async () => {

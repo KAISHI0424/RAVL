@@ -36,6 +36,11 @@ export interface Table {
   readonly folded?: boolean;
   /** T1637: per row, the title of the table its first cell opens (the Strips and modes tables). */
   readonly links?: readonly (string | null)[];
+  /**
+   * T1699: per row, the points a click on it charts ([x/c, Delta Cp] for
+   * each vortex of the Delta Cp tables' strips, when the run gives x/c).
+   */
+  readonly points?: readonly (readonly (readonly [number, number])[])[];
 }
 
 /** What the panel shows for one answer. */
@@ -168,6 +173,20 @@ export function dcpColumns(xc: unknown, n: number): string[] {
     const x = Array.isArray(xc) ? xc[i] : undefined;
     return typeof x === "number" && Number.isFinite(x) ? `x/c ${x.toFixed(3)}` : String(i + 1);
   });
+}
+
+/** T1699: a strip's [x/c, Delta Cp] pairs, those whose both numbers are finite. */
+export function dcpPoints(strip: Json): [number, number][] {
+  const xc = Array.isArray(strip.x_c) ? (strip.x_c as unknown[]) : [];
+  const dcp = Array.isArray(strip.dcp) ? (strip.dcp as unknown[]) : [];
+  const out: [number, number][] = [];
+  xc.forEach((x, i) => {
+    const y = dcp[i];
+    if (typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y)) {
+      out.push([x, y]);
+    }
+  });
+  return out;
 }
 
 /** AVL's FS listing columns: label and `ravl solve --json` key. */
@@ -413,6 +432,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         ...Array.from({ length: n }, (_, i) => num(Array.isArray(t.dcp) ? t.dcp[i] : undefined, 5)),
       ]),
       folded: true,
+      ...(strips.some((t) => Array.isArray(t.x_c)) ? { points: strips.map(dcpPoints) } : {}),
     });
   }
   return { heading, tables, error: a.error, stale: a.stale };

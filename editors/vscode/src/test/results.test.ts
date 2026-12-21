@@ -491,6 +491,10 @@ suite("results panel", () => {
     const dd = await dcpDrawn;
     assert.strictEqual(dd.tables, 14);
     assert.strictEqual(dd.folded, 10);
+    // T1699: a Delta Cp row charts its strip (8 vortices on the wing).
+    const charted = next("chart");
+    results.clickRow("Delta Cp: Wing", 0);
+    assert.deepStrictEqual(await charted, { type: "chart", title: "Delta Cp: Wing", row: 0, points: 8 });
     const again = next("drawn");
     results.show({ uri, case: 7, answer });
     assert.strictEqual((await again).tables, 9);

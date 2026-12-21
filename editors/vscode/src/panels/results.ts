@@ -76,6 +76,8 @@ export type ResultsReport =
       readonly row: number | null;
       readonly strip: { readonly surface: number; readonly strip: number } | null;
     }
+  /** T1699: after a row click charted row `row` of the table titled `title` with `points` points. */
+  | { readonly type: "chart"; readonly title: string; readonly row: number; readonly points: number }
   /** T1647: after Enter or Space on the folded table titled `title`: whether it is open now. */
   | { readonly type: "keyed"; readonly title: string; readonly open: boolean }
   /** T1643: after the filter box changed: how many table rows and tables show. */
@@ -209,6 +211,7 @@ export class ResultsPanel implements vscode.Disposable {
         filterFocused?: boolean;
         keptTop?: string | null;
         topTitle?: string | null;
+        points?: number;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -251,6 +254,8 @@ export class ResultsPanel implements vscode.Disposable {
           if (strip !== null && this.last !== undefined) {
             this.pickedStrip.fire({ uri: this.last.uri, case: this.last.case, ...strip });
           }
+        } else if (m.type === "chart") {
+          this.reports.fire({ type: "chart", title: String(m.title), row: Number(m.row), points: Number(m.points) });
         } else if (m.type === "keyed") {
           this.reports.fire({ type: "keyed", title: String(m.title), open: m.open === true });
         } else if (m.type === "filtered") {
@@ -563,6 +568,12 @@ export class ResultsPanel implements vscode.Disposable {
   #keys-help { color: var(--vscode-descriptionForeground); font-size: 0.9em; margin: 0 0 8px; }
   #compared { color: var(--vscode-charts-orange); margin-bottom: 8px; }
   #note { color: var(--vscode-editorWarning-foreground); margin-bottom: 8px; }
+  #tables tr.chart td { text-align: left; padding: 6px 10px; background: none; }
+  svg.chart { font-size: 10px; fill: var(--vscode-descriptionForeground); }
+  svg.chart .frame { fill: none; stroke: var(--vscode-panel-border); }
+  svg.chart .zero { stroke: var(--vscode-descriptionForeground); stroke-dasharray: 3 3; }
+  svg.chart .line { fill: none; stroke: var(--vscode-charts-blue); stroke-width: 1.5; }
+  svg.chart .dots { fill: var(--vscode-charts-blue); }
 </style>
 </head>
 <body>

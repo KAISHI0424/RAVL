@@ -23,6 +23,7 @@ import {
   restoredResults,
   stateOf,
 } from "./results-state.js";
+import { chartSvg } from "./chart.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -160,6 +161,10 @@ function draw(r) {
       tr.addEventListener("click", (e) => {
         if (e.target.closest("a") === null) {
           pickRow(tr, t.title, i);
+          // T1699: a Delta Cp row charts its strip under the table.
+          if (Array.isArray(t.points?.[i])) {
+            showChart(table, t, i);
+          }
         }
       });
       table.append(tr);
@@ -280,7 +285,9 @@ function applyFilter(report) {
     const kept = shownRows(filter, t);
     const keep = new Set(kept);
     const striped = stripes(t.rows.length, kept);
-    [...h.nextElementSibling.querySelectorAll("tr")].slice(1).forEach((tr, i) => {
+    // T1699: the chart row (last, after a Delta Cp row click) is no table row.
+    const trs = [...h.nextElementSibling.querySelectorAll("tr")].slice(1).filter((tr) => !tr.classList.contains("chart"));
+    trs.forEach((tr, i) => {
       tr.hidden = !keep.has(i);
       // T1650: stripes over the rows that show; the match marked in each name.
       tr.classList.toggle("alt", striped[i]);
@@ -423,6 +430,26 @@ function topOfView(root) {
   // T1672: and every table's title, in order, to find the nearest one later.
   const titles = [...root.querySelectorAll("h2")].map((h) => h.dataset.title);
   return k < 0 ? null : { title: heads[k].dataset.title, offset: tops[k], titles };
+}
+
+/**
+ * T1699: chart row `row` of table `t` (its points) in a last row of
+ * `table`, so it folds with the table, and report it.
+ */
+function showChart(table, t, row) {
+  let tr = table.querySelector("tr.chart");
+  if (tr === null) {
+    tr = el("tr");
+    tr.className = "chart";
+    const td = el("td");
+    td.colSpan = t.columns.length;
+    tr.append(td);
+    table.append(tr);
+  }
+  const points = t.points[row];
+  const strip = t.rows[row]?.[0] ?? String(row + 1);
+  tr.firstChild.innerHTML = chartSvg(points, `Strip ${strip}: Delta Cp against x/c`);
+  vscode.postMessage({ type: "chart", title: t.title, row, points: points.length });
 }
 
 /** T1657: mark row `tr` (row `row` of the table titled `title`) and report the click. */

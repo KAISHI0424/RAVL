@@ -532,7 +532,7 @@ export class ResultsPanel implements vscode.Disposable {
 <button id="pin" hidden title="Compare later runs of this case with this run">Pin</button>
 <button id="compare" hidden title="Show each number's difference from another run case of this file">Compare...</button>
 <button id="clear" hidden title="Hide the differences">Clear differences</button>
-<input id="filter" type="search" hidden placeholder="Filter rows" aria-label="Filter rows by name or table title">
+<input id="filter" type="search" hidden placeholder="Filter rows (name, &gt;0.5)" title="A row name or table title, a value condition such as &gt;0.5 or &lt;-1e-3, or both" aria-label="Filter rows by name or table title, or by value">
 <button id="keys" hidden title="Keyboard shortcuts" aria-expanded="false">?</button>
 </div>
 <div id="keys-help" hidden>Ctrl+F (Cmd+F): filter rows. Alt+Up, Alt+Down: previous, next table. Enter or Space on a folded table's title: open or fold it. Enter on a row link: open its table. Escape in the filter box: clear it.</div>

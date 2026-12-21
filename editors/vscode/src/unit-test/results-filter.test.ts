@@ -11,7 +11,9 @@ const media = async <T>(name: string) => (await import(pathToFileURL(path.join(R
 
 interface Filter {
   normalizedFilter(f: unknown): string;
-  rowShown(filter: string, title: string, name: string): boolean;
+  rowShown(filter: string, title: string, name: string, cells?: string[]): boolean;
+  parsedFilter(f: unknown): { name: string; value: { op: string; bound: number } | null };
+  cellPast(cell: unknown, value: { op: string; bound: number }): boolean;
   shownRows(filter: string, t: { title: string; rows: string[][] }): number[];
   markedParts(name: string, filter: string | undefined): { text: string; match: boolean }[];
   stripes(count: number, shown: number[]): boolean[];
@@ -118,4 +120,60 @@ test("the next and previous heading", async () => {
   assert.strictEqual(f.nextHeading(some, 3, 1), 3);
   assert.strictEqual(f.nextHeading([false, false], -1, 1), -1);
   assert.strictEqual(f.nextHeading([], 0, -1), -1);
+});
+
+// T1655: a value condition in the filter box.
+test("value conditions: parser and the rows they keep", async () => {
+  const f = await media<Filter>("results-filter.js");
+  const parsed = (text: string) => f.parsedFilter(text);
+  assert.deepStrictEqual(parsed(">0.5"), { name: "", value: { op: ">", bound: 0.5 } });
+  assert.deepStrictEqual(parsed("  < -1e-3 "), { name: "", value: { op: "<", bound: -0.001 } });
+  assert.deepStrictEqual(parsed("Cl >=.5E1"), { name: "cl", value: { op: ">=", bound: 5 } });
+  assert.deepStrictEqual(parsed("<=+2 Cm"), { name: "cm", value: { op: "<=", bound: 2 } });
+  assert.deepStrictEqual(parsed("a >1 b"), { name: "a b", value: { op: ">", bound: 1 } });
+  assert.deepStrictEqual(parsed(">1 <2"), { name: "<2", value: { op: ">", bound: 1 } }, "the first condition");
+  // Not a condition: stays a name filter.
+  for (const text of [">x", ">", "=1", "> 1e", ">1.2.3", "a>1", ">-", "1.0"]) {
+    assert.deepStrictEqual(parsed(text), { name: text.trim().toLowerCase(), value: null }, text);
+  }
+  assert.deepStrictEqual(f.parsedFilter(undefined), { name: "", value: null });
+  // Cells: only numbers as the tables print them count.
+  const gt = { op: ">", bound: 0.5 };
+  assert.strictEqual(f.cellPast("0.50001", gt), true);
+  assert.strictEqual(f.cellPast("0.50000", gt), false);
+  assert.strictEqual(f.cellPast("0.50000", { op: ">=", bound: 0.5 }), true);
+  assert.strictEqual(f.cellPast(" 1.2e+3 ", gt), true);
+  for (const cell of ["", "  ", "NaN", "Infinity", "elevator", "-", undefined]) {
+    assert.strictEqual(f.cellPast(cell, gt), false, String(cell));
+    assert.strictEqual(f.cellPast(cell, { op: "<", bound: 0.5 }), false, String(cell));
+  }
+  // Ten rows: the name is not a value; any other cell past the bound keeps the row.
+  const t = {
+    title: "ST",
+    rows: [
+      ["CL", "5.674508", "-0.000000"],
+      ["CD", "0.184873", "0.232397"],
+      ["CY", "-0.382909", "-0.423667"],
+      ["Cl", "-0.634821", "0.180654"],
+      ["Cm", "-0.903930", "-12.192474"],
+      ["Cn", "0.055500", "-0.065903"],
+      ["1.5", "0.1", "0.2"],
+      ["e", "1.01450", ""],
+      ["Xnp", "4.992967", ""],
+      ["rudder", "-0.00000", "-1.4e-3"],
+    ],
+  };
+  assert.deepStrictEqual(f.shownRows(">0.5", t), [0, 7, 8]);
+  assert.deepStrictEqual(f.shownRows("<-1e-3", t), [2, 3, 4, 5, 9]);
+  assert.deepStrictEqual(f.shownRows("<-1E+1", t), [4]);
+  assert.deepStrictEqual(f.shownRows(">=-0", t), [0, 1, 3, 5, 6, 7, 8, 9], "-0.00000 is not below 0");
+  assert.deepStrictEqual(f.shownRows("c <-0.5", t), [3, 4]);
+  assert.deepStrictEqual(f.shownRows("st >1", t), [0, 7, 8], "a title match keeps the value condition");
+  assert.deepStrictEqual(f.shownRows(">100", t), []);
+  // A row without cells (the old call) shows only without a condition.
+  assert.strictEqual(f.rowShown(">0", "ST", "CL"), false);
+  assert.strictEqual(f.rowShown("cl", "ST", "CL"), true);
+  // Only the name part is marked.
+  assert.deepStrictEqual(f.markedParts("CL", "cl >0.5"), [{ text: "CL", match: true }]);
+  assert.deepStrictEqual(f.markedParts("CL", ">0.5"), [{ text: "CL", match: false }]);
 });

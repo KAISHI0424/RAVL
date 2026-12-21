@@ -40,7 +40,10 @@ change since the run before; **Clear differences** hides them, and **Pin**
 keeps comparing later runs with this one until **Unpin**. A report or CSV
 file saved while differences show names what they are from (for example
 "Differences from run case 2") and holds them in a "change" column beside
-each column that changed.
+each column that changed. The filter box above the tables keeps the rows
+whose name or table title holds the typed text; a value condition such as
+`>0.5` or `<-1e-3` (alone or after a name, as in `cl >0.5`) keeps the rows
+with a number past it.
 
 **Results in the tree:** a case that has run shows Forces, Derivatives,
 Strips and Modes under it. Forces and Derivatives show their table in the

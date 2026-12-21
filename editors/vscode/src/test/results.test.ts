@@ -175,6 +175,18 @@ suite("results panel", () => {
     filtered = next("filtered");
     assert.strictEqual(results.filter("  "), true);
     assert.deepStrictEqual(await filtered, { type: "filtered", filter: "  ", rows: all, tables: 7, marked: 0 });
+    // T1655: a value condition keeps the rows with a number past it (bd
+    // case 1: Sref, Cref, Bref, Xref, Alpha, CLtot, CLff, e, CL, Xnp and
+    // the spiral parameter; Zref 0.50000 only with >=), alone or with a name.
+    for (const [text, rows, tables, marked] of [
+      [">0.5", 11, 5, 0],
+      [">=0.5", 12, 5, 0],
+      ["cl >0.5", 4, 3, 4],
+    ] as const) {
+      filtered = next("filtered");
+      assert.strictEqual(results.filter(text), true);
+      assert.deepStrictEqual(await filtered, { type: "filtered", filter: text, rows, tables, marked });
+    }
     // T1650: Escape in the box clears it.
     filtered = next("filtered");
     assert.strictEqual(results.filter("Cl"), true);

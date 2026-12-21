@@ -8,19 +8,62 @@ export function normalizedFilter(filter) {
     .toLowerCase();
 }
 
+// T1655: a number as the tables print it (AVL's F format or 6 significant digits).
+const NUMBER = "[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?";
+const IS_NUMBER = new RegExp(`^${NUMBER}$`, "i");
+const CONDITION = new RegExp(`(?:^|\\s)(>=|<=|>|<)\\s*(${NUMBER})(?=\\s|$)`, "i");
+
+/**
+ * T1655: `filter` split into its name part (as `normalizedFilter` gives it)
+ * and its value condition `{op, bound}` (`>0.5`, `<= -1e-3`; the first one
+ * typed), or null without one. Text that isn't a condition (`>x`, `>`,
+ * `=1`) stays in the name part.
+ */
+export function parsedFilter(filter) {
+  const text = String(filter ?? "");
+  const m = CONDITION.exec(text);
+  if (m === null) {
+    return { name: normalizedFilter(text), value: null };
+  }
+  const rest = `${text.slice(0, m.index).trimEnd()} ${text.slice(m.index + m[0].length).trimStart()}`;
+  return { name: normalizedFilter(rest), value: { op: m[1], bound: Number(m[2]) } };
+}
+
+/** T1655: whether table cell `cell` is a number past condition `value` ({op, bound}). */
+export function cellPast(cell, value) {
+  const text = String(cell ?? "").trim();
+  if (!IS_NUMBER.test(text)) {
+    return false;
+  }
+  const v = Number(text);
+  switch (value.op) {
+    case ">":
+      return v > value.bound;
+    case ">=":
+      return v >= value.bound;
+    case "<":
+      return v < value.bound;
+    default:
+      return v <= value.bound;
+  }
+}
+
 /**
  * Whether a row named `name` (its first cell) of the table titled `title`
  * shows under `filter`: every row when the filter is blank or the title
  * holds it, else the rows whose name holds it (case-insensitive).
+ * T1655: with a value condition, only those of them with a number past it
+ * among their other cells `cells` (the whole row; its first cell is the name).
  */
-export function rowShown(filter, title, name) {
-  const f = normalizedFilter(filter);
-  return f === "" || String(title).toLowerCase().includes(f) || String(name).toLowerCase().includes(f);
+export function rowShown(filter, title, name, cells = []) {
+  const { name: f, value } = parsedFilter(filter);
+  const named = f === "" || String(title).toLowerCase().includes(f) || String(name).toLowerCase().includes(f);
+  return named && (value === null || cells.slice(1).some((c) => cellPast(c, value)));
 }
 
 /** The indices of the rows of table `t` ({title, rows}) that show under `filter`. */
 export function shownRows(filter, t) {
-  return t.rows.flatMap((row, i) => (rowShown(filter, t.title, row[0] ?? "") ? [i] : []));
+  return t.rows.flatMap((row, i) => (rowShown(filter, t.title, row[0] ?? "", row) ? [i] : []));
 }
 
 /**
@@ -30,7 +73,8 @@ export function shownRows(filter, t) {
  */
 export function markedParts(name, filter) {
   const text = String(name);
-  const f = normalizedFilter(filter);
+  // T1655: only the name part of the filter is marked.
+  const f = parsedFilter(filter).name;
   if (f === "") {
     return [{ text, match: false }];
   }

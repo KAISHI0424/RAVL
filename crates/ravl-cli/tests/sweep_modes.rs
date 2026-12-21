@@ -236,3 +236,48 @@ fn mode_columns_need_a_mass_file() {
         "ravl sweep: line 11: mode column `roll.re` needs a mass file (the system's mass and inertia)\n"
     );
 }
+
+/// T1897: a failed point's mode cells are empty (the reason in `error`),
+/// not `NaN`; plane's solved points find every mode (no `NaN`). At Sref
+/// 1200 plane's trim fails (as crates/ravl-aero/tests/sweep_trimmed.rs
+/// has it).
+#[test]
+fn failed_points_leave_mode_cells_empty() {
+    let dir = folder("failed", "plane", &[], &[]);
+    let cols = columns();
+    let quoted: Vec<String> = cols.iter().map(|c| format!("{c:?}")).collect();
+    std::fs::write(
+        dir.join("s.toml"),
+        format!(
+            "[sweep]\nmodel = \"plane.avl\"\ncase = 1\n\n[[parameter]]\npath = \"Sref\"\n\
+             values = [12, 1200]\n\n[output]\ncolumns = [{}]\n",
+            quoted.join(", ")
+        ),
+    )
+    .unwrap();
+    let out = ravl(&dir, &["sweep", "s.toml", "--no-summary"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = String::from_utf8(out.stdout).unwrap();
+    let mut lines = text.lines();
+    let header: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
+    assert_eq!(rows.len(), 2);
+    let at: Vec<usize> = cols
+        .iter()
+        .map(|c| header.iter().position(|h| h == c).unwrap())
+        .collect();
+    let error = header.iter().position(|h| *h == "error").unwrap();
+    assert_eq!(rows[0][error], "");
+    for &k in &at {
+        assert!(
+            rows[0][k].parse::<f64>().unwrap().is_finite(),
+            "{}",
+            header[k]
+        );
+    }
+    assert!(!rows[1][error].is_empty());
+    for &k in &at {
+        assert_eq!(rows[1][k], "", "{}", header[k]);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

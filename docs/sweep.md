@@ -316,7 +316,10 @@ columns follow the `iterations` and `trim(...)` columns, in the order
 asked. A sweep without a mass file is refused with the column's line
 ("mode column `roll.re` needs a mass file (the system's mass and
 inertia)"), and a point whose system can't be built (a zero velocity,
-mass or inertia) gets `modes: ` and AVL's message in `error`. Tests:
+mass or inertia) gets `modes: ` and AVL's message in `error`. A point
+that fails (its trim, solve or system) leaves its mode cells empty, like
+its other value cells, with the reason in `error` (T1897): `NaN` only
+means the point solved and has no mode of that name. Tests:
 `crates/ravl-cli/tests/sweep_modes.rs` (every row of plane and b737
 sweeps equals `ravl modes --json` of an edited run file to 1e-12).
 

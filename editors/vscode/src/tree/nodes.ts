@@ -23,6 +23,8 @@ export interface Node {
   readonly command?: string;
   /** T1629: run `command` with the tree's file and this run case. */
   readonly commandCase?: number;
+  /** T1763: run `command` with this file (a path). */
+  readonly commandUri?: string;
   readonly children: readonly Node[];
 }
 
@@ -215,8 +217,38 @@ export function caseTooltip(c: RunCases["cases"][number], run?: RunSummary): str
   return [`Run case ${c.number}`, ...lines, ...level, ...last, ...failed].join("\n");
 }
 
+/**
+ * T1763: the "Sweeps" node: one child per sweep file (paths) that sweeps
+ * the model; a click opens it in the sweep editor.
+ */
+export function sweepsNode(files: readonly string[]): Node {
+  return {
+    id: "sweeps",
+    label: `Sweeps (${files.length})`,
+    tooltip: "The sweep files beside the .avl file that sweep it",
+    icon: "graph-line",
+    children: files.map((f) => {
+      const name = f.split(/[\\/]/).pop() ?? f;
+      return {
+        id: `sweeps/${name}`,
+        label: name,
+        tooltip: f,
+        icon: "list-tree",
+        command: "ravl.openSweepEditor",
+        commandUri: f,
+        children: [],
+      };
+    }),
+  };
+}
+
 /** The top-level nodes for a model, with its run cases when given (T119). */
-export function buildNodes(m: Model, runCases?: RunCases, runs?: ReadonlyMap<number, RunSummary>): Node[] {
+export function buildNodes(
+  m: Model,
+  runCases?: RunCases,
+  runs?: ReadonlyMap<number, RunSummary>,
+  sweeps: readonly string[] = [],
+): Node[] {
   const config: Node = (() => {
     const base = { id: "config", icon: "settings-gear", line: m.title?.line, children: [] };
     if (m.status === "error" && m.error !== null) {
@@ -306,7 +338,9 @@ export function buildNodes(m: Model, runCases?: RunCases, runs?: ReadonlyMap<num
     children: variableNodes("design", m.designs),
   };
   const nodes = [config, surfaces, bodies, controls, designs];
-  return runCases === undefined ? nodes : [...nodes, runCasesNode(runCases, runs)];
+  const all = runCases === undefined ? nodes : [...nodes, runCasesNode(runCases, runs)];
+  // T1763: only when some sweep file sweeps this model.
+  return sweeps.length === 0 ? all : [...all, sweepsNode(sweeps)];
 }
 
 /** The number on the view's badge: 1 for an error, else the warning count. */

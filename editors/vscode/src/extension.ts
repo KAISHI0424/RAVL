@@ -245,6 +245,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       const name = freeSweepName(base.replace(/\.avl$/i, ""), (n) => fs.existsSync(path.join(dir, n)));
       const file = vscode.Uri.file(path.join(dir, name));
       await fs.promises.writeFile(file.fsPath, starterSweep(base), { flag: "wx" });
+      // T1763: the tree's Sweeps node lists it.
+      void tree?.refresh();
       await vscode.commands.executeCommand("vscode.openWith", file, SWEEP_EDITOR_VIEW_TYPE);
       return file;
     }),

@@ -1,0 +1,55 @@
+// T1763: the RAVL Model tree's "Sweeps" node: the sweep files beside the
+// `.avl` file whose `model` key names it. Pure functions (no vscode
+// import), so the unit tests load them in Node.
+
+import * as path from "path";
+
+/**
+ * The `model` key of a sweep file's `[sweep]` table (a basic or literal
+ * TOML string on one line), or undefined when there is none.
+ */
+export function sweepModel(text: string): string | undefined {
+  let table = "";
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const header = /^\[\[?\s*([^\]]+?)\s*\]\]?/.exec(line);
+    if (header !== null) {
+      table = header[1];
+      continue;
+    }
+    if (table !== "sweep") {
+      continue;
+    }
+    const m = /^model\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')/.exec(line);
+    if (m !== null) {
+      return m[1] !== undefined ? (JSON.parse(`"${m[1]}"`) as string) : m[2];
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Whether the sweep file at `sweepFile` holding `text` sweeps the model at
+ * `avlFile`: its model key, resolved against the sweep file's folder
+ * (or absolute), is that file; the extension's case does not matter, and
+ * on Windows (`windows`) no letter's case does.
+ */
+export function sweepsModel(
+  sweepFile: string,
+  text: string,
+  avlFile: string,
+  windows: boolean = process.platform === "win32",
+): boolean {
+  const model = sweepModel(text);
+  if (model === undefined || model === "") {
+    return false;
+  }
+  const p = windows ? path.win32 : path.posix;
+  const norm = (f: string) => {
+    const r = p.resolve(f);
+    const ext = p.extname(r);
+    const s = r.slice(0, r.length - ext.length) + ext.toLowerCase();
+    return windows ? s.toLowerCase() : s;
+  };
+  return norm(p.resolve(p.dirname(sweepFile), model)) === norm(avlFile);
+}

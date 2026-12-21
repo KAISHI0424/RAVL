@@ -1,0 +1,61 @@
+// T1763: the RAVL Model tree's Sweeps node: which sweep files name a
+// model, and the node built from them.
+
+import * as assert from "assert";
+import { test } from "node:test";
+import { sweepModel, sweepsModel } from "../tree/sweeps";
+import { sweepsNode } from "../tree/nodes";
+
+test("T1763: the model key of a sweep file", () => {
+  assert.strictEqual(sweepModel('[sweep]\nmodel = "vanilla.avl"\n'), "vanilla.avl");
+  assert.strictEqual(sweepModel("# c\n[sweep]\r\nmodel='sub/b737.avl' # x\r\n"), "sub/b737.avl");
+  assert.strictEqual(sweepModel('[sweep]\nmodel = "a\\\\b.avl"\n'), "a\\b.avl");
+  assert.strictEqual(sweepModel('[[parameter]]\nmodel = "x.avl"\n[sweep]\ncase = 1\n'), undefined);
+  assert.strictEqual(sweepModel("[sweep]\nmodels = 'x'\n"), undefined);
+  assert.strictEqual(sweepModel(""), undefined);
+});
+
+test("T1763: which sweep files sweep a model", () => {
+  const avl = "/w/planes/vanilla.avl";
+  const text = (m: string) => `[sweep]\nmodel = ${JSON.stringify(m)}\n`;
+  assert.strictEqual(sweepsModel("/w/planes/a.sweep.toml", text("vanilla.avl"), avl, false), true);
+  assert.strictEqual(sweepsModel("/w/sweeps/a.sweep.toml", text("../planes/vanilla.avl"), avl, false), true);
+  assert.strictEqual(sweepsModel("/w/x/a.sweep.toml", text("/w/planes/vanilla.avl"), avl, false), true);
+  assert.strictEqual(sweepsModel("/w/planes/a.sweep.toml", text("vanilla.AVL"), avl, false), true);
+  assert.strictEqual(sweepsModel("/w/planes/a.sweep.toml", text("Vanilla.avl"), avl, false), false);
+  assert.strictEqual(sweepsModel("/w/planes/a.sweep.toml", text("b737.avl"), avl, false), false);
+  assert.strictEqual(sweepsModel("/w/planes/a.sweep.toml", "[sweep]\n", avl, false), false);
+  const win = "C:\\w\\planes\\vanilla.avl";
+  assert.strictEqual(sweepsModel("c:\\W\\planes\\a.sweep.toml", text("Vanilla.avl"), win, true), true);
+  assert.strictEqual(sweepsModel("C:\\w\\planes\\a.sweep.toml", text("sub/../vanilla.avl"), win, true), true);
+  assert.strictEqual(sweepsModel("D:\\w\\planes\\a.sweep.toml", text("vanilla.avl"), win, true), false);
+});
+
+test("T1763: the Sweeps node", () => {
+  assert.deepStrictEqual(sweepsNode(["/w/planes/alpha.sweep.toml", "/w/planes/chord.sweep.toml"]), {
+    id: "sweeps",
+    label: "Sweeps (2)",
+    tooltip: "The sweep files beside the .avl file that sweep it",
+    icon: "graph-line",
+    children: [
+      {
+        id: "sweeps/alpha.sweep.toml",
+        label: "alpha.sweep.toml",
+        tooltip: "/w/planes/alpha.sweep.toml",
+        icon: "list-tree",
+        command: "ravl.openSweepEditor",
+        commandUri: "/w/planes/alpha.sweep.toml",
+        children: [],
+      },
+      {
+        id: "sweeps/chord.sweep.toml",
+        label: "chord.sweep.toml",
+        tooltip: "/w/planes/chord.sweep.toml",
+        icon: "list-tree",
+        command: "ravl.openSweepEditor",
+        commandUri: "/w/planes/chord.sweep.toml",
+        children: [],
+      },
+    ],
+  });
+});

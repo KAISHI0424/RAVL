@@ -15,26 +15,27 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
 
 **Sweep editor:** **RAVL: New Sweep File** (on an `.avl` file) writes a
 starter `NAME.sweep.toml` beside it (an alpha sweep; never over an existing
-file) and opens it here. name a `ravl sweep` file `*.sweep.toml` and click
-the tree button at the top right (or run **RAVL: Open Sweep Editor**, or use
-**Open With...**) to edit it as a form: model files, sampling, one group per
-parameter (a list, a count, a step or bounds; the path field suggests the
-run-case names and the model's controls and paths, and notes a name the
-model does not have), derived values and outputs (the columns and
-sensitivities fields suggest names as you type, and the run case field the
-run file's cases). Each change is written to the file as the edit you would
-make by hand, so comments stay and Undo works; a value the sweep parser
-refuses shows its message above the form, and a model, mass or run key whose
-file is missing gets an error on its line in the text editor and a note
-under its field in the form. The **...** button beside the model, mass and
-run fields (and the CSV file, with a save dialog) picks the file and writes
-its name relative to the sweep file, and **Open** opens the named file
-beside the form; a name that leaves the sweep file's folder gets a grey hint
-under its field. **Run sweep** runs `ravl sweep` on the file in a terminal
-(trusted folders only; it is off while a named file is missing or the sweep
-has more points than max_points); beside it the form says how many points
-the sweep runs, and **Preview points** lists the first 20 of them (**Copy**
-puts them on the clipboard for a spreadsheet).
+file) and opens it here; the RAVL Model tree's **Sweeps** node lists the
+sweep files beside the `.avl` file that sweep it. name a `ravl sweep` file
+`*.sweep.toml` and click the tree button at the top right (or run **RAVL:
+Open Sweep Editor**, or use **Open With...**) to edit it as a form: model
+files, sampling, one group per parameter (a list, a count, a step or bounds;
+the path field suggests the run-case names and the model's controls and
+paths, and notes a name the model does not have), derived values and outputs
+(the columns and sensitivities fields suggest names as you type, and the run
+case field the run file's cases). Each change is written to the file as the
+edit you would make by hand, so comments stay and Undo works; a value the
+sweep parser refuses shows its message above the form, and a model, mass or
+run key whose file is missing gets an error on its line in the text editor
+and a note under its field in the form. The **...** button beside the model,
+mass and run fields (and the CSV file, with a save dialog) picks the file
+and writes its name relative to the sweep file, and **Open** opens the named
+file beside the form; a name that leaves the sweep file's folder gets a grey
+hint under its field. **Run sweep** runs `ravl sweep` on the file in a
+terminal (trusted folders only; it is off while a named file is missing or
+the sweep has more points than max_points); beside it the form says how many
+points the sweep runs, and **Preview points** lists the first 20 of them
+(**Copy** puts them on the clipboard for a spreadsheet).
 
 **Run cases and results:** the RAVL Model tree lists the run cases of the
 `.run` file beside the `.avl` file (or AVL's one default case). Click one to

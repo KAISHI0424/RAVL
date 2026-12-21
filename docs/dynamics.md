@@ -79,7 +79,10 @@ In a banked turn the longitudinal and lateral motions couple, so each
 mode is named alone by its largest states, and a slow real root can be
 named a phugoid root. bd's run case 4 (a 30 degree bank) has three
 phugoid roots and no spiral; a sweep's `spiral.*` cells are then `NaN`
-(T1902, `crates/ravl-cli/tests/modes_coupled_names.rs::bd_case_4_has_no_spiral`).
+(T1902, `crates/ravl-cli/tests/modes_coupled_names.rs::bd_case_4_has_no_spiral`),
+and `ravl modes --table` ends such a case's table with `no mode named
+spiral` and a pointer here (T1903,
+`crates/ravl-cli/tests/modes_coupled_names.rs::table_notes_the_missing_name`).
 
 ## JSON
 

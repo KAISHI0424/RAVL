@@ -379,6 +379,22 @@ pub fn run(
                                     }
                                     None => mode_summary(k, &title, &modes, &infos),
                                 };
+                                // T1903: a note when no mode is named spiral or
+                                // phugoid (the motions couple, as in a banked turn).
+                                let missing: Vec<&str> = [
+                                    (ravl_dyn::ModeName::Phugoid, "phugoid"),
+                                    (ravl_dyn::ModeName::Spiral, "spiral"),
+                                ]
+                                .into_iter()
+                                .filter(|(n, _)| infos.iter().all(|i| i.name != *n))
+                                .map(|(_, s)| s)
+                                .collect();
+                                if !missing.is_empty() {
+                                    t.push_str(&format!(
+                                        "   no mode named {} (see docs/dynamics.md, \"Names in a banked turn\")\n",
+                                        missing.join(" or ")
+                                    ));
+                                }
                                 // T1299: with --polars, a footer naming the side
                                 // file and the strips clamped at the trimmed state.
                                 if let Some(side) = polars {

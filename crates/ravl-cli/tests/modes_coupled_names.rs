@@ -59,3 +59,34 @@ fn bd_case_4_has_no_spiral() {
         );
     }
 }
+
+/// T1903: `--table` notes a run case without a spiral or phugoid name,
+/// and only then.
+#[test]
+fn table_notes_the_missing_name() {
+    let table = |file: &str, case: &str| {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(runs_dir())
+            .args(["modes", file, "--case", case, "--table", "-q"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let note = "   no mode named spiral (see docs/dynamics.md, \"Names in a banked turn\")\n";
+    let bd4 = table("bd.avl", "4");
+    if GLIBC_MATH {
+        assert!(bd4.ends_with(note), "{bd4}");
+    }
+    // The note is there exactly when no row is the spiral.
+    let spiral_rows = bd4.lines().filter(|l| l.starts_with("   spiral ")).count();
+    assert_eq!(
+        bd4.matches("no mode named").count(),
+        usize::from(spiral_rows == 0)
+    );
+    for (file, case) in [("bd.avl", "1"), ("plane.avl", "1"), ("b737.avl", "1")] {
+        let t = table(file, case);
+        assert!(!t.contains("no mode named"), "{file} {case}: {t}");
+    }
+}

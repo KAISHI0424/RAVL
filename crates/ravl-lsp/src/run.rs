@@ -231,8 +231,10 @@ pub const CASES_METHOD: &str = "ravl/runCases";
 /// file, or when AVL reads no case from it (a value that is not a
 /// number), it is AVL's one default case, as `ravl solve` uses it.
 /// `error` says why there are no cases: the configuration doesn't load,
-/// or AVL would stop on the `.run` file.
-pub fn run_cases(avl: &Path, text: &str) -> Value {
+/// or AVL would stop on the `.run` file. `run_text` is the `.run` file's
+/// editor text when it is open (T1619: read in place of the file on disk,
+/// so the cases follow unsaved edits).
+pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
     use ravl_io::run::names::RunNames;
     use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
     use ravl_io::run::tables::{IVTOT, UNNAMED, Variable};
@@ -253,8 +255,12 @@ pub fn run_cases(avl: &Path, text: &str) -> Value {
             );
         }
     };
-    let Ok(run_bytes) = std::fs::read(&run) else {
-        return answer(Value::Null, default(), None);
+    let run_bytes = match run_text {
+        Some(t) => crate::diagnostics::load_bytes(t, Some(&run)),
+        None => match std::fs::read(&run) {
+            Ok(b) => b,
+            Err(_) => return answer(Value::Null, default(), None),
+        },
     };
     let controls = file.control_name_bytes();
     let mut tables = RunTables::zeroed(controls.len());

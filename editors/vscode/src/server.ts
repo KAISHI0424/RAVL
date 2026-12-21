@@ -61,6 +61,8 @@ export async function startClient(context: vscode.ExtensionContext): Promise<Sta
       { scheme: "untitled", language: "avl-mass" },
       { scheme: "file", language: "ravl-sweep" },
       { scheme: "untitled", language: "ravl-sweep" },
+      // T1619: open .run editors, so the run cases follow unsaved edits.
+      { scheme: "file", language: "avl-run" },
     ],
   };
   const client = new LanguageClient("ravl", "RAVL", serverOptions, clientOptions);

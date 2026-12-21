@@ -247,3 +247,21 @@ export function buildNodes(m: Model, runCases?: RunCases, runs?: ReadonlyMap<num
 export function badgeCount(m: Model): number {
   return m.status === "error" ? 1 : m.warnings;
 }
+
+/**
+ * T1619: the `.run` file beside the `.avl` file at `avl` (a path with `/`
+ * or `\\` separators), named as AVL names it: the file name up to its
+ * first dot, then `.run` (`ravl_io::case::companion_path`).
+ */
+export function runFileOf(avl: string): string {
+  const cut = Math.max(avl.lastIndexOf("/"), avl.lastIndexOf("\\"));
+  const dir = avl.slice(0, cut + 1);
+  const name = avl.slice(cut + 1);
+  const dot = name.indexOf(".");
+  return `${dir}${dot < 0 ? `${name.trimEnd()}.` : name.slice(0, dot + 1)}run`;
+}
+
+/** T1619: whether paths `a` and `b` name one file (on Windows, ignoring case: VS Code gives `d:` or `D:`). */
+export function sameFile(a: string, b: string, platform: string = process.platform): boolean {
+  return platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}

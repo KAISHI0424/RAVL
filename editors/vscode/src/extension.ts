@@ -18,6 +18,7 @@ import { readSettings } from "./settings";
 import { CaseRunner } from "./commands/run";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine } from "./tree/provider";
+import { runFileOf, sameFile } from "./tree/nodes";
 
 /** Language ids contributed in `package.json`, one per AVL file kind. */
 export const LANGUAGE_IDS = {
@@ -103,6 +104,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
     const view = vscode.window.createTreeView("ravl.model", { treeDataProvider: tree, showCollapseAll: true });
     tree.view = view;
     const t = tree;
+    const isShownRun = (d: vscode.TextDocument) =>
+      d.languageId === LANGUAGE_IDS.run &&
+      t.document !== undefined &&
+      sameFile(d.uri.fsPath, runFileOf(t.document.fsPath));
     context.subscriptions.push(
       tree,
       view,
@@ -113,8 +118,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
           t.schedule();
         }
       }),
+      // T1619: so do edits to the shown file's .run editor (the server
+      // reads it unsaved), and closing it unsaved.
       vscode.workspace.onDidChangeTextDocument((e) => {
-        if (e.document.uri.toString() === t.document?.toString()) {
+        if (e.document.uri.toString() === t.document?.toString() || isShownRun(e.document)) {
+          t.schedule();
+        }
+      }),
+      vscode.workspace.onDidCloseTextDocument((d) => {
+        if (isShownRun(d)) {
           t.schedule();
         }
       }),

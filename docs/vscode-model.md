@@ -154,7 +154,9 @@ Lists the run cases of an open `.avl` file for the RAVL Model tree's "Run
 cases" node. Parameters: `{"textDocument": {"uri": ...}}`. The server reads
 the companion `.run` file (the `.avl` name up to its first `.`, then
 `run`) itself, with the editor's configuration for the control names, as
-`ravl runcases FILE.run --json` reads it. Without a `.run` file, or when
+`ravl runcases FILE.run --json` reads it. When the `.run` file is open in
+an editor (language `avl-run`), its editor text is read instead, saved or
+not (T1619); `ravl/run` still solves the saved files. Without a `.run` file, or when
 AVL reads no case from it (a value that is not a number), the list is
 AVL's one default case, as `ravl solve` uses it. `null` for a document
 that is not an open `.avl` file. Clicking a case in the tree sends

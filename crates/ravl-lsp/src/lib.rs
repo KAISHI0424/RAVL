@@ -92,6 +92,10 @@ pub const MASS_LANGUAGE: &str = "avl-mass";
 /// The language id of RAVL sweep files (`ravl sweep`'s TOML).
 pub const SWEEP_LANGUAGE: &str = "ravl-sweep";
 
+/// The language id of AVL run-case files (T1619: open ones are read in
+/// place of the file on disk for `ravl/runCases`).
+pub const RUN_LANGUAGE: &str = "avl-run";
+
 /// The server's state: the open documents and the messages waiting to go
 /// to the client.
 #[derive(Debug, Default)]
@@ -120,6 +124,15 @@ impl Server {
     /// as when none is found), instead of looking it up.
     pub fn set_cli(&mut self, cli: Option<PathBuf>) {
         self.cli = Some(cli);
+    }
+
+    /// The editor text of the open document of language `language` at
+    /// `path` (T1619), if there is one.
+    fn open_text(&self, path: &std::path::Path, language: &str) -> Option<&str> {
+        self.documents.iter().find_map(|(uri, (doc, lang))| {
+            (lang == language && diagnostics::uri_to_path(uri).is_some_and(|p| same_path(&p, path)))
+                .then(|| doc.text())
+        })
     }
 
     /// How many documents are open.
@@ -471,7 +484,9 @@ impl Server {
             };
             return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
                 (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
-                    Response::new_ok(r.id, run::run_cases(&path, doc.text()))
+                    let run_path = ravl_io::case::companion_path(&path, "run");
+                    let run_text = self.open_text(&run_path, RUN_LANGUAGE);
+                    Response::new_ok(r.id, run::run_cases(&path, doc.text(), run_text))
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
@@ -562,4 +577,15 @@ pub fn run(connection: &Connection) -> Result<(), Box<dyn std::error::Error + Se
         }
     }
     Ok(())
+}
+
+/// Whether `a` and `b` name the same file as the client spells paths (on
+/// Windows, VS Code gives a drive letter in either case and names are not
+/// case sensitive).
+fn same_path(a: &std::path::Path, b: &std::path::Path) -> bool {
+    if cfg!(windows) {
+        a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+    } else {
+        a == b
+    }
 }

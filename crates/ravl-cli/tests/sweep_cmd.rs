@@ -821,3 +821,73 @@ fn the_failed_parameters_example_runs() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1555: `ravl sweep` prints the model's `.avl` warnings and its run
+/// file's warnings on stderr, the same lines `ravl solve` prints for the
+/// model, before the summary; `-q` leaves them out; the CSV on stdout is
+/// the same either way.
+#[test]
+fn sweep_prints_the_models_warnings_unless_quiet() {
+    let d = folder("");
+    let runs = ravl_testdata::runs_dir();
+    std::fs::copy(runs.join("sample.avl"), d.join("sample.avl")).unwrap();
+    // vanilla's run file with one unknown parameter (check_run.rs's line).
+    for f in ["vanilla.avl", "sd7037.dat"] {
+        std::fs::copy(runs.join(f), d.join(f)).unwrap();
+    }
+    let run = std::fs::read_to_string(runs.join("vanilla.run"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert_eq!(run.matches(" alpha     =   8.24035").count(), 1);
+    std::fs::write(
+        d.join("vanilla.run"),
+        run.replace(" alpha     =   8.24035", " zzzz      =   1.0"),
+    )
+    .unwrap();
+    for (model, want) in [
+        ("sample.avl", "sample.avl:52: warning: line ignored: END\n"),
+        (
+            "vanilla.avl",
+            "vanilla.run:15: warning: Ignoring unrecognized parameter: zzzz\n",
+        ),
+    ] {
+        std::fs::write(
+            d.join("w.toml"),
+            format!(
+                "[sweep]\nmodel = \"{model}\"\n\n[[parameter]]\npath = \"beta\"\nvalues = [0, 2]\n"
+            ),
+        )
+        .unwrap();
+        let solve = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&d)
+            .args(["solve", model])
+            .output()
+            .unwrap();
+        let loud = ravl(&d, &["w.toml"]);
+        assert_eq!(
+            loud.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&loud.stderr)
+        );
+        let err = String::from_utf8(loud.stderr).unwrap();
+        assert!(err.starts_with(want), "{err}");
+        assert!(
+            err[want.len()..].starts_with("ravl sweep: 2 points: 2 solved"),
+            "{err}"
+        );
+        // The same warning lines as `ravl solve` (which may add its own
+        // notes after them).
+        assert!(String::from_utf8(solve.stderr).unwrap().starts_with(want));
+        let quiet = ravl(&d, &["w.toml", "-q"]);
+        assert_eq!(quiet.status.code(), Some(0));
+        let qerr = String::from_utf8(quiet.stderr).unwrap();
+        assert!(qerr.starts_with("ravl sweep: 2 points: 2 solved"), "{qerr}");
+        assert_eq!(quiet.stdout, loud.stdout);
+    }
+    // --quiet goes with a sweep only.
+    let refused = ravl(&d, &["--summary", "x.csv", "-q"]);
+    assert_eq!(refused.status.code(), Some(2));
+    std::fs::remove_dir_all(&d).unwrap();
+}

@@ -23,13 +23,19 @@ pub fn run(
     fast: Option<bool>,
     progress: bool,
     (output, parquet, force): (Option<&Path>, Option<&Path>, bool),
-    no_summary: bool,
+    (no_summary, quiet): (bool, bool),
     (rerun, json): (Option<&Path>, bool),
 ) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("ravl sweep: {msg}");
         ExitCode::FAILURE
     };
+    // T1555: the model's .avl and .run warnings, as `ravl solve` prints
+    // them, unless --quiet. A file that can't be read is left to the
+    // sweep's own error below.
+    if !quiet {
+        model_warnings(path);
+    }
     // The csv key (beside the sweep file) when no --output is given.
     let target: Option<PathBuf> = match output {
         Some(o) => Some(o.to_path_buf()),
@@ -125,6 +131,28 @@ pub fn run(
         }
     }
     ExitCode::SUCCESS
+}
+
+/// The sweep's model `.avl` warnings and its run file's warnings on
+/// stderr, named as the sweep file names them (relative to its folder),
+/// in the words `ravl solve` uses (T1555).
+fn model_warnings(path: &Path) {
+    let Ok((_, model, _, run)) = ravl_aero::sweep::checked_sweep_file(path) else {
+        return;
+    };
+    let Ok(bytes) = std::fs::read(&model) else {
+        return;
+    };
+    let dir = model.parent().unwrap_or(Path::new(""));
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let Ok(file) = ravl_geom::input::load_avl_bytes(&bytes, dir) else {
+        return;
+    };
+    let name = model.display().to_string();
+    let _ = std::io::stderr()
+        .lock()
+        .write_all(&crate::check::warning_lines(&name, &file, latin1));
+    let _ = crate::solve::run_file(&run, &file.control_name_bytes(), false);
 }
 
 /// `ravl sweep FILE --rerun-failed CSV` (T1787): the CSV's text with its

@@ -44,6 +44,8 @@
 //! - T1537: `ravl replay --check LOG --json` (a match, a differing line,
 //!   a log that ends early, a log with no prompt) against
 //!   `replay.schema.json`, the JSON matching standard error's verdict;
+//! - T1908: `ravl modes --json --conditions --levels A,IIL
+//!   --mass-sensitivities` of plane and supra against `modes.schema.json`;
 //! - outputs with a required key removed, an unknown key added, or a value
 //!   of the wrong type fail, with the path of the problem.
 
@@ -822,6 +824,43 @@ fn trim_outputs() {
         cases += v["cases"].as_array().unwrap().len();
     }
     assert_eq!(cases, 1 + 7 + 1);
+}
+
+/// T1908: `ravl modes --json` with `--conditions`, `--levels` (T1613) and
+/// `--mass-sensitivities` (T1906) on plane and supra against
+/// `modes.schema.json`; a misspelled level, or a sensitivity key the
+/// schema doesn't name, is refused.
+#[test]
+fn modes_option_outputs() {
+    let s = schema("modes.schema.json");
+    let dir = runs_dir();
+    for name in ["plane", "supra"] {
+        let file = format!("{name}.avl");
+        let v = ravl(
+            &dir,
+            &[
+                "modes",
+                "--json",
+                &file,
+                "--conditions",
+                "--levels",
+                "A,IIL",
+                "--mass-sensitivities",
+                "-q",
+            ],
+        );
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{name}: {e}");
+        }
+        let m = &v["cases"][0]["modes"];
+        assert!(m[0]["level"].is_string() && m[0]["mass_sensitivities"]["izx"]["re"].is_number());
+        let mut bad = v.clone();
+        bad["cases"][0]["modes"][0]["level"] = json!("1");
+        assert!(check_against(&bad, &s).is_some());
+        let mut bad = v.clone();
+        bad["cases"][0]["modes"][0]["mass_sensitivities"]["ixz"] = json!({"re": 0.0, "im": 0.0});
+        assert!(check_against(&bad, &s).is_some());
+    }
 }
 
 #[test]

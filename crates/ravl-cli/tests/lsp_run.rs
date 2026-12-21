@@ -1016,6 +1016,11 @@ fn levels_go_to_ravl_modes() {
     let modes = |v: &Value| v["cases"][0]["modes"].as_array().unwrap().clone();
     for (params, extra) in [
         (json!({"levels": "A,IIL"}), vec!["--levels", "A,IIL"]),
+        // T1890: with the condition numbers too.
+        (
+            json!({"levels": "A,IIL", "conditions": true}),
+            vec!["--levels", "A,IIL", "--conditions"],
+        ),
         (json!({"levels": "C,IV"}), vec!["--levels", "C,IV"]),
         (
             json!({"levels": "B,I", "trimCl": 0.5}),
@@ -1070,6 +1075,59 @@ fn levels_go_to_ravl_modes() {
             .iter()
             .all(|m| m.get("level").is_none())
     );
+}
+
+/// T1890: `"conditions": true` with `"modes": true` runs `ravl modes
+/// --conditions`: the answer's `"modes"` is that command's JSON and every
+/// mode has a `condition` of at least 1; without it (or with false) none
+/// has one, so the bd modes fixture keeps its fields.
+#[test]
+fn conditions_go_to_ravl_modes() {
+    let (mut s, uri) = server_with("bd");
+    let file = served_path("bd").display().to_string();
+    let ask = |s: &mut Server, conditions: Option<bool>| {
+        let mut p = json!({"textDocument": {"uri": uri}, "case": 1, "modes": true});
+        if let Some(c) = conditions {
+            p["conditions"] = json!(c);
+        }
+        s.handle_request(Request::new(
+            RequestId::from(5),
+            ravl_lsp::run::METHOD.to_string(),
+            p,
+        ))
+        .response_result
+        .unwrap()
+    };
+    let got = ask(&mut s, Some(true));
+    assert_eq!(got["error"], Value::Null);
+    let out = Command::new(env!("CARGO_BIN_EXE_ravl"))
+        .current_dir(runs_dir())
+        .args([
+            "modes",
+            &file,
+            "--case",
+            "1",
+            "--json",
+            "--quiet",
+            "--conditions",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let want: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(got["modes"], want);
+    let modes = got["modes"]["cases"][0]["modes"].as_array().unwrap();
+    assert_eq!(modes.len(), 8);
+    assert!(
+        modes
+            .iter()
+            .all(|m| m["condition"].as_f64().is_some_and(|c| c >= 1.0))
+    );
+    for c in [None, Some(false)] {
+        let plain = ask(&mut s, c);
+        let modes = plain["modes"]["cases"][0]["modes"].as_array().unwrap();
+        assert!(modes.iter().all(|m| m.get("condition").is_none()), "{c:?}");
+    }
 }
 
 /// T1691: `ravl/run` with `"elements": true` adds `--elements` to the

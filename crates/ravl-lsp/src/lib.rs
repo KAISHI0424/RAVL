@@ -14,7 +14,7 @@
 //! edits (`ravl/sweepEdit`, T1615).
 
 /// The error for bad `ravl/run` parameters.
-const RUN_PARAMS: &str = "bad ravl/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL)";
+const RUN_PARAMS: &str = "bad ravl/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions is true or false)";
 
 pub mod completion;
 pub mod diagnostics;
@@ -451,6 +451,11 @@ impl Server {
                 None => Some(run::ZeroMoments::default()),
                 Some(v) => zero_moments(v),
             };
+            // T1890: `conditions`, optional, adds `--conditions` to `ravl modes`.
+            let conditions = r
+                .params
+                .get("conditions")
+                .map_or(Some(false), serde_json::Value::as_bool);
             // T1907: `levels`, a MIL-F-8785C category and class such as
             // "A,IIL", passes `--levels` to `ravl modes`.
             let levels = match r.params.get("levels") {
@@ -470,6 +475,7 @@ impl Server {
                 Some(trim_velocity),
                 Some(zero_moments),
                 Some(levels),
+                Some(conditions),
             ) = (
                 doc_id,
                 case,
@@ -480,6 +486,7 @@ impl Server {
                 trim_velocity,
                 zero_moments,
                 levels,
+                conditions,
             )
             else {
                 return Response::new_err(
@@ -496,6 +503,7 @@ impl Server {
                 trim_velocity,
                 zero_moments,
                 levels,
+                conditions,
                 run_text: None,
                 mass_text: None,
             };

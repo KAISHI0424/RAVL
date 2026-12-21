@@ -520,6 +520,8 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     // T1907: with `ravl modes --levels` (the ravl.levels setting), each
     // mode's MIL-F-8785C level and the short period's CAP.
     const levels = (m.modes as Json[]).some((k) => typeof k.level === "string");
+    // T1890: with `ravl modes --conditions` (ravl.conditionNumbers), each eigenvalue's condition number.
+    const conditions = (m.modes as Json[]).some((k) => typeof k.condition === "number");
     const caption = missingModesNote(m.modes as Json[]);
     tables.push({
       title: MODES_TABLE,
@@ -532,6 +534,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         "period s",
         "t half s",
         "t double s",
+        ...(conditions ? ["condition"] : []),
         ...(levels ? ["level", "CAP (rad/s)^2/g"] : []),
       ],
       rows: (m.modes as Json[]).map((k) => [
@@ -543,6 +546,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         v(k.period, 4),
         v(k.time_to_half, 4),
         v(k.time_to_double, 4),
+        ...(conditions ? [v(k.condition, 4)] : []),
         ...(levels ? [levelLabel(k.level), v(k.cap, 4)] : []),
       ]),
       ...(caption !== null ? { caption } : {}),

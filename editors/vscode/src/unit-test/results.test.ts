@@ -18,6 +18,7 @@ import {
   caseOfRow,
   trimmedAs,
   withTargets,
+  formatNumber,
   levelLabel,
   MODES_TABLE,
   STRIPS_TABLE,
@@ -112,6 +113,30 @@ test("bd modes table, exact", () => {
   assert.strictEqual(dumpResults(r) + "\n", want("bd") + want("bd-modes"));
   const only = resultTables({ schema: 1, ok: true, result: null, error: null, stale: false, modes: { cases: [] } }, 1);
   assert.deepStrictEqual(only.tables, []);
+});
+
+// T1890: with `ravl modes --conditions`, a condition column after the
+// times (before T1907's level columns); bd-modes.json has none.
+test("modes table with condition numbers", () => {
+  const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
+  const conds = [1.0832299549056827, 1.1034185972716541, 1.1034185972716541, 2.1731561081865123, 2.1731561081865123, 168.75947056695864, 6.667517987476048, 6.667517987476048];
+  const with_ = (extra: (i: number) => object) => {
+    const modes = plain.modes.cases[0].modes.map((m, i) => ({ ...m, ...extra(i) }));
+    const a = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes }] } } as unknown as RunAnswer;
+    const t = resultTables(a, 1).tables.find((x) => x.title === MODES_TABLE);
+    assert.ok(t);
+    return t;
+  };
+  const t = with_((i) => ({ condition: conds[i] }));
+  assert.deepStrictEqual(t.columns.slice(7), ["t double s", "condition"]);
+  assert.deepStrictEqual(
+    t.rows.map((r) => r[8]),
+    conds.map((c) => formatNumber(c, 4, "avl")),
+  );
+  const both = with_((i) => ({ condition: conds[i], level: "one" }));
+  assert.deepStrictEqual(both.columns.slice(8), ["condition", "level", "CAP (rad/s)^2/g"]);
+  const plainTable = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
+  assert.ok(!plainTable.tables.find((x) => x.title === MODES_TABLE)?.columns.includes("condition"));
 });
 
 // T1904: the modes table's note when no mode is named spiral or phugoid, as

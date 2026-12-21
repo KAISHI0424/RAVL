@@ -180,6 +180,7 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
 | `ravl.numberFormat` | `"avl"` | the results panel's numbers (AVL's decimals or 6 significant digits) |
 | `ravl.differences` | `"absolute"` | a change from another run as a difference or in percent |
 | `ravl.allCasesColumns` | `["alpha", "CL", "CD", "Cm", "e"]` | the All cases table's numbers, in order |
+| `ravl.conditionNumbers` | `false` | the Modes table adds each eigenvalue's condition number |
 | `ravl.levels` | `""` | a MIL-F-8785C category and class such as `A,IIL`: the Modes table adds each mode's level and the short period's CAP |
 
 The results and 3D panels come back after a reload, with their tables,

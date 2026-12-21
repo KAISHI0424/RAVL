@@ -93,7 +93,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
   let runner: CaseRunner | undefined;
   let results: ResultsPanel | undefined;
   if (client !== undefined) {
-    const r = new CaseRunner(client, () => settings().levels);
+    const r = new CaseRunner(client, () => settings());
     runner = r;
     const rp = new ResultsPanel(
       context.extensionUri,

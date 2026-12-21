@@ -118,6 +118,9 @@ pub struct RunOptions {
     /// [`levels_ok`]), passed to `ravl modes` as `--levels`, so each mode
     /// has its `level` and the short period its `cap`.
     pub levels: Option<String>,
+    /// T1890: `--conditions` to `ravl modes`, so each mode has its
+    /// eigenvalue's `condition` number.
+    pub conditions: bool,
     /// T1639: the text of the companion `.run` file's open editor. When it
     /// differs from the file on disk, every command reads it from a
     /// temporary copy beside the files (`--run`, removed after the run) and
@@ -226,6 +229,9 @@ pub fn run_case_opts(
     modes_args.extend(trim.clone().unwrap_or_default());
     if let Some(l) = &opts.levels {
         modes_args.push(format!("--levels={l}"));
+    }
+    if opts.conditions {
+        modes_args.push("--conditions".to_string());
     }
     for (asked, command, key, extra) in [
         (opts.derivatives, "derivs", "derivatives", &at_state[..]),

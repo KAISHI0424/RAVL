@@ -29,6 +29,8 @@ test("the extension runs in Restricted Mode with the server path restricted", ()
     "ravl.differences",
     // T1907: a category and class for the modes' levels.
     "ravl.levels",
+    // T1890: a column of the modes table.
+    "ravl.conditionNumbers",
   ];
   assert.deepStrictEqual(
     [...u.restrictedConfigurations].sort(),

@@ -398,6 +398,11 @@
           "pattern": "^$|^[ABC],(I|IIL|IIC|III|IV)$",
           "patternErrorMessage": "A category and class such as A,IIL: A, B or C, a comma, then I, IIL, IIC, III or IV.",
           "markdownDescription": "The MIL-F-8785C flight phase category and airplane class for the modes' flying-quality levels, such as `A,IIL` (`ravl modes --levels`). With it the RAVL Results panel's Modes table shows each mode's level and the short period's CAP. Empty: no levels."
+        },
+        "ravl.conditionNumbers": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Add each eigenvalue's condition number to the RAVL Results panel's Modes table (`ravl modes --conditions`): near 1 the eigenvalue is well defined; a large one means a small change of the model can move it a lot."
         }
       }
     },

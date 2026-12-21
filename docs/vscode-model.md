@@ -210,6 +210,8 @@ the 3D panel colours each panel by it. T1907: `"levels"`, a MIL-F-8785C
 category and class such as `"A,IIL"` (`A`, `B` or `C`, a comma, then `I`,
 `IIL`, `IIC`, `III` or `IV`; the `ravl.levels` setting), adds `--levels` to
 `ravl modes`, so each mode has its `level` and the short period its `cap`.
+T1890: `"conditions": true` (default `false`) adds `--conditions` to `ravl
+modes`, so each mode has its eigenvalue's `condition` number.
 Bad parameters get the InvalidParams error `bad ravl/run parameters (...)`.
 The server runs the `ravl`
 program, `ravl solve FILE --case N --json --quiet` in the file's folder,

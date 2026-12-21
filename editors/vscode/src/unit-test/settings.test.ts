@@ -26,6 +26,7 @@ test("the settings schema, exact", () => {
     "ravl.differences",
     "ravl.allCasesColumns",
     "ravl.levels",
+    "ravl.conditionNumbers",
   ]);
   assert.deepStrictEqual(
     Object.fromEntries(
@@ -41,6 +42,7 @@ test("the settings schema, exact", () => {
       "ravl.differences": ["string", "absolute"],
       "ravl.allCasesColumns": ["array", ["alpha", "CL", "CD", "Cm", "e"]],
       "ravl.levels": ["string", ""],
+      "ravl.conditionNumbers": ["boolean", false],
     },
   );
   assert.strictEqual(p["ravl.defaultRunCase"].minimum, 0);
@@ -79,6 +81,7 @@ test("missing or invalid values fall back to the defaults", () => {
     differences: "percent",
     allCasesColumns: ["cl", "nope", 3],
     levels: "a,iil",
+    conditionNumbers: "yes",
   };
   assert.deepStrictEqual(
     readSettings((k) => bad[k]),
@@ -93,6 +96,7 @@ test("missing or invalid values fall back to the defaults", () => {
     differences: "relative",
     allCasesColumns: ["Xnp", "CL", "spiral"],
     levels: "B,IV",
+    conditionNumbers: true,
   };
   assert.deepStrictEqual(
     readSettings((k) => good[k]),

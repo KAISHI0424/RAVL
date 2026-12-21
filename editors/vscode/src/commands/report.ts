@@ -68,11 +68,23 @@ export function zeroMomentsParam(z: ZeroMoments | undefined): ZeroMoments | unde
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
+/** What the settings add to a run with modes: T1907's `ravl.levels`, T1890's `ravl.conditionNumbers`. */
+export interface ModesSettings {
+  readonly levels?: string;
+  readonly conditionNumbers?: boolean;
+}
+
 /**
  * The `ravl/run` parameters for case `n` of the document `uri` (docs/vscode-model.md);
- * T1907: with the modes, `levels` (the `ravl.levels` setting) when not empty.
+ * with the modes, `levels` when not empty (T1907) and `conditions` when asked (T1890).
  */
-export function runParams(uri: string, n: number, opts: RunOptions = {}, levels = ""): Record<string, unknown> {
+export function runParams(
+  uri: string,
+  n: number,
+  opts: RunOptions = {},
+  settings: ModesSettings = {},
+): Record<string, unknown> {
+  const levels = settings.levels ?? "";
   return {
     textDocument: { uri },
     case: n,
@@ -81,6 +93,7 @@ export function runParams(uri: string, n: number, opts: RunOptions = {}, levels 
     elements: true,
     ...(opts.modes === true ? { modes: true } : {}),
     ...(opts.modes === true && levels !== "" ? { levels } : {}),
+    ...(opts.modes === true && settings.conditionNumbers === true ? { conditions: true } : {}),
     ...(opts.trimCl !== undefined ? { trimCl: opts.trimCl } : {}),
     ...(opts.trimVelocity !== undefined ? { trimVelocity: opts.trimVelocity } : {}),
     ...(zeroMomentsParam(opts.zeroMoments) !== undefined ? { zeroMoments: zeroMomentsParam(opts.zeroMoments) } : {}),

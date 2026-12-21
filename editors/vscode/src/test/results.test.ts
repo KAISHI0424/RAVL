@@ -511,6 +511,14 @@ suite("results panel", () => {
       points: 6,
       lines: ["Wing strip 1", "H-stab strip 3"],
     });
+    // T1701: Copy data puts both strips' numbers on the clipboard.
+    const copiedChart = next("chart-copied");
+    results.press("chart-copy");
+    assert.deepStrictEqual(await copiedChart, { type: "chart-copied", lines: 2, rows: 8 });
+    const clip = (await vscode.env.clipboard.readText()).split("\n");
+    assert.strictEqual(clip[0], "x/c\tWing strip 1\tx/c\tH-stab strip 3");
+    assert.strictEqual(clip.length, 10);
+    assert.ok(clip[8].endsWith("\t\t"), clip[8]);
     charted = next("chart");
     results.key("Escape");
     assert.deepStrictEqual(await charted, { type: "chart", title: null, row: null, points: 0, lines: [] });

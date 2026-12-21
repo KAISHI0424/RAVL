@@ -60,6 +60,8 @@ export type ResultsReport =
     }
   | { readonly type: "copied"; readonly title: string; readonly found: boolean; readonly as: "text" | "markdown" }
   | { readonly type: "exported"; readonly path: string | undefined }
+  /** T1701: the chart's data was copied: how many strips and rows. */
+  | { readonly type: "chart-copied"; readonly lines: number; readonly rows: number }
   /** T1641: the report was copied (false without tables). */
   | { readonly type: "reported"; readonly copied: boolean }
   /** T1637: after Open all or Fold all under the table titled `title`: how many tables are folded. */
@@ -222,7 +224,8 @@ export class ResultsPanel implements vscode.Disposable {
         keptTop?: string | null;
         topTitle?: string | null;
         points?: number;
-        lines?: unknown[];
+        lines?: unknown[] | number;
+        text?: string;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -293,6 +296,12 @@ export class ResultsPanel implements vscode.Disposable {
           void this.copy(title, as).then((text) =>
             this.reports.fire({ type: "copied", title, found: text !== undefined, as }),
           );
+        } else if (m.type === "copy-chart") {
+          const lines = Number(m.lines);
+          const rows = Number(m.rows);
+          void vscode.env.clipboard
+            .writeText(String(m.text ?? ""))
+            .then(() => this.reports.fire({ type: "chart-copied", lines, rows }));
         } else if (m.type === "clear") {
           this.clearDifferences();
         } else if (m.type === "compare") {
@@ -497,7 +506,8 @@ export class ResultsPanel implements vscode.Disposable {
       | "pin"
       | "open-all"
       | "fold-all"
-      | "link",
+      | "link"
+      | "chart-copy",
     title?: string,
     row?: number,
   ): boolean {
@@ -585,7 +595,7 @@ export class ResultsPanel implements vscode.Disposable {
   #keys-help { color: var(--vscode-descriptionForeground); font-size: 0.9em; margin: 0 0 8px; }
   #compared { color: var(--vscode-charts-orange); margin-bottom: 8px; }
   #note { color: var(--vscode-editorWarning-foreground); margin-bottom: 8px; }
-  #tables tr.chart td { text-align: left; padding: 6px 10px; background: none; }
+  #tables tr.chart td { text-align: left; padding: 6px 10px; background: none; white-space: normal; }
   svg.chart { font-size: 10px; fill: var(--vscode-descriptionForeground); }
   svg.chart .frame { fill: none; stroke: var(--vscode-panel-border); }
   svg.chart .zero { stroke: var(--vscode-descriptionForeground); stroke-dasharray: 3 3; }

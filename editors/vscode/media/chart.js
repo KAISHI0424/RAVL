@@ -139,3 +139,20 @@ export function linesSvg(lines, title, size = CHART) {
     `</svg>`
   );
 }
+
+/**
+ * T1701: the charted `lines` as tab-separated text for a spreadsheet: a
+ * pair of columns per strip ("x/c" and its label), a row per vortex (blank
+ * where a strip has fewer), full precision, lines ending in "\n".
+ */
+export function chartText(lines) {
+  const points = lines.map((l) =>
+    (Array.isArray(l.points) ? l.points : []).filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])),
+  );
+  const n = Math.max(0, ...points.map((p) => p.length));
+  const head = lines.flatMap((l) => ["x/c", String(l.label)]).join("\t");
+  const rows = Array.from({ length: n }, (_, i) =>
+    points.flatMap((p) => (i < p.length ? [String(p[i][0]), String(p[i][1])] : ["", ""])).join("\t"),
+  );
+  return [head, ...rows].map((l) => `${l}\n`).join("");
+}

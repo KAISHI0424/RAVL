@@ -23,7 +23,7 @@ import {
   restoredResults,
   stateOf,
 } from "./results-state.js";
-import { addedLine, linesSvg } from "./chart.js";
+import { addedLine, chartText, linesSvg } from "./chart.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -475,6 +475,20 @@ function showChart(table, t, row) {
   }
   const title = chartLines.length === 1 ? `${chartLines[0].label}: Delta Cp against x/c` : "Delta Cp against x/c";
   tr.firstChild.innerHTML = linesSvg(chartLines, title);
+  // T1701: the charted numbers to the clipboard.
+  const copy = el("button", "Copy data");
+  copy.className = "chart-copy";
+  copy.title = "Copy the charted x/c and Delta Cp as tab-separated columns";
+  const lines = chartLines;
+  copy.addEventListener("click", () =>
+    vscode.postMessage({
+      type: "copy-chart",
+      text: chartText(lines),
+      lines: lines.length,
+      rows: Math.max(0, ...lines.map((l) => l.points.length)),
+    }),
+  );
+  tr.firstChild.prepend(copy, el("br"));
   vscode.postMessage({
     type: "chart",
     title: t.title,
@@ -550,14 +564,16 @@ window.addEventListener("message", (e) => {
     // T1620: the extension's tests press a button the way a click does.
     const b = ["export", "report", "save-report", "clear", "pin", "compare"].includes(e.data.button)
       ? document.getElementById(e.data.button)
-      : e.data.button === "link"
-        ? [...document.querySelectorAll("h2")]
-            .find((x) => x.dataset.title === e.data.title)
-            ?.nextElementSibling?.querySelectorAll("tr")
-            [e.data.row + 1]?.querySelector("a")
-        : [...document.querySelectorAll("h2")]
-            .find((x) => x.dataset.title === e.data.title)
-            ?.querySelector(`button.${e.data.button}`);
+      : e.data.button === "chart-copy"
+        ? document.querySelector("button.chart-copy")
+        : e.data.button === "link"
+          ? [...document.querySelectorAll("h2")]
+              .find((x) => x.dataset.title === e.data.title)
+              ?.nextElementSibling?.querySelectorAll("tr")
+              [e.data.row + 1]?.querySelector("a")
+          : [...document.querySelectorAll("h2")]
+              .find((x) => x.dataset.title === e.data.title)
+              ?.querySelector(`button.${e.data.button}`);
     b?.click();
   } else if (e.data?.type === "key") {
     // T1647: the extension's tests press a key on a table's heading, or

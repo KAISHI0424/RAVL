@@ -126,3 +126,28 @@ test("two strips share the chart's range, each its own colour, with a legend", a
   assert.deepStrictEqual(label(lines), ["a", "c", "d", "e"]);
   assert.deepStrictEqual(label(c.addedLine([{ label: "a" }, { label: "b" }], { label: "a", points: [] })), ["b", "a"]);
 });
+
+// T1701: the chart's data as text.
+test("the charted strips as tab-separated columns", async () => {
+  const c = (await chart()) as Chart & { chartText(lines: unknown): string };
+  const result = JSON.parse(fs.readFileSync(FIXTURE, "utf8"));
+  const wing = result.cases[0].surfaces[0].strips[0];
+  const tail = result.cases[0].surfaces[2].strips[2];
+  const text = c.chartText([
+    { label: "Wing strip 1", points: dcpPoints(wing) },
+    { label: "H-stab strip 3", points: dcpPoints(tail) },
+  ]);
+  const lines = text.split("\n");
+  assert.strictEqual(lines.length, 10);
+  assert.strictEqual(lines[0], "x/c\tWing strip 1\tx/c\tH-stab strip 3");
+  for (let i = 0; i < 8; i++) {
+    const want =
+      i < 6
+        ? [wing.x_c[i], wing.dcp[i], tail.x_c[i], tail.dcp[i]].map(String)
+        : [String(wing.x_c[i]), String(wing.dcp[i]), "", ""];
+    assert.deepStrictEqual(lines[i + 1].split("\t"), want);
+  }
+  assert.strictEqual(lines[9], "");
+  assert.strictEqual(c.chartText([]), "\n");
+  assert.strictEqual(c.chartText([{ label: "a", points: [[0.5, NaN]] }]), "x/c\ta\n");
+});

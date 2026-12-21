@@ -335,6 +335,28 @@ fn run_cases_from_an_open_run_editor() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// T1619: paths compare by components (the `.run` path the server makes
+/// from a URI's path mixes separators on Windows).
+#[test]
+fn same_path_by_components() {
+    use ravl_lsp::same_path;
+    use std::path::Path;
+    assert!(same_path(Path::new("/x/y/v.run"), Path::new("/x/y/v.run")));
+    assert!(same_path(
+        Path::new("/x/y/v.run"),
+        Path::new("/x//y/./v.run")
+    ));
+    assert!(!same_path(Path::new("/x/y/v.run"), Path::new("/x/y/w.run")));
+    if cfg!(windows) {
+        assert!(same_path(
+            Path::new("d:/x/y\\v.run"),
+            Path::new("D:\\x\\y\\V.run")
+        ));
+    } else {
+        assert!(!same_path(Path::new("/x/y/V.run"), Path::new("/x/y/v.run")));
+    }
+}
+
 /// T119: snapshots in `tests/runcases/` for the extension's node unit tests
 /// (the `.run` path cut to its file name, which is all the tree shows).
 /// Set `RAVL_UPDATE_SNAPSHOTS=1` to rewrite them.

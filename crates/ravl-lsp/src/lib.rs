@@ -579,13 +579,16 @@ pub fn run(connection: &Connection) -> Result<(), Box<dyn std::error::Error + Se
     Ok(())
 }
 
-/// Whether `a` and `b` name the same file as the client spells paths (on
-/// Windows, VS Code gives a drive letter in either case and names are not
-/// case sensitive).
-fn same_path(a: &std::path::Path, b: &std::path::Path) -> bool {
+/// Whether `a` and `b` name the same file as the client spells paths:
+/// compared by components, so `d:/x/v.run` from a URI equals the
+/// `d:/x\v.run` that `companion_path` makes of it on Windows, where also
+/// the drive letter comes in either case and names are not case sensitive.
+pub fn same_path(a: &std::path::Path, b: &std::path::Path) -> bool {
     if cfg!(windows) {
-        a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+        let lower =
+            |p: &std::path::Path| std::path::PathBuf::from(p.to_string_lossy().to_lowercase());
+        lower(a).components().eq(lower(b).components())
     } else {
-        a == b
+        a.components().eq(b.components())
     }
 }

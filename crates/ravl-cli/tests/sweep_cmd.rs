@@ -345,3 +345,29 @@ fn summary_as_json() {
     assert_eq!(ravl(&dir, &["s.toml", "--json"]).status.code(), Some(2));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1737: a mass key naming a missing file, or a folder, is refused
+/// before any point runs, with the key's line; no CSV is written.
+#[test]
+fn a_mass_key_that_does_not_read_is_refused_with_its_line() {
+    let with_mass =
+        sweep_text().replace("case = 1", "mass = \"sub.mass\"\ncase = 1") + "csv = \"k.csv\"\n";
+    for folder_named in [false, true] {
+        let dir = folder(&with_mass);
+        if folder_named {
+            std::fs::create_dir_all(dir.join("sub.mass")).unwrap();
+        }
+        let out = ravl(&dir, &["s.toml", "--progress"]);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        let err = String::from_utf8(out.stderr).unwrap();
+        let head = format!(
+            "ravl sweep: line 5: mass file {}: ",
+            Path::new("sub.mass").display()
+        );
+        assert!(err.starts_with(&head), "{err}");
+        assert_eq!(err.lines().count(), 1, "{err}");
+        assert!(!dir.join("k.csv").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

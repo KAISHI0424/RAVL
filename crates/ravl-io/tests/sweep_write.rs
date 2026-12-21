@@ -49,6 +49,13 @@ fn with_written_lines(f: &SweepFile, text: &str) -> SweepFile {
         .position(|l| l.starts_with("sensitivities = "))
         .map_or(0, |i| i + 1);
     g.sensitivity_lines = vec![sens; g.sensitivities.len()];
+    // T1737: the mass and run keys' lines.
+    for (key, line) in [("mass = ", &mut g.mass_line), ("run = ", &mut g.run_line)] {
+        *line = text
+            .lines()
+            .position(|l| l.starts_with(key))
+            .map_or(0, |i| i + 1);
+    }
     g.max_points_line = text
         .lines()
         .position(|l| l.starts_with("max_points = "))
@@ -145,6 +152,8 @@ fn small_files_exact() {
         csv: None,
         max_points: None,
         max_points_line: 0,
+        mass_line: 0,
+        run_line: 0,
         fast: Some(true),
         derived: Vec::new(),
     };
@@ -336,6 +345,8 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                     csv,
                     max_points,
                     max_points_line: 0,
+                    mass_line: 0,
+                    run_line: 0,
                     fast,
                     derived: Vec::new(),
                 }

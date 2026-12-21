@@ -1921,6 +1921,10 @@ pub enum RunSweepError {
     Read {
         /// `sweep`, `model`, `mass` or `run`.
         what: &'static str,
+        /// T1737: the line of the sweep file's key that names the file,
+        /// from 1 (0: the sweep file itself, or a file found beside the
+        /// model).
+        line: usize,
         /// The resolved path.
         path: std::path::PathBuf,
         /// The system's message.
@@ -1975,9 +1979,16 @@ impl std::fmt::Display for RunSweepError {
         match self {
             Self::Read {
                 what,
+                line: 0,
                 path,
                 message,
             } => write!(f, "{what} file {}: {message}", path.display()),
+            Self::Read {
+                what,
+                line,
+                path,
+                message,
+            } => write!(f, "line {line}: {what} file {}: {message}", path.display()),
             Self::Parse(e) => e.fmt(f),
             Self::Load(e) => e.fmt(f),
             Self::Mesh { path, message } => write!(f, "{}: {message}", path.display()),
@@ -2099,11 +2110,13 @@ fn run_parsed(
     fast: Option<bool>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<(ravl_io::sweep::SweepFile, String), RunSweepError> {
-    let read_err = |what, p: &std::path::Path, e: std::io::Error| RunSweepError::Read {
+    let read_at = |what, line, p: &std::path::Path, e: std::io::Error| RunSweepError::Read {
         what,
+        line,
         path: p.to_path_buf(),
         message: e.to_string(),
     };
+    let read_err = |what, p: &std::path::Path, e: std::io::Error| read_at(what, 0, p, e);
     let bytes = std::fs::read(path).map_err(|e| read_err("sweep", path, e))?;
     let text = String::from_utf8_lossy(&bytes);
     let sweep = ravl_io::sweep::parse_sweep(&text).map_err(RunSweepError::Parse)?;
@@ -2119,18 +2132,20 @@ fn run_parsed(
     }
     let dir = path.parent().unwrap_or(std::path::Path::new(""));
     let model = dir.join(&sweep.model);
-    let named = |what, given: &Option<String>, ext| -> Result<_, RunSweepError> {
+    // T1737: a named file must read (a folder doesn't), before any point
+    // runs; its error names the key's line.
+    let named = |what, given: &Option<String>, line, ext| -> Result<_, RunSweepError> {
         match given {
             Some(name) => {
                 let p = dir.join(name);
-                std::fs::metadata(&p).map_err(|e| read_err(what, &p, e))?;
+                std::fs::read(&p).map_err(|e| read_at(what, line, &p, e))?;
                 Ok(p)
             }
             None => Ok(ravl_io::case::companion_path(&model, ext)),
         }
     };
-    let mass = named("mass", &sweep.mass, "mass")?;
-    let run = named("run", &sweep.run, "run")?;
+    let mass = named("mass", &sweep.mass, sweep.mass_line, "mass")?;
+    let run = named("run", &sweep.run, sweep.run_line, "run")?;
     let case = ravl_io::case::load_with(&model, &mass, &run).map_err(RunSweepError::Load)?;
     let model_dir = model.parent().unwrap_or(std::path::Path::new(""));
     let latin1 =

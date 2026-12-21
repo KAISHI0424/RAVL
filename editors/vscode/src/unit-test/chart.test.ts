@@ -234,3 +234,15 @@ test("the flipped chart, exact", async () => {
   assert.ok(plain.includes('<text x="26" y="130" text-anchor="end">0</text>'), plain);
   assert.strictEqual(c.linesSvg([{ label: "Wing strip 1", points }], "t", undefined, false), plain);
 });
+
+test("T1735: the chart's title says when Delta Cp is negative up", async () => {
+  const c = (await chart()) as Chart & { chartTitle(lines: unknown, flip?: boolean): string };
+  const one = [{ label: "Wing strip 1", points: [] }];
+  const two = [...one, { label: "H-stab strip 3", points: [] }];
+  assert.strictEqual(c.chartTitle(one), "Wing strip 1: Delta Cp against x/c");
+  assert.strictEqual(c.chartTitle(one, true), "Wing strip 1: Delta Cp (negative up) against x/c");
+  assert.strictEqual(c.chartTitle(two), "Delta Cp against x/c");
+  assert.strictEqual(c.chartTitle(two, true), "Delta Cp (negative up) against x/c");
+  assert.strictEqual(c.chartTitle([], true), "Delta Cp (negative up) against x/c");
+  assert.strictEqual(c.chartTitle(undefined), "Delta Cp against x/c");
+});

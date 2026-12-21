@@ -35,7 +35,7 @@ import {
   restoredResults,
   stateOf,
 } from "./results-state.js";
-import { addedLine, chartText, dotTarget, linesSvg } from "./chart.js";
+import { addedLine, chartText, chartTitle, dotTarget, linesSvg } from "./chart.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -661,7 +661,7 @@ function renderChart(table, columns) {
     tr.append(td);
     table.append(tr);
   }
-  const title = chartLines.length === 1 ? `${chartLines[0].label}: Delta Cp against x/c` : "Delta Cp against x/c";
+  const title = chartTitle(chartLines, chartFlip);
   tr.firstChild.innerHTML = linesSvg(chartLines, title, undefined, chartFlip);
   // T1701: the charted numbers to the clipboard.
   const copy = el("button", "Copy data");

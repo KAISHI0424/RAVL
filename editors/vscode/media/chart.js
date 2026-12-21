@@ -175,3 +175,13 @@ export function chartText(lines) {
   );
   return [head, ...rows].map((l) => `${l}\n`).join("");
 }
+
+/**
+ * T1735: the chart's title: "Wing strip 1: Delta Cp against x/c" for one
+ * strip, without the label for several, and with "(negative up)" after
+ * Delta Cp when flipped (T1708), so a flipped chart can't be misread.
+ */
+export function chartTitle(lines, flip = false) {
+  const what = `Delta Cp${flip ? " (negative up)" : ""} against x/c`;
+  return Array.isArray(lines) && lines.length === 1 ? `${lines[0].label}: ${what}` : what;
+}

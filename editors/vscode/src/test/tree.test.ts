@@ -351,6 +351,12 @@ suite("model tree", () => {
       assert.strictEqual(failedSummary, "RAVL: no case failed in the last Run All Cases.");
     } else {
       assert.match(failedSummary, new RegExp(`^RAVL: ${failedNow.length} cases? run`));
+      // T1812: the heading says how many of them solved now.
+      assert.match(
+        rp.current?.heading ?? "",
+        new RegExp(`; \\d+ of ${failedNow.length} failed cases? solved$`),
+        rp.current?.heading,
+      );
     }
     assert.strictEqual(rp.current?.tables[0]?.title, "All cases");
     assert.deepStrictEqual(

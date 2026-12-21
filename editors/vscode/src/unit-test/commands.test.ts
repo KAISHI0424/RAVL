@@ -13,6 +13,7 @@ import {
   columnItems,
   pickedColumns,
   quoted,
+  rerunNote,
   runAllSummary,
   stlCommand,
   sweepCommand,
@@ -177,4 +178,10 @@ test("T1733: the All cases Columns... items and the columns picked, exact", () =
     [],
   );
   assert.deepStrictEqual(Object.keys(QUANTITY_NOTES), [...ALL_CASES_QUANTITIES]);
+});
+
+test("T1812: how many rerun failed cases solved", () => {
+  assert.strictEqual(rerunNote([true, false, true]), "2 of 3 failed cases solved");
+  assert.strictEqual(rerunNote([false]), "0 of 1 failed case solved");
+  assert.strictEqual(rerunNote([]), "");
 });

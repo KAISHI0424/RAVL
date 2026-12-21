@@ -327,6 +327,7 @@ export function allCasesTables(
   uri?: string,
   waiting: readonly number[] = [],
   quantities: readonly string[] = ALL_CASES_QUANTITIES,
+  note = "",
 ): Results {
   const num = (v: unknown) => (v === undefined || v === null ? "" : formatNumber(v, 5, format));
   const blank = quantities.map(() => "");
@@ -357,7 +358,9 @@ export function allCasesTables(
   const total = runs.length + waiting.length;
   const count = `${total} run case${total === 1 ? "" : "s"}${waiting.length === 0 ? "" : `, ${runs.length} run so far`}`;
   return {
-    heading: config === "" ? `All cases: ${count}` : `${config}, all cases: ${count}`,
+    // T1812: after a rerun of failed cases, how many solved now.
+    heading:
+      (config === "" ? `All cases: ${count}` : `${config}, all cases: ${count}`) + (note === "" ? "" : `; ${note}`),
     tables: [
       {
         title: ALL_CASES_TABLE,

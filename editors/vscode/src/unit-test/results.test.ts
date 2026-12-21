@@ -989,3 +989,12 @@ test("T1798: the failed cases' errors as text", () => {
   );
   assert.strictEqual(errorsText(allCasesTables([{ n: 1, answer: bd }]).tables[0]), "");
 });
+
+test("T1812: the All cases heading's note after a rerun of failed cases", () => {
+  const bd = load("bd");
+  assert.strictEqual(
+    allCasesTables([{ n: 1, answer: bd }], "avl", undefined, [], undefined, "1 of 1 failed case solved").heading,
+    "Bubble Dancer RES, all cases: 1 run case; 1 of 1 failed case solved",
+  );
+  assert.strictEqual(allCasesTables([{ n: 1, answer: bd }]).heading, "Bubble Dancer RES, all cases: 1 run case");
+});

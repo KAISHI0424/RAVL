@@ -58,6 +58,18 @@ export function runAllSummary(solved: readonly boolean[], cases: readonly number
   return `RAVL: ${ran}${bad}${cancelled ? ", then cancelled" : ""}.`;
 }
 
+/**
+ * T1812: the All cases heading's note after a rerun of failed cases: how
+ * many of them solved now ("2 of 3 failed cases solved"); "" for none run.
+ */
+export function rerunNote(solved: readonly boolean[]): string {
+  if (solved.length === 0) {
+    return "";
+  }
+  const k = solved.filter((s) => s).length;
+  return `${k} of ${solved.length} failed case${solved.length === 1 ? "" : "s"} solved`;
+}
+
 /** T1733: what each quantity of the All cases table is, for the Columns... QuickPick. */
 export const QUANTITY_NOTES: Readonly<Record<string, string>> = {
   alpha: "angle of attack (deg)",

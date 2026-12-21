@@ -8,7 +8,16 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { Model, RunCases } from "../tree/model";
 import type { Node } from "../tree/nodes";
-import { COMMANDS, MESSAGES, columnItems, pickedColumns, runAllSummary, stlCommand, sweepCommand } from "./messages";
+import {
+  COMMANDS,
+  MESSAGES,
+  columnItems,
+  pickedColumns,
+  rerunNote,
+  runAllSummary,
+  stlCommand,
+  sweepCommand,
+} from "./messages";
 import { allCasesTables, failedCases, mergedRuns, MODES_TABLE } from "../panels/results-tables";
 import { ALL_CASES_QUANTITIES, DEFAULTS } from "../settings";
 import { SHOW_RESULTS_COMMAND, type ModelTreeProvider } from "../tree/provider";
@@ -96,9 +105,9 @@ export function registerCommands(
     // The runs themselves don't replace the table in the panel meanwhile.
     // T1732: the quantity columns the setting asks for (T1733: read at each
     // drawing, so a change redraws the table without running).
-    const table = (waiting: readonly number[]) => {
+    const table = (waiting: readonly number[], note = "") => {
       const rows = mergedRuns(before, answers);
-      results?.showTables((format) => allCasesTables(rows, format, file, waiting, allCasesColumns()));
+      results?.showTables((format) => allCasesTables(rows, format, file, waiting, allCasesColumns(), note));
       return rows;
     };
     if (results !== undefined) {
@@ -128,7 +137,8 @@ export function registerCommands(
       }
     }
     if (answers.length > 0 || before.length > 0) {
-      allCasesRuns.set(file, table([]));
+      // T1812: a rerun of failed cases says how many solved now.
+      allCasesRuns.set(file, table([], before.length > 0 ? rerunNote(solved) : ""));
     }
     const summary = runAllSummary(solved, cases, cancelled);
     void vscode.window.showInformationMessage(summary);

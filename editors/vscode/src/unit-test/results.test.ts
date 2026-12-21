@@ -196,6 +196,20 @@ test("modes table with levels", () => {
     t.rows.map((r) => r.slice(0, 8)),
     before.tables.find((x) => x.title === MODES_TABLE)?.rows,
   );
+  // T1914: the answer's levels name their category and class first.
+  const named = {
+    ...a,
+    modes: { ...(a.modes as object), levels: { category: "A", class: "IIL" } },
+  } as unknown as RunAnswer;
+  assert.deepStrictEqual(
+    resultTables(named, 1)
+      .tables.find((x) => x.title === MODES_TABLE)
+      ?.caption?.split("\n"),
+    [
+      "MIL-F-8785C levels, category A, class II-L",
+      "short period: n/alpha 8.1000 g/rad, pair level 3 (the worse of its damping level and its CAP frequency level)",
+    ],
+  );
   // T1910: the short period's n/alpha and pair level under the table.
   assert.strictEqual(
     t.caption,

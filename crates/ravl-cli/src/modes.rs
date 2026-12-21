@@ -571,6 +571,23 @@ pub fn run(
         if rate_terms {
             v["rate_terms"] = serde_json::Value::Bool(true);
         }
+        // T1914: the category and class the levels are for, as the option names them.
+        if let Some((cat, class)) = levels {
+            use ravl_dyn::hq::{AircraftClass as K, Category as C};
+            let cat = match cat {
+                C::A => "A",
+                C::B => "B",
+                C::C => "C",
+            };
+            let class = match class {
+                K::I => "I",
+                K::IIL => "IIL",
+                K::IIC => "IIC",
+                K::III => "III",
+                K::IV => "IV",
+            };
+            v["levels"] = serde_json::json!({"category": cat, "class": class});
+        }
         match lag {
             LagModel::X => {}
             LagModel::Along => v["lag"] = serde_json::Value::String("along".into()),

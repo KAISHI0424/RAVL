@@ -207,3 +207,34 @@ fn bad_levels_are_refused() {
     let out = ravl(&["modes", p, "--json", "--levels", "C,II-C", "-q"]);
     assert_eq!(out.status.code(), Some(0));
 }
+
+/// T1914: `--json --levels` names the category and class at the top, as
+/// the option names them (`II-L` given reads as `IIL`); without the option
+/// the key is absent.
+#[test]
+fn json_names_the_levels() {
+    let path = sample("plane.avl");
+    let p = path.to_str().unwrap();
+    let json = |extra: &[&str]| {
+        let mut args = vec!["modes", p, "--json", "--case", "1", "-q"];
+        args.extend(extra);
+        let out = ravl(&args);
+        assert_eq!(out.status.code(), Some(0), "{extra:?}");
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    for cat in ["A", "B", "C"] {
+        for class in ["I", "IIL", "IIC", "III", "IV"] {
+            let v = json(&["--levels", &format!("{cat},{class}")]);
+            assert_eq!(
+                v["levels"],
+                serde_json::json!({"category": cat, "class": class}),
+                "{cat},{class}"
+            );
+        }
+    }
+    assert_eq!(
+        json(&["--levels", "C,II-C"])["levels"],
+        serde_json::json!({"category": "C", "class": "IIC"})
+    );
+    assert!(json(&[]).get("levels").is_none());
+}

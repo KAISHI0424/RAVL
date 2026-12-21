@@ -467,6 +467,7 @@ shortened (`...`):
 | `file` | string | The `.avl` file's name as given |
 | `run` | string | The `.run` file read (`ravl modes` needs one) |
 | `system` | string | T946: `full` (SYSMAT's system, the MODE menu's `N`) or `approximate` (APPMAT's, `C`, with `--approximate`) |
+| `levels` | object | Only with `--levels CAT,CLASS` (T1914): `category` (`"A"`, `"B"` or `"C"`) and `class` (`"I"`, `"IIL"`, `"IIC"`, `"III"` or `"IV"`; `II-L` given reads as `IIL`), the MIL-F-8785C category and class of each mode's `level` |
 | `rate_terms` | `true` | Only with `--rate-terms` (T1107): each system holds RAVL's alpha-dot and beta-dot terms |
 | `lag` | `"along"` or `"pairs"` | Only with `--rate-terms --lag along` (T1316): the rate terms' wake lags are measured along the freestream instead of x; or with `--rate-terms --lag-pairs` (T1332): they come from the named surface pairs |
 | `lag_pairs` | array of `[upstream, downstream]` names | Only with `--rate-terms --lag-pairs` (T1332): the pairs as given |

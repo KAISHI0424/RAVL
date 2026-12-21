@@ -29,6 +29,33 @@
         "approximate"
       ]
     },
+    "levels": {
+      "type": "object",
+      "description": "ravl modes --levels CAT,CLASS: the MIL-F-8785C category and class of each mode's level (T1914).",
+      "properties": {
+        "category": {
+          "enum": [
+            "A",
+            "B",
+            "C"
+          ]
+        },
+        "class": {
+          "enum": [
+            "I",
+            "IIL",
+            "IIC",
+            "III",
+            "IV"
+          ]
+        }
+      },
+      "required": [
+        "category",
+        "class"
+      ],
+      "additionalProperties": false
+    },
     "rate_terms": {
       "const": true,
       "description": "ravl modes --rate-terms: the systems hold the alpha-dot and beta-dot terms (T1107)."

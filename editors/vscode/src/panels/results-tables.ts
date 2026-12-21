@@ -524,8 +524,14 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     const conditions = (m.modes as Json[]).some((k) => typeof k.condition === "number");
     // T1910: with levels, the short period's n/alpha and pair level under the table.
     const sp = (m.modes as Json[]).find((k) => k.name === "short_period" && typeof k.pair_level === "string");
+    // T1914: the category and class the levels are for, as `ravl modes --table` heads its levels block.
+    const lv = obj(obj((a as unknown as Json).modes).levels);
+    const named = (c: unknown) => (c === "IIL" ? "II-L" : c === "IIC" ? "II-C" : String(c));
     const notes = [
       missingModesNote(m.modes as Json[]),
+      typeof lv.category === "string" && typeof lv.class === "string"
+        ? `MIL-F-8785C levels, category ${lv.category}, class ${named(lv.class)}`
+        : null,
       sp === undefined
         ? null
         : `short period: n/alpha ${v(sp.n_alpha, 4)} g/rad, pair level ${levelLabel(sp.pair_level)} (the worse of its damping level and its CAP frequency level)`,

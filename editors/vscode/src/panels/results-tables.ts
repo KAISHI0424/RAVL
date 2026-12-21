@@ -71,6 +71,8 @@ export interface Results {
   readonly pinned?: boolean;
   /** T1723: the All cases table's file (a click on a row runs its case). */
   readonly allCasesOf?: string;
+  /** T1818: the run's JSON answer can be saved (Save JSON). */
+  readonly json?: boolean;
 }
 
 type Json = Record<string, unknown>;
@@ -718,6 +720,26 @@ export function csvFileName(avlPath: string, n: number | null, ext = "csv"): str
   const base = avlPath.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "");
   // T1729: the All cases table (no one case) of the file.
   return `${base === "" ? "ravl" : base}-${n === null ? "all-cases" : `case-${n}`}.${ext}`;
+}
+
+/**
+ * T1818: the Save JSON file name of run case `n` of the .avl file at
+ * `avlPath` ("bd-case-2.ravl-solve.json"), which VS Code checks against
+ * docs/schema/solve.schema.json (package.json's jsonValidation).
+ */
+export function solveJsonFileName(avlPath: string, n: number): string {
+  return csvFileName(avlPath, n, "ravl-solve.json");
+}
+
+/**
+ * T1818: the text Save JSON writes: the run's `ravl solve --json` (or
+ * `ravl trim --json`) answer, indented, with a final newline (a negative
+ * zero is written 0, as JSON.stringify does); undefined when the run gave
+ * no JSON object.
+ */
+export function solveJsonText(answer: RunAnswer | null | undefined): string | undefined {
+  const r = answer?.result;
+  return r !== null && typeof r === "object" && !Array.isArray(r) ? `${JSON.stringify(r, null, 2)}\n` : undefined;
 }
 
 /**

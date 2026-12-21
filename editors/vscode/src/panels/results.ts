@@ -19,6 +19,8 @@ import {
   resultsCsv,
   resultsMarkdown,
   resultTables,
+  solveJsonFileName,
+  solveJsonText,
   pickedTableTitle,
   stripTableSurface,
   trimmedAs,
@@ -212,10 +214,14 @@ export class ResultsPanel implements vscode.Disposable {
     if (this.quiet) {
       return;
     }
-    const fresh: Results =
+    let fresh: Results =
       e.answer === null
         ? { heading: `run case ${e.case}`, tables: [], error: "the server gave no answer", stale: false }
         : withTargets(resultTables(e.answer, e.case, this.format()), e);
+    // T1818: a run that gave JSON can be saved as it is.
+    if (solveJsonText(e.answer) !== undefined) {
+      fresh = { ...fresh, json: true };
+    }
     // T1621: a new run of the case shown is compared with its last tables
     // (T1636: or its pinned baseline); another case starts afresh.
     this.last = e;
@@ -431,6 +437,8 @@ export class ResultsPanel implements vscode.Disposable {
           this.setPinned(!this.history.isPinned);
         } else if (m.type === "report") {
           void this.copyReport().then((t) => this.reports.fire({ type: "reported", copied: t !== undefined }));
+        } else if (m.type === "save-json") {
+          void this.saveJson().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
         } else if (m.type === "save-report") {
           void this.saveReport().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
         } else if (m.type === "export") {
@@ -674,6 +682,32 @@ export class ResultsPanel implements vscode.Disposable {
     return this.save(target, "md", resultsMarkdown, "Save the RAVL results report");
   }
 
+  /**
+   * T1818: write the shown run's JSON answer to `target`, or to a file the
+   * user picks (offered beside the .avl file as NAME-case-N.ravl-solve.json,
+   * which VS Code checks against the solve schema); the file written, if any.
+   */
+  async saveJson(target?: vscode.Uri): Promise<vscode.Uri | undefined> {
+    const last = this.last;
+    const text = solveJsonText(last?.answer);
+    if (last === undefined || text === undefined) {
+      return undefined;
+    }
+    const avl = vscode.Uri.parse(last.uri);
+    const uri =
+      target ??
+      (await vscode.window.showSaveDialog({
+        defaultUri: vscode.Uri.joinPath(avl, "..", solveJsonFileName(avl.path, last.case)),
+        filters: { JSON: ["json"] },
+        title: "Save the RAVL run as JSON",
+      }));
+    if (uri === undefined) {
+      return undefined;
+    }
+    await vscode.workspace.fs.writeFile(uri, Buffer.from(text, "utf8"));
+    return uri;
+  }
+
   /** T1729: the results shown, each sorted table in the order the panel shows it. */
   private ordered(): Results | undefined {
     return this.shown === undefined ? undefined : orderedResults(this.shown, this.orders);
@@ -715,6 +749,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "export"
       | "report"
       | "save-report"
+      | "save-json"
       | "clear"
       | "pin"
       | "open-all"
@@ -845,6 +880,7 @@ export class ResultsPanel implements vscode.Disposable {
 <button id="back" hidden title="Show the All cases table again, without running anything">Back to all cases</button>
 <button id="report" hidden title="Copy all tables as one Markdown report">Copy report</button>
 <button id="save-report" hidden title="Save all tables as one Markdown file">Save report</button>
+<button id="save-json" hidden title="Save this run's answer as JSON (NAME-case-N.ravl-solve.json, checked against the solve schema)">Save JSON</button>
 <button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>
 <span id="sep" class="sep" hidden aria-hidden="true"></span>
 <button id="pin" hidden title="Compare later runs of this case with this run">Pin</button>

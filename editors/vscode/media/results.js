@@ -120,6 +120,8 @@ function draw(r) {
   document.getElementById("export").hidden = r.tables.length === 0;
   document.getElementById("report").hidden = r.tables.length === 0;
   document.getElementById("save-report").hidden = r.tables.length === 0;
+  // T1818: a single run's JSON answer.
+  document.getElementById("save-json").hidden = r.json !== true;
   // T1646: the toolbar's separator, between the export and comparison buttons.
   document.getElementById("sep").hidden = r.tables.length === 0;
   document.getElementById("clear").hidden = r.compared !== true;
@@ -804,6 +806,7 @@ document.getElementById("export").addEventListener("click", () => vscode.postMes
 document.getElementById("back").addEventListener("click", () => vscode.postMessage({ type: "back" }));
 document.getElementById("report").addEventListener("click", () => vscode.postMessage({ type: "report" }));
 document.getElementById("save-report").addEventListener("click", () => vscode.postMessage({ type: "save-report" }));
+document.getElementById("save-json").addEventListener("click", () => vscode.postMessage({ type: "save-json" }));
 document.getElementById("clear").addEventListener("click", () => vscode.postMessage({ type: "clear" }));
 document
   .getElementById("diff-mode")
@@ -828,7 +831,7 @@ window.addEventListener("message", (e) => {
     document.getElementById("back").hidden = e.data.back !== true;
   } else if (e.data?.type === "press") {
     // T1620: the extension's tests press a button the way a click does.
-    const b = ["export", "report", "save-report", "clear", "pin", "compare", "diff-mode", "back"].includes(
+    const b = ["export", "report", "save-report", "save-json", "clear", "pin", "compare", "diff-mode", "back"].includes(
       e.data.button,
     )
       ? document.getElementById(e.data.button)

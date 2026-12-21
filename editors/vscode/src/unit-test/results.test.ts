@@ -24,6 +24,8 @@ import {
   cellDifference,
   csvCell,
   csvFileName,
+  solveJsonFileName,
+  solveJsonText,
   modeLabel,
   modeShapeRows,
   modeShapeTitle,
@@ -236,6 +238,37 @@ test("CSV quoting and the export's file name", () => {
   // T1729: the All cases table.
   assert.strictEqual(csvFileName("/x/bd.avl", null), "bd-all-cases.csv");
   assert.strictEqual(csvFileName("", null, "md"), "ravl-all-cases.md");
+});
+
+test("T1818: Save JSON's file name and text match the solve schema", () => {
+  assert.strictEqual(solveJsonFileName("/x/y/bd.avl", 2), "bd-case-2.ravl-solve.json");
+  assert.strictEqual(solveJsonFileName("C:\\x\\b737.avl", 12), "b737-case-12.ravl-solve.json");
+  // The name matches package.json's jsonValidation pattern for the solve schema.
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf8"));
+  const solve = pkg.contributes.jsonValidation.find((v: { url: string }) => v.url.endsWith("/solve.schema.json"));
+  assert.strictEqual(solve.fileMatch, "*.ravl-solve.json");
+  const schema = JSON.parse(
+    fs.readFileSync(path.resolve(FIXTURES, "..", "..", "..", "..", "docs", "schema", "solve.schema.json"), "utf8"),
+  );
+  for (const name of ["bd", "bd-2", "b737"]) {
+    const answer = load(name);
+    const text = solveJsonText(answer);
+    assert.ok(text !== undefined && text.endsWith("}\n"), name);
+    const saved = JSON.parse(text) as Record<string, unknown>;
+    // As the answer came (JSON has no -0: a negative zero is saved as 0).
+    assert.deepStrictEqual(saved, JSON.parse(JSON.stringify(answer.result)), name);
+    for (const key of schema.required as string[]) {
+      assert.ok(key in saved, `${name}: ${key}`);
+    }
+    for (const key of Object.keys(saved)) {
+      assert.ok(key in schema.properties, `${name}: ${key} is not in the schema`);
+    }
+  }
+  // No JSON object: nothing to save.
+  const failed: RunAnswer = { schema: 1, ok: false, result: null, error: "boom", stale: false };
+  assert.strictEqual(solveJsonText(failed), undefined);
+  assert.strictEqual(solveJsonText({ ...failed, result: [1] }), undefined);
+  assert.strictEqual(solveJsonText(null), undefined);
 });
 
 // T1621: a re-run of bd case 1 with a changed state, compared with the run

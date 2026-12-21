@@ -108,7 +108,7 @@ suite("results panel", () => {
     const d = await drawn;
     assert.strictEqual(d.tables, 7);
     // T1646: the toolbar (no Clear differences without a comparison).
-    assert.deepStrictEqual(d.buttons, ["report", "save-report", "export", "pin", "compare", "keys"]);
+    assert.deepStrictEqual(d.buttons, ["report", "save-report", "save-json", "export", "pin", "compare", "keys"]);
     const shown = results.current;
     assert.ok(shown);
     await vscode.env.clipboard.writeText("");
@@ -143,6 +143,13 @@ suite("results panel", () => {
     const mdFile = vscode.Uri.file(path.join(dir, "bd-case-1.md"));
     assert.strictEqual((await results.saveReport(mdFile))?.fsPath, mdFile.fsPath);
     assert.strictEqual(fs.readFileSync(mdFile.fsPath, "utf8"), resultsMarkdown(shown));
+    // T1818: Save JSON, the run's answer as it came.
+    const jsonFile = vscode.Uri.file(path.join(dir, "bd-case-1.ravl-solve.json"));
+    assert.strictEqual((await results.saveJson(jsonFile))?.fsPath, jsonFile.fsPath);
+    assert.deepStrictEqual(
+      JSON.parse(fs.readFileSync(jsonFile.fsPath, "utf8")),
+      JSON.parse(JSON.stringify(answer?.result)),
+    );
     // T1669: a re-run keeps the table at the top of the view there.
     const scrolledSt = next("scrolled");
     assert.strictEqual(results.reveal("Stability derivatives (ST)"), true);
@@ -341,6 +348,7 @@ suite("results panel", () => {
     assert.deepStrictEqual(compared.buttons, [
       "report",
       "save-report",
+      "save-json",
       "export",
       "pin",
       "compare",
@@ -434,6 +442,7 @@ suite("results panel", () => {
     assert.deepStrictEqual(vs2.buttons, [
       "report",
       "save-report",
+      "save-json",
       "export",
       "pin",
       "compare",

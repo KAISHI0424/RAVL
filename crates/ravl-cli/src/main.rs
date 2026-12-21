@@ -16,6 +16,7 @@ mod replay;
 mod response;
 mod runcases;
 mod solve;
+mod state_from;
 mod stl;
 mod sweep;
 
@@ -171,6 +172,7 @@ fn run(cli: Cli) -> ExitCode {
             pitch_rate,
             yaw_rate,
             controls,
+            state_from,
             designs,
             body,
             mixed,
@@ -183,43 +185,57 @@ fn run(cli: Cli) -> ExitCode {
             wave_drag,
             kappa,
             json,
-        } => solve::run(
-            &file,
-            case,
-            &solve::Overrides {
-                alpha,
-                beta,
-                mach,
-                controls,
-                designs,
-                cl: None,
-                rates: [roll_rate, pitch_rate, yaw_rate],
-                ..Default::default()
-            },
-            solve::Listings {
-                run,
-                quiet,
-                output,
-                force,
-                derivs: Some(if body {
-                    solve::Derivs::Body
-                } else if mixed {
-                    solve::Derivs::Mixed
-                } else {
-                    solve::Derivs::Stability
-                }),
-                json,
-                mrf_file: mrf,
-                alpha_dot,
-                lag_along: lag == ravl_cli::cli::LagAxis::Along,
-                lag_pairs,
-                polars,
-                karman_tsien,
-                wave_drag,
-                kappa,
-                ..Default::default()
-            },
-        ),
+        } => {
+            // T1656: the state a `ravl trim --json` output reached (clap
+            // refuses it with the options it stands for).
+            let (alpha, beta, rates, controls) = match &state_from {
+                None => (alpha, beta, [roll_rate, pitch_rate, yaw_rate], controls),
+                Some(path) => match state_from::read(path, &case) {
+                    Ok(s) => (Some(s.alpha), Some(s.beta), s.rates, s.controls),
+                    Err(msg) => {
+                        eprintln!("ravl derivs: {msg}");
+                        return ExitCode::FAILURE;
+                    }
+                },
+            };
+            solve::run(
+                &file,
+                case,
+                &solve::Overrides {
+                    alpha,
+                    beta,
+                    mach,
+                    controls,
+                    designs,
+                    cl: None,
+                    rates,
+                    ..Default::default()
+                },
+                solve::Listings {
+                    run,
+                    quiet,
+                    output,
+                    force,
+                    derivs: Some(if body {
+                        solve::Derivs::Body
+                    } else if mixed {
+                        solve::Derivs::Mixed
+                    } else {
+                        solve::Derivs::Stability
+                    }),
+                    json,
+                    mrf_file: mrf,
+                    alpha_dot,
+                    lag_along: lag == ravl_cli::cli::LagAxis::Along,
+                    lag_pairs,
+                    polars,
+                    karman_tsien,
+                    wave_drag,
+                    kappa,
+                    ..Default::default()
+                },
+            )
+        }
         Command::Hinge {
             file,
             case,

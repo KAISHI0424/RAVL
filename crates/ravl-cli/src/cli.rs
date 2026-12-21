@@ -367,6 +367,16 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// Run at the state that `ravl trim --json` wrote to this file for
+        /// the --case (one case): its alpha, beta, nonzero rates p'b/2V,
+        /// qc/2V, r'b/2V and every control deflection, as the options of
+        /// those names set them
+        #[arg(
+            long = "state-from",
+            value_name = "FILE",
+            conflicts_with_all = ["alpha", "beta", "roll_rate", "pitch_rate", "yaw_rate", "controls"]
+        )]
+        state_from: Option<PathBuf>,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// ADES/DESIGN lines scale) for the solve; may be given once per
         /// design variable (they are zero otherwise, as in AVL)

@@ -19,6 +19,7 @@ interface Field {
   choices?: string[];
   note?: string;
   hint?: string;
+  placeholder?: string;
 }
 type Answer = { schema: number; error: unknown; sweep: unknown };
 type Result = { change?: Record<string, unknown>; error?: string };
@@ -603,4 +604,27 @@ test("T1757: the explained fields carry their hints", async () => {
   for (const key of Object.keys(f.FIELD_HINTS)) {
     assert.ok(docs.includes(`${key} = `) || docs.includes(`\`${key}\``), key);
   }
+});
+
+test("T1759: an empty mass or run key shows the companion file", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const shown = (a: unknown) =>
+    f
+      .fieldsOf(a)
+      .fields.filter((x) => x.placeholder !== undefined)
+      .map((x) => [x.id, x.placeholder]);
+  // No path: nothing known.
+  assert.deepStrictEqual(shown({ ...full, sweep: { ...full.sweep, mass: null, run: null } }), []);
+  const empty = { ...full, sweep: { ...full.sweep, mass: null, run: null } };
+  assert.deepStrictEqual(shown({ ...empty, uses: { mass: null, run: "/w/models/sub.run" } }), [
+    ["sweep.mass", "none: no .mass file beside the model"],
+    ["sweep.run", "sub.run beside the model"],
+  ]);
+  assert.deepStrictEqual(shown({ ...empty, uses: { mass: "C:\\w\\sub.mass", run: null } }), [
+    ["sweep.mass", "sub.mass beside the model"],
+    ["sweep.run", "none: no .run file beside the model"],
+  ]);
+  // A named key needs no placeholder.
+  assert.deepStrictEqual(shown({ ...full, uses: { mass: "/w/plane.mass", run: null } }), []);
 });

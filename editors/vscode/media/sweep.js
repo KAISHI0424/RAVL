@@ -93,6 +93,10 @@ function input(f) {
     i.setAttribute("list", "ravl-paths");
   }
   i.value = f.value;
+  // T1759: an empty mass or run key shows the companion file it means.
+  if (typeof f.placeholder === "string") {
+    i.placeholder = f.placeholder;
+  }
   i.addEventListener("change", () => send(f.id, i.value));
   return i;
 }

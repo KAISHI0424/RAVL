@@ -179,6 +179,23 @@ export function caseNote(answer, n) {
   return { note: `run case ${n} does not exist (${cases.length} read)` };
 }
 
+/**
+ * T1759: `{placeholder}` for an empty mass or run key: the model's
+ * companion file ravl sweep reads then ("sub.run beside the model"), or
+ * that none reads; `{}` when the key is set or the files are unknown.
+ */
+export function companion(answer, key) {
+  if (answer?.sweep?.[key] || answer?.uses === null || answer?.uses === undefined) {
+    return {};
+  }
+  const used = answer.uses[key];
+  if (typeof used !== "string") {
+    return { placeholder: `none: no .${key} file beside the model` };
+  }
+  const name = used.split(/[\\/]/).pop();
+  return { placeholder: `${name} beside the model` };
+}
+
 /** T1752: the run-case names (the start of every answer's `paths`). */
 export const RUN_CASE_NAMES = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
 
@@ -285,8 +302,8 @@ export function fieldsOf(answer) {
         ? { hint: OUTSIDE_HINT }
         : {};
   add("sweep.model", "Model (.avl)", "text", s.model, 0, note("model", s.model));
-  add("sweep.mass", "Mass file", "text", s.mass ?? "", 0, note("mass", s.mass));
-  add("sweep.run", "Run file", "text", s.run ?? "", 0, note("run", s.run));
+  add("sweep.mass", "Mass file", "text", s.mass ?? "", 0, { ...note("mass", s.mass), ...companion(answer, "mass") });
+  add("sweep.run", "Run file", "text", s.run ?? "", 0, { ...note("run", s.run), ...companion(answer, "run") });
   add("sweep.case", "Run case", "integer", numberText(s.case), 0, caseNote(answer, s.case ?? 1));
   add("sweep.sampling", "Sampling", "choice", s.sampling.kind, 0, {
     choices: ["factorial", "zip", "lhs"],

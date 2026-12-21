@@ -537,3 +537,27 @@ def test_readme_example_runs(tmp_path, monkeypatch):
     # The batch's middle state is the example's single evaluation.
     assert batch[1]["CL"] == out["CL"]
     assert out["CL"] > 0.0
+
+
+def test_sweep_mode_condition_columns(tmp_path):
+    """T1889: the mode columns' `cond` (T1888) from Python equal the CLI's CSV."""
+    path = tmp_path / "sweep.toml"
+    path.write_text(
+        "[sweep]\n"
+        f"model = {json.dumps(str(RUNS / 'plane.avl'))}\n"
+        "case = 1\n\n"
+        "[[parameter]]\npath = \"beta\"\nvalues = [0.0, 2.0]\n\n"
+        "[output]\ncolumns = [\"CL\", \"short_period.cond\", \"dutch_roll.cond\", \"spiral.cond\"]\n"
+    )
+    text = cli_sweep(path)
+    assert ravl.sweep_csv(path) == text
+    rows = list(csv.reader(io.StringIO(text)))
+    header, body = rows[0], rows[1:]
+    cols = ravl.sweep(path)
+    assert len(body) == 2
+    for name in ["short_period.cond", "dutch_roll.cond", "spiral.cond"]:
+        k = header.index(name)
+        got = [float(x) for x in cols[name]]
+        assert got == [float(r[k]) for r in body], name
+        # |l| |r| / |l . r| >= 1 for every eigenvalue.
+        assert all(math.isfinite(x) and x >= 1.0 for x in got), (name, got)

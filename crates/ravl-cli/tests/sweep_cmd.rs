@@ -764,3 +764,60 @@ fn failed_parameters_prints_the_tables() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1804: docs/sweep.md's `--failed-parameters` example: the documented
+/// command prints the documented tables, and the documented copy of the
+/// sweep file (those tables in place of its own, `sampling = "zip"`)
+/// solves rows equal to rows 2 and 5 of a fresh sweep byte for byte.
+#[test]
+fn the_failed_parameters_example_runs() {
+    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let at = page
+        .find("ravl sweep sweep.toml --failed-parameters out.csv")
+        .expect("the example");
+    let start = page[at..].find("```toml\n").unwrap() + at + "```toml\n".len();
+    let tables = &page[start..start + page[start..].find("```").unwrap()];
+    let sweep = sweep_text();
+    let dir = folder(&sweep);
+    std::fs::write(dir.join("sweep.toml"), &sweep).unwrap();
+    let fresh = String::from_utf8(ravl(&dir, &["sweep.toml"]).stdout).unwrap();
+    let lines: Vec<&str> = fresh.lines().collect();
+    let width = lines[0].split(',').count();
+    let mut broken: Vec<String> = lines.iter().map(|l| (*l).to_string()).collect();
+    for k in [2, 5] {
+        let cells: Vec<&str> = lines[k].split(',').collect();
+        broken[k] = format!(
+            "{},{},{}singular",
+            cells[0],
+            cells[1],
+            ",".repeat(width - 3)
+        );
+    }
+    std::fs::write(dir.join("out.csv"), broken.join("\n") + "\n").unwrap();
+    let out = ravl(&dir, &["sweep.toml", "--failed-parameters", "out.csv"]);
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), tables);
+    // The copy: the tables in place of the file's own, zip sampling.
+    let first = sweep.find("[[parameter]]").unwrap();
+    let end = sweep.find("[output]").unwrap();
+    let copy = format!("{}{tables}\n{}", &sweep[..first], &sweep[end..]).replacen(
+        "case = 1\n",
+        "case = 1\nsampling = \"zip\"\n",
+        1,
+    );
+    std::fs::write(dir.join("copy.toml"), &copy).unwrap();
+    let run = ravl(&dir, &["copy.toml", "--no-summary"]);
+    assert_eq!(
+        run.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let got = String::from_utf8(run.stdout).unwrap();
+    assert_eq!(
+        got.lines().collect::<Vec<_>>(),
+        vec![lines[0], lines[2], lines[5]]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -68,8 +68,33 @@ first names the rerun (`ravl sweep: 2 failed points run again: 2 solved,
 `ravl sweep FILE --failed-parameters CSV` (T1803) solves nothing: it
 prints the CSV's failed points as `[[parameter]]` tables (one value list
 per parameter, for `sampling = "zip"`) to paste into a sweep file, with
-the same checks and refusals. Tests:
+the same checks and refusals (example below). Tests:
 `crates/ravl-cli/tests/sweep_cmd.rs`.
+
+Example (T1804, run by `crates/ravl-cli/tests/sweep_cmd.rs`): for the
+sweep of `tests/data/sweepfile/sweep.toml` (alpha -2, 0, 4 by rudder 0, 3)
+with rows 2 and 5 of its CSV `out.csv` failed,
+
+```sh
+ravl sweep sweep.toml --failed-parameters out.csv
+```
+
+prints
+
+```toml
+[[parameter]]
+path = "alpha"
+values = [-2, 4]
+
+[[parameter]]
+path = "rudder"
+values = [3, 0]
+```
+
+Put these tables in a copy of `sweep.toml` in place of its own
+`[[parameter]]` tables and add `sampling = "zip"` under `[sweep]`: `ravl
+sweep` on that copy solves only those two points, and its two rows equal
+rows 2 and 5 of a fresh sweep byte for byte.
 
 `--parquet FILE` (T800) also writes the table as one Parquet file
 (`ravl_cli::sweep_parquet`): one column per CSV column under the CSV's

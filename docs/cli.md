@@ -271,6 +271,11 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own); with --json, cdw is its share of CD |
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
+| `--cl` | `<X>` |  | Trim alpha of each case to this lift coefficient (CL) instead of its alpha constraint, as ravl trim --cl does, before its system is built |
+| `--velocity` | `<V>` |  | Trim each case for level flight at this velocity (in the .mass file's units), as ravl trim --velocity does (OPER's C1, then V) |
+| `--cm-zero` | `<CONTROL>` |  | Trim this control of each case to zero pitching moment (Cm), as ravl trim --cm-zero does; may be repeated |
+| `--roll-zero` | `<CONTROL>` |  | Trim this control of each case to zero rolling moment, as ravl trim --roll-zero does; may be repeated |
+| `--yaw-zero` | `<CONTROL>` |  | Trim this control of each case to zero yawing moment, as ravl trim --yaw-zero does; may be repeated |
 | `--animate` | `<DIR>` |  | Instead, write each mode's animation frames of the one run case asked for (time, position and angles, as CSV for a viewer) into DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed from a fresh session as MODE's N does, and list the files with each mode's name (a RAVL addition) |
 | `--dt-frame` | `<SECONDS>` | `0.05` | With --animate: the time between two frames, seconds (the MODE menu's T value DTMOVIE) |
 | `--movie-time` | `<SECONDS>` | `10` | With --animate: the length of the animation, seconds (the MODE menu's T value TMOVIE) |

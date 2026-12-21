@@ -126,8 +126,8 @@ or `bounds`); whole numbers are written as integers, as by hand.
 Runs run case `case` (from 1) of an open `.avl` file. Parameters:
 `{"textDocument": {"uri": ...}, "case": N}`, and optionally
 `"derivatives": true` or `false` and `"modes": true` or `false` (both default
-`false`), and `"trimCl"`: a finite number (T1630, RAVL: Trim; not with
-`modes`), which runs `ravl trim FILE --case N --json --quiet --cl X` in
+`false`), and `"trimCl"`: a finite number (T1630, RAVL: Trim), which runs
+`ravl trim FILE --case N --json --quiet --cl X` in
 the solve's place (the same JSON, with the Newton steps under `trim`) and
 takes the derivatives at the trimmed state (T1662: `ravl derivs
 --state-from FILE`, FILE the trim's JSON written to the temporary folder and
@@ -139,7 +139,8 @@ velocity (`--velocity V`), and `"zeroMoments"`, an object whose optional
 `cm`, `roll` and `yaw` are lists of control names (no other key), trims
 those controls to zero Cm, Cl or Cn (`--cm-zero`, `--roll-zero`,
 `--yaw-zero`, in that order); either one makes the run a `ravl trim` as
-`trimCl` does, and neither goes with `modes`. Empty lists ask for nothing.
+`trimCl` does. With a trim, `modes` runs `ravl modes` with the same targets
+(T1663). Empty lists ask for nothing.
 Bad parameters get the InvalidParams error `bad ravl/run parameters (...)`.
 The server runs the `ravl`
 program, `ravl solve FILE --case N --json --quiet` in the file's folder,

@@ -822,3 +822,58 @@ fn an_unsaved_run_editor_runs() {
     assert_eq!(ask(&mut s, 6)["ok"], json!(false));
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// T1663: a trim target with `"modes": true` runs `ravl modes` with the
+/// same targets: the answer's `"modes"` is that command's JSON.
+#[test]
+fn trim_targets_go_with_modes() {
+    let (mut s, uri) = server_with("bd");
+    let file = served_path("bd").display().to_string();
+    for (params, extra) in [
+        (json!({"trimCl": 0.5}), vec!["--cl", "0.5"]),
+        (json!({"trimVelocity": 7}), vec!["--velocity", "7"]),
+        (
+            json!({"trimCl": 0.6, "zeroMoments": {"cm": ["elevator"], "yaw": ["rudder"]}}),
+            vec![
+                "--cl",
+                "0.6",
+                "--cm-zero",
+                "elevator",
+                "--yaw-zero",
+                "rudder",
+            ],
+        ),
+    ] {
+        let mut p = json!({"textDocument": {"uri": uri}, "case": 2, "modes": true});
+        for (k, v) in params.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        let got = s
+            .handle_request(Request::new(
+                RequestId::from(3),
+                ravl_lsp::run::METHOD.to_string(),
+                p,
+            ))
+            .response_result
+            .unwrap();
+        assert_eq!(got["ok"], json!(true), "{params}: {got}");
+        assert_eq!(got["error"], Value::Null, "{params}");
+        let out = Command::new(env!("CARGO_BIN_EXE_ravl"))
+            .current_dir(runs_dir())
+            .args(["modes", &file, "--case", "2", "--json", "--quiet"])
+            .args(&extra)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{extra:?}");
+        let want: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(got["modes"], want, "{params}");
+        // The targets change the modes.
+        let plain = Command::new(env!("CARGO_BIN_EXE_ravl"))
+            .current_dir(runs_dir())
+            .args(["modes", &file, "--case", "2", "--json", "--quiet"])
+            .output()
+            .unwrap();
+        let plain: Value = serde_json::from_slice(&plain.stdout).unwrap();
+        assert_ne!(got["modes"], plain, "{params}");
+    }
+}

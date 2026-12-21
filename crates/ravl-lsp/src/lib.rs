@@ -14,7 +14,7 @@
 //! edits (`ravl/sweepEdit`, T1615).
 
 /// The error for bad `ravl/run` parameters.
-const RUN_PARAMS: &str = "bad ravl/run parameters (case is a number from 1; derivatives and modes are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; no trim with modes)";
+const RUN_PARAMS: &str = "bad ravl/run parameters (case is a number from 1; derivatives and modes are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw)";
 
 pub mod completion;
 pub mod diagnostics;
@@ -478,8 +478,7 @@ impl Server {
                 zero_moments,
                 run_text: None,
             };
-            let trims = opts.trim_args().is_some();
-            if (modes && trims) || (trim_cl.is_some() && trim_velocity.is_some()) {
+            if trim_cl.is_some() && trim_velocity.is_some() {
                 return Response::new_err(
                     r.id,
                     ErrorCode::InvalidParams as i32,

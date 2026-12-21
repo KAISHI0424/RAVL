@@ -31,7 +31,7 @@ use ravl_geom::mesh::Mesh;
 use ravl_io::case::{Case, RunFile, companion_path};
 use ravl_io::run::names::RunNames;
 use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
-use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, UNNAMED, Variable};
+use ravl_io::run::tables::{Constraint, ICTOT, Parameter, UNNAMED, Variable};
 
 use ravl_cli::cli::CaseArg;
 use ravl_io::avl::AvlFile;
@@ -184,30 +184,11 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         }
     }
     // T1631: controls trimmed to zero moment.
-    let mut moment_zero = Vec::new();
-    for (c, wanted, flag) in &overrides.zero_moments {
-        match control_names.iter().position(|n| n == wanted) {
-            Some(i) if controls.iter().any(|&(k, _)| k == i) => {
-                return fail(format!(
-                    "{flag} {wanted}: --control already sets {wanted:?}"
-                ));
-            }
-            Some(i) if moment_zero.iter().any(|&(k, _)| k == i) => {
-                return fail(format!("{flag} {wanted}: {wanted:?} is already trimmed"));
-            }
-            Some(i) => moment_zero.push((i, *c)),
-            None => {
-                let list = if control_names.is_empty() {
-                    "it has none".to_string()
-                } else {
-                    format!("its controls: {}", control_names.join(", "))
-                };
-                return fail(format!(
-                    "{flag} {wanted}: {name} has no control named {wanted:?} ({list})"
-                ));
-            }
-        }
-    }
+    let moment_zero =
+        match resolve_zero_moments(&overrides.zero_moments, &controls, &control_names, &name) {
+            Ok(m) => m,
+            Err(msg) => return fail(msg),
+        };
     const RATE_FLAGS: [&str; 3] = ["--roll-rate", "--pitch-rate", "--yaw-rate"];
     let rate_flag = (0..3)
         .find(|&i| overrides.rates[i].is_some())
@@ -711,6 +692,43 @@ pub(crate) fn warn_symmetry_plane(
     for w in ravl_aero::polar::symmetry_plane_warnings(span, file) {
         eprintln!("{command}: warning: {}: {w}", side.display());
     }
+}
+
+/// The controls `--cm-zero`, `--roll-zero` and `--yaw-zero` name, by
+/// index, with their moment constraints (T1631; `ravl modes` too, T1663),
+/// or the message for an unknown or twice-named control. `controls` are
+/// the ones `--control` sets.
+pub(crate) fn resolve_zero_moments(
+    zero_moments: &[(Constraint, String, &'static str)],
+    controls: &[(usize, f64)],
+    control_names: &[&str],
+    name: &str,
+) -> Result<Vec<(usize, Constraint)>, String> {
+    let mut moment_zero = Vec::new();
+    for (c, wanted, flag) in zero_moments {
+        match control_names.iter().position(|n| n == wanted) {
+            Some(i) if controls.iter().any(|&(k, _)| k == i) => {
+                return Err(format!(
+                    "{flag} {wanted}: --control already sets {wanted:?}"
+                ));
+            }
+            Some(i) if moment_zero.iter().any(|&(k, _)| k == i) => {
+                return Err(format!("{flag} {wanted}: {wanted:?} is already trimmed"));
+            }
+            Some(i) => moment_zero.push((i, *c)),
+            None => {
+                let list = if control_names.is_empty() {
+                    "it has none".to_string()
+                } else {
+                    format!("its controls: {}", control_names.join(", "))
+                };
+                return Err(format!(
+                    "{flag} {wanted}: {name} has no control named {wanted:?} ({list})"
+                ));
+            }
+        }
+    }
+    Ok(moment_zero)
 }
 
 /// T1523: the refusal of an existing `--output` FILE without `--force`,
@@ -2359,85 +2377,41 @@ impl Model<'_> {
     /// default case then takes the overrides in
     /// [`Self::edited_default_point`]) or without overrides.
     fn edited_run(&self, case: usize) -> Option<RunFile> {
-        let o = self.overrides;
-        if o.alpha.is_none()
-            && o.beta.is_none()
-            && o.mach.is_none()
-            && o.cl.is_none()
-            && o.velocity.is_none()
-            && self.controls.is_empty()
-            && self.moment_zero.is_empty()
-            && o.rates.iter().all(Option::is_none)
-        {
+        let targets = self.targets();
+        if targets.is_empty() {
             return None;
         }
         let RunFile::Read { tables, report } = self.run else {
             return None;
         };
         let mut tables = tables.clone();
-        let ir = case - 1;
-        if ir < tables.nrun {
-            let mut set = |v: Variable, c: Constraint, value: Option<f64>| {
-                if let Some(x) = value {
-                    tables.icon[ir][v as usize] = c.index();
-                    tables.conval[ir][c.index() - 1] = x;
-                }
-            };
-            set(Variable::Alpha, Constraint::Alpha, o.alpha);
-            set(Variable::Alpha, Constraint::Cl, o.cl);
-            set(Variable::Beta, Constraint::Beta, o.beta);
-            set(Variable::RollRate, Constraint::RollRate, o.rates[0]);
-            set(Variable::PitchRate, Constraint::PitchRate, o.rates[1]);
-            set(Variable::YawRate, Constraint::YawRate, o.rates[2]);
-            for &(i, deg) in &self.controls {
-                tables.icon[ir][IVTOT + i] = ICTOT + i + 1;
-                tables.conval[ir][ICTOT + i] = deg;
-            }
-            // T1631: a control driven to zero moment, as the .run line
-            // `elevator -> Cm pitchmom = 0` sets it.
-            for &(i, c) in &self.moment_zero {
-                tables.icon[ir][IVTOT + i] = c.index();
-                tables.conval[ir][c.index() - 1] = 0.0;
-            }
-            // T1631: --velocity V is OPER's C1 then its V command: the
-            // level-flight setup, then V with the CL cleared, recomputed.
-            if let Some(v) = o.velocity {
-                use ravl_io::run::flight::{
-                    FlightReferences, level_flight, level_flight_recompute,
-                };
-                let r = references(&self.file.header);
-                let refs = FlightReferences {
-                    sref: r.sref,
-                    cref: r.cref,
-                    bref: r.bref,
-                };
-                let (icon, conval, parval) = (
-                    &mut tables.icon[ir],
-                    &mut tables.conval[ir],
-                    &mut tables.parval[ir],
-                );
-                level_flight(icon, conval, parval, case, refs, &self.mass);
-                parval[Parameter::Velocity as usize] = v;
-                parval[Parameter::Cl as usize] = 0.0;
-                let mut messages = Vec::new();
-                level_flight_recompute(
-                    icon,
-                    conval,
-                    parval,
-                    case,
-                    refs,
-                    self.mass.length_unit,
-                    &mut messages,
-                );
-            }
-            if let Some(m) = o.mach {
-                tables.parval[ir][Parameter::Mach as usize] = m;
-            }
-        }
+        let r = references(&self.file.header);
+        let refs = ravl_io::run::flight::FlightReferences {
+            sref: r.sref,
+            cref: r.cref,
+            bref: r.bref,
+        };
+        ravl_cli::trim_edit::edit_case(&mut tables, case, &targets, refs, &self.mass);
         Some(RunFile::Read {
             tables,
             report: report.clone(),
         })
+    }
+
+    /// The overrides as [`ravl_cli::trim_edit::TrimTargets`] (T1663: the
+    /// edit `ravl modes` shares).
+    fn targets(&self) -> ravl_cli::trim_edit::TrimTargets {
+        let o = self.overrides;
+        ravl_cli::trim_edit::TrimTargets {
+            alpha: o.alpha,
+            cl: o.cl,
+            beta: o.beta,
+            rates: o.rates,
+            controls: self.controls.clone(),
+            moment_zero: self.moment_zero.clone(),
+            velocity: o.velocity,
+            mach: o.mach,
+        }
     }
 
     /// AVL's default case (no run file read) with the overrides: its

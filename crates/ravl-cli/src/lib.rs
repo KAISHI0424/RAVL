@@ -4,10 +4,12 @@
 //! cases' linear dynamics behind `ravl modes` and `ravl response`
 //! ([`dynamics`]), and the log comparison of `ravl replay --check`
 //! ([`logcheck`]), and the Parquet form of a sweep's CSV behind
-//! `ravl sweep --parquet` ([`sweep_parquet`]).
+//! `ravl sweep --parquet` ([`sweep_parquet`]), and how `ravl trim` and
+//! `ravl modes` edit a run case for their targets ([`trim_edit`]).
 
 pub mod cli;
 pub mod dynamics;
 pub mod logcheck;
 pub mod mrf_diff;
 pub mod sweep_parquet;
+pub mod trim_edit;

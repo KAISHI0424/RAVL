@@ -592,12 +592,33 @@ pub enum Command {
         wave_drag: Option<f64>,
         #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag", help = KAPPA_HELP)]
         kappa: Option<f64>,
+        /// Trim alpha of each case to this lift coefficient (CL) instead of
+        /// its alpha constraint, as ravl trim --cl does, before its system
+        /// is built
+        #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true)]
+        cl: Option<f64>,
+        /// Trim each case for level flight at this velocity (in the .mass
+        /// file's units), as ravl trim --velocity does (OPER's C1, then V)
+        #[arg(long, value_name = "V", value_parser = positive, conflicts_with = "cl")]
+        velocity: Option<f64>,
+        /// Trim this control of each case to zero pitching moment (Cm), as
+        /// ravl trim --cm-zero does; may be repeated
+        #[arg(long = "cm-zero", value_name = "CONTROL")]
+        cm_zero: Vec<String>,
+        /// Trim this control of each case to zero rolling moment, as ravl
+        /// trim --roll-zero does; may be repeated
+        #[arg(long = "roll-zero", value_name = "CONTROL")]
+        roll_zero: Vec<String>,
+        /// Trim this control of each case to zero yawing moment, as ravl
+        /// trim --yaw-zero does; may be repeated
+        #[arg(long = "yaw-zero", value_name = "CONTROL")]
+        yaw_zero: Vec<String>,
         /// Instead, write each mode's animation frames of the one run case
         /// asked for (time, position and angles, as CSV for a viewer) into
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
         /// from a fresh session as MODE's N does, and list the files with
         /// each mode's name (a RAVL addition)
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "approximate", "rate_terms", "polars"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero"])]
         animate: Option<PathBuf>,
         /// With --animate: the time between two frames, seconds (the MODE
         /// menu's T value DTMOVIE)

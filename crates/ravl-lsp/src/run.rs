@@ -91,7 +91,8 @@ pub fn run_case_extra(
 pub struct RunOptions {
     /// Also `ravl derivs --json` (T120).
     pub derivatives: bool,
-    /// Also `ravl modes --json` (T1629); not with `trim_cl`.
+    /// Also `ravl modes --json` (T1629); with a trim, `ravl modes` takes
+    /// the same targets (T1663).
     pub modes: bool,
     /// T1630: trim alpha to this CL instead of the run case's alpha
     /// constraint: `ravl trim FILE --case N --json --quiet --cl X` takes the
@@ -191,9 +192,12 @@ pub fn run_case_opts(
     };
     let mut at_state = run_args.clone();
     at_state.extend(state.as_ref().map(StateFile::args).unwrap_or_default());
+    // T1663: `ravl modes` takes the trim's targets itself.
+    let mut modes_args = run_args.clone();
+    modes_args.extend(trim.clone().unwrap_or_default());
     for (asked, command, key, extra) in [
         (opts.derivatives, "derivs", "derivatives", &at_state[..]),
-        (opts.modes, "modes", "modes", &run_args[..]),
+        (opts.modes, "modes", "modes", &modes_args[..]),
     ] {
         if !asked {
             continue;

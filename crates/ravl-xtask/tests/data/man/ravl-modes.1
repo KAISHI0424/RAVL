@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-modes \- Trim every run case of a configuration as AVL\*(Aqs session does before its MODE menu, and print the eigenvalues of each case\*(Aqs dynamics as AVL\*(Aqs eigenvalue file (eig.txt) holds them
 .SH SYNOPSIS
-\fBravl modes\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-json\fR] [\fB\-\-eig\fR] [\fB\-\-locus\fR] [\fB\-\-table\fR] [\fB\-\-order\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-animate\fR] [\fB\-\-dt\-frame\fR] [\fB\-\-movie\-time\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl modes\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-json\fR] [\fB\-\-eig\fR] [\fB\-\-locus\fR] [\fB\-\-table\fR] [\fB\-\-order\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-animate\fR] [\fB\-\-dt\-frame\fR] [\fB\-\-movie\-time\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Trim every run case of a configuration as AVL\*(Aqs session does before its MODE menu, and print the eigenvalues of each case\*(Aqs dynamics as AVL\*(Aqs eigenvalue file (eig.txt) holds them
 .SH OPTIONS
@@ -73,6 +73,21 @@ Add Lock\*(Aqs wave drag, 20 (M \- M_cr)^4 above each strip\*(Aqs Korn critical 
 .TP
 \fB\-\-kappa\fR \fI<KAPPA>\fR
 With \-\-karman\-tsien: the technology factor of the critical Mach checks (the warnings and the JSON\*(Aqs strip lists) without \-\-wave\-drag (default 0.87, a conventional section; RAVL\*(Aqs own)
+.TP
+\fB\-\-cl\fR \fI<X>\fR
+Trim alpha of each case to this lift coefficient (CL) instead of its alpha constraint, as ravl trim \-\-cl does, before its system is built
+.TP
+\fB\-\-velocity\fR \fI<V>\fR
+Trim each case for level flight at this velocity (in the .mass file\*(Aqs units), as ravl trim \-\-velocity does (OPER\*(Aqs C1, then V)
+.TP
+\fB\-\-cm\-zero\fR \fI<CONTROL>\fR
+Trim this control of each case to zero pitching moment (Cm), as ravl trim \-\-cm\-zero does; may be repeated
+.TP
+\fB\-\-roll\-zero\fR \fI<CONTROL>\fR
+Trim this control of each case to zero rolling moment, as ravl trim \-\-roll\-zero does; may be repeated
+.TP
+\fB\-\-yaw\-zero\fR \fI<CONTROL>\fR
+Trim this control of each case to zero yawing moment, as ravl trim \-\-yaw\-zero does; may be repeated
 .TP
 \fB\-\-animate\fR \fI<DIR>\fR
 Instead, write each mode\*(Aqs animation frames of the one run case asked for (time, position and angles, as CSV for a viewer) into DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed from a fresh session as MODE\*(Aqs N does, and list the files with each mode\*(Aqs name (a RAVL addition)

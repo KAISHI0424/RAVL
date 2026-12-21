@@ -1,0 +1,110 @@
+//! How `ravl trim` (and, from T1663, `ravl modes`) edits a run case for
+//! its targets: each overridden variable constrained by its own value, as
+//! the `.run` file's lines would set it, and `--velocity` as OPER's C1 then
+//! V command sets it up.
+
+use ravl_io::run::mass::MassValues;
+use ravl_io::run::read::RunTables;
+use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, Variable};
+
+/// The targets a run case is edited for, controls and moments by control
+/// index.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TrimTargets {
+    /// Alpha, degrees, set directly.
+    pub alpha: Option<f64>,
+    /// Alpha trimmed to this lift coefficient.
+    pub cl: Option<f64>,
+    /// Beta, degrees, set directly.
+    pub beta: Option<f64>,
+    /// p'b/2V, qc/2V and r'b/2V set directly.
+    pub rates: [Option<f64>; 3],
+    /// Control deflections (control index, degrees) set directly.
+    pub controls: Vec<(usize, f64)>,
+    /// Controls driven to zero of a moment (control index, constraint).
+    pub moment_zero: Vec<(usize, Constraint)>,
+    /// Level flight at this velocity (C1, then V with the CL cleared).
+    pub velocity: Option<f64>,
+    /// The Mach number.
+    pub mach: Option<f64>,
+}
+
+impl TrimTargets {
+    /// True when the targets change nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.alpha.is_none()
+            && self.cl.is_none()
+            && self.beta.is_none()
+            && self.rates.iter().all(Option::is_none)
+            && self.controls.is_empty()
+            && self.moment_zero.is_empty()
+            && self.velocity.is_none()
+            && self.mach.is_none()
+    }
+}
+
+/// Edits run case `case` (from 1; nothing past the last) of `tables` for
+/// `t`. `refs` are the configuration's Sref, Cref and Bref, and `mass` the
+/// mass file's values ([`MassValues::from_file`]), which `--velocity`'s
+/// level-flight setup reads.
+pub fn edit_case(
+    tables: &mut RunTables,
+    case: usize,
+    t: &TrimTargets,
+    refs: ravl_io::run::flight::FlightReferences,
+    mass: &MassValues,
+) {
+    let ir = case - 1;
+    if ir >= tables.nrun {
+        return;
+    }
+    let mut set = |v: Variable, c: Constraint, value: Option<f64>| {
+        if let Some(x) = value {
+            tables.icon[ir][v as usize] = c.index();
+            tables.conval[ir][c.index() - 1] = x;
+        }
+    };
+    set(Variable::Alpha, Constraint::Alpha, t.alpha);
+    set(Variable::Alpha, Constraint::Cl, t.cl);
+    set(Variable::Beta, Constraint::Beta, t.beta);
+    set(Variable::RollRate, Constraint::RollRate, t.rates[0]);
+    set(Variable::PitchRate, Constraint::PitchRate, t.rates[1]);
+    set(Variable::YawRate, Constraint::YawRate, t.rates[2]);
+    for &(i, deg) in &t.controls {
+        tables.icon[ir][IVTOT + i] = ICTOT + i + 1;
+        tables.conval[ir][ICTOT + i] = deg;
+    }
+    // T1631: a control driven to zero moment, as the .run line
+    // `elevator -> Cm pitchmom = 0` sets it.
+    for &(i, c) in &t.moment_zero {
+        tables.icon[ir][IVTOT + i] = c.index();
+        tables.conval[ir][c.index() - 1] = 0.0;
+    }
+    // T1631: --velocity V is OPER's C1 then its V command: the
+    // level-flight setup, then V with the CL cleared, recomputed.
+    if let Some(v) = t.velocity {
+        use ravl_io::run::flight::{level_flight, level_flight_recompute};
+        let (icon, conval, parval) = (
+            &mut tables.icon[ir],
+            &mut tables.conval[ir],
+            &mut tables.parval[ir],
+        );
+        level_flight(icon, conval, parval, case, refs, mass);
+        parval[Parameter::Velocity as usize] = v;
+        parval[Parameter::Cl as usize] = 0.0;
+        let mut messages = Vec::new();
+        level_flight_recompute(
+            icon,
+            conval,
+            parval,
+            case,
+            refs,
+            mass.length_unit,
+            &mut messages,
+        );
+    }
+    if let Some(m) = t.mach {
+        tables.parval[ir][Parameter::Mach as usize] = m;
+    }
+}

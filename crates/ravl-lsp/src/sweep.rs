@@ -12,9 +12,9 @@ use crate::diagnostics;
 /// The request that answers the form of an open sweep file.
 pub const METHOD: &str = "ravl/sweep";
 
-/// The run-case names a sweep parameter may set (`ravl_aero::sweep::
-/// RUN_CASE_NAMES`; a test checks they are equal).
-pub const RUN_CASE_NAMES: [&str; 7] = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
+/// The run-case names a sweep parameter may set: `ravl_io::sweep`'s list,
+/// which `ravl_aero::sweep` re-exports (T1893: no second copy).
+pub use ravl_io::sweep::RUN_CASE_NAMES;
 
 /// The paths a parameter of the sweep at `path` may name (T1751), in the
 /// order `ravl sweep` binds them: the run-case names, then (when the model

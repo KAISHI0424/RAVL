@@ -1,7 +1,7 @@
 // The results panel's webview (T120): draws the tables the extension sends
 // (src/panels/results-tables.ts) and reports back when it has drawn them.
 
-import { markedParts, normalizedFilter, shownRows, stripes } from "./results-filter.js";
+import { markedParts, nextHeading, normalizedFilter, shownRows, stripes } from "./results-filter.js";
 import { restoredFilter, restoredResults, stateOf } from "./results-state.js";
 
 const vscode = acquireVsCodeApi();
@@ -49,6 +49,7 @@ function draw(r) {
   document.getElementById("clear").hidden = r.compared !== true;
   // T1642: compare with another run case, and which case the differences are from.
   document.getElementById("compare").hidden = r.tables.length === 0;
+  document.getElementById("keys").hidden = r.tables.length === 0;
   const compared = document.getElementById("compared");
   const other = typeof r.comparedWith === "number" ? r.comparedWith : null;
   compared.hidden = other === null;
@@ -233,6 +234,37 @@ function applyFilter(report) {
 }
 
 filterBox.addEventListener("input", () => applyFilter(true));
+// T1652: keyboard shortcuts: Ctrl/Cmd+F focuses the filter box; Alt+Down
+// and Alt+Up move the focus from table heading to table heading (those
+// that show); each move reports the focused title.
+function onKey(e) {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "f" || e.key === "F")) {
+    e.preventDefault();
+    filterBox.focus();
+    filterBox.select();
+    vscode.postMessage({ type: "focused", title: null, filter: true });
+    return;
+  }
+  if (e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    e.preventDefault();
+    const heads = [...document.querySelectorAll("#tables h2")];
+    const at = heads.indexOf(document.activeElement?.closest?.("h2") ?? null);
+    const k = nextHeading(
+      heads.map((h) => !h.classList.contains("filtered")),
+      at,
+      e.key === "ArrowDown" ? 1 : -1,
+    );
+    const h = heads[k];
+    if (h !== undefined) {
+      h.tabIndex = h.tabIndex >= 0 ? h.tabIndex : -1;
+      h.focus();
+      h.scrollIntoView({ block: "nearest" });
+    }
+    vscode.postMessage({ type: "focused", title: h?.dataset.title ?? null, filter: false });
+  }
+}
+document.addEventListener("keydown", onKey);
+
 // T1650: Escape clears the box.
 filterBox.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && filterBox.value !== "") {
@@ -285,6 +317,12 @@ document.getElementById("save-report").addEventListener("click", () => vscode.po
 document.getElementById("clear").addEventListener("click", () => vscode.postMessage({ type: "clear" }));
 document.getElementById("pin").addEventListener("click", () => vscode.postMessage({ type: "pin" }));
 document.getElementById("compare").addEventListener("click", () => vscode.postMessage({ type: "compare" }));
+// T1652: the ? button shows the keyboard shortcuts.
+document.getElementById("keys").addEventListener("click", () => {
+  const help = document.getElementById("keys-help");
+  help.hidden = !help.hidden;
+  document.getElementById("keys").setAttribute("aria-expanded", String(!help.hidden));
+});
 
 window.addEventListener("message", (e) => {
   if (e.data?.type === "results") {
@@ -305,6 +343,20 @@ window.addEventListener("message", (e) => {
   } else if (e.data?.type === "key") {
     // T1647: the extension's tests press a key on a table's heading, or
     // (with a row) on that row's link.
+    if (e.data.title === undefined || e.data.title === null) {
+      // T1652: a shortcut, pressed wherever the focus is.
+      const [mod, key] = String(e.data.key).includes("+") ? String(e.data.key).split("+") : ["", String(e.data.key)];
+      (document.activeElement ?? document.body).dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key,
+          ctrlKey: mod === "Ctrl",
+          altKey: mod === "Alt",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      return;
+    }
     const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title);
     const at =
       typeof e.data.row === "number"

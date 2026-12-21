@@ -15,6 +15,7 @@ interface Filter {
   shownRows(filter: string, t: { title: string; rows: string[][] }): number[];
   markedParts(name: string, filter: string | undefined): { text: string; match: boolean }[];
   stripes(count: number, shown: number[]): boolean[];
+  nextHeading(shown: boolean[], at: number, step: number): number;
 }
 interface State {
   stateOf(r: unknown, filter?: string): unknown;
@@ -98,4 +99,23 @@ test("stripes alternate over the shown rows", async () => {
   const shown = f.shownRows("Cl", { ...st, title: "ST" });
   assert.deepStrictEqual(shown, [0, 2]);
   assert.deepStrictEqual(f.stripes(5, shown), [true, false, false, false, false]);
+});
+
+// T1652: Alt+Down and Alt+Up between the headings that show.
+test("the next and previous heading", async () => {
+  const f = await media<Filter>("results-filter.js");
+  const all = [true, true, true, true];
+  assert.strictEqual(f.nextHeading(all, -1, 1), 0);
+  assert.strictEqual(f.nextHeading(all, -1, -1), 3);
+  assert.strictEqual(f.nextHeading(all, 0, 1), 1);
+  assert.strictEqual(f.nextHeading(all, 3, 1), 3, "stays at the last");
+  assert.strictEqual(f.nextHeading(all, 0, -1), 0, "stays at the first");
+  const some = [false, true, false, true, false];
+  assert.strictEqual(f.nextHeading(some, -1, 1), 1);
+  assert.strictEqual(f.nextHeading(some, 1, 1), 3);
+  assert.strictEqual(f.nextHeading(some, 2, -1), 1, "from a hidden heading");
+  assert.strictEqual(f.nextHeading(some, 4, -1), 3);
+  assert.strictEqual(f.nextHeading(some, 3, 1), 3);
+  assert.strictEqual(f.nextHeading([false, false], -1, 1), -1);
+  assert.strictEqual(f.nextHeading([], 0, -1), -1);
 });

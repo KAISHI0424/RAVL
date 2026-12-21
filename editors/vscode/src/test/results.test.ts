@@ -108,7 +108,7 @@ suite("results panel", () => {
     const d = await drawn;
     assert.strictEqual(d.tables, 7);
     // T1646: the toolbar (no Clear differences without a comparison).
-    assert.deepStrictEqual(d.buttons, ["report", "save-report", "export", "pin", "compare"]);
+    assert.deepStrictEqual(d.buttons, ["report", "save-report", "export", "pin", "compare", "keys"]);
     const shown = results.current;
     assert.ok(shown);
     await vscode.env.clipboard.writeText("");
@@ -217,7 +217,7 @@ suite("results panel", () => {
     results.show({ uri, case: 3, answer: changed });
     const compared = await next;
     assert.strictEqual(compared.differences, 2);
-    assert.deepStrictEqual(compared.buttons, ["report", "save-report", "export", "pin", "compare", "clear"]);
+    assert.deepStrictEqual(compared.buttons, ["report", "save-report", "export", "pin", "compare", "clear", "keys"]);
     assert.strictEqual(results.current?.compared, true);
     next = drawn();
     assert.strictEqual(results.press("clear"), true);
@@ -270,7 +270,7 @@ suite("results panel", () => {
     const vs2 = await next;
     assert.strictEqual(vs2.comparedWith, 2);
     assert.ok(vs2.differences > 10, String(vs2.differences));
-    assert.deepStrictEqual(vs2.buttons, ["report", "save-report", "export", "pin", "compare", "clear"]);
+    assert.deepStrictEqual(vs2.buttons, ["report", "save-report", "export", "pin", "compare", "clear", "keys"]);
     assert.strictEqual(results.current?.comparedWith, 2);
     // T1653: a re-run of case 4 asks for case 2 again (no ravl program
     // here, so its answer is given as the extension's handler would).
@@ -382,6 +382,31 @@ suite("results panel", () => {
     scrolled = next("scrolled");
     assert.strictEqual(results.press("link", "Strips", 4), true);
     assert.deepStrictEqual(await scrolled, { type: "scrolled", title: "Strips: V-stab", found: true, unfolded: true });
+    // T1652: Alt+Down and Alt+Up move heading by heading (no heading has
+    // the focus yet: Down starts at the first), staying at the ends; Ctrl+F
+    // focuses the filter box, and from there Alt+Up goes to the last.
+    const focused = () =>
+      new Promise<unknown>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === "focused") {
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
+    const press = async (key: string) => {
+      const f = focused();
+      assert.strictEqual(results.key(key), true);
+      return f;
+    };
+    const at = (title: string | null, filter = false) => ({ type: "focused", title, filter });
+    assert.deepStrictEqual(await press("Alt+ArrowDown"), at("Reference"));
+    assert.deepStrictEqual(await press("Alt+ArrowDown"), at("Flight state"));
+    assert.deepStrictEqual(await press("Alt+ArrowUp"), at("Reference"));
+    assert.deepStrictEqual(await press("Alt+ArrowUp"), at("Reference"));
+    assert.deepStrictEqual(await press("Ctrl+f"), at(null, true));
+    assert.deepStrictEqual(await press("Alt+ArrowUp"), at("Strips: V-stab"));
+    assert.deepStrictEqual(await press("Alt+ArrowDown"), at("Strips: V-stab"));
     // T1647: the keyboard: Enter on a folded heading opens it, Space folds
     // it again, another key does nothing; Enter on a row link follows it.
     let keyed = next("keyed");

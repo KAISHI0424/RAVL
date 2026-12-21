@@ -59,3 +59,24 @@ export function stripes(count, shown) {
   let k = 0;
   return Array.from({ length: count }, (_, i) => keep.has(i) && k++ % 2 === 0);
 }
+
+/**
+ * T1652: the heading Alt+Down (`step` 1) or Alt+Up (-1) moves to from
+ * heading `at` (an index into `shown`, the flags of the headings that
+ * show, or -1 for none): the next or previous one that shows, staying at
+ * the last or first; -1 when none shows.
+ */
+export function nextHeading(shown, at, step) {
+  const indices = shown.flatMap((s, i) => (s ? [i] : []));
+  if (indices.length === 0) {
+    return -1;
+  }
+  if (at < 0) {
+    return step > 0 ? indices[0] : indices[indices.length - 1];
+  }
+  const later = indices.filter((i) => (step > 0 ? i > at : i < at));
+  if (later.length === 0) {
+    return step > 0 ? indices[indices.length - 1] : indices[0];
+  }
+  return step > 0 ? later[0] : later[later.length - 1];
+}

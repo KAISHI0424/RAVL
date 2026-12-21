@@ -52,6 +52,8 @@ export type ResultsReport =
   | { readonly type: "reported"; readonly copied: boolean }
   /** T1637: after Open all or Fold all under the table titled `title`: how many tables are folded. */
   | { readonly type: "folds"; readonly title: string; readonly folded: number }
+  /** T1652: after a shortcut moved the focus: the heading's title, or the filter box. */
+  | { readonly type: "focused"; readonly title: string | null; readonly filter: boolean }
   /** T1647: after Enter or Space on the folded table titled `title`: whether it is open now. */
   | { readonly type: "keyed"; readonly title: string; readonly open: boolean }
   /** T1643: after the filter box changed: how many table rows and tables show. */
@@ -154,13 +156,13 @@ export class ResultsPanel implements vscode.Disposable {
         differences?: number;
         folded?: number;
         unfolded?: boolean;
-        title?: string;
+        title?: string | null;
         found?: boolean;
         row?: number;
         as?: string;
         buttons?: unknown[];
         rows?: number;
-        filter?: string;
+        filter?: string | boolean;
         open?: boolean;
         comparedWith?: number | null;
         marked?: number;
@@ -186,6 +188,12 @@ export class ResultsPanel implements vscode.Disposable {
             found: m.found === true,
             unfolded: m.unfolded === true,
             ...(typeof m.row === "number" ? { row: m.row } : {}),
+          });
+        } else if (m.type === "focused") {
+          this.reports.fire({
+            type: "focused",
+            title: typeof m.title === "string" ? m.title : null,
+            filter: m.filter === true,
           });
         } else if (m.type === "keyed") {
           this.reports.fire({ type: "keyed", title: String(m.title), open: m.open === true });
@@ -393,8 +401,12 @@ export class ResultsPanel implements vscode.Disposable {
     return true;
   }
 
-  /** T1647, for tests: press `key` on the heading of the table titled `title`, or on its row `row`'s link. */
-  key(key: string, title: string, row?: number): boolean {
+  /**
+   * T1647, for tests: press `key` on the heading of the table titled
+   * `title`, or on its row `row`'s link; T1652: without a title, a shortcut
+   * ("Ctrl+f", "Alt+ArrowDown") where the focus is.
+   */
+  key(key: string, title?: string, row?: number): boolean {
     if (this.panel === undefined) {
       return false;
     }
@@ -461,6 +473,7 @@ export class ResultsPanel implements vscode.Disposable {
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; white-space: pre-wrap; }
   #filter { margin-left: auto; min-width: 10em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 1px 6px; font-family: inherit; font-size: 0.85em; }
   #tables .filtered { display: none; }
+  #keys-help { color: var(--vscode-descriptionForeground); font-size: 0.9em; margin: 0 0 8px; }
   #compared { color: var(--vscode-charts-orange); margin-bottom: 8px; }
   #note { color: var(--vscode-editorWarning-foreground); margin-bottom: 8px; }
 </style>
@@ -476,7 +489,9 @@ export class ResultsPanel implements vscode.Disposable {
 <button id="compare" hidden title="Show each number's difference from another run case of this file">Compare...</button>
 <button id="clear" hidden title="Hide the differences">Clear differences</button>
 <input id="filter" type="search" hidden placeholder="Filter rows" aria-label="Filter rows by name or table title">
+<button id="keys" hidden title="Keyboard shortcuts" aria-expanded="false">?</button>
 </div>
+<div id="keys-help" hidden>Ctrl+F (Cmd+F): filter rows. Alt+Up, Alt+Down: previous, next table. Enter or Space on a folded table's title: open or fold it. Enter on a row link: open its table. Escape in the filter box: clear it.</div>
 <div id="note" hidden></div>
 <div id="compared" hidden></div>
 <div id="banner" hidden></div>

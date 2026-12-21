@@ -1387,6 +1387,11 @@ pub enum Command {
         /// parameters) and the files it reads, without solving
         #[arg(long, conflicts_with_all = ["summary", "fast", "exact", "progress", "output", "parquet", "force", "no_summary"])]
         dry_run: bool,
+        /// Solve again only the failed rows of a CSV this sweep file wrote
+        /// and write the whole table with those rows replaced (to --output,
+        /// the csv key with --force, or standard output)
+        #[arg(long, value_name = "CSV", conflicts_with_all = ["summary", "dry_run"])]
+        rerun_failed: Option<PathBuf>,
     },
     /// Feed an AVL keystroke file (what one types after starting avl
     /// FILE) through RAVL's replays of AVL's OPER and MODE menus and print

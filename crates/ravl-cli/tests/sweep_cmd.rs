@@ -534,3 +534,102 @@ fn failed_prints_the_failed_lines() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1787: `--rerun-failed CSV` solves the failed rows again and writes the
+/// whole table: for the sweepfile sweep, a CSV whose rows 2 and 5 failed
+/// becomes the fresh sweep's CSV byte for byte (also through the csv key
+/// with --force); a CSV that is not this sweep's is refused.
+#[test]
+fn rerun_failed_completes_the_csv() {
+    let dir = folder(&sweep_text());
+    let fresh = ravl(&dir, &["s.toml"]);
+    assert_eq!(fresh.status.code(), Some(0));
+    let fresh = String::from_utf8(fresh.stdout).unwrap();
+    let lines: Vec<&str> = fresh.lines().collect();
+    let width = lines[0].split(',').count();
+    let failed = |line: &str| {
+        let cells: Vec<&str> = line.split(',').collect();
+        format!(
+            "{},{},{}singular, said the test",
+            cells[0],
+            cells[1],
+            ",".repeat(width - 3)
+        )
+    };
+    let mut broken: Vec<String> = lines.iter().map(|l| (*l).to_string()).collect();
+    broken[2] = failed(lines[2]);
+    broken[5] = failed(lines[5]);
+    let broken = broken.join("\n") + "\n";
+    std::fs::write(dir.join("f.csv"), &broken).unwrap();
+    let summary = ravl(&dir, &["--summary", "f.csv"]);
+    assert!(
+        String::from_utf8(summary.stdout)
+            .unwrap()
+            .starts_with("ravl sweep: 6 points: 4 solved, 2 failed\n  failed rows: 2, 5\n")
+    );
+    let out = ravl(&dir, &["s.toml", "--rerun-failed", "f.csv"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), fresh);
+    assert!(
+        String::from_utf8(out.stderr).unwrap().starts_with(SUMMARY),
+        "the summary of the merged table"
+    );
+    // CRLF line ends stay; a CSV without failed rows comes back unchanged.
+    std::fs::write(dir.join("crlf.csv"), broken.replace('\n', "\r\n")).unwrap();
+    let out = ravl(
+        &dir,
+        &["s.toml", "--rerun-failed", "crlf.csv", "--no-summary"],
+    );
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        fresh.replace('\n', "\r\n")
+    );
+    std::fs::write(dir.join("ok.csv"), &fresh).unwrap();
+    let out = ravl(
+        &dir,
+        &["s.toml", "--rerun-failed", "ok.csv", "--no-summary"],
+    );
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), fresh);
+    // In place, through the csv key.
+    let keyed = folder(&sweep_text().replace("[output]\n", "[output]\ncsv = \"f.csv\"\n"));
+    std::fs::write(keyed.join("f.csv"), &broken).unwrap();
+    let out = ravl(&keyed, &["s.toml", "--rerun-failed", "f.csv"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "ravl sweep: f.csv exists; add --force to replace it\n"
+    );
+    let out = ravl(&keyed, &["s.toml", "--rerun-failed", "f.csv", "--force"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(std::fs::read_to_string(keyed.join("f.csv")).unwrap(), fresh);
+    // Refusals.
+    let refused = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).unwrap();
+        let out = ravl(&dir, &["s.toml", "--rerun-failed", name]);
+        assert_eq!(out.status.code(), Some(1), "{name}");
+        assert!(out.stdout.is_empty());
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let renamed = broken.replacen("rudder", "elevator", 1);
+    assert_eq!(
+        refused("names.csv", &renamed),
+        "ravl sweep: names.csv: its parameter columns (alpha, elevator) are not the sweep file's (alpha, rudder)\n"
+    );
+    let short: String = broken.lines().take(4).map(|l| format!("{l}\n")).collect();
+    assert_eq!(
+        refused("short.csv", &short),
+        "ravl sweep: short.csv: 3 rows, but the sweep file has 6 points\n"
+    );
+    let moved = broken.replacen("\n0,", "\n0.5,", 1);
+    assert_ne!(moved, broken);
+    assert!(refused("moved.csv", &moved).starts_with("ravl sweep: moved.csv: row "));
+    let out = ravl(&dir, &["s.toml", "--rerun-failed", "f.csv", "--dry-run"]);
+    assert_eq!(out.status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&keyed);
+}

@@ -57,7 +57,12 @@ nothing; with `--json` (T1769) one JSON object instead
 on standard output; with `--json` as one object
 (`docs/schema/sweep-summary.schema.json`, T1309). `--summary CSV --failed`
 (T1785) prints only the CSV's header line and its failed rows' lines, as
-in the file. Tests:
+in the file. `ravl sweep FILE --rerun-failed CSV` (T1787) solves only
+the failed rows of a CSV that FILE wrote (its parameter columns and points
+must be FILE's) and writes the whole table with those lines replaced, the
+others as in the file, where a sweep writes its CSV (`--output`, the csv
+key with `--force` to replace it in place, or standard output). With exact
+solves (the default) the result equals a fresh sweep's CSV byte for byte. Tests:
 `crates/ravl-cli/tests/sweep_cmd.rs`.
 
 `--parquet FILE` (T800) also writes the table as one Parquet file

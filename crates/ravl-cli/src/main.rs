@@ -732,6 +732,7 @@ fn run(cli: Cli) -> ExitCode {
             parquet,
             force,
             no_summary,
+            rerun_failed,
             ..
         } => sweep::run(
             &file.expect("clap requires FILE without --summary"),
@@ -745,6 +746,7 @@ fn run(cli: Cli) -> ExitCode {
             progress,
             (output.as_deref(), parquet.as_deref(), force),
             no_summary,
+            rerun_failed.as_deref(),
         ),
         Command::Replay {
             file,

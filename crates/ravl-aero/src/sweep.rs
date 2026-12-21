@@ -2068,7 +2068,26 @@ pub fn run_sweep_file_with(
     fast: Option<bool>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<String, RunSweepError> {
-    run_parsed(path, axes, fast, progress).map(|(_, text)| text)
+    run_parsed(path, axes, fast, None, progress).map(|(_, text)| text)
+}
+
+/// [`run_sweep_file_with`] over the given points instead of the sweep
+/// file's own (T1787): each point holds one value per parameter, in the
+/// file's parameter order; the sweep runs them in order as a zip sweep
+/// over lists, with everything else from the file (to rerun the points of
+/// a CSV that failed). The checks of [`checked_sweep_file`] still apply to
+/// the file's own points.
+///
+/// # Errors
+/// As [`run_sweep_file`].
+pub fn run_sweep_file_points(
+    path: &std::path::Path,
+    axes: AxisOptions,
+    fast: Option<bool>,
+    points: &[Vec<f64>],
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<String, RunSweepError> {
+    run_parsed(path, axes, fast, Some(points), progress).map(|(_, text)| text)
 }
 
 /// What [`run_sweep_file_to`] produced.
@@ -2094,7 +2113,7 @@ pub fn run_sweep_file_to(
     axes: AxisOptions,
     fast: Option<bool>,
 ) -> Result<SweepOutput, RunSweepError> {
-    let (sweep, text) = run_parsed(path, axes, fast, &mut |_, _| {})?;
+    let (sweep, text) = run_parsed(path, axes, fast, None, &mut |_, _| {})?;
     match &sweep.csv {
         None => Ok(SweepOutput::Text(text)),
         Some(name) => {
@@ -2174,6 +2193,7 @@ fn run_parsed(
     path: &std::path::Path,
     axes: AxisOptions,
     fast: Option<bool>,
+    points: Option<&[Vec<f64>]>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<(ravl_io::sweep::SweepFile, String), RunSweepError> {
     let read_err = |what, p: &std::path::Path, e: std::io::Error| RunSweepError::Read {
@@ -2182,7 +2202,14 @@ fn run_parsed(
         path: p.to_path_buf(),
         message: e.to_string(),
     };
-    let (sweep, model, mass, run) = checked_sweep_file(path)?;
+    let (mut sweep, model, mass, run) = checked_sweep_file(path)?;
+    // T1787: the given points as a zip sweep over lists.
+    if let Some(points) = points {
+        for (k, p) in sweep.parameters.iter_mut().enumerate() {
+            p.values = ravl_io::sweep::Values::List(points.iter().map(|q| q[k]).collect());
+        }
+        sweep.sampling = ravl_io::sweep::Sampling::Zip;
+    }
     let case = ravl_io::case::load_with(&model, &mass, &run).map_err(RunSweepError::Load)?;
     let model_dir = model.parent().unwrap_or(std::path::Path::new(""));
     let latin1 =

@@ -558,6 +558,7 @@ Usage: `ravl sweep [OPTIONS] [FILE]`
 | `--force` |  |  | Replace an existing output file |
 | `--no-summary` |  |  | Leave out the summary on stderr (errors are still printed) |
 | `--dry-run` |  |  | Check the sweep file and print its points (a CSV of the parameters) and the files it reads, without solving |
+| `--rerun-failed` | `<CSV>` |  | Solve again only the failed rows of a CSV this sweep file wrote and write the whole table with those rows replaced (to --output, the csv key with --force, or standard output) |
 
 ## `ravl replay`
 

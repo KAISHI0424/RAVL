@@ -143,6 +143,59 @@ const MODE_LABELS: Readonly<Record<string, string>> = {
   spiral: "spiral",
 };
 
+/** T1634: the title of mode `k`'s (from 0) shape table. */
+export function modeShapeTitle(k: number, name: unknown): string {
+  return `Mode ${k + 1} shape: ${modeLabel(name)}`;
+}
+
+/** T1634: `ravl modes --json` state names as the shape tables show them. */
+const STATE_LABELS: Readonly<Record<string, string>> = { the: "theta" };
+
+/** The angle states a shape is normalised to (theta, phi, psi). */
+const ANGLES = ["the", "phi", "psi"];
+
+/**
+ * T1634: a mode's eigenvector as rows `[state, magnitude, phase deg]`,
+ * divided by its angle state (theta, phi or psi) of largest magnitude, so
+ * that one reads 1 at 0 degrees. A phase is shown only where the magnitude
+ * is above 1e-6 of the largest ("-" below: the phase of rounding noise).
+ * Without an angle state above zero, the largest state is the reference.
+ */
+export function modeShapeRows(vector: unknown, format: NumberFormat = "avl"): string[][] {
+  const comps = (Array.isArray(vector) ? (vector as Json[]) : []).map((c) => ({
+    state: String(c.state),
+    re: Number(c.re),
+    im: Number(c.im),
+  }));
+  const size = (c: { re: number; im: number }) => Math.hypot(c.re, c.im);
+  const pick = (list: typeof comps) =>
+    list.reduce<(typeof comps)[number] | undefined>(
+      (b, c) => (b === undefined || size(c) > size(b) ? c : b),
+      undefined,
+    );
+  const angle = pick(comps.filter((c) => ANGLES.includes(c.state)));
+  const ref = angle !== undefined && size(angle) > 0 ? angle : pick(comps);
+  if (ref === undefined || !(size(ref) > 0)) {
+    return comps.map((c) => [STATE_LABELS[c.state] ?? c.state, "-", "-"]);
+  }
+  const r2 = ref.re * ref.re + ref.im * ref.im;
+  const scaled = comps.map((c) => ({
+    state: c.state,
+    re: (c.re * ref.re + c.im * ref.im) / r2,
+    im: (c.im * ref.re - c.re * ref.im) / r2,
+  }));
+  const peak = Math.max(...scaled.map(size));
+  return scaled.map((c) => {
+    const m = size(c);
+    const phase = m > 1e-6 * peak ? (Math.atan2(c.im, c.re) * 180) / Math.PI : null;
+    return [
+      STATE_LABELS[c.state] ?? c.state,
+      formatNumber(m, 5, format),
+      phase === null ? "-" : formatNumber(phase, 1, format),
+    ];
+  });
+}
+
 /** A mode's name for the table: AVL's names, else the JSON name with spaces. */
 export function modeLabel(name: unknown): string {
   const s = String(name);
@@ -235,6 +288,17 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         v(k.time_to_half, 4),
         v(k.time_to_double, 4),
       ]),
+    });
+    // T1634: each mode's shape, folded under the modes table.
+    (m.modes as Json[]).forEach((k, i) => {
+      if (Array.isArray(k.vector)) {
+        tables.push({
+          title: modeShapeTitle(i, k.name),
+          columns: ["state", "magnitude", "phase deg"],
+          rows: modeShapeRows(k.vector, format),
+          folded: true,
+        });
+      }
     });
   }
   // T1626: each surface's strips as AVL's FS listing shows them (4 decimals,

@@ -15,6 +15,8 @@ import {
   csvCell,
   csvFileName,
   modeLabel,
+  modeShapeRows,
+  modeShapeTitle,
   resultsCsv,
   resultTables,
   stripTableTitle,
@@ -321,4 +323,71 @@ test("vanilla Strips table, exact and as AVL printed it", () => {
     t.rows.flatMap((row) => [Number(row[2]), Number(row[3])]).map((x) => x + 0),
     cl.map((x) => Number(x) + 0),
   );
+});
+
+// T1634: bd case 1's mode shapes (crates/ravl-lsp/tests/run/bd-mode-shapes.json,
+// checked against `ravl modes --json` in crates/ravl-cli/tests/lsp_run.rs),
+// folded under the modes table, each normalised to its largest angle state.
+test("bd short-period and Dutch-roll shapes, exact", () => {
+  const shapes = load("bd-mode-shapes") as unknown as { modes: { cases: { modes: Record<string, unknown>[] }[] } };
+  const a = { ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer;
+  // The eigenvalues' fixture with the vectors added.
+  const modes = (a as unknown as { modes: { cases: { modes: Record<string, unknown>[] }[] } }).modes.cases[0].modes;
+  const vectors = shapes.modes.cases[0].modes;
+  assert.deepStrictEqual(
+    modes.map((m) => m.name),
+    vectors.map((m) => m.name),
+  );
+  const withVectors = {
+    ...a,
+    modes: { cases: [{ case: 1, modes: modes.map((m, i) => ({ ...m, vector: vectors[i].vector })) }] },
+  } as unknown as RunAnswer;
+  const r = resultTables(withVectors, 1);
+  const k = r.tables.findIndex((t) => t.title === MODES_TABLE);
+  const shapeTables = r.tables.slice(k + 1, k + 9);
+  assert.deepStrictEqual(
+    shapeTables.map((t) => t.title),
+    modes.map((m, i) => modeShapeTitle(i, m.name)),
+  );
+  assert.ok(shapeTables.every((t) => t.folded === true && t.rows.length === 12));
+  assert.deepStrictEqual(shapeTables[0].columns, ["state", "magnitude", "phase deg"]);
+  const dump = [shapeTables[1], shapeTables[3]]
+    .flatMap((t) => [`## ${t.title}`, ...t.rows.map((row) => row.join(" | "))])
+    .join("\n");
+  assert.strictEqual(dump + "\n", want("bd-mode-shapes"));
+  // q = s theta: in the short period's shape, |q| is the natural frequency
+  // and its phase the eigenvalue's angle.
+  const sp = modes[1] as { re: number; im: number; natural_frequency: number };
+  const q = shapeTables[1].rows.find((row) => row[0] === "q");
+  assert.ok(q);
+  assert.strictEqual(q[1], sp.natural_frequency.toFixed(5));
+  assert.strictEqual(q[2], ((Math.atan2(sp.im, sp.re) * 180) / Math.PI).toFixed(1));
+});
+
+test("mode shape edge cases", () => {
+  assert.deepStrictEqual(modeShapeRows(undefined), []);
+  assert.deepStrictEqual(
+    modeShapeRows([
+      { state: "u", re: 0, im: 0 },
+      { state: "the", re: 0, im: 0 },
+    ]),
+    [
+      ["u", "-", "-"],
+      ["theta", "-", "-"],
+    ],
+  );
+  // No angle above zero: the largest state is the reference.
+  assert.deepStrictEqual(
+    modeShapeRows([
+      { state: "u", re: 0, im: 2 },
+      { state: "w", re: 1, im: 0 },
+      { state: "the", re: 0, im: 0 },
+    ]),
+    [
+      ["u", "1.00000", "0.0"],
+      ["w", "0.50000", "-90.0"],
+      ["theta", "0.00000", "-"],
+    ],
+  );
+  assert.strictEqual(modeShapeTitle(0, "dutch_roll"), "Mode 1 shape: Dutch roll");
 });

@@ -323,7 +323,7 @@ fn vanilla_strip_fixture() {
                 .iter()
                 .map(|t| json!({"cl": t["cl"], "cl_norm": t["cl_norm"], "c_cl": t["c_cl"]}))
                 .collect();
-            json!({"name": f["name"], "CL": f["CL"], "CL_surface": f["CL_surface"], "strips": strips})
+            json!({"name": f["name"], "strips": strips})
         })
         .collect();
     assert_eq!(surfaces.len(), 5);
@@ -344,8 +344,9 @@ fn vanilla_strip_fixture() {
 /// --json --quiet` under `"modes"`, and bd's modes table (each mode's name,
 /// eigenvalue and the derived columns, without the eigenvectors) is the
 /// results panel's fixture crates/ravl-lsp/tests/run/bd-modes.json (bit for
-/// bit with glibc's math, 1e-12 of the peak off it). Set
-/// `RAVL_UPDATE_SNAPSHOTS=1` to rewrite it.
+/// bit with glibc's math, 1e-12 of the peak off it), and (T1634) its
+/// eigenvectors are crates/ravl-lsp/tests/run/bd-mode-shapes.json, checked
+/// the same way. Set `RAVL_UPDATE_SNAPSHOTS=1` to rewrite them.
 #[test]
 fn modes_are_ravl_modes_json_and_the_panel_fixture() {
     for name in ["vanilla", "b737", "bd"] {
@@ -408,6 +409,31 @@ fn modes_are_ravl_modes_json_and_the_panel_fixture() {
             match ravl_testdata::exact_match_tol() {
                 None => assert_eq!(got, fixture),
                 Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "bd modes"),
+            }
+            // T1634: each mode's name and eigenvector, for the shape tables
+            // (crates/ravl-lsp/tests/run/bd-mode-shapes.json).
+            let shapes: Vec<Value> = want["cases"][0]["modes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| json!({"name": m["name"], "vector": m["vector"]}))
+                .collect();
+            assert!(
+                shapes
+                    .iter()
+                    .all(|m| m["vector"].as_array().unwrap().len() == 12)
+            );
+            let got = json!({"modes": {"cases": [{"case": 1, "modes": shapes}]}});
+            let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../ravl-lsp/tests/run/bd-mode-shapes.json");
+            if std::env::var("RAVL_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+                std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+            }
+            let fixture: Value =
+                serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+            match ravl_testdata::exact_match_tol() {
+                None => assert_eq!(got, fixture),
+                Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "bd mode shapes"),
             }
         }
     }

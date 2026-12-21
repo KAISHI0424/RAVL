@@ -43,7 +43,9 @@ prints them, folded under a Strips table with each surface's CL; click a
 heading to open its table). Modes (or
 **RAVL: Show Modes**) runs the case again with its dynamic modes and adds an
 eigenvalue table (name, eigenvalue, natural frequency, damping, period and
-time to half or double amplitude, as `ravl modes --table` prints them).
+time to half or double amplitude, as `ravl modes --table` prints them),
+with each mode's shape folded under it (every state's magnitude and phase,
+relative to the mode's largest angle).
 
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
 panel by its strip's lift coefficient, with a colour scale (the box beside

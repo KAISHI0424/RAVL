@@ -4,8 +4,8 @@
 import {
   edgeHeading,
   filterNote as filterNoteText,
+  keptTitle,
   markedParts,
-  nearestTitle,
   nextHeading,
   normalizedFilter,
   shownRows,
@@ -207,7 +207,10 @@ function draw(r) {
   // T1672: or, when that table is gone, the nearest one before it.
   const heads = [...root.querySelectorAll("h2")];
   const now = heads.map((h) => h.dataset.title);
-  const keep = top === null ? null : nearestTitle(top.title, top.titles, now);
+  // T1681: a table moved away from comes back to the top when it returns.
+  const kept = keptTitle(top?.title ?? null, r.heading, displaced, top?.titles ?? [], now);
+  displaced = kept.displaced;
+  const keep = kept.keep;
   const again = heads.find((h) => keep !== null && h.dataset.title === keep);
   if (again !== undefined) {
     window.scrollBy(0, again.getBoundingClientRect().top - top.offset);
@@ -233,6 +236,10 @@ function draw(r) {
     filterFocused: document.activeElement === filterBox,
   });
 }
+
+// T1681: the last time a redraw kept another table at the top ({from, to,
+// heading}), or null.
+let displaced = null;
 
 // T1643: the results drawn last, for the filter box.
 let shown;

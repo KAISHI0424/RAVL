@@ -169,10 +169,13 @@ suite("results panel", () => {
     const near = await nearDrawn;
     assert.strictEqual(near.keptTop, "Stability derivatives (ST)");
     assert.strictEqual(near.topTitle, nearest);
-    // And back: the full answer again (the ST table is not at the top now).
+    // And back: the full answer again (T1681: the view has not moved, so
+    // the ST table returns to the top).
     const backDrawn = next("drawn");
     results.show({ uri, case: 1, answer });
-    assert.strictEqual((await backDrawn).keptTop, nearest);
+    const back = await backDrawn;
+    assert.strictEqual(back.keptTop, nearest);
+    assert.strictEqual(back.topTitle, "Stability derivatives (ST)");
     // T1643: the filter box keeps the rows named with "Cl" in any case
     // (and every row of a table whose title holds it), hides the tables
     // left empty, and stays across a re-run; blank shows every row again.

@@ -31,6 +31,18 @@ interface Filter {
   edgeHeading(shown: boolean[], last: boolean): number;
   topHeading(tops: number[]): number;
   nearestTitle(title: string | null, before: string[], after: string[]): string | null;
+  keptTitle(
+    top: string | null,
+    heading: string,
+    displaced: Displaced | null,
+    before: string[],
+    after: string[],
+  ): { keep: string | null; displaced: Displaced | null };
+}
+interface Displaced {
+  from: string;
+  to: string;
+  heading: string;
 }
 interface State {
   stateOf(r: unknown, filter?: string, recent?: string[]): unknown;
@@ -400,4 +412,31 @@ test("the nearest table kept at the top", async () => {
   assert.strictEqual(f.nearestTitle("Reference", before, []), null, "a failed run: the start");
   assert.strictEqual(f.nearestTitle(null, before, after), null);
   assert.strictEqual(f.nearestTitle("Gone", before, after), null, "not in the old order");
+});
+
+// T1681: the table moved away from comes back when it returns.
+test("a displaced table returns to the top", async () => {
+  const f = await media<Filter>("results-filter.js");
+  const full = ["Reference", "Forces and moments (FT)", "Stability derivatives (ST)", "Stability"];
+  const short = ["Reference", "Forces and moments (FT)"];
+  const h = "bd, run case 1";
+  const st = "Stability derivatives (ST)";
+  const ft = "Forces and moments (FT)";
+  const away = f.keptTitle(st, h, null, full, short);
+  assert.deepStrictEqual(away, { keep: ft, displaced: { from: st, to: ft, heading: h } });
+  // The same short run again: still FT, the move remembered.
+  const again = f.keptTitle(ft, h, away.displaced, short, short);
+  assert.deepStrictEqual(again, { keep: ft, displaced: away.displaced });
+  // The full run: ST back at the top, the move forgotten.
+  assert.deepStrictEqual(f.keptTitle(ft, h, again.displaced, short, full), { keep: st, displaced: null });
+  // Scrolled since (another table at the top): no return.
+  assert.deepStrictEqual(f.keptTitle("Reference", h, away.displaced, short, full), {
+    keep: "Reference",
+    displaced: null,
+  });
+  // Another case: no return.
+  assert.deepStrictEqual(f.keptTitle(ft, "bd, run case 2", away.displaced, short, full), { keep: ft, displaced: null });
+  // Nothing moved: nothing remembered.
+  assert.deepStrictEqual(f.keptTitle(st, h, null, full, full), { keep: st, displaced: null });
+  assert.deepStrictEqual(f.keptTitle(null, h, null, full, short), { keep: null, displaced: null });
 });

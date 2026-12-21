@@ -240,3 +240,31 @@ export function nearestTitle(title, before, after) {
   }
   return null;
 }
+
+/**
+ * T1681: the table a redraw keeps at the top, remembering one T1672 moved
+ * away from: `top` is the table at the top before (null at the start),
+ * `heading` the results' heading, `displaced` the last move ({from, to,
+ * heading}, or null), `before` and `after` the old and new titles. When
+ * the view still shows the table moved to, the results are of the same
+ * case and the table moved away from is back, that table is kept again.
+ * Returns the title to keep (or null) and the move to remember.
+ */
+export function keptTitle(top, heading, displaced, before, after) {
+  if (
+    top !== null &&
+    displaced !== null &&
+    displaced.heading === heading &&
+    top === displaced.to &&
+    after.includes(displaced.from)
+  ) {
+    return { keep: displaced.from, displaced: null };
+  }
+  const keep = nearestTitle(top, before, after);
+  if (keep !== null && keep !== top) {
+    return { keep, displaced: { from: top, to: keep, heading } };
+  }
+  // Still showing the table moved to (no scroll): keep remembering the move.
+  const still = displaced !== null && displaced.heading === heading && top === displaced.to;
+  return { keep, displaced: still ? displaced : null };
+}

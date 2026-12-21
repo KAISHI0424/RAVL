@@ -52,6 +52,9 @@ suite("commands", () => {
       const cl = (trimmed.result as { cases: { totals: { CL: number } }[] }).cases[0].totals.CL;
       assert.ok(Math.abs(cl - 0.8) < 1e-10, String(cl));
     }
+    // T1625: Open Settings searches VS Code's settings for RAVL's own.
+    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.openSettings), "@ext:ravl.ravl");
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     // Copies, so nothing is written next to the samples.
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);

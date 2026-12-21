@@ -116,6 +116,11 @@
         "command": "ravl.exportStl",
         "title": "RAVL: Export STL",
         "icon": "$(export)"
+      },
+      {
+        "command": "ravl.openSettings",
+        "title": "RAVL: Open Settings",
+        "icon": "$(gear)"
       }
     ],
     "customEditors": [
@@ -216,6 +221,11 @@
       "view/title": [
         {
           "command": "ravl.showGeometry",
+          "when": "view == ravl.model",
+          "group": "navigation"
+        },
+        {
+          "command": "ravl.openSettings",
           "when": "view == ravl.model",
           "group": "navigation"
         }

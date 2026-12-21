@@ -58,7 +58,8 @@ derivatives in the results panel.
 asking; 0 asks), `ravl.autoRun`, `ravl.colourMap` (rainbow or
 blue-white-red) and `ravl.numberFormat` (AVL's decimals or 6 significant
 digits). The results and 3D panels come back after a reload, with their
-tables, camera and selection.
+tables, camera and selection. The gear button on the RAVL Model tree (or **RAVL: Open Settings**) opens
+them in the Settings editor.
 
 **Restricted Mode:** the extension also works in folders you have not
 trusted, because it only reads AVL files. The one difference: a folder's own

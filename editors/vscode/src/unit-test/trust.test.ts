@@ -49,6 +49,7 @@ test("the 3D view command is on the .avl editor title bar, the tree title bar an
   has("editor/title", { command: "ravl.openSweepEditor", when: "resourceLangId == ravl-sweep", group: "navigation" });
   assert.deepStrictEqual(menus["view/title"], [
     { command: "ravl.showGeometry", when: "view == ravl.model", group: "navigation" },
+    { command: "ravl.openSettings", when: "view == ravl.model", group: "navigation" },
   ]);
   has("commandPalette", {
     command: "ravl.showGeometry",

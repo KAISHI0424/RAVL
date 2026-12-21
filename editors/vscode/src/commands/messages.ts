@@ -7,7 +7,11 @@ export const COMMANDS = {
   showModes: "ravl.showModes",
   runSweep: "ravl.runSweep",
   exportStl: "ravl.exportStl",
+  openSettings: "ravl.openSettings",
 } as const;
+
+/** T1625: the Settings editor's search that shows RAVL's settings only. */
+export const SETTINGS_QUERY = "@ext:ravl.ravl";
 
 /** What a command says when it can't do its job yet or here. */
 export const MESSAGES = {

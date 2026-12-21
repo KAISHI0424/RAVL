@@ -12,6 +12,7 @@ import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
 import { stripNodeOf } from "./panels/selection";
 import { OPEN_SWEEP_EDITOR_COMMAND, SWEEP_EDITOR_VIEW_TYPE, SweepEditorProvider } from "./panels/sweep";
 import { Debouncer, affects } from "./commands/autorun";
+import { COMMANDS, SETTINGS_QUERY } from "./commands/messages";
 import { registerCommands } from "./commands/palette";
 import { readSettings } from "./settings";
 import { CaseRunner } from "./commands/run";
@@ -63,6 +64,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       vscode.window.showInformationMessage(`RAVL ${version}`),
     ),
     vscode.commands.registerCommand(REVEAL_COMMAND, revealLine),
+    // T1625: VS Code's Settings editor filtered to RAVL's settings (the
+    // query is returned, for tests).
+    vscode.commands.registerCommand(COMMANDS.openSettings, async () => {
+      await vscode.commands.executeCommand("workbench.action.openSettings", SETTINGS_QUERY);
+      return SETTINGS_QUERY;
+    }),
   );
   const started = await startClient(context);
   client = started?.client;

@@ -8,7 +8,7 @@ ravl\-sweep \- Run a sweep file (a RAVL addition, docs/sweep.md): every point of
 .SH DESCRIPTION
 Run a sweep file (a RAVL addition, docs/sweep.md): every point of its parameters (run\-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column
 .PP
-The CSV goes to \-\-output, else to the sweep file\*(Aqs csv key (beside the sweep file), else to standard output. A summary (points solved and failed, each column\*(Aqs range) follows on stderr.
+The CSV goes to \-\-output, else to the sweep file\*(Aqs csv key (beside the sweep file), else to standard output. A summary (points solved and failed, each column\*(Aqs range) follows on stderr. The sweep file\*(Aqs mass key names the mass file (there is no \-\-mass here).
 .SH OPTIONS
 .TP
 \fB\-\-summary\fR \fI<CSV>\fR

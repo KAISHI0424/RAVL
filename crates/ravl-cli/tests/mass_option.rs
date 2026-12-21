@@ -10,6 +10,10 @@
 //!   equal to those with the changed file copied over bd.mass.
 //! - A missing file: `can't read FILE: ...` from the system (exit 1,
 //!   nothing on stdout), for each command.
+//! - T1716: `ravl sweep` and `ravl replay` refuse `--mass` (exit 2,
+//!   nothing on stdout) with a pointer to where their mass file comes
+//!   from, before reading anything (the files named need not exist), and
+//!   their help says so.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -127,4 +131,53 @@ fn a_missing_mass_file_is_refused() {
             "{args:?}"
         );
     }
+}
+
+#[test]
+fn sweep_and_replay_point_to_their_own_mass_file() {
+    let dir = std::env::temp_dir();
+    for (args, want) in [
+        (
+            &["sweep", "no-such.sweep.toml", "--mass", "x.mass"][..],
+            "ravl sweep: --mass is not an option here: the sweep file's mass key names the mass file (docs/sweep.md)\n",
+        ),
+        (
+            &["sweep", "--mass=x.mass", "no-such.sweep.toml"][..],
+            "ravl sweep: --mass is not an option here: the sweep file's mass key names the mass file (docs/sweep.md)\n",
+        ),
+        (
+            &["replay", "no-such.avl", "no-such.keys", "--mass", "x.mass"][..],
+            "ravl replay: --mass is not an option here: the mass file is the one beside the .avl file, \
+             and a MASS command in the keystrokes reads another, as in AVL\n",
+        ),
+    ] {
+        let out = ravl(&dir, args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(text(&out.stdout), "", "{args:?}");
+        assert_eq!(text(&out.stderr), want, "{args:?}");
+    }
+    // `--massive` is no `--mass`: clap refuses it as usual.
+    let out = ravl(&dir, &["sweep", "--massive"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        text(&out.stderr).contains("unexpected argument '--massive'"),
+        "{}",
+        text(&out.stderr)
+    );
+    // The help says where the mass file comes from, and has no --mass.
+    let help = ok(&dir, &["sweep", "--help"]);
+    assert!(
+        help.contains("The sweep file's mass key names the mass file (there is no --mass here)."),
+        "{help}"
+    );
+    assert!(!help.contains("--mass <FILE>"), "{help}");
+    let help = ok(&dir, &["replay", "--help"]);
+    assert!(
+        help.contains(
+            "The mass file is the one beside the .avl file; the keystrokes' MASS command reads another, \
+             as in AVL (there is no --mass here)."
+        ),
+        "{help}"
+    );
+    assert!(!help.contains("--mass <FILE>"), "{help}");
 }

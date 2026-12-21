@@ -1335,7 +1335,8 @@ pub enum Command {
     ///
     /// The CSV goes to --output, else to the sweep file's csv key (beside
     /// the sweep file), else to standard output. A summary (points solved
-    /// and failed, each column's range) follows on stderr.
+    /// and failed, each column's range) follows on stderr. The sweep
+    /// file's mass key names the mass file (there is no --mass here).
     Sweep {
         /// The sweep file (TOML); its model, mass and run files are read
         /// relative to its folder
@@ -1381,6 +1382,9 @@ pub enum Command {
     /// FILE) through RAVL's replays of AVL's OPER and MODE menus and print
     /// their terminal text (a RAVL addition); a command RAVL does not
     /// replay stops it with exit code 2
+    ///
+    /// The mass file is the one beside the .avl file; the keystrokes' MASS
+    /// command reads another, as in AVL (there is no --mass here).
     Replay {
         /// The .avl file (with the .run and .mass files beside it). Without
         /// a .run file, or with one that reads no run case, the replay
@@ -2109,5 +2113,63 @@ mod tests {
             .expect("spawn the check thread")
             .join()
             .unwrap_or_else(|e| std::panic::resume_unwind(e));
+    }
+}
+
+/// T1716: why `--mass` is refused on the command line `args` (without the
+/// program name), for the commands whose mass file comes from elsewhere:
+/// `ravl sweep` (the sweep file's mass key) and `ravl replay` (the one
+/// beside the .avl file, or the keystrokes' MASS command). Checked before
+/// clap parses, so the message says where the mass file comes from
+/// instead of clap's "unexpected argument".
+#[must_use]
+pub fn refused_mass<S: AsRef<std::ffi::OsStr>>(args: &[S]) -> Option<&'static str> {
+    let words: Vec<&std::ffi::OsStr> = args.iter().map(AsRef::as_ref).collect();
+    let sub = words
+        .iter()
+        .position(|w| !w.to_string_lossy().starts_with('-'))?;
+    let mass = words[sub + 1..].iter().any(|w| {
+        let w = w.to_string_lossy();
+        w == "--mass" || w.starts_with("--mass=")
+    });
+    if !mass {
+        return None;
+    }
+    match words[sub].to_str() {
+        Some("sweep") => Some(
+            "ravl sweep: --mass is not an option here: the sweep file's mass key names the mass file (docs/sweep.md)",
+        ),
+        Some("replay") => Some(
+            "ravl replay: --mass is not an option here: the mass file is the one beside the .avl file, \
+             and a MASS command in the keystrokes reads another, as in AVL",
+        ),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod refused_mass_tests {
+    use super::refused_mass;
+
+    #[test]
+    fn only_sweep_and_replay_refuse_it() {
+        let sweep = refused_mass(&["sweep", "a.toml", "--mass", "m"]).unwrap();
+        assert!(sweep.starts_with("ravl sweep: --mass is not an option here"));
+        assert_eq!(refused_mass(&["sweep", "--mass=m"]), Some(sweep));
+        let replay = refused_mass(&["replay", "a.avl", "k", "--mass", "m"]).unwrap();
+        assert!(replay.starts_with("ravl replay: --mass is not an option here"));
+        // Commands that take --mass, a --mass before the subcommand (clap's
+        // to refuse), look-alikes and no subcommand: nothing.
+        for args in [
+            &["solve", "a.avl", "--mass", "m"][..],
+            &["--mass", "m"][..],
+            &["sweep", "--massive"][..],
+            &["sweep", "--mas"][..],
+            &["replay", "a.avl", "k"][..],
+            &[][..],
+            &["--help"][..],
+        ] {
+            assert_eq!(refused_mass(args), None, "{args:?}");
+        }
     }
 }

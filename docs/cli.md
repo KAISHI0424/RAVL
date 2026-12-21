@@ -537,7 +537,7 @@ Usage: `ravl polars [OPTIONS] --alpha <DEG,...> <FILE>`
 
 Run a sweep file (a RAVL addition, docs/sweep.md): every point of its parameters (run-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column
 
-The CSV goes to --output, else to the sweep file's csv key (beside the sweep file), else to standard output. A summary (points solved and failed, each column's range) follows on stderr.
+The CSV goes to --output, else to the sweep file's csv key (beside the sweep file), else to standard output. A summary (points solved and failed, each column's range) follows on stderr. The sweep file's mass key names the mass file (there is no --mass here).
 
 Usage: `ravl sweep [OPTIONS] [FILE]`
 
@@ -560,6 +560,8 @@ Usage: `ravl sweep [OPTIONS] [FILE]`
 ## `ravl replay`
 
 Feed an AVL keystroke file (what one types after starting avl FILE) through RAVL's replays of AVL's OPER and MODE menus and print their terminal text (a RAVL addition); a command RAVL does not replay stops it with exit code 2
+
+The mass file is the one beside the .avl file; the keystrokes' MASS command reads another, as in AVL (there is no --mass here).
 
 Usage: `ravl replay [OPTIONS] <FILE> <KEYS>`
 

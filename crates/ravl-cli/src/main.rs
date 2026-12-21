@@ -798,6 +798,13 @@ fn run(cli: Cli) -> ExitCode {
 const STACK_BYTES: usize = 64 << 20;
 
 fn main() -> ExitCode {
+    // T1716: sweep and replay name their mass file elsewhere; say where
+    // instead of clap's "unexpected argument".
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if let Some(why) = ravl_cli::cli::refused_mass(&args) {
+        eprintln!("{why}");
+        return ExitCode::from(2);
+    }
     std::thread::Builder::new()
         .name("ravl".into())
         .stack_size(STACK_BYTES)

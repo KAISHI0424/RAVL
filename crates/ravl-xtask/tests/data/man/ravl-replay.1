@@ -7,6 +7,8 @@ ravl\-replay \- Feed an AVL keystroke file (what one types after starting avl FI
 \fBravl replay\fR [\fB\-\-dir\fR] [\fB\-\-check\fR] [\fB\-\-round\-off\fR] [\fB\-\-skip\-mode\-shapes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> <\fIKEYS\fR> 
 .SH DESCRIPTION
 Feed an AVL keystroke file (what one types after starting avl FILE) through RAVL\*(Aqs replays of AVL\*(Aqs OPER and MODE menus and print their terminal text (a RAVL addition); a command RAVL does not replay stops it with exit code 2
+.PP
+The mass file is the one beside the .avl file; the keystrokes\*(Aq MASS command reads another, as in AVL (there is no \-\-mass here).
 .SH OPTIONS
 .TP
 \fB\-\-dir\fR \fI<DIR>\fR
@@ -25,7 +27,7 @@ With \-\-check: let the numbers of MODE\*(Aqs eigenvector lines (the four lines 
 With \-\-check: print the verdict as one JSON object on standard output instead of the menus\*(Aq text (docs/schema/replay.schema.json)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
-Print help
+Print help (see a summary with \*(Aq\-h\*(Aq)
 .TP
 \fB\-V\fR, \fB\-\-version\fR
 Print version

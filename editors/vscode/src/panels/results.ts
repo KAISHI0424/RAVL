@@ -9,6 +9,7 @@ import type { DifferenceMode, NumberFormat } from "../settings";
 import { COMMANDS } from "../commands/messages";
 import {
   csvFileName,
+  caseOfRow,
   copiedTable,
   resultsCsv,
   resultsMarkdown,
@@ -79,6 +80,8 @@ export type ResultsReport =
       readonly title: string;
       readonly row: number | null;
       readonly strip: { readonly surface: number; readonly strip: number } | null;
+      /** T1723: the run case a row of the All cases table stands for. */
+      readonly case?: number;
     }
   /**
    * T1699: after a row click charted row `row` of the table titled `title`
@@ -128,6 +131,9 @@ export class ResultsPanel implements vscode.Disposable {
   }>();
   /** T1657: fires when a click on a strip table's row picks a strip of the run shown. */
   readonly onDidPickStrip = this.pickedStrip.event;
+  private readonly pickedCase = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
+  /** T1723: fires when a click on a row of the All cases table picks its run case. */
+  readonly onDidPickCase = this.pickedCase.event;
   /** The run the panel shows. */
   last: RunEvent | undefined;
   /** T1684: the shown comparison in another difference mode, while one is shown. */
@@ -293,9 +299,13 @@ export class ResultsPanel implements vscode.Disposable {
           const title = String(m.title);
           const row = typeof m.row === "number" ? m.row : null;
           const strip = row === null ? null : this.stripOfRow(title, row);
-          this.reports.fire({ type: "row", title, row, strip });
+          const picked = caseOfRow(this.shown, title, row);
+          this.reports.fire({ type: "row", title, row, strip, ...(picked === undefined ? {} : { case: picked.case }) });
           if (strip !== null && this.last !== undefined) {
             this.pickedStrip.fire({ uri: this.last.uri, case: this.last.case, ...strip });
+          }
+          if (picked !== undefined) {
+            this.pickedCase.fire(picked);
           }
         } else if (m.type === "chart") {
           this.reports.fire({
@@ -721,5 +731,6 @@ export class ResultsPanel implements vscode.Disposable {
     this.reports.dispose();
     this.needComparison.dispose();
     this.pickedStrip.dispose();
+    this.pickedCase.dispose();
   }
 }

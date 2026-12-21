@@ -217,6 +217,28 @@ suite("model tree", () => {
     const shown = a.results?.current;
     assert.strictEqual(shown?.tables[0]?.title, "All cases");
     assert.strictEqual(shown?.tables[0]?.rows.length, 5);
+    // T1723: a click on row 3 runs case 3 and shows its own tables.
+    assert.ok(a.results);
+    const rp = a.results;
+    const reported = new Promise<unknown>((resolve) => {
+      const d = rp.onDidReport((m) => {
+        if (m.type === "row") {
+          d.dispose();
+          resolve(m);
+        }
+      });
+    });
+    const again = new Promise<number>((resolve) => {
+      const d = a.runner?.onDidRun((e) => {
+        d?.dispose();
+        resolve(e.case);
+      });
+    });
+    rp.clickRow("All cases", 2);
+    assert.deepStrictEqual(await reported, { type: "row", title: "All cases", row: 2, strip: null, case: 3 });
+    assert.strictEqual(await again, 3);
+    assert.strictEqual(rp.last?.case, 3);
+    assert.notStrictEqual(rp.current?.tables[0]?.title, "All cases");
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   });
   test("T1619: editing the .run file updates the run cases before saving; closing it unsaved restores them", async () => {

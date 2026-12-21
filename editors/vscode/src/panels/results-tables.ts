@@ -60,6 +60,8 @@ export interface Results {
   readonly compared?: boolean;
   /** T1636: the differences are from a pinned baseline run. */
   readonly pinned?: boolean;
+  /** T1723: the All cases table's file (a click on a row runs its case). */
+  readonly allCasesOf?: string;
 }
 
 type Json = Record<string, unknown>;
@@ -295,6 +297,7 @@ const ALL_CASES_COLUMNS = ["case", "title", "alpha", "CL", "CD", "Cm", "e"];
 export function allCasesTables(
   runs: readonly { readonly n: number; readonly answer: RunAnswer | null }[],
   format: NumberFormat = "avl",
+  uri?: string,
 ): Results {
   const num = (v: unknown) => formatNumber(v, 5, format);
   let config = "";
@@ -317,7 +320,25 @@ export function allCasesTables(
     tables: [{ title: ALL_CASES_TABLE, columns: ALL_CASES_COLUMNS, rows }],
     error: null,
     stale: runs.some((r) => r.answer?.stale === true),
+    ...(uri === undefined ? {} : { allCasesOf: uri }),
   };
+}
+
+/**
+ * T1723: the file and run case that row `row` of the table titled `title`
+ * stands for, when `r` is an All cases table of a file; undefined otherwise.
+ */
+export function caseOfRow(
+  r: Results | undefined,
+  title: string,
+  row: number | null,
+): { readonly uri: string; readonly case: number } | undefined {
+  if (r?.allCasesOf === undefined || title !== ALL_CASES_TABLE || row === null) {
+    return undefined;
+  }
+  const cell = r.tables.find((t) => t.title === ALL_CASES_TABLE)?.rows[row]?.[0];
+  const n = cell === undefined || !/^[1-9][0-9]*$/.test(cell) ? NaN : Number(cell);
+  return Number.isNaN(n) ? undefined : { uri: r.allCasesOf, case: n };
 }
 
 /** The panel's content for answer `a` of run case `n`, numbers in `format` (T131). */

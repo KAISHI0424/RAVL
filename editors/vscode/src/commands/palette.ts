@@ -292,7 +292,7 @@ export function registerCommands(
       );
       // T1722: the cases side by side in the results panel.
       if (answers.length > 0) {
-        results?.showTables((format) => allCasesTables(answers, format));
+        results?.showTables((format) => allCasesTables(answers, format, uri.toString()));
       }
       const summary = runAllSummary(solved, cases, cancelled);
       void vscode.window.showInformationMessage(summary);

@@ -170,6 +170,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
         }
       }),
     );
+    // T1723: a click on a row of the All cases table runs that case and shows its results.
+    context.subscriptions.push(
+      rp.onDidPickCase((p) => void vscode.commands.executeCommand(COMMANDS.runCase, vscode.Uri.parse(p.uri), p.case)),
+    );
     // T1657: a click on a strip row of the results outlines that strip in the 3D view of its file.
     context.subscriptions.push(
       rp.onDidPickStrip((p) => {

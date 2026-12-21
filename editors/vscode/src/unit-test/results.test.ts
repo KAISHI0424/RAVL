@@ -11,6 +11,7 @@ import { comparedCases, withPinned } from "../panels/history";
 import {
   ALL_CASES_TABLE,
   allCasesTables,
+  caseOfRow,
   trimmedAs,
   withTargets,
   MODES_TABLE,
@@ -724,4 +725,30 @@ test("the All cases table from five answers, one failed, exact", () => {
   ]);
   // Without a configuration name (every case failed), and one case.
   assert.strictEqual(allCasesTables([{ n: 1, answer: failed }]).heading, "All cases: 1 run case");
+});
+
+test("T1723: a row of the All cases table stands for its file's run case", () => {
+  const bd = load("bd");
+  const failed: RunAnswer = { schema: 1, ok: false, result: null, error: "x", stale: false };
+  const runs = [
+    { n: 2, answer: bd },
+    { n: 5, answer: failed },
+    { n: 12, answer: bd },
+  ];
+  const uri = "file:///w/bd.avl";
+  const r = allCasesTables(runs, "avl", uri);
+  assert.strictEqual(r.allCasesOf, uri);
+  assert.deepStrictEqual(caseOfRow(r, ALL_CASES_TABLE, 0), { uri, case: 2 });
+  // A failed case's row runs it too; the case number is the row's own, not its position.
+  assert.deepStrictEqual(caseOfRow(r, ALL_CASES_TABLE, 1), { uri, case: 5 });
+  assert.deepStrictEqual(caseOfRow(r, ALL_CASES_TABLE, 2), { uri, case: 12 });
+  // No such row, no row, another table, or tables without a file: nothing.
+  assert.strictEqual(caseOfRow(r, ALL_CASES_TABLE, 3), undefined);
+  assert.strictEqual(caseOfRow(r, ALL_CASES_TABLE, -1), undefined);
+  assert.strictEqual(caseOfRow(r, ALL_CASES_TABLE, null), undefined);
+  assert.strictEqual(caseOfRow(r, "Totals", 0), undefined);
+  assert.strictEqual(caseOfRow(allCasesTables(runs), ALL_CASES_TABLE, 0), undefined);
+  assert.strictEqual("allCasesOf" in allCasesTables(runs), false);
+  assert.strictEqual(caseOfRow(undefined, ALL_CASES_TABLE, 0), undefined);
+  assert.strictEqual(caseOfRow(resultTables(bd, 1), ALL_CASES_TABLE, 0), undefined);
 });

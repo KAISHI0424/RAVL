@@ -4,6 +4,10 @@ Every subroutine and function of AVL 3.52 (`reference/avl-3.52/src/`) and the EI
 
 Status values: `todo` (to port), `ported`, `replace` (rewritten differently in Rust, for example plotting in the GUI), `skip` (not needed, see notes).
 
+Rows by status (checked by `porting_map_lines.rs`): ported 93, partial 16, in progress 1, replace 78, skip 8, todo 25.
+
+Still `todo`: `amass.f` MASINI; `aoml.f` CPOML, CPTHK, CPDUMP, SRCPANEL, DUMPMARKET; `aoutmrf.f` MRFVM; `aoutput.f` OUTTOT2, DUMPIT; `asetup.f` MUNGEA, MUNGEB; `avl.f` PLINIT, PLPARS, DEFINI, VARINI, AOCFIL; `obsetup.f` OBAIC, OBVELSUM, OBOPER, OUTOB; `eispack.f` CDIV, BALBAK, ELTRAN, HQR2, RG.
+
 When a new AVL version arrives: diff the Fortran, find the changed routines here, and update their Rust items.
 
 ## AVL source files built into AVL

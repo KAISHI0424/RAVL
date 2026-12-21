@@ -582,3 +582,81 @@ fn unbuilt_files_are_complete_and_every_src_file_is_listed() {
     assert!(unlisted.is_empty(), "{unlisted:?}");
     assert!(src.len() >= 40, "{}", src.len());
 }
+
+/// T1881: the page's status counts and its list of `todo` routines (per
+/// file, in page order) are what the rows say.
+#[test]
+fn the_summary_matches_the_rows() {
+    let root = workspace_root();
+    let map = std::fs::read_to_string(root.join("docs/porting-map.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut file = String::new();
+    let order = [
+        "ported",
+        "partial",
+        "in progress",
+        "replace",
+        "skip",
+        "todo",
+    ];
+    let mut counts = [0usize; 6];
+    let mut todo: Vec<(String, Vec<String>)> = Vec::new();
+    for l in map.lines() {
+        if let Some(h) = l.strip_prefix("### `") {
+            file = h.split('`').next().unwrap().to_string();
+            continue;
+        }
+        if l.starts_with("## ") {
+            file.clear();
+            continue;
+        }
+        if !l.starts_with("| `") || file.is_empty() {
+            continue;
+        }
+        let cells: Vec<&str> = l
+            .trim()
+            .trim_matches('|')
+            .split('|')
+            .map(str::trim)
+            .collect();
+        let k = if cells.len() == 5 { 1 } else { 2 };
+        let status = cells[k + 2];
+        let i = order
+            .iter()
+            .position(|s| *s == status)
+            .unwrap_or_else(|| panic!("{file} {}: status `{status}`", cells[0]));
+        counts[i] += 1;
+        if status == "todo" {
+            let routine = cells[0].trim_matches('`').to_string();
+            match todo.last_mut() {
+                Some((f, list)) if *f == file => list.push(routine),
+                _ => todo.push((file.clone(), vec![routine])),
+            }
+        }
+    }
+    let counts_line = format!(
+        "Rows by status (checked by `porting_map_lines.rs`): {}.",
+        order
+            .iter()
+            .zip(counts)
+            .map(|(s, n)| format!("{s} {n}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let todo_line = format!(
+        "Still `todo`: {}.",
+        todo.iter()
+            .map(|(f, l)| format!("`{f}` {}", l.join(", ")))
+            .collect::<Vec<_>>()
+            .join("; ")
+    );
+    assert!(
+        map.contains(&format!("\n{counts_line}\n")),
+        "want: {counts_line}"
+    );
+    assert!(
+        map.contains(&format!("\n{todo_line}\n")),
+        "want: {todo_line}"
+    );
+}

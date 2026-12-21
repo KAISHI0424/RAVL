@@ -121,6 +121,17 @@ first 20 rows of `SweepFile::points` (one value per parameter, in file
 order). `total` is the point count (`null` when too large to count);
 `points` is `null` when the sweep has more than 100 000 points.
 
+`ravl/sweepSummary` (T1771) takes the same parameters and answers the
+summary behind the editor's "Show summary" button: `null` for a document
+that is not a sweep file; otherwise `{"csv", "summary", "error"}`. `csv`
+is the full path of the file's `csv` key (beside the sweep file, where
+`ravl sweep` writes it; `null` without the key), and `summary` is what
+`ravl sweep --summary CSV --json` prints (`docs/cli-json.md`), run by the
+server with the program `ravl/run` uses. Without a summary, `summary` is
+`null` and `error` says why: `the sweep file does not parse`, `the sweep
+file has no csv key`, `NAME is not written yet: run the sweep`, the
+missing-program message of `ravl/run`, or the program's own message.
+
 # `ravl/sweepEdit`: form changes as text edits (T1615)
 
 Applies one change of the sweep editor's form to an open sweep file.

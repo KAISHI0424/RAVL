@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { addParameter, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, sweepKey } from "./sweep-form.js";
+import { addParameter, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -180,6 +180,25 @@ function showPreview(points) {
   vscode.postMessage({ type: "previewed", rows: p.rows.length });
 }
 
+// T1771: the summary of the CSV the sweep wrote.
+function showSummary(reply) {
+  const box = document.getElementById("summary");
+  if (box === null) {
+    return;
+  }
+  const t = summaryOf(reply);
+  box.replaceChildren(el("p", {}, t.caption));
+  if (t.rows.length > 0) {
+    const table = el("table", { class: "summary" });
+    table.append(el("tr", {}, ...t.header.map((h) => el("th", {}, h))));
+    for (const r of t.rows) {
+      table.append(el("tr", {}, ...r.map((v) => el("td", {}, v))));
+    }
+    box.append(table);
+  }
+  vscode.postMessage({ type: "summarised", rows: t.rows.length });
+}
+
 function draw() {
   root.replaceChildren();
   // T1761: what the file sweeps.
@@ -228,8 +247,12 @@ function draw() {
   // T1746: how many points the run takes.
   // T1748: "Preview points" lists the first points under the form.
   const previewButton = el("button", { class: "preview-points", onclick: () => vscode.postMessage({ type: "preview-points" }) }, "Preview points");
-  root.append(el("div", { class: "actions" }, run, previewButton, el("span", { class: "points", role: "status" }, pointsText(answer))));
+  const sum = summaryState(answer);
+  const summaryButton = el("button", { class: "show-summary", title: sum.title, onclick: () => vscode.postMessage({ type: "summary" }) }, "Show summary");
+  summaryButton.disabled = sum.disabled;
+  root.append(el("div", { class: "actions" }, run, previewButton, summaryButton, el("span", { class: "points", role: "status" }, pointsText(answer))));
   root.append(el("div", { id: "preview" }));
+  root.append(el("div", { id: "summary" }));
   // T1749: a preview of another sweep is dropped; the same one stays.
   if (preview !== null && keepPreview(preview.key, answer)) {
     showPreview(preview.points);
@@ -247,6 +270,8 @@ window.addEventListener("message", (e) => {
     showError(null);
     draw();
     vscode.postMessage({ type: "drawn", fields: fieldsOf(answer).fields.length });
+  } else if (m.type === "summary") {
+    showSummary(m.reply);
   } else if (m.type === "points") {
     showPreview(m.points);
   } else if (m.type === "error") {

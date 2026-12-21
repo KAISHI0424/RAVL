@@ -520,3 +520,33 @@ export function addParameter(answer) {
   const path = ["alpha", "beta", "Mach", "pb2V", "qc2V", "rb2V"].find((n) => !used.has(n)) ?? "";
   return { op: "addParameter", path, values: { kind: "count", start: 0, stop: 10, count: 6 } };
 }
+
+/**
+ * T1771: the summary of the CSV a sweep wrote, from the `ravl/sweepSummary`
+ * answer (`{csv, summary, error}`, summary as `ravl sweep --summary CSV
+ * --json` prints it): a caption and one row per column, its least and
+ * greatest values with their rows (from 1; "" for a column with no values).
+ */
+export function summaryOf(reply) {
+  if (reply === null || reply === undefined) {
+    return { caption: "No summary: the language server did not answer.", header: [], rows: [] };
+  }
+  if (reply.summary === null || reply.summary === undefined) {
+    return { caption: `No summary: ${reply.error}`, header: [], rows: [] };
+  }
+  const s = reply.summary;
+  const name = typeof reply.csv === "string" ? reply.csv.split(/[\\/]/).pop() : "the CSV";
+  const end = (e) => (e === null || e === undefined ? ["", ""] : [String(e[0]), String(e[1])]);
+  return {
+    caption: `${name}: ${s.solved} solved, ${s.failed} failed`,
+    header: ["Column", "Least", "Row", "Greatest", "Row"],
+    rows: s.columns.map((c) => [c.name, ...end(c.least), ...end(c.greatest)]),
+  };
+}
+
+/** T1771: whether "Show summary" can ask: the sweep file has a csv key. */
+export function summaryState(answer) {
+  return typeof answer?.sweep?.csv === "string" && answer.sweep.csv !== ""
+    ? { disabled: false, title: `Summarise ${answer.sweep.csv}, the CSV the sweep writes` }
+    : { disabled: true, title: "Add a CSV file (csv) to summarise the sweep's results" };
+}

@@ -1,0 +1,102 @@
+//! T1771: the language server's `ravl/sweepSummary` with this crate's
+//! `ravl` program: once `ravl sweep` has written the sweep file's `csv`,
+//! the answer's `summary` is exactly what `ravl sweep --summary CSV --json`
+//! prints; a CSV that is not a sweep CSV gives the program's own message.
+
+use std::path::PathBuf;
+use std::process::Command;
+
+use lsp_server::{Notification, Request, RequestId};
+use lsp_types::notification::{DidOpenTextDocument, Notification as _};
+use lsp_types::{DidOpenTextDocumentParams, TextDocumentItem};
+use ravl_lsp::diagnostics::path_to_uri;
+use ravl_lsp::sweep::SUMMARY_METHOD;
+use ravl_lsp::{SWEEP_LANGUAGE, Server};
+use ravl_testdata::workspace_root;
+use serde_json::{Value, json};
+
+fn folder() -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ravl-lsp-sweep-summary-cli-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let data = workspace_root().join("tests/data/sweepfile");
+    for f in ["sub.avl", "sub.dat", "sub.run"] {
+        std::fs::copy(data.join(f), d.join(f)).unwrap();
+    }
+    d
+}
+
+fn ravl(dir: &std::path::Path, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_ravl"))
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn the_summary_is_the_programs() {
+    let dir = folder();
+    let text = std::fs::read_to_string(workspace_root().join("tests/data/sweepfile/sweep.toml"))
+        .unwrap()
+        .replace("[output]\n", "[output]\ncsv = \"out.csv\"\n");
+    assert!(text.contains("csv = \"out.csv\""));
+    let path = dir.join("s.sweep.toml");
+    std::fs::write(&path, &text).unwrap();
+    let uri = path_to_uri(&path).unwrap();
+    let mut s = Server::new();
+    s.set_cli(Some(env!("CARGO_BIN_EXE_ravl").into()));
+    s.handle_notification(Notification::new(
+        DidOpenTextDocument::METHOD.to_string(),
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri.as_str().parse().unwrap(),
+                language_id: SWEEP_LANGUAGE.into(),
+                version: 1,
+                text: text.clone(),
+            },
+        },
+    ));
+    s.take_outbox();
+    let mut ask = || {
+        s.handle_request(Request::new(
+            RequestId::from(1),
+            SUMMARY_METHOD.to_string(),
+            json!({"textDocument": {"uri": uri.as_str()}}),
+        ))
+        .response_result
+        .unwrap()
+    };
+    let csv = dir.join("out.csv");
+    let csv_name = csv.to_string_lossy().into_owned();
+    assert_eq!(
+        ask(),
+        json!({"csv": csv_name, "summary": null, "error": "out.csv is not written yet: run the sweep"})
+    );
+    let run = ravl(&dir, &["sweep", "s.sweep.toml"]);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let printed = ravl(&dir, &["sweep", "--summary", "out.csv", "--json"]);
+    assert!(printed.status.success());
+    let expected: Value = serde_json::from_slice(&printed.stdout).unwrap();
+    assert_eq!(expected["solved"], json!(6));
+    assert_eq!(
+        ask(),
+        json!({"csv": csv_name, "summary": expected, "error": null})
+    );
+    // Not a sweep CSV: the program's message.
+    std::fs::write(&csv, "not,a\nsweep\n").unwrap();
+    let printed = ravl(&dir, &["sweep", "--summary", "out.csv", "--json"]);
+    assert!(!printed.status.success());
+    let message = String::from_utf8_lossy(&printed.stderr)
+        .trim_end()
+        .replace("out.csv", &csv_name);
+    let got = ask();
+    assert_eq!(got["summary"], Value::Null);
+    assert_eq!(got["csv"], json!(csv_name));
+    assert_eq!(got["error"], json!(message), "{got}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

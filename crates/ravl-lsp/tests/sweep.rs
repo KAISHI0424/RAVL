@@ -593,3 +593,85 @@ fn the_extensions_starter_sweep_parses() {
     assert_eq!(s.point_count(), Some(8));
     assert_eq!(s.columns, ["CL", "CD", "Cm"]);
 }
+
+/// T1771: `ravl/sweepSummary` without the `ravl` program: each reason
+/// there is no summary, exact (the answer with the program is checked in
+/// crates/ravl-cli/tests/lsp_sweep_summary.rs).
+#[test]
+fn the_summary_request_says_why_there_is_none() {
+    use ravl_lsp::diagnostics::path_to_uri;
+    use ravl_lsp::run::NO_CLI;
+    use ravl_lsp::sweep::{SUMMARY_METHOD, sweep_summary};
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-sweep-summary-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("s.sweep.toml");
+    let base = "[sweep]\nmodel = \"p.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 1]\n";
+    let with_csv = format!("{base}\n[output]\ncsv = \"out.csv\"\n");
+    let csv = dir.join("out.csv").to_string_lossy().into_owned();
+    // Does not parse, no csv key, not written yet.
+    assert_eq!(
+        sweep_summary(None, "[sweep", &path),
+        json!({"csv": null, "summary": null, "error": "the sweep file does not parse"})
+    );
+    assert_eq!(
+        sweep_summary(None, base, &path),
+        json!({"csv": null, "summary": null, "error": "the sweep file has no csv key"})
+    );
+    assert_eq!(
+        sweep_summary(None, &with_csv, &path),
+        json!({"csv": csv, "summary": null, "error": "out.csv is not written yet: run the sweep"})
+    );
+    // Written, but no program.
+    std::fs::write(dir.join("out.csv"), "alpha,CL\n0,0.1\n").unwrap();
+    assert_eq!(
+        sweep_summary(None, &with_csv, &path),
+        json!({"csv": csv, "summary": null, "error": NO_CLI})
+    );
+    // A program that can't start: its own message.
+    let missing = dir.join("no-such-ravl");
+    let got = sweep_summary(Some(&missing), &with_csv, &path);
+    assert_eq!(got["summary"], Value::Null);
+    assert!(
+        got["error"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("can't run {}: ", missing.display())),
+        "{got}"
+    );
+    // Through the server: the open document at its path; other documents
+    // and bad parameters as for the other requests.
+    let uri = path_to_uri(&path).unwrap();
+    let mut s = Server::new();
+    s.set_cli(None);
+    s.handle_notification(Notification::new(
+        DidOpenTextDocument::METHOD.to_string(),
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri.as_str().parse().unwrap(),
+                language_id: SWEEP_LANGUAGE.into(),
+                version: 1,
+                text: with_csv.clone(),
+            },
+        },
+    ));
+    s.take_outbox();
+    let ask = |s: &mut Server, params: Value| {
+        s.handle_request(Request::new(
+            RequestId::from(10),
+            SUMMARY_METHOD.to_string(),
+            params,
+        ))
+        .response_result
+    };
+    assert_eq!(
+        ask(&mut s, json!({"textDocument": {"uri": uri.as_str()}})).unwrap(),
+        json!({"csv": csv, "summary": null, "error": NO_CLI})
+    );
+    assert_eq!(
+        ask(&mut s, json!({"textDocument": {"uri": URI}})).unwrap(),
+        Value::Null
+    );
+    assert!(ask(&mut s, json!({})).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

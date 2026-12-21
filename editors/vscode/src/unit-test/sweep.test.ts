@@ -45,6 +45,8 @@ interface FormModule {
   keepPreview(key: string | null, a: unknown): boolean;
   previewOf(p: unknown): { caption: string; header: string[]; rows: string[][] };
   OUTSIDE_HINT: string;
+  summaryOf(r: unknown): { caption: string; header: string[]; rows: string[][] };
+  summaryState(a: unknown): { disabled: boolean; title: string };
 }
 
 const ROOT = path.resolve(__dirname, "..", "..");
@@ -691,4 +693,50 @@ test("T1770: the preview names the files the sweep reads", async () => {
     "Reads model plane.avl, mass none, run plane.run",
   );
   assert.strictEqual(f.previewFiles(answer("error")), null);
+});
+
+test("T1771: the summary table of the CSV the sweep wrote", async () => {
+  const f = await form();
+  // What `ravl sweep --summary CSV --json` prints for tests/data/sweepfile
+  // (docs/cli-json.md), plus a column without values.
+  const summary = {
+    solved: 6,
+    failed: 0,
+    columns: [
+      { name: "CL", least: [-0.01666664145605879, 1], greatest: [0.15104171188076249, 5] },
+      { name: "Cn", least: [-0.029084029246949833, 4], greatest: [4.0517771151562166e-19, 5] },
+      { name: "CYb", least: null, greatest: null },
+    ],
+  };
+  assert.deepStrictEqual(f.summaryOf({ csv: "C:\\w\\out.csv", summary, error: null }), {
+    caption: "out.csv: 6 solved, 0 failed",
+    header: ["Column", "Least", "Row", "Greatest", "Row"],
+    rows: [
+      ["CL", "-0.01666664145605879", "1", "0.15104171188076249", "5"],
+      ["Cn", "-0.029084029246949833", "4", "4.0517771151562166e-19", "5"],
+      ["CYb", "", "", "", ""],
+    ],
+  });
+  assert.deepStrictEqual(
+    f.summaryOf({ csv: "/w/out.csv", summary: null, error: "out.csv is not written yet: run the sweep" }),
+    {
+      caption: "No summary: out.csv is not written yet: run the sweep",
+      header: [],
+      rows: [],
+    },
+  );
+  assert.deepStrictEqual(f.summaryOf(null), {
+    caption: "No summary: the language server did not answer.",
+    header: [],
+    rows: [],
+  });
+  // The button asks only when the file names a CSV.
+  const full = answer("full") as Answer & { sweep: { csv: string } };
+  assert.deepStrictEqual(f.summaryState(full), {
+    disabled: false,
+    title: `Summarise ${full.sweep.csv}, the CSV the sweep writes`,
+  });
+  const none = { disabled: true, title: "Add a CSV file (csv) to summarise the sweep's results" };
+  assert.deepStrictEqual(f.summaryState({ ...full, sweep: { ...full.sweep, csv: null } }), none);
+  assert.deepStrictEqual(f.summaryState(answer("error")), none);
 });

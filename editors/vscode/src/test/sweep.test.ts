@@ -148,6 +148,30 @@ suite("sweep editor", () => {
       points: [[0], [2], [4]],
     });
   });
+  test("T1771: Show summary says why there is none until the CSV is written", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-summary-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
+    const doc = await vscode.workspace.openTextDocument(file);
+    const csv = path.join(dir, "out.csv");
+    const before = (await a.sweepEditor.sweepSummary(doc)) as { csv: string; summary: unknown; error: string };
+    // Drive letters may differ in case on Windows: the same file, compared
+    // as the file system does.
+    const same = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
+    assert.strictEqual(same(before.csv), same(csv));
+    assert.deepStrictEqual(before, {
+      csv: before.csv,
+      summary: null,
+      error: "out.csv is not written yet: run the sweep",
+    });
+    // Once the file exists the answer is the program's (a summary, or its
+    // message when the program is missing or the file is no sweep CSV).
+    fs.writeFileSync(csv, "alpha,CL\n");
+    const after = (await a.sweepEditor.sweepSummary(doc)) as { error: string | null };
+    assert.notStrictEqual(after.error, before.error);
+  });
   test("T1760: an absolute companion path opens", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");

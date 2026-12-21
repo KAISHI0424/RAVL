@@ -118,6 +118,72 @@ pub fn column_names() -> Vec<String> {
     out
 }
 
+/// The request that answers the summary of the CSV a sweep wrote (T1771).
+pub const SUMMARY_METHOD: &str = "ravl/sweepSummary";
+
+/// The summary of the CSV the sweep file at `path` names under `csv`
+/// (beside the sweep file, as `ravl sweep` writes it): `{"csv", "summary",
+/// "error"}`. `summary` is what `ravl sweep --summary CSV --json` prints
+/// (`docs/cli-json.md`), `null` with `error` saying why there is none: the
+/// file does not parse, has no `csv` key, the CSV is not written yet, the
+/// program is missing, or its own message.
+pub fn sweep_summary(cli: Option<&std::path::Path>, text: &str, path: &std::path::Path) -> Value {
+    let answer = |csv: Option<&std::path::Path>, summary: Value, error: Option<String>| {
+        json!({
+            "csv": csv.map(|c| c.to_string_lossy().into_owned()),
+            "summary": summary,
+            "error": error,
+        })
+    };
+    let Ok(s) = parse_sweep(text) else {
+        return answer(
+            None,
+            Value::Null,
+            Some("the sweep file does not parse".into()),
+        );
+    };
+    let Some(name) = s.csv else {
+        return answer(
+            None,
+            Value::Null,
+            Some("the sweep file has no csv key".into()),
+        );
+    };
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let csv = dir.join(&name);
+    if !csv.is_file() {
+        return answer(
+            Some(&csv),
+            Value::Null,
+            Some(format!("{name} is not written yet: run the sweep")),
+        );
+    }
+    let Some(cli) = cli else {
+        return answer(Some(&csv), Value::Null, Some(crate::run::NO_CLI.into()));
+    };
+    let out = match std::process::Command::new(cli)
+        .arg("sweep")
+        .arg("--summary")
+        .arg(&csv)
+        .arg("--json")
+        .current_dir(dir)
+        .output()
+    {
+        Ok(o) => o,
+        Err(e) => {
+            let msg = format!("can't run {}: {e}", cli.display());
+            return answer(Some(&csv), Value::Null, Some(msg));
+        }
+    };
+    let summary = serde_json::from_slice::<Value>(&out.stdout).unwrap_or(Value::Null);
+    if out.status.success() && !summary.is_null() {
+        answer(Some(&csv), summary, None)
+    } else {
+        let msg = String::from_utf8_lossy(&out.stderr).trim_end().to_string();
+        answer(Some(&csv), Value::Null, Some(msg))
+    }
+}
+
 /// The request that answers the first points of an open sweep file (T1748).
 pub const POINTS_METHOD: &str = "ravl/sweepPoints";
 

@@ -24,6 +24,7 @@ export type SweepReport =
   | { readonly type: "drawn"; readonly uri: string; readonly fields: number }
   | { readonly type: "shownError"; readonly uri: string; readonly message: string }
   | { readonly type: "previewed"; readonly uri: string; readonly rows: number }
+  | { readonly type: "summarised"; readonly uri: string; readonly rows: number }
   | { readonly type: "copied"; readonly uri: string; readonly text: string };
 
 /** A `ravl/sweepEdit` change (see docs/vscode-model.md). */
@@ -82,6 +83,12 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         } else if (m.type === "preview-points") {
           const points = await this.previewPoints(document);
           void panel.webview.postMessage({ type: "points", points });
+        } else if (m.type === "summary") {
+          // T1771: the summary of the CSV the sweep wrote.
+          const reply = await this.sweepSummary(document);
+          void panel.webview.postMessage({ type: "summary", reply });
+        } else if (m.type === "summarised") {
+          this.reports.fire({ type: "summarised", uri, rows: Number(m.rows) });
         } else if (m.type === "copy-text") {
           // T1750: the points preview as tab-separated text.
           await vscode.env.clipboard.writeText(String(m.text));
@@ -196,6 +203,17 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   async previewPoints(document: vscode.TextDocument): Promise<unknown> {
     try {
       return await this.client.sendRequest<unknown>("ravl/sweepPoints", {
+        textDocument: { uri: document.uri.toString() },
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  /** T1771: the `ravl/sweepSummary` answer for `document` (null on failure). */
+  async sweepSummary(document: vscode.TextDocument): Promise<unknown> {
+    try {
+      return await this.client.sendRequest<unknown>("ravl/sweepSummary", {
         textDocument: { uri: document.uri.toString() },
       });
     } catch {

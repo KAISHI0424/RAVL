@@ -151,7 +151,9 @@ there (a usage error, exit code 2), from a second run without it and its
 the rows (from 1) that still fail, from the JSON answer's
 `summary.failed_rows` (`null` from an older program); the editor's
 notice names the first ten, and its "Show rows" button (T1795) opens the
-CSV with the first of them selected (row r is line r; the header is line 0).
+CSV with the first of them selected (row r is line r; the header is line 0). The
+summary table's caption links each failed row number it lists (T1796): a
+click opens the CSV at that row the same way.
 
 # `ravl/sweepEdit`: form changes as text edits (T1615)
 

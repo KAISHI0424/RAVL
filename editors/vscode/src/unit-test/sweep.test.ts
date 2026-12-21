@@ -59,6 +59,7 @@ interface FormModule {
   summaryOf(r: unknown): { caption: string; header: string[]; rows: string[][] };
   summaryState(a: unknown): { disabled: boolean; title: string };
   summaryCsv(r: unknown): string | null;
+  captionLinks(r: unknown): { before: string; rows: number[]; after: string } | null;
 }
 
 const ROOT = path.resolve(__dirname, "..", "..");
@@ -929,4 +930,35 @@ test("T1795: a failed row's line in the CSV", () => {
   // No final line end.
   assert.deepStrictEqual(csvRowRange("a,b\n1,2", 1), { line: 1, end: 3 });
   assert.strictEqual(csvRowRange("a,b\n1,2", 2), undefined);
+});
+
+test("T1796: the caption's failed row numbers", async () => {
+  const f = await form();
+  const reply = (failed_rows: number[], csv: string | null = "/w/out.csv") => ({
+    csv,
+    summary: { solved: 1, failed: failed_rows.length, failed_rows, columns: [] },
+    error: null,
+  });
+  assert.deepStrictEqual(f.captionLinks(reply([2, 4])), {
+    before: "out.csv: 1 solved, 2 failed (rows ",
+    rows: [2, 4],
+    after: ")",
+  });
+  assert.deepStrictEqual(f.captionLinks(reply([3])), {
+    before: "out.csv: 1 solved, 1 failed (row ",
+    rows: [3],
+    after: ")",
+  });
+  const many = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  const l = f.captionLinks(reply(many));
+  assert.deepStrictEqual(l?.rows, many.slice(0, 10));
+  assert.strictEqual(l?.after, " and 2 more)");
+  // The parts make the caption.
+  for (const rows of [[3], [2, 4], many]) {
+    const p = f.captionLinks(reply(rows));
+    assert.strictEqual(p && p.before + p.rows.join(", ") + p.after, f.summaryOf(reply(rows)).caption);
+  }
+  assert.strictEqual(f.captionLinks(reply([])), null);
+  assert.strictEqual(f.captionLinks(reply([2], null)), null);
+  assert.strictEqual(f.captionLinks(null), null);
 });

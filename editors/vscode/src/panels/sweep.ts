@@ -36,7 +36,8 @@ export type SweepReport =
   | { readonly type: "shownError"; readonly uri: string; readonly message: string }
   | { readonly type: "previewed"; readonly uri: string; readonly rows: number }
   | { readonly type: "summarised"; readonly uri: string; readonly rows: number; readonly caption: string }
-  | { readonly type: "copied"; readonly uri: string; readonly text: string };
+  | { readonly type: "copied"; readonly uri: string; readonly text: string }
+  | { readonly type: "row-shown"; readonly uri: string; readonly file: string; readonly row: number };
 
 /** A `ravl/sweepEdit` change (see docs/vscode-model.md). */
 export type SweepChange = { readonly op: string } & Record<string, unknown>;
@@ -119,6 +120,16 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           const error = await this.openFile(document, String(m.name));
           if (error !== undefined) {
             void panel.webview.postMessage({ type: "error", message: error });
+          }
+        } else if (m.type === "open-row") {
+          // T1796: a failed row number in the summary caption.
+          const file = path.resolve(path.dirname(document.uri.fsPath), String(m.name));
+          try {
+            await showCsvRow(file, Number(m.row));
+            this.reports.fire({ type: "row-shown", uri, file, row: Number(m.row) });
+          } catch (e) {
+            const message = `${String(m.name)}: ${e instanceof Error ? e.message : String(e)}`;
+            void panel.webview.postMessage({ type: "error", message });
           }
         } else if (m.type === "preview-points") {
           const points = await this.previewPoints(document);

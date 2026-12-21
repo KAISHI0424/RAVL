@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { addParameter, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { addParameter, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -192,7 +192,29 @@ function showSummary(reply) {
   }
   summary = { csv: answer?.sweep?.csv ?? null, reply };
   const t = summaryOf(reply);
-  box.replaceChildren(el("p", {}, t.caption));
+  // T1796: each failed row number opens the CSV at its row.
+  const links = captionLinks(reply);
+  if (links === null) {
+    box.replaceChildren(el("p", {}, t.caption));
+  } else {
+    const parts = [links.before];
+    links.rows.forEach((row, i) => {
+      if (i > 0) {
+        parts.push(", ");
+      }
+      parts.push(el("a", {
+        class: "failed-row",
+        href: "#",
+        title: `Open the CSV at row ${row}`,
+        onclick: (e) => {
+          e.preventDefault();
+          vscode.postMessage({ type: "open-row", name: summaryCsv(reply), row });
+        },
+      }, String(row)));
+    });
+    parts.push(links.after);
+    box.replaceChildren(el("p", {}, ...parts));
+  }
   // T1786: failed points can run again from a new sweep file.
   if ((reply?.summary?.failed ?? 0) > 0) {
     box.lastChild.append(" ", el("button", {

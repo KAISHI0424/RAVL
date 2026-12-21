@@ -548,6 +548,25 @@ export function summaryOf(reply) {
   };
 }
 
+/**
+ * T1796: the summary caption split around its failed row numbers, so each
+ * number can open the CSV at its row: `{before, rows, after}` with
+ * `before + rows.join(", ") + after` the caption, or null when no row
+ * failed or the CSV is not there to open (summaryCsv).
+ */
+export function captionLinks(reply) {
+  const failed = Array.isArray(reply?.summary?.failed_rows) ? reply.summary.failed_rows : [];
+  if (failed.length === 0 || summaryCsv(reply) === null) {
+    return null;
+  }
+  const caption = summaryOf(reply).caption;
+  const rows = failed.slice(0, 10);
+  const more = failed.length > 10 ? ` and ${failed.length - 10} more` : "";
+  const after = `${more})`;
+  const listed = rows.join(", ") + after;
+  return { before: caption.slice(0, caption.length - listed.length), rows, after };
+}
+
 /** T1771: whether "Show summary" can ask: the sweep file has a csv key. */
 export function summaryState(answer) {
   return typeof answer?.sweep?.csv === "string" && answer.sweep.csv !== ""

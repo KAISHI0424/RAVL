@@ -28,7 +28,9 @@ file's `fast` key. `ravl.sweep_points("sweep.toml")` (T1768) checks the
 file as `ravl sweep --dry-run` does and returns its `parameters`, its
 `points` (a numpy array, one row per point) and the `model`, `mass` and
 `run` paths it reads, with (T1891) the `geometries` and `design_sets` the
-points make, solving nothing. `ravl.sweep_summary("out.csv")`
+points make, solving nothing; `ravl.RUN_CASE_NAMES` (T1894) lists the
+run-case names a parameter may set besides the model's own names.
+`ravl.sweep_summary("out.csv")`
 (T1776) returns the summary of a CSV a sweep wrote, as `ravl sweep
 --summary CSV --json` prints it (`solved`, `failed`, `failed_rows` and each
 column's `least` and `greatest` as `(value, row)` tuples, rows from 1);

@@ -14,6 +14,7 @@ _Path = Union[str, PathLike[str]]
 _Floats = npt.NDArray[np.float64]
 
 OUTPUTS: list[str]
+RUN_CASE_NAMES: list[str]
 
 class _SweepColumnRange(TypedDict):
     name: str

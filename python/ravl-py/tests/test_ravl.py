@@ -307,6 +307,24 @@ def test_sweep_points_groups_equal_the_dry_run(tmp_path):
         assert (cli["geometries"], cli["design_sets"]) == want, p
 
 
+def test_run_case_names(tmp_path):
+    """T1894: `ravl.RUN_CASE_NAMES` are the names a sweep parameter may set
+    without the model's controls or design variables: a sweep of each alone
+    dry-runs, and an unknown name in the same place is refused by the run."""
+    assert ravl.RUN_CASE_NAMES == ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"]
+    model = json.dumps(str(RUNS / "plane.avl"))
+    for name in ravl.RUN_CASE_NAMES + ["Alpha"]:
+        path = tmp_path / f"{name}.toml"
+        path.write_text(f'[sweep]\nmodel = {model}\ncase = 1\n[[parameter]]\npath = "{name}"\nvalues = [0]\n')
+        # The dry run does not bind names, so it passes for each; only the
+        # run refuses the unknown one.
+        dry = json.loads(subprocess.run([RAVL, "sweep", str(path), "--dry-run", "--json"], check=True,
+                                        capture_output=True, text=True).stdout)
+        assert (dry["geometries"], dry["design_sets"]) == (1, 1), name
+        run = subprocess.run([RAVL, "sweep", str(path), "-q", "--no-summary"], capture_output=True, text=True)
+        assert (run.returncode == 0) == (name in ravl.RUN_CASE_NAMES), (name, run.stderr)
+
+
 def test_sweep_points_refusal(tmp_path):
     path = tmp_path / "s.toml"
     path.write_text('[sweep]\nmodel = "nope.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n')
@@ -435,7 +453,7 @@ def test_docstrings():
     seen = 0
     for name in dir(ravl):
         obj = getattr(ravl, name)
-        if name.startswith("_") or inspect.ismodule(obj) or name == "OUTPUTS":
+        if name.startswith("_") or inspect.ismodule(obj) or name in ("OUTPUTS", "RUN_CASE_NAMES"):
             continue
         members = [(name, obj)]
         if inspect.isclass(obj):

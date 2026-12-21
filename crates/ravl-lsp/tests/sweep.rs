@@ -694,9 +694,18 @@ fn the_summary_request_says_why_there_is_none() {
         ))
         .response_result
     };
+    // The server's path comes from the URI (on Windows "C:/.../dir\\out.csv",
+    // separators mixed), so build the expected one the same way.
+    let served_csv = ravl_lsp::diagnostics::uri_to_path(&uri)
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("out.csv")
+        .to_string_lossy()
+        .into_owned();
     assert_eq!(
         ask(&mut s, json!({"textDocument": {"uri": uri.as_str()}})).unwrap(),
-        json!({"csv": csv, "summary": null, "error": NO_CLI})
+        json!({"csv": served_csv, "summary": null, "error": NO_CLI})
     );
     assert_eq!(
         ask(&mut s, json!({"textDocument": {"uri": URI}})).unwrap(),

@@ -58,6 +58,33 @@
       ],
       "minimum": 1,
       "description": "T1556: how many distinct design-variable settings the points hold (1 without design parameters), or null when the model does not parse."
+    },
+    "levels": {
+      "type": "object",
+      "description": "T1921: only when [output] has hq_category and hq_class: the sp_level column's MIL-F-8785C category and class.",
+      "properties": {
+        "category": {
+          "enum": [
+            "A",
+            "B",
+            "C"
+          ]
+        },
+        "class": {
+          "enum": [
+            "I",
+            "IIL",
+            "IIC",
+            "III",
+            "IV"
+          ]
+        }
+      },
+      "required": [
+        "category",
+        "class"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

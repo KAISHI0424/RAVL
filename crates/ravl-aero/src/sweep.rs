@@ -1391,7 +1391,7 @@ pub fn sweep_file_csv_trimmed(
                 if MODE_COLUMNS[k] == "sp_level" && hq.is_none() {
                     return Err(SweepFileError::Bind(BindError {
                         line,
-                        message: "mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")".to_string(),
+                        message: SP_LEVEL_NEEDS_HQ.to_string(),
                     }));
                 }
                 wanted_modes.push(k);
@@ -2434,7 +2434,9 @@ pub fn dry_run_groups(
 /// file and its model, mass and run paths (a mass or run path not named
 /// is the model's companion, which may not exist), after the same checks
 /// in the same order: the sweep file reads and parses, its point count is
-/// within `max_points`, and the model and each named file read.
+/// within `max_points`, the model and each named file read, and (T1921)
+/// an `sp_level` column has its levels' category and class when the mass
+/// file reads.
 ///
 /// # Errors
 /// The [`RunSweepError`] `run_sweep_file` stops with first.
@@ -2487,8 +2489,23 @@ pub fn checked_sweep_file(
     std::fs::read(&model).map_err(|e| read_at("model", sweep.model_line, &model, e))?;
     let mass = named("mass", &sweep.mass, sweep.mass_line, "mass")?;
     let run = named("run", &sweep.run, sweep.run_line, "run")?;
+    // T1921: `sp_level` without the levels' category and class, before the
+    // model loads (so a dry run refuses it too); without a mass file the
+    // run names that first, as before.
+    if sweep.hq.is_none()
+        && std::fs::read(&mass).is_ok()
+        && let Some(k) = sweep.columns.iter().position(|c| c == "sp_level")
+    {
+        return Err(RunSweepError::Sweep(SweepFileError::Bind(BindError {
+            line: sweep.column_lines[k],
+            message: SP_LEVEL_NEEDS_HQ.to_string(),
+        })));
+    }
     Ok((sweep, model, mass, run))
 }
+
+/// T1905: why `sp_level` is refused without `hq_category` and `hq_class`.
+const SP_LEVEL_NEEDS_HQ: &str = "mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")";
 
 /// [`run_sweep_file`] keeping the parsed sweep file.
 fn run_parsed(

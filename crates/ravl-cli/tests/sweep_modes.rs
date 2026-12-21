@@ -480,3 +480,51 @@ fn sp_level_column() {
         "ravl sweep: line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")\n"
     );
 }
+
+/// T1921: a dry run refuses `sp_level` without the levels exactly as a
+/// run does (message, line, exit 1, nothing on stdout), and its JSON names
+/// the levels when given; without a mass file the run names that first.
+#[test]
+fn dry_run_checks_sp_level() {
+    let dir = folder("sp-level-dry", "plane", &[], &[]);
+    let text = "[sweep]\nmodel = \"plane.avl\"\ncase = 1\n\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"CL\",\n  \"sp_level\"]\n";
+    std::fs::write(dir.join("s.toml"), text).unwrap();
+    let want = "ravl sweep: line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")\n";
+    for args in [
+        &["sweep", "s.toml"][..],
+        &["sweep", "s.toml", "--dry-run"],
+        &["sweep", "s.toml", "--dry-run", "--json"],
+    ] {
+        let out = ravl(&dir, args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        assert_eq!(String::from_utf8(out.stderr).unwrap(), want, "{args:?}");
+    }
+    std::fs::write(
+        dir.join("s.toml"),
+        format!("{text}hq_category = \"B\"\nhq_class = \"IV\"\n"),
+    )
+    .unwrap();
+    let out = ravl(&dir, &["sweep", "s.toml", "--dry-run", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        v["levels"],
+        serde_json::json!({"category": "B", "class": "IV"})
+    );
+    // Without levels in the file, no key.
+    std::fs::write(dir.join("s.toml"), text.replace(",\n  \"sp_level\"", "")).unwrap();
+    let out = ravl(&dir, &["sweep", "s.toml", "--dry-run", "--json"]);
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v.get("levels").is_none());
+    // No mass file: the mass message comes first, as before.
+    std::fs::write(dir.join("s.toml"), text).unwrap();
+    std::fs::remove_file(dir.join("plane.mass")).unwrap();
+    let out = ravl(&dir, &["sweep", "s.toml"]);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "ravl sweep: line 11: mode column `sp_level` needs a mass file (the system's mass and inertia)\n"
+    );
+}

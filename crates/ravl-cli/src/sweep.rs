@@ -227,6 +227,11 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
             "geometries": groups.as_ref().map(|g| g.geometries),
             "design_sets": groups.as_ref().map(|g| g.design_sets),
         });
+        // T1921: the sp_level column's category and class, when given.
+        let mut v = v;
+        if let Some((a, b)) = &sweep.hq {
+            v["levels"] = serde_json::json!({"category": a, "class": b});
+        }
         println!("{v}");
         return ExitCode::SUCCESS;
     }

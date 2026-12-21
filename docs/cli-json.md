@@ -707,7 +707,10 @@ model's companion does not exist. `geometries` (T1556) is how many
 geometries the points build (their distinct model-path values, 1 without
 model paths) and `design_sets` how many distinct design-variable
 settings they hold (1 without design parameters); both are `null` when
-the model does not parse. A sweep the checks refuse prints its
+the model does not parse. `levels` (T1921) is there only when `[output]`
+has `hq_category` and `hq_class`: `{"category", "class"}`, as written. A
+sweep the checks refuse (since T1921 also an `sp_level` column without
+the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.
 
 ## `ravl sweep FILE --rerun-failed <file.csv> --json` (T1792)

@@ -34,7 +34,8 @@ the case shown (setting `ravl.autoRun`, on by default). Each table's
 columns), **MD** copies it as a Markdown table, and **Export CSV** saves all
 tables in one CSV file. When the same
 case runs again (after a save, for example), each changed number shows its
-change since the run before; **Clear differences** hides them.
+change since the run before; **Clear differences** hides them, and **Pin**
+keeps comparing later runs with this one until **Unpin**.
 
 **Results in the tree:** a case that has run shows Forces, Derivatives,
 Strips and Modes under it. Forces and Derivatives show their table in the

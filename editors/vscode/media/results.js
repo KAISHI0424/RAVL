@@ -41,6 +41,10 @@ function draw(r) {
   let folded = 0;
   document.getElementById("export").hidden = r.tables.length === 0;
   document.getElementById("clear").hidden = r.compared !== true;
+  // T1636: pin this run as the baseline, or unpin it.
+  const pin = document.getElementById("pin");
+  pin.hidden = r.tables.length === 0;
+  pin.textContent = r.pinned === true ? "Unpin" : "Pin";
   for (const t of r.tables) {
     // T1620: the title, and a button that copies the table as text.
     const h = el("h2");
@@ -99,6 +103,7 @@ function draw(r) {
 
 document.getElementById("export").addEventListener("click", () => vscode.postMessage({ type: "export" }));
 document.getElementById("clear").addEventListener("click", () => vscode.postMessage({ type: "clear" }));
+document.getElementById("pin").addEventListener("click", () => vscode.postMessage({ type: "pin" }));
 
 window.addEventListener("message", (e) => {
   if (e.data?.type === "results") {
@@ -106,7 +111,7 @@ window.addEventListener("message", (e) => {
   } else if (e.data?.type === "press") {
     // T1620: the extension's tests press a button the way a click does.
     const b =
-      e.data.button === "export" || e.data.button === "clear"
+      e.data.button === "export" || e.data.button === "clear" || e.data.button === "pin"
         ? document.getElementById(e.data.button)
         : [...document.querySelectorAll("h2")]
             .find((x) => x.dataset.title === e.data.title)

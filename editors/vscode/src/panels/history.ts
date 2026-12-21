@@ -1,0 +1,73 @@
+// The results panel's run history (T1621, T1636): what a new run of the
+// shown case is compared with, the run just before or a pinned baseline.
+// Free of the vscode module so unit tests can load it.
+
+import { withDifferences, type Results } from "./results-tables";
+
+export class RunHistory {
+  private key: string | undefined;
+  /** The last tables of the case, without differences. */
+  private plain: Results | undefined;
+  /** T1636: the pinned baseline of the case, if any. */
+  private pinned: Results | undefined;
+
+  /**
+   * The tables to show for a run of case `key` (file and case number):
+   * compared with the pinned baseline, else with the case's last tables;
+   * another case starts afresh (and drops the pin). A run without tables
+   * (a failure) is shown as it is and keeps the last tables.
+   */
+  next(key: string, fresh: Results): Results {
+    if (key !== this.key) {
+      this.key = key;
+      this.plain = undefined;
+      this.pinned = undefined;
+    }
+    const before = this.pinned ?? this.plain;
+    const shown =
+      before !== undefined && before.tables.length > 0 && fresh.tables.length > 0
+        ? withDifferences(fresh, before)
+        : fresh;
+    if (fresh.tables.length > 0 || this.plain === undefined) {
+      this.plain = fresh;
+    }
+    return this.mark(shown);
+  }
+
+  /** The last tables without differences (the Clear differences button). */
+  cleared(): Results | undefined {
+    return this.plain === undefined ? undefined : this.mark(this.plain);
+  }
+
+  /** T1636: pin the last tables as the baseline; false when there are none. */
+  pin(): boolean {
+    if (this.plain === undefined || this.plain.tables.length === 0) {
+      return false;
+    }
+    this.pinned = this.plain;
+    return true;
+  }
+
+  /** T1636: drop the baseline (later runs compare with the run before); false when none was pinned. */
+  unpin(): boolean {
+    const was = this.pinned !== undefined;
+    this.pinned = undefined;
+    return was;
+  }
+
+  /** Whether a baseline is pinned. */
+  get isPinned(): boolean {
+    return this.pinned !== undefined;
+  }
+
+  private mark(r: Results): Results {
+    return withPinned(r, this.pinned !== undefined);
+  }
+}
+
+/** `r` marked as compared with a pinned baseline, or not (T1636: the Pin button reads "Unpin" then). */
+export function withPinned(r: Results, pinned: boolean): Results {
+  const rest = { ...r };
+  delete (rest as { pinned?: boolean }).pinned;
+  return pinned ? { ...rest, pinned: true } : rest;
+}

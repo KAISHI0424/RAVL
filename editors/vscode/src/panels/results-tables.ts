@@ -31,6 +31,8 @@ export interface Results {
   readonly stale: boolean;
   /** T1621: the tables carry differences from the previous run. */
   readonly compared?: boolean;
+  /** T1636: the differences are from a pinned baseline run. */
+  readonly pinned?: boolean;
 }
 
 type Json = Record<string, unknown>;

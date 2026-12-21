@@ -170,6 +170,38 @@ suite("results panel", () => {
     assert.strictEqual((await next).differences, 0);
     assert.strictEqual(results.current?.compared, undefined);
     assert.strictEqual(results.clearDifferences(), false, "nothing left to clear");
+    // T1636: Pin this run (alpha 3), then two more runs: both compare with it.
+    next = drawn();
+    assert.strictEqual(results.press("pin"), true);
+    await next;
+    assert.strictEqual(results.current?.pinned, true);
+    const alphaRun = (alpha: number) => {
+      const r = answer();
+      (r.result as { cases: { state: Record<string, number> }[] }).cases[0].state.alpha = alpha;
+      return r;
+    };
+    const alphaDiff = () => {
+      const t = results.current?.tables.find((x) => x.title === "Flight state");
+      return t?.diffs?.[t.rows.findIndex((row) => row[0] === "Alpha")]?.[1];
+    };
+    next = drawn();
+    results.show({ uri, case: 3, answer: alphaRun(3.5) });
+    await next;
+    assert.strictEqual(alphaDiff(), "+0.50000");
+    next = drawn();
+    results.show({ uri, case: 3, answer: alphaRun(4) });
+    await next;
+    assert.strictEqual(alphaDiff(), "+1.00000", "from the pinned run");
+    // Unpin: the next run compares with the run before.
+    next = drawn();
+    assert.strictEqual(results.press("pin"), true);
+    await next;
+    assert.strictEqual(results.current?.pinned, undefined);
+    next = drawn();
+    results.show({ uri, case: 3, answer: alphaRun(4.25) });
+    await next;
+    assert.strictEqual(alphaDiff(), "+0.25000");
+    assert.strictEqual(results.setPinned(false), false, "nothing pinned");
     // Another case: no comparison.
     next = drawn();
     results.show({ uri, case: 4, answer: answer() });

@@ -1,4 +1,5 @@
-//! T1855: the docs pages whose ```text or ```toml blocks no test or source
+//! T1855: the docs pages whose ```text or ```toml blocks (T1863: or
+//! ```console blocks) no test or source
 //! file reads (none names the page's path) are pinned here, so a new page
 //! with examples can't go unchecked unnoticed, and the list shrinks as
 //! pages get tests. Since T1862 every such page has a reader, so the list
@@ -49,7 +50,7 @@ fn pages_with_unread_examples_are_the_pinned_ones() {
         .iter()
         .filter(|p| {
             let s = std::fs::read_to_string(p).unwrap().replace("\r\n", "\n");
-            s.contains("```text\n") || s.contains("```toml\n")
+            s.contains("```text\n") || s.contains("```toml\n") || s.contains("```console\n")
         })
         .map(|p| {
             p.strip_prefix(&root)
@@ -63,6 +64,13 @@ fn pages_with_unread_examples_are_the_pinned_ones() {
         .collect();
     unread.sort();
     assert_eq!(unread, UNREAD);
+    // T1863: the console pages are among those checked: four pages show
+    // console examples, each with a reader.
+    let console = pages
+        .iter()
+        .filter(|p| std::fs::read_to_string(p).unwrap().contains("```console"))
+        .count();
+    assert_eq!(console, 4);
     // The pages read do exist: sweep.md is among them.
     assert!(text.contains("docs/sweep.md"));
 }

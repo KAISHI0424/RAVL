@@ -75,3 +75,88 @@ fn the_documented_example_solves() {
     assert_eq!(cl.len(), 5);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1566: docs/sweep.md's ```toml block that holds `sampling = "NAME"`.
+fn sampling_example(name: &str) -> String {
+    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let key = format!("sampling = \"{name}\"\n");
+    let mut at = 0;
+    while let Some(k) = page[at..].find("```toml\n") {
+        let start = at + k + "```toml\n".len();
+        let end = start + page[start..].find("```").expect("its end");
+        if page[start..end].contains(&key) && page[start..end].contains("model = \"sub.avl\"") {
+            return page[start..end].to_string();
+        }
+        at = end;
+    }
+    panic!("no {name} example");
+}
+
+/// T1566: each sampling example runs on a copy of the sub sample: its
+/// rows are its points, in order, and every point solves.
+fn run_example(name: &str) -> (ravl_io::sweep::SweepFile, ravl_aero::sweep::SweepFileTable) {
+    let text = sampling_example(name);
+    let sweep = ravl_io::sweep::parse_sweep(&text).unwrap();
+    let dir = std::env::temp_dir().join(format!("ravl-sweep-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = workspace_root().join("tests/data/sweepfile");
+    for f in ["sub.avl", "sub.run", "sub.dat"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    std::fs::write(dir.join("sweep.toml"), &text).unwrap();
+    let csv = run_sweep_file(&dir.join("sweep.toml"), AxisOptions::default(), None).unwrap();
+    let table = read_sweep_file_csv(&csv).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(table.parameters, ["alpha", "rudder"]);
+    assert_eq!(table.rows.len(), sweep.point_count().unwrap());
+    let points = sweep.points();
+    for (r, p) in table.rows.iter().zip(&points) {
+        assert_eq!(
+            r.values.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            p.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+        assert!(r.result.is_ok(), "{name} {r:?}");
+    }
+    (sweep, table)
+}
+
+#[test]
+fn the_zip_example_takes_the_values_together() {
+    let (_, table) = run_example("zip");
+    let values: Vec<Vec<f64>> = table.rows.iter().map(|r| r.values.clone()).collect();
+    assert_eq!(values, [[-2.0, 0.0], [0.0, 3.0], [4.0, 6.0]]);
+}
+
+#[test]
+fn the_lhs_example_starts_where_the_page_says() {
+    let (sweep, table) = run_example("lhs");
+    assert_eq!(table.rows.len(), 4);
+    // "Its first point is alpha = A, rudder = R" on the page, bit for bit.
+    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace('\n', " ");
+    let at = page
+        .find("Its first point is alpha = ")
+        .expect("the stated point")
+        + "Its first point is alpha = ".len();
+    let rest = &page[at..];
+    let alpha: f64 = rest[..rest.find(',').unwrap()].parse().unwrap();
+    let r = &rest[rest.find("rudder = ").unwrap() + "rudder = ".len()..];
+    let rudder: f64 = r[..r.find(' ').unwrap()].parse().unwrap();
+    assert_eq!(sweep.points()[0], [alpha, rudder]);
+    assert_eq!(table.rows[0].values, [alpha, rudder]);
+    // Each parameter: one point per stratum of its range.
+    for (k, (lo, hi)) in [(-2.0, 4.0), (0.0, 6.0)].into_iter().enumerate() {
+        let mut strata: Vec<usize> = table
+            .rows
+            .iter()
+            .map(|row| ((row.values[k] - lo) / (hi - lo) * 4.0) as usize)
+            .collect();
+        strata.sort_unstable();
+        assert_eq!(strata, [0, 1, 2, 3]);
+    }
+}

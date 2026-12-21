@@ -153,6 +153,61 @@ them (`None` when it does not fit in a `usize`), so a caller can show
 progress or refuse a sweep too large before solving. Tests:
 `crates/ravl-io/tests/sweep_point_count.rs`.
 
+### Sampling examples
+
+Both run on the sub sample (`tests/data/sweepfile`: `sub.avl`, `sub.run`
+and `sub.dat` beside the sweep file), base run case 1. A `zip` sweep takes
+the k-th values together, so three values each give three points:
+(-2, 0), (0, 3) and (4, 6):
+
+```toml
+[sweep]
+model = "sub.avl"
+run = "sub.run"
+case = 1
+sampling = "zip"
+
+[[parameter]]
+path = "alpha"
+values = [-2, 0, 4]
+
+[[parameter]]
+path = "rudder"
+values = [0, 3, 6]
+
+[output]
+columns = ["CL", "Cn"]
+```
+
+An `lhs` sweep of 4 samples, seed 7, over alpha from -2 to 4 and the
+rudder from 0 to 6 degrees:
+
+```toml
+[sweep]
+model = "sub.avl"
+run = "sub.run"
+case = 1
+sampling = "lhs"
+samples = 4
+seed = 7
+
+[[parameter]]
+path = "alpha"
+start = -2
+stop = 4
+
+[[parameter]]
+path = "rudder"
+start = 0
+stop = 6
+
+[output]
+columns = ["CL", "Cn"]
+```
+
+Its first point is alpha = 0.3743954395421172, rudder = 0.15533992101751776
+(the same on every system). Test: `crates/ravl-aero/tests/sweep_doc_example.rs`.
+
 ## Run-case parameters
 
 `ravl_aero::sweep::bind_points` sets each point's values on a base run

@@ -528,6 +528,7 @@ pub enum Command {
     /// its MODE menu, and print the eigenvalues of each case's dynamics as
     /// AVL's eigenvalue file (eig.txt) holds them
     #[command(group(clap::ArgGroup::new("written").multiple(true).args(["output", "eig", "locus"])))]
+    #[command(group(clap::ArgGroup::new("listed").multiple(true).args(["json", "table"])))]
     Modes {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit, beside it)
@@ -568,7 +569,7 @@ pub enum Command {
         /// With --table or --json: each mode's eigenvalue condition number
         /// (how far the eigenvalue can move per unit change of the system
         /// matrix; a RAVL addition), as a table column or a JSON field
-        #[arg(long)]
+        #[arg(long, requires = "listed")]
         conditions: bool,
         /// The order of each case's eigenvalues (in the text, --table and
         /// --json): real (by real part, then imaginary part from the top;

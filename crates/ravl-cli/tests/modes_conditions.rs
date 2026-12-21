@@ -6,6 +6,7 @@
 //!   library's modes and condition numbers, byte for byte; the JSON values
 //!   are the library's numbers exactly, mode by mode.
 //! - Without the flag the table has no column and the JSON no field.
+//! - T1887: `--conditions` alone (no `--table`, no `--json`) is refused.
 //! - Every condition number is finite and at least 1 (the left and right
 //!   vectors are normalised, so |l|·|r| / |l·r| >= 1).
 
@@ -124,4 +125,20 @@ fn table_and_json_carry_the_librarys_condition_numbers() {
             assert!(m.get("condition").is_none(), "{name}");
         }
     }
+}
+
+/// T1887: `--conditions` needs `--table` or `--json` (it would change
+/// nothing in the text listing).
+#[test]
+fn conditions_needs_table_or_json() {
+    let path = sample("plane.avl");
+    let out = ravl(&["modes", path.to_str().unwrap(), "--conditions"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        err.contains("the following required arguments were not provided")
+            && err.contains("<--json|--table>"),
+        "{err}"
+    );
 }

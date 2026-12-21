@@ -451,6 +451,22 @@ suite("model tree", () => {
         assert.strictEqual(tipDuringFour, "Running the cases of vanilla.avl; then case 3; click to stop");
         assert.ok(!(a.status.tooltip ?? "").includes("then case"), a.status.tooltip);
       }
+      // T1824: the last queued run (the Trim of case 3) shows once the table
+      // is done, and Back to all cases returns to the table.
+      // (rp.last was narrowed to undefined above; it changed since.)
+      const lateRun = rp.last as { case: number } | undefined;
+      assert.strictEqual(lateRun?.case, 3);
+      assert.notStrictEqual(rp.current?.tables[0]?.title, "All cases");
+      const backToTable = new Promise<unknown>((resolve) => {
+        const d = rp.onDidReport((m) => {
+          if (m.type === "back") {
+            d.dispose();
+            resolve(m);
+          }
+        });
+      });
+      assert.ok(rp.press("back"));
+      assert.deepStrictEqual(await backToTable, { type: "back", shown: true });
       assert.strictEqual(rp.current?.tables[0]?.title, "All cases");
       assert.deepStrictEqual(
         rp.current?.tables[0]?.rows.map((r) => r[0]),

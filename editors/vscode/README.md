@@ -109,7 +109,8 @@ and a click on a chart's dot opens its strip's row and outlines the strip.
 **Commands:** **RAVL: Run Case**, **RAVL: Run All Cases**, **RAVL: Run
 Failed Cases**, **RAVL: Stop Running Cases** (while cases run; a click on
 the status bar's "case k of n" does the same; a Run Case, Trim or Show Modes meanwhile waits
-for the case that runs and goes before the next), **RAVL: Trim**, **RAVL: Show Modes**,
+for the case that runs and goes before the next, and its answer shows once
+the table is done), **RAVL: Trim**, **RAVL: Show Modes**,
 **RAVL: Run Sweep** and **RAVL: Export STL** are in the command palette, on
 the editor's title bar (play button; the rest under `...`) and in the RAVL
 Model tree's right-click menus. Run Sweep and Export STL start the `ravl`

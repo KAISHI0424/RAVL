@@ -37,6 +37,7 @@ import {
   zeroMomentsOf,
   zeroMomentsParam,
   type RunAnswer,
+  type RunEvent,
   type RunOptions,
 } from "./report";
 import type { CaseRunner } from "./run";
@@ -91,6 +92,8 @@ export function registerCommands(
   /** T1822: the cases waiting in the queue, in order, and the progress shown (named in its tooltip). */
   const waiting: number[] = [];
   let progressShown: { k: number; n: number; file: string } | undefined;
+  /** T1824: the last queued run answered while Run All Cases filled its table. */
+  let late: RunEvent | undefined;
   function report(): void {
     const p = progressShown;
     showProgress(p === undefined ? undefined : progressText(p.k, p.n, p.file, waiting));
@@ -119,13 +122,13 @@ export function registerCommands(
    * click, or a command with every argument) take their place at once;
    * ones asked for, once they are answered.
    */
-  async function inTurn<O, T>(
+  async function inTurn(
     arg: unknown,
     n: unknown,
     given: number | undefined,
-    prepare: (target: { uri: vscode.Uri; n: number }) => Promise<O | undefined>,
-    run: (target: { uri: vscode.Uri; n: number }, opts: O) => Promise<T>,
-  ): Promise<T | undefined> {
+    prepare: (target: { uri: vscode.Uri; n: number }) => Promise<RunOptions | undefined>,
+    run: (target: { uri: vscode.Uri; n: number }, opts: RunOptions) => Promise<RunAnswer | null>,
+  ): Promise<RunAnswer | null | undefined> {
     const slot = running !== undefined && given !== undefined ? reserve() : undefined;
     // T1822, T1823: named in the status bar's tooltip (and counted by Stop
     // Running Cases) from the moment it waits until its turn comes.
@@ -160,9 +163,14 @@ export function registerCommands(
       if (slot === undefined) {
         list(target.n);
       }
-      const go = () => {
+      const go = async () => {
         unlist();
-        return run(target, opts);
+        const answer = await run(target, opts);
+        // T1824: the panel was quiet (the table filling): shown once the table is done.
+        if (running !== undefined) {
+          late = { uri: target.uri.toString(), case: target.n, answer, ...opts };
+        }
+        return answer;
       };
       if (slot !== undefined) {
         await slot.start;
@@ -272,6 +280,12 @@ export function registerCommands(
     if (answers.length > 0 || before.length > 0) {
       // T1812: a rerun of failed cases says how many solved now.
       allCasesRuns.set(file, table([], before.length > 0 ? rerunNote(solved) : ""));
+    }
+    // T1824: then the queued run's answer, if one came meanwhile (Back to all cases returns).
+    const lateRun = late;
+    late = undefined;
+    if (lateRun !== undefined) {
+      results?.show(lateRun);
     }
     const summary = runAllSummary(solved, cases, cancelled);
     void vscode.window.showInformationMessage(summary);
@@ -421,7 +435,7 @@ export function registerCommands(
         arg,
         n,
         caseGiven(arg, n),
-        () => Promise.resolve(true),
+        () => Promise.resolve<RunOptions>({}),
         (t) => runner.run(t.uri, t.n),
       ),
     ),

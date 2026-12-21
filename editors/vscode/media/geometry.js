@@ -7,11 +7,13 @@
 //                       {type: "run", uri, result, map}   (T138; T1638: the quantity is the panel's)
 //                       {type: "range", text}   (T1623, as if typed in the range box)
 //                       {type: "quantity", quantity}   (T1638, as if picked)
+//                       {type: "hover", surface, panel}   (T1644, as if the mouse were over it)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
 //                       {type: "selected", selection, highlighted}
 //                       {type: "pick", selection}   (a click on a surface)
 //                       {type: "coloured", quantity, min, max, panels, range, rangeError}
+//                       {type: "hovered", label}   (T1644, after a "hover" message)
 //
 // Drag: orbit. Shift+drag or right drag: pan. Wheel: zoom. Double-click:
 // frame the whole model again.
@@ -24,6 +26,8 @@ import {
   isSelected,
   orbitPosition,
   panelColours,
+  panelLabel,
+  panelOfTriangle,
   panelValues,
   QUANTITIES,
   restoredView,
@@ -165,13 +169,13 @@ function draw(geometry, keepView) {
   const scene = buildScene(geometry);
   const objects = [];
   if (scene !== null) {
-    for (const s of scene.surfaces) {
+    for (const [index, s] of scene.surfaces.entries()) {
       const mesh = new THREE.Mesh(
         geometryOf(s.triangles),
         new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, transparent: true, opacity: 0.85 }),
       );
       mesh.geometry.computeVertexNormals();
-      mesh.userData = { kind: "surface", source: s.source };
+      mesh.userData = { kind: "surface", source: s.source, surface: index };
       const lines = new THREE.LineSegments(geometryOf(s.grid), new THREE.LineBasicMaterial());
       scene3.add(mesh, lines);
       objects.push({ kind: "surface", item: s, mesh, lines });
@@ -383,6 +387,10 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "range") {
     rangeBox.value = String(msg.text);
     applyRange(rangeBox.value);
+  } else if (msg.type === "hover") {
+    // T1644: the extension's tests hover a panel the way the mouse does.
+    const label = showTip(Number(msg.surface), Number(msg.panel), window.innerWidth / 2, window.innerHeight / 2);
+    vscode.postMessage({ type: "hovered", label });
   }
 });
 
@@ -435,6 +443,49 @@ target.addEventListener("pointerup", (e) => {
     select(sel);
     vscode.postMessage({ type: "pick", selection: sel });
   }
+});
+// T1644: hovering a panel shows its surface, strip and coloured value.
+const tip = document.getElementById("tip");
+let hoverFrame = 0;
+
+/** The label of panel `panel` of geometry surface `surface` (null for none), shown at (x, y) or hidden. */
+function showTip(surface, panel, x, y) {
+  const matches = run !== null && model !== null && run.uri === model.uri;
+  const label = panelLabel(geometryAnswer, matches ? run.result : null, quantity, surface, panel);
+  tip.hidden = label === null;
+  tip.textContent = label ?? "";
+  if (label !== null) {
+    tip.style.left = `${Math.min(x + 14, window.innerWidth - tip.offsetWidth - 4)}px`;
+    tip.style.top = `${Math.min(y + 14, window.innerHeight - tip.offsetHeight - 4)}px`;
+  }
+  return label;
+}
+
+target.addEventListener("pointermove", (e) => {
+  if (drag !== null || current === null || renderer === null) {
+    return;
+  }
+  cancelAnimationFrame(hoverFrame);
+  hoverFrame = requestAnimationFrame(() => {
+    const rect = renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, camera);
+    const hit = ray.intersectObjects(current.objects.filter((o) => o.mesh).map((o) => o.mesh))[0];
+    const surface = hit?.object.userData.surface;
+    const panels = geometryAnswer?.surfaces?.[surface]?.panels;
+    showTip(surface, panels === undefined ? -1 : panelOfTriangle(panels, hit.faceIndex), e.clientX, e.clientY);
+  });
+});
+target.addEventListener("pointerleave", () => {
+  cancelAnimationFrame(hoverFrame);
+  tip.hidden = true;
+});
+target.addEventListener("pointerdown", () => {
+  tip.hidden = true;
 });
 target.addEventListener(
   "wheel",

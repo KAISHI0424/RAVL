@@ -187,6 +187,15 @@ suite("3D geometry panel", () => {
     assert.strictEqual(r.quantity, "c_cl");
     r = await picked("cl");
     assert.deepStrictEqual([r.quantity, r.min, r.max], ["cl", -0.09183646212004226, 1.3234354070366574]);
+    // T1644: hovering a panel shows its surface, strip and coloured value.
+    const hovered = async (surface: number, panel: number) => {
+      const h = next<string | null>(geometry.onDidHover, `the hover of ${surface}/${panel}`);
+      geometry.hover(surface, panel);
+      return h;
+    };
+    assert.strictEqual(await hovered(2, 13), "H-stab, strip 3: Strip cl 0.61084");
+    assert.strictEqual(await hovered(0, 95), "Wing, strip 12: Strip cl 0.27654");
+    assert.strictEqual(await hovered(0, 96), null);
     // A failed run, or one of another file, colours nothing.
     let other = 0;
     const sub = geometry.onDidColour(() => other++);

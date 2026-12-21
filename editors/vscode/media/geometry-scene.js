@@ -317,3 +317,46 @@ export function stripOutline(geometry, index, strip) {
   const q = geometry?.surfaces?.[index]?.strips?.[strip];
   return Array.isArray(q) ? quadEdges([q]) : [];
 }
+
+/**
+ * T1644: the panel (index into `panels`) that triangle `face` of the mesh
+ * `quadTriangles(panels)` built belongs to: two triangles per quad, none
+ * for a quad with a corner that isn't finite; -1 past the last.
+ */
+export function panelOfTriangle(panels, face) {
+  let t = Math.floor(face / 2);
+  for (let k = 0; k < panels.length; k++) {
+    const q = panels[k];
+    if (q.length === 4 && q.every(finite)) {
+      if (t === 0) {
+        return k;
+      }
+      t -= 1;
+    }
+  }
+  return -1;
+}
+
+/**
+ * T1644: the hover label of panel `panel` of geometry surface `index`:
+ * the surface's name and its strip's number (the run's strip `number`
+ * when it has one, else the strip's place on the surface from 1), and,
+ * when `result` (`ravl solve --json`) matches the geometry, the coloured
+ * quantity's value to 5 significant digits. `null` for no such panel.
+ */
+export function panelLabel(geometry, result, quantity, index, panel) {
+  const s = geometry?.surfaces?.[index];
+  if (s === undefined || !Number.isInteger(panel) || panel < 0 || panel >= s.panels.length) {
+    return null;
+  }
+  const k = Math.floor(panel / s.chordwise);
+  const values = result === null || result === undefined ? null : panelValues(geometry, result, quantity);
+  const strip = values === null ? undefined : result.cases[0].surfaces[index].strips[k];
+  const number = Number.isInteger(strip?.number) ? strip.number : k + 1;
+  const name = `${s.name}, strip ${number}`;
+  if (values === null) {
+    return name;
+  }
+  const v = values.values[index][panel];
+  return `${name}: ${QUANTITIES[quantity] ?? quantity} ${Number.isFinite(v) ? String(Number(v.toPrecision(5))) : String(v)}`;
+}

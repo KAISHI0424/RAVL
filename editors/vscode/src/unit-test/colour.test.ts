@@ -15,6 +15,8 @@ interface Scene {
   panelValues(g: unknown, r: unknown, q: string): { min: number; max: number; values: number[][] } | null;
   panelColours(panels: unknown[], values: number[], map: string, min: number, max: number): number[];
   triadAxes(az: number, el: number): { x: Vec; y: Vec; z: Vec };
+  panelOfTriangle(panels: unknown[], face: number): number;
+  panelLabel(g: unknown, r: unknown, q: string, index: number, panel: number): string | null;
   orbitPosition(t: Vec, d: number, az: number, el: number): Vec;
   VIEWS: Record<string, { azimuth: number; elevation: number }>;
 }
@@ -118,4 +120,63 @@ test("the triad's axes follow the camera rotation", async () => {
   assert.deepStrictEqual(at("top"), { x: [0, -1], y: [1, 0], z: [0, 0] });
   // Side: from the left, nose to the left, z up.
   assert.deepStrictEqual(at("side"), { x: [1, 0], y: [0, 0], z: [0, 1] });
+});
+
+// T1644: the hover label of a panel (the panels of a strip are consecutive,
+// `chordwise` of them: vanilla's wing has 8, the tails 6).
+test("vanilla's hover labels, exact against the strip fixture", async () => {
+  const s = await scene();
+  const g = json(path.join(CRATE, "geometry", "vanilla.avl.json"));
+  const r = json(path.join(CRATE, "run", "vanilla-strips.json"));
+  const label = (i: number, k: number, q = "cl", run: unknown = r) => s.panelLabel(g, run, q, i, k);
+  // Wing root (strip 1) and tip (strip 12, its last panel), the H-stab's
+  // third strip, the fin's top strip (a lift that is rounding noise).
+  assert.strictEqual(label(0, 0), "Wing, strip 1: Strip cl 1.3234");
+  assert.strictEqual(label(0, 7), "Wing, strip 1: Strip cl 1.3234");
+  assert.strictEqual(label(0, 95), "Wing, strip 12: Strip cl 0.27654");
+  assert.strictEqual(label(2, 13), "H-stab, strip 3: Strip cl 0.61084");
+  assert.strictEqual(label(4, 29), "V-stab, strip 5: Strip cl 1.9325e-17");
+  assert.strictEqual(label(1, 40), "Wing (YDUP), strip 6: Strip cl 1.2978");
+  assert.strictEqual(label(2, 13, "c_cl"), "H-stab, strip 3: Strip c cl / Cref 0.36633");
+  // The run's own strip numbers when it has them.
+  const numbered = JSON.parse(JSON.stringify(r));
+  numbered.cases[0].surfaces[2].strips[2].number = 27;
+  assert.strictEqual(label(2, 13, "cl", numbered), "H-stab, strip 27: Strip cl 0.61084");
+  // Without a run, or with one that doesn't match: the name and strip only.
+  assert.strictEqual(label(2, 13, "cl", null), "H-stab, strip 3");
+  const fewer = JSON.parse(JSON.stringify(r));
+  fewer.cases[0].surfaces.pop();
+  assert.strictEqual(label(0, 95, "cl", fewer), "Wing, strip 12");
+  // No such panel or surface.
+  assert.strictEqual(label(0, 96), null);
+  assert.strictEqual(label(0, -1), null);
+  assert.strictEqual(label(0, 1.5), null);
+  assert.strictEqual(label(5, 0), null);
+  assert.strictEqual(s.panelLabel(null, r, "cl", 0, 0), null);
+});
+
+test("the panel a mesh triangle belongs to", async () => {
+  const s = await scene();
+  const q = [
+    [0, 0, 0],
+    [1, 0, 0],
+    [1, 1, 0],
+    [0, 1, 0],
+  ];
+  const bad = [
+    [0, 0, 0],
+    [1, 0, 0],
+    [1, Number.NaN, 0],
+    [0, 1, 0],
+  ];
+  const panels = [q, bad, q, q];
+  assert.deepStrictEqual(
+    [0, 1, 2, 3, 4, 5, 6].map((f) => s.panelOfTriangle(panels, f)),
+    [0, 0, 2, 2, 3, 3, -1],
+  );
+  const g = json(path.join(CRATE, "geometry", "vanilla.avl.json"));
+  const wing = (g.surfaces as Surface[])[0].panels;
+  assert.strictEqual(s.panelOfTriangle(wing, 0), 0);
+  assert.strictEqual(s.panelOfTriangle(wing, 191), 95);
+  assert.strictEqual(s.panelOfTriangle(wing, 192), -1);
 });

@@ -111,8 +111,8 @@ suite("model tree", () => {
     const tree = a.tree;
     const runner = a.runner;
     const want: Record<string, string[]> = {
-      "vanilla.avl": [1, 2, 3, 4, 5].map((n) => `Case ${n} | trims alpha, aileron, elevator, rudder`),
-      "b737.avl": ["Case 1 | trims alpha, elevator"],
+      "vanilla.avl": [1, 2, 3, 4, 5].map((n) => `Case ${n} | trims alpha (CL 1.16647), aileron, elevator, rudder`),
+      "b737.avl": ["Case 1 | trims alpha (CL 0.544438), elevator"],
     };
     for (const [name, labels] of Object.entries(want)) {
       const uri = sample(name);

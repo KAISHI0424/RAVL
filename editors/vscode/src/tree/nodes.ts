@@ -140,13 +140,26 @@ export function runCasesNode(rc: RunCases, runs: ReadonlyMap<number, RunSummary>
     children: rc.cases.map((c) => ({
       id: `runcase/${c.number}`,
       label: c.title === UNNAMED || c.title === "" ? `Case ${c.number}` : `Case ${c.number}: ${c.title}`,
-      description: c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`,
+      description: caseDescription(c),
       tooltip: caseTooltip(c),
       icon: c.trim.length === 0 ? "play" : "debug-alt",
       runCase: c.number,
       children: runs.has(c.number) ? resultNodes(c.number, runs.get(c.number) as RunSummary) : [],
     })),
   };
+}
+
+/**
+ * A run case node's description: "untrimmed", or "trims " and the trimmed
+ * variables, T1678: a CL target after its variable ("trims alpha (CL 0.7),
+ * elevator, rudder").
+ */
+export function caseDescription(c: RunCases["cases"][number]): string {
+  if (c.trim.length === 0) {
+    return "untrimmed";
+  }
+  const cl = new Map((c.constraints ?? []).filter((k) => k.constraint === "CL").map((k) => [k.variable, k.value]));
+  return `trims ${c.trim.map((v) => (cl.has(v) ? `${v} (CL ${cl.get(v)})` : v)).join(", ")}`;
 }
 
 /**

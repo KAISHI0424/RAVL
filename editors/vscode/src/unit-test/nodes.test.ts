@@ -10,6 +10,7 @@ import { constraintSummary } from "../commands/report";
 import {
   badgeCount,
   buildNodes,
+  caseDescription,
   caseTooltip,
   resultNodes,
   runCasesNode,
@@ -146,11 +147,11 @@ test("vanilla run cases, exact", () => {
   assert.strictEqual(
     runDump(runCasesNode(loadRunCases("vanilla"))),
     `Run cases (5) [vanilla.run] <run-all>
-  Case 1 [trims alpha, aileron, elevator, rudder] <debug-alt>
-  Case 2 [trims alpha, aileron, elevator, rudder] <debug-alt>
-  Case 3 [trims alpha, aileron, elevator, rudder] <debug-alt>
-  Case 4 [trims alpha, aileron, elevator, rudder] <debug-alt>
-  Case 5 [trims alpha, aileron, elevator, rudder] <debug-alt>
+  Case 1 [trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
+  Case 2 [trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
+  Case 3 [trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
+  Case 4 [trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
+  Case 5 [trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
 runcase/1 runs 1
 runcase/2 runs 2
 runcase/3 runs 3
@@ -164,13 +165,13 @@ test("bd, b737 and testdes run cases, exact", () => {
   assert.deepStrictEqual(
     bd.children.map((c) => `${c.label} | ${c.description}`),
     [0, 10, 20, 30, 40, 50, 60].map(
-      (deg, i) => `Case ${i + 1}: ${deg} deg. bank | trims alpha, beta, elevator, rudder`,
+      (deg, i) => `Case ${i + 1}: ${deg} deg. bank | trims alpha (CL 0.7), beta, elevator, rudder`,
     ),
   );
   assert.strictEqual(
     runDump(runCasesNode(loadRunCases("b737"))),
     `Run cases (1) [b737.run] <run-all>
-  Case 1 [trims alpha, elevator] <debug-alt>
+  Case 1 [trims alpha (CL 0.544438), elevator] <debug-alt>
 runcase/1 runs 1`,
   );
   // No .run file: AVL's one default case, untrimmed.
@@ -324,4 +325,15 @@ test("run case tooltips", () => {
   const testdes = runCasesNode(loadRunCases("testdes"));
   assert.strictEqual(testdes.children[0].tooltip, "Run case 1\nuntrimmed");
   assert.strictEqual(caseTooltip({ number: 2, title: "", trim: ["alpha"] }), "Run case 2\ntrims alpha");
+});
+
+// T1678: a run case node's description names its CL target.
+test("run case descriptions", () => {
+  const bd = runCasesNode(loadRunCases("bd"));
+  assert.ok(bd.children.every((n) => n.description === "trims alpha (CL 0.7), beta, elevator, rudder"));
+  const vanilla = runCasesNode(loadRunCases("vanilla"));
+  assert.strictEqual(vanilla.children[0].description, "trims alpha (CL 1.16647), aileron, elevator, rudder");
+  assert.strictEqual(runCasesNode(loadRunCases("testdes")).children[0].description, "untrimmed");
+  // Without constraints (an older server): the variables alone.
+  assert.strictEqual(caseDescription({ number: 1, title: "", trim: ["alpha", "elevator"] }), "trims alpha, elevator");
 });

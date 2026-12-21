@@ -343,3 +343,32 @@ fn stated_header(page: &str, at: usize) -> String {
         + "CSV header: `".len();
     rest[k..k + rest[k..].find('`').unwrap()].to_string()
 }
+
+#[test]
+fn the_trimmed_example_trims_every_point() {
+    let page = page();
+    let marker = "case = 2\n\n[[parameter]]\npath = \"rudder\"";
+    let at = page.find(marker).expect("the trimmed example");
+    let start = page[..at].rfind("```toml\n").unwrap() + "```toml\n".len();
+    let text = &page[start..start + page[start..].find("```").unwrap()];
+    let table = sub_rows(text, "trimmed");
+    assert_eq!(table.parameters, ["rudder"]);
+    assert_eq!(
+        table.outputs,
+        ["CL", "Cm", "iterations", "trim(alpha)", "trim(elevator)"]
+    );
+    assert_eq!(table.rows.len(), 2);
+    for r in &table.rows {
+        let v = r.result.as_ref().unwrap_or_else(|e| panic!("{r:?}: {e}"));
+        assert!((v[0] - 0.2).abs() < 1e-9, "{r:?}");
+        assert!(v[1].abs() < 1e-9, "{r:?}");
+        assert!(v[2] >= 1.0, "{r:?}");
+    }
+    // The rudder moves the trim: the two points' elevators differ.
+    let e: Vec<f64> = table
+        .rows
+        .iter()
+        .map(|r| r.result.as_ref().unwrap()[4])
+        .collect();
+    assert_ne!(e[0].to_bits(), e[1].to_bits());
+}

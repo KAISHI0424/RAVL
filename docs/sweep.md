@@ -265,6 +265,26 @@ deflections, as the run file gives them). A point whose trim fails keeps
 AVL's message in `error` (`Cannot trim.  Alpha too large. ...`).
 Sensitivities of a trimmed sweep are refused for now (T1557).
 
+On the sub sample (as the sampling examples above), run case 2 trims
+alpha to CL = 0.2 and the elevator to Cm = 0; a rudder sweep keeps both
+trims at every point:
+
+```toml
+[sweep]
+model = "sub.avl"
+run = "sub.run"
+case = 2
+
+[[parameter]]
+path = "rudder"
+values = [0, 3]
+
+[output]
+columns = ["CL", "Cm"]
+```
+
+CSV header: `rudder,CL,Cm,iterations,trim(alpha),trim(elevator),error`
+
 ### Mode columns
 
 The `[output]` columns may also ask for each point's eigenmodes (T1554,

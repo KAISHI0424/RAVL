@@ -21,6 +21,7 @@ const opened = new Set();
 function setOpen(h, table, open) {
   table.hidden = !open;
   h.classList.toggle("open", open);
+  h.setAttribute("aria-expanded", String(open));
   if (open) {
     opened.add(h.dataset.title);
   } else {
@@ -79,6 +80,16 @@ function draw(r) {
           setOpen(h, table, table.hidden);
         }
       });
+      // T1647: a folded heading takes the keyboard focus; Enter or Space opens or folds it.
+      h.tabIndex = 0;
+      h.setAttribute("role", "button");
+      h.addEventListener("keydown", (e) => {
+        if (e.target === h && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          setOpen(h, table, table.hidden);
+          vscode.postMessage({ type: "keyed", title: t.title, open: !table.hidden });
+        }
+      });
     }
     const head = el("tr");
     for (const c of t.columns) {
@@ -119,6 +130,14 @@ function draw(r) {
           a.addEventListener("click", (e) => {
             e.preventDefault();
             scrollTo(target);
+          });
+          // T1647: Enter follows the link (and moves the focus to the table it opened).
+          a.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              scrollTo(target);
+              [...document.querySelectorAll("h2")].find((x) => x.dataset.title === target)?.focus();
+            }
           });
           td.replaceChildren(a);
         }
@@ -254,6 +273,16 @@ window.addEventListener("message", (e) => {
             .find((x) => x.dataset.title === e.data.title)
             ?.querySelector(`button.${e.data.button}`);
     b?.click();
+  } else if (e.data?.type === "key") {
+    // T1647: the extension's tests press a key on a table's heading, or
+    // (with a row) on that row's link.
+    const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title);
+    const at =
+      typeof e.data.row === "number"
+        ? h?.nextElementSibling?.querySelectorAll("tr")[e.data.row + 1]?.querySelector("a")
+        : h;
+    at?.focus();
+    at?.dispatchEvent(new KeyboardEvent("keydown", { key: String(e.data.key), bubbles: true, cancelable: true }));
   } else if (e.data?.type === "filter") {
     // T1643: the extension's tests type into the filter box.
     filterBox.value = String(e.data.text ?? "");

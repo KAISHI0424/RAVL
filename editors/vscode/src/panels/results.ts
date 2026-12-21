@@ -49,6 +49,8 @@ export type ResultsReport =
   | { readonly type: "reported"; readonly copied: boolean }
   /** T1637: after Open all or Fold all under the table titled `title`: how many tables are folded. */
   | { readonly type: "folds"; readonly title: string; readonly folded: number }
+  /** T1647: after Enter or Space on the folded table titled `title`: whether it is open now. */
+  | { readonly type: "keyed"; readonly title: string; readonly open: boolean }
   /** T1643: after the filter box changed: how many table rows and tables show. */
   | { readonly type: "filtered"; readonly filter: string; readonly rows: number; readonly tables: number };
 
@@ -140,6 +142,7 @@ export class ResultsPanel implements vscode.Disposable {
         buttons?: unknown[];
         rows?: number;
         filter?: string;
+        open?: boolean;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -162,6 +165,8 @@ export class ResultsPanel implements vscode.Disposable {
             unfolded: m.unfolded === true,
             ...(typeof m.row === "number" ? { row: m.row } : {}),
           });
+        } else if (m.type === "keyed") {
+          this.reports.fire({ type: "keyed", title: String(m.title), open: m.open === true });
         } else if (m.type === "filtered") {
           this.reports.fire({
             type: "filtered",
@@ -339,6 +344,15 @@ export class ResultsPanel implements vscode.Disposable {
     return true;
   }
 
+  /** T1647, for tests: press `key` on the heading of the table titled `title`, or on its row `row`'s link. */
+  key(key: string, title: string, row?: number): boolean {
+    if (this.panel === undefined) {
+      return false;
+    }
+    void this.panel.webview.postMessage({ type: "key", key, title, row });
+    return true;
+  }
+
   /** T1643, for tests: type `text` into the filter box (its "filtered" report follows). */
   filter(text: string): boolean {
     if (this.panel === undefined) {
@@ -375,6 +389,7 @@ export class ResultsPanel implements vscode.Disposable {
   h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; display: flex; align-items: center; gap: 8px; }
   button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; font-family: inherit; font-size: 0.85em; cursor: pointer; }
   button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+  button:focus-visible, h2.fold:focus-visible, td a:focus-visible, #filter:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
   #actions { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 2px 0 6px; }
   #actions [hidden] { display: none; }
   #actions .sep { width: 1px; background: var(--vscode-panel-border); margin: 0 2px; }

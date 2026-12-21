@@ -316,6 +316,18 @@ suite("results panel", () => {
     scrolled = next("scrolled");
     assert.strictEqual(results.press("link", "Strips", 4), true);
     assert.deepStrictEqual(await scrolled, { type: "scrolled", title: "Strips: V-stab", found: true, unfolded: true });
+    // T1647: the keyboard: Enter on a folded heading opens it, Space folds
+    // it again, another key does nothing; Enter on a row link follows it.
+    let keyed = next("keyed");
+    assert.strictEqual(results.key("Enter", "Strips: Wing"), true);
+    assert.deepStrictEqual(await keyed, { type: "keyed", title: "Strips: Wing", open: true });
+    keyed = next("keyed");
+    results.key("a", "Strips: Wing");
+    results.key(" ", "Strips: Wing");
+    assert.deepStrictEqual(await keyed, { type: "keyed", title: "Strips: Wing", open: false });
+    scrolled = next("scrolled");
+    assert.strictEqual(results.key("Enter", "Strips", 2), true);
+    assert.deepStrictEqual(await scrolled, { type: "scrolled", title: "Strips: H-stab", found: true, unfolded: true });
   });
   test("saving the .avl file re-runs the shown case, unless ravl.autoRun is off", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];

@@ -1867,6 +1867,18 @@ pub struct ColumnRange {
     pub least: Option<(f64, usize)>,
     /// The greatest value and its row.
     pub greatest: Option<(f64, usize)>,
+    /// T1898: how many solved rows hold `NaN` here (a mode column whose
+    /// mode the point does not have); left out of the JSON when 0.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "is_zero"))]
+    pub missing: usize,
+}
+
+/// Whether `n` is 0 (serde's `skip_serializing_if` for
+/// [`ColumnRange::missing`]).
+#[cfg(feature = "serde")]
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// What [`sweep_summary`] gives.
@@ -1899,6 +1911,7 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
             name: name.clone(),
             least: None,
             greatest: None,
+            missing: 0,
         })
         .collect();
     let mut solved = 0;
@@ -1911,6 +1924,7 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
         solved += 1;
         for (c, &v) in columns.iter_mut().zip(values) {
             if v.is_nan() {
+                c.missing += 1;
                 continue;
             }
             if c.least.is_none_or(|(m, _)| v < m) {

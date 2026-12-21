@@ -546,6 +546,33 @@ fn dry_run_as_json() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T1898: a column's `NaN` cells on solved rows (a mode not found) are
+/// counted: `missing` in the JSON (left out when 0) and `; N rows NaN` on
+/// the text line; failed rows are not counted there.
+#[test]
+fn summary_counts_nan_cells() {
+    let dir = folder(&sweep_text());
+    std::fs::write(
+        dir.join("f.csv"),
+        "alpha,CL,spiral.re,error\n0,0.5,NaN,\n2,0.7,-0.1,\n4,,,singular\n6,0.9,NaN,\n",
+    )
+    .unwrap();
+    let out = ravl(&dir, &["--summary", "f.csv"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "ravl sweep: 4 points: 3 solved, 1 failed\n\
+         \x20 failed rows: 3\n\
+         \x20 CL         0.5 (row 1) to 0.9 (row 4)\n\
+         \x20 spiral.re  -0.1 (row 2) to -0.1 (row 2); 2 rows NaN\n"
+    );
+    let out = ravl(&dir, &["--summary", "f.csv", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v["columns"][0].get("missing").is_none());
+    assert_eq!(v["columns"][1]["missing"], 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1784: `--summary` of a CSV with more than ten failed rows names the
 /// first ten and how many more.
 #[test]

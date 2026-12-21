@@ -622,6 +622,10 @@ fn summary_dict(py: Python<'_>, s: ravl_aero::sweep::SweepSummary) -> PyResult<B
             col.set_item("name", c.name)?;
             col.set_item("least", c.least)?;
             col.set_item("greatest", c.greatest)?;
+            // T1898: as the CLI's JSON, only when some solved row is NaN.
+            if c.missing > 0 {
+                col.set_item("missing", c.missing)?;
+            }
             Ok(col)
         })
         .collect::<PyResult<Vec<_>>>()?;

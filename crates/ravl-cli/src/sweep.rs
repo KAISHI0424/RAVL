@@ -405,7 +405,13 @@ pub fn summary_text(s: &SweepSummary, written: Option<&Path>) -> String {
             }
             _ => "no values".to_string(),
         };
-        out.push_str(&format!("  {:width$}  {line}\n", c.name));
+        // T1898: solved rows without a value (NaN: a mode not found).
+        let missing = match c.missing {
+            0 => String::new(),
+            1 => "; 1 row NaN".to_string(),
+            n => format!("; {n} rows NaN"),
+        };
+        out.push_str(&format!("  {:width$}  {line}{missing}\n", c.name));
     }
     out
 }

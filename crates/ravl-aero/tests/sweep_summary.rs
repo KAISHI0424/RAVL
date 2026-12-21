@@ -52,6 +52,7 @@ fn hand_scan(text: &str, outputs: usize) -> SweepSummary {
                 name: n.to_string(),
                 least: None,
                 greatest: None,
+                missing: 0,
             })
             .collect(),
     };
@@ -66,6 +67,7 @@ fn hand_scan(text: &str, outputs: usize) -> SweepSummary {
         for (j, c) in s.columns.iter_mut().enumerate() {
             let v: f64 = cells[first + j].parse().unwrap();
             if v.is_nan() {
+                c.missing += 1;
                 continue;
             }
             match c.least {
@@ -215,10 +217,11 @@ fn the_summary_reads_as_json() {
 
 #[test]
 fn columns_without_a_range_are_null_in_json() {
+    // T1898: the NaN cell is counted as `missing` (left out when 0).
     let s = sweep_summary("alpha,CL,Cm,error\n1,NaN,0.5,\n").unwrap();
     assert_eq!(
         serde_json::to_string(&s).unwrap(),
-        r#"{"solved":1,"failed":0,"failed_rows":[],"columns":[{"name":"CL","least":null,"greatest":null},{"name":"Cm","least":[0.5,1],"greatest":[0.5,1]}]}"#
+        r#"{"solved":1,"failed":0,"failed_rows":[],"columns":[{"name":"CL","least":null,"greatest":null,"missing":1},{"name":"Cm","least":[0.5,1],"greatest":[0.5,1]}]}"#
     );
     let s = sweep_summary("alpha,CL,error\n").unwrap();
     assert_eq!(

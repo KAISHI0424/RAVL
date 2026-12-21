@@ -400,7 +400,8 @@ def test_sweep_summary_equals_the_cli(tmp_path):
     assert got["failed_rows"] == [2, 4]
     assert got["columns"] == [
         {"name": "CL", "least": (0.1, 1), "greatest": (0.3, 3)},
-        {"name": "CD", "least": None, "greatest": None},
+        # T1898: the solved rows' NaN cells counted, as the CLI counts them.
+        {"name": "CD", "least": None, "greatest": None, "missing": 2},
     ]
 
 

@@ -730,5 +730,8 @@ summary without solving again; `--json` prints it as one JSON object
 ```
 
 A range end is `[value, row]` (rows from 1) or `null` for a column with
-no values. `failed_rows` lists the failed rows, from 1 (T1775). A file that can't be read or is not a sweep CSV prints its
+no values. `failed_rows` lists the failed rows, from 1 (T1775). A
+column whose solved rows hold `NaN` (a mode column whose mode a point
+does not have) also has `missing`, how many such rows (T1898; left out
+when none); the text summary adds `; N rows NaN` to that column's line. A file that can't be read or is not a sweep CSV prints its
 message on standard error, nothing on standard output, and exits 1.

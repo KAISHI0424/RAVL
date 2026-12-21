@@ -103,7 +103,7 @@ fn every_row_names_its_routine_on_its_line() {
         checked += 1;
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert_eq!(checked, 221);
+    assert_eq!(checked, 220);
 }
 
 #[test]
@@ -451,7 +451,7 @@ fn replace_items_exist_and_skips_give_reasons() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert_eq!(items, 10);
-    assert_eq!(skips, 8);
+    assert_eq!(skips, 14);
 }
 
 /// T1879: the second part of the page (files not built into AVL): each
@@ -660,4 +660,55 @@ fn the_summary_matches_the_rows() {
         map.contains(&format!("\n{todo_line}\n")),
         "want: {todo_line}"
     );
+}
+
+/// T1883: no routine has two rows under one file (MRFVM had a stale
+/// `todo` row below its `ported` one), and every `todo` row's notes name
+/// the task that would port it.
+#[test]
+fn rows_are_unique_and_todo_rows_name_a_task() {
+    let root = workspace_root();
+    let map = std::fs::read_to_string(root.join("docs/porting-map.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut file = String::new();
+    let mut seen = std::collections::HashSet::new();
+    let (mut dups, mut bare, mut todo) = (Vec::new(), Vec::new(), 0);
+    for l in map.lines() {
+        if let Some(h) = l.strip_prefix("### `") {
+            file = h.split('`').next().unwrap().to_string();
+            continue;
+        }
+        if l.starts_with("## ") {
+            file.clear();
+            continue;
+        }
+        if !l.starts_with("| `") || file.is_empty() {
+            continue;
+        }
+        let cells: Vec<&str> = l
+            .trim()
+            .trim_matches('|')
+            .split('|')
+            .map(str::trim)
+            .collect();
+        let routine = cells[0].trim_matches('`').to_string();
+        if !seen.insert((file.clone(), routine.clone())) {
+            dups.push(format!("{file} {routine}"));
+        }
+        let k = if cells.len() == 5 { 1 } else { 2 };
+        if cells[k + 2] == "todo" {
+            todo += 1;
+            let notes = cells[k + 3..].join(" | ");
+            let names_task = notes.split(|c: char| !c.is_alphanumeric()).any(|w| {
+                w.len() > 1 && w.starts_with('T') && w[1..].chars().all(|c| c.is_ascii_digit())
+            });
+            if !names_task {
+                bare.push(format!("{file} {routine}"));
+            }
+        }
+    }
+    assert!(dups.is_empty(), "rows twice: {dups:?}");
+    assert!(bare.is_empty(), "todo rows naming no task: {bare:?}");
+    assert_eq!(todo, 11);
 }

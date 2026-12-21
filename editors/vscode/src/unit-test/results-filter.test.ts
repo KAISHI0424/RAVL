@@ -648,3 +648,17 @@ test("pinned filters come first in the dropdown and don't count to the limit", a
   assert.deepStrictEqual(s.restoredPinned({ schema: 1, pinned: ["a", "a", "b"] }), ["a", "b"]);
   assert.deepStrictEqual(s.restoredPinned({ schema: 2, pinned: ["a"] }), []);
 });
+
+// T1704: a restored chart keeps where each line came from.
+test("a restored chart keeps each line's table and row", async () => {
+  const s = await media<State>("results-state.js");
+  const lines = [
+    { label: "Wing strip 1", points: [[0.1, 1]], table: "Delta Cp: Wing", row: 0 },
+    { label: "old", points: [[0.1, 1]] },
+    { label: "bad row", points: [[0.1, 1]], table: "T", row: -2 },
+  ];
+  assert.deepStrictEqual(s.restoredChart({ schema: 1, chart: { table: "Delta Cp: Wing", lines } }), {
+    table: "Delta Cp: Wing",
+    lines: [lines[0], { label: "old", points: [[0.1, 1]] }, { label: "bad row", points: [[0.1, 1]] }],
+  });
+});

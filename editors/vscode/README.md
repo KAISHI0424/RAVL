@@ -82,7 +82,10 @@ symmetric about zero (white is no loading); hovering a panel names its strip
 and vortex (from 1 at the leading edge). The results panel lists each
 surface's Delta Cp as a folded table (a row per strip, a column per vortex);
 a click on one of its rows outlines that strip in the 3D view, and a click
-on a panel while Delta Cp is shown scrolls to its row.
+on a panel while Delta Cp is shown scrolls to its row. A row click also
+charts that strip's Delta Cp against x/c under the table (up to 4 strips,
+one colour each; **Copy data** copies the numbers, Escape clears the chart),
+and a click on a chart's dot opens its strip's row and outlines the strip.
 
 **Commands:** **RAVL: Run Case**, **RAVL: Trim**, **RAVL: Show Modes**,
 **RAVL: Run Sweep** and **RAVL: Export STL** are in the command palette, on

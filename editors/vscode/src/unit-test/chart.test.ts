@@ -174,3 +174,27 @@ test("each dot names its strip, x/c and Delta Cp", async () => {
     c.linesSvg([{ label: "a<b", points: [[0, 1]] }], "t").includes("<title>a&lt;b: x/c 0.000, Delta Cp 1</title>"),
   );
 });
+
+// T1704: a dot click goes to the row its line came from.
+test("a dot's line names its table and row", async () => {
+  const c = (await chart()) as Chart & {
+    dotTarget(lines: unknown, k: number): { table: string; row: number } | null;
+    linesSvg(lines: unknown, title: string): string;
+  };
+  const lines = [
+    { label: "Wing strip 1", points: [[0.1, 1]], table: "Delta Cp: Wing", row: 0 },
+    { label: "H-stab strip 3", points: [[0.2, -1]], table: "Delta Cp: H-stab", row: 2 },
+  ];
+  assert.deepStrictEqual(c.dotTarget(lines, 0), { table: "Delta Cp: Wing", row: 0 });
+  assert.deepStrictEqual(c.dotTarget(lines, 1), { table: "Delta Cp: H-stab", row: 2 });
+  // The dots sit in their line's group, line-0 and line-1, which the click reads.
+  const svg = c.linesSvg(lines, "t");
+  assert.match(svg, /<g class="line-0">.*?<circle [^>]*><title>Wing strip 1: [^<]*<\/title><\/circle>/);
+  assert.match(svg, /<g class="line-1">.*?<circle [^>]*><title>H-stab strip 3: [^<]*<\/title><\/circle>/);
+  // No such line, or a line that names no row (an older saved chart).
+  assert.strictEqual(c.dotTarget(lines, 2), null);
+  assert.strictEqual(c.dotTarget([{ label: "x", points: [] }], 0), null);
+  assert.strictEqual(c.dotTarget([{ label: "x", points: [], table: "T", row: -1 }], 0), null);
+  assert.strictEqual(c.dotTarget([{ label: "x", points: [], table: "T", row: 1.5 }], 0), null);
+  assert.strictEqual(c.dotTarget(null, 0), null);
+});

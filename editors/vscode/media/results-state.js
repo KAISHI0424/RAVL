@@ -60,7 +60,12 @@ export function restoredChart(state) {
   const lines = c.lines
     .filter((l) => typeof l?.label === "string" && Array.isArray(l.points) && l.points.every(pair))
     .slice(-4)
-    .map((l) => ({ label: l.label, points: l.points }));
+    .map((l) => ({
+      label: l.label,
+      points: l.points,
+      // T1704: the row the line came from, when it says.
+      ...(typeof l.table === "string" && Number.isInteger(l.row) && l.row >= 0 ? { table: l.table, row: l.row } : {}),
+    }));
   return lines.length === 0 ? null : { table: c.table, lines };
 }
 

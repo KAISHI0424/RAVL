@@ -81,6 +81,16 @@ export function dotTitle(label, [x, y]) {
   return label === "" || label === undefined ? text : `${label}: ${text}`;
 }
 
+/**
+ * T1704: the table row a dot of line `k` of `lines` came from, `{table,
+ * row}` (the Delta Cp table's title and the strip's row), or null when the
+ * line has none.
+ */
+export function dotTarget(lines, k) {
+  const l = Array.isArray(lines) ? lines[k] : undefined;
+  return typeof l?.table === "string" && Number.isInteger(l.row) && l.row >= 0 ? { table: l.table, row: l.row } : null;
+}
+
 const escape = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**

@@ -416,6 +416,11 @@ export class ResultsPanel implements vscode.Disposable {
     void this.panel?.webview.postMessage({ type: "click-row", title, row });
   }
 
+  /** T1704, for tests: click dot `dot` of line `line` of the Delta Cp chart. */
+  clickDot(line: number, dot: number): void {
+    void this.panel?.webview.postMessage({ type: "click-dot", line, dot });
+  }
+
   /**
    * T1642: show each number's difference from run case `n` of the same
    * file, whose answer is `answer` (run in the background); false when the

@@ -32,7 +32,7 @@ import {
   restoredResults,
   stateOf,
 } from "./results-state.js";
-import { addedLine, chartText, linesSvg } from "./chart.js";
+import { addedLine, chartText, dotTarget, linesSvg } from "./chart.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -560,7 +560,13 @@ function removeCharts() {
 function showChart(table, t, row) {
   const surface = t.title.replace(/^Delta Cp: /, "");
   const strip = t.rows[row]?.[0] ?? String(row + 1);
-  chartLines = addedLine(chartLines, { label: `${surface} strip ${strip}`, points: t.points[row] });
+  chartLines = addedLine(chartLines, {
+    label: `${surface} strip ${strip}`,
+    points: t.points[row],
+    // T1704: where a click on its dots goes.
+    table: t.title,
+    row,
+  });
   renderChart(table, t.columns.length);
   chartTable = t.title;
   saveState();
@@ -582,6 +588,15 @@ function renderChart(table, columns) {
     tr.className = "chart";
     const td = el("td");
     td.colSpan = columns;
+    // T1704: a click on a dot opens its strip's row and picks the strip, as a row click does.
+    td.addEventListener("click", (e) => {
+      const g = e.target.closest?.("circle")?.closest("g[class^='line-']");
+      const to = g ? dotTarget(chartLines, Number(g.getAttribute("class").slice(5))) : null;
+      if (to !== null) {
+        scrollTo(to.table, to.row);
+        vscode.postMessage({ type: "row", title: to.table, row: to.row });
+      }
+    });
     tr.append(td);
     table.append(tr);
   }
@@ -732,6 +747,10 @@ window.addEventListener("message", (e) => {
       // T1668: typed text counts as used, as Enter would.
       remember();
     }
+  } else if (e.data?.type === "click-dot") {
+    // T1704: the extension's tests click dot `dot` of chart line `line`.
+    const dot = document.querySelectorAll(`tr.chart g.line-${Number(e.data.line)} circle`)[Number(e.data.dot)];
+    dot?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   } else if (e.data?.type === "pick-recent") {
     // T1682: the extension's tests pick an item of the Recent dropdown.
     recentBox.value = String(e.data.value);

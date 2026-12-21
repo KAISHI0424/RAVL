@@ -584,6 +584,24 @@ suite("results panel", () => {
       points: 6,
       lines: ["Wing strip 1", "H-stab strip 3"],
     });
+    // T1704: a click on a dot of the first line opens its row and picks its strip.
+    const dotRow = next("row");
+    const dotScrolled = next("scrolled");
+    results.clickDot(0, 3);
+    assert.deepStrictEqual(await dotRow, {
+      type: "row",
+      title: "Delta Cp: Wing",
+      row: 0,
+      strip: { surface: 0, strip: 0 },
+    });
+    assert.deepStrictEqual(await dotScrolled, {
+      type: "scrolled",
+      title: "Delta Cp: Wing",
+      found: true,
+      // The Wing's Delta Cp table was still folded: the click opens it.
+      unfolded: true,
+      row: 0,
+    });
     // T1701: Copy data puts both strips' numbers on the clipboard.
     const copiedChart = next("chart-copied");
     results.press("chart-copy");

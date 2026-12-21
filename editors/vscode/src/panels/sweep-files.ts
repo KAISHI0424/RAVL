@@ -233,3 +233,19 @@ export function rerunNotice(
   }
   return notice;
 }
+
+/**
+ * T1795: where row `row` (from 1, as `ravl sweep` numbers failed rows) of
+ * a sweep CSV's text sits: line `row` (the header is line 0), from column 0
+ * to the line's end without its `\r`; `undefined` past the last line.
+ */
+export function csvRowRange(text: string, row: number): { line: number; end: number } | undefined {
+  if (!Number.isInteger(row) || row < 1) {
+    return undefined;
+  }
+  const lines = text.split("\n");
+  if (row >= lines.length || (row === lines.length - 1 && lines[row] === "")) {
+    return undefined;
+  }
+  return { line: row, end: lines[row].replace(/\r$/, "").length };
+}

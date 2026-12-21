@@ -15,6 +15,7 @@ import { COMMANDS } from "../commands/messages";
 import {
   PICKED_FILES,
   RERUN_CHOICES,
+  csvRowRange,
   rerunNotice,
   SweepForm,
   failedPoints,
@@ -323,6 +324,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         before?: number | null;
         after?: number | null;
         stillFailed?: number[] | null;
+        csv?: string | null;
       } | null>("ravl/sweepRerun", {
         textDocument: { uri: document.uri.toString() },
       });
@@ -335,7 +337,18 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       // T1791: how the rerun went.
       const notice = rerunNotice(a);
       if (notice !== undefined) {
-        void vscode.window.showInformationMessage(notice);
+        // T1795: rows still failing: offer to show the first one in the CSV.
+        const first = a.stillFailed?.[0];
+        const csv = a.csv;
+        if (typeof first === "number" && typeof csv === "string") {
+          void vscode.window.showInformationMessage(notice, SHOW_ROWS).then((pick) => {
+            if (pick === SHOW_ROWS) {
+              void showCsvRow(csv, first);
+            }
+          });
+        } else {
+          void vscode.window.showInformationMessage(notice);
+        }
       }
       return undefined;
     } catch (e) {
@@ -408,4 +421,15 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   dispose(): void {
     this.reports.dispose();
   }
+}
+
+/** T1795: the rerun notice's button that shows the first still-failing row. */
+export const SHOW_ROWS = "Show rows";
+
+/** T1795: open the CSV at `csv` with row `row` (from 1) selected. */
+export async function showCsvRow(csv: string, row: number): Promise<void> {
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(csv));
+  const at = csvRowRange(doc.getText(), row);
+  const selection = at === undefined ? undefined : new vscode.Range(at.line, 0, at.line, at.end);
+  await vscode.window.showTextDocument(doc, { selection, preview: false });
 }

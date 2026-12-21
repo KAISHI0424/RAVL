@@ -11,6 +11,7 @@ import { pathToFileURL } from "url";
 import {
   PICKED_FILES,
   RERUN_CHOICES,
+  csvRowRange,
   rerunNotice,
   failedPoints,
   freeSweepName,
@@ -913,4 +914,19 @@ test("T1791: the notification after Complete the CSV", () => {
     rerunNotice({ before: 1, after: 1, stillFailed: null }),
     "RAVL: 1 failed point run again: 0 solved, 1 still failed",
   );
+});
+
+test("T1795: a failed row's line in the CSV", () => {
+  const csv = "alpha,CL\n0,0.1\n1,\n2,0.3\n";
+  assert.deepStrictEqual(csvRowRange(csv, 1), { line: 1, end: 5 });
+  assert.deepStrictEqual(csvRowRange(csv, 2), { line: 2, end: 2 });
+  assert.deepStrictEqual(csvRowRange(csv, 3), { line: 3, end: 5 });
+  assert.strictEqual(csvRowRange(csv, 4), undefined);
+  assert.strictEqual(csvRowRange(csv, 0), undefined);
+  assert.strictEqual(csvRowRange(csv, 1.5), undefined);
+  // CRLF: the selection ends before the \r.
+  assert.deepStrictEqual(csvRowRange("a,b\r\n1,2\r\n", 1), { line: 1, end: 3 });
+  // No final line end.
+  assert.deepStrictEqual(csvRowRange("a,b\n1,2", 1), { line: 1, end: 3 });
+  assert.strictEqual(csvRowRange("a,b\n1,2", 2), undefined);
 });

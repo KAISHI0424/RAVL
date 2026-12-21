@@ -150,7 +150,8 @@ there (a usage error, exit code 2), from a second run without it and its
 `ravl sweep: N failed points run again: ...` line. `stillFailed` (T1794) lists
 the rows (from 1) that still fail, from the JSON answer's
 `summary.failed_rows` (`null` from an older program); the editor's
-notice names the first ten.
+notice names the first ten, and its "Show rows" button (T1795) opens the
+CSV with the first of them selected (row r is line r; the header is line 0).
 
 # `ravl/sweepEdit`: form changes as text edits (T1615)
 

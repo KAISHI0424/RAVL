@@ -416,7 +416,24 @@ fn sp_level_without_levels_gets_its_line() {
     assert!(sweep_diagnostics_at(&without, Some(&here)).is_empty());
     assert!(sweep_diagnostics(text).is_empty());
     std::fs::remove_file(dir.join("plane.mass")).unwrap();
-    assert!(sweep_diagnostics_at(text, Some(&here)).is_empty());
+    // T1923: without a mass file the first mode column is marked instead,
+    // with ravl sweep's message (crates/ravl-cli/tests/sweep_modes.rs).
+    let d = sweep_diagnostics_at(text, Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 10);
+    assert_eq!(
+        d[0].message,
+        "mode column `sp_level` needs a mass file (the system's mass and inertia)"
+    );
+    let roll = text.replace("\"sp_level\"", "\"roll.re\", \"cap\"");
+    let d = sweep_diagnostics_at(&roll, Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(
+        d[0].message,
+        "mode column `roll.re` needs a mass file (the system's mass and inertia)"
+    );
+    assert!(sweep_diagnostics_at(&without, Some(&here)).is_empty());
+    assert!(sweep_diagnostics(&roll).is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

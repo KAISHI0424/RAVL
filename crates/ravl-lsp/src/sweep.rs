@@ -405,7 +405,8 @@ pub const SP_LEVEL_NEEDS_HQ: &str = "mode column `sp_level` needs [output] `hq_c
 /// file) does not read, on that key's line, with the message `ravl sweep`
 /// gives ("mass file DIR/x.mass: No such file or directory (os error 2)"),
 /// and (T1922) an `sp_level` column without the levels' category and
-/// class, on its line, when the mass file reads.
+/// class, on its line, when the mass file reads, or (T1923) the first mode
+/// column, on its line, when no mass file reads.
 pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<Diagnostic> {
     match parse_sweep(text) {
         Ok(s) => {
@@ -420,10 +421,28 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                     ))
                 })
                 .collect();
+            let mass = used_files(&s, path)[0].is_some();
+            // T1923: the first mode column when no mass file reads (with a
+            // path), as `ravl sweep` refuses it.
+            let modes = &column_names()[16..];
+            if path.is_some()
+                && !mass
+                && let Some(k) = s.columns.iter().position(|c| modes.contains(c))
+            {
+                d.push(diagnostics::line_diagnostic(
+                    text,
+                    s.column_lines[k],
+                    DiagnosticSeverity::ERROR,
+                    &format!(
+                        "mode column `{}` needs a mass file (the system's mass and inertia)",
+                        s.columns[k]
+                    ),
+                ));
+            }
             // T1922: `sp_level` without the levels, which `ravl sweep`
             // refuses before any point runs (when the mass file reads).
             if s.hq.is_none()
-                && used_files(&s, path)[0].is_some()
+                && mass
                 && let Some(k) = s.columns.iter().position(|c| c == "sp_level")
             {
                 d.push(diagnostics::line_diagnostic(

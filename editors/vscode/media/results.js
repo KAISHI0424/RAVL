@@ -165,10 +165,14 @@ function draw(r) {
       h.append(cols);
     }
     // T1809: the All cases table runs its failed cases again.
-    if (t.columnsButton === true && Array.isArray(t.notes) && t.notes.some((n) => typeof n === "string" && n !== "")) {
-      const again = el("button", "Run failed");
+    // T1811: the button says how many failed and its tooltip which.
+    const failedCases = Array.isArray(t.notes)
+      ? t.rows.filter((_, i) => typeof t.notes[i] === "string" && t.notes[i] !== "").map((r) => r[0])
+      : [];
+    if (t.columnsButton === true && failedCases.length > 0) {
+      const again = el("button", `Run ${failedCases.length} failed`);
       again.className = "run-failed";
-      again.title = "Run the failed cases again";
+      again.title = `Run case${failedCases.length === 1 ? "" : "s"} ${failedCases.join(", ")} again`;
       again.addEventListener("click", () => vscode.postMessage({ type: "run-failed" }));
       h.append(again);
     }

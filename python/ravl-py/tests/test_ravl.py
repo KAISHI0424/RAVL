@@ -285,6 +285,28 @@ def test_sweep_points_equal_the_dry_run(tmp_path):
     assert [[float(x) for x in r] for r in rows[1:]] == got["points"].tolist()
 
 
+def test_sweep_points_groups_equal_the_dry_run(tmp_path):
+    """T1891: `geometries` and `design_sets` as `ravl sweep --dry-run --json` gives them."""
+    import shutil
+
+    path = sweep_folder(tmp_path)
+    got = ravl.sweep_points(path)
+    assert (got["geometries"], got["design_sets"]) == (1, 1)
+    sref = path.parent / "g.toml"
+    sref.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Sref"\nvalues = [10, 12]\n'
+                    '[[parameter]]\npath = "alpha"\nvalues = [0, 2]\n')
+    shutil.copy(RUNS / "testdes.avl", path.parent / "testdes.avl")
+    des = path.parent / "d.toml"
+    des.write_text('[sweep]\nmodel = "testdes.avl"\ncase = 1\n[[parameter]]\npath = "Des1"\nvalues = [0, 1]\n'
+                   '[[parameter]]\npath = "Des2"\nvalues = [0, 1, 2]\n')
+    for p, want in [(path, (1, 1)), (sref, (2, 1)), (des, (1, 6))]:
+        got = ravl.sweep_points(p)
+        cli = json.loads(subprocess.run([RAVL, "sweep", str(p), "--dry-run", "--json"], check=True,
+                                        capture_output=True, text=True).stdout)
+        assert (got["geometries"], got["design_sets"]) == want, p
+        assert (cli["geometries"], cli["design_sets"]) == want, p
+
+
 def test_sweep_points_refusal(tmp_path):
     path = tmp_path / "s.toml"
     path.write_text('[sweep]\nmodel = "nope.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n')

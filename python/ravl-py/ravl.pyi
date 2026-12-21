@@ -32,6 +32,8 @@ class _SweepPoints(TypedDict):
     model: Path
     mass: Optional[Path]
     run: Optional[Path]
+    geometries: Optional[int]
+    design_sets: Optional[int]
 
 class _Arrays(TypedDict):
     le: _Floats

@@ -215,25 +215,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         }
     };
     let exists = |p: &Path| std::fs::read(p).is_ok();
-    let all_run_case = sweep
-        .parameters
-        .iter()
-        .all(|p| ravl_aero::sweep::RUN_CASE_NAMES.contains(&p.path.as_str()));
-    let groups = if all_run_case {
-        Some(ravl_aero::sweep::PointGroups {
-            model_paths: Vec::new(),
-            geometries: 1,
-            designs: Vec::new(),
-            design_sets: 1,
-        })
-    } else {
-        std::fs::read(&model).ok().and_then(|bytes| {
-            let dir = model.parent().unwrap_or(Path::new(""));
-            ravl_geom::input::load_avl_bytes(&bytes, dir)
-                .ok()
-                .map(|file| ravl_aero::sweep::point_groups(&sweep, &file))
-        })
-    };
+    let groups = ravl_aero::sweep::dry_run_groups(&sweep, &model);
     if json {
         let file = |p: &Path| p.display().to_string();
         let v = serde_json::json!({

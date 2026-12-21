@@ -537,12 +537,15 @@ fn sweep<'py>(
     Ok(pair.into_any())
 }
 
-// T1768.
+// T1768; T1891 added geometries and design_sets.
 /// A sweep file's points and files, as `ravl sweep --dry-run`
 /// gives them, without solving: a dict with `parameters` (the paths),
 /// `points` (a float64 numpy array, one row per point, one column per
 /// parameter), `model`, `mass` and `run` (the paths `ravl sweep` reads;
-/// None for a companion file that does not exist). Raises ValueError with
+/// None for a companion file that does not exist), and `geometries` and
+/// `design_sets` (how many geometries and design-variable settings the
+/// points make; None when the model does not parse).
+/// Raises ValueError with
 /// `ravl sweep`'s message for a sweep it would refuse before solving.
 #[pyfunction]
 fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Bound<'py, PyDict>> {
@@ -560,9 +563,13 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
     d.set_item("points", array)?;
     let shown = |p: &std::path::Path| std::fs::read(p).is_ok().then(|| p.to_path_buf());
-    d.set_item("model", model)?;
+    d.set_item("model", &model)?;
     d.set_item("mass", shown(&mass))?;
     d.set_item("run", shown(&run))?;
+    // T1891: the geometries and design sets, as `--dry-run --json` gives them.
+    let groups = ravl_aero::sweep::dry_run_groups(&sweep, &model);
+    d.set_item("geometries", groups.as_ref().map(|g| g.geometries))?;
+    d.set_item("design_sets", groups.as_ref().map(|g| g.design_sets))?;
     Ok(d)
 }
 

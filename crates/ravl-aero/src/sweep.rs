@@ -2306,6 +2306,34 @@ pub struct PointGroups {
     pub design_sets: usize,
 }
 
+/// The [`PointGroups`] `ravl sweep --dry-run` reports (T1556, T1891): for
+/// a sweep of run-case names only, one geometry and one design set
+/// without reading the model; otherwise [`point_groups`] over the model at
+/// `model` (parsed, not built), or `None` when it does not read or parse.
+#[must_use]
+pub fn dry_run_groups(
+    sweep: &ravl_io::sweep::SweepFile,
+    model: &std::path::Path,
+) -> Option<PointGroups> {
+    if sweep
+        .parameters
+        .iter()
+        .all(|p| RUN_CASE_NAMES.contains(&p.path.as_str()))
+    {
+        return Some(PointGroups {
+            model_paths: Vec::new(),
+            geometries: 1,
+            designs: Vec::new(),
+            design_sets: 1,
+        });
+    }
+    let bytes = std::fs::read(model).ok()?;
+    let dir = model.parent().unwrap_or(std::path::Path::new(""));
+    ravl_geom::input::load_avl_bytes(&bytes, dir)
+        .ok()
+        .map(|file| point_groups(sweep, &file))
+}
+
 /// The [`PointGroups`] of `sweep` over the model `file`: a parameter is a
 /// design variable when `file` names it, a model path when it is no
 /// run-case, control or design name and [`ravl_io::avl::is_model_path`]

@@ -299,8 +299,20 @@ export function restoredView(state) {
     return null;
   }
   const sel = state.selection;
+  // T1686: a strip selection (T1651, T1657) keeps its strip only as a
+  // whole number from 0; another value drops the selection.
+  const strip = sel?.kind !== "strip" || (Number.isInteger(sel.strip) && sel.strip >= 0);
   const selection =
-    sel !== null && typeof sel === "object" && typeof sel.kind === "string" && Number.isInteger(sel.index) ? sel : null;
+    sel !== null &&
+    typeof sel === "object" &&
+    typeof sel.kind === "string" &&
+    Number.isInteger(sel.index) &&
+    sel.index >= 0 &&
+    strip
+      ? sel.kind === "strip"
+        ? { kind: "strip", index: sel.index, strip: sel.strip }
+        : sel
+      : null;
   return {
     uri: state.uri,
     view: { target: [...v.target], distance: v.distance, azimuth: v.azimuth, elevation: v.elevation },

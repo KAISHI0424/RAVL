@@ -165,6 +165,31 @@ test("the 3D panel's state round trip", async () => {
     range: auto,
     quantity,
   });
+  // T1686: a strip selection comes back with its strip; a bad strip or
+  // index drops the selection.
+  const stripSel = { kind: "strip", index: 1, strip: 4 };
+  assert.deepStrictEqual(
+    (
+      m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, stripSel)))) as {
+        selection: unknown;
+      }
+    ).selection,
+    stripSel,
+  );
+  for (const bad of [
+    { kind: "strip", index: 1 },
+    { kind: "strip", index: 1, strip: -1 },
+    { kind: "strip", index: 1, strip: 2.5 },
+    { kind: "strip", index: 1, strip: "3" },
+    { kind: "strip", index: -1, strip: 3 },
+    { kind: "surface", index: -2 },
+  ]) {
+    assert.strictEqual(
+      (m.restoredView(m.viewStateOf("file:///a.avl", view, bad)) as { selection: unknown }).selection,
+      null,
+      JSON.stringify(bad),
+    );
+  }
   // T1623: the legend's range is kept; a bad one is "auto".
   for (const range of [{ mode: "symmetric" }, { mode: "fixed", min: -0.5, max: 2 }]) {
     const back = m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel, range))));

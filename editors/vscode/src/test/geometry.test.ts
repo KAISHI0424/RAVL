@@ -359,6 +359,23 @@ suite("3D geometry panel", () => {
     assert.strictEqual(k.view, "frame");
     assert.strictEqual(k.target.length, 3);
     assert.ok(k.distance > 0);
+    // T1705: ArrowLeft orbits 15 degrees, + zooms in by 1.25, Shift+ArrowUp raises 5 degrees.
+    const framed = k;
+    turned2 = next(geometry.onDidTurn, "the orbit left");
+    geometry.key("ArrowLeft");
+    k = await turned2;
+    assert.deepStrictEqual(
+      [k.view, k.azimuth, k.elevation, k.distance, k.target],
+      ["left", framed.azimuth + (15 * Math.PI) / 180, framed.elevation, framed.distance, framed.target],
+    );
+    turned2 = next(geometry.onDidTurn, "the zoom in");
+    geometry.key("+");
+    k = await turned2;
+    assert.deepStrictEqual([k.view, k.distance], ["in", framed.distance * 0.8]);
+    turned2 = next(geometry.onDidTurn, "the small orbit up");
+    geometry.key("ArrowUp", true);
+    k = await turned2;
+    assert.deepStrictEqual([k.view, k.elevation], ["up", Math.min(1.55, framed.elevation + (5 * Math.PI) / 180)]);
     // A row of another table, or past the last strip, picks no strip.
     row = rowReport(STRIPS_TABLE);
     results.clickRow(STRIPS_TABLE, 0);

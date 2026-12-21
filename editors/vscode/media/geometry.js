@@ -43,6 +43,9 @@ import {
   QUANTITIES,
   DCP_MAP,
   viewForKey,
+  keyStep,
+  steppedView,
+  MAX_ELEVATION,
   legendTitle,
   restoredView,
   stripCentre,
@@ -405,7 +408,9 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "select") {
     select(msg.selection);
   } else if (msg.type === "key") {
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: String(msg.key), cancelable: true }));
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: String(msg.key), shiftKey: msg.shift === true, cancelable: true }),
+    );
   } else if (msg.type === "run") {
     run = { uri: msg.uri, result: msg.result, map: msg.map };
     colourSurfaces(true);
@@ -459,7 +464,7 @@ target.addEventListener("pointermove", (e) => {
     view.target = [0, 1, 2].map((i) => view.target[i] + right.getComponent(i) + up.getComponent(i));
   } else {
     view.azimuth -= dx * 0.01;
-    view.elevation = Math.max(-1.55, Math.min(1.55, view.elevation + dy * 0.01));
+    view.elevation = Math.max(-MAX_ELEVATION, Math.min(MAX_ELEVATION, view.elevation + dy * 0.01));
   }
   render();
 });
@@ -644,6 +649,23 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     clearTimeout(turning);
     select(null);
+    return;
+  }
+  // T1705: the arrow keys orbit, + and - zoom.
+  const step = typing || e.altKey || e.ctrlKey || e.metaKey ? null : keyStep(e.key, e.shiftKey);
+  if (step !== null) {
+    e.preventDefault();
+    clearTimeout(turning);
+    Object.assign(view, steppedView(view, step));
+    render();
+    vscode.postMessage({
+      type: "turned",
+      view: step.move,
+      azimuth: view.azimuth,
+      elevation: view.elevation,
+      target: [...view.target],
+      distance: view.distance,
+    });
     return;
   }
   const what = typing || e.altKey || e.ctrlKey || e.metaKey ? null : viewForKey(e.key);

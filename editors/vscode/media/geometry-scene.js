@@ -272,6 +272,49 @@ export function viewForKey(key) {
   return Object.hasOwn(VIEW_KEYS, key) ? VIEW_KEYS[key] : null;
 }
 
+/** T1705: the highest the camera orbits above (or below) the model, radians (as a mouse drag). */
+export const MAX_ELEVATION = 1.55;
+
+/**
+ * T1705: what key `key` (with Shift held: `shift`) does to the camera:
+ * the arrow keys orbit it ("left", "right": azimuth; "up", "down":
+ * elevation) by 15 degrees a press, 5 with Shift; + (or =) and - zoom in
+ * and out by 1.25. `{move, azimuth, elevation, zoom}` with the steps
+ * (radians; zoom multiplies the distance), or null for other keys.
+ */
+export function keyStep(key, shift = false) {
+  const a = ((shift ? 5 : 15) * Math.PI) / 180;
+  switch (key) {
+    case "ArrowLeft":
+      return { move: "left", azimuth: a, elevation: 0, zoom: 1 };
+    case "ArrowRight":
+      return { move: "right", azimuth: -a, elevation: 0, zoom: 1 };
+    case "ArrowUp":
+      return { move: "up", azimuth: 0, elevation: a, zoom: 1 };
+    case "ArrowDown":
+      return { move: "down", azimuth: 0, elevation: -a, zoom: 1 };
+    case "+":
+    case "=":
+      return { move: "in", azimuth: 0, elevation: 0, zoom: 1 / 1.25 };
+    case "-":
+      return { move: "out", azimuth: 0, elevation: 0, zoom: 1.25 };
+    default:
+      return null;
+  }
+}
+
+/**
+ * T1705: camera `view` ({azimuth, elevation, distance}) after `step`
+ * (from `keyStep`): the elevation kept within MAX_ELEVATION either way.
+ */
+export function steppedView(view, step) {
+  return {
+    azimuth: view.azimuth + step.azimuth,
+    elevation: Math.max(-MAX_ELEVATION, Math.min(MAX_ELEVATION, view.elevation + step.elevation)),
+    distance: view.distance * step.zoom,
+  };
+}
+
 /** The view buttons' camera angles (radians). */
 export const VIEWS = {
   front: { azimuth: 0, elevation: 0 },

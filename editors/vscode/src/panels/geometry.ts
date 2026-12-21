@@ -81,7 +81,7 @@ export interface CameraView {
 
 /** T1689: the camera after a view key. */
 export interface TurnedReport extends CameraView {
-  /** "front", "top", "side", "iso" or "frame". */
+  /** "front", "top", "side", "iso" or "frame" (T1705: or "left", "right", "up", "down", "in", "out"). */
   readonly view: string;
 }
 
@@ -258,9 +258,12 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "view", view });
   }
 
-  /** T1688, for tests: press key `key` on the view (Escape clears the selection; onDidSelect answers). */
-  key(key: string): void {
-    this.post({ type: "key", key });
+  /**
+   * T1688, for tests: press key `key` on the view (Escape clears the
+   * selection; onDidSelect answers); T1705: with Shift held when `shift`.
+   */
+  key(key: string, shift = false): void {
+    this.post({ type: "key", key, shift });
   }
 
   /** T1651, for tests: click panel `panel` of geometry surface `surface` as the mouse does. */

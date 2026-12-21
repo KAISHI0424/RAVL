@@ -33,6 +33,12 @@ interface Scene {
   orbitPosition(t: Vec, d: number, az: number, el: number): Vec;
   VIEWS: Record<string, { azimuth: number; elevation: number }>;
   viewForKey(key: string): string | null;
+  keyStep(key: string, shift?: boolean): { move: string; azimuth: number; elevation: number; zoom: number } | null;
+  steppedView(
+    v: { azimuth: number; elevation: number; distance: number },
+    step: { azimuth: number; elevation: number; zoom: number },
+  ): { azimuth: number; elevation: number; distance: number };
+  MAX_ELEVATION: number;
 }
 interface Surface {
   name: string;
@@ -380,4 +386,46 @@ test("the view keys turn to the toolbar's views, 0 frames the model", async () =
   for (const v of ["front", "top", "side", "iso"]) {
     assert.ok(s.VIEWS[v], v);
   }
+});
+
+// T1705: the arrow keys orbit, + and - zoom.
+test("the arrow keys orbit by 15 degrees (5 with Shift), + and - zoom by 1.25", async () => {
+  const s = await scene();
+  const d15 = (15 * Math.PI) / 180;
+  const d5 = (5 * Math.PI) / 180;
+  assert.deepStrictEqual(s.keyStep("ArrowLeft"), { move: "left", azimuth: d15, elevation: 0, zoom: 1 });
+  assert.deepStrictEqual(s.keyStep("ArrowRight"), { move: "right", azimuth: -d15, elevation: 0, zoom: 1 });
+  assert.deepStrictEqual(s.keyStep("ArrowUp"), { move: "up", azimuth: 0, elevation: d15, zoom: 1 });
+  assert.deepStrictEqual(s.keyStep("ArrowDown"), { move: "down", azimuth: 0, elevation: -d15, zoom: 1 });
+  assert.deepStrictEqual(s.keyStep("ArrowLeft", true), { move: "left", azimuth: d5, elevation: 0, zoom: 1 });
+  assert.deepStrictEqual(s.keyStep("ArrowDown", true), { move: "down", azimuth: 0, elevation: -d5, zoom: 1 });
+  assert.deepStrictEqual(s.keyStep("+"), { move: "in", azimuth: 0, elevation: 0, zoom: 0.8 });
+  assert.deepStrictEqual(s.keyStep("="), s.keyStep("+"));
+  assert.deepStrictEqual(s.keyStep("-"), { move: "out", azimuth: 0, elevation: 0, zoom: 1.25 });
+  // Zoom doesn't change with Shift; the view keys and others aren't steps.
+  assert.deepStrictEqual(s.keyStep("-", true), s.keyStep("-"));
+  for (const k of ["1", "0", "a", "Escape", "", "Left"]) {
+    assert.strictEqual(s.keyStep(k), null, k);
+  }
+  // Stepping: in then out is the same distance; the elevation stops at the limit.
+  const step = (key: string) => {
+    const st = s.keyStep(key);
+    assert.ok(st, key);
+    return st;
+  };
+  const v = { azimuth: 0.3, elevation: 0.2, distance: 10 };
+  assert.deepStrictEqual(s.steppedView(v, step("ArrowLeft")), { azimuth: 0.3 + d15, elevation: 0.2, distance: 10 });
+  assert.strictEqual(s.steppedView(s.steppedView(v, step("+")), step("-")).distance, 10);
+  assert.strictEqual(s.MAX_ELEVATION, 1.55);
+  let up = v;
+  for (let i = 0; i < 10; i++) {
+    up = s.steppedView(up, step("ArrowUp"));
+  }
+  assert.strictEqual(up.elevation, 1.55);
+  let down = v;
+  for (let i = 0; i < 10; i++) {
+    down = s.steppedView(down, step("ArrowDown"));
+  }
+  assert.strictEqual(down.elevation, -1.55);
+  assert.deepStrictEqual(v, { azimuth: 0.3, elevation: 0.2, distance: 10 }, "the view given is left alone");
 });

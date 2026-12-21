@@ -74,6 +74,8 @@ export function runParams(uri: string, n: number, opts: RunOptions = {}): Record
     textDocument: { uri },
     case: n,
     derivatives: true,
+    // T1691: each strip's Delta Cp, for the 3D panel.
+    elements: true,
     ...(opts.modes === true ? { modes: true } : {}),
     ...(opts.trimCl !== undefined ? { trimCl: opts.trimCl } : {}),
     ...(opts.trimVelocity !== undefined ? { trimVelocity: opts.trimVelocity } : {}),

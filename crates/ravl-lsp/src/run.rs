@@ -94,6 +94,9 @@ pub struct RunOptions {
     /// Also `ravl modes --json` (T1629); with a trim, `ravl modes` takes
     /// the same targets (T1663).
     pub modes: bool,
+    /// T1691: the solve (or trim) with `--elements`, so each strip of the
+    /// answer has its vortices' Delta Cp under `"dcp"`.
+    pub elements: bool,
     /// T1630: trim alpha to this CL instead of the run case's alpha
     /// constraint: `ravl trim FILE --case N --json --quiet --cl X` takes the
     /// solve's place (the same JSON, with the Newton steps under `trim`), and
@@ -171,7 +174,11 @@ pub fn run_case_opts(
         None => None,
     };
     let run_args = unsaved.as_ref().map(UnsavedRun::args).unwrap_or_default();
-    let mut answer = solve_case(cli, avl, case, text, trim.as_deref(), &run_args);
+    let mut solve_args = run_args.clone();
+    if opts.elements {
+        solve_args.push("--elements".to_string());
+    }
+    let mut answer = solve_case(cli, avl, case, text, trim.as_deref(), &solve_args);
     if unsaved.is_some() {
         answer["stale"] = json!(true);
     }

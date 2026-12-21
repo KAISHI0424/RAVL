@@ -188,6 +188,34 @@ suite("3D geometry panel", () => {
     assert.strictEqual(r.quantity, "c_cl");
     r = await picked("cl");
     assert.deepStrictEqual([r.quantity, r.min, r.max], ["cl", -0.09183646212004226, 1.3234354070366574]);
+    // T1691: Delta Cp needs the run's per-vortex values: without them
+    // nothing is coloured; with them (vanilla-dcp.json, checked in
+    // lsp_run.rs) every panel is, over a symmetric range on blue-white-red.
+    r = await picked("dcp");
+    assert.deepStrictEqual([r.quantity, r.panels], [null, 0]);
+    const dcp = JSON.parse(fs.readFileSync(fixture.replace("vanilla-strips.json", "vanilla-dcp.json"), "utf8"));
+    const both = structuredClone(result);
+    both.cases[0].surfaces.forEach((f: { strips: { dcp?: number[] }[] }, i: number) =>
+      f.strips.forEach((t, j) => (t.dcp = dcp.cases[0].surfaces[i].strips[j].dcp)),
+    );
+    const values = (dcp.cases[0].surfaces as { strips: { dcp: number[] }[] }[]).flatMap((f) =>
+      f.strips.flatMap((t) => t.dcp),
+    );
+    const peak = Math.max(...values.map(Math.abs));
+    const withDcp = next<ColouredReport>(geometry.onDidColour, "the Delta Cp colouring");
+    geometry.colour({
+      uri: uri.toString(),
+      case: 1,
+      answer: { schema: 1, ok: true, result: both, error: null, stale: false },
+    });
+    r = await withDcp;
+    assert.deepStrictEqual(
+      [r.quantity, r.min, r.max, r.map, r.panels, r.range],
+      ["dcp", -peak, peak, "blue-white-red", 294, "auto"],
+    );
+    r = await picked("cl");
+    assert.deepStrictEqual([r.quantity, r.min, r.max], ["cl", -0.09183646212004226, 1.3234354070366574]);
+    assert.strictEqual(r.map, c.map);
     // T1644: hovering a panel shows its surface, strip and coloured value.
     const hovered = async (surface: number, panel: number) => {
       const h = next<string | null>(geometry.onDidHover, `the hover of ${surface}/${panel}`);

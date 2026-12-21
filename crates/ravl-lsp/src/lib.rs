@@ -14,7 +14,7 @@
 //! edits (`ravl/sweepEdit`, T1615).
 
 /// The error for bad `ravl/run` parameters.
-const RUN_PARAMS: &str = "bad ravl/run parameters (case is a number from 1; derivatives and modes are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw)";
+const RUN_PARAMS: &str = "bad ravl/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw)";
 
 pub mod completion;
 pub mod diagnostics;
@@ -430,6 +430,11 @@ impl Server {
                 .params
                 .get("modes")
                 .map_or(Some(false), serde_json::Value::as_bool);
+            // T1691: `elements`, optional, adds each strip's Delta Cp.
+            let elements = r
+                .params
+                .get("elements")
+                .map_or(Some(false), serde_json::Value::as_bool);
             // T1630: `trimCl`, a finite number, trims alpha to that CL.
             let trim_cl = match r.params.get("trimCl") {
                 None => Some(None),
@@ -451,6 +456,7 @@ impl Server {
                 Some(case @ 1..),
                 Some(derivatives),
                 Some(modes),
+                Some(elements),
                 Some(trim_cl),
                 Some(trim_velocity),
                 Some(zero_moments),
@@ -459,6 +465,7 @@ impl Server {
                 case,
                 derivatives,
                 modes,
+                elements,
                 trim_cl,
                 trim_velocity,
                 zero_moments,
@@ -473,6 +480,7 @@ impl Server {
             let mut opts = run::RunOptions {
                 derivatives,
                 modes,
+                elements,
                 trim_cl,
                 trim_velocity,
                 zero_moments,

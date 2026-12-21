@@ -83,6 +83,57 @@ test("vanilla coloured by strip cl, exact", async () => {
   ]);
 });
 
+// T1691: Delta Cp per panel (crates/ravl-lsp/tests/run/vanilla-dcp.json):
+// each panel takes its own vortex's value, on the blue-white-red map over a
+// range symmetric about zero.
+test("vanilla coloured by Delta Cp per panel, exact", async () => {
+  const s = await scene();
+  const legend = (await import(pathToFileURL(path.join(ROOT, "media", "legend.js")).href)) as {
+    colourRange(min: number, max: number, setting: unknown): { min: number; max: number };
+  };
+  const g = json(path.join(CRATE, "geometry", "vanilla.avl.json"));
+  const r = json(path.join(CRATE, "run", "vanilla-dcp.json"));
+  const v = s.panelValues(g, r, "dcp");
+  assert.ok(v);
+  // Each panel's value is its vortex's, in the strip's order.
+  (g.surfaces as Surface[]).forEach((f, i) => {
+    for (let k = 0; k < f.panels.length; k++) {
+      const strip = r.cases[0].surfaces[i].strips[Math.floor(k / f.chordwise)];
+      assert.strictEqual(v.values[i][k], strip.dcp[k % f.chordwise]);
+    }
+  });
+  assert.strictEqual(v.values.flat().length, 294);
+  assert.strictEqual(v.min, -2.41534169087384);
+  assert.strictEqual(v.max, 4.5248824531020615);
+  const range = legend.colourRange(v.min, v.max, { mode: "symmetric" });
+  assert.strictEqual(range.min, -range.max);
+  const hex = (c: number[], o: number) =>
+    "#" +
+    [0, 1, 2]
+      .map((j) =>
+        Math.round(c[o + j] * 255)
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("");
+  // The first strip of each surface, front to back.
+  const lines = (g.surfaces as Surface[]).map((f, i) => {
+    const c = s.panelColours(f.panels, v.values[i], "blue-white-red", range.min, range.max);
+    assert.strictEqual(c.length, f.panels.length * 18, f.name);
+    const first = Array.from({ length: f.chordwise }, (_, k) => hex(c, k * 18));
+    return `${f.name}${f.image ? " (image)" : ""}: ${first.join(" ")}`;
+  });
+  assert.deepStrictEqual(lines, [
+    "Wing: #ff1010 #ff7e7e #ffa2a2 #ffb7b7 #ffc7c7 #ffd3d3 #ffdfdf #fff0f0",
+    "Wing (YDUP) (image): #ff1010 #ff7e7e #ffa2a2 #ffb7b7 #ffc7c7 #ffd3d3 #ffdfdf #fff0f0",
+    "H-stab: #7777ff #e1e1ff #fffdfd #ffeeee #ffdddd #fff3f3",
+    "H-stab (YDUP) (image): #7777ff #e1e1ff #fffdfd #ffeeee #ffdddd #fff3f3",
+    "V-stab: #ffffff #ffffff #ffffff #ffffff #ffffff #ffffff",
+  ]);
+  // A run without Delta Cp (no --elements) has nothing to colour by it.
+  assert.strictEqual(s.panelValues(g, json(path.join(CRATE, "run", "vanilla-strips.json")), "dcp"), null);
+});
+
 test("a run that doesn't match the geometry colours nothing", async () => {
   const s = await scene();
   const g = json(path.join(CRATE, "geometry", "vanilla.avl.json"));

@@ -100,6 +100,8 @@ fn bad_parameters_and_other_documents() {
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "derivatives": null}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "modes": "yes"}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "modes": null}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "elements": 1}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "elements": null}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimCl": "0.5"}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimCl": null}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": 0}),
@@ -116,7 +118,7 @@ fn bad_parameters_and_other_documents() {
     ] {
         assert_eq!(
             ask(&mut s, p.clone()).unwrap_err(),
-            "bad ravl/run parameters (case is a number from 1; derivatives and modes are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw)",
+            "bad ravl/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw)",
             "{p}"
         );
     }

@@ -54,23 +54,26 @@ test("no answer", () => {
 // T1629, T1630: the ravl/run parameters a run sends, exact.
 test("ravl/run parameters for each kind of run", () => {
   const u = "file:///r/b737.avl";
-  assert.deepStrictEqual(runParams(u, 1), { textDocument: { uri: u }, case: 1, derivatives: true });
+  assert.deepStrictEqual(runParams(u, 1), { textDocument: { uri: u }, case: 1, derivatives: true, elements: true });
   assert.deepStrictEqual(runParams(u, 2, { modes: true }), {
     textDocument: { uri: u },
     case: 2,
     derivatives: true,
+    elements: true,
     modes: true,
   });
   assert.deepStrictEqual(runParams(u, 1, { trimCl: 0.5 }), {
     textDocument: { uri: u },
     case: 1,
     derivatives: true,
+    elements: true,
     trimCl: 0.5,
   });
   assert.deepStrictEqual(runParams(u, 3, { trimCl: -0.25, modes: false }), {
     textDocument: { uri: u },
     case: 3,
     derivatives: true,
+    elements: true,
     trimCl: -0.25,
   });
   assert.deepStrictEqual(runParams(u, 1, { modes: false, trimCl: undefined }), runParams(u, 1));
@@ -81,6 +84,7 @@ test("ravl/run parameters for each kind of run", () => {
       textDocument: { uri: u },
       case: 2,
       derivatives: true,
+      elements: true,
       trimVelocity: 230,
       zeroMoments: { cm: ["elevator"], yaw: ["rudder", "tab"] },
     },
@@ -90,6 +94,7 @@ test("ravl/run parameters for each kind of run", () => {
     textDocument: { uri: u },
     case: 1,
     derivatives: true,
+    elements: true,
     zeroMoments: { roll: ["aileron"] },
   });
 });
@@ -164,6 +169,7 @@ test("a comparison run's parameters", () => {
     textDocument: { uri: "file:///a.avl" },
     case: 2,
     derivatives: true,
+    elements: true,
     modes: true,
     trimCl: 0.5,
   });
@@ -178,6 +184,7 @@ test("a comparison run's parameters", () => {
     textDocument: { uri: "file:///a.avl" },
     case: 1,
     derivatives: true,
+    elements: true,
     trimVelocity: 7,
     zeroMoments: { yaw: ["rudder"] },
   });
@@ -185,6 +192,7 @@ test("a comparison run's parameters", () => {
     textDocument: { uri: "file:///a.avl" },
     case: 2,
     derivatives: true,
+    elements: true,
   });
 });
 

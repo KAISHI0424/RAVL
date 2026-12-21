@@ -186,15 +186,28 @@ export function orbitPosition(target, distance, azimuth, elevation) {
   ];
 }
 
-/** The strip quantities the panel can colour by (T138): `ravl solve --json` strip keys. */
-export const QUANTITIES = { cl: "Strip cl", cl_norm: "Strip cl (normal)", c_cl: "Strip c cl / Cref" };
+/**
+ * The quantities the panel can colour by (T138): `ravl solve --json` strip
+ * keys, and (T1691) `dcp`, each vortex's Delta Cp (`--elements`).
+ */
+export const QUANTITIES = {
+  cl: "Strip cl",
+  cl_norm: "Strip cl (normal)",
+  c_cl: "Strip c cl / Cref",
+  dcp: "Delta Cp",
+};
+
+/** T1691: Delta Cp's colour map, white at zero over a range symmetric about it. */
+export const DCP_MAP = "blue-white-red";
 
 /**
  * Per-panel values of strip quantity `quantity` for `geometry` (the
  * `ravl/geometry` answer) from a run's `result` (`ravl solve --json`):
  * each panel takes its strip's value (the panels of a strip are
- * consecutive, `chordwise` of them). `null` when the run's surfaces or
- * strips don't match the geometry's (the file changed since the run).
+ * consecutive, `chordwise` of them), or for `dcp` (T1691) its own vortex's
+ * value from the strip's `dcp` list (front to back, as the panels are).
+ * `null` when the run's surfaces or strips don't match the geometry's (the
+ * file changed since the run).
  */
 export function panelValues(geometry, result, quantity) {
   const runSurfaces = result?.cases?.[0]?.surfaces;
@@ -213,7 +226,8 @@ export function panelValues(geometry, result, quantity) {
     }
     const per = [];
     for (let k = 0; k < s.panels.length; k++) {
-      const v = Number(strips[Math.floor(k / s.chordwise)][quantity]);
+      const strip = strips[Math.floor(k / s.chordwise)];
+      const v = quantity === "dcp" ? Number(strip.dcp?.[k % s.chordwise]) : Number(strip[quantity]);
       per.push(v);
       if (Number.isFinite(v)) {
         min = Math.min(min, v);

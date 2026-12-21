@@ -16,7 +16,7 @@
 //                       {type: "drawn", summary, renderer, error}
 //                       {type: "selected", selection, highlighted}
 //                       {type: "pick", selection, surface, strip}   (a click on a surface; T1651: its strip)
-//                       {type: "coloured", quantity, min, max, panels, range, rangeError}
+//                       {type: "coloured", quantity, min, max, map, panels, range, rangeError}
 //                       {type: "hovered", label}   (T1644, after a "hover" message)
 //                       {type: "strip-shown", surface, strip, found, moved, target}   (T1657, after a "strip"
 //                       message; T1659: once the eased turn ends, with the camera's target)
@@ -39,6 +39,7 @@ import {
   panelOfTriangle,
   panelValues,
   QUANTITIES,
+  DCP_MAP,
   restoredView,
   stripCentre,
   stripOfPanel,
@@ -229,12 +230,17 @@ function draw(geometry, keepView) {
  */
 function colourSurfaces(report) {
   const legend = document.getElementById("legend");
-  const data =
-    run !== null && model !== null && run.uri === model.uri
-      ? panelValues(geometryAnswer, run.result, quantity)
-      : null;
-  // T1623: the range the user set (auto: the data's own).
-  const values = data === null ? null : { ...data, ...colourRange(data.min, data.max, range) };
+  const matches = run !== null && model !== null && run.uri === model.uri;
+  const data = matches ? panelValues(geometryAnswer, run.result, quantity) : null;
+  // T1623: the range the user set (auto: the data's own; T1691: symmetric
+  // about zero for Delta Cp, on its own map).
+  const dcp = quantity === "dcp";
+  const setting = dcp && range.mode === "auto" ? { mode: "symmetric" } : range;
+  const map = dcp ? DCP_MAP : run?.map;
+  const values = data === null ? null : { ...data, ...colourRange(data.min, data.max, setting) };
+  // T1691: the picker stays while the run matches, so a quantity the run
+  // lacks can be changed back.
+  const pickable = matches && panelValues(geometryAnswer, run.result, "cl") !== null;
   let panels = 0;
   if (current !== null) {
     current.objects
@@ -249,7 +255,7 @@ function colourSurfaces(report) {
           g.setAttribute(
             "color",
             new THREE.Float32BufferAttribute(
-              panelColours(s.panels, values.values[i], run.map, values.min, values.max),
+              panelColours(s.panels, values.values[i], map, values.min, values.max),
               3,
             ),
           );
@@ -261,17 +267,18 @@ function colourSurfaces(report) {
   }
   legend.hidden = values === null;
   rangeBox.hidden = values === null;
-  quantityBox.hidden = values === null;
+  quantityBox.hidden = !pickable;
   legend.innerHTML =
     values === null
       ? ""
-      : legendSvg({ title: QUANTITIES[quantity] ?? quantity, min: values.min, max: values.max, map: run.map });
+      : legendSvg({ title: QUANTITIES[quantity] ?? quantity, min: values.min, max: values.max, map });
   if (report) {
     vscode.postMessage({
       type: "coloured",
       quantity: values === null ? null : quantity,
       min: values === null ? null : values.min,
       max: values === null ? null : values.max,
+      map: values === null ? null : map,
       panels,
       range: rangeText(range),
       rangeError,

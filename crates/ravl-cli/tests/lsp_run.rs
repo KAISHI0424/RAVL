@@ -887,3 +887,88 @@ fn trim_targets_go_with_modes() {
         assert_ne!(got["modes"], plain, "{params}");
     }
 }
+
+/// T1691: `ravl/run` with `"elements": true` adds `--elements` to the
+/// solve (vanilla case 1) or the trim (bd case 2 to CL 0.5), so the result
+/// is that command's JSON with each strip's `dcp`; without it no strip has
+/// one. Vanilla's per-strip Delta Cp is the 3D panel's colour fixture
+/// crates/ravl-lsp/tests/run/vanilla-dcp.json (bit for bit with glibc's
+/// math, 1e-12 of the peak off it; `RAVL_UPDATE_SNAPSHOTS=1` rewrites it).
+#[test]
+fn elements_give_each_strip_its_delta_cp() {
+    let ask = |s: &mut Server, p: Value| {
+        s.handle_request(Request::new(
+            RequestId::from(4),
+            ravl_lsp::run::METHOD.to_string(),
+            p,
+        ))
+        .response_result
+        .unwrap()
+    };
+    let cli = |name: &str, args: &[&str]| -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_ravl"))
+            .current_dir(runs_dir())
+            .arg(args[0])
+            .arg(served_path(name))
+            .args(&args[1..])
+            .args(["--json", "--quiet"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let (mut s, uri) = server_with("vanilla");
+    let got = ask(
+        &mut s,
+        json!({"textDocument": {"uri": uri}, "case": 1, "elements": true}),
+    );
+    assert_eq!(got["ok"], json!(true), "{got}");
+    assert_eq!(
+        got["result"],
+        cli("vanilla", &["solve", "--case", "1", "--elements"])
+    );
+    let plain = run(&mut s, &uri, 1);
+    assert!(
+        plain["result"]["cases"][0]["surfaces"][0]["strips"][0]
+            .get("dcp")
+            .is_none()
+    );
+    // The fixture: each surface's name and per strip its dcp.
+    let surfaces: Vec<Value> = got["result"]["cases"][0]["surfaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            let strips: Vec<Value> = f["strips"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| json!({"dcp": t["dcp"]}))
+                .collect();
+            json!({"name": f["name"], "strips": strips})
+        })
+        .collect();
+    let fixture_now = json!({"cases": [{"surfaces": surfaces}]});
+    let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../ravl-lsp/tests/run/vanilla-dcp.json");
+    if std::env::var("RAVL_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(&snap, serde_json::to_string(&fixture_now).unwrap() + "\n").unwrap();
+    }
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    match ravl_testdata::exact_match_tol() {
+        None => assert_eq!(fixture_now, fixture),
+        Some(rel) => assert_close(&fixture_now, &fixture, rel * peak(&fixture), "vanilla dcp"),
+    }
+    // A trim takes --elements too.
+    let (mut s, uri) = server_with("bd");
+    let got = ask(
+        &mut s,
+        json!({"textDocument": {"uri": uri}, "case": 2, "trimCl": 0.5, "elements": true}),
+    );
+    assert_eq!(got["ok"], json!(true), "{got}");
+    assert_eq!(
+        got["result"],
+        cli("bd", &["trim", "--case", "2", "--cl", "0.5", "--elements"])
+    );
+    assert!(got["result"]["cases"][0]["surfaces"][0]["strips"][0]["dcp"].is_array());
+}

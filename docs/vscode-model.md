@@ -140,7 +140,10 @@ velocity (`--velocity V`), and `"zeroMoments"`, an object whose optional
 those controls to zero Cm, Cl or Cn (`--cm-zero`, `--roll-zero`,
 `--yaw-zero`, in that order); either one makes the run a `ravl trim` as
 `trimCl` does. With a trim, `modes` runs `ravl modes` with the same targets
-(T1663). Empty lists ask for nothing.
+(T1663). Empty lists ask for nothing. T1691: `"elements": true` (default
+`false`) adds `--elements` to the solve or trim, so each strip of `result`
+also has `dcp`, its vortices' Delta Cp front to back (docs/cli-json.md);
+the 3D panel colours each panel by it.
 Bad parameters get the InvalidParams error `bad ravl/run parameters (...)`.
 The server runs the `ravl`
 program, `ravl solve FILE --case N --json --quiet` in the file's folder,

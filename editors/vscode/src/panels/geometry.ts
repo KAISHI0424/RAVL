@@ -42,6 +42,8 @@ export interface ColouredReport {
   readonly quantity: string | null;
   readonly min: number | null;
   readonly max: number | null;
+  /** T1691: the colour map ("rainbow", "blue-white-red"), or null when nothing is coloured. */
+  readonly map: string | null;
   /** Panels coloured. */
   readonly panels: number;
   /** T1623: the legend's range setting ("auto", "symmetric" or "min max"). */
@@ -290,6 +292,7 @@ export class GeometryPanel implements vscode.Disposable {
         quantity: (m.quantity as string | null) ?? null,
         min: (m.min as number | null) ?? null,
         max: (m.max as number | null) ?? null,
+        map: (m.map as string | null) ?? null,
         panels: Number(m.panels),
         range: String(m.range ?? "auto"),
         rangeError: (m.rangeError as string | null) ?? null,

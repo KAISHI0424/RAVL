@@ -77,6 +77,9 @@ fn full_file() {
             csv: Some("out.csv".into()),
             max_points: None,
             max_points_line: 0,
+            model_line: 3,
+            mass_line: 4,
+            run_line: 5,
             fast: None,
             derived: Vec::new(),
         }

@@ -1,5 +1,59 @@
 {
+  "cases": [],
+  "columns": [
+    "CL",
+    "CD",
+    "CY",
+    "Cl",
+    "Cm",
+    "Cn",
+    "CLff",
+    "CDff",
+    "CYff",
+    "e",
+    "CLa",
+    "CYb",
+    "Clp",
+    "Cmq",
+    "Cnr",
+    "Cma",
+    "short_period.re",
+    "short_period.im",
+    "short_period.zeta",
+    "short_period.wn",
+    "phugoid.re",
+    "phugoid.im",
+    "phugoid.zeta",
+    "phugoid.wn",
+    "dutch_roll.re",
+    "dutch_roll.im",
+    "dutch_roll.zeta",
+    "dutch_roll.wn",
+    "roll.re",
+    "roll.im",
+    "roll.zeta",
+    "roll.wn",
+    "spiral.re",
+    "spiral.im",
+    "spiral.zeta",
+    "spiral.wn"
+  ],
   "error": null,
+  "files": {
+    "mass": null,
+    "model": null,
+    "run": null
+  },
+  "paths": [
+    "alpha",
+    "beta",
+    "pb2V",
+    "qc2V",
+    "rb2V",
+    "Mach",
+    "CDo"
+  ],
+  "points": 5,
   "schema": 1,
   "sweep": {
     "case": 2,
@@ -57,5 +111,6 @@
         "name": "Sref"
       }
     ]
-  }
+  },
+  "uses": null
 }

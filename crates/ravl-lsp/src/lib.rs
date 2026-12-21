@@ -165,7 +165,7 @@ impl Server {
         let found = match language.as_str() {
             AVL_LANGUAGE => diagnostics::avl_diagnostics(doc.text(), path.as_deref()),
             MASS_LANGUAGE => diagnostics::mass_diagnostics(doc.text(), path.as_deref()),
-            SWEEP_LANGUAGE => sweep::sweep_diagnostics(doc.text()),
+            SWEEP_LANGUAGE => sweep::sweep_diagnostics_at(doc.text(), path.as_deref()),
             _ => return,
         };
         let params = lsp_types::PublishDiagnosticsParams {
@@ -543,8 +543,47 @@ impl Server {
                 );
             };
             return match self.documents.get(&p.uri) {
+                Some((doc, language)) if language == SWEEP_LANGUAGE => Response::new_ok(
+                    r.id,
+                    sweep::sweep_form_at(doc.text(), diagnostics::uri_to_path(&p.uri).as_deref()),
+                ),
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
+        if r.method == sweep::SUMMARY_METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad ravl/sweepSummary parameters".to_string(),
+                );
+            };
+            return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == SWEEP_LANGUAGE => {
+                    let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    Response::new_ok(
+                        r.id,
+                        sweep::sweep_summary(cli.as_deref(), doc.text(), &path),
+                    )
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
+        if r.method == sweep::POINTS_METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad ravl/sweepPoints parameters".to_string(),
+                );
+            };
+            return match self.documents.get(&p.uri) {
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
-                    Response::new_ok(r.id, sweep::sweep_form(doc.text()))
+                    Response::new_ok(r.id, sweep::sweep_points(doc.text()))
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };

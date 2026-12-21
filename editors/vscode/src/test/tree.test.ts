@@ -3,6 +3,7 @@
 
 import * as assert from "assert";
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
@@ -15,7 +16,7 @@ function sample(name: string): vscode.Uri {
   return vscode.Uri.file(path.join(folder.uri.fsPath, name));
 }
 
-async function until<T>(what: string, get: () => T | undefined, ms = 20000): Promise<T> {
+async function until<T>(what: string | (() => string), get: () => T | undefined, ms = 20000): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
     const v = get();
@@ -23,7 +24,7 @@ async function until<T>(what: string, get: () => T | undefined, ms = 20000): Pro
       return v;
     }
     if (Date.now() > end) {
-      throw new Error(`timed out waiting for ${what}`);
+      throw new Error(`timed out waiting for ${typeof what === "string" ? what : what()}`);
     }
     await new Promise((r) => setTimeout(r, 50));
   }
@@ -202,10 +203,31 @@ suite("model tree", () => {
     );
     assert.strictEqual(tree.getTreeItem(node).contextValue, "runCases");
     const ran: number[] = [];
+    // T1730: the panel draws the All cases table as it fills in (cases still
+    // to run read "waiting"); the runs themselves are not shown meanwhile.
+    const headings: string[] = [];
+    const drawn = a.results?.onDidReport((m) => {
+      if (m.type === "drawn") {
+        headings.push(m.heading);
+      }
+    });
+    // The panel open and drawn first, so that no drawing waits for it to load.
+    a.results?.showTables(() => ({ heading: "before Run All Cases", tables: [], error: null, stale: false }));
+    await until("the panel ready", () => (headings.includes("before Run All Cases") ? true : undefined));
     const sub = a.runner.onDidRun((e) => ran.push(e.case));
     const summary = await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
     sub.dispose();
     assert.deepStrictEqual(ran, [1, 2, 3, 4, 5]);
+    await until(
+      () => `the full All cases table drawn (drawn: ${JSON.stringify(headings)})`,
+      () => (headings.some((h) => /all cases: 5 run cases$/i.test(h)) ? true : undefined),
+    );
+    drawn?.dispose();
+    assert.ok(
+      headings.some((h) => /all cases: 5 run cases, [0-4] run so far$/i.test(h)),
+      headings.join("\n"),
+    );
+    assert.ok(!headings.some((h) => /run case [0-9]/.test(h)), headings.join("\n"));
     assert.match(summary, /^RAVL: 5 cases run/);
     // Each case now ends its tooltip with its last run, or its failure.
     const cases = tree.getChildren(tree.getChildren().find((n) => n.id === "runcases"));
@@ -282,6 +304,93 @@ suite("model tree", () => {
     assert.strictEqual(rp.last, undefined);
     assert.strictEqual(rp.current?.tables[0]?.title, "All cases");
     assert.strictEqual(rp.current?.tables[0]?.rows.length, 5);
+    // T1729: sorted by CL (high to low), Copy gives the rows in that order,
+    // and Export CSV saves the All cases table.
+    const sorted = new Promise<unknown>((resolve) => {
+      const d = rp.onDidReport((m) => {
+        if (m.type === "sorted") {
+          d.dispose();
+          resolve(m);
+        }
+      });
+    });
+    assert.ok(rp.press("sort", "All cases", 3));
+    const order = (await sorted) as { column: string; descending: boolean; order: number[] };
+    assert.strictEqual(order.column, "CL");
+    assert.strictEqual(order.descending, true);
+    const text = await rp.copy("All cases");
+    assert.ok(text);
+    const cls = text
+      .split("\n")
+      .slice(2)
+      .filter((l) => l !== "")
+      .map((l) => l.split("\t"));
+    const all = rp.current?.tables[0]?.rows ?? [];
+    assert.deepStrictEqual(
+      cls,
+      order.order.map((k) => all[k]),
+    );
+    const numbers = cls.map((c) => Number(c[3])).filter((v) => Number.isFinite(v) && v !== 0);
+    assert.deepStrictEqual(
+      numbers,
+      [...numbers].sort((x, y) => y - x),
+    );
+    const csv = vscode.Uri.file(path.join(os.tmpdir(), `ravl-all-cases-${process.pid}.csv`));
+    assert.strictEqual((await rp.exportCsv(csv))?.fsPath, csv.fsPath);
+    assert.match(fs.readFileSync(csv.fsPath, "utf8"), /\r\nAll cases\r\ncase,title,alpha,CL,CD,Cm,e\r\n/);
+    fs.rmSync(csv.fsPath);
+    // T1731: Run Failed Cases runs again only the cases whose run failed
+    // (the tooltips say which), and the table keeps all five rows.
+    const failedNow = cases.filter((c) => /\nlast run failed: /.test(c.tooltip ?? "")).map((c) => c.runCase);
+    const rerun: number[] = [];
+    const rerunSub = a.runner.onDidRun((e) => rerun.push(e.case));
+    const failedSummary = await vscode.commands.executeCommand<string>("ravl.runFailedCases", node);
+    rerunSub.dispose();
+    assert.deepStrictEqual(rerun, failedNow);
+    if (failedNow.length === 0) {
+      assert.strictEqual(failedSummary, "RAVL: no case failed in the last Run All Cases.");
+    } else {
+      assert.match(failedSummary, new RegExp(`^RAVL: ${failedNow.length} cases? run`));
+    }
+    assert.strictEqual(rp.current?.tables[0]?.title, "All cases");
+    assert.deepStrictEqual(
+      rp.current?.tables[0]?.rows.map((r) => r[0]),
+      ["1", "2", "3", "4", "5"],
+    );
+    // T1732: the ravl.allCasesColumns setting picks the table's numbers on the next Run All Cases.
+    const config = vscode.workspace.getConfiguration("ravl");
+    await config.update("allCasesColumns", ["Xnp", "CL"], vscode.ConfigurationTarget.Global);
+    try {
+      await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
+      assert.deepStrictEqual(rp.current?.tables[0]?.columns, ["case", "title", "Xnp", "CL"]);
+      assert.strictEqual(rp.current?.tables[0]?.rows.length, 5);
+    } finally {
+      await config.update("allCasesColumns", undefined, vscode.ConfigurationTarget.Global);
+    }
+    // T1733: All Cases Columns (the table's Columns... button) saves the
+    // quantities and redraws the table shown, running nothing.
+    const asked = new Promise<void>((resolve) => {
+      const d = rp.onDidAskColumns(() => {
+        d.dispose();
+        resolve();
+      });
+    });
+    assert.ok(rp.press("columns", "All cases"));
+    await asked;
+    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+    let runsAfter = 0;
+    const noRuns = a.runner.onDidRun(() => runsAfter++);
+    try {
+      const picked = await vscode.commands.executeCommand<string[]>("ravl.allCasesColumns", ["spiral", "alpha"]);
+      assert.deepStrictEqual(picked, ["alpha", "spiral"]);
+      assert.deepStrictEqual(vscode.workspace.getConfiguration("ravl").get("allCasesColumns"), ["alpha", "spiral"]);
+      assert.deepStrictEqual(rp.current?.tables[0]?.columns, ["case", "title", "alpha", "spiral"]);
+      assert.strictEqual(rp.current?.tables[0]?.rows.length, 5);
+      assert.strictEqual(runsAfter, 0);
+    } finally {
+      noRuns.dispose();
+      await config.update("allCasesColumns", undefined, vscode.ConfigurationTarget.Global);
+    }
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   });
   test("T1619: editing the .run file updates the run cases before saving; closing it unsaved restores them", async () => {
@@ -370,5 +479,64 @@ suite("model tree", () => {
     geometry.select("runcase/1/strips/0/3");
     assert.strictEqual(await selected, 1);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+  test("T1763: a Sweeps node lists the sweep files that sweep the model", async () => {
+    // The long name of the temporary folder (Windows runners give an 8.3
+    // short one, which file events do not use).
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ravl-tree-sweeps-")));
+    fs.copyFileSync(sample("vanilla.avl").fsPath, path.join(dir, "vanilla.avl"));
+    fs.writeFileSync(
+      path.join(dir, "alpha.sweep.toml"),
+      '[sweep]\nmodel = "vanilla.avl"\n\n[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4]\n',
+    );
+    fs.writeFileSync(path.join(dir, "other.sweep.toml"), '[sweep]\nmodel = "b737.avl"\n');
+    const uri = vscode.Uri.file(path.join(dir, "vanilla.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree } = await api();
+    assert.ok(tree);
+    await tree.refresh();
+    const top = await until("the model", () =>
+      tree.current?.status === "loaded" && tree.document?.toString() === uri.toString()
+        ? tree.getChildren()
+        : undefined,
+    );
+    const sweeps = top[top.length - 1];
+    assert.strictEqual(sweeps.label, "Sweeps (1)");
+    // Drive letters may differ in case on Windows.
+    const same = (p: string | undefined) => (process.platform === "win32" ? p?.toLowerCase() : p);
+    assert.deepStrictEqual(
+      tree.getChildren(sweeps).map((n) => [n.label, n.command, same(n.commandUri)]),
+      [["alpha.sweep.toml", "ravl.openSweepEditor", same(path.join(dir, "alpha.sweep.toml"))]],
+    );
+    // T1766: the sweep's size.
+    assert.strictEqual(tree.getChildren(sweeps)[0].description, "3 points, factorial");
+    const item = tree.getTreeItem(tree.getChildren(sweeps)[0]);
+    assert.strictEqual(item.command?.command, "ravl.openSweepEditor");
+    // T1764: its menu runs the sweep.
+    assert.strictEqual(item.contextValue, "sweepFile");
+    // T1765: the node follows the folder's sweep files.
+    const sweepsLabel = () => {
+      const nodes = tree.getChildren();
+      return nodes[nodes.length - 1]?.label;
+    };
+    fs.writeFileSync(path.join(dir, "beta.sweep.toml"), '[sweep]\nmodel = "vanilla.avl"\n');
+    await until("the new sweep file", () => (sweepsLabel() === "Sweeps (2)" ? true : undefined), 5000);
+    fs.unlinkSync(path.join(dir, "beta.sweep.toml"));
+    await until("the deleted sweep file", () => (sweepsLabel() === "Sweeps (1)" ? true : undefined), 5000);
+    // T1782: a CSV written in the folder rebuilds the tree (for a sweep's
+    // solved and failed counts; the program that reads them is not part of
+    // these tests, so the description itself stays).
+    const rebuilt = new Promise<void>((resolve) => {
+      const sub = tree.onDidRefresh(() => {
+        sub.dispose();
+        resolve();
+      });
+    });
+    fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL,error\n0,0.1,\n");
+    await Promise.race([
+      rebuilt,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("no rebuild after the CSV")), 5000)),
+    ]);
+    assert.strictEqual(tree.getChildren(tree.getChildren().slice(-1)[0])[0].description, "3 points, factorial");
   });
 });

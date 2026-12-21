@@ -85,7 +85,23 @@ The form of an open sweep file (language `ravl-sweep`: files named
 file; otherwise `{"schema": 1, "error": E, "sweep": S}`. When
 `ravl_io::sweep::parse_sweep` refuses the file, `E` is `{"line",
 "message"}` (the same message the editor shows as an error over that
-line) and `S` is `null`; otherwise `E` is `null` and `S` is:
+line) and `S` is `null`; otherwise `E` is `null`, the answer also has
+`"files": {"model", "mass", "run"}` (T1740: each key's error when the file
+it names, beside the sweep file, does not read, as the editor's
+diagnostic on that line says; else `null`), `"points"` (T1746: the
+number of points the sweep runs, the count `ravl sweep` checks against
+`max_points`; `null` when it is too large to count), `"paths"` (T1751:
+the names a parameter may set, in the order `ravl sweep` binds them: the
+run-case names `alpha`, `beta`, `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`,
+then, when the model beside the sweep file reads, its control and design
+names and its model paths, each once), `"columns"` (T1753: the `[output]`
+column names `ravl sweep` knows: its outputs, derivatives and mode
+columns), `"uses"` (T1758: `{"mass", "run"}`, the files `ravl sweep`
+reads: the named file beside the sweep file, or else the model's
+companion, when it reads; `null` when none does; `uses` itself is `null`
+for a document without a file path), `"cases"` (T1758: the run cases of
+that run file, `{"number", "title"}` each; empty without one), and `S`
+is:
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -96,6 +112,28 @@ line) and `S` is `null`; otherwise `E` is `null` and `S` is:
 | `parameters` | array | In file order: `path`, `line` (of its `[[parameter]]` header, from 1) and `values`: `{"kind": "list", "values"}`, `{"kind": "count", "start", "stop", "count"}`, `{"kind": "step", "start", "stop", "step"}` or `{"kind": "bounds", "start", "stop"}` (Latin hypercube) |
 | `derived` | array | `[[derived]]` values: `path`, `expr` (as written), `line` |
 | `columns`, `sensitivities` | array | `[output]` entries: `name`, `line` |
+
+`ravl/sweepPoints` (T1748) takes the same parameters and answers the
+first points the sweep runs, for the editor's "Preview points": `null` for
+a document that is not a sweep file or does not parse; otherwise
+`{"parameters": [path...], "total": n, "points": [[value...]...]}`, the
+first 20 rows of `SweepFile::points` (one value per parameter, in file
+order). `total` is the point count (`null` when too large to count);
+`points` is `null` when the sweep has more than 100 000 points.
+
+`ravl/sweepSummary` (T1771) takes the same parameters and answers the
+summary behind the editor's "Show summary" button: `null` for a document
+that is not a sweep file; otherwise `{"csv", "summary", "error"}`. `csv`
+is the full path of the file's `csv` key (beside the sweep file, where
+`ravl sweep` writes it; `null` without the key), and `summary` is what
+`ravl sweep --summary CSV --json` prints (`docs/cli-json.md`), run by the
+server with the program `ravl/run` uses. Without a summary, `summary` is
+`null` and `error` says why: `the sweep file does not parse`, `the sweep
+file has no csv key`, `NAME is not written yet: run the sweep`, the
+missing-program message of `ravl/run`, or the program's own message.
+Once asked, the editor watches that CSV file and asks again whenever it
+is written, replaced or deleted (T1772), so a finished run shows its
+summary without a click.
 
 # `ravl/sweepEdit`: form changes as text edits (T1615)
 

@@ -7,7 +7,9 @@ export const COMMANDS = {
   trimToCl: "ravl.trimToCl",
   showModes: "ravl.showModes",
   runAllCases: "ravl.runAllCases",
+  runFailedCases: "ravl.runFailedCases",
   compareCase: "ravl.compareCase",
+  allCasesColumns: "ravl.allCasesColumns",
   runSweep: "ravl.runSweep",
   exportStl: "ravl.exportStl",
   openSettings: "ravl.openSettings",
@@ -23,6 +25,8 @@ export const MESSAGES = {
   untrusted: "RAVL: trust this folder to run the ravl program from it.",
   noCases: "RAVL: this file has no run cases.",
   noResults: "RAVL: run a case first; Compare with Case compares the results panel's case with another.",
+  noAllCases: "RAVL: run all cases first; Run Failed Cases runs again the ones that failed then.",
+  noFailed: "RAVL: no case failed in the last Run All Cases.",
 } as const;
 
 /** A path quoted for a terminal command line (bash, zsh, PowerShell and cmd read double quotes). */
@@ -52,4 +56,50 @@ export function runAllSummary(solved: readonly boolean[], cases: readonly number
   const bad =
     failed.length === 0 ? "" : `, ${failed.length} failed (case${failed.length === 1 ? "" : "s"} ${failed.join(", ")})`;
   return `RAVL: ${ran}${bad}${cancelled ? ", then cancelled" : ""}.`;
+}
+
+/** T1733: what each quantity of the All cases table is, for the Columns... QuickPick. */
+export const QUANTITY_NOTES: Readonly<Record<string, string>> = {
+  alpha: "angle of attack (deg)",
+  beta: "sideslip angle (deg)",
+  Mach: "Mach number",
+  "pb/2V": "roll rate",
+  "qc/2V": "pitch rate",
+  "rb/2V": "yaw rate",
+  CL: "lift coefficient",
+  CD: "drag coefficient",
+  CDind: "induced drag",
+  CDvis: "viscous (profile) drag",
+  CDff: "induced drag in the Trefftz plane",
+  CLff: "lift in the Trefftz plane",
+  CYff: "side force in the Trefftz plane",
+  CX: "body x force",
+  CY: "side force",
+  CZ: "body z force",
+  Cl: "rolling moment",
+  Cm: "pitching moment",
+  Cn: "yawing moment",
+  e: "span efficiency",
+  Xnp: "neutral point x",
+  spiral: "spiral stability, Clb Cnr / Clr Cnb",
+};
+
+/**
+ * T1733: the Columns... QuickPick's items: every quantity in `all`'s
+ * order, with its note, picked when `current` has it.
+ */
+export function columnItems(
+  all: readonly string[],
+  current: readonly string[],
+): { label: string; description: string; picked: boolean }[] {
+  return all.map((q) => ({ label: q, description: QUANTITY_NOTES[q] ?? "", picked: current.includes(q) }));
+}
+
+/**
+ * T1733: the columns picked, in the order the current setting has them,
+ * new ones after in `all`'s order.
+ */
+export function pickedColumns(all: readonly string[], current: readonly string[], picked: readonly string[]): string[] {
+  const kept = current.filter((q) => picked.includes(q));
+  return [...kept, ...all.filter((q) => picked.includes(q) && !kept.includes(q))];
 }

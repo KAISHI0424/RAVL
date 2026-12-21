@@ -1,7 +1,7 @@
 // T1616: the sweep editor in a real VS Code: a *.sweep.toml file opens in
 // it and its form is drawn; a form change edits the document exactly as
 // ravl/sweepEdit says; a change the parser refuses changes nothing and
-// returns its message.
+// returns its message. T1741: the "..." file pickers set their key.
 
 import * as assert from "assert";
 import * as fs from "fs";
@@ -26,11 +26,16 @@ async function api(): Promise<RavlApi> {
   return ext.activate();
 }
 
-function next(event: vscode.Event<SweepReport>, ok: (r: SweepReport) => boolean, ms = 30000): Promise<SweepReport> {
+function next(
+  event: vscode.Event<SweepReport>,
+  ok: (r: SweepReport) => boolean,
+  ms = 30000,
+  what = "the sweep editor",
+): Promise<SweepReport> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       sub.dispose();
-      reject(new Error("timed out waiting for the sweep editor"));
+      reject(new Error(`timed out waiting for ${what}`));
     }, ms);
     const sub = event((r) => {
       if (ok(r)) {
@@ -77,5 +82,220 @@ suite("sweep editor", () => {
     });
     assert.ok(refused !== undefined && /^line 7: /.test(refused), refused);
     assert.strictEqual(doc.getText(), before);
+  });
+  test("T1741: a picked file sets its key, named relative to the sweep file", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-pick-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT);
+    const doc = await vscode.workspace.openTextDocument(file);
+    const model = vscode.Uri.file(path.join(dir, "b737.avl"));
+    assert.strictEqual(await editor.pickFile(doc, "model", model), undefined);
+    assert.strictEqual(doc.getText(), TEXT.replace('model = "vanilla.avl"', 'model = "b737.avl"'));
+    const mass = vscode.Uri.file(path.join(dir, "sub", "b737.mass"));
+    assert.strictEqual(await editor.pickFile(doc, "mass", mass), undefined);
+    assert.strictEqual(
+      doc.getText(),
+      TEXT.replace('model = "vanilla.avl"\n', 'model = "b737.avl"\nmass = "sub/b737.mass"\n'),
+    );
+    const before = doc.getText();
+    assert.strictEqual(await editor.pickFile(doc, "case", model), "no file to pick for case");
+    assert.strictEqual(doc.getText(), before);
+  });
+  test("T1742: a CSV save target sets [output] csv to its relative name", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-csv-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT);
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.strictEqual(await editor.pickFile(doc, "csv", null), undefined, "a cancelled dialog");
+    assert.strictEqual(doc.getText(), TEXT);
+    const csv = vscode.Uri.file(path.join(dir, "out", "alpha.csv"));
+    assert.strictEqual(await editor.pickFile(doc, "csv", csv), undefined);
+    assert.strictEqual(doc.getText(), `${TEXT}\n[output]\ncsv = "out/alpha.csv"\n`);
+  });
+  test("T1744: Open opens the named file; a missing one opens nothing", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-open-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT);
+    fs.mkdirSync(path.join(dir, "sub"));
+    const model = path.join(dir, "sub", "vanilla.avl");
+    fs.writeFileSync(model, "Vanilla\n");
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.strictEqual(await editor.openFile(doc, "sub/vanilla.avl"), undefined);
+    const shown = vscode.window.activeTextEditor;
+    assert.ok(shown);
+    assert.strictEqual(shown.document.uri.fsPath, vscode.Uri.file(model).fsPath);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    const refused = await editor.openFile(doc, "missing.avl");
+    assert.ok(refused !== undefined && refused.startsWith("missing.avl: "), refused);
+    assert.strictEqual(vscode.window.activeTextEditor, undefined);
+    assert.strictEqual(await editor.openFile(doc, "sub"), "sub: not a file");
+    assert.strictEqual(await editor.openFile(doc, " "), "no file named");
+  });
+  test("T1748: Preview points asks the server for the first points", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-points-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT);
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.deepStrictEqual(await a.sweepEditor.previewPoints(doc), {
+      parameters: ["alpha"],
+      total: 3,
+      points: [[0], [2], [4]],
+    });
+  });
+  test("T1771: Show summary says why there is none until the CSV is written", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-summary-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
+    const doc = await vscode.workspace.openTextDocument(file);
+    const csv = path.join(dir, "out.csv");
+    const before = (await a.sweepEditor.sweepSummary(doc)) as { csv: string; summary: unknown; error: string };
+    // Drive letters may differ in case on Windows: the same file, compared
+    // as the file system does.
+    // (and the server may join a "/" path with "\\"): compare them resolved.
+    const same = (p: string) => (process.platform === "win32" ? path.resolve(p).toLowerCase() : p);
+    assert.strictEqual(same(before.csv), same(csv));
+    assert.deepStrictEqual(before, {
+      csv: before.csv,
+      summary: null,
+      error: "out.csv is not written yet: run the sweep",
+    });
+    // Once the file exists the answer is the program's (a summary, or its
+    // message when the program is missing or the file is no sweep CSV).
+    fs.writeFileSync(csv, "alpha,CL\n");
+    const after = (await a.sweepEditor.sweepSummary(doc)) as { error: string | null };
+    assert.notStrictEqual(after.error, before.error);
+  });
+  test("T1772: the summary redraws when the CSV is written", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    // The long name of the temporary folder (Windows runners give an 8.3
+    // short one, which file events do not use).
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-refresh-")));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.strictEqual(await editor.showSummary(doc), false, "no editor open yet");
+    const drawn = next(
+      editor.onDidReport,
+      (r) => r.type === "drawn" && r.uri === file.toString(),
+      30000,
+      "the form drawn",
+    );
+    await vscode.commands.executeCommand("ravl.openSweepEditor", file);
+    await drawn;
+    const waiting = "No summary: out.csv is not written yet: run the sweep";
+    const first = next(
+      editor.onDidReport,
+      (r) => r.type === "summarised" && r.uri === file.toString(),
+      30000,
+      "the first summary",
+    );
+    assert.strictEqual(await editor.showSummary(doc), true);
+    const r = await first;
+    assert.ok(r.type === "summarised" && r.caption === waiting && r.rows === 0, JSON.stringify(r));
+    // Writing the CSV redraws the table with no click: the program's answer.
+    const redrawn = next(
+      editor.onDidReport,
+      (s) => s.type === "summarised" && s.uri === file.toString() && s.caption !== waiting,
+      30000,
+      "the summary redrawn after the CSV was written",
+    );
+    // The file watcher starts asynchronously, so a write right after it was
+    // made can go unseen: write again (a new mtime) until the redraw comes.
+    let seen = false;
+    void redrawn.then(() => (seen = true)).catch(() => undefined);
+    for (let k = 0; k < 20 && !seen; k++) {
+      fs.writeFileSync(path.join(dir, "out.csv"), `alpha,CL\n${"\n".repeat(k)}`);
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    const s = await redrawn;
+    assert.ok(s.type === "summarised" && s.caption.length > 0, JSON.stringify(s));
+  });
+  test("T1774: Open CSV opens the summary's CSV beside the form", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-open-csv-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
+    const doc = await vscode.workspace.openTextDocument(file);
+    const missing = (await a.sweepEditor.sweepSummary(doc)) as { csv: string };
+    const refused = await a.sweepEditor.openFile(doc, missing.csv);
+    assert.ok(refused !== undefined && refused.startsWith(`${missing.csv}: `), refused);
+    fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL\n");
+    const reply = (await a.sweepEditor.sweepSummary(doc)) as { csv: string };
+    assert.strictEqual(await a.sweepEditor.openFile(doc, reply.csv), undefined);
+    assert.strictEqual(
+      vscode.window.activeTextEditor?.document.uri.fsPath,
+      vscode.Uri.file(path.join(dir, "out.csv")).fsPath,
+    );
+  });
+  test("T1786: Rerun failed writes and opens a sweep of the failed points", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-rerun-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.strictEqual(await editor.rerunFailed(doc), "out.csv is not written yet: run the sweep");
+    fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL,error\n0,0.1,\n2,,singular\n4,,no, trim\n");
+    const made = await editor.rerunFailed(doc);
+    assert.ok(made instanceof vscode.Uri, String(made));
+    assert.strictEqual(path.basename(made.fsPath), "t-failed.sweep.toml");
+    const rerun = await vscode.workspace.openTextDocument(made);
+    assert.deepStrictEqual(await editor.previewPoints(rerun), {
+      parameters: ["alpha"],
+      total: 2,
+      points: [[2], [4]],
+    });
+    assert.ok(rerun.getText().includes('csv = "out-failed.csv"'), rerun.getText());
+    // A second rerun never overwrites the first.
+    const again = await editor.rerunFailed(doc);
+    assert.ok(again instanceof vscode.Uri);
+    assert.strictEqual(path.basename(again.fsPath), "t-failed-2.sweep.toml");
+    fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL,error\n0,0.1,\n");
+    assert.strictEqual(await editor.rerunFailed(doc), "no point of out.csv failed");
+  });
+  test("T1760: an absolute companion path opens", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-companion-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT);
+    const run = path.join(dir, "vanilla.run");
+    fs.writeFileSync(run, "\n");
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.strictEqual(await a.sweepEditor.openFile(doc, run), undefined);
+    assert.strictEqual(vscode.window.activeTextEditor?.document.uri.fsPath, vscode.Uri.file(run).fsPath);
+  });
+  test("T1762: New Sweep File writes a starter beside the .avl file and never overwrites", async () => {
+    await api();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-new-"));
+    const avl = vscode.Uri.file(path.join(dir, "vanilla.avl"));
+    fs.writeFileSync(avl.fsPath, "Vanilla\n");
+    const first = await vscode.commands.executeCommand<vscode.Uri>("ravl.newSweepFile", avl);
+    assert.ok(first);
+    assert.strictEqual(path.basename(first.fsPath), "vanilla.sweep.toml");
+    const text = fs.readFileSync(first.fsPath, "utf8");
+    assert.ok(text.includes('model = "vanilla.avl"'), text);
+    fs.writeFileSync(first.fsPath, "# mine\n");
+    const second = await vscode.commands.executeCommand<vscode.Uri>("ravl.newSweepFile", avl);
+    assert.ok(second);
+    assert.strictEqual(path.basename(second.fsPath), "vanilla-2.sweep.toml");
+    assert.strictEqual(fs.readFileSync(first.fsPath, "utf8"), "# mine\n");
   });
 });

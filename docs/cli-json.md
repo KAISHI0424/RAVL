@@ -682,6 +682,22 @@ the top-level `command`, and the `avl` and `ravl` lines), `log_ends` (with
 the `command` the log ends before) or `no_prompt`. A replay that stops
 before `quit` (a command RAVL does not replay) prints no JSON.
 
+## `ravl sweep --json --dry-run <file.toml>` (T1769)
+
+With `--dry-run`, `ravl sweep` makes the checks a run makes before its
+first solve and prints the points and the files it would read; `--json`
+prints them as one JSON object (the schema is
+`docs/schema/sweep-dry-run.schema.json`), with nothing on standard error.
+For the `tests/data/sweepfile` sweep, run in its folder:
+
+```json
+{"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run"}
+```
+
+`mass` and `run` are `null` when the sweep names no such file and the
+model's companion does not exist. A sweep the checks refuse prints its
+message on standard error, nothing on standard output, and exits 1.
+
 ## `ravl sweep --json --summary <file.csv>` (T1309)
 
 With `--summary CSV`, `ravl sweep` reads a CSV it wrote and prints its
@@ -690,9 +706,9 @@ summary without solving again; `--json` prints it as one JSON object
 `tests/data/sweepfile` sweep:
 
 ```json
-{"solved":6,"failed":0,"columns":[{"name":"CL","least":[-0.01666664145605879,1],"greatest":[0.15104171188076249,5]},{"name":"Cn","least":[-0.029084029246949833,4],"greatest":[4.0517771151562166e-19,5]},{"name":"CYb","least":[-1.6065347090690172,3],"greatest":[-1.6026082342316246,5]}]}
+{"solved":6,"failed":0,"failed_rows":[],"columns":[{"name":"CL","least":[-0.01666664145605879,1],"greatest":[0.15104171188076249,5]},{"name":"Cn","least":[-0.029084029246949833,4],"greatest":[4.0517771151562166e-19,5]},{"name":"CYb","least":[-1.6065347090690172,3],"greatest":[-1.6026082342316246,5]}]}
 ```
 
 A range end is `[value, row]` (rows from 1) or `null` for a column with
-no values. A file that can't be read or is not a sweep CSV prints its
+no values. `failed_rows` lists the failed rows, from 1 (T1775). A file that can't be read or is not a sweep CSV prints its
 message on standard error, nothing on standard output, and exits 1.

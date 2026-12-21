@@ -12,11 +12,234 @@ use crate::diagnostics;
 /// The request that answers the form of an open sweep file.
 pub const METHOD: &str = "ravl/sweep";
 
+/// The run-case names a sweep parameter may set (`ravl_aero::sweep::
+/// RUN_CASE_NAMES`; a test checks they are equal).
+pub const RUN_CASE_NAMES: [&str; 7] = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
+
+/// The paths a parameter of the sweep at `path` may name (T1751), in the
+/// order `ravl sweep` binds them: the run-case names, then (when the model
+/// beside the sweep file reads and parses) its control and design names
+/// and its model paths (`ravl_io::avl::model_paths`).
+fn parameter_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String> {
+    let mut out: Vec<String> = RUN_CASE_NAMES.iter().map(|n| (*n).to_string()).collect();
+    let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))) else {
+        return out;
+    };
+    let model = dir.join(&s.model);
+    let Ok(bytes) = std::fs::read(&model) else {
+        return out;
+    };
+    let folder = model.parent().unwrap_or(std::path::Path::new(""));
+    let Ok(avl) = ravl_io::avl::parse_avl_bytes_in_checking(&bytes, folder, |_| Ok(())) else {
+        return out;
+    };
+    for n in avl.control_names().into_iter().chain(avl.design_names()) {
+        if !out.iter().any(|o| o == n) {
+            out.push(n.to_string());
+        }
+    }
+    for p in ravl_io::avl::model_paths(&avl) {
+        // `Mach` is a run-case name and a header value: listed once.
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// The mass and run files `ravl sweep` reads for the sweep at `path`
+/// (T1758): each named file beside the sweep file, or else the model's
+/// companion (`ravl_io::case::companion_path`), when it reads; `None`
+/// otherwise (and without a path).
+fn used_files(s: &SweepFile, path: Option<&std::path::Path>) -> [Option<std::path::PathBuf>; 2] {
+    let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))) else {
+        return [None, None];
+    };
+    let model = dir.join(&s.model);
+    let pick = |name: Option<&String>, ext: &str| {
+        let p = name.map_or_else(
+            || ravl_io::case::companion_path(&model, ext),
+            |n| dir.join(n),
+        );
+        std::fs::read(&p).is_ok().then_some(p)
+    };
+    [pick(s.mass.as_ref(), "mass"), pick(s.run.as_ref(), "run")]
+}
+
+/// The run cases of the run file `ravl sweep` reads (T1758): `{number,
+/// title}` each, as the tree's run cases give them; empty when there is
+/// no run file or the model does not read.
+fn used_cases(
+    s: &SweepFile,
+    path: Option<&std::path::Path>,
+    run: Option<&std::path::Path>,
+) -> Vec<Value> {
+    let (Some(dir), Some(run)) = (
+        path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))),
+        run,
+    ) else {
+        return Vec::new();
+    };
+    let model = dir.join(&s.model);
+    let (Ok(model_bytes), Ok(run_bytes)) = (std::fs::read(&model), std::fs::read(run)) else {
+        return Vec::new();
+    };
+    let answer = crate::run::run_cases(
+        &model,
+        &String::from_utf8_lossy(&model_bytes),
+        Some(&String::from_utf8_lossy(&run_bytes)),
+    );
+    answer["cases"]
+        .as_array()
+        .map(|cases| {
+            cases
+                .iter()
+                .map(|c| json!({"number": c["number"], "title": c["title"]}))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The `[output]` column names `ravl sweep` knows (T1753): its outputs and
+/// derivatives (`ravl_aero::sweep::OUTPUTS`, `DERIVATIVES`), then the mode
+/// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`); a test
+/// checks they are the CLI's.
+pub fn column_names() -> Vec<String> {
+    const OUTPUTS: [&str; 16] = [
+        "CL", "CD", "CY", "Cl", "Cm", "Cn", "CLff", "CDff", "CYff", "e", "CLa", "CYb", "Clp",
+        "Cmq", "Cnr", "Cma",
+    ];
+    const MODES: [&str; 5] = ["short_period", "phugoid", "dutch_roll", "roll", "spiral"];
+    const QUANTITIES: [&str; 4] = ["re", "im", "zeta", "wn"];
+    let mut out: Vec<String> = OUTPUTS.iter().map(|c| (*c).to_string()).collect();
+    for m in MODES {
+        out.extend(QUANTITIES.iter().map(|q| format!("{m}.{q}")));
+    }
+    out
+}
+
+/// The request that answers the summary of the CSV a sweep wrote (T1771).
+pub const SUMMARY_METHOD: &str = "ravl/sweepSummary";
+
+/// The summary of the CSV the sweep file at `path` names under `csv`
+/// (beside the sweep file, as `ravl sweep` writes it): `{"csv", "summary",
+/// "error"}`. `summary` is what `ravl sweep --summary CSV --json` prints
+/// (`docs/cli-json.md`), `null` with `error` saying why there is none: the
+/// file does not parse, has no `csv` key, the CSV is not written yet, the
+/// program is missing, or its own message.
+pub fn sweep_summary(cli: Option<&std::path::Path>, text: &str, path: &std::path::Path) -> Value {
+    let answer = |csv: Option<&std::path::Path>, summary: Value, error: Option<String>| {
+        json!({
+            "csv": csv.map(|c| c.to_string_lossy().into_owned()),
+            "summary": summary,
+            "error": error,
+        })
+    };
+    let Ok(s) = parse_sweep(text) else {
+        return answer(
+            None,
+            Value::Null,
+            Some("the sweep file does not parse".into()),
+        );
+    };
+    let Some(name) = s.csv else {
+        return answer(
+            None,
+            Value::Null,
+            Some("the sweep file has no csv key".into()),
+        );
+    };
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let csv = dir.join(&name);
+    if !csv.is_file() {
+        return answer(
+            Some(&csv),
+            Value::Null,
+            Some(format!("{name} is not written yet: run the sweep")),
+        );
+    }
+    let Some(cli) = cli else {
+        return answer(Some(&csv), Value::Null, Some(crate::run::NO_CLI.into()));
+    };
+    let out = match std::process::Command::new(cli)
+        .arg("sweep")
+        .arg("--summary")
+        .arg(&csv)
+        .arg("--json")
+        .current_dir(dir)
+        .output()
+    {
+        Ok(o) => o,
+        Err(e) => {
+            let msg = format!("can't run {}: {e}", cli.display());
+            return answer(Some(&csv), Value::Null, Some(msg));
+        }
+    };
+    let summary = serde_json::from_slice::<Value>(&out.stdout).unwrap_or(Value::Null);
+    if out.status.success() && !summary.is_null() {
+        answer(Some(&csv), summary, None)
+    } else {
+        let msg = String::from_utf8_lossy(&out.stderr).trim_end().to_string();
+        answer(Some(&csv), Value::Null, Some(msg))
+    }
+}
+
+/// The request that answers the first points of an open sweep file (T1748).
+pub const POINTS_METHOD: &str = "ravl/sweepPoints";
+
+/// How many points `ravl/sweepPoints` gives at most.
+pub const PREVIEW_POINTS: usize = 20;
+
+/// The largest sweep whose points `ravl/sweepPoints` builds (they are all
+/// built to take the first ones, as `ravl sweep` builds them).
+pub const PREVIEW_BUILD_MAX: usize = 100_000;
+
+/// The `ravl/sweepPoints` answer for a sweep file's text (T1748): `null`
+/// when it does not parse; else `{"parameters": [path...], "total": n,
+/// "points": [[value...]...]}` with the first [`PREVIEW_POINTS`] of
+/// `SweepFile::points` (one value per parameter, in file order), `total`
+/// its point count (`null` when too large to count) and `points` `null`
+/// when the sweep has more than [`PREVIEW_BUILD_MAX`] points.
+pub fn sweep_points(text: &str) -> Value {
+    let Ok(s) = parse_sweep(text) else {
+        return Value::Null;
+    };
+    let total = s.point_count();
+    let points = match total {
+        Some(n) if n <= PREVIEW_BUILD_MAX => {
+            let mut p = s.points();
+            p.truncate(PREVIEW_POINTS);
+            json!(p)
+        }
+        _ => Value::Null,
+    };
+    let parameters: Vec<&str> = s.parameters.iter().map(|p| p.path.as_str()).collect();
+    json!({"parameters": parameters, "total": total, "points": points})
+}
+
 /// The diagnostics of a sweep file's text: [`parse_sweep`]'s error, from
 /// the start of its line to the line's end (none when the file parses).
 pub fn sweep_diagnostics(text: &str) -> Vec<Diagnostic> {
+    sweep_diagnostics_at(text, None)
+}
+
+/// [`sweep_diagnostics`] of the sweep file at `path` (T1739): when it
+/// parses, also each model, mass or run key whose file (beside the sweep
+/// file) does not read, on that key's line, with the message `ravl sweep`
+/// gives ("mass file DIR/x.mass: No such file or directory (os error 2)").
+pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<Diagnostic> {
     match parse_sweep(text) {
-        Ok(_) => Vec::new(),
+        Ok(s) => file_errors(&s, path)
+            .into_iter()
+            .filter_map(|(_, line, message)| {
+                Some(diagnostics::line_diagnostic(
+                    text,
+                    line,
+                    DiagnosticSeverity::ERROR,
+                    &message?,
+                ))
+            })
+            .collect(),
         Err(e) => vec![diagnostics::line_diagnostic(
             text,
             e.line,
@@ -26,12 +249,76 @@ pub fn sweep_diagnostics(text: &str) -> Vec<Diagnostic> {
     }
 }
 
+/// T1739, T1740: the model, mass and run keys of `s` (the sweep file at
+/// `path`) as `(key, line, error)`: the message `ravl sweep` gives when
+/// the file the key names (beside the sweep file) does not read, else
+/// `None`; `None` for every key without a path or without the key.
+fn file_errors(
+    s: &SweepFile,
+    path: Option<&std::path::Path>,
+) -> Vec<(&'static str, usize, Option<String>)> {
+    let dir = path.map(|p| p.parent().unwrap_or(std::path::Path::new("")));
+    [
+        ("model", Some(&s.model), s.model_line),
+        ("mass", s.mass.as_ref(), s.mass_line),
+        ("run", s.run.as_ref(), s.run_line),
+    ]
+    .into_iter()
+    .map(|(what, name, line)| {
+        let message = dir.zip(name).and_then(|(dir, name)| {
+            let p = dir.join(name);
+            let e = std::fs::read(&p).err()?;
+            Some(format!("{what} file {}: {e}", p.display()))
+        });
+        (what, line, message)
+    })
+    .collect()
+}
+
 /// The `ravl/sweep` answer for a sweep file's text: `{"schema": 1,
-/// "error": null, "sweep": {...}}` when it parses, `{"schema": 1,
-/// "error": {"line", "message"}, "sweep": null}` when not.
+/// "error": null, "sweep": {...}, "files": {...}}` when it parses,
+/// `{"schema": 1, "error": {"line", "message"}, "sweep": null}` when not.
+/// `files` (T1740) has a `model`, `mass` and `run` key each: `null` here
+/// (no path), see [`sweep_form_at`]. `points` (T1746) is the number of
+/// points the sweep runs (`SweepFile::point_count`, the count `ravl sweep`
+/// checks against `max_points`), `null` when it does not fit a `usize`.
+/// `paths` (T1751) lists the names a parameter may set: here only the
+/// run-case names (no model to read), see [`sweep_form_at`]. `columns`
+/// (T1753) lists the `[output]` column names ([`column_names`]).
 pub fn sweep_form(text: &str) -> Value {
+    sweep_form_at(text, None)
+}
+
+/// [`sweep_form`] of the sweep file at `path` (T1740): `files` gives each
+/// model, mass or run key's error when its file does not read (the
+/// diagnostic's message), else `null`; `paths` (T1751) also has the
+/// model's control, design and model paths when the model reads; `uses`
+/// (T1758) names the mass and run files `ravl sweep` reads (named, or the
+/// model's companions; `null` when none reads; `uses` itself is `null`
+/// without a path) and `cases` the run cases
+/// of that run file (`{number, title}`; empty without one).
+pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
     match parse_sweep(text) {
-        Ok(s) => json!({"schema": 1, "error": null, "sweep": form(&s)}),
+        Ok(s) => {
+            let uses = used_files(&s, path);
+            let files: serde_json::Map<String, Value> = file_errors(&s, path)
+                .into_iter()
+                .map(|(what, _, m)| (what.to_string(), json!(m)))
+                .collect();
+            json!({
+                "schema": 1,
+                "error": null,
+                "sweep": form(&s),
+                "files": files,
+                "points": s.point_count(),
+                "paths": parameter_paths(&s, path),
+                "columns": column_names(),
+                // Without a path nothing is known about the files.
+                "uses": path.map(|_| json!({"mass": uses[0].as_ref().map(|p| p.display().to_string()),
+                         "run": uses[1].as_ref().map(|p| p.display().to_string())})),
+                "cases": used_cases(&s, path, uses[1].as_deref()),
+            })
+        }
         Err(e) => json!({
             "schema": 1,
             "error": {"line": e.line, "message": e.message},

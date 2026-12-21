@@ -42,13 +42,27 @@ csv = "out.csv"
 else to standard output; an existing file needs `--force`. `--fast` or
 `--exact` override the file's `fast` key, `--progress` prints `ravl
 sweep: N of M points` on stderr as it runs, and a summary follows on
-stderr (points solved and failed, then each output column's least and
-greatest value with its row; `--no-summary` leaves it out). Exit code 1
+stderr (points solved and failed, the failed rows when any failed (the
+first ten, T1784), then each output column's least and greatest value with
+its row; `--no-summary` leaves it out). Exit code 1
 for a sweep the library refuses or a file that can't be written; rows
-that fail are in the CSV and the summary. `ravl sweep --summary CSV`
+that fail are in the CSV and the summary. `ravl sweep --dry-run FILE`
+(T1767) makes the same checks as a run before its first solve, then
+prints the points as CSV (a header of the parameter paths, one row per
+point) on stdout and `ravl sweep: N points; model M, mass X, run R` on
+stderr (`none` for a companion file that does not exist), solving
+nothing; with `--json` (T1769) one JSON object instead
+(`docs/schema/sweep-dry-run.schema.json`). `ravl sweep --summary CSV`
 (T1307) prints the summary of a CSV a sweep wrote without solving again,
 on standard output; with `--json` as one object
-(`docs/schema/sweep-summary.schema.json`, T1309). Tests:
+(`docs/schema/sweep-summary.schema.json`, T1309). `--summary CSV --failed`
+(T1785) prints only the CSV's header line and its failed rows' lines, as
+in the file. `ravl sweep FILE --rerun-failed CSV` (T1787) solves only
+the failed rows of a CSV that FILE wrote (its parameter columns and points
+must be FILE's) and writes the whole table with those lines replaced, the
+others as in the file, where a sweep writes its CSV (`--output`, the csv
+key with `--force` to replace it in place, or standard output). With exact
+solves (the default) the result equals a fresh sweep's CSV byte for byte. Tests:
 `crates/ravl-cli/tests/sweep_cmd.rs`.
 
 `--parquet FILE` (T800) also writes the table as one Parquet file

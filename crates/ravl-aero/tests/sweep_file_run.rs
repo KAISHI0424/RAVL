@@ -116,45 +116,74 @@ fn missing_files_are_named_with_their_resolved_paths() {
     // The sweep file itself.
     let gone = data().join("no-such-sweep.toml");
     match run_sweep_file(&gone, axes, Some(false)) {
-        Err(RunSweepError::Read { what, path, .. }) => {
-            assert_eq!((what, path), ("sweep", gone));
+        Err(RunSweepError::Read {
+            what, line, path, ..
+        }) => {
+            assert_eq!((what, line, path), ("sweep", 0, gone));
         }
         other => panic!("{other:?}"),
     }
 
-    // The model.
+    // The model (T1738: with its key's line).
     let d = folder("model", &base.replace("sub.avl", "nope.avl"), &all);
     let e = run_sweep_file(&d.join("sweep.toml"), axes, Some(false)).unwrap_err();
     match &e {
-        RunSweepError::Load(ravl_io::case::LoadError::Open { path, .. }) => {
-            assert_eq!(path, &d.join("nope.avl"));
+        RunSweepError::Read {
+            what, line, path, ..
+        } => {
+            assert_eq!((*what, *line, path), ("model", 3, &d.join("nope.avl")));
         }
         other => panic!("{other:?}"),
     }
     assert!(
-        e.to_string()
-            .starts_with(&format!("{}: ", d.join("nope.avl").display())),
+        e.to_string().starts_with(&format!(
+            "line 3: model file {}: ",
+            d.join("nope.avl").display()
+        )),
         "{e}"
     );
     let _ = std::fs::remove_dir_all(&d);
 
-    // A named run file, and a named mass file.
-    for (what, from, to) in [
-        ("run", "run = \"sub.run\"", "run = \"other/sub.run\""),
-        ("mass", "case = 1", "mass = \"sub.mass\"\ncase = 1"),
+    // A named run file, and a named mass file (T1737: with the key's line,
+    // also when the name is a folder, before any point runs).
+    for (what, from, to, line, folder_named) in [
+        (
+            "run",
+            "run = \"sub.run\"",
+            "run = \"other/sub.run\"",
+            4,
+            false,
+        ),
+        (
+            "mass",
+            "case = 1",
+            "mass = \"sub.mass\"\ncase = 1",
+            5,
+            false,
+        ),
+        ("mass", "case = 1", "mass = \"sub.mass\"\ncase = 1", 5, true),
+        ("run", "run = \"sub.run\"", "run = \"runs\"", 4, true),
     ] {
         let d = folder(what, &base.replace(from, to), &all);
-        let e = run_sweep_file(&d.join("sweep.toml"), axes, Some(false)).unwrap_err();
         let want = d.join(to.split('"').nth(1).unwrap());
+        if folder_named {
+            std::fs::create_dir_all(&want).unwrap();
+        }
+        let e = run_sweep_file(&d.join("sweep.toml"), axes, Some(false)).unwrap_err();
         match &e {
-            RunSweepError::Read { what: w, path, .. } => {
-                assert_eq!((*w, path), (what, &want));
+            RunSweepError::Read {
+                what: w,
+                line: l,
+                path,
+                ..
+            } => {
+                assert_eq!((*w, *l, path), (what, line, &want));
             }
             other => panic!("{what}: {other:?}"),
         }
         assert!(
             e.to_string()
-                .starts_with(&format!("{what} file {}: ", want.display())),
+                .starts_with(&format!("line {line}: {what} file {}: ", want.display())),
             "{e}"
         );
         let _ = std::fs::remove_dir_all(&d);

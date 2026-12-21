@@ -13,14 +13,29 @@ double-click to frame the whole model. Selecting a tree item highlights its
 surface (and its `YDUPLICATE` image); clicking a surface jumps to its
 `SURFACE` line; Escape clears the highlight. The view redraws as you edit.
 
-**Sweep editor:** name a `ravl sweep` file `*.sweep.toml` and click the
-tree button at the top right (or run **RAVL: Open Sweep Editor**, or use
-**Open With...**) to edit it as a form: model files, sampling, one group per
-parameter (a list, a count, a step or bounds), derived values and outputs.
-Each change is written to the file as the edit you would make by hand, so
-comments stay and Undo works; a value the sweep parser refuses shows its
-message above the form. **Run sweep** runs `ravl sweep` on the file in a
-terminal (trusted folders only).
+**Sweep editor:** **RAVL: New Sweep File** (on an `.avl` file) writes a
+starter `NAME.sweep.toml` beside it (an alpha sweep; never over an existing
+file) and opens it here; the RAVL Model tree's **Sweeps** node lists the
+sweep files beside the `.avl` file that sweep it. name a `ravl sweep` file
+`*.sweep.toml` and click the tree button at the top right (or run **RAVL:
+Open Sweep Editor**, or use **Open With...**) to edit it as a form: model
+files, sampling, one group per parameter (a list, a count, a step or bounds;
+the path field suggests the run-case names and the model's controls and
+paths, and notes a name the model does not have), derived values and outputs
+(the columns and sensitivities fields suggest names as you type, and the run
+case field the run file's cases). Each change is written to the file as the
+edit you would make by hand, so comments stay and Undo works; a value the
+sweep parser refuses shows its message above the form, and a model, mass or
+run key whose file is missing gets an error on its line in the text editor
+and a note under its field in the form. The **...** button beside the model,
+mass and run fields (and the CSV file, with a save dialog) picks the file
+and writes its name relative to the sweep file, and **Open** opens the named
+file beside the form; a name that leaves the sweep file's folder gets a grey
+hint under its field. **Run sweep** runs `ravl sweep` on the file in a
+terminal (trusted folders only; it is off while a named file is missing or
+the sweep has more points than max_points); beside it the form says how many
+points the sweep runs, and **Preview points** lists the first 20 of them
+(**Copy** puts them on the clipboard for a spreadsheet).
 
 **Run cases and results:** the RAVL Model tree lists the run cases of the
 `.run` file beside the `.avl` file (or AVL's one default case). Click one to
@@ -85,14 +100,12 @@ surface's Delta Cp as a folded table (a row per strip, a column per vortex);
 a click on one of its rows outlines that strip in the 3D view, and a click
 on a panel while Delta Cp is shown scrolls to its row. A row click also
 charts that strip's Delta Cp against x/c under the table (up to 4 strips,
-one colour each; **Copy data** copies the numbers, Escape clears the chart),
+one colour each; **Copy data** copies the numbers, **Flip** draws Delta Cp negative up,
+Escape clears the chart),
 and a click on a chart's dot opens its strip's row and outlines the strip.
 
-**Commands:** **RAVL: Run Case**, **RAVL: Run All Cases** (each case in
-turn; also on the Run cases node; the results panel then shows an "All
-cases" table with each case's alpha, CL, CD, Cm and e, or its failure; a click on a row runs that case again
-and shows its full results, with a **Back to all cases** button that shows
-the table again without running anything, the case just viewed picked), **RAVL: Trim**, **RAVL: Show Modes**,
+**Commands:** **RAVL: Run Case**, **RAVL: Run All Cases**, **RAVL: Run
+Failed Cases**, **RAVL: Trim**, **RAVL: Show Modes**,
 **RAVL: Run Sweep** and **RAVL: Export STL** are in the command palette, on
 the editor's title bar (play button; the rest under `...`) and in the RAVL
 Model tree's right-click menus. Run Sweep and Export STL start the `ravl`
@@ -112,6 +125,20 @@ asks for the CL starting from the case's own target.
 runs another case of the same file in the background (trimmed to the same
 targets when the shown run is trimmed) and shows each number's difference
 from it; Clear differences removes them.
+
+**Run All Cases** runs each case in turn (also on the Run cases node). The
+results panel shows an "All cases" table, filled in as the cases run, with
+each case's alpha, CL, CD, Cm and e (the `ravl.allCasesColumns` setting
+picks others: beta, Mach, rates, CDind, CDvis, Cl, Cn, Xnp, spiral, ...; the
+table's **Columns...** button picks them in a list and redraws the table), or
+its failure. A click on a row runs
+that case again and shows its full results, with a **Back to all cases**
+button that shows the table again, without running anything, with the case
+just viewed picked. A click on a column heading sorts the table by that
+column, high to low and then low to high, failed cases last. The sort stays
+after a redraw or a reload, and Copy, Export CSV and the report keep the
+sorted order. **Run Failed Cases** runs again only the cases that failed in
+the last Run All Cases and keeps the other rows.
 
 **Settings:** `ravl.defaultRunCase` (the case Run Case runs without
 asking; 0 asks), `ravl.autoRun`, `ravl.colourMap` (rainbow or

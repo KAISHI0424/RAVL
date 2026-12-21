@@ -41,6 +41,10 @@ export interface Table {
    * each vortex of the Delta Cp tables' strips, when the run gives x/c).
    */
   readonly points?: readonly (readonly (readonly [number, number])[])[];
+  /** T1726: a click on a column heading sorts the rows by that column's numbers (the All cases table). */
+  readonly sortable?: boolean;
+  /** T1733: the heading has a Columns... button (the All cases table's quantities). */
+  readonly columnsButton?: boolean;
 }
 
 /** What the panel shows for one answer. */
@@ -285,7 +289,24 @@ export function modeLabel(name: unknown): string {
 
 /** T1722: the All cases table's title and columns. */
 export const ALL_CASES_TABLE = "All cases";
-const ALL_CASES_COLUMNS = ["case", "title", "alpha", "CL", "CD", "Cm", "e"];
+/** T1732: the quantity columns by default (the `ravl.allCasesColumns` setting). */
+const ALL_CASES_QUANTITIES = ["alpha", "CL", "CD", "Cm", "e"];
+
+/**
+ * T1732: quantity `name` of a run: from its flight state, its totals, or
+ * its derivatives (Xnp: the neutral point; spiral).
+ */
+function quantityOf(c: Json, d: Json, name: string): unknown {
+  const state = obj(c.state);
+  const totals = obj(c.totals);
+  if (name in state) {
+    return state[name];
+  }
+  if (name in totals) {
+    return totals[name];
+  }
+  return name === "Xnp" ? d.neutral_point : name === "spiral" ? d.spiral : undefined;
+}
 
 /**
  * T1722: one table comparing the run cases of a file after Run All Cases:
@@ -298,8 +319,11 @@ export function allCasesTables(
   runs: readonly { readonly n: number; readonly answer: RunAnswer | null }[],
   format: NumberFormat = "avl",
   uri?: string,
+  waiting: readonly number[] = [],
+  quantities: readonly string[] = ALL_CASES_QUANTITIES,
 ): Results {
-  const num = (v: unknown) => formatNumber(v, 5, format);
+  const num = (v: unknown) => (v === undefined || v === null ? "" : formatNumber(v, 5, format));
+  const blank = quantities.map(() => "");
   let config = "";
   const rows = runs.map(({ n, answer }) => {
     const c = obj((obj(answer?.result).cases as unknown[] | undefined)?.[0]);
@@ -308,20 +332,43 @@ export function allCasesTables(
     }
     if (answer?.ok !== true) {
       const first = (answer?.error ?? "the server gave no answer").split("\n").find((l) => l.trim() !== "");
-      return [String(n), `failed: ${(first ?? "no message").trim()}`, "", "", "", "", ""];
+      return [String(n), `failed: ${(first ?? "no message").trim()}`, ...blank];
     }
-    const t = obj(c.totals);
+    const d = obj((obj((answer as unknown as Json).derivatives).cases as unknown[] | undefined)?.[0]);
     const title = typeof c.title === "string" ? c.title.trim() : "";
-    return [String(n), title, num(obj(c.state).alpha), num(t.CL), num(t.CD), num(t.Cm), num(t.e)];
+    return [String(n), title, ...quantities.map((q) => num(quantityOf(c, d, q)))];
   });
-  const count = `${runs.length} run case${runs.length === 1 ? "" : "s"}`;
+  // T1730: the cases still to run, while Run All Cases runs.
+  for (const n of waiting) {
+    rows.push([String(n), "waiting", ...blank]);
+  }
+  const total = runs.length + waiting.length;
+  const count = `${total} run case${total === 1 ? "" : "s"}${waiting.length === 0 ? "" : `, ${runs.length} run so far`}`;
   return {
     heading: config === "" ? `All cases: ${count}` : `${config}, all cases: ${count}`,
-    tables: [{ title: ALL_CASES_TABLE, columns: ALL_CASES_COLUMNS, rows }],
+    tables: [
+      { title: ALL_CASES_TABLE, columns: ["case", "title", ...quantities], rows, sortable: true, columnsButton: true },
+    ],
     error: null,
     stale: runs.some((r) => r.answer?.stale === true),
     ...(uri === undefined ? {} : { allCasesOf: uri }),
   };
+}
+
+/** T1731: the cases whose run in `runs` failed (no answer, or not ok), in order. */
+export function failedCases(runs: readonly { readonly n: number; readonly answer: RunAnswer | null }[]): number[] {
+  return runs.filter((r) => r.answer?.ok !== true).map((r) => r.n);
+}
+
+/**
+ * T1731: the runs of `before` with those of `fresh` in place of the same
+ * cases (their rows stay where they were); new cases follow, in order.
+ */
+export function mergedRuns<T extends { readonly n: number }>(before: readonly T[], fresh: readonly T[]): T[] {
+  const latest = new Map(fresh.map((r) => [r.n, r]));
+  const kept = before.map((r) => latest.get(r.n) ?? r);
+  const known = new Set(before.map((r) => r.n));
+  return [...kept, ...fresh.filter((r) => !known.has(r.n))];
 }
 
 /**
@@ -626,9 +673,41 @@ export function resultsCsv(r: Results): string {
 }
 
 /** T1620: the file name the export offers: "bd-case-1.csv" for bd.avl's case 1 (T1645: `ext` "md" for the report). */
-export function csvFileName(avlPath: string, n: number, ext = "csv"): string {
+export function csvFileName(avlPath: string, n: number | null, ext = "csv"): string {
   const base = avlPath.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "");
-  return `${base === "" ? "ravl" : base}-case-${n}.${ext}`;
+  // T1729: the All cases table (no one case) of the file.
+  return `${base === "" ? "ravl" : base}-${n === null ? "all-cases" : `case-${n}`}.${ext}`;
+}
+
+/**
+ * T1729: `r` with the rows of each table titled in `orders` in that order
+ * (indices into its rows, as the panel shows a sorted table); an order
+ * that is not a permutation of the table's rows is left out.
+ */
+export function orderedResults(r: Results, orders: ReadonlyMap<string, readonly number[]>): Results {
+  const permutes = (o: readonly number[], n: number) =>
+    o.length === n && new Set(o).size === n && o.every((i) => Number.isInteger(i) && i >= 0 && i < n);
+  const pick = <T>(xs: readonly T[] | undefined, o: readonly number[]) =>
+    xs === undefined ? undefined : o.map((i) => xs[i]);
+  return {
+    ...r,
+    tables: r.tables.map((t) => {
+      const o = orders.get(t.title);
+      if (o === undefined || !permutes(o, t.rows.length)) {
+        return t;
+      }
+      const diffs = pick(t.diffs, o);
+      const links = pick(t.links, o);
+      const points = pick(t.points, o);
+      return {
+        ...t,
+        rows: o.map((i) => t.rows[i]),
+        ...(diffs === undefined ? {} : { diffs }),
+        ...(links === undefined ? {} : { links }),
+        ...(points === undefined ? {} : { points }),
+      };
+    }),
+  };
 }
 
 /**

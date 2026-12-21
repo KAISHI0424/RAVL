@@ -22,6 +22,7 @@ test("the extension runs in Restricted Mode with the server path restricted", ()
   const settings = Object.keys(PKG.contributes.configuration.properties).sort();
   const SAFE: string[] = [
     "ravl.autoRun",
+    "ravl.allCasesColumns",
     "ravl.defaultRunCase",
     "ravl.colourMap",
     "ravl.numberFormat",

@@ -7,17 +7,33 @@
 // a terminal (trusted folders only).
 
 import * as crypto from "crypto";
+import * as fs from "fs";
+import * as path from "path";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
+import {
+  PICKED_FILES,
+  SweepForm,
+  failedPoints,
+  freeSweepName,
+  relativeName,
+  rerunSweepText,
+  summaryWatch,
+} from "./sweep-files";
 
 export const SWEEP_EDITOR_VIEW_TYPE = "ravl.sweepEditor";
 export const OPEN_SWEEP_EDITOR_COMMAND = "ravl.openSweepEditor";
+/** T1762: write a starter sweep file beside an .avl file and open it. */
+export const NEW_SWEEP_FILE_COMMAND = "ravl.newSweepFile";
 
 /** What the webview reports back (tests wait on these). */
 export type SweepReport =
   | { readonly type: "drawn"; readonly uri: string; readonly fields: number }
-  | { readonly type: "shownError"; readonly uri: string; readonly message: string };
+  | { readonly type: "shownError"; readonly uri: string; readonly message: string }
+  | { readonly type: "previewed"; readonly uri: string; readonly rows: number }
+  | { readonly type: "summarised"; readonly uri: string; readonly rows: number; readonly caption: string }
+  | { readonly type: "copied"; readonly uri: string; readonly text: string };
 
 /** A `ravl/sweepEdit` change (see docs/vscode-model.md). */
 export type SweepChange = { readonly op: string } & Record<string, unknown>;
@@ -26,6 +42,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   private readonly reports = new vscode.EventEmitter<SweepReport>();
   /** Fires when an editor draws its form or shows an error. */
   readonly onDidReport = this.reports.event;
+  /** T1772: "Show summary" of each open sweep editor, by document URI. */
+  private readonly summarisers = new Map<string, () => Promise<void>>();
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -43,9 +61,38 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         return;
       }
       const answer = await this.client.sendRequest<unknown>("ravl/sweep", { textDocument: { uri } });
-      void panel.webview.postMessage({ type: "form", answer, trusted: vscode.workspace.isTrusted });
+      // T1761: the file's name for the form's title line.
+      const name = document.uri.path.split("/").pop() ?? "";
+      void panel.webview.postMessage({ type: "form", answer, trusted: vscode.workspace.isTrusted, name });
     };
+    // T1772: once asked for, the summary follows the CSV file: a run that
+    // writes it (or a later one that replaces it) redraws the table.
+    let watched: { key: string; watcher: vscode.FileSystemWatcher } | undefined;
+    const sendSummary = async (): Promise<void> => {
+      const reply = await this.sweepSummary(document);
+      void panel.webview.postMessage({ type: "summary", reply });
+      const w = summaryWatch(reply);
+      const key = w === undefined ? "" : `${w.folder}\n${w.file}`;
+      if (watched?.key === key) {
+        return;
+      }
+      watched?.watcher.dispose();
+      watched = undefined;
+      if (w !== undefined) {
+        const watcher = vscode.workspace.createFileSystemWatcher(
+          new vscode.RelativePattern(vscode.Uri.file(w.folder), w.file),
+        );
+        const again = (): void => void sendSummary();
+        watcher.onDidCreate(again);
+        watcher.onDidChange(again);
+        watcher.onDidDelete(again);
+        watched = { key, watcher };
+      }
+    };
+    this.summarisers.set(uri, sendSummary);
     const subs = [
+      { dispose: () => watched?.watcher.dispose() },
+      { dispose: () => this.summarisers.delete(uri) },
       vscode.workspace.onDidChangeTextDocument((e) => {
         if (e.document.uri.toString() === uri && e.contentChanges.length > 0) {
           void sendForm();
@@ -60,6 +107,35 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           if (error !== undefined) {
             void panel.webview.postMessage({ type: "error", message: error });
           }
+        } else if (m.type === "pick-file") {
+          const error = await this.pickFile(document, String(m.key));
+          if (error !== undefined) {
+            void panel.webview.postMessage({ type: "error", message: error });
+          }
+        } else if (m.type === "open-file") {
+          const error = await this.openFile(document, String(m.name));
+          if (error !== undefined) {
+            void panel.webview.postMessage({ type: "error", message: error });
+          }
+        } else if (m.type === "preview-points") {
+          const points = await this.previewPoints(document);
+          void panel.webview.postMessage({ type: "points", points });
+        } else if (m.type === "summary") {
+          // T1771: the summary of the CSV the sweep wrote.
+          await sendSummary();
+        } else if (m.type === "rerun-failed") {
+          const done = await this.rerunFailed(document);
+          if (typeof done === "string") {
+            void panel.webview.postMessage({ type: "error", message: done });
+          }
+        } else if (m.type === "summarised") {
+          this.reports.fire({ type: "summarised", uri, rows: Number(m.rows), caption: String(m.caption) });
+        } else if (m.type === "copy-text") {
+          // T1750: the points preview as tab-separated text.
+          await vscode.env.clipboard.writeText(String(m.text));
+          this.reports.fire({ type: "copied", uri, text: String(m.text) });
+        } else if (m.type === "previewed") {
+          this.reports.fire({ type: "previewed", uri, rows: Number(m.rows) });
         } else if (m.type === "run") {
           this.run(document);
         } else if (m.type === "drawn") {
@@ -97,6 +173,148 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     }
   }
 
+  /**
+   * T1741: set the model, mass or run key of `document` to a file picked in
+   * an open dialog, or (T1742) the output CSV key to a file chosen in a save
+   * dialog; `picked` skips the dialog (null: as if it was cancelled). The
+   * name is relative to the sweep file. The refusal message, if any;
+   * cancelling changes nothing.
+   */
+  async pickFile(document: vscode.TextDocument, key: string, picked?: vscode.Uri | null): Promise<string | undefined> {
+    const kind = Object.prototype.hasOwnProperty.call(PICKED_FILES, key) ? PICKED_FILES[key] : undefined;
+    if (kind === undefined) {
+      return `no file to pick for ${key}`;
+    }
+    if (picked === null) {
+      return undefined;
+    }
+    let file = picked;
+    if (file === undefined) {
+      const folder = vscode.Uri.joinPath(document.uri, "..");
+      const filters = { [kind.label]: [kind.extension] };
+      if (kind.save) {
+        file = await vscode.window.showSaveDialog({
+          defaultUri: vscode.Uri.joinPath(folder, `sweep.${kind.extension}`),
+          filters,
+          saveLabel: `Use as ${key} file`,
+        });
+      } else {
+        const chosen = await vscode.window.showOpenDialog({
+          canSelectMany: false,
+          defaultUri: folder,
+          filters,
+          openLabel: `Use as ${key} file`,
+        });
+        file = chosen?.[0];
+      }
+      if (file === undefined) {
+        return undefined;
+      }
+    }
+    const name = relativeName(document.uri.fsPath, file.fsPath);
+    if (name === undefined) {
+      return `${file.fsPath} has no name relative to the sweep file's folder (another drive?)`;
+    }
+    return this.applyChange(document, { op: "set", table: kind.table, key, value: name });
+  }
+
+  /**
+   * T1744: open the file a model, mass or run field names (relative to the
+   * sweep file's folder, or absolute) in a text editor beside the form;
+   * the message when it does not read (nothing opens then).
+   */
+  async openFile(document: vscode.TextDocument, name: string): Promise<string | undefined> {
+    if (name.trim() === "") {
+      return "no file named";
+    }
+    const file = path.resolve(path.dirname(document.uri.fsPath), name);
+    try {
+      if (!(await fs.promises.stat(file)).isFile()) {
+        return `${name}: not a file`;
+      }
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+      await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
+      return undefined;
+    } catch (e) {
+      return `${name}: ${e instanceof Error ? e.message : String(e)}`;
+    }
+  }
+
+  /** T1748: the `ravl/sweepPoints` answer for `document` (null on failure). */
+  async previewPoints(document: vscode.TextDocument): Promise<unknown> {
+    try {
+      return await this.client.sendRequest<unknown>("ravl/sweepPoints", {
+        textDocument: { uri: document.uri.toString() },
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * T1772: press "Show summary" in the open sweep editor of `document`
+   * (false when none is open); the table then follows the CSV file.
+   */
+  async showSummary(document: vscode.TextDocument): Promise<boolean> {
+    const send = this.summarisers.get(document.uri.toString());
+    if (send === undefined) {
+      return false;
+    }
+    await send();
+    return true;
+  }
+
+  /**
+   * T1786: write a sweep file beside `document` that runs only the failed
+   * points of its written CSV (`rerunSweepText`), named STEM-failed.sweep.toml
+   * (or -2, -3, ... when taken), and open it in the sweep editor. The new
+   * file's URI, or why there is none.
+   */
+  async rerunFailed(document: vscode.TextDocument): Promise<vscode.Uri | string> {
+    const answer = await this.client.sendRequest<{ error: unknown; sweep: SweepForm | null } | null>("ravl/sweep", {
+      textDocument: { uri: document.uri.toString() },
+    });
+    if (answer === null || answer.error !== null || answer.sweep === null) {
+      return "the sweep file does not parse";
+    }
+    const sweep = answer.sweep;
+    if (sweep.csv === null) {
+      return "the sweep file has no csv key";
+    }
+    const dir = path.dirname(document.uri.fsPath);
+    let text: string;
+    try {
+      text = fs.readFileSync(path.resolve(dir, sweep.csv), "utf8");
+    } catch {
+      return `${sweep.csv} is not written yet: run the sweep`;
+    }
+    const points = failedPoints(text, sweep.parameters.length);
+    if (typeof points === "string") {
+      return `${sweep.csv}: ${points}`;
+    }
+    if (points.length === 0) {
+      return `no point of ${sweep.csv} failed`;
+    }
+    const base = path.basename(document.uri.fsPath);
+    const stem = base.replace(/(\.sweep)?\.toml$/i, "");
+    const name = freeSweepName(`${stem}-failed`, (n) => fs.existsSync(path.join(dir, n)));
+    const target = vscode.Uri.file(path.join(dir, name));
+    fs.writeFileSync(target.fsPath, rerunSweepText(sweep, points, base));
+    await vscode.commands.executeCommand("vscode.openWith", target, SWEEP_EDITOR_VIEW_TYPE);
+    return target;
+  }
+
+  /** T1771: the `ravl/sweepSummary` answer for `document` (null on failure). */
+  async sweepSummary(document: vscode.TextDocument): Promise<unknown> {
+    try {
+      return await this.client.sendRequest<unknown>("ravl/sweepSummary", {
+        textDocument: { uri: document.uri.toString() },
+      });
+    } catch {
+      return null;
+    }
+  }
+
   private run(document: vscode.TextDocument): void {
     // T135: the same as RAVL: Run Sweep.
     void vscode.commands.executeCommand(COMMANDS.runSweep, document.uri);
@@ -121,6 +339,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   body { color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 8px 16px; }
   h2 { font-size: 1.1em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; }
   .row { display: grid; grid-template-columns: 10em 1fr; gap: 8px; align-items: center; margin: 3px 0; max-width: 40em; }
+  .pick { display: flex; gap: 4px; }
+  .pick input { flex: 1; }
+  .pick button { margin: 0; padding: 2px 8px; }
+  .row .hint { grid-column: 2; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
+  .row .note { grid-column: 2; color: var(--vscode-errorForeground); font-size: 0.9em; }
   .group { border-left: 2px solid var(--vscode-textLink-foreground); padding-left: 8px; margin: 8px 0; }
   .tools { float: right; }
   input, select { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 3px 4px; font-family: inherit; }
@@ -129,6 +352,10 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   button:disabled { opacity: 0.5; cursor: default; }
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; }
   .actions { margin-top: 16px; }
+  #title { color: var(--vscode-descriptionForeground); margin: 4px 0 8px; }
+  table.preview { border-collapse: collapse; margin-top: 4px; }
+  table.preview th, table.preview td { border: 1px solid var(--vscode-panel-border); padding: 2px 8px; text-align: right; font-variant-numeric: tabular-nums; }
+  .points { margin-left: 8px; color: var(--vscode-descriptionForeground); }
 </style>
 </head>
 <body>

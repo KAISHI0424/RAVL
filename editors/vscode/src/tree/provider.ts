@@ -2,13 +2,17 @@
 // active AVL editor, rebuilds the tree after each edit (debounced), and jumps
 // to an item's line when it is clicked. T119: it also lists the run cases
 // of the companion `.run` file (`ravl/runCases`); clicking one runs it.
+// T1763: and the sweep files beside it that sweep it.
 
+import * as fs from "fs";
+import * as path from "path";
 import { jumpColumn } from "../panels/columns";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { RunEvent } from "../commands/report";
 import { RUN_CASE_COMMAND } from "../commands/run";
 import { SCHEMA, type Model, type RunCases } from "./model";
+import { SweepDescription, sweepDescription, sweepsModel } from "./sweeps";
 import { badgeCount, buildNodes, failedRun, runSummary, type Node, type RunSummary } from "./nodes";
 
 /** T136: the command that shows a results panel table. */
@@ -30,6 +34,12 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   readonly onDidRefresh = this.refreshed.event;
   private model: Model | undefined;
   private runCases: RunCases | undefined;
+  /** T1763: the sweep files beside the .avl file that sweep it. */
+  private sweeps: string[] = [];
+  /** T1766: each sweep file's description. */
+  private sweepDescriptions = new Map<string, SweepDescription>();
+  /** T1765: watches the sweep files of the shown file's folder. */
+  private watcher: { folder: string; watcher: vscode.FileSystemWatcher } | undefined;
   /** T136: the runs of the shown document's cases, by case number. */
   private runs = new Map<number, RunSummary>();
   view: vscode.TreeView<Node> | undefined;
@@ -63,7 +73,7 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     }
     this.runs.set(e.case, run);
     if (this.model !== undefined) {
-      this.nodes = buildNodes(this.model, this.runCases, this.runs);
+      this.nodes = buildNodes(this.model, this.runCases, this.runs, this.sweeps, this.sweepDescriptions);
       this.changed.fire(undefined);
     }
   }
@@ -92,7 +102,10 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
           : // T1721: the Run cases node runs them all.
             n.id === "runcases"
             ? "runCases"
-            : undefined;
+            : // T1764: a sweep file runs.
+              n.id.startsWith("sweeps/")
+              ? "sweepFile"
+              : undefined;
     item.description = n.description;
     item.tooltip = n.tooltip;
     item.iconPath = new vscode.ThemeIcon(
@@ -101,6 +114,8 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     );
     if (n.results !== undefined) {
       item.command = { command: SHOW_RESULTS_COMMAND, title: "Show results", arguments: [n.results] };
+    } else if (n.command !== undefined && n.commandUri !== undefined) {
+      item.command = { command: n.command, title: n.label, arguments: [vscode.Uri.file(n.commandUri)] };
     } else if (n.command !== undefined) {
       item.command =
         n.commandCase !== undefined && this.uri !== undefined
@@ -162,7 +177,10 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     }
     this.model = model;
     this.runCases = runCases;
-    this.nodes = model === undefined ? [] : buildNodes(model, runCases, this.runs);
+    this.sweeps = this.uri === undefined || model === undefined ? [] : await sweepFilesOf(this.uri);
+    this.watchSweeps();
+    this.sweepDescriptions = await this.describeSweeps(this.sweeps);
+    this.nodes = model === undefined ? [] : buildNodes(model, runCases, this.runs, this.sweeps, this.sweepDescriptions);
     if (this.view !== undefined) {
       const count = model === undefined ? 0 : badgeCount(model);
       this.view.badge =
@@ -175,10 +193,68 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     this.refreshed.fire(model);
   }
 
+  /**
+   * T1766: each sweep file's `ravl/sweep` answer as a description (T1782:
+   * with its written CSV's counts).
+   */
+  private async describeSweeps(files: readonly string[]): Promise<Map<string, SweepDescription>> {
+    const out = new Map<string, SweepDescription>();
+    for (const f of files) {
+      try {
+        // Opening the document (no editor) lets the server answer for it.
+        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(f));
+        const answer = await this.client.sendRequest<unknown>("ravl/sweep", {
+          textDocument: { uri: doc.uri.toString() },
+        });
+        // T1782: with a csv key, the written CSV's counts.
+        const csv = (answer as { sweep?: { csv?: unknown } } | null)?.sweep?.csv;
+        const summary =
+          typeof csv === "string"
+            ? await this.client.sendRequest<unknown>("ravl/sweepSummary", {
+                textDocument: { uri: doc.uri.toString() },
+              })
+            : undefined;
+        const d = sweepDescription(answer, summary);
+        if (d !== undefined) {
+          out.set(f, d);
+        }
+      } catch {
+        // No description for a file that does not open.
+      }
+    }
+    return out;
+  }
+
+  /**
+   * T1765: rebuild when a sweep file in the shown file's folder is created,
+   * changed or deleted (one watcher, moved when the folder changes).
+   */
+  private watchSweeps(): void {
+    const folder = this.uri?.scheme === "file" ? path.dirname(this.uri.fsPath) : undefined;
+    if (this.watcher?.folder === folder) {
+      return;
+    }
+    this.watcher?.watcher.dispose();
+    this.watcher = undefined;
+    if (folder === undefined) {
+      return;
+    }
+    const watcher = vscode.workspace.createFileSystemWatcher(
+      // T1782: CSV files too, for the sweeps' solved and failed counts.
+      new vscode.RelativePattern(vscode.Uri.file(folder), "{*.sweep.toml,*.csv}"),
+    );
+    const again = () => this.schedule();
+    watcher.onDidCreate(again);
+    watcher.onDidChange(again);
+    watcher.onDidDelete(again);
+    this.watcher = { folder, watcher };
+  }
+
   dispose(): void {
     if (this.timer !== undefined) {
       clearTimeout(this.timer);
     }
+    this.watcher?.watcher.dispose();
     this.changed.dispose();
     this.refreshed.dispose();
   }
@@ -200,4 +276,30 @@ export async function revealLine(uri: vscode.Uri, line: number): Promise<void> {
   const pos = new vscode.Position(line, 0);
   editor.selection = new vscode.Selection(pos, pos);
   editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+}
+
+/** T1763: the `*.sweep.toml` files beside `avl` that sweep it, by name. */
+async function sweepFilesOf(avl: vscode.Uri): Promise<string[]> {
+  if (avl.scheme !== "file") {
+    return [];
+  }
+  const dir = path.dirname(avl.fsPath);
+  let names: string[];
+  try {
+    names = await fs.promises.readdir(dir);
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  for (const name of names.filter((n) => n.toLowerCase().endsWith(".sweep.toml")).sort()) {
+    const file = path.join(dir, name);
+    try {
+      if (sweepsModel(file, await fs.promises.readFile(file, "utf8"), avl.fsPath)) {
+        out.push(file);
+      }
+    } catch {
+      // A file that does not read is no sweep of this model.
+    }
+  }
+  return out;
 }

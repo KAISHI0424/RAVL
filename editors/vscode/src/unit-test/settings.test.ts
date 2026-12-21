@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "url";
 import type { RunAnswer } from "../commands/report";
 import { formatNumber, resultTables } from "../panels/results-tables";
-import { DEFAULTS, readSettings } from "../settings";
+import { ALL_CASES_QUANTITIES, DEFAULTS, readSettings } from "../settings";
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
@@ -24,6 +24,7 @@ test("the settings schema, exact", () => {
     "ravl.colourMap",
     "ravl.numberFormat",
     "ravl.differences",
+    "ravl.allCasesColumns",
   ]);
   assert.deepStrictEqual(
     Object.fromEntries(
@@ -37,12 +38,15 @@ test("the settings schema, exact", () => {
       "ravl.colourMap": ["string", "rainbow"],
       "ravl.numberFormat": ["string", "avl"],
       "ravl.differences": ["string", "absolute"],
+      "ravl.allCasesColumns": ["array", ["alpha", "CL", "CD", "Cm", "e"]],
     },
   );
   assert.strictEqual(p["ravl.defaultRunCase"].minimum, 0);
   assert.deepStrictEqual(p["ravl.colourMap"].enum, ["rainbow", "blue-white-red"]);
   assert.deepStrictEqual(p["ravl.numberFormat"].enum, ["avl", "significant"]);
   assert.deepStrictEqual(p["ravl.differences"].enum, ["absolute", "relative"]);
+  // T1732: the names the setting offers are the ones the code reads.
+  assert.deepStrictEqual(p["ravl.allCasesColumns"].items?.enum, [...ALL_CASES_QUANTITIES]);
   assert.strictEqual(
     p["ravl.defaultRunCase"].markdownDescription,
     "The run case **RAVL: Run Case** runs from the command palette and the editor title bar (from 1). `0` asks which case when the file has more than one.",
@@ -71,6 +75,7 @@ test("missing or invalid values fall back to the defaults", () => {
     colourMap: "grey",
     numberFormat: 3,
     differences: "percent",
+    allCasesColumns: ["cl", "nope", 3],
   };
   assert.deepStrictEqual(
     readSettings((k) => bad[k]),
@@ -83,11 +88,17 @@ test("missing or invalid values fall back to the defaults", () => {
     colourMap: "blue-white-red",
     numberFormat: "significant",
     differences: "relative",
+    allCasesColumns: ["Xnp", "CL", "spiral"],
   };
   assert.deepStrictEqual(
     readSettings((k) => good[k]),
     good,
   );
+  // T1732: unknown names and repeats dropped, the order kept; not a list or none left: the default.
+  const cols = (v: unknown) => readSettings((k) => (k === "allCasesColumns" ? v : undefined)).allCasesColumns;
+  assert.deepStrictEqual(cols(["e", "Cl", "bogus", "e", "CL", 1, null]), ["e", "Cl", "CL"]);
+  assert.deepStrictEqual(cols([]), DEFAULTS.allCasesColumns);
+  assert.deepStrictEqual(cols("CL"), DEFAULTS.allCasesColumns);
 });
 
 test("6 significant digits", () => {

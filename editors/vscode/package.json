@@ -94,6 +94,11 @@
         "icon": "$(list-tree)"
       },
       {
+        "command": "ravl.newSweepFile",
+        "title": "RAVL: New Sweep File",
+        "icon": "$(new-file)"
+      },
+      {
         "command": "ravl.runCase",
         "title": "RAVL: Run Case",
         "icon": "$(play)"
@@ -119,9 +124,19 @@
         "icon": "$(run-all)"
       },
       {
+        "command": "ravl.runFailedCases",
+        "title": "RAVL: Run Failed Cases",
+        "icon": "$(debug-rerun)"
+      },
+      {
         "command": "ravl.compareCase",
         "title": "RAVL: Compare with Case...",
         "icon": "$(diff)"
+      },
+      {
+        "command": "ravl.allCasesColumns",
+        "title": "RAVL: All Cases Columns...",
+        "icon": "$(list-selection)"
       },
       {
         "command": "ravl.runSweep",
@@ -248,6 +263,45 @@
             "In percent of the other value (3 significant digits; n/a where that value is zero)."
           ],
           "markdownDescription": "How the RAVL Results panel writes a number's change from another run (its differences, Copy, the report and the CSV)."
+        },
+        "ravl.allCasesColumns": {
+          "type": "array",
+          "default": [
+            "alpha",
+            "CL",
+            "CD",
+            "Cm",
+            "e"
+          ],
+          "items": {
+            "type": "string",
+            "enum": [
+                "alpha",
+                "beta",
+                "Mach",
+                "pb/2V",
+                "qc/2V",
+                "rb/2V",
+                "CL",
+                "CD",
+                "CDind",
+                "CDvis",
+                "CDff",
+                "CLff",
+                "CYff",
+                "CX",
+                "CY",
+                "CZ",
+                "Cl",
+                "Cm",
+                "Cn",
+                "e",
+                "Xnp",
+                "spiral"
+            ]
+          },
+          "uniqueItems": true,
+          "markdownDescription": "The numbers the **All cases** table shows for each run case, in order: flight state (`alpha`, `beta`, `Mach`, rates), totals (`CL`, `CD`, `CDind`, `CDvis`, `Cl`, `Cm`, `Cn`, `e`, ...), the neutral point `Xnp` and the `spiral` stability parameter. Unknown names are ignored; none left gives the default."
         }
       }
     },
@@ -299,9 +353,18 @@
           "command": "ravl.showModes",
           "when": "resourceLangId == avl",
           "group": "1_ravl"
+        },
+        {
+          "command": "ravl.newSweepFile",
+          "when": "resourceLangId == avl",
+          "group": "1_ravl"
         }
       ],
       "commandPalette": [
+        {
+          "command": "ravl.newSweepFile",
+          "when": "editorLangId == avl"
+        },
         {
           "command": "ravl.showGeometry",
           "when": "editorLangId == avl || view == ravl.model || activeWebviewPanelId == ravl.geometry"
@@ -331,7 +394,15 @@
           "when": "editorLangId == avl || view == ravl.model"
         },
         {
+          "command": "ravl.runFailedCases",
+          "when": "editorLangId == avl || view == ravl.model"
+        },
+        {
           "command": "ravl.compareCase",
+          "when": "activeWebviewPanelId == ravl.results"
+        },
+        {
+          "command": "ravl.allCasesColumns",
           "when": "activeWebviewPanelId == ravl.results"
         },
         {
@@ -377,6 +448,21 @@
         {
           "command": "ravl.runAllCases",
           "when": "view == ravl.model && viewItem == runCases",
+          "group": "1_run@1"
+        },
+        {
+          "command": "ravl.runFailedCases",
+          "when": "view == ravl.model && viewItem == runCases",
+          "group": "1_run@2"
+        },
+        {
+          "command": "ravl.runSweep",
+          "when": "view == ravl.model && viewItem == sweepFile",
+          "group": "inline"
+        },
+        {
+          "command": "ravl.runSweep",
+          "when": "view == ravl.model && viewItem == sweepFile",
           "group": "1_run@1"
         },
         {

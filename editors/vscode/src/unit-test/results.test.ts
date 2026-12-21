@@ -11,6 +11,8 @@ import { comparedCases, withPinned } from "../panels/history";
 import {
   ALL_CASES_TABLE,
   allCasesTables,
+  failedCases,
+  mergedRuns,
   canGoBack,
   caseOfRow,
   trimmedAs,
@@ -29,6 +31,7 @@ import {
   resultsCsv,
   resultsMarkdown,
   resultTables,
+  orderedResults,
   rowOfCase,
   dcpColumns,
   dcpTableTitle,
@@ -229,6 +232,9 @@ test("CSV quoting and the export's file name", () => {
   assert.strictEqual(csvFileName("", 2), "ravl-case-2.csv");
   // T1645: the report's file name.
   assert.strictEqual(csvFileName("/x/bd.avl", 2, "md"), "bd-case-2.md");
+  // T1729: the All cases table.
+  assert.strictEqual(csvFileName("/x/bd.avl", null), "bd-all-cases.csv");
+  assert.strictEqual(csvFileName("", null, "md"), "ravl-all-cases.md");
 });
 
 // T1621: a re-run of bd case 1 with a changed state, compared with the run
@@ -700,6 +706,7 @@ test("the All cases table from five answers, one failed, exact", () => {
   assert.strictEqual(r.error, null);
   assert.strictEqual(r.tables.length, 1);
   assert.strictEqual(r.tables[0].title, ALL_CASES_TABLE);
+  assert.strictEqual(r.tables[0].sortable, true);
   assert.deepStrictEqual(r.tables[0].columns, ["case", "title", "alpha", "CL", "CD", "Cm", "e"]);
   const t = (a: RunAnswer) => {
     const c = (a.result as { cases: { title: string; state: { alpha: number }; totals: Record<string, number> }[] })
@@ -784,4 +791,174 @@ test("T1725: the All cases row of a run case", () => {
   assert.strictEqual(rowOfCase(r, 3), undefined);
   assert.strictEqual(rowOfCase(resultTables(bd, 1), 1), undefined);
   assert.strictEqual(rowOfCase(undefined, 1), undefined);
+});
+
+test("T1729: a sorted table's rows (and their diffs, links, points) in the order shown", () => {
+  const r: Results = {
+    heading: "h",
+    error: null,
+    stale: false,
+    tables: [
+      {
+        title: "All cases",
+        columns: ["case", "CL"],
+        rows: [
+          ["1", "0.7"],
+          ["2", "0.9"],
+          ["3", "0.5"],
+        ],
+        diffs: [
+          ["", "+0.1"],
+          ["", ""],
+          ["", "-0.2"],
+        ],
+        links: ["a", null, "c"],
+        points: [[[0, 1]], [], [[0.5, 2]]],
+      },
+      { title: "Other", columns: ["x"], rows: [["p"], ["q"]] },
+    ],
+  };
+  const o = orderedResults(r, new Map([["All cases", [1, 0, 2]]]));
+  assert.deepStrictEqual(o.tables[0].rows, [
+    ["2", "0.9"],
+    ["1", "0.7"],
+    ["3", "0.5"],
+  ]);
+  assert.deepStrictEqual(o.tables[0].diffs, [
+    ["", ""],
+    ["", "+0.1"],
+    ["", "-0.2"],
+  ]);
+  assert.deepStrictEqual(o.tables[0].links, [null, "a", "c"]);
+  assert.deepStrictEqual(o.tables[0].points, [[], [[0, 1]], [[0.5, 2]]]);
+  assert.strictEqual(o.tables[1], r.tables[1]);
+  assert.strictEqual(o.heading, "h");
+  // The CSV and the report follow it.
+  assert.strictEqual(
+    resultsCsv(o),
+    "h\r\n\r\nAll cases\r\ncase,CL,CL change\r\n2,0.9,\r\n1,0.7,+0.1\r\n3,0.5,-0.2\r\n\r\nOther\r\nx\r\np\r\nq\r\n",
+  );
+  // Not a permutation of the rows (short, repeated, out of range, not whole): left as it is.
+  for (const bad of [
+    [1, 0],
+    [1, 1, 0],
+    [0, 1, 3],
+    [0, 1, -1],
+    [0, 1, 1.5],
+    [0, 1, 2, 3],
+  ]) {
+    assert.deepStrictEqual(orderedResults(r, new Map([["All cases", bad]])).tables[0], r.tables[0], String(bad));
+  }
+  // No table of that title, no orders: the same results.
+  assert.deepStrictEqual(orderedResults(r, new Map([["Nope", [0]]])), r);
+  assert.deepStrictEqual(orderedResults(r, new Map()), r);
+  // A table without diffs gets none.
+  assert.strictEqual("diffs" in orderedResults(r, new Map([["Other", [1, 0]]])).tables[1], false);
+});
+
+test("T1730: the All cases table while the cases run, exact", () => {
+  const bd = load("bd");
+  const failed: RunAnswer = { schema: 1, ok: false, result: null, error: "x", stale: false };
+  const r = allCasesTables(
+    [
+      { n: 1, answer: bd },
+      { n: 2, answer: failed },
+    ],
+    "avl",
+    "file:///w/bd.avl",
+    [3, 4, 5],
+  );
+  assert.strictEqual(r.heading, "Bubble Dancer RES, all cases: 5 run cases, 2 run so far");
+  assert.deepStrictEqual(
+    r.tables[0].rows.map((row) => row.slice(0, 3)),
+    [
+      ["1", "0 deg. bank", "2.77599"],
+      ["2", "failed: x", ""],
+      ["3", "waiting", ""],
+      ["4", "waiting", ""],
+      ["5", "waiting", ""],
+    ],
+  );
+  assert.deepStrictEqual(r.tables[0].rows[4], ["5", "waiting", "", "", "", "", ""]);
+  // Nothing run yet, and one case left.
+  const none = allCasesTables([], "avl", "file:///w/bd.avl", [1, 2]);
+  assert.strictEqual(none.heading, "All cases: 2 run cases, 0 run so far");
+  assert.strictEqual(allCasesTables([], "avl", undefined, [7]).heading, "All cases: 1 run case, 0 run so far");
+  // A waiting row is a case row too (a click runs it).
+  assert.deepStrictEqual(caseOfRow(none, ALL_CASES_TABLE, 1), { uri: "file:///w/bd.avl", case: 2 });
+});
+
+test("T1731: the failed cases of a Run All Cases, and the runs merged again", () => {
+  const ok = load("bd");
+  const failed: RunAnswer = { schema: 1, ok: false, result: null, error: "x", stale: false };
+  const runs = [
+    { n: 1, answer: ok },
+    { n: 2, answer: failed },
+    { n: 3, answer: null },
+    { n: 4, answer: ok },
+    { n: 5, answer: failed },
+  ];
+  assert.deepStrictEqual(failedCases(runs), [2, 3, 5]);
+  assert.deepStrictEqual(failedCases([{ n: 1, answer: ok }]), []);
+  assert.deepStrictEqual(failedCases([]), []);
+  // The new runs take their cases' places; the other rows stay.
+  const again = [
+    { n: 2, answer: ok },
+    { n: 5, answer: null },
+  ];
+  assert.deepStrictEqual(
+    mergedRuns(runs, again).map((r) => [r.n, r.answer === null ? "none" : r.answer.ok]),
+    [
+      [1, true],
+      [2, true],
+      [3, "none"],
+      [4, true],
+      [5, "none"],
+    ],
+  );
+  // A case not in the earlier runs comes last; nothing before: the new runs.
+  assert.deepStrictEqual(
+    mergedRuns([{ n: 2 }, { n: 1 }], [{ n: 7 }, { n: 1 }]).map((r) => r.n),
+    [2, 1, 7],
+  );
+  assert.deepStrictEqual(mergedRuns([], again), again);
+  assert.deepStrictEqual(mergedRuns(runs, []), runs);
+});
+
+test("T1732: the All cases table's quantity columns from the setting, exact", () => {
+  const bd = load("bd");
+  const failed: RunAnswer = { schema: 1, ok: false, result: null, error: "x", stale: false };
+  const c = (bd.result as { cases: { state: Record<string, number>; totals: Record<string, number> }[] }).cases[0];
+  const d = (bd as unknown as { derivatives: { cases: { neutral_point: number; spiral: number }[] } }).derivatives
+    .cases[0];
+  const r = allCasesTables(
+    [
+      { n: 1, answer: bd },
+      { n: 2, answer: failed },
+    ],
+    "avl",
+    undefined,
+    [3],
+    ["Xnp", "beta", "CDind", "Cn", "spiral"],
+  );
+  assert.deepStrictEqual(r.tables[0].columns, ["case", "title", "Xnp", "beta", "CDind", "Cn", "spiral"]);
+  assert.deepStrictEqual(r.tables[0].rows, [
+    [
+      "1",
+      "0 deg. bank",
+      ...[d.neutral_point, c.state.beta, c.totals.CDind, c.totals.Cn, d.spiral].map((v) => avlNumber(v, 5)),
+    ],
+    ["2", "failed: x", "", "", "", "", ""],
+    ["3", "waiting", "", "", "", "", ""],
+  ]);
+  assert.strictEqual(r.tables[0].rows[0][2], "4.99297");
+  // A run without derivatives leaves Xnp and spiral blank; the default columns are alpha, CL, CD, Cm, e.
+  const noDerivs = { ...bd, derivatives: null } as unknown as RunAnswer;
+  const blank = allCasesTables([{ n: 1, answer: noDerivs }], "avl", undefined, [], ["CL", "Xnp", "spiral"]);
+  assert.deepStrictEqual(blank.tables[0].rows[0].slice(2), [avlNumber(c.totals.CL, 5), "", ""]);
+  assert.deepStrictEqual(allCasesTables([]).tables[0].columns, ["case", "title", "alpha", "CL", "CD", "Cm", "e"]);
+  // One column only.
+  assert.deepStrictEqual(allCasesTables([{ n: 4, answer: failed }], "avl", undefined, [], ["e"]).tables[0].rows, [
+    ["4", "failed: x"].concat([""]),
+  ]);
 });

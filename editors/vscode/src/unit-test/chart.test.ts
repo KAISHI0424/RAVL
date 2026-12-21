@@ -198,3 +198,51 @@ test("a dot's line names its table and row", async () => {
   assert.strictEqual(c.dotTarget([{ label: "x", points: [], table: "T", row: 1.5 }], 0), null);
   assert.strictEqual(c.dotTarget(null, 0), null);
 });
+
+// T1708: Flip draws Delta Cp negative up: each point mirrored about the
+// plot's middle, the axis ends swapped, the zero line moved with it.
+test("the flipped chart, exact", async () => {
+  const c = (await chart()) as Chart & {
+    linesSvg(lines: unknown, title: string, size?: unknown, flip?: boolean): string;
+    pathOn(points: unknown, r: unknown, size?: unknown, flip?: boolean): string;
+  };
+  const result = JSON.parse(fs.readFileSync(FIXTURE, "utf8"));
+  const points = dcpPoints(result.cases[0].surfaces[0].strips[0]);
+  const r = c.chartRange(points);
+  assert.ok(r);
+  // Down 100 px from 30 instead of up from 130.
+  const want = points
+    .map(([x, y], i) => {
+      const px = Number((30 + x * 300).toFixed(2));
+      const py = Number((30 + (y / r.ymax) * 100).toFixed(2));
+      return `${i === 0 ? "M" : "L"} ${px} ${py}`;
+    })
+    .join(" ");
+  assert.strictEqual(c.pathOn(points, r, undefined, true), want);
+  assert.strictEqual(
+    c.pathOn(points, r, undefined, true),
+    "M 32.8 130 L 52.68 83.72 L 89.76 68.65 L 139.02 59.94 L 193.82 53.44 L 246.75 48.54 L 290.66 43.41 L 319.63 36.24",
+  );
+  assert.strictEqual(c.pathOn(points, r, undefined, false), c.chartPath(points));
+  const svg = c.linesSvg([{ label: "Wing strip 1", points }], "t", undefined, true);
+  assert.ok(svg.includes('<line class="zero" x1="30" y1="30" x2="330" y2="30"/>'), svg);
+  // The top label is the lowest value (0), the bottom one the highest.
+  assert.ok(svg.includes('<text x="26" y="34" text-anchor="end">0</text>'), svg);
+  assert.ok(svg.includes('<text x="26" y="130" text-anchor="end">4.25</text>'), svg);
+  const plain = c.linesSvg([{ label: "Wing strip 1", points }], "t");
+  assert.ok(plain.includes('<text x="26" y="34" text-anchor="end">4.25</text>'), plain);
+  assert.ok(plain.includes('<text x="26" y="130" text-anchor="end">0</text>'), plain);
+  assert.strictEqual(c.linesSvg([{ label: "Wing strip 1", points }], "t", undefined, false), plain);
+});
+
+test("T1735: the chart's title says when Delta Cp is negative up", async () => {
+  const c = (await chart()) as Chart & { chartTitle(lines: unknown, flip?: boolean): string };
+  const one = [{ label: "Wing strip 1", points: [] }];
+  const two = [...one, { label: "H-stab strip 3", points: [] }];
+  assert.strictEqual(c.chartTitle(one), "Wing strip 1: Delta Cp against x/c");
+  assert.strictEqual(c.chartTitle(one, true), "Wing strip 1: Delta Cp (negative up) against x/c");
+  assert.strictEqual(c.chartTitle(two), "Delta Cp against x/c");
+  assert.strictEqual(c.chartTitle(two, true), "Delta Cp (negative up) against x/c");
+  assert.strictEqual(c.chartTitle([], true), "Delta Cp (negative up) against x/c");
+  assert.strictEqual(c.chartTitle(undefined), "Delta Cp against x/c");
+});

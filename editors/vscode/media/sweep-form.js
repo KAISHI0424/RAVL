@@ -28,10 +28,300 @@ export function listText(xs) {
 }
 
 /**
+ * T1745: the "Run sweep" button's state for an answer: `{disabled, title}`.
+ * It is off in an untrusted folder, while the model, mass or run file
+ * does not read (the first such message is its tooltip), and (T1747) when
+ * the sweep has more points than `max_points`.
+ */
+export function runState(answer, trusted) {
+  if (!trusted) {
+    return { disabled: true, title: "Trust this folder to run sweeps" };
+  }
+  for (const key of ["model", "mass", "run"]) {
+    const message = answer?.files?.[key];
+    if (typeof message === "string") {
+      return { disabled: true, title: message };
+    }
+  }
+  // T1747: ravl sweep refuses more points than max_points at once.
+  const max = answer?.sweep?.max_points;
+  if (typeof max === "number" && answer !== null && "points" in answer && (answer.points === null || answer.points > max)) {
+    return { disabled: true, title: pointsText(answer) };
+  }
+  return { disabled: false, title: "Run ravl sweep on this file" };
+}
+
+/**
+ * T1746: the text beside "Run sweep": how many points the sweep runs, and
+ * the max_points refusal `ravl sweep` would give; "" without a count
+ * (an older server, or a file that does not parse).
+ */
+export function pointsText(answer) {
+  if (answer?.error !== null || answer?.sweep === undefined || !("points" in answer)) {
+    return "";
+  }
+  const max = answer.sweep.max_points;
+  const n = answer.points;
+  if (n === null) {
+    return max === null ? "too many points to count" : `more points than max_points = ${max}`;
+  }
+  const text = n === 1 ? "1 point" : `${n} points`;
+  return max !== null && n > max ? `${text}, more than max_points = ${max}` : text;
+}
+
+/**
+ * T1748: the preview of a `ravl/sweepPoints` answer: `{caption, header,
+ * rows}` with one row of value texts per point (numbers as JavaScript
+ * prints them) under a header of "#" and the parameter paths; `rows` is
+ * empty with a caption saying why when there is nothing to list.
+ */
+export function previewOf(points) {
+  if (points === null || points === undefined) {
+    return { caption: "The file does not parse: no points to preview.", header: [], rows: [] };
+  }
+  const header = ["#", ...points.parameters];
+  if (points.points === null) {
+    const caption =
+      points.total === null
+        ? "Too many points to count or preview."
+        : `${points.total} points: too many to preview.`;
+    return { caption, header: [], rows: [] };
+  }
+  const rows = points.points.map((p, i) => [String(i + 1), ...p.map((v) => String(v))]);
+  const caption =
+    points.total > rows.length
+      ? `The first ${rows.length} of ${points.total} points:`
+      : `${points.total === 1 ? "The point" : `All ${points.total} points`}:`;
+  return { caption, header, rows };
+}
+
+/**
+ * T1753: the suggestions for a comma-separated names field holding
+ * `text`: each of `names` that starts with the name being typed (after
+ * the last comma) and is not listed yet, as the whole field's text.
+ */
+export function listCompletions(text, names) {
+  const cut = text.lastIndexOf(",");
+  const head = cut < 0 ? "" : `${text.slice(0, cut + 1).trimEnd()} `;
+  const typed = (cut < 0 ? text : text.slice(cut + 1)).trim();
+  const listed = new Set(
+    text
+      .slice(0, Math.max(cut, 0))
+      .split(",")
+      .map((n) => n.trim())
+      .filter((n) => n !== ""),
+  );
+  return names.filter((n) => n.startsWith(typed) && !listed.has(n)).map((n) => head + n);
+}
+
+/** T1753: the names each names field suggests: column names, model paths. */
+export function namesFor(answer, id) {
+  if (id === "output.columns") {
+    return Array.isArray(answer?.columns) ? answer.columns.filter((c) => typeof c === "string") : [];
+  }
+  if (id === "output.sensitivities") {
+    // Model paths: header values and dotted paths (not run-case, control
+    // or design names).
+    const header = ["Mach", "Sref", "Cref", "Bref", "Xref", "Yref", "Zref", "Zsym", "CDp"];
+    return pathOptions(answer).filter((p) => p.includes(".") || header.includes(p));
+  }
+  return [];
+}
+
+/**
+ * T1754: `{note}` naming the entries of a columns or sensitivities field
+ * that `ravl sweep` would refuse: a column not in the answer's `columns`,
+ * a sensitivity not among the model's paths (only when the model read,
+ * so its paths are known); `{}` when all are known.
+ */
+export function unknownNames(answer, id, names) {
+  const known = namesFor(answer, id);
+  if (id === "output.sensitivities" && pathOptions(answer).length <= RUN_CASE_NAMES.length) {
+    return {};
+  }
+  if (known.length === 0) {
+    return {};
+  }
+  const unknown = names.filter((n) => !known.includes(n));
+  if (unknown.length === 0) {
+    // T1756: mode columns need the sweep's mass file, as ravl sweep says.
+    // T1758: the mass file ravl sweep reads may be the model's companion,
+    // so only an answer that names the files used can tell.
+    const noMass = answer.uses?.mass === null;
+    const mode = id === "output.columns" && noMass ? names.find((n) => n.includes(".")) : undefined;
+    return mode === undefined
+      ? {}
+      : { note: `mode column \`${mode}\` needs a mass file (the system's mass and inertia)` };
+  }
+  const list = unknown.map((n) => `\`${n}\``).join(", ");
+  const one = unknown.length === 1;
+  const what =
+    id === "output.columns"
+      ? one ? "is not a column ravl sweep knows" : "are not columns ravl sweep knows"
+      : one ? "is not a model path of the model" : "are not model paths of the model";
+  return { note: `${list} ${what}` };
+}
+
+/**
+ * T1758: the run cases of the run file ravl sweep reads (`{number,
+ * title}`), [] when unknown.
+ */
+export function casesOf(answer) {
+  return Array.isArray(answer?.cases) ? answer.cases : [];
+}
+
+/** T1758: `{note}` for a run case the run file does not have, else `{}`. */
+export function caseNote(answer, n) {
+  const cases = casesOf(answer);
+  if (cases.length === 0 || cases.some((c) => c.number === n)) {
+    return {};
+  }
+  return { note: `run case ${n} does not exist (${cases.length} read)` };
+}
+
+/**
+ * T1759: `{placeholder}` for an empty mass or run key: the model's
+ * companion file ravl sweep reads then ("sub.run beside the model"), or
+ * that none reads; `{}` when the key is set or the files are unknown.
+ */
+export function companion(answer, key) {
+  if (answer?.sweep?.[key] || answer?.uses === null || answer?.uses === undefined) {
+    return {};
+  }
+  const used = answer.uses[key];
+  if (typeof used !== "string") {
+    return { placeholder: `none: no .${key} file beside the model` };
+  }
+  const name = used.split(/[\\/]/).pop();
+  return { placeholder: `${name} beside the model` };
+}
+
+/**
+ * T1760: the file Open opens for a model, mass or run field holding
+ * `value`: the value itself, or for an empty mass or run key the
+ * companion file ravl sweep reads (`uses`); null when there is none.
+ */
+export function openTarget(answer, key, value) {
+  if (value.trim() !== "") {
+    return value;
+  }
+  const used = key === "model" ? undefined : answer?.uses?.[key];
+  return typeof used === "string" ? used : null;
+}
+
+/**
+ * T1761: the form's title line: "NAME: sweeps MODEL, run case N (TITLE)",
+ * the title when the run file's cases are known; NAME alone when the file
+ * does not parse.
+ */
+export function titleOf(name, answer) {
+  if (answer?.error !== null || !answer?.sweep) {
+    return name;
+  }
+  const n = answer.sweep.case ?? 1;
+  const c = casesOf(answer).find((x) => x.number === n);
+  return `${name}: sweeps ${answer.sweep.model}, run case ${n}${c ? ` (${c.title})` : ""}`;
+}
+
+/** T1752: the run-case names (the start of every answer's `paths`). */
+export const RUN_CASE_NAMES = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
+
+/**
+ * T1752: `{note}` for a parameter path the model does not have, when the
+ * answer lists the model's names (its `paths` go past the run-case
+ * names); `{}` otherwise.
+ */
+export function unknownPath(answer, path) {
+  const known = pathOptions(answer);
+  if (known.length <= RUN_CASE_NAMES.length || known.includes(path)) {
+    return {};
+  }
+  return { note: `\`${path}\` is not a run-case variable, control, design variable or model path` };
+}
+
+/**
+ * T1751: the names a parameter's path may take, for the path fields'
+ * suggestion list: the answer's `paths` (run-case names, then the model's
+ * controls, design variables and model paths), [] without them.
+ */
+export function pathOptions(answer) {
+  return Array.isArray(answer?.paths) ? answer.paths.filter((p) => typeof p === "string") : [];
+}
+
+/**
+ * T1770: the files line above the points preview, as the dry run names
+ * them: "Reads model M, mass X, run R" (file names; "none" for a mass or
+ * run file that does not exist), or null when the files are unknown.
+ */
+export function previewFiles(answer) {
+  if (!answer?.sweep || answer.uses === null || answer.uses === undefined) {
+    return null;
+  }
+  const name = (p) => (typeof p === "string" ? p.split(/[\\/]/).pop() : "none");
+  return `Reads model ${answer.sweep.model}, mass ${name(answer.uses.mass)}, run ${name(answer.uses.run)}`;
+}
+
+/**
+ * T1750: a points preview (`previewOf`) as tab-separated text, header
+ * first, one line per point, LF line ends; "" without rows.
+ */
+export function previewText(preview) {
+  if (preview.rows.length === 0) {
+    return "";
+  }
+  return [preview.header, ...preview.rows].map((r) => r.join("\t")).join("\n") + "\n";
+}
+
+/**
+ * T1749: the key of the sweep an answer describes (its parsed `sweep`),
+ * so a preview is kept across a redraw only while the sweep is the same;
+ * null for an answer without a sweep.
+ */
+export function sweepKey(answer) {
+  return answer?.sweep ? JSON.stringify(answer.sweep) : null;
+}
+
+/** T1749: whether a preview taken at `key` still fits `answer`. */
+export function keepPreview(key, answer) {
+  return key !== null && key === sweepKey(answer);
+}
+
+/**
+ * T1757: what the Sampling, Most points, Fast path and Sensitivities
+ * fields do, shown in grey under them (by key, as docs/sweep.md names it).
+ */
+export const FIELD_HINTS = {
+  sampling: "factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points",
+  max_points: "refuse the sweep when it has more points than this",
+  fast: "reuse one setup for every state: totals equal a fresh solve to round-off, much faster",
+  sensitivities: "model paths: adds a d(COLUMN)/d(PATH) column per path and output column",
+};
+
+/** T1743: the hint under a file name that leaves the sweep file's folder. */
+export const OUTSIDE_HINT = "outside the sweep file's folder: moving the folder breaks this name";
+
+/**
+ * T1743: whether a model, mass or run name leaves the sweep file's folder:
+ * an absolute name (/x, C:\x, \\server) or one with a ".." part.
+ */
+export function outsideFolder(name) {
+  if (typeof name !== "string" || name === "") {
+    return false;
+  }
+  if (/^([A-Za-z]:|[\\/])/.test(name)) {
+    return true;
+  }
+  return name.split(/[\\/]/).includes("..");
+}
+
+/**
  * The form's fields of a `ravl/sweep` answer: `{error, fields}`. `error`
  * is `{line, message}` when the file does not parse (the form then shows
  * only that). Each field is `{id, label, kind, value, line}` with `kind`
- * one of `text`, `number`, `integer`, `list`, `names`, `bool`, `choice`.
+ * one of `text`, `number`, `integer`, `list`, `names`, `bool`, `choice`;
+ * T1740: the model, mass and run fields have a `note` when their file
+ * does not read; T1743: else a `hint` when their name leaves the sweep
+ * file's folder (an absolute name or one through "..").
  */
 export function fieldsOf(answer) {
   if (answer === null || answer === undefined || answer.schema !== SCHEMA) {
@@ -44,17 +334,27 @@ export function fieldsOf(answer) {
   const f = [];
   const add = (id, label, kind, value, line = 0, extra = {}) =>
     f.push({ id, label, kind, value, line, ...extra });
-  add("sweep.model", "Model (.avl)", "text", s.model);
-  add("sweep.mass", "Mass file", "text", s.mass ?? "");
-  add("sweep.run", "Run file", "text", s.run ?? "");
-  add("sweep.case", "Run case", "integer", numberText(s.case));
-  add("sweep.sampling", "Sampling", "choice", s.sampling.kind, 0, { choices: ["factorial", "zip", "lhs"] });
+  // T1740: a named file that does not read says so under its field.
+  const note = (key, name) =>
+    typeof answer.files?.[key] === "string"
+      ? { note: answer.files[key] }
+      : outsideFolder(name)
+        ? { hint: OUTSIDE_HINT }
+        : {};
+  add("sweep.model", "Model (.avl)", "text", s.model, 0, note("model", s.model));
+  add("sweep.mass", "Mass file", "text", s.mass ?? "", 0, { ...note("mass", s.mass), ...companion(answer, "mass") });
+  add("sweep.run", "Run file", "text", s.run ?? "", 0, { ...note("run", s.run), ...companion(answer, "run") });
+  add("sweep.case", "Run case", "integer", numberText(s.case), 0, caseNote(answer, s.case ?? 1));
+  add("sweep.sampling", "Sampling", "choice", s.sampling.kind, 0, {
+    choices: ["factorial", "zip", "lhs"],
+    hint: FIELD_HINTS.sampling,
+  });
   if (s.sampling.kind === "lhs") {
     add("sweep.samples", "Samples", "integer", numberText(s.sampling.samples));
     add("sweep.seed", "Seed", "integer", s.sampling.seed);
   }
   s.parameters.forEach((p, k) => {
-    add(`parameter.${k}.path`, `Parameter ${k + 1}`, "text", p.path, p.line);
+    add(`parameter.${k}.path`, `Parameter ${k + 1}`, "text", p.path, p.line, unknownPath(answer, p.path));
     add(`parameter.${k}.kind`, "Values", "choice", p.values.kind, p.line, { choices: KINDS });
     for (const key of KIND_KEYS[p.values.kind]) {
       const v = p.values[key];
@@ -66,12 +366,16 @@ export function fieldsOf(answer) {
     add(`derived.${k}.path`, `Derived ${k + 1}`, "text", d.path, d.line);
     add(`derived.${k}.expr`, "Expression", "text", d.expr, d.line);
   });
-  add("output.columns", "Columns", "names", listText(s.columns.map((c) => c.name)), s.columns[0]?.line ?? 0);
+  add("output.columns", "Columns", "names", listText(s.columns.map((c) => c.name)), s.columns[0]?.line ?? 0,
+    unknownNames(answer, "output.columns", s.columns.map((c) => c.name)));
   add("output.sensitivities", "Sensitivities", "names", listText(s.sensitivities.map((c) => c.name)),
-    s.sensitivities[0]?.line ?? 0);
+    s.sensitivities[0]?.line ?? 0, {
+      hint: FIELD_HINTS.sensitivities,
+      ...unknownNames(answer, "output.sensitivities", s.sensitivities.map((c) => c.name)),
+    });
   add("output.csv", "CSV file", "text", s.csv ?? "");
-  add("sweep.max_points", "Most points", "integer", numberText(s.max_points));
-  add("sweep.fast", "Fast path", "bool", s.fast === null ? "" : String(s.fast));
+  add("sweep.max_points", "Most points", "integer", numberText(s.max_points), 0, { hint: FIELD_HINTS.max_points });
+  add("sweep.fast", "Fast path", "bool", s.fast === null ? "" : String(s.fast), 0, { hint: FIELD_HINTS.fast });
   return { error: null, fields: f };
 }
 
@@ -215,4 +519,50 @@ export function addParameter(answer) {
   const used = new Set(answer.sweep.parameters.map((p) => p.path));
   const path = ["alpha", "beta", "Mach", "pb2V", "qc2V", "rb2V"].find((n) => !used.has(n)) ?? "";
   return { op: "addParameter", path, values: { kind: "count", start: 0, stop: 10, count: 6 } };
+}
+
+/**
+ * T1771: the summary of the CSV a sweep wrote, from the `ravl/sweepSummary`
+ * answer (`{csv, summary, error}`, summary as `ravl sweep --summary CSV
+ * --json` prints it): a caption and one row per column, its least and
+ * greatest values with their rows (from 1; "" for a column with no values).
+ */
+export function summaryOf(reply) {
+  if (reply === null || reply === undefined) {
+    return { caption: "No summary: the language server did not answer.", header: [], rows: [] };
+  }
+  if (reply.summary === null || reply.summary === undefined) {
+    return { caption: `No summary: ${reply.error}`, header: [], rows: [] };
+  }
+  const s = reply.summary;
+  const name = typeof reply.csv === "string" ? reply.csv.split(/[\\/]/).pop() : "the CSV";
+  const end = (e) => (e === null || e === undefined ? ["", ""] : [String(e[0]), String(e[1])]);
+  // T1775: which rows failed (the first ten).
+  const failed = Array.isArray(s.failed_rows) ? s.failed_rows : [];
+  const more = failed.length > 10 ? ` and ${failed.length - 10} more` : "";
+  const rows = failed.length > 0 ? ` (row${failed.length === 1 ? "" : "s"} ${failed.slice(0, 10).join(", ")}${more})` : "";
+  return {
+    caption: `${name}: ${s.solved} solved, ${s.failed} failed${rows}`,
+    header: ["Column", "Least", "Row", "Greatest", "Row"],
+    rows: s.columns.map((c) => [c.name, ...end(c.least), ...end(c.greatest)]),
+  };
+}
+
+/** T1771: whether "Show summary" can ask: the sweep file has a csv key. */
+export function summaryState(answer) {
+  return typeof answer?.sweep?.csv === "string" && answer.sweep.csv !== ""
+    ? { disabled: false, title: `Summarise ${answer.sweep.csv}, the CSV the sweep writes` }
+    : { disabled: true, title: "Add a CSV file (csv) to summarise the sweep's results" };
+}
+
+/**
+ * T1774: the CSV "Open CSV" opens beside the form (the answer's full
+ * path), or null when the file is not written yet or not named.
+ */
+export function summaryCsv(reply) {
+  if (typeof reply?.csv !== "string" || reply.csv === "") {
+    return null;
+  }
+  const waiting = typeof reply.error === "string" && reply.error.endsWith(" is not written yet: run the sweep");
+  return waiting ? null : reply.csv;
 }

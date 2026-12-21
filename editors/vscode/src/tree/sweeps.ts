@@ -1,0 +1,109 @@
+// T1763: the RAVL Model tree's "Sweeps" node: the sweep files beside the
+// `.avl` file whose `model` key names it. Pure functions (no vscode
+// import), so the unit tests load them in Node.
+
+import * as path from "path";
+
+/**
+ * The `model` key of a sweep file's `[sweep]` table (a basic or literal
+ * TOML string on one line), or undefined when there is none.
+ */
+export function sweepModel(text: string): string | undefined {
+  let table = "";
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const header = /^\[\[?\s*([^\]]+?)\s*\]\]?/.exec(line);
+    if (header !== null) {
+      table = header[1];
+      continue;
+    }
+    if (table !== "sweep") {
+      continue;
+    }
+    const m = /^model\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')/.exec(line);
+    if (m !== null) {
+      return m[1] !== undefined ? (JSON.parse(`"${m[1]}"`) as string) : m[2];
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Whether the sweep file at `sweepFile` holding `text` sweeps the model at
+ * `avlFile`: its model key, resolved against the sweep file's folder
+ * (or absolute), is that file; the extension's case does not matter, and
+ * on Windows (`windows`) no letter's case does.
+ */
+export function sweepsModel(
+  sweepFile: string,
+  text: string,
+  avlFile: string,
+  windows: boolean = process.platform === "win32",
+): boolean {
+  const model = sweepModel(text);
+  if (model === undefined || model === "") {
+    return false;
+  }
+  const p = windows ? path.win32 : path.posix;
+  const norm = (f: string) => {
+    const r = p.resolve(f);
+    const ext = p.extname(r);
+    const s = r.slice(0, r.length - ext.length) + ext.toLowerCase();
+    return windows ? s.toLowerCase() : s;
+  };
+  return norm(p.resolve(p.dirname(sweepFile), model)) === norm(avlFile);
+}
+
+/** T1764: the file of a Sweeps tree item (a node with `commandUri`), if `arg` is one. */
+export function sweepItemFile(arg: unknown): string | undefined {
+  if (typeof arg !== "object" || arg === null) {
+    return undefined;
+  }
+  const n = arg as { id?: unknown; commandUri?: unknown };
+  return typeof n.id === "string" && n.id.startsWith("sweeps/") && typeof n.commandUri === "string"
+    ? n.commandUri
+    : undefined;
+}
+
+/** A sweep file node's description (T1766), with T1783's failed rows. */
+export interface SweepDescription {
+  readonly text: string;
+  readonly error: boolean;
+  /** T1783: the failed rows of its written CSV, when any failed. */
+  readonly failed?: string;
+}
+
+/**
+ * T1766: a Sweeps item's description from its `ravl/sweep` answer: "N
+ * points, SAMPLING" ("1 point", "too many points" without a count), or
+ * "does not parse" (`error` true); undefined without an answer.
+ */
+export function sweepDescription(answer: unknown, summary?: unknown): SweepDescription | undefined {
+  if (typeof answer !== "object" || answer === null) {
+    return undefined;
+  }
+  const a = answer as { error?: unknown; sweep?: { sampling?: { kind?: unknown } }; points?: unknown };
+  if (a.error !== null) {
+    return { text: "does not parse", error: true };
+  }
+  const n = a.points;
+  const count = typeof n === "number" ? (n === 1 ? "1 point" : `${n} points`) : "too many points";
+  const kind = a.sweep?.sampling?.kind;
+  const text = typeof kind === "string" ? `${count}, ${kind}` : count;
+  // T1782: the written CSV's counts (`ravl/sweepSummary`), when there is one.
+  const s = (
+    summary as { summary?: { solved?: unknown; failed?: unknown; failed_rows?: unknown } | null } | null | undefined
+  )?.summary;
+  if (typeof s?.solved === "number" && typeof s.failed === "number") {
+    const d = { text: `${text}; ${s.solved} solved, ${s.failed} failed`, error: false };
+    // T1783: which rows failed (the first ten), for the warning's tooltip.
+    const rows = Array.isArray(s.failed_rows) ? s.failed_rows : [];
+    if (rows.length === 0) {
+      return d;
+    }
+    const more = rows.length > 10 ? ` and ${rows.length - 10} more` : "";
+    const failed = `Failed row${rows.length === 1 ? "" : "s"} of the CSV: ${rows.slice(0, 10).join(", ")}${more}`;
+    return { ...d, failed };
+  }
+  return { text, error: false };
+}

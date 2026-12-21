@@ -3424,7 +3424,7 @@ fn sweep_summary_outputs() {
     let csv = "alpha,CL,CD,error\n0,0.1,0.01,\n2,0.3,0.02,\n4,,,singular\n";
     std::fs::write(dir.join("a.csv"), csv).unwrap();
     std::fs::write(dir.join("b.csv"), "alpha,CL,error\n0,,bad\n").unwrap();
-    for (name, solved, failed) in [("a.csv", 2, 1), ("b.csv", 0, 1)] {
+    for (name, solved, failed, rows) in [("a.csv", 2, 1, [3]), ("b.csv", 0, 1, [1])] {
         let out = Command::cargo_bin("ravl")
             .unwrap()
             .current_dir(&dir)
@@ -3437,6 +3437,8 @@ fn sweep_summary_outputs() {
         assert_mutations_fail(&v, &s, "sweep summary");
         assert_eq!(v["solved"], solved);
         assert_eq!(v["failed"], failed);
+        // T1775: which rows failed, from 1.
+        assert_eq!(v["failed_rows"], serde_json::json!(rows));
         let c = &v["columns"][0];
         assert_eq!(check_against(&c.clone(), &s["$defs"]["column"]), None);
     }
@@ -3452,4 +3454,23 @@ fn sweep_summary_outputs() {
     .unwrap();
     assert_eq!(v["columns"][0]["least"], Value::Null);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1769: `ravl sweep --dry-run --json` against its schema.
+#[test]
+fn sweep_dry_run_output() {
+    let s = schema("sweep-dry-run.schema.json");
+    let data = workspace_root().join("tests/data/sweepfile");
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&data)
+        .args(["sweep", "sweep.toml", "--dry-run", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&v, &s), None, "{v}");
+    assert_mutations_fail(&v, &s, "sweep dry run");
+    assert_eq!(v["points"].as_array().unwrap().len(), 6);
+    assert_eq!(v["mass"], Value::Null);
 }

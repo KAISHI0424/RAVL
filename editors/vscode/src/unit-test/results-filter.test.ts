@@ -16,6 +16,8 @@ interface Condition {
   column: string | null;
 }
 interface Filter {
+  textColumns(rows: string[][], columns: number): boolean[];
+  sortOrder(rows: string[][], column: number, descending: boolean): number[];
   normalizedFilter(f: unknown): string;
   rowShown(filter: string, title: string, name: string, cells?: string[]): boolean;
   parsedFilter(f: unknown): { name: string; value: Condition | null; values: Condition[]; extra: number };
@@ -54,7 +56,9 @@ interface State {
     chart?: unknown,
     differences?: string,
     pinned?: string[],
+    sorts?: { table: string; column: string; descending: boolean }[],
   ): unknown;
+  restoredSorts(state: unknown): { table: string; column: string; descending: boolean }[];
   limitedFilters(recent: string[], pinned?: string[]): string[];
   pinnedFilters(pinned: string[], filter: string): string[];
   restoredPinned(state: unknown): string[];
@@ -531,6 +535,17 @@ test("the Delta Cp chart's state round trip", async () => {
   });
   assert.strictEqual(s.restoredChart({ schema: 1, chart: { table: "T", lines: bad.slice(0, 4) } }), null);
   assert.strictEqual(s.restoredChart({ schema: 1, chart: { lines } }), null);
+  // T1708: a flipped chart stays flipped; only true counts.
+  const flipped = s.stateOf(r, "", [], [], null, { table: "Delta Cp: Wing", lines, flip: true });
+  assert.deepStrictEqual(s.restoredChart(JSON.parse(JSON.stringify(flipped))), {
+    table: "Delta Cp: Wing",
+    lines,
+    flip: true,
+  });
+  assert.deepStrictEqual(s.restoredChart({ schema: 1, chart: { table: "T", lines, flip: "yes" } }), {
+    table: "T",
+    lines,
+  });
   assert.strictEqual(s.restoredChart({ schema: 2, chart: { table: "T", lines } }), null);
   // At most 4, the last kept.
   const many = ["a", "b", "c", "d", "e"].map((label) => ({ label, points: [] }));
@@ -661,4 +676,83 @@ test("a restored chart keeps each line's table and row", async () => {
     table: "Delta Cp: Wing",
     lines: [lines[0], { label: "old", points: [[0.1, 1]] }, { label: "bad row", points: [[0.1, 1]] }],
   });
+});
+
+// T1726: the All cases table sorts by a column's numbers, rows without one last.
+test("sortOrder sorts by numbers, ties in order, failed rows last", async () => {
+  const f = await media<Filter>("results-filter.js");
+  const rows = [
+    ["1", "a", "2.0", "0.70000"],
+    ["2", "failed: no trim", "", ""],
+    ["3", "b", "-1.5", "0.20000"],
+    ["4", "c", "2.0", "1.10000"],
+    ["5", "failed: no answer", "", ""],
+    ["6", "d", "-0.00000", "0.70000"],
+  ];
+  // Descending by alpha: the tie 2.0 keeps case order (1 then 4); -0 above -1.5.
+  assert.deepStrictEqual(f.sortOrder(rows, 2, true), [0, 3, 5, 2, 1, 4]);
+  assert.deepStrictEqual(f.sortOrder(rows, 2, false), [2, 5, 0, 3, 1, 4]);
+  // CL: ties 0.7 keep case order both ways.
+  assert.deepStrictEqual(f.sortOrder(rows, 3, true), [3, 0, 5, 2, 1, 4]);
+  assert.deepStrictEqual(f.sortOrder(rows, 3, false), [2, 0, 5, 3, 1, 4]);
+  // The case column sorts by number, not text ("10" after "9").
+  const cases = [["10"], ["9"], ["2"]];
+  assert.deepStrictEqual(f.sortOrder(cases, 0, false), [2, 1, 0]);
+  // A text column, a missing column and an empty table keep the order.
+  assert.deepStrictEqual(f.sortOrder(rows, 1, true), [0, 1, 2, 3, 4, 5]);
+  assert.deepStrictEqual(f.sortOrder(rows, 9, false), [0, 1, 2, 3, 4, 5]);
+  assert.deepStrictEqual(f.sortOrder([], 0, true), []);
+  // NaN and Infinity cells count as no number.
+  assert.deepStrictEqual(f.sortOrder([["NaN"], ["1"], ["Infinity"], ["0"]], 0, true), [1, 3, 0, 2]);
+});
+
+// T1727: text columns align left; number columns (blanks, -0, NaN allowed) stay right.
+test("textColumns finds the columns that hold text", async () => {
+  const f = await media<Filter>("results-filter.js");
+  const rows = [
+    ["1", "0 deg. bank", "2.77599", "-0.00000", "NaN", ""],
+    ["2", "failed: no trim", "", "", "Infinity", ""],
+    ["3", "", "1e-3", "+0.5", "-Infinity", ""],
+  ];
+  assert.deepStrictEqual(f.textColumns(rows, 6), [false, true, false, false, false, false]);
+  // One text cell makes the column text; a missing cell is blank; no rows, no text.
+  assert.deepStrictEqual(f.textColumns([["1", "x"], ["2.5"], ["stable", "3"]], 3), [true, true, false]);
+  assert.deepStrictEqual(f.textColumns([], 2), [false, false]);
+  // Number-like text is still text ("1.2.3", "1,5"), and so is a lower-case "nan".
+  assert.deepStrictEqual(f.textColumns([["1.2.3"], ["1,5"]], 1), [true]);
+  assert.deepStrictEqual(f.textColumns([["nan"]], 1), [true]);
+});
+
+// T1728: the sorted tables round-trip through the panel state.
+test("sorted tables are saved and restored", async () => {
+  const s = await media<State>("results-state.js");
+  const r = { heading: "h", tables: [], error: null, stale: false };
+  const sorts = [
+    { table: "All cases", column: "CL", descending: true },
+    { table: "Other", column: "e", descending: false },
+  ];
+  const saved = s.stateOf(r, "", [], [], null, null, "absolute", [], sorts);
+  assert.deepStrictEqual(saved, { schema: 1, results: r, sorts });
+  assert.deepStrictEqual(s.restoredSorts(JSON.parse(JSON.stringify(saved))), sorts);
+  // None saved: no key; nothing restored from an old or another state.
+  assert.deepStrictEqual(s.stateOf(r, "", [], [], null, null, "absolute", [], []), { schema: 1, results: r });
+  assert.deepStrictEqual(s.restoredSorts({ schema: 1, results: r }), []);
+  assert.deepStrictEqual(s.restoredSorts({ schema: 2, sorts }), []);
+  assert.deepStrictEqual(s.restoredSorts(undefined), []);
+  assert.deepStrictEqual(s.restoredSorts({ schema: 1, sorts: "CL" }), []);
+  // Entries of another shape are dropped, extra keys too; a table's first entry wins.
+  assert.deepStrictEqual(
+    s.restoredSorts({
+      schema: 1,
+      sorts: [
+        null,
+        { table: "All cases", column: 3, descending: true },
+        { table: "All cases", column: "CL", descending: "yes" },
+        { table: "All cases", column: "CD", descending: false, extra: 1 },
+        { table: "All cases", column: "CL", descending: true },
+        { column: "CL", descending: true },
+      ],
+    }),
+    [{ table: "All cases", column: "CD", descending: false }],
+  );
 });

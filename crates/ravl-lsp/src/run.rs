@@ -13,6 +13,10 @@ use serde_json::{Value, json};
 /// The request that runs a case.
 pub const METHOD: &str = "ravl/run";
 
+/// The answer's error when no `ravl` program is found.
+pub const NO_CLI: &str =
+    "can't find the ravl program: set RAVL_CLI, put ravl beside ravl-lsp, or add it to PATH";
+
 /// The `ravl` program the server runs: `RAVL_CLI` when set, else `ravl`
 /// beside the server's own executable (the extension bundles both), else
 /// the first `ravl` on `PATH`.
@@ -384,11 +388,7 @@ fn solve_case(
         .map(|disk| ravl_io::text::decode(&disk).text != text)
         .unwrap_or(true);
     let Some(cli) = cli else {
-        return failure(
-            "can't find the ravl program: set RAVL_CLI, put ravl beside ravl-lsp, or add it to PATH"
-                .to_string(),
-            stale,
-        );
+        return failure(NO_CLI.to_string(), stale);
     };
     let (command, mut extra) = match trim {
         None => ("solve", Vec::new()),

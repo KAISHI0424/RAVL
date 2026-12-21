@@ -8,12 +8,16 @@ import { test } from "node:test";
 import {
   COMMANDS,
   MESSAGES,
+  QUANTITY_NOTES,
   SETTINGS_QUERY,
+  columnItems,
+  pickedColumns,
   quoted,
   runAllSummary,
   stlCommand,
   sweepCommand,
 } from "../commands/messages";
+import { ALL_CASES_QUANTITIES } from "../settings";
 
 const PKG = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf8"));
 
@@ -22,12 +26,16 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "ravl.showVersion", title: "RAVL: Show Version" },
     { command: "ravl.showGeometry", title: "RAVL: Show 3D Geometry", icon: "$(globe)" },
     { command: "ravl.openSweepEditor", title: "RAVL: Open Sweep Editor", icon: "$(list-tree)" },
+    // T1762: a starter sweep file beside the .avl file.
+    { command: "ravl.newSweepFile", title: "RAVL: New Sweep File", icon: "$(new-file)" },
     { command: "ravl.runCase", title: "RAVL: Run Case", icon: "$(play)" },
     { command: "ravl.trim", title: "RAVL: Trim", icon: "$(target)" },
     { command: "ravl.trimToCl", title: "RAVL: Trim to This CL...", icon: "$(target)" },
     { command: "ravl.showModes", title: "RAVL: Show Modes", icon: "$(pulse)" },
     { command: "ravl.runAllCases", title: "RAVL: Run All Cases", icon: "$(run-all)" },
+    { command: "ravl.runFailedCases", title: "RAVL: Run Failed Cases", icon: "$(debug-rerun)" },
     { command: "ravl.compareCase", title: "RAVL: Compare with Case...", icon: "$(diff)" },
+    { command: "ravl.allCasesColumns", title: "RAVL: All Cases Columns...", icon: "$(list-selection)" },
     { command: "ravl.runSweep", title: "RAVL: Run Sweep", icon: "$(run-all)" },
     { command: "ravl.exportStl", title: "RAVL: Export STL", icon: "$(export)" },
     { command: "ravl.openSettings", title: "RAVL: Open Settings", icon: "$(gear)" },
@@ -38,7 +46,9 @@ test("the commands, their titles and codicons, exact", () => {
     "ravl.trimToCl",
     "ravl.showModes",
     "ravl.runAllCases",
+    "ravl.runFailedCases",
     "ravl.compareCase",
+    "ravl.allCasesColumns",
     "ravl.runSweep",
     "ravl.exportStl",
     "ravl.openSettings",
@@ -58,6 +68,7 @@ test("menus and when clauses, exact", () => {
     { command: "ravl.exportStl", when: "resourceLangId == avl", group: "1_ravl" },
     { command: "ravl.trim", when: "resourceLangId == avl", group: "1_ravl" },
     { command: "ravl.showModes", when: "resourceLangId == avl", group: "1_ravl" },
+    { command: "ravl.newSweepFile", when: "resourceLangId == avl", group: "1_ravl" },
   ]);
   const runCase = "view == ravl.model && viewItem == runCase";
   const config = "view == ravl.model && viewItem == configuration";
@@ -70,11 +81,16 @@ test("menus and when clauses, exact", () => {
     // T1721: the Run cases node runs them all.
     { command: "ravl.runAllCases", when: "view == ravl.model && viewItem == runCases", group: "inline" },
     { command: "ravl.runAllCases", when: "view == ravl.model && viewItem == runCases", group: "1_run@1" },
+    { command: "ravl.runFailedCases", when: "view == ravl.model && viewItem == runCases", group: "1_run@2" },
+    // T1764: a Sweeps item runs its sweep file.
+    { command: "ravl.runSweep", when: "view == ravl.model && viewItem == sweepFile", group: "inline" },
+    { command: "ravl.runSweep", when: "view == ravl.model && viewItem == sweepFile", group: "1_run@1" },
     { command: "ravl.exportStl", when: config, group: "1_export" },
     { command: "ravl.showGeometry", when: config, group: "1_export" },
   ]);
   const avl = "editorLangId == avl || view == ravl.model";
   assert.deepStrictEqual(m.commandPalette, [
+    { command: "ravl.newSweepFile", when: "editorLangId == avl" },
     {
       command: "ravl.showGeometry",
       when: "editorLangId == avl || view == ravl.model || activeWebviewPanelId == ravl.geometry",
@@ -86,7 +102,9 @@ test("menus and when clauses, exact", () => {
     { command: "ravl.trimToCl", when: "false" },
     { command: "ravl.showModes", when: avl },
     { command: "ravl.runAllCases", when: avl },
+    { command: "ravl.runFailedCases", when: avl },
     { command: "ravl.compareCase", when: "activeWebviewPanelId == ravl.results" },
+    { command: "ravl.allCasesColumns", when: "activeWebviewPanelId == ravl.results" },
     { command: "ravl.runSweep", when: "editorLangId == ravl-sweep" },
     { command: "ravl.exportStl", when: avl },
   ]);
@@ -114,4 +132,31 @@ test("Run All Cases' summary, exact", () => {
   assert.strictEqual(runAllSummary([true], [1]), "RAVL: 1 case run.");
   assert.strictEqual(runAllSummary([true, true], [1, 2, 3], true), "RAVL: 2 cases run, then cancelled.");
   assert.strictEqual(runAllSummary([], [1, 2], true), "RAVL: 0 cases run, then cancelled.");
+});
+
+test("T1733: the All cases Columns... items and the columns picked, exact", () => {
+  const all = ["alpha", "CL", "CD", "Xnp", "spiral"];
+  assert.deepStrictEqual(columnItems(all, ["CL", "alpha"]), [
+    { label: "alpha", description: "angle of attack (deg)", picked: true },
+    { label: "CL", description: "lift coefficient", picked: true },
+    { label: "CD", description: "drag coefficient", picked: false },
+    { label: "Xnp", description: "neutral point x", picked: false },
+    { label: "spiral", description: "spiral stability, Clb Cnr / Clr Cnb", picked: false },
+  ]);
+  // Kept columns keep the setting's order; new ones follow in the list's order.
+  assert.deepStrictEqual(pickedColumns(all, ["CL", "alpha"], ["spiral", "alpha", "Xnp", "CL"]), [
+    "CL",
+    "alpha",
+    "Xnp",
+    "spiral",
+  ]);
+  assert.deepStrictEqual(pickedColumns(all, ["CL", "alpha"], ["alpha"]), ["alpha"]);
+  assert.deepStrictEqual(pickedColumns(all, [], ["CD", "alpha"]), ["alpha", "CD"]);
+  assert.deepStrictEqual(pickedColumns(all, ["CL"], []), []);
+  // Every quantity the setting offers has a note.
+  assert.deepStrictEqual(
+    ALL_CASES_QUANTITIES.filter((q) => !(q in QUANTITY_NOTES)),
+    [],
+  );
+  assert.deepStrictEqual(Object.keys(QUANTITY_NOTES), [...ALL_CASES_QUANTITIES]);
 });

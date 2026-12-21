@@ -23,6 +23,7 @@ export function stateOf(
   chart = null,
   differences = "absolute",
   pinned = [],
+  sorts = [],
 ) {
   return {
     schema: STATE_SCHEMA,
@@ -34,7 +35,31 @@ export function stateOf(
     ...(chart !== null ? { chart } : {}),
     ...(differences === "relative" ? { differences } : {}),
     ...(pinned.length > 0 ? { pinned } : {}),
+    ...(sorts.length > 0 ? { sorts } : {}),
   };
+}
+
+/**
+ * T1728: the sorted tables in a restored `state`, [{table, column,
+ * descending}] by table title and column heading; entries of another shape
+ * are dropped, and a table's first entry wins.
+ */
+export function restoredSorts(state) {
+  const s = state?.schema === STATE_SCHEMA ? state.sorts : undefined;
+  if (!Array.isArray(s)) {
+    return [];
+  }
+  const seen = new Set();
+  return s
+    .filter(
+      (x) =>
+        typeof x?.table === "string" &&
+        typeof x.column === "string" &&
+        typeof x.descending === "boolean" &&
+        !seen.has(x.table) &&
+        seen.add(x.table),
+    )
+    .map((x) => ({ table: x.table, column: x.column, descending: x.descending }));
 }
 
 /**
@@ -66,7 +91,8 @@ export function restoredChart(state) {
       // T1704: the row the line came from, when it says.
       ...(typeof l.table === "string" && Number.isInteger(l.row) && l.row >= 0 ? { table: l.table, row: l.row } : {}),
     }));
-  return lines.length === 0 ? null : { table: c.table, lines };
+  // T1708: the Delta Cp axis drawn negative up.
+  return lines.length === 0 ? null : { table: c.table, lines, ...(c.flip === true ? { flip: true } : {}) };
 }
 
 /** T1685: the title of the table at the top of the view in a restored `state`, or null. */

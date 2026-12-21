@@ -265,3 +265,174 @@ def test_failed_points_hold_nan_and_their_message(tmp_path):
 def test_sweep_errors_raise():
     with pytest.raises(ValueError):
         ravl.sweep(ROOT / "no-such-sweep.toml")
+
+
+def test_sweep_points_equal_the_dry_run(tmp_path):
+    import numpy as np
+
+    path = sweep_folder(tmp_path)
+    got = ravl.sweep_points(path)
+    assert got["parameters"] == ["alpha", "rudder"]
+    assert got["points"].dtype == np.float64
+    assert got["points"].shape == (6, 2)
+    assert got["points"].tolist() == [[-2, 0], [-2, 3], [0, 0], [0, 3], [4, 0], [4, 3]]
+    assert got["model"] == path.parent / "sub.avl"
+    assert got["mass"] is None
+    assert got["run"] == path.parent / "sub.run"
+    dry = subprocess.run([RAVL, "sweep", str(path), "--dry-run"], check=True, capture_output=True, text=True)
+    rows = list(csv.reader(io.StringIO(dry.stdout)))
+    assert rows[0] == got["parameters"]
+    assert [[float(x) for x in r] for r in rows[1:]] == got["points"].tolist()
+
+
+def test_sweep_points_refusal(tmp_path):
+    path = tmp_path / "s.toml"
+    path.write_text('[sweep]\nmodel = "nope.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n')
+    with pytest.raises(ValueError, match=r"^line 2: model file .*nope\.avl: "):
+        ravl.sweep_points(path)
+
+
+def cli_summary(csv_path):
+    out = subprocess.run([RAVL, "sweep", "--summary", str(csv_path), "--json"], check=True, capture_output=True, text=True)
+    s = json.loads(out.stdout)
+    # JSON arrays are lists; the binding gives (value, row) tuples.
+    for c in s["columns"]:
+        for k in ("least", "greatest"):
+            c[k] = tuple(c[k]) if c[k] is not None else None
+    return s
+
+
+def test_sweep_summary_equals_the_cli(tmp_path):
+    path = sweep_folder(tmp_path)
+    out = tmp_path / "out.csv"
+    subprocess.run([RAVL, "sweep", str(path), "--output", str(out)], check=True, capture_output=True)
+    got = ravl.sweep_summary(out)
+    assert got == cli_summary(out)
+    assert (got["solved"], got["failed"], got["failed_rows"]) == (6, 0, [])
+    # Failed rows and a column without values.
+    bad = tmp_path / "bad.csv"
+    bad.write_text("alpha,CL,CD,error\n0,0.1,NaN,\n2,,,singular\n4,0.3,NaN,\n6,,,singular\n")
+    got = ravl.sweep_summary(bad)
+    assert got == cli_summary(bad)
+    assert got["failed_rows"] == [2, 4]
+    assert got["columns"] == [
+        {"name": "CL", "least": (0.1, 1), "greatest": (0.3, 3)},
+        {"name": "CD", "least": None, "greatest": None},
+    ]
+
+
+def test_sweep_summary_errors(tmp_path):
+    bad = tmp_path / "x.csv"
+    bad.write_text("not a sweep\n")
+    cli = subprocess.run([RAVL, "sweep", "--summary", str(bad), "--json"], capture_output=True, text=True)
+    assert cli.returncode == 1
+    message = cli.stderr.strip().removeprefix("ravl sweep: ")
+    with pytest.raises(ValueError) as e:
+        ravl.sweep_summary(bad)
+    assert str(e.value) == message
+    with pytest.raises(OSError, match=r"^can't read .*missing\.csv: "):
+        ravl.sweep_summary(tmp_path / "missing.csv")
+
+
+def test_sweep_summary_of_text(tmp_path):
+    path = sweep_folder(tmp_path)
+    text = ravl.sweep_csv(path)
+    out = tmp_path / "out.csv"
+    out.write_text(text)
+    assert ravl.sweep_summary(text=text) == ravl.sweep_summary(out)
+    with pytest.raises(TypeError) as e:
+        ravl.sweep_summary(out, text=text)
+    assert str(e.value) == "give a CSV path or text=, not both"
+    with pytest.raises(TypeError) as e:
+        ravl.sweep_summary()
+    assert str(e.value) == "give a CSV path or text="
+    # A text error has no path in front.
+    with pytest.raises(ValueError) as e:
+        ravl.sweep_summary(text="not a sweep\n")
+    bad = tmp_path / "x.csv"
+    bad.write_text("not a sweep\n")
+    with pytest.raises(ValueError) as from_file:
+        ravl.sweep_summary(bad)
+    assert str(from_file.value) == f"{bad}: {e.value}"
+
+
+@pytest.mark.parametrize("extra", ["", "\n[[parameter]]\npath = 'Mach'\nvalues = [0, 1]\n"])
+def test_sweep_with_summary(tmp_path, extra):
+    import numpy as np
+
+    path = sweep_folder(tmp_path, extra)
+    columns, summary = ravl.sweep(path, summary=True)
+    assert summary == ravl.sweep_summary(text=ravl.sweep_csv(path))
+    plain = ravl.sweep(path)
+    assert columns.keys() == plain.keys()
+    for k, v in plain.items():
+        if k == "error":
+            assert columns[k] == v
+        else:
+            assert np.array_equal(columns[k], v, equal_nan=True)
+    if extra:
+        # Mach 1 points fail: every second row.
+        assert summary["failed_rows"] == [2, 4, 6, 8, 10, 12]
+    else:
+        assert summary["failed_rows"] == []
+
+
+def test_stubs_cover_the_module():
+    """T1779: ravl.pyi has a stub for every public name of the module
+    (and each class's public members), and no stub for anything else;
+    names with a leading underscore are stub-only types."""
+    import ast
+    import inspect
+
+    tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text())
+    stubs = {}
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            members = {n.name for n in node.body if isinstance(n, ast.FunctionDef)}
+            members |= {n.target.id for n in node.body if isinstance(n, ast.AnnAssign)}
+            stubs[node.name] = members
+        elif isinstance(node, ast.FunctionDef):
+            stubs[node.name] = None
+        elif isinstance(node, ast.AnnAssign):
+            stubs[node.target.id] = None
+    public = {n for n in stubs if not n.startswith("_")}
+    module = {n for n in dir(ravl) if not n.startswith("_") and not inspect.ismodule(getattr(ravl, n))}
+    assert public == module
+    for name in public:
+        obj = getattr(ravl, name)
+        if inspect.isclass(obj):
+            assert stubs[name] == {m for m in dir(obj) if not m.startswith("_")}, name
+
+
+def test_docstrings():
+    """T1780: help(ravl.X) shows a docstring for every public function,
+    class and member, without the project's task numbers."""
+    import inspect
+    import re
+
+    seen = 0
+    for name in dir(ravl):
+        obj = getattr(ravl, name)
+        if name.startswith("_") or inspect.ismodule(obj) or name == "OUTPUTS":
+            continue
+        members = [(name, obj)]
+        if inspect.isclass(obj):
+            members += [(f"{name}.{m}", getattr(obj, m)) for m in dir(obj) if not m.startswith("_")]
+        for label, x in members:
+            doc = (x.__doc__ or "").strip()
+            assert doc, f"{label} has no docstring"
+            assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
+            seen += 1
+    assert seen == 17
+
+
+def test_arrays_stub_keys():
+    """T1781: the stub's _Arrays TypedDict names exactly evaluate_arrays'
+    keys."""
+    import ast
+
+    tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text())
+    (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_Arrays"]
+    keys = [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
+    got = ravl.load(RUNS / "plane.avl").prepare().evaluate_arrays(0.1)
+    assert keys == list(got.keys())

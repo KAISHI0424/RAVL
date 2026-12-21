@@ -30,6 +30,9 @@ fn file(sampling: Sampling, values: Vec<Values>) -> SweepFile {
         csv: None,
         max_points: None,
         max_points_line: 0,
+        model_line: 0,
+        mass_line: 0,
+        run_line: 0,
         fast: None,
         derived: Vec::new(),
     }

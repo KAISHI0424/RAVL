@@ -8,8 +8,9 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { Model, RunCases } from "../tree/model";
 import type { Node } from "../tree/nodes";
-import { COMMANDS, MESSAGES, runAllSummary, stlCommand, sweepCommand } from "./messages";
-import { allCasesTables, MODES_TABLE } from "../panels/results-tables";
+import { COMMANDS, MESSAGES, columnItems, pickedColumns, runAllSummary, stlCommand, sweepCommand } from "./messages";
+import { allCasesTables, failedCases, mergedRuns, MODES_TABLE } from "../panels/results-tables";
+import { ALL_CASES_QUANTITIES, DEFAULTS } from "../settings";
 import { SHOW_RESULTS_COMMAND, type ModelTreeProvider } from "../tree/provider";
 import {
   TRIM_KINDS,
@@ -29,6 +30,7 @@ import {
 } from "./report";
 import type { CaseRunner } from "./run";
 import type { ResultsPanel } from "../panels/results";
+import { sweepItemFile } from "../tree/sweeps";
 
 /** The `.avl` file a command acts on: the given one, else the active editor's, else the tree's. */
 function avlTarget(arg: unknown, tree: ModelTreeProvider | undefined): vscode.Uri | undefined {
@@ -62,7 +64,77 @@ export function registerCommands(
   tree: ModelTreeProvider | undefined,
   defaultCase: () => number = () => 0,
   results?: ResultsPanel,
+  allCasesColumns: () => readonly string[] = () => DEFAULTS.allCasesColumns,
 ): vscode.Disposable[] {
+  /** T1731: the last Run All Cases answers of each file (by URI), for Run Failed Cases. */
+  const allCasesRuns = new Map<string, readonly { n: number; answer: RunAnswer | null }[]>();
+
+  /** T1721: the `.avl` file Run All Cases acts on: the tree's file for its Run cases node. */
+  function runCasesTarget(arg: unknown): vscode.Uri | undefined {
+    const node = arg as Node | undefined;
+    return node !== undefined && typeof node === "object" && "id" in node && node.id === "runcases"
+      ? tree?.document
+      : avlTarget(arg, tree);
+  }
+
+  /**
+   * T1721: run `cases` of `uri` in turn under one cancellable progress
+   * notification, the All cases table (T1722) filling in as they run
+   * (T1730) over the rows of `before` (T1731: those runs replaced, the
+   * others kept); returns the summary it shows.
+   */
+  async function runInTable(
+    uri: vscode.Uri,
+    cases: readonly number[],
+    before: readonly { n: number; answer: RunAnswer | null }[],
+  ): Promise<string> {
+    const name = uri.path.split("/").pop() ?? uri.toString();
+    const solved: boolean[] = [];
+    const answers: { n: number; answer: RunAnswer | null }[] = [];
+    let cancelled = false;
+    const file = uri.toString();
+    // The runs themselves don't replace the table in the panel meanwhile.
+    // T1732: the quantity columns the setting asks for (T1733: read at each
+    // drawing, so a change redraws the table without running).
+    const table = (waiting: readonly number[]) => {
+      const rows = mergedRuns(before, answers);
+      results?.showTables((format) => allCasesTables(rows, format, file, waiting, allCasesColumns()));
+      return rows;
+    };
+    if (results !== undefined) {
+      results.quiet = true;
+    }
+    table(before.length === 0 ? cases : []);
+    try {
+      await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: `RAVL: running ${name}`, cancellable: true },
+        async (progress, token) => {
+          for (const n of cases) {
+            if (token.isCancellationRequested) {
+              cancelled = true;
+              break;
+            }
+            progress.report({ message: `case ${n} of ${cases.length}`, increment: 100 / cases.length });
+            const answer = await runner.run(uri, n);
+            solved.push(answer?.ok === true);
+            answers.push({ n, answer });
+            table(before.length === 0 ? cases.slice(answers.length) : []);
+          }
+        },
+      );
+    } finally {
+      if (results !== undefined) {
+        results.quiet = false;
+      }
+    }
+    if (answers.length > 0 || before.length > 0) {
+      allCasesRuns.set(file, table([]));
+    }
+    const summary = runAllSummary(solved, cases, cancelled);
+    void vscode.window.showInformationMessage(summary);
+    return summary;
+  }
+
   /** The `.avl` file and run case a command acts on (see Run Case). */
   async function chooseCase(arg: unknown, n: unknown): Promise<{ uri: vscode.Uri; n: number } | undefined> {
     const node = arg as Node | undefined;
@@ -257,11 +329,7 @@ export function registerCommands(
     // T1721: every run case of the file in turn, with one cancellable
     // progress notification; each run marks its case in the tree.
     vscode.commands.registerCommand(COMMANDS.runAllCases, async (arg?: unknown) => {
-      const node = arg as Node | undefined;
-      const uri =
-        node !== undefined && typeof node === "object" && "id" in node && node.id === "runcases"
-          ? tree?.document
-          : avlTarget(arg, tree);
+      const uri = runCasesTarget(arg);
       if (uri === undefined) {
         void vscode.window.showWarningMessage(MESSAGES.noAvl);
         return undefined;
@@ -271,32 +339,50 @@ export function registerCommands(
         void vscode.window.showWarningMessage(MESSAGES.noCases);
         return undefined;
       }
-      const name = uri.path.split("/").pop() ?? uri.toString();
-      const solved: boolean[] = [];
-      const answers: { n: number; answer: RunAnswer | null }[] = [];
-      let cancelled = false;
-      await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, title: `RAVL: running ${name}`, cancellable: true },
-        async (progress, token) => {
-          for (const n of cases) {
-            if (token.isCancellationRequested) {
-              cancelled = true;
-              break;
-            }
-            progress.report({ message: `case ${n} of ${cases.length}`, increment: 100 / cases.length });
-            const answer = await runner.run(uri, n);
-            solved.push(answer?.ok === true);
-            answers.push({ n, answer });
-          }
-        },
-      );
-      // T1722: the cases side by side in the results panel.
-      if (answers.length > 0) {
-        results?.showTables((format) => allCasesTables(answers, format, uri.toString()));
+      return runInTable(uri, cases, []);
+    }),
+    // T1731: only the cases whose last Run All Cases run failed, again; the
+    // All cases table keeps the other rows.
+    vscode.commands.registerCommand(COMMANDS.runFailedCases, async (arg?: unknown) => {
+      const uri = runCasesTarget(arg);
+      if (uri === undefined) {
+        void vscode.window.showWarningMessage(MESSAGES.noAvl);
+        return undefined;
       }
-      const summary = runAllSummary(solved, cases, cancelled);
-      void vscode.window.showInformationMessage(summary);
-      return summary;
+      const before = allCasesRuns.get(uri.toString());
+      if (before === undefined) {
+        void vscode.window.showWarningMessage(MESSAGES.noAllCases);
+        return undefined;
+      }
+      const failed = failedCases(before);
+      if (failed.length === 0) {
+        void vscode.window.showInformationMessage(MESSAGES.noFailed);
+        return MESSAGES.noFailed;
+      }
+      return runInTable(uri, failed, before);
+    }),
+    // T1733: the All cases table's quantities, picked (or given, for tests),
+    // saved in ravl.allCasesColumns; the table shown redraws with them.
+    vscode.commands.registerCommand(COMMANDS.allCasesColumns, async (given?: readonly string[]) => {
+      const current = allCasesColumns();
+      let chosen: readonly string[] | undefined = given;
+      if (chosen === undefined) {
+        const items = await vscode.window.showQuickPick(columnItems(ALL_CASES_QUANTITIES, current), {
+          canPickMany: true,
+          title: "RAVL: All Cases Columns",
+          placeHolder: "The numbers the All cases table shows for each run case",
+        });
+        chosen = items?.map((i) => i.label);
+      }
+      if (chosen === undefined || chosen.length === 0) {
+        return undefined;
+      }
+      const columns = pickedColumns(ALL_CASES_QUANTITIES, current, chosen);
+      await vscode.workspace
+        .getConfiguration("ravl")
+        .update("allCasesColumns", columns, vscode.ConfigurationTarget.Global);
+      results?.redrawAllCases();
+      return columns;
     }),
     // T1629: the case chosen as Run Case chooses it, run with its modes; the
     // results panel then shows its modes table.
@@ -355,12 +441,16 @@ export function registerCommands(
       return done;
     }),
     vscode.commands.registerCommand(COMMANDS.runSweep, (arg?: unknown) => {
+      // T1764: a Sweeps tree item names its file.
+      const item = sweepItemFile(arg);
       const uri =
         arg instanceof vscode.Uri
           ? arg
-          : vscode.window.activeTextEditor?.document.languageId === "ravl-sweep"
-            ? vscode.window.activeTextEditor.document.uri
-            : undefined;
+          : item !== undefined
+            ? vscode.Uri.file(item)
+            : vscode.window.activeTextEditor?.document.languageId === "ravl-sweep"
+              ? vscode.window.activeTextEditor.document.uri
+              : undefined;
       if (uri === undefined) {
         void vscode.window.showWarningMessage(MESSAGES.noSweep);
         return false;

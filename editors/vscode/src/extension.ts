@@ -4,13 +4,21 @@
 // tree nodes in `src/tree/`, side panels in `src/panels/` (the 3D view, T513) (see the design plan,
 // https://claude.ai/artifact/2zVZaKdha9JCV3MmJ29Gs2).
 
+import * as fs from "fs";
+import * as path from "path";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { startClient } from "./server";
 import { GeometryPanel, SHOW_GEOMETRY_COMMAND, VIEW_TYPE } from "./panels/geometry";
 import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
 import { stripNodeOf } from "./panels/selection";
-import { OPEN_SWEEP_EDITOR_COMMAND, SWEEP_EDITOR_VIEW_TYPE, SweepEditorProvider } from "./panels/sweep";
+import {
+  NEW_SWEEP_FILE_COMMAND,
+  OPEN_SWEEP_EDITOR_COMMAND,
+  SWEEP_EDITOR_VIEW_TYPE,
+  SweepEditorProvider,
+} from "./panels/sweep";
+import { freeSweepName, starterSweep } from "./panels/sweep-files";
 import { Debouncer, affects } from "./commands/autorun";
 import { COMMANDS, SETTINGS_QUERY } from "./commands/messages";
 import { registerCommands } from "./commands/palette";
@@ -136,7 +144,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
         }
       }),
     );
-    context.subscriptions.push(...registerCommands(client, r, tree, () => settings().defaultRunCase, rp));
+    context.subscriptions.push(
+      ...registerCommands(
+        client,
+        r,
+        tree,
+        () => settings().defaultRunCase,
+        rp,
+        () => settings().allCasesColumns,
+      ),
+    );
     // T136: runs add their results nodes to the tree; those nodes show their table.
     const t2 = tree;
     context.subscriptions.push(
@@ -170,6 +187,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
         }
       }),
     );
+    // T1733: the All cases table's Columns... button picks its quantities.
+    context.subscriptions.push(rp.onDidAskColumns(() => void vscode.commands.executeCommand(COMMANDS.allCasesColumns)));
     // T1723: a click on a row of the All cases table runs that case and shows its results.
     context.subscriptions.push(
       rp.onDidPickCase((p) => void vscode.commands.executeCommand(COMMANDS.runCase, vscode.Uri.parse(p.uri), p.case)),
@@ -211,6 +230,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
         return;
       }
       await vscode.commands.executeCommand("vscode.openWith", target, SWEEP_EDITOR_VIEW_TYPE);
+    }),
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand(NEW_SWEEP_FILE_COMMAND, async (uri?: vscode.Uri) => {
+      // T1762: a starter sweep file beside the .avl file, never over one.
+      const avl = uri ?? vscode.window.activeTextEditor?.document.uri;
+      if (avl === undefined || avl.scheme !== "file" || !/\.avl$/i.test(avl.fsPath)) {
+        void vscode.window.showWarningMessage("RAVL: open an .avl file first.");
+        return undefined;
+      }
+      const dir = path.dirname(avl.fsPath);
+      const base = path.basename(avl.fsPath);
+      const name = freeSweepName(base.replace(/\.avl$/i, ""), (n) => fs.existsSync(path.join(dir, n)));
+      const file = vscode.Uri.file(path.join(dir, name));
+      await fs.promises.writeFile(file.fsPath, starterSweep(base), { flag: "wx" });
+      // T1763: the tree's Sweeps node lists it.
+      void tree?.refresh();
+      await vscode.commands.executeCommand("vscode.openWith", file, SWEEP_EDITOR_VIEW_TYPE);
+      return file;
     }),
   );
   return { version, client, tree, serverPath: started?.serverPath, status, geometry, sweepEditor, runner, results };

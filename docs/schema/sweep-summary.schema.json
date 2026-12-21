@@ -15,6 +15,14 @@
       "minimum": 0,
       "description": "Rows whose state failed (an error text in the CSV)."
     },
+    "failed_rows": {
+      "type": "array",
+      "description": "The failed rows, from 1, in file order (T1775).",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
     "columns": {
       "type": "array",
       "description": "Each output column, in the CSV's order.",
@@ -26,6 +34,7 @@
   "required": [
     "solved",
     "failed",
+    "failed_rows",
     "columns"
   ],
   "additionalProperties": false,

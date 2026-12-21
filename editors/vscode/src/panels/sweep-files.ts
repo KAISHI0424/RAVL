@@ -1,0 +1,194 @@
+// T1741: the name the sweep editor writes for a file picked with a model,
+// mass or run field's "..." button: relative to the sweep file's folder
+// (where `ravl sweep` resolves it), with "/" between folders so the file
+// works on every system. No vscode import: the unit tests load it in Node.
+
+import * as path from "path";
+
+/** A field with a "..." button: the file type it picks, its table, and
+ * whether it names a file to write (a save dialog, T1742). */
+export interface PickedFile {
+  readonly label: string;
+  readonly extension: string;
+  readonly table: "sweep" | "output";
+  readonly save: boolean;
+}
+
+/** The keys whose fields get a "..." button. */
+export const PICKED_FILES: Readonly<Record<string, PickedFile>> = {
+  model: { label: "AVL geometry", extension: "avl", table: "sweep", save: false },
+  mass: { label: "AVL mass file", extension: "mass", table: "sweep", save: false },
+  run: { label: "AVL run cases", extension: "run", table: "sweep", save: false },
+  csv: { label: "CSV", extension: "csv", table: "output", save: true },
+};
+
+/**
+ * `picked` relative to the folder of `sweepFile`, with "/" separators;
+ * undefined when no relative name reaches it (another drive on Windows)
+ * or when `picked` is the folder itself.
+ */
+export function relativeName(
+  sweepFile: string,
+  picked: string,
+  windows: boolean = process.platform === "win32",
+): string | undefined {
+  const p = windows ? path.win32 : path.posix;
+  const rel = p.relative(p.dirname(sweepFile), picked);
+  if (rel === "" || p.isAbsolute(rel)) {
+    return undefined;
+  }
+  return rel.split(p.sep).join("/");
+}
+
+/**
+ * T1762: the starter sweep file "RAVL: New Sweep File" writes for the
+ * model `avlName` (a file name beside it): alpha from -4 to 10 by 2 and
+ * the columns CL, CD, Cm (crates/ravl-lsp/tests/sweep/starter.sweep.toml
+ * is the one for vanilla.avl, which the sweep parser's test reads).
+ */
+export function starterSweep(avlName: string): string {
+  return `# A sweep of ${avlName} (made by RAVL: New Sweep File). Run it with
+# RAVL: Run Sweep or \`ravl sweep FILE\`; docs/sweep.md lists every key.
+[sweep]
+model = ${JSON.stringify(avlName)}
+
+[[parameter]]
+path = "alpha"
+start = -4
+stop = 10
+step = 2
+
+[output]
+columns = ["CL", "CD", "Cm"]
+`;
+}
+
+/**
+ * T1762: the first free name for a new sweep file of `stem` among the
+ * names `exists` says are taken: STEM.sweep.toml, then STEM-2.sweep.toml,
+ * STEM-3.sweep.toml, ...
+ */
+export function freeSweepName(stem: string, exists: (name: string) => boolean): string {
+  for (let k = 1; ; k++) {
+    const name = k === 1 ? `${stem}.sweep.toml` : `${stem}-${k}.sweep.toml`;
+    if (!exists(name)) {
+      return name;
+    }
+  }
+}
+
+/**
+ * T1772: what to watch for the summary of a sweep: the folder and file
+ * name of the `csv` path a `ravl/sweepSummary` answer names; undefined when
+ * the answer names none (no csv key, no answer).
+ */
+export function summaryWatch(
+  reply: unknown,
+  windows: boolean = process.platform === "win32",
+): { folder: string; file: string } | undefined {
+  const csv = (reply as { csv?: unknown } | null | undefined)?.csv;
+  if (typeof csv !== "string" || csv === "") {
+    return undefined;
+  }
+  const p = windows ? path.win32 : path.posix;
+  // The server may join a "/" path with "\\" on Windows: one separator.
+  const whole = p.normalize(csv);
+  return { folder: p.dirname(whole), file: p.basename(whole) };
+}
+
+/**
+ * T1786: the parameter values of the failed rows of a sweep CSV (`text`,
+ * as `ravl sweep` writes it): the first `parameters` columns of each row
+ * whose last column (`error`, which may hold commas) is not empty, in file
+ * order. A message instead for a CSV that does not fit.
+ */
+export function failedPoints(text: string, parameters: number): number[][] | string {
+  const lines = text.split(/\r?\n/);
+  const header = (lines[0] ?? "").split(",");
+  if (header.length < parameters + 2 || header[header.length - 1] !== "error") {
+    return "not a sweep CSV of this sweep file";
+  }
+  const out: number[][] = [];
+  for (let k = 1; k < lines.length; k++) {
+    if (lines[k] === "" && k === lines.length - 1) {
+      break;
+    }
+    const cells = lines[k].split(",");
+    if (cells.length < header.length) {
+      return `line ${k + 1} of the CSV does not fit its header`;
+    }
+    if (cells.slice(header.length - 1).join(",") === "") {
+      continue;
+    }
+    const values = cells.slice(0, parameters).map(Number);
+    if (values.some((v) => !Number.isFinite(v))) {
+      return `line ${k + 1} of the CSV: a parameter value is not a number`;
+    }
+    out.push(values);
+  }
+  return out;
+}
+
+/** The parsed sweep of a `ravl/sweep` answer, as far as T1786 reads it. */
+export interface SweepForm {
+  readonly model: string;
+  readonly mass: string | null;
+  readonly run: string | null;
+  readonly case: number | null;
+  readonly max_points: number | null;
+  readonly fast: boolean | null;
+  readonly parameters: readonly { readonly path: string }[];
+  readonly derived: readonly { readonly path: string; readonly expr: string }[];
+  readonly columns: readonly { readonly name: string }[];
+  readonly sensitivities: readonly { readonly name: string }[];
+  readonly csv: string | null;
+}
+
+/**
+ * T1786: a sweep file that runs only `points` (one value per parameter
+ * each) of the sweep `sweep` (from the file `from`): the same files, case,
+ * derived values and output, zip sampling over list values, and the csv
+ * key (when set) with "-failed" before ".csv". Comments are not copied.
+ */
+export function rerunSweepText(sweep: SweepForm, points: readonly (readonly number[])[], from: string): string {
+  const str = (v: string) => JSON.stringify(v);
+  const out = [`# The failed points of ${from}, to run again (RAVL: Rerun failed).`, "[sweep]"];
+  out.push(`model = ${str(sweep.model)}`);
+  if (sweep.mass !== null) {
+    out.push(`mass = ${str(sweep.mass)}`);
+  }
+  if (sweep.run !== null) {
+    out.push(`run = ${str(sweep.run)}`);
+  }
+  if (sweep.case !== null) {
+    out.push(`case = ${sweep.case}`);
+  }
+  out.push('sampling = "zip"');
+  if (sweep.max_points !== null) {
+    out.push(`max_points = ${sweep.max_points}`);
+  }
+  if (sweep.fast !== null) {
+    out.push(`fast = ${sweep.fast}`);
+  }
+  sweep.parameters.forEach((p, k) => {
+    out.push("", "[[parameter]]", `path = ${str(p.path)}`, `values = [${points.map((q) => String(q[k])).join(", ")}]`);
+  });
+  for (const d of sweep.derived) {
+    out.push("", "[[derived]]", `path = ${str(d.path)}`, `expr = ${str(d.expr)}`);
+  }
+  const list = (xs: readonly { readonly name: string }[]) => `[${xs.map((x) => str(x.name)).join(", ")}]`;
+  if (sweep.columns.length > 0 || sweep.sensitivities.length > 0 || sweep.csv !== null) {
+    out.push("", "[output]");
+    if (sweep.columns.length > 0) {
+      out.push(`columns = ${list(sweep.columns)}`);
+    }
+    if (sweep.sensitivities.length > 0) {
+      out.push(`sensitivities = ${list(sweep.sensitivities)}`);
+    }
+    if (sweep.csv !== null) {
+      const csv = sweep.csv.toLowerCase().endsWith(".csv") ? sweep.csv.slice(0, -4) : sweep.csv;
+      out.push(`csv = ${str(`${csv}-failed.csv`)}`);
+    }
+  }
+  return out.join("\n") + "\n";
+}

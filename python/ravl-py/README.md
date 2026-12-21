@@ -24,7 +24,16 @@ byte, and `ravl.sweep("sweep.toml")` the same table as columns, ready for
 `pandas.DataFrame(ravl.sweep("sweep.toml"))`: each column a float64 numpy
 array (NaN in a failed point's outputs) and `error` a list (None for a
 solved point). Both take `fast=True` or `fast=False` to override the
-file's `fast` key.
+file's `fast` key. `ravl.sweep_points("sweep.toml")` (T1768) checks the
+file as `ravl sweep --dry-run` does and returns its `parameters`, its
+`points` (a numpy array, one row per point) and the `model`, `mass` and
+`run` paths it reads, solving nothing. `ravl.sweep_summary("out.csv")`
+(T1776) returns the summary of a CSV a sweep wrote, as `ravl sweep
+--summary CSV --json` prints it (`solved`, `failed`, `failed_rows` and each
+column's `least` and `greatest` as `(value, row)` tuples, rows from 1);
+`ravl.sweep_summary(text=csv_text)` (T1777) summarises `sweep_csv`'s text
+without a file, and `ravl.sweep(path, summary=True)` (T1778) returns the
+pair `(columns, summary)`.
 
 `outputs`' moments are in geometry axes, as `ravl grid` writes them (AVL's
 listings and `ravl solve --json` print Cl and Cn with the opposite sign,
@@ -51,3 +60,7 @@ workspace, so the root workspace's build and tests need no Python. CI
 (`.github/workflows/python.yml`, T808) builds the wheel on Linux, Windows
 and macOS, installs it and runs these tests against the `ravl` program of
 the same commit; the wheels are kept as the run's artifacts.
+
+The wheel ships type stubs (`ravl.pyi` as `ravl/__init__.pyi`, with a PEP
+561 `py.typed` marker; T1779), so editors and `mypy --strict` know every
+function's arguments and the shapes of the dicts it returns.

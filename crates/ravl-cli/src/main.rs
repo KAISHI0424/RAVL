@@ -709,9 +709,20 @@ fn run(cli: Cli) -> ExitCode {
         ),
         Command::Sweep {
             summary: Some(csv),
+            failed: true,
+            ..
+        } => sweep::failed_rows(&csv),
+        Command::Sweep {
+            summary: Some(csv),
             json,
             ..
         } => sweep::summary(&csv, json),
+        Command::Sweep {
+            file: Some(file),
+            dry_run: true,
+            json,
+            ..
+        } => sweep::dry_run(&file, json),
         Command::Sweep {
             file,
             fast,
@@ -721,6 +732,7 @@ fn run(cli: Cli) -> ExitCode {
             parquet,
             force,
             no_summary,
+            rerun_failed,
             ..
         } => sweep::run(
             &file.expect("clap requires FILE without --summary"),
@@ -734,6 +746,7 @@ fn run(cli: Cli) -> ExitCode {
             progress,
             (output.as_deref(), parquet.as_deref(), force),
             no_summary,
+            rerun_failed.as_deref(),
         ),
         Command::Replay {
             file,
@@ -798,6 +811,13 @@ fn run(cli: Cli) -> ExitCode {
 const STACK_BYTES: usize = 64 << 20;
 
 fn main() -> ExitCode {
+    // T1716: sweep and replay name their mass file elsewhere; say where
+    // instead of clap's "unexpected argument".
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if let Some(why) = ravl_cli::cli::refused_mass(&args) {
+        eprintln!("{why}");
+        return ExitCode::from(2);
+    }
     std::thread::Builder::new()
         .name("ravl".into())
         .stack_size(STACK_BYTES)

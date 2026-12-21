@@ -268,3 +268,38 @@ export function keptTitle(top, heading, displaced, before, after) {
   const still = displaced !== null && displaced.heading === heading && top === displaced.to;
   return { keep, displaced: still ? displaced : null };
 }
+
+/**
+ * T1726: the order (indices into `rows`) that sorts a table by column
+ * `column`'s numbers, ascending or (`descending`) descending; rows whose
+ * cell is no number (a failed case) come last, and ties keep their order.
+ */
+export function sortOrder(rows, column, descending) {
+  const value = (row) => {
+    const cell = String(row[column] ?? "").trim();
+    const v = cell === "" ? NaN : Number(cell);
+    return Number.isFinite(v) ? v : null;
+  };
+  return rows
+    .map((row, i) => ({ i, v: value(row) }))
+    .sort((a, b) => {
+      if (a.v === null || b.v === null) {
+        return a.v === null && b.v === null ? a.i - b.i : a.v === null ? 1 : -1;
+      }
+      return (descending ? b.v - a.v : a.v - b.v) || a.i - b.i;
+    })
+    .map((x) => x.i);
+}
+
+/**
+ * T1727: which of the `columns` columns of `rows` hold text: a column
+ * aligns left when any cell is neither blank nor a number (JSON's "NaN"
+ * and "Infinity" count as numbers).
+ */
+export function textColumns(rows, columns) {
+  const numeric = (cell) => {
+    const c = String(cell ?? "").trim();
+    return c === "" || /^[+-]?(NaN|Infinity)$/.test(c) || Number.isFinite(Number(c));
+  };
+  return Array.from({ length: columns }, (_, j) => rows.some((row) => !numeric(row[j])));
+}

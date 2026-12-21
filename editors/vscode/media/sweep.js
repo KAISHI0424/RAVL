@@ -2,11 +2,14 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { addParameter, changeOf, fieldsOf } from "./sweep-form.js";
+import { addParameter, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
 let trusted = false;
+let name = "";
+// T1749: the last preview and the sweep it was taken of.
+let preview = null;
 
 const root = document.getElementById("form");
 const banner = document.getElementById("banner");
@@ -67,17 +70,167 @@ function input(f) {
     return s;
   }
   const i = el("input", { id: f.id, type: "text", spellcheck: "false" });
+  // T1758: the run case suggests the run file's cases with their titles.
+  if (f.id === "sweep.case" && casesOf(answer).length > 0) {
+    const list = el("datalist", { id: "sweep.case.names" },
+      ...casesOf(answer).map((c) => el("option", { value: String(c.number), label: `${c.number}: ${c.title}` })));
+    i.setAttribute("list", list.id);
+    queueMicrotask(() => i.after(list));
+  }
+  // T1753: the columns and sensitivities fields suggest names as you type.
+  const names = namesFor(answer, f.id);
+  if (names.length > 0) {
+    const list = el("datalist", { id: `${f.id}.names` });
+    const fill = () => list.replaceChildren(...listCompletions(i.value, names).map((v) => el("option", { value: v })));
+    i.setAttribute("list", list.id);
+    i.addEventListener("input", fill);
+    queueMicrotask(() => {
+      i.after(list);
+      fill();
+    });
+  }
+  // T1751: a parameter's path suggests the names it may take.
+  if (/^parameter\.\d+\.path$/.test(f.id)) {
+    i.setAttribute("list", "ravl-paths");
+  }
   i.value = f.value;
+  // T1759: an empty mass or run key shows the companion file it means.
+  if (typeof f.placeholder === "string") {
+    i.placeholder = f.placeholder;
+  }
   i.addEventListener("change", () => send(f.id, i.value));
   return i;
 }
 
+// T1741: the model, mass and run fields pick their file with "..."
+// (T1742: the CSV field picks where to write it).
+const PICKED = { "sweep.model": "model", "sweep.mass": "mass", "sweep.run": "run", "output.csv": "csv" };
+
+function control(f) {
+  const key = PICKED[f.id];
+  if (key === undefined) {
+    return input(f);
+  }
+  const pick = el("button", {
+    class: "pick-file",
+    title: `Pick the ${key} file`,
+    "aria-label": `Pick the ${key} file`,
+    onclick: () => vscode.postMessage({ type: "pick-file", key }),
+  }, "...");
+  const children = [input(f), pick];
+  if (key !== "csv") {
+    // T1744: open the named file beside the form.
+    // T1760: an empty mass or run key opens the companion ravl sweep reads.
+    const open = el("button", {
+      class: "open-file",
+      title: `Open the ${key} file`,
+      "aria-label": `Open the ${key} file`,
+      onclick: () => {
+        const name = openTarget(answer, key, document.getElementById(f.id).value);
+        if (name !== null) {
+          vscode.postMessage({ type: "open-file", key, name });
+        }
+      },
+    }, "Open");
+    open.disabled = openTarget(answer, key, f.value) === null;
+    children.push(open);
+  }
+  return el("span", { class: "pick" }, ...children);
+}
+
 function row(f) {
-  return el("div", { class: "row" }, el("label", { for: f.id }, f.label), input(f));
+  const r = el("div", { class: "row" }, el("label", { for: f.id }, f.label), control(f));
+  // T1740: why ravl sweep would stop at this file.
+  if (typeof f.note === "string") {
+    r.append(el("div", { class: "note", role: "status" }, f.note));
+  } else if (typeof f.hint === "string") {
+    // T1743: a name that leaves the sweep file's folder.
+    r.append(el("div", { class: "hint" }, f.hint));
+  }
+  return r;
+}
+
+function showPreview(points) {
+  const box = document.getElementById("preview");
+  if (box === null) {
+    return;
+  }
+  preview = { key: sweepKey(answer), points };
+  const p = previewOf(points);
+  box.replaceChildren(el("p", {}, p.caption));
+  // T1770: the files the sweep reads, as the dry run names them.
+  const files = previewFiles(answer);
+  if (files !== null) {
+    box.prepend(el("p", { class: "preview-files" }, files));
+  }
+  if (p.rows.length > 0) {
+    // T1750: the rows as tab-separated text for a spreadsheet.
+    box.lastChild.append(" ", el("button", {
+      class: "copy-preview",
+      title: "Copy the points as tab-separated text",
+      onclick: () => vscode.postMessage({ type: "copy-text", text: previewText(p) }),
+    }, "Copy"));
+    const table = el("table", { class: "preview" });
+    table.append(el("tr", {}, ...p.header.map((h) => el("th", {}, h))));
+    for (const r of p.rows) {
+      table.append(el("tr", {}, ...r.map((v) => el("td", {}, v))));
+    }
+    box.append(table);
+  }
+  vscode.postMessage({ type: "previewed", rows: p.rows.length });
+}
+
+// T1772: the last summary and the csv key it was taken for, kept across
+// redraws while the key is the same.
+let summary = null;
+
+// T1771: the summary of the CSV the sweep wrote.
+function showSummary(reply) {
+  const box = document.getElementById("summary");
+  if (box === null) {
+    return;
+  }
+  summary = { csv: answer?.sweep?.csv ?? null, reply };
+  const t = summaryOf(reply);
+  box.replaceChildren(el("p", {}, t.caption));
+  // T1786: failed points can run again from a new sweep file.
+  if ((reply?.summary?.failed ?? 0) > 0) {
+    box.lastChild.append(" ", el("button", {
+      class: "rerun-failed",
+      title: "Write a sweep file of the failed points and open it",
+      onclick: () => vscode.postMessage({ type: "rerun-failed" }),
+    }, "Rerun failed"));
+  }
+  // T1774: the written CSV opens beside the form.
+  const csv = summaryCsv(reply);
+  if (csv !== null) {
+    box.lastChild.append(" ", el("button", {
+      class: "open-csv",
+      title: `Open ${csv}`,
+      onclick: () => vscode.postMessage({ type: "open-file", name: csv }),
+    }, "Open CSV"));
+  }
+  if (t.rows.length > 0) {
+    // T1773: the table as tab-separated text, as the preview copies.
+    box.lastChild.append(" ", el("button", {
+      class: "copy-summary",
+      title: "Copy the summary as tab-separated text",
+      onclick: () => vscode.postMessage({ type: "copy-text", text: previewText(t) }),
+    }, "Copy"));
+    const table = el("table", { class: "summary" });
+    table.append(el("tr", {}, ...t.header.map((h) => el("th", {}, h))));
+    for (const r of t.rows) {
+      table.append(el("tr", {}, ...r.map((v) => el("td", {}, v))));
+    }
+    box.append(table);
+  }
+  vscode.postMessage({ type: "summarised", rows: t.rows.length, caption: t.caption });
 }
 
 function draw() {
   root.replaceChildren();
+  // T1761: what the file sweeps.
+  root.append(el("div", { id: "title" }, titleOf(name, answer)));
   const { error, fields } = fieldsOf(answer);
   if (error !== null) {
     showError(error.line > 0 ? `line ${error.line}: ${error.message}` : error.message);
@@ -89,6 +242,7 @@ function draw() {
     root.append(s);
     return s;
   };
+  root.append(el("datalist", { id: "ravl-paths" }, ...pathOptions(answer).map((p) => el("option", { value: p }))));
   const files = section("Model");
   const params = section("Parameters");
   const derived = section("Derived values");
@@ -114,11 +268,30 @@ function draw() {
   }
   params.append(el("button", { onclick: () => vscode.postMessage({ type: "change", change: addParameter(answer) }) }, "Add parameter"));
   const run = el("button", { class: "primary", onclick: () => vscode.postMessage({ type: "run" }) }, "Run sweep");
-  if (!trusted) {
-    run.disabled = true;
-    run.title = "Trust this folder to run sweeps";
+  // T1745: no run while a named file is missing.
+  const state = runState(answer, trusted);
+  run.disabled = state.disabled;
+  run.title = state.title;
+  // T1746: how many points the run takes.
+  // T1748: "Preview points" lists the first points under the form.
+  const previewButton = el("button", { class: "preview-points", onclick: () => vscode.postMessage({ type: "preview-points" }) }, "Preview points");
+  const sum = summaryState(answer);
+  const summaryButton = el("button", { class: "show-summary", title: sum.title, onclick: () => vscode.postMessage({ type: "summary" }) }, "Show summary");
+  summaryButton.disabled = sum.disabled;
+  root.append(el("div", { class: "actions" }, run, previewButton, summaryButton, el("span", { class: "points", role: "status" }, pointsText(answer))));
+  root.append(el("div", { id: "preview" }));
+  root.append(el("div", { id: "summary" }));
+  if (summary !== null && summary.csv !== null && summary.csv === (answer?.sweep?.csv ?? null)) {
+    showSummary(summary.reply);
+  } else {
+    summary = null;
   }
-  root.append(el("div", { class: "actions" }, run));
+  // T1749: a preview of another sweep is dropped; the same one stays.
+  if (preview !== null && keepPreview(preview.key, answer)) {
+    showPreview(preview.points);
+  } else {
+    preview = null;
+  }
 }
 
 window.addEventListener("message", (e) => {
@@ -126,9 +299,14 @@ window.addEventListener("message", (e) => {
   if (m.type === "form") {
     answer = m.answer;
     trusted = m.trusted;
+    name = typeof m.name === "string" ? m.name : "";
     showError(null);
     draw();
     vscode.postMessage({ type: "drawn", fields: fieldsOf(answer).fields.length });
+  } else if (m.type === "summary") {
+    showSummary(m.reply);
+  } else if (m.type === "points") {
+    showPreview(m.points);
   } else if (m.type === "error") {
     showError(m.message);
     vscode.postMessage({ type: "shownError", message: m.message });

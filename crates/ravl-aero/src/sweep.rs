@@ -587,8 +587,8 @@ fn bind_rows(
 pub enum SweepFileError {
     /// A parameter name ([`bind_points`]).
     Bind(BindError),
-    /// An `[output]` column that is none of [`OUTPUTS`] and
-    /// [`DERIVATIVES`], and its line.
+    /// An `[output]` column that is none of [`OUTPUTS`], [`DERIVATIVES`]
+    /// and [`MODE_COLUMNS`], and its line.
     Column {
         /// The column's name.
         name: String,
@@ -603,9 +603,10 @@ impl std::fmt::Display for SweepFileError {
             Self::Bind(e) => e.fmt(f),
             Self::Column { name, line } => write!(
                 f,
-                "line {line}: [output] column `{name}` is none of {} and {}",
+                "line {line}: [output] column `{name}` is none of {}, {} and the mode columns {}",
                 OUTPUTS.join(", "),
-                DERIVATIVES.join(", ")
+                DERIVATIVES.join(", "),
+                MODE_COLUMNS.join(", ")
             ),
         }
     }
@@ -1864,13 +1865,15 @@ pub struct SweepSummary {
     pub solved: usize,
     /// Rows whose state failed.
     pub failed: usize,
+    /// T1775: the failed rows, from 1, in file order (`failed` of them).
+    pub failed_rows: Vec<usize>,
     /// Each output column's range over the solved rows, in column order.
     pub columns: Vec<ColumnRange>,
 }
 
 /// A summary of [`sweep_file_csv`]'s text (T1254): how many states were
-/// solved and how many failed, and each output column's least and
-/// greatest value with its row. NaN values (a derivative AVL leaves
+/// solved and how many failed (and, T1775, which rows failed), and each
+/// output column's least and greatest value with its row. NaN values (a derivative AVL leaves
 /// undefined) take no part in the ranges.
 ///
 /// # Errors
@@ -1887,8 +1890,10 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
         })
         .collect();
     let mut solved = 0;
+    let mut failed_rows = Vec::new();
     for (k, r) in t.rows.iter().enumerate() {
         let Ok(values) = &r.result else {
+            failed_rows.push(k + 1);
             continue;
         };
         solved += 1;
@@ -1907,6 +1912,7 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
     Ok(SweepSummary {
         solved,
         failed: t.rows.len() - solved,
+        failed_rows,
         columns,
     })
 }
@@ -1921,6 +1927,10 @@ pub enum RunSweepError {
     Read {
         /// `sweep`, `model`, `mass` or `run`.
         what: &'static str,
+        /// T1737: the line of the sweep file's key that names the file,
+        /// from 1 (0: the sweep file itself, or a file found beside the
+        /// model).
+        line: usize,
         /// The resolved path.
         path: std::path::PathBuf,
         /// The system's message.
@@ -1975,9 +1985,16 @@ impl std::fmt::Display for RunSweepError {
         match self {
             Self::Read {
                 what,
+                line: 0,
                 path,
                 message,
             } => write!(f, "{what} file {}: {message}", path.display()),
+            Self::Read {
+                what,
+                line,
+                path,
+                message,
+            } => write!(f, "line {line}: {what} file {}: {message}", path.display()),
             Self::Parse(e) => e.fmt(f),
             Self::Load(e) => e.fmt(f),
             Self::Mesh { path, message } => write!(f, "{}: {message}", path.display()),
@@ -2051,7 +2068,26 @@ pub fn run_sweep_file_with(
     fast: Option<bool>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<String, RunSweepError> {
-    run_parsed(path, axes, fast, progress).map(|(_, text)| text)
+    run_parsed(path, axes, fast, None, progress).map(|(_, text)| text)
+}
+
+/// [`run_sweep_file_with`] over the given points instead of the sweep
+/// file's own (T1787): each point holds one value per parameter, in the
+/// file's parameter order; the sweep runs them in order as a zip sweep
+/// over lists, with everything else from the file (to rerun the points of
+/// a CSV that failed). The checks of [`checked_sweep_file`] still apply to
+/// the file's own points.
+///
+/// # Errors
+/// As [`run_sweep_file`].
+pub fn run_sweep_file_points(
+    path: &std::path::Path,
+    axes: AxisOptions,
+    fast: Option<bool>,
+    points: &[Vec<f64>],
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<String, RunSweepError> {
+    run_parsed(path, axes, fast, Some(points), progress).map(|(_, text)| text)
 }
 
 /// What [`run_sweep_file_to`] produced.
@@ -2077,7 +2113,7 @@ pub fn run_sweep_file_to(
     axes: AxisOptions,
     fast: Option<bool>,
 ) -> Result<SweepOutput, RunSweepError> {
-    let (sweep, text) = run_parsed(path, axes, fast, &mut |_, _| {})?;
+    let (sweep, text) = run_parsed(path, axes, fast, None, &mut |_, _| {})?;
     match &sweep.csv {
         None => Ok(SweepOutput::Text(text)),
         Some(name) => {
@@ -2092,18 +2128,32 @@ pub fn run_sweep_file_to(
     }
 }
 
-/// [`run_sweep_file`] keeping the parsed sweep file.
-fn run_parsed(
+/// What [`run_sweep_file`] reads before solving (T1767): the parsed sweep
+/// file and its model, mass and run paths (a mass or run path not named
+/// is the model's companion, which may not exist), after the same checks
+/// in the same order: the sweep file reads and parses, its point count is
+/// within `max_points`, and the model and each named file read.
+///
+/// # Errors
+/// The [`RunSweepError`] `run_sweep_file` stops with first.
+pub fn checked_sweep_file(
     path: &std::path::Path,
-    axes: AxisOptions,
-    fast: Option<bool>,
-    progress: &mut dyn FnMut(usize, usize),
-) -> Result<(ravl_io::sweep::SweepFile, String), RunSweepError> {
-    let read_err = |what, p: &std::path::Path, e: std::io::Error| RunSweepError::Read {
+) -> Result<
+    (
+        ravl_io::sweep::SweepFile,
+        std::path::PathBuf,
+        std::path::PathBuf,
+        std::path::PathBuf,
+    ),
+    RunSweepError,
+> {
+    let read_at = |what, line, p: &std::path::Path, e: std::io::Error| RunSweepError::Read {
         what,
+        line,
         path: p.to_path_buf(),
         message: e.to_string(),
     };
+    let read_err = |what, p: &std::path::Path, e: std::io::Error| read_at(what, 0, p, e);
     let bytes = std::fs::read(path).map_err(|e| read_err("sweep", path, e))?;
     let text = String::from_utf8_lossy(&bytes);
     let sweep = ravl_io::sweep::parse_sweep(&text).map_err(RunSweepError::Parse)?;
@@ -2119,18 +2169,47 @@ fn run_parsed(
     }
     let dir = path.parent().unwrap_or(std::path::Path::new(""));
     let model = dir.join(&sweep.model);
-    let named = |what, given: &Option<String>, ext| -> Result<_, RunSweepError> {
+    // T1737: a named file must read (a folder doesn't), before any point
+    // runs; its error names the key's line.
+    let named = |what, given: &Option<String>, line, ext| -> Result<_, RunSweepError> {
         match given {
             Some(name) => {
                 let p = dir.join(name);
-                std::fs::metadata(&p).map_err(|e| read_err(what, &p, e))?;
+                std::fs::read(&p).map_err(|e| read_at(what, line, &p, e))?;
                 Ok(p)
             }
             None => Ok(ravl_io::case::companion_path(&model, ext)),
         }
     };
-    let mass = named("mass", &sweep.mass, "mass")?;
-    let run = named("run", &sweep.run, "run")?;
+    // T1738: the model too, with its key's line.
+    std::fs::read(&model).map_err(|e| read_at("model", sweep.model_line, &model, e))?;
+    let mass = named("mass", &sweep.mass, sweep.mass_line, "mass")?;
+    let run = named("run", &sweep.run, sweep.run_line, "run")?;
+    Ok((sweep, model, mass, run))
+}
+
+/// [`run_sweep_file`] keeping the parsed sweep file.
+fn run_parsed(
+    path: &std::path::Path,
+    axes: AxisOptions,
+    fast: Option<bool>,
+    points: Option<&[Vec<f64>]>,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<(ravl_io::sweep::SweepFile, String), RunSweepError> {
+    let read_err = |what, p: &std::path::Path, e: std::io::Error| RunSweepError::Read {
+        what,
+        line: 0,
+        path: p.to_path_buf(),
+        message: e.to_string(),
+    };
+    let (mut sweep, model, mass, run) = checked_sweep_file(path)?;
+    // T1787: the given points as a zip sweep over lists.
+    if let Some(points) = points {
+        for (k, p) in sweep.parameters.iter_mut().enumerate() {
+            p.values = ravl_io::sweep::Values::List(points.iter().map(|q| q[k]).collect());
+        }
+        sweep.sampling = ravl_io::sweep::Sampling::Zip;
+    }
     let case = ravl_io::case::load_with(&model, &mass, &run).map_err(RunSweepError::Load)?;
     let model_dir = model.parent().unwrap_or(std::path::Path::new(""));
     let latin1 =

@@ -10,7 +10,10 @@ use lsp_types::{
     DiagnosticSeverity, DidCloseTextDocumentParams, DidOpenTextDocumentParams, Position,
     PublishDiagnosticsParams, Range, TextDocumentIdentifier, TextDocumentItem,
 };
-use ravl_lsp::sweep::{METHOD, sweep_diagnostics, sweep_form};
+use ravl_lsp::sweep::{
+    METHOD, POINTS_METHOD, PREVIEW_POINTS, sweep_diagnostics, sweep_diagnostics_at, sweep_form,
+    sweep_form_at, sweep_points,
+};
 use ravl_lsp::{SWEEP_LANGUAGE, Server};
 use serde_json::{Value, json};
 
@@ -85,7 +88,27 @@ fn the_form_of_a_file_with_every_key_is_exact() {
     let n = open(&mut s, SWEEP_LANGUAGE, FULL);
     let p = published(&n);
     assert_eq!(p.len(), 1);
-    assert!(p[0].diagnostics.is_empty(), "{:?}", p[0].diagnostics);
+    // T1739: the files it names don't exist beside it (the sweep file is
+    // opened as /tmp/s.sweep.toml): an error on each key's line.
+    let dir = ravl_lsp::diagnostics::uri_to_path(&URI.parse().unwrap())
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let d = &p[0].diagnostics;
+    assert_eq!(d.len(), 3, "{d:?}");
+    for (k, (line, what, name)) in [
+        (2, "model", "plane.avl"),
+        (3, "mass", "plane.mass"),
+        (4, "run", "plane.run"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(d[k].range.start.line, line);
+        let head = format!("{what} file {}: ", dir.join(name).display());
+        assert!(d[k].message.starts_with(&head), "{}", d[k].message);
+    }
     let want = json!({
         "schema": 1,
         "error": null,
@@ -107,7 +130,18 @@ fn the_form_of_a_file_with_every_key_is_exact() {
             "csv": "out.csv",
             "max_points": 100,
             "fast": true,
-        }
+        },
+        // T1740: each named file's error, as the diagnostics give it.
+        "files": {"model": d[0].message, "mass": d[1].message, "run": d[2].message},
+        // T1746: the lhs sample count.
+        "points": 5,
+        // T1751: the model does not read: the run-case names only.
+        "paths": ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"],
+        // T1753: the column names ravl sweep knows.
+        "columns": ravl_lsp::sweep::column_names(),
+        // T1758: no mass or run file reads, so no run cases.
+        "uses": {"mass": null, "run": null},
+        "cases": [],
     });
     assert_eq!(request(&mut s), want);
 }
@@ -277,4 +311,406 @@ fn form_snapshots_for_the_extension() {
             "{name}; rerun with RAVL_UPDATE_SNAPSHOTS=1 and review"
         );
     }
+}
+
+/// T1739: a model, mass or run key whose file does not read gets an error
+/// on its line, with `ravl sweep`'s message; files that read get none.
+#[test]
+fn keys_naming_missing_files_get_their_line() {
+    let data = ravl_testdata::workspace_root().join("tests/data/sweepfile");
+    let base = std::fs::read_to_string(data.join("sweep.toml")).unwrap();
+    let here = data.join("sweep.toml");
+    assert!(sweep_diagnostics_at(&base, Some(&here)).is_empty());
+    let text = base
+        .replace("sub.avl", "nope.avl")
+        .replace("case = 1", "mass = \"nope.mass\"\ncase = 1");
+    let d = sweep_diagnostics_at(&text, Some(&here));
+    let missing = |name: &str| std::fs::read(data.join(name)).unwrap_err().to_string();
+    assert_eq!(
+        d.iter()
+            .map(|d| (d.range.start.line, d.message.clone()))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                2,
+                format!(
+                    "model file {}: {}",
+                    data.join("nope.avl").display(),
+                    missing("nope.avl")
+                )
+            ),
+            (
+                4,
+                format!(
+                    "mass file {}: {}",
+                    data.join("nope.mass").display(),
+                    missing("nope.mass")
+                )
+            ),
+        ]
+    );
+    assert!(
+        d.iter()
+            .all(|d| d.severity == Some(DiagnosticSeverity::ERROR))
+    );
+    // T1740: the form's files: each key's message, null when it reads or
+    // is not given; all null without a path.
+    assert_eq!(
+        sweep_form_at(&text, Some(&here))["files"],
+        json!({"model": d[0].message, "mass": d[1].message, "run": null})
+    );
+    assert_eq!(
+        sweep_form_at(&base, Some(&here))["files"],
+        json!({"model": null, "mass": null, "run": null})
+    );
+    assert_eq!(
+        sweep_form(&text)["files"],
+        json!({"model": null, "mass": null, "run": null})
+    );
+    // A folder is no mass file either; without a path nothing is checked.
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-sweep-keys-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("m.mass")).unwrap();
+    for f in ["sub.avl", "sub.dat", "sub.run"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let folder = base.replace("case = 1", "mass = \"m.mass\"\ncase = 1");
+    let d = sweep_diagnostics_at(&folder, Some(&dir.join("s.toml")));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 4);
+    assert!(
+        d[0].message
+            .starts_with(&format!("mass file {}: ", dir.join("m.mass").display()))
+    );
+    assert!(sweep_diagnostics(&text).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1746: `points` is the point count `ravl sweep` checks, for each
+/// sampling, and null when it does not fit.
+#[test]
+fn the_form_gives_the_point_count() {
+    let head = "[sweep]\nmodel = \"m.avl\"\n";
+    let two = "[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n\
+               [[parameter]]\npath = \"beta\"\nstart = 0\nstop = 4\ncount = 3\n";
+    for (text, want) in [
+        (format!("{head}{two}"), json!(6)),
+        (
+            format!(
+                "{head}sampling = \"lhs\"\nsamples = 7\nseed = 3\n\
+                 [[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 4\n"
+            ),
+            json!(7),
+        ),
+        (
+            format!(
+                "{head}[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1e300\nstep = 1e-300\n"
+            ),
+            json!(null),
+        ),
+    ] {
+        let f = sweep_form(&text);
+        assert_eq!(f["error"], json!(null), "{text}");
+        assert_eq!(f["points"], want, "{text}");
+        let parsed = ravl_io::sweep::parse_sweep(&text).unwrap();
+        assert_eq!(f["points"], json!(parsed.point_count()), "{text}");
+    }
+    let zip = sweep_form(&format!(
+        "{head}sampling = \"zip\"\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2, 4]\n\
+         [[parameter]]\npath = \"beta\"\nvalues = [1, 2, 3]\n"
+    ));
+    assert_eq!(zip["points"], json!(3));
+    // A file that does not parse has no count.
+    assert_eq!(sweep_form("[sweep]\n")["points"], json!(null));
+}
+
+/// T1748: `ravl/sweepPoints` gives the first points `ravl sweep` runs.
+#[test]
+fn the_first_points_are_the_sweeps_points() {
+    let factorial = "[sweep]\nmodel = \"m.avl\"\n\
+                     [[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 10\ncount = 6\n\
+                     [[parameter]]\npath = \"beta\"\nvalues = [-1, 0, 1, 2]\n";
+    let kinds = "[sweep]\nmodel = \"m.avl\"\nsampling = \"zip\"\n\
+                 [[parameter]]\npath = \"alpha\"\nvalues = [0, 2.5]\n\
+                 [[parameter]]\npath = \"beta\"\nstart = 0\nstop = 1\nstep = 1\n";
+    for (text, total, shown) in [(FULL, 5, 5), (kinds, 2, 2), (factorial, 24, PREVIEW_POINTS)] {
+        let parsed = ravl_io::sweep::parse_sweep(text).unwrap();
+        let mut want = parsed.points();
+        assert_eq!(want.len(), total);
+        want.truncate(PREVIEW_POINTS);
+        assert_eq!(want.len(), shown);
+        let paths: Vec<&str> = parsed.parameters.iter().map(|p| p.path.as_str()).collect();
+        assert_eq!(
+            sweep_points(text),
+            json!({"parameters": paths, "total": total, "points": want}),
+            "{text}"
+        );
+    }
+    // The factorial order: the last parameter varies fastest.
+    assert_eq!(sweep_points(factorial)["points"][5], json!([2.0, 0.0]));
+    // Too large to build, too large to count, and a file that does not parse.
+    let big = "[sweep]\nmodel = \"m.avl\"\n\
+               [[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\ncount = 1000\n\
+               [[parameter]]\npath = \"beta\"\nstart = 0\nstop = 1\ncount = 1000\n";
+    assert_eq!(
+        sweep_points(big),
+        json!({"parameters": ["alpha", "beta"], "total": 1_000_000, "points": null})
+    );
+    let huge = "[sweep]\nmodel = \"m.avl\"\n\
+                [[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1e300\nstep = 1e-300\n";
+    assert_eq!(
+        sweep_points(huge),
+        json!({"parameters": ["alpha"], "total": null, "points": null})
+    );
+    assert_eq!(sweep_points("[sweep]\n"), Value::Null);
+}
+
+/// T1748: the request answers for open sweep files only.
+#[test]
+fn the_points_request_answers_open_sweep_files() {
+    let mut s = Server::new();
+    open(&mut s, SWEEP_LANGUAGE, FULL);
+    let ask = |s: &mut Server, uri: &str| {
+        s.handle_request(Request::new(
+            RequestId::from(8),
+            POINTS_METHOD.to_string(),
+            json!({"textDocument": {"uri": uri}}),
+        ))
+    };
+    assert_eq!(
+        ask(&mut s, URI).response_result.unwrap(),
+        sweep_points(FULL)
+    );
+    assert_eq!(
+        ask(&mut s, "file:///tmp/other.sweep.toml")
+            .response_result
+            .unwrap(),
+        Value::Null
+    );
+    let bad = s.handle_request(Request::new(
+        RequestId::from(9),
+        POINTS_METHOD.to_string(),
+        json!({}),
+    ));
+    assert!(bad.response_result.is_err());
+}
+
+/// T1751: the names a parameter may set: the run-case names, then the
+/// model's controls, design variables and model paths.
+#[test]
+fn the_form_lists_the_parameter_paths() {
+    assert_eq!(
+        ravl_lsp::sweep::RUN_CASE_NAMES,
+        ravl_aero::sweep::RUN_CASE_NAMES
+    );
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    let here = runs.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"vanilla.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    let avl = ravl_io::avl::parse_avl(&std::fs::read_to_string(runs.join("vanilla.avl")).unwrap())
+        .unwrap();
+    let mut want: Vec<String> = ravl_lsp::sweep::RUN_CASE_NAMES
+        .iter()
+        .map(|n| n.to_string())
+        .collect();
+    let controls = ["flap", "aileron", "elevator", "rudder"];
+    assert_eq!(avl.control_names(), controls);
+    want.extend(controls.map(String::from));
+    assert!(avl.design_names().is_empty());
+    for p in ravl_io::avl::model_paths(&avl) {
+        if !want.contains(&p) {
+            want.push(p);
+        }
+    }
+    assert_eq!(want.iter().filter(|p| *p == "Mach").count(), 1);
+    assert_eq!(sweep_form_at(text, Some(&here))["paths"], json!(want));
+    assert!(want.contains(&"Wing.section2.flap.gain".to_string()));
+    // A missing model, or no path: the run-case names only.
+    let names = json!(ravl_lsp::sweep::RUN_CASE_NAMES);
+    let missing = text.replace("vanilla.avl", "no-such.avl");
+    assert_eq!(sweep_form_at(&missing, Some(&here))["paths"], names);
+    assert_eq!(sweep_form(text)["paths"], names);
+}
+
+/// T1753: the column names are the CLI's own.
+#[test]
+fn the_column_names_are_the_clis() {
+    use ravl_aero::sweep::{DERIVATIVES, MODE_COLUMNS, OUTPUTS};
+    let want: Vec<&str> = OUTPUTS
+        .iter()
+        .chain(&DERIVATIVES)
+        .chain(&MODE_COLUMNS)
+        .copied()
+        .collect();
+    assert_eq!(ravl_lsp::sweep::column_names(), want);
+    assert_eq!(sweep_form(FULL)["columns"], json!(want));
+}
+
+/// T1758: the mass and run files ravl sweep reads (named, or the model's
+/// companions) and the run file's cases.
+#[test]
+fn the_form_names_the_files_used_and_the_run_cases() {
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/sweepfile");
+    let here = data.join("s.sweep.toml");
+    let text = std::fs::read_to_string(data.join("sweep.toml")).unwrap();
+    let f = sweep_form_at(&text, Some(&here));
+    assert_eq!(
+        f["uses"],
+        json!({"mass": null, "run": data.join("sub.run").display().to_string()})
+    );
+    assert_eq!(
+        f["cases"],
+        json!([{"number": 1, "title": "direct"}, {"number": 2, "title": "trimmed"}])
+    );
+    // Without a run key the model's companion sub.run is used.
+    let companion = text.replace("run = \"sub.run\"\n", "");
+    assert_ne!(companion, text);
+    let f = sweep_form_at(&companion, Some(&here));
+    assert_eq!(
+        f["uses"]["run"],
+        json!(data.join("sub.run").display().to_string())
+    );
+    assert_eq!(f["cases"].as_array().unwrap().len(), 2);
+    // A run file that does not read: no cases (the named file's note says why).
+    let missing = text.replace("sub.run", "nope.run");
+    let f = sweep_form_at(&missing, Some(&here));
+    assert_eq!(f["uses"]["run"], json!(null));
+    assert_eq!(f["cases"], json!([]));
+    assert_eq!(sweep_form(&text)["cases"], json!([]));
+    assert_eq!(sweep_form(&text)["uses"], json!(null));
+}
+
+/// T1762: the starter sweep file the extension writes parses, with
+/// 8 points (alpha -4 to 10 by 2).
+#[test]
+fn the_extensions_starter_sweep_parses() {
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sweep/starter.sweep.toml"),
+    )
+    .unwrap()
+    .replace("\r\n", "\n");
+    let s = ravl_io::sweep::parse_sweep(&text).unwrap();
+    assert_eq!(s.model, "vanilla.avl");
+    assert_eq!(s.point_count(), Some(8));
+    assert_eq!(s.columns, ["CL", "CD", "Cm"]);
+}
+
+/// T1786: the rerun file the extension writes for the full form's two
+/// failed points parses, with exactly those points (zip sampling) and the
+/// form's other keys.
+#[test]
+fn the_extensions_rerun_sweep_parses() {
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sweep/rerun.sweep.toml"),
+    )
+    .unwrap()
+    .replace("\r\n", "\n");
+    let s = ravl_io::sweep::parse_sweep(&text).unwrap();
+    assert_eq!(s.points(), vec![vec![1.25, 0.6125], vec![7.5, 0.55]]);
+    let full = ravl_io::sweep::parse_sweep(FULL).unwrap();
+    assert_eq!(
+        (s.model, s.mass, s.run, s.case, s.max_points, s.fast),
+        (
+            full.model,
+            full.mass,
+            full.run,
+            full.case,
+            full.max_points,
+            full.fast
+        )
+    );
+    assert_eq!(s.columns, full.columns);
+    assert_eq!(s.sensitivities, full.sensitivities);
+    assert_eq!(s.derived.len(), 1);
+    assert_eq!(s.csv.as_deref(), Some("out-failed.csv"));
+}
+
+/// T1771: `ravl/sweepSummary` without the `ravl` program: each reason
+/// there is no summary, exact (the answer with the program is checked in
+/// crates/ravl-cli/tests/lsp_sweep_summary.rs).
+#[test]
+fn the_summary_request_says_why_there_is_none() {
+    use ravl_lsp::diagnostics::path_to_uri;
+    use ravl_lsp::run::NO_CLI;
+    use ravl_lsp::sweep::{SUMMARY_METHOD, sweep_summary};
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-sweep-summary-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("s.sweep.toml");
+    let base = "[sweep]\nmodel = \"p.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 1]\n";
+    let with_csv = format!("{base}\n[output]\ncsv = \"out.csv\"\n");
+    let csv = dir.join("out.csv").to_string_lossy().into_owned();
+    // Does not parse, no csv key, not written yet.
+    assert_eq!(
+        sweep_summary(None, "[sweep", &path),
+        json!({"csv": null, "summary": null, "error": "the sweep file does not parse"})
+    );
+    assert_eq!(
+        sweep_summary(None, base, &path),
+        json!({"csv": null, "summary": null, "error": "the sweep file has no csv key"})
+    );
+    assert_eq!(
+        sweep_summary(None, &with_csv, &path),
+        json!({"csv": csv, "summary": null, "error": "out.csv is not written yet: run the sweep"})
+    );
+    // Written, but no program.
+    std::fs::write(dir.join("out.csv"), "alpha,CL\n0,0.1\n").unwrap();
+    assert_eq!(
+        sweep_summary(None, &with_csv, &path),
+        json!({"csv": csv, "summary": null, "error": NO_CLI})
+    );
+    // A program that can't start: its own message.
+    let missing = dir.join("no-such-ravl");
+    let got = sweep_summary(Some(&missing), &with_csv, &path);
+    assert_eq!(got["summary"], Value::Null);
+    assert!(
+        got["error"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("can't run {}: ", missing.display())),
+        "{got}"
+    );
+    // Through the server: the open document at its path; other documents
+    // and bad parameters as for the other requests.
+    let uri = path_to_uri(&path).unwrap();
+    let mut s = Server::new();
+    s.set_cli(None);
+    s.handle_notification(Notification::new(
+        DidOpenTextDocument::METHOD.to_string(),
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri.as_str().parse().unwrap(),
+                language_id: SWEEP_LANGUAGE.into(),
+                version: 1,
+                text: with_csv.clone(),
+            },
+        },
+    ));
+    s.take_outbox();
+    let ask = |s: &mut Server, params: Value| {
+        s.handle_request(Request::new(
+            RequestId::from(10),
+            SUMMARY_METHOD.to_string(),
+            params,
+        ))
+        .response_result
+    };
+    // The server's path comes from the URI (on Windows "C:/.../dir\\out.csv",
+    // separators mixed), so build the expected one the same way.
+    let served_csv = ravl_lsp::diagnostics::uri_to_path(&uri)
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("out.csv")
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(
+        ask(&mut s, json!({"textDocument": {"uri": uri.as_str()}})).unwrap(),
+        json!({"csv": served_csv, "summary": null, "error": NO_CLI})
+    );
+    assert_eq!(
+        ask(&mut s, json!({"textDocument": {"uri": URI}})).unwrap(),
+        Value::Null
+    );
+    assert!(ask(&mut s, json!({})).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
 }

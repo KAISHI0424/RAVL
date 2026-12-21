@@ -4,18 +4,21 @@
 .SH NAME
 ravl\-sweep \- Run a sweep file (a RAVL addition, docs/sweep.md): every point of its parameters (run\-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column
 .SH SYNOPSIS
-\fBravl sweep\fR [\fB\-\-summary\fR] [\fB\-\-json\fR] [\fB\-\-fast\fR] [\fB\-\-exact\fR] [\fB\-\-progress\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-parquet\fR] [\fB\-\-force\fR] [\fB\-\-no\-summary\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIFILE\fR] 
+\fBravl sweep\fR [\fB\-\-summary\fR] [\fB\-\-json\fR] [\fB\-\-failed\fR] [\fB\-\-fast\fR] [\fB\-\-exact\fR] [\fB\-\-progress\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-parquet\fR] [\fB\-\-force\fR] [\fB\-\-no\-summary\fR] [\fB\-\-dry\-run\fR] [\fB\-\-rerun\-failed\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIFILE\fR] 
 .SH DESCRIPTION
 Run a sweep file (a RAVL addition, docs/sweep.md): every point of its parameters (run\-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column
 .PP
-The CSV goes to \-\-output, else to the sweep file\*(Aqs csv key (beside the sweep file), else to standard output. A summary (points solved and failed, each column\*(Aqs range) follows on stderr.
+The CSV goes to \-\-output, else to the sweep file\*(Aqs csv key (beside the sweep file), else to standard output. A summary (points solved and failed, each column\*(Aqs range) follows on stderr. The sweep file\*(Aqs mass key names the mass file (there is no \-\-mass here).
 .SH OPTIONS
 .TP
 \fB\-\-summary\fR \fI<CSV>\fR
 Instead of running a sweep, print the summary of a CSV it wrote (points solved and failed, each column\*(Aqs range) on standard output, without solving again
 .TP
 \fB\-\-json\fR
-With \-\-summary: print it as one JSON object (see docs/cli\-json.md)
+With \-\-summary or \-\-dry\-run: print it as one JSON object (see docs/cli\-json.md)
+.TP
+\fB\-\-failed\fR
+With \-\-summary: print only the CSV\*(Aqs failed rows (its header line and those lines, as in the file) instead of the summary
 .TP
 \fB\-\-fast\fR
 Solve each geometry\*(Aqs states in batches with a shared setup (equal to round\-off) instead of each alone; overrides the file\*(Aqs fast key
@@ -37,6 +40,12 @@ Replace an existing output file
 .TP
 \fB\-\-no\-summary\fR
 Leave out the summary on stderr (errors are still printed)
+.TP
+\fB\-\-dry\-run\fR
+Check the sweep file and print its points (a CSV of the parameters) and the files it reads, without solving
+.TP
+\fB\-\-rerun\-failed\fR \fI<CSV>\fR
+Solve again only the failed rows of a CSV this sweep file wrote and write the whole table with those rows replaced (to \-\-output, the csv key with \-\-force, or standard output)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help (see a summary with \*(Aq\-h\*(Aq)

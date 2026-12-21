@@ -10,6 +10,7 @@ import { COMMANDS } from "../commands/messages";
 import {
   ALL_CASES_TABLE,
   csvFileName,
+  orderedResults,
   canGoBack,
   caseOfRow,
   rowOfCase,
@@ -98,6 +99,19 @@ export type ResultsReport =
       readonly points: number;
       readonly lines: readonly string[];
     }
+  /**
+   * T1726: after a click on column `column`'s heading sorted the table
+   * titled `title`: the rows' order (indices into its rows) shown now.
+   */
+  | {
+      readonly type: "sorted";
+      readonly title: string;
+      readonly column: string;
+      readonly descending: boolean;
+      readonly order: readonly number[];
+    }
+  /** T1708: after the chart's Flip button: whether Delta Cp is drawn negative up now. */
+  | { readonly type: "chart-flipped"; readonly flip: boolean }
   /** T1724: after Back to all cases: whether the All cases table shows now. */
   | { readonly type: "back"; readonly shown: boolean }
   /** T1647: after Enter or Space on the folded table titled `title`: whether it is open now. */
@@ -120,6 +134,10 @@ export class ResultsPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
   private shown: Results | undefined;
+  /** T1730: runs are not shown (Run All Cases fills in its table meanwhile). */
+  quiet = false;
+  /** T1729: the row order of each sorted table, as the webview last said. */
+  private orders = new Map<string, readonly number[]>();
   /** T1724: the last All cases table, rebuilt in the current number format, and its file. */
   private allCases: { readonly uri: string; readonly build: (format: NumberFormat) => Results } | undefined;
   /** T1621, T1636: what a new run of the shown case is compared with. */
@@ -139,8 +157,24 @@ export class ResultsPanel implements vscode.Disposable {
   /** T1657: fires when a click on a strip table's row picks a strip of the run shown. */
   readonly onDidPickStrip = this.pickedStrip.event;
   private readonly pickedCase = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
+  private readonly askedColumns = new vscode.EventEmitter<void>();
+  /** T1733: fires on the All cases table's Columns... button. */
+  readonly onDidAskColumns = this.askedColumns.event;
   /** T1723: fires when a click on a row of the All cases table picks its run case. */
   readonly onDidPickCase = this.pickedCase.event;
+  /**
+   * T1733: draw the All cases table again (its columns from the setting
+   * now), when the panel shows it; false otherwise. Nothing runs.
+   */
+  redrawAllCases(): boolean {
+    const all = this.allCases;
+    if (all === undefined || this.last !== undefined || this.shown?.allCasesOf !== all.uri) {
+      return false;
+    }
+    this.showTables(all.build);
+    return true;
+  }
+
   /** The run the panel shows. */
   last: RunEvent | undefined;
   /** T1684: the shown comparison in another difference mode, while one is shown. */
@@ -167,6 +201,9 @@ export class ResultsPanel implements vscode.Disposable {
 
   /** Show the answer of run `e`, opening the panel beside the editor if needed; an open panel stays where it is. */
   show(e: RunEvent): void {
+    if (this.quiet) {
+      return;
+    }
     const fresh: Results =
       e.answer === null
         ? { heading: `run case ${e.case}`, tables: [], error: "the server gave no answer", stale: false }
@@ -271,6 +308,11 @@ export class ResultsPanel implements vscode.Disposable {
         mode?: string;
         items?: unknown[];
         pinned?: unknown[];
+        column?: string;
+        descending?: boolean;
+        order?: unknown[];
+        orders?: Record<string, unknown> | null;
+        flip?: boolean;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -379,6 +421,25 @@ export class ResultsPanel implements vscode.Disposable {
           void this.saveReport().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
         } else if (m.type === "export") {
           void this.exportCsv().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
+        } else if (m.type === "orders") {
+          // T1729: the sorted tables' row orders, after each drawing or sort.
+          this.orders = new Map(
+            Object.entries(typeof m.orders === "object" && m.orders !== null ? m.orders : {})
+              .filter(([, o]) => Array.isArray(o))
+              .map(([title, o]) => [title, (o as unknown[]).map(Number)]),
+          );
+        } else if (m.type === "sorted") {
+          this.reports.fire({
+            type: "sorted",
+            title: String(m.title),
+            column: String(m.column),
+            descending: m.descending === true,
+            order: Array.isArray(m.order) ? m.order.map(Number) : [],
+          });
+        } else if (m.type === "chart-flipped") {
+          this.reports.fire({ type: "chart-flipped", flip: m.flip === true });
+        } else if (m.type === "pick-columns") {
+          this.askedColumns.fire();
         } else if (m.type === "back") {
           // T1724: the All cases table again, without running anything.
           const back = this.allCases;
@@ -547,12 +608,13 @@ export class ResultsPanel implements vscode.Disposable {
    * without that table.
    */
   async copy(title: string, as: "text" | "markdown" = "text"): Promise<string | undefined> {
-    const t = this.shown?.tables.find((x) => x.title === title);
-    if (this.shown === undefined || t === undefined) {
+    const shown = this.ordered();
+    const t = shown?.tables.find((x) => x.title === title);
+    if (shown === undefined || t === undefined) {
       return undefined;
     }
     // T1660: a compared table keeps its comparison and differences.
-    const text = copiedTable(this.shown, t, as);
+    const text = copiedTable(shown, t, as);
     await vscode.env.clipboard.writeText(text);
     return text;
   }
@@ -562,7 +624,7 @@ export class ResultsPanel implements vscode.Disposable {
     if (this.shown === undefined || this.shown.tables.length === 0) {
       return undefined;
     }
-    const text = resultsMarkdown(this.shown);
+    const text = resultsMarkdown(this.ordered() ?? this.shown);
     await vscode.env.clipboard.writeText(text);
     return text;
   }
@@ -580,22 +642,29 @@ export class ResultsPanel implements vscode.Disposable {
     return this.save(target, "md", resultsMarkdown, "Save the RAVL results report");
   }
 
+  /** T1729: the results shown, each sorted table in the order the panel shows it. */
+  private ordered(): Results | undefined {
+    return this.shown === undefined ? undefined : orderedResults(this.shown, this.orders);
+  }
+
   private async save(
     target: vscode.Uri | undefined,
     ext: "csv" | "md",
     text: (r: Results) => string,
     title: string,
   ): Promise<vscode.Uri | undefined> {
-    const shown = this.shown;
+    const shown = this.ordered();
     const last = this.last;
-    if (shown === undefined || last === undefined || shown.tables.length === 0) {
+    // T1729: the All cases table is saved too (no one case: "bd-all-cases.csv").
+    const file = last?.uri ?? shown?.allCasesOf;
+    if (shown === undefined || file === undefined || shown.tables.length === 0) {
       return undefined;
     }
-    const avl = vscode.Uri.parse(last.uri);
+    const avl = vscode.Uri.parse(file);
     const uri =
       target ??
       (await vscode.window.showSaveDialog({
-        defaultUri: vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, last.case, ext)),
+        defaultUri: vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, last?.case ?? null, ext)),
         filters: ext === "csv" ? { CSV: ["csv"] } : { Markdown: ["md"] },
         title,
       }));
@@ -620,8 +689,11 @@ export class ResultsPanel implements vscode.Disposable {
       | "fold-all"
       | "link"
       | "chart-copy"
+      | "chart-flip"
       | "diff-mode"
-      | "back",
+      | "back"
+      | "sort"
+      | "columns",
     title?: string,
     row?: number,
   ): boolean {
@@ -688,6 +760,7 @@ export class ResultsPanel implements vscode.Disposable {
   body { color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 8px 16px; }
   h1 { font-size: 1.2em; font-weight: 600; margin: 4px 0 8px; }
   h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; display: flex; align-items: center; gap: 8px; }
+  th.sort { cursor: pointer; }
   button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; font-family: inherit; font-size: 0.85em; cursor: pointer; }
   button:hover { background: var(--vscode-button-secondaryHoverBackground); }
   button:focus-visible, h2.fold:focus-visible, td a:focus-visible, #filter:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
@@ -698,6 +771,7 @@ export class ResultsPanel implements vscode.Disposable {
   table { border-collapse: collapse; }
   th { text-align: right; font-weight: 600; padding: 2px 10px; color: var(--vscode-descriptionForeground); }
   th:first-child, td:first-child { text-align: left; }
+  th.text, td.text { text-align: left; }
   td { text-align: right; padding: 2px 10px; font-family: var(--vscode-editor-font-family); white-space: pre; }
   tr.alt td { background: var(--vscode-list-hoverBackground); }
   td mark { color: inherit; background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33)); }
@@ -765,5 +839,6 @@ export class ResultsPanel implements vscode.Disposable {
     this.needComparison.dispose();
     this.pickedStrip.dispose();
     this.pickedCase.dispose();
+    this.askedColumns.dispose();
   }
 }

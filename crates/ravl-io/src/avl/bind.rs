@@ -59,6 +59,38 @@ pub const BODY_KEYS: [&str; 7] = [
     "translate_z",
 ];
 
+/// Every model path `avl` has (T1751), in file order: the header values
+/// (`CDp` only with a `CDp` line), then each surface's keys (`ydup` only
+/// with `YDUPLICATE`), its sections' keys (`claf` only with a `CLAF`
+/// line) and their `CONTROL` keys, then each body's keys. A path that
+/// [`model_value`] refuses (an ambiguous name) is left out, so each one
+/// listed reads.
+#[must_use]
+pub fn model_paths(avl: &AvlFile) -> Vec<String> {
+    let mut all: Vec<String> = HEADER_KEYS.iter().map(|k| (*k).to_string()).collect();
+    for s in &avl.surfaces {
+        all.extend(SURFACE_KEYS.iter().map(|k| format!("{}.{k}", s.name)));
+        for (n, sec) in s.sections.iter().enumerate() {
+            let head = format!("{}.section{}", s.name, n + 1);
+            all.extend(SECTION_KEYS.iter().map(|k| format!("{head}.{k}")));
+            for c in &sec.controls {
+                all.extend(
+                    CONTROL_KEYS
+                        .iter()
+                        .map(|k| format!("{head}.{}.{k}", c.name)),
+                );
+            }
+        }
+    }
+    for b in &avl.bodies {
+        all.extend(BODY_KEYS.iter().map(|k| format!("{}.{k}", b.name)));
+    }
+    let mut seen = std::collections::HashSet::new();
+    all.into_iter()
+        .filter(|p| seen.insert(p.clone()) && model_value(avl, p).is_ok())
+        .collect()
+}
+
 /// The value `path` names in `avl`.
 ///
 /// # Errors

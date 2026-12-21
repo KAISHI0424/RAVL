@@ -9,7 +9,9 @@ import {
   nextHeading,
   normalizedFilter,
   shownRows,
+  sortOrder,
   stripes,
+  textColumns,
   topHeading,
   unknownColumn,
 } from "./results-filter.js";
@@ -27,12 +29,13 @@ import {
   limitedFilters,
   pinnedFilters,
   restoredPinned,
+  restoredSorts,
   restoredRecent,
   restoredTop,
   restoredResults,
   stateOf,
 } from "./results-state.js";
-import { addedLine, chartText, dotTarget, linesSvg } from "./chart.js";
+import { addedLine, chartText, chartTitle, dotTarget, linesSvg } from "./chart.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -46,6 +49,10 @@ function el(tag, text) {
 
 // T1632: the folded tables the user opened (kept open across re-runs).
 const opened = new Set();
+// T1728: the sorted tables, by title: {column, descending}.
+const sorts = new Map();
+// T1729: the row order (indices into its rows) of each table sorted now, by title.
+const orders = new Map();
 
 /**
  * T1643, T1668, T1683, T1685: save the drawn results, the filter box, the
@@ -55,9 +62,22 @@ const opened = new Set();
 function saveState() {
   if (shown !== undefined) {
     const top = topOfView(document.getElementById("tables"));
-    const chart = chartTable === null || chartLines.length === 0 ? null : { table: chartTable, lines: chartLines };
+    const chart =
+      chartTable === null || chartLines.length === 0
+        ? null
+        : { table: chartTable, lines: chartLines, ...(chartFlip ? { flip: true } : {}) };
     vscode.setState(
-      stateOf(shown, filterBox.value, recent, [...opened], top?.title ?? null, chart, differenceMode, pinned),
+      stateOf(
+        shown,
+        filterBox.value,
+        recent,
+        [...opened],
+        top?.title ?? null,
+        chart,
+        differenceMode,
+        pinned,
+        [...sorts].map(([table, x]) => ({ table, ...x })),
+      ),
     );
   }
 }
@@ -77,6 +97,8 @@ function setOpen(h, table, open) {
 }
 
 function draw(r) {
+  // T1729: the row orders of the tables sorted in this drawing.
+  orders.clear();
   // T1700: a new drawing starts without a chart.
   chartLines = [];
   chartTable = null;
@@ -134,6 +156,14 @@ function draw(r) {
     md.title = "Copy this table as Markdown";
     md.addEventListener("click", () => vscode.postMessage({ type: "copy", title: t.title, as: "markdown" }));
     h.append(el("span", t.title), copy, md);
+    // T1733: the All cases table's quantities, picked in a QuickPick.
+    if (t.columnsButton === true) {
+      const cols = el("button", "Columns...");
+      cols.className = "columns";
+      cols.title = "Choose the numbers this table shows";
+      cols.addEventListener("click", () => vscode.postMessage({ type: "pick-columns" }));
+      h.append(cols);
+    }
     root.append(h);
     const table = el("table");
     if (t.folded === true) {
@@ -160,14 +190,31 @@ function draw(r) {
       });
     }
     const head = el("tr");
-    for (const c of t.columns) {
-      head.append(el("th", c));
-    }
+    // T1727: text columns (a title, a failure) align left.
+    const text = textColumns(t.rows, t.columns.length);
+    t.columns.forEach((c, j) => {
+      const th = el("th", c);
+      th.classList.toggle("text", text[j]);
+      // T1726: a sortable table sorts by a column on a click on its heading
+      // (numbers high to low first, then low to high; rows without one last).
+      if (t.sortable === true) {
+        th.classList.add("sort");
+        th.title = `Sort by ${c}`;
+        th.addEventListener("click", () => {
+          const again = sorts.get(t.title);
+          sortTable(table, t, j, !(again?.column === c && again.descending), true);
+        });
+      }
+      head.append(th);
+    });
     table.append(head);
     t.rows.forEach((row, i) => {
       const tr = el("tr");
+      // T1726: the row's own index, whatever order a sort shows it in.
+      tr.dataset.row = String(i);
       row.forEach((cell, j) => {
         const td = el("td", cell);
+        td.classList.toggle("text", text[j]);
         // T1621: the change since the previous run of the case.
         const d = Array.isArray(t.diffs) ? t.diffs[i]?.[j] : undefined;
         if (typeof d === "string" && d !== "") {
@@ -191,6 +238,11 @@ function draw(r) {
       table.append(tr);
     });
     root.append(table);
+    // T1728: a table sorted before is sorted again (its column, if it still has it).
+    const sorted = t.sortable === true ? sorts.get(t.title) : undefined;
+    if (sorted !== undefined && t.columns.includes(sorted.column)) {
+      sortTable(table, t, t.columns.indexOf(sorted.column), sorted.descending, false);
+    }
     if (t.folded === true) {
       parent?.foldGroup.push([h, table]);
     } else {
@@ -258,6 +310,8 @@ function draw(r) {
   }
   // T1646: the toolbar buttons shown, in order.
   const buttons = [...document.querySelectorAll("#actions button")].filter((b) => !b.hidden).map((b) => b.id);
+  // T1729: copies and exports follow the sorted order (sent before "drawn").
+  postOrders();
   vscode.postMessage({
     type: "drawn",
     heading: r.heading,
@@ -305,15 +359,20 @@ function applyFilter(report) {
     const h = heads[k];
     const kept = shownRows(filter, t);
     const keep = new Set(kept);
-    const striped = stripes(t.rows.length, kept);
     // T1699: the chart row (last, after a Delta Cp row click) is no table row.
     const trs = [...h.nextElementSibling.querySelectorAll("tr")]
       .slice(1)
       .filter((tr) => !tr.classList.contains("chart"));
-    trs.forEach((tr, i) => {
+    // T1726: stripes in the order the rows show (a sorted table's own order).
+    const striped = stripes(
+      trs.length,
+      trs.flatMap((tr, k) => (keep.has(Number(tr.dataset.row)) ? [k] : [])),
+    );
+    trs.forEach((tr, k) => {
+      const i = Number(tr.dataset.row);
       tr.hidden = !keep.has(i);
       // T1650: stripes over the rows that show; the match marked in each name.
-      tr.classList.toggle("alt", striped[i]);
+      tr.classList.toggle("alt", striped[k]);
       const td = tr.firstElementChild;
       const holder = td?.firstElementChild?.tagName === "A" ? td.firstElementChild : td;
       if (holder) {
@@ -544,6 +603,8 @@ let differenceMode = "absolute";
 // title of the table that shows them, kept in the webview state.
 let chartLines = [];
 let chartTable = null;
+// T1708: the chart's Delta Cp axis negative up.
+let chartFlip = false;
 
 /** T1699, T1700: the chart rows of every table, removed. */
 function removeCharts() {
@@ -600,8 +661,8 @@ function renderChart(table, columns) {
     tr.append(td);
     table.append(tr);
   }
-  const title = chartLines.length === 1 ? `${chartLines[0].label}: Delta Cp against x/c` : "Delta Cp against x/c";
-  tr.firstChild.innerHTML = linesSvg(chartLines, title);
+  const title = chartTitle(chartLines, chartFlip);
+  tr.firstChild.innerHTML = linesSvg(chartLines, title, undefined, chartFlip);
   // T1701: the charted numbers to the clipboard.
   const copy = el("button", "Copy data");
   copy.className = "chart-copy";
@@ -615,7 +676,56 @@ function renderChart(table, columns) {
       rows: Math.max(0, ...lines.map((l) => l.points.length)),
     }),
   );
-  tr.firstChild.prepend(copy, el("br"));
+  // T1708: the Delta Cp axis negative up (as pressure plots are read), or back.
+  const flip = el("button", "Flip");
+  flip.className = "chart-flip";
+  flip.title = "Draw Delta Cp negative up, or positive up again";
+  flip.setAttribute("aria-pressed", String(chartFlip));
+  flip.addEventListener("click", () => {
+    chartFlip = !chartFlip;
+    renderChart(table, columns);
+    saveState();
+    vscode.postMessage({ type: "chart-flipped", flip: chartFlip });
+  });
+  tr.firstChild.prepend(copy, flip, el("br"));
+}
+
+/** T1729: tell the extension the sorted tables' row orders. */
+function postOrders() {
+  vscode.postMessage({ type: "orders", orders: Object.fromEntries(orders) });
+}
+
+/**
+ * T1726: sort `table` (of table `t`) by column `column`, `descending` or
+ * not (a click: descending first, then each click reverses); T1728:
+ * remembered in the panel state, and with `report` told to the extension.
+ */
+function sortTable(table, t, column, descending, report) {
+  sorts.set(t.title, { column: t.columns[column], descending });
+  table.dataset.sortColumn = String(column);
+  table.dataset.sortOrder = descending ? "descending" : "ascending";
+  const ths = [...table.querySelectorAll("th")];
+  ths.forEach((th, j) => {
+    th.textContent = t.columns[j] + (j === column ? (descending ? " \u25BC" : " \u25B2") : "");
+    th.setAttribute("aria-sort", j === column ? table.dataset.sortOrder : "none");
+  });
+  const trs = [...table.querySelectorAll("tr[data-row]")];
+  const byRow = new Map(trs.map((tr) => [Number(tr.dataset.row), tr]));
+  const order = sortOrder(t.rows, column, descending);
+  orders.set(t.title, order);
+  for (const i of order) {
+    table.append(byRow.get(i));
+  }
+  // The chart row, if any, stays last; the filter's stripes follow the new order.
+  const chart = table.querySelector("tr.chart");
+  if (chart) {
+    table.append(chart);
+  }
+  if (report) {
+    applyFilter();
+    postOrders();
+    vscode.postMessage({ type: "sorted", title: t.title, column: t.columns[column], descending, order });
+  }
 }
 
 /** T1657: mark row `tr` (row `row` of the table titled `title`) and report the click. */
@@ -641,7 +751,7 @@ function scrollTo(title, row) {
   if (unfolded) {
     setOpen(h, table, true);
   }
-  const tr = typeof row === "number" ? table?.querySelectorAll("tr")[row + 1] : undefined;
+  const tr = typeof row === "number" ? (table?.querySelector(`tr[data-row="${row}"]`) ?? undefined) : undefined;
   if (tr !== undefined) {
     tr.classList.add("picked");
     tr.scrollIntoView({ block: "center" });
@@ -696,16 +806,21 @@ window.addEventListener("message", (e) => {
       e.data.button,
     )
       ? document.getElementById(e.data.button)
-      : e.data.button === "chart-copy"
-        ? document.querySelector("button.chart-copy")
-        : e.data.button === "link"
-          ? [...document.querySelectorAll("h2")]
+      : e.data.button === "chart-copy" || e.data.button === "chart-flip"
+        ? document.querySelector(`button.${e.data.button}`)
+        : e.data.button === "sort"
+          ? // T1729: a sortable table's column heading (row: the column, from 0).
+            [...document.querySelectorAll("h2")]
               .find((x) => x.dataset.title === e.data.title)
-              ?.nextElementSibling?.querySelectorAll("tr")
-              [e.data.row + 1]?.querySelector("a")
-          : [...document.querySelectorAll("h2")]
-              .find((x) => x.dataset.title === e.data.title)
-              ?.querySelector(`button.${e.data.button}`);
+              ?.nextElementSibling?.querySelectorAll("th")[e.data.row]
+          : e.data.button === "link"
+            ? [...document.querySelectorAll("h2")]
+                .find((x) => x.dataset.title === e.data.title)
+                ?.nextElementSibling?.querySelectorAll("tr")
+                [e.data.row + 1]?.querySelector("a")
+            : [...document.querySelectorAll("h2")]
+                .find((x) => x.dataset.title === e.data.title)
+                ?.querySelector(`button.${e.data.button}`);
     b?.click();
   } else if (e.data?.type === "key") {
     // T1647: the extension's tests press a key on a table's heading, or
@@ -763,7 +878,7 @@ window.addEventListener("message", (e) => {
   } else if (e.data?.type === "click-row") {
     // T1657: the extension's tests click a table row the way the mouse does.
     const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title);
-    const tr = h?.nextElementSibling?.querySelectorAll("tr")[Number(e.data.row) + 1];
+    const tr = h?.nextElementSibling?.querySelector(`tr[data-row="${Number(e.data.row)}"]`) ?? undefined;
     if (tr === undefined) {
       vscode.postMessage({ type: "row", title: String(e.data.title), row: null });
     } else {
@@ -784,6 +899,10 @@ for (const t of restoredOpened(vscode.getState())) {
 }
 // T1702: read before drawing, which saves the state again.
 const chart = restoredChart(vscode.getState());
+// T1728: the sorted tables, sorted again when drawn.
+for (const x of restoredSorts(vscode.getState())) {
+  sorts.set(x.table, { column: x.column, descending: x.descending });
+}
 // T1706: the Percent/Absolute button reads as before the reload.
 differenceMode = restoredDifferences(vscode.getState());
 if (saved !== null) {
@@ -794,6 +913,7 @@ if (saved !== null) {
   if (chart !== null && chartHead?.nextElementSibling && chartOf !== undefined) {
     chartLines = chart.lines;
     chartTable = chart.table;
+    chartFlip = chart.flip === true;
     renderChart(chartHead.nextElementSibling, chartOf.columns.length);
     saveState();
   }

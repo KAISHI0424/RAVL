@@ -8,6 +8,15 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
+import {
+  PICKED_FILES,
+  failedPoints,
+  freeSweepName,
+  relativeName,
+  rerunSweepText,
+  starterSweep,
+  summaryWatch,
+} from "../panels/sweep-files";
 
 interface Field {
   id: string;
@@ -16,6 +25,9 @@ interface Field {
   value: string;
   line: number;
   choices?: string[];
+  note?: string;
+  hint?: string;
+  placeholder?: string;
 }
 type Answer = { schema: number; error: unknown; sweep: unknown };
 type Result = { change?: Record<string, unknown>; error?: string };
@@ -24,9 +36,30 @@ interface FormModule {
   changeOf(a: Answer, id: string, text: string): Result;
   addParameter(a: Answer): Record<string, unknown>;
   parseList(t: string, l: string): { value?: number[]; error?: string };
+  outsideFolder(name: unknown): boolean;
+  runState(a: unknown, trusted: boolean): { disabled: boolean; title: string };
+  pointsText(a: unknown): string;
+  sweepKey(a: unknown): string | null;
+  pathOptions(a: unknown): string[];
+  RUN_CASE_NAMES: string[];
+  FIELD_HINTS: Record<string, string>;
+  casesOf(a: unknown): { number: number; title: string }[];
+  openTarget(a: unknown, key: string, value: string): string | null;
+  titleOf(name: string, a: unknown): string;
+  previewFiles(a: unknown): string | null;
+  listCompletions(text: string, names: string[]): string[];
+  namesFor(a: unknown, id: string): string[];
+  previewText(p: { caption: string; header: string[]; rows: string[][] }): string;
+  keepPreview(key: string | null, a: unknown): boolean;
+  previewOf(p: unknown): { caption: string; header: string[]; rows: string[][] };
+  OUTSIDE_HINT: string;
+  summaryOf(r: unknown): { caption: string; header: string[]; rows: string[][] };
+  summaryState(a: unknown): { disabled: boolean; title: string };
+  summaryCsv(r: unknown): string | null;
 }
 
 const ROOT = path.resolve(__dirname, "..", "..");
+const FILE_IDS = ["sweep.model", "sweep.mass", "sweep.run"];
 const SNAPS = path.resolve(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "sweep");
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
 
@@ -92,7 +125,10 @@ test("kinds.json: list, step and count parameters", async () => {
     "parameter.2.count=2",
   ]);
   assert.strictEqual(fields.find((x) => x.id === "sweep.fast")?.value, "");
-  assert.strictEqual(fields.some((x) => x.id === "sweep.samples"), false);
+  assert.strictEqual(
+    fields.some((x) => x.id === "sweep.samples"),
+    false,
+  );
 });
 
 test("error.json: only the parser's error", async () => {
@@ -132,11 +168,7 @@ test("each edit sends its change", async () => {
       "count",
       { op: "setParameterValues", index: 0, values: { kind: "count", start: 0, stop: 2.5, count: 2 } },
     ],
-    [
-      "parameter.1.kind",
-      "list",
-      { op: "setParameterValues", index: 1, values: { kind: "list", values: [0, 1] } },
-    ],
+    ["parameter.1.kind", "list", { op: "setParameterValues", index: 1, values: { kind: "list", values: [0, 1] } }],
     [
       "parameter.2.kind",
       "bounds",
@@ -189,5 +221,655 @@ test("the manifest offers the sweep editor for *.sweep.toml", () => {
   const lang = PKG.contributes.languages.find((l: { id: string }) => l.id === "ravl-sweep");
   assert.deepStrictEqual(lang, { id: "ravl-sweep", aliases: ["RAVL sweep file"], filenamePatterns: ["*.sweep.toml"] });
   const cmd = PKG.contributes.commands.find((c: { command: string }) => c.command === "ravl.openSweepEditor");
-  assert.deepStrictEqual(cmd, { command: "ravl.openSweepEditor", title: "RAVL: Open Sweep Editor", icon: "$(list-tree)" });
+  assert.deepStrictEqual(cmd, {
+    command: "ravl.openSweepEditor",
+    title: "RAVL: Open Sweep Editor",
+    icon: "$(list-tree)",
+  });
+});
+
+test("T1740: a named file that does not read gets a note under its field", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { files: Record<string, string | null> };
+  assert.deepStrictEqual(full.files, { model: null, mass: null, run: null });
+  assert.deepStrictEqual(
+    f.fieldsOf(full).fields.filter((x) => x.note !== undefined),
+    [],
+  );
+  const missing = "mass file /w/plane.mass: No such file or directory (os error 2)";
+  const { fields } = f.fieldsOf({ ...full, files: { model: null, mass: missing, run: null } });
+  assert.deepStrictEqual(
+    fields.filter((x) => x.note !== undefined).map((x) => [x.id, x.note]),
+    [["sweep.mass", missing]],
+  );
+  // An answer without files (an older server) has no notes.
+  const old: Record<string, unknown> = { ...full };
+  delete old.files;
+  assert.deepStrictEqual(
+    f.fieldsOf(old).fields.filter((x) => x.note !== undefined),
+    [],
+  );
+});
+
+test("T1741: a picked file's name is relative to the sweep file, with / between folders", () => {
+  const posix = "/w/sweeps/a.sweep.toml";
+  assert.strictEqual(relativeName(posix, "/w/sweeps/plane.avl", false), "plane.avl");
+  assert.strictEqual(relativeName(posix, "/w/sweeps/sub/deep/plane.mass", false), "sub/deep/plane.mass");
+  assert.strictEqual(relativeName(posix, "/w/models/plane.run", false), "../models/plane.run");
+  assert.strictEqual(relativeName(posix, "/w/sweeps", false), undefined);
+  const win = "C:\\w\\sweeps\\a.sweep.toml";
+  assert.strictEqual(relativeName(win, "C:\\w\\sweeps\\plane.avl", true), "plane.avl");
+  assert.strictEqual(relativeName(win, "c:\\w\\sweeps\\sub\\plane.mass", true), "sub/plane.mass");
+  assert.strictEqual(relativeName(win, "C:\\w\\models\\plane.run", true), "../models/plane.run");
+  assert.strictEqual(relativeName(win, "D:\\w\\sweeps\\plane.avl", true), undefined);
+  assert.deepStrictEqual(PICKED_FILES, {
+    model: { label: "AVL geometry", extension: "avl", table: "sweep", save: false },
+    mass: { label: "AVL mass file", extension: "mass", table: "sweep", save: false },
+    run: { label: "AVL run cases", extension: "run", table: "sweep", save: false },
+    csv: { label: "CSV", extension: "csv", table: "output", save: true },
+  });
+});
+
+test("T1743: a name that leaves the sweep file's folder gets a hint, a missing file's note wins", async () => {
+  const f = await form();
+  assert.strictEqual(f.OUTSIDE_HINT, "outside the sweep file's folder: moving the folder breaks this name");
+  for (const name of [
+    "../plane.avl",
+    "sub/../../plane.avl",
+    "..\\plane.avl",
+    "/w/plane.avl",
+    "C:\\w\\plane.avl",
+    "c:plane.avl",
+    "\\\\server\\p.avl",
+  ]) {
+    assert.strictEqual(f.outsideFolder(name), true, name);
+  }
+  for (const name of [
+    "plane.avl",
+    "sub/plane.avl",
+    "sub\\plane.avl",
+    "..plane.avl",
+    "a..b/x.avl",
+    "",
+    null,
+    undefined,
+  ]) {
+    assert.strictEqual(f.outsideFolder(name), false, String(name));
+  }
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; files: Record<string, string | null> };
+  const outside = { ...full, sweep: { ...full.sweep, model: "../plane.avl", mass: "sub/plane.mass" } };
+  assert.deepStrictEqual(
+    f
+      .fieldsOf(outside)
+      .fields.filter((x) => FILE_IDS.includes(x.id) && (x.hint !== undefined || x.note !== undefined))
+      .map((x) => [x.id, x.hint, x.note]),
+    [["sweep.model", f.OUTSIDE_HINT, undefined]],
+  );
+  const missing = "model file ../plane.avl: No such file or directory (os error 2)";
+  const both = { ...outside, files: { model: missing, mass: null, run: null } };
+  assert.deepStrictEqual(
+    f
+      .fieldsOf(both)
+      .fields.filter((x) => FILE_IDS.includes(x.id) && (x.hint !== undefined || x.note !== undefined))
+      .map((x) => [x.id, x.hint, x.note]),
+    [["sweep.model", undefined, missing]],
+  );
+});
+
+test("T1745: Run sweep is off while a named file is missing or the folder is untrusted", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { files: Record<string, string | null> };
+  assert.deepStrictEqual(f.runState(full, true), { disabled: false, title: "Run ravl sweep on this file" });
+  assert.deepStrictEqual(f.runState(full, false), { disabled: true, title: "Trust this folder to run sweeps" });
+  const mass = "mass file /w/plane.mass: No such file or directory (os error 2)";
+  const run = "run file /w/plane.run: No such file or directory (os error 2)";
+  assert.deepStrictEqual(f.runState({ ...full, files: { model: null, mass, run } }, true), {
+    disabled: true,
+    title: mass,
+  });
+  assert.deepStrictEqual(f.runState({ ...full, files: { model: null, mass: null, run } }, true), {
+    disabled: true,
+    title: run,
+  });
+  assert.deepStrictEqual(f.runState({ ...full, files: { model: null, mass, run } }, false), {
+    disabled: true,
+    title: "Trust this folder to run sweeps",
+  });
+  const old: Record<string, unknown> = { ...full };
+  delete old.files;
+  assert.deepStrictEqual(f.runState(old, true), { disabled: false, title: "Run ravl sweep on this file" });
+});
+
+test("T1746: the point count beside Run sweep", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { points: number | null; sweep: Record<string, unknown> };
+  assert.strictEqual(full.points, 5);
+  assert.strictEqual(f.pointsText(full), "5 points");
+  assert.strictEqual(f.pointsText(answer("kinds")), "2 points");
+  assert.strictEqual(f.pointsText({ ...full, points: 1 }), "1 point");
+  assert.strictEqual(f.pointsText({ ...full, points: 101 }), "101 points, more than max_points = 100");
+  assert.strictEqual(f.pointsText({ ...full, points: 100 }), "100 points");
+  assert.strictEqual(f.pointsText({ ...full, points: null }), "more points than max_points = 100");
+  const unlimited = { ...full, sweep: { ...full.sweep, max_points: null } };
+  assert.strictEqual(f.pointsText({ ...unlimited, points: null }), "too many points to count");
+  assert.strictEqual(f.pointsText({ ...unlimited, points: 10 ** 6 }), "1000000 points");
+  assert.strictEqual(f.pointsText(answer("error")), "");
+  const old: Record<string, unknown> = { ...full };
+  delete old.points;
+  assert.strictEqual(f.pointsText(old), "");
+});
+
+test("T1747: Run sweep is off over max_points", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { points: number | null; sweep: Record<string, unknown> };
+  const on = { disabled: false, title: "Run ravl sweep on this file" };
+  assert.deepStrictEqual(f.runState({ ...full, points: 100 }, true), on);
+  assert.deepStrictEqual(f.runState({ ...full, points: 101 }, true), {
+    disabled: true,
+    title: "101 points, more than max_points = 100",
+  });
+  assert.deepStrictEqual(f.runState({ ...full, points: null }, true), {
+    disabled: true,
+    title: "more points than max_points = 100",
+  });
+  const unlimited = { ...full, sweep: { ...full.sweep, max_points: null } };
+  assert.deepStrictEqual(f.runState({ ...unlimited, points: null }, true), on);
+  assert.deepStrictEqual(f.runState({ ...unlimited, points: 10 ** 6 }, true), on);
+  const missing = "mass file /w/plane.mass: No such file or directory (os error 2)";
+  assert.deepStrictEqual(f.runState({ ...full, points: 101, files: { model: null, mass: missing, run: null } }, true), {
+    disabled: true,
+    title: missing,
+  });
+});
+
+test("T1748: the points preview's rows", async () => {
+  const f = await form();
+  assert.deepStrictEqual(
+    f.previewOf({
+      parameters: ["alpha", "WING.section2.chord"],
+      total: 24,
+      points: [
+        [0, 0.5],
+        [2.5, -1e-7],
+      ],
+    }),
+    {
+      caption: "The first 2 of 24 points:",
+      header: ["#", "alpha", "WING.section2.chord"],
+      rows: [
+        ["1", "0", "0.5"],
+        ["2", "2.5", "-1e-7"],
+      ],
+    },
+  );
+  assert.deepStrictEqual(f.previewOf({ parameters: ["alpha"], total: 2, points: [[0], [4]] }), {
+    caption: "All 2 points:",
+    header: ["#", "alpha"],
+    rows: [
+      ["1", "0"],
+      ["2", "4"],
+    ],
+  });
+  assert.deepStrictEqual(f.previewOf({ parameters: ["alpha"], total: 1, points: [[3]] }).caption, "The point:");
+  assert.deepStrictEqual(f.previewOf({ parameters: ["a", "b"], total: 1000000, points: null }), {
+    caption: "1000000 points: too many to preview.",
+    header: [],
+    rows: [],
+  });
+  assert.deepStrictEqual(f.previewOf({ parameters: ["a"], total: null, points: null }), {
+    caption: "Too many points to count or preview.",
+    header: [],
+    rows: [],
+  });
+  assert.deepStrictEqual(f.previewOf(null), {
+    caption: "The file does not parse: no points to preview.",
+    header: [],
+    rows: [],
+  });
+});
+
+test("T1749: a preview stays while the sweep is the same", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; points: number };
+  const key = f.sweepKey(full);
+  assert.strictEqual(key, JSON.stringify(full.sweep));
+  // The same sweep (a redraw, or a change of a file's note) keeps it.
+  assert.strictEqual(f.keepPreview(key, JSON.parse(JSON.stringify(full))), true);
+  assert.strictEqual(f.keepPreview(key, { ...full, files: { model: "x", mass: null, run: null } }), true);
+  // Another sweep drops it.
+  assert.strictEqual(f.keepPreview(key, { ...full, sweep: { ...full.sweep, case: 3 } }), false);
+  assert.strictEqual(f.keepPreview(key, answer("kinds")), false);
+  assert.strictEqual(f.keepPreview(key, answer("error")), false);
+  assert.strictEqual(f.sweepKey(answer("error")), null);
+  assert.strictEqual(f.keepPreview(null, answer("error")), false);
+});
+
+test("T1750: the preview copies as tab-separated text", async () => {
+  const f = await form();
+  const p = f.previewOf({
+    parameters: ["alpha", "WING.section2.chord"],
+    total: 24,
+    points: [
+      [0, 0.5],
+      [2.5, -1e-7],
+    ],
+  });
+  assert.strictEqual(f.previewText(p), "#\talpha\tWING.section2.chord\n1\t0\t0.5\n2\t2.5\t-1e-7\n");
+  assert.strictEqual(f.previewText(f.previewOf(null)), "");
+});
+
+test("T1751: the parameter path suggestions", async () => {
+  const f = await form();
+  const names = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
+  assert.deepStrictEqual(f.pathOptions(answer("full")), names);
+  assert.deepStrictEqual(f.pathOptions(answer("kinds")), names);
+  const withModel = { ...answer("full"), paths: [...names, "flap", "Sref", "Wing.section2.chord"] };
+  assert.deepStrictEqual(f.pathOptions(withModel), [...names, "flap", "Sref", "Wing.section2.chord"]);
+  assert.deepStrictEqual(f.pathOptions(answer("error")), []);
+  assert.deepStrictEqual(f.pathOptions({ ...answer("full"), paths: ["alpha", 3, null] }), ["alpha"]);
+  assert.deepStrictEqual(f.pathOptions(null), []);
+});
+
+test("T1752: a parameter path the model does not have gets a note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { paths: string[] };
+  assert.deepStrictEqual(f.RUN_CASE_NAMES, full.paths);
+  const notes = (a: unknown) =>
+    f
+      .fieldsOf(a)
+      .fields.filter((x) => x.id.startsWith("parameter.") && x.note !== undefined)
+      .map((x) => [x.id, x.note]);
+  // Only the run-case names (the model did not read): no notes.
+  assert.deepStrictEqual(notes(full), []);
+  const known = { ...full, paths: [...full.paths, "flap", "WING.section2.chord"] };
+  assert.deepStrictEqual(notes(known), []);
+  const other = { ...full, paths: [...full.paths, "flap", "Wing.section2.chord"] };
+  assert.deepStrictEqual(notes(other), [
+    ["parameter.1.path", "`WING.section2.chord` is not a run-case variable, control, design variable or model path"],
+  ]);
+});
+
+test("T1753: the names fields complete the name after the last comma", async () => {
+  const f = await form();
+  const full = answer("full");
+  const columns = f.namesFor(full, "output.columns");
+  assert.strictEqual(columns.length, 36);
+  assert.deepStrictEqual(columns.slice(0, 3), ["CL", "CD", "CY"]);
+  assert.deepStrictEqual(f.listCompletions("CL, C", columns), [
+    "CL, CD",
+    "CL, CY",
+    "CL, Cl",
+    "CL, Cm",
+    "CL, Cn",
+    "CL, CLff",
+    "CL, CDff",
+    "CL, CYff",
+    "CL, CLa",
+    "CL, CYb",
+    "CL, Clp",
+    "CL, Cmq",
+    "CL, Cnr",
+    "CL, Cma",
+  ]);
+  assert.deepStrictEqual(f.listCompletions("CL,Cm,dutch_roll.z", columns), ["CL,Cm, dutch_roll.zeta"]);
+  assert.deepStrictEqual(f.listCompletions("", ["CL", "CD"]), ["CL", "CD"]);
+  assert.deepStrictEqual(f.listCompletions("CL, ", ["CL", "CD"]), ["CL, CD"]);
+  assert.deepStrictEqual(f.listCompletions("CL, x", ["CL", "CD"]), []);
+  const withModel = { ...full, paths: [...f.RUN_CASE_NAMES, "flap", "Sref", "Wing.section2.chord"] };
+  assert.deepStrictEqual(f.namesFor(withModel, "output.sensitivities"), ["Mach", "Sref", "Wing.section2.chord"]);
+  assert.deepStrictEqual(f.namesFor(withModel, "sweep.model"), []);
+  assert.deepStrictEqual(f.namesFor(answer("error"), "output.columns"), []);
+});
+
+test("T1754: unknown columns and sensitivities get a note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; paths: string[] };
+  const notes = (a: unknown) =>
+    f
+      .fieldsOf(a)
+      .fields.filter((x) => x.id.startsWith("output.") && x.note !== undefined)
+      .map((x) => [x.id, x.note]);
+  // CL, Cm are known; the model did not read, so Sref is not checked.
+  assert.deepStrictEqual(notes(full), []);
+  const withModel = { ...full, paths: [...full.paths, "flap", "Sref", "WING.section2.chord"] };
+  assert.deepStrictEqual(notes(withModel), []);
+  const bad = {
+    ...withModel,
+    sweep: {
+      ...full.sweep,
+      columns: [
+        { name: "CL", line: 28 },
+        { name: "CLtot", line: 28 },
+        { name: "dutch_roll.zeta", line: 28 },
+      ],
+      sensitivities: [
+        { name: "flap", line: 29 },
+        { name: "Bref", line: 29 },
+      ],
+    },
+  };
+  assert.deepStrictEqual(notes(bad), [
+    ["output.columns", "`CLtot` is not a column ravl sweep knows"],
+    ["output.sensitivities", "`flap`, `Bref` are not model paths of the model"],
+  ]);
+});
+
+test("T1756: a mode column without a mass file gets ravl sweep's note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const note = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "output.columns")?.note;
+  const modes = {
+    ...full,
+    sweep: {
+      ...full.sweep,
+      columns: [
+        { name: "CL", line: 28 },
+        { name: "dutch_roll.zeta", line: 28 },
+        { name: "spiral.re", line: 28 },
+      ],
+    },
+  };
+  assert.strictEqual(note(modes), undefined, "full.json names a mass file");
+  // T1758: the answer says no mass file reads (named or the companion).
+  const noMass = { ...modes, uses: { mass: null, run: null } };
+  // Without `uses` (an older server) nothing is claimed.
+  assert.strictEqual(note({ ...modes, sweep: { ...modes.sweep, mass: null }, uses: undefined }), undefined);
+  assert.strictEqual(note(noMass), "mode column `dutch_roll.zeta` needs a mass file (the system's mass and inertia)");
+  assert.strictEqual(note({ ...full, uses: { mass: null, run: null } }), undefined);
+  assert.strictEqual(note({ ...modes, uses: { mass: "/w/plane.mass", run: null } }), undefined);
+});
+
+test("T1758: a run case the run file does not have gets a note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const note = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "sweep.case")?.note;
+  const cases = [
+    { number: 1, title: "direct" },
+    { number: 2, title: "trimmed" },
+  ];
+  assert.strictEqual(note(full), undefined, "no cases known");
+  assert.strictEqual(note({ ...full, cases }), undefined, "case 2 exists");
+  assert.strictEqual(
+    note({ ...full, cases, sweep: { ...full.sweep, case: 99 } }),
+    "run case 99 does not exist (2 read)",
+  );
+  assert.strictEqual(note({ ...full, cases, sweep: { ...full.sweep, case: null } }), undefined, "case 1 by default");
+  assert.deepStrictEqual(f.casesOf({ ...full, cases }), cases);
+  assert.deepStrictEqual(f.casesOf(null), []);
+});
+
+test("T1757: the explained fields carry their hints", async () => {
+  const f = await form();
+  const hints = f
+    .fieldsOf(answer("full"))
+    .fields.filter((x) => x.hint !== undefined)
+    .map((x) => [x.id, x.hint]);
+  assert.deepStrictEqual(hints, [
+    [
+      "sweep.sampling",
+      "factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points",
+    ],
+    ["output.sensitivities", "model paths: adds a d(COLUMN)/d(PATH) column per path and output column"],
+    ["sweep.max_points", "refuse the sweep when it has more points than this"],
+    ["sweep.fast", "reuse one setup for every state: totals equal a fresh solve to round-off, much faster"],
+  ]);
+  // Every hint's key is a documented sweep file key.
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8");
+  for (const key of Object.keys(f.FIELD_HINTS)) {
+    assert.ok(docs.includes(`${key} = `) || docs.includes(`\`${key}\``), key);
+  }
+});
+
+test("T1759: an empty mass or run key shows the companion file", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const shown = (a: unknown) =>
+    f
+      .fieldsOf(a)
+      .fields.filter((x) => x.placeholder !== undefined)
+      .map((x) => [x.id, x.placeholder]);
+  // No path: nothing known.
+  assert.deepStrictEqual(shown({ ...full, sweep: { ...full.sweep, mass: null, run: null } }), []);
+  const empty = { ...full, sweep: { ...full.sweep, mass: null, run: null } };
+  assert.deepStrictEqual(shown({ ...empty, uses: { mass: null, run: "/w/models/sub.run" } }), [
+    ["sweep.mass", "none: no .mass file beside the model"],
+    ["sweep.run", "sub.run beside the model"],
+  ]);
+  assert.deepStrictEqual(shown({ ...empty, uses: { mass: "C:\\w\\sub.mass", run: null } }), [
+    ["sweep.mass", "sub.mass beside the model"],
+    ["sweep.run", "none: no .run file beside the model"],
+  ]);
+  // A named key needs no placeholder.
+  assert.deepStrictEqual(shown({ ...full, uses: { mass: "/w/plane.mass", run: null } }), []);
+});
+
+test("T1760: Open on an empty mass or run key opens the companion", async () => {
+  const f = await form();
+  const full = answer("full");
+  const uses = { ...full, uses: { mass: null, run: "/w/sub.run" } };
+  assert.strictEqual(f.openTarget(uses, "run", ""), "/w/sub.run");
+  assert.strictEqual(f.openTarget(uses, "run", "other.run"), "other.run");
+  assert.strictEqual(f.openTarget(uses, "mass", " "), null);
+  assert.strictEqual(f.openTarget(uses, "model", ""), null);
+  assert.strictEqual(f.openTarget(full, "run", ""), null, "files unknown");
+});
+
+test("T1761: the form's title line", async () => {
+  const f = await form();
+  const full = answer("full");
+  assert.strictEqual(f.titleOf("t.sweep.toml", full), "t.sweep.toml: sweeps plane.avl, run case 2");
+  const cases = [
+    { number: 1, title: "direct" },
+    { number: 2, title: "trimmed" },
+  ];
+  assert.strictEqual(
+    f.titleOf("t.sweep.toml", { ...full, cases }),
+    "t.sweep.toml: sweeps plane.avl, run case 2 (trimmed)",
+  );
+  assert.strictEqual(f.titleOf("k.sweep.toml", answer("kinds")), "k.sweep.toml: sweeps m.avl, run case 1");
+  assert.strictEqual(f.titleOf("e.sweep.toml", answer("error")), "e.sweep.toml");
+});
+
+test("T1762: the starter sweep file and its free name", () => {
+  assert.strictEqual(
+    starterSweep("vanilla.avl"),
+    fs.readFileSync(path.join(SNAPS, "starter.sweep.toml"), "utf8").replace(/\r\n/g, "\n"),
+  );
+  assert.ok(starterSweep('my "plane".avl').includes('model = "my \\"plane\\".avl"'));
+  const taken = new Set(["vanilla.sweep.toml", "vanilla-2.sweep.toml"]);
+  assert.strictEqual(
+    freeSweepName("vanilla", (n) => taken.has(n)),
+    "vanilla-3.sweep.toml",
+  );
+  assert.strictEqual(
+    freeSweepName("b737", (n) => taken.has(n)),
+    "b737.sweep.toml",
+  );
+  const cmd = PKG.contributes.commands.find((c: { command: string }) => c.command === "ravl.newSweepFile");
+  assert.deepStrictEqual(cmd, { command: "ravl.newSweepFile", title: "RAVL: New Sweep File", icon: "$(new-file)" });
+});
+
+test("T1770: the preview names the files the sweep reads", async () => {
+  const f = await form();
+  const full = answer("full");
+  assert.strictEqual(f.previewFiles(full), null, "files unknown without a path");
+  assert.strictEqual(
+    f.previewFiles({ ...full, uses: { mass: "/w/plane.mass", run: null } }),
+    "Reads model plane.avl, mass plane.mass, run none",
+  );
+  assert.strictEqual(
+    f.previewFiles({ ...full, uses: { mass: null, run: "C:\\w\\plane.run" } }),
+    "Reads model plane.avl, mass none, run plane.run",
+  );
+  assert.strictEqual(f.previewFiles(answer("error")), null);
+});
+
+test("T1771: the summary table of the CSV the sweep wrote", async () => {
+  const f = await form();
+  // What `ravl sweep --summary CSV --json` prints for tests/data/sweepfile
+  // (docs/cli-json.md), plus a column without values.
+  const summary = {
+    solved: 6,
+    failed: 0,
+    columns: [
+      { name: "CL", least: [-0.01666664145605879, 1], greatest: [0.15104171188076249, 5] },
+      { name: "Cn", least: [-0.029084029246949833, 4], greatest: [4.0517771151562166e-19, 5] },
+      { name: "CYb", least: null, greatest: null },
+    ],
+  };
+  assert.deepStrictEqual(f.summaryOf({ csv: "C:\\w\\out.csv", summary, error: null }), {
+    caption: "out.csv: 6 solved, 0 failed",
+    header: ["Column", "Least", "Row", "Greatest", "Row"],
+    rows: [
+      ["CL", "-0.01666664145605879", "1", "0.15104171188076249", "5"],
+      ["Cn", "-0.029084029246949833", "4", "4.0517771151562166e-19", "5"],
+      ["CYb", "", "", "", ""],
+    ],
+  });
+  assert.deepStrictEqual(
+    f.summaryOf({ csv: "/w/out.csv", summary: null, error: "out.csv is not written yet: run the sweep" }),
+    {
+      caption: "No summary: out.csv is not written yet: run the sweep",
+      header: [],
+      rows: [],
+    },
+  );
+  assert.deepStrictEqual(f.summaryOf(null), {
+    caption: "No summary: the language server did not answer.",
+    header: [],
+    rows: [],
+  });
+  // The button asks only when the file names a CSV.
+  const full = answer("full") as Answer & { sweep: { csv: string } };
+  assert.deepStrictEqual(f.summaryState(full), {
+    disabled: false,
+    title: `Summarise ${full.sweep.csv}, the CSV the sweep writes`,
+  });
+  const none = { disabled: true, title: "Add a CSV file (csv) to summarise the sweep's results" };
+  assert.deepStrictEqual(f.summaryState({ ...full, sweep: { ...full.sweep, csv: null } }), none);
+  assert.deepStrictEqual(f.summaryState(answer("error")), none);
+});
+
+test("T1772: the summary watches the csv file the answer names", () => {
+  assert.deepStrictEqual(summaryWatch({ csv: "/w/runs/out.csv", summary: null, error: "x" }, false), {
+    folder: "/w/runs",
+    file: "out.csv",
+  });
+  assert.deepStrictEqual(summaryWatch({ csv: "C:\\w\\runs\\out.csv", summary: null, error: null }, true), {
+    folder: "C:\\w\\runs",
+    file: "out.csv",
+  });
+  assert.strictEqual(
+    summaryWatch({ csv: null, summary: null, error: "the sweep file has no csv key" }, false),
+    undefined,
+  );
+  // A "/" path joined with "\\" (the server on Windows): one separator.
+  assert.deepStrictEqual(summaryWatch({ csv: "c:/w/runs\\out.csv", summary: null, error: null }, true), {
+    folder: "c:\\w\\runs",
+    file: "out.csv",
+  });
+  assert.strictEqual(summaryWatch(null, false), undefined);
+  assert.strictEqual(summaryWatch({ csv: "" }, false), undefined);
+});
+
+test("T1773: the summary copies as tab-separated text", async () => {
+  const f = await form();
+  const summary = {
+    solved: 5,
+    failed: 1,
+    columns: [
+      { name: "CL", least: [-0.5, 2], greatest: [1.25, 6] },
+      { name: "Cm", least: null, greatest: null },
+    ],
+  };
+  assert.strictEqual(
+    f.previewText(f.summaryOf({ csv: "/w/out.csv", summary, error: null })),
+    "Column\tLeast\tRow\tGreatest\tRow\nCL\t-0.5\t2\t1.25\t6\nCm\t\t\t\t\n",
+  );
+  assert.strictEqual(f.previewText(f.summaryOf({ csv: null, summary: null, error: "no csv" })), "");
+});
+
+test("T1774: Open CSV opens the written file", async () => {
+  const f = await form();
+  const summary = { solved: 1, failed: 0, columns: [] };
+  assert.strictEqual(f.summaryCsv({ csv: "/w/out.csv", summary, error: null }), "/w/out.csv");
+  assert.strictEqual(
+    f.summaryCsv({ csv: "/w/out.csv", summary: null, error: "ravl sweep: /w/out.csv: not a sweep CSV" }),
+    "/w/out.csv",
+    "a file the program refuses still opens",
+  );
+  assert.strictEqual(
+    f.summaryCsv({ csv: "/w/out.csv", summary: null, error: "out.csv is not written yet: run the sweep" }),
+    null,
+  );
+  assert.strictEqual(f.summaryCsv({ csv: null, summary: null, error: "the sweep file has no csv key" }), null);
+  assert.strictEqual(f.summaryCsv(null), null);
+});
+
+test("T1775: the summary names the failed rows", async () => {
+  const f = await form();
+  const caption = (failed_rows: number[]) =>
+    f.summaryOf({
+      csv: "out.csv",
+      summary: { solved: 1, failed: failed_rows.length, failed_rows, columns: [] },
+      error: null,
+    }).caption;
+  assert.strictEqual(caption([]), "out.csv: 1 solved, 0 failed");
+  assert.strictEqual(caption([3]), "out.csv: 1 solved, 1 failed (row 3)");
+  assert.strictEqual(caption([2, 4]), "out.csv: 1 solved, 2 failed (rows 2, 4)");
+  assert.strictEqual(
+    caption([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+    "out.csv: 1 solved, 12 failed (rows 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more)",
+  );
+});
+
+test("T1786: the failed points of a CSV and the sweep file that reruns them", async () => {
+  const csv =
+    "alpha,WING.section2.chord,CL,Cm,error\r\n" +
+    "-2,0.5,0.1,0.01,\r\n" +
+    "1.25,0.6125,,,Cannot trim.  Alpha too large, see the run file\r\n" +
+    "4,0.7,0.3,0.02,\r\n" +
+    "7.5,0.55,,,singular\r\n";
+  assert.deepStrictEqual(failedPoints(csv, 2), [
+    [1.25, 0.6125],
+    [7.5, 0.55],
+  ]);
+  assert.deepStrictEqual(failedPoints(csv.replace(/\r\n/g, "\n"), 2), failedPoints(csv, 2));
+  assert.deepStrictEqual(failedPoints("alpha,CL,error\n0,0.1,\n", 1), []);
+  assert.strictEqual(failedPoints("alpha,CL\n", 1), "not a sweep CSV of this sweep file");
+  assert.strictEqual(failedPoints("alpha,CL,error\n0,0.1\n", 1), "line 2 of the CSV does not fit its header");
+  assert.strictEqual(
+    failedPoints("alpha,CL,error\nx,,bad\n", 1),
+    "line 2 of the CSV: a parameter value is not a number",
+  );
+  // The full form (every key): its rerun file, which the language server's
+  // test parses (crates/ravl-lsp/tests/sweep/rerun.sweep.toml).
+  const full = answer("full") as unknown as { sweep: Parameters<typeof rerunSweepText>[0] };
+  const points = failedPoints(csv, 2);
+  assert.ok(Array.isArray(points));
+  assert.strictEqual(
+    rerunSweepText(full.sweep, points, "plane.sweep.toml"),
+    fs.readFileSync(path.join(SNAPS, "rerun.sweep.toml"), "utf8").replace(/\r\n/g, "\n"),
+  );
+  // Without the optional keys.
+  assert.strictEqual(
+    rerunSweepText(
+      {
+        model: "a.avl",
+        mass: null,
+        run: null,
+        case: null,
+        max_points: null,
+        fast: null,
+        parameters: [{ path: "alpha" }],
+        derived: [],
+        columns: [],
+        sensitivities: [],
+        csv: null,
+      },
+      [[3], [1e-7]],
+      "s.toml",
+    ),
+    '# The failed points of s.toml, to run again (RAVL: Rerun failed).\n[sweep]\nmodel = "a.avl"\nsampling = "zip"\n\n[[parameter]]\npath = "alpha"\nvalues = [3, 1e-7]\n',
+  );
 });

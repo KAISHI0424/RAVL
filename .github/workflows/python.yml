@@ -42,7 +42,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install maturin pytest numpy pandas
+      - run: python -m pip install maturin pytest numpy pandas mypy
       - name: The ravl program the tests compare with
         run: cargo build --release -p ravl-cli
       - name: Build the wheel
@@ -54,6 +54,8 @@ jobs:
           exe=target/release/ravl
           if [ "$RUNNER_OS" = "Windows" ]; then exe="$exe.exe"; fi
           RAVL_BIN="$PWD/$exe" python -m pytest -q python/ravl-py/tests
+      - name: Type stubs (T1779)
+        run: python -m mypy --strict python/ravl-py/tests/typing/sample.py
       - uses: actions/upload-artifact@v4
         with:
           name: wheel-${{ matrix.os }}

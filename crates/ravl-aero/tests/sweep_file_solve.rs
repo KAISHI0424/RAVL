@@ -143,9 +143,14 @@ fn unknown_column_and_name() {
             line: 7
         }
     );
-    assert!(
-        e.to_string()
-            .starts_with("line 7: [output] column `Lift` is none of CL, CD")
+    // T1755: the message names every column the CLI accepts.
+    assert_eq!(
+        e.to_string(),
+        "line 7: [output] column `Lift` is none of CL, CD, CY, Cl, Cm, Cn, CLff, CDff, CYff, e, \
+         CLa, CYb, Clp, Cmq, Cnr, Cma and the mode columns short_period.re, short_period.im, \
+         short_period.zeta, short_period.wn, phugoid.re, phugoid.im, phugoid.zeta, phugoid.wn, \
+         dutch_roll.re, dutch_roll.im, dutch_roll.zeta, dutch_roll.wn, roll.re, roll.im, \
+         roll.zeta, roll.wn, spiral.re, spiral.im, spiral.zeta, spiral.wn"
     );
     let g = parse_sweep("[sweep]\nmodel='m'\n[[parameter]]\npath='flapz'\nvalues=[1]\n").unwrap();
     let e = sweep_file_csv(&g, &case.avl, &mesh, &base, &[], axes, false).unwrap_err();

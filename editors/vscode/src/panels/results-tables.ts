@@ -134,6 +134,11 @@ export function stripTableTitle(name: string): string {
   return `Strips: ${name}`;
 }
 
+/** T1694: the folded table of surface `name`'s Delta Cp, strips by chordwise vortices. */
+export function dcpTableTitle(name: string): string {
+  return `Delta Cp: ${name}`;
+}
+
 /** AVL's FS listing columns: label and `ravl solve --json` key. */
 const STRIP_COLUMNS = [
   ["Xle", "Xle"],
@@ -355,6 +360,25 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       rows: strips.map((t, k) => [
         String(t.number ?? k + 1),
         ...STRIP_COLUMNS.map(([, key]) => num(t[key], key === "xcp" ? 3 : 4)),
+      ]),
+      folded: true,
+    });
+  }
+  // T1694: each surface's Delta Cp (the run's `dcp`, `--elements`), one
+  // row per strip and one column per chordwise vortex from the leading
+  // edge, 5 decimals as AVL's FE listing prints them.
+  for (const f of surfaces) {
+    const strips = Array.isArray(f.strips) ? (f.strips as Json[]) : [];
+    const n = Math.max(0, ...strips.map((t) => (Array.isArray(t.dcp) ? t.dcp.length : 0)));
+    if (n === 0) {
+      continue;
+    }
+    tables.push({
+      title: dcpTableTitle(String(f.name)),
+      columns: ["j", ...Array.from({ length: n }, (_, i) => String(i + 1))],
+      rows: strips.map((t, k) => [
+        String(t.number ?? k + 1),
+        ...Array.from({ length: n }, (_, i) => num(Array.isArray(t.dcp) ? t.dcp[i] : undefined, 5)),
       ]),
       folded: true,
     });

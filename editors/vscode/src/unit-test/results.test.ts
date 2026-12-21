@@ -25,6 +25,7 @@ import {
   resultsCsv,
   resultsMarkdown,
   resultTables,
+  dcpTableTitle,
   stripTableTitle,
   tableMarkdown,
   tableText,
@@ -597,4 +598,38 @@ test("relative differences", () => {
   assert.strictEqual(copiedTable(r, ft, "text"), wantFile);
   assert.ok(ft.diffs?.flat().some((d) => d.endsWith("%")));
   assert.ok(ft.diffs?.flat().every((d) => d === "" || d === "n/a" || /^[+-]\d.*%$/.test(d)));
+});
+
+// T1694: each surface's Delta Cp (crates/ravl-lsp/tests/run/vanilla-dcp.json,
+// the run's `dcp` with --elements), folded, after the strip tables.
+test("vanilla's Delta Cp tables: one row per strip, one column per vortex", () => {
+  const result = JSON.parse(fs.readFileSync(path.join(FIXTURES, "vanilla-dcp.json"), "utf8"));
+  const r = resultTables({ schema: 1, ok: true, result, error: null, stale: false } as RunAnswer, 1);
+  const dcp = r.tables.filter((t) => t.title.startsWith("Delta Cp: "));
+  assert.deepStrictEqual(
+    dcp.map((t) => [t.title, t.rows.length, t.columns.length, t.folded]),
+    [
+      ["Delta Cp: Wing", 12, 9, true],
+      ["Delta Cp: Wing (YDUP)", 12, 9, true],
+      ["Delta Cp: H-stab", 6, 7, true],
+      ["Delta Cp: H-stab (YDUP)", 6, 7, true],
+      ["Delta Cp: V-stab", 5, 7, true],
+    ],
+  );
+  assert.strictEqual(dcpTableTitle("Fin"), "Delta Cp: Fin");
+  assert.deepStrictEqual(r.tables.slice(-5), dcp, "the Delta Cp tables come last");
+  // Every cell is its vortex's value with 5 decimals.
+  const surfaces = result.cases[0].surfaces as { strips: { dcp: number[] }[] }[];
+  dcp.forEach((t, i) =>
+    t.rows.forEach((row, j) => {
+      assert.strictEqual(row[0], String(j + 1));
+      assert.deepStrictEqual(
+        row.slice(1),
+        surfaces[i].strips[j].dcp.map((v) => (Object.is(v, -0) ? "-0.00000" : v.toFixed(5))),
+      );
+    }),
+  );
+  assert.strictEqual(dumpResults({ ...r, tables: dcp.slice(0, 1) }) + "\n", want("vanilla-dcp"));
+  // A run without Delta Cp has no such table.
+  assert.ok(resultTables(load("vanilla-strip-table"), 1).tables.every((t) => !t.title.startsWith("Delta Cp")));
 });

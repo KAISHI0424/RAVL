@@ -478,6 +478,22 @@ suite("results panel", () => {
     // Reference, Flight state and FT (blank: the fixture holds only the surfaces), Strips, 5 strip tables.
     assert.strictEqual(d.tables, 9);
     assert.strictEqual(d.folded, 5);
+    // T1694: a run with Delta Cp (vanilla-dcp.json) adds a folded table per surface.
+    const dcpAnswer = {
+      schema: 1,
+      ok: true,
+      result: JSON.parse(fs.readFileSync(fixture.replace("vanilla-strip-table.json", "vanilla-dcp.json"), "utf8")),
+      error: null,
+      stale: false,
+    } as RunEvent["answer"];
+    const dcpDrawn = next("drawn");
+    results.show({ uri, case: 8, answer: dcpAnswer });
+    const dd = await dcpDrawn;
+    assert.strictEqual(dd.tables, 14);
+    assert.strictEqual(dd.folded, 10);
+    const again = next("drawn");
+    results.show({ uri, case: 7, answer });
+    assert.strictEqual((await again).tables, 9);
     let scrolled = next("scrolled");
     assert.strictEqual(results.revealStrip(7, 2, 3), true);
     assert.deepStrictEqual(await scrolled, {

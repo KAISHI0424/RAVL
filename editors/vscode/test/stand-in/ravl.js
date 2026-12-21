@@ -10,13 +10,34 @@ const fs = require("fs");
 const path = require("path");
 
 const [command, file, ...rest] = process.argv.slice(2);
-// T1839: `ravl sweep --summary stand-in.csv --json` prints test/stand-in/summary.json.
+// T1839: `ravl sweep --summary stand-in.csv --json` prints test/stand-in/summary.json
+// (T1840: with every row solved once a rerun has marked the CSV).
+function summaryOf(csv) {
+  const summary = JSON.parse(fs.readFileSync(path.join(__dirname, "summary.json"), "utf8"));
+  if (fs.existsSync(csv) && fs.readFileSync(csv, "utf8").includes("# rerun")) {
+    return { ...summary, solved: summary.solved + summary.failed, failed: 0, failed_rows: [] };
+  }
+  return summary;
+}
 if (command === "sweep" && file === "--summary" && rest.includes("--json")) {
   if (path.basename(rest[0] ?? "") !== "stand-in.csv") {
     process.stderr.write(`stand-in ravl: no summary for ${rest[0]}\n`);
     process.exit(1);
   }
-  process.stdout.write(fs.readFileSync(path.join(__dirname, "summary.json"), "utf8"));
+  process.stdout.write(`${JSON.stringify(summaryOf(rest[0]))}\n`);
+  process.exit(0);
+}
+// T1840: `ravl sweep FILE --rerun-failed stand-in.csv --output stand-in.csv --force --json`
+// "solves" the failed rows (marks the CSV) and prints the counts and the new summary.
+if (command === "sweep" && rest[0] === "--rerun-failed" && rest.includes("--json")) {
+  const csv = rest[1] ?? "";
+  if (path.basename(csv) !== "stand-in.csv" || !fs.existsSync(csv)) {
+    process.stderr.write(`stand-in ravl: no rerun for ${csv}\n`);
+    process.exit(1);
+  }
+  const before = summaryOf(csv).failed;
+  fs.appendFileSync(csv, "# rerun\n");
+  process.stdout.write(`${JSON.stringify({ rerun: { before, after: 0 }, summary: summaryOf(csv) })}\n`);
   process.exit(0);
 }
 const n = Number(rest[rest.indexOf("--case") + 1]);

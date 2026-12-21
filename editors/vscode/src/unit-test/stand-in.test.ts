@@ -5,6 +5,7 @@
 import * as assert from "assert";
 import { spawnSync } from "child_process";
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import { test } from "node:test";
 
@@ -53,6 +54,20 @@ test("T1839: the stand-in prints its sweep summary, valid against the schema's k
   const other = ravl("sweep", "--summary", "out.csv", "--json");
   assert.strictEqual(other.status, 1);
   assert.match(other.stderr, /^stand-in ravl: no summary/);
+});
+
+test("T1840: the stand-in reruns the failed rows of its CSV", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-standin-unit-"));
+  const csv = path.join(dir, "stand-in.csv");
+  fs.writeFileSync(csv, "alpha,CL,CD,error\n");
+  const r = ravl("sweep", path.join(dir, "t.sweep.toml"), "--rerun-failed", csv, "--output", csv, "--force", "--json");
+  assert.strictEqual(r.status, 0, r.stderr);
+  const answer = JSON.parse(r.stdout);
+  assert.deepStrictEqual(answer.rerun, { before: 2, after: 0 });
+  assert.deepStrictEqual([answer.summary.solved, answer.summary.failed, answer.summary.failed_rows], [6, 0, []]);
+  const again = JSON.parse(ravl("sweep", "--summary", csv, "--json").stdout);
+  assert.strictEqual(again.failed, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("T1838: the stand-in refuses what it cannot answer", () => {

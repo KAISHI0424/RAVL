@@ -214,6 +214,11 @@ suite("stand-in ravl", () => {
     const s = await summarised;
     assert.strictEqual(s.caption, "stand-in.csv: 4 solved, 2 failed (rows 3, 6)");
     assert.strictEqual(s.rows, 2);
+    // T1840: Rerun failed, completing the CSV: the program's counts, and the
+    // summary has no failed rows after it.
+    assert.strictEqual(await editor.completeCsv(doc), undefined);
+    const after = (await editor.sweepSummary(doc)) as { summary: { failed: number; failed_rows: number[] } };
+    assert.deepStrictEqual([after.summary.failed, after.summary.failed_rows], [0, []]);
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   });
 });

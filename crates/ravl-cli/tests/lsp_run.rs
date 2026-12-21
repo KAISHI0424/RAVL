@@ -323,7 +323,7 @@ fn vanilla_strip_fixture() {
                 .iter()
                 .map(|t| json!({"cl": t["cl"], "cl_norm": t["cl_norm"], "c_cl": t["c_cl"]}))
                 .collect();
-            json!({"name": f["name"], "strips": strips})
+            json!({"name": f["name"], "CL": f["CL"], "CL_surface": f["CL_surface"], "strips": strips})
         })
         .collect();
     assert_eq!(surfaces.len(), 5);
@@ -466,7 +466,8 @@ fn a_cl_target_is_ravl_trim_cl_and_derivs_at_its_state() {
 
 /// T1626: vanilla case 1's surfaces and strips as the results panel's strip
 /// tables read them (crates/ravl-lsp/tests/run/vanilla-strip-table.json):
-/// each surface's name and each strip's FS listing values from `ravl solve
+/// each surface's name, its CL on Sref and on its own area (T1632) and each
+/// strip's FS listing values from `ravl solve
 /// --json` (bit for bit with glibc's math, 1e-12 of the peak off it),
 /// without `xcp`: a strip with almost no lift (the fin's) has a centre of
 /// pressure that is rounding noise off glibc (0.43 against 0.29 under
@@ -502,7 +503,7 @@ fn vanilla_strip_table_fixture() {
                     Value::Object(o)
                 })
                 .collect();
-            json!({"name": f["name"], "strips": strips})
+            json!({"name": f["name"], "CL": f["CL"], "CL_surface": f["CL_surface"], "strips": strips})
         })
         .collect();
     let got = json!({"schema": 1, "ok": true, "error": null, "stale": false,

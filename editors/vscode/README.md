@@ -39,7 +39,8 @@ change since the run before; **Clear differences** hides them.
 Strips and Modes under it. Forces and Derivatives show their table in the
 results panel; selecting a strip outlines it in the 3D view and marks its
 row in the panel's strip tables (each surface's strips as AVL's FS listing
-prints them). Modes (or
+prints them, folded under a Strips table with each surface's CL; click a
+heading to open its table). Modes (or
 **RAVL: Show Modes**) runs the case again with its dynamic modes and adds an
 eigenvalue table (name, eigenvalue, natural frequency, damping, period and
 time to half or double amplitude, as `ravl modes --table` prints them).

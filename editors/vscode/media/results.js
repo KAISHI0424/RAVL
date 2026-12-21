@@ -13,6 +13,20 @@ function el(tag, text) {
   return e;
 }
 
+// T1632: the folded tables the user opened (kept open across re-runs).
+const opened = new Set();
+
+/** Show or hide folded table `table` under heading `h`. */
+function setOpen(h, table, open) {
+  table.hidden = !open;
+  h.classList.toggle("open", open);
+  if (open) {
+    opened.add(h.dataset.title);
+  } else {
+    opened.delete(h.dataset.title);
+  }
+}
+
 function draw(r) {
   document.getElementById("heading").textContent = r.heading;
   const note = document.getElementById("note");
@@ -24,6 +38,7 @@ function draw(r) {
   const root = document.getElementById("tables");
   root.replaceChildren();
   let differences = 0;
+  let folded = 0;
   document.getElementById("export").hidden = r.tables.length === 0;
   document.getElementById("clear").hidden = r.compared !== true;
   for (const t of r.tables) {
@@ -37,6 +52,19 @@ function draw(r) {
     h.append(el("span", t.title), copy);
     root.append(h);
     const table = el("table");
+    if (t.folded === true) {
+      // T1632: a surface's strips, folded under the Strips table until
+      // its heading is clicked (or a strip node opens it).
+      h.classList.add("fold");
+      table.classList.add("fold");
+      setOpen(h, table, opened.has(t.title));
+      folded += table.hidden ? 1 : 0;
+      h.addEventListener("click", (e) => {
+        if (e.target !== copy) {
+          setOpen(h, table, table.hidden);
+        }
+      });
+    }
     const head = el("tr");
     for (const c of t.columns) {
       head.append(el("th", c));
@@ -61,7 +89,7 @@ function draw(r) {
     root.append(table);
   }
   vscode.setState(stateOf(r));
-  vscode.postMessage({ type: "drawn", heading: r.heading, tables: r.tables.length, differences });
+  vscode.postMessage({ type: "drawn", heading: r.heading, tables: r.tables.length, differences, folded });
 }
 
 document.getElementById("export").addEventListener("click", () => vscode.postMessage({ type: "export" }));
@@ -84,8 +112,13 @@ window.addEventListener("message", (e) => {
     for (const r of document.querySelectorAll("tr.picked")) {
       r.classList.remove("picked");
     }
-    const row =
-      typeof e.data.row === "number" ? h?.nextElementSibling?.querySelectorAll("tr")[e.data.row + 1] : undefined;
+    const table = h?.nextElementSibling;
+    // T1632: a folded table opens to show its table or row.
+    const unfolded = h !== undefined && table?.hidden === true;
+    if (unfolded) {
+      setOpen(h, table, true);
+    }
+    const row = typeof e.data.row === "number" ? table?.querySelectorAll("tr")[e.data.row + 1] : undefined;
     if (row !== undefined) {
       row.classList.add("picked");
       row.scrollIntoView({ block: "center" });
@@ -97,6 +130,7 @@ window.addEventListener("message", (e) => {
       type: "scrolled",
       title: e.data.title,
       found,
+      unfolded,
       ...(typeof e.data.row === "number" ? { row: e.data.row } : {}),
     });
   }

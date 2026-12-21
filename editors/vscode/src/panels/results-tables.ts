@@ -16,6 +16,8 @@ export interface Table {
    * ("+0.01234"; blank when unchanged or not a number), when comparing.
    */
   readonly diffs?: readonly (readonly string[])[];
+  /** T1632: the panel shows the table folded until it is opened (each surface's strips). */
+  readonly folded?: boolean;
 }
 
 /** What the panel shows for one answer. */
@@ -126,6 +128,9 @@ const STRIP_COLUMNS = [
   ["C.P.x/c", "xcp"],
 ] as const;
 
+/** T1632: the title of the table with a row per surface, above the folded strip tables. */
+export const STRIPS_TABLE = "Strips";
+
 /** T1629: the title of the modes table (the tree's Modes node scrolls to it). */
 export const MODES_TABLE = "Modes (eigenvalues)";
 
@@ -235,6 +240,20 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
   // T1626: each surface's strips as AVL's FS listing shows them (4 decimals,
   // 3 for the centre of pressure).
   const surfaces = Array.isArray(c.surfaces) ? (c.surfaces as Json[]) : [];
+  if (surfaces.length > 0) {
+    // T1632: one row per surface (its CL as FS prints it, on Sref and on
+    // the surface's own area), then each surface's strips, folded.
+    tables.push({
+      title: STRIPS_TABLE,
+      columns: ["surface", "strips", "CL (Sref)", "CL (Ssurf)"],
+      rows: surfaces.map((f) => [
+        String(f.name),
+        String(Array.isArray(f.strips) ? f.strips.length : 0),
+        num(f.CL, 5),
+        num(f.CL_surface, 5),
+      ]),
+    });
+  }
   for (const f of surfaces) {
     const strips = Array.isArray(f.strips) ? (f.strips as Json[]) : [];
     tables.push({
@@ -244,6 +263,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         String(t.number ?? k + 1),
         ...STRIP_COLUMNS.map(([, key]) => num(t[key], key === "xcp" ? 3 : 4)),
       ]),
+      folded: true,
     });
   }
   return { heading, tables, error: a.error, stale: a.stale };

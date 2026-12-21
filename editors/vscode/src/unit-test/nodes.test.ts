@@ -224,7 +224,7 @@ test("results nodes after a run of vanilla, exact", () => {
     [
       ["runcase/1/forces", "Forces", "", "Forces and moments (FT)"],
       ["runcase/1/derivatives", "Derivatives", "", "Stability derivatives (ST)"],
-      ["runcase/1/strips", "Strips", "41 strips", ""],
+      ["runcase/1/strips", "Strips", "41 strips", "Strips"],
       ["runcase/1/modes", "Modes", "eigenvalues", "ravl.showModes"],
     ],
   );

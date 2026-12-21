@@ -20,8 +20,22 @@ export const RESULTS_VIEW_TYPE = "ravl.results";
 
 /** What the webview reports back (tests wait on it). */
 export type ResultsReport =
-  | { readonly type: "drawn"; readonly heading: string; readonly tables: number; readonly differences: number }
-  | { readonly type: "scrolled"; readonly title: string; readonly found: boolean; readonly row?: number }
+  | {
+      readonly type: "drawn";
+      readonly heading: string;
+      readonly tables: number;
+      readonly differences: number;
+      /** T1632: how many tables are drawn folded. */
+      readonly folded: number;
+    }
+  | {
+      readonly type: "scrolled";
+      readonly title: string;
+      readonly found: boolean;
+      /** T1632: the table was folded and the scroll opened it. */
+      readonly unfolded: boolean;
+      readonly row?: number;
+    }
   | { readonly type: "copied"; readonly title: string; readonly found: boolean }
   | { readonly type: "exported"; readonly path: string | undefined };
 
@@ -112,6 +126,8 @@ export class ResultsPanel implements vscode.Disposable {
         heading?: string;
         tables?: number;
         differences?: number;
+        folded?: number;
+        unfolded?: boolean;
         title?: string;
         found?: boolean;
         row?: number;
@@ -125,12 +141,14 @@ export class ResultsPanel implements vscode.Disposable {
             heading: String(m.heading),
             tables: Number(m.tables),
             differences: Number(m.differences ?? 0),
+            folded: Number(m.folded ?? 0),
           });
         } else if (m.type === "scrolled") {
           this.reports.fire({
             type: "scrolled",
             title: String(m.title),
             found: m.found === true,
+            unfolded: m.unfolded === true,
             ...(typeof m.row === "number" ? { row: m.row } : {}),
           });
         } else if (m.type === "copy") {
@@ -269,6 +287,10 @@ export class ResultsPanel implements vscode.Disposable {
   th:first-child, td:first-child { text-align: left; }
   td { text-align: right; padding: 2px 10px; font-family: var(--vscode-editor-font-family); white-space: pre; }
   tr:nth-child(even) td { background: var(--vscode-list-hoverBackground); }
+  h2.fold { cursor: pointer; margin-left: 16px; font-weight: 500; }
+  h2.fold > span::before { content: "▸ "; }
+  h2.fold.open > span::before { content: "▾ "; }
+  table.fold { margin-left: 16px; }
   tr.picked td { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; white-space: pre-wrap; }
   #note { color: var(--vscode-editorWarning-foreground); margin-bottom: 8px; }

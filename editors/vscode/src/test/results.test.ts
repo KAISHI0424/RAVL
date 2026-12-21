@@ -45,8 +45,10 @@ suite("results panel", () => {
     assert.ok(shown);
     if (results.last?.answer?.ok === true) {
       assert.strictEqual(r.heading, "Plane Vanilla, run case 1: -unnamed-");
-      // 7, then the 5 surfaces' strip tables (T1626).
-      assert.strictEqual(r.tables, 12);
+      // 7, the Strips table (T1632), then the 5 surfaces' strip tables
+      // (T1626), folded.
+      assert.strictEqual(r.tables, 13);
+      assert.strictEqual(r.folded, 5);
       assert.strictEqual(shown.error, null);
     } else {
       assert.strictEqual(r.heading, "run case 1");
@@ -66,7 +68,13 @@ suite("results panel", () => {
         });
       });
       assert.strictEqual(results.revealStrip(1, 2, 3), true);
-      assert.deepStrictEqual(await scrolled, { type: "scrolled", title: "Strips: H-stab", found: true, row: 3 });
+      assert.deepStrictEqual(await scrolled, {
+        type: "scrolled",
+        title: "Strips: H-stab",
+        found: true,
+        unfolded: true,
+        row: 3,
+      });
     } else {
       assert.strictEqual(results.revealStrip(1, 0, 0), false, "no strips");
     }
@@ -157,6 +165,66 @@ suite("results panel", () => {
     next = drawn();
     results.show({ uri, case: 4, answer: answer() });
     assert.strictEqual((await next).differences, 0);
+  });
+  // T1632: the strip tables start folded; a strip node opens its table
+  // (vanilla's answer from crates/ravl-lsp/tests/run/vanilla-strip-table.json,
+  // so this runs without the `ravl` program).
+  test("strip tables start folded; a strip opens its table", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.results);
+    const results = a.results;
+    const next = <T extends ResultsReport["type"]>(type: T) =>
+      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === type) {
+            d.dispose();
+            resolve(r as Extract<ResultsReport, { type: T }>);
+          }
+        });
+      });
+    const fixture = path.resolve(
+      __dirname,
+      "..",
+      "..",
+      "..",
+      "..",
+      "crates",
+      "ravl-lsp",
+      "tests",
+      "run",
+      "vanilla-strip-table.json",
+    );
+    const answer = JSON.parse(fs.readFileSync(fixture, "utf8")) as RunEvent["answer"];
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl")).toString();
+    const drawn = next("drawn");
+    results.show({ uri, case: 7, answer });
+    const d = await drawn;
+    // Reference, Flight state and FT (blank: the fixture holds only the surfaces), Strips, 5 strip tables.
+    assert.strictEqual(d.tables, 9);
+    assert.strictEqual(d.folded, 5);
+    let scrolled = next("scrolled");
+    assert.strictEqual(results.revealStrip(7, 2, 3), true);
+    assert.deepStrictEqual(await scrolled, {
+      type: "scrolled",
+      title: "Strips: H-stab",
+      found: true,
+      unfolded: true,
+      row: 3,
+    });
+    // Open now: a second strip of it scrolls without unfolding.
+    scrolled = next("scrolled");
+    assert.strictEqual(results.revealStrip(7, 2, 1), true);
+    assert.deepStrictEqual(await scrolled, {
+      type: "scrolled",
+      title: "Strips: H-stab",
+      found: true,
+      unfolded: false,
+      row: 1,
+    });
   });
   test("saving the .avl file re-runs the shown case, unless ravl.autoRun is off", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];

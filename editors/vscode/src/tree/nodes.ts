@@ -90,6 +90,8 @@ export function resultNodes(n: number, run: RunSummary): Node[] {
       label: "Strips",
       description: `${run.surfaces.reduce((k, f) => k + f.strips.length, 0)} strips`,
       icon: "list-flat",
+      // T1632: the table with a row per surface.
+      results: "Strips",
       children: run.surfaces.map((f, i) => ({
         id: `${id}/strips/${i}`,
         label: f.name,

@@ -9,6 +9,7 @@ import { test } from "node:test";
 import type { RunAnswer } from "../commands/report";
 import {
   MODES_TABLE,
+  STRIPS_TABLE,
   avlNumber,
   cellDifference,
   csvCell,
@@ -285,5 +286,39 @@ test("cell differences: sign, decimals, blanks", () => {
       ],
       [["", ""]],
     ],
+  );
+});
+
+// T1632: the Strips table (a row per surface) above the folded strip
+// tables; its CL on Sref and on the surface's own area as AVL 3.52 printed
+// them (reference/outputs/vanilla/text/fs-1.txt, CLsurf twice per surface).
+test("vanilla Strips table, exact and as AVL printed it", () => {
+  const r = resultTables(load("vanilla-strip-table"), 1);
+  const i = r.tables.findIndex((t) => t.title === STRIPS_TABLE);
+  assert.strictEqual(i, r.tables.length - 6, "just above the 5 strip tables");
+  const t = r.tables[i];
+  assert.strictEqual(t.folded, undefined);
+  assert.ok(r.tables.slice(i + 1).every((x) => x.folded === true && x.title.startsWith("Strips: ")));
+  assert.ok(r.tables.slice(0, i).every((x) => x.folded === undefined));
+  assert.deepStrictEqual(t.columns, ["surface", "strips", "CL (Sref)", "CL (Ssurf)"]);
+  assert.deepStrictEqual(t.rows, [
+    ["Wing", "12", "0.54522", "1.22526"],
+    ["Wing (YDUP)", "12", "0.54522", "1.22526"],
+    ["H-stab", "6", "0.03802", "0.48881"],
+    ["H-stab (YDUP)", "6", "0.03802", "0.48881"],
+    ["V-stab", "5", "-0.00000", "0.00000"],
+  ]);
+  const cl = fs
+    .readFileSync(
+      path.resolve(FIXTURES, "..", "..", "..", "..", "reference", "outputs", "vanilla", "text", "fs-1.txt"),
+      "utf8",
+    )
+    .split(/\r?\n/)
+    .flatMap((l) => /^\s+CLsurf\s+=\s+(\S+)/.exec(l)?.[1] ?? []);
+  assert.strictEqual(cl.length, 10);
+  // Equal as printed numbers (AVL's -0.00000 equals 0.00000 at this noise).
+  assert.deepStrictEqual(
+    t.rows.flatMap((row) => [Number(row[2]), Number(row[3])]).map((x) => x + 0),
+    cl.map((x) => Number(x) + 0),
   );
 });

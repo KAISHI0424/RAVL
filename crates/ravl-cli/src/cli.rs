@@ -1338,6 +1338,7 @@ pub enum Command {
     /// and failed, each column's range) follows on stderr. The sweep
     /// file's mass key names the mass file (there is no --mass here).
     #[command(group(clap::ArgGroup::new("json_of").args(["summary", "dry_run"])))]
+    #[command(group(clap::ArgGroup::new("failed_of").args(["summary"])))]
     Sweep {
         /// The sweep file (TOML); its model, mass and run files are read
         /// relative to its folder
@@ -1352,6 +1353,10 @@ pub enum Command {
         /// docs/cli-json.md)
         #[arg(long, requires = "json_of")]
         json: bool,
+        /// With --summary: print only the CSV's failed rows (its header
+        /// line and those lines, as in the file) instead of the summary
+        #[arg(long, requires = "failed_of", conflicts_with = "json")]
+        failed: bool,
         /// Solve each geometry's states in batches with a shared setup
         /// (equal to round-off) instead of each alone; overrides the
         /// file's fast key

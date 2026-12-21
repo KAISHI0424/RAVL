@@ -499,3 +499,38 @@ fn summary_names_at_most_ten_failed_rows() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1785: `--summary CSV --failed` prints the header and the failed rows'
+/// lines as they are in the file (CRLF line ends kept); refused without
+/// --summary and with --json.
+#[test]
+fn failed_prints_the_failed_lines() {
+    let dir = folder(&sweep_text());
+    let csv = "alpha,CL,error\r\n0,0.5,\r\n1,,singular\r\n2,0.7,\r\n3,,no \"trim\"\r\n";
+    std::fs::write(dir.join("f.csv"), csv).unwrap();
+    let out = ravl(&dir, &["--summary", "f.csv", "--failed"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "alpha,CL,error\r\n1,,singular\r\n3,,no \"trim\"\r\n"
+    );
+    // No failed row: the header only (without a final line end, as written).
+    std::fs::write(dir.join("ok.csv"), "alpha,CL,error\n0,0.5,").unwrap();
+    let out = ravl(&dir, &["--summary", "ok.csv", "--failed"]);
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "alpha,CL,error\n");
+    // A file that is not a sweep CSV: the --summary message.
+    std::fs::write(dir.join("bad.csv"), "nothing\n").unwrap();
+    let plain = ravl(&dir, &["--summary", "bad.csv"]);
+    let out = ravl(&dir, &["--summary", "bad.csv", "--failed"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(out.stderr, plain.stderr);
+    for args in [
+        &["s.toml", "--failed"][..],
+        &["--summary", "f.csv", "--failed", "--json"],
+    ] {
+        let out = ravl(&dir, args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

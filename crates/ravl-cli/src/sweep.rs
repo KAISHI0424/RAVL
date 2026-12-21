@@ -182,6 +182,35 @@ pub fn summary(csv: &Path, json: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// `ravl sweep --summary CSV --failed` (T1785): the CSV's header line and
+/// its failed rows' lines on stdout, each as in the file (line ends
+/// included). Exit code 1 as for [`summary`].
+pub fn failed_rows(csv: &Path) -> ExitCode {
+    let fail = |msg: String| {
+        eprintln!("ravl sweep: {msg}");
+        ExitCode::FAILURE
+    };
+    let text = match std::fs::read(csv) {
+        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+        Err(e) => return fail(format!("can't read {}: {e}", csv.display())),
+    };
+    let s = match sweep_summary(&text) {
+        Ok(s) => s,
+        Err(e) => return fail(format!("{}: {e}", csv.display())),
+    };
+    // Line k of the file (from 0) is row k (from 1; the header is 0).
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut out = String::new();
+    out.push_str(lines.first().copied().unwrap_or(""));
+    for &r in &s.failed_rows {
+        out.push_str(lines.get(r).copied().unwrap_or(""));
+    }
+    if let Err(e) = std::io::stdout().lock().write_all(out.as_bytes()) {
+        return fail(format!("can't write the output: {e}"));
+    }
+    ExitCode::SUCCESS
+}
+
 /// The summary lines: the point counts (and the file written), the failed
 /// rows when any failed (T1784), then each
 /// output column's least and greatest value with its row (from 1), as

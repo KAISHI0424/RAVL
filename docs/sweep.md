@@ -55,7 +55,9 @@ nothing; with `--json` (T1769) one JSON object instead
 (`docs/schema/sweep-dry-run.schema.json`). `ravl sweep --summary CSV`
 (T1307) prints the summary of a CSV a sweep wrote without solving again,
 on standard output; with `--json` as one object
-(`docs/schema/sweep-summary.schema.json`, T1309). Tests:
+(`docs/schema/sweep-summary.schema.json`, T1309). `--summary CSV --failed`
+(T1785) prints only the CSV's header line and its failed rows' lines, as
+in the file. Tests:
 `crates/ravl-cli/tests/sweep_cmd.rs`.
 
 `--parquet FILE` (T800) also writes the table as one Parquet file

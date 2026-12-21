@@ -709,6 +709,11 @@ fn run(cli: Cli) -> ExitCode {
         ),
         Command::Sweep {
             summary: Some(csv),
+            failed: true,
+            ..
+        } => sweep::failed_rows(&csv),
+        Command::Sweep {
+            summary: Some(csv),
             json,
             ..
         } => sweep::summary(&csv, json),

@@ -57,20 +57,44 @@ pub fn run_case_with(
     text: &str,
     derivatives: bool,
 ) -> Value {
+    run_case_extra(cli, avl, case, text, derivatives, false)
+}
+
+/// [`run_case_with`], and with `modes` (T1629) also `ravl modes FILE --case
+/// N --json --quiet` once the solve succeeds: its JSON under `"modes"`
+/// (null when it fails; its error output is then added to `error`), for
+/// the results panel's eigenvalue table. Like the command, it trims every
+/// run case before N in order, as AVL's session does before its MODE menu.
+pub fn run_case_extra(
+    cli: Option<&Path>,
+    avl: &Path,
+    case: usize,
+    text: &str,
+    derivatives: bool,
+    modes: bool,
+) -> Value {
     let mut answer = solve_case(cli, avl, case, text);
-    if derivatives {
-        let mut d = Value::Null;
+    let mut errors = Vec::new();
+    for (asked, command, key) in [
+        (derivatives, "derivs", "derivatives"),
+        (modes, "modes", "modes"),
+    ] {
+        if !asked {
+            continue;
+        }
+        let mut v = Value::Null;
         if answer["ok"] == json!(true)
             && let Some(cli) = cli
         {
-            match ravl_json(cli, "derivs", avl, case) {
-                Ok((true, v, _)) => d = v,
-                Ok((false, _, e)) | Err(e) => {
-                    answer["error"] = json!(format!("ravl derivs: {e}"));
-                }
+            match ravl_json(cli, command, avl, case) {
+                Ok((true, got, _)) => v = got,
+                Ok((false, _, e)) | Err(e) => errors.push(format!("ravl {command}: {e}")),
             }
         }
-        answer["derivatives"] = d;
+        answer[key] = v;
+    }
+    if !errors.is_empty() {
+        answer["error"] = json!(errors.join("\n"));
     }
     answer
 }

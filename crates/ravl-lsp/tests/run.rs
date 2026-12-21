@@ -98,10 +98,12 @@ fn bad_parameters_and_other_documents() {
         json!({"textDocument": 3, "case": 1}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "derivatives": 1}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "derivatives": null}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "modes": "yes"}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "modes": null}),
     ] {
         assert_eq!(
             ask(&mut s, p.clone()).unwrap_err(),
-            "bad ravl/run parameters (case is a number from 1; derivatives is true or false)",
+            "bad ravl/run parameters (case is a number from 1; derivatives and modes are true or false)",
             "{p}"
         );
     }

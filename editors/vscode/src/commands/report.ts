@@ -11,6 +11,8 @@ export interface RunAnswer {
   readonly stale: boolean;
   /** `ravl derivs --json` for the case (T120), when asked for. */
   readonly derivatives?: unknown;
+  /** `ravl modes --json` for the case (T1629), when asked for. */
+  readonly modes?: unknown;
 }
 
 /** One finished run: what was asked and the answer. */
@@ -18,6 +20,8 @@ export interface RunEvent {
   readonly uri: string;
   readonly case: number;
   readonly answer: RunAnswer | null;
+  /** T1629: the run also asked for the case's modes (a re-run asks again). */
+  readonly modes?: boolean;
 }
 
 /** The lines the output channel shows for a run. */
@@ -37,6 +41,9 @@ export function runReport(file: string, n: number, a: RunAnswer | null): string[
   }
   if (a.derivatives !== undefined && a.derivatives !== null) {
     lines.push(JSON.stringify(a.derivatives, null, 2));
+  }
+  if (a.modes !== undefined && a.modes !== null) {
+    lines.push(JSON.stringify(a.modes, null, 2));
   }
   return lines;
 }

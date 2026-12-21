@@ -8,8 +8,9 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { RunCases } from "../tree/model";
 import type { Node } from "../tree/nodes";
-import type { ModelTreeProvider } from "../tree/provider";
 import { COMMANDS, MESSAGES, stlCommand, sweepCommand } from "./messages";
+import { MODES_TABLE } from "../panels/results-tables";
+import { SHOW_RESULTS_COMMAND, type ModelTreeProvider } from "../tree/provider";
 import type { CaseRunner } from "./run";
 
 /** The `.avl` file a command acts on: the given one, else the active editor's, else the tree's. */
@@ -44,55 +45,67 @@ export function registerCommands(
   tree: ModelTreeProvider | undefined,
   defaultCase: () => number = () => 0,
 ): vscode.Disposable[] {
+  /** The `.avl` file and run case a command acts on (see Run Case). */
+  async function chooseCase(arg: unknown, n: unknown): Promise<{ uri: vscode.Uri; n: number } | undefined> {
+    const node = arg as Node | undefined;
+    if (node !== undefined && typeof node === "object" && "runCase" in node && node.runCase !== undefined) {
+      const uri = tree?.document;
+      return uri === undefined ? undefined : { uri, n: node.runCase };
+    }
+    const uri = avlTarget(arg, tree);
+    if (uri === undefined) {
+      void vscode.window.showWarningMessage(MESSAGES.noAvl);
+      return undefined;
+    }
+    if (typeof n === "number") {
+      return { uri, n };
+    }
+    const rc = await client.sendRequest<RunCases | null>("ravl/runCases", { textDocument: { uri: uri.toString() } });
+    const cases = rc?.cases ?? [];
+    if (cases.length === 0) {
+      void vscode.window.showWarningMessage(rc?.error ?? MESSAGES.noCases);
+      return undefined;
+    }
+    // T131: the default run case, when set and in the file, runs without asking.
+    const preset = cases.find((c) => c.number === defaultCase());
+    const pick =
+      cases.length === 1
+        ? { n: cases[0].number }
+        : preset !== undefined
+          ? { n: preset.number }
+          : await vscode.window.showQuickPick(
+              cases.map((c) => ({
+                label: `Case ${c.number}`,
+                description: c.title,
+                detail: c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`,
+                n: c.number,
+              })),
+              { placeHolder: "Run case" },
+            );
+    return pick === undefined ? undefined : { uri, n: pick.n };
+  }
   return [
     // From the tree: (uri, n) on a click, the node from the context menu;
     // from the palette or title bar: the active .avl file, asking which case.
     vscode.commands.registerCommand(COMMANDS.runCase, async (arg?: unknown, n?: number) => {
-      const node = arg as Node | undefined;
-      if (node !== undefined && typeof node === "object" && "runCase" in node && node.runCase !== undefined) {
-        const uri = tree?.document;
-        return uri === undefined ? undefined : runner.run(uri, node.runCase);
-      }
-      const uri = avlTarget(arg, tree);
-      if (uri === undefined) {
-        void vscode.window.showWarningMessage(MESSAGES.noAvl);
-        return undefined;
-      }
-      if (typeof n === "number") {
-        return runner.run(uri, n);
-      }
-      const rc = await client.sendRequest<RunCases | null>("ravl/runCases", { textDocument: { uri: uri.toString() } });
-      const cases = rc?.cases ?? [];
-      if (cases.length === 0) {
-        void vscode.window.showWarningMessage(rc?.error ?? MESSAGES.noCases);
-        return undefined;
-      }
-      // T131: the default run case, when set and in the file, runs without asking.
-      const preset = cases.find((c) => c.number === defaultCase());
-      const pick =
-        cases.length === 1
-          ? { n: cases[0].number }
-          : preset !== undefined
-            ? { n: preset.number }
-            : await vscode.window.showQuickPick(
-                cases.map((c) => ({
-                  label: `Case ${c.number}`,
-                  description: c.title,
-                  detail: c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`,
-                  n: c.number,
-                })),
-                { placeHolder: "Run case" },
-              );
-      return pick === undefined ? undefined : runner.run(uri, pick.n);
+      const target = await chooseCase(arg, n);
+      return target === undefined ? undefined : runner.run(target.uri, target.n);
     }),
     // Not yet: the message (also returned, for tests; showing it is not awaited).
     vscode.commands.registerCommand(COMMANDS.trim, () => {
       void vscode.window.showInformationMessage(MESSAGES.trimNotYet);
       return MESSAGES.trimNotYet;
     }),
-    vscode.commands.registerCommand(COMMANDS.showModes, () => {
-      void vscode.window.showInformationMessage(MESSAGES.modesNotYet);
-      return MESSAGES.modesNotYet;
+    // T1629: the case chosen as Run Case chooses it, run with its modes; the
+    // results panel then shows its modes table.
+    vscode.commands.registerCommand(COMMANDS.showModes, async (arg?: unknown, n?: number) => {
+      const target = await chooseCase(arg, n);
+      if (target === undefined) {
+        return undefined;
+      }
+      const answer = await runner.run(target.uri, target.n, true);
+      void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, MODES_TABLE);
+      return answer;
     }),
     vscode.commands.registerCommand(COMMANDS.runSweep, (arg?: unknown) => {
       const uri =

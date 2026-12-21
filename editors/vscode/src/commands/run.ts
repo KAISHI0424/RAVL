@@ -20,8 +20,11 @@ export class CaseRunner implements vscode.Disposable {
 
   constructor(private readonly client: LanguageClient) {}
 
-  /** Runs case `n` of the `.avl` file `uri` and shows the answer. */
-  async run(uri: vscode.Uri, n: number): Promise<RunAnswer | null> {
+  /**
+   * Runs case `n` of the `.avl` file `uri` and shows the answer; with
+   * `modes` (T1629) also the case's modes (`ravl modes --json`).
+   */
+  async run(uri: vscode.Uri, n: number, modes = false): Promise<RunAnswer | null> {
     const name = uri.path.split("/").pop() ?? uri.toString();
     const answer = await vscode.window.withProgress(
       {
@@ -33,6 +36,7 @@ export class CaseRunner implements vscode.Disposable {
           textDocument: { uri: uri.toString() },
           case: n,
           derivatives: true,
+          ...(modes ? { modes: true } : {}),
         }),
     );
     this.channel ??= vscode.window.createOutputChannel("RAVL Results");
@@ -43,7 +47,7 @@ export class CaseRunner implements vscode.Disposable {
     if (answer !== null && !answer.ok) {
       void vscode.window.showErrorMessage(`RAVL: ${name} case ${n} failed: ${answer.error ?? "no message"}`);
     }
-    this.ran.fire({ uri: uri.toString(), case: n, answer });
+    this.ran.fire({ uri: uri.toString(), case: n, answer, ...(modes ? { modes: true } : {}) });
     return answer;
   }
 

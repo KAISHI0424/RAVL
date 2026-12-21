@@ -19,8 +19,10 @@ export interface Node {
   readonly runCase?: number;
   /** T136: the results panel table to show when clicked. */
   readonly results?: string;
-  /** T136: the command to run when clicked (with no arguments). */
+  /** T136: the command to run when clicked (with no arguments, or with `commandCase`). */
   readonly command?: string;
+  /** T1629: run `command` with the tree's file and this run case. */
+  readonly commandCase?: number;
   readonly children: readonly Node[];
 }
 
@@ -105,9 +107,10 @@ export function resultNodes(n: number, run: RunSummary): Node[] {
     {
       id: `${id}/modes`,
       label: "Modes",
-      description: "not available yet",
+      description: "eigenvalues",
       icon: "pulse",
       command: "ravl.showModes",
+      commandCase: n,
       children: [],
     },
   ];

@@ -7,7 +7,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import type { RunAnswer } from "../commands/report";
-import { avlNumber, resultTables, type Results } from "../panels/results-tables";
+import { MODES_TABLE, avlNumber, modeLabel, resultTables, type Results } from "../panels/results-tables";
 
 const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run");
 
@@ -59,4 +59,28 @@ test("a failed run: the error, no tables; no derivatives: FT tables only", () =>
     only.tables.map((t) => t.title),
     ["Reference", "Flight state", "Control deflections", "Forces and moments (FT)"],
   );
+});
+
+// T1629: bd case 1's modes (crates/ravl-lsp/tests/run/bd-modes.json, checked
+// against `ravl modes --json` in crates/ravl-cli/tests/lsp_run.rs) after its
+// FT and ST tables, as `ravl modes --table` names and orders them.
+test("bd modes table, exact", () => {
+  const a = { ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer;
+  const r = resultTables(a, 1);
+  assert.strictEqual(r.tables[r.tables.length - 1].title, MODES_TABLE);
+  assert.strictEqual(dumpResults(r) + "\n", want("bd") + want("bd-modes"));
+  const only = resultTables({ schema: 1, ok: true, result: null, error: null, stale: false, modes: { cases: [] } }, 1);
+  assert.deepStrictEqual(only.tables, []);
+});
+
+test("mode names", () => {
+  assert.deepStrictEqual(["short_period", "phugoid", "dutch_roll", "roll", "spiral", "heave_like", 3].map(modeLabel), [
+    "short period",
+    "phugoid",
+    "Dutch roll",
+    "roll",
+    "spiral",
+    "heave like",
+    "3",
+  ]);
 });

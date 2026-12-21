@@ -1,5 +1,5 @@
 // T135: every RAVL command is registered and runs, or answers with its
-// exact "not yet" message.
+// exact "not yet" message. T1629: Show Modes runs the case with its modes.
 
 import * as assert from "assert";
 import * as fs from "fs";
@@ -7,6 +7,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import { COMMANDS, MESSAGES } from "../commands/messages";
+import type { RunAnswer, RunEvent } from "../commands/report";
 import type { RavlApi } from "../extension";
 
 suite("commands", () => {
@@ -14,7 +15,7 @@ suite("commands", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
-  test("all registered; Trim and Show Modes say not yet; Export STL and Run Sweep start a terminal", async () => {
+  test("all registered; Trim says not yet; Show Modes runs; Export STL and Run Sweep start a terminal", async () => {
     const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
     assert.ok(ext);
     const a = await ext.activate();
@@ -24,7 +25,22 @@ suite("commands", () => {
       assert.ok(all.includes(c), c);
     }
     assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.trim), MESSAGES.trimNotYet);
-    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.showModes), MESSAGES.modesNotYet);
+    // Show Modes answers as ravl/run does (ok: false in CI, which has no
+    // ravl program), and the results panel shows the run.
+    const vanilla = vscode.Uri.file(path.join(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "", "vanilla.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vanilla));
+    const ran: RunEvent[] = [];
+    const sub = a.runner?.onDidRun((e) => ran.push(e));
+    const modes = (await vscode.commands.executeCommand(COMMANDS.showModes, vanilla, 1)) as RunAnswer | null;
+    sub?.dispose();
+    assert.ok(modes !== null && modes !== undefined && modes.schema === 1, JSON.stringify(modes));
+    assert.deepStrictEqual(
+      ran.map((e) => [e.case, e.modes]),
+      [[1, true]],
+    );
+    if (modes.ok) {
+      assert.ok(modes.modes !== null && modes.modes !== undefined, "the modes JSON");
+    }
     // Copies, so nothing is written next to the samples.
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);

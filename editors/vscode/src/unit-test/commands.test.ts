@@ -77,8 +77,4 @@ test("terminal command lines and messages, exact", () => {
     MESSAGES.trimNotYet,
     "RAVL: Trim is not available yet. Run Case already trims a case whose .run file sets trim constraints.",
   );
-  assert.strictEqual(
-    MESSAGES.modesNotYet,
-    "RAVL: Show Modes is not available yet. Run `ravl modes FILE --case N` in a terminal meanwhile.",
-  );
 });

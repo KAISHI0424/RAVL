@@ -88,7 +88,10 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     if (n.results !== undefined) {
       item.command = { command: SHOW_RESULTS_COMMAND, title: "Show results", arguments: [n.results] };
     } else if (n.command !== undefined) {
-      item.command = { command: n.command, title: n.label };
+      item.command =
+        n.commandCase !== undefined && this.uri !== undefined
+          ? { command: n.command, title: n.label, arguments: [this.uri, n.commandCase] }
+          : { command: n.command, title: n.label };
     } else if (n.runCase !== undefined && this.uri !== undefined) {
       item.command = {
         command: RUN_CASE_COMMAND,

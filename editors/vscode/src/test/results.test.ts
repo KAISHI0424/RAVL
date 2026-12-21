@@ -104,7 +104,10 @@ suite("results panel", () => {
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl")).toString();
     const drawn = next("drawn");
     results.show({ uri, case: 1, answer });
-    assert.strictEqual((await drawn).tables, 7);
+    const d = await drawn;
+    assert.strictEqual(d.tables, 7);
+    // T1646: the toolbar (no Clear differences without a comparison).
+    assert.deepStrictEqual(d.buttons, ["report", "save-report", "export", "pin"]);
     const shown = results.current;
     assert.ok(shown);
     await vscode.env.clipboard.writeText("");
@@ -172,7 +175,9 @@ suite("results panel", () => {
     c.totals.CL = 0.75;
     next = drawn();
     results.show({ uri, case: 3, answer: changed });
-    assert.strictEqual((await next).differences, 2);
+    const compared = await next;
+    assert.strictEqual(compared.differences, 2);
+    assert.deepStrictEqual(compared.buttons, ["report", "save-report", "export", "pin", "clear"]);
     assert.strictEqual(results.current?.compared, true);
     next = drawn();
     assert.strictEqual(results.press("clear"), true);

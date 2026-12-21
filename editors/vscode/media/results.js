@@ -42,6 +42,8 @@ function draw(r) {
   document.getElementById("export").hidden = r.tables.length === 0;
   document.getElementById("report").hidden = r.tables.length === 0;
   document.getElementById("save-report").hidden = r.tables.length === 0;
+  // T1646: the toolbar's separator, between the export and comparison buttons.
+  document.getElementById("sep").hidden = r.tables.length === 0;
   document.getElementById("clear").hidden = r.compared !== true;
   // T1636: pin this run as the baseline, or unpin it.
   const pin = document.getElementById("pin");
@@ -138,7 +140,9 @@ function draw(r) {
     }
   }
   vscode.setState(stateOf(r));
-  vscode.postMessage({ type: "drawn", heading: r.heading, tables: r.tables.length, differences, folded });
+  // T1646: the toolbar buttons shown, in order.
+  const buttons = [...document.querySelectorAll("#actions button")].filter((b) => !b.hidden).map((b) => b.id);
+  vscode.postMessage({ type: "drawn", heading: r.heading, tables: r.tables.length, differences, folded, buttons });
 }
 
 /**

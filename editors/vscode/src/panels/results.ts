@@ -30,6 +30,8 @@ export type ResultsReport =
       readonly differences: number;
       /** T1632: how many tables are drawn folded. */
       readonly folded: number;
+      /** T1646: the ids of the toolbar buttons shown, in order. */
+      readonly buttons: readonly string[];
     }
   | {
       readonly type: "scrolled";
@@ -131,6 +133,7 @@ export class ResultsPanel implements vscode.Disposable {
         found?: boolean;
         row?: number;
         as?: string;
+        buttons?: unknown[];
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -142,6 +145,7 @@ export class ResultsPanel implements vscode.Disposable {
             tables: Number(m.tables),
             differences: Number(m.differences ?? 0),
             folded: Number(m.folded ?? 0),
+            buttons: Array.isArray(m.buttons) ? m.buttons.map(String) : [],
           });
         } else if (m.type === "scrolled") {
           this.reports.fire({
@@ -348,7 +352,9 @@ export class ResultsPanel implements vscode.Disposable {
   h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; display: flex; align-items: center; gap: 8px; }
   button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; font-family: inherit; font-size: 0.85em; cursor: pointer; }
   button:hover { background: var(--vscode-button-secondaryHoverBackground); }
-  #export, #report, #save-report, #clear, #pin { float: right; margin: 4px 0 0 6px; }
+  #actions { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 2px 0 6px; }
+  #actions [hidden] { display: none; }
+  #actions .sep { width: 1px; background: var(--vscode-panel-border); margin: 0 2px; }
   .diff { color: var(--vscode-charts-orange); font-size: 0.85em; padding-left: 6px; }
   table { border-collapse: collapse; }
   th { text-align: right; font-weight: 600; padding: 2px 10px; color: var(--vscode-descriptionForeground); }
@@ -367,12 +373,15 @@ export class ResultsPanel implements vscode.Disposable {
 </style>
 </head>
 <body>
-<button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>
+<h1 id="heading">Run a case from the RAVL Model tree.</h1>
+<div id="actions" role="toolbar" aria-label="Results">
 <button id="report" hidden title="Copy all tables as one Markdown report">Copy report</button>
 <button id="save-report" hidden title="Save all tables as one Markdown file">Save report</button>
-<button id="clear" hidden title="Hide the changes since the previous run of this case">Clear differences</button>
+<button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>
+<span id="sep" class="sep" hidden aria-hidden="true"></span>
 <button id="pin" hidden title="Compare later runs of this case with this run">Pin</button>
-<h1 id="heading">Run a case from the RAVL Model tree.</h1>
+<button id="clear" hidden title="Hide the changes since the previous run of this case">Clear differences</button>
+</div>
 <div id="note" hidden></div>
 <div id="banner" hidden></div>
 <div id="tables"></div>

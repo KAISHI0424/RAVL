@@ -12,7 +12,7 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import type { RunEvent } from "../commands/report";
 import { RUN_CASE_COMMAND } from "../commands/run";
 import { SCHEMA, type Model, type RunCases } from "./model";
-import { sweepDescription, sweepsModel } from "./sweeps";
+import { SweepDescription, sweepDescription, sweepsModel } from "./sweeps";
 import { badgeCount, buildNodes, failedRun, runSummary, type Node, type RunSummary } from "./nodes";
 
 /** T136: the command that shows a results panel table. */
@@ -37,7 +37,7 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   /** T1763: the sweep files beside the .avl file that sweep it. */
   private sweeps: string[] = [];
   /** T1766: each sweep file's description. */
-  private sweepDescriptions = new Map<string, { text: string; error: boolean }>();
+  private sweepDescriptions = new Map<string, SweepDescription>();
   /** T1765: watches the sweep files of the shown file's folder. */
   private watcher: { folder: string; watcher: vscode.FileSystemWatcher } | undefined;
   /** T136: the runs of the shown document's cases, by case number. */
@@ -197,8 +197,8 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
    * T1766: each sweep file's `ravl/sweep` answer as a description (T1782:
    * with its written CSV's counts).
    */
-  private async describeSweeps(files: readonly string[]): Promise<Map<string, { text: string; error: boolean }>> {
-    const out = new Map<string, { text: string; error: boolean }>();
+  private async describeSweeps(files: readonly string[]): Promise<Map<string, SweepDescription>> {
+    const out = new Map<string, SweepDescription>();
     for (const f of files) {
       try {
         // Opening the document (no editor) lets the server answer for it.

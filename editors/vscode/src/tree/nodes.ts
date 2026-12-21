@@ -223,7 +223,7 @@ export function caseTooltip(c: RunCases["cases"][number], run?: RunSummary): str
  */
 export function sweepsNode(
   files: readonly string[],
-  descriptions: ReadonlyMap<string, { text: string; error: boolean }> = new Map(),
+  descriptions: ReadonlyMap<string, { text: string; error: boolean; failed?: string }> = new Map(),
 ): Node {
   return {
     id: "sweeps",
@@ -235,10 +235,16 @@ export function sweepsNode(
       return {
         id: `sweeps/${name}`,
         label: name,
-        tooltip: f,
+        // T1783: a written CSV's failed rows under the path.
+        tooltip: descriptions.get(f)?.failed === undefined ? f : `${f}\n${descriptions.get(f)?.failed}`,
         // T1766: the point count and sampling, or why it does not parse.
         ...(descriptions.get(f) === undefined ? {} : { description: descriptions.get(f)?.text }),
-        icon: descriptions.get(f)?.error === true ? "error" : "list-tree",
+        icon:
+          descriptions.get(f)?.error === true
+            ? "error"
+            : descriptions.get(f)?.failed !== undefined
+              ? "warning"
+              : "list-tree",
         ...(descriptions.get(f)?.error === true ? { error: true } : {}),
         command: "ravl.openSweepEditor",
         commandUri: f,

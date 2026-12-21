@@ -125,3 +125,39 @@ test("T1782: a written CSV's counts follow the point count", () => {
     error: true,
   });
 });
+
+test("T1783: failed rows give a warning icon and tooltip", () => {
+  const ok = { error: null, points: 12, sweep: { sampling: { kind: "factorial" }, csv: "out.csv" } };
+  const summary = (failed_rows: number[]) => ({
+    csv: "/w/out.csv",
+    summary: { solved: 12 - failed_rows.length, failed: failed_rows.length, failed_rows, columns: [] },
+    error: null,
+  });
+  assert.deepStrictEqual(sweepDescription(ok, summary([])), {
+    text: "12 points, factorial; 12 solved, 0 failed",
+    error: false,
+  });
+  assert.deepStrictEqual(sweepDescription(ok, summary([7])), {
+    text: "12 points, factorial; 11 solved, 1 failed",
+    error: false,
+    failed: "Failed row of the CSV: 7",
+  });
+  const all = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  const d = sweepDescription(ok, summary(all));
+  assert.deepStrictEqual(d, {
+    text: "12 points, factorial; 0 solved, 12 failed",
+    error: false,
+    failed: "Failed rows of the CSV: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more",
+  });
+  const file = "/w/planes/alpha.sweep.toml";
+  assert.ok(d);
+  const node = sweepsNode([file], new Map([[file, d]])).children[0];
+  assert.strictEqual(node.icon, "warning");
+  assert.strictEqual(node.tooltip, `${file}\nFailed rows of the CSV: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more`);
+  assert.strictEqual(node.error, undefined);
+  const plain = sweepDescription(ok, summary([]));
+  assert.ok(plain);
+  const clean = sweepsNode([file], new Map([[file, plain]])).children[0];
+  assert.strictEqual(clean.icon, "list-tree");
+  assert.strictEqual(clean.tooltip, file);
+});

@@ -65,12 +65,20 @@ export function sweepItemFile(arg: unknown): string | undefined {
     : undefined;
 }
 
+/** A sweep file node's description (T1766), with T1783's failed rows. */
+export interface SweepDescription {
+  readonly text: string;
+  readonly error: boolean;
+  /** T1783: the failed rows of its written CSV, when any failed. */
+  readonly failed?: string;
+}
+
 /**
  * T1766: a Sweeps item's description from its `ravl/sweep` answer: "N
  * points, SAMPLING" ("1 point", "too many points" without a count), or
  * "does not parse" (`error` true); undefined without an answer.
  */
-export function sweepDescription(answer: unknown, summary?: unknown): { text: string; error: boolean } | undefined {
+export function sweepDescription(answer: unknown, summary?: unknown): SweepDescription | undefined {
   if (typeof answer !== "object" || answer === null) {
     return undefined;
   }
@@ -83,9 +91,19 @@ export function sweepDescription(answer: unknown, summary?: unknown): { text: st
   const kind = a.sweep?.sampling?.kind;
   const text = typeof kind === "string" ? `${count}, ${kind}` : count;
   // T1782: the written CSV's counts (`ravl/sweepSummary`), when there is one.
-  const s = (summary as { summary?: { solved?: unknown; failed?: unknown } | null } | null | undefined)?.summary;
+  const s = (
+    summary as { summary?: { solved?: unknown; failed?: unknown; failed_rows?: unknown } | null } | null | undefined
+  )?.summary;
   if (typeof s?.solved === "number" && typeof s.failed === "number") {
-    return { text: `${text}; ${s.solved} solved, ${s.failed} failed`, error: false };
+    const d = { text: `${text}; ${s.solved} solved, ${s.failed} failed`, error: false };
+    // T1783: which rows failed (the first ten), for the warning's tooltip.
+    const rows = Array.isArray(s.failed_rows) ? s.failed_rows : [];
+    if (rows.length === 0) {
+      return d;
+    }
+    const more = rows.length > 10 ? ` and ${rows.length - 10} more` : "";
+    const failed = `Failed row${rows.length === 1 ? "" : "s"} of the CSV: ${rows.slice(0, 10).join(", ")}${more}`;
+    return { ...d, failed };
   }
   return { text, error: false };
 }

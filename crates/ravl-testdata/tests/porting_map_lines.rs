@@ -373,3 +373,82 @@ fn every_port_is_named_by_a_test() {
     assert!(untested.is_empty(), "ports no test names: {untested:?}");
     assert!(rows >= 100, "{rows}");
 }
+
+/// T1878: `replace` rows (outside T1874) name Rust items of workspace
+/// crates that the crate's source mentions, and every `skip` row of a
+/// built file gives its reason in the notes (the files not built into AVL
+/// share the one reason above their table).
+#[test]
+fn replace_items_exist_and_skips_give_reasons() {
+    let root = workspace_root();
+    let map = std::fs::read_to_string(root.join("docs/porting-map.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut file = String::new();
+    let (mut items, mut skips, mut wrong) = (0, 0, Vec::new());
+    for l in map.lines() {
+        if let Some(h) = l.strip_prefix("### `") {
+            file = h.split('`').next().unwrap().to_string();
+            continue;
+        }
+        if l.starts_with("## ") {
+            file.clear();
+            continue;
+        }
+        if !l.starts_with("| `") {
+            continue;
+        }
+        let cells: Vec<&str> = l
+            .trim()
+            .trim_matches('|')
+            .split('|')
+            .map(str::trim)
+            .collect();
+        let Some(s) = cells.iter().position(|c| matches!(*c, "replace" | "skip")) else {
+            continue;
+        };
+        let notes = cells[s + 1..].join(" | ");
+        // The page's second part (files not built into AVL) gives its one
+        // reason above its table.
+        if file.is_empty() {
+            continue;
+        }
+        if cells[s] == "skip" {
+            skips += 1;
+            if notes.trim().len() < 5 {
+                wrong.push(format!("{file} {}: skip without a reason", cells[0]));
+            }
+            continue;
+        }
+        for item in cells[s - 1].split('`').skip(1).step_by(2) {
+            let Some((krate, rest)) = item.split_once("::") else {
+                continue;
+            };
+            if !krate.starts_with("ravl") {
+                continue;
+            }
+            items += 1;
+            let dir = root
+                .join("crates")
+                .join(krate.replace('_', "-"))
+                .join("src");
+            let mut srcs = Vec::new();
+            rs_files(&dir, &mut srcs);
+            let name = rest.rsplit("::").next().unwrap();
+            if srcs.is_empty()
+                || !srcs
+                    .iter()
+                    .any(|f| has_word(&std::fs::read_to_string(f).unwrap(), name))
+            {
+                wrong.push(format!(
+                    "{file} {}: `{item}` not in {}",
+                    cells[0],
+                    dir.display()
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(items, 4);
+    assert_eq!(skips, 8);
+}

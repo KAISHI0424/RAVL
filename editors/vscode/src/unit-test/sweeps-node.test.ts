@@ -3,7 +3,7 @@
 
 import * as assert from "assert";
 import { test } from "node:test";
-import { sweepModel, sweepsModel } from "../tree/sweeps";
+import { sweepItemFile, sweepModel, sweepsModel } from "../tree/sweeps";
 import { sweepsNode } from "../tree/nodes";
 
 test("T1763: the model key of a sweep file", () => {
@@ -58,4 +58,13 @@ test("T1763: the Sweeps node", () => {
       },
     ],
   });
+});
+
+test("T1764: Run Sweep takes a Sweeps tree item's file", () => {
+  const node = sweepsNode(["/w/planes/alpha.sweep.toml"]).children[0];
+  assert.strictEqual(sweepItemFile(node), "/w/planes/alpha.sweep.toml");
+  assert.strictEqual(sweepItemFile(sweepsNode([])), undefined, "the Sweeps node itself");
+  assert.strictEqual(sweepItemFile({ id: "config", commandUri: "/x" }), undefined);
+  assert.strictEqual(sweepItemFile("/w/a.sweep.toml"), undefined);
+  assert.strictEqual(sweepItemFile(null), undefined);
 });

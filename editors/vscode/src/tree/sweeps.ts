@@ -53,3 +53,14 @@ export function sweepsModel(
   };
   return norm(p.resolve(p.dirname(sweepFile), model)) === norm(avlFile);
 }
+
+/** T1764: the file of a Sweeps tree item (a node with `commandUri`), if `arg` is one. */
+export function sweepItemFile(arg: unknown): string | undefined {
+  if (typeof arg !== "object" || arg === null) {
+    return undefined;
+  }
+  const n = arg as { id?: unknown; commandUri?: unknown };
+  return typeof n.id === "string" && n.id.startsWith("sweeps/") && typeof n.commandUri === "string"
+    ? n.commandUri
+    : undefined;
+}

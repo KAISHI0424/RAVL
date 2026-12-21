@@ -98,7 +98,10 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
           : // T1721: the Run cases node runs them all.
             n.id === "runcases"
             ? "runCases"
-            : undefined;
+            : // T1764: a sweep file runs.
+              n.id.startsWith("sweeps/")
+              ? "sweepFile"
+              : undefined;
     item.description = n.description;
     item.tooltip = n.tooltip;
     item.iconPath = new vscode.ThemeIcon(

@@ -502,5 +502,7 @@ suite("model tree", () => {
     );
     const item = tree.getTreeItem(tree.getChildren(sweeps)[0]);
     assert.strictEqual(item.command?.command, "ravl.openSweepEditor");
+    // T1764: its menu runs the sweep.
+    assert.strictEqual(item.contextValue, "sweepFile");
   });
 });

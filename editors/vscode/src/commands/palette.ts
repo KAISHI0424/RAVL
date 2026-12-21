@@ -30,6 +30,7 @@ import {
 } from "./report";
 import type { CaseRunner } from "./run";
 import type { ResultsPanel } from "../panels/results";
+import { sweepItemFile } from "../tree/sweeps";
 
 /** The `.avl` file a command acts on: the given one, else the active editor's, else the tree's. */
 function avlTarget(arg: unknown, tree: ModelTreeProvider | undefined): vscode.Uri | undefined {
@@ -440,12 +441,16 @@ export function registerCommands(
       return done;
     }),
     vscode.commands.registerCommand(COMMANDS.runSweep, (arg?: unknown) => {
+      // T1764: a Sweeps tree item names its file.
+      const item = sweepItemFile(arg);
       const uri =
         arg instanceof vscode.Uri
           ? arg
-          : vscode.window.activeTextEditor?.document.languageId === "ravl-sweep"
-            ? vscode.window.activeTextEditor.document.uri
-            : undefined;
+          : item !== undefined
+            ? vscode.Uri.file(item)
+            : vscode.window.activeTextEditor?.document.languageId === "ravl-sweep"
+              ? vscode.window.activeTextEditor.document.uri
+              : undefined;
       if (uri === undefined) {
         void vscode.window.showWarningMessage(MESSAGES.noSweep);
         return false;

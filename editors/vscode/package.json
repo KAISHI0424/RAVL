@@ -456,6 +456,16 @@
           "group": "1_run@2"
         },
         {
+          "command": "ravl.runSweep",
+          "when": "view == ravl.model && viewItem == sweepFile",
+          "group": "inline"
+        },
+        {
+          "command": "ravl.runSweep",
+          "when": "view == ravl.model && viewItem == sweepFile",
+          "group": "1_run@1"
+        },
+        {
           "command": "ravl.exportStl",
           "when": "view == ravl.model && viewItem == configuration",
           "group": "1_export"

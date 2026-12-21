@@ -406,7 +406,9 @@ pub const SP_LEVEL_NEEDS_HQ: &str = "mode column `sp_level` needs [output] `hq_c
 /// gives ("mass file DIR/x.mass: No such file or directory (os error 2)"),
 /// and (T1922) an `sp_level` column without the levels' category and
 /// class, on its line, when the mass file reads, or (T1923) the first mode
-/// column, on its line, when no mass file reads.
+/// column, on its line, when no mass file reads; (T1924) the first
+/// `[output]` column `ravl sweep` does not know, with its message, with or
+/// without a path.
 pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<Diagnostic> {
     match parse_sweep(text) {
         Ok(s) => {
@@ -422,6 +424,24 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                 })
                 .collect();
             let mass = used_files(&s, path)[0].is_some();
+            // T1924: the first column `ravl sweep` does not know, with its message.
+            // (ravl-lsp does not link ravl-aero: the names come from
+            // `column_names`, and a test checks the text against
+            // `ravl_aero::sweep::SweepFileError::Column`.)
+            let names = column_names();
+            if let Some(k) = s.columns.iter().position(|c| !names.contains(c)) {
+                d.push(diagnostics::line_diagnostic(
+                    text,
+                    s.column_lines[k],
+                    DiagnosticSeverity::ERROR,
+                    &format!(
+                        "[output] column `{}` is none of {} and the mode columns {}",
+                        s.columns[k],
+                        names[..16].join(", "),
+                        names[16..].join(", ")
+                    ),
+                ));
+            }
             // T1923: the first mode column when no mass file reads (with a
             // path), as `ravl sweep` refuses it.
             let modes = &column_names()[16..];

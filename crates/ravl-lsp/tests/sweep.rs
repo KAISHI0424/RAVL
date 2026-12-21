@@ -437,6 +437,32 @@ fn sp_level_without_levels_gets_its_line() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T1924: the first unknown `[output]` column gets `ravl sweep`'s refusal
+/// (without its "line N: ") on its line, with or without a path; known
+/// columns get none.
+#[test]
+fn an_unknown_column_gets_ravl_sweeps_message() {
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"CL\",\n  \"CLtot\", \"nope\"]\n";
+    let d = sweep_diagnostics(text);
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 9);
+    let want = ravl_aero::sweep::SweepFileError::Column {
+        name: "CLtot".into(),
+        line: 10,
+    }
+    .to_string();
+    assert_eq!(format!("line 10: {}", d[0].message), want);
+    assert!(
+        d[0].message
+            .starts_with("[output] column `CLtot` is none of CL, CD, ")
+    );
+    assert!(
+        sweep_diagnostics(&text.replace(",\n  \"CLtot\", \"nope\"", ", \"spiral.cond\", \"Cnr\""))
+            .is_empty()
+    );
+}
+
 /// T1746: `points` is the point count `ravl sweep` checks, for each
 /// sampling, and null when it does not fit.
 #[test]

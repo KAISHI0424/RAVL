@@ -74,6 +74,12 @@ suite("commands", () => {
     if (level.ok) {
       assert.ok(level.modes !== null && level.modes !== undefined, "the trimmed modes JSON");
     }
+    // T1679: Trim to This CL with a given CL runs the trim as Trim does.
+    const sub4 = a.runner?.onDidRun((e) => ran.push(e));
+    const atCl = (await vscode.commands.executeCommand(COMMANDS.trimToCl, vanilla, 1, 0.9)) as RunAnswer | null;
+    sub4?.dispose();
+    assert.ok(atCl !== null && atCl !== undefined && atCl.schema === 1, JSON.stringify(atCl));
+    assert.deepStrictEqual(ran[3], { uri: vanilla.toString(), case: 1, answer: atCl, trimCl: 0.9 });
     // T1625: Open Settings searches VS Code's settings for RAVL's own.
     assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.openSettings), "@ext:ravl.ravl");
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");

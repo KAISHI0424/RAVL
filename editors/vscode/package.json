@@ -104,6 +104,11 @@
         "icon": "$(target)"
       },
       {
+        "command": "ravl.trimToCl",
+        "title": "RAVL: Trim to This CL...",
+        "icon": "$(target)"
+      },
+      {
         "command": "ravl.showModes",
         "title": "RAVL: Show Modes",
         "icon": "$(pulse)"
@@ -296,6 +301,10 @@
           "when": "editorLangId == avl || view == ravl.model"
         },
         {
+          "command": "ravl.trimToCl",
+          "when": "false"
+        },
+        {
           "command": "ravl.showModes",
           "when": "editorLangId == avl || view == ravl.model"
         },
@@ -329,9 +338,14 @@
           "group": "1_run@2"
         },
         {
-          "command": "ravl.showModes",
+          "command": "ravl.trimToCl",
           "when": "view == ravl.model && viewItem == runCase",
           "group": "1_run@3"
+        },
+        {
+          "command": "ravl.showModes",
+          "when": "view == ravl.model && viewItem == runCase",
+          "group": "1_run@4"
         },
         {
           "command": "ravl.exportStl",

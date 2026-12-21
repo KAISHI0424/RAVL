@@ -6,7 +6,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import type { Model, RunCases } from "../tree/model";
-import { constraintSummary } from "../commands/report";
+import { clTarget, constraintSummary } from "../commands/report";
 import {
   badgeCount,
   buildNodes,
@@ -336,4 +336,18 @@ test("run case descriptions", () => {
   assert.strictEqual(runCasesNode(loadRunCases("testdes")).children[0].description, "untrimmed");
   // Without constraints (an older server): the variables alone.
   assert.strictEqual(caseDescription({ number: 1, title: "", trim: ["alpha", "elevator"] }), "trims alpha, elevator");
+});
+
+// T1679: Trim to This CL starts from the case's own CL target.
+test("a run case's CL target", () => {
+  const bd = loadRunCases("bd");
+  assert.deepStrictEqual(
+    bd.cases.map((c) => clTarget(bd, c.number)),
+    ["0.7", "0.7", "0.7", "0.7", "0.7", "0.7", "0.7"],
+  );
+  assert.strictEqual(clTarget(loadRunCases("b737"), 1), "0.544438");
+  assert.strictEqual(clTarget(loadRunCases("testdes"), 1), "");
+  assert.strictEqual(clTarget(bd, 8), "", "no such case");
+  assert.strictEqual(clTarget(undefined, 1), "");
+  assert.strictEqual(clTarget({ cases: [{ number: 1 }] }, 1), "", "an older server");
 });

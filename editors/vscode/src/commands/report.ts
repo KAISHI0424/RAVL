@@ -223,3 +223,22 @@ export function constraintSummary(c: {
   }
   return list.map((k) => `${k.variable} → ${k.constraint.replace(/\s+/g, " ")} ${k.value}`).join(", ");
 }
+
+/**
+ * T1679: run case `n`'s CL target in `rc` as Trim's input box shows it
+ * ("0.7"), or "" when the case trims to no CL (or is not listed).
+ */
+export function clTarget(
+  rc:
+    | {
+        readonly cases: readonly {
+          readonly number: number;
+          readonly constraints?: readonly { readonly constraint: string; readonly value: number }[];
+        }[];
+      }
+    | undefined,
+  n: number,
+): string {
+  const k = rc?.cases.find((c) => c.number === n)?.constraints?.find((c) => c.constraint === "CL");
+  return k === undefined ? "" : String(k.value);
+}

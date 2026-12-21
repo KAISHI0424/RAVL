@@ -16,6 +16,7 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "ravl.openSweepEditor", title: "RAVL: Open Sweep Editor", icon: "$(list-tree)" },
     { command: "ravl.runCase", title: "RAVL: Run Case", icon: "$(play)" },
     { command: "ravl.trim", title: "RAVL: Trim", icon: "$(target)" },
+    { command: "ravl.trimToCl", title: "RAVL: Trim to This CL...", icon: "$(target)" },
     { command: "ravl.showModes", title: "RAVL: Show Modes", icon: "$(pulse)" },
     { command: "ravl.compareCase", title: "RAVL: Compare with Case...", icon: "$(diff)" },
     { command: "ravl.runSweep", title: "RAVL: Run Sweep", icon: "$(run-all)" },
@@ -25,6 +26,7 @@ test("the commands, their titles and codicons, exact", () => {
   assert.deepStrictEqual(Object.values(COMMANDS), [
     "ravl.runCase",
     "ravl.trim",
+    "ravl.trimToCl",
     "ravl.showModes",
     "ravl.compareCase",
     "ravl.runSweep",
@@ -53,7 +55,8 @@ test("menus and when clauses, exact", () => {
     { command: "ravl.runCase", when: runCase, group: "inline" },
     { command: "ravl.runCase", when: runCase, group: "1_run@1" },
     { command: "ravl.trim", when: runCase, group: "1_run@2" },
-    { command: "ravl.showModes", when: runCase, group: "1_run@3" },
+    { command: "ravl.trimToCl", when: runCase, group: "1_run@3" },
+    { command: "ravl.showModes", when: runCase, group: "1_run@4" },
     { command: "ravl.exportStl", when: config, group: "1_export" },
     { command: "ravl.showGeometry", when: config, group: "1_export" },
   ]);
@@ -66,6 +69,8 @@ test("menus and when clauses, exact", () => {
     { command: "ravl.openSweepEditor", when: "editorLangId == ravl-sweep" },
     { command: "ravl.runCase", when: avl },
     { command: "ravl.trim", when: avl },
+    // T1679: a run case's own CL needs the case: the tree's menu only.
+    { command: "ravl.trimToCl", when: "false" },
     { command: "ravl.showModes", when: avl },
     { command: "ravl.compareCase", when: "activeWebviewPanelId == ravl.results" },
     { command: "ravl.runSweep", when: "editorLangId == ravl-sweep" },

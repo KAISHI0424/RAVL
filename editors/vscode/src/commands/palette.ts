@@ -17,6 +17,7 @@ import {
   trimTarget,
   velocityTarget,
   TRIM_MODES_ITEMS,
+  clTarget,
   constraintSummary,
   zeroMomentItems,
   zeroMomentsOf,
@@ -99,12 +100,18 @@ export function registerCommands(
             );
     return pick === undefined ? undefined : { uri, n: pick.n };
   }
-  /** T1648: Trim's questions; undefined when one is dismissed. */
-  async function askTrim(uri: vscode.Uri, n: number): Promise<RunOptions | undefined> {
-    const kind = await vscode.window.showQuickPick(
-      TRIM_KINDS.map((k) => ({ ...k })),
-      { title: `RAVL: Trim case ${n}`, placeHolder: "What sets the lift?" },
-    );
+  /**
+   * T1648: Trim's questions; undefined when one is dismissed. T1679: with
+   * `cl`, the lift is a CL and its input box starts with that value.
+   */
+  async function askTrim(uri: vscode.Uri, n: number, cl?: string): Promise<RunOptions | undefined> {
+    const kind =
+      cl !== undefined
+        ? { target: "cl" as const }
+        : await vscode.window.showQuickPick(
+            TRIM_KINDS.map((k) => ({ ...k })),
+            { title: `RAVL: Trim case ${n}`, placeHolder: "What sets the lift?" },
+          );
     if (kind === undefined) {
       return undefined;
     }
@@ -114,6 +121,7 @@ export function registerCommands(
         title: `RAVL: Trim case ${n}`,
         prompt: "Trim alpha to this lift coefficient CL (the run case's other constraints stay)",
         placeHolder: "blank: the run case's own constraints",
+        value: cl,
         validateInput: (t) => {
           const r = trimTarget(t);
           return "error" in r ? r.error : undefined;
@@ -192,6 +200,35 @@ export function registerCommands(
         }
         const answer = await runner.run(target.uri, target.n, opts);
         // T1673: with the modes, the results panel shows their table.
+        if (opts.modes === true) {
+          void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, MODES_TABLE);
+        }
+        return answer;
+      },
+    ),
+    // T1679: Trim with the case's own CL target filled in (the tree's run
+    // case menu). A third argument skips the questions, as Trim's does.
+    vscode.commands.registerCommand(
+      COMMANDS.trimToCl,
+      async (arg?: unknown, n?: number, targets?: number | null | RunOptions) => {
+        const target = await chooseCase(arg, n);
+        if (target === undefined) {
+          return undefined;
+        }
+        const rc =
+          tree?.document?.toString() === target.uri.toString()
+            ? tree.currentRunCases
+            : await client.sendRequest<RunCases | null>("ravl/runCases", {
+                textDocument: { uri: target.uri.toString() },
+              });
+        const opts =
+          targets === undefined
+            ? await askTrim(target.uri, target.n, clTarget(rc ?? undefined, target.n))
+            : trimOptions(targets);
+        if (opts === undefined) {
+          return undefined;
+        }
+        const answer = await runner.run(target.uri, target.n, opts);
         if (opts.modes === true) {
           void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, MODES_TABLE);
         }

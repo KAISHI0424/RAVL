@@ -78,6 +78,8 @@ run case's own constraints), then which controls to trim to zero Cm, Cl or
 Cn, and whether to add the trimmed modes, and shows the trimmed answer, its
 derivatives and (when asked) its modes table in the results panel, whose
 heading names the targets ("... (trimmed to CL 0.5)").
+A run case's right-click menu also has **RAVL: Trim to This CL...**, which
+asks for the CL starting from the case's own target.
 **RAVL: Compare with Case...** (also the results panel's Compare... button)
 runs another case of the same file in the background (trimmed to the same
 targets when the shown run is trimmed) and shows each number's difference

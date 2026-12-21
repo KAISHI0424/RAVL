@@ -4,6 +4,7 @@
 export const COMMANDS = {
   runCase: "ravl.runCase",
   trim: "ravl.trim",
+  trimToCl: "ravl.trimToCl",
   showModes: "ravl.showModes",
   compareCase: "ravl.compareCase",
   runSweep: "ravl.runSweep",

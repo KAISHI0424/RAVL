@@ -119,6 +119,7 @@ fn run(cli: Cli) -> ExitCode {
                 controls,
                 designs,
                 cl: None,
+                ..Default::default()
             },
             solve::Listings {
                 run,
@@ -189,6 +190,7 @@ fn run(cli: Cli) -> ExitCode {
                 controls,
                 designs,
                 cl: None,
+                ..Default::default()
             },
             solve::Listings {
                 run,
@@ -242,6 +244,7 @@ fn run(cli: Cli) -> ExitCode {
                 controls,
                 designs,
                 cl: None,
+                ..Default::default()
             },
             solve::Listings {
                 run,
@@ -555,6 +558,10 @@ fn run(cli: Cli) -> ExitCode {
             wave_drag,
             kappa,
             cl,
+            velocity,
+            cm_zero,
+            roll_zero,
+            yaw_zero,
             mrf,
             json,
         } => solve::run(
@@ -567,6 +574,8 @@ fn run(cli: Cli) -> ExitCode {
                 controls,
                 designs,
                 cl,
+                velocity,
+                zero_moments: zero_moments(&cm_zero, &roll_zero, &yaw_zero),
             },
             solve::Listings {
                 run,
@@ -613,6 +622,7 @@ fn run(cli: Cli) -> ExitCode {
                 controls,
                 designs,
                 cl: None,
+                ..Default::default()
             },
             solve::Listings {
                 run,
@@ -742,4 +752,23 @@ fn lag_model(
     } else {
         ravl_cli::dynamics::LagModel::X
     }
+}
+
+/// T1631: `ravl trim`'s `--cm-zero`, `--roll-zero` and `--yaw-zero`
+/// controls with the moment each drives to zero and the option's name.
+fn zero_moments(
+    cm: &[String],
+    roll: &[String],
+    yaw: &[String],
+) -> Vec<(ravl_io::run::tables::Constraint, String, &'static str)> {
+    use ravl_io::run::tables::Constraint;
+    let mut out = Vec::new();
+    for (names, c, flag) in [
+        (cm, Constraint::PitchMoment, "--cm-zero"),
+        (roll, Constraint::RollMoment, "--roll-zero"),
+        (yaw, Constraint::YawMoment, "--yaw-zero"),
+    ] {
+        out.extend(names.iter().map(|n| (c, n.clone(), flag)));
+    }
+    out
 }

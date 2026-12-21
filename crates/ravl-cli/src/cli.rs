@@ -660,6 +660,24 @@ pub enum Command {
         /// case's alpha constraint
         #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true, conflicts_with = "alpha")]
         cl: Option<f64>,
+        /// Trim for level flight at this velocity (in the .mass file's
+        /// units), as OPER's C1 menu does after V: the CL from the run
+        /// case's mass, gravity and density, the rates zero (a run case
+        /// of a .run file)
+        #[arg(long, value_name = "V", value_parser = positive, conflicts_with_all = ["alpha", "cl"])]
+        velocity: Option<f64>,
+        /// Trim this control to zero pitching moment (Cm), as a .run line
+        /// `NAME -> Cm pitchmom = 0` does; may be given once per control
+        #[arg(long = "cm-zero", value_name = "CONTROL")]
+        cm_zero: Vec<String>,
+        /// Trim this control to zero rolling moment (Cl), as a .run line
+        /// `NAME -> Cl roll mom = 0` does; may be given once per control
+        #[arg(long = "roll-zero", value_name = "CONTROL")]
+        roll_zero: Vec<String>,
+        /// Trim this control to zero yawing moment (Cn), as a .run line
+        /// `NAME -> Cn yaw mom = 0` does; may be given once per control
+        #[arg(long = "yaw-zero", value_name = "CONTROL")]
+        yaw_zero: Vec<String>,
         /// Also write AVL's machine-readable files of each trimmed case
         /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and
         /// fs-N.txt for run case N) into this folder, made if missing, as

@@ -8,7 +8,7 @@ solve --case --run --alpha --beta --mach --control --design --polars --karman-ts
 derivs --case --run --alpha --beta --mach --control --design --body --mixed --alpha-dot --lag --lag-pairs --mrf --polars --karman-tsien --wave-drag --kappa --json --output --force --quiet
 hinge --case --run --alpha --beta --mach --control --design --mrf --polars --karman-tsien --wave-drag --kappa --json --output --force --quiet
 modes --case --json --eig --locus --table --order --approximate --rate-terms --lag --lag-pairs --polars --karman-tsien --wave-drag --kappa --animate --dt-frame --movie-time --quiet --output --force
-trim --case --run --alpha --beta --mach --control --design --max-iterations --polars --karman-tsien --wave-drag --kappa --cl --mrf --json --output --force --quiet
+trim --case --run --alpha --beta --mach --control --design --max-iterations --polars --karman-tsien --wave-drag --kappa --cl --velocity --cm-zero --roll-zero --yaw-zero --mrf --json --output --force --quiet
 shear --case --run --alpha --beta --mach --control --design --mrf --polars --karman-tsien --wave-drag --kappa --json --output --force --quiet
 run --avl --json --polars --karman-tsien --wave-drag --kappa --design --output --force --quiet
 loads --case --run --q --polars --karman-tsien --wave-drag --kappa --design --json --resultant --couples --output --force --quiet

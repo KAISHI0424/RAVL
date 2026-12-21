@@ -511,3 +511,29 @@ def test_failed_parameters(tmp_path):
         ravl.failed_parameters(path, other)
     with pytest.raises(OSError):
         ravl.failed_parameters(path, tmp_path / "missing.csv")
+
+
+def test_readme_example_runs(tmp_path, monkeypatch):
+    """T1865: the README's Python example runs as written in a folder
+    holding plane.avl, plane.run and plane.mass, and gives what its
+    comments say."""
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    blocks = readme.replace("\r\n", "\n").split("```python\n")[1:]
+    assert len(blocks) == 1
+    code = blocks[0].split("```")[0]
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    monkeypatch.chdir(tmp_path)
+    scope = {}
+    exec(compile(code, "README.md", "exec"), scope)
+    out = scope["out"]
+    assert set(out) == set(ravl.OUTPUTS)
+    # The comment's list of outputs is ravl.OUTPUTS, in order.
+    listed = code.split("# ravl.OUTPUTS:")[1].split("\n")[0].split()
+    assert list(ravl.OUTPUTS) == listed
+    setup = scope["setup"]
+    batch = setup.evaluate_batch([{"alpha": a} for a in (0.0, 0.05, 0.1)])
+    assert len(batch) == 3
+    # The batch's middle state is the example's single evaluation.
+    assert batch[1]["CL"] == out["CL"]
+    assert out["CL"] > 0.0

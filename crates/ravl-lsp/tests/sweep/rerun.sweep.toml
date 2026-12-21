@@ -23,4 +23,6 @@ expr = "2 * WING.section2.chord"
 [output]
 columns = ["CL", "Cm"]
 sensitivities = ["Sref"]
+hq_category = "A"
+hq_class = "IIL"
 csv = "out-failed.csv"

@@ -552,6 +552,8 @@ fn form(s: &SweepFile) -> Value {
         "sensitivities": lines(&s.sensitivities, &s.sensitivity_lines),
         "csv": s.csv,
         "max_points": s.max_points,
+        // T1913: the `sp_level` column's category and class, or null.
+        "hq": s.hq.as_ref().map(|(a, b)| json!({"category": a, "class": b})),
         "fast": s.fast,
     })
 }

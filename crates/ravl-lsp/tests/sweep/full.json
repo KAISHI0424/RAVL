@@ -84,6 +84,10 @@
       }
     ],
     "fast": true,
+    "hq": {
+      "category": "A",
+      "class": "IIL"
+    },
     "mass": "plane.mass",
     "max_points": 100,
     "model": "plane.avl",

@@ -79,6 +79,8 @@ expr = "2 * WING.section2.chord"
 [output]
 columns = ["CL", "Cm"]
 sensitivities = ["Sref"]
+hq_category = "A"
+hq_class = "IIL"
 csv = "out.csv"
 "#;
 
@@ -130,6 +132,7 @@ fn the_form_of_a_file_with_every_key_is_exact() {
             "csv": "out.csv",
             "max_points": 100,
             "fast": true,
+            "hq": {"category": "A", "class": "IIL"},
         },
         // T1740: each named file's error, as the diagnostics give it.
         "files": {"model": d[0].message, "mass": d[1].message, "run": d[2].message},
@@ -620,6 +623,9 @@ fn the_extensions_rerun_sweep_parses() {
     );
     assert_eq!(s.columns, full.columns);
     assert_eq!(s.sensitivities, full.sensitivities);
+    // T1913: the levels' category and class too.
+    assert_eq!(s.hq, full.hq);
+    assert!(s.hq.is_some());
     assert_eq!(s.derived.len(), 1);
     assert_eq!(s.csv.as_deref(), Some("out-failed.csv"));
 }

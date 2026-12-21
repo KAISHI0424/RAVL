@@ -305,7 +305,11 @@ export const FIELD_HINTS = {
   max_points: "refuse the sweep when it has more points than this",
   fast: "reuse one setup for every state: totals equal a fresh solve to round-off, much faster",
   sensitivities: "model paths: adds a d(COLUMN)/d(PATH) column per path and output column",
+  hq_category: "MIL-F-8785C category and class for the sp_level column, such as A,IIL",
 };
+
+/** T1913: a category and class the Levels for field takes ("A,IIL"), as `ravl modes --levels` names them. */
+export const LEVELS_TEXT = /^([ABC]),(I|IIL|IIC|III|IV)$/;
 
 /** T1743: the hint under a file name that leaves the sweep file's folder. */
 export const OUTSIDE_HINT = "outside the sweep file's folder: moving the folder breaks this name";
@@ -383,6 +387,14 @@ export function fieldsOf(answer) {
       hint: FIELD_HINTS.sensitivities,
       ...unknownNames(answer, "output.sensitivities", s.sensitivities.map((c) => c.name)),
     });
+  // T1913: the sp_level column's category and class; a note while the column has none.
+  const hq = s.hq === null || s.hq === undefined ? "" : `${s.hq.category},${s.hq.class}`;
+  add("output.hq", "Levels for", "text", hq, 0, {
+    hint: FIELD_HINTS.hq_category,
+    ...(hq === "" && s.columns.some((c) => c.name === "sp_level")
+      ? { note: 'mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")' }
+      : {}),
+  });
   add("output.csv", "CSV file", "text", s.csv ?? "");
   add("sweep.max_points", "Most points", "integer", numberText(s.max_points), 0, { hint: FIELD_HINTS.max_points });
   add("sweep.fast", "Fast path", "bool", s.fast === null ? "" : String(s.fast), 0, { hint: FIELD_HINTS.fast });
@@ -514,6 +526,16 @@ export function changeOf(answer, id, text) {
       return set("sweep", key, t === "factorial" ? null : t);
     case "sweep.fast":
       return set("sweep", key, t === "" ? null : t === "true");
+    case "output.hq": {
+      // T1913: both keys at once (the parser takes them only together).
+      if (t === "") {
+        return { change: { op: "setLevels", levels: null } };
+      }
+      const m = LEVELS_TEXT.exec(t.replace(/\s+/g, ""));
+      return m === null
+        ? { error: `Levels for: "${text}" is not CAT,CLASS such as A,IIL (A, B or C; I, IIL, IIC, III or IV)` }
+        : { change: { op: "setLevels", levels: [m[1], m[2]] } };
+    }
     case "output.columns":
     case "output.sensitivities": {
       const names = parseNames(t);

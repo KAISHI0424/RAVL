@@ -107,6 +107,7 @@ is:
 |---|---|---|
 | `model`, `mass`, `run`, `csv` | string (`mass`, `run`, `csv` or `null`) | The file names as written |
 | `case`, `max_points` | number or `null` | `[sweep]` `case` and `max_points` |
+| `hq` | object or `null` | T1913: `[output]` `hq_category` and `hq_class` as `{"category", "class"}` (the `sp_level` column's MIL-F-8785C category and class) |
 | `fast` | boolean or `null` | `[sweep]` `fast` |
 | `sampling` | object | `{"kind": "factorial"}`, `{"kind": "zip"}` or `{"kind": "lhs", "samples", "seed"}`; `seed` is a string (a u64 does not fit a JavaScript number) |
 | `parameters` | array | In file order: `path`, `line` (of its `[[parameter]]` header, from 1) and `values`: `{"kind": "list", "values"}`, `{"kind": "count", "start", "stop", "count"}`, `{"kind": "step", "start", "stop", "step"}` or `{"kind": "bounds", "start", "stop"}` (Latin hypercube) |
@@ -179,6 +180,7 @@ fails with the parser's message (`line N: ...`) and nothing changes.
 | `setParameterPath` | `index`, `path` | |
 | `setParameterValues` | `index`, `values` | Replaces `values`/`start`/`stop`/`count`/`step` (the kind may change) |
 | `addDerived`, `removeDerived`, `setDerived` | `path`, `expr`; `index`; `index`, `path`?, `expr`? | The same for `[[derived]]` |
+| `setLevels` (T1913) | `levels` (`[category, class]` or `null`) | Sets `[output]` `hq_category` and `hq_class` together (the parser takes them only together), or removes both; the editor's "Levels for" field sends it |
 | `replaceParameters` (T1801) | `parameters` (`[{path, values}]`, at least one) | Every `[[parameter]]` replaced where the first stood (its comment kept); `[sweep]` gets `sampling = "zip"` and loses `samples` and `seed`. The editor's "Paste parameters" sends it with the clipboard's `[[parameter]]` tables |
 
 `values` is the `values` object of `ravl/sweep` (`list`, `count`, `step`

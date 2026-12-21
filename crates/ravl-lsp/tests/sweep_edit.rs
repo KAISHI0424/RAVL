@@ -392,3 +392,56 @@ fn pasted_parameters_replace_the_parameters() {
         );
     }
 }
+
+/// T1913: `setLevels` writes `hq_category` and `hq_class` together at the
+/// end of `[output]` (a hand edit), changes them in place, and removes
+/// both with null; the parser reads them back. One key alone, which the
+/// parser refuses, can't be written this way.
+#[test]
+fn set_levels_writes_both_keys() {
+    let set = |text: &str, levels: serde_json::Value| {
+        apply(text, &ch(json!({"op": "setLevels", "levels": levels}))).unwrap()
+    };
+    let with = set(BASE, json!(["A", "IIL"]));
+    assert_eq!(
+        with,
+        hand(
+            "columns = [\"CL\", \"Cm\"]\n",
+            "columns = [\"CL\", \"Cm\"]\nhq_category = \"A\"\nhq_class = \"IIL\"\n"
+        )
+    );
+    assert_eq!(
+        ravl_io::sweep::parse_sweep(&with).unwrap().hq,
+        Some(("A".to_string(), "IIL".to_string()))
+    );
+    let changed = set(&with, json!(["C", "IV"]));
+    assert_eq!(
+        changed,
+        with.replace("\"A\"", "\"C\"").replace("\"IIL\"", "\"IV\"")
+    );
+    assert_eq!(set(&with, serde_json::Value::Null), BASE);
+    assert_eq!(set(BASE, serde_json::Value::Null), BASE);
+    // Without [output], the table is added.
+    let bare = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    assert_eq!(
+        set(bare, json!(["B", "I"])),
+        format!("{bare}\n[output]\nhq_category = \"B\"\nhq_class = \"I\"\n")
+    );
+    // A name the parser refuses is refused with its message.
+    assert_eq!(
+        apply(
+            BASE,
+            &ch(json!({"op": "setLevels", "levels": ["D", "IIL"]}))
+        )
+        .unwrap_err(),
+        ravl_io::sweep::parse_sweep(&with.replace("\"A\"", "\"D\""))
+            .unwrap_err()
+            .to_string()
+    );
+    // The form answer names them.
+    assert_eq!(
+        sweep_form(&with)["sweep"]["hq"],
+        json!({"category": "A", "class": "IIL"})
+    );
+    assert_eq!(sweep_form(BASE)["sweep"]["hq"], serde_json::Value::Null);
+}

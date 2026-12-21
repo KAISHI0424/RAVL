@@ -104,6 +104,7 @@ test("full.json: every field, in order, with its value", async () => {
       ["derived.0.expr", "2 * WING.section2.chord"],
       ["output.columns", "CL, Cm"],
       ["output.sensitivities", "Sref"],
+      ["output.hq", "A,IIL"],
       ["output.csv", "out.csv"],
       ["sweep.max_points", "100"],
       ["sweep.fast", "true"],
@@ -577,6 +578,42 @@ test("T1754: unknown columns and sensitivities get a note", async () => {
   ]);
 });
 
+// T1913: the Levels for field sets hq_category and hq_class together; with
+// sp_level as a column and no levels, the field carries ravl sweep's note.
+test("T1913: the Levels for field", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  assert.deepStrictEqual(f.changeOf(full, "output.hq", "C,IV"), {
+    change: { op: "setLevels", levels: ["C", "IV"] },
+  });
+  assert.deepStrictEqual(f.changeOf(full, "output.hq", " B , IIC "), {
+    change: { op: "setLevels", levels: ["B", "IIC"] },
+  });
+  assert.deepStrictEqual(f.changeOf(full, "output.hq", ""), { change: { op: "setLevels", levels: null } });
+  for (const bad of ["a,iil", "D,I", "A", "A,II-L"]) {
+    assert.deepStrictEqual(f.changeOf(full, "output.hq", bad), {
+      error: `Levels for: "${bad}" is not CAT,CLASS such as A,IIL (A, B or C; I, IIL, IIC, III or IV)`,
+    });
+  }
+  const field = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "output.hq");
+  assert.strictEqual(field(full)?.value, "A,IIL");
+  assert.strictEqual(field(full)?.note, undefined);
+  const columns = [
+    { name: "CL", line: 28 },
+    { name: "sp_level", line: 28 },
+  ];
+  // With the levels, sp_level needs no note.
+  assert.strictEqual(field({ ...full, sweep: { ...full.sweep, columns } })?.note, undefined);
+  const none = field({ ...full, sweep: { ...full.sweep, columns, hq: null } });
+  assert.strictEqual(none?.value, "");
+  assert.strictEqual(
+    none?.note,
+    'mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")',
+  );
+  // Without sp_level, no levels is fine.
+  assert.strictEqual(field({ ...full, sweep: { ...full.sweep, hq: null } })?.note, undefined);
+});
+
 test("T1756: a mode column without a mass file gets ravl sweep's note", async () => {
   const f = await form();
   const full = answer("full") as Answer & { sweep: Record<string, unknown> };
@@ -633,6 +670,7 @@ test("T1757: the explained fields carry their hints", async () => {
       "factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points",
     ],
     ["output.sensitivities", "model paths: adds a d(COLUMN)/d(PATH) column per path and output column"],
+    ["output.hq", "MIL-F-8785C category and class for the sp_level column, such as A,IIL"],
     ["sweep.max_points", "refuse the sweep when it has more points than this"],
     ["sweep.fast", "reuse one setup for every state: totals equal a fresh solve to round-off, much faster"],
   ]);

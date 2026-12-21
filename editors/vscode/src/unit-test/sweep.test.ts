@@ -332,3 +332,26 @@ test("T1746: the point count beside Run sweep", async () => {
   delete old.points;
   assert.strictEqual(f.pointsText(old), "");
 });
+
+test("T1747: Run sweep is off over max_points", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { points: number | null; sweep: Record<string, unknown> };
+  const on = { disabled: false, title: "Run ravl sweep on this file" };
+  assert.deepStrictEqual(f.runState({ ...full, points: 100 }, true), on);
+  assert.deepStrictEqual(f.runState({ ...full, points: 101 }, true), {
+    disabled: true,
+    title: "101 points, more than max_points = 100",
+  });
+  assert.deepStrictEqual(f.runState({ ...full, points: null }, true), {
+    disabled: true,
+    title: "more points than max_points = 100",
+  });
+  const unlimited = { ...full, sweep: { ...full.sweep, max_points: null } };
+  assert.deepStrictEqual(f.runState({ ...unlimited, points: null }, true), on);
+  assert.deepStrictEqual(f.runState({ ...unlimited, points: 10 ** 6 }, true), on);
+  const missing = "mass file /w/plane.mass: No such file or directory (os error 2)";
+  assert.deepStrictEqual(f.runState({ ...full, points: 101, files: { model: null, mass: missing, run: null } }, true), {
+    disabled: true,
+    title: missing,
+  });
+});

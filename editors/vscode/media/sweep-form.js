@@ -29,8 +29,9 @@ export function listText(xs) {
 
 /**
  * T1745: the "Run sweep" button's state for an answer: `{disabled, title}`.
- * It is off in an untrusted folder, and while the model, mass or run file
- * does not read (the first such message is its tooltip).
+ * It is off in an untrusted folder, while the model, mass or run file
+ * does not read (the first such message is its tooltip), and (T1747) when
+ * the sweep has more points than `max_points`.
  */
 export function runState(answer, trusted) {
   if (!trusted) {
@@ -41,6 +42,11 @@ export function runState(answer, trusted) {
     if (typeof message === "string") {
       return { disabled: true, title: message };
     }
+  }
+  // T1747: ravl sweep refuses more points than max_points at once.
+  const max = answer?.sweep?.max_points;
+  if (typeof max === "number" && answer !== null && "points" in answer && (answer.points === null || answer.points > max)) {
+    return { disabled: true, title: pointsText(answer) };
   }
   return { disabled: false, title: "Run ravl sweep on this file" };
 }

@@ -58,10 +58,7 @@ fn the_failed_points_as_parameter_tables() {
     );
     assert_eq!(got, want);
     // The factorial order of tests/data/sweepfile/sweep.toml (alpha outer).
-    assert_eq!(
-        got,
-        "[[parameter]]\npath = \"alpha\"\nvalues = [-2, 4]\n\n[[parameter]]\npath = \"rudder\"\nvalues = [3, 0]\n"
-    );
+    assert_eq!(got, ravl_testdata::sweep_doc_failed_rows());
     // Nothing failed: nothing to paste.
     assert_eq!(failed_parameters(&path, &fresh).unwrap(), "");
     // Not this sweep's CSV.

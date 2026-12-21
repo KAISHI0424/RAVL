@@ -738,7 +738,7 @@ fn failed_parameters_prints_the_tables() {
     );
     assert_eq!(
         String::from_utf8(out.stdout).unwrap(),
-        "[[parameter]]\npath = \"alpha\"\nvalues = [-2, 4]\n\n[[parameter]]\npath = \"rudder\"\nvalues = [3, 0]\n"
+        ravl_testdata::sweep_doc_failed_rows()
     );
     assert!(out.stderr.is_empty());
     std::fs::write(dir.join("ok.csv"), &fresh).unwrap();

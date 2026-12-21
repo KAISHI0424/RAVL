@@ -161,3 +161,20 @@ test("T1783: failed rows give a warning icon and tooltip", () => {
   assert.strictEqual(clean.icon, "list-tree");
   assert.strictEqual(clean.tooltip, file);
 });
+
+test("T1807: a sweep with failed rows is a sweepFileFailed item", () => {
+  const node = sweepsNode(
+    ["/w/a.sweep.toml", "/w/b.sweep.toml", "/w/c.sweep.toml"],
+    new Map([
+      [
+        "/w/a.sweep.toml",
+        { text: "6 points, factorial; 4 solved, 2 failed", error: false, failed: "Failed rows of the CSV: 2, 5" },
+      ],
+      ["/w/b.sweep.toml", { text: "6 points, factorial; 6 solved, 0 failed", error: false }],
+    ]),
+  );
+  assert.deepStrictEqual(
+    node.children.map((n) => n.contextValue),
+    ["sweepFileFailed", undefined, undefined],
+  );
+});

@@ -466,18 +466,23 @@
         },
         {
           "command": "ravl.runSweep",
-          "when": "view == ravl.model && viewItem == sweepFile",
+          "when": "view == ravl.model && viewItem =~ /^sweepFile/",
           "group": "inline"
         },
         {
           "command": "ravl.runSweep",
-          "when": "view == ravl.model && viewItem == sweepFile",
+          "when": "view == ravl.model && viewItem =~ /^sweepFile/",
           "group": "1_run@1"
         },
         {
           "command": "ravl.copyFailedParameters",
-          "when": "view == ravl.model && viewItem == sweepFile",
+          "when": "view == ravl.model && viewItem =~ /^sweepFile/",
           "group": "1_run@2"
+        },
+        {
+          "command": "ravl.copyFailedParameters",
+          "when": "view == ravl.model && viewItem == sweepFileFailed",
+          "group": "inline"
         },
         {
           "command": "ravl.exportStl",

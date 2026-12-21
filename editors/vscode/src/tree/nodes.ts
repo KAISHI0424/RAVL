@@ -25,6 +25,8 @@ export interface Node {
   readonly commandCase?: number;
   /** T1763: run `command` with this file (a path). */
   readonly commandUri?: string;
+  /** T1807: the menus' `viewItem` when it is not the node kind's own ("sweepFileFailed"). */
+  readonly contextValue?: string;
   readonly children: readonly Node[];
 }
 
@@ -246,6 +248,8 @@ export function sweepsNode(
               ? "warning"
               : "list-tree",
         ...(descriptions.get(f)?.error === true ? { error: true } : {}),
+        // T1807: failed rows offer Copy Failed Points as Parameters.
+        ...(descriptions.get(f)?.failed !== undefined ? { contextValue: "sweepFileFailed" } : {}),
         command: "ravl.openSweepEditor",
         commandUri: f,
         children: [],

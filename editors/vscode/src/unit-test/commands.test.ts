@@ -85,12 +85,18 @@ test("menus and when clauses, exact", () => {
     { command: "ravl.runAllCases", when: "view == ravl.model && viewItem == runCases", group: "1_run@1" },
     { command: "ravl.runFailedCases", when: "view == ravl.model && viewItem == runCases", group: "1_run@2" },
     // T1764: a Sweeps item runs its sweep file.
-    { command: "ravl.runSweep", when: "view == ravl.model && viewItem == sweepFile", group: "inline" },
-    { command: "ravl.runSweep", when: "view == ravl.model && viewItem == sweepFile", group: "1_run@1" },
+    { command: "ravl.runSweep", when: "view == ravl.model && viewItem =~ /^sweepFile/", group: "inline" },
+    { command: "ravl.runSweep", when: "view == ravl.model && viewItem =~ /^sweepFile/", group: "1_run@1" },
     {
       command: "ravl.copyFailedParameters",
-      when: "view == ravl.model && viewItem == sweepFile",
+      when: "view == ravl.model && viewItem =~ /^sweepFile/",
       group: "1_run@2",
+    },
+    // T1807: inline beside Run when the sweep's CSV has failed rows.
+    {
+      command: "ravl.copyFailedParameters",
+      when: "view == ravl.model && viewItem == sweepFileFailed",
+      group: "inline",
     },
     { command: "ravl.exportStl", when: config, group: "1_export" },
     { command: "ravl.showGeometry", when: config, group: "1_export" },

@@ -95,7 +95,8 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     item.id = n.id;
     // T135: the context menus' `viewItem` (package.json).
     item.contextValue =
-      n.runCase !== undefined
+      n.contextValue ??
+      (n.runCase !== undefined
         ? "runCase"
         : n.id === "config"
           ? "configuration"
@@ -105,7 +106,7 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
             : // T1764: a sweep file runs.
               n.id.startsWith("sweeps/")
               ? "sweepFile"
-              : undefined;
+              : undefined);
     item.description = n.description;
     item.tooltip = n.tooltip;
     item.iconPath = new vscode.ThemeIcon(

@@ -45,6 +45,24 @@ export function runState(answer, trusted) {
   return { disabled: false, title: "Run ravl sweep on this file" };
 }
 
+/**
+ * T1746: the text beside "Run sweep": how many points the sweep runs, and
+ * the max_points refusal `ravl sweep` would give; "" without a count
+ * (an older server, or a file that does not parse).
+ */
+export function pointsText(answer) {
+  if (answer?.error !== null || answer?.sweep === undefined || !("points" in answer)) {
+    return "";
+  }
+  const max = answer.sweep.max_points;
+  const n = answer.points;
+  if (n === null) {
+    return max === null ? "too many points to count" : `more points than max_points = ${max}`;
+  }
+  const text = n === 1 ? "1 point" : `${n} points`;
+  return max !== null && n > max ? `${text}, more than max_points = ${max}` : text;
+}
+
 /** T1743: the hint under a file name that leaves the sweep file's folder. */
 export const OUTSIDE_HINT = "outside the sweep file's folder: moving the folder breaks this name";
 

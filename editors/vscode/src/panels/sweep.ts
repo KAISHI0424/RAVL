@@ -214,6 +214,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   button:disabled { opacity: 0.5; cursor: default; }
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; }
   .actions { margin-top: 16px; }
+  .points { margin-left: 8px; color: var(--vscode-descriptionForeground); }
 </style>
 </head>
 <body>

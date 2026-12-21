@@ -74,7 +74,9 @@ fn file_errors(
 /// "error": null, "sweep": {...}, "files": {...}}` when it parses,
 /// `{"schema": 1, "error": {"line", "message"}, "sweep": null}` when not.
 /// `files` (T1740) has a `model`, `mass` and `run` key each: `null` here
-/// (no path), see [`sweep_form_at`].
+/// (no path), see [`sweep_form_at`]. `points` (T1746) is the number of
+/// points the sweep runs (`SweepFile::point_count`, the count `ravl sweep`
+/// checks against `max_points`), `null` when it does not fit a `usize`.
 pub fn sweep_form(text: &str) -> Value {
     sweep_form_at(text, None)
 }
@@ -89,7 +91,13 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                 .into_iter()
                 .map(|(what, _, m)| (what.to_string(), json!(m)))
                 .collect();
-            json!({"schema": 1, "error": null, "sweep": form(&s), "files": files})
+            json!({
+                "schema": 1,
+                "error": null,
+                "sweep": form(&s),
+                "files": files,
+                "points": s.point_count(),
+            })
         }
         Err(e) => json!({
             "schema": 1,

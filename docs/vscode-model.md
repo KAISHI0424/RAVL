@@ -88,7 +88,9 @@ file; otherwise `{"schema": 1, "error": E, "sweep": S}`. When
 line) and `S` is `null`; otherwise `E` is `null`, the answer also has
 `"files": {"model", "mass", "run"}` (T1740: each key's error when the file
 it names, beside the sweep file, does not read, as the editor's
-diagnostic on that line says; else `null`), and `S` is:
+diagnostic on that line says; else `null`), `"points"` (T1746: the
+number of points the sweep runs, the count `ravl sweep` checks against
+`max_points`; `null` when it is too large to count), and `S` is:
 
 | Key | Type | Meaning |
 |---|---|---|

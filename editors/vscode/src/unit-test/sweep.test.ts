@@ -29,6 +29,7 @@ interface FormModule {
   parseList(t: string, l: string): { value?: number[]; error?: string };
   outsideFolder(name: unknown): boolean;
   runState(a: unknown, trusted: boolean): { disabled: boolean; title: string };
+  pointsText(a: unknown): string;
   OUTSIDE_HINT: string;
 }
 
@@ -311,4 +312,23 @@ test("T1745: Run sweep is off while a named file is missing or the folder is unt
   const old: Record<string, unknown> = { ...full };
   delete old.files;
   assert.deepStrictEqual(f.runState(old, true), { disabled: false, title: "Run ravl sweep on this file" });
+});
+
+test("T1746: the point count beside Run sweep", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { points: number | null; sweep: Record<string, unknown> };
+  assert.strictEqual(full.points, 5);
+  assert.strictEqual(f.pointsText(full), "5 points");
+  assert.strictEqual(f.pointsText(answer("kinds")), "2 points");
+  assert.strictEqual(f.pointsText({ ...full, points: 1 }), "1 point");
+  assert.strictEqual(f.pointsText({ ...full, points: 101 }), "101 points, more than max_points = 100");
+  assert.strictEqual(f.pointsText({ ...full, points: 100 }), "100 points");
+  assert.strictEqual(f.pointsText({ ...full, points: null }), "more points than max_points = 100");
+  const unlimited = { ...full, sweep: { ...full.sweep, max_points: null } };
+  assert.strictEqual(f.pointsText({ ...unlimited, points: null }), "too many points to count");
+  assert.strictEqual(f.pointsText({ ...unlimited, points: 10 ** 6 }), "1000000 points");
+  assert.strictEqual(f.pointsText(answer("error")), "");
+  const old: Record<string, unknown> = { ...full };
+  delete old.points;
+  assert.strictEqual(f.pointsText(old), "");
 });

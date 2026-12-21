@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { addParameter, changeOf, fieldsOf, runState } from "./sweep-form.js";
+import { addParameter, changeOf, fieldsOf, pointsText, runState } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -154,7 +154,8 @@ function draw() {
   const state = runState(answer, trusted);
   run.disabled = state.disabled;
   run.title = state.title;
-  root.append(el("div", { class: "actions" }, run));
+  // T1746: how many points the run takes.
+  root.append(el("div", { class: "actions" }, run, el("span", { class: "points", role: "status" }, pointsText(answer))));
 }
 
 window.addEventListener("message", (e) => {

@@ -130,6 +130,8 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         },
         // T1740: each named file's error, as the diagnostics give it.
         "files": {"model": d[0].message, "mass": d[1].message, "run": d[2].message},
+        // T1746: the lhs sample count.
+        "points": 5,
     });
     assert_eq!(request(&mut s), want);
 }
@@ -371,4 +373,42 @@ fn keys_naming_missing_files_get_their_line() {
     );
     assert!(sweep_diagnostics(&text).is_empty());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1746: `points` is the point count `ravl sweep` checks, for each
+/// sampling, and null when it does not fit.
+#[test]
+fn the_form_gives_the_point_count() {
+    let head = "[sweep]\nmodel = \"m.avl\"\n";
+    let two = "[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n\
+               [[parameter]]\npath = \"beta\"\nstart = 0\nstop = 4\ncount = 3\n";
+    for (text, want) in [
+        (format!("{head}{two}"), json!(6)),
+        (
+            format!(
+                "{head}sampling = \"lhs\"\nsamples = 7\nseed = 3\n\
+                 [[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 4\n"
+            ),
+            json!(7),
+        ),
+        (
+            format!(
+                "{head}[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1e300\nstep = 1e-300\n"
+            ),
+            json!(null),
+        ),
+    ] {
+        let f = sweep_form(&text);
+        assert_eq!(f["error"], json!(null), "{text}");
+        assert_eq!(f["points"], want, "{text}");
+        let parsed = ravl_io::sweep::parse_sweep(&text).unwrap();
+        assert_eq!(f["points"], json!(parsed.point_count()), "{text}");
+    }
+    let zip = sweep_form(&format!(
+        "{head}sampling = \"zip\"\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2, 4]\n\
+         [[parameter]]\npath = \"beta\"\nvalues = [1, 2, 3]\n"
+    ));
+    assert_eq!(zip["points"], json!(3));
+    // A file that does not parse has no count.
+    assert_eq!(sweep_form("[sweep]\n")["points"], json!(null));
 }

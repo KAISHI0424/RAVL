@@ -13,19 +13,19 @@ double-click to frame the whole model. Selecting a tree item highlights its
 surface (and its `YDUPLICATE` image); clicking a surface jumps to its
 `SURFACE` line; Escape clears the highlight. The view redraws as you edit.
 
-**Sweep editor:** name a `ravl sweep` file `*.sweep.toml` and click the
-tree button at the top right (or run **RAVL: Open Sweep Editor**, or use
-**Open With...**) to edit it as a form: model files, sampling, one group per
+**Sweep editor:** name a `ravl sweep` file `*.sweep.toml` and click the tree
+button at the top right (or run **RAVL: Open Sweep Editor**, or use **Open
+With...**) to edit it as a form: model files, sampling, one group per
 parameter (a list, a count, a step or bounds), derived values and outputs.
 Each change is written to the file as the edit you would make by hand, so
 comments stay and Undo works; a value the sweep parser refuses shows its
 message above the form, and a model, mass or run key whose file is missing
 gets an error on its line in the text editor and a note under its field in
-the form. The **...** button beside the model, mass and run fields (and the CSV
-file, with a save dialog) picks the file and writes its name relative to
-the sweep file; a name that leaves the sweep file's folder gets a grey hint
-under its field. **Run sweep** runs `ravl sweep` on the file in a
-terminal (trusted folders only).
+the form. The **...** button beside the model, mass and run fields (and the
+CSV file, with a save dialog) picks the file and writes its name relative to
+the sweep file, and **Open** opens the named file beside the form; a name
+that leaves the sweep file's folder gets a grey hint under its field. **Run
+sweep** runs `ravl sweep` on the file in a terminal (trusted folders only).
 
 **Run cases and results:** the RAVL Model tree lists the run cases of the
 `.run` file beside the `.avl` file (or AVL's one default case). Click one to

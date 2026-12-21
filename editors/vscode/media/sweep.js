@@ -87,7 +87,17 @@ function control(f) {
     "aria-label": `Pick the ${key} file`,
     onclick: () => vscode.postMessage({ type: "pick-file", key }),
   }, "...");
-  return el("span", { class: "pick" }, input(f), pick);
+  const children = [input(f), pick];
+  if (key !== "csv") {
+    // T1744: open the named file beside the form.
+    children.push(el("button", {
+      class: "open-file",
+      title: `Open the ${key} file`,
+      "aria-label": `Open the ${key} file`,
+      onclick: () => vscode.postMessage({ type: "open-file", key, name: document.getElementById(f.id).value }),
+    }, "Open"));
+  }
+  return el("span", { class: "pick" }, ...children);
 }
 
 function row(f) {

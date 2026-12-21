@@ -113,4 +113,26 @@ suite("sweep editor", () => {
     assert.strictEqual(await editor.pickFile(doc, "csv", csv), undefined);
     assert.strictEqual(doc.getText(), `${TEXT}\n[output]\ncsv = "out/alpha.csv"\n`);
   });
+  test("T1744: Open opens the named file; a missing one opens nothing", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-open-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT);
+    fs.mkdirSync(path.join(dir, "sub"));
+    const model = path.join(dir, "sub", "vanilla.avl");
+    fs.writeFileSync(model, "Vanilla\n");
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.strictEqual(await editor.openFile(doc, "sub/vanilla.avl"), undefined);
+    const shown = vscode.window.activeTextEditor;
+    assert.ok(shown);
+    assert.strictEqual(shown.document.uri.fsPath, vscode.Uri.file(model).fsPath);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    const refused = await editor.openFile(doc, "missing.avl");
+    assert.ok(refused !== undefined && refused.startsWith("missing.avl: "), refused);
+    assert.strictEqual(vscode.window.activeTextEditor, undefined);
+    assert.strictEqual(await editor.openFile(doc, "sub"), "sub: not a file");
+    assert.strictEqual(await editor.openFile(doc, " "), "no file named");
+  });
 });

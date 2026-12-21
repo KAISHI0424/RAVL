@@ -7,6 +7,8 @@
 // a terminal (trusted folders only).
 
 import * as crypto from "crypto";
+import * as fs from "fs";
+import * as path from "path";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
@@ -63,6 +65,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           }
         } else if (m.type === "pick-file") {
           const error = await this.pickFile(document, String(m.key));
+          if (error !== undefined) {
+            void panel.webview.postMessage({ type: "error", message: error });
+          }
+        } else if (m.type === "open-file") {
+          const error = await this.openFile(document, String(m.name));
           if (error !== undefined) {
             void panel.webview.postMessage({ type: "error", message: error });
           }
@@ -146,6 +153,28 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       return `${file.fsPath} has no name relative to the sweep file's folder (another drive?)`;
     }
     return this.applyChange(document, { op: "set", table: kind.table, key, value: name });
+  }
+
+  /**
+   * T1744: open the file a model, mass or run field names (relative to the
+   * sweep file's folder, or absolute) in a text editor beside the form;
+   * the message when it does not read (nothing opens then).
+   */
+  async openFile(document: vscode.TextDocument, name: string): Promise<string | undefined> {
+    if (name.trim() === "") {
+      return "no file named";
+    }
+    const file = path.resolve(path.dirname(document.uri.fsPath), name);
+    try {
+      if (!(await fs.promises.stat(file)).isFile()) {
+        return `${name}: not a file`;
+      }
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+      await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
+      return undefined;
+    } catch (e) {
+      return `${name}: ${e instanceof Error ? e.message : String(e)}`;
+    }
   }
 
   private run(document: vscode.TextDocument): void {

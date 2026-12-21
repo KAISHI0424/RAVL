@@ -93,7 +93,7 @@ fn ravl_builds_b_fresh_as_avl_does_with_b_alone() {
     let alone = String::from_utf8_lossy(&alone).replace("\r\n", "\n");
     let stale = String::from_utf8_lossy(&std::fs::read(dir.join("a-then-b.log")).unwrap())
         .replace("\r\n", "\n");
-    // docs/avl-quirks.md quotes these numbers.
+    // docs/avl-session-state.md quotes these numbers in its table.
     let names = ["CLtot", "CDind", "Cmtot", "CXtot", "e"];
     let want_alone = ["0.43932", "0.0108143", "-0.62800", "0.01219", "0.5118"];
     let want_stale = ["0.88904", "0.0248241", "-0.47456", "0.02174", "0.8767"];
@@ -101,5 +101,19 @@ fn ravl_builds_b_fresh_as_avl_does_with_b_alone() {
         assert_eq!(last_ft(&alone, name), a, "{name}");
         assert_eq!(last_ft(&stale, name), s, "{name}");
         assert_eq!(last_ft(&text, name), a, "RAVL {name}");
+    }
+    let page = std::fs::read_to_string(workspace_root().join("docs/avl-session-state.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    for (label, row) in [
+        ("`LOAD b.avl` alone", want_alone),
+        ("`LOAD a.avl`, then `LOAD b.avl`", want_stale),
+        ("RAVL with `b.avl`", want_alone),
+    ] {
+        let line = format!("| {label} | {} |", row.join(" | "));
+        assert!(
+            page.contains(&line),
+            "docs/avl-session-state.md: no `{line}`"
+        );
     }
 }

@@ -213,3 +213,67 @@ fn every_anchor_names_a_heading() {
     assert!(checked >= 20, "{checked}");
     eprintln!("{checked} anchors");
 }
+
+/// T1869: every `docs/...` page, plot or picture that a source file or a
+/// test names (in code or comments) exists, so a renamed page can't leave
+/// stale pointers (one did: second_load.rs named docs/avl-quirks.md for
+/// what docs/avl-session-state.md holds).
+#[test]
+fn every_docs_path_named_in_the_code_exists() {
+    let root = workspace_root();
+    let mut files = Vec::new();
+    fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in entries {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                if !p.ends_with("target") {
+                    rs_files(&p, out);
+                }
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+    rs_files(&root.join("crates"), &mut files);
+    let (mut named, mut missing) = (0, Vec::new());
+    for f in &files {
+        let text = std::fs::read_to_string(f).unwrap_or_default();
+        let mut rest = text.as_str();
+        while let Some(k) = rest.find("docs/") {
+            let before = rest[..k].chars().next_back();
+            let tail = &rest[k..];
+            rest = &rest[k + 5..];
+            // A path of its own, not the end of a longer one (../docs/x is
+            // checked as written relative to the workspace).
+            if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-') {
+                continue;
+            }
+            let end = tail
+                .find(|c: char| !(c.is_alphanumeric() || "/._-".contains(c)))
+                .unwrap_or(tail.len());
+            let path = tail[..end].trim_end_matches('.');
+            if !(path.ends_with(".md") || path.ends_with(".svg") || path.ends_with(".png")) {
+                continue;
+            }
+            named += 1;
+            if !root.join(path).exists() {
+                missing.push(format!(
+                    "{}: {path}",
+                    f.strip_prefix(&root).unwrap().display()
+                ));
+            }
+        }
+    }
+    // This test's own doc comment names the old page on purpose.
+    missing.retain(|m| !(m.contains("doc_links.rs") && m.ends_with("docs/avl-quirks.md")));
+    assert!(
+        missing.is_empty(),
+        "missing docs paths:\n{}",
+        missing.join("\n")
+    );
+    assert!(named >= 200, "{named}");
+    eprintln!("{named} docs paths");
+}

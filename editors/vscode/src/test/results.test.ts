@@ -135,6 +135,10 @@ suite("results panel", () => {
     const target = vscode.Uri.file(path.join(dir, "bd-case-1.csv"));
     assert.strictEqual((await results.exportCsv(target))?.fsPath, target.fsPath);
     assert.strictEqual(fs.readFileSync(target.fsPath, "utf8"), resultsCsv(shown));
+    // T1645: Save report, to a file given here.
+    const mdFile = vscode.Uri.file(path.join(dir, "bd-case-1.md"));
+    assert.strictEqual((await results.saveReport(mdFile))?.fsPath, mdFile.fsPath);
+    assert.strictEqual(fs.readFileSync(mdFile.fsPath, "utf8"), resultsMarkdown(shown));
   });
   // T1621: a second run of the same case shows each changed number's
   // change; Clear differences removes them; another case starts afresh.

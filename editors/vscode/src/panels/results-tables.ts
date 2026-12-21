@@ -389,10 +389,10 @@ export function resultsCsv(r: Results): string {
   ].join("");
 }
 
-/** T1620: the file name the export offers: "bd-case-1.csv" for bd.avl's case 1. */
-export function csvFileName(avlPath: string, n: number): string {
+/** T1620: the file name the export offers: "bd-case-1.csv" for bd.avl's case 1 (T1645: `ext` "md" for the report). */
+export function csvFileName(avlPath: string, n: number, ext = "csv"): string {
   const base = avlPath.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "");
-  return `${base === "" ? "ravl" : base}-case-${n}.csv`;
+  return `${base === "" ? "ravl" : base}-case-${n}.${ext}`;
 }
 
 /**

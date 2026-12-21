@@ -213,6 +213,8 @@ test("CSV quoting and the export's file name", () => {
   assert.strictEqual(csvFileName("/x/y/bd.avl", 1), "bd-case-1.csv");
   assert.strictEqual(csvFileName("C:\\x\\b737.avl", 12), "b737-case-12.csv");
   assert.strictEqual(csvFileName("", 2), "ravl-case-2.csv");
+  // T1645: the report's file name.
+  assert.strictEqual(csvFileName("/x/bd.avl", 2, "md"), "bd-case-2.md");
 });
 
 // T1621: a re-run of bd case 1 with a changed state, compared with the run

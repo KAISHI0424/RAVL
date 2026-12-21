@@ -41,6 +41,7 @@ function draw(r) {
   let folded = 0;
   document.getElementById("export").hidden = r.tables.length === 0;
   document.getElementById("report").hidden = r.tables.length === 0;
+  document.getElementById("save-report").hidden = r.tables.length === 0;
   document.getElementById("clear").hidden = r.compared !== true;
   // T1636: pin this run as the baseline, or unpin it.
   const pin = document.getElementById("pin");
@@ -179,6 +180,7 @@ function setAll(h, open) {
 
 document.getElementById("export").addEventListener("click", () => vscode.postMessage({ type: "export" }));
 document.getElementById("report").addEventListener("click", () => vscode.postMessage({ type: "report" }));
+document.getElementById("save-report").addEventListener("click", () => vscode.postMessage({ type: "save-report" }));
 document.getElementById("clear").addEventListener("click", () => vscode.postMessage({ type: "clear" }));
 document.getElementById("pin").addEventListener("click", () => vscode.postMessage({ type: "pin" }));
 
@@ -187,7 +189,7 @@ window.addEventListener("message", (e) => {
     draw(e.data.results);
   } else if (e.data?.type === "press") {
     // T1620: the extension's tests press a button the way a click does.
-    const b = ["export", "report", "clear", "pin"].includes(e.data.button)
+    const b = ["export", "report", "save-report", "clear", "pin"].includes(e.data.button)
       ? document.getElementById(e.data.button)
       : e.data.button === "link"
         ? [...document.querySelectorAll("h2")]

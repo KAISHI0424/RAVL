@@ -165,6 +165,8 @@ export class ResultsPanel implements vscode.Disposable {
           this.setPinned(!this.history.isPinned);
         } else if (m.type === "report") {
           void this.copyReport().then((t) => this.reports.fire({ type: "reported", copied: t !== undefined }));
+        } else if (m.type === "save-report") {
+          void this.saveReport().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
         } else if (m.type === "export") {
           void this.exportCsv().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
         }
@@ -262,6 +264,20 @@ export class ResultsPanel implements vscode.Disposable {
    * user picks (offered beside the .avl file); the file written, if any.
    */
   async exportCsv(target?: vscode.Uri): Promise<vscode.Uri | undefined> {
+    return this.save(target, "csv", resultsCsv, "Export the RAVL results as CSV");
+  }
+
+  /** T1645: write the Markdown report (Save report) to `target`, or to a file the user picks; the file written, if any. */
+  async saveReport(target?: vscode.Uri): Promise<vscode.Uri | undefined> {
+    return this.save(target, "md", resultsMarkdown, "Save the RAVL results report");
+  }
+
+  private async save(
+    target: vscode.Uri | undefined,
+    ext: "csv" | "md",
+    text: (r: Results) => string,
+    title: string,
+  ): Promise<vscode.Uri | undefined> {
     const shown = this.shown;
     const last = this.last;
     if (shown === undefined || last === undefined || shown.tables.length === 0) {
@@ -271,20 +287,30 @@ export class ResultsPanel implements vscode.Disposable {
     const uri =
       target ??
       (await vscode.window.showSaveDialog({
-        defaultUri: vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, last.case)),
-        filters: { CSV: ["csv"] },
-        title: "Export the RAVL results as CSV",
+        defaultUri: vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, last.case, ext)),
+        filters: ext === "csv" ? { CSV: ["csv"] } : { Markdown: ["md"] },
+        title,
       }));
     if (uri === undefined) {
       return undefined;
     }
-    await vscode.workspace.fs.writeFile(uri, Buffer.from(resultsCsv(shown), "utf8"));
+    await vscode.workspace.fs.writeFile(uri, Buffer.from(text(shown), "utf8"));
     return uri;
   }
 
   /** T1620, for tests: press the panel's Export CSV or Clear differences button, or the Copy or (T1635) MD button of the table titled `title`. */
   press(
-    button: "copy" | "markdown" | "export" | "report" | "clear" | "pin" | "open-all" | "fold-all" | "link",
+    button:
+      | "copy"
+      | "markdown"
+      | "export"
+      | "report"
+      | "save-report"
+      | "clear"
+      | "pin"
+      | "open-all"
+      | "fold-all"
+      | "link",
     title?: string,
     row?: number,
   ): boolean {
@@ -322,7 +348,7 @@ export class ResultsPanel implements vscode.Disposable {
   h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; display: flex; align-items: center; gap: 8px; }
   button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; font-family: inherit; font-size: 0.85em; cursor: pointer; }
   button:hover { background: var(--vscode-button-secondaryHoverBackground); }
-  #export, #report, #clear, #pin { float: right; margin: 4px 0 0 6px; }
+  #export, #report, #save-report, #clear, #pin { float: right; margin: 4px 0 0 6px; }
   .diff { color: var(--vscode-charts-orange); font-size: 0.85em; padding-left: 6px; }
   table { border-collapse: collapse; }
   th { text-align: right; font-weight: 600; padding: 2px 10px; color: var(--vscode-descriptionForeground); }
@@ -343,6 +369,7 @@ export class ResultsPanel implements vscode.Disposable {
 <body>
 <button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>
 <button id="report" hidden title="Copy all tables as one Markdown report">Copy report</button>
+<button id="save-report" hidden title="Save all tables as one Markdown file">Save report</button>
 <button id="clear" hidden title="Hide the changes since the previous run of this case">Clear differences</button>
 <button id="pin" hidden title="Compare later runs of this case with this run">Pin</button>
 <h1 id="heading">Run a case from the RAVL Model tree.</h1>

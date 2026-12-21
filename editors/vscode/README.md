@@ -32,7 +32,8 @@ and the stability and control derivatives as its ST listing does. Saving the
 the case shown (setting `ravl.autoRun`, on by default). Each table's
 **Copy** button copies it as tab-separated text (pastes into a spreadsheet as
 columns), **MD** copies it as a Markdown table, **Copy report** copies every
-table as one Markdown report, and **Export CSV** saves all tables in one
+table as one Markdown report (**Save report** writes it to a `.md` file),
+and **Export CSV** saves all tables in one
 CSV file. When the same
 case runs again (after a save, for example), each changed number shows its
 change since the run before; **Clear differences** hides them, and **Pin**

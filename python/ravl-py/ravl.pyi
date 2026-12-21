@@ -15,6 +15,7 @@ _Floats = npt.NDArray[np.float64]
 
 OUTPUTS: list[str]
 RUN_CASE_NAMES: list[str]
+MODE_COLUMNS: list[str]
 
 class _SweepColumnRange(TypedDict):
     name: str

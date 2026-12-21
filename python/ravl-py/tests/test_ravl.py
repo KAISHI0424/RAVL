@@ -325,6 +325,20 @@ def test_run_case_names(tmp_path):
         assert (run.returncode == 0) == (name in ravl.RUN_CASE_NAMES), (name, run.stderr)
 
 
+def test_mode_columns(tmp_path):
+    """T1895: `ravl.MODE_COLUMNS` are the mode columns the CLI's
+    unknown-column message names, in order, with each mode's `cond`."""
+    path = tmp_path / "s.toml"
+    path.write_text(f'[sweep]\nmodel = {json.dumps(str(RUNS / "plane.avl"))}\ncase = 1\n'
+                    '[[parameter]]\npath = "alpha"\nvalues = [0]\n[output]\ncolumns = ["Lift"]\n')
+    run = subprocess.run([RAVL, "sweep", str(path)], capture_output=True, text=True)
+    assert run.returncode == 1
+    listed = run.stderr.split("and the mode columns ", 1)[1].strip().split(", ")
+    assert ravl.MODE_COLUMNS == listed
+    assert len(ravl.MODE_COLUMNS) == 25
+    assert "short_period.cond" in ravl.MODE_COLUMNS
+
+
 def test_sweep_points_refusal(tmp_path):
     path = tmp_path / "s.toml"
     path.write_text('[sweep]\nmodel = "nope.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n')
@@ -453,7 +467,7 @@ def test_docstrings():
     seen = 0
     for name in dir(ravl):
         obj = getattr(ravl, name)
-        if name.startswith("_") or inspect.ismodule(obj) or name in ("OUTPUTS", "RUN_CASE_NAMES"):
+        if name.startswith("_") or inspect.ismodule(obj) or name in ("OUTPUTS", "RUN_CASE_NAMES", "MODE_COLUMNS"):
             continue
         members = [(name, obj)]
         if inspect.isclass(obj):

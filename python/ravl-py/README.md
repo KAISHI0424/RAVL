@@ -29,7 +29,8 @@ file as `ravl sweep --dry-run` does and returns its `parameters`, its
 `points` (a numpy array, one row per point) and the `model`, `mass` and
 `run` paths it reads, with (T1891) the `geometries` and `design_sets` the
 points make, solving nothing; `ravl.RUN_CASE_NAMES` (T1894) lists the
-run-case names a parameter may set besides the model's own names.
+run-case names a parameter may set besides the model's own names, and
+`ravl.MODE_COLUMNS` (T1895) the `[output]` mode columns.
 `ravl.sweep_summary("out.csv")`
 (T1776) returns the summary of a CSV a sweep wrote, as `ravl sweep
 --summary CSV --json` prints it (`solved`, `failed`, `failed_rows` and each

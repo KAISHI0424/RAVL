@@ -644,5 +644,7 @@ fn ravl(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // T1894: the run-case names a sweep parameter may set (besides the
     // model's controls, design variables and model paths).
     m.add("RUN_CASE_NAMES", ravl_aero::sweep::RUN_CASE_NAMES.to_vec())?;
+    // T1895: the sweep's mode columns (`MODE.QUANTITY`).
+    m.add("MODE_COLUMNS", ravl_aero::sweep::MODE_COLUMNS.to_vec())?;
     Ok(())
 }

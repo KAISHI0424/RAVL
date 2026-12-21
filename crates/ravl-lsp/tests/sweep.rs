@@ -594,6 +594,36 @@ fn the_extensions_starter_sweep_parses() {
     assert_eq!(s.columns, ["CL", "CD", "Cm"]);
 }
 
+/// T1786: the rerun file the extension writes for the full form's two
+/// failed points parses, with exactly those points (zip sampling) and the
+/// form's other keys.
+#[test]
+fn the_extensions_rerun_sweep_parses() {
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sweep/rerun.sweep.toml"),
+    )
+    .unwrap()
+    .replace("\r\n", "\n");
+    let s = ravl_io::sweep::parse_sweep(&text).unwrap();
+    assert_eq!(s.points(), vec![vec![1.25, 0.6125], vec![7.5, 0.55]]);
+    let full = ravl_io::sweep::parse_sweep(FULL).unwrap();
+    assert_eq!(
+        (s.model, s.mass, s.run, s.case, s.max_points, s.fast),
+        (
+            full.model,
+            full.mass,
+            full.run,
+            full.case,
+            full.max_points,
+            full.fast
+        )
+    );
+    assert_eq!(s.columns, full.columns);
+    assert_eq!(s.sensitivities, full.sensitivities);
+    assert_eq!(s.derived.len(), 1);
+    assert_eq!(s.csv.as_deref(), Some("out-failed.csv"));
+}
+
 /// T1771: `ravl/sweepSummary` without the `ravl` program: each reason
 /// there is no summary, exact (the answer with the program is checked in
 /// crates/ravl-cli/tests/lsp_sweep_summary.rs).

@@ -216,6 +216,33 @@ suite("sweep editor", () => {
       vscode.Uri.file(path.join(dir, "out.csv")).fsPath,
     );
   });
+  test("T1786: Rerun failed writes and opens a sweep of the failed points", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-rerun-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.strictEqual(await editor.rerunFailed(doc), "out.csv is not written yet: run the sweep");
+    fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL,error\n0,0.1,\n2,,singular\n4,,no, trim\n");
+    const made = await editor.rerunFailed(doc);
+    assert.ok(made instanceof vscode.Uri, String(made));
+    assert.strictEqual(path.basename(made.fsPath), "t-failed.sweep.toml");
+    const rerun = await vscode.workspace.openTextDocument(made);
+    assert.deepStrictEqual(await editor.previewPoints(rerun), {
+      parameters: ["alpha"],
+      total: 2,
+      points: [[2], [4]],
+    });
+    assert.ok(rerun.getText().includes('csv = "out-failed.csv"'), rerun.getText());
+    // A second rerun never overwrites the first.
+    const again = await editor.rerunFailed(doc);
+    assert.ok(again instanceof vscode.Uri);
+    assert.strictEqual(path.basename(again.fsPath), "t-failed-2.sweep.toml");
+    fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL,error\n0,0.1,\n");
+    assert.strictEqual(await editor.rerunFailed(doc), "no point of out.csv failed");
+  });
   test("T1760: an absolute companion path opens", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");

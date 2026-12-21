@@ -12,7 +12,15 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
-import { PICKED_FILES, relativeName, summaryWatch } from "./sweep-files";
+import {
+  PICKED_FILES,
+  SweepForm,
+  failedPoints,
+  freeSweepName,
+  relativeName,
+  rerunSweepText,
+  summaryWatch,
+} from "./sweep-files";
 
 export const SWEEP_EDITOR_VIEW_TYPE = "ravl.sweepEditor";
 export const OPEN_SWEEP_EDITOR_COMMAND = "ravl.openSweepEditor";
@@ -115,6 +123,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         } else if (m.type === "summary") {
           // T1771: the summary of the CSV the sweep wrote.
           await sendSummary();
+        } else if (m.type === "rerun-failed") {
+          const done = await this.rerunFailed(document);
+          if (typeof done === "string") {
+            void panel.webview.postMessage({ type: "error", message: done });
+          }
         } else if (m.type === "summarised") {
           this.reports.fire({ type: "summarised", uri, rows: Number(m.rows), caption: String(m.caption) });
         } else if (m.type === "copy-text") {
@@ -249,6 +262,46 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     }
     await send();
     return true;
+  }
+
+  /**
+   * T1786: write a sweep file beside `document` that runs only the failed
+   * points of its written CSV (`rerunSweepText`), named STEM-failed.sweep.toml
+   * (or -2, -3, ... when taken), and open it in the sweep editor. The new
+   * file's URI, or why there is none.
+   */
+  async rerunFailed(document: vscode.TextDocument): Promise<vscode.Uri | string> {
+    const answer = await this.client.sendRequest<{ error: unknown; sweep: SweepForm | null } | null>("ravl/sweep", {
+      textDocument: { uri: document.uri.toString() },
+    });
+    if (answer === null || answer.error !== null || answer.sweep === null) {
+      return "the sweep file does not parse";
+    }
+    const sweep = answer.sweep;
+    if (sweep.csv === null) {
+      return "the sweep file has no csv key";
+    }
+    const dir = path.dirname(document.uri.fsPath);
+    let text: string;
+    try {
+      text = fs.readFileSync(path.resolve(dir, sweep.csv), "utf8");
+    } catch {
+      return `${sweep.csv} is not written yet: run the sweep`;
+    }
+    const points = failedPoints(text, sweep.parameters.length);
+    if (typeof points === "string") {
+      return `${sweep.csv}: ${points}`;
+    }
+    if (points.length === 0) {
+      return `no point of ${sweep.csv} failed`;
+    }
+    const base = path.basename(document.uri.fsPath);
+    const stem = base.replace(/(\.sweep)?\.toml$/i, "");
+    const name = freeSweepName(`${stem}-failed`, (n) => fs.existsSync(path.join(dir, n)));
+    const target = vscode.Uri.file(path.join(dir, name));
+    fs.writeFileSync(target.fsPath, rerunSweepText(sweep, points, base));
+    await vscode.commands.executeCommand("vscode.openWith", target, SWEEP_EDITOR_VIEW_TYPE);
+    return target;
   }
 
   /** T1771: the `ravl/sweepSummary` answer for `document` (null on failure). */

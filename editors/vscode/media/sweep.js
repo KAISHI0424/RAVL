@@ -193,6 +193,14 @@ function showSummary(reply) {
   summary = { csv: answer?.sweep?.csv ?? null, reply };
   const t = summaryOf(reply);
   box.replaceChildren(el("p", {}, t.caption));
+  // T1786: failed points can run again from a new sweep file.
+  if ((reply?.summary?.failed ?? 0) > 0) {
+    box.lastChild.append(" ", el("button", {
+      class: "rerun-failed",
+      title: "Write a sweep file of the failed points and open it",
+      onclick: () => vscode.postMessage({ type: "rerun-failed" }),
+    }, "Rerun failed"));
+  }
   // T1774: the written CSV opens beside the form.
   const csv = summaryCsv(reply);
   if (csv !== null) {

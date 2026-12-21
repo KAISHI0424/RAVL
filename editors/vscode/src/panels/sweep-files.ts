@@ -93,3 +93,100 @@ export function summaryWatch(
   const p = windows ? path.win32 : path.posix;
   return { folder: p.dirname(csv), file: p.basename(csv) };
 }
+
+/**
+ * T1786: the parameter values of the failed rows of a sweep CSV (`text`,
+ * as `ravl sweep` writes it): the first `parameters` columns of each row
+ * whose last column (`error`, which may hold commas) is not empty, in file
+ * order. A message instead for a CSV that does not fit.
+ */
+export function failedPoints(text: string, parameters: number): number[][] | string {
+  const lines = text.split(/\r?\n/);
+  const header = (lines[0] ?? "").split(",");
+  if (header.length < parameters + 2 || header[header.length - 1] !== "error") {
+    return "not a sweep CSV of this sweep file";
+  }
+  const out: number[][] = [];
+  for (let k = 1; k < lines.length; k++) {
+    if (lines[k] === "" && k === lines.length - 1) {
+      break;
+    }
+    const cells = lines[k].split(",");
+    if (cells.length < header.length) {
+      return `line ${k + 1} of the CSV does not fit its header`;
+    }
+    if (cells.slice(header.length - 1).join(",") === "") {
+      continue;
+    }
+    const values = cells.slice(0, parameters).map(Number);
+    if (values.some((v) => !Number.isFinite(v))) {
+      return `line ${k + 1} of the CSV: a parameter value is not a number`;
+    }
+    out.push(values);
+  }
+  return out;
+}
+
+/** The parsed sweep of a `ravl/sweep` answer, as far as T1786 reads it. */
+export interface SweepForm {
+  readonly model: string;
+  readonly mass: string | null;
+  readonly run: string | null;
+  readonly case: number | null;
+  readonly max_points: number | null;
+  readonly fast: boolean | null;
+  readonly parameters: readonly { readonly path: string }[];
+  readonly derived: readonly { readonly path: string; readonly expr: string }[];
+  readonly columns: readonly { readonly name: string }[];
+  readonly sensitivities: readonly { readonly name: string }[];
+  readonly csv: string | null;
+}
+
+/**
+ * T1786: a sweep file that runs only `points` (one value per parameter
+ * each) of the sweep `sweep` (from the file `from`): the same files, case,
+ * derived values and output, zip sampling over list values, and the csv
+ * key (when set) with "-failed" before ".csv". Comments are not copied.
+ */
+export function rerunSweepText(sweep: SweepForm, points: readonly (readonly number[])[], from: string): string {
+  const str = (v: string) => JSON.stringify(v);
+  const out = [`# The failed points of ${from}, to run again (RAVL: Rerun failed).`, "[sweep]"];
+  out.push(`model = ${str(sweep.model)}`);
+  if (sweep.mass !== null) {
+    out.push(`mass = ${str(sweep.mass)}`);
+  }
+  if (sweep.run !== null) {
+    out.push(`run = ${str(sweep.run)}`);
+  }
+  if (sweep.case !== null) {
+    out.push(`case = ${sweep.case}`);
+  }
+  out.push('sampling = "zip"');
+  if (sweep.max_points !== null) {
+    out.push(`max_points = ${sweep.max_points}`);
+  }
+  if (sweep.fast !== null) {
+    out.push(`fast = ${sweep.fast}`);
+  }
+  sweep.parameters.forEach((p, k) => {
+    out.push("", "[[parameter]]", `path = ${str(p.path)}`, `values = [${points.map((q) => String(q[k])).join(", ")}]`);
+  });
+  for (const d of sweep.derived) {
+    out.push("", "[[derived]]", `path = ${str(d.path)}`, `expr = ${str(d.expr)}`);
+  }
+  const list = (xs: readonly { readonly name: string }[]) => `[${xs.map((x) => str(x.name)).join(", ")}]`;
+  if (sweep.columns.length > 0 || sweep.sensitivities.length > 0 || sweep.csv !== null) {
+    out.push("", "[output]");
+    if (sweep.columns.length > 0) {
+      out.push(`columns = ${list(sweep.columns)}`);
+    }
+    if (sweep.sensitivities.length > 0) {
+      out.push(`sensitivities = ${list(sweep.sensitivities)}`);
+    }
+    if (sweep.csv !== null) {
+      const csv = sweep.csv.toLowerCase().endsWith(".csv") ? sweep.csv.slice(0, -4) : sweep.csv;
+      out.push(`csv = ${str(`${csv}-failed.csv`)}`);
+    }
+  }
+  return out.join("\n") + "\n";
+}

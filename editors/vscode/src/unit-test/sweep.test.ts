@@ -8,7 +8,15 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
-import { PICKED_FILES, freeSweepName, relativeName, starterSweep, summaryWatch } from "../panels/sweep-files";
+import {
+  PICKED_FILES,
+  failedPoints,
+  freeSweepName,
+  relativeName,
+  rerunSweepText,
+  starterSweep,
+  summaryWatch,
+} from "../panels/sweep-files";
 
 interface Field {
   id: string;
@@ -807,5 +815,56 @@ test("T1775: the summary names the failed rows", async () => {
   assert.strictEqual(
     caption([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
     "out.csv: 1 solved, 12 failed (rows 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more)",
+  );
+});
+
+test("T1786: the failed points of a CSV and the sweep file that reruns them", async () => {
+  const csv =
+    "alpha,WING.section2.chord,CL,Cm,error\r\n" +
+    "-2,0.5,0.1,0.01,\r\n" +
+    "1.25,0.6125,,,Cannot trim.  Alpha too large, see the run file\r\n" +
+    "4,0.7,0.3,0.02,\r\n" +
+    "7.5,0.55,,,singular\r\n";
+  assert.deepStrictEqual(failedPoints(csv, 2), [
+    [1.25, 0.6125],
+    [7.5, 0.55],
+  ]);
+  assert.deepStrictEqual(failedPoints(csv.replace(/\r\n/g, "\n"), 2), failedPoints(csv, 2));
+  assert.deepStrictEqual(failedPoints("alpha,CL,error\n0,0.1,\n", 1), []);
+  assert.strictEqual(failedPoints("alpha,CL\n", 1), "not a sweep CSV of this sweep file");
+  assert.strictEqual(failedPoints("alpha,CL,error\n0,0.1\n", 1), "line 2 of the CSV does not fit its header");
+  assert.strictEqual(
+    failedPoints("alpha,CL,error\nx,,bad\n", 1),
+    "line 2 of the CSV: a parameter value is not a number",
+  );
+  // The full form (every key): its rerun file, which the language server's
+  // test parses (crates/ravl-lsp/tests/sweep/rerun.sweep.toml).
+  const full = answer("full") as unknown as { sweep: Parameters<typeof rerunSweepText>[0] };
+  const points = failedPoints(csv, 2);
+  assert.ok(Array.isArray(points));
+  assert.strictEqual(
+    rerunSweepText(full.sweep, points, "plane.sweep.toml"),
+    fs.readFileSync(path.join(SNAPS, "rerun.sweep.toml"), "utf8").replace(/\r\n/g, "\n"),
+  );
+  // Without the optional keys.
+  assert.strictEqual(
+    rerunSweepText(
+      {
+        model: "a.avl",
+        mass: null,
+        run: null,
+        case: null,
+        max_points: null,
+        fast: null,
+        parameters: [{ path: "alpha" }],
+        derived: [],
+        columns: [],
+        sensitivities: [],
+        csv: null,
+      },
+      [[3], [1e-7]],
+      "s.toml",
+    ),
+    '# The failed points of s.toml, to run again (RAVL: Rerun failed).\n[sweep]\nmodel = "a.avl"\nsampling = "zip"\n\n[[parameter]]\npath = "alpha"\nvalues = [3, 1e-7]\n',
   );
 });

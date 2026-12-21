@@ -757,3 +757,20 @@ test("T1772: the summary watches the csv file the answer names", () => {
   assert.strictEqual(summaryWatch(null, false), undefined);
   assert.strictEqual(summaryWatch({ csv: "" }, false), undefined);
 });
+
+test("T1773: the summary copies as tab-separated text", async () => {
+  const f = await form();
+  const summary = {
+    solved: 5,
+    failed: 1,
+    columns: [
+      { name: "CL", least: [-0.5, 2], greatest: [1.25, 6] },
+      { name: "Cm", least: null, greatest: null },
+    ],
+  };
+  assert.strictEqual(
+    f.previewText(f.summaryOf({ csv: "/w/out.csv", summary, error: null })),
+    "Column\tLeast\tRow\tGreatest\tRow\nCL\t-0.5\t2\t1.25\t6\nCm\t\t\t\t\n",
+  );
+  assert.strictEqual(f.previewText(f.summaryOf({ csv: null, summary: null, error: "no csv" })), "");
+});

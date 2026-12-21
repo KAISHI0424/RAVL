@@ -194,6 +194,12 @@ function showSummary(reply) {
   const t = summaryOf(reply);
   box.replaceChildren(el("p", {}, t.caption));
   if (t.rows.length > 0) {
+    // T1773: the table as tab-separated text, as the preview copies.
+    box.lastChild.append(" ", el("button", {
+      class: "copy-summary",
+      title: "Copy the summary as tab-separated text",
+      onclick: () => vscode.postMessage({ type: "copy-text", text: previewText(t) }),
+    }, "Copy"));
     const table = el("table", { class: "summary" });
     table.append(el("tr", {}, ...t.header.map((h) => el("th", {}, h))));
     for (const r of t.rows) {

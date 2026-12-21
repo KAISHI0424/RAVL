@@ -74,3 +74,50 @@ fn pages_with_unread_examples_are_the_pinned_ones() {
     // The pages read do exist: sweep.md is among them.
     assert!(text.contains("docs/sweep.md"));
 }
+
+/// T1866: every docs page with a ```rust block is compiled as a doc test:
+/// some crate's src includes it with `#[doc = include_str!(...)]`, so its
+/// Rust examples can't go stale. Four pages have such blocks today.
+#[test]
+fn every_page_with_rust_examples_is_a_doc_test() {
+    let root = workspace_root();
+    let mut srcs = Vec::new();
+    files(&root.join("crates"), &[".rs"], &mut srcs);
+    let includes: String = srcs
+        .iter()
+        .filter(|p| p.components().any(|c| c.as_os_str() == "src"))
+        .map(|p| std::fs::read_to_string(p).unwrap_or_default())
+        .filter(|t| t.contains("include_str!"))
+        .collect();
+    let mut pages = Vec::new();
+    files(&root.join("docs"), &[".md"], &mut pages);
+    let mut with_rust = Vec::new();
+    for p in &pages {
+        if !std::fs::read_to_string(p).unwrap().contains("```rust") {
+            continue;
+        }
+        let rel = p
+            .strip_prefix(&root)
+            .unwrap()
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+        let include = format!("#[doc = include_str!(\"../../../{rel}\")]");
+        assert!(
+            includes.contains(&include),
+            "{rel}: no `{include}` in any crate"
+        );
+        with_rust.push(rel);
+    }
+    with_rust.sort();
+    assert_eq!(
+        with_rust,
+        [
+            "docs/dynamics.md",
+            "docs/loads.md",
+            "docs/polars.md",
+            "docs/sweeps.md"
+        ]
+    );
+}

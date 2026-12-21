@@ -1,5 +1,6 @@
 //! T1223: `mass_sensitivities` (each mode's eigenvalue change per unit of
-//! mass, Ixx, Iyy, Izz) against Richardson central differences of the
+//! mass, Ixx, Iyy, Izz and, T1228, the products Ixy, Iyz, Izx, a product
+//! stepped by at least the largest principal inertia's size) against Richardson central differences of the
 //! eigenvalues themselves on every plane and b737 run case, to 1e-6 of
 //! the mode's largest change plus the eigensolver's round-off over the
 //! step (the spiral sits near the filtered zero eigenvalues and is badly
@@ -36,10 +37,14 @@ fn nearest(vals: &[Eigenvalue], at: Eigenvalue) -> Eigenvalue {
 
 #[test]
 fn changes_equal_eigenvalue_differences() {
-    let (mut checked, mut worst) = (0, 0.0f64);
-    for name in ["plane", "b737"] {
+    let (mut checked, mut worst, mut with_products) = (0, 0.0f64, 0);
+    // supra and supergee hold (round-off small) nonzero products.
+    for name in ["plane", "b737", "supra", "supergee"] {
         for s in sys_dump(name).unwrap() {
             let inp = inputs_of(&s.state);
+            if (3..6).any(|k| inp.parval[ip::IXX + k] != 0.0) {
+                with_products += 1;
+            }
             let a = sysmat(&inp).unwrap().a;
             let modes = eigenmodes(&a, inp.parval[ip::VEE], inp.bref, inp.unitl).unwrap();
             let left = left_modes(&a, &modes).unwrap();
@@ -53,7 +58,7 @@ fn changes_equal_eigenvalue_differences() {
                 .iter()
                 .map(|p| {
                     let k = p.index();
-                    let h = 2e-2 * inp.parval[k];
+                    let h = 2e-2 * p.scale(&inp.parval);
                     let at = |x: f64| {
                         let mut q = inp.clone();
                         q.parval[k] += x;
@@ -100,7 +105,7 @@ fn changes_equal_eigenvalue_differences() {
                     // The eigensolver's error (backward error about NSYS
                     // eps |A|, times the condition number) over the
                     // smallest step: what the differences can carry.
-                    let h = 2e-2 * inp.parval[p.index()] / 4.0;
+                    let h = 2e-2 * p.scale(&inp.parval) / 4.0;
                     let noise = NSYS as f64 * f64::EPSILON * kappa[k] * norm / h;
                     let err = (row[k].re - f[k].re).hypot(row[k].im - f[k].im);
                     worst = worst.max(err / (1e-6 * big + noise));
@@ -118,6 +123,7 @@ fn changes_equal_eigenvalue_differences() {
         }
     }
     assert!(checked >= 16, "{checked}");
+    assert!(with_products > 0);
     eprintln!("worst gap {worst:.3} of its allowance");
 }
 
@@ -138,4 +144,31 @@ fn refusals_are_sysmats() {
         assert_eq!(sysmat(&bad).unwrap_err(), want);
     }
     assert_eq!(MassParameter::Izz.index(), ip::IXX + 2);
+    assert_eq!(MassParameter::Izx.index(), ip::IXX + 5);
+}
+
+/// T1228: a product's step size is the larger of its value and the
+/// largest principal inertia; the others' their own value.
+#[test]
+fn product_steps() {
+    let s = &sys_dump("plane").unwrap()[0];
+    let mut inp = inputs_of(&s.state);
+    for k in 3..6 {
+        inp.parval[ip::IXX + k] = 0.0;
+    }
+    let largest = (0..3)
+        .map(|k| inp.parval[ip::IXX + k].abs())
+        .fold(0.0, f64::max);
+    assert!(largest > 0.0);
+    for p in [MassParameter::Ixy, MassParameter::Iyz, MassParameter::Izx] {
+        assert_eq!(p.scale(&inp.parval), largest);
+    }
+    inp.parval[ip::IXX + 5] = -0.25 * largest;
+    assert_eq!(MassParameter::Izx.scale(&inp.parval), largest);
+    inp.parval[ip::IXX + 5] = -4.0 * largest;
+    assert_eq!(MassParameter::Izx.scale(&inp.parval), 4.0 * largest);
+    assert_eq!(
+        MassParameter::Mass.scale(&inp.parval),
+        inp.parval[ip::MASS].abs()
+    );
 }

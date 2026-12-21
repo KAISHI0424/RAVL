@@ -707,13 +707,44 @@ pub enum MassParameter {
     Iyy,
     /// The yaw inertia `Izz`.
     Izz,
+    /// The product of inertia `Ixy` (T1228).
+    Ixy,
+    /// The product of inertia `Iyz` (T1228).
+    Iyz,
+    /// The product of inertia `Izx` (T1228).
+    Izx,
 }
 
 impl MassParameter {
-    /// The four, in this order: mass, `Ixx`, `Iyy`, `Izz`.
+    /// The seven, in this order: mass, `Ixx`, `Iyy`, `Izz`, then (T1228)
+    /// the products `Ixy`, `Iyz`, `Izx` (AVL's `PARVAL` order).
     #[must_use]
-    pub fn all() -> [Self; 4] {
-        [Self::Mass, Self::Ixx, Self::Iyy, Self::Izz]
+    pub fn all() -> [Self; 7] {
+        [
+            Self::Mass,
+            Self::Ixx,
+            Self::Iyy,
+            Self::Izz,
+            Self::Ixy,
+            Self::Iyz,
+            Self::Izx,
+        ]
+    }
+
+    /// The size a relative step of this parameter is taken of (T1228):
+    /// its own value; for a product of inertia the larger of its value
+    /// and the largest principal inertia, as products are zero or round-off
+    /// small on most samples (supra's `Ixy` is 7e-10 of an `Izz` of 0.57).
+    #[must_use]
+    pub fn scale(self, parval: &[f64]) -> f64 {
+        use crate::sysmat::ip;
+        let own = parval[self.index()].abs();
+        match self {
+            Self::Ixy | Self::Iyz | Self::Izx => parval[ip::IXX..ip::IXX + 3]
+                .iter()
+                .fold(own, |m, x| m.max(x.abs())),
+            _ => own,
+        }
     }
 
     /// Its index in `SysInputs::parval`.
@@ -725,14 +756,19 @@ impl MassParameter {
             Self::Ixx => ip::IXX,
             Self::Iyy => ip::IXX + 1,
             Self::Izz => ip::IXX + 2,
+            Self::Ixy => ip::IXX + 3,
+            Self::Iyz => ip::IXX + 4,
+            Self::Izx => ip::IXX + 5,
         }
     }
 }
 
-/// Each mode's eigenvalue change per unit of the mass and of each
-/// principal inertia ([`MassParameter::all`] order): `w^H (dA/dp) v`, with
-/// `dA/dp` from central differences of SYSMAT (A is not affine in them),
-/// step `1e-4 |p|`, Richardson-extrapolated. A RAVL addition.
+/// Each mode's eigenvalue change per unit of the mass, each principal
+/// inertia and (T1228) each product of inertia ([`MassParameter::all`]
+/// order): `w^H (dA/dp) v`, with `dA/dp` from central differences of
+/// SYSMAT (A is not affine in them), step `1e-4` of
+/// [`MassParameter::scale`] (the value itself; for a product at least the
+/// largest principal inertia), Richardson-extrapolated. A RAVL addition.
 ///
 /// # Errors
 /// When SYSMAT refuses the inputs, or the inputs moved by a step.
@@ -746,7 +782,7 @@ pub fn mass_sensitivities(
         .into_iter()
         .map(|p| {
             let k = p.index();
-            let h = 1e-4 * inp.parval[k].abs();
+            let h = 1e-4 * p.scale(&inp.parval);
             let a_at = |x: f64| {
                 let mut q = inp.clone();
                 q.parval[k] += x;

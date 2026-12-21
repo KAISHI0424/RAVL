@@ -162,6 +162,12 @@ trusted, because it only reads AVL files. The one difference: a folder's own
 setting still applies), so an untrusted folder cannot make VS Code run a
 program of its choosing.
 
+**JSON outputs:** a file named `NAME.ravl-COMMAND.json` (for example
+`b737.ravl-solve.json` from `ravl solve b737.avl --json`, or
+`out.ravl-sweep-summary.json` from `ravl sweep --summary out.csv --json`)
+is checked against that command's JSON schema from `docs/schema`, with
+hovers and completion from it.
+
 ## Install a build from CI
 
 Every pull request's "VS Code extension" CI run uploads one `.vsix` per

@@ -36,6 +36,80 @@
     }
   },
   "contributes": {
+    "jsonValidation": [
+      {
+        "fileMatch": "*.ravl-check.json",
+        "url": "./out/schemas/check.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-derivs.json",
+        "url": "./out/schemas/derivs.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-geometry.json",
+        "url": "./out/schemas/geometry.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-grid.json",
+        "url": "./out/schemas/grid.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-hinge.json",
+        "url": "./out/schemas/hinge.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-loads.json",
+        "url": "./out/schemas/loads.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-locus.json",
+        "url": "./out/schemas/locus.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-mass.json",
+        "url": "./out/schemas/mass.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-modes.json",
+        "url": "./out/schemas/modes.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-polars.json",
+        "url": "./out/schemas/polars.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-replay.json",
+        "url": "./out/schemas/replay.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-response.json",
+        "url": "./out/schemas/response.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-runcases.json",
+        "url": "./out/schemas/runcases.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-shear.json",
+        "url": "./out/schemas/shear.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-solve.json",
+        "url": "./out/schemas/solve.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-sweep-dry-run.json",
+        "url": "./out/schemas/sweep-dry-run.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-sweep-rerun.json",
+        "url": "./out/schemas/sweep-rerun.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-sweep-summary.json",
+        "url": "./out/schemas/sweep-summary.schema.json"
+      }
+    ],
     "languages": [
       {
         "id": "avl",

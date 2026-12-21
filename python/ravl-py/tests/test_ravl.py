@@ -265,3 +265,28 @@ def test_failed_points_hold_nan_and_their_message(tmp_path):
 def test_sweep_errors_raise():
     with pytest.raises(ValueError):
         ravl.sweep(ROOT / "no-such-sweep.toml")
+
+
+def test_sweep_points_equal_the_dry_run(tmp_path):
+    import numpy as np
+
+    path = sweep_folder(tmp_path)
+    got = ravl.sweep_points(path)
+    assert got["parameters"] == ["alpha", "rudder"]
+    assert got["points"].dtype == np.float64
+    assert got["points"].shape == (6, 2)
+    assert got["points"].tolist() == [[-2, 0], [-2, 3], [0, 0], [0, 3], [4, 0], [4, 3]]
+    assert got["model"] == path.parent / "sub.avl"
+    assert got["mass"] is None
+    assert got["run"] == path.parent / "sub.run"
+    dry = subprocess.run([RAVL, "sweep", str(path), "--dry-run"], check=True, capture_output=True, text=True)
+    rows = list(csv.reader(io.StringIO(dry.stdout)))
+    assert rows[0] == got["parameters"]
+    assert [[float(x) for x in r] for r in rows[1:]] == got["points"].tolist()
+
+
+def test_sweep_points_refusal(tmp_path):
+    path = tmp_path / "s.toml"
+    path.write_text('[sweep]\nmodel = "nope.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n')
+    with pytest.raises(ValueError, match=r"^line 2: model file .*nope\.avl: "):
+        ravl.sweep_points(path)

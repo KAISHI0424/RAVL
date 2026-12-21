@@ -430,11 +430,40 @@ fn sweep<'py>(
     Ok(d)
 }
 
+/// A sweep file's points and files (T1768), as `ravl sweep --dry-run`
+/// gives them, without solving: a dict with `parameters` (the paths),
+/// `points` (a float64 numpy array, one row per point, one column per
+/// parameter), `model`, `mass` and `run` (the paths `ravl sweep` reads;
+/// None for a companion file that does not exist). Raises ValueError with
+/// `ravl sweep`'s message for a sweep it would refuse before solving.
+#[pyfunction]
+fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Bound<'py, PyDict>> {
+    use numpy::PyArrayMethods;
+    let (sweep, model, mass, run) = ravl_aero::sweep::checked_sweep_file(&path)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let d = PyDict::new(py);
+    let names: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();
+    d.set_item("parameters", names)?;
+    let rows = sweep.points();
+    let width = sweep.parameters.len();
+    let flat: Vec<f64> = rows.iter().flatten().copied().collect();
+    let array = numpy::PyArray1::from_vec(py, flat)
+        .reshape([rows.len(), width])
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    d.set_item("points", array)?;
+    let shown = |p: &std::path::Path| std::fs::read(p).is_ok().then(|| p.to_path_buf());
+    d.set_item("model", model)?;
+    d.set_item("mass", shown(&mass))?;
+    d.set_item("run", shown(&run))?;
+    Ok(d)
+}
+
 #[pymodule]
 fn ravl(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(load, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_csv, m)?)?;
     m.add_function(wrap_pyfunction!(sweep, m)?)?;
+    m.add_function(wrap_pyfunction!(sweep_points, m)?)?;
     m.add_class::<Model>()?;
     m.add_class::<Prepared>()?;
     m.add("OUTPUTS", OUTPUTS.to_vec())?;

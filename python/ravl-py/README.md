@@ -24,7 +24,10 @@ byte, and `ravl.sweep("sweep.toml")` the same table as columns, ready for
 `pandas.DataFrame(ravl.sweep("sweep.toml"))`: each column a float64 numpy
 array (NaN in a failed point's outputs) and `error` a list (None for a
 solved point). Both take `fast=True` or `fast=False` to override the
-file's `fast` key.
+file's `fast` key. `ravl.sweep_points("sweep.toml")` (T1768) checks the
+file as `ravl sweep --dry-run` does and returns its `parameters`, its
+`points` (a numpy array, one row per point) and the `model`, `mass` and
+`run` paths it reads, solving nothing.
 
 `outputs`' moments are in geometry axes, as `ravl grid` writes them (AVL's
 listings and `ravl solve --json` print Cl and Cn with the opposite sign,

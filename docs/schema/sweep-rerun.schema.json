@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/sweep-rerun.schema.json",
+  "title": "ravl sweep FILE --rerun-failed CSV --json",
+  "description": "What a rerun of a CSV's failed points did (T1792): the failed rows before and after it, and the merged table's summary. The CSV itself goes to --output or the sweep file's csv key. See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "rerun": {
+      "type": "object",
+      "description": "The failed rows' counts.",
+      "properties": {
+        "before": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Failed rows in the CSV before the rerun."
+        },
+        "after": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Failed rows after it (points that failed again)."
+        }
+      },
+      "required": [
+        "before",
+        "after"
+      ],
+      "additionalProperties": false
+    },
+    "summary": {
+      "description": "The merged table's summary, as ravl sweep --summary CSV --json prints it (docs/schema/sweep-summary.schema.json).",
+      "type": "object",
+      "properties": {
+        "solved": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Rows whose state was solved."
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Rows whose state failed (an error text in the CSV)."
+        },
+        "failed_rows": {
+          "type": "array",
+          "description": "The failed rows, from 1, in file order (T1775).",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "columns": {
+          "type": "array",
+          "description": "Each output column, in the CSV's order.",
+          "items": {
+            "$ref": "#/$defs/column"
+          }
+        }
+      },
+      "required": [
+        "solved",
+        "failed",
+        "failed_rows",
+        "columns"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "rerun",
+    "summary"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "range_end": {
+      "description": "A value and its row (from 1), or null for a column without values (every row failed, or only NaN).",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "column": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The output column's name, as the CSV's header gives it."
+        },
+        "least": {
+          "$ref": "#/$defs/range_end"
+        },
+        "greatest": {
+          "$ref": "#/$defs/range_end"
+        }
+      },
+      "required": [
+        "name",
+        "least",
+        "greatest"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

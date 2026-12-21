@@ -24,7 +24,7 @@ pub fn run(
     progress: bool,
     (output, parquet, force): (Option<&Path>, Option<&Path>, bool),
     no_summary: bool,
-    rerun: Option<&Path>,
+    (rerun, json): (Option<&Path>, bool),
 ) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("ravl sweep: {msg}");
@@ -39,6 +39,12 @@ pub fn run(
             .and_then(|s| s.csv)
             .map(|c| path.parent().unwrap_or(Path::new("")).join(c)),
     };
+    // T1792: the JSON goes to stdout, so the CSV must go to a file.
+    if json && target.is_none() {
+        return fail(
+            "--json with --rerun-failed needs --output or the sweep file's csv key".to_string(),
+        );
+    }
     for t in target.as_deref().into_iter().chain(parquet) {
         if !force && std::fs::symlink_metadata(t).is_ok() {
             return fail(format!("{} exists; add --force to replace it", t.display()));
@@ -92,6 +98,21 @@ pub fn run(
             None
         }
     };
+    if json {
+        // T1792: the rerun's counts and the merged table's summary.
+        return match sweep_summary(&text) {
+            Ok(s) => {
+                let before = failed_before.unwrap_or(0);
+                let v = serde_json::json!({
+                    "rerun": {"before": before, "after": s.failed},
+                    "summary": s,
+                });
+                println!("{v}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(format!("the CSV does not read back: {e}")),
+        };
+    }
     if !no_summary {
         match sweep_summary(&text) {
             Ok(s) => {

@@ -672,3 +672,37 @@ fn rerun_counts_rows_that_fail_again() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1792: `--rerun-failed --json` writes the CSV to a file and the counts
+/// and summary as JSON on stdout; refused when the CSV would go to stdout.
+#[test]
+fn rerun_json_needs_a_file() {
+    let dir = folder(&sweep_text());
+    let fresh = String::from_utf8(ravl(&dir, &["s.toml"]).stdout).unwrap();
+    std::fs::write(dir.join("ok.csv"), &fresh).unwrap();
+    let out = ravl(&dir, &["s.toml", "--rerun-failed", "ok.csv", "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "ravl sweep: --json with --rerun-failed needs --output or the sweep file's csv key\n"
+    );
+    let out = ravl(
+        &dir,
+        &[
+            "s.toml",
+            "--rerun-failed",
+            "ok.csv",
+            "--json",
+            "--output",
+            "new.csv",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0));
+    assert!(out.stderr.is_empty());
+    assert_eq!(std::fs::read_to_string(dir.join("new.csv")).unwrap(), fresh);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["rerun"], serde_json::json!({"before": 0, "after": 0}));
+    assert_eq!(v["summary"]["failed_rows"], serde_json::json!([]));
+    let _ = std::fs::remove_dir_all(&dir);
+}

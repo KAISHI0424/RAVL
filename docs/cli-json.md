@@ -698,6 +698,20 @@ For the `tests/data/sweepfile` sweep, run in its folder:
 model's companion does not exist. A sweep the checks refuse prints its
 message on standard error, nothing on standard output, and exits 1.
 
+## `ravl sweep FILE --rerun-failed <file.csv> --json` (T1792)
+
+With `--rerun-failed CSV` the CSV goes to `--output` or the sweep file's
+csv key (`--json` refuses standard output), and `--json` prints one JSON
+object instead of the text lines on standard error: `rerun`, the failed
+rows before and after the rerun, and `summary`, the merged table's summary
+as `--summary --json` prints it (schema
+`docs/schema/sweep-rerun.schema.json`). For the `tests/data/sweepfile`
+sweep with rows 2 and 5 failed:
+
+```json
+{"rerun":{"after":0,"before":2},"summary":{"columns":[...],"failed":0,"failed_rows":[],"solved":6}}
+```
+
 ## `ravl sweep --json --summary <file.csv>` (T1309)
 
 With `--summary CSV`, `ravl sweep` reads a CSV it wrote and prints its

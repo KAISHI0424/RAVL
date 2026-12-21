@@ -535,7 +535,8 @@ export function addParameter(answer) {
  * T1771: the summary of the CSV a sweep wrote, from the `ravl/sweepSummary`
  * answer (`{csv, summary, error}`, summary as `ravl sweep --summary CSV
  * --json` prints it): a caption and one row per column, its least and
- * greatest values with their rows (from 1; "" for a column with no values).
+ * greatest values with their rows (from 1; "" for a column with no values),
+ * and (T1899) a "NaN rows" cell when any column counts `missing` rows.
  */
 export function summaryOf(reply) {
   if (reply === null || reply === undefined) {
@@ -551,10 +552,18 @@ export function summaryOf(reply) {
   const failed = Array.isArray(s.failed_rows) ? s.failed_rows : [];
   const more = failed.length > 10 ? ` and ${failed.length - 10} more` : "";
   const rows = failed.length > 0 ? ` (row${failed.length === 1 ? "" : "s"} ${failed.slice(0, 10).join(", ")}${more})` : "";
+  // T1899: a "NaN rows" column (solved rows without a value: a mode the
+  // point does not have) only when some column has any.
+  const nan = s.columns.some((c) => typeof c.missing === "number" && c.missing > 0);
   return {
     caption: `${name}: ${s.solved} solved, ${s.failed} failed${rows}`,
-    header: ["Column", "Least", "Row", "Greatest", "Row"],
-    rows: s.columns.map((c) => [c.name, ...end(c.least), ...end(c.greatest)]),
+    header: ["Column", "Least", "Row", "Greatest", "Row", ...(nan ? ["NaN rows"] : [])],
+    rows: s.columns.map((c) => [
+      c.name,
+      ...end(c.least),
+      ...end(c.greatest),
+      ...(nan ? [typeof c.missing === "number" && c.missing > 0 ? String(c.missing) : ""] : []),
+    ]),
   };
 }
 

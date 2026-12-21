@@ -749,6 +749,19 @@ test("T1771: the summary table of the CSV the sweep wrote", async () => {
       ["CYb", "", "", "", ""],
     ],
   });
+  // T1899: a "NaN rows" column once any column counts missing rows.
+  const withNan = {
+    ...summary,
+    columns: [summary.columns[0], { name: "spiral.re", least: [-0.1, 2], greatest: [-0.1, 2], missing: 2 }],
+  };
+  assert.deepStrictEqual(f.summaryOf({ csv: "/w/out.csv", summary: withNan, error: null }), {
+    caption: "out.csv: 6 solved, 0 failed",
+    header: ["Column", "Least", "Row", "Greatest", "Row", "NaN rows"],
+    rows: [
+      ["CL", "-0.01666664145605879", "1", "0.15104171188076249", "5", ""],
+      ["spiral.re", "-0.1", "2", "-0.1", "2", "2"],
+    ],
+  });
   assert.deepStrictEqual(
     f.summaryOf({ csv: "/w/out.csv", summary: null, error: "out.csv is not written yet: run the sweep" }),
     {

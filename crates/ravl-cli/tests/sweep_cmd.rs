@@ -387,3 +387,31 @@ fn a_missing_model_is_refused_with_its_line() {
     assert_eq!(err.lines().count(), 1, "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1755: an unknown column's refusal names every column `ravl sweep`
+/// accepts, the mode columns too.
+#[test]
+fn an_unknown_column_is_refused_with_every_known_name() {
+    let text = sweep_text().replace(
+        r#"columns = ["CL", "Cn", "CYb"]"#,
+        r#"columns = ["CL", "Lift"]"#,
+    );
+    let line = text.lines().position(|l| l.contains("Lift")).unwrap() + 1;
+    let dir = folder(&text);
+    let out = ravl(&dir, &["s.toml"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(
+        err,
+        format!(
+            "ravl sweep: line {line}: [output] column `Lift` is none of CL, CD, CY, Cl, Cm, Cn, \
+             CLff, CDff, CYff, e, CLa, CYb, Clp, Cmq, Cnr, Cma and the mode columns \
+             short_period.re, short_period.im, short_period.zeta, short_period.wn, phugoid.re, \
+             phugoid.im, phugoid.zeta, phugoid.wn, dutch_roll.re, dutch_roll.im, \
+             dutch_roll.zeta, dutch_roll.wn, roll.re, roll.im, roll.zeta, roll.wn, spiral.re, \
+             spiral.im, spiral.zeta, spiral.wn\n"
+        )
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

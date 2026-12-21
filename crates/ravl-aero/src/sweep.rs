@@ -587,8 +587,8 @@ fn bind_rows(
 pub enum SweepFileError {
     /// A parameter name ([`bind_points`]).
     Bind(BindError),
-    /// An `[output]` column that is none of [`OUTPUTS`] and
-    /// [`DERIVATIVES`], and its line.
+    /// An `[output]` column that is none of [`OUTPUTS`], [`DERIVATIVES`]
+    /// and [`MODE_COLUMNS`], and its line.
     Column {
         /// The column's name.
         name: String,
@@ -603,9 +603,10 @@ impl std::fmt::Display for SweepFileError {
             Self::Bind(e) => e.fmt(f),
             Self::Column { name, line } => write!(
                 f,
-                "line {line}: [output] column `{name}` is none of {} and {}",
+                "line {line}: [output] column `{name}` is none of {}, {} and the mode columns {}",
                 OUTPUTS.join(", "),
-                DERIVATIVES.join(", ")
+                DERIVATIVES.join(", "),
+                MODE_COLUMNS.join(", ")
             ),
         }
     }

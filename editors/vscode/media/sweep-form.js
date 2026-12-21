@@ -209,6 +209,20 @@ export function openTarget(answer, key, value) {
   return typeof used === "string" ? used : null;
 }
 
+/**
+ * T1761: the form's title line: "NAME: sweeps MODEL, run case N (TITLE)",
+ * the title when the run file's cases are known; NAME alone when the file
+ * does not parse.
+ */
+export function titleOf(name, answer) {
+  if (answer?.error !== null || !answer?.sweep) {
+    return name;
+  }
+  const n = answer.sweep.case ?? 1;
+  const c = casesOf(answer).find((x) => x.number === n);
+  return `${name}: sweeps ${answer.sweep.model}, run case ${n}${c ? ` (${c.title})` : ""}`;
+}
+
 /** T1752: the run-case names (the start of every answer's `paths`). */
 export const RUN_CASE_NAMES = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
 

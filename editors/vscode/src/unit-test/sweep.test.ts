@@ -37,6 +37,7 @@ interface FormModule {
   FIELD_HINTS: Record<string, string>;
   casesOf(a: unknown): { number: number; title: string }[];
   openTarget(a: unknown, key: string, value: string): string | null;
+  titleOf(name: string, a: unknown): string;
   listCompletions(text: string, names: string[]): string[];
   namesFor(a: unknown, id: string): string[];
   previewText(p: { caption: string; header: string[]; rows: string[][] }): string;
@@ -639,4 +640,20 @@ test("T1760: Open on an empty mass or run key opens the companion", async () => 
   assert.strictEqual(f.openTarget(uses, "mass", " "), null);
   assert.strictEqual(f.openTarget(uses, "model", ""), null);
   assert.strictEqual(f.openTarget(full, "run", ""), null, "files unknown");
+});
+
+test("T1761: the form's title line", async () => {
+  const f = await form();
+  const full = answer("full");
+  assert.strictEqual(f.titleOf("t.sweep.toml", full), "t.sweep.toml: sweeps plane.avl, run case 2");
+  const cases = [
+    { number: 1, title: "direct" },
+    { number: 2, title: "trimmed" },
+  ];
+  assert.strictEqual(
+    f.titleOf("t.sweep.toml", { ...full, cases }),
+    "t.sweep.toml: sweeps plane.avl, run case 2 (trimmed)",
+  );
+  assert.strictEqual(f.titleOf("k.sweep.toml", answer("kinds")), "k.sweep.toml: sweeps m.avl, run case 1");
+  assert.strictEqual(f.titleOf("e.sweep.toml", answer("error")), "e.sweep.toml");
 });

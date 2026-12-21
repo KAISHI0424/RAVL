@@ -2,11 +2,12 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { addParameter, changeOf, casesOf, fieldsOf, openTarget, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, sweepKey } from "./sweep-form.js";
+import { addParameter, changeOf, casesOf, fieldsOf, openTarget, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
 let trusted = false;
+let name = "";
 // T1749: the last preview and the sweep it was taken of.
 let preview = null;
 
@@ -176,6 +177,8 @@ function showPreview(points) {
 
 function draw() {
   root.replaceChildren();
+  // T1761: what the file sweeps.
+  root.append(el("div", { id: "title" }, titleOf(name, answer)));
   const { error, fields } = fieldsOf(answer);
   if (error !== null) {
     showError(error.line > 0 ? `line ${error.line}: ${error.message}` : error.message);
@@ -235,6 +238,7 @@ window.addEventListener("message", (e) => {
   if (m.type === "form") {
     answer = m.answer;
     trusted = m.trusted;
+    name = typeof m.name === "string" ? m.name : "";
     showError(null);
     draw();
     vscode.postMessage({ type: "drawn", fields: fieldsOf(answer).fields.length });

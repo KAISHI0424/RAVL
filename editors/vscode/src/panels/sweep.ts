@@ -48,7 +48,9 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         return;
       }
       const answer = await this.client.sendRequest<unknown>("ravl/sweep", { textDocument: { uri } });
-      void panel.webview.postMessage({ type: "form", answer, trusted: vscode.workspace.isTrusted });
+      // T1761: the file's name for the form's title line.
+      const name = document.uri.path.split("/").pop() ?? "";
+      void panel.webview.postMessage({ type: "form", answer, trusted: vscode.workspace.isTrusted, name });
     };
     const subs = [
       vscode.workspace.onDidChangeTextDocument((e) => {
@@ -236,6 +238,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   button:disabled { opacity: 0.5; cursor: default; }
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; }
   .actions { margin-top: 16px; }
+  #title { color: var(--vscode-descriptionForeground); margin: 4px 0 8px; }
   table.preview { border-collapse: collapse; margin-top: 4px; }
   table.preview th, table.preview td { border: 1px solid var(--vscode-panel-border); padding: 2px 8px; text-align: right; font-variant-numeric: tabular-nums; }
   .points { margin-left: 8px; color: var(--vscode-descriptionForeground); }

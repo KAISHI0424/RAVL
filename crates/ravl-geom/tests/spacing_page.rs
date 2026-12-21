@@ -7,6 +7,9 @@
 use ravl_geom::spacing::spacer;
 use ravl_testdata::doc_blocks;
 
+/// A spacing law: x of the angle θ.
+type Law = fn(f64) -> f64;
+
 #[test]
 fn spacer_follows_the_page_laws() {
     let blocks = doc_blocks("docs/theory/vortex-spacing.md", "text");
@@ -17,7 +20,7 @@ fn spacer_follows_the_page_laws() {
         .expect("the sine block");
     assert!(sine.contains("x = 1 − cos(θ/2)"), "{sine}");
     assert!(sine.contains("x = sin(θ/2)"), "{sine}");
-    let laws: [(f64, fn(f64) -> f64); 3] = [
+    let laws: [(f64, Law); 3] = [
         (1.0, |t| (1.0 - t.cos()) / 2.0),
         (2.0, |t| 1.0 - (t / 2.0).cos()),
         (-2.0, |t| (t / 2.0).sin()),

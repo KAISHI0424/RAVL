@@ -47,7 +47,10 @@ camera.
 **RAVL: Run Sweep** and **RAVL: Export STL** are in the command palette, on
 the editor's title bar (play button; the rest under `...`) and in the RAVL
 Model tree's right-click menus. Run Sweep and Export STL start the `ravl`
-program in a terminal (trusted folders only); Trim is not available yet.
+program in a terminal (trusted folders only). Trim asks for a lift
+coefficient and trims the case's alpha to it (the run case's other
+constraints stay; blank keeps its own), showing the trimmed answer and its
+derivatives in the results panel.
 
 **Settings:** `ravl.defaultRunCase` (the case Run Case runs without
 asking; 0 asks), `ravl.autoRun`, `ravl.colourMap` (rainbow or

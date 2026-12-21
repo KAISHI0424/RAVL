@@ -11,6 +11,7 @@ import type { Node } from "../tree/nodes";
 import { COMMANDS, MESSAGES, stlCommand, sweepCommand } from "./messages";
 import { MODES_TABLE } from "../panels/results-tables";
 import { SHOW_RESULTS_COMMAND, type ModelTreeProvider } from "../tree/provider";
+import { trimTarget } from "./report";
 import type { CaseRunner } from "./run";
 
 /** The `.avl` file a command acts on: the given one, else the active editor's, else the tree's. */
@@ -91,10 +92,32 @@ export function registerCommands(
       const target = await chooseCase(arg, n);
       return target === undefined ? undefined : runner.run(target.uri, target.n);
     }),
-    // Not yet: the message (also returned, for tests; showing it is not awaited).
-    vscode.commands.registerCommand(COMMANDS.trim, () => {
-      void vscode.window.showInformationMessage(MESSAGES.trimNotYet);
-      return MESSAGES.trimNotYet;
+    // T1630: the case chosen as Run Case chooses it, trimmed to the CL
+    // typed (a third argument skips the question: a number, or null for the
+    // run case's own constraints).
+    vscode.commands.registerCommand(COMMANDS.trim, async (arg?: unknown, n?: number, cl?: number | null) => {
+      const target = await chooseCase(arg, n);
+      if (target === undefined) {
+        return undefined;
+      }
+      let trimCl: number | undefined = cl ?? undefined;
+      if (cl === undefined) {
+        const typed = await vscode.window.showInputBox({
+          title: `RAVL: Trim case ${target.n}`,
+          prompt: "Trim alpha to this lift coefficient CL (the run case's other constraints stay)",
+          placeHolder: "blank: the run case's own constraints",
+          validateInput: (t) => {
+            const r = trimTarget(t);
+            return "error" in r ? r.error : undefined;
+          },
+        });
+        if (typed === undefined) {
+          return undefined;
+        }
+        const r = trimTarget(typed);
+        trimCl = "cl" in r ? r.cl : undefined;
+      }
+      return runner.run(target.uri, target.n, trimCl === undefined ? {} : { trimCl });
     }),
     // T1629: the case chosen as Run Case chooses it, run with its modes; the
     // results panel then shows its modes table.
@@ -103,7 +126,7 @@ export function registerCommands(
       if (target === undefined) {
         return undefined;
       }
-      const answer = await runner.run(target.uri, target.n, true);
+      const answer = await runner.run(target.uri, target.n, { modes: true });
       void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, MODES_TABLE);
       return answer;
     }),

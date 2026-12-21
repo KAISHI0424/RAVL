@@ -1,12 +1,13 @@
 // T135: every RAVL command is registered and runs, or answers with its
-// exact "not yet" message. T1629: Show Modes runs the case with its modes.
+// exact "not yet" message. T1629: Show Modes runs the case with its modes;
+// T1630: Trim trims it to a CL target.
 
 import * as assert from "assert";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import { COMMANDS, MESSAGES } from "../commands/messages";
+import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
 import type { RavlApi } from "../extension";
 
@@ -15,7 +16,7 @@ suite("commands", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
-  test("all registered; Trim says not yet; Show Modes runs; Export STL and Run Sweep start a terminal", async () => {
+  test("all registered; Show Modes and Trim run; Export STL and Run Sweep start a terminal", async () => {
     const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
     assert.ok(ext);
     const a = await ext.activate();
@@ -24,7 +25,6 @@ suite("commands", () => {
     for (const c of Object.values(COMMANDS)) {
       assert.ok(all.includes(c), c);
     }
-    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.trim), MESSAGES.trimNotYet);
     // Show Modes answers as ravl/run does (ok: false in CI, which has no
     // ravl program), and the results panel shows the run.
     const vanilla = vscode.Uri.file(path.join(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "", "vanilla.avl"));
@@ -40,6 +40,17 @@ suite("commands", () => {
     );
     if (modes.ok) {
       assert.ok(modes.modes !== null && modes.modes !== undefined, "the modes JSON");
+    }
+    // T1630: Trim with a CL target (given, so no input box) answers as
+    // ravl/run does and fires one run that remembers the target.
+    const sub2 = a.runner?.onDidRun((e) => ran.push(e));
+    const trimmed = (await vscode.commands.executeCommand(COMMANDS.trim, vanilla, 1, 0.8)) as RunAnswer | null;
+    sub2?.dispose();
+    assert.ok(trimmed !== null && trimmed !== undefined && trimmed.schema === 1, JSON.stringify(trimmed));
+    assert.deepStrictEqual(ran[1], { uri: vanilla.toString(), case: 1, answer: trimmed, trimCl: 0.8 });
+    if (trimmed.ok) {
+      const cl = (trimmed.result as { cases: { totals: { CL: number } }[] }).cases[0].totals.CL;
+      assert.ok(Math.abs(cl - 0.8) < 1e-10, String(cl));
     }
     // Copies, so nothing is written next to the samples.
     const folder = vscode.workspace.workspaceFolders?.[0];

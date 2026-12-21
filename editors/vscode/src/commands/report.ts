@@ -22,6 +22,43 @@ export interface RunEvent {
   readonly answer: RunAnswer | null;
   /** T1629: the run also asked for the case's modes (a re-run asks again). */
   readonly modes?: boolean;
+  /** T1630: the run trimmed alpha to this CL (a re-run trims again). */
+  readonly trimCl?: number;
+}
+
+/** What a run asks for besides the solve and its derivatives. */
+export interface RunOptions {
+  /** T1629: the case's modes (`ravl modes --json`). */
+  readonly modes?: boolean;
+  /** T1630: trim alpha to this CL (`ravl trim --cl`), not with `modes`. */
+  readonly trimCl?: number;
+}
+
+/** The `ravl/run` parameters for case `n` of the document `uri` (docs/vscode-model.md). */
+export function runParams(uri: string, n: number, opts: RunOptions = {}): Record<string, unknown> {
+  return {
+    textDocument: { uri },
+    case: n,
+    derivatives: true,
+    ...(opts.modes === true ? { modes: true } : {}),
+    ...(opts.trimCl !== undefined ? { trimCl: opts.trimCl } : {}),
+  };
+}
+
+/**
+ * T1630: Trim's target as typed: a finite number is the CL to trim to,
+ * blank keeps the run case's own constraints, anything else is refused
+ * with the message to show.
+ */
+export function trimTarget(text: string): { cl: number | undefined } | { error: string } {
+  const t = text.trim();
+  if (t === "") {
+    return { cl: undefined };
+  }
+  const cl = Number(t);
+  return /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(t) && Number.isFinite(cl)
+    ? { cl }
+    : { error: "a number, such as 0.5, or blank for the run case's own constraints" };
 }
 
 /** The lines the output channel shows for a run. */

@@ -412,3 +412,54 @@ fn modes_are_ravl_modes_json_and_the_panel_fixture() {
         }
     }
 }
+
+/// T1630: `ravl/run` with `"trimCl": X` is `ravl trim FILE --case N --json
+/// --quiet --cl X` (CL reaches X), and its derivatives are `ravl derivs` at
+/// the trimmed alpha and deflections.
+#[test]
+fn a_cl_target_is_ravl_trim_cl_and_derivs_at_its_state() {
+    for (name, cl) in [("b737", 0.5), ("bd", 0.3), ("vanilla", 1.0)] {
+        let (mut s, uri) = server_with(name);
+        let got = s
+            .handle_request(Request::new(
+                RequestId::from(3),
+                ravl_lsp::run::METHOD.to_string(),
+                json!({"textDocument": {"uri": uri}, "case": 1, "trimCl": cl, "derivatives": true}),
+            ))
+            .response_result
+            .unwrap();
+        assert_eq!(got["ok"], json!(true), "{name}: {got}");
+        assert_eq!(got["error"], Value::Null, "{name}");
+        let ravl = |args: &[String]| -> Value {
+            let out = Command::new(env!("CARGO_BIN_EXE_ravl"))
+                .current_dir(runs_dir())
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{name} {args:?}");
+            serde_json::from_slice(&out.stdout).unwrap()
+        };
+        let file = served_path(name).display().to_string();
+        let common = |cmd: &str| -> Vec<String> {
+            [cmd, &file, "--case", "1", "--json", "--quiet"]
+                .map(String::from)
+                .to_vec()
+        };
+        let mut trim = common("trim");
+        trim.extend(["--cl".to_string(), format!("{cl}")]);
+        assert_eq!(got["result"], ravl(&trim), "{name}");
+        let reached = got["result"]["cases"][0]["totals"]["CL"].as_f64().unwrap();
+        assert!((reached - cl).abs() < 1e-10, "{name}: CL {reached}");
+        assert!(
+            got["result"]["cases"][0]["trim"].is_object()
+                || got["result"]["cases"][0]["trim"].is_array(),
+            "{name}"
+        );
+        let mut derivs = common("derivs");
+        derivs.extend(ravl_lsp::run::trimmed_state(&got["result"]));
+        assert_eq!(got["derivatives"], ravl(&derivs), "{name}");
+        // At another state than the run case's own: other derivatives.
+        let own = ravl(&common("derivs"));
+        assert_ne!(got["derivatives"], own, "{name}");
+    }
+}

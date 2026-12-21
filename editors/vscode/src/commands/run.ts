@@ -6,7 +6,7 @@
 
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
-import { runReport, type RunAnswer, type RunEvent } from "./report";
+import { runParams, runReport, type RunAnswer, type RunEvent, type RunOptions } from "./report";
 
 export type { RunAnswer, RunEvent } from "./report";
 
@@ -21,23 +21,17 @@ export class CaseRunner implements vscode.Disposable {
   constructor(private readonly client: LanguageClient) {}
 
   /**
-   * Runs case `n` of the `.avl` file `uri` and shows the answer; with
-   * `modes` (T1629) also the case's modes (`ravl modes --json`).
+   * Runs case `n` of the `.avl` file `uri` and shows the answer; `opts`
+   * also asks for the case's modes (T1629) or trims to a CL (T1630).
    */
-  async run(uri: vscode.Uri, n: number, modes = false): Promise<RunAnswer | null> {
+  async run(uri: vscode.Uri, n: number, opts: RunOptions = {}): Promise<RunAnswer | null> {
     const name = uri.path.split("/").pop() ?? uri.toString();
     const answer = await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Window,
-        title: `RAVL: solving ${name} case ${n}`,
+        title: `RAVL: ${opts.trimCl === undefined ? "solving" : `trimming to CL ${opts.trimCl}`} ${name} case ${n}`,
       },
-      () =>
-        this.client.sendRequest<RunAnswer | null>("ravl/run", {
-          textDocument: { uri: uri.toString() },
-          case: n,
-          derivatives: true,
-          ...(modes ? { modes: true } : {}),
-        }),
+      () => this.client.sendRequest<RunAnswer | null>("ravl/run", runParams(uri.toString(), n, opts)),
     );
     this.channel ??= vscode.window.createOutputChannel("RAVL Results");
     this.channel.clear();
@@ -47,7 +41,7 @@ export class CaseRunner implements vscode.Disposable {
     if (answer !== null && !answer.ok) {
       void vscode.window.showErrorMessage(`RAVL: ${name} case ${n} failed: ${answer.error ?? "no message"}`);
     }
-    this.ran.fire({ uri: uri.toString(), case: n, answer, ...(modes ? { modes: true } : {}) });
+    this.ran.fire({ uri: uri.toString(), case: n, answer, ...opts });
     return answer;
   }
 

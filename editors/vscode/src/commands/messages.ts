@@ -11,7 +11,6 @@ export const COMMANDS = {
 
 /** What a command says when it can't do its job yet or here. */
 export const MESSAGES = {
-  trimNotYet: "RAVL: Trim is not available yet. Run Case already trims a case whose .run file sets trim constraints.",
   noAvl: "RAVL: open an .avl file first.",
   noSweep: "RAVL: open a .sweep.toml file first.",
   untrusted: "RAVL: trust this folder to run the ravl program from it.",

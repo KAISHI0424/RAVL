@@ -126,7 +126,11 @@ or `bounds`); whole numbers are written as integers, as by hand.
 Runs run case `case` (from 1) of an open `.avl` file. Parameters:
 `{"textDocument": {"uri": ...}, "case": N}`, and optionally
 `"derivatives": true` or `false` and `"modes": true` or `false` (both default
-`false`). The server runs the `ravl`
+`false`), and `"trimCl"`: a finite number (T1630, RAVL: Trim; not with
+`modes`), which runs `ravl trim FILE --case N --json --quiet --cl X` in
+the solve's place (the same JSON, with the Newton steps under `trim`) and
+takes the derivatives at the trimmed state (`ravl derivs` with `--alpha`
+and every `--control` the trim reached). The server runs the `ravl`
 program, `ravl solve FILE --case N --json --quiet` in the file's folder,
 on the file **as saved** (with its companion `.run` and `.mass` files), so
 `result` is exactly `ravl solve --json`'s object (docs/cli-json.md). The

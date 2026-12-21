@@ -73,8 +73,5 @@ test("terminal command lines and messages, exact", () => {
   );
   assert.strictEqual(sweepCommand("/r/fin.sweep.toml"), 'ravl sweep "/r/fin.sweep.toml"');
   assert.strictEqual(quoted('a "b"'), '"a \\"b\\""');
-  assert.strictEqual(
-    MESSAGES.trimNotYet,
-    "RAVL: Trim is not available yet. Run Case already trims a case whose .run file sets trim constraints.",
-  );
+  assert.strictEqual(MESSAGES.noCases, "RAVL: this file has no run cases.");
 });

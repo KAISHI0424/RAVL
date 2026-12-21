@@ -106,7 +106,35 @@ fn the_summary_is_the_programs() {
 /// the sweep's gives the program's message and stays as it was.
 #[test]
 fn the_rerun_completes_the_csv() {
-    let dir = folder("rerun");
+    rerun_completes_the_csv("rerun", env!("CARGO_BIN_EXE_ravl").into());
+}
+
+/// T1793: a program older than T1792 refuses `--json` with
+/// `--rerun-failed` (a usage error, exit code 2): the request runs it
+/// again without `--json` and reads the counts from its stderr line. The
+/// stand-in old program is a shell script that refuses `--json` and runs
+/// `ravl` otherwise.
+#[cfg(unix)]
+#[test]
+fn the_rerun_reads_an_older_programs_line() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = folder("rerun-old-cli");
+    let script = dir.join("old-ravl");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = --json ]; then\n    echo \"error: unexpected argument '--json' found\" >&2\n    exit 2\n  fi\ndone\nexec '{}' \"$@\"\n",
+            env!("CARGO_BIN_EXE_ravl")
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    rerun_completes_the_csv("rerun-old", script);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn rerun_completes_the_csv(tag: &str, cli: std::path::PathBuf) {
+    let dir = folder(tag);
     let text = std::fs::read_to_string(workspace_root().join("tests/data/sweepfile/sweep.toml"))
         .unwrap()
         .replace("[output]\n", "[output]\ncsv = \"out.csv\"\n");
@@ -130,7 +158,7 @@ fn the_rerun_completes_the_csv() {
     std::fs::write(dir.join("out.csv"), broken.join("\n") + "\n").unwrap();
     let uri = path_to_uri(&path).unwrap();
     let mut s = Server::new();
-    s.set_cli(Some(env!("CARGO_BIN_EXE_ravl").into()));
+    s.set_cli(Some(cli));
     s.handle_notification(Notification::new(
         DidOpenTextDocument::METHOD.to_string(),
         DidOpenTextDocumentParams {

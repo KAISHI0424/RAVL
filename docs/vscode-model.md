@@ -136,7 +136,7 @@ is written, replaced or deleted (T1772), so a finished run shows its
 summary without a click.
 
 `ravl/sweepRerun` (T1788) takes the same parameters and runs `ravl sweep
-FILE --rerun-failed CSV --output CSV --force` for the file's `csv` key
+FILE --rerun-failed CSV --output CSV --force --json` for the file's `csv` key
 (the editor's "Rerun failed", "Complete the CSV"): `null` for a document
 that is not a sweep file; otherwise `{"csv", "ok", "error"}`. It refuses
 before running (`ok: false`) when the file does not parse, has no csv key,
@@ -144,8 +144,10 @@ differs from the saved file (`save the sweep file first`), its CSV is not
 written yet, or the program is missing; otherwise `error` is the
 program's message when it fails.
 `before` and `after` (T1791) are the failed rows' counts before and after
-a run (from the program's `ravl sweep: N failed points run again: ...`
-line), `null` without one.
+a run, `null` without one: from the program's JSON answer's `rerun`
+object (T1793), or, when a program older than T1792 refuses `--json`
+there (a usage error, exit code 2), from a second run without it and its
+`ravl sweep: N failed points run again: ...` line.
 
 # `ravl/sweepEdit`: form changes as text edits (T1615)
 

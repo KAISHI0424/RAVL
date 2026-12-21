@@ -204,15 +204,27 @@ pub fn rerun_counts(stderr: &str) -> Option<(usize, usize)> {
     Some((before, after))
 }
 
-/// `ravl sweep FILE --rerun-failed CSV --output CSV --force` for the sweep
+/// T1793: the failed rows before and after a rerun, from `ravl sweep
+/// --rerun-failed --json`'s object `{"rerun": {"before", "after"}, ...}`.
+pub fn rerun_json_counts(stdout: &str) -> Option<(usize, usize)> {
+    let v: Value = serde_json::from_str(stdout.trim()).ok()?;
+    let r = v.get("rerun")?;
+    let count = |k: &str| r.get(k)?.as_u64().and_then(|n| usize::try_from(n).ok());
+    Some((count("before")?, count("after")?))
+}
+
+/// `ravl sweep FILE --rerun-failed CSV --output CSV --force --json` for the sweep
 /// file at `path` (whose editor text is `text`) and the CSV its `csv` key
 /// names: `{"csv", "ok", "error"}`. Refused, with `ok: false` and why,
 /// before running when the file does not parse, has no csv key, differs
 /// from the saved file (the program reads the saved one), its CSV is not
 /// written yet, or the program is missing; otherwise the program's own
 /// message on failure. T1791: `before` and `after` are the failed rows'
-/// counts before and after the rerun (from the program's `ravl sweep: N
-/// failed points run again: ...` line), `null` without a run.
+/// counts before and after the rerun, `null` without a run. T1793: they
+/// come from the program's JSON answer ([`rerun_json_counts`]); a program
+/// older than T1792 refuses `--json` there (a usage error, exit code 2),
+/// so the request runs again without it and reads the `ravl sweep: N failed points run again: ...`
+/// line ([`rerun_counts`]).
 pub fn sweep_rerun(cli: Option<&std::path::Path>, text: &str, path: &std::path::Path) -> Value {
     let answer = |csv: Option<&std::path::Path>, error: Option<String>| {
         json!({
@@ -244,16 +256,28 @@ pub fn sweep_rerun(cli: Option<&std::path::Path>, text: &str, path: &std::path::
     let Some(cli) = cli else {
         return answer(Some(&csv), Some(crate::run::NO_CLI.into()));
     };
-    let out = std::process::Command::new(cli)
-        .arg("sweep")
-        .arg(path)
-        .arg("--rerun-failed")
-        .arg(&csv)
-        .arg("--output")
-        .arg(&csv)
-        .arg("--force")
-        .current_dir(dir)
-        .output();
+    let run = |json: bool| {
+        let mut c = std::process::Command::new(cli);
+        c.arg("sweep")
+            .arg(path)
+            .arg("--rerun-failed")
+            .arg(&csv)
+            .arg("--output")
+            .arg(&csv)
+            .arg("--force")
+            .current_dir(dir);
+        if json {
+            c.arg("--json");
+        }
+        c.output()
+    };
+    let mut out = run(true);
+    if let Ok(o) = &out {
+        // A usage error (exit code 2, as clap's): a program older than T1792.
+        if o.status.code() == Some(2) {
+            out = run(false);
+        }
+    }
     match out {
         Err(e) => answer(
             Some(&csv),
@@ -261,7 +285,9 @@ pub fn sweep_rerun(cli: Option<&std::path::Path>, text: &str, path: &std::path::
         ),
         Ok(o) if o.status.success() => {
             let mut a = answer(Some(&csv), None);
-            if let Some((before, after)) = rerun_counts(&String::from_utf8_lossy(&o.stderr)) {
+            let counts = rerun_json_counts(&String::from_utf8_lossy(&o.stdout))
+                .or_else(|| rerun_counts(&String::from_utf8_lossy(&o.stderr)));
+            if let Some((before, after)) = counts {
                 a["before"] = json!(before);
                 a["after"] = json!(after);
             }

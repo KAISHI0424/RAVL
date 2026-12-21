@@ -771,3 +771,24 @@ fn rerun_counts_read_the_programs_line() {
     );
     assert_eq!(rerun_counts(""), None);
 }
+
+/// T1793: the rerun counts from `ravl sweep --rerun-failed --json`.
+#[test]
+fn rerun_json_counts_read_the_programs_object() {
+    use ravl_lsp::sweep::rerun_json_counts;
+    assert_eq!(
+        rerun_json_counts("{\"rerun\":{\"before\":2,\"after\":1},\"summary\":{}}\n"),
+        Some((2, 1))
+    );
+    assert_eq!(rerun_json_counts("{\"summary\":{}}"), None);
+    assert_eq!(
+        rerun_json_counts("{\"rerun\":{\"before\":-1,\"after\":0}}"),
+        None
+    );
+    assert_eq!(rerun_json_counts("{\"rerun\":{\"before\":2}}"), None);
+    assert_eq!(
+        rerun_json_counts("ravl sweep: 2 failed points run again: 2 solved, 0 still failed"),
+        None
+    );
+    assert_eq!(rerun_json_counts(""), None);
+}

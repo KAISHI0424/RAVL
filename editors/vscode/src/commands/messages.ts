@@ -29,6 +29,8 @@ export const MESSAGES = {
   noResults: "RAVL: run a case first; Compare with Case compares the results panel's case with another.",
   noAllCases: "RAVL: run all cases first; Run Failed Cases runs again the ones that failed then.",
   noFailed: "RAVL: no case failed in the last Run All Cases.",
+  // T1815: one Run All Cases (or Run Failed Cases) at a time.
+  busy: "RAVL: cases are running already; stop them first (RAVL: Stop Running Cases).",
 } as const;
 
 /** A path quoted for a terminal command line (bash, zsh, PowerShell and cmd read double quotes). */

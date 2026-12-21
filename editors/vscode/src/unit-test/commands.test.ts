@@ -142,6 +142,7 @@ test("terminal command lines and messages, exact", () => {
   assert.strictEqual(sweepCommand("/r/fin.sweep.toml"), 'ravl sweep "/r/fin.sweep.toml"');
   assert.strictEqual(quoted('a "b"'), '"a \\"b\\""');
   assert.strictEqual(MESSAGES.noCases, "RAVL: this file has no run cases.");
+  assert.strictEqual(MESSAGES.busy, "RAVL: cases are running already; stop them first (RAVL: Stop Running Cases).");
 });
 
 // T1721: what Run All Cases says when done.

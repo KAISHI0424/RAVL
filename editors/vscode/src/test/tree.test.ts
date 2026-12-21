@@ -402,14 +402,19 @@ suite("model tree", () => {
     // T1814: Stop Running Cases stops Run All Cases after the case that runs.
     assert.strictEqual(await vscode.commands.executeCommand("ravl.cancelRuns"), false, "nothing runs");
     const stopped: number[] = [];
+    // T1815: a second Run All Cases meanwhile is refused.
+    let second: Thenable<string> | undefined;
     const stopSub = a.runner.onDidRun((e) => {
       stopped.push(e.case);
       if (stopped.length === 1) {
         void vscode.commands.executeCommand("ravl.cancelRuns");
+        // Still running until the case ends, so refused.
+        second = vscode.commands.executeCommand<string>("ravl.runAllCases", node);
       }
     });
     try {
       const stopSummary = await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
+      assert.strictEqual(await second, "RAVL: cases are running already; stop them first (RAVL: Stop Running Cases).");
       assert.match(stopSummary, /^RAVL: 1 case run.*, then cancelled\.$/);
       assert.deepStrictEqual(stopped, [1]);
     } finally {

@@ -103,6 +103,11 @@ export function registerCommands(
     cases: readonly number[],
     before: readonly { n: number; answer: RunAnswer | null }[],
   ): Promise<string> {
+    // T1815: one run of cases at a time.
+    if (running !== undefined) {
+      void vscode.window.showWarningMessage(MESSAGES.busy);
+      return MESSAGES.busy;
+    }
     const name = uri.path.split("/").pop() ?? uri.toString();
     const solved: boolean[] = [];
     const answers: { n: number; answer: RunAnswer | null }[] = [];

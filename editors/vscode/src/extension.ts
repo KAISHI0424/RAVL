@@ -16,6 +16,7 @@ import { COMMANDS, SETTINGS_QUERY } from "./commands/messages";
 import { registerCommands } from "./commands/palette";
 import { readSettings } from "./settings";
 import { CaseRunner } from "./commands/run";
+import { trimOptions } from "./commands/report";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine } from "./tree/provider";
 import { runFileOf, sameFile } from "./tree/nodes";
@@ -138,7 +139,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       r.onDidRun((e) => t2.addRun(e)),
       // T1653: a re-run of a case compared with another runs that one too.
       rp.onDidNeedComparison(async (c) => {
-        const answer = await r.answer(vscode.Uri.parse(c.uri), c.case);
+        // T1675: trimmed to the shown run's targets.
+        const answer = await r.answer(vscode.Uri.parse(c.uri), c.case, trimOptions(rp.last ?? {}));
         if (rp.last?.uri === c.uri) {
           rp.compareWith(c.case, answer);
         }

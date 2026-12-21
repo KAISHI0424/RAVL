@@ -14,6 +14,7 @@ import {
   resultsMarkdown,
   resultTables,
   stripTableTitle,
+  trimmedAs,
   withTargets,
   type Results,
 } from "./results-tables";
@@ -37,6 +38,8 @@ export type ResultsReport =
       readonly rows: number;
       /** T1642: the other run case the differences are from, or null. */
       readonly comparedWith: number | null;
+      /** T1675: the comparison line shown ("Differences from run case 2, trimmed to CL 0.5"), empty when none. */
+      readonly comparedText: string;
       /** T1664: the table heading that has the focus after the redraw (the one that had it before), if any. */
       readonly focusedTitle: string | null;
       /** T1664: the filter box has the focus. */
@@ -195,6 +198,7 @@ export class ResultsPanel implements vscode.Disposable {
         filter?: string | boolean;
         open?: boolean;
         comparedWith?: number | null;
+        comparedText?: string;
         marked?: number;
         unknownColumn?: string | null;
         note?: string;
@@ -216,6 +220,7 @@ export class ResultsPanel implements vscode.Disposable {
             buttons: Array.isArray(m.buttons) ? m.buttons.map(String) : [],
             rows: Number(m.rows ?? 0),
             comparedWith: typeof m.comparedWith === "number" ? m.comparedWith : null,
+            comparedText: typeof m.comparedText === "string" ? m.comparedText : "",
             focusedTitle: typeof m.focusedTitle === "string" ? m.focusedTitle : null,
             filterFocused: m.filterFocused === true,
             keptTop: typeof m.keptTop === "string" ? m.keptTop : null,
@@ -347,7 +352,8 @@ export class ResultsPanel implements vscode.Disposable {
     if (other === undefined || other.tables.length === 0) {
       return false;
     }
-    this.shown = comparedCases(plain, other, n);
+    // T1675: the other case was trimmed to this run's targets.
+    this.shown = comparedCases(plain, other, n, trimmedAs(this.last));
     // T1653: later runs of the case compare with case n again.
     this.history.compareWith(n);
     if (this.panel === undefined) {

@@ -67,7 +67,9 @@ function draw(r) {
   const compared = document.getElementById("compared");
   const other = typeof r.comparedWith === "number" ? r.comparedWith : null;
   compared.hidden = other === null;
-  compared.textContent = other === null ? "" : `Differences from run case ${other}`;
+  // T1675: and the trim targets that case was run with.
+  const as = typeof r.comparedAs === "string" ? `, ${r.comparedAs}` : "";
+  compared.textContent = other === null ? "" : `Differences from run case ${other}${as}`;
   // T1636: pin this run as the baseline, or unpin it.
   const pin = document.getElementById("pin");
   pin.hidden = r.tables.length === 0;
@@ -209,6 +211,8 @@ function draw(r) {
     buttons,
     rows,
     comparedWith: other,
+    // T1675: the line naming the comparison, as shown.
+    comparedText: compared.textContent,
     // T1669: the table at the top of the view before the redraw, and after.
     keptTop: top?.title ?? null,
     topTitle: topOfView(root)?.title ?? null,

@@ -22,13 +22,13 @@ export class CaseRunner implements vscode.Disposable {
 
   /**
    * T1642: case `n`'s answer without showing it (no output channel, no
-   * run event), for a comparison.
+   * run event), for a comparison; T1675: trimmed to `opts`' targets.
    */
-  async answer(uri: vscode.Uri, n: number): Promise<RunAnswer | null> {
+  async answer(uri: vscode.Uri, n: number, opts: RunOptions = {}): Promise<RunAnswer | null> {
     const name = uri.path.split("/").pop() ?? uri.toString();
     return vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Window, title: `RAVL: solving ${name} case ${n} to compare` },
-      () => this.client.sendRequest<RunAnswer | null>("ravl/run", runParams(uri.toString(), n)),
+      { location: vscode.ProgressLocation.Window, title: `RAVL: ${runDescription(opts)} ${name} case ${n} to compare` },
+      () => this.client.sendRequest<RunAnswer | null>("ravl/run", runParams(uri.toString(), n, opts)),
     );
   }
 

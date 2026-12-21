@@ -374,6 +374,19 @@ suite("results panel", () => {
     await next;
     sub.dispose();
     assert.strictEqual(asked, 0);
+    // T1675: a trimmed run's comparison names its targets (the other case
+    // is run trimmed alike; its answer is given here).
+    next = drawn();
+    results.show({ uri, case: 4, answer: answer(), trimCl: 0.5 });
+    const trimmed = await next;
+    assert.ok(trimmed.heading.endsWith(" (trimmed to CL 0.5)"), trimmed.heading);
+    next = drawn();
+    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.compareCase, 2, two), true);
+    const trimmedVs2 = await next;
+    assert.strictEqual(trimmedVs2.comparedText, "Differences from run case 2, trimmed to CL 0.5");
+    next = drawn();
+    assert.strictEqual(results.press("clear"), true);
+    assert.strictEqual((await next).comparedText, "");
     // Not with the case itself, nor with a failed run.
     assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.compareCase, 4, two), false);
     assert.strictEqual(

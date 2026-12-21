@@ -95,6 +95,6 @@ export function withPinned(r: Results, pinned: boolean): Results {
  * T1642: `now` (tables without differences) with each number's difference
  * from the tables of run case `n`, `other`, marked as compared with it.
  */
-export function comparedCases(now: Results, other: Results, n: number): Results {
-  return { ...withDifferences(now, other), comparedWith: n };
+export function comparedCases(now: Results, other: Results, n: number, as?: string): Results {
+  return { ...withDifferences(now, other), comparedWith: n, ...(as === undefined ? {} : { comparedAs: as }) };
 }

@@ -237,7 +237,8 @@ export function registerCommands(
         }
         other = pick.n;
       }
-      const answer = given !== undefined ? given : await runner.answer(uri, other);
+      // T1675: a trimmed run compares with the other case trimmed alike.
+      const answer = given !== undefined ? given : await runner.answer(uri, other, trimOptions(last));
       const done = results.compareWith(other, answer);
       if (!done) {
         void vscode.window.showErrorMessage(

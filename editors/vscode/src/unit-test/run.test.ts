@@ -155,6 +155,39 @@ test("Trim's velocity, third argument and progress text", () => {
   assert.strictEqual(runDescription({ zeroMoments: { roll: ["aileron"] } }), "trimming aileron to Cl = 0");
 });
 
+const plainEvent = { uri: "u", case: 1, answer: null, modes: false };
+// T1675: the comparison run of a shown run carries its trim targets (and
+// its modes), whatever else the run event holds.
+test("a comparison run's parameters", () => {
+  const shown = { uri: "file:///a.avl", case: 1, answer: null, trimCl: 0.5, modes: true };
+  assert.deepStrictEqual(runParams("file:///a.avl", 2, trimOptions(shown)), {
+    textDocument: { uri: "file:///a.avl" },
+    case: 2,
+    derivatives: true,
+    modes: true,
+    trimCl: 0.5,
+  });
+  const level = {
+    uri: "file:///a.avl",
+    case: 3,
+    answer: null,
+    trimVelocity: 7,
+    zeroMoments: { cm: [], yaw: ["rudder"] },
+  };
+  assert.deepStrictEqual(runParams("file:///a.avl", 1, trimOptions(level)), {
+    textDocument: { uri: "file:///a.avl" },
+    case: 1,
+    derivatives: true,
+    trimVelocity: 7,
+    zeroMoments: { yaw: ["rudder"] },
+  });
+  assert.deepStrictEqual(runParams("file:///a.avl", 2, trimOptions(plainEvent)), {
+    textDocument: { uri: "file:///a.avl" },
+    case: 2,
+    derivatives: true,
+  });
+});
+
 test("Trim's typed target", () => {
   assert.deepStrictEqual(trimTarget("0.5"), { cl: 0.5 });
   assert.deepStrictEqual(trimTarget("  1.2e-1 "), { cl: 0.12 });

@@ -12,8 +12,14 @@ import type { NumberFormat } from "../settings";
  * tables, copies and reports are told apart from an untrimmed run's.
  */
 export function withTargets(r: Results, opts: RunOptions): Results {
+  const d = trimmedAs(opts);
+  return d === undefined ? r : { ...r, heading: `${r.heading} (${d})` };
+}
+
+/** T1675: the trim targets of `opts` as "trimmed to CL 0.5", or undefined for none. */
+export function trimmedAs(opts: RunOptions): string | undefined {
   const d = runDescription(opts);
-  return d === "solving" ? r : { ...r, heading: `${r.heading} (${d.replace(/^trimming/, "trimmed")})` };
+  return d === "solving" ? undefined : d.replace(/^trimming/, "trimmed");
 }
 
 /** One table: a title, column headings and rows of text cells. */
@@ -43,6 +49,8 @@ export interface Results {
   readonly stale: boolean;
   /** T1642: the differences are from this other run case of the file (not the previous run). */
   readonly comparedWith?: number;
+  /** T1675: that case was trimmed to the shown run's targets ("trimmed to CL 0.5"). */
+  readonly comparedAs?: string;
   /** T1621: the tables carry differences from the previous run. */
   readonly compared?: boolean;
   /** T1636: the differences are from a pinned baseline run. */
@@ -382,7 +390,7 @@ export function tableMarkdown(t: Table): string {
  */
 export function comparisonLine(r: Results): string | null {
   if (typeof r.comparedWith === "number") {
-    return `Differences from run case ${r.comparedWith}`;
+    return `Differences from run case ${r.comparedWith}${r.comparedAs === undefined ? "" : `, ${r.comparedAs}`}`;
   }
   if (r.compared !== true) {
     return null;

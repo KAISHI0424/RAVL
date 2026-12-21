@@ -9,6 +9,7 @@ import { test } from "node:test";
 import type { RunAnswer } from "../commands/report";
 import { comparedCases, withPinned } from "../panels/history";
 import {
+  trimmedAs,
   withTargets,
   MODES_TABLE,
   STRIPS_TABLE,
@@ -544,4 +545,33 @@ test("a trimmed run's heading names its targets", () => {
   assert.strictEqual(first, `## ${h} (trimmed to CL 0.5)`);
   assert.deepStrictEqual(rest, resultsMarkdown(r).split("\n").slice(1));
   assert.ok(rest.includes(`### ${MODES_TABLE}`));
+});
+
+// T1675: a comparison with a case trimmed alike names the targets.
+test("a trimmed comparison's line", () => {
+  const one = resultTables(load("bd"), 1);
+  const two = resultTables(load("bd-2"), 2);
+  assert.strictEqual(trimmedAs({}), undefined);
+  assert.strictEqual(trimmedAs({ modes: true }), undefined);
+  assert.strictEqual(trimmedAs({ trimCl: 0.5, modes: true }), "trimmed to CL 0.5");
+  const r = comparedCases(one, two, 2, trimmedAs({ trimVelocity: 7, zeroMoments: { cm: ["elevator"] } }));
+  assert.strictEqual(r.comparedAs, "trimmed to level flight at V 7, elevator to Cm = 0");
+  assert.strictEqual(
+    comparisonLine(r),
+    "Differences from run case 2, trimmed to level flight at V 7, elevator to Cm = 0",
+  );
+  const plain = comparedCases(one, two, 2, trimmedAs({}));
+  assert.strictEqual(plain.comparedAs, undefined);
+  assert.strictEqual(comparisonLine(plain), "Differences from run case 2");
+  assert.ok(!("comparedAs" in plain));
+  // The report and CSV carry the line.
+  assert.ok(
+    resultsMarkdown(r).includes(
+      "\n\nDifferences from run case 2, trimmed to level flight at V 7, elevator to Cm = 0.\n\n",
+    ),
+  );
+  assert.strictEqual(
+    resultsCsv(r).split("\r\n")[1],
+    '"Differences from run case 2, trimmed to level flight at V 7, elevator to Cm = 0"',
+  );
 });

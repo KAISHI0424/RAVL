@@ -141,12 +141,26 @@ export function runCasesNode(rc: RunCases, runs: ReadonlyMap<number, RunSummary>
       id: `runcase/${c.number}`,
       label: c.title === UNNAMED || c.title === "" ? `Case ${c.number}` : `Case ${c.number}: ${c.title}`,
       description: c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`,
-      tooltip: `Run case ${c.number}`,
+      tooltip: caseTooltip(c),
       icon: c.trim.length === 0 ? "play" : "debug-alt",
       runCase: c.number,
       children: runs.has(c.number) ? resultNodes(c.number, runs.get(c.number) as RunSummary) : [],
     })),
   };
+}
+
+/**
+ * T1677: a run case node's tooltip: "Run case N", then each trimmed
+ * variable's constraint and target on its own line ("alpha → CL 0.7"), or
+ * "untrimmed".
+ */
+export function caseTooltip(c: RunCases["cases"][number]): string {
+  const list = c.constraints ?? [];
+  const lines =
+    list.length > 0
+      ? list.map((k) => `${k.variable} → ${k.constraint.replace(/\s+/g, " ")} ${k.value}`)
+      : [c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`];
+  return [`Run case ${c.number}`, ...lines].join("\n");
 }
 
 /** The top-level nodes for a model, with its run cases when given (T119). */

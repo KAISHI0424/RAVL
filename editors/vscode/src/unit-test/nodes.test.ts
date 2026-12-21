@@ -10,6 +10,7 @@ import { constraintSummary } from "../commands/report";
 import {
   badgeCount,
   buildNodes,
+  caseTooltip,
   resultNodes,
   runCasesNode,
   runFileOf,
@@ -309,4 +310,18 @@ test("each run case's constraint summary", () => {
     constraintSummary({ trim: ["alpha"], constraints: [{ variable: "alpha", constraint: "CL", value: -0.25 }] }),
     "alpha → CL -0.25",
   );
+});
+
+// T1677: a run case node's tooltip lists its constraints, one per line.
+test("run case tooltips", () => {
+  const bd = runCasesNode(loadRunCases("bd"));
+  assert.strictEqual(
+    bd.children[0].tooltip,
+    "Run case 1\nalpha → CL 0.7\nbeta → Cl roll mom 0\nelevator → Cm pitchmom 0\nrudder → Cn yaw mom 0",
+  );
+  assert.strictEqual(bd.children.length, 7);
+  assert.ok(bd.children.every((n, i) => n.tooltip?.startsWith(`Run case ${i + 1}\nalpha → CL 0.7\n`)));
+  const testdes = runCasesNode(loadRunCases("testdes"));
+  assert.strictEqual(testdes.children[0].tooltip, "Run case 1\nuntrimmed");
+  assert.strictEqual(caseTooltip({ number: 2, title: "", trim: ["alpha"] }), "Run case 2\ntrims alpha");
 });

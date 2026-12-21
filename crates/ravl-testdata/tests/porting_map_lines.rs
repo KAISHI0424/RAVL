@@ -497,3 +497,88 @@ fn unbuilt_rows_name_their_routine_on_their_line() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert_eq!(checked, 50);
 }
+
+/// T1880: the second part of the page is complete too: every routine the
+/// unbuilt files declare has a row, and every Fortran file of
+/// reference/avl-3.52/src is on the page (a built file's heading or an
+/// unbuilt file's rows).
+#[test]
+fn unbuilt_files_are_complete_and_every_src_file_is_listed() {
+    let root = workspace_root();
+    let avl = root.join("reference/avl-3.52");
+    let mut files = HashMap::new();
+    fortran_files(&avl.join("src"), &mut files);
+    fortran_files(&avl, &mut files);
+    let map = std::fs::read_to_string(root.join("docs/porting-map.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let start = map.find("## AVL source files not built into AVL").unwrap();
+    let end = start + map[start..].find("## EISPACK").unwrap();
+    let mut rows: HashMap<String, Vec<String>> = HashMap::new();
+    for l in map[start..end].lines() {
+        let cells: Vec<&str> = l
+            .trim()
+            .trim_matches('|')
+            .split('|')
+            .map(str::trim)
+            .collect();
+        if cells.len() >= 6 && cells[0].starts_with('`') {
+            rows.entry(cells[0].trim_matches('`').to_string())
+                .or_default()
+                .push(cells[1].trim_matches('`').to_uppercase());
+        }
+    }
+    let mut missing = Vec::new();
+    let mut declared = 0;
+    let mut unbuilt: Vec<&String> = rows.keys().collect();
+    unbuilt.sort();
+    for f in unbuilt {
+        let text = std::fs::read_to_string(&files[f]).unwrap();
+        for (i, line) in text.lines().enumerate() {
+            if line.starts_with(['c', 'C', '*', '!']) {
+                continue;
+            }
+            let w = words(line);
+            let Some(k) = w.iter().position(|x| {
+                matches!(x.as_str(), "SUBROUTINE" | "FUNCTION" | "ENTRY" | "PROGRAM")
+            }) else {
+                continue;
+            };
+            if k + 1 >= w.len()
+                || !w[..k].iter().all(|x| {
+                    matches!(
+                        x.as_str(),
+                        "RECURSIVE" | "REAL" | "INTEGER" | "LOGICAL" | "DOUBLE" | "PRECISION"
+                    ) || x.parse::<u32>().is_ok()
+                })
+            {
+                continue;
+            }
+            declared += 1;
+            if !rows[f].contains(&w[k + 1]) {
+                missing.push(format!("{f}:{}: {}", i + 1, w[k + 1]));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "routines with no row:\n{}",
+        missing.join("\n")
+    );
+    assert_eq!(declared, 50);
+    // Every Fortran file of src is on the page.
+    let mut src: Vec<String> = std::fs::read_dir(avl.join("src"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        // AVL's upload also holds editor leftovers (`.#aero.f`, a lock
+        // link, and `#aero.f#` autosaves): not sources.
+        .filter(|n| (n.ends_with(".f") || n.ends_with(".F")) && !n.starts_with(['.', '#']))
+        .collect();
+    src.sort();
+    let unlisted: Vec<&String> = src
+        .iter()
+        .filter(|n| !map.contains(&format!("### `{n}`")) && !rows.contains_key(*n))
+        .collect();
+    assert!(unlisted.is_empty(), "{unlisted:?}");
+    assert!(src.len() >= 40, "{}", src.len());
+}

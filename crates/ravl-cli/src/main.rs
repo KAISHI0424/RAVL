@@ -525,6 +525,7 @@ fn run(cli: Cli) -> ExitCode {
         Command::Modes {
             file,
             case,
+            run,
             json,
             eig,
             locus,
@@ -545,10 +546,16 @@ fn run(cli: Cli) -> ExitCode {
             output,
             force,
         } => match animate {
-            Some(dir) => modes::animate(&file, case, &dir, quiet, (dt_frame, movie_time)),
+            Some(dir) => modes::animate(
+                &file,
+                (case, run.as_deref()),
+                &dir,
+                quiet,
+                (dt_frame, movie_time),
+            ),
             None => modes::run(
                 &file,
-                case,
+                (case, run.as_deref()),
                 (json, table, order == ravl_cli::cli::ModeOrder::Eispack),
                 [
                     eig.as_deref().map(|p| (p, force)),

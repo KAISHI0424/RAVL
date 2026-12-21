@@ -167,3 +167,69 @@ fn zero_mass() {
     assert_eq!(text(&out.stdout).lines().count(), 3);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T1639: `--run FILE` reads the run cases from that file: bd's own
+/// `.run` named again gives the same listing and JSON, byte for byte; a
+/// copy with case 1's velocity changed gives other eigenvalues; a missing
+/// file is refused with the system's message, as `ravl polars --run` does.
+#[test]
+fn run_option() {
+    let d = std::env::temp_dir().join(format!("ravl-modes-run-option-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let e = e.unwrap();
+        if e.file_type().unwrap().is_file() {
+            std::fs::copy(e.path(), d.join(e.file_name())).unwrap();
+        }
+    }
+    let plain = ravl(&d, &["modes", "bd.avl", "--case", "1", "-q"]);
+    assert_eq!(plain.status.code(), Some(0), "{}", text(&plain.stderr));
+    let named = ravl(
+        &d,
+        &["modes", "bd.avl", "--case", "1", "-q", "--run", "bd.run"],
+    );
+    assert_eq!(text(&named.stdout), text(&plain.stdout));
+    let json = |args: &[&str]| {
+        let out = ravl(&d, args);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        text(&out.stdout)
+    };
+    assert_eq!(
+        json(&[
+            "modes", "bd.avl", "--case", "1", "-q", "--json", "--run", "bd.run"
+        ]),
+        json(&["modes", "bd.avl", "--case", "1", "-q", "--json"])
+    );
+    let run = std::fs::read_to_string(d.join("bd.run")).unwrap();
+    let velocity = run
+        .lines()
+        .find(|l| l.trim_start().starts_with("velocity"))
+        .unwrap();
+    let faster = run.replacen(velocity, &velocity.replacen(" =", " = 1", 1), 1);
+    assert_ne!(faster, run);
+    std::fs::write(d.join("faster.run"), &faster).unwrap();
+    let other = ravl(
+        &d,
+        &[
+            "modes",
+            "bd.avl",
+            "--case",
+            "1",
+            "-q",
+            "--run",
+            "faster.run",
+        ],
+    );
+    assert_eq!(other.status.code(), Some(0), "{}", text(&other.stderr));
+    assert_ne!(text(&other.stdout), text(&plain.stdout));
+    let missing = ravl(&d, &["modes", "bd.avl", "--run", "missing.run"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert_eq!(text(&missing.stdout), "");
+    let os = std::fs::read(d.join("missing.run")).unwrap_err();
+    assert_eq!(
+        text(&missing.stderr).lines().last(),
+        Some(format!("ravl modes: can't read missing.run: {os}").as_str())
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}

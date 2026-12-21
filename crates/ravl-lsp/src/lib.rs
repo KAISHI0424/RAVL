@@ -470,12 +470,13 @@ impl Server {
                     RUN_PARAMS.to_string(),
                 );
             };
-            let opts = run::RunOptions {
+            let mut opts = run::RunOptions {
                 derivatives,
                 modes,
                 trim_cl,
                 trim_velocity,
                 zero_moments,
+                run_text: None,
             };
             let trims = opts.trim_args().is_some();
             if (modes && trims) || (trim_cl.is_some() && trim_velocity.is_some()) {
@@ -488,6 +489,9 @@ impl Server {
             return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
                 (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
                     let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    // T1639: an open `.run` editor's text, saved or not.
+                    let run_path = ravl_io::case::companion_path(&path, "run");
+                    opts.run_text = self.open_text(&run_path, RUN_LANGUAGE).map(str::to_string);
                     Response::new_ok(
                         r.id,
                         run::run_case_opts(cli.as_deref(), &path, case as usize, doc.text(), opts),

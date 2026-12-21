@@ -106,6 +106,11 @@ pub struct RunOptions {
     /// T1648: controls to trim to zero moment (`--cm-zero`, `--roll-zero`,
     /// `--yaw-zero`), with or without a CL or velocity target.
     pub zero_moments: ZeroMoments,
+    /// T1639: the text of the companion `.run` file's open editor. When it
+    /// differs from the file on disk, every command reads it from a
+    /// temporary copy beside the files (`--run`, removed after the run) and
+    /// the answer is stale.
+    pub run_text: Option<String>,
 }
 
 /// The controls a trim drives to zero pitching, rolling and yawing moment
@@ -154,8 +159,21 @@ pub fn run_case_opts(
     opts: RunOptions,
 ) -> Value {
     let trim = opts.trim_args();
-    let mut answer = solve_case(cli, avl, case, text, trim.as_deref());
     let mut errors = Vec::new();
+    // T1639: an unsaved `.run` editor, read from a temporary copy.
+    let unsaved = match opts.run_text.as_deref().map(|t| UnsavedRun::new(avl, t)) {
+        Some(Ok(u)) => u,
+        Some(Err(e)) => {
+            errors.push(format!("can't copy the unsaved .run file: {e}"));
+            None
+        }
+        None => None,
+    };
+    let run_args = unsaved.as_ref().map(UnsavedRun::args).unwrap_or_default();
+    let mut answer = solve_case(cli, avl, case, text, trim.as_deref(), &run_args);
+    if unsaved.is_some() {
+        answer["stale"] = json!(true);
+    }
     // The state the trim reached, for the derivatives (T1662: the trim's
     // JSON in a file of its own for `ravl derivs --state-from`, removed
     // when this function returns).
@@ -171,10 +189,11 @@ pub fn run_case_opts(
         }
         _ => None,
     };
-    let at_state = state.as_ref().map(StateFile::args).unwrap_or_default();
+    let mut at_state = run_args.clone();
+    at_state.extend(state.as_ref().map(StateFile::args).unwrap_or_default());
     for (asked, command, key, extra) in [
         (opts.derivatives, "derivs", "derivatives", &at_state[..]),
-        (opts.modes, "modes", "modes", &[][..]),
+        (opts.modes, "modes", "modes", &run_args[..]),
     ] {
         if !asked {
             continue;
@@ -194,6 +213,50 @@ pub fn run_case_opts(
         answer["error"] = json!(errors.join("\n"));
     }
     answer
+}
+
+/// T1639: an open `.run` editor's unsaved text, copied beside the `.avl`
+/// file (so the airfoil and body files it names resolve as from the saved
+/// one) for `ravl ... --run COPY`; dropping it removes the copy.
+#[derive(Debug)]
+pub struct UnsavedRun {
+    path: PathBuf,
+}
+
+impl UnsavedRun {
+    /// A copy of `text` when it differs from the `.run` file beside `avl`
+    /// on disk (decoded as `ravl` reads it); `None` when they are the same.
+    pub fn new(avl: &Path, text: &str) -> std::io::Result<Option<UnsavedRun>> {
+        let saved = ravl_io::case::companion_path(avl, "run");
+        if std::fs::read(&saved).is_ok_and(|disk| ravl_io::text::decode(&disk).text == text) {
+            return Ok(None);
+        }
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = avl.parent().unwrap_or(Path::new("."));
+        let path = dir.join(format!(".ravl-unsaved-{}-{n}.run", std::process::id()));
+        std::fs::write(&path, text)?;
+        Ok(Some(UnsavedRun { path }))
+    }
+
+    /// The copy's path.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// `--run COPY`, the arguments that make a command read it.
+    pub fn args(&self) -> Vec<String> {
+        vec![
+            "--run".to_string(),
+            self.path.to_string_lossy().into_owned(),
+        ]
+    }
+}
+
+impl Drop for UnsavedRun {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
 }
 
 /// T1662: a `ravl trim --json` answer written to a file of its own in the
@@ -296,6 +359,7 @@ fn solve_case(
     case: usize,
     text: &str,
     trim: Option<&[String]>,
+    run_args: &[String],
 ) -> Value {
     let stale = std::fs::read(avl)
         .map(|disk| ravl_io::text::decode(&disk).text != text)
@@ -307,11 +371,12 @@ fn solve_case(
             stale,
         );
     };
-    let (command, extra) = match trim {
-        None => ("solve", &[][..]),
-        Some(args) => ("trim", args),
+    let (command, mut extra) = match trim {
+        None => ("solve", Vec::new()),
+        Some(args) => ("trim", args.to_vec()),
     };
-    let (ok, result, stderr) = match ravl_json(cli, command, avl, case, extra) {
+    extra.extend_from_slice(run_args);
+    let (ok, result, stderr) = match ravl_json(cli, command, avl, case, &extra) {
         Ok(r) => r,
         Err(e) => return failure(e, stale),
     };

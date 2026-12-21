@@ -257,6 +257,7 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `all` | The run case to print, from 1, or all (the default), or a list of cases and ranges such as 1,3 or 2-4; every case is still trimmed in order, as the session does |
+| `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--json` |  |  | Print each case's eigenvalues and state as one JSON object instead (see docs/cli-json.md) |
 | `--eig` | `<FILE>` |  | Also write AVL's eigenvalue file (what the MODE menu's W command writes; the text output) into this file |
 | `--locus` | `<FILE>` |  | Also write the root-locus points the MODE menu's plot draws after N into this file, as CSV (case, sigma, omega): each case's eigenvalues with omega >= -1e-4, in the listing's order (a RAVL addition, for plotting elsewhere) |

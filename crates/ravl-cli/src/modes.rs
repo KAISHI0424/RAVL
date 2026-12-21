@@ -171,7 +171,7 @@ type Written<'a> = Option<(&'a Path, bool)>;
 /// them under `lag_pairs`.
 pub fn run(
     path: &Path,
-    case: CaseArg,
+    (case, run_path): (CaseArg, Option<&Path>),
     (json, table, eispack): (bool, bool, bool),
     [eig, locus]: [Written<'_>; 2],
     quiet: bool,
@@ -195,7 +195,8 @@ pub fn run(
     }
     let eig = eig.map(|(p, _)| p);
     let locus = locus.map(|(p, _)| p);
-    let loaded = match load(path, quiet, "modes") {
+    // T1639: `--run FILE` reads the run cases from that file.
+    let loaded = match load_with_run(path, run_path, quiet, "modes") {
         Ok(l) => l,
         Err(code) => return code,
     };
@@ -582,7 +583,7 @@ fn run_title(run: &RunFile, k: usize) -> String {
 /// are refused before any work with `FrameError`'s text.
 pub fn animate(
     path: &Path,
-    case: CaseArg,
+    (case, run_path): (CaseArg, Option<&Path>),
     dir: &Path,
     quiet: bool,
     (dt_frame, movie_time): (f64, f64),
@@ -599,7 +600,7 @@ pub fn animate(
             "--dt-frame {dt_frame}, --movie-time {movie_time}: {e}"
         ));
     }
-    let loaded = match load(path, quiet, "modes") {
+    let loaded = match load_with_run(path, run_path, quiet, "modes") {
         Ok(l) => l,
         Err(code) => return code,
     };

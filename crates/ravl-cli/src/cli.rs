@@ -524,6 +524,10 @@ pub enum Command {
         /// trimmed in order, as the session does
         #[arg(long, value_name = "N|all", default_value = "all", value_parser = case_arg)]
         case: CaseArg,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
         /// Print each case's eigenvalues and state as one JSON object
         /// instead (see docs/cli-json.md)
         #[arg(long)]

@@ -12,7 +12,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
-import { PICKED_FILES, relativeName } from "./sweep-files";
+import { PICKED_FILES, relativeName, summaryWatch } from "./sweep-files";
 
 export const SWEEP_EDITOR_VIEW_TYPE = "ravl.sweepEditor";
 export const OPEN_SWEEP_EDITOR_COMMAND = "ravl.openSweepEditor";
@@ -24,7 +24,7 @@ export type SweepReport =
   | { readonly type: "drawn"; readonly uri: string; readonly fields: number }
   | { readonly type: "shownError"; readonly uri: string; readonly message: string }
   | { readonly type: "previewed"; readonly uri: string; readonly rows: number }
-  | { readonly type: "summarised"; readonly uri: string; readonly rows: number }
+  | { readonly type: "summarised"; readonly uri: string; readonly rows: number; readonly caption: string }
   | { readonly type: "copied"; readonly uri: string; readonly text: string };
 
 /** A `ravl/sweepEdit` change (see docs/vscode-model.md). */
@@ -34,6 +34,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   private readonly reports = new vscode.EventEmitter<SweepReport>();
   /** Fires when an editor draws its form or shows an error. */
   readonly onDidReport = this.reports.event;
+  /** T1772: "Show summary" of each open sweep editor, by document URI. */
+  private readonly summarisers = new Map<string, () => Promise<void>>();
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -55,7 +57,34 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       const name = document.uri.path.split("/").pop() ?? "";
       void panel.webview.postMessage({ type: "form", answer, trusted: vscode.workspace.isTrusted, name });
     };
+    // T1772: once asked for, the summary follows the CSV file: a run that
+    // writes it (or a later one that replaces it) redraws the table.
+    let watched: { key: string; watcher: vscode.FileSystemWatcher } | undefined;
+    const sendSummary = async (): Promise<void> => {
+      const reply = await this.sweepSummary(document);
+      void panel.webview.postMessage({ type: "summary", reply });
+      const w = summaryWatch(reply);
+      const key = w === undefined ? "" : `${w.folder}\n${w.file}`;
+      if (watched?.key === key) {
+        return;
+      }
+      watched?.watcher.dispose();
+      watched = undefined;
+      if (w !== undefined) {
+        const watcher = vscode.workspace.createFileSystemWatcher(
+          new vscode.RelativePattern(vscode.Uri.file(w.folder), w.file),
+        );
+        const again = (): void => void sendSummary();
+        watcher.onDidCreate(again);
+        watcher.onDidChange(again);
+        watcher.onDidDelete(again);
+        watched = { key, watcher };
+      }
+    };
+    this.summarisers.set(uri, sendSummary);
     const subs = [
+      { dispose: () => watched?.watcher.dispose() },
+      { dispose: () => this.summarisers.delete(uri) },
       vscode.workspace.onDidChangeTextDocument((e) => {
         if (e.document.uri.toString() === uri && e.contentChanges.length > 0) {
           void sendForm();
@@ -85,10 +114,9 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           void panel.webview.postMessage({ type: "points", points });
         } else if (m.type === "summary") {
           // T1771: the summary of the CSV the sweep wrote.
-          const reply = await this.sweepSummary(document);
-          void panel.webview.postMessage({ type: "summary", reply });
+          await sendSummary();
         } else if (m.type === "summarised") {
-          this.reports.fire({ type: "summarised", uri, rows: Number(m.rows) });
+          this.reports.fire({ type: "summarised", uri, rows: Number(m.rows), caption: String(m.caption) });
         } else if (m.type === "copy-text") {
           // T1750: the points preview as tab-separated text.
           await vscode.env.clipboard.writeText(String(m.text));
@@ -208,6 +236,19 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     } catch {
       return null;
     }
+  }
+
+  /**
+   * T1772: press "Show summary" in the open sweep editor of `document`
+   * (false when none is open); the table then follows the CSV file.
+   */
+  async showSummary(document: vscode.TextDocument): Promise<boolean> {
+    const send = this.summarisers.get(document.uri.toString());
+    if (send === undefined) {
+      return false;
+    }
+    await send();
+    return true;
   }
 
   /** T1771: the `ravl/sweepSummary` answer for `document` (null on failure). */

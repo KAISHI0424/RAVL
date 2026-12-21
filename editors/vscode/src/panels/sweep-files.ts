@@ -76,3 +76,20 @@ export function freeSweepName(stem: string, exists: (name: string) => boolean): 
     }
   }
 }
+
+/**
+ * T1772: what to watch for the summary of a sweep: the folder and file
+ * name of the `csv` path a `ravl/sweepSummary` answer names; undefined when
+ * the answer names none (no csv key, no answer).
+ */
+export function summaryWatch(
+  reply: unknown,
+  windows: boolean = process.platform === "win32",
+): { folder: string; file: string } | undefined {
+  const csv = (reply as { csv?: unknown } | null | undefined)?.csv;
+  if (typeof csv !== "string" || csv === "") {
+    return undefined;
+  }
+  const p = windows ? path.win32 : path.posix;
+  return { folder: p.dirname(csv), file: p.basename(csv) };
+}

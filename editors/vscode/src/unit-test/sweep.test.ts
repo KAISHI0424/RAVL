@@ -8,7 +8,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
-import { PICKED_FILES, freeSweepName, relativeName, starterSweep } from "../panels/sweep-files";
+import { PICKED_FILES, freeSweepName, relativeName, starterSweep, summaryWatch } from "../panels/sweep-files";
 
 interface Field {
   id: string;
@@ -739,4 +739,21 @@ test("T1771: the summary table of the CSV the sweep wrote", async () => {
   const none = { disabled: true, title: "Add a CSV file (csv) to summarise the sweep's results" };
   assert.deepStrictEqual(f.summaryState({ ...full, sweep: { ...full.sweep, csv: null } }), none);
   assert.deepStrictEqual(f.summaryState(answer("error")), none);
+});
+
+test("T1772: the summary watches the csv file the answer names", () => {
+  assert.deepStrictEqual(summaryWatch({ csv: "/w/runs/out.csv", summary: null, error: "x" }, false), {
+    folder: "/w/runs",
+    file: "out.csv",
+  });
+  assert.deepStrictEqual(summaryWatch({ csv: "C:\\w\\runs\\out.csv", summary: null, error: null }, true), {
+    folder: "C:\\w\\runs",
+    file: "out.csv",
+  });
+  assert.strictEqual(
+    summaryWatch({ csv: null, summary: null, error: "the sweep file has no csv key" }, false),
+    undefined,
+  );
+  assert.strictEqual(summaryWatch(null, false), undefined);
+  assert.strictEqual(summaryWatch({ csv: "" }, false), undefined);
 });

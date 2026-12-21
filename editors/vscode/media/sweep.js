@@ -180,12 +180,17 @@ function showPreview(points) {
   vscode.postMessage({ type: "previewed", rows: p.rows.length });
 }
 
+// T1772: the last summary and the csv key it was taken for, kept across
+// redraws while the key is the same.
+let summary = null;
+
 // T1771: the summary of the CSV the sweep wrote.
 function showSummary(reply) {
   const box = document.getElementById("summary");
   if (box === null) {
     return;
   }
+  summary = { csv: answer?.sweep?.csv ?? null, reply };
   const t = summaryOf(reply);
   box.replaceChildren(el("p", {}, t.caption));
   if (t.rows.length > 0) {
@@ -196,7 +201,7 @@ function showSummary(reply) {
     }
     box.append(table);
   }
-  vscode.postMessage({ type: "summarised", rows: t.rows.length });
+  vscode.postMessage({ type: "summarised", rows: t.rows.length, caption: t.caption });
 }
 
 function draw() {
@@ -253,6 +258,11 @@ function draw() {
   root.append(el("div", { class: "actions" }, run, previewButton, summaryButton, el("span", { class: "points", role: "status" }, pointsText(answer))));
   root.append(el("div", { id: "preview" }));
   root.append(el("div", { id: "summary" }));
+  if (summary !== null && summary.csv !== null && summary.csv === (answer?.sweep?.csv ?? null)) {
+    showSummary(summary.reply);
+  } else {
+    summary = null;
+  }
   // T1749: a preview of another sweep is dropped; the same one stays.
   if (preview !== null && keepPreview(preview.key, answer)) {
     showPreview(preview.points);

@@ -172,6 +172,32 @@ suite("sweep editor", () => {
     const after = (await a.sweepEditor.sweepSummary(doc)) as { error: string | null };
     assert.notStrictEqual(after.error, before.error);
   });
+  test("T1772: the summary redraws when the CSV is written", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-refresh-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.strictEqual(await editor.showSummary(doc), false, "no editor open yet");
+    const drawn = next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === file.toString());
+    await vscode.commands.executeCommand("ravl.openSweepEditor", file);
+    await drawn;
+    const waiting = "No summary: out.csv is not written yet: run the sweep";
+    const first = next(editor.onDidReport, (r) => r.type === "summarised" && r.uri === file.toString());
+    assert.strictEqual(await editor.showSummary(doc), true);
+    const r = await first;
+    assert.ok(r.type === "summarised" && r.caption === waiting && r.rows === 0, JSON.stringify(r));
+    // Writing the CSV redraws the table with no click: the program's answer.
+    const redrawn = next(
+      editor.onDidReport,
+      (s) => s.type === "summarised" && s.uri === file.toString() && s.caption !== waiting,
+    );
+    fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL\n");
+    const s = await redrawn;
+    assert.ok(s.type === "summarised" && s.caption.length > 0, JSON.stringify(s));
+  });
   test("T1760: an absolute companion path opens", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");

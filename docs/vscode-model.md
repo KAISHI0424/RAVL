@@ -131,6 +131,9 @@ server with the program `ravl/run` uses. Without a summary, `summary` is
 `null` and `error` says why: `the sweep file does not parse`, `the sweep
 file has no csv key`, `NAME is not written yet: run the sweep`, the
 missing-program message of `ravl/run`, or the program's own message.
+Once asked, the editor watches that CSV file and asks again whenever it
+is written, replaced or deleted (T1772), so a finished run shows its
+summary without a click.
 
 # `ravl/sweepEdit`: form changes as text edits (T1615)
 

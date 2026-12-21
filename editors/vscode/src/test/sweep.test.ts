@@ -26,11 +26,16 @@ async function api(): Promise<RavlApi> {
   return ext.activate();
 }
 
-function next(event: vscode.Event<SweepReport>, ok: (r: SweepReport) => boolean, ms = 30000): Promise<SweepReport> {
+function next(
+  event: vscode.Event<SweepReport>,
+  ok: (r: SweepReport) => boolean,
+  ms = 30000,
+  what = "the sweep editor",
+): Promise<SweepReport> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       sub.dispose();
-      reject(new Error("timed out waiting for the sweep editor"));
+      reject(new Error(`timed out waiting for ${what}`));
     }, ms);
     const sub = event((r) => {
       if (ok(r)) {
@@ -184,11 +189,21 @@ suite("sweep editor", () => {
     fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
     const doc = await vscode.workspace.openTextDocument(file);
     assert.strictEqual(await editor.showSummary(doc), false, "no editor open yet");
-    const drawn = next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === file.toString());
+    const drawn = next(
+      editor.onDidReport,
+      (r) => r.type === "drawn" && r.uri === file.toString(),
+      30000,
+      "the form drawn",
+    );
     await vscode.commands.executeCommand("ravl.openSweepEditor", file);
     await drawn;
     const waiting = "No summary: out.csv is not written yet: run the sweep";
-    const first = next(editor.onDidReport, (r) => r.type === "summarised" && r.uri === file.toString());
+    const first = next(
+      editor.onDidReport,
+      (r) => r.type === "summarised" && r.uri === file.toString(),
+      30000,
+      "the first summary",
+    );
     assert.strictEqual(await editor.showSummary(doc), true);
     const r = await first;
     assert.ok(r.type === "summarised" && r.caption === waiting && r.rows === 0, JSON.stringify(r));
@@ -196,6 +211,8 @@ suite("sweep editor", () => {
     const redrawn = next(
       editor.onDidReport,
       (s) => s.type === "summarised" && s.uri === file.toString() && s.caption !== waiting,
+      30000,
+      "the summary redrawn after the CSV was written",
     );
     fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL\n");
     const s = await redrawn;

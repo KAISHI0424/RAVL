@@ -89,7 +89,8 @@ one colour each; **Copy data** copies the numbers, Escape clears the chart),
 and a click on a chart's dot opens its strip's row and outlines the strip.
 
 **Commands:** **RAVL: Run Case**, **RAVL: Run All Cases** (each case in
-turn; also on the Run cases node), **RAVL: Trim**, **RAVL: Show Modes**,
+turn; also on the Run cases node; the results panel then shows an "All
+cases" table with each case's alpha, CL, CD, Cm and e, or its failure), **RAVL: Trim**, **RAVL: Show Modes**,
 **RAVL: Run Sweep** and **RAVL: Export STL** are in the command palette, on
 the editor's title bar (play button; the rest under `...`) and in the RAVL
 Model tree's right-click menus. Run Sweep and Export STL start the `ravl`

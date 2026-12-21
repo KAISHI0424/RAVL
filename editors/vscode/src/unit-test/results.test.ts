@@ -9,6 +9,8 @@ import { test } from "node:test";
 import type { RunAnswer } from "../commands/report";
 import { comparedCases, withPinned } from "../panels/history";
 import {
+  ALL_CASES_TABLE,
+  allCasesTables,
   trimmedAs,
   withTargets,
   MODES_TABLE,
@@ -670,4 +672,56 @@ test("Delta Cp columns are headed by the first strip's x/c", () => {
   assert.deepStrictEqual(wing.columns, ["j", ...xc.map((x) => `x/c ${x.toFixed(3)}`)]);
   assert.deepStrictEqual(dcpColumns([0.0093, 0.5, NaN], 4), ["x/c 0.009", "x/c 0.500", "3", "4"]);
   assert.deepStrictEqual(dcpColumns(undefined, 2), ["1", "2"]);
+});
+
+// T1722: Run All Cases' table, a row per case.
+test("the All cases table from five answers, one failed, exact", () => {
+  const bd = load("bd");
+  const bd2 = load("bd-2");
+  const failed: RunAnswer = {
+    schema: 1,
+    ok: false,
+    result: null,
+    error: "\nravl trim: trim convergence failed\nmore",
+    stale: false,
+  };
+  const r = allCasesTables([
+    { n: 1, answer: bd },
+    { n: 2, answer: bd2 },
+    { n: 3, answer: failed },
+    { n: 4, answer: null },
+    { n: 5, answer: { ...bd, stale: true } },
+  ]);
+  assert.strictEqual(r.heading, "Bubble Dancer RES, all cases: 5 run cases");
+  assert.strictEqual(r.stale, true);
+  assert.strictEqual(r.error, null);
+  assert.strictEqual(r.tables.length, 1);
+  assert.strictEqual(r.tables[0].title, ALL_CASES_TABLE);
+  assert.deepStrictEqual(r.tables[0].columns, ["case", "title", "alpha", "CL", "CD", "Cm", "e"]);
+  const t = (a: RunAnswer) => {
+    const c = (a.result as { cases: { title: string; state: { alpha: number }; totals: Record<string, number> }[] })
+      .cases[0];
+    return [
+      c.title.trim(),
+      ...[c.state.alpha, c.totals.CL, c.totals.CD, c.totals.Cm, c.totals.e].map((v) => avlNumber(v, 5)),
+    ];
+  };
+  assert.deepStrictEqual(r.tables[0].rows, [
+    ["1", ...t(bd)],
+    ["2", ...t(bd2)],
+    ["3", "failed: ravl trim: trim convergence failed", "", "", "", "", ""],
+    ["4", "failed: the server gave no answer", "", "", "", "", ""],
+    ["5", ...t(bd)],
+  ]);
+  assert.deepStrictEqual(r.tables[0].rows[0], [
+    "1",
+    "0 deg. bank",
+    "2.77599",
+    "0.70000",
+    "0.02831",
+    "-0.00000",
+    "1.01450",
+  ]);
+  // Without a configuration name (every case failed), and one case.
+  assert.strictEqual(allCasesTables([{ n: 1, answer: failed }]).heading, "All cases: 1 run case");
 });

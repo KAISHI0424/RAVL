@@ -213,6 +213,10 @@ suite("model tree", () => {
     for (const c of cases) {
       assert.match(c.tooltip ?? "", /\nlast run(: CL | failed: )/, c.tooltip);
     }
+    // T1722: the results panel then shows one "All cases" table, a row per case.
+    const shown = a.results?.current;
+    assert.strictEqual(shown?.tables[0]?.title, "All cases");
+    assert.strictEqual(shown?.tables[0]?.rows.length, 5);
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   });
   test("T1619: editing the .run file updates the run cases before saving; closing it unsaved restores them", async () => {

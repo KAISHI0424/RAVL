@@ -281,6 +281,45 @@ export function modeLabel(name: unknown): string {
   return MODE_LABELS[s] ?? s.replace(/_/g, " ");
 }
 
+/** T1722: the All cases table's title and columns. */
+export const ALL_CASES_TABLE = "All cases";
+const ALL_CASES_COLUMNS = ["case", "title", "alpha", "CL", "CD", "Cm", "e"];
+
+/**
+ * T1722: one table comparing the run cases of a file after Run All Cases:
+ * a row per case (its number and title, then alpha, CL, CD, Cm and e of
+ * its answer, 5 decimals), or for a failed case "failed: " and the first
+ * line of its error under title, the numbers blank. The heading names the
+ * configuration (from the first answer that gives it) and the case count.
+ */
+export function allCasesTables(
+  runs: readonly { readonly n: number; readonly answer: RunAnswer | null }[],
+  format: NumberFormat = "avl",
+): Results {
+  const num = (v: unknown) => formatNumber(v, 5, format);
+  let config = "";
+  const rows = runs.map(({ n, answer }) => {
+    const c = obj((obj(answer?.result).cases as unknown[] | undefined)?.[0]);
+    if (config === "" && typeof c.configuration === "string") {
+      config = c.configuration.trim();
+    }
+    if (answer?.ok !== true) {
+      const first = (answer?.error ?? "the server gave no answer").split("\n").find((l) => l.trim() !== "");
+      return [String(n), `failed: ${(first ?? "no message").trim()}`, "", "", "", "", ""];
+    }
+    const t = obj(c.totals);
+    const title = typeof c.title === "string" ? c.title.trim() : "";
+    return [String(n), title, num(obj(c.state).alpha), num(t.CL), num(t.CD), num(t.Cm), num(t.e)];
+  });
+  const count = `${runs.length} run case${runs.length === 1 ? "" : "s"}`;
+  return {
+    heading: config === "" ? `All cases: ${count}` : `${config}, all cases: ${count}`,
+    tables: [{ title: ALL_CASES_TABLE, columns: ALL_CASES_COLUMNS, rows }],
+    error: null,
+    stale: runs.some((r) => r.answer?.stale === true),
+  };
+}
+
 /** The panel's content for answer `a` of run case `n`, numbers in `format` (T131). */
 export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "avl"): Results {
   const num = (v: unknown, d: number) => formatNumber(v, d, format);

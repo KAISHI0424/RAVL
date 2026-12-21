@@ -181,6 +181,23 @@ export class ResultsPanel implements vscode.Disposable {
     this.post();
   }
 
+  /**
+   * T1722: show the results `build` makes in the panel's number format
+   * (Run All Cases' table) as they are, not as a run of
+   * a case (no differences; later runs of a case compare as before).
+   */
+  showTables(build: (format: NumberFormat) => Results): void {
+    this.last = undefined;
+    this.shown = build(this.format());
+    this.redo = undefined;
+    if (this.panel === undefined) {
+      this.open();
+    } else {
+      this.panel.reveal(undefined, true);
+    }
+    this.post();
+  }
+
   private open(): void {
     const media = vscode.Uri.joinPath(this.extensionUri, "media");
     const panel = vscode.window.createWebviewPanel(

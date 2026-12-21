@@ -9,7 +9,7 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import type { Model, RunCases } from "../tree/model";
 import type { Node } from "../tree/nodes";
 import { COMMANDS, MESSAGES, runAllSummary, stlCommand, sweepCommand } from "./messages";
-import { MODES_TABLE } from "../panels/results-tables";
+import { allCasesTables, MODES_TABLE } from "../panels/results-tables";
 import { SHOW_RESULTS_COMMAND, type ModelTreeProvider } from "../tree/provider";
 import {
   TRIM_KINDS,
@@ -273,6 +273,7 @@ export function registerCommands(
       }
       const name = uri.path.split("/").pop() ?? uri.toString();
       const solved: boolean[] = [];
+      const answers: { n: number; answer: RunAnswer | null }[] = [];
       let cancelled = false;
       await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: `RAVL: running ${name}`, cancellable: true },
@@ -285,9 +286,14 @@ export function registerCommands(
             progress.report({ message: `case ${n} of ${cases.length}`, increment: 100 / cases.length });
             const answer = await runner.run(uri, n);
             solved.push(answer?.ok === true);
+            answers.push({ n, answer });
           }
         },
       );
+      // T1722: the cases side by side in the results panel.
+      if (answers.length > 0) {
+        results?.showTables((format) => allCasesTables(answers, format));
+      }
       const summary = runAllSummary(solved, cases, cancelled);
       void vscode.window.showInformationMessage(summary);
       return summary;

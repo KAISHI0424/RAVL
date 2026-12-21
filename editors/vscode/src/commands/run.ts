@@ -17,6 +17,8 @@ export class CaseRunner implements vscode.Disposable {
   /** Fires after each run (tests and the results panel wait on it). */
   readonly onDidRun = this.ran.event;
   private channel: vscode.OutputChannel | undefined;
+  /** T1680: each case's last answer, by "uri#n". */
+  private readonly answers = new Map<string, RunAnswer | null>();
 
   constructor(private readonly client: LanguageClient) {}
 
@@ -53,8 +55,14 @@ export class CaseRunner implements vscode.Disposable {
     if (answer !== null && !answer.ok) {
       void vscode.window.showErrorMessage(`RAVL: ${name} case ${n} failed: ${answer.error ?? "no message"}`);
     }
+    this.answers.set(`${uri.toString()}#${n}`, answer);
     this.ran.fire({ uri: uri.toString(), case: n, answer, ...opts });
     return answer;
+  }
+
+  /** T1680: case `n`'s last answer from `run`, if it has run. */
+  lastAnswer(uri: vscode.Uri, n: number): RunAnswer | null | undefined {
+    return this.answers.get(`${uri.toString()}#${n}`);
   }
 
   dispose(): void {

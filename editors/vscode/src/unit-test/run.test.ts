@@ -1,8 +1,13 @@
 // T119: the output channel's report of a `ravl/run` answer.
 
 import * as assert from "assert";
+import * as fs from "fs";
+import * as path from "path";
 import { test } from "node:test";
 import {
+  HIGH_ALPHA_DEG,
+  highAlphaWarning,
+  type RunAnswer,
   runDescription,
   runParams,
   runReport,
@@ -207,4 +212,39 @@ test("Trim's typed target", () => {
   for (const t of ["abc", "0.5.1", "1e400", "Infinity", "NaN", "0x10", "1,5", "--1"]) {
     assert.deepStrictEqual(trimTarget(t), no, t);
   }
+});
+
+// T1680: Trim's CL box warns when the CL needs a high alpha.
+test("a CL that needs a high alpha warns, from the case's last answer", () => {
+  const bd = JSON.parse(
+    fs.readFileSync(
+      path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run", "bd.json"),
+      "utf8",
+    ),
+  ) as RunAnswer;
+  // bd case 1: CL 0.7 at alpha 2.776 deg, CLa 5.6745 per radian.
+  const c = (bd.result as { cases: { state: { alpha: number }; totals: { CL: number } }[] }).cases[0];
+  const cla = (bd.derivatives as { cases: { derivatives: { CLa: number } }[] }).cases[0].derivatives.CLa;
+  assert.strictEqual(HIGH_ALPHA_DEG, 20);
+  const needed = c.state.alpha + ((3 - c.totals.CL) / cla) * (180 / Math.PI);
+  assert.strictEqual(needed.toFixed(1), "26.0");
+  assert.strictEqual(
+    highAlphaWarning(bd, 3),
+    "CL 3 needs alpha near 26.0 deg (from the last run: CL 0.700 at alpha 2.78 deg, CLa 5.675 per radian); " +
+      "past about 20 deg AVL's linear model is unreliable and the trim may not converge",
+  );
+  // The case's own CL, and CLs within 20 deg either way, don't warn.
+  for (const cl of [0.7, 0.5, 2.3, -1.2]) {
+    assert.strictEqual(highAlphaWarning(bd, cl), undefined, String(cl));
+  }
+  assert.ok(highAlphaWarning(bd, -1.6)?.startsWith("CL -1.6 needs alpha near -"));
+  // No answer, a failed one, no derivatives, CLa not positive, no CL typed: no warning.
+  assert.strictEqual(highAlphaWarning(undefined, 3), undefined);
+  assert.strictEqual(highAlphaWarning(null, 3), undefined);
+  assert.strictEqual(highAlphaWarning({ ...bd, ok: false }, 3), undefined);
+  assert.strictEqual(highAlphaWarning({ ...bd, derivatives: null }, 3), undefined);
+  const flat = { cases: [{ derivatives: { CLa: 0 } }] };
+  assert.strictEqual(highAlphaWarning({ ...bd, derivatives: flat }, 3), undefined);
+  assert.strictEqual(highAlphaWarning(bd, undefined), undefined);
+  assert.strictEqual(highAlphaWarning(bd, NaN), undefined);
 });

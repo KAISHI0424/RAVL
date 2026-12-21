@@ -97,7 +97,9 @@ program in a terminal (trusted folders only). Trim asks what sets the lift
 run case's own constraints), then which controls to trim to zero Cm, Cl or
 Cn, and whether to add the trimmed modes, and shows the trimmed answer, its
 derivatives and (when asked) its modes table in the results panel, whose
-heading names the targets ("... (trimmed to CL 0.5)").
+heading names the targets ("... (trimmed to CL 0.5)"). When the case has
+run, a CL whose alpha (from that run's CL and CLa) would be past 20 degrees
+gets a warning under the box; the trim still runs.
 A run case's right-click menu also has **RAVL: Trim to This CL...**, which
 asks for the CL starting from the case's own target.
 **RAVL: Compare with Case...** (also the results panel's Compare... button)

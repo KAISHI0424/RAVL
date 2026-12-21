@@ -15,6 +15,7 @@ import {
   TRIM_KINDS,
   trimOptions,
   trimTarget,
+  highAlphaWarning,
   velocityTarget,
   TRIM_MODES_ITEMS,
   clTarget,
@@ -124,7 +125,14 @@ export function registerCommands(
         value: cl,
         validateInput: (t) => {
           const r = trimTarget(t);
-          return "error" in r ? r.error : undefined;
+          if ("error" in r) {
+            return r.error;
+          }
+          // T1680: a CL that needs a high alpha warns (the trim still runs).
+          const warning = highAlphaWarning(runner.lastAnswer(uri, n), r.cl);
+          return warning === undefined
+            ? undefined
+            : { message: warning, severity: vscode.InputBoxValidationSeverity.Warning };
         },
       });
       if (typed === undefined) {

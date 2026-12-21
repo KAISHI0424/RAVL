@@ -186,6 +186,40 @@ export function trimTarget(text: string): { cl: number | undefined } | { error: 
     : { error: "a number, such as 0.5, or blank for the run case's own constraints" };
 }
 
+/** T1680: past this alpha (degrees) Trim's CL box warns. */
+export const HIGH_ALPHA_DEG = 20;
+
+/**
+ * T1680: a warning for trimming case to lift coefficient `cl`, from the
+ * case's last answer `last`: the alpha the CL needs, alpha + (cl - CL) /
+ * CLa (the last run's state, total CL and CLa per radian), when it is past
+ * HIGH_ALPHA_DEG either way; undefined when it isn't, or the answer lacks
+ * those numbers or has CLa <= 0. A warning, not a refusal.
+ */
+export function highAlphaWarning(last: RunAnswer | null | undefined, cl: number | undefined): string | undefined {
+  if (cl === undefined || !Number.isFinite(cl) || last?.ok !== true) {
+    return undefined;
+  }
+  const c = (last.result as { cases?: { state?: { alpha?: unknown }; totals?: { CL?: unknown } }[] } | null)
+    ?.cases?.[0];
+  const d = (last.derivatives as { cases?: { derivatives?: { CLa?: unknown } }[] } | null | undefined)?.cases?.[0];
+  const alpha = c?.state?.alpha;
+  const now = c?.totals?.CL;
+  const cla = d?.derivatives?.CLa;
+  if (typeof alpha !== "number" || typeof now !== "number" || typeof cla !== "number" || !(cla > 0)) {
+    return undefined;
+  }
+  const needed = alpha + ((cl - now) / cla) * (180 / Math.PI);
+  if (!Number.isFinite(needed) || Math.abs(needed) <= HIGH_ALPHA_DEG) {
+    return undefined;
+  }
+  return (
+    `CL ${cl} needs alpha near ${needed.toFixed(1)} deg (from the last run: CL ${now.toFixed(3)} at alpha ` +
+    `${alpha.toFixed(2)} deg, CLa ${cla.toFixed(3)} per radian); past about ${HIGH_ALPHA_DEG} deg AVL's ` +
+    `linear model is unreliable and the trim may not converge`
+  );
+}
+
 /** The lines the output channel shows for a run. */
 export function runReport(file: string, n: number, a: RunAnswer | null): string[] {
   if (a === null) {

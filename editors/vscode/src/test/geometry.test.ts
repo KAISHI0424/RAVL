@@ -343,6 +343,17 @@ suite("3D geometry panel", () => {
     });
     const ds = await dcpShown;
     assert.deepStrictEqual([ds.surface, ds.strip, ds.found], [2, 4, true]);
+    // T1712: ? shows the key list; Escape then hides it and keeps the selection.
+    let keyHelp = next(geometry.onDidShowKeys, "the key list from ?");
+    geometry.key("?");
+    assert.strictEqual((await keyHelp).shown, true);
+    let selects = 0;
+    const counting = geometry.onDidSelect(() => selects++);
+    keyHelp = next(geometry.onDidShowKeys, "the key list hidden by Escape");
+    geometry.key("Escape");
+    assert.strictEqual((await keyHelp).shown, false);
+    counting.dispose();
+    assert.strictEqual(selects, 0, "Escape hid the list, not the selection");
     // T1688: Escape on the view clears the selection.
     const cleared = next(geometry.onDidSelect, "the selection cleared", (r) => r.selection === null);
     geometry.key("Escape");

@@ -276,7 +276,7 @@ export function viewForKey(key) {
 export const KEYS_HELP =
   "1, 2, 3, 4: front, top, side, iso view. 0 (or a double-click): frame the whole model. " +
   "Left, Right, Up, Down: orbit 15 degrees (with Shift: 5). + and -: zoom in and out. " +
-  "Escape: clear the selection. Click a panel: select its strip; drag: orbit; right-drag or Shift-drag: pan; wheel: zoom.";
+  "?: show or hide this list. Escape: hide it, or clear the selection. Click a panel: select its strip; drag: orbit; right-drag or Shift-drag: pan; wheel: zoom.";
 
 /** T1705: the highest the camera orbits above (or below) the model, radians (as a mouse drag). */
 export const MAX_ELEVATION = 1.55;

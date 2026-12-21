@@ -359,11 +359,12 @@ quantityBox.addEventListener("change", () => applyQuantity(quantityBox.value));
 const keysButton = document.getElementById("keys");
 const keysHelp = document.getElementById("keys-help");
 keysHelp.textContent = KEYS_HELP;
-keysButton.addEventListener("click", () => {
-  keysHelp.hidden = !keysHelp.hidden;
-  keysButton.setAttribute("aria-expanded", String(!keysHelp.hidden));
-  vscode.postMessage({ type: "keys-help", shown: !keysHelp.hidden, text: keysHelp.textContent });
-});
+function showKeys(shown) {
+  keysHelp.hidden = !shown;
+  keysButton.setAttribute("aria-expanded", String(shown));
+  vscode.postMessage({ type: "keys-help", shown, text: keysHelp.textContent });
+}
+keysButton.addEventListener("click", () => showKeys(keysHelp.hidden));
 
 for (const b of document.querySelectorAll("#toolbar button[data-view]")) {
   b.addEventListener("click", () => {
@@ -659,6 +660,12 @@ window.addEventListener("resize", render);
 // in the range box or the quantity picker, nor with a modifier).
 window.addEventListener("keydown", (e) => {
   const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
+  // T1712: ? shows and hides the key list; Escape hides it first (the selection stays).
+  if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "?" || (e.key === "Escape" && !keysHelp.hidden))) {
+    e.preventDefault();
+    showKeys(e.key === "?" ? keysHelp.hidden : false);
+    return;
+  }
   if (e.key === "Escape" && selection !== null && !typing) {
     e.preventDefault();
     clearTimeout(turning);

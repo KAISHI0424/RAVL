@@ -75,6 +75,12 @@ export function pathOn(points, r, size = CHART) {
     .join(" ");
 }
 
+/** T1703: a dot's hover text: "Wing strip 3: x/c 0.199, Delta Cp 1.5375" (no label: from "x/c"). */
+export function dotTitle(label, [x, y]) {
+  const text = `x/c ${x.toFixed(3)}, Delta Cp ${Number(y.toPrecision(5))}`;
+  return label === "" || label === undefined ? text : `${label}: ${text}`;
+}
+
 const escape = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**
@@ -105,10 +111,11 @@ export function linesSvg(lines, title, size = CHART) {
       const points = (Array.isArray(l.points) ? l.points : []).filter(
         (p) => Number.isFinite(p[0]) && Number.isFinite(p[1]),
       );
+      // T1703: each dot names its strip, x/c and Delta Cp on hover.
       const dots = points
         .map((p) => {
           const [x, y] = pixel(p, r, size);
-          return `<circle cx="${x}" cy="${y}" r="2"/>`;
+          return `<circle cx="${x}" cy="${y}" r="2"><title>${escape(dotTitle(l.label, p))}</title></circle>`;
         })
         .join("");
       return `<g class="line-${k}"><path class="line" d="${pathOn(points, r, size)}"/><g class="dots">${dots}</g></g>`;

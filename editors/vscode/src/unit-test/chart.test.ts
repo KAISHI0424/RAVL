@@ -151,3 +151,26 @@ test("the charted strips as tab-separated columns", async () => {
   assert.strictEqual(c.chartText([]), "\n");
   assert.strictEqual(c.chartText([{ label: "a", points: [[0.5, NaN]] }]), "x/c\ta\n");
 });
+
+// T1703: the dots' hover texts.
+test("each dot names its strip, x/c and Delta Cp", async () => {
+  const c = (await chart()) as Chart & {
+    dotTitle(label: string, p: number[]): string;
+    linesSvg(lines: unknown, title: string): string;
+  };
+  const result = JSON.parse(fs.readFileSync(FIXTURE, "utf8"));
+  const strip = result.cases[0].surfaces[0].strips[0];
+  const points = dcpPoints(strip);
+  const svg = c.linesSvg([{ label: "Wing strip 1", points }], "t");
+  const titles = [...svg.matchAll(/<circle [^>]*><title>([^<]*)<\/title><\/circle>/g)].map((m) => m[1]);
+  assert.deepStrictEqual(
+    titles,
+    points.map(([x, y]) => `Wing strip 1: x/c ${x.toFixed(3)}, Delta Cp ${Number(y.toPrecision(5))}`),
+  );
+  assert.strictEqual(titles[0], "Wing strip 1: x/c 0.009, Delta Cp 4.2493");
+  assert.strictEqual(titles[7], "Wing strip 1: x/c 0.965, Delta Cp 0.26524");
+  assert.strictEqual(c.dotTitle("", [0.5, -1.23456789]), "x/c 0.500, Delta Cp -1.2346");
+  assert.ok(
+    c.linesSvg([{ label: "a<b", points: [[0, 1]] }], "t").includes("<title>a&lt;b: x/c 0.000, Delta Cp 1</title>"),
+  );
+});

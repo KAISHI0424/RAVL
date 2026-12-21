@@ -1,7 +1,7 @@
 //! T1554: mode columns in sweep files. Each point is trimmed and its
 //! system built as `ravl modes` builds it (the mass file's units), so
-//! every row's `MODE.re`, `.im`, `.zeta` and `.wn` equal `ravl modes
-//! --json` of that state (a copy of the case whose run file holds the
+//! every row's `MODE.re`, `.im`, `.zeta`, `.wn` and (T1888) `.cond` equal
+//! `ravl modes --json --conditions` of that state (a copy of the case whose run file holds the
 //! row's values) to 1e-12, on plane and b737; a sweep without a mass file
 //! is refused with the column's line.
 
@@ -54,21 +54,29 @@ fn folder(tag: &str, name: &str, extra: &[&str], edits: &[(&str, &str)]) -> Path
 }
 
 const MODES: [&str; 5] = ["short_period", "phugoid", "dutch_roll", "roll", "spiral"];
+const QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
 
 fn columns() -> Vec<String> {
     MODES
         .iter()
-        .flat_map(|m| ["re", "im", "zeta", "wn"].map(|q| format!("{m}.{q}")))
+        .flat_map(|m| QUANTITIES.map(|q| format!("{m}.{q}")))
         .collect()
 }
 
 /// `ravl modes --json` of case 1 in `dir`: for each mode name the first
 /// mode of that name with a non-negative imaginary part, as
-/// `[re, im, damping ratio, natural frequency]`.
-fn modes_json(dir: &Path, name: &str) -> Vec<Option<[f64; 4]>> {
+/// `[re, im, damping ratio, natural frequency, condition number]`.
+fn modes_json(dir: &Path, name: &str) -> Vec<Option<[f64; 5]>> {
     let out = ravl(
         dir,
-        &["modes", &format!("{name}.avl"), "--json", "--case", "1"],
+        &[
+            "modes",
+            &format!("{name}.avl"),
+            "--json",
+            "--conditions",
+            "--case",
+            "1",
+        ],
     );
     assert_eq!(
         out.status.code(),
@@ -86,8 +94,14 @@ fn modes_json(dir: &Path, name: &str) -> Vec<Option<[f64; 4]>> {
                 .iter()
                 .find(|x| x["name"] == *m && x["im"].as_f64().unwrap() >= 0.0)
                 .map(|x| {
-                    ["re", "im", "damping_ratio", "natural_frequency"]
-                        .map(|k| x[k].as_f64().unwrap_or_else(|| panic!("{k} {x}")))
+                    [
+                        "re",
+                        "im",
+                        "damping_ratio",
+                        "natural_frequency",
+                        "condition",
+                    ]
+                    .map(|k| x[k].as_f64().unwrap_or_else(|| panic!("{k} {x}")))
                 })
         })
         .collect()
@@ -153,12 +167,12 @@ fn check(name: &str, extra: &[&str], params: &[Param<'_>]) {
         let want = modes_json(&d, name);
         let _ = std::fs::remove_dir_all(&d);
         for (m, w) in MODES.iter().zip(&want) {
-            let got: Vec<&str> = ["re", "im", "zeta", "wn"]
+            let got: Vec<&str> = QUANTITIES
                 .iter()
                 .map(|q| cells[at(&format!("{m}.{q}"))])
                 .collect();
             match w {
-                None => assert_eq!(got, ["NaN", "NaN", "NaN", "NaN"], "{name} {m} {line}"),
+                None => assert_eq!(got, ["NaN"; 5], "{name} {m} {line}"),
                 Some(w) => {
                     named += 1;
                     for (g, w) in got.iter().zip(w) {

@@ -102,7 +102,7 @@ fn used_cases(
 
 /// The `[output]` column names `ravl sweep` knows (T1753): its outputs and
 /// derivatives (`ravl_aero::sweep::OUTPUTS`, `DERIVATIVES`), then the mode
-/// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`); a test
+/// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`); a test
 /// checks they are the CLI's.
 pub fn column_names() -> Vec<String> {
     const OUTPUTS: [&str; 16] = [
@@ -110,7 +110,7 @@ pub fn column_names() -> Vec<String> {
         "Cmq", "Cnr", "Cma",
     ];
     const MODES: [&str; 5] = ["short_period", "phugoid", "dutch_roll", "roll", "spiral"];
-    const QUANTITIES: [&str; 4] = ["re", "im", "zeta", "wn"];
+    const QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
     let mut out: Vec<String> = OUTPUTS.iter().map(|c| (*c).to_string()).collect();
     for m in MODES {
         out.extend(QUANTITIES.iter().map(|q| format!("{m}.{q}")));

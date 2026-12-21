@@ -1105,35 +1105,42 @@ const MODE_PREFIXES: [(ravl_dyn::ModeName, &str); 5] = [
 
 /// The quantities of each mode column, in order: the eigenvalue's real
 /// and imaginary parts (1/s), the damping ratio and the natural
-/// frequency (rad/s).
-const MODE_QUANTITIES: [&str; 4] = ["re", "im", "zeta", "wn"];
+/// frequency (rad/s), and (T1888) the eigenvalue's condition number
+/// ([`ravl_dyn::eigen::condition_numbers`]).
+const MODE_QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
 
 /// The `[output]` columns that give a point's eigenmodes (T1554, plan
 /// B5a): `MODE.QUANTITY` for the modes `short_period`, `phugoid`,
 /// `dutch_roll`, `roll` and `spiral` and the quantities `re`, `im`
-/// (the eigenvalue, 1/s), `zeta` (damping ratio) and `wn` (natural
-/// frequency, rad/s), as `ravl modes --json` names and gives them.
-pub const MODE_COLUMNS: [&str; 20] = [
+/// (the eigenvalue, 1/s), `zeta` (damping ratio), `wn` (natural
+/// frequency, rad/s) and `cond` (T1888: the eigenvalue's condition
+/// number), as `ravl modes --json --conditions` names and gives them.
+pub const MODE_COLUMNS: [&str; 25] = [
     "short_period.re",
     "short_period.im",
     "short_period.zeta",
     "short_period.wn",
+    "short_period.cond",
     "phugoid.re",
     "phugoid.im",
     "phugoid.zeta",
     "phugoid.wn",
+    "phugoid.cond",
     "dutch_roll.re",
     "dutch_roll.im",
     "dutch_roll.zeta",
     "dutch_roll.wn",
+    "dutch_roll.cond",
     "roll.re",
     "roll.im",
     "roll.zeta",
     "roll.wn",
+    "roll.cond",
     "spiral.re",
     "spiral.im",
     "spiral.zeta",
     "spiral.wn",
+    "spiral.cond",
 ];
 
 /// What a sweep's mode columns (T1554) need besides each point's trimmed
@@ -1182,6 +1189,12 @@ fn mode_cells(
             .then(b.value.im.total_cmp(&a.value.im))
     });
     let infos = ravl_dyn::mode_infos(&modes, vee);
+    let kappas = if wanted.iter().any(|c| c % MODE_QUANTITIES.len() == 4) {
+        ravl_dyn::eigen::condition_numbers(&system.a, &modes)
+            .map_err(|e| format!("modes: {}", e.0))?
+    } else {
+        Vec::new()
+    };
     Ok(wanted
         .iter()
         .map(|&c| {
@@ -1189,15 +1202,17 @@ fn mode_cells(
             modes
                 .iter()
                 .zip(&infos)
-                .find(|(m, i)| i.name == name && m.value.im >= 0.0)
+                .enumerate()
+                .find(|(_, (m, i))| i.name == name && m.value.im >= 0.0)
                 .map_or_else(
                     || f64::NAN.to_string(),
-                    |(m, i)| {
+                    |(k, (m, i))| {
                         match c % MODE_QUANTITIES.len() {
                             0 => m.value.re,
                             1 => m.value.im,
                             2 => i.damping_ratio,
-                            _ => i.natural_frequency,
+                            3 => i.natural_frequency,
+                            _ => kappas[k],
                         }
                         .to_string()
                     },

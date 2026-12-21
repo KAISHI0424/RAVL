@@ -292,8 +292,10 @@ CSV header: `rudder,CL,Cm,iterations,trim(alpha),trim(elevator),error`
 The `[output]` columns may also ask for each point's eigenmodes (T1554,
 plan B5a): `MODE.QUANTITY`, MODE one of `short_period`, `phugoid`,
 `dutch_roll`, `roll`, `spiral` and QUANTITY one of `re` and `im` (the
-eigenvalue, 1/s), `zeta` (damping ratio) and `wn` (natural frequency,
-rad/s):
+eigenvalue, 1/s), `zeta` (damping ratio), `wn` (natural frequency,
+rad/s) and `cond` (T1888: the eigenvalue's condition number, as
+`ravl modes --json --conditions` gives it; a large value means the
+eigenvalue moves a lot for a small change of the system):
 
 ```toml
 [output]

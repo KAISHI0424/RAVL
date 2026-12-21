@@ -281,3 +281,49 @@ fn failed_points_leave_mode_cells_empty() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1900: the summary a run prints on stderr is `ravl sweep --summary` of
+/// the CSV it wrote, with the `; N rows NaN` note (T1898) on a mode
+/// column whose mode no point has: bd's case 4 has no spiral mode.
+#[test]
+fn run_summary_notes_nan_mode_cells() {
+    let dir = folder(
+        "bd-nan",
+        "bd",
+        &["ag35.dat", "ag36.dat", "ag37.dat", "fuseBD.dat"],
+        &[],
+    );
+    std::fs::write(
+        dir.join("s.toml"),
+        "[sweep]\nmodel = \"bd.avl\"\ncase = 4\n\n[[parameter]]\npath = \"beta\"\n\
+         values = [0, 1]\n\n[output]\ncolumns = [\"CL\", \"spiral.re\", \"roll.re\"]\n",
+    )
+    .unwrap();
+    let out = ravl(&dir, &["sweep", "s.toml", "-q", "-o", "out.csv"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let run = String::from_utf8(out.stderr).unwrap();
+    let out = ravl(&dir, &["sweep", "--summary", "out.csv"]);
+    assert_eq!(out.status.code(), Some(0));
+    let summary = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(
+        run,
+        summary.replacen(
+            "\n",
+            &format!("; wrote {}\n", Path::new("out.csv").display()),
+            1
+        )
+    );
+    let spiral = summary
+        .lines()
+        .find(|l| l.trim_start().starts_with("spiral.re"))
+        .unwrap();
+    if ravl_testdata::GLIBC_MATH {
+        assert!(spiral.ends_with("no values; 2 rows NaN"), "{spiral}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

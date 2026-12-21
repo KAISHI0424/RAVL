@@ -420,7 +420,8 @@ fn run_cases_snapshots() {
 
 /// T1630: the arguments that put `ravl derivs` at the state `ravl trim
 /// --json` reached: alpha and every control, in the shortest form that
-/// reads back to the same f64.
+/// reads back to the same f64 (T1649: and beta always, each nonzero
+/// stability-axis rate).
 #[test]
 fn trimmed_state_arguments() {
     let result = json!({"cases": [{
@@ -436,12 +437,32 @@ fn trimmed_state_arguments() {
         [
             "--alpha",
             "1.5499594672785568",
+            "--beta",
+            "0",
             "--control",
             "flap=0",
             "--control",
             "elevator=1.06528552348422",
             "--control",
             "rudder=-0.000000000000000025",
+        ]
+    );
+    // T1649: nonzero rates follow beta; a zero rate is left out.
+    let turning = json!({"cases": [{
+        "state": {"alpha": 2.0, "beta": -0.5, "p'b/2V": -4.9e-20, "qc/2V": 0.0, "r'b/2V": 0.0123},
+        "controls": [],
+    }]});
+    assert_eq!(
+        ravl_lsp::run::trimmed_state(&turning),
+        [
+            "--alpha",
+            "2",
+            "--beta",
+            "-0.5",
+            "--roll-rate",
+            "-0.000000000000000000049",
+            "--yaw-rate",
+            "0.0123",
         ]
     );
     assert!(ravl_lsp::run::trimmed_state(&Value::Null).is_empty());

@@ -19,9 +19,11 @@ import {
   zeroMomentItems,
   zeroMomentsOf,
   zeroMomentsParam,
+  type RunAnswer,
   type RunOptions,
 } from "./report";
 import type { CaseRunner } from "./run";
+import type { ResultsPanel } from "../panels/results";
 
 /** The `.avl` file a command acts on: the given one, else the active editor's, else the tree's. */
 function avlTarget(arg: unknown, tree: ModelTreeProvider | undefined): vscode.Uri | undefined {
@@ -54,6 +56,7 @@ export function registerCommands(
   runner: CaseRunner,
   tree: ModelTreeProvider | undefined,
   defaultCase: () => number = () => 0,
+  results?: ResultsPanel,
 ): vscode.Disposable[] {
   /** The `.avl` file and run case a command acts on (see Run Case). */
   async function chooseCase(arg: unknown, n: unknown): Promise<{ uri: vscode.Uri; n: number } | undefined> {
@@ -185,6 +188,44 @@ export function registerCommands(
       const answer = await runner.run(target.uri, target.n, { modes: true });
       void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, MODES_TABLE);
       return answer;
+    }),
+    // T1642: the results panel's case compared with another case of the
+    // same file, picked (or given as the first argument), run in the
+    // background. A second argument stands for that run's answer (tests).
+    vscode.commands.registerCommand(COMMANDS.compareCase, async (n?: number, given?: RunAnswer | null) => {
+      const last = results?.last;
+      if (results === undefined || last === undefined || results.current?.tables.length === 0) {
+        void vscode.window.showWarningMessage(MESSAGES.noResults);
+        return false;
+      }
+      const uri = vscode.Uri.parse(last.uri);
+      let other = typeof n === "number" ? n : undefined;
+      if (other === undefined) {
+        const rc = await client.sendRequest<RunCases | null>("ravl/runCases", {
+          textDocument: { uri: uri.toString() },
+        });
+        const cases = (rc?.cases ?? []).filter((c) => c.number !== last.case);
+        if (cases.length === 0) {
+          void vscode.window.showWarningMessage(rc?.error ?? "RAVL: this file has no other run case to compare with.");
+          return false;
+        }
+        const pick = await vscode.window.showQuickPick(
+          cases.map((c) => ({ label: `Case ${c.number}`, description: c.title, n: c.number })),
+          { placeHolder: `Compare case ${last.case} with` },
+        );
+        if (pick === undefined) {
+          return false;
+        }
+        other = pick.n;
+      }
+      const answer = given !== undefined ? given : await runner.answer(uri, other);
+      const done = results.compareWith(other, answer);
+      if (!done) {
+        void vscode.window.showErrorMessage(
+          `RAVL: case ${other} gave no tables to compare with: ${answer?.error ?? "no answer"}`,
+        );
+      }
+      return done;
     }),
     vscode.commands.registerCommand(COMMANDS.runSweep, (arg?: unknown) => {
       const uri =

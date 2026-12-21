@@ -10,6 +10,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
+import { COMMANDS } from "../commands/messages";
 import type { RunEvent } from "../commands/report";
 import type { ResultsReport } from "../panels/results";
 import { resultsCsv, resultsMarkdown, tableMarkdown, tableText } from "../panels/results-tables";
@@ -107,7 +108,7 @@ suite("results panel", () => {
     const d = await drawn;
     assert.strictEqual(d.tables, 7);
     // T1646: the toolbar (no Clear differences without a comparison).
-    assert.deepStrictEqual(d.buttons, ["report", "save-report", "export", "pin"]);
+    assert.deepStrictEqual(d.buttons, ["report", "save-report", "export", "pin", "compare"]);
     const shown = results.current;
     assert.ok(shown);
     await vscode.env.clipboard.writeText("");
@@ -202,7 +203,7 @@ suite("results panel", () => {
     results.show({ uri, case: 3, answer: changed });
     const compared = await next;
     assert.strictEqual(compared.differences, 2);
-    assert.deepStrictEqual(compared.buttons, ["report", "save-report", "export", "pin", "clear"]);
+    assert.deepStrictEqual(compared.buttons, ["report", "save-report", "export", "pin", "compare", "clear"]);
     assert.strictEqual(results.current?.compared, true);
     next = drawn();
     assert.strictEqual(results.press("clear"), true);
@@ -244,7 +245,35 @@ suite("results panel", () => {
     // Another case: no comparison.
     next = drawn();
     results.show({ uri, case: 4, answer: answer() });
-    assert.strictEqual((await next).differences, 0);
+    const fresh = await next;
+    assert.strictEqual(fresh.differences, 0);
+    assert.strictEqual(fresh.comparedWith, null);
+    // T1642: Compare with Case: case 4 against case 2 (bd case 2's answer
+    // given, as the command would run it), marked, and cleared again.
+    const two = JSON.parse(fs.readFileSync(path.join(path.dirname(fixture), "bd-2.json"), "utf8"));
+    next = drawn();
+    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.compareCase, 2, two), true);
+    const vs2 = await next;
+    assert.strictEqual(vs2.comparedWith, 2);
+    assert.ok(vs2.differences > 10, String(vs2.differences));
+    assert.deepStrictEqual(vs2.buttons, ["report", "save-report", "export", "pin", "compare", "clear"]);
+    assert.strictEqual(results.current?.comparedWith, 2);
+    next = drawn();
+    assert.strictEqual(results.press("clear"), true);
+    const cleared = await next;
+    assert.deepStrictEqual([cleared.differences, cleared.comparedWith], [0, null]);
+    // Not with the case itself, nor with a failed run.
+    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.compareCase, 4, two), false);
+    assert.strictEqual(
+      await vscode.commands.executeCommand(COMMANDS.compareCase, 2, {
+        schema: 1,
+        ok: false,
+        result: null,
+        error: "x",
+        stale: false,
+      }),
+      false,
+    );
   });
   // T1632: the strip tables start folded; a strip node opens its table
   // (vanilla's answer from crates/ravl-lsp/tests/run/vanilla-strip-table.json,

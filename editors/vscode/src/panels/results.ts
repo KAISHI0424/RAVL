@@ -6,6 +6,7 @@ import * as crypto from "crypto";
 import * as vscode from "vscode";
 import type { RunEvent } from "../commands/report";
 import type { NumberFormat } from "../settings";
+import { COMMANDS } from "../commands/messages";
 import {
   csvFileName,
   resultsCsv,
@@ -17,7 +18,7 @@ import {
   type Results,
 } from "./results-tables";
 
-import { RunHistory, withPinned } from "./history";
+import { RunHistory, comparedCases, withPinned } from "./history";
 
 export const RESULTS_VIEW_TYPE = "ravl.results";
 
@@ -34,6 +35,8 @@ export type ResultsReport =
       readonly buttons: readonly string[];
       /** T1643: how many table rows show under the filter box's text. */
       readonly rows: number;
+      /** T1642: the other run case the differences are from, or null. */
+      readonly comparedWith: number | null;
     }
   | {
       readonly type: "scrolled";
@@ -143,6 +146,7 @@ export class ResultsPanel implements vscode.Disposable {
         rows?: number;
         filter?: string;
         open?: boolean;
+        comparedWith?: number | null;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -156,6 +160,7 @@ export class ResultsPanel implements vscode.Disposable {
             folded: Number(m.folded ?? 0),
             buttons: Array.isArray(m.buttons) ? m.buttons.map(String) : [],
             rows: Number(m.rows ?? 0),
+            comparedWith: typeof m.comparedWith === "number" ? m.comparedWith : null,
           });
         } else if (m.type === "scrolled") {
           this.reports.fire({
@@ -184,6 +189,8 @@ export class ResultsPanel implements vscode.Disposable {
           );
         } else if (m.type === "clear") {
           this.clearDifferences();
+        } else if (m.type === "compare") {
+          void vscode.commands.executeCommand(COMMANDS.compareCase);
         } else if (m.type === "pin") {
           this.setPinned(!this.history.isPinned);
         } else if (m.type === "report") {
@@ -229,6 +236,28 @@ export class ResultsPanel implements vscode.Disposable {
     // outline there is what the click is for (the panel keeps its context
     // while hidden, so it is scrolled when next shown).
     void this.panel.webview.postMessage({ type: "scroll", title: stripTableTitle(String(name)), row: strip });
+    return true;
+  }
+
+  /**
+   * T1642: show each number's difference from run case `n` of the same
+   * file, whose answer is `answer` (run in the background); false when the
+   * panel shows no tables, `n` is the case shown, or `answer` has none.
+   */
+  compareWith(n: number, answer: RunEvent["answer"]): boolean {
+    const plain = this.history.cleared();
+    if (this.last === undefined || n === this.last.case || plain === undefined || plain.tables.length === 0) {
+      return false;
+    }
+    const other = answer === null ? undefined : resultTables(answer, n, this.format());
+    if (other === undefined || other.tables.length === 0) {
+      return false;
+    }
+    this.shown = comparedCases(plain, other, n);
+    if (this.panel === undefined) {
+      this.open();
+    }
+    this.post();
     return true;
   }
 
@@ -409,6 +438,7 @@ export class ResultsPanel implements vscode.Disposable {
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; white-space: pre-wrap; }
   #filter { margin-left: auto; min-width: 10em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 1px 6px; font-family: inherit; font-size: 0.85em; }
   #tables .filtered { display: none; }
+  #compared { color: var(--vscode-charts-orange); margin-bottom: 8px; }
   #note { color: var(--vscode-editorWarning-foreground); margin-bottom: 8px; }
 </style>
 </head>
@@ -420,10 +450,12 @@ export class ResultsPanel implements vscode.Disposable {
 <button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>
 <span id="sep" class="sep" hidden aria-hidden="true"></span>
 <button id="pin" hidden title="Compare later runs of this case with this run">Pin</button>
-<button id="clear" hidden title="Hide the changes since the previous run of this case">Clear differences</button>
+<button id="compare" hidden title="Show each number's difference from another run case of this file">Compare...</button>
+<button id="clear" hidden title="Hide the differences">Clear differences</button>
 <input id="filter" type="search" hidden placeholder="Filter rows" aria-label="Filter rows by name or table title">
 </div>
 <div id="note" hidden></div>
+<div id="compared" hidden></div>
 <div id="banner" hidden></div>
 <div id="tables"></div>
 <script type="module" nonce="${nonce}" src="${main.toString()}"></script>

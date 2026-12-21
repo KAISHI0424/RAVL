@@ -109,6 +109,11 @@
         "icon": "$(pulse)"
       },
       {
+        "command": "ravl.compareCase",
+        "title": "RAVL: Compare with Case...",
+        "icon": "$(diff)"
+      },
+      {
         "command": "ravl.runSweep",
         "title": "RAVL: Run Sweep",
         "icon": "$(run-all)"
@@ -293,6 +298,10 @@
         {
           "command": "ravl.showModes",
           "when": "editorLangId == avl || view == ravl.model"
+        },
+        {
+          "command": "ravl.compareCase",
+          "when": "activeWebviewPanelId == ravl.results"
         },
         {
           "command": "ravl.runSweep",

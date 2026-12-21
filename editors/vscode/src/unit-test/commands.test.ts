@@ -17,6 +17,7 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "ravl.runCase", title: "RAVL: Run Case", icon: "$(play)" },
     { command: "ravl.trim", title: "RAVL: Trim", icon: "$(target)" },
     { command: "ravl.showModes", title: "RAVL: Show Modes", icon: "$(pulse)" },
+    { command: "ravl.compareCase", title: "RAVL: Compare with Case...", icon: "$(diff)" },
     { command: "ravl.runSweep", title: "RAVL: Run Sweep", icon: "$(run-all)" },
     { command: "ravl.exportStl", title: "RAVL: Export STL", icon: "$(export)" },
     { command: "ravl.openSettings", title: "RAVL: Open Settings", icon: "$(gear)" },
@@ -25,6 +26,7 @@ test("the commands, their titles and codicons, exact", () => {
     "ravl.runCase",
     "ravl.trim",
     "ravl.showModes",
+    "ravl.compareCase",
     "ravl.runSweep",
     "ravl.exportStl",
     "ravl.openSettings",
@@ -65,6 +67,7 @@ test("menus and when clauses, exact", () => {
     { command: "ravl.runCase", when: avl },
     { command: "ravl.trim", when: avl },
     { command: "ravl.showModes", when: avl },
+    { command: "ravl.compareCase", when: "activeWebviewPanelId == ravl.results" },
     { command: "ravl.runSweep", when: "editorLangId == ravl-sweep" },
     { command: "ravl.exportStl", when: avl },
   ]);

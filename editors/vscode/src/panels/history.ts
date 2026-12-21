@@ -71,3 +71,11 @@ export function withPinned(r: Results, pinned: boolean): Results {
   delete (rest as { pinned?: boolean }).pinned;
   return pinned ? { ...rest, pinned: true } : rest;
 }
+
+/**
+ * T1642: `now` (tables without differences) with each number's difference
+ * from the tables of run case `n`, `other`, marked as compared with it.
+ */
+export function comparedCases(now: Results, other: Results, n: number): Results {
+  return { ...withDifferences(now, other), comparedWith: n };
+}

@@ -257,19 +257,20 @@ fn assert_close(a: &Value, b: &Value, tol: f64, at: &str) {
 }
 
 /// T120: with `derivatives`, the answer adds `ravl derivs --json` for the
-/// case; the b737 and bd answers, as the panel reads them, are the
+/// case; the b737 and bd answers (T1642: and bd case 2's, bd-2.json, for
+/// the comparison of two cases), as the panel reads them, are the
 /// extension's results-panel fixtures in crates/ravl-lsp/tests/run/ (bit for bit with glibc's math,
 /// 1e-12 of the answer's peak off it, Kaishi's 2026-12-07 rule). Set
 /// `RAVL_UPDATE_SNAPSHOTS=1` to rewrite them.
 #[test]
 fn derivatives_are_ravl_derivs_json_and_the_panel_fixtures() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ravl-lsp/tests/run");
-    for name in ["vanilla", "b737", "bd"] {
+    for (name, case) in [("vanilla", 1), ("b737", 1), ("bd", 1), ("bd", 2)] {
         let (mut s, uri) = server_with(name);
-        let got = run_with_derivatives(&mut s, &uri, 1);
+        let got = run_with_derivatives(&mut s, &uri, case);
         assert_eq!(got["ok"], json!(true), "{name}: {got}");
         assert_eq!(got["error"], Value::Null, "{name}");
-        let (_, stdout, _) = solve_json(name, 1);
+        let (_, stdout, _) = solve_json(name, case);
         assert_eq!(
             got["result"],
             serde_json::from_str::<Value>(&stdout).unwrap()
@@ -278,7 +279,7 @@ fn derivatives_are_ravl_derivs_json_and_the_panel_fixtures() {
             .current_dir(runs_dir())
             .arg("derivs")
             .arg(served_path(name))
-            .args(["--case", "1", "--json", "--quiet"])
+            .args(["--case", &case.to_string(), "--json", "--quiet"])
             .output()
             .unwrap();
         assert!(out.status.success(), "{name}");
@@ -289,7 +290,10 @@ fn derivatives_are_ravl_derivs_json_and_the_panel_fixtures() {
             continue;
         }
         let got = portable(got);
-        let snap = dir.join(format!("{name}.json"));
+        let snap = dir.join(match case {
+            1 => format!("{name}.json"),
+            _ => format!("{name}-{case}.json"),
+        });
         if std::env::var("RAVL_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();

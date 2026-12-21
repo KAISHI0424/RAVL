@@ -31,6 +31,8 @@ export interface Results {
   readonly error: string | null;
   /** The editor had unsaved changes: the saved file was solved. */
   readonly stale: boolean;
+  /** T1642: the differences are from this other run case of the file (not the previous run). */
+  readonly comparedWith?: number;
   /** T1621: the tables carry differences from the previous run. */
   readonly compared?: boolean;
   /** T1636: the differences are from a pinned baseline run. */

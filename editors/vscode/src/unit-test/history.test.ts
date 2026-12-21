@@ -6,7 +6,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import type { RunAnswer } from "../commands/report";
-import { RunHistory, withPinned } from "../panels/history";
+import { RunHistory, comparedCases, withPinned } from "../panels/history";
 import { resultTables, withDifferences, type Results } from "../panels/results-tables";
 
 const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run");
@@ -61,4 +61,26 @@ test("another case drops the pin; a failed run keeps the last tables", () => {
   assert.strictEqual(h.pin(), true);
   assert.strictEqual(alphaDiff(h.next("2 bd", r2)), "+1.00000");
   assert.strictEqual(alphaDiff(h.next("2 bd", r2)), "+1.00000", "still from the pinned run");
+});
+
+// T1642: bd case 1 compared with case 2 (10 degrees of bank;
+// crates/ravl-lsp/tests/run/bd-2.json): each number's difference from
+// case 2's, marked with the other case.
+test("one run case compared with another", () => {
+  const read = (f: string, n: number) =>
+    resultTables(JSON.parse(fs.readFileSync(path.join(FIXTURES, f), "utf8")) as RunAnswer, n);
+  const [one, two] = [read("bd.json", 1), read("bd-2.json", 2)];
+  const c = comparedCases(one, two, 2);
+  assert.deepStrictEqual(c, { ...withDifferences(one, two), comparedWith: 2 });
+  assert.strictEqual(c.compared, true);
+  assert.strictEqual(c.heading, one.heading);
+  // The bank angle differs (0 against 10 degrees): its row says so.
+  const marked = c.tables.flatMap((t) => (t.diffs ?? []).flat()).filter((d) => d !== "");
+  assert.ok(marked.length > 10, String(marked.length));
+  // Compared with itself: nothing differs.
+  const same = comparedCases(one, one, 1);
+  assert.deepStrictEqual(
+    same.tables.flatMap((t) => (t.diffs ?? []).flat()).filter((d) => d !== ""),
+    [],
+  );
 });

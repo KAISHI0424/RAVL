@@ -47,6 +47,12 @@ function draw(r) {
   // T1646: the toolbar's separator, between the export and comparison buttons.
   document.getElementById("sep").hidden = r.tables.length === 0;
   document.getElementById("clear").hidden = r.compared !== true;
+  // T1642: compare with another run case, and which case the differences are from.
+  document.getElementById("compare").hidden = r.tables.length === 0;
+  const compared = document.getElementById("compared");
+  const other = typeof r.comparedWith === "number" ? r.comparedWith : null;
+  compared.hidden = other === null;
+  compared.textContent = other === null ? "" : `Differences from run case ${other}`;
   // T1636: pin this run as the baseline, or unpin it.
   const pin = document.getElementById("pin");
   pin.hidden = r.tables.length === 0;
@@ -171,6 +177,7 @@ function draw(r) {
     folded,
     buttons,
     rows,
+    comparedWith: other,
   });
 }
 
@@ -256,13 +263,14 @@ document.getElementById("report").addEventListener("click", () => vscode.postMes
 document.getElementById("save-report").addEventListener("click", () => vscode.postMessage({ type: "save-report" }));
 document.getElementById("clear").addEventListener("click", () => vscode.postMessage({ type: "clear" }));
 document.getElementById("pin").addEventListener("click", () => vscode.postMessage({ type: "pin" }));
+document.getElementById("compare").addEventListener("click", () => vscode.postMessage({ type: "compare" }));
 
 window.addEventListener("message", (e) => {
   if (e.data?.type === "results") {
     draw(e.data.results);
   } else if (e.data?.type === "press") {
     // T1620: the extension's tests press a button the way a click does.
-    const b = ["export", "report", "save-report", "clear", "pin"].includes(e.data.button)
+    const b = ["export", "report", "save-report", "clear", "pin", "compare"].includes(e.data.button)
       ? document.getElementById(e.data.button)
       : e.data.button === "link"
         ? [...document.querySelectorAll("h2")]

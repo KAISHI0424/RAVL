@@ -659,20 +659,30 @@ export function errorsText(t: Table): string {
   return blocks.length === 0 ? "" : blocks.join("\n") + "\n";
 }
 
+/** T1911: the lines of `t`'s caption (none without one). */
+function captionLines(t: Table): string[] {
+  return typeof t.caption === "string" && t.caption !== "" ? t.caption.split("\n") : [];
+}
+
+/** Table `t` as tab-separated text: its title, headings and rows, then (T1911) its caption's lines. */
 export function tableText(t: Table): string {
-  return [t.title, t.columns.join("\t"), ...t.rows.map((r) => r.join("\t"))].map((l) => `${l}\n`).join("");
+  return [t.title, t.columns.join("\t"), ...t.rows.map((r) => r.join("\t")), ...captionLines(t)]
+    .map((l) => `${l}\n`)
+    .join("");
 }
 
 /**
  * T1635: table `t` as Markdown: its title as a heading, then a pipe table
  * (the first column left-aligned, the others right-aligned as the panel
- * shows numbers); a `|` in a cell is escaped, lines end in "\n".
+ * shows numbers); a `|` in a cell is escaped, lines end in "\n". T1911: the
+ * caption's lines follow as paragraphs of their own.
  */
 export function tableMarkdown(t: Table): string {
   const cell = (s: string) => s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
   const line = (cells: readonly string[]) => `| ${cells.map(cell).join(" | ")} |\n`;
   const rule = `|${t.columns.map((_, j) => (j === 0 ? " --- " : " ---: ")).join("|")}|\n`;
-  return [`### ${t.title}\n\n`, line(t.columns), rule, ...t.rows.map(line)].join("");
+  const notes = captionLines(t).map((l) => `\n${l}\n`);
+  return [`### ${t.title}\n\n`, line(t.columns), rule, ...t.rows.map(line), ...notes].join("");
 }
 
 /**

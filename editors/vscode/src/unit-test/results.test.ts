@@ -142,6 +142,39 @@ test("modes table with condition numbers", () => {
 // T1904: the modes table's note when no mode is named spiral or phugoid, as
 // `ravl modes --table` prints it (crates/ravl-cli/tests/modes_coupled_names.rs);
 // bd case 1 names both, so its table has none.
+// T1911: a table's caption goes with Copy, MD and the report, after the rows;
+// bd case 1's modes table has none, so its copies end with the last row.
+test("a caption goes with the copies and the report", () => {
+  const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
+  const note = 'no mode named spiral (see docs/dynamics.md, "Names in a banked turn")';
+  const answer = (drop: string) =>
+    ({
+      ...load("bd"),
+      modes: {
+        cases: [{ ...plain.modes.cases[0], modes: plain.modes.cases[0].modes.filter((m) => m.name !== drop) }],
+      },
+    }) as unknown as RunAnswer;
+  const r = resultTables(answer("spiral"), 1);
+  const t = r.tables.find((x) => x.title === MODES_TABLE);
+  assert.ok(t);
+  assert.ok(tableText(t).endsWith(`\n${note}\n`));
+  assert.strictEqual(tableText(t), tableText({ ...t, caption: undefined }) + `${note}\n`);
+  assert.strictEqual(tableMarkdown(t), tableMarkdown({ ...t, caption: undefined }) + `\n${note}\n`);
+  assert.strictEqual(copiedTable(r, t, "text"), tableText(t));
+  assert.strictEqual(copiedTable(r, t, "markdown"), tableMarkdown(t));
+  assert.ok(resultsMarkdown(r).includes(`\n${note}\n`));
+  // Two caption lines, each its own line (text) or paragraph (Markdown).
+  const two = { ...t, caption: "first\nsecond" };
+  assert.ok(tableText(two).endsWith("\nfirst\nsecond\n"));
+  assert.ok(tableMarkdown(two).endsWith("|\n\nfirst\n\nsecond\n"));
+  // bd case 1 names every mode: no caption, no extra lines.
+  const full = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
+  const ft = full.tables.find((x) => x.title === MODES_TABLE);
+  assert.ok(ft && ft.caption === undefined);
+  assert.ok(tableText(ft).endsWith(`${ft.rows[ft.rows.length - 1].join("\t")}\n`));
+  assert.ok(!resultsMarkdown(full).includes("no mode named"));
+});
+
 test("modes table notes a missing spiral or phugoid", () => {
   const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
   const table = (drop: string[]) => {

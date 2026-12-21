@@ -772,7 +772,12 @@ export function resultsCsv(r: Results): string {
     ...(compared === null ? [] : [line([compared])]),
     ...r.tables
       .map(withDifferenceColumns)
-      .map((t) => ["\r\n", line([t.title]), line(t.columns), ...t.rows.map(line)].join("")),
+      // T1916: and each caption line after the rows, one cell each.
+      .map((t) =>
+        ["\r\n", line([t.title]), line(t.columns), ...t.rows.map(line), ...captionLines(t).map((l) => line([l]))].join(
+          "",
+        ),
+      ),
   ].join("");
 }
 

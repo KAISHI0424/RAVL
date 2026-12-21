@@ -173,6 +173,16 @@ test("a caption goes with the copies and the report", () => {
   assert.ok(ft && ft.caption === undefined);
   assert.ok(tableText(ft).endsWith(`${ft.rows[ft.rows.length - 1].join("\t")}\n`));
   assert.ok(!resultsMarkdown(full).includes("no mode named"));
+  // T1916: Export CSV writes the note after the modes rows, one quoted cell.
+  const csv = resultsCsv(r);
+  const lastRow = t.rows[t.rows.length - 1].map(csvCell).join(",");
+  assert.ok(csv.includes(`${lastRow}\r\n${csvCell(note)}\r\n`), csv);
+  assert.strictEqual(csvCell(note), `"${note.replace(/"/g, '""')}"`);
+  // The modes table is the last: the export is the plain one plus that line.
+  assert.strictEqual(r.tables[r.tables.length - 1], t);
+  const bare = resultsCsv({ ...r, tables: r.tables.map((x) => ({ ...x, caption: undefined })) });
+  assert.strictEqual(csv, `${bare}${csvCell(note)}\r\n`);
+  assert.ok(!resultsCsv(full).includes("no mode named"));
 });
 
 test("modes table notes a missing spiral or phugoid", () => {

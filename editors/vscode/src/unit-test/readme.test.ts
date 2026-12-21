@@ -9,7 +9,7 @@ import { test } from "node:test";
 const ROOT = path.resolve(__dirname, "..", "..");
 
 test("T1825: README's Running cases section names every run command", () => {
-  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const start = readme.indexOf("\n## Running cases\n");
   assert.ok(start >= 0, "no Running cases section");
   const next = readme.indexOf("\n## ", start + 1);
@@ -31,7 +31,7 @@ test("T1825: README's Running cases section names every run command", () => {
 });
 
 test("T1826: README's Results panel section names every toolbar button", () => {
-  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const start = readme.indexOf("\n## Results panel\n");
   assert.ok(start >= 0, "no Results panel section");
   const section = readme.slice(start, readme.indexOf("\n## ", start + 1)).replace(/\s+/g, " ");
@@ -51,7 +51,7 @@ test("T1826: README's Results panel section names every toolbar button", () => {
 });
 
 test("T1827: README's Sweep editor section names every sweep editor button", () => {
-  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const start = readme.indexOf("\n## Sweep editor\n");
   assert.ok(start >= 0, "no Sweep editor section");
   const section = readme.slice(start, readme.indexOf("\n## ", start + 1)).replace(/\s+/g, " ");
@@ -87,7 +87,7 @@ test("T1827: README's Sweep editor section names every sweep editor button", () 
 });
 
 test("T1828: README's Keyboard shortcuts section quotes both key lists", async () => {
-  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const start = readme.indexOf("\n## Keyboard shortcuts\n");
   assert.ok(start >= 0, "no Keyboard shortcuts section");
   const section = readme
@@ -112,7 +112,7 @@ test("T1828: README's Keyboard shortcuts section quotes both key lists", async (
 });
 
 test("T1829: README's Settings table lists every setting with its default", () => {
-  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   const configs = Array.isArray(pkg.contributes.configuration)
     ? pkg.contributes.configuration
@@ -131,7 +131,7 @@ test("T1829: README's Settings table lists every setting with its default", () =
 });
 
 test("T1830: README's Commands table says where each command is, as package.json does", () => {
-  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   type Item = { command: string; when?: string };
   const menus = pkg.contributes.menus as Record<string, Item[]>;
@@ -155,7 +155,7 @@ test("T1830: README's Commands table says where each command is, as package.json
 });
 
 test("T1831: no long bold-lead paragraph (long ones are bullet lists)", () => {
-  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   for (const block of readme.split(/\n\s*\n/)) {
     if (block.startsWith("**")) {
       const lines = block.split("\n").length;

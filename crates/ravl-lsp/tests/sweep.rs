@@ -137,6 +137,8 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         "points": 5,
         // T1751: the model does not read: the run-case names only.
         "paths": ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"],
+        // T1753: the column names ravl sweep knows.
+        "columns": ravl_lsp::sweep::column_names(),
     });
     assert_eq!(request(&mut s), want);
 }
@@ -511,7 +513,12 @@ fn the_form_lists_the_parameter_paths() {
     assert_eq!(avl.control_names(), controls);
     want.extend(controls.map(String::from));
     assert!(avl.design_names().is_empty());
-    want.extend(ravl_io::avl::model_paths(&avl));
+    for p in ravl_io::avl::model_paths(&avl) {
+        if !want.contains(&p) {
+            want.push(p);
+        }
+    }
+    assert_eq!(want.iter().filter(|p| *p == "Mach").count(), 1);
     assert_eq!(sweep_form_at(text, Some(&here))["paths"], json!(want));
     assert!(want.contains(&"Wing.section2.flap.gain".to_string()));
     // A missing model, or no path: the run-case names only.
@@ -519,4 +526,18 @@ fn the_form_lists_the_parameter_paths() {
     let missing = text.replace("vanilla.avl", "no-such.avl");
     assert_eq!(sweep_form_at(&missing, Some(&here))["paths"], names);
     assert_eq!(sweep_form(text)["paths"], names);
+}
+
+/// T1753: the column names are the CLI's own.
+#[test]
+fn the_column_names_are_the_clis() {
+    use ravl_aero::sweep::{DERIVATIVES, MODE_COLUMNS, OUTPUTS};
+    let want: Vec<&str> = OUTPUTS
+        .iter()
+        .chain(&DERIVATIVES)
+        .chain(&MODE_COLUMNS)
+        .copied()
+        .collect();
+    assert_eq!(ravl_lsp::sweep::column_names(), want);
+    assert_eq!(sweep_form(FULL)["columns"], json!(want));
 }

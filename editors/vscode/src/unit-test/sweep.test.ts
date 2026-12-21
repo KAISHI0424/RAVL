@@ -33,6 +33,8 @@ interface FormModule {
   sweepKey(a: unknown): string | null;
   pathOptions(a: unknown): string[];
   RUN_CASE_NAMES: string[];
+  listCompletions(text: string, names: string[]): string[];
+  namesFor(a: unknown, id: string): string[];
   previewText(p: { caption: string; header: string[]; rows: string[][] }): string;
   keepPreview(key: string | null, a: unknown): boolean;
   previewOf(p: unknown): { caption: string; header: string[]; rows: string[][] };
@@ -467,4 +469,36 @@ test("T1752: a parameter path the model does not have gets a note", async () => 
   assert.deepStrictEqual(notes(other), [
     ["parameter.1.path", "`WING.section2.chord` is not a run-case variable, control, design variable or model path"],
   ]);
+});
+
+test("T1753: the names fields complete the name after the last comma", async () => {
+  const f = await form();
+  const full = answer("full");
+  const columns = f.namesFor(full, "output.columns");
+  assert.strictEqual(columns.length, 36);
+  assert.deepStrictEqual(columns.slice(0, 3), ["CL", "CD", "CY"]);
+  assert.deepStrictEqual(f.listCompletions("CL, C", columns), [
+    "CL, CD",
+    "CL, CY",
+    "CL, Cl",
+    "CL, Cm",
+    "CL, Cn",
+    "CL, CLff",
+    "CL, CDff",
+    "CL, CYff",
+    "CL, CLa",
+    "CL, CYb",
+    "CL, Clp",
+    "CL, Cmq",
+    "CL, Cnr",
+    "CL, Cma",
+  ]);
+  assert.deepStrictEqual(f.listCompletions("CL,Cm,dutch_roll.z", columns), ["CL,Cm, dutch_roll.zeta"]);
+  assert.deepStrictEqual(f.listCompletions("", ["CL", "CD"]), ["CL", "CD"]);
+  assert.deepStrictEqual(f.listCompletions("CL, ", ["CL", "CD"]), ["CL, CD"]);
+  assert.deepStrictEqual(f.listCompletions("CL, x", ["CL", "CD"]), []);
+  const withModel = { ...full, paths: [...f.RUN_CASE_NAMES, "flap", "Sref", "Wing.section2.chord"] };
+  assert.deepStrictEqual(f.namesFor(withModel, "output.sensitivities"), ["Mach", "Sref", "Wing.section2.chord"]);
+  assert.deepStrictEqual(f.namesFor(withModel, "sweep.model"), []);
+  assert.deepStrictEqual(f.namesFor(answer("error"), "output.columns"), []);
 });

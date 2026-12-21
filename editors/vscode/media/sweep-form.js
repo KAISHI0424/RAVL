@@ -95,6 +95,39 @@ export function previewOf(points) {
   return { caption, header, rows };
 }
 
+/**
+ * T1753: the suggestions for a comma-separated names field holding
+ * `text`: each of `names` that starts with the name being typed (after
+ * the last comma) and is not listed yet, as the whole field's text.
+ */
+export function listCompletions(text, names) {
+  const cut = text.lastIndexOf(",");
+  const head = cut < 0 ? "" : `${text.slice(0, cut + 1).trimEnd()} `;
+  const typed = (cut < 0 ? text : text.slice(cut + 1)).trim();
+  const listed = new Set(
+    text
+      .slice(0, Math.max(cut, 0))
+      .split(",")
+      .map((n) => n.trim())
+      .filter((n) => n !== ""),
+  );
+  return names.filter((n) => n.startsWith(typed) && !listed.has(n)).map((n) => head + n);
+}
+
+/** T1753: the names each names field suggests: column names, model paths. */
+export function namesFor(answer, id) {
+  if (id === "output.columns") {
+    return Array.isArray(answer?.columns) ? answer.columns.filter((c) => typeof c === "string") : [];
+  }
+  if (id === "output.sensitivities") {
+    // Model paths: header values and dotted paths (not run-case, control
+    // or design names).
+    const header = ["Mach", "Sref", "Cref", "Bref", "Xref", "Yref", "Zref", "Zsym", "CDp"];
+    return pathOptions(answer).filter((p) => p.includes(".") || header.includes(p));
+  }
+  return [];
+}
+
 /** T1752: the run-case names (the start of every answer's `paths`). */
 export const RUN_CASE_NAMES = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
 

@@ -38,7 +38,30 @@ fn parameter_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String>
             out.push(n.to_string());
         }
     }
-    out.extend(ravl_io::avl::model_paths(&avl));
+    for p in ravl_io::avl::model_paths(&avl) {
+        // `Mach` is a run-case name and a header value: listed once.
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// The `[output]` column names `ravl sweep` knows (T1753): its outputs and
+/// derivatives (`ravl_aero::sweep::OUTPUTS`, `DERIVATIVES`), then the mode
+/// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`); a test
+/// checks they are the CLI's.
+pub fn column_names() -> Vec<String> {
+    const OUTPUTS: [&str; 16] = [
+        "CL", "CD", "CY", "Cl", "Cm", "Cn", "CLff", "CDff", "CYff", "e", "CLa", "CYb", "Clp",
+        "Cmq", "Cnr", "Cma",
+    ];
+    const MODES: [&str; 5] = ["short_period", "phugoid", "dutch_roll", "roll", "spiral"];
+    const QUANTITIES: [&str; 4] = ["re", "im", "zeta", "wn"];
+    let mut out: Vec<String> = OUTPUTS.iter().map(|c| (*c).to_string()).collect();
+    for m in MODES {
+        out.extend(QUANTITIES.iter().map(|q| format!("{m}.{q}")));
+    }
     out
 }
 
@@ -141,7 +164,8 @@ fn file_errors(
 /// points the sweep runs (`SweepFile::point_count`, the count `ravl sweep`
 /// checks against `max_points`), `null` when it does not fit a `usize`.
 /// `paths` (T1751) lists the names a parameter may set: here only the
-/// run-case names (no model to read), see [`sweep_form_at`].
+/// run-case names (no model to read), see [`sweep_form_at`]. `columns`
+/// (T1753) lists the `[output]` column names ([`column_names`]).
 pub fn sweep_form(text: &str) -> Value {
     sweep_form_at(text, None)
 }
@@ -164,6 +188,7 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                 "files": files,
                 "points": s.point_count(),
                 "paths": parameter_paths(&s, path),
+                "columns": column_names(),
             })
         }
         Err(e) => json!({

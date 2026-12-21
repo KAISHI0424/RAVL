@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { addParameter, changeOf, fieldsOf, keepPreview, pathOptions, pointsText, previewOf, previewText, runState, sweepKey } from "./sweep-form.js";
+import { addParameter, changeOf, fieldsOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -69,6 +69,18 @@ function input(f) {
     return s;
   }
   const i = el("input", { id: f.id, type: "text", spellcheck: "false" });
+  // T1753: the columns and sensitivities fields suggest names as you type.
+  const names = namesFor(answer, f.id);
+  if (names.length > 0) {
+    const list = el("datalist", { id: `${f.id}.names` });
+    const fill = () => list.replaceChildren(...listCompletions(i.value, names).map((v) => el("option", { value: v })));
+    i.setAttribute("list", list.id);
+    i.addEventListener("input", fill);
+    queueMicrotask(() => {
+      i.after(list);
+      fill();
+    });
+  }
   // T1751: a parameter's path suggests the names it may take.
   if (/^parameter\.\d+\.path$/.test(f.id)) {
     i.setAttribute("list", "ravl-paths");

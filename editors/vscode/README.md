@@ -18,7 +18,8 @@ button at the top right (or run **RAVL: Open Sweep Editor**, or use **Open
 With...**) to edit it as a form: model files, sampling, one group per
 parameter (a list, a count, a step or bounds; the path field suggests the
 run-case names and the model's controls and paths, and notes a name the
-model does not have), derived values and outputs. Each change is written to
+model does not have), derived values and outputs (the columns and
+sensitivities fields suggest names as you type). Each change is written to
 the file as the edit you would make by hand, so comments stay and Undo
 works; a value the sweep parser refuses shows its message above the form,
 and a model, mass or run key whose file is missing gets an error on its line

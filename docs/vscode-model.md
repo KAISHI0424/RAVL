@@ -94,7 +94,9 @@ number of points the sweep runs, the count `ravl sweep` checks against
 the names a parameter may set, in the order `ravl sweep` binds them: the
 run-case names `alpha`, `beta`, `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`,
 then, when the model beside the sweep file reads, its control and design
-names and its model paths), and `S` is:
+names and its model paths, each once), `"columns"` (T1753: the `[output]`
+column names `ravl sweep` knows: its outputs, derivatives and mode
+columns), and `S` is:
 
 | Key | Type | Meaning |
 |---|---|---|

@@ -114,6 +114,33 @@ test("bd modes table, exact", () => {
   assert.deepStrictEqual(only.tables, []);
 });
 
+// T1904: the modes table's note when no mode is named spiral or phugoid, as
+// `ravl modes --table` prints it (crates/ravl-cli/tests/modes_coupled_names.rs);
+// bd case 1 names both, so its table has none.
+test("modes table notes a missing spiral or phugoid", () => {
+  const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
+  const table = (drop: string[]) => {
+    const modes = plain.modes.cases[0].modes.filter((m) => !drop.includes(m.name));
+    const a = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes }] } } as unknown as RunAnswer;
+    return resultTables(a, 1).tables.find((x) => x.title === MODES_TABLE);
+  };
+  assert.strictEqual(table([])?.caption, undefined);
+  assert.strictEqual(
+    table(["spiral"])?.caption,
+    'no mode named spiral (see docs/dynamics.md, "Names in a banked turn")',
+  );
+  assert.strictEqual(
+    table(["phugoid"])?.caption,
+    'no mode named phugoid (see docs/dynamics.md, "Names in a banked turn")',
+  );
+  assert.strictEqual(
+    table(["spiral", "phugoid"])?.caption,
+    'no mode named phugoid or spiral (see docs/dynamics.md, "Names in a banked turn")',
+  );
+  // The rows are the plain table's without the dropped modes.
+  assert.strictEqual(table(["spiral"])?.rows.length, (table([])?.rows.length ?? 0) - 1);
+});
+
 // T1907: with `ravl modes --levels`, the modes table adds each mode's level
 // and the short period's CAP; without levels it keeps its 8 columns.
 test("modes table with levels", () => {

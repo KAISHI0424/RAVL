@@ -50,6 +50,8 @@ export interface Table {
    * error in the All cases table), or null; only when some row has one.
    */
   readonly notes?: readonly (string | null)[];
+  /** T1904: a line the panel shows under the table (the modes table's missing names). */
+  readonly caption?: string;
 }
 
 /** What the panel shows for one answer. */
@@ -227,6 +229,15 @@ export const STRIPS_TABLE = "Strips";
 export function levelLabel(level: unknown): string {
   const n: Record<string, string> = { one: "1", two: "2", three: "3", worse: "worse" };
   return typeof level === "string" ? (n[level] ?? level) : "-";
+}
+
+/**
+ * T1904: the note `ravl modes --table` prints when no mode is named
+ * phugoid or spiral (the motions couple, as in a banked turn), or null.
+ */
+export function missingModesNote(modes: readonly { name?: unknown }[]): string | null {
+  const missing = ["phugoid", "spiral"].filter((n) => modes.every((k) => k.name !== n));
+  return missing.length === 0 ? null : `no mode named ${missing.join(" or ")} (see docs/dynamics.md, "Names in a banked turn")`;
 }
 
 /** T1629: the title of the modes table (the tree's Modes node scrolls to it). */
@@ -509,6 +520,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     // T1907: with `ravl modes --levels` (the ravl.levels setting), each
     // mode's MIL-F-8785C level and the short period's CAP.
     const levels = (m.modes as Json[]).some((k) => typeof k.level === "string");
+    const caption = missingModesNote(m.modes as Json[]);
     tables.push({
       title: MODES_TABLE,
       columns: [
@@ -533,6 +545,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         v(k.time_to_double, 4),
         ...(levels ? [levelLabel(k.level), v(k.cap, 4)] : []),
       ]),
+      ...(caption !== null ? { caption } : {}),
       // T1637: a mode's name opens its shape.
       ...((m.modes as Json[]).some((k) => Array.isArray(k.vector))
         ? { links: (m.modes as Json[]).map((k, i) => (Array.isArray(k.vector) ? modeShapeTitle(i, k.name) : null)) }

@@ -266,6 +266,12 @@ function draw(r) {
       table.append(tr);
     });
     root.append(table);
+    // T1904: a line under the table (the modes table's missing names).
+    if (typeof t.caption === "string" && t.caption !== "") {
+      const p = el("p", t.caption);
+      p.className = "caption";
+      root.append(p);
+    }
     // T1728: a table sorted before is sorted again (its column, if it still has it).
     const sorted = t.sortable === true ? sorts.get(t.title) : undefined;
     if (sorted !== undefined && t.columns.includes(sorted.column)) {

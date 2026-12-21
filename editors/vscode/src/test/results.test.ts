@@ -493,6 +493,22 @@ suite("results panel", () => {
     assert.deepStrictEqual(await press("End"), at("Strips: V-stab"));
     assert.deepStrictEqual(await press("Home"), at("Reference"));
     assert.deepStrictEqual(await press("End"), at("Strips: V-stab"));
+    // T1664: a re-run keeps the focused heading focused, and the filter box.
+    assert.deepStrictEqual(await press("Home"), at("Reference"));
+    const second = (await press("Alt+ArrowDown")) as { title: string };
+    const third = (await press("Alt+ArrowDown")) as { title: string };
+    assert.notStrictEqual(third.title, second.title);
+    assert.deepStrictEqual(await press("Alt+ArrowUp"), at(second.title));
+    let redrawn = next("drawn");
+    results.show({ uri, case: 7, answer });
+    let r = await redrawn;
+    assert.deepStrictEqual([r.focusedTitle, r.filterFocused], [second.title, false]);
+    assert.deepStrictEqual(await press("Alt+ArrowDown"), at(third.title));
+    assert.deepStrictEqual(await press("Ctrl+f"), at(null, true));
+    redrawn = next("drawn");
+    results.show({ uri, case: 7, answer });
+    r = await redrawn;
+    assert.deepStrictEqual([r.focusedTitle, r.filterFocused], [null, true]);
     scrolled = next("scrolled");
     assert.strictEqual(results.key("Enter", "Strips", 2), true);
     assert.deepStrictEqual(await scrolled, { type: "scrolled", title: "Strips: H-stab", found: true, unfolded: true });

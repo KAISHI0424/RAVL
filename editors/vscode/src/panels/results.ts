@@ -36,6 +36,10 @@ export type ResultsReport =
       readonly rows: number;
       /** T1642: the other run case the differences are from, or null. */
       readonly comparedWith: number | null;
+      /** T1664: the table heading that has the focus after the redraw (the one that had it before), if any. */
+      readonly focusedTitle: string | null;
+      /** T1664: the filter box has the focus. */
+      readonly filterFocused: boolean;
     }
   | {
       readonly type: "scrolled";
@@ -189,6 +193,8 @@ export class ResultsPanel implements vscode.Disposable {
         marked?: number;
         unknownColumn?: string | null;
         note?: string;
+        focusedTitle?: string | null;
+        filterFocused?: boolean;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -203,6 +209,8 @@ export class ResultsPanel implements vscode.Disposable {
             buttons: Array.isArray(m.buttons) ? m.buttons.map(String) : [],
             rows: Number(m.rows ?? 0),
             comparedWith: typeof m.comparedWith === "number" ? m.comparedWith : null,
+            focusedTitle: typeof m.focusedTitle === "string" ? m.focusedTitle : null,
+            filterFocused: m.filterFocused === true,
           });
         } else if (m.type === "scrolled") {
           this.reports.fire({

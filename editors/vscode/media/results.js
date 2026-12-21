@@ -47,6 +47,8 @@ function draw(r) {
   banner.hidden = r.error === null || r.error === "";
   banner.textContent = r.error ?? "";
   const root = document.getElementById("tables");
+  // T1664: the table heading with the focus keeps it across the redraw.
+  const focusedTitle = document.activeElement?.closest?.("#tables h2")?.dataset.title ?? null;
   root.replaceChildren();
   let differences = 0;
   let folded = 0;
@@ -183,6 +185,12 @@ function draw(r) {
   }
   shown = r;
   const rows = applyFilter(false);
+  const refocus =
+    focusedTitle === null ? undefined : [...root.querySelectorAll("h2")].find((h) => h.dataset.title === focusedTitle);
+  if (refocus !== undefined) {
+    refocus.tabIndex = refocus.tabIndex >= 0 ? refocus.tabIndex : -1;
+    refocus.focus({ preventScroll: true });
+  }
   // T1646: the toolbar buttons shown, in order.
   const buttons = [...document.querySelectorAll("#actions button")].filter((b) => !b.hidden).map((b) => b.id);
   vscode.postMessage({
@@ -194,6 +202,9 @@ function draw(r) {
     buttons,
     rows,
     comparedWith: other,
+    // T1664: where the focus is after the redraw.
+    focusedTitle: refocus?.dataset.title ?? null,
+    filterFocused: document.activeElement === filterBox,
   });
 }
 

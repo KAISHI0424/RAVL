@@ -15,8 +15,8 @@ use ravl_lsp::{SWEEP_LANGUAGE, Server};
 use ravl_testdata::workspace_root;
 use serde_json::{Value, json};
 
-fn folder() -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ravl-lsp-sweep-summary-cli-{}", std::process::id()));
+fn folder(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ravl-lsp-sweep-{tag}-cli-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let data = workspace_root().join("tests/data/sweepfile");
@@ -36,7 +36,7 @@ fn ravl(dir: &std::path::Path, args: &[&str]) -> std::process::Output {
 
 #[test]
 fn the_summary_is_the_programs() {
-    let dir = folder();
+    let dir = folder("summary");
     let text = std::fs::read_to_string(workspace_root().join("tests/data/sweepfile/sweep.toml"))
         .unwrap()
         .replace("[output]\n", "[output]\ncsv = \"out.csv\"\n");
@@ -98,5 +98,74 @@ fn the_summary_is_the_programs() {
     assert_eq!(got["summary"], Value::Null);
     assert_eq!(got["csv"], json!(csv_name));
     assert_eq!(got["error"], json!(message), "{got}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T1788: `ravl/sweepRerun` completes the CSV in place: a CSV whose rows 2
+/// and 5 failed becomes the fresh sweep's byte for byte; a CSV that is not
+/// the sweep's gives the program's message and stays as it was.
+#[test]
+fn the_rerun_completes_the_csv() {
+    let dir = folder("rerun");
+    let text = std::fs::read_to_string(workspace_root().join("tests/data/sweepfile/sweep.toml"))
+        .unwrap()
+        .replace("[output]\n", "[output]\ncsv = \"out.csv\"\n");
+    let path = dir.join("s.sweep.toml");
+    std::fs::write(&path, &text).unwrap();
+    let run = ravl(&dir, &["sweep", "s.sweep.toml"]);
+    assert!(run.status.success());
+    let fresh = std::fs::read_to_string(dir.join("out.csv")).unwrap();
+    let lines: Vec<&str> = fresh.lines().collect();
+    let width = lines[0].split(',').count();
+    let mut broken: Vec<String> = lines.iter().map(|l| (*l).to_string()).collect();
+    for k in [2, 5] {
+        let cells: Vec<&str> = lines[k].split(',').collect();
+        broken[k] = format!(
+            "{},{},{}singular",
+            cells[0],
+            cells[1],
+            ",".repeat(width - 3)
+        );
+    }
+    std::fs::write(dir.join("out.csv"), broken.join("\n") + "\n").unwrap();
+    let uri = path_to_uri(&path).unwrap();
+    let mut s = Server::new();
+    s.set_cli(Some(env!("CARGO_BIN_EXE_ravl").into()));
+    s.handle_notification(Notification::new(
+        DidOpenTextDocument::METHOD.to_string(),
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri.as_str().parse().unwrap(),
+                language_id: SWEEP_LANGUAGE.into(),
+                version: 1,
+                text: text.clone(),
+            },
+        },
+    ));
+    s.take_outbox();
+    let mut ask = || {
+        s.handle_request(Request::new(
+            RequestId::from(2),
+            ravl_lsp::sweep::RERUN_METHOD.to_string(),
+            json!({"textDocument": {"uri": uri.as_str()}}),
+        ))
+        .response_result
+        .unwrap()
+    };
+    let csv = dir.join("out.csv").to_string_lossy().into_owned();
+    assert_eq!(ask(), json!({"csv": csv, "ok": true, "error": null}));
+    assert_eq!(std::fs::read_to_string(dir.join("out.csv")).unwrap(), fresh);
+    // Not this sweep's CSV: the program's message, the file unchanged.
+    let other = fresh.replacen("rudder", "elevator", 1);
+    std::fs::write(dir.join("out.csv"), &other).unwrap();
+    let got = ask();
+    assert_eq!(got["ok"], json!(false));
+    let message = got["error"].as_str().unwrap();
+    assert!(
+        message.starts_with("ravl sweep: ")
+            && message.contains("are not the sweep file's (alpha, rudder)"),
+        "{message}"
+    );
+    assert_eq!(std::fs::read_to_string(dir.join("out.csv")).unwrap(), other);
     std::fs::remove_dir_all(&dir).unwrap();
 }

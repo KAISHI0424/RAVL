@@ -550,6 +550,24 @@ impl Server {
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
         }
+        if r.method == sweep::RERUN_METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad ravl/sweepRerun parameters".to_string(),
+                );
+            };
+            return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == SWEEP_LANGUAGE => {
+                    let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    Response::new_ok(r.id, sweep::sweep_rerun(cli.as_deref(), doc.text(), &path))
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
         if r.method == sweep::SUMMARY_METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
                 r.params.get("textDocument").cloned().unwrap_or_default(),

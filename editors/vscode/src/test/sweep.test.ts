@@ -243,6 +243,15 @@ suite("sweep editor", () => {
     fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL,error\n0,0.1,\n");
     assert.strictEqual(await editor.rerunFailed(doc), "no point of out.csv failed");
   });
+  test("T1788: Complete the CSV passes the server's refusals on", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-complete-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.strictEqual(await a.sweepEditor.completeCsv(doc), "out.csv is not written yet: run the sweep");
+  });
   test("T1760: an absolute companion path opens", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");

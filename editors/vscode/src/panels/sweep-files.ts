@@ -190,3 +190,21 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
   }
   return out.join("\n") + "\n";
 }
+
+/** T1788: the two ways "Rerun failed" offers, as QuickPick items. */
+export const RERUN_CHOICES: readonly {
+  readonly label: string;
+  readonly detail: string;
+  readonly id: "csv" | "file";
+}[] = [
+  {
+    id: "csv",
+    label: "Complete the CSV",
+    detail: "Solve the failed points again and replace their rows in the CSV (ravl sweep --rerun-failed)",
+  },
+  {
+    id: "file",
+    label: "New sweep file of the failed points",
+    detail: "Write STEM-failed.sweep.toml with only those points and open it",
+  },
+];

@@ -135,6 +135,15 @@ Once asked, the editor watches that CSV file and asks again whenever it
 is written, replaced or deleted (T1772), so a finished run shows its
 summary without a click.
 
+`ravl/sweepRerun` (T1788) takes the same parameters and runs `ravl sweep
+FILE --rerun-failed CSV --output CSV --force` for the file's `csv` key
+(the editor's "Rerun failed", "Complete the CSV"): `null` for a document
+that is not a sweep file; otherwise `{"csv", "ok", "error"}`. It refuses
+before running (`ok: false`) when the file does not parse, has no csv key,
+differs from the saved file (`save the sweep file first`), its CSV is not
+written yet, or the program is missing; otherwise `error` is the
+program's message when it fails.
+
 # `ravl/sweepEdit`: form changes as text edits (T1615)
 
 Applies one change of the sweep editor's form to an open sweep file.

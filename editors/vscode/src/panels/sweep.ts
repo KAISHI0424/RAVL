@@ -14,6 +14,7 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
 import {
   PICKED_FILES,
+  RERUN_CHOICES,
   SweepForm,
   failedPoints,
   freeSweepName,
@@ -124,9 +125,13 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           // T1771: the summary of the CSV the sweep wrote.
           await sendSummary();
         } else if (m.type === "rerun-failed") {
-          const done = await this.rerunFailed(document);
-          if (typeof done === "string") {
-            void panel.webview.postMessage({ type: "error", message: done });
+          // T1788: complete the CSV in place, or a new sweep file (T1786).
+          const pick = await vscode.window.showQuickPick(RERUN_CHOICES, { title: "Rerun failed points" });
+          if (pick !== undefined) {
+            const error = pick.id === "csv" ? await this.completeCsv(document) : await this.rerunFailed(document);
+            if (typeof error === "string") {
+              void panel.webview.postMessage({ type: "error", message: error });
+            }
           }
         } else if (m.type === "summarised") {
           this.reports.fire({ type: "summarised", uri, rows: Number(m.rows), caption: String(m.caption) });
@@ -302,6 +307,25 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     fs.writeFileSync(target.fsPath, rerunSweepText(sweep, points, base));
     await vscode.commands.executeCommand("vscode.openWith", target, SWEEP_EDITOR_VIEW_TYPE);
     return target;
+  }
+
+  /**
+   * T1788: solve the failed points of `document`'s CSV again into the CSV
+   * (`ravl/sweepRerun`); the refusal or the program's message, if any. The
+   * summary table follows the rewritten file by itself (T1772).
+   */
+  async completeCsv(document: vscode.TextDocument): Promise<string | undefined> {
+    try {
+      const a = await this.client.sendRequest<{ ok: boolean; error: string | null } | null>("ravl/sweepRerun", {
+        textDocument: { uri: document.uri.toString() },
+      });
+      if (a === null) {
+        return "not a RAVL sweep file";
+      }
+      return a.ok ? undefined : (a.error ?? "the rerun failed");
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e);
+    }
   }
 
   /** T1771: the `ravl/sweepSummary` answer for `document` (null on failure). */

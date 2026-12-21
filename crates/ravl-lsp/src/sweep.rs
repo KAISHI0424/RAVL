@@ -184,6 +184,69 @@ pub fn sweep_summary(cli: Option<&std::path::Path>, text: &str, path: &std::path
     }
 }
 
+/// The request that solves a sweep's failed points again into its CSV
+/// (T1788).
+pub const RERUN_METHOD: &str = "ravl/sweepRerun";
+
+/// `ravl sweep FILE --rerun-failed CSV --output CSV --force` for the sweep
+/// file at `path` (whose editor text is `text`) and the CSV its `csv` key
+/// names: `{"csv", "ok", "error"}`. Refused, with `ok: false` and why,
+/// before running when the file does not parse, has no csv key, differs
+/// from the saved file (the program reads the saved one), its CSV is not
+/// written yet, or the program is missing; otherwise the program's own
+/// message on failure.
+pub fn sweep_rerun(cli: Option<&std::path::Path>, text: &str, path: &std::path::Path) -> Value {
+    let answer = |csv: Option<&std::path::Path>, error: Option<String>| {
+        json!({
+            "csv": csv.map(|c| c.to_string_lossy().into_owned()),
+            "ok": error.is_none(),
+            "error": error,
+        })
+    };
+    let Ok(s) = parse_sweep(text) else {
+        return answer(None, Some("the sweep file does not parse".into()));
+    };
+    let Some(name) = s.csv else {
+        return answer(None, Some("the sweep file has no csv key".into()));
+    };
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let csv = dir.join(&name);
+    let saved = std::fs::read(path).map(|b| ravl_io::text::decode(&b).text.into_owned());
+    if saved.as_deref().ok() != Some(text) {
+        return answer(Some(&csv), Some("save the sweep file first".into()));
+    }
+    if !csv.is_file() {
+        return answer(
+            Some(&csv),
+            Some(format!("{name} is not written yet: run the sweep")),
+        );
+    }
+    let Some(cli) = cli else {
+        return answer(Some(&csv), Some(crate::run::NO_CLI.into()));
+    };
+    let out = std::process::Command::new(cli)
+        .arg("sweep")
+        .arg(path)
+        .arg("--rerun-failed")
+        .arg(&csv)
+        .arg("--output")
+        .arg(&csv)
+        .args(["--force", "--no-summary"])
+        .current_dir(dir)
+        .output();
+    match out {
+        Err(e) => answer(
+            Some(&csv),
+            Some(format!("can't run {}: {e}", cli.display())),
+        ),
+        Ok(o) if o.status.success() => answer(Some(&csv), None),
+        Ok(o) => {
+            let msg = String::from_utf8_lossy(&o.stderr).trim_end().to_string();
+            answer(Some(&csv), Some(msg))
+        }
+    }
+}
+
 /// The request that answers the first points of an open sweep file (T1748).
 pub const POINTS_METHOD: &str = "ravl/sweepPoints";
 

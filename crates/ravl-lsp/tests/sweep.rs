@@ -705,3 +705,48 @@ fn the_summary_request_says_why_there_is_none() {
     assert!(ask(&mut s, json!({})).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T1788: `ravl/sweepRerun` without the `ravl` program: each refusal
+/// before running, exact (the run itself is checked in
+/// crates/ravl-cli/tests/lsp_sweep_summary.rs).
+#[test]
+fn the_rerun_request_refuses_before_running() {
+    use ravl_lsp::run::NO_CLI;
+    use ravl_lsp::sweep::sweep_rerun;
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-sweep-rerun-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("s.sweep.toml");
+    let base = "[sweep]\nmodel = \"p.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 1]\n";
+    let with_csv = format!("{base}\n[output]\ncsv = \"out.csv\"\n");
+    let csv = dir.join("out.csv").to_string_lossy().into_owned();
+    let refused = |csv: Value, error: &str| json!({"csv": csv, "ok": false, "error": error});
+    assert_eq!(
+        sweep_rerun(None, "[sweep", &path),
+        refused(Value::Null, "the sweep file does not parse")
+    );
+    assert_eq!(
+        sweep_rerun(None, base, &path),
+        refused(Value::Null, "the sweep file has no csv key")
+    );
+    assert_eq!(
+        sweep_rerun(None, &with_csv, &path),
+        refused(json!(csv), "save the sweep file first")
+    );
+    std::fs::write(&path, &with_csv).unwrap();
+    assert_eq!(
+        sweep_rerun(None, &with_csv, &path),
+        refused(json!(csv), "out.csv is not written yet: run the sweep")
+    );
+    std::fs::write(dir.join("out.csv"), "alpha,CL,error\n0,,bad\n").unwrap();
+    assert_eq!(
+        sweep_rerun(None, &with_csv, &path),
+        refused(json!(csv), NO_CLI)
+    );
+    // An edited, unsaved text is refused even with everything else there.
+    assert_eq!(
+        sweep_rerun(None, &with_csv.replace("[0, 1]", "[0, 2]"), &path),
+        refused(json!(csv), "save the sweep file first")
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

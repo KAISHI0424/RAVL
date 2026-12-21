@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "url";
 import {
   PICKED_FILES,
+  RERUN_CHOICES,
   failedPoints,
   freeSweepName,
   relativeName,
@@ -867,4 +868,19 @@ test("T1786: the failed points of a CSV and the sweep file that reruns them", as
     ),
     '# The failed points of s.toml, to run again (RAVL: Rerun failed).\n[sweep]\nmodel = "a.avl"\nsampling = "zip"\n\n[[parameter]]\npath = "alpha"\nvalues = [3, 1e-7]\n',
   );
+});
+
+test("T1788: Rerun failed offers completing the CSV or a new sweep file", () => {
+  assert.deepStrictEqual(RERUN_CHOICES, [
+    {
+      id: "csv",
+      label: "Complete the CSV",
+      detail: "Solve the failed points again and replace their rows in the CSV (ravl sweep --rerun-failed)",
+    },
+    {
+      id: "file",
+      label: "New sweep file of the failed points",
+      detail: "Write STEM-failed.sweep.toml with only those points and open it",
+    },
+  ]);
 });

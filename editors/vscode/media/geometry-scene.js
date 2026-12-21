@@ -309,6 +309,24 @@ export function keyStep(key, shift = false) {
   }
 }
 
+/** T1714: how far the camera may zoom from the framed distance, either way. */
+export const ZOOM_LIMIT = 1000;
+
+/**
+ * T1714: camera distance `d` kept within ZOOM_LIMIT times the model's
+ * `framed` distance either way (`framed` itself when `d` isn't a positive
+ * number); `d` as it is when `framed` isn't one.
+ */
+export function clampedDistance(d, framed) {
+  if (!(Number.isFinite(framed) && framed > 0)) {
+    return d;
+  }
+  if (!(Number.isFinite(d) && d > 0)) {
+    return framed;
+  }
+  return Math.min(framed * ZOOM_LIMIT, Math.max(framed / ZOOM_LIMIT, d));
+}
+
 /**
  * T1705: camera `view` ({azimuth, elevation, distance}) after `step`
  * (from `keyStep`): the elevation kept within MAX_ELEVATION either way.

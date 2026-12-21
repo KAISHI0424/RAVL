@@ -370,6 +370,18 @@ suite("3D geometry panel", () => {
     assert.strictEqual(k.view, "frame");
     assert.strictEqual(k.target.length, 3);
     assert.ok(k.distance > 0);
+    const framed0 = k;
+    // T1714: 40 presses of - stop 1000 times the framed distance away; 0 frames the model again.
+    for (let i = 0; i < 40; i++) {
+      turned2 = next(geometry.onDidTurn, "a zoom out");
+      geometry.key("-");
+      k = await turned2;
+    }
+    assert.strictEqual(k.distance, framed0.distance * 1000);
+    turned2 = next(geometry.onDidTurn, "the model framed again");
+    geometry.key("0");
+    k = await turned2;
+    assert.deepStrictEqual([k.distance, k.target], [framed0.distance, framed0.target]);
     // T1711: the ? button shows the view's keys, and hides them again.
     let help = next(geometry.onDidShowKeys, "the key list shown");
     geometry.pressKeys();

@@ -41,6 +41,8 @@ interface Scene {
   ): { azimuth: number; elevation: number; distance: number };
   MAX_ELEVATION: number;
   KEYS_HELP: string;
+  ZOOM_LIMIT: number;
+  clampedDistance(d: number, framed: number): number;
 }
 interface Surface {
   name: string;
@@ -448,4 +450,31 @@ test("the 3D view's key list", async () => {
   for (const k of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
     assert.ok(s.keyStep(k) && s.KEYS_HELP.includes(k.slice(5)), k);
   }
+});
+
+// T1714: the camera zooms only so far from the framed model.
+test("the camera distance stays within 1000 times the framed distance", async () => {
+  const s = await scene();
+  assert.strictEqual(s.ZOOM_LIMIT, 1000);
+  assert.strictEqual(s.clampedDistance(12, 16), 12);
+  assert.strictEqual(s.clampedDistance(16000, 16), 16000);
+  assert.strictEqual(s.clampedDistance(16001, 16), 16000);
+  assert.strictEqual(s.clampedDistance(0.016, 16), 0.016);
+  assert.strictEqual(s.clampedDistance(0.0159, 16), 0.016);
+  for (const bad of [0, -1, NaN, Infinity]) {
+    assert.strictEqual(s.clampedDistance(bad, 16), 16, String(bad));
+  }
+  // No framed model: left alone.
+  assert.strictEqual(s.clampedDistance(1e9, NaN), 1e9);
+  assert.strictEqual(s.clampedDistance(1e9, 0), 1e9);
+  // 40 presses of - (1.25 each) stop at the limit; + presses come back.
+  let d = 16;
+  for (let i = 0; i < 40; i++) {
+    d = s.clampedDistance(d * 1.25, 16);
+  }
+  assert.strictEqual(d, 16000);
+  for (let i = 0; i < 80; i++) {
+    d = s.clampedDistance(d * 0.8, 16);
+  }
+  assert.strictEqual(d, 0.016);
 });

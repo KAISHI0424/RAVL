@@ -47,6 +47,7 @@ import {
   steppedView,
   MAX_ELEVATION,
   KEYS_HELP,
+  clampedDistance,
   legendTitle,
   restoredView,
   stripCentre,
@@ -128,6 +129,10 @@ function placeCamera() {
 }
 
 function render() {
+  // T1714: keys, the wheel and a restored state zoom only so far from the framed model.
+  if (current !== null && current.scene !== null) {
+    view.distance = clampedDistance(view.distance, frame(current.scene.bounds, camera.fov).distance);
+  }
   if (model !== null) {
     vscode.setState(viewStateOf(model.uri, view, selection, range, quantity));
   }

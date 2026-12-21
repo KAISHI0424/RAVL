@@ -534,7 +534,8 @@ def test_rerun_failed_and_points(tmp_path):
         cells = lines[k].split(",")
         broken[k] = f"{cells[0]},{cells[1]}," + "," * (width - 4) + ",singular"
     bad = tmp_path / "bad.csv"
-    bad.write_text("\n".join(broken) + "\n")
+    # LF on every system (the rerun keeps each kept line's own end).
+    bad.write_text("\n".join(broken) + "\n", newline="\n")
     cli = subprocess.run(
         [RAVL, "sweep", str(path), "--rerun-failed", str(bad), "--no-summary"],
         check=True,
@@ -576,7 +577,8 @@ def test_failed_parameters(tmp_path):
         cells = lines[k].split(",")
         broken[k] = f"{cells[0]},{cells[1]}," + "," * (width - 4) + ",singular"
     bad = tmp_path / "bad.csv"
-    bad.write_text("\n".join(broken) + "\n")
+    # LF on every system (the rerun keeps each kept line's own end).
+    bad.write_text("\n".join(broken) + "\n", newline="\n")
     want = '[[parameter]]\npath = "alpha"\nvalues = [-2, 4]\n\n[[parameter]]\npath = "rudder"\nvalues = [3, 0]\n'
     assert ravl.failed_parameters(path, bad) == want
     good = tmp_path / "good.csv"

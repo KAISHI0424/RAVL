@@ -155,6 +155,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
         () => settings().defaultRunCase,
         rp,
         () => settings().allCasesColumns,
+        // T1813: Run All Cases' progress in the status bar (created below).
+        (p) => status?.setProgress(p),
       ),
     );
     // T136: runs add their results nodes to the tree; those nodes show their table.

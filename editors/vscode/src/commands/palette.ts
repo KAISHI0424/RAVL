@@ -21,6 +21,7 @@ import {
 import { allCasesTables, failedCases, mergedRuns, MODES_TABLE } from "../panels/results-tables";
 import { ALL_CASES_QUANTITIES, DEFAULTS } from "../settings";
 import { SHOW_RESULTS_COMMAND, type ModelTreeProvider } from "../tree/provider";
+import { progressText, type StatusText } from "../status/text";
 import {
   TRIM_KINDS,
   trimOptions,
@@ -74,7 +75,10 @@ export function registerCommands(
   defaultCase: () => number = () => 0,
   results?: ResultsPanel,
   allCasesColumns: () => readonly string[] = () => DEFAULTS.allCasesColumns,
+  progress: (t: StatusText | undefined) => void = () => undefined,
 ): vscode.Disposable[] {
+  /** T1813: the status bar's progress (named apart from withProgress's `progress`). */
+  const showProgress = progress;
   /** T1731: the last Run All Cases answers of each file (by URI), for Run Failed Cases. */
   const allCasesRuns = new Map<string, readonly { n: number; answer: RunAnswer | null }[]>();
 
@@ -124,6 +128,8 @@ export function registerCommands(
               break;
             }
             progress.report({ message: `case ${n} of ${cases.length}`, increment: 100 / cases.length });
+            // T1813: the status bar too.
+            showProgress(progressText(answers.length + 1, cases.length, name));
             const answer = await runner.run(uri, n);
             solved.push(answer?.ok === true);
             answers.push({ n, answer });
@@ -135,6 +141,7 @@ export function registerCommands(
       if (results !== undefined) {
         results.quiet = false;
       }
+      showProgress(undefined);
     }
     if (answers.length > 0 || before.length > 0) {
       // T1812: a rerun of failed cases says how many solved now.

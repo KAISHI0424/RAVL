@@ -6,7 +6,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import type { Model } from "../tree/model";
-import { statusText } from "../status/text";
+import { progressText, statusText } from "../status/text";
 
 const SNAPS = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "model");
 
@@ -46,4 +46,11 @@ test("warnings and errors", () => {
     tooltip: "expected a number, found 'x'",
   });
   assert.strictEqual(statusText(undefined), undefined);
+});
+
+test("T1813: the status bar text while cases run", () => {
+  assert.deepStrictEqual(progressText(2, 5, "vanilla.avl"), {
+    text: "$(sync~spin) RAVL: case 2 of 5",
+    tooltip: "Running the cases of vanilla.avl",
+  });
 });

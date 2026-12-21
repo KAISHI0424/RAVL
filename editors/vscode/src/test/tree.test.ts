@@ -215,9 +215,20 @@ suite("model tree", () => {
     a.results?.showTables(() => ({ heading: "before Run All Cases", tables: [], error: null, stale: false }));
     await until("the panel ready", () => (headings.includes("before Run All Cases") ? true : undefined));
     const sub = a.runner.onDidRun((e) => ran.push(e.case));
+    // T1813: the status bar counts the cases as they run.
+    const statusTexts: string[] = [];
+    const statusSub = a.status?.onDidChangeProgress((t) => statusTexts.push(t));
     const summary = await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
     sub.dispose();
+    statusSub?.dispose();
     assert.deepStrictEqual(ran, [1, 2, 3, 4, 5]);
+    if (a.status !== undefined) {
+      assert.deepStrictEqual(
+        statusTexts.slice(0, 5),
+        [1, 2, 3, 4, 5].map((k) => `$(sync~spin) RAVL: case ${k} of 5`),
+      );
+      assert.ok(!statusTexts[statusTexts.length - 1]?.includes("sync~spin"), statusTexts.join("\n"));
+    }
     await until(
       () => `the full All cases table drawn (drawn: ${JSON.stringify(headings)})`,
       () => (headings.some((h) => /all cases: 5 run cases$/i.test(h)) ? true : undefined),

@@ -10,9 +10,13 @@ import type { RunAnswer } from "../commands/report";
 import {
   MODES_TABLE,
   avlNumber,
+  csvCell,
+  csvFileName,
   modeLabel,
+  resultsCsv,
   resultTables,
   stripTableTitle,
+  tableText,
   type Results,
 } from "../panels/results-tables";
 
@@ -144,4 +148,62 @@ test("vanilla strip tables, exact", () => {
       }
     });
   });
+});
+
+// T1620: the Copy button's text (tab-separated, as the panel shows the
+// cells) and the Export CSV file.
+test("bd FT and ST tables copied as text, exact", () => {
+  const r = resultTables(load("bd"), 1);
+  const text = (title: string) => {
+    const t = r.tables.find((x) => x.title === title);
+    assert.ok(t, title);
+    return tableText(t);
+  };
+  assert.strictEqual(text("Forces and moments (FT)"), want("bd-ft"));
+  assert.strictEqual(text("Stability derivatives (ST)") + text("Control derivatives (ST, per degree)"), want("bd-st"));
+});
+
+test("b737 CSV: the heading, then one block per table with its headings", () => {
+  const r = resultTables(load("b737"), 1);
+  const csv = resultsCsv(r);
+  assert.ok(csv.endsWith("\r\n"));
+  const [first, ...blocks] = csv.split("\r\n\r\n");
+  assert.strictEqual(first, csvCell(r.heading));
+  assert.strictEqual(blocks.length, r.tables.length);
+  const heads = blocks.map((b) => b.split("\r\n").slice(0, 2));
+  assert.deepStrictEqual(heads, [
+    ["Reference", ",value"],
+    ["Flight state", ",value"],
+    ["Control deflections", ",deflection"],
+    ["Forces and moments (FT)", ",value"],
+    ["Stability derivatives (ST)", ",alpha,beta,roll rate p,pitch rate q,yaw rate r"],
+    ['"Control derivatives (ST, per degree)"', ",CL,CD,CY,Cl,Cm,Cn,CDff,e"],
+    ["Stability", ",value"],
+  ]);
+  // Every row, cell for cell (no row cell of b737 needs quotes).
+  blocks.forEach((b, i) => {
+    const lines = b.replace(/\r\n$/, "").split("\r\n");
+    assert.deepStrictEqual(
+      lines.slice(2).map((l) => l.split(",")),
+      r.tables[i].rows.map((row) => [...row]),
+      r.tables[i].title,
+    );
+  });
+});
+
+test("CSV quoting and the export's file name", () => {
+  assert.strictEqual(csvCell("Plane Vanilla, run case 1"), '"Plane Vanilla, run case 1"');
+  assert.strictEqual(csvCell('a "b"'), '"a ""b"""');
+  assert.strictEqual(csvCell("x\ny"), '"x\ny"');
+  assert.strictEqual(csvCell("-0.00000"), "-0.00000");
+  const csv = resultsCsv({
+    heading: "h",
+    tables: [{ title: "T, 1", columns: ["", "v"], rows: [["a,b", "1"]] }],
+    error: null,
+    stale: false,
+  });
+  assert.strictEqual(csv, 'h\r\n\r\n"T, 1"\r\n,v\r\n"a,b",1\r\n');
+  assert.strictEqual(csvFileName("/x/y/bd.avl", 1), "bd-case-1.csv");
+  assert.strictEqual(csvFileName("C:\\x\\b737.avl", 12), "b737-case-12.csv");
+  assert.strictEqual(csvFileName("", 2), "ravl-case-2.csv");
 });

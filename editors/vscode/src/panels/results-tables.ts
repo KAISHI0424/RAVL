@@ -241,3 +241,36 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
   }
   return { heading, tables, error: a.error, stale: a.stale };
 }
+
+/**
+ * T1620: table `t` as tab-separated text for a spreadsheet or a text file:
+ * its title, the column headings, then one line per row, the cells as the
+ * panel shows them (AVL's `F` format by default), lines ending in "\n".
+ */
+export function tableText(t: Table): string {
+  return [t.title, t.columns.join("\t"), ...t.rows.map((r) => r.join("\t"))].map((l) => `${l}\n`).join("");
+}
+
+/** A CSV cell (RFC 4180): quoted when it holds a comma, a quote or a line break. */
+export function csvCell(s: string): string {
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/**
+ * T1620: all tables of `r` as CSV: the heading on the first line, then one
+ * block per table (a blank line, the title, the column headings, the rows),
+ * lines ending in "\r\n" as RFC 4180 has them.
+ */
+export function resultsCsv(r: Results): string {
+  const line = (cells: readonly string[]) => `${cells.map(csvCell).join(",")}\r\n`;
+  return [
+    line([r.heading]),
+    ...r.tables.map((t) => ["\r\n", line([t.title]), line(t.columns), ...t.rows.map(line)].join("")),
+  ].join("");
+}
+
+/** T1620: the file name the export offers: "bd-case-1.csv" for bd.avl's case 1. */
+export function csvFileName(avlPath: string, n: number): string {
+  const base = avlPath.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "");
+  return `${base === "" ? "ravl" : base}-case-${n}.csv`;
+}

@@ -6,14 +6,16 @@ import * as crypto from "crypto";
 import * as vscode from "vscode";
 import type { RunEvent } from "../commands/report";
 import type { NumberFormat } from "../settings";
-import { resultTables, stripTableTitle, type Results } from "./results-tables";
+import { csvFileName, resultsCsv, resultTables, stripTableTitle, tableText, type Results } from "./results-tables";
 
 export const RESULTS_VIEW_TYPE = "ravl.results";
 
 /** What the webview reports back (tests wait on it). */
 export type ResultsReport =
   | { readonly type: "drawn"; readonly heading: string; readonly tables: number }
-  | { readonly type: "scrolled"; readonly title: string; readonly found: boolean; readonly row?: number };
+  | { readonly type: "scrolled"; readonly title: string; readonly found: boolean; readonly row?: number }
+  | { readonly type: "copied"; readonly title: string; readonly found: boolean }
+  | { readonly type: "exported"; readonly path: string | undefined };
 
 export class ResultsPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
@@ -97,6 +99,11 @@ export class ResultsPanel implements vscode.Disposable {
             found: m.found === true,
             ...(typeof m.row === "number" ? { row: m.row } : {}),
           });
+        } else if (m.type === "copy") {
+          const title = String(m.title);
+          void this.copy(title).then((text) => this.reports.fire({ type: "copied", title, found: text !== undefined }));
+        } else if (m.type === "export") {
+          void this.exportCsv().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
         }
       },
     );
@@ -137,6 +144,51 @@ export class ResultsPanel implements vscode.Disposable {
     return true;
   }
 
+  /** T1620: put the shown table titled `title` on the clipboard as text; its text, or undefined without that table. */
+  async copy(title: string): Promise<string | undefined> {
+    const t = this.shown?.tables.find((x) => x.title === title);
+    if (t === undefined) {
+      return undefined;
+    }
+    const text = tableText(t);
+    await vscode.env.clipboard.writeText(text);
+    return text;
+  }
+
+  /**
+   * T1620: write all shown tables as CSV to `target`, or to a file the
+   * user picks (offered beside the .avl file); the file written, if any.
+   */
+  async exportCsv(target?: vscode.Uri): Promise<vscode.Uri | undefined> {
+    const shown = this.shown;
+    const last = this.last;
+    if (shown === undefined || last === undefined || shown.tables.length === 0) {
+      return undefined;
+    }
+    const avl = vscode.Uri.parse(last.uri);
+    const uri =
+      target ??
+      (await vscode.window.showSaveDialog({
+        defaultUri: vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, last.case)),
+        filters: { CSV: ["csv"] },
+        title: "Export the RAVL results as CSV",
+      }));
+    if (uri === undefined) {
+      return undefined;
+    }
+    await vscode.workspace.fs.writeFile(uri, Buffer.from(resultsCsv(shown), "utf8"));
+    return uri;
+  }
+
+  /** T1620, for tests: press the panel's Export CSV button, or the Copy button of the table titled `title`. */
+  press(button: "copy" | "export", title?: string): boolean {
+    if (this.panel === undefined) {
+      return false;
+    }
+    void this.panel.webview.postMessage({ type: "press", button, title });
+    return true;
+  }
+
   private post(): void {
     if (this.panel !== undefined && this.ready && this.shown !== undefined) {
       void this.panel.webview.postMessage({ type: "results", results: this.shown });
@@ -161,7 +213,10 @@ export class ResultsPanel implements vscode.Disposable {
 <style>
   body { color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 8px 16px; }
   h1 { font-size: 1.2em; font-weight: 600; margin: 4px 0 8px; }
-  h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; }
+  h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; display: flex; align-items: center; gap: 8px; }
+  button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; font-family: inherit; font-size: 0.85em; cursor: pointer; }
+  button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+  #export { float: right; margin-top: 4px; }
   table { border-collapse: collapse; }
   th { text-align: right; font-weight: 600; padding: 2px 10px; color: var(--vscode-descriptionForeground); }
   th:first-child, td:first-child { text-align: left; }
@@ -173,6 +228,7 @@ export class ResultsPanel implements vscode.Disposable {
 </style>
 </head>
 <body>
+<button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>
 <h1 id="heading">Run a case from the RAVL Model tree.</h1>
 <div id="note" hidden></div>
 <div id="banner" hidden></div>

@@ -12,6 +12,7 @@ import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
 import type { RunEvent } from "../commands/report";
 import type { ResultsReport } from "../panels/results";
+import { resultsCsv, tableText } from "../panels/results-tables";
 
 suite("results panel", () => {
   teardown(async () => {
@@ -69,6 +70,49 @@ suite("results panel", () => {
     } else {
       assert.strictEqual(results.revealStrip(1, 0, 0), false, "no strips");
     }
+  });
+  // T1620: with bd's answer shown (crates/ravl-lsp/tests/run/bd.json, so
+  // this runs without the `ravl` program), the Copy button puts its table
+  // on the clipboard and Export CSV writes every table.
+  test("the Copy button copies a table; Export CSV writes them all", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.results);
+    const results = a.results;
+    const next = <T extends ResultsReport["type"]>(type: T) =>
+      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === type) {
+            d.dispose();
+            resolve(r as Extract<ResultsReport, { type: T }>);
+          }
+        });
+      });
+    const fixture = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run", "bd.json");
+    const answer = JSON.parse(fs.readFileSync(fixture, "utf8")) as RunEvent["answer"];
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl")).toString();
+    const drawn = next("drawn");
+    results.show({ uri, case: 1, answer });
+    assert.strictEqual((await drawn).tables, 7);
+    const shown = results.current;
+    assert.ok(shown);
+    await vscode.env.clipboard.writeText("");
+    const copied = next("copied");
+    assert.strictEqual(results.press("copy", "Forces and moments (FT)"), true);
+    assert.deepStrictEqual(await copied, { type: "copied", title: "Forces and moments (FT)", found: true });
+    const ft = shown.tables.find((t) => t.title === "Forces and moments (FT)");
+    assert.ok(ft);
+    assert.strictEqual(await vscode.env.clipboard.readText(), tableText(ft));
+    assert.match(await vscode.env.clipboard.readText(), /^Forces and moments \(FT\)\n\tvalue\nCXtot\t0\.00562\n/);
+    assert.strictEqual(await results.copy("no such table"), undefined);
+    // The export, to a file given here (the button opens a save dialog).
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-csv-"));
+    const target = vscode.Uri.file(path.join(dir, "bd-case-1.csv"));
+    assert.strictEqual((await results.exportCsv(target))?.fsPath, target.fsPath);
+    assert.strictEqual(fs.readFileSync(target.fsPath, "utf8"), resultsCsv(shown));
   });
   test("saving the .avl file re-runs the shown case, unless ravl.autoRun is off", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];

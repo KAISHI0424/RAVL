@@ -23,8 +23,17 @@ function draw(r) {
   banner.textContent = r.error ?? "";
   const root = document.getElementById("tables");
   root.replaceChildren();
+  document.getElementById("export").hidden = r.tables.length === 0;
   for (const t of r.tables) {
-    root.append(el("h2", t.title));
+    // T1620: the title, and a button that copies the table as text.
+    const h = el("h2");
+    h.dataset.title = t.title;
+    const copy = el("button", "Copy");
+    copy.className = "copy";
+    copy.title = "Copy this table as tab-separated text";
+    copy.addEventListener("click", () => vscode.postMessage({ type: "copy", title: t.title }));
+    h.append(el("span", t.title), copy);
+    root.append(h);
     const table = el("table");
     const head = el("tr");
     for (const c of t.columns) {
@@ -44,13 +53,22 @@ function draw(r) {
   vscode.postMessage({ type: "drawn", heading: r.heading, tables: r.tables.length });
 }
 
+document.getElementById("export").addEventListener("click", () => vscode.postMessage({ type: "export" }));
+
 window.addEventListener("message", (e) => {
   if (e.data?.type === "results") {
     draw(e.data.results);
+  } else if (e.data?.type === "press") {
+    // T1620: the extension's tests press a button the way a click does.
+    const b =
+      e.data.button === "export"
+        ? document.getElementById("export")
+        : [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title)?.querySelector("button");
+    b?.click();
   } else if (e.data?.type === "scroll") {
     // T136: a results node of the tree shows its table; T1626: a strip
     // node, its row (marked until the next scroll).
-    const h = [...document.querySelectorAll("h2")].find((x) => x.textContent === e.data.title);
+    const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title);
     for (const r of document.querySelectorAll("tr.picked")) {
       r.classList.remove("picked");
     }

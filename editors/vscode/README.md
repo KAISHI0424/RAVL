@@ -29,7 +29,9 @@ solve it with the `ravl` program (from `RAVL_CLI`, beside `ravl-lsp`, or on
 values, flight state, deflections and totals as AVL's FT listing prints them
 and the stability and control derivatives as its ST listing does. Saving the
 `.avl`, `.run` or `.mass` file, or an airfoil or body file it reads, re-runs
-the case shown (setting `ravl.autoRun`, on by default).
+the case shown (setting `ravl.autoRun`, on by default). Each table's
+**Copy** button copies it as tab-separated text (pastes into a spreadsheet as
+columns), and **Export CSV** saves all tables in one CSV file.
 
 **Results in the tree:** a case that has run shows Forces, Derivatives,
 Strips and Modes under it. Forces and Derivatives show their table in the

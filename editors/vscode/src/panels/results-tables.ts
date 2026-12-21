@@ -45,6 +45,11 @@ export interface Table {
   readonly sortable?: boolean;
   /** T1733: the heading has a Columns... button (the All cases table's quantities). */
   readonly columnsButton?: boolean;
+  /**
+   * T1797: per row, the text a hover on it shows (a failed case's whole
+   * error in the All cases table), or null; only when some row has one.
+   */
+  readonly notes?: readonly (string | null)[];
 }
 
 /** What the panel shows for one answer. */
@@ -312,7 +317,8 @@ function quantityOf(c: Json, d: Json, name: string): unknown {
  * T1722: one table comparing the run cases of a file after Run All Cases:
  * a row per case (its number and title, then alpha, CL, CD, Cm and e of
  * its answer, 5 decimals), or for a failed case "failed: " and the first
- * line of its error under title, the numbers blank. The heading names the
+ * line of its error under title, the numbers blank (T1797: the whole
+ * error in the table's `notes`, shown on hover). The heading names the
  * configuration (from the first answer that gives it) and the case count.
  */
 export function allCasesTables(
@@ -325,15 +331,20 @@ export function allCasesTables(
   const num = (v: unknown) => (v === undefined || v === null ? "" : formatNumber(v, 5, format));
   const blank = quantities.map(() => "");
   let config = "";
+  // T1797: a failed case's whole error, shown on hover over its row.
+  const notes: (string | null)[] = [];
   const rows = runs.map(({ n, answer }) => {
     const c = obj((obj(answer?.result).cases as unknown[] | undefined)?.[0]);
     if (config === "" && typeof c.configuration === "string") {
       config = c.configuration.trim();
     }
     if (answer?.ok !== true) {
-      const first = (answer?.error ?? "the server gave no answer").split("\n").find((l) => l.trim() !== "");
+      const error = answer?.error ?? "the server gave no answer";
+      const first = error.split("\n").find((l) => l.trim() !== "");
+      notes.push(error.trim() === "" ? "no message" : error.trim());
       return [String(n), `failed: ${(first ?? "no message").trim()}`, ...blank];
     }
+    notes.push(null);
     const d = obj((obj((answer as unknown as Json).derivatives).cases as unknown[] | undefined)?.[0]);
     const title = typeof c.title === "string" ? c.title.trim() : "";
     return [String(n), title, ...quantities.map((q) => num(quantityOf(c, d, q)))];
@@ -341,13 +352,21 @@ export function allCasesTables(
   // T1730: the cases still to run, while Run All Cases runs.
   for (const n of waiting) {
     rows.push([String(n), "waiting", ...blank]);
+    notes.push(null);
   }
   const total = runs.length + waiting.length;
   const count = `${total} run case${total === 1 ? "" : "s"}${waiting.length === 0 ? "" : `, ${runs.length} run so far`}`;
   return {
     heading: config === "" ? `All cases: ${count}` : `${config}, all cases: ${count}`,
     tables: [
-      { title: ALL_CASES_TABLE, columns: ["case", "title", ...quantities], rows, sortable: true, columnsButton: true },
+      {
+        title: ALL_CASES_TABLE,
+        columns: ["case", "title", ...quantities],
+        rows,
+        sortable: true,
+        columnsButton: true,
+        ...(notes.some((t) => t !== null) ? { notes } : {}),
+      },
     ],
     error: null,
     stale: runs.some((r) => r.answer?.stale === true),

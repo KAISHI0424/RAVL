@@ -734,6 +734,17 @@ test("the All cases table from five answers, one failed, exact", () => {
   ]);
   // Without a configuration name (every case failed), and one case.
   assert.strictEqual(allCasesTables([{ n: 1, answer: failed }]).heading, "All cases: 1 run case");
+  // T1797: the failed cases' whole errors, for a hover on their rows.
+  assert.deepStrictEqual(r.tables[0].notes, [
+    null,
+    null,
+    "ravl trim: trim convergence failed\nmore",
+    "the server gave no answer",
+    null,
+  ]);
+  assert.strictEqual("notes" in allCasesTables([{ n: 1, answer: bd }]).tables[0], false);
+  const waiting = allCasesTables([{ n: 1, answer: { ...failed, error: "  " } }], "avl", undefined, [2]);
+  assert.deepStrictEqual(waiting.tables[0].notes, ["no message", null]);
 });
 
 test("T1723: a row of the All cases table stands for its file's run case", () => {

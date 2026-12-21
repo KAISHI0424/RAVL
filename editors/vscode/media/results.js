@@ -212,6 +212,12 @@ function draw(r) {
       const tr = el("tr");
       // T1726: the row's own index, whatever order a sort shows it in.
       tr.dataset.row = String(i);
+      // T1797: a failed case's whole error on hover.
+      const note = Array.isArray(t.notes) ? t.notes[i] : null;
+      if (typeof note === "string" && note !== "") {
+        tr.title = note;
+        tr.classList.add("noted");
+      }
       row.forEach((cell, j) => {
         const td = el("td", cell);
         td.classList.toggle("text", text[j]);

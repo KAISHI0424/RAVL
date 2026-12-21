@@ -110,6 +110,8 @@ export type ResultsReport =
       readonly descending: boolean;
       readonly order: readonly number[];
     }
+  /** T1708: after the chart's Flip button: whether Delta Cp is drawn negative up now. */
+  | { readonly type: "chart-flipped"; readonly flip: boolean }
   /** T1724: after Back to all cases: whether the All cases table shows now. */
   | { readonly type: "back"; readonly shown: boolean }
   /** T1647: after Enter or Space on the folded table titled `title`: whether it is open now. */
@@ -310,6 +312,7 @@ export class ResultsPanel implements vscode.Disposable {
         descending?: boolean;
         order?: unknown[];
         orders?: Record<string, unknown> | null;
+        flip?: boolean;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -433,6 +436,8 @@ export class ResultsPanel implements vscode.Disposable {
             descending: m.descending === true,
             order: Array.isArray(m.order) ? m.order.map(Number) : [],
           });
+        } else if (m.type === "chart-flipped") {
+          this.reports.fire({ type: "chart-flipped", flip: m.flip === true });
         } else if (m.type === "pick-columns") {
           this.askedColumns.fire();
         } else if (m.type === "back") {
@@ -684,6 +689,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "fold-all"
       | "link"
       | "chart-copy"
+      | "chart-flip"
       | "diff-mode"
       | "back"
       | "sort"

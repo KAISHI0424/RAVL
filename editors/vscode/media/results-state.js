@@ -91,7 +91,8 @@ export function restoredChart(state) {
       // T1704: the row the line came from, when it says.
       ...(typeof l.table === "string" && Number.isInteger(l.row) && l.row >= 0 ? { table: l.table, row: l.row } : {}),
     }));
-  return lines.length === 0 ? null : { table: c.table, lines };
+  // T1708: the Delta Cp axis drawn negative up.
+  return lines.length === 0 ? null : { table: c.table, lines, ...(c.flip === true ? { flip: true } : {}) };
 }
 
 /** T1685: the title of the table at the top of the view in a restored `state`, or null. */

@@ -62,7 +62,10 @@ const orders = new Map();
 function saveState() {
   if (shown !== undefined) {
     const top = topOfView(document.getElementById("tables"));
-    const chart = chartTable === null || chartLines.length === 0 ? null : { table: chartTable, lines: chartLines };
+    const chart =
+      chartTable === null || chartLines.length === 0
+        ? null
+        : { table: chartTable, lines: chartLines, ...(chartFlip ? { flip: true } : {}) };
     vscode.setState(
       stateOf(
         shown,
@@ -600,6 +603,8 @@ let differenceMode = "absolute";
 // title of the table that shows them, kept in the webview state.
 let chartLines = [];
 let chartTable = null;
+// T1708: the chart's Delta Cp axis negative up.
+let chartFlip = false;
 
 /** T1699, T1700: the chart rows of every table, removed. */
 function removeCharts() {
@@ -657,7 +662,7 @@ function renderChart(table, columns) {
     table.append(tr);
   }
   const title = chartLines.length === 1 ? `${chartLines[0].label}: Delta Cp against x/c` : "Delta Cp against x/c";
-  tr.firstChild.innerHTML = linesSvg(chartLines, title);
+  tr.firstChild.innerHTML = linesSvg(chartLines, title, undefined, chartFlip);
   // T1701: the charted numbers to the clipboard.
   const copy = el("button", "Copy data");
   copy.className = "chart-copy";
@@ -671,7 +676,18 @@ function renderChart(table, columns) {
       rows: Math.max(0, ...lines.map((l) => l.points.length)),
     }),
   );
-  tr.firstChild.prepend(copy, el("br"));
+  // T1708: the Delta Cp axis negative up (as pressure plots are read), or back.
+  const flip = el("button", "Flip");
+  flip.className = "chart-flip";
+  flip.title = "Draw Delta Cp negative up, or positive up again";
+  flip.setAttribute("aria-pressed", String(chartFlip));
+  flip.addEventListener("click", () => {
+    chartFlip = !chartFlip;
+    renderChart(table, columns);
+    saveState();
+    vscode.postMessage({ type: "chart-flipped", flip: chartFlip });
+  });
+  tr.firstChild.prepend(copy, flip, el("br"));
 }
 
 /** T1729: tell the extension the sorted tables' row orders. */
@@ -790,8 +806,8 @@ window.addEventListener("message", (e) => {
       e.data.button,
     )
       ? document.getElementById(e.data.button)
-      : e.data.button === "chart-copy"
-        ? document.querySelector("button.chart-copy")
+      : e.data.button === "chart-copy" || e.data.button === "chart-flip"
+        ? document.querySelector(`button.${e.data.button}`)
         : e.data.button === "sort"
           ? // T1729: a sortable table's column heading (row: the column, from 0).
             [...document.querySelectorAll("h2")]
@@ -897,6 +913,7 @@ if (saved !== null) {
   if (chart !== null && chartHead?.nextElementSibling && chartOf !== undefined) {
     chartLines = chart.lines;
     chartTable = chart.table;
+    chartFlip = chart.flip === true;
     renderChart(chartHead.nextElementSibling, chartOf.columns.length);
     saveState();
   }

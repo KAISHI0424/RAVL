@@ -535,6 +535,17 @@ test("the Delta Cp chart's state round trip", async () => {
   });
   assert.strictEqual(s.restoredChart({ schema: 1, chart: { table: "T", lines: bad.slice(0, 4) } }), null);
   assert.strictEqual(s.restoredChart({ schema: 1, chart: { lines } }), null);
+  // T1708: a flipped chart stays flipped; only true counts.
+  const flipped = s.stateOf(r, "", [], [], null, { table: "Delta Cp: Wing", lines, flip: true });
+  assert.deepStrictEqual(s.restoredChart(JSON.parse(JSON.stringify(flipped))), {
+    table: "Delta Cp: Wing",
+    lines,
+    flip: true,
+  });
+  assert.deepStrictEqual(s.restoredChart({ schema: 1, chart: { table: "T", lines, flip: "yes" } }), {
+    table: "T",
+    lines,
+  });
   assert.strictEqual(s.restoredChart({ schema: 2, chart: { table: "T", lines } }), null);
   // At most 4, the last kept.
   const many = ["a", "b", "c", "d", "e"].map((label) => ({ label, points: [] }));

@@ -29,12 +29,13 @@ export function chartRange(points) {
   return { xmin: Math.min(0, ...xs), xmax: Math.max(1, ...xs), ymin, ymax };
 }
 
-/** Point `[x, y]` in the chart's pixels for range `r`, to 2 decimals. */
-function pixel([x, y], r, size) {
+/** Point `[x, y]` in the chart's pixels for range `r`, to 2 decimals (T1708: `flip`, y down). */
+function pixel([x, y], r, size, flip = false) {
   const w = size.width - 2 * size.pad;
   const h = size.height - 2 * size.pad;
   const px = size.pad + ((x - r.xmin) / (r.xmax - r.xmin)) * w;
-  const py = size.height - size.pad - ((y - r.ymin) / (r.ymax - r.ymin)) * h;
+  const up = ((y - r.ymin) / (r.ymax - r.ymin)) * h;
+  const py = flip ? size.pad + up : size.height - size.pad - up;
   return [Number(px.toFixed(2)), Number(py.toFixed(2))];
 }
 
@@ -64,12 +65,12 @@ export function linesRange(lines) {
   return chartRange(lines.flatMap((l) => (Array.isArray(l.points) ? l.points : [])));
 }
 
-/** T1700: the path of `points` on range `r` (as `chartPath`). */
-export function pathOn(points, r, size = CHART) {
+/** T1700: the path of `points` on range `r` (as `chartPath`; T1708: `flip`, negative up). */
+export function pathOn(points, r, size = CHART, flip = false) {
   return points
     .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))
     .map((p, i) => {
-      const [x, y] = pixel(p, r, size);
+      const [x, y] = pixel(p, r, size, flip);
       return `${i === 0 ? "M" : "L"} ${x} ${y}`;
     })
     .join(" ");
@@ -107,13 +108,13 @@ export function chartSvg(points, title, size = CHART) {
  * classes line-0 to line-3) on one range, with a legend of their labels at
  * the top right when there are two or more; "" when no point is finite.
  */
-export function linesSvg(lines, title, size = CHART) {
+export function linesSvg(lines, title, size = CHART, flip = false) {
   const r = linesRange(lines);
   if (r === null) {
     return "";
   }
   const { width, height, pad } = size;
-  const [, zero] = pixel([0, 0], r, size);
+  const [, zero] = pixel([0, 0], r, size, flip);
   const label = (v) => String(Number(v.toPrecision(3)));
   const t = escape(title);
   const drawn = lines
@@ -124,11 +125,11 @@ export function linesSvg(lines, title, size = CHART) {
       // T1703: each dot names its strip, x/c and Delta Cp on hover.
       const dots = points
         .map((p) => {
-          const [x, y] = pixel(p, r, size);
+          const [x, y] = pixel(p, r, size, flip);
           return `<circle cx="${x}" cy="${y}" r="2"><title>${escape(dotTitle(l.label, p))}</title></circle>`;
         })
         .join("");
-      return `<g class="line-${k}"><path class="line" d="${pathOn(points, r, size)}"/><g class="dots">${dots}</g></g>`;
+      return `<g class="line-${k}"><path class="line" d="${pathOn(points, r, size, flip)}"/><g class="dots">${dots}</g></g>`;
     })
     .join("");
   const legend =
@@ -150,8 +151,9 @@ export function linesSvg(lines, title, size = CHART) {
     `<text x="${pad}" y="${height - pad + 14}">${label(r.xmin)}</text>` +
     `<text x="${width - pad}" y="${height - pad + 14}" text-anchor="end">${label(r.xmax)}</text>` +
     `<text x="${width / 2}" y="${height - 4}" text-anchor="middle">x/c</text>` +
-    `<text x="${pad - 4}" y="${pad + 4}" text-anchor="end">${label(r.ymax)}</text>` +
-    `<text x="${pad - 4}" y="${height - pad}" text-anchor="end">${label(r.ymin)}</text>` +
+    // T1708: flipped, the lowest Delta Cp is at the top.
+    `<text x="${pad - 4}" y="${pad + 4}" text-anchor="end">${label(flip ? r.ymin : r.ymax)}</text>` +
+    `<text x="${pad - 4}" y="${height - pad}" text-anchor="end">${label(flip ? r.ymax : r.ymin)}</text>` +
     `<text x="${pad}" y="${pad - 8}">${t}</text>` +
     `</svg>`
   );

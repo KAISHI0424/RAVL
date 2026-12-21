@@ -232,8 +232,9 @@ test("T1741: a picked file's name is relative to the sweep file, with / between 
   assert.strictEqual(relativeName(win, "C:\\w\\models\\plane.run", true), "../models/plane.run");
   assert.strictEqual(relativeName(win, "D:\\w\\sweeps\\plane.avl", true), undefined);
   assert.deepStrictEqual(PICKED_FILES, {
-    model: { label: "AVL geometry", extension: "avl" },
-    mass: { label: "AVL mass file", extension: "mass" },
-    run: { label: "AVL run cases", extension: "run" },
+    model: { label: "AVL geometry", extension: "avl", table: "sweep", save: false },
+    mass: { label: "AVL mass file", extension: "mass", table: "sweep", save: false },
+    run: { label: "AVL run cases", extension: "run", table: "sweep", save: false },
+    csv: { label: "CSV", extension: "csv", table: "output", save: true },
   });
 });

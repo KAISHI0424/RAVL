@@ -105,33 +105,47 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
 
   /**
    * T1741: set the model, mass or run key of `document` to a file picked in
-   * an open dialog (or to `picked`, which skips the dialog), named relative
-   * to the sweep file; the refusal message, if any. Cancelling changes
-   * nothing.
+   * an open dialog, or (T1742) the output CSV key to a file chosen in a save
+   * dialog; `picked` skips the dialog (null: as if it was cancelled). The
+   * name is relative to the sweep file. The refusal message, if any;
+   * cancelling changes nothing.
    */
-  async pickFile(document: vscode.TextDocument, key: string, picked?: vscode.Uri): Promise<string | undefined> {
+  async pickFile(document: vscode.TextDocument, key: string, picked?: vscode.Uri | null): Promise<string | undefined> {
     const kind = Object.prototype.hasOwnProperty.call(PICKED_FILES, key) ? PICKED_FILES[key] : undefined;
     if (kind === undefined) {
       return `no file to pick for ${key}`;
     }
+    if (picked === null) {
+      return undefined;
+    }
     let file = picked;
     if (file === undefined) {
-      const chosen = await vscode.window.showOpenDialog({
-        canSelectMany: false,
-        defaultUri: vscode.Uri.joinPath(document.uri, ".."),
-        filters: { [kind.label]: [kind.extension] },
-        openLabel: `Use as ${key} file`,
-      });
-      if (chosen === undefined || chosen.length === 0) {
+      const folder = vscode.Uri.joinPath(document.uri, "..");
+      const filters = { [kind.label]: [kind.extension] };
+      if (kind.save) {
+        file = await vscode.window.showSaveDialog({
+          defaultUri: vscode.Uri.joinPath(folder, `sweep.${kind.extension}`),
+          filters,
+          saveLabel: `Use as ${key} file`,
+        });
+      } else {
+        const chosen = await vscode.window.showOpenDialog({
+          canSelectMany: false,
+          defaultUri: folder,
+          filters,
+          openLabel: `Use as ${key} file`,
+        });
+        file = chosen?.[0];
+      }
+      if (file === undefined) {
         return undefined;
       }
-      file = chosen[0];
     }
     const name = relativeName(document.uri.fsPath, file.fsPath);
     if (name === undefined) {
       return `${file.fsPath} has no name relative to the sweep file's folder (another drive?)`;
     }
-    return this.applyChange(document, { op: "set", table: "sweep", key, value: name });
+    return this.applyChange(document, { op: "set", table: kind.table, key, value: name });
   }
 
   private run(document: vscode.TextDocument): void {

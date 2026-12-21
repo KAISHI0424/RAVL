@@ -5,11 +5,21 @@
 
 import * as path from "path";
 
-/** The keys whose fields get a "..." button, and the file type each picks. */
-export const PICKED_FILES: Readonly<Record<string, { readonly label: string; readonly extension: string }>> = {
-  model: { label: "AVL geometry", extension: "avl" },
-  mass: { label: "AVL mass file", extension: "mass" },
-  run: { label: "AVL run cases", extension: "run" },
+/** A field with a "..." button: the file type it picks, its table, and
+ * whether it names a file to write (a save dialog, T1742). */
+export interface PickedFile {
+  readonly label: string;
+  readonly extension: string;
+  readonly table: "sweep" | "output";
+  readonly save: boolean;
+}
+
+/** The keys whose fields get a "..." button. */
+export const PICKED_FILES: Readonly<Record<string, PickedFile>> = {
+  model: { label: "AVL geometry", extension: "avl", table: "sweep", save: false },
+  mass: { label: "AVL mass file", extension: "mass", table: "sweep", save: false },
+  run: { label: "AVL run cases", extension: "run", table: "sweep", save: false },
+  csv: { label: "CSV", extension: "csv", table: "output", save: true },
 };
 
 /**

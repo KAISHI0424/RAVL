@@ -99,4 +99,18 @@ suite("sweep editor", () => {
     assert.strictEqual(await editor.pickFile(doc, "case", model), "no file to pick for case");
     assert.strictEqual(doc.getText(), before);
   });
+  test("T1742: a CSV save target sets [output] csv to its relative name", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-csv-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT);
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.strictEqual(await editor.pickFile(doc, "csv", null), undefined, "a cancelled dialog");
+    assert.strictEqual(doc.getText(), TEXT);
+    const csv = vscode.Uri.file(path.join(dir, "out", "alpha.csv"));
+    assert.strictEqual(await editor.pickFile(doc, "csv", csv), undefined);
+    assert.strictEqual(doc.getText(), `${TEXT}\n[output]\ncsv = "out/alpha.csv"\n`);
+  });
 });

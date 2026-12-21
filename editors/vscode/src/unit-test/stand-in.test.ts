@@ -1,0 +1,58 @@
+// T1838: the CI stand-in for the `ravl` program (test/stand-in/ravl.js,
+// used by the "stand-in" extension test config) answers from the ravl-lsp
+// fixtures exactly, and refuses everything else as ravl does a failed case.
+
+import * as assert from "assert";
+import { spawnSync } from "child_process";
+import * as fs from "fs";
+import * as path from "path";
+import { test } from "node:test";
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const STAND_IN = path.join(ROOT, "test", "stand-in", "ravl.js");
+const FIXTURES = path.resolve(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "run");
+const RUNS = path.resolve(ROOT, "..", "..", "reference", "avl-3.52", "runs");
+
+function ravl(...args: string[]) {
+  const r = spawnSync(process.execPath, [STAND_IN, ...args], { encoding: "utf8" });
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+
+function read(name: string) {
+  return JSON.parse(fs.readFileSync(path.join(FIXTURES, name), "utf8"));
+}
+
+test("T1838: the stand-in answers from the fixtures", () => {
+  const bd = path.join(RUNS, "bd.avl");
+  const vanilla = path.join(RUNS, "vanilla.avl");
+  const answers: [string[], unknown][] = [
+    [["solve", bd, "--case", "1", "--json", "--quiet", "--elements"], read("bd.json").result],
+    [["trim", bd, "--case", "1", "--json", "--quiet", "--cl", "0.5"], read("bd.json").result],
+    [["derivs", bd, "--case", "1", "--json", "--quiet"], read("bd.json").derivatives],
+    [["modes", bd, "--case", "1", "--json", "--quiet"], read("bd-modes.json").modes],
+    [["solve", bd, "--case", "2", "--json", "--quiet"], read("bd-2.json").result],
+    [["derivs", bd, "--case", "2", "--json", "--quiet"], read("bd-2.json").derivatives],
+    [["solve", vanilla, "--case", "1", "--json", "--quiet"], read("vanilla-strips.json")],
+  ];
+  for (const [args, want] of answers) {
+    const r = ravl(...args);
+    assert.strictEqual(r.status, 0, `${args.join(" ")}: ${r.stderr}`);
+    assert.deepStrictEqual(JSON.parse(r.stdout), want, args.join(" "));
+  }
+});
+
+test("T1838: the stand-in refuses what it cannot answer", () => {
+  const bd = path.join(RUNS, "bd.avl");
+  for (const args of [
+    ["solve", bd, "--case", "3", "--json", "--quiet"],
+    ["modes", bd, "--case", "2", "--json", "--quiet"],
+    ["derivs", path.join(RUNS, "vanilla.avl"), "--case", "1", "--json", "--quiet"],
+    ["solve", path.join(RUNS, "b737.avl"), "--case", "1", "--json", "--quiet"],
+    ["solve", bd, "--case", "1"],
+  ]) {
+    const r = ravl(...args);
+    assert.strictEqual(r.status, 1, args.join(" "));
+    assert.strictEqual(r.stdout, "", args.join(" "));
+    assert.match(r.stderr, /^stand-in ravl: no /, args.join(" "));
+  }
+});

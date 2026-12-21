@@ -270,9 +270,9 @@ export function panelColours(panels, values, map, min, max) {
   return out;
 }
 
-/** The 3D panel's saved webview state (T131): the file, camera and selection, and (T1623) the legend's range. */
-export function viewStateOf(uri, view, selection, range = { mode: "auto" }) {
-  return { schema: SCHEMA, uri, view: { ...view, target: [...view.target] }, selection, range };
+/** The 3D panel's saved webview state (T131): the file, camera and selection, (T1623) the legend's range and (T1638) the colouring quantity. */
+export function viewStateOf(uri, view, selection, range = { mode: "auto" }, quantity = "cl") {
+  return { schema: SCHEMA, uri, view: { ...view, target: [...view.target] }, selection, range, quantity };
 }
 
 /**
@@ -307,6 +307,8 @@ export function restoredView(state) {
     selection,
     // T1623: a missing or bad range is "auto".
     range: isRange(state.range) ? { ...state.range } : { mode: "auto" },
+    // T1638: a missing or unknown quantity is the strip cl.
+    quantity: Object.hasOwn(QUANTITIES, state.quantity) ? state.quantity : "cl",
   };
 }
 

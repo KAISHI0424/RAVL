@@ -171,6 +171,22 @@ suite("3D geometry panel", () => {
       [r.min, r.max, r.range, r.rangeError],
       [-0.09183646212004226, 1.3234354070366574, "auto", null],
     );
+    // T1638: the quantity picker: c cl / Cref recolours with its own min
+    // and max; an unknown quantity keeps it; back to cl.
+    const picked = async (q: string) => {
+      const p = next<ColouredReport>(geometry.onDidColour, `the quantity ${q}`);
+      geometry.setQuantity(q);
+      return p;
+    };
+    const ccl = (result as { cases: { surfaces: { strips: { c_cl: number }[] }[] }[] }).cases[0].surfaces.flatMap((f) =>
+      f.strips.map((t) => t.c_cl),
+    );
+    r = await picked("c_cl");
+    assert.deepStrictEqual([r.quantity, r.min, r.max, r.panels], ["c_cl", Math.min(...ccl), Math.max(...ccl), 294]);
+    r = await picked("bogus");
+    assert.strictEqual(r.quantity, "c_cl");
+    r = await picked("cl");
+    assert.deepStrictEqual([r.quantity, r.min, r.max], ["cl", -0.09183646212004226, 1.3234354070366574]);
     // A failed run, or one of another file, colours nothing.
     let other = 0;
     const sub = geometry.onDidColour(() => other++);

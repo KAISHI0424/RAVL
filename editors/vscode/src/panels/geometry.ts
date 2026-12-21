@@ -166,7 +166,7 @@ export class GeometryPanel implements vscode.Disposable {
     if (this.panel === undefined || e.uri !== this.shownUri || e.answer?.ok !== true) {
       return;
     }
-    this.post({ type: "run", uri: e.uri, result: e.answer.result, quantity: "cl", map: this.colourMap() });
+    this.post({ type: "run", uri: e.uri, result: e.answer.result, map: this.colourMap() });
   }
 
   /**
@@ -176,6 +176,15 @@ export class GeometryPanel implements vscode.Disposable {
    */
   setRange(text: string): void {
     this.post({ type: "range", text });
+  }
+
+  /**
+   * T1638: colour by strip quantity `quantity` (cl, cl_norm or c_cl) as if
+   * picked in the panel; an unknown one keeps the current quantity. The
+   * panel answers with a colouring report.
+   */
+  setQuantity(quantity: string): void {
+    this.post({ type: "quantity", quantity });
   }
 
   /** Highlight what a model-tree item (by id) selects. */
@@ -262,6 +271,7 @@ export class GeometryPanel implements vscode.Disposable {
   #toolbar button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; margin-left: 4px; cursor: pointer; font-family: inherit; }
   #legend { position: absolute; top: 36px; right: 8px; pointer-events: none; }
   #range { width: 9em; margin-left: 8px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 1px 4px; }
+  #quantity { margin-left: 8px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; }
   #range.bad { border-color: var(--vscode-inputValidation-errorBorder); }
   #triad { position: absolute; left: 8px; bottom: 8px; pointer-events: none; }
 </style>
@@ -269,7 +279,7 @@ export class GeometryPanel implements vscode.Disposable {
 </head>
 <body>
 <div id="status">Loading…</div>
-<div id="toolbar"><button data-view="front">Front</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="iso">Iso</button><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"></div>
+<div id="toolbar"><button data-view="front">Front</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="iso">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"></div>
 <div id="legend" hidden></div>
 <svg id="triad" width="90" height="90" viewBox="-45 -45 90 90" font-size="12"></svg>
 <script type="module" nonce="${nonce}" src="${main.toString()}"></script>

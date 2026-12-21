@@ -4,8 +4,9 @@
 //
 //   extension -> panel: {type: "geometry", geometry, selection}
 //                       {type: "select", selection}
-//                       {type: "run", uri, result, quantity, map}   (T138)
+//                       {type: "run", uri, result, map}   (T138; T1638: the quantity is the panel's)
 //                       {type: "range", text}   (T1623, as if typed in the range box)
+//                       {type: "quantity", quantity}   (T1638, as if picked)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
 //                       {type: "selected", selection, highlighted}
@@ -67,11 +68,13 @@ scene3.add(light);
 let model = null;
 let current = null; // {scene, objects: [{kind, item, mesh, lines}]}
 let selection = null;
-let run = null; // T138: {uri, result, quantity, map}
+let run = null; // T138: {uri, result, map}
 let geometryAnswer = null;
 // T1623: the legend's range setting (parseRange), kept in the state.
 let range = { mode: "auto" };
 let rangeError = null;
+// T1638: the strip quantity the panel colours by (QUANTITIES), kept in the state.
+let quantity = "cl";
 const view = { target: [0, 0, 0], distance: 5, azimuth: Math.PI / 5, elevation: Math.PI / 7 };
 // T131: after a reload, keep the camera and selection this panel last had.
 const saved = restoredView(vscode.getState());
@@ -80,6 +83,7 @@ if (saved !== null) {
   model = { uri: saved.uri };
   selection = saved.selection;
   range = saved.range;
+  quantity = saved.quantity;
 }
 
 function background() {
@@ -100,7 +104,7 @@ function placeCamera() {
 
 function render() {
   if (model !== null) {
-    vscode.setState(viewStateOf(model.uri, view, selection, range));
+    vscode.setState(viewStateOf(model.uri, view, selection, range, quantity));
   }
   if (renderer === null) {
     drawTriad();
@@ -207,7 +211,7 @@ function colourSurfaces(report) {
   const legend = document.getElementById("legend");
   const data =
     run !== null && model !== null && run.uri === model.uri
-      ? panelValues(geometryAnswer, run.result, run.quantity)
+      ? panelValues(geometryAnswer, run.result, quantity)
       : null;
   // T1623: the range the user set (auto: the data's own).
   const values = data === null ? null : { ...data, ...colourRange(data.min, data.max, range) };
@@ -237,14 +241,15 @@ function colourSurfaces(report) {
   }
   legend.hidden = values === null;
   rangeBox.hidden = values === null;
+  quantityBox.hidden = values === null;
   legend.innerHTML =
     values === null
       ? ""
-      : legendSvg({ title: QUANTITIES[run.quantity] ?? run.quantity, min: values.min, max: values.max, map: run.map });
+      : legendSvg({ title: QUANTITIES[quantity] ?? quantity, min: values.min, max: values.max, map: run.map });
   if (report) {
     vscode.postMessage({
       type: "coloured",
-      quantity: values === null ? null : run.quantity,
+      quantity: values === null ? null : quantity,
       min: values === null ? null : values.min,
       max: values === null ? null : values.max,
       panels,
@@ -292,6 +297,28 @@ function applyRange(text) {
 }
 
 rangeBox.addEventListener("change", () => applyRange(rangeBox.value));
+
+// T1638: the quantity picker recolours without a re-run.
+const quantityBox = document.getElementById("quantity");
+for (const [key, label] of Object.entries(QUANTITIES)) {
+  const o = document.createElement("option");
+  o.value = key;
+  o.textContent = label;
+  quantityBox.append(o);
+}
+quantityBox.value = quantity;
+
+function applyQuantity(q) {
+  if (Object.hasOwn(QUANTITIES, q)) {
+    quantity = q;
+  }
+  quantityBox.value = quantity;
+  colourSurfaces(true);
+  paint();
+  render();
+}
+
+quantityBox.addEventListener("change", () => applyQuantity(quantityBox.value));
 
 for (const b of document.querySelectorAll("#toolbar button")) {
   b.addEventListener("click", () => {
@@ -347,10 +374,12 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "select") {
     select(msg.selection);
   } else if (msg.type === "run") {
-    run = { uri: msg.uri, result: msg.result, quantity: msg.quantity, map: msg.map };
+    run = { uri: msg.uri, result: msg.result, map: msg.map };
     colourSurfaces(true);
     paint();
     render();
+  } else if (msg.type === "quantity") {
+    applyQuantity(String(msg.quantity));
   } else if (msg.type === "range") {
     rangeBox.value = String(msg.text);
     applyRange(rangeBox.value);

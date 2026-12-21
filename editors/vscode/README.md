@@ -51,7 +51,8 @@ with each mode's shape folded under it (every state's magnitude and phase,
 relative to the mode's largest angle).
 
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
-panel by its strip's lift coefficient, with a colour scale (the box beside
+panel by its strip's lift coefficient (or, picked beside the view buttons,
+its normal-force cl or c cl / Cref), with a colour scale (the box beside
 the view buttons sets its range: `auto`, `symmetric` about zero, or a min
 and max such as `0 1.5`); the triad in
 the lower-left corner shows the axes, and Front, Top, Side and Iso set the

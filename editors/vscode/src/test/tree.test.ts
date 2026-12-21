@@ -518,5 +518,20 @@ suite("model tree", () => {
     await until("the new sweep file", () => (sweepsLabel() === "Sweeps (2)" ? true : undefined), 5000);
     fs.unlinkSync(path.join(dir, "beta.sweep.toml"));
     await until("the deleted sweep file", () => (sweepsLabel() === "Sweeps (1)" ? true : undefined), 5000);
+    // T1782: a CSV written in the folder rebuilds the tree (for a sweep's
+    // solved and failed counts; the program that reads them is not part of
+    // these tests, so the description itself stays).
+    const rebuilt = new Promise<void>((resolve) => {
+      const sub = tree.onDidRefresh(() => {
+        sub.dispose();
+        resolve();
+      });
+    });
+    fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL,error\n0,0.1,\n");
+    await Promise.race([
+      rebuilt,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("no rebuild after the CSV")), 5000)),
+    ]);
+    assert.strictEqual(tree.getChildren(tree.getChildren().slice(-1)[0])[0].description, "3 points, factorial");
   });
 });

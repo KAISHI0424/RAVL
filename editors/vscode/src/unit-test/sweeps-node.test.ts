@@ -101,3 +101,27 @@ test("T1766: a Sweeps item's description", () => {
     ],
   );
 });
+
+test("T1782: a written CSV's counts follow the point count", () => {
+  const ok = { error: null, points: 6, sweep: { sampling: { kind: "factorial" }, csv: "out.csv" } };
+  const summary = (solved: number, failed: number) => ({
+    csv: "/w/out.csv",
+    summary: { solved, failed, failed_rows: [], columns: [] },
+    error: null,
+  });
+  assert.deepStrictEqual(sweepDescription(ok, summary(6, 0)), {
+    text: "6 points, factorial; 6 solved, 0 failed",
+    error: false,
+  });
+  assert.deepStrictEqual(sweepDescription(ok, summary(4, 2)), {
+    text: "6 points, factorial; 4 solved, 2 failed",
+    error: false,
+  });
+  const waiting = { csv: "/w/out.csv", summary: null, error: "out.csv is not written yet: run the sweep" };
+  assert.deepStrictEqual(sweepDescription(ok, waiting), { text: "6 points, factorial", error: false });
+  assert.deepStrictEqual(sweepDescription(ok, undefined), { text: "6 points, factorial", error: false });
+  assert.deepStrictEqual(sweepDescription({ ...ok, error: { line: 1 } }, summary(1, 0)), {
+    text: "does not parse",
+    error: true,
+  });
+});

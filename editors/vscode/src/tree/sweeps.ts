@@ -70,7 +70,7 @@ export function sweepItemFile(arg: unknown): string | undefined {
  * points, SAMPLING" ("1 point", "too many points" without a count), or
  * "does not parse" (`error` true); undefined without an answer.
  */
-export function sweepDescription(answer: unknown): { text: string; error: boolean } | undefined {
+export function sweepDescription(answer: unknown, summary?: unknown): { text: string; error: boolean } | undefined {
   if (typeof answer !== "object" || answer === null) {
     return undefined;
   }
@@ -81,5 +81,11 @@ export function sweepDescription(answer: unknown): { text: string; error: boolea
   const n = a.points;
   const count = typeof n === "number" ? (n === 1 ? "1 point" : `${n} points`) : "too many points";
   const kind = a.sweep?.sampling?.kind;
-  return { text: typeof kind === "string" ? `${count}, ${kind}` : count, error: false };
+  const text = typeof kind === "string" ? `${count}, ${kind}` : count;
+  // T1782: the written CSV's counts (`ravl/sweepSummary`), when there is one.
+  const s = (summary as { summary?: { solved?: unknown; failed?: unknown } | null } | null | undefined)?.summary;
+  if (typeof s?.solved === "number" && typeof s.failed === "number") {
+    return { text: `${text}; ${s.solved} solved, ${s.failed} failed`, error: false };
+  }
+  return { text, error: false };
 }

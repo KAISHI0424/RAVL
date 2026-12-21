@@ -193,7 +193,10 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     this.refreshed.fire(model);
   }
 
-  /** T1766: each sweep file's `ravl/sweep` answer as a description. */
+  /**
+   * T1766: each sweep file's `ravl/sweep` answer as a description (T1782:
+   * with its written CSV's counts).
+   */
   private async describeSweeps(files: readonly string[]): Promise<Map<string, { text: string; error: boolean }>> {
     const out = new Map<string, { text: string; error: boolean }>();
     for (const f of files) {
@@ -203,7 +206,15 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
         const answer = await this.client.sendRequest<unknown>("ravl/sweep", {
           textDocument: { uri: doc.uri.toString() },
         });
-        const d = sweepDescription(answer);
+        // T1782: with a csv key, the written CSV's counts.
+        const csv = (answer as { sweep?: { csv?: unknown } } | null)?.sweep?.csv;
+        const summary =
+          typeof csv === "string"
+            ? await this.client.sendRequest<unknown>("ravl/sweepSummary", {
+                textDocument: { uri: doc.uri.toString() },
+              })
+            : undefined;
+        const d = sweepDescription(answer, summary);
         if (d !== undefined) {
           out.set(f, d);
         }
@@ -229,7 +240,8 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
       return;
     }
     const watcher = vscode.workspace.createFileSystemWatcher(
-      new vscode.RelativePattern(vscode.Uri.file(folder), "*.sweep.toml"),
+      // T1782: CSV files too, for the sweeps' solved and failed counts.
+      new vscode.RelativePattern(vscode.Uri.file(folder), "{*.sweep.toml,*.csv}"),
     );
     const again = () => this.schedule();
     watcher.onDidCreate(again);

@@ -239,6 +239,36 @@ suite("stand-in ravl", () => {
     );
   });
 
+  test("T1842: Run Failed Cases reruns only bd's failed cases and keeps the rest", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.results && a.runner);
+    const rp = a.results;
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    // After the Run All Cases of the tests above (the panel shows its
+    // table): cases 3-7 failed. The table's own file (drive letters on
+    // Windows as the tree gave them).
+    const of = rp.current?.allCasesOf;
+    assert.ok(of !== undefined && of.endsWith("bd.avl"), String(of));
+    const ran: number[] = [];
+    const sub = a.runner.onDidRun((e) => ran.push(e.case));
+    try {
+      await vscode.commands.executeCommand<string>("ravl.runFailedCases", vscode.Uri.parse(of));
+    } finally {
+      sub.dispose();
+    }
+    assert.deepStrictEqual(ran, [3, 4, 5, 6, 7]);
+    const table = rp.current?.tables[0];
+    assert.strictEqual(table?.title, "All cases");
+    assert.deepStrictEqual(
+      table.rows.map((r) => r[0]),
+      ["1", "2", "3", "4", "5", "6", "7"],
+    );
+    assert.match(rp.current?.heading ?? "", /0 of 5 failed cases solved$/);
+  });
+
   test("T1839: Show summary draws the stand-in's summary and its failed rows", async () => {
     const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
     assert.ok(ext);

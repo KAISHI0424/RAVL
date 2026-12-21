@@ -1585,6 +1585,7 @@ dependencies = [
  "lsp-server",
  "lsp-types",
  "proptest",
+ "ravl-aero",
  "ravl-geom",
  "ravl-io",
  "ravl-testdata",

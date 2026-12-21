@@ -135,6 +135,8 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         "files": {"model": d[0].message, "mass": d[1].message, "run": d[2].message},
         // T1746: the lhs sample count.
         "points": 5,
+        // T1751: the model does not read: the run-case names only.
+        "paths": ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"],
     });
     assert_eq!(request(&mut s), want);
 }
@@ -485,4 +487,36 @@ fn the_points_request_answers_open_sweep_files() {
         json!({}),
     ));
     assert!(bad.response_result.is_err());
+}
+
+/// T1751: the names a parameter may set: the run-case names, then the
+/// model's controls, design variables and model paths.
+#[test]
+fn the_form_lists_the_parameter_paths() {
+    assert_eq!(
+        ravl_lsp::sweep::RUN_CASE_NAMES,
+        ravl_aero::sweep::RUN_CASE_NAMES
+    );
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    let here = runs.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"vanilla.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    let avl = ravl_io::avl::parse_avl(&std::fs::read_to_string(runs.join("vanilla.avl")).unwrap())
+        .unwrap();
+    let mut want: Vec<String> = ravl_lsp::sweep::RUN_CASE_NAMES
+        .iter()
+        .map(|n| n.to_string())
+        .collect();
+    let controls = ["flap", "aileron", "elevator", "rudder"];
+    assert_eq!(avl.control_names(), controls);
+    want.extend(controls.map(String::from));
+    assert!(avl.design_names().is_empty());
+    want.extend(ravl_io::avl::model_paths(&avl));
+    assert_eq!(sweep_form_at(text, Some(&here))["paths"], json!(want));
+    assert!(want.contains(&"Wing.section2.flap.gain".to_string()));
+    // A missing model, or no path: the run-case names only.
+    let names = json!(ravl_lsp::sweep::RUN_CASE_NAMES);
+    let missing = text.replace("vanilla.avl", "no-such.avl");
+    assert_eq!(sweep_form_at(&missing, Some(&here))["paths"], names);
+    assert_eq!(sweep_form(text)["paths"], names);
 }

@@ -2,7 +2,9 @@
 //! by path, written with `write_avl`, gives the file a hand edit gives.
 
 use proptest::prelude::*;
-use ravl_io::avl::{AvlFile, is_model_path, model_value, parse_avl, set_model_value, write_avl};
+use ravl_io::avl::{
+    AvlFile, is_model_path, model_paths, model_value, parse_avl, set_model_value, write_avl,
+};
 use std::path::PathBuf;
 
 fn root() -> PathBuf {
@@ -188,6 +190,73 @@ fn model_paths_and_run_case_names() {
     for p in ["alpha", "beta", "aileron", "CDo", "pb2V"] {
         assert!(!is_model_path(p), "{p}");
     }
+}
+
+/// T1751: the paths a file has, for the sweep editor's path list.
+#[test]
+fn model_paths_lists_every_path_that_reads() {
+    use ravl_io::avl::bind::{BODY_KEYS, CONTROL_KEYS, SECTION_KEYS, SURFACE_KEYS};
+    let plane = runs("plane.avl");
+    let paths = model_paths(&plane);
+    for p in plane_paths() {
+        assert!(paths.iter().any(|q| q == p), "{p}");
+    }
+    assert!(
+        !paths.iter().any(|p| p == "CDp"),
+        "plane.avl has no CDp line"
+    );
+    assert_eq!(
+        &paths[..8],
+        [
+            "Mach", "Sref", "Cref", "Bref", "Xref", "Yref", "Zref", "Zsym"
+        ]
+    );
+    assert_eq!(paths[8], "WING.angle");
+    // The count from the file's blocks: keys the file lacks are left out.
+    let mut want = 8;
+    for s in &plane.surfaces {
+        want += SURFACE_KEYS.len() - usize::from(s.y_duplicate.is_none());
+        for sec in &s.sections {
+            want += SECTION_KEYS.len() - usize::from(sec.claf.is_none());
+            want += CONTROL_KEYS.len() * sec.controls.len();
+        }
+    }
+    for b in &plane.bodies {
+        want += BODY_KEYS.len() - usize::from(b.y_duplicate.is_none());
+    }
+    assert_eq!(paths.len(), want);
+    // Every reference file: each listed path reads, none twice.
+    let dir = root().join("reference/avl-3.52/runs");
+    let mut files = 0;
+    for e in std::fs::read_dir(&dir).unwrap() {
+        let path = e.unwrap().path();
+        if path.extension().and_then(|x| x.to_str()) != Some("avl") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(avl) = parse_avl(&text) else {
+            continue;
+        };
+        files += 1;
+        let paths = model_paths(&avl);
+        let unique: std::collections::HashSet<&String> = paths.iter().collect();
+        assert_eq!(unique.len(), paths.len(), "{}", path.display());
+        for p in &paths {
+            assert!(is_model_path(p), "{p}");
+            assert!(model_value(&avl, p).is_ok(), "{}: {p}", path.display());
+        }
+    }
+    assert!(files >= 10, "{files}");
+    let bd = runs("bd.avl");
+    let paths = model_paths(&bd);
+    assert!(paths.iter().any(|p| p == "Fuse pod.scale_x"));
+    assert!(!paths.iter().any(|p| p == "Fuse pod.ydup"));
+    // An ambiguous name gives no paths.
+    let mut twice = runs("plane.avl");
+    twice.surfaces[2].name = "WING".to_string();
+    assert!(!model_paths(&twice).iter().any(|p| p.starts_with("WING.")));
 }
 
 fn plane_paths() -> Vec<&'static str> {

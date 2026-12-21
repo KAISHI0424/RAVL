@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { addParameter, changeOf, fieldsOf, keepPreview, pointsText, previewOf, previewText, runState, sweepKey } from "./sweep-form.js";
+import { addParameter, changeOf, fieldsOf, keepPreview, pathOptions, pointsText, previewOf, previewText, runState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -69,6 +69,10 @@ function input(f) {
     return s;
   }
   const i = el("input", { id: f.id, type: "text", spellcheck: "false" });
+  // T1751: a parameter's path suggests the names it may take.
+  if (/^parameter\.\d+\.path$/.test(f.id)) {
+    i.setAttribute("list", "ravl-paths");
+  }
   i.value = f.value;
   i.addEventListener("change", () => send(f.id, i.value));
   return i;
@@ -152,6 +156,7 @@ function draw() {
     root.append(s);
     return s;
   };
+  root.append(el("datalist", { id: "ravl-paths" }, ...pathOptions(answer).map((p) => el("option", { value: p }))));
   const files = section("Model");
   const params = section("Parameters");
   const derived = section("Derived values");

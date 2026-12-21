@@ -96,6 +96,15 @@ export function previewOf(points) {
 }
 
 /**
+ * T1751: the names a parameter's path may take, for the path fields'
+ * suggestion list: the answer's `paths` (run-case names, then the model's
+ * controls, design variables and model paths), [] without them.
+ */
+export function pathOptions(answer) {
+  return Array.isArray(answer?.paths) ? answer.paths.filter((p) => typeof p === "string") : [];
+}
+
+/**
  * T1750: a points preview (`previewOf`) as tab-separated text, header
  * first, one line per point, LF line ends; "" without rows.
  */

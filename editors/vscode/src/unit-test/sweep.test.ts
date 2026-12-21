@@ -31,6 +31,7 @@ interface FormModule {
   runState(a: unknown, trusted: boolean): { disabled: boolean; title: string };
   pointsText(a: unknown): string;
   sweepKey(a: unknown): string | null;
+  pathOptions(a: unknown): string[];
   previewText(p: { caption: string; header: string[]; rows: string[][] }): string;
   keepPreview(key: string | null, a: unknown): boolean;
   previewOf(p: unknown): { caption: string; header: string[]; rows: string[][] };
@@ -434,4 +435,16 @@ test("T1750: the preview copies as tab-separated text", async () => {
   });
   assert.strictEqual(f.previewText(p), "#\talpha\tWING.section2.chord\n1\t0\t0.5\n2\t2.5\t-1e-7\n");
   assert.strictEqual(f.previewText(f.previewOf(null)), "");
+});
+
+test("T1751: the parameter path suggestions", async () => {
+  const f = await form();
+  const names = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
+  assert.deepStrictEqual(f.pathOptions(answer("full")), names);
+  assert.deepStrictEqual(f.pathOptions(answer("kinds")), names);
+  const withModel = { ...answer("full"), paths: [...names, "flap", "Sref", "Wing.section2.chord"] };
+  assert.deepStrictEqual(f.pathOptions(withModel), [...names, "flap", "Sref", "Wing.section2.chord"]);
+  assert.deepStrictEqual(f.pathOptions(answer("error")), []);
+  assert.deepStrictEqual(f.pathOptions({ ...answer("full"), paths: ["alpha", 3, null] }), ["alpha"]);
+  assert.deepStrictEqual(f.pathOptions(null), []);
 });

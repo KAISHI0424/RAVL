@@ -5,6 +5,15 @@
     "model": null,
     "run": null
   },
+  "paths": [
+    "alpha",
+    "beta",
+    "pb2V",
+    "qc2V",
+    "rb2V",
+    "Mach",
+    "CDo"
+  ],
   "points": 2,
   "schema": 1,
   "sweep": {

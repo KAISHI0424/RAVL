@@ -12,6 +12,36 @@ use crate::diagnostics;
 /// The request that answers the form of an open sweep file.
 pub const METHOD: &str = "ravl/sweep";
 
+/// The run-case names a sweep parameter may set (`ravl_aero::sweep::
+/// RUN_CASE_NAMES`; a test checks they are equal).
+pub const RUN_CASE_NAMES: [&str; 7] = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
+
+/// The paths a parameter of the sweep at `path` may name (T1751), in the
+/// order `ravl sweep` binds them: the run-case names, then (when the model
+/// beside the sweep file reads and parses) its control and design names
+/// and its model paths (`ravl_io::avl::model_paths`).
+fn parameter_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String> {
+    let mut out: Vec<String> = RUN_CASE_NAMES.iter().map(|n| (*n).to_string()).collect();
+    let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))) else {
+        return out;
+    };
+    let model = dir.join(&s.model);
+    let Ok(bytes) = std::fs::read(&model) else {
+        return out;
+    };
+    let folder = model.parent().unwrap_or(std::path::Path::new(""));
+    let Ok(avl) = ravl_io::avl::parse_avl_bytes_in_checking(&bytes, folder, |_| Ok(())) else {
+        return out;
+    };
+    for n in avl.control_names().into_iter().chain(avl.design_names()) {
+        if !out.iter().any(|o| o == n) {
+            out.push(n.to_string());
+        }
+    }
+    out.extend(ravl_io::avl::model_paths(&avl));
+    out
+}
+
 /// The request that answers the first points of an open sweep file (T1748).
 pub const POINTS_METHOD: &str = "ravl/sweepPoints";
 
@@ -110,13 +140,16 @@ fn file_errors(
 /// (no path), see [`sweep_form_at`]. `points` (T1746) is the number of
 /// points the sweep runs (`SweepFile::point_count`, the count `ravl sweep`
 /// checks against `max_points`), `null` when it does not fit a `usize`.
+/// `paths` (T1751) lists the names a parameter may set: here only the
+/// run-case names (no model to read), see [`sweep_form_at`].
 pub fn sweep_form(text: &str) -> Value {
     sweep_form_at(text, None)
 }
 
 /// [`sweep_form`] of the sweep file at `path` (T1740): `files` gives each
 /// model, mass or run key's error when its file does not read (the
-/// diagnostic's message), else `null`.
+/// diagnostic's message), else `null`; `paths` (T1751) also has the
+/// model's control, design and model paths when the model reads.
 pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
     match parse_sweep(text) {
         Ok(s) => {
@@ -130,6 +163,7 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                 "sweep": form(&s),
                 "files": files,
                 "points": s.point_count(),
+                "paths": parameter_paths(&s, path),
             })
         }
         Err(e) => json!({

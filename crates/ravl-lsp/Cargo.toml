@@ -23,6 +23,7 @@ serde_json = "1"
 toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
 
 [dev-dependencies]
+ravl-aero = { path = "../ravl-aero" }
 ravl-testdata = { path = "../ravl-testdata" }
 proptest = { workspace = true }
 

@@ -90,7 +90,11 @@ line) and `S` is `null`; otherwise `E` is `null`, the answer also has
 it names, beside the sweep file, does not read, as the editor's
 diagnostic on that line says; else `null`), `"points"` (T1746: the
 number of points the sweep runs, the count `ravl sweep` checks against
-`max_points`; `null` when it is too large to count), and `S` is:
+`max_points`; `null` when it is too large to count), `"paths"` (T1751:
+the names a parameter may set, in the order `ravl sweep` binds them: the
+run-case names `alpha`, `beta`, `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`,
+then, when the model beside the sweep file reads, its control and design
+names and its model paths), and `S` is:
 
 | Key | Type | Meaning |
 |---|---|---|

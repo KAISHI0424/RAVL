@@ -33,6 +33,7 @@ interface FormModule {
   sweepKey(a: unknown): string | null;
   pathOptions(a: unknown): string[];
   RUN_CASE_NAMES: string[];
+  FIELD_HINTS: Record<string, string>;
   listCompletions(text: string, names: string[]): string[];
   namesFor(a: unknown, id: string): string[];
   previewText(p: { caption: string; header: string[]; rows: string[][] }): string;
@@ -42,6 +43,7 @@ interface FormModule {
 }
 
 const ROOT = path.resolve(__dirname, "..", "..");
+const FILE_IDS = ["sweep.model", "sweep.mass", "sweep.run"];
 const SNAPS = path.resolve(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "sweep");
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
 
@@ -283,7 +285,7 @@ test("T1743: a name that leaves the sweep file's folder gets a hint, a missing f
   assert.deepStrictEqual(
     f
       .fieldsOf(outside)
-      .fields.filter((x) => x.hint !== undefined || x.note !== undefined)
+      .fields.filter((x) => FILE_IDS.includes(x.id) && (x.hint !== undefined || x.note !== undefined))
       .map((x) => [x.id, x.hint, x.note]),
     [["sweep.model", f.OUTSIDE_HINT, undefined]],
   );
@@ -292,7 +294,7 @@ test("T1743: a name that leaves the sweep file's folder gets a hint, a missing f
   assert.deepStrictEqual(
     f
       .fieldsOf(both)
-      .fields.filter((x) => x.hint !== undefined || x.note !== undefined)
+      .fields.filter((x) => FILE_IDS.includes(x.id) && (x.hint !== undefined || x.note !== undefined))
       .map((x) => [x.id, x.hint, x.note]),
     [["sweep.model", undefined, missing]],
   );
@@ -555,4 +557,26 @@ test("T1756: a mode column without a mass file gets ravl sweep's note", async ()
   const noMass = { ...modes, sweep: { ...modes.sweep, mass: null } };
   assert.strictEqual(note(noMass), "mode column `dutch_roll.zeta` needs a mass file (the system's mass and inertia)");
   assert.strictEqual(note({ ...full, sweep: { ...full.sweep, mass: null } }), undefined);
+});
+
+test("T1757: the explained fields carry their hints", async () => {
+  const f = await form();
+  const hints = f
+    .fieldsOf(answer("full"))
+    .fields.filter((x) => x.hint !== undefined)
+    .map((x) => [x.id, x.hint]);
+  assert.deepStrictEqual(hints, [
+    [
+      "sweep.sampling",
+      "factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points",
+    ],
+    ["output.sensitivities", "model paths: adds a d(COLUMN)/d(PATH) column per path and output column"],
+    ["sweep.max_points", "refuse the sweep when it has more points than this"],
+    ["sweep.fast", "reuse one setup for every state: totals equal a fresh solve to round-off, much faster"],
+  ]);
+  // Every hint's key is a documented sweep file key.
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8");
+  for (const key of Object.keys(f.FIELD_HINTS)) {
+    assert.ok(docs.includes(`${key} = `) || docs.includes(`\`${key}\``), key);
+  }
 });

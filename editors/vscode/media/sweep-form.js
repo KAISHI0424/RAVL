@@ -209,6 +209,17 @@ export function keepPreview(key, answer) {
   return key !== null && key === sweepKey(answer);
 }
 
+/**
+ * T1757: what the Sampling, Most points, Fast path and Sensitivities
+ * fields do, shown in grey under them (by key, as docs/sweep.md names it).
+ */
+export const FIELD_HINTS = {
+  sampling: "factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points",
+  max_points: "refuse the sweep when it has more points than this",
+  fast: "reuse one setup for every state: totals equal a fresh solve to round-off, much faster",
+  sensitivities: "model paths: adds a d(COLUMN)/d(PATH) column per path and output column",
+};
+
 /** T1743: the hint under a file name that leaves the sweep file's folder. */
 export const OUTSIDE_HINT = "outside the sweep file's folder: moving the folder breaks this name";
 
@@ -257,7 +268,10 @@ export function fieldsOf(answer) {
   add("sweep.mass", "Mass file", "text", s.mass ?? "", 0, note("mass", s.mass));
   add("sweep.run", "Run file", "text", s.run ?? "", 0, note("run", s.run));
   add("sweep.case", "Run case", "integer", numberText(s.case));
-  add("sweep.sampling", "Sampling", "choice", s.sampling.kind, 0, { choices: ["factorial", "zip", "lhs"] });
+  add("sweep.sampling", "Sampling", "choice", s.sampling.kind, 0, {
+    choices: ["factorial", "zip", "lhs"],
+    hint: FIELD_HINTS.sampling,
+  });
   if (s.sampling.kind === "lhs") {
     add("sweep.samples", "Samples", "integer", numberText(s.sampling.samples));
     add("sweep.seed", "Seed", "integer", s.sampling.seed);
@@ -278,10 +292,13 @@ export function fieldsOf(answer) {
   add("output.columns", "Columns", "names", listText(s.columns.map((c) => c.name)), s.columns[0]?.line ?? 0,
     unknownNames(answer, "output.columns", s.columns.map((c) => c.name)));
   add("output.sensitivities", "Sensitivities", "names", listText(s.sensitivities.map((c) => c.name)),
-    s.sensitivities[0]?.line ?? 0, unknownNames(answer, "output.sensitivities", s.sensitivities.map((c) => c.name)));
+    s.sensitivities[0]?.line ?? 0, {
+      hint: FIELD_HINTS.sensitivities,
+      ...unknownNames(answer, "output.sensitivities", s.sensitivities.map((c) => c.name)),
+    });
   add("output.csv", "CSV file", "text", s.csv ?? "");
-  add("sweep.max_points", "Most points", "integer", numberText(s.max_points));
-  add("sweep.fast", "Fast path", "bool", s.fast === null ? "" : String(s.fast));
+  add("sweep.max_points", "Most points", "integer", numberText(s.max_points), 0, { hint: FIELD_HINTS.max_points });
+  add("sweep.fast", "Fast path", "bool", s.fast === null ? "" : String(s.fast), 0, { hint: FIELD_HINTS.fast });
   return { error: null, fields: f };
 }
 

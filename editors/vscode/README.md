@@ -19,8 +19,9 @@ tree button at the top right (or run **RAVL: Open Sweep Editor**, or use
 parameter (a list, a count, a step or bounds), derived values and outputs.
 Each change is written to the file as the edit you would make by hand, so
 comments stay and Undo works; a value the sweep parser refuses shows its
-message above the form, and in the text editor a model, mass or run key
-whose file is missing gets an error on its line. **Run sweep** runs `ravl sweep` on the file in a
+message above the form, and a model, mass or run key whose file is missing
+gets an error on its line in the text editor and a note under its field in
+the form. **Run sweep** runs `ravl sweep` on the file in a
 terminal (trusted folders only).
 
 **Run cases and results:** the RAVL Model tree lists the run cases of the

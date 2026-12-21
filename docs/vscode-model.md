@@ -85,7 +85,10 @@ The form of an open sweep file (language `ravl-sweep`: files named
 file; otherwise `{"schema": 1, "error": E, "sweep": S}`. When
 `ravl_io::sweep::parse_sweep` refuses the file, `E` is `{"line",
 "message"}` (the same message the editor shows as an error over that
-line) and `S` is `null`; otherwise `E` is `null` and `S` is:
+line) and `S` is `null`; otherwise `E` is `null`, the answer also has
+`"files": {"model", "mass", "run"}` (T1740: each key's error when the file
+it names, beside the sweep file, does not read, as the editor's
+diagnostic on that line says; else `null`), and `S` is:
 
 | Key | Type | Meaning |
 |---|---|---|

@@ -24,28 +24,17 @@ pub fn sweep_diagnostics(text: &str) -> Vec<Diagnostic> {
 /// gives ("mass file DIR/x.mass: No such file or directory (os error 2)").
 pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<Diagnostic> {
     match parse_sweep(text) {
-        Ok(s) => {
-            let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))) else {
-                return Vec::new();
-            };
-            [
-                ("model", Some(&s.model), s.model_line),
-                ("mass", s.mass.as_ref(), s.mass_line),
-                ("run", s.run.as_ref(), s.run_line),
-            ]
+        Ok(s) => file_errors(&s, path)
             .into_iter()
-            .filter_map(|(what, name, line)| {
-                let p = dir.join(name?);
-                let e = std::fs::read(&p).err()?;
+            .filter_map(|(_, line, message)| {
                 Some(diagnostics::line_diagnostic(
                     text,
                     line,
                     DiagnosticSeverity::ERROR,
-                    &format!("{what} file {}: {e}", p.display()),
+                    &message?,
                 ))
             })
-            .collect()
-        }
+            .collect(),
         Err(e) => vec![diagnostics::line_diagnostic(
             text,
             e.line,
@@ -55,12 +44,53 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
     }
 }
 
+/// T1739, T1740: the model, mass and run keys of `s` (the sweep file at
+/// `path`) as `(key, line, error)`: the message `ravl sweep` gives when
+/// the file the key names (beside the sweep file) does not read, else
+/// `None`; `None` for every key without a path or without the key.
+fn file_errors(
+    s: &SweepFile,
+    path: Option<&std::path::Path>,
+) -> Vec<(&'static str, usize, Option<String>)> {
+    let dir = path.map(|p| p.parent().unwrap_or(std::path::Path::new("")));
+    [
+        ("model", Some(&s.model), s.model_line),
+        ("mass", s.mass.as_ref(), s.mass_line),
+        ("run", s.run.as_ref(), s.run_line),
+    ]
+    .into_iter()
+    .map(|(what, name, line)| {
+        let message = dir.zip(name).and_then(|(dir, name)| {
+            let p = dir.join(name);
+            let e = std::fs::read(&p).err()?;
+            Some(format!("{what} file {}: {e}", p.display()))
+        });
+        (what, line, message)
+    })
+    .collect()
+}
+
 /// The `ravl/sweep` answer for a sweep file's text: `{"schema": 1,
-/// "error": null, "sweep": {...}}` when it parses, `{"schema": 1,
-/// "error": {"line", "message"}, "sweep": null}` when not.
+/// "error": null, "sweep": {...}, "files": {...}}` when it parses,
+/// `{"schema": 1, "error": {"line", "message"}, "sweep": null}` when not.
+/// `files` (T1740) has a `model`, `mass` and `run` key each: `null` here
+/// (no path), see [`sweep_form_at`].
 pub fn sweep_form(text: &str) -> Value {
+    sweep_form_at(text, None)
+}
+
+/// [`sweep_form`] of the sweep file at `path` (T1740): `files` gives each
+/// model, mass or run key's error when its file does not read (the
+/// diagnostic's message), else `null`.
+pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
     match parse_sweep(text) {
-        Ok(s) => json!({"schema": 1, "error": null, "sweep": form(&s)}),
+        Ok(s) => {
+            let files: serde_json::Map<String, Value> = file_errors(&s, path)
+                .into_iter()
+                .map(|(what, _, m)| (what.to_string(), json!(m)))
+                .collect();
+            json!({"schema": 1, "error": null, "sweep": form(&s), "files": files})
+        }
         Err(e) => json!({
             "schema": 1,
             "error": {"line": e.line, "message": e.message},

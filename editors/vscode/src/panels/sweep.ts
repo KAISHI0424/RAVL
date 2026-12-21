@@ -121,6 +121,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   body { color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 8px 16px; }
   h2 { font-size: 1.1em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; }
   .row { display: grid; grid-template-columns: 10em 1fr; gap: 8px; align-items: center; margin: 3px 0; max-width: 40em; }
+  .row .note { grid-column: 2; color: var(--vscode-errorForeground); font-size: 0.9em; }
   .group { border-left: 2px solid var(--vscode-textLink-foreground); padding-left: 8px; margin: 8px 0; }
   .tools { float: right; }
   input, select { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 3px 4px; font-family: inherit; }

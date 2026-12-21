@@ -73,7 +73,12 @@ function input(f) {
 }
 
 function row(f) {
-  return el("div", { class: "row" }, el("label", { for: f.id }, f.label), input(f));
+  const r = el("div", { class: "row" }, el("label", { for: f.id }, f.label), input(f));
+  // T1740: why ravl sweep would stop at this file.
+  if (typeof f.note === "string") {
+    r.append(el("div", { class: "note", role: "status" }, f.note));
+  }
+  return r;
 }
 
 function draw() {

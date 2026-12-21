@@ -543,9 +543,10 @@ impl Server {
                 );
             };
             return match self.documents.get(&p.uri) {
-                Some((doc, language)) if language == SWEEP_LANGUAGE => {
-                    Response::new_ok(r.id, sweep::sweep_form(doc.text()))
-                }
+                Some((doc, language)) if language == SWEEP_LANGUAGE => Response::new_ok(
+                    r.id,
+                    sweep::sweep_form_at(doc.text(), diagnostics::uri_to_path(&p.uri).as_deref()),
+                ),
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
         }

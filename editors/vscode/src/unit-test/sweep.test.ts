@@ -16,6 +16,7 @@ interface Field {
   value: string;
   line: number;
   choices?: string[];
+  note?: string;
 }
 type Answer = { schema: number; error: unknown; sweep: unknown };
 type Result = { change?: Record<string, unknown>; error?: string };
@@ -92,7 +93,10 @@ test("kinds.json: list, step and count parameters", async () => {
     "parameter.2.count=2",
   ]);
   assert.strictEqual(fields.find((x) => x.id === "sweep.fast")?.value, "");
-  assert.strictEqual(fields.some((x) => x.id === "sweep.samples"), false);
+  assert.strictEqual(
+    fields.some((x) => x.id === "sweep.samples"),
+    false,
+  );
 });
 
 test("error.json: only the parser's error", async () => {
@@ -132,11 +136,7 @@ test("each edit sends its change", async () => {
       "count",
       { op: "setParameterValues", index: 0, values: { kind: "count", start: 0, stop: 2.5, count: 2 } },
     ],
-    [
-      "parameter.1.kind",
-      "list",
-      { op: "setParameterValues", index: 1, values: { kind: "list", values: [0, 1] } },
-    ],
+    ["parameter.1.kind", "list", { op: "setParameterValues", index: 1, values: { kind: "list", values: [0, 1] } }],
     [
       "parameter.2.kind",
       "bounds",
@@ -189,5 +189,32 @@ test("the manifest offers the sweep editor for *.sweep.toml", () => {
   const lang = PKG.contributes.languages.find((l: { id: string }) => l.id === "ravl-sweep");
   assert.deepStrictEqual(lang, { id: "ravl-sweep", aliases: ["RAVL sweep file"], filenamePatterns: ["*.sweep.toml"] });
   const cmd = PKG.contributes.commands.find((c: { command: string }) => c.command === "ravl.openSweepEditor");
-  assert.deepStrictEqual(cmd, { command: "ravl.openSweepEditor", title: "RAVL: Open Sweep Editor", icon: "$(list-tree)" });
+  assert.deepStrictEqual(cmd, {
+    command: "ravl.openSweepEditor",
+    title: "RAVL: Open Sweep Editor",
+    icon: "$(list-tree)",
+  });
+});
+
+test("T1740: a named file that does not read gets a note under its field", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { files: Record<string, string | null> };
+  assert.deepStrictEqual(full.files, { model: null, mass: null, run: null });
+  assert.deepStrictEqual(
+    f.fieldsOf(full).fields.filter((x) => x.note !== undefined),
+    [],
+  );
+  const missing = "mass file /w/plane.mass: No such file or directory (os error 2)";
+  const { fields } = f.fieldsOf({ ...full, files: { model: null, mass: missing, run: null } });
+  assert.deepStrictEqual(
+    fields.filter((x) => x.note !== undefined).map((x) => [x.id, x.note]),
+    [["sweep.mass", missing]],
+  );
+  // An answer without files (an older server) has no notes.
+  const old: Record<string, unknown> = { ...full };
+  delete old.files;
+  assert.deepStrictEqual(
+    f.fieldsOf(old).fields.filter((x) => x.note !== undefined),
+    [],
+  );
 });

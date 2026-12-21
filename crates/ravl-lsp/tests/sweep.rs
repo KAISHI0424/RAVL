@@ -10,7 +10,7 @@ use lsp_types::{
     DiagnosticSeverity, DidCloseTextDocumentParams, DidOpenTextDocumentParams, Position,
     PublishDiagnosticsParams, Range, TextDocumentIdentifier, TextDocumentItem,
 };
-use ravl_lsp::sweep::{METHOD, sweep_diagnostics, sweep_diagnostics_at, sweep_form};
+use ravl_lsp::sweep::{METHOD, sweep_diagnostics, sweep_diagnostics_at, sweep_form, sweep_form_at};
 use ravl_lsp::{SWEEP_LANGUAGE, Server};
 use serde_json::{Value, json};
 
@@ -127,7 +127,9 @@ fn the_form_of_a_file_with_every_key_is_exact() {
             "csv": "out.csv",
             "max_points": 100,
             "fast": true,
-        }
+        },
+        // T1740: each named file's error, as the diagnostics give it.
+        "files": {"model": d[0].message, "mass": d[1].message, "run": d[2].message},
     });
     assert_eq!(request(&mut s), want);
 }
@@ -338,6 +340,20 @@ fn keys_naming_missing_files_get_their_line() {
     assert!(
         d.iter()
             .all(|d| d.severity == Some(DiagnosticSeverity::ERROR))
+    );
+    // T1740: the form's files: each key's message, null when it reads or
+    // is not given; all null without a path.
+    assert_eq!(
+        sweep_form_at(&text, Some(&here))["files"],
+        json!({"model": d[0].message, "mass": d[1].message, "run": null})
+    );
+    assert_eq!(
+        sweep_form_at(&base, Some(&here))["files"],
+        json!({"model": null, "mass": null, "run": null})
+    );
+    assert_eq!(
+        sweep_form(&text)["files"],
+        json!({"model": null, "mass": null, "run": null})
     );
     // A folder is no mass file either; without a path nothing is checked.
     let dir = std::env::temp_dir().join(format!("ravl-lsp-sweep-keys-{}", std::process::id()));

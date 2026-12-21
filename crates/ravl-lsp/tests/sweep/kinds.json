@@ -1,5 +1,10 @@
 {
   "error": null,
+  "files": {
+    "mass": null,
+    "model": null,
+    "run": null
+  },
   "schema": 1,
   "sweep": {
     "case": null,

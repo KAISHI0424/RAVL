@@ -31,7 +31,9 @@ export function listText(xs) {
  * The form's fields of a `ravl/sweep` answer: `{error, fields}`. `error`
  * is `{line, message}` when the file does not parse (the form then shows
  * only that). Each field is `{id, label, kind, value, line}` with `kind`
- * one of `text`, `number`, `integer`, `list`, `names`, `bool`, `choice`.
+ * one of `text`, `number`, `integer`, `list`, `names`, `bool`, `choice`;
+ * T1740: the model, mass and run fields have a `note` when their file
+ * does not read.
  */
 export function fieldsOf(answer) {
   if (answer === null || answer === undefined || answer.schema !== SCHEMA) {
@@ -44,9 +46,11 @@ export function fieldsOf(answer) {
   const f = [];
   const add = (id, label, kind, value, line = 0, extra = {}) =>
     f.push({ id, label, kind, value, line, ...extra });
-  add("sweep.model", "Model (.avl)", "text", s.model);
-  add("sweep.mass", "Mass file", "text", s.mass ?? "");
-  add("sweep.run", "Run file", "text", s.run ?? "");
+  // T1740: a named file that does not read says so under its field.
+  const note = (key) => (typeof answer.files?.[key] === "string" ? { note: answer.files[key] } : {});
+  add("sweep.model", "Model (.avl)", "text", s.model, 0, note("model"));
+  add("sweep.mass", "Mass file", "text", s.mass ?? "", 0, note("mass"));
+  add("sweep.run", "Run file", "text", s.run ?? "", 0, note("run"));
   add("sweep.case", "Run case", "integer", numberText(s.case));
   add("sweep.sampling", "Sampling", "choice", s.sampling.kind, 0, { choices: ["factorial", "zip", "lhs"] });
   if (s.sampling.kind === "lhs") {

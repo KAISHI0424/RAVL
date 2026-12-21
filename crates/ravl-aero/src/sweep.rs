@@ -2144,6 +2144,8 @@ fn run_parsed(
             None => Ok(ravl_io::case::companion_path(&model, ext)),
         }
     };
+    // T1738: the model too, with its key's line.
+    std::fs::read(&model).map_err(|e| read_at("model", sweep.model_line, &model, e))?;
     let mass = named("mass", &sweep.mass, sweep.mass_line, "mass")?;
     let run = named("run", &sweep.run, sweep.run_line, "run")?;
     let case = ravl_io::case::load_with(&model, &mass, &run).map_err(RunSweepError::Load)?;

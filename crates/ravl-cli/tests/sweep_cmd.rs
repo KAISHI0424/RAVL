@@ -371,3 +371,19 @@ fn a_mass_key_that_does_not_read_is_refused_with_its_line() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// T1738: a model key naming a missing file says its line.
+#[test]
+fn a_missing_model_is_refused_with_its_line() {
+    let dir = folder(&sweep_text().replace("sub.avl", "nope.avl"));
+    let out = ravl(&dir, &["s.toml"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        err.starts_with("ravl sweep: line 3: model file nope.avl: "),
+        "{err}"
+    );
+    assert_eq!(err.lines().count(), 1, "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

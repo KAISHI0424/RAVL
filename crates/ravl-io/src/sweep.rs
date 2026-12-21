@@ -33,6 +33,8 @@ pub struct SweepFile {
     pub model: String,
     /// The mass file, if given.
     pub mass: Option<String>,
+    /// T1738: the line of `model`, from 1.
+    pub model_line: usize,
     /// T1737: the line of `mass`, from 1 (0 when not given).
     pub mass_line: usize,
     /// T1737: the line of `run`, from 1 (0 when not given).
@@ -444,6 +446,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
     let mut file = SweepFile {
         model: String::new(),
         mass: None,
+        model_line: 0,
         mass_line: 0,
         run_line: 0,
         run: None,
@@ -479,7 +482,10 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
     )? {
         let key = k.get_ref().as_ref();
         match key {
-            "model" => model = Some(cx.string(key, v)?),
+            "model" => {
+                model = Some(cx.string(key, v)?);
+                file.model_line = cx.line(k.span().start);
+            }
             "mass" => {
                 file.mass = Some(cx.string(key, v)?);
                 file.mass_line = cx.line(k.span().start);

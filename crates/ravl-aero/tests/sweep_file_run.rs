@@ -124,18 +124,22 @@ fn missing_files_are_named_with_their_resolved_paths() {
         other => panic!("{other:?}"),
     }
 
-    // The model.
+    // The model (T1738: with its key's line).
     let d = folder("model", &base.replace("sub.avl", "nope.avl"), &all);
     let e = run_sweep_file(&d.join("sweep.toml"), axes, Some(false)).unwrap_err();
     match &e {
-        RunSweepError::Load(ravl_io::case::LoadError::Open { path, .. }) => {
-            assert_eq!(path, &d.join("nope.avl"));
+        RunSweepError::Read {
+            what, line, path, ..
+        } => {
+            assert_eq!((*what, *line, path), ("model", 3, &d.join("nope.avl")));
         }
         other => panic!("{other:?}"),
     }
     assert!(
-        e.to_string()
-            .starts_with(&format!("{}: ", d.join("nope.avl").display())),
+        e.to_string().starts_with(&format!(
+            "line 3: model file {}: ",
+            d.join("nope.avl").display()
+        )),
         "{e}"
     );
     let _ = std::fs::remove_dir_all(&d);

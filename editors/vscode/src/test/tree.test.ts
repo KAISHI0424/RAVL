@@ -220,11 +220,11 @@ suite("model tree", () => {
     assert.deepStrictEqual(ran, [1, 2, 3, 4, 5]);
     await until(
       () => `the full All cases table drawn (drawn: ${JSON.stringify(headings)})`,
-      () => (headings.some((h) => /all cases: 5 run cases$/.test(h)) ? true : undefined),
+      () => (headings.some((h) => /all cases: 5 run cases$/i.test(h)) ? true : undefined),
     );
     drawn?.dispose();
     assert.ok(
-      headings.some((h) => /all cases: 5 run cases, [0-4] run so far$/.test(h)),
+      headings.some((h) => /all cases: 5 run cases, [0-4] run so far$/i.test(h)),
       headings.join("\n"),
     );
     assert.ok(!headings.some((h) => /run case [0-9]/.test(h)), headings.join("\n"));

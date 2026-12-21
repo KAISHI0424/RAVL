@@ -303,6 +303,12 @@ function draw() {
     }
   }
   params.append(el("button", { onclick: () => vscode.postMessage({ type: "change", change: addParameter(answer) }) }, "Add parameter"));
+  // T1801: [[parameter]] tables from the clipboard (as "Copy as parameters" copies them).
+  params.append(" ", el("button", {
+    class: "paste-parameters",
+    title: "Replace the parameters with [[parameter]] tables from the clipboard (sampling becomes zip)",
+    onclick: () => vscode.postMessage({ type: "paste-parameters" }),
+  }, "Paste parameters"));
   const run = el("button", { class: "primary", onclick: () => vscode.postMessage({ type: "run" }) }, "Run sweep");
   // T1745: no run while a named file is missing.
   const state = runState(answer, trusted);

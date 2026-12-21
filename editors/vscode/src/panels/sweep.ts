@@ -18,6 +18,7 @@ import {
   csvRowRange,
   failedLinesText,
   parameterBlocks,
+  parseParameterBlocks,
   rerunNotice,
   SweepForm,
   failedPoints,
@@ -120,6 +121,16 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           }
         } else if (m.type === "open-file") {
           const error = await this.openFile(document, String(m.name));
+          if (error !== undefined) {
+            void panel.webview.postMessage({ type: "error", message: error });
+          }
+        } else if (m.type === "paste-parameters") {
+          // T1801: [[parameter]] tables from the clipboard replace the parameters.
+          const parameters = parseParameterBlocks(await vscode.env.clipboard.readText());
+          const error =
+            typeof parameters === "string"
+              ? parameters
+              : await this.applyChange(document, { op: "replaceParameters", parameters });
           if (error !== undefined) {
             void panel.webview.postMessage({ type: "error", message: error });
           }

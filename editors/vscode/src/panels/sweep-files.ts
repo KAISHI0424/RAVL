@@ -276,3 +276,61 @@ export function failedLinesText(text: string, rows: readonly number[]): string {
   const lines = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   return (lines[0] ?? "") + rows.map((r) => (Number.isInteger(r) && r >= 1 ? (lines[r] ?? "") : "")).join("");
 }
+
+/**
+ * T1801: the `[[parameter]]` tables of `text` (as parameterBlocks writes
+ * them: `path = "..."` and `values = [numbers]` in each) as the
+ * `replaceParameters` change's parameters; or why not.
+ */
+export function parseParameterBlocks(
+  text: string,
+): { path: string; values: { kind: "list"; values: number[] } }[] | string {
+  const blocks = text.split(/^\s*\[\[parameter\]\]\s*$/m);
+  if (blocks.length < 2) {
+    return "the clipboard holds no [[parameter]] tables";
+  }
+  if (blocks[0].trim() !== "") {
+    return "the clipboard holds more than [[parameter]] tables";
+  }
+  const out: { path: string; values: { kind: "list"; values: number[] } }[] = [];
+  for (const [k, b] of blocks.slice(1).entries()) {
+    let p: string | undefined;
+    let values: number[] | undefined;
+    for (const raw of b.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (line === "" || line.startsWith("#")) {
+        continue;
+      }
+      const m = /^(\w+)\s*=\s*(.*)$/.exec(line);
+      if (m === null) {
+        return `parameter ${k + 1}: "${line}" is not a key = value line`;
+      }
+      if (m[1] === "path") {
+        try {
+          const v: unknown = JSON.parse(m[2]);
+          p = typeof v === "string" ? v : undefined;
+        } catch {
+          p = undefined;
+        }
+        if (p === undefined) {
+          return `parameter ${k + 1}: path is not a string`;
+        }
+      } else if (m[1] === "values") {
+        const list = /^\[(.*)\]$/.exec(m[2]);
+        const cells = list === null ? [] : list[1].split(",").map((c) => c.trim());
+        const nums = cells.filter((c) => c !== "").map(Number);
+        if (list === null || nums.length === 0 || nums.some((v) => !Number.isFinite(v))) {
+          return `parameter ${k + 1}: values is not a list of numbers`;
+        }
+        values = nums;
+      } else {
+        return `parameter ${k + 1}: only path and values can be pasted, not ${m[1]}`;
+      }
+    }
+    if (p === undefined || values === undefined) {
+      return `parameter ${k + 1} needs path and values`;
+    }
+    out.push({ path: p, values: { kind: "list", values } });
+  }
+  return out;
+}

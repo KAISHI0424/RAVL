@@ -333,3 +333,62 @@ fn form(v: &ValuesForm) -> serde_json::Value {
         }
     }
 }
+
+/// T1801: pasted `[[parameter]]` tables replace the parameters where the
+/// first stood (its comment kept), the sampling becomes zip (an lhs
+/// sweep's samples and seed go); no parameters is refused.
+#[test]
+fn pasted_parameters_replace_the_parameters() {
+    let paste = ch(json!({"op": "replaceParameters", "parameters": [
+        {"path": "alpha", "values": {"kind": "list", "values": [1, -2.5]}},
+        {"path": "WING.section2.chord", "values": {"kind": "list", "values": [0.55, 0.6]}},
+    ]}));
+    let got = apply(BASE, &paste).unwrap();
+    let want = hand(
+        "case = 1\n",
+        "case = 1\nsampling = \"zip\"\n",
+    )
+    .replacen(
+        "path = \"alpha\"\nvalues = [0, 2, 4]\n\n[[parameter]]\npath = \"WING.section2.chord\"\nstart = 0.5\nstop = 0.7\ncount = 3\n",
+        "path = \"alpha\"\nvalues = [1, -2.5]\n\n[[parameter]]\npath = \"WING.section2.chord\"\nvalues = [0.55, 0.6]\n",
+        1,
+    );
+    assert_eq!(got, want);
+    let f = sweep_form(&got);
+    assert_eq!(f["sweep"]["sampling"], json!({"kind": "zip"}), "{f}");
+    // An lhs sweep: samples and seed go.
+    let lhs = BASE.replacen(
+        "case = 1\n",
+        "case = 1\nsampling = \"lhs\"\nsamples = 5\nseed = 7\n",
+        1,
+    );
+    let lhs = lhs
+        .replacen("values = [0, 2, 4]", "start = 0\nstop = 4", 1)
+        .replacen("count = 3\n", "", 1);
+    let got = apply(&lhs, &paste).unwrap();
+    assert!(
+        got.contains("case = 1\nsampling = \"zip\"\n\n# first parameter\n"),
+        "{got}"
+    );
+    assert!(!got.contains("samples") && !got.contains("seed"), "{got}");
+    // No parameters, or one the parser refuses.
+    let none = ch(json!({"op": "replaceParameters", "parameters": []}));
+    assert_eq!(apply(BASE, &none), Err("no parameters to paste".into()));
+    let uneven = ch(json!({"op": "replaceParameters", "parameters": [
+        {"path": "alpha", "values": {"kind": "list", "values": [1, 2]}},
+        {"path": "beta", "values": {"kind": "list", "values": [1]}},
+    ]}));
+    assert!(apply(BASE, &uneven).is_err());
+    // A file without parameters gets them at the end.
+    let bare = "[sweep]\nmodel = \"plane.avl\"\n";
+    let one = ch(json!({"op": "replaceParameters", "parameters": [
+        {"path": "alpha", "values": {"kind": "list", "values": [1, 2]}},
+    ]}));
+    {
+        let got = apply(bare, &one).unwrap();
+        assert_eq!(
+            got,
+            "[sweep]\nmodel = \"plane.avl\"\nsampling = \"zip\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [1, 2]\n"
+        );
+    }
+}

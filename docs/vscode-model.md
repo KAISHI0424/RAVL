@@ -179,6 +179,7 @@ fails with the parser's message (`line N: ...`) and nothing changes.
 | `setParameterPath` | `index`, `path` | |
 | `setParameterValues` | `index`, `values` | Replaces `values`/`start`/`stop`/`count`/`step` (the kind may change) |
 | `addDerived`, `removeDerived`, `setDerived` | `path`, `expr`; `index`; `index`, `path`?, `expr`? | The same for `[[derived]]` |
+| `replaceParameters` (T1801) | `parameters` (`[{path, values}]`, at least one) | Every `[[parameter]]` replaced where the first stood (its comment kept); `[sweep]` gets `sampling = "zip"` and loses `samples` and `seed`. The editor's "Paste parameters" sends it with the clipboard's `[[parameter]]` tables |
 
 `values` is the `values` object of `ravl/sweep` (`list`, `count`, `step`
 or `bounds`); whole numbers are written as integers, as by hand.

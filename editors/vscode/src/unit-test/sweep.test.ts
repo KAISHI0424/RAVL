@@ -14,6 +14,7 @@ import {
   csvRowRange,
   failedLinesText,
   parameterBlocks,
+  parseParameterBlocks,
   rerunNotice,
   failedPoints,
   freeSweepName,
@@ -989,4 +990,37 @@ test("T1800: the failed points as [[parameter]] tables", () => {
     '[[parameter]]\npath = "alpha"\nvalues = [1, -2.5]\n\n[[parameter]]\npath = "WING.section2.chord"\nvalues = [0.55, 0.6]\n',
   );
   assert.strictEqual(parameterBlocks({ parameters: [] }, points), "");
+});
+
+test("T1801: pasted [[parameter]] tables", () => {
+  const sweep = { parameters: [{ path: "alpha" }, { path: "WING.section2.chord" }] };
+  const copied = parameterBlocks(sweep, [
+    [1, 0.55],
+    [-2.5, 0.6],
+  ]);
+  // What Copy as parameters copies reads back.
+  assert.deepStrictEqual(parseParameterBlocks(copied), [
+    { path: "alpha", values: { kind: "list", values: [1, -2.5] } },
+    { path: "WING.section2.chord", values: { kind: "list", values: [0.55, 0.6] } },
+  ]);
+  assert.deepStrictEqual(
+    parseParameterBlocks(copied.replace(/\n/g, "\r\n") + "# done\n"),
+    parseParameterBlocks(copied),
+  );
+  assert.strictEqual(parseParameterBlocks("alpha = 1"), "the clipboard holds no [[parameter]] tables");
+  assert.strictEqual(parseParameterBlocks("[sweep]\n" + copied), "the clipboard holds more than [[parameter]] tables");
+  assert.strictEqual(
+    parseParameterBlocks('[[parameter]]\npath = "alpha"\nstart = 0'),
+    "parameter 1: only path and values can be pasted, not start",
+  );
+  assert.strictEqual(parseParameterBlocks('[[parameter]]\npath = "alpha"'), "parameter 1 needs path and values");
+  assert.strictEqual(
+    parseParameterBlocks('[[parameter]]\npath = "alpha"\nvalues = [1, x]'),
+    "parameter 1: values is not a list of numbers",
+  );
+  assert.strictEqual(
+    parseParameterBlocks("[[parameter]]\npath = alpha\nvalues = [1]"),
+    "parameter 1: path is not a string",
+  );
+  assert.strictEqual(parseParameterBlocks("[[parameter]]\nwhat"), 'parameter 1: "what" is not a key = value line');
 });

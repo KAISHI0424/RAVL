@@ -132,6 +132,8 @@ export class ResultsPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
   private shown: Results | undefined;
+  /** T1730: runs are not shown (Run All Cases fills in its table meanwhile). */
+  quiet = false;
   /** T1729: the row order of each sorted table, as the webview last said. */
   private orders = new Map<string, readonly number[]>();
   /** T1724: the last All cases table, rebuilt in the current number format, and its file. */
@@ -181,6 +183,9 @@ export class ResultsPanel implements vscode.Disposable {
 
   /** Show the answer of run `e`, opening the panel beside the editor if needed; an open panel stays where it is. */
   show(e: RunEvent): void {
+    if (this.quiet) {
+      return;
+    }
     const fresh: Results =
       e.answer === null
         ? { heading: `run case ${e.case}`, tables: [], error: "the server gave no answer", stale: false }

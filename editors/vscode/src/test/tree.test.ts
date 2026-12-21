@@ -203,10 +203,30 @@ suite("model tree", () => {
     );
     assert.strictEqual(tree.getTreeItem(node).contextValue, "runCases");
     const ran: number[] = [];
+    // T1730: the panel draws the All cases table as it fills in (cases still
+    // to run read "waiting"); the runs themselves are not shown meanwhile.
+    const headings: string[] = [];
+    const drawn = a.results?.onDidReport((m) => {
+      if (m.type === "drawn") {
+        headings.push(m.heading);
+      }
+    });
+    // The panel open and drawn first, so that no drawing waits for it to load.
+    a.results?.showTables(() => ({ heading: "before Run All Cases", tables: [], error: null, stale: false }));
+    await until("the panel ready", () => (headings.includes("before Run All Cases") ? true : undefined));
     const sub = a.runner.onDidRun((e) => ran.push(e.case));
     const summary = await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
     sub.dispose();
     assert.deepStrictEqual(ran, [1, 2, 3, 4, 5]);
+    await until("the full All cases table drawn", () =>
+      headings.some((h) => /all cases: 5 run cases$/.test(h)) ? true : undefined,
+    );
+    drawn?.dispose();
+    assert.ok(
+      headings.some((h) => /all cases: 5 run cases, [0-4] run so far$/.test(h)),
+      headings.join("\n"),
+    );
+    assert.ok(!headings.some((h) => /run case [0-9]/.test(h)), headings.join("\n"));
     assert.match(summary, /^RAVL: 5 cases run/);
     // Each case now ends its tooltip with its last run, or its failure.
     const cases = tree.getChildren(tree.getChildren().find((n) => n.id === "runcases"));

@@ -275,24 +275,43 @@ export function registerCommands(
       const solved: boolean[] = [];
       const answers: { n: number; answer: RunAnswer | null }[] = [];
       let cancelled = false;
-      await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, title: `RAVL: running ${name}`, cancellable: true },
-        async (progress, token) => {
-          for (const n of cases) {
-            if (token.isCancellationRequested) {
-              cancelled = true;
-              break;
+      // T1730: the All cases table fills in as the cases run (the runs
+      // themselves don't replace it in the panel meanwhile).
+      const file = uri.toString();
+      const progressTable = () => {
+        const sofar = [...answers];
+        const waiting = cases.slice(sofar.length);
+        results?.showTables((format) => allCasesTables(sofar, format, file, waiting));
+      };
+      if (results !== undefined) {
+        results.quiet = true;
+      }
+      progressTable();
+      try {
+        await vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Notification, title: `RAVL: running ${name}`, cancellable: true },
+          async (progress, token) => {
+            for (const n of cases) {
+              if (token.isCancellationRequested) {
+                cancelled = true;
+                break;
+              }
+              progress.report({ message: `case ${n} of ${cases.length}`, increment: 100 / cases.length });
+              const answer = await runner.run(uri, n);
+              solved.push(answer?.ok === true);
+              answers.push({ n, answer });
+              progressTable();
             }
-            progress.report({ message: `case ${n} of ${cases.length}`, increment: 100 / cases.length });
-            const answer = await runner.run(uri, n);
-            solved.push(answer?.ok === true);
-            answers.push({ n, answer });
-          }
-        },
-      );
+          },
+        );
+      } finally {
+        if (results !== undefined) {
+          results.quiet = false;
+        }
+      }
       // T1722: the cases side by side in the results panel.
       if (answers.length > 0) {
-        results?.showTables((format) => allCasesTables(answers, format, uri.toString()));
+        results?.showTables((format) => allCasesTables(answers, format, file));
       }
       const summary = runAllSummary(solved, cases, cancelled);
       void vscode.window.showInformationMessage(summary);

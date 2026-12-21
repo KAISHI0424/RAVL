@@ -89,8 +89,8 @@ one colour each; **Copy data** copies the numbers, Escape clears the chart),
 and a click on a chart's dot opens its strip's row and outlines the strip.
 
 **Commands:** **RAVL: Run Case**, **RAVL: Run All Cases** (each case in
-turn; also on the Run cases node; the results panel then shows an "All
-cases" table with each case's alpha, CL, CD, Cm and e, or its failure; a click on a row runs that case again
+turn; also on the Run cases node; the results panel shows an "All
+cases" table, filled in as the cases run, with each case's alpha, CL, CD, Cm and e, or its failure; a click on a row runs that case again
 and shows its full results, with a **Back to all cases** button that shows
 the table again without running anything, the case just viewed picked; a click on a
 column heading sorts the table by that column, high to low and then low to

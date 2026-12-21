@@ -853,3 +853,35 @@ test("T1729: a sorted table's rows (and their diffs, links, points) in the order
   // A table without diffs gets none.
   assert.strictEqual("diffs" in orderedResults(r, new Map([["Other", [1, 0]]])).tables[1], false);
 });
+
+test("T1730: the All cases table while the cases run, exact", () => {
+  const bd = load("bd");
+  const failed: RunAnswer = { schema: 1, ok: false, result: null, error: "x", stale: false };
+  const r = allCasesTables(
+    [
+      { n: 1, answer: bd },
+      { n: 2, answer: failed },
+    ],
+    "avl",
+    "file:///w/bd.avl",
+    [3, 4, 5],
+  );
+  assert.strictEqual(r.heading, "Bubble Dancer RES, all cases: 5 run cases, 2 run so far");
+  assert.deepStrictEqual(
+    r.tables[0].rows.map((row) => row.slice(0, 3)),
+    [
+      ["1", "0 deg. bank", "2.77599"],
+      ["2", "failed: x", ""],
+      ["3", "waiting", ""],
+      ["4", "waiting", ""],
+      ["5", "waiting", ""],
+    ],
+  );
+  assert.deepStrictEqual(r.tables[0].rows[4], ["5", "waiting", "", "", "", "", ""]);
+  // Nothing run yet, and one case left.
+  const none = allCasesTables([], "avl", "file:///w/bd.avl", [1, 2]);
+  assert.strictEqual(none.heading, "All cases: 2 run cases, 0 run so far");
+  assert.strictEqual(allCasesTables([], "avl", undefined, [7]).heading, "All cases: 1 run case, 0 run so far");
+  // A waiting row is a case row too (a click runs it).
+  assert.deepStrictEqual(caseOfRow(none, ALL_CASES_TABLE, 1), { uri: "file:///w/bd.avl", case: 2 });
+});

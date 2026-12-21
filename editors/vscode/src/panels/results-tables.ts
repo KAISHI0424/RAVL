@@ -300,6 +300,7 @@ export function allCasesTables(
   runs: readonly { readonly n: number; readonly answer: RunAnswer | null }[],
   format: NumberFormat = "avl",
   uri?: string,
+  waiting: readonly number[] = [],
 ): Results {
   const num = (v: unknown) => formatNumber(v, 5, format);
   let config = "";
@@ -316,7 +317,12 @@ export function allCasesTables(
     const title = typeof c.title === "string" ? c.title.trim() : "";
     return [String(n), title, num(obj(c.state).alpha), num(t.CL), num(t.CD), num(t.Cm), num(t.e)];
   });
-  const count = `${runs.length} run case${runs.length === 1 ? "" : "s"}`;
+  // T1730: the cases still to run, while Run All Cases runs.
+  for (const n of waiting) {
+    rows.push([String(n), "waiting", "", "", "", "", ""]);
+  }
+  const total = runs.length + waiting.length;
+  const count = `${total} run case${total === 1 ? "" : "s"}${waiting.length === 0 ? "" : `, ${runs.length} run so far`}`;
   return {
     heading: config === "" ? `All cases: ${count}` : `${config}, all cases: ${count}`,
     tables: [{ title: ALL_CASES_TABLE, columns: ALL_CASES_COLUMNS, rows, sortable: true }],

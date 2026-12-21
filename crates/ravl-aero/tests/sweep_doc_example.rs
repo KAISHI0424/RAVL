@@ -252,3 +252,51 @@ fn the_derived_example_equals_a_zip_sweep_by_hand() {
     cl.dedup();
     assert_eq!(cl.len(), 3);
 }
+
+/// T1846: docs/sweep.md's sensitivities example on the sub sample.
+fn sensitivity_example() -> String {
+    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut at = 0;
+    while let Some(k) = page[at..].find("```toml\n") {
+        let start = at + k + "```toml\n".len();
+        let end = start + page[start..].find("```").expect("its end");
+        if page[start..end].contains("sensitivities = ")
+            && page[start..end].contains("model = \"sub.avl\"")
+        {
+            return page[start..end].to_string();
+        }
+        at = end;
+    }
+    panic!("no sensitivities example on sub.avl");
+}
+
+#[test]
+fn the_sensitivity_example_gives_minus_the_coefficient_over_sref() {
+    let table = sub_rows(&sensitivity_example(), "sens");
+    assert_eq!(table.parameters, ["alpha"]);
+    assert_eq!(
+        table.outputs,
+        ["CL", "Cn", "d(CL)/d(Sref)", "d(Cn)/d(Sref)"]
+    );
+    assert_eq!(table.rows.len(), 2);
+    let sref = 0.25;
+    for r in &table.rows {
+        let v = r.result.as_ref().unwrap();
+        for (c, d) in [(v[0], v[2]), (v[1], v[3])] {
+            assert!(
+                (d - (-c / sref)).abs() <= 1e-6 * (c / sref).abs().max(1e-12),
+                "{r:?}"
+            );
+        }
+    }
+    let first = table.rows[0].result.as_ref().unwrap()[2];
+    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace('\n', " ");
+    let at = page.find("d(CL)/d(Sref) = ").expect("the stated value") + "d(CL)/d(Sref) = ".len();
+    let stated = &page[at..at + page[at..].find(' ').unwrap()];
+    assert_eq!(stated, format!("{first:.6}"), "the page's row-1 value");
+}

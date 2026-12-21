@@ -413,3 +413,27 @@ that row's state; a failed row leaves them empty.
 `sweep_file_csv` refuses them; `run_sweep_file` and `ravl sweep` take
 them (`crates/ravl-aero/tests/sweep_sensitivity_columns.rs`,
 tests/data/sweepsens).
+
+On the sub sample (as the sampling examples above), CL and Cn with their
+derivatives with respect to the reference area at two angles of attack:
+
+```toml
+[sweep]
+model = "sub.avl"
+run = "sub.run"
+case = 1
+
+[[parameter]]
+path = "alpha"
+values = [2, 4]
+
+[output]
+columns = ["CL", "Cn"]
+sensitivities = ["Sref"]
+```
+
+The CSV's columns are `alpha,CL,Cn,d(CL)/d(Sref),d(Cn)/d(Sref)`. A
+coefficient is a force over `q Sref`, so its derivative with respect to
+`Sref` is the coefficient over `-Sref`: on row 1 (alpha 2 degrees),
+d(CL)/d(Sref) = -0.381562 (Sref = 0.25; test:
+`crates/ravl-aero/tests/sweep_doc_example.rs`).

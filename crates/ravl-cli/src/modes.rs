@@ -126,7 +126,7 @@ fn edit_for_targets(
         return Ok(());
     }
     // The mass file's values for --velocity, as `ravl trim` reads them.
-    let mass_file = ravl_io::mass::read_mass_file(&companion_path(path, "mass")).ok();
+    let mass_file = ravl_io::mass::read_mass_file(&ravl_cli::mass_file::path_for(path)).ok();
     let mass = ravl_io::run::mass::MassValues::from_file(mass_file.as_ref());
     let r = references(&loaded.file.header);
     let refs = ravl_io::run::flight::FlightReferences {

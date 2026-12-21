@@ -17,7 +17,7 @@ use ravl_dyn::{StateSpace, SysInputs, run_check, sysmat};
 use ravl_geom::apparent::apparent_mass;
 use ravl_geom::mesh::Mesh;
 use ravl_io::avl::AvlFile;
-use ravl_io::case::{RunFile, companion_path};
+use ravl_io::case::RunFile;
 
 /// MODE's `EXEC` iterations (`NITER = 10` in MODE's `N` command).
 pub const MODE_ITERATIONS: usize = 10;
@@ -42,7 +42,7 @@ impl Loaded {
     /// `.mass` file beside it, else 1.
     #[must_use]
     pub fn unitl_for(avl_path: &Path) -> f64 {
-        ravl_io::mass::read_mass_file(&companion_path(avl_path, "mass"))
+        ravl_io::mass::read_mass_file(&crate::mass_file::path_for(avl_path))
             .map(|m| m.length_unit.value)
             .unwrap_or(1.0)
     }

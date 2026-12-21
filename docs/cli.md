@@ -155,6 +155,7 @@ Usage: `ravl solve [OPTIONS] <FILE>`
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails; or a list of cases and ranges such as 1,3 or 2-4, run in that order |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees), as a .run file's `alpha -> alpha = DEG` line does |
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
@@ -191,6 +192,7 @@ Usage: `ravl derivs [OPTIONS] <FILE>`
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails; or a list of cases and ranges such as 1,3 or 2-4, run in that order |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
@@ -229,6 +231,7 @@ Usage: `ravl hinge [OPTIONS] <FILE>`
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails; or a list of cases and ranges such as 1,3 or 2-4, run in that order |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
@@ -258,6 +261,7 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `all` | The run case to print, from 1, or all (the default), or a list of cases and ranges such as 1,3 or 2-4; every case is still trimmed in order, as the session does |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--json` |  |  | Print each case's eigenvalues and state as one JSON object instead (see docs/cli-json.md) |
 | `--eig` | `<FILE>` |  | Also write AVL's eigenvalue file (what the MODE menu's W command writes; the text output) into this file |
 | `--locus` | `<FILE>` |  | Also write the root-locus points the MODE menu's plot draws after N into this file, as CSV (case, sigma, omega): each case's eigenvalues with omega >= -1e-4, in the listing's order (a RAVL addition, for plotting elsewhere) |
@@ -297,6 +301,7 @@ Usage: `ravl trim [OPTIONS] <FILE>`
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `1` | The run case to trim, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails; or a list of cases and ranges such as 1,3 or 2-4, run in that order |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
@@ -333,6 +338,7 @@ Usage: `ravl shear [OPTIONS] <FILE>`
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails; or a list of cases and ranges such as 1,3 or 2-4, run in that order |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
@@ -385,6 +391,7 @@ Usage: `ravl loads [OPTIONS] <FILE>`
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `1` | The run case, from 1; or all, or a list of cases and ranges such as 1,3 or 2-4, each written as NAME_caseK.csv (K the case) into the folder --output names (cases whose trim fails are named on stderr) |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--q` | `<PA>` | `1` | The dynamic pressure that multiplies each force [default: 1, the forces per unit dynamic pressure]; in pascals with the geometry in metres the forces are in newtons |
 | `--polars` | `<FILE>` |  | Solve (and trim) with section polar tables (as ravl solve --polars reads them): the viscous loads then hold each strip's polar drag |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
@@ -412,6 +419,7 @@ Usage: `ravl grid [OPTIONS] <FILE>`
 |--------|-------|---------|---------|
 | `--case` | `<N>` | `1` | The run case whose state (trimmed when the case needs it) the grid varies, from 1 |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES) for the case's state and every state of the grid; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--vary` | `<VAR=FROM:TO:COUNT>` |  | A variable and its values: alpha or beta (degrees), wx, wy or wz (the rotation rate in geometry axes, per unit speed and length), mach, xref, or a control's name (degrees); give one --vary per variable, the first changing slowest |
 | `--states` | `<TABLE.csv>` |  | Instead of --vary, solve the states a table written by ravl grid lists (their alpha, beta, rotation rate and deflections, and their Mach numbers if the table has a mach column; else the Mach number is the run case's, as is the reference point) |
@@ -507,6 +515,7 @@ Usage: `ravl polars [OPTIONS] --alpha <DEG,...> <FILE>`
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `1` | The run case, from 1; its other variables stay at its state (trimmed from a fresh session when it needs trim). Or all, or a list of cases and ranges such as 1,3 or 2-4, each written as NAME_caseK.csv (K the case; .json with --json) into the folder --output names |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--polars` | `<FILE>` |  | Read the section polars from this side file instead of NAME.polars beside the .avl file |
 | `--karman-tsien` |  |  | Read the section polars (the side file beside the .avl file or --polars FILE) with the Karman-Tsien rule at each strip's Mach number: the tables were measured at Mach 0 (RAVL's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag; KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own); with --json, each alpha's cdw is its share of CD |

@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-hinge \- Run one run case of a configuration and print AVL\*(Aqs control hinge moment table (the HM listing)
 .SH SYNOPSIS
-\fBravl hinge\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-mrf\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl hinge\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-mrf\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration and print AVL\*(Aqs control hinge moment table (the HM listing)
 .SH OPTIONS
@@ -14,6 +14,9 @@ The run case to run, from 1 (without a .run file, AVL\*(Aqs one default case), o
 .TP
 \fB\-\-run\fR \fI<FILE>\fR
 Read the run cases from this .run file instead of the one beside the .avl file
+.TP
+\fB\-\-mass\fR \fI<FILE>\fR
+Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file
 .TP
 \fB\-\-alpha\fR \fI<DEG>\fR
 Set alpha directly to this angle (degrees)

@@ -833,6 +833,110 @@ fn an_unsaved_run_editor_runs() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// T1671: an open `.mass` editor's unsaved text runs: bd.mass with Lunit
+/// 0.03 m (for 0.0254 m), not saved, trims bd case 1 to 10 velocity units
+/// (with its derivatives and modes) exactly as `ravl trim`, `derivs` and
+/// `modes` do with `--mass` naming a saved copy of that text, and not as
+/// the saved bd.mass does; the answer is stale, the temporary copy beside
+/// the `.avl` file is gone afterwards, and the saved text runs as before.
+#[test]
+fn an_unsaved_mass_editor_runs() {
+    use ravl_lsp::MASS_LANGUAGE;
+    let d = std::env::temp_dir().join(format!("ravl-lsp-unsaved-mass-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let e = e.unwrap();
+        if e.file_type().unwrap().is_file() {
+            std::fs::copy(e.path(), d.join(e.file_name())).unwrap();
+        }
+    }
+    let avl = d.join("bd.avl");
+    let uri = path_to_uri(&avl).unwrap();
+    let path = ravl_lsp::diagnostics::uri_to_path(&uri).unwrap();
+    let mass = std::fs::read_to_string(d.join("bd.mass")).unwrap();
+    let edited = mass.replacen("Lunit = 0.0254 m", "Lunit = 0.03 m", 1);
+    assert_ne!(edited, mass);
+    let saved_copy = d.join("saved-copy.mass");
+    std::fs::write(&saved_copy, &edited).unwrap();
+    let mut s = Server::new();
+    s.set_cli(Some(env!("CARGO_BIN_EXE_ravl").into()));
+    let open = |s: &mut Server, uri: &str, language: &str, text: &str| {
+        s.handle_notification(Notification::new(
+            DidOpenTextDocument::METHOD.to_string(),
+            DidOpenTextDocumentParams {
+                text_document: TextDocumentItem {
+                    uri: uri.parse().unwrap(),
+                    language_id: language.into(),
+                    version: 1,
+                    text: text.to_string(),
+                },
+            },
+        ));
+        s.take_outbox();
+    };
+    open(
+        &mut s,
+        uri.as_str(),
+        AVL_LANGUAGE,
+        &std::fs::read_to_string(&avl).unwrap(),
+    );
+    let mass_uri = path_to_uri(&d.join("bd.mass")).unwrap();
+    open(&mut s, mass_uri.as_str(), MASS_LANGUAGE, &edited);
+    let ask = |s: &mut Server| -> Value {
+        s.handle_request(Request::new(
+            RequestId::from(9),
+            ravl_lsp::run::METHOD.to_string(),
+            json!({"textDocument": {"uri": uri.as_str()}, "case": 1, "derivatives": true,
+                   "modes": true, "trimVelocity": 10}),
+        ))
+        .response_result
+        .unwrap()
+    };
+    let cli = |command: &str, extra: &[String], mass: Option<&std::path::Path>| -> Value {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_ravl"));
+        c.current_dir(&d)
+            .arg(command)
+            .arg(&path)
+            .args(["--case", "1", "--json", "--quiet"])
+            .args(extra);
+        if let Some(m) = mass {
+            c.arg("--mass").arg(m);
+        }
+        let out = c.output().unwrap();
+        assert!(
+            out.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let velocity = ["--velocity".to_string(), "10".to_string()];
+    let got = ask(&mut s);
+    assert_eq!(got["ok"], json!(true), "{got}");
+    assert_eq!(got["error"], Value::Null, "{got}");
+    assert_eq!(got["stale"], json!(true));
+    let trim = cli("trim", &velocity, Some(&saved_copy));
+    assert_eq!(got["result"], trim);
+    assert_ne!(got["result"], cli("trim", &velocity, None));
+    let at = ravl_lsp::run::trimmed_state(&got["result"]);
+    assert_eq!(got["derivatives"], cli("derivs", &at, Some(&saved_copy)));
+    assert_eq!(got["modes"], cli("modes", &velocity, Some(&saved_copy)));
+    assert_ne!(got["modes"], cli("modes", &velocity, None));
+    let left: Vec<_> = std::fs::read_dir(&d)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(".ravl-unsaved-"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    // The editor equal to the file: no copy, not stale, the saved mass.
+    open(&mut s, mass_uri.as_str(), MASS_LANGUAGE, &mass);
+    let got = ask(&mut s);
+    assert_eq!(got["stale"], json!(false), "{got}");
+    assert_eq!(got["result"], cli("trim", &velocity, None));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// T1663: a trim target with `"modes": true` runs `ravl modes` with the
 /// same targets: the answer's `"modes"` is that command's JSON.
 #[test]

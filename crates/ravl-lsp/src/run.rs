@@ -115,6 +115,9 @@ pub struct RunOptions {
     /// temporary copy beside the files (`--run`, removed after the run) and
     /// the answer is stale.
     pub run_text: Option<String>,
+    /// T1671: the text of the companion `.mass` file's open editor, read as
+    /// `run_text` is (`--mass COPY`, the answer stale when it differs).
+    pub mass_text: Option<String>,
 }
 
 /// The controls a trim drives to zero pitching, rolling and yawing moment
@@ -164,22 +167,23 @@ pub fn run_case_opts(
 ) -> Value {
     let trim = opts.trim_args();
     let mut errors = Vec::new();
-    // T1639: an unsaved `.run` editor, read from a temporary copy.
-    let unsaved = match opts.run_text.as_deref().map(|t| UnsavedRun::new(avl, t)) {
-        Some(Ok(u)) => u,
-        Some(Err(e)) => {
-            errors.push(format!("can't copy the unsaved .run file: {e}"));
-            None
+    // T1639: an unsaved `.run` editor, read from a temporary copy (T1671:
+    // and an unsaved `.mass` editor the same way).
+    let mut unsaved = Vec::new();
+    for (text, ext) in [(&opts.run_text, "run"), (&opts.mass_text, "mass")] {
+        match text.as_deref().map(|t| Unsaved::new(avl, t, ext)) {
+            Some(Ok(Some(u))) => unsaved.push(u),
+            Some(Err(e)) => errors.push(format!("can't copy the unsaved .{ext} file: {e}")),
+            _ => {}
         }
-        None => None,
-    };
-    let run_args = unsaved.as_ref().map(UnsavedRun::args).unwrap_or_default();
+    }
+    let run_args: Vec<String> = unsaved.iter().flat_map(Unsaved::args).collect();
     let mut solve_args = run_args.clone();
     if opts.elements {
         solve_args.push("--elements".to_string());
     }
     let mut answer = solve_case(cli, avl, case, text, trim.as_deref(), &solve_args);
-    if unsaved.is_some() {
+    if !unsaved.is_empty() {
         answer["stale"] = json!(true);
     }
     // The state the trim reached, for the derivatives (T1662: the trim's
@@ -228,26 +232,29 @@ pub fn run_case_opts(
 
 /// T1639: an open `.run` editor's unsaved text, copied beside the `.avl`
 /// file (so the airfoil and body files it names resolve as from the saved
-/// one) for `ravl ... --run COPY`; dropping it removes the copy.
+/// one) for `ravl ... --run COPY`; T1671: or a `.mass` editor's, for
+/// `--mass COPY`. Dropping it removes the copy.
 #[derive(Debug)]
-pub struct UnsavedRun {
+pub struct Unsaved {
     path: PathBuf,
+    ext: &'static str,
 }
 
-impl UnsavedRun {
-    /// A copy of `text` when it differs from the `.run` file beside `avl`
-    /// on disk (decoded as `ravl` reads it); `None` when they are the same.
-    pub fn new(avl: &Path, text: &str) -> std::io::Result<Option<UnsavedRun>> {
-        let saved = ravl_io::case::companion_path(avl, "run");
+impl Unsaved {
+    /// A copy of `text` when it differs from the file with extension `ext`
+    /// ("run" or "mass") beside `avl` on disk (decoded as `ravl` reads
+    /// it); `None` when they are the same.
+    pub fn new(avl: &Path, text: &str, ext: &'static str) -> std::io::Result<Option<Unsaved>> {
+        let saved = ravl_io::case::companion_path(avl, ext);
         if std::fs::read(&saved).is_ok_and(|disk| ravl_io::text::decode(&disk).text == text) {
             return Ok(None);
         }
         static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir = avl.parent().unwrap_or(Path::new("."));
-        let path = dir.join(format!(".ravl-unsaved-{}-{n}.run", std::process::id()));
+        let path = dir.join(format!(".ravl-unsaved-{}-{n}.{ext}", std::process::id()));
         std::fs::write(&path, text)?;
-        Ok(Some(UnsavedRun { path }))
+        Ok(Some(Unsaved { path, ext }))
     }
 
     /// The copy's path.
@@ -255,16 +262,17 @@ impl UnsavedRun {
         &self.path
     }
 
-    /// `--run COPY`, the arguments that make a command read it.
+    /// `--run COPY` (or `--mass COPY`), the arguments that make a command
+    /// read it.
     pub fn args(&self) -> Vec<String> {
         vec![
-            "--run".to_string(),
+            format!("--{}", self.ext),
             self.path.to_string_lossy().into_owned(),
         ]
     }
 }
 
-impl Drop for UnsavedRun {
+impl Drop for Unsaved {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
     }

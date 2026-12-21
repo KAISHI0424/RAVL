@@ -5,11 +5,13 @@
 //! ([`dynamics`]), and the log comparison of `ravl replay --check`
 //! ([`logcheck`]), and the Parquet form of a sweep's CSV behind
 //! `ravl sweep --parquet` ([`sweep_parquet`]), and how `ravl trim` and
-//! `ravl modes` edit a run case for their targets ([`trim_edit`]).
+//! `ravl modes` edit a run case for their targets ([`trim_edit`]), and
+//! which `.mass` file a command reads ([`mass_file`]).
 
 pub mod cli;
 pub mod dynamics;
 pub mod logcheck;
+pub mod mass_file;
 pub mod mrf_diff;
 pub mod sweep_parquet;
 pub mod trim_edit;

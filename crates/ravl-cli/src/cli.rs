@@ -235,6 +235,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees), as a .run file's
         /// `alpha -> alpha = DEG` line does
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -343,6 +347,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
         alpha: Option<f64>,
@@ -463,6 +471,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
         alpha: Option<f64>,
@@ -529,6 +541,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Print each case's eigenvalues and state as one JSON object
         /// instead (see docs/cli-json.md)
         #[arg(long)]
@@ -671,6 +687,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
         alpha: Option<f64>,
@@ -771,6 +791,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
         alpha: Option<f64>,
@@ -875,6 +899,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// The dynamic pressure that multiplies each force [default: 1,
         /// the forces per unit dynamic pressure]; in pascals with the
         /// geometry in metres the forces are in newtons
@@ -946,6 +974,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Set a design variable (AVL's DELDES) for the case's state and
         /// every state of the grid; may be given once per design variable
         /// (they are zero otherwise, as in AVL)
@@ -1211,6 +1243,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Read the section polars from this side file instead of
         /// NAME.polars beside the .avl file
         #[arg(long, value_name = "FILE")]
@@ -1745,6 +1781,24 @@ fn at_least<const MIN: usize>(s: &str) -> Result<usize, String> {
 }
 
 impl Command {
+    /// `--mass FILE` (T1671): the `.mass` file a command reads instead of
+    /// the one beside its `.avl` file, if it was given.
+    #[must_use]
+    pub fn mass_file(&self) -> Option<&PathBuf> {
+        match self {
+            Self::Solve { mass, .. }
+            | Self::Derivs { mass, .. }
+            | Self::Hinge { mass, .. }
+            | Self::Modes { mass, .. }
+            | Self::Trim { mass, .. }
+            | Self::Shear { mass, .. }
+            | Self::Loads { mass, .. }
+            | Self::Grid { mass, .. }
+            | Self::Polars { mass, .. } => mass.as_ref(),
+            _ => None,
+        }
+    }
+
     /// For a subcommand not implemented yet: its name and the task that will
     /// implement it.
     pub fn pending_task(&self) -> Option<(&'static str, &'static str)> {

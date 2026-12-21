@@ -211,7 +211,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     // T1631: the run case's mass, gravity and density defaults and length
     // unit for --velocity, as C1 takes them (MASGET's, MASINI's without a
     // .mass file).
-    let mass_file = ravl_io::mass::read_mass_file(&companion_path(path, "mass")).ok();
+    let mass_file = ravl_io::mass::read_mass_file(&ravl_cli::mass_file::path_for(path)).ok();
     let mass = ravl_io::run::mass::MassValues::from_file(mass_file.as_ref());
     let design_names = file.design_names();
     let mut deldes = vec![0.0; mesh.n_designs];
@@ -668,7 +668,7 @@ pub(crate) fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Resul
     // T1456: the `swept` line switches on simple sweep theory
     // (`Polars::with_mesh` applies it).
     let swept = ravl_aero::polar::side_file_swept(&text);
-    let mass_path = companion_path(avl_path, "mass");
+    let mass_path = ravl_cli::mass_file::path_for(avl_path);
     let mass = ravl_io::mass::read_mass_file(&mass_path).ok();
     let scales = ravl_aero::polar::unit_scales(mass.as_ref())
         .map_err(|e| format!("{}: {e}", mass_path.display()))?;
@@ -1749,7 +1749,7 @@ impl Model<'_> {
         Case {
             avl_path: self.path.to_path_buf(),
             avl: self.file.clone(),
-            mass_path: companion_path(self.path, "mass"),
+            mass_path: ravl_cli::mass_file::path_for(self.path),
             mass: None,
             run_path: self.run_path.clone(),
             run: self.edited_run(case).unwrap_or_else(|| self.run.clone()),

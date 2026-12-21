@@ -485,6 +485,7 @@ impl Server {
                 trim_velocity,
                 zero_moments,
                 run_text: None,
+                mass_text: None,
             };
             if trim_cl.is_some() && trim_velocity.is_some() {
                 return Response::new_err(
@@ -499,6 +500,11 @@ impl Server {
                     // T1639: an open `.run` editor's text, saved or not.
                     let run_path = ravl_io::case::companion_path(&path, "run");
                     opts.run_text = self.open_text(&run_path, RUN_LANGUAGE).map(str::to_string);
+                    // T1671: and an open `.mass` editor's.
+                    let mass_path = ravl_io::case::companion_path(&path, "mass");
+                    opts.mass_text = self
+                        .open_text(&mass_path, MASS_LANGUAGE)
+                        .map(str::to_string);
                     Response::new_ok(
                         r.id,
                         run::run_case_opts(cli.as_deref(), &path, case as usize, doc.text(), opts),

@@ -30,6 +30,15 @@ fn run(cli: Cli) -> ExitCode {
         eprintln!("ravl {name}: not implemented yet (task {task})");
         return ExitCode::FAILURE;
     }
+    // T1671: `--mass FILE` instead of the .mass file beside the .avl file
+    // (it must exist), for every place the command reads one.
+    if let Some(m) = cli.command.mass_file() {
+        if let Err(e) = std::fs::read(m) {
+            eprintln!("can't read {}: {e}", m.display());
+            return ExitCode::FAILURE;
+        }
+        ravl_cli::mass_file::set(m.clone());
+    }
     match cli.command {
         Command::Check {
             file,
@@ -86,6 +95,8 @@ fn run(cli: Cli) -> ExitCode {
         } => runcases::run(&file, avl.as_deref(), json, needs_trim, &case),
         Command::DiffMrf { a, b, tol } => diff_mrf::run(&a, &b, tol),
         Command::Solve {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
             run,
@@ -159,6 +170,8 @@ fn run(cli: Cli) -> ExitCode {
             },
         ),
         Command::Derivs {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
             run,
@@ -237,6 +250,8 @@ fn run(cli: Cli) -> ExitCode {
             )
         }
         Command::Hinge {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
             run,
@@ -316,6 +331,8 @@ fn run(cli: Cli) -> ExitCode {
             )
         }
         Command::Polars {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
             run,
@@ -391,6 +408,8 @@ fn run(cli: Cli) -> ExitCode {
             )
         }
         Command::Loads {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
             run,
@@ -430,6 +449,8 @@ fn run(cli: Cli) -> ExitCode {
             },
         ),
         Command::Grid {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
             run,
@@ -523,6 +544,8 @@ fn run(cli: Cli) -> ExitCode {
             )
         }
         Command::Modes {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
             run,
@@ -578,6 +601,8 @@ fn run(cli: Cli) -> ExitCode {
             ),
         },
         Command::Trim {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
             run,
@@ -635,6 +660,8 @@ fn run(cli: Cli) -> ExitCode {
             },
         ),
         Command::Shear {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
             run,

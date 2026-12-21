@@ -700,6 +700,7 @@ test("the All cases table from five answers, one failed, exact", () => {
   assert.strictEqual(r.error, null);
   assert.strictEqual(r.tables.length, 1);
   assert.strictEqual(r.tables[0].title, ALL_CASES_TABLE);
+  assert.strictEqual(r.tables[0].sortable, true);
   assert.deepStrictEqual(r.tables[0].columns, ["case", "title", "alpha", "CL", "CD", "Cm", "e"]);
   const t = (a: RunAnswer) => {
     const c = (a.result as { cases: { title: string; state: { alpha: number }; totals: Record<string, number> }[] })

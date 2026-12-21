@@ -16,6 +16,7 @@ interface Condition {
   column: string | null;
 }
 interface Filter {
+  sortOrder(rows: string[][], column: number, descending: boolean): number[];
   normalizedFilter(f: unknown): string;
   rowShown(filter: string, title: string, name: string, cells?: string[]): boolean;
   parsedFilter(f: unknown): { name: string; value: Condition | null; values: Condition[]; extra: number };
@@ -661,4 +662,32 @@ test("a restored chart keeps each line's table and row", async () => {
     table: "Delta Cp: Wing",
     lines: [lines[0], { label: "old", points: [[0.1, 1]] }, { label: "bad row", points: [[0.1, 1]] }],
   });
+});
+
+// T1726: the All cases table sorts by a column's numbers, rows without one last.
+test("sortOrder sorts by numbers, ties in order, failed rows last", async () => {
+  const f = await media<Filter>("results-filter.js");
+  const rows = [
+    ["1", "a", "2.0", "0.70000"],
+    ["2", "failed: no trim", "", ""],
+    ["3", "b", "-1.5", "0.20000"],
+    ["4", "c", "2.0", "1.10000"],
+    ["5", "failed: no answer", "", ""],
+    ["6", "d", "-0.00000", "0.70000"],
+  ];
+  // Descending by alpha: the tie 2.0 keeps case order (1 then 4); -0 above -1.5.
+  assert.deepStrictEqual(f.sortOrder(rows, 2, true), [0, 3, 5, 2, 1, 4]);
+  assert.deepStrictEqual(f.sortOrder(rows, 2, false), [2, 5, 0, 3, 1, 4]);
+  // CL: ties 0.7 keep case order both ways.
+  assert.deepStrictEqual(f.sortOrder(rows, 3, true), [3, 0, 5, 2, 1, 4]);
+  assert.deepStrictEqual(f.sortOrder(rows, 3, false), [2, 0, 5, 3, 1, 4]);
+  // The case column sorts by number, not text ("10" after "9").
+  const cases = [["10"], ["9"], ["2"]];
+  assert.deepStrictEqual(f.sortOrder(cases, 0, false), [2, 1, 0]);
+  // A text column, a missing column and an empty table keep the order.
+  assert.deepStrictEqual(f.sortOrder(rows, 1, true), [0, 1, 2, 3, 4, 5]);
+  assert.deepStrictEqual(f.sortOrder(rows, 9, false), [0, 1, 2, 3, 4, 5]);
+  assert.deepStrictEqual(f.sortOrder([], 0, true), []);
+  // NaN and Infinity cells count as no number.
+  assert.deepStrictEqual(f.sortOrder([["NaN"], ["1"], ["Infinity"], ["0"]], 0, true), [1, 3, 0, 2]);
 });

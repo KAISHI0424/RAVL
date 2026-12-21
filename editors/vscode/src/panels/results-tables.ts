@@ -41,6 +41,8 @@ export interface Table {
    * each vortex of the Delta Cp tables' strips, when the run gives x/c).
    */
   readonly points?: readonly (readonly (readonly [number, number])[])[];
+  /** T1726: a click on a column heading sorts the rows by that column's numbers (the All cases table). */
+  readonly sortable?: boolean;
 }
 
 /** What the panel shows for one answer. */
@@ -317,7 +319,7 @@ export function allCasesTables(
   const count = `${runs.length} run case${runs.length === 1 ? "" : "s"}`;
   return {
     heading: config === "" ? `All cases: ${count}` : `${config}, all cases: ${count}`,
-    tables: [{ title: ALL_CASES_TABLE, columns: ALL_CASES_COLUMNS, rows }],
+    tables: [{ title: ALL_CASES_TABLE, columns: ALL_CASES_COLUMNS, rows, sortable: true }],
     error: null,
     stale: runs.some((r) => r.answer?.stale === true),
     ...(uri === undefined ? {} : { allCasesOf: uri }),

@@ -9,6 +9,7 @@ import {
   nextHeading,
   normalizedFilter,
   shownRows,
+  sortOrder,
   stripes,
   topHeading,
   unknownColumn,
@@ -160,12 +161,22 @@ function draw(r) {
       });
     }
     const head = el("tr");
-    for (const c of t.columns) {
-      head.append(el("th", c));
-    }
+    t.columns.forEach((c, j) => {
+      const th = el("th", c);
+      // T1726: a sortable table sorts by a column on a click on its heading
+      // (numbers high to low first, then low to high; rows without one last).
+      if (t.sortable === true) {
+        th.className = "sort";
+        th.title = `Sort by ${c}`;
+        th.addEventListener("click", () => sortTable(table, t, j));
+      }
+      head.append(th);
+    });
     table.append(head);
     t.rows.forEach((row, i) => {
       const tr = el("tr");
+      // T1726: the row's own index, whatever order a sort shows it in.
+      tr.dataset.row = String(i);
       row.forEach((cell, j) => {
         const td = el("td", cell);
         // T1621: the change since the previous run of the case.
@@ -305,15 +316,20 @@ function applyFilter(report) {
     const h = heads[k];
     const kept = shownRows(filter, t);
     const keep = new Set(kept);
-    const striped = stripes(t.rows.length, kept);
     // T1699: the chart row (last, after a Delta Cp row click) is no table row.
     const trs = [...h.nextElementSibling.querySelectorAll("tr")]
       .slice(1)
       .filter((tr) => !tr.classList.contains("chart"));
-    trs.forEach((tr, i) => {
+    // T1726: stripes in the order the rows show (a sorted table's own order).
+    const striped = stripes(
+      trs.length,
+      trs.flatMap((tr, k) => (keep.has(Number(tr.dataset.row)) ? [k] : [])),
+    );
+    trs.forEach((tr, k) => {
+      const i = Number(tr.dataset.row);
       tr.hidden = !keep.has(i);
       // T1650: stripes over the rows that show; the match marked in each name.
-      tr.classList.toggle("alt", striped[i]);
+      tr.classList.toggle("alt", striped[k]);
       const td = tr.firstElementChild;
       const holder = td?.firstElementChild?.tagName === "A" ? td.firstElementChild : td;
       if (holder) {
@@ -618,6 +634,31 @@ function renderChart(table, columns) {
   tr.firstChild.prepend(copy, el("br"));
 }
 
+/** T1726: sort `table` (of table `t`) by column `column`: descending on the first click, then each click reverses. */
+function sortTable(table, t, column) {
+  const descending = !(table.dataset.sortColumn === String(column) && table.dataset.sortOrder === "descending");
+  table.dataset.sortColumn = String(column);
+  table.dataset.sortOrder = descending ? "descending" : "ascending";
+  const ths = [...table.querySelectorAll("th")];
+  ths.forEach((th, j) => {
+    th.textContent = t.columns[j] + (j === column ? (descending ? " \u25BC" : " \u25B2") : "");
+    th.setAttribute("aria-sort", j === column ? table.dataset.sortOrder : "none");
+  });
+  const trs = [...table.querySelectorAll("tr[data-row]")];
+  const byRow = new Map(trs.map((tr) => [Number(tr.dataset.row), tr]));
+  const order = sortOrder(t.rows, column, descending);
+  for (const i of order) {
+    table.append(byRow.get(i));
+  }
+  // The chart row, if any, stays last; the filter's stripes follow the new order.
+  const chart = table.querySelector("tr.chart");
+  if (chart) {
+    table.append(chart);
+  }
+  applyFilter();
+  vscode.postMessage({ type: "sorted", title: t.title, column: t.columns[column], descending, order });
+}
+
 /** T1657: mark row `tr` (row `row` of the table titled `title`) and report the click. */
 function pickRow(tr, title, row) {
   for (const r of document.querySelectorAll("tr.picked")) {
@@ -641,7 +682,7 @@ function scrollTo(title, row) {
   if (unfolded) {
     setOpen(h, table, true);
   }
-  const tr = typeof row === "number" ? table?.querySelectorAll("tr")[row + 1] : undefined;
+  const tr = typeof row === "number" ? (table?.querySelector(`tr[data-row="${row}"]`) ?? undefined) : undefined;
   if (tr !== undefined) {
     tr.classList.add("picked");
     tr.scrollIntoView({ block: "center" });
@@ -763,7 +804,7 @@ window.addEventListener("message", (e) => {
   } else if (e.data?.type === "click-row") {
     // T1657: the extension's tests click a table row the way the mouse does.
     const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title);
-    const tr = h?.nextElementSibling?.querySelectorAll("tr")[Number(e.data.row) + 1];
+    const tr = h?.nextElementSibling?.querySelector(`tr[data-row="${Number(e.data.row)}"]`) ?? undefined;
     if (tr === undefined) {
       vscode.postMessage({ type: "row", title: String(e.data.title), row: null });
     } else {

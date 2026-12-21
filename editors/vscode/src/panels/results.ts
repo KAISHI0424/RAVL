@@ -98,6 +98,17 @@ export type ResultsReport =
       readonly points: number;
       readonly lines: readonly string[];
     }
+  /**
+   * T1726: after a click on column `column`'s heading sorted the table
+   * titled `title`: the rows' order (indices into its rows) shown now.
+   */
+  | {
+      readonly type: "sorted";
+      readonly title: string;
+      readonly column: string;
+      readonly descending: boolean;
+      readonly order: readonly number[];
+    }
   /** T1724: after Back to all cases: whether the All cases table shows now. */
   | { readonly type: "back"; readonly shown: boolean }
   /** T1647: after Enter or Space on the folded table titled `title`: whether it is open now. */
@@ -271,6 +282,9 @@ export class ResultsPanel implements vscode.Disposable {
         mode?: string;
         items?: unknown[];
         pinned?: unknown[];
+        column?: string;
+        descending?: boolean;
+        order?: unknown[];
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -379,6 +393,14 @@ export class ResultsPanel implements vscode.Disposable {
           void this.saveReport().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
         } else if (m.type === "export") {
           void this.exportCsv().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
+        } else if (m.type === "sorted") {
+          this.reports.fire({
+            type: "sorted",
+            title: String(m.title),
+            column: String(m.column),
+            descending: m.descending === true,
+            order: Array.isArray(m.order) ? m.order.map(Number) : [],
+          });
         } else if (m.type === "back") {
           // T1724: the All cases table again, without running anything.
           const back = this.allCases;
@@ -688,6 +710,7 @@ export class ResultsPanel implements vscode.Disposable {
   body { color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 8px 16px; }
   h1 { font-size: 1.2em; font-weight: 600; margin: 4px 0 8px; }
   h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; display: flex; align-items: center; gap: 8px; }
+  th.sort { cursor: pointer; }
   button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; font-family: inherit; font-size: 0.85em; cursor: pointer; }
   button:hover { background: var(--vscode-button-secondaryHoverBackground); }
   button:focus-visible, h2.fold:focus-visible, td a:focus-visible, #filter:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }

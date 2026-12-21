@@ -360,3 +360,16 @@ export function panelLabel(geometry, result, quantity, index, panel) {
   const v = values.values[index][panel];
   return `${name}: ${QUANTITIES[quantity] ?? quantity} ${Number.isFinite(v) ? String(Number(v.toPrecision(5))) : String(v)}`;
 }
+
+/**
+ * T1651: the strip of panel `panel` of geometry surface `index`
+ * (`{surface, strip}`, the strip counted from 0 on the surface), or null
+ * for no such panel.
+ */
+export function stripOfPanel(geometry, index, panel) {
+  const s = geometry?.surfaces?.[index];
+  if (s === undefined || !Number.isInteger(panel) || panel < 0 || panel >= s.panels.length) {
+    return null;
+  }
+  return { surface: index, strip: Math.floor(panel / s.chordwise) };
+}

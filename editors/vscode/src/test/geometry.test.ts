@@ -196,6 +196,40 @@ suite("3D geometry panel", () => {
     assert.strictEqual(await hovered(2, 13), "H-stab, strip 3: Strip cl 0.61084");
     assert.strictEqual(await hovered(0, 95), "Wing, strip 12: Strip cl 0.27654");
     assert.strictEqual(await hovered(0, 96), null);
+    // T1651: a click on H-stab strip 3 with vanilla's run shown scrolls the
+    // results panel to that strip's row (the strip tables' fixture).
+    const a = await api();
+    assert.ok(a.results);
+    const results = a.results;
+    const tableFixture = path.join(path.dirname(fixture), "vanilla-strip-table.json");
+    const drawnResults = new Promise<void>((resolve) => {
+      const d = results.onDidReport((r) => {
+        if (r.type === "drawn") {
+          d.dispose();
+          resolve();
+        }
+      });
+    });
+    results.show({ uri: uri.toString(), case: 1, answer: JSON.parse(fs.readFileSync(tableFixture, "utf8")) });
+    await drawnResults;
+    const scrolled = new Promise<unknown>((resolve) => {
+      const d = results.onDidReport((r) => {
+        if (r.type === "scrolled") {
+          d.dispose();
+          resolve(r);
+        }
+      });
+    });
+    const pickedStrip = next(geometry.onDidPickStrip, "the strip pick");
+    geometry.click(2, 13);
+    assert.deepStrictEqual(await pickedStrip, { surface: 2, strip: 2 });
+    assert.deepStrictEqual(await scrolled, {
+      type: "scrolled",
+      title: "Strips: H-stab",
+      found: true,
+      unfolded: true,
+      row: 2,
+    });
     // A failed run, or one of another file, colours nothing.
     let other = 0;
     const sub = geometry.onDidColour(() => other++);

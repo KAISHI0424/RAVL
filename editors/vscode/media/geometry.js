@@ -8,10 +8,11 @@
 //                       {type: "range", text}   (T1623, as if typed in the range box)
 //                       {type: "quantity", quantity}   (T1638, as if picked)
 //                       {type: "hover", surface, panel}   (T1644, as if the mouse were over it)
+//                       {type: "click", surface, panel}   (T1651, as if that panel were clicked)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
 //                       {type: "selected", selection, highlighted}
-//                       {type: "pick", selection}   (a click on a surface)
+//                       {type: "pick", selection, surface, strip}   (a click on a surface; T1651: its strip)
 //                       {type: "coloured", quantity, min, max, panels, range, rangeError}
 //                       {type: "hovered", label}   (T1644, after a "hover" message)
 //
@@ -31,6 +32,7 @@ import {
   panelValues,
   QUANTITIES,
   restoredView,
+  stripOfPanel,
   stripOutline,
   summary,
   triadAxes,
@@ -387,6 +389,9 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "range") {
     rangeBox.value = String(msg.text);
     applyRange(rangeBox.value);
+  } else if (msg.type === "click") {
+    // T1651: the extension's tests click a panel the way the mouse does.
+    pick(Number(msg.surface), Number(msg.panel));
   } else if (msg.type === "hover") {
     // T1644: the extension's tests hover a panel the way the mouse does.
     const label = showTip(Number(msg.surface), Number(msg.panel), window.innerWidth / 2, window.innerHeight / 2);
@@ -439,11 +444,23 @@ target.addEventListener("pointerup", (e) => {
   ray.setFromCamera(ndc, camera);
   const hits = ray.intersectObjects(current.objects.filter((o) => o.mesh).map((o) => o.mesh));
   if (hits.length > 0) {
-    const sel = { kind: "surface", index: hits[0].object.userData.source };
-    select(sel);
-    vscode.postMessage({ type: "pick", selection: sel });
+    const surface = hits[0].object.userData.surface;
+    const panels = geometryAnswer?.surfaces?.[surface]?.panels;
+    pick(surface, panels === undefined ? -1 : panelOfTriangle(panels, hits[0].faceIndex));
   }
 });
+
+/** A click on panel `panel` of geometry surface `surface`: select its surface; T1651: and report its strip. */
+function pick(surface, panel) {
+  const s = geometryAnswer?.surfaces?.[surface];
+  if (s === undefined) {
+    return;
+  }
+  const sel = { kind: "surface", index: s.source };
+  select(sel);
+  const strip = stripOfPanel(geometryAnswer, surface, panel);
+  vscode.postMessage({ type: "pick", selection: sel, surface, strip: strip?.strip ?? null });
+}
 // T1644: hovering a panel shows its surface, strip and coloured value.
 const tip = document.getElementById("tip");
 let hoverFrame = 0;
@@ -452,6 +469,7 @@ let hoverFrame = 0;
 function showTip(surface, panel, x, y) {
   const matches = run !== null && model !== null && run.uri === model.uri;
   const label = panelLabel(geometryAnswer, matches ? run.result : null, quantity, surface, panel);
+  outlineHover(label === null ? null : stripOfPanel(geometryAnswer, surface, panel));
   tip.hidden = label === null;
   tip.textContent = label ?? "";
   if (label !== null) {
@@ -483,10 +501,39 @@ target.addEventListener("pointermove", (e) => {
 target.addEventListener("pointerleave", () => {
   cancelAnimationFrame(hoverFrame);
   tip.hidden = true;
+  outlineHover(null);
 });
 target.addEventListener("pointerdown", () => {
   tip.hidden = true;
+  outlineHover(null);
 });
+
+// T1651: the hovered strip's outline (thinner than the selected strip's).
+let hoverLines = null;
+let hovering = null;
+
+function outlineHover(strip) {
+  if (strip?.surface === hovering?.surface && strip?.strip === hovering?.strip) {
+    return;
+  }
+  hovering = strip;
+  if (hoverLines !== null) {
+    scene3.remove(hoverLines);
+    hoverLines.geometry.dispose();
+    hoverLines.material.dispose();
+    hoverLines = null;
+  }
+  const flat = strip === null ? [] : stripOutline(geometryAnswer, strip.surface, strip.strip);
+  if (flat.length > 0) {
+    hoverLines = new THREE.LineSegments(
+      geometryOf(flat),
+      new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.8 }),
+    );
+    hoverLines.renderOrder = 2;
+    scene3.add(hoverLines);
+  }
+  render();
+}
 target.addEventListener(
   "wheel",
   (e) => {

@@ -68,6 +68,9 @@ export class GeometryPanel implements vscode.Disposable {
   /** Fires after the panel colours its surfaces by a run (T138). */
   readonly onDidColour = this.coloured.event;
   private readonly hovered = new vscode.EventEmitter<string | null>();
+  private readonly pickedStrip = new vscode.EventEmitter<{ readonly surface: number; readonly strip: number }>();
+  /** T1651: fires when a click picks a panel: its geometry surface and strip (from 0 on the surface). */
+  readonly onDidPickStrip = this.pickedStrip.event;
   /** T1644: fires with the label a hover message showed (null: no such panel). */
   readonly onDidHover = this.hovered.event;
   private readonly subscriptions: vscode.Disposable[] = [];
@@ -198,6 +201,11 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "hover", surface, panel });
   }
 
+  /** T1651, for tests: click panel `panel` of geometry surface `surface` as the mouse does. */
+  click(surface: number, panel: number): void {
+    this.post({ type: "click", surface, panel });
+  }
+
   /** Highlight what a model-tree item (by id) selects. */
   select(nodeId: string | undefined): void {
     this.selection = selectionOf(nodeId);
@@ -255,6 +263,9 @@ export class GeometryPanel implements vscode.Disposable {
       if (surface !== undefined && uri !== undefined) {
         void revealLine(uri, surface.line);
       }
+      if (typeof m.surface === "number" && typeof m.strip === "number") {
+        this.pickedStrip.fire({ surface: m.surface, strip: m.strip });
+      }
     }
   }
 
@@ -307,6 +318,7 @@ export class GeometryPanel implements vscode.Disposable {
     this.subscriptions.forEach((s) => s.dispose());
     this.coloured.dispose();
     this.hovered.dispose();
+    this.pickedStrip.dispose();
     this.drawn.dispose();
     this.selected.dispose();
   }

@@ -17,6 +17,8 @@ interface Scene {
   triadAxes(az: number, el: number): { x: Vec; y: Vec; z: Vec };
   panelOfTriangle(panels: unknown[], face: number): number;
   panelLabel(g: unknown, r: unknown, q: string, index: number, panel: number): string | null;
+  stripOfPanel(g: unknown, index: number, panel: number): { surface: number; strip: number } | null;
+  stripOutline(g: unknown, index: number, strip: number): number[];
   orbitPosition(t: Vec, d: number, az: number, el: number): Vec;
   VIEWS: Record<string, { azimuth: number; elevation: number }>;
 }
@@ -179,4 +181,24 @@ test("the panel a mesh triangle belongs to", async () => {
   assert.strictEqual(s.panelOfTriangle(wing, 0), 0);
   assert.strictEqual(s.panelOfTriangle(wing, 191), 95);
   assert.strictEqual(s.panelOfTriangle(wing, 192), -1);
+});
+
+// T1651: the strip a hovered or clicked panel belongs to, and its outline.
+test("the strip of a panel and its outline", async () => {
+  const s = await scene();
+  const g = json(path.join(CRATE, "geometry", "vanilla.avl.json"));
+  assert.deepStrictEqual(s.stripOfPanel(g, 2, 13), { surface: 2, strip: 2 });
+  assert.deepStrictEqual(s.stripOfPanel(g, 0, 95), { surface: 0, strip: 11 });
+  assert.deepStrictEqual(s.stripOfPanel(g, 4, 0), { surface: 4, strip: 0 });
+  assert.strictEqual(s.stripOfPanel(g, 0, 96), null);
+  assert.strictEqual(s.stripOfPanel(g, 9, 0), null);
+  // H-stab strip 3's outline: its strip quad's four edges (8 points, 24
+  // numbers), which enclose its 6 chordwise panels' corners.
+  const outline = s.stripOutline(g, 2, 2);
+  assert.strictEqual(outline.length, 24);
+  const quad = (g.surfaces as { strips: number[][][] }[])[2].strips[2];
+  for (const corner of quad) {
+    const found = [0, 1, 2, 3, 4, 5, 6, 7].some((k) => [0, 1, 2].every((j) => outline[k * 3 + j] === corner[j]));
+    assert.ok(found, JSON.stringify(corner));
+  }
 });

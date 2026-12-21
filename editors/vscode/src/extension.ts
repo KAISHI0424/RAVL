@@ -155,6 +155,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
     status = new ModelStatusBar(tree);
     context.subscriptions.push(status);
     const panel = new GeometryPanel(context.extensionUri, client, tree, () => settings().colourMap);
+    // T1651: a click on a panel of the run shown scrolls the results panel to its strip.
+    context.subscriptions.push(
+      panel.onDidPickStrip((p) => {
+        const last = rp.last;
+        if (last !== undefined && last.uri === tree?.document?.toString()) {
+          rp.revealStrip(last.case, p.surface, p.strip);
+        }
+      }),
+    );
     context.subscriptions.push(
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (p) => panel.restore(p) }),
     );

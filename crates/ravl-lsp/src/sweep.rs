@@ -396,23 +396,45 @@ pub fn sweep_diagnostics(text: &str) -> Vec<Diagnostic> {
     sweep_diagnostics_at(text, None)
 }
 
+/// The message `ravl sweep` gives for an `sp_level` column without
+/// `hq_category` and `hq_class` (T1905, T1921).
+pub const SP_LEVEL_NEEDS_HQ: &str = "mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")";
+
 /// [`sweep_diagnostics`] of the sweep file at `path` (T1739): when it
 /// parses, also each model, mass or run key whose file (beside the sweep
 /// file) does not read, on that key's line, with the message `ravl sweep`
-/// gives ("mass file DIR/x.mass: No such file or directory (os error 2)").
+/// gives ("mass file DIR/x.mass: No such file or directory (os error 2)"),
+/// and (T1922) an `sp_level` column without the levels' category and
+/// class, on its line, when the mass file reads.
 pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<Diagnostic> {
     match parse_sweep(text) {
-        Ok(s) => file_errors(&s, path)
-            .into_iter()
-            .filter_map(|(_, line, message)| {
-                Some(diagnostics::line_diagnostic(
+        Ok(s) => {
+            let mut d: Vec<Diagnostic> = file_errors(&s, path)
+                .into_iter()
+                .filter_map(|(_, line, message)| {
+                    Some(diagnostics::line_diagnostic(
+                        text,
+                        line,
+                        DiagnosticSeverity::ERROR,
+                        &message?,
+                    ))
+                })
+                .collect();
+            // T1922: `sp_level` without the levels, which `ravl sweep`
+            // refuses before any point runs (when the mass file reads).
+            if s.hq.is_none()
+                && used_files(&s, path)[0].is_some()
+                && let Some(k) = s.columns.iter().position(|c| c == "sp_level")
+            {
+                d.push(diagnostics::line_diagnostic(
                     text,
-                    line,
+                    s.column_lines[k],
                     DiagnosticSeverity::ERROR,
-                    &message?,
-                ))
-            })
-            .collect(),
+                    SP_LEVEL_NEEDS_HQ,
+                ));
+            }
+            d
+        }
         Err(e) => vec![diagnostics::line_diagnostic(
             text,
             e.line,

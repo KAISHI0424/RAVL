@@ -388,6 +388,38 @@ fn keys_naming_missing_files_get_their_line() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T1922: an `sp_level` column without the levels gets `ravl sweep`'s
+/// message on its line when the mass file reads; none with the levels,
+/// without the column, without a mass file or without a path.
+#[test]
+fn sp_level_without_levels_gets_its_line() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-sp-level-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["plane.avl", "plane.mass", "plane.run"] {
+        std::fs::copy(ravl_testdata::runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let here = dir.join("s.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\ncase = 1\n\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"CL\",\n  \"sp_level\"]\n";
+    let d = sweep_diagnostics_at(text, Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 10);
+    assert_eq!(d[0].severity, Some(DiagnosticSeverity::ERROR));
+    assert_eq!(
+        d[0].message,
+        "mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")"
+    );
+    assert_eq!(d[0].message, ravl_lsp::sweep::SP_LEVEL_NEEDS_HQ);
+    let with = format!("{text}hq_category = \"A\"\nhq_class = \"IIL\"\n");
+    assert!(sweep_diagnostics_at(&with, Some(&here)).is_empty());
+    let without = text.replace(",\n  \"sp_level\"", "");
+    assert!(sweep_diagnostics_at(&without, Some(&here)).is_empty());
+    assert!(sweep_diagnostics(text).is_empty());
+    std::fs::remove_file(dir.join("plane.mass")).unwrap();
+    assert!(sweep_diagnostics_at(text, Some(&here)).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1746: `points` is the point count `ravl sweep` checks, for each
 /// sampling, and null when it does not fit.
 #[test]

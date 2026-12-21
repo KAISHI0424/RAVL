@@ -88,7 +88,9 @@ file; otherwise `{"schema": 1, "error": E, "sweep": S}`. When
 line) and `S` is `null`; otherwise `E` is `null`, the answer also has
 `"files": {"model", "mass", "run"}` (T1740: each key's error when the file
 it names, beside the sweep file, does not read, as the editor's
-diagnostic on that line says; else `null`), `"points"` (T1746: the
+diagnostic on that line says; else `null`; T1922: the editor also marks an
+`sp_level` column without `hq_category` and `hq_class` on its line, with
+`ravl sweep`'s message, when the mass file reads), `"points"` (T1746: the
 number of points the sweep runs, the count `ravl sweep` checks against
 `max_points`; `null` when it is too large to count), `"paths"` (T1751:
 the names a parameter may set, in the order `ravl sweep` binds them: the

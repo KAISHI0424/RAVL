@@ -412,3 +412,31 @@ test("bd FT and ST tables as Markdown, exact; pipes escaped", () => {
     "### T\n\n| a\\|b | v |\n| --- | ---: |\n| x\\\\y | 1 |\n",
   );
 });
+
+// T1637: the Strips table's surface names open their strip tables; with
+// shapes, the modes table's names open them.
+test("row links of the Strips and modes tables", () => {
+  const r = resultTables(load("vanilla-strip-table"), 1);
+  assert.deepStrictEqual(r.tables.find((t) => t.title === STRIPS_TABLE)?.links, [
+    "Strips: Wing",
+    "Strips: Wing (YDUP)",
+    "Strips: H-stab",
+    "Strips: H-stab (YDUP)",
+    "Strips: V-stab",
+  ]);
+  assert.ok(r.tables.filter((t) => t.title !== STRIPS_TABLE).every((t) => t.links === undefined));
+  const a = { ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer;
+  assert.strictEqual(resultTables(a, 1).tables.find((t) => t.title === MODES_TABLE)?.links, undefined, "no shapes");
+  const shapes = load("bd-mode-shapes") as unknown as RunAnswer;
+  const withShapes = resultTables({ ...a, ...(shapes as unknown as object) } as RunAnswer, 1);
+  assert.deepStrictEqual(withShapes.tables.find((t) => t.title === MODES_TABLE)?.links, [
+    "Mode 1 shape: roll",
+    "Mode 2 shape: short period",
+    "Mode 3 shape: short period",
+    "Mode 4 shape: Dutch roll",
+    "Mode 5 shape: Dutch roll",
+    "Mode 6 shape: spiral",
+    "Mode 7 shape: phugoid",
+    "Mode 8 shape: phugoid",
+  ]);
+});

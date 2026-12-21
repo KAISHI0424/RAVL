@@ -266,6 +266,17 @@ suite("results panel", () => {
       unfolded: false,
       row: 1,
     });
+    // T1637: Open all and Fold all under the Strips table; a surface's
+    // name in it opens that surface's table.
+    let folds = next("folds");
+    assert.strictEqual(results.press("open-all", "Strips"), true);
+    assert.deepStrictEqual(await folds, { type: "folds", title: "Strips", folded: 0 });
+    folds = next("folds");
+    assert.strictEqual(results.press("fold-all", "Strips"), true);
+    assert.deepStrictEqual(await folds, { type: "folds", title: "Strips", folded: 5 });
+    scrolled = next("scrolled");
+    assert.strictEqual(results.press("link", "Strips", 4), true);
+    assert.deepStrictEqual(await scrolled, { type: "scrolled", title: "Strips: V-stab", found: true, unfolded: true });
   });
   test("saving the .avl file re-runs the shown case, unless ravl.autoRun is off", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];

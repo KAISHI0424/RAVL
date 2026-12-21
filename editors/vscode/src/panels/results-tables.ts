@@ -18,6 +18,8 @@ export interface Table {
   readonly diffs?: readonly (readonly string[])[];
   /** T1632: the panel shows the table folded until it is opened (each surface's strips). */
   readonly folded?: boolean;
+  /** T1637: per row, the title of the table its first cell opens (the Strips and modes tables). */
+  readonly links?: readonly (string | null)[];
 }
 
 /** What the panel shows for one answer. */
@@ -290,6 +292,10 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         v(k.time_to_half, 4),
         v(k.time_to_double, 4),
       ]),
+      // T1637: a mode's name opens its shape.
+      ...((m.modes as Json[]).some((k) => Array.isArray(k.vector))
+        ? { links: (m.modes as Json[]).map((k, i) => (Array.isArray(k.vector) ? modeShapeTitle(i, k.name) : null)) }
+        : {}),
     });
     // T1634: each mode's shape, folded under the modes table.
     (m.modes as Json[]).forEach((k, i) => {
@@ -318,6 +324,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         num(f.CL, 5),
         num(f.CL_surface, 5),
       ]),
+      links: surfaces.map((f) => stripTableTitle(String(f.name))),
     });
   }
   for (const f of surfaces) {

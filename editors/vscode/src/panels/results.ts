@@ -39,7 +39,9 @@ export type ResultsReport =
       readonly row?: number;
     }
   | { readonly type: "copied"; readonly title: string; readonly found: boolean; readonly as: "text" | "markdown" }
-  | { readonly type: "exported"; readonly path: string | undefined };
+  | { readonly type: "exported"; readonly path: string | undefined }
+  /** T1637: after Open all or Fold all under the table titled `title`: how many tables are folded. */
+  | { readonly type: "folds"; readonly title: string; readonly folded: number };
 
 export class ResultsPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
@@ -146,6 +148,8 @@ export class ResultsPanel implements vscode.Disposable {
             unfolded: m.unfolded === true,
             ...(typeof m.row === "number" ? { row: m.row } : {}),
           });
+        } else if (m.type === "folds") {
+          this.reports.fire({ type: "folds", title: String(m.title), folded: Number(m.folded) });
         } else if (m.type === "copy") {
           const title = String(m.title);
           const as = m.as === "markdown" ? "markdown" : "text";
@@ -264,11 +268,15 @@ export class ResultsPanel implements vscode.Disposable {
   }
 
   /** T1620, for tests: press the panel's Export CSV or Clear differences button, or the Copy or (T1635) MD button of the table titled `title`. */
-  press(button: "copy" | "markdown" | "export" | "clear" | "pin", title?: string): boolean {
+  press(
+    button: "copy" | "markdown" | "export" | "clear" | "pin" | "open-all" | "fold-all" | "link",
+    title?: string,
+    row?: number,
+  ): boolean {
     if (this.panel === undefined) {
       return false;
     }
-    void this.panel.webview.postMessage({ type: "press", button, title });
+    void this.panel.webview.postMessage({ type: "press", button, title, row });
     return true;
   }
 
@@ -310,6 +318,8 @@ export class ResultsPanel implements vscode.Disposable {
   h2.fold > span::before { content: "▸ "; }
   h2.fold.open > span::before { content: "▾ "; }
   table.fold { margin-left: 16px; }
+  td a { color: var(--vscode-textLink-foreground); text-decoration: none; }
+  td a:hover { text-decoration: underline; }
   tr.picked td { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; white-space: pre-wrap; }
   #note { color: var(--vscode-editorWarning-foreground); margin-bottom: 8px; }

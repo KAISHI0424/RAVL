@@ -45,6 +45,7 @@ function draw(r) {
   const pin = document.getElementById("pin");
   pin.hidden = r.tables.length === 0;
   pin.textContent = r.pinned === true ? "Unpin" : "Pin";
+  let parent;
   for (const t of r.tables) {
     // T1620: the title, and a button that copies the table as text.
     const h = el("h2");
@@ -96,9 +97,83 @@ function draw(r) {
       table.append(tr);
     });
     root.append(table);
+    if (t.folded === true) {
+      parent?.foldGroup.push([h, table]);
+    } else {
+      h.foldGroup = [];
+      parent = h;
+    }
+    // T1637: a row of the Strips or modes table opens the table it names.
+    if (Array.isArray(t.links)) {
+      t.links.forEach((target, i) => {
+        const td = table.querySelectorAll("tr")[i + 1]?.firstElementChild;
+        if (typeof target === "string" && td) {
+          const a = el("a", td.textContent);
+          a.href = "#";
+          a.title = `Show ${target}`;
+          a.addEventListener("click", (e) => {
+            e.preventDefault();
+            scrollTo(target);
+          });
+          td.replaceChildren(a);
+        }
+      });
+    }
+  }
+  // T1637: Open all and Fold all on a table with folded tables under it.
+  for (const h of root.querySelectorAll("h2")) {
+    if (h.foldGroup?.length > 0) {
+      for (const [label, open] of [
+        ["Open all", true],
+        ["Fold all", false],
+      ]) {
+        const b = el("button", label);
+        b.className = open ? "open-all" : "fold-all";
+        b.title = `${label} tables under ${h.dataset.title}`;
+        b.addEventListener("click", () => setAll(h, open));
+        h.append(b);
+      }
+    }
   }
   vscode.setState(stateOf(r));
   vscode.postMessage({ type: "drawn", heading: r.heading, tables: r.tables.length, differences, folded });
+}
+
+/**
+ * T136: show the table titled `title` (T1626: and mark its row `row`, until
+ * the next scroll), opening it if folded (T1632), and report back.
+ */
+function scrollTo(title, row) {
+  const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === title);
+  for (const r of document.querySelectorAll("tr.picked")) {
+    r.classList.remove("picked");
+  }
+  const table = h?.nextElementSibling;
+  const unfolded = h !== undefined && table?.hidden === true;
+  if (unfolded) {
+    setOpen(h, table, true);
+  }
+  const tr = typeof row === "number" ? table?.querySelectorAll("tr")[row + 1] : undefined;
+  if (tr !== undefined) {
+    tr.classList.add("picked");
+    tr.scrollIntoView({ block: "center" });
+  } else {
+    h?.scrollIntoView({ block: "start" });
+  }
+  const found = h !== undefined && (typeof row !== "number" || tr !== undefined);
+  vscode.postMessage({ type: "scrolled", title, found, unfolded, ...(typeof row === "number" ? { row } : {}) });
+}
+
+/** T1637: open or fold every folded table under heading `h`'s table; report how many are folded. */
+function setAll(h, open) {
+  for (const [fh, ft] of h.foldGroup ?? []) {
+    setOpen(fh, ft, open);
+  }
+  vscode.postMessage({
+    type: "folds",
+    title: h.dataset.title,
+    folded: document.querySelectorAll("table.fold[hidden]").length,
+  });
 }
 
 document.getElementById("export").addEventListener("click", () => vscode.postMessage({ type: "export" }));
@@ -113,38 +188,17 @@ window.addEventListener("message", (e) => {
     const b =
       e.data.button === "export" || e.data.button === "clear" || e.data.button === "pin"
         ? document.getElementById(e.data.button)
-        : [...document.querySelectorAll("h2")]
-            .find((x) => x.dataset.title === e.data.title)
-            ?.querySelector(e.data.button === "markdown" ? "button.markdown" : "button.copy");
+        : e.data.button === "link"
+          ? [...document.querySelectorAll("h2")]
+              .find((x) => x.dataset.title === e.data.title)
+              ?.nextElementSibling?.querySelectorAll("tr")
+              [e.data.row + 1]?.querySelector("a")
+          : [...document.querySelectorAll("h2")]
+              .find((x) => x.dataset.title === e.data.title)
+              ?.querySelector(`button.${e.data.button}`);
     b?.click();
   } else if (e.data?.type === "scroll") {
-    // T136: a results node of the tree shows its table; T1626: a strip
-    // node, its row (marked until the next scroll).
-    const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title);
-    for (const r of document.querySelectorAll("tr.picked")) {
-      r.classList.remove("picked");
-    }
-    const table = h?.nextElementSibling;
-    // T1632: a folded table opens to show its table or row.
-    const unfolded = h !== undefined && table?.hidden === true;
-    if (unfolded) {
-      setOpen(h, table, true);
-    }
-    const row = typeof e.data.row === "number" ? table?.querySelectorAll("tr")[e.data.row + 1] : undefined;
-    if (row !== undefined) {
-      row.classList.add("picked");
-      row.scrollIntoView({ block: "center" });
-    } else {
-      h?.scrollIntoView({ block: "start" });
-    }
-    const found = h !== undefined && (typeof e.data.row !== "number" || row !== undefined);
-    vscode.postMessage({
-      type: "scrolled",
-      title: e.data.title,
-      found,
-      unfolded,
-      ...(typeof e.data.row === "number" ? { row: e.data.row } : {}),
-    });
+    scrollTo(e.data.title, e.data.row);
   }
 });
 // T131: after a reload, draw the tables this panel last showed.

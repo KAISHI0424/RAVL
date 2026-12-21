@@ -592,10 +592,13 @@ fn solve_outputs() {
         panic!("vanilla --elements: {e}");
     }
     assert_mutations_fail(&v, &s, "vanilla.avl --elements");
-    for wrong in [json!(1.0), json!(["x"]), json!([null])] {
-        let mut bad = v.clone();
-        *bad.pointer_mut("/cases/0/surfaces/0/strips/0/dcp").unwrap() = wrong.clone();
-        assert!(check_against(&bad, &s).is_some(), "dcp {wrong}");
+    for key in ["dcp", "x_c"] {
+        for wrong in [json!(1.0), json!(["x"]), json!([null])] {
+            let mut bad = v.clone();
+            *bad.pointer_mut(&format!("/cases/0/surfaces/0/strips/0/{key}"))
+                .unwrap() = wrong.clone();
+            assert!(check_against(&bad, &s).is_some(), "{key} {wrong}");
+        }
     }
     for (ptr, wrong) in [
         ("/cases/0/case", json!(0)),

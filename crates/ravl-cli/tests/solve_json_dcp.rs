@@ -9,6 +9,9 @@
 //!   `ravl solve --case all --elements` prints, and with the `"dcp"` keys
 //!   taken out the JSON equals the one without `--elements` exactly.
 //! - Without `--elements` no strip has a `"dcp"` key.
+//! - T1698: each strip's `"x_c"` (its vortices' chordwise places) gives
+//!   `Xle + x_c * chord` rounding to the FE listing's `X`, rising, one
+//!   per `dcp` value.
 //! - T1692: `ravl trim --elements` the same way, and its text (as
 //!   `ravl solve --elements`'s) is the plain text with an FE block after
 //!   each case.
@@ -51,6 +54,48 @@ fn printed_dcp(listing: &str) -> Vec<(f64, usize)> {
             Some((t[6].parse().unwrap(), decimals))
         })
         .collect()
+}
+
+/// The `X` column of an FE listing (each vortex's bound leg midpoint), with
+/// each value's decimals, in vortex order.
+fn printed_x(listing: &str) -> Vec<(f64, usize)> {
+    listing
+        .lines()
+        .filter_map(|l| {
+            let t: Vec<&str> = l.split_whitespace().collect();
+            if t.len() != 7 || t[0].parse::<usize>().is_err() {
+                return None;
+            }
+            if t[1..].iter().any(|x| x.parse::<f64>().is_err()) {
+                return None;
+            }
+            let decimals = t[1].split('.').nth(1).map_or(0, str::len);
+            Some((t[1].parse().unwrap(), decimals))
+        })
+        .collect()
+}
+
+/// T1698: each vortex's `Xle + x_c * chord` of one case (its FE `X`), in
+/// surface and strip order; every strip has as many `x_c` as `dcp`, rising
+/// (a strip's bound legs need not lie within its own chord: a swept or
+/// tapered strip's first one may sit just ahead of its `Xle`).
+fn json_x(case: &Value) -> Vec<f64> {
+    let mut all = Vec::new();
+    for s in case["surfaces"].as_array().unwrap() {
+        for t in s["strips"].as_array().unwrap() {
+            let xc: Vec<f64> = t["x_c"]
+                .as_array()
+                .unwrap_or_else(|| panic!("no x_c in strip {}", t["number"]))
+                .iter()
+                .map(|x| x.as_f64().unwrap())
+                .collect();
+            assert_eq!(xc.len(), t["dcp"].as_array().unwrap().len());
+            assert!(xc.windows(2).all(|w| w[0] < w[1]), "{xc:?}");
+            let (xle, chord) = (t["Xle"].as_f64().unwrap(), t["chord"].as_f64().unwrap());
+            all.extend(xc.iter().map(|x| xle + x * chord));
+        }
+    }
+    all
 }
 
 /// Every strip's `"dcp"` of one case, in surface and strip order.
@@ -127,6 +172,7 @@ fn without_dcp(mut v: Value) -> Value {
         for s in c["surfaces"].as_array_mut().unwrap() {
             for t in s["strips"].as_array_mut().unwrap() {
                 t.as_object_mut().unwrap().remove("dcp");
+                t.as_object_mut().unwrap().remove("x_c");
             }
         }
     }
@@ -193,6 +239,7 @@ fn every_case(command: &str) -> (usize, usize, usize) {
             for s in c["surfaces"].as_array().unwrap() {
                 for t in s["strips"].as_array().unwrap() {
                     assert!(t.get("dcp").is_none(), "{name}: dcp without --elements");
+                    assert!(t.get("x_c").is_none(), "{name}: x_c without --elements");
                 }
             }
         }
@@ -203,6 +250,7 @@ fn every_case(command: &str) -> (usize, usize, usize) {
         for (c, l) in list.iter().zip(&blocks) {
             let what = format!("{command} {name} case {}", c["case"]);
             vortices += rounds(&what, &json_dcp(c), &printed_dcp(l));
+            rounds(&format!("{what} X"), &json_x(c), &printed_x(l));
             cases += 1;
         }
         skipped += with["skipped"].as_array().unwrap().len();

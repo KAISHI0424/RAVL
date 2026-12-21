@@ -158,6 +158,18 @@ export function pickedTableTitle(name: string, quantity: string | undefined, tit
   return quantity === "dcp" && titles.includes(dcpTableTitle(name)) ? dcpTableTitle(name) : stripTableTitle(name);
 }
 
+/**
+ * T1698: the headings of a Delta Cp table's `n` vortex columns: "x/c" and
+ * the first strip's place of each vortex (`xc`, the run's `x_c`) to 3
+ * decimals, or the vortex's number from 1 where that is missing.
+ */
+export function dcpColumns(xc: unknown, n: number): string[] {
+  return Array.from({ length: n }, (_, i) => {
+    const x = Array.isArray(xc) ? xc[i] : undefined;
+    return typeof x === "number" && Number.isFinite(x) ? `x/c ${x.toFixed(3)}` : String(i + 1);
+  });
+}
+
 /** AVL's FS listing columns: label and `ravl solve --json` key. */
 const STRIP_COLUMNS = [
   ["Xle", "Xle"],
@@ -385,7 +397,8 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
   }
   // T1694: each surface's Delta Cp (the run's `dcp`, `--elements`), one
   // row per strip and one column per chordwise vortex from the leading
-  // edge, 5 decimals as AVL's FE listing prints them.
+  // edge, 5 decimals as AVL's FE listing prints them; T1698: each column
+  // headed by its vortex's x/c on the first strip, when the run gives it.
   for (const f of surfaces) {
     const strips = Array.isArray(f.strips) ? (f.strips as Json[]) : [];
     const n = Math.max(0, ...strips.map((t) => (Array.isArray(t.dcp) ? t.dcp.length : 0)));
@@ -394,7 +407,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     }
     tables.push({
       title: dcpTableTitle(String(f.name)),
-      columns: ["j", ...Array.from({ length: n }, (_, i) => String(i + 1))],
+      columns: ["j", ...dcpColumns(strips[0]?.x_c, n)],
       rows: strips.map((t, k) => [
         String(t.number ?? k + 1),
         ...Array.from({ length: n }, (_, i) => num(Array.isArray(t.dcp) ? t.dcp[i] : undefined, 5)),

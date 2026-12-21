@@ -25,6 +25,7 @@ import {
   resultsCsv,
   resultsMarkdown,
   resultTables,
+  dcpColumns,
   dcpTableTitle,
   pickedTableTitle,
   stripTableSurface,
@@ -657,4 +658,16 @@ test("a 3D click scrolls to the Delta Cp table only while Delta Cp is shown and 
   assert.strictEqual(pickedTableTitle("Wing", undefined, titles), "Strips: Wing");
   assert.strictEqual(pickedTableTitle("Wing", "dcp", ["Strips", "Strips: Wing"]), "Strips: Wing");
   assert.strictEqual(pickedTableTitle("H-stab", "dcp", titles), "Strips: H-stab");
+});
+
+// T1698: the Delta Cp columns' x/c headings.
+test("Delta Cp columns are headed by the first strip's x/c", () => {
+  const result = JSON.parse(fs.readFileSync(path.join(FIXTURES, "vanilla-dcp.json"), "utf8"));
+  const r = resultTables({ schema: 1, ok: true, result, error: null, stale: false } as RunAnswer, 1);
+  const wing = r.tables.find((t) => t.title === "Delta Cp: Wing");
+  assert.ok(wing);
+  const xc = result.cases[0].surfaces[0].strips[0].x_c as number[];
+  assert.deepStrictEqual(wing.columns, ["j", ...xc.map((x) => `x/c ${x.toFixed(3)}`)]);
+  assert.deepStrictEqual(dcpColumns([0.0093, 0.5, NaN], 4), ["x/c 0.009", "x/c 0.500", "3", "4"]);
+  assert.deepStrictEqual(dcpColumns(undefined, 2), ["1", "2"]);
 });

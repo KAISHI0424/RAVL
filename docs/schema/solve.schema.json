@@ -133,6 +133,12 @@
             "$ref": "#/$defs/float"
           }
         },
+        "x_c": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/float"
+          }
+        },
         "number": {
           "type": "integer",
           "minimum": 1

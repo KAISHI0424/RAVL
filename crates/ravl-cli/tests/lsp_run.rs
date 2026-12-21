@@ -933,7 +933,8 @@ fn elements_give_each_strip_its_delta_cp() {
             .get("dcp")
             .is_none()
     );
-    // The fixture: each surface's name and per strip its dcp.
+    // The fixture: each surface's name and per strip its dcp and (T1698)
+    // x_c.
     let surfaces: Vec<Value> = got["result"]["cases"][0]["surfaces"]
         .as_array()
         .unwrap()
@@ -943,7 +944,7 @@ fn elements_give_each_strip_its_delta_cp() {
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|t| json!({"dcp": t["dcp"]}))
+                .map(|t| json!({"dcp": t["dcp"], "x_c": t["x_c"]}))
                 .collect();
             json!({"name": f["name"], "strips": strips})
         })

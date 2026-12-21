@@ -331,7 +331,9 @@ Each case holds:
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999
   when `cl` is 0, as the MRF file writes it; the text prints 999 outside
   (-1, 2)); with `--elements` (T1690) also `dcp`, each of its vortices'
-  Delta Cp, front to back (the FE listing's `dCp`).
+  Delta Cp, front to back (the FE listing's `dCp`), and (T1698) `x_c`,
+  each vortex's place along the chord (the FE listing's `X`, the bound
+  leg's midpoint, minus `Xle`, over `chord`).
 
 Any other error (a file that can't be read or is refused, a run case that
 doesn't exist) prints the text's message on stderr, no JSON, and exit

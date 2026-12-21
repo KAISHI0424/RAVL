@@ -277,7 +277,7 @@ pub enum Command {
         strips: bool,
         /// Also print the vortex strengths and loads of each element (AVL's
         /// FE listing); with --json, each strip gains its vortices' Delta Cp
-        /// as "dcp"
+        /// as "dcp" and their places along the chord as "x_c"
         #[arg(long)]
         elements: bool,
         /// Also print the forces of each body (AVL's FB listing)
@@ -728,7 +728,8 @@ pub enum Command {
         yaw_zero: Vec<String>,
         /// Also print the vortex strengths and loads of each element (AVL's
         /// FE listing) after each trimmed case; with --json, each strip
-        /// gains its vortices' Delta Cp as "dcp"
+        /// gains its vortices' Delta Cp as "dcp" and their places along the
+        /// chord as "x_c"
         #[arg(long)]
         elements: bool,
         /// Also write AVL's machine-readable files of each trimmed case

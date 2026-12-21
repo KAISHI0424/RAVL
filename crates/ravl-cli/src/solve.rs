@@ -2212,9 +2212,19 @@ impl Model<'_> {
                         // to back, with --elements.
                         if self.listings.elements {
                             let st = &mesh.strips[b.first_strip - 1 + jj];
-                            let dcp =
-                                &s.solution.dcp[st.first_vortex..st.first_vortex + st.n_vortices];
+                            let range = st.first_vortex..st.first_vortex + st.n_vortices;
+                            let dcp = &s.solution.dcp[range.clone()];
                             o["dcp"] = dcp.iter().map(|x| number(*x)).collect::<Vec<_>>().into();
+                            // T1698: each vortex's chordwise place, the
+                            // bound leg's midpoint (FE's X) from the leading
+                            // edge over the chord.
+                            o["x_c"] = mesh.vortices[range]
+                                .iter()
+                                .map(|v| {
+                                    number((0.5 * (v.left.x + v.right.x) - st.le.x) / st.chord)
+                                })
+                                .collect::<Vec<_>>()
+                                .into();
                         }
                         o
                     })

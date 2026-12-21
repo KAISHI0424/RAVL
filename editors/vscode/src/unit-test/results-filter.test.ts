@@ -29,6 +29,7 @@ interface Filter {
   stripes(count: number, shown: number[]): boolean[];
   nextHeading(shown: boolean[], at: number, step: number): number;
   edgeHeading(shown: boolean[], last: boolean): number;
+  topHeading(tops: number[]): number;
 }
 interface State {
   stateOf(r: unknown, filter?: string): unknown;
@@ -326,4 +327,15 @@ test("the filter note and the syntax help", async () => {
   // The panel's help line and the box's tooltip give the same limit.
   const html = fs.readFileSync(path.join(ROOT, "src", "panels", "results.ts"), "utf8");
   assert.strictEqual(html.split(`up to ${f.MAX_CONDITIONS} conditions, all met`).length - 1, 2);
+});
+
+// T1669: the table at the top of the view, from the headings' tops.
+test("the heading at the top of the view", async () => {
+  const f = await media<Filter>("results-filter.js");
+  assert.strictEqual(f.topHeading([10, 200, 400]), -1, "at the page's start");
+  assert.strictEqual(f.topHeading([0, 200, 400]), 0);
+  assert.strictEqual(f.topHeading([-300, -20, 180]), 1, "the last above the edge");
+  assert.strictEqual(f.topHeading([-900, -600, -300]), 2, "all above: the last");
+  assert.strictEqual(f.topHeading([-50, 0.5, 30]), 1, "within a pixel counts as at the edge");
+  assert.strictEqual(f.topHeading([]), -1);
 });

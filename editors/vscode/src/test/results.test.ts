@@ -143,6 +143,15 @@ suite("results panel", () => {
     const mdFile = vscode.Uri.file(path.join(dir, "bd-case-1.md"));
     assert.strictEqual((await results.saveReport(mdFile))?.fsPath, mdFile.fsPath);
     assert.strictEqual(fs.readFileSync(mdFile.fsPath, "utf8"), resultsMarkdown(shown));
+    // T1669: a re-run keeps the table at the top of the view there.
+    const scrolledSt = next("scrolled");
+    assert.strictEqual(results.reveal("Stability derivatives (ST)"), true);
+    assert.strictEqual((await scrolledSt).found, true);
+    const keptDrawn = next("drawn");
+    results.show({ uri, case: 1, answer });
+    const topKept = await keptDrawn;
+    assert.notStrictEqual(topKept.keptTop, null);
+    assert.strictEqual(topKept.topTitle, topKept.keptTop);
     // T1643: the filter box keeps the rows named with "Cl" in any case
     // (and every row of a table whose title holds it), hides the tables
     // left empty, and stays across a re-run; blank shows every row again.

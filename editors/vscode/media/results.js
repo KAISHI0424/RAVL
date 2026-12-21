@@ -9,6 +9,7 @@ import {
   normalizedFilter,
   shownRows,
   stripes,
+  topHeading,
   unknownColumn,
 } from "./results-filter.js";
 import { restoredFilter, restoredResults, stateOf } from "./results-state.js";
@@ -49,6 +50,8 @@ function draw(r) {
   const root = document.getElementById("tables");
   // T1664: the table heading with the focus keeps it across the redraw.
   const focusedTitle = document.activeElement?.closest?.("#tables h2")?.dataset.title ?? null;
+  // T1669: and the table at the top of the view stays there.
+  const top = topOfView(root);
   root.replaceChildren();
   let differences = 0;
   let folded = 0;
@@ -191,6 +194,10 @@ function draw(r) {
     refocus.tabIndex = refocus.tabIndex >= 0 ? refocus.tabIndex : -1;
     refocus.focus({ preventScroll: true });
   }
+  const again = [...root.querySelectorAll("h2")].find((h) => top !== null && h.dataset.title === top.title);
+  if (again !== undefined) {
+    window.scrollBy(0, again.getBoundingClientRect().top - top.offset);
+  }
   // T1646: the toolbar buttons shown, in order.
   const buttons = [...document.querySelectorAll("#actions button")].filter((b) => !b.hidden).map((b) => b.id);
   vscode.postMessage({
@@ -202,6 +209,9 @@ function draw(r) {
     buttons,
     rows,
     comparedWith: other,
+    // T1669: the table at the top of the view before the redraw, and after.
+    keptTop: top?.title ?? null,
+    topTitle: topOfView(root)?.title ?? null,
     // T1664: where the focus is after the redraw.
     focusedTitle: refocus?.dataset.title ?? null,
     filterFocused: document.activeElement === filterBox,
@@ -338,6 +348,14 @@ filterBox.addEventListener("keydown", (e) => {
     applyFilter(true);
   }
 });
+
+/** T1669: the heading at the top of the view in `root` (its title and top edge), or null. */
+function topOfView(root) {
+  const heads = [...root.querySelectorAll("h2")].filter((h) => !h.classList.contains("filtered"));
+  const tops = heads.map((h) => h.getBoundingClientRect().top);
+  const k = topHeading(tops);
+  return k < 0 ? null : { title: heads[k].dataset.title, offset: tops[k] };
+}
 
 /** T1657: mark row `tr` (row `row` of the table titled `title`) and report the click. */
 function pickRow(tr, title, row) {

@@ -203,3 +203,19 @@ export function filterNote(filter, tables) {
     ? `Only the first ${MAX_CONDITIONS} conditions are used; ${extra === 1 ? "the next one is" : `the next ${extra} are`} read as text.`
     : "";
 }
+
+/**
+ * T1669: the table heading at the top of the view, from the headings' tops
+ * relative to the view's top edge (`tops`, in page order): the last one at
+ * or above the edge (its table fills the top of the view), or -1 when the
+ * first is still below it (the view is at the start of the page).
+ */
+export function topHeading(tops) {
+  let at = -1;
+  tops.forEach((t, i) => {
+    if (t <= 1) {
+      at = i;
+    }
+  });
+  return at;
+}

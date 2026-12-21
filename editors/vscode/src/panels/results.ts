@@ -40,6 +40,10 @@ export type ResultsReport =
       readonly focusedTitle: string | null;
       /** T1664: the filter box has the focus. */
       readonly filterFocused: boolean;
+      /** T1669: the table at the top of the view before the redraw (null at the page's start). */
+      readonly keptTop: string | null;
+      /** T1669: the table at the top of the view after it. */
+      readonly topTitle: string | null;
     }
   | {
       readonly type: "scrolled";
@@ -195,6 +199,8 @@ export class ResultsPanel implements vscode.Disposable {
         note?: string;
         focusedTitle?: string | null;
         filterFocused?: boolean;
+        keptTop?: string | null;
+        topTitle?: string | null;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -211,6 +217,8 @@ export class ResultsPanel implements vscode.Disposable {
             comparedWith: typeof m.comparedWith === "number" ? m.comparedWith : null,
             focusedTitle: typeof m.focusedTitle === "string" ? m.focusedTitle : null,
             filterFocused: m.filterFocused === true,
+            keptTop: typeof m.keptTop === "string" ? m.keptTop : null,
+            topTitle: typeof m.topTitle === "string" ? m.topTitle : null,
           });
         } else if (m.type === "scrolled") {
           this.reports.fire({

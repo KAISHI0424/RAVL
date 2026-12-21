@@ -285,6 +285,22 @@
         "condition": {
           "description": "Only with --conditions (T1191): the eigenvalue's condition number (ravl_dyn::eigen::condition_numbers; a RAVL addition)",
           "$ref": "#/$defs/float"
+        },
+        "level": {
+          "description": "Only with --levels (T1613): the mode's MIL-F-8785C level for the category and class (ravl_dyn::hq::mode_level)",
+          "enum": ["one", "two", "three", "worse"]
+        },
+        "cap": {
+          "description": "Only with --levels, on the short period (T1613): the control anticipation parameter, (rad/s)^2 per g",
+          "$ref": "#/$defs/float"
+        },
+        "n_alpha": {
+          "description": "Only with --levels, on the short period (T1613): the level-flight load factor per angle of attack, g per radian",
+          "$ref": "#/$defs/float"
+        },
+        "pair_level": {
+          "description": "Only with --levels, on the short period (T1613): the worse of its frequency (CAP) and damping levels",
+          "enum": ["one", "two", "three", "worse"]
         }
       },
       "required": [

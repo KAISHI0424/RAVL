@@ -571,6 +571,13 @@ pub enum Command {
         /// matrix; a RAVL addition), as a table column or a JSON field
         #[arg(long, requires = "listed")]
         conditions: bool,
+        /// With --table or --json: each named mode's MIL-F-8785C level for a
+        /// flight-phase category and aircraft class (CAT,CLASS such as A,IIL:
+        /// CAT A, B or C; CLASS I, IIL, IIC, III or IV), and the short
+        /// period's control anticipation parameter, n/alpha and pair level (a
+        /// RAVL addition)
+        #[arg(long, value_name = "CAT,CLASS", value_parser = levels, requires = "listed")]
+        levels: Option<Levels>,
         /// The order of each case's eigenvalues (in the text, --table and
         /// --json): real (by real part, then imaginary part from the top;
         /// the default) or eispack (EISPACK RG's order, as AVL's MODE
@@ -1578,6 +1585,41 @@ fn design_arg(s: &str) -> Result<(String, f64), String> {
 }
 
 /// A finite number above zero, for `ravl response`'s times.
+/// A flight-phase category and aircraft class (`ravl modes --levels`,
+/// T1613).
+pub type Levels = (ravl_dyn::hq::Category, ravl_dyn::hq::AircraftClass);
+
+/// Parses `--levels CAT,CLASS` (T1613): `A`, `B` or `C`, a comma, then
+/// `I`, `IIL`, `IIC`, `III` or `IV` (`II-L` and `II-C` too, as the JSON
+/// writes them).
+///
+/// # Errors
+/// The message clap prints for anything else.
+pub fn levels(s: &str) -> Result<Levels, String> {
+    use ravl_dyn::hq::{AircraftClass as K, Category as C};
+    let bad = || {
+        format!(
+            "expected CAT,CLASS such as A,IIL (CAT A, B or C; CLASS I, IIL, IIC, III or IV), not `{s}`"
+        )
+    };
+    let (cat, class) = s.split_once(',').ok_or_else(bad)?;
+    let cat = match cat.trim() {
+        "A" => C::A,
+        "B" => C::B,
+        "C" => C::C,
+        _ => return Err(bad()),
+    };
+    let class = match class.trim() {
+        "I" => K::I,
+        "IIL" | "II-L" => K::IIL,
+        "IIC" | "II-C" => K::IIC,
+        "III" => K::III,
+        "IV" => K::IV,
+        _ => return Err(bad()),
+    };
+    Ok((cat, class))
+}
+
 fn positive(s: &str) -> Result<f64, String> {
     match s.parse::<f64>() {
         Ok(v) if v.is_finite() && v > 0.0 => Ok(v),

@@ -555,6 +555,7 @@ fn run(cli: Cli) -> ExitCode {
             quiet,
             table,
             conditions,
+            levels,
             order,
             approximate,
             rate_terms,
@@ -590,6 +591,7 @@ fn run(cli: Cli) -> ExitCode {
                     table,
                     order == ravl_cli::cli::ModeOrder::Eispack,
                     conditions,
+                    levels,
                 ),
                 [
                     eig.as_deref().map(|p| (p, force)),

@@ -489,7 +489,10 @@ T742: also each mode's `name` (`short_period`, `phugoid`, `dutch_roll`,
 `period`, `time_to_half` and `time_to_double` (s; `null` where the mode
 has none), as `ravl modes --table` prints them; with `--conditions`
 (T1191) also `condition`, the eigenvalue's condition number from
-`ravl_dyn::eigen::condition_numbers`)
+`ravl_dyn::eigen::condition_numbers`; with `--levels CAT,CLASS` (T1613)
+also `level`, the mode's MIL-F-8785C level (`"one"`, `"two"`,
+`"three"` or `"worse"`), and on the short period `cap`, `n_alpha` and
+`pair_level`)
 and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
 `velocity` and `mass` parameters. With `--polars` each case also holds `clamped`
 (T1274): the strips whose polar lookups went past a table's edge at the

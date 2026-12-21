@@ -16,7 +16,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use ravl_aero::references;
-use ravl_cli::cli::CaseArg;
+use ravl_cli::cli::{CaseArg, Levels};
 use ravl_cli::dynamics::{LagModel, Loaded, Outcome, session_systems_model};
 use ravl_dyn::eigen::{Mode, eigenmodes};
 use ravl_dyn::listing::{mode_summary, mode_summary_with_conditions};
@@ -225,7 +225,7 @@ pub struct Targets {
 pub fn run(
     path: &Path,
     (case, run_path): (CaseArg, Option<&Path>),
-    (json, table, eispack, conditions): (bool, bool, bool, bool),
+    (json, table, eispack, conditions, levels): (bool, bool, bool, bool, Option<Levels>),
     [eig, locus]: [Written<'_>; 2],
     quiet: bool,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
@@ -395,6 +395,10 @@ pub fn run(
                                         missing.join(" or ")
                                     ));
                                 }
+                                // T1613: the modes' handling-qualities levels.
+                                if let Some(l) = levels {
+                                    t.push_str(&levels_text(&modes, &infos, &cs.inputs, l));
+                                }
                                 // T1299: with --polars, a footer naming the side
                                 // file and the strips clamped at the trimmed state.
                                 if let Some(side) = polars {
@@ -406,6 +410,15 @@ pub fn run(
                                 if let (Some(c), Some(list)) = (&kappas, v.as_array_mut()) {
                                     for (m, kappa) in list.iter_mut().zip(c) {
                                         m["condition"] = number(*kappa);
+                                    }
+                                }
+                                // T1613: each mode's level (and the short
+                                // period's CAP, n/alpha and pair level).
+                                if let (Some(l), Some(list)) = (levels, v.as_array_mut()) {
+                                    let infos = mode_infos(&modes, cs.parval[ip::VEE]);
+                                    let hq = Hq::of(&cs.inputs, l);
+                                    for (m, info) in list.iter_mut().zip(&infos) {
+                                        hq.add_json(m, info);
                                     }
                                 }
                                 vectors.push(v);
@@ -655,6 +668,105 @@ fn modes_json(modes: &[Mode], vee: f64) -> serde_json::Value {
             })
         })
         .collect()
+}
+
+/// What `--levels` (T1613) rates the modes with: the category and class,
+/// and the level-flight load factor per angle of attack of the case's
+/// system (`ravl_dyn::hq::lift_and_slope`).
+struct Hq {
+    levels: Levels,
+    n_alpha: f64,
+}
+
+impl Hq {
+    fn of(inputs: &ravl_dyn::sysmat::SysInputs, levels: Levels) -> Self {
+        let (cl, cl_a) = ravl_dyn::hq::lift_and_slope(inputs);
+        Self {
+            levels,
+            n_alpha: ravl_dyn::hq::load_factor_per_alpha(cl, cl_a),
+        }
+    }
+
+    /// The mode's MIL-F-8785C level.
+    fn level(&self, info: &ravl_dyn::names::ModeInfo) -> ravl_dyn::hq::Level {
+        ravl_dyn::hq::mode_level(info, self.levels.0, self.levels.1)
+    }
+
+    /// The short period's control anticipation parameter and pair level.
+    fn short_period(&self, info: &ravl_dyn::names::ModeInfo) -> (f64, ravl_dyn::hq::Level) {
+        let w = info.natural_frequency;
+        (
+            ravl_dyn::hq::control_anticipation(w, self.n_alpha),
+            ravl_dyn::hq::short_period_pair_level(
+                info.damping_ratio,
+                w,
+                self.n_alpha,
+                self.levels.0,
+                self.levels.1,
+            ),
+        )
+    }
+
+    /// Adds `level` to a mode's JSON, and for the short period `cap`,
+    /// `n_alpha` and `pair_level`.
+    fn add_json(&self, m: &mut serde_json::Value, info: &ravl_dyn::names::ModeInfo) {
+        let level = |l| serde_json::to_value(l).expect("a level serializes");
+        m["level"] = level(self.level(info));
+        if info.name == ravl_dyn::ModeName::ShortPeriod {
+            let (cap, pair) = self.short_period(info);
+            m["cap"] = number(cap);
+            m["n_alpha"] = number(self.n_alpha);
+            m["pair_level"] = level(pair);
+        }
+    }
+}
+
+/// The level text `--table --levels` adds under a case's table (T1613):
+/// the category and class, then one line per named mode (a conjugate pair
+/// once, in the table's order) with its level, the short period's also
+/// with its CAP, n/alpha and pair level.
+fn levels_text(
+    modes: &[Mode],
+    infos: &[ravl_dyn::names::ModeInfo],
+    inputs: &ravl_dyn::sysmat::SysInputs,
+    levels: Levels,
+) -> String {
+    let hq = Hq::of(inputs, levels);
+    let class = serde_json::to_value(levels.1).expect("a class serializes");
+    let mut out = format!(
+        "   MIL-F-8785C levels, category {:?}, class {}:\n",
+        levels.0,
+        class.as_str().unwrap_or("?")
+    );
+    for (m, info) in modes.iter().zip(infos) {
+        if m.value.im < 0.0 {
+            continue;
+        }
+        let name = info.name.label();
+        let level = level_text(hq.level(info));
+        if info.name == ravl_dyn::ModeName::ShortPeriod {
+            let (cap, pair) = hq.short_period(info);
+            out.push_str(&format!(
+                "   {name:<14}  level {level}; CAP {cap:.4e} (rad/s)^2/g, n/alpha {:.4e} g/rad, pair level {}\n",
+                hq.n_alpha,
+                level_text(pair)
+            ));
+        } else {
+            out.push_str(&format!("   {name:<14}  level {level}\n"));
+        }
+    }
+    out
+}
+
+/// A level as the table writes it: `1`, `2`, `3` or `worse`.
+fn level_text(l: ravl_dyn::hq::Level) -> &'static str {
+    use ravl_dyn::hq::Level;
+    match l {
+        Level::One => "1",
+        Level::Two => "2",
+        Level::Three => "3",
+        Level::Worse => "worse",
+    }
 }
 
 /// Run case `k`'s (from 1) title, trimmed, or `-unnamed-`.

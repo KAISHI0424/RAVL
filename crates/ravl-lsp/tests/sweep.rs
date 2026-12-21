@@ -720,7 +720,7 @@ fn the_rerun_request_refuses_before_running() {
     let base = "[sweep]\nmodel = \"p.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 1]\n";
     let with_csv = format!("{base}\n[output]\ncsv = \"out.csv\"\n");
     let csv = dir.join("out.csv").to_string_lossy().into_owned();
-    let refused = |csv: Value, error: &str| json!({"csv": csv, "ok": false, "error": error});
+    let refused = |csv: Value, error: &str| json!({"csv": csv, "ok": false, "error": error, "before": null, "after": null});
     assert_eq!(
         sweep_rerun(None, "[sweep", &path),
         refused(Value::Null, "the sweep file does not parse")
@@ -749,4 +749,25 @@ fn the_rerun_request_refuses_before_running() {
         refused(json!(csv), "save the sweep file first")
     );
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T1791: the rerun counts from `ravl sweep --rerun-failed`'s line.
+#[test]
+fn rerun_counts_read_the_programs_line() {
+    use ravl_lsp::sweep::rerun_counts;
+    assert_eq!(
+        rerun_counts(
+            "ravl sweep: 2 failed points run again: 2 solved, 0 still failed\nravl sweep: 6 points: 6 solved, 0 failed\n"
+        ),
+        Some((2, 0))
+    );
+    assert_eq!(
+        rerun_counts("ravl sweep: 1 failed point run again: 0 solved, 1 still failed\n"),
+        Some((1, 1))
+    );
+    assert_eq!(
+        rerun_counts("ravl sweep: 6 points: 6 solved, 0 failed\n"),
+        None
+    );
+    assert_eq!(rerun_counts(""), None);
 }

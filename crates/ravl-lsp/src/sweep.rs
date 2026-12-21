@@ -188,19 +188,39 @@ pub fn sweep_summary(cli: Option<&std::path::Path>, text: &str, path: &std::path
 /// (T1788).
 pub const RERUN_METHOD: &str = "ravl/sweepRerun";
 
+/// T1791: the failed rows before and after a rerun, from `ravl sweep
+/// --rerun-failed`'s stderr line `ravl sweep: N failed point(s) run again:
+/// S solved, A still failed`.
+pub fn rerun_counts(stderr: &str) -> Option<(usize, usize)> {
+    let line = stderr.lines().find(|l| l.contains(" run again: "))?;
+    let rest = line.strip_prefix("ravl sweep: ")?;
+    let before = rest.split_whitespace().next()?.parse().ok()?;
+    let after = rest
+        .rsplit(", ")
+        .next()?
+        .strip_suffix(" still failed")?
+        .parse()
+        .ok()?;
+    Some((before, after))
+}
+
 /// `ravl sweep FILE --rerun-failed CSV --output CSV --force` for the sweep
 /// file at `path` (whose editor text is `text`) and the CSV its `csv` key
 /// names: `{"csv", "ok", "error"}`. Refused, with `ok: false` and why,
 /// before running when the file does not parse, has no csv key, differs
 /// from the saved file (the program reads the saved one), its CSV is not
 /// written yet, or the program is missing; otherwise the program's own
-/// message on failure.
+/// message on failure. T1791: `before` and `after` are the failed rows'
+/// counts before and after the rerun (from the program's `ravl sweep: N
+/// failed points run again: ...` line), `null` without a run.
 pub fn sweep_rerun(cli: Option<&std::path::Path>, text: &str, path: &std::path::Path) -> Value {
     let answer = |csv: Option<&std::path::Path>, error: Option<String>| {
         json!({
             "csv": csv.map(|c| c.to_string_lossy().into_owned()),
             "ok": error.is_none(),
             "error": error,
+            "before": null,
+            "after": null,
         })
     };
     let Ok(s) = parse_sweep(text) else {
@@ -231,7 +251,7 @@ pub fn sweep_rerun(cli: Option<&std::path::Path>, text: &str, path: &std::path::
         .arg(&csv)
         .arg("--output")
         .arg(&csv)
-        .args(["--force", "--no-summary"])
+        .arg("--force")
         .current_dir(dir)
         .output();
     match out {
@@ -239,7 +259,14 @@ pub fn sweep_rerun(cli: Option<&std::path::Path>, text: &str, path: &std::path::
             Some(&csv),
             Some(format!("can't run {}: {e}", cli.display())),
         ),
-        Ok(o) if o.status.success() => answer(Some(&csv), None),
+        Ok(o) if o.status.success() => {
+            let mut a = answer(Some(&csv), None);
+            if let Some((before, after)) = rerun_counts(&String::from_utf8_lossy(&o.stderr)) {
+                a["before"] = json!(before);
+                a["after"] = json!(after);
+            }
+            a
+        }
         Ok(o) => {
             let msg = String::from_utf8_lossy(&o.stderr).trim_end().to_string();
             answer(Some(&csv), Some(msg))

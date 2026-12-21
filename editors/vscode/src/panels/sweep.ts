@@ -15,6 +15,7 @@ import { COMMANDS } from "../commands/messages";
 import {
   PICKED_FILES,
   RERUN_CHOICES,
+  rerunNotice,
   SweepForm,
   failedPoints,
   freeSweepName,
@@ -316,13 +317,26 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
    */
   async completeCsv(document: vscode.TextDocument): Promise<string | undefined> {
     try {
-      const a = await this.client.sendRequest<{ ok: boolean; error: string | null } | null>("ravl/sweepRerun", {
+      const a = await this.client.sendRequest<{
+        ok: boolean;
+        error: string | null;
+        before?: number | null;
+        after?: number | null;
+      } | null>("ravl/sweepRerun", {
         textDocument: { uri: document.uri.toString() },
       });
       if (a === null) {
         return "not a RAVL sweep file";
       }
-      return a.ok ? undefined : (a.error ?? "the rerun failed");
+      if (!a.ok) {
+        return a.error ?? "the rerun failed";
+      }
+      // T1791: how the rerun went.
+      const notice = rerunNotice(a);
+      if (notice !== undefined) {
+        void vscode.window.showInformationMessage(notice);
+      }
+      return undefined;
     } catch (e) {
       return e instanceof Error ? e.message : String(e);
     }

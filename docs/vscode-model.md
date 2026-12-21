@@ -143,6 +143,9 @@ before running (`ok: false`) when the file does not parse, has no csv key,
 differs from the saved file (`save the sweep file first`), its CSV is not
 written yet, or the program is missing; otherwise `error` is the
 program's message when it fails.
+`before` and `after` (T1791) are the failed rows' counts before and after
+a run (from the program's `ravl sweep: N failed points run again: ...`
+line), `null` without one.
 
 # `ravl/sweepEdit`: form changes as text edits (T1615)
 

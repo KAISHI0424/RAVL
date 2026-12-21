@@ -11,6 +11,7 @@ import { pathToFileURL } from "url";
 import {
   PICKED_FILES,
   RERUN_CHOICES,
+  rerunNotice,
   failedPoints,
   freeSweepName,
   relativeName,
@@ -888,4 +889,11 @@ test("T1788: Rerun failed offers completing the CSV or a new sweep file", () => 
       detail: "Write STEM-failed.sweep.toml with only those points and open it",
     },
   ]);
+});
+
+test("T1791: the notification after Complete the CSV", () => {
+  assert.strictEqual(rerunNotice({ before: 2, after: 0 }), "RAVL: 2 failed points run again: 2 solved, 0 still failed");
+  assert.strictEqual(rerunNotice({ before: 1, after: 1 }), "RAVL: 1 failed point run again: 0 solved, 1 still failed");
+  assert.strictEqual(rerunNotice({ before: null, after: null }), undefined);
+  assert.strictEqual(rerunNotice(null), undefined);
 });

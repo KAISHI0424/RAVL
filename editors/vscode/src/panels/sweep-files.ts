@@ -210,3 +210,17 @@ export const RERUN_CHOICES: readonly {
     detail: "Write STEM-failed.sweep.toml with only those points and open it",
   },
 ];
+
+/**
+ * T1791: the notification after "Complete the CSV", from the
+ * `ravl/sweepRerun` answer's failed counts; undefined without them.
+ */
+export function rerunNotice(answer: { before?: unknown; after?: unknown } | null): string | undefined {
+  const before = answer?.before;
+  const after = answer?.after;
+  if (typeof before !== "number" || typeof after !== "number") {
+    return undefined;
+  }
+  const solved = Math.max(before - after, 0);
+  return `RAVL: ${before} failed point${before === 1 ? "" : "s"} run again: ${solved} solved, ${after} still failed`;
+}

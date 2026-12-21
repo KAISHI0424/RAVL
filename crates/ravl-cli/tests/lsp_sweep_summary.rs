@@ -153,7 +153,11 @@ fn the_rerun_completes_the_csv() {
         .unwrap()
     };
     let csv = dir.join("out.csv").to_string_lossy().into_owned();
-    assert_eq!(ask(), json!({"csv": csv, "ok": true, "error": null}));
+    // T1791: two failed rows, both solved.
+    assert_eq!(
+        ask(),
+        json!({"csv": csv, "ok": true, "error": null, "before": 2, "after": 0})
+    );
     assert_eq!(std::fs::read_to_string(dir.join("out.csv")).unwrap(), fresh);
     // Not this sweep's CSV: the program's message, the file unchanged.
     let other = fresh.replacen("rudder", "elevator", 1);

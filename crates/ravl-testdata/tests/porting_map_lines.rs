@@ -375,7 +375,8 @@ fn every_port_is_named_by_a_test() {
 }
 
 /// T1878: `replace` rows (outside T1874) name Rust items of workspace
-/// crates that the crate's source mentions, and every `skip` row of a
+/// crates that the crate's source mentions (10 items since T1882 marked
+/// the EISPACK eigenvector routines), and every `skip` row of a
 /// built file gives its reason in the notes (the files not built into AVL
 /// share the one reason above their table).
 #[test]
@@ -449,7 +450,7 @@ fn replace_items_exist_and_skips_give_reasons() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert_eq!(items, 4);
+    assert_eq!(items, 10);
     assert_eq!(skips, 8);
 }
 

@@ -4,9 +4,9 @@ Every subroutine and function of AVL 3.52 (`reference/avl-3.52/src/`) and the EI
 
 Status values: `todo` (to port), `ported`, `replace` (rewritten differently in Rust, for example plotting in the GUI), `skip` (not needed, see notes).
 
-Rows by status (checked by `porting_map_lines.rs`): ported 93, partial 16, in progress 1, replace 78, skip 8, todo 25.
+Rows by status (checked by `porting_map_lines.rs`): ported 93, partial 16, in progress 1, replace 83, skip 8, todo 20.
 
-Still `todo`: `amass.f` MASINI; `aoml.f` CPOML, CPTHK, CPDUMP, SRCPANEL, DUMPMARKET; `aoutmrf.f` MRFVM; `aoutput.f` OUTTOT2, DUMPIT; `asetup.f` MUNGEA, MUNGEB; `avl.f` PLINIT, PLPARS, DEFINI, VARINI, AOCFIL; `obsetup.f` OBAIC, OBVELSUM, OBOPER, OUTOB; `eispack.f` CDIV, BALBAK, ELTRAN, HQR2, RG.
+Still `todo`: `amass.f` MASINI; `aoml.f` CPOML, CPTHK, CPDUMP, SRCPANEL, DUMPMARKET; `aoutmrf.f` MRFVM; `aoutput.f` OUTTOT2, DUMPIT; `asetup.f` MUNGEA, MUNGEB; `avl.f` PLINIT, PLPARS, DEFINI, VARINI, AOCFIL; `obsetup.f` OBAIC, OBVELSUM, OBOPER, OUTOB.
 
 When a new AVL version arrives: diff the Fortran, find the changed routines here, and update their Rust items.
 
@@ -462,13 +462,13 @@ Only `RG` is called from AVL; these are `RG` and every routine it reaches.
 
 | Routine | Line | Rust item | Status | Notes |
 |---|---|---|---|---|
-| `CDIV` | 1 | | todo | |
+| `CDIV` | 1 | `ravl_dyn::eigen::eigenmodes` (faer's complex arithmetic) | replace | complex division inside HQR2's eigenvector back-substitution; faer's eigensolver gives the eigenvectors (T1882) |
 | `BALANC` | 169 | `ravl_dyn::eispack::balanc` (private, behind `rg_eigenvalues`) | ported | T1018: for the order of RG's eigenvalues only (MODE's `N` listing and `W` file, `ravl_dyn::eigen::eigenmodes_rg_order`); the scale factors are not kept |
-| `BALBAK` | 335 | | todo | |
+| `BALBAK` | 335 | `ravl_dyn::eigen::eigenmodes` (faer) | replace | back-transforms BALANC's scaling of the eigenvectors; faer's eigensolver gives the eigenvectors (T1882) |
 | `ELMHES` | 3875 | `ravl_dyn::eispack::elmhes` (private, behind `rg_eigenvalues`) | ported | T1018 |
-| `ELTRAN` | 3973 | | todo | |
+| `ELTRAN` | 3973 | `ravl_dyn::eigen::eigenmodes` (faer) | replace | accumulates ELMHES's transformations for the eigenvectors; faer's eigensolver gives the eigenvectors (T1882) |
 | `HQR` | 4204 | `ravl_dyn::eispack::hqr` (private, behind `rg_eigenvalues`) | ported | T1018: stands in for `HQR2`'s eigenvalues (the same active block and arithmetic); equal to AVL's EISPACK `RG` bit for bit on 54 matrices (`tools/probes/rg`, `tests/data/probes/rg`) |
-| `HQR2` | 4438 | | todo | |
-| `RG` | 8454 | | todo | |
+| `HQR2` | 4438 | `ravl_dyn::eigen::eigenmodes` (faer) | replace | eigenvalues and eigenvectors; faer's eigensolver gives both (`eigenvalues`, `eigenmodes`), and HQR's port gives RG's eigenvalue order (`eigenmodes_rg_order`, T1018) (T1882) |
+| `RG` | 8454 | `ravl_dyn::eigen::eigenvalues`, `ravl_dyn::eigen::eigenmodes` (faer) | replace | EIGSOL's call, replaced by faer's general eigensolver as eigen.rs says; `rg_eigenvalues` (BALANC, ELMHES, HQR) reproduces RG's eigenvalues and their order bit for bit (T1018) (T1882) |
 
 The plot library (`plotlib/`) is not ported: RAVL's GUI replaces it.

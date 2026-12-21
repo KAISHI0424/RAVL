@@ -160,3 +160,21 @@ fn the_lhs_example_starts_where_the_page_says() {
         assert_eq!(strata, [0, 1, 2, 3]);
     }
 }
+
+#[test]
+fn the_factorial_example_takes_every_combination() {
+    let (sweep, table) = run_example("factorial");
+    assert_eq!(table.rows.len(), 12);
+    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace('\n', " ");
+    assert!(page.contains("so the sweep has 4 x 3 = 12 points"));
+    // The step range's last value: past stop by rounding only, kept.
+    let alphas: Vec<f64> = sweep.points().iter().map(|p| p[0]).step_by(3).collect();
+    assert_eq!(alphas, [0.0, 0.1, 0.2, 0.1 + 0.1 + 0.1]);
+    assert_eq!(alphas[3], 0.30000000000000004);
+    assert!(page.contains("add up to 0.30000000000000004, past 0.3 only by rounding"));
+    let rudders: Vec<f64> = sweep.points()[..3].iter().map(|p| p[1]).collect();
+    assert_eq!(rudders, [0.0, 2.5, 5.0]);
+}

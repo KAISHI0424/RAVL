@@ -155,7 +155,7 @@ progress or refuse a sweep too large before solving. Tests:
 
 ### Sampling examples
 
-Both run on the sub sample (`tests/data/sweepfile`: `sub.avl`, `sub.run`
+Each runs on the sub sample (`tests/data/sweepfile`: `sub.avl`, `sub.run`
 and `sub.dat` beside the sweep file), base run case 1. A `zip` sweep takes
 the k-th values together, so three values each give three points:
 (-2, 0), (0, 3) and (4, 6):
@@ -174,6 +174,35 @@ values = [-2, 0, 4]
 [[parameter]]
 path = "rudder"
 values = [0, 3, 6]
+
+[output]
+columns = ["CL", "Cn"]
+```
+
+A `factorial` sweep (the default) takes every combination, the last
+parameter varying fastest. Alpha steps by 0.1 from 0 to 0.3; three steps
+of 0.1 add up to 0.30000000000000004, past 0.3 only by rounding, so the
+1e-9 slack keeps it as the last value. The rudder gives 3 values from 0 to
+5 (0, 2.5 and 5), so the sweep has 4 x 3 = 12 points:
+
+```toml
+[sweep]
+model = "sub.avl"
+run = "sub.run"
+case = 1
+sampling = "factorial"
+
+[[parameter]]
+path = "alpha"
+start = 0
+stop = 0.3
+step = 0.1
+
+[[parameter]]
+path = "rudder"
+start = 0
+stop = 5
+count = 3
 
 [output]
 columns = ["CL", "Cn"]

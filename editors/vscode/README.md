@@ -38,7 +38,7 @@ CSV file. When the same
 case runs again (after a save, for example), each changed number shows its
 change since the run before; **Clear differences** hides them, and **Pin**
 keeps comparing later runs with this one until **Unpin**. A report or CSV
-file saved while differences show names what they are from (for example
+file saved (or a table copied) while differences show names what they are from (for example
 "Differences from run case 2") and holds them in a "change" column beside
 each column that changed. The filter box above the tables keeps the rows
 whose name or table title holds the typed text; a value condition such as

@@ -414,6 +414,24 @@ export function resultsMarkdown(r: Results): string {
   ].join("\n");
 }
 
+/**
+ * T1660: table `t` of `r` as a table's Copy (`"text"`, `tableText`) or MD
+ * (`"markdown"`, `tableMarkdown`) button puts it on the clipboard: when `r`
+ * carries differences, its comparison line follows the title and the
+ * differences are columns of their own (`withDifferenceColumns`).
+ */
+export function copiedTable(r: Results, t: Table, as: "text" | "markdown"): string {
+  const line = comparisonLine(r);
+  const shown = withDifferenceColumns(t);
+  const body = as === "markdown" ? tableMarkdown(shown) : tableText(shown);
+  if (line === null) {
+    return body;
+  }
+  // After the title line ("Title\n" or "### Title\n\n").
+  const cut = body.indexOf("\n") + (as === "markdown" ? 2 : 1);
+  return body.slice(0, cut) + (as === "markdown" ? `${line}.\n\n` : `${line}\n`) + body.slice(cut);
+}
+
 /** A CSV cell (RFC 4180): quoted when it holds a comma, a quote or a line break. */
 export function csvCell(s: string): string {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;

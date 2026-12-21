@@ -9,12 +9,11 @@ import type { NumberFormat } from "../settings";
 import { COMMANDS } from "../commands/messages";
 import {
   csvFileName,
+  copiedTable,
   resultsCsv,
   resultsMarkdown,
   resultTables,
   stripTableTitle,
-  tableMarkdown,
-  tableText,
   type Results,
 } from "./results-tables";
 
@@ -365,10 +364,11 @@ export class ResultsPanel implements vscode.Disposable {
    */
   async copy(title: string, as: "text" | "markdown" = "text"): Promise<string | undefined> {
     const t = this.shown?.tables.find((x) => x.title === title);
-    if (t === undefined) {
+    if (this.shown === undefined || t === undefined) {
       return undefined;
     }
-    const text = as === "markdown" ? tableMarkdown(t) : tableText(t);
+    // T1660: a compared table keeps its comparison and differences.
+    const text = copiedTable(this.shown, t, as);
     await vscode.env.clipboard.writeText(text);
     return text;
   }

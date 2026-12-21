@@ -19,6 +19,7 @@ import {
   modeShapeRows,
   modeShapeTitle,
   comparisonLine,
+  copiedTable,
   resultsCsv,
   resultsMarkdown,
   resultTables,
@@ -484,5 +485,31 @@ test("bd case 1 compared with case 2: report and CSV", () => {
   assert.strictEqual(
     resultsMarkdown(same),
     [`## ${one.heading}\n`, "Differences from the previous run.\n", ...one.tables.map(tableMarkdown)].join("\n"),
+  );
+});
+
+// T1660: a compared table's Copy and MD keep the comparison and the differences.
+test("bd FT compared with case 2: Copy and MD", () => {
+  const one = resultTables(load("bd"), 1);
+  const r = comparedCases(one, resultTables(load("bd-2"), 2), 2);
+  const ft = r.tables.find((t) => t.title === "Forces and moments (FT)");
+  assert.ok(ft);
+  const wantFile = (name: string) =>
+    fs
+      .readFileSync(path.join(__dirname, "..", "..", "src", "unit-test", "results", name), "utf8")
+      .replace(/\r\n/g, "\n");
+  assert.strictEqual(copiedTable(r, ft, "text"), wantFile("bd-ft-compared-2.txt"));
+  assert.strictEqual(copiedTable(r, ft, "markdown"), wantFile("bd-ft-compared-2.md"));
+  // Uncompared: the plain table, as before.
+  const plain = one.tables.find((t) => t.title === "Forces and moments (FT)");
+  assert.ok(plain);
+  assert.strictEqual(copiedTable(one, plain, "text"), tableText(plain));
+  assert.strictEqual(copiedTable(one, plain, "markdown"), tableMarkdown(plain));
+  // A compared table without a difference keeps its columns but names the comparison.
+  const same = withDifferences(one, one);
+  const ref = same.tables[0];
+  assert.strictEqual(
+    copiedTable(same, ref, "text"),
+    tableText(ref).replace(/^Reference\n/, "Reference\nDifferences from the previous run\n"),
   );
 });

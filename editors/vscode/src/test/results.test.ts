@@ -293,6 +293,13 @@ suite("results panel", () => {
     assert.strictEqual(saved, resultsMarkdown(results.current));
     assert.match(saved, /^## [^\n]*\n\nDifferences from run case 2\.\n\n### Reference\n/);
     assert.match(saved, /\| {2}\| value \| value change \|/);
+    // T1660: so does one table's MD copy.
+    const copiedFt = await results.copy("Forces and moments (FT)", "markdown");
+    assert.strictEqual(await vscode.env.clipboard.readText(), copiedFt);
+    assert.match(
+      copiedFt ?? "",
+      /^### Forces and moments \(FT\)\n\nDifferences from run case 2\.\n\n\| {2}\| value \| value change \|\n/,
+    );
     // T1653: a re-run of case 4 asks for case 2 again (no ravl program
     // here, so its answer is given as the extension's handler would).
     const needed = new Promise<{ uri: string; case: number }>((resolve) => {

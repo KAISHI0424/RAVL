@@ -196,6 +196,19 @@ export function companion(answer, key) {
   return { placeholder: `${name} beside the model` };
 }
 
+/**
+ * T1760: the file Open opens for a model, mass or run field holding
+ * `value`: the value itself, or for an empty mass or run key the
+ * companion file ravl sweep reads (`uses`); null when there is none.
+ */
+export function openTarget(answer, key, value) {
+  if (value.trim() !== "") {
+    return value;
+  }
+  const used = key === "model" ? undefined : answer?.uses?.[key];
+  return typeof used === "string" ? used : null;
+}
+
 /** T1752: the run-case names (the start of every answer's `paths`). */
 export const RUN_CASE_NAMES = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
 

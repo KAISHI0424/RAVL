@@ -36,6 +36,7 @@ interface FormModule {
   RUN_CASE_NAMES: string[];
   FIELD_HINTS: Record<string, string>;
   casesOf(a: unknown): { number: number; title: string }[];
+  openTarget(a: unknown, key: string, value: string): string | null;
   listCompletions(text: string, names: string[]): string[];
   namesFor(a: unknown, id: string): string[];
   previewText(p: { caption: string; header: string[]; rows: string[][] }): string;
@@ -627,4 +628,15 @@ test("T1759: an empty mass or run key shows the companion file", async () => {
   ]);
   // A named key needs no placeholder.
   assert.deepStrictEqual(shown({ ...full, uses: { mass: "/w/plane.mass", run: null } }), []);
+});
+
+test("T1760: Open on an empty mass or run key opens the companion", async () => {
+  const f = await form();
+  const full = answer("full");
+  const uses = { ...full, uses: { mass: null, run: "/w/sub.run" } };
+  assert.strictEqual(f.openTarget(uses, "run", ""), "/w/sub.run");
+  assert.strictEqual(f.openTarget(uses, "run", "other.run"), "other.run");
+  assert.strictEqual(f.openTarget(uses, "mass", " "), null);
+  assert.strictEqual(f.openTarget(uses, "model", ""), null);
+  assert.strictEqual(f.openTarget(full, "run", ""), null, "files unknown");
 });

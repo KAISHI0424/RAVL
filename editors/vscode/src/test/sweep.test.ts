@@ -148,4 +148,16 @@ suite("sweep editor", () => {
       points: [[0], [2], [4]],
     });
   });
+  test("T1760: an absolute companion path opens", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-companion-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT);
+    const run = path.join(dir, "vanilla.run");
+    fs.writeFileSync(run, "\n");
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.strictEqual(await a.sweepEditor.openFile(doc, run), undefined);
+    assert.strictEqual(vscode.window.activeTextEditor?.document.uri.fsPath, vscode.Uri.file(run).fsPath);
+  });
 });

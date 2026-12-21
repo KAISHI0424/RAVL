@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { addParameter, changeOf, casesOf, fieldsOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, sweepKey } from "./sweep-form.js";
+import { addParameter, changeOf, casesOf, fieldsOf, openTarget, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -119,12 +119,20 @@ function control(f) {
   const children = [input(f), pick];
   if (key !== "csv") {
     // T1744: open the named file beside the form.
-    children.push(el("button", {
+    // T1760: an empty mass or run key opens the companion ravl sweep reads.
+    const open = el("button", {
       class: "open-file",
       title: `Open the ${key} file`,
       "aria-label": `Open the ${key} file`,
-      onclick: () => vscode.postMessage({ type: "open-file", key, name: document.getElementById(f.id).value }),
-    }, "Open"));
+      onclick: () => {
+        const name = openTarget(answer, key, document.getElementById(f.id).value);
+        if (name !== null) {
+          vscode.postMessage({ type: "open-file", key, name });
+        }
+      },
+    }, "Open");
+    open.disabled = openTarget(answer, key, f.value) === null;
+    children.push(open);
   }
   return el("span", { class: "pick" }, ...children);
 }

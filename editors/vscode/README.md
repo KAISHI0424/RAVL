@@ -172,6 +172,27 @@ program of its choosing.
 is checked against that command's JSON schema from `docs/schema`, with
 hovers and completion from it.
 
+## Running cases
+
+- **RAVL: Run Case** runs one run case of the `.avl` file (a click on a run
+  case in the RAVL Model tree does the same) and shows its results.
+  **RAVL: Trim** and **RAVL: Trim to This CL...** trim the case first;
+  **RAVL: Show Modes** adds its eigenvalues and mode shapes.
+- **RAVL: Run All Cases** runs every case in turn and fills the All cases
+  table as they run. While it runs, the status bar shows "case k of n";
+  only one Run All Cases (or Run Failed Cases) runs at a time.
+- **The run queue:** a Run Case, Trim or Show Modes started while Run All
+  Cases runs waits for the case that runs and goes before the next one. The
+  status bar's tooltip names the cases waiting ("then case 4"), and the
+  answer of the last one shows once the table is done (**Back to all cases**
+  returns to the table).
+- **RAVL: Stop Running Cases** (or a click on the status bar) stops Run All
+  Cases after the case that runs. Runs already waiting in the queue still
+  follow, and the stop says how many.
+- **RAVL: Run Failed Cases** (or the table's **Run N failed** button) runs
+  again only the cases that failed in the last Run All Cases and keeps the
+  other rows; the table's heading then says how many of them solved.
+
 ## Install a build from CI
 
 Every pull request's "VS Code extension" CI run uploads one `.vsix` per

@@ -366,11 +366,52 @@ export function tableMarkdown(t: Table): string {
 }
 
 /**
+ * T1654: the line that names what the differences `r` carries are from
+ * ("Differences from run case 2", "... from the pinned run", "... from the
+ * previous run"), or null when it carries none.
+ */
+export function comparisonLine(r: Results): string | null {
+  if (typeof r.comparedWith === "number") {
+    return `Differences from run case ${r.comparedWith}`;
+  }
+  if (r.compared !== true) {
+    return null;
+  }
+  return r.pinned === true ? "Differences from the pinned run" : "Differences from the previous run";
+}
+
+/**
+ * T1654: table `t` for an export: each column with a difference in any row
+ * is followed by a "<column> change" column holding the differences (the
+ * text the panel shows beside the number, empty where there is none).
+ */
+export function withDifferenceColumns(t: Table): Table {
+  const diffs = t.diffs;
+  if (!Array.isArray(diffs)) {
+    return t;
+  }
+  const has = t.columns.map((_, j) => j > 0 && diffs.some((r) => (r[j] ?? "") !== ""));
+  if (!has.some(Boolean)) {
+    return t;
+  }
+  const columns = t.columns.flatMap((c, j) => (has[j] ? [c, `${c} change`] : [c]));
+  const rows = t.rows.map((r, i) => r.flatMap((cell, j) => (has[j] ? [cell, diffs[i]?.[j] ?? ""] : [cell])));
+  return { ...t, columns, rows };
+}
+
+/**
  * T1641: all tables of `r` as one Markdown report: the heading as a
  * level-2 heading, then each table's `tableMarkdown`, a blank line between.
+ * T1654: a compared report names the comparison under the heading and
+ * holds the differences as their own columns (`withDifferenceColumns`).
  */
 export function resultsMarkdown(r: Results): string {
-  return [`## ${r.heading}\n`, ...r.tables.map(tableMarkdown)].join("\n");
+  const line = comparisonLine(r);
+  return [
+    `## ${r.heading}\n`,
+    ...(line === null ? [] : [`${line}.\n`]),
+    ...r.tables.map((t) => tableMarkdown(withDifferenceColumns(t))),
+  ].join("\n");
 }
 
 /** A CSV cell (RFC 4180): quoted when it holds a comma, a quote or a line break. */
@@ -382,12 +423,18 @@ export function csvCell(s: string): string {
  * T1620: all tables of `r` as CSV: the heading on the first line, then one
  * block per table (a blank line, the title, the column headings, the rows),
  * lines ending in "\r\n" as RFC 4180 has them.
+ * T1654: a compared export names the comparison on the second line.
  */
 export function resultsCsv(r: Results): string {
   const line = (cells: readonly string[]) => `${cells.map(csvCell).join(",")}\r\n`;
+  const compared = comparisonLine(r);
   return [
     line([r.heading]),
-    ...r.tables.map((t) => ["\r\n", line([t.title]), line(t.columns), ...t.rows.map(line)].join("")),
+    // T1654: the comparison on the second line, the differences as columns.
+    ...(compared === null ? [] : [line([compared])]),
+    ...r.tables
+      .map(withDifferenceColumns)
+      .map((t) => ["\r\n", line([t.title]), line(t.columns), ...t.rows.map(line)].join("")),
   ].join("");
 }
 

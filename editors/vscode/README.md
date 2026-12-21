@@ -37,7 +37,10 @@ and **Export CSV** saves all tables in one
 CSV file. When the same
 case runs again (after a save, for example), each changed number shows its
 change since the run before; **Clear differences** hides them, and **Pin**
-keeps comparing later runs with this one until **Unpin**.
+keeps comparing later runs with this one until **Unpin**. A report or CSV
+file saved while differences show names what they are from (for example
+"Differences from run case 2") and holds them in a "change" column beside
+each column that changed.
 
 **Results in the tree:** a case that has run shows Forces, Derivatives,
 Strips and Modes under it. Forces and Derivatives show their table in the

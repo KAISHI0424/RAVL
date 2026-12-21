@@ -272,6 +272,15 @@ suite("results panel", () => {
     assert.ok(vs2.differences > 10, String(vs2.differences));
     assert.deepStrictEqual(vs2.buttons, ["report", "save-report", "export", "pin", "compare", "clear", "keys"]);
     assert.strictEqual(results.current?.comparedWith, 2);
+    // T1654: Save report of the compared panel names the comparison and holds the differences.
+    const compareDir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-compare-"));
+    const comparedFile = vscode.Uri.file(path.join(compareDir, "case-4.md"));
+    assert.strictEqual((await results.saveReport(comparedFile))?.fsPath, comparedFile.fsPath);
+    const saved = fs.readFileSync(comparedFile.fsPath, "utf8");
+    assert.ok(results.current !== undefined);
+    assert.strictEqual(saved, resultsMarkdown(results.current));
+    assert.match(saved, /^## [^\n]*\n\nDifferences from run case 2\.\n\n### Reference\n/);
+    assert.match(saved, /\| {2}\| value \| value change \|/);
     // T1653: a re-run of case 4 asks for case 2 again (no ravl program
     // here, so its answer is given as the extension's handler would).
     const needed = new Promise<{ uri: string; case: number }>((resolve) => {

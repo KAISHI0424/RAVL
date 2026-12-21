@@ -7,6 +7,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import type { RunAnswer } from "../commands/report";
+import { comparedCases, withPinned } from "../panels/history";
 import {
   MODES_TABLE,
   STRIPS_TABLE,
@@ -17,6 +18,7 @@ import {
   modeLabel,
   modeShapeRows,
   modeShapeTitle,
+  comparisonLine,
   resultsCsv,
   resultsMarkdown,
   resultTables,
@@ -452,4 +454,35 @@ test("b737 Markdown report", () => {
   assert.ok(report.startsWith("## Boeing 737-800, run case 1: -unnamed-\n\n### Reference\n"), report.slice(0, 60));
   assert.strictEqual(report.match(/^### /gm)?.length, r.tables.length);
   assert.strictEqual(report.match(/^\| --- \|/gm)?.length, r.tables.length);
+});
+
+// T1654: a compared export names the comparison and holds the differences as columns.
+test("bd case 1 compared with case 2: report and CSV", () => {
+  const one = resultTables(load("bd"), 1);
+  const r = comparedCases(one, resultTables(load("bd-2"), 2), 2);
+  assert.strictEqual(comparisonLine(r), "Differences from run case 2");
+  const wantFile = (name: string) =>
+    fs
+      .readFileSync(path.join(__dirname, "..", "..", "src", "unit-test", "results", name), "utf8")
+      .replace(/\r\n/g, "\n");
+  const report = resultsMarkdown(r);
+  assert.strictEqual(report, wantFile("bd-compared-2.md"));
+  assert.ok(report.startsWith(`## ${one.heading}\n\nDifferences from run case 2.\n\n### Reference\n`));
+  // The CSV holds the same line second and the same difference columns.
+  const csv = resultsCsv(r).split("\r\n");
+  assert.deepStrictEqual(csv.slice(1, 2), ["Differences from run case 2"]);
+  const at = csv.indexOf("Forces and moments (FT)");
+  assert.strictEqual(csv[at + 1], ",value,value change");
+  // Without a comparison nothing changes; the previous and pinned runs name themselves.
+  assert.strictEqual(comparisonLine(one), null);
+  assert.strictEqual(resultsMarkdown(one), [`## ${one.heading}\n`, ...one.tables.map(tableMarkdown)].join("\n"));
+  const before = withDifferences(one, resultTables(load("bd-2"), 2));
+  assert.strictEqual(comparisonLine(before), "Differences from the previous run");
+  assert.strictEqual(comparisonLine(withPinned(before, true)), "Differences from the pinned run");
+  // A compared table with no difference keeps its columns.
+  const same = withDifferences(one, one);
+  assert.strictEqual(
+    resultsMarkdown(same),
+    [`## ${one.heading}\n`, "Differences from the previous run.\n", ...one.tables.map(tableMarkdown)].join("\n"),
+  );
 });

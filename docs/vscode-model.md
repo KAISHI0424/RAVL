@@ -153,7 +153,9 @@ the rows (from 1) that still fail, from the JSON answer's
 notice names the first ten, and its "Show rows" button (T1795) opens the
 CSV with the first of them selected (row r is line r; the header is line 0). The
 summary table's caption links each failed row number it lists (T1796): a
-click opens the CSV at that row the same way.
+click opens the CSV at that row the same way. "Copy failed" (T1799) copies the CSV's
+header and failed lines as `ravl sweep --summary CSV --failed` prints
+them, read by the extension (no program needed).
 
 # `ravl/sweepEdit`: form changes as text edits (T1615)
 

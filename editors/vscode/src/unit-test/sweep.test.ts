@@ -12,6 +12,7 @@ import {
   PICKED_FILES,
   RERUN_CHOICES,
   csvRowRange,
+  failedLinesText,
   rerunNotice,
   failedPoints,
   freeSweepName,
@@ -961,4 +962,14 @@ test("T1796: the caption's failed row numbers", async () => {
   assert.strictEqual(f.captionLinks(reply([])), null);
   assert.strictEqual(f.captionLinks(reply([2], null)), null);
   assert.strictEqual(f.captionLinks(null), null);
+});
+
+test("T1799: the failed lines as ravl sweep --summary --failed prints them", () => {
+  // The inputs and outputs of crates/ravl-cli/tests/sweep_cmd.rs failed_prints_the_failed_lines.
+  const csv = 'alpha,CL,error\r\n0,0.5,\r\n1,,singular\r\n2,0.7,\r\n3,,no "trim"\r\n';
+  assert.strictEqual(failedLinesText(csv, [2, 4]), 'alpha,CL,error\r\n1,,singular\r\n3,,no "trim"\r\n');
+  assert.strictEqual(failedLinesText("alpha,CL,error\n0,0.5,", []), "alpha,CL,error\n");
+  // A last line without its line end stays so; rows past the end add nothing.
+  assert.strictEqual(failedLinesText("a,error\n1,x", [1, 5, 0]), "a,error\n1,x");
+  assert.strictEqual(failedLinesText("", [1]), "");
 });

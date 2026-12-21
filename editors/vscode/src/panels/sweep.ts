@@ -16,6 +16,7 @@ import {
   PICKED_FILES,
   RERUN_CHOICES,
   csvRowRange,
+  failedLinesText,
   rerunNotice,
   SweepForm,
   failedPoints,
@@ -120,6 +121,18 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           const error = await this.openFile(document, String(m.name));
           if (error !== undefined) {
             void panel.webview.postMessage({ type: "error", message: error });
+          }
+        } else if (m.type === "copy-failed") {
+          // T1799: the CSV's header and failed lines, as `ravl sweep --summary CSV --failed` prints them.
+          const file = path.resolve(path.dirname(document.uri.fsPath), String(m.name));
+          const rows = Array.isArray(m.rows) ? m.rows.map(Number) : [];
+          try {
+            const text = failedLinesText(await fs.promises.readFile(file, "utf8"), rows);
+            await vscode.env.clipboard.writeText(text);
+            this.reports.fire({ type: "copied", uri, text });
+          } catch (e) {
+            const message = `${String(m.name)}: ${e instanceof Error ? e.message : String(e)}`;
+            void panel.webview.postMessage({ type: "error", message });
           }
         } else if (m.type === "open-row") {
           // T1796: a failed row number in the summary caption.

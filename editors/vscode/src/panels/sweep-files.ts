@@ -249,3 +249,13 @@ export function csvRowRange(text: string, row: number): { line: number; end: num
   }
   return { line: row, end: lines[row].replace(/\r$/, "").length };
 }
+
+/**
+ * T1799: a sweep CSV's header line and its failed rows' lines (row r is
+ * line r, from 1), each as in the file with its line end, as `ravl sweep
+ * --summary CSV --failed` prints them.
+ */
+export function failedLinesText(text: string, rows: readonly number[]): string {
+  const lines = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  return (lines[0] ?? "") + rows.map((r) => (Number.isInteger(r) && r >= 1 ? (lines[r] ?? "") : "")).join("");
+}

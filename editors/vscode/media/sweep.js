@@ -225,6 +225,14 @@ function showSummary(reply) {
   }
   // T1774: the written CSV opens beside the form.
   const csv = summaryCsv(reply);
+  // T1799: the CSV's header and failed lines on the clipboard.
+  if (csv !== null && Array.isArray(reply?.summary?.failed_rows) && reply.summary.failed_rows.length > 0) {
+    box.lastChild.append(" ", el("button", {
+      class: "copy-failed",
+      title: "Copy the CSV's header and failed lines",
+      onclick: () => vscode.postMessage({ type: "copy-failed", name: csv, rows: reply.summary.failed_rows }),
+    }, "Copy failed"));
+  }
   if (csv !== null) {
     box.lastChild.append(" ", el("button", {
       class: "open-csv",

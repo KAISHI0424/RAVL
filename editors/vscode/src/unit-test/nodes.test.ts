@@ -368,3 +368,26 @@ test("a run case's CL target", () => {
   assert.strictEqual(clTarget(undefined, 1), "");
   assert.strictEqual(clTarget({ cases: [{ number: 1 }] }, 1), "", "an older server");
 });
+
+// T1719: a case that has run shows its last solve's CL and alpha in its tooltip.
+test("a run case's tooltip names its last run", () => {
+  const bd = JSON.parse(fs.readFileSync(path.resolve(SNAPS, "..", "run", "bd.json"), "utf8")) as {
+    result: { cases: Record<string, unknown>[] };
+  };
+  // The fixture keeps no strips: give the case an empty surface list, as a run without surfaces would.
+  const run = runSummary({ cases: [{ ...bd.result.cases[0], surfaces: [] }] });
+  assert.ok(run);
+  assert.strictEqual(run.CL, 0.699999999999992);
+  assert.strictEqual(run.alpha, 2.7759850159548973);
+  const cases = loadRunCases("bd");
+  const node = runCasesNode(cases, new Map([[1, run]]));
+  assert.strictEqual(
+    node.children[0].tooltip,
+    "Run case 1\nalpha → CL 0.7\nbeta → Cl roll mom 0\nelevator → Cm pitchmom 0\nrudder → Cn yaw mom 0\n" +
+      "level flight: CL 0.7 at velocity 5.64806 m/s\nlast run: CL 0.700 at alpha 2.78 deg",
+  );
+  // Cases that haven't run, and a summary without the numbers, have no such line.
+  assert.ok(!node.children[1].tooltip?.includes("last run"));
+  assert.ok(!caseTooltip(cases.cases[0], { surfaces: [] }).includes("last run"));
+  assert.deepStrictEqual(runSummary({ cases: [{ surfaces: [] }] }), { surfaces: [] });
+});

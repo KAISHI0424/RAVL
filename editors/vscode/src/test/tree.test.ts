@@ -159,6 +159,16 @@ suite("model tree", () => {
       assert.ok(e.answer);
       assert.strictEqual(e.answer.schema, 1);
       assert.strictEqual(e.answer.stale, false);
+      // T1719: once solved, the case's tooltip names the last run's CL and alpha.
+      if (e.answer.ok) {
+        const tip = await until("the last run in the tooltip", () => {
+          const ran = tree
+            .getChildren(tree.getChildren().find((n) => n.id === "runcases"))
+            .find((n) => n.runCase === labels.length);
+          return ran?.tooltip?.includes("\nlast run: CL ") ? ran.tooltip : undefined;
+        });
+        assert.match(tip, /\nlast run: CL -?\d+\.\d{3} at alpha -?\d+\.\d{2} deg$/);
+      }
       await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     }
   });

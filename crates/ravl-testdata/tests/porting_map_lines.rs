@@ -305,8 +305,9 @@ fn has_word(text: &str, word: &str) -> bool {
 
 /// T1874: every `ported` or `partial` row names a Rust item that some test
 /// names (a file under crates/*/tests, or a `#[cfg(test)]` module), except
-/// three private helpers tested through their callers: TRISOL (SPLIND's
-/// probes), GETFILE (OPER's listing replays) and ASKR (PARMOD replays).
+/// two private helpers tested through their callers: GETFILE (OPER's
+/// listing replays) and ASKR (PARMOD replays); TRISOL has its own unit
+/// tests since T1875.
 /// RCOPY's `copy_case` had no test before this one (run_copy_case.rs).
 #[test]
 fn every_port_is_named_by_a_test() {
@@ -371,9 +372,6 @@ fn every_port_is_named_by_a_test() {
         }
     }
     untested.sort();
-    assert_eq!(
-        untested,
-        ["aoper.f GETFILE", "spline.f TRISOL", "userio.f ASKR"]
-    );
+    assert_eq!(untested, ["aoper.f GETFILE", "userio.f ASKR"]);
     assert!(rows >= 100, "{rows}");
 }

@@ -564,3 +564,66 @@ mod tests {
         assert_eq!(SplineEnd::from_avl(0.25), SplineEnd::Slope(0.25));
     }
 }
+
+#[cfg(test)]
+mod trisol_tests {
+    use super::trisol;
+
+    /// Row k of the system: b[k] x[k-1] + a[k] x[k] + c[k] x[k+1] = d[k].
+    fn residual(a: &[f64], b: &[f64], c: &[f64], x: &[f64], d: &[f64]) -> f64 {
+        let n = a.len();
+        (0..n)
+            .map(|k| {
+                let mut r = a[k] * x[k] - d[k];
+                if k > 0 {
+                    r += b[k] * x[k - 1];
+                }
+                if k + 1 < n {
+                    r += c[k] * x[k + 1];
+                }
+                r.abs()
+            })
+            .fold(0.0, f64::max)
+    }
+
+    /// T1875: TRISOL on a known 4x4 system gives its exact answer.
+    #[test]
+    fn trisol_solves_a_known_system() {
+        // [2 1 0 0; 1 2 1 0; 0 1 2 1; 0 0 1 2] x = [5 10 15 20]: x = (0, 5, 0, 10),
+        // every step exact in binary.
+        let mut a = vec![2.0; 4];
+        let b = vec![0.0, 1.0, 1.0, 1.0];
+        let mut c = vec![1.0, 1.0, 1.0, 0.0];
+        let mut d = vec![5.0, 10.0, 15.0, 20.0];
+        trisol(&mut a, &b, &mut c, &mut d);
+        assert_eq!(d, [0.0, 5.0, 0.0, 10.0]);
+    }
+
+    /// T1875: random diagonally dominant systems of 1 to 60 rows solve to a
+    /// residual within 1e-12 of the right-hand side's size.
+    #[test]
+    fn trisol_solves_random_dominant_systems() {
+        let mut s: u64 = 99;
+        let mut rnd = || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (s >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+        };
+        for n in 1..=60 {
+            let b: Vec<f64> = (0..n).map(|k| if k == 0 { 0.0 } else { rnd() }).collect();
+            let c0: Vec<f64> = (0..n)
+                .map(|k| if k + 1 == n { 0.0 } else { rnd() })
+                .collect();
+            let a0: Vec<f64> = (0..n)
+                .map(|k| 2.5 + rnd() + b[k].abs() + c0[k].abs())
+                .collect();
+            let d0: Vec<f64> = (0..n).map(|_| 10.0 * rnd()).collect();
+            let (mut a, mut c, mut x) = (a0.clone(), c0.clone(), d0.clone());
+            trisol(&mut a, &b, &mut c, &mut x);
+            let size = d0.iter().fold(1.0f64, |m, v| m.max(v.abs()));
+            let r = residual(&a0, &b, &c0, &x, &d0);
+            assert!(r <= 1e-12 * size, "n {n}: residual {r:e}");
+        }
+    }
+}

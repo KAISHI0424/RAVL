@@ -128,7 +128,11 @@ same checks and returns the failed points as `[[parameter]]` tables, as
 the editor's "Copy as parameters" copies them
 (`sweep_failed_parameters.rs`). `checked_sweep_file` makes the same reads and checks
 without solving and returns the parsed file with its model, mass and run
-paths (`ravl sweep --dry-run`). With the
+paths (`ravl sweep --dry-run`). `dry_run_groups` (T1556, T1892) counts
+the geometries and design sets the points make (`PointGroups` from
+`point_groups`, re-exported from `ravl_io::sweep` with `RUN_CASE_NAMES`;
+1 and 1 for a sweep of run-case names only), for the dry run, the
+Python `sweep_points` and the editor's preview. With the
 `[output]` key `sensitivities` it adds `d(COLUMN)/d(PATH)` columns
 (`sensitivity_column` names them), each cell `geomsens::sensitivities`
 of the row's edited file at the row's state

@@ -73,7 +73,8 @@ export function pointsText(answer) {
  * T1748: the preview of a `ravl/sweepPoints` answer: `{caption, header,
  * rows}` with one row of value texts per point (numbers as JavaScript
  * prints them) under a header of "#" and the parameter paths; `rows` is
- * empty with a caption saying why when there is nothing to list.
+ * empty with a caption saying why when there is nothing to list. T1892:
+ * the caption names the geometries and design sets when more than one.
  */
 export function previewOf(points) {
   if (points === null || points === undefined) {
@@ -88,10 +89,19 @@ export function previewOf(points) {
     return { caption, header: [], rows: [] };
   }
   const rows = points.points.map((p, i) => [String(i + 1), ...p.map((v) => String(v))]);
+  // T1892: how many geometries and design sets the points make, when
+  // more than one (the server gives them once the model parses).
+  const groups = [
+    [points.geometries, "geometries"],
+    [points.design_sets, "design sets"],
+  ]
+    .filter(([n]) => typeof n === "number" && n > 1)
+    .map(([n, what]) => `${n} ${what}`);
+  const made = groups.length > 0 ? ` (${groups.join(", ")})` : "";
   const caption =
     points.total > rows.length
-      ? `The first ${rows.length} of ${points.total} points:`
-      : `${points.total === 1 ? "The point" : `All ${points.total} points`}:`;
+      ? `The first ${rows.length} of ${points.total} points${made}:`
+      : `${points.total === 1 ? "The point" : `All ${points.total} points`}${made}:`;
   return { caption, header, rows };
 }
 

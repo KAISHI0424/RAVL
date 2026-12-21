@@ -335,20 +335,57 @@ pub const PREVIEW_BUILD_MAX: usize = 100_000;
 /// its point count (`null` when too large to count) and `points` `null`
 /// when the sweep has more than [`PREVIEW_BUILD_MAX`] points.
 pub fn sweep_points(text: &str) -> Value {
+    sweep_points_at(text, None)
+}
+
+/// [`sweep_points`] of the sweep file at `path` (T1892): when the points
+/// are built and the model (beside the sweep file) parses, also
+/// `geometries` and `design_sets` as `ravl sweep --dry-run --json` gives
+/// them ([`ravl_io::sweep::point_groups`]; 1 and 1 for a sweep of
+/// run-case names only, without reading the model).
+pub fn sweep_points_at(text: &str, path: Option<&std::path::Path>) -> Value {
     let Ok(s) = parse_sweep(text) else {
         return Value::Null;
     };
     let total = s.point_count();
-    let points = match total {
-        Some(n) if n <= PREVIEW_BUILD_MAX => {
-            let mut p = s.points();
-            p.truncate(PREVIEW_POINTS);
-            json!(p)
-        }
-        _ => Value::Null,
+    let built = matches!(total, Some(n) if n <= PREVIEW_BUILD_MAX);
+    let points = if built {
+        let mut p = s.points();
+        p.truncate(PREVIEW_POINTS);
+        json!(p)
+    } else {
+        Value::Null
     };
     let parameters: Vec<&str> = s.parameters.iter().map(|p| p.path.as_str()).collect();
-    json!({"parameters": parameters, "total": total, "points": points})
+    let mut out = json!({"parameters": parameters, "total": total, "points": points});
+    if let Some(path) = path.filter(|_| built) {
+        let groups = if s
+            .parameters
+            .iter()
+            .all(|p| RUN_CASE_NAMES.contains(&p.path.as_str()))
+        {
+            Some((1, 1))
+        } else {
+            let model = path
+                .parent()
+                .unwrap_or(std::path::Path::new(""))
+                .join(&s.model);
+            std::fs::read(&model).ok().and_then(|bytes| {
+                let dir = model.parent().unwrap_or(std::path::Path::new(""));
+                ravl_geom::input::load_avl_bytes(&bytes, dir)
+                    .ok()
+                    .map(|file| {
+                        let g = ravl_io::sweep::point_groups(&s, &file);
+                        (g.geometries, g.design_sets)
+                    })
+            })
+        };
+        if let Some((g, d)) = groups {
+            out["geometries"] = json!(g);
+            out["design_sets"] = json!(d);
+        }
+    }
+    out
 }
 
 /// The diagnostics of a sweep file's text: [`parse_sweep`]'s error, from

@@ -489,10 +489,7 @@ impl std::fmt::Display for BindError {
 
 impl std::error::Error for BindError {}
 
-/// The run-case names a sweep file's parameters may set, in the run file's
-/// units: `alpha`, `beta` (degrees), `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`.
-/// Control and design names (`AvlFile`'s) come after them.
-pub const RUN_CASE_NAMES: [&str; 7] = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
+pub use ravl_io::sweep::{PointGroups, RUN_CASE_NAMES, point_groups};
 
 /// The run-case values and design changes of each point of a sweep file
 /// ([`ravl_io::sweep::SweepFile::points`]): each parameter's value set on
@@ -2290,22 +2287,6 @@ pub fn run_sweep_file_to(
     }
 }
 
-/// The geometries and design sets a sweep's points make (T1556), as
-/// `ravl sweep --dry-run` reports them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PointGroups {
-    /// The parameters that are model paths, in the file's order.
-    pub model_paths: Vec<String>,
-    /// How many geometries the points build: their distinct model-path
-    /// values (bit for bit), 1 without model paths.
-    pub geometries: usize,
-    /// The parameters that are design variables, in the file's order.
-    pub designs: Vec<String>,
-    /// How many distinct design-variable settings the points hold (bit
-    /// for bit), 1 without design parameters.
-    pub design_sets: usize,
-}
-
 /// The [`PointGroups`] `ravl sweep --dry-run` reports (T1556, T1891): for
 /// a sweep of run-case names only, one geometry and one design set
 /// without reading the model; otherwise [`point_groups`] over the model at
@@ -2332,45 +2313,6 @@ pub fn dry_run_groups(
     ravl_geom::input::load_avl_bytes(&bytes, dir)
         .ok()
         .map(|file| point_groups(sweep, &file))
-}
-
-/// The [`PointGroups`] of `sweep` over the model `file`: a parameter is a
-/// design variable when `file` names it, a model path when it is no
-/// run-case, control or design name and [`ravl_io::avl::is_model_path`]
-/// says so (as [`sweep_file_csv_models_with`] splits them); the points
-/// are those of [`ravl_io::sweep::SweepFile::points`].
-#[must_use]
-pub fn point_groups(
-    sweep: &ravl_io::sweep::SweepFile,
-    file: &ravl_io::avl::AvlFile,
-) -> PointGroups {
-    let controls = file.control_names();
-    let designs = file.design_names();
-    let paths: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();
-    let is_design =
-        |p: &str| !RUN_CASE_NAMES.contains(&p) && !controls.contains(&p) && designs.contains(&p);
-    let is_model = |p: &str| {
-        !RUN_CASE_NAMES.contains(&p)
-            && !controls.contains(&p)
-            && !designs.contains(&p)
-            && ravl_io::avl::is_model_path(p)
-    };
-    let model: Vec<usize> = (0..paths.len()).filter(|&k| is_model(paths[k])).collect();
-    let design: Vec<usize> = (0..paths.len()).filter(|&k| is_design(paths[k])).collect();
-    let points = sweep.points();
-    let distinct = |cols: &[usize]| {
-        let seen: std::collections::HashSet<Vec<u64>> = points
-            .iter()
-            .map(|p| cols.iter().map(|&k| p[k].to_bits()).collect())
-            .collect();
-        seen.len().max(1)
-    };
-    PointGroups {
-        model_paths: model.iter().map(|&k| paths[k].to_string()).collect(),
-        geometries: distinct(&model),
-        designs: design.iter().map(|&k| paths[k].to_string()).collect(),
-        design_sets: distinct(&design),
-    }
 }
 
 /// What [`run_sweep_file`] reads before solving (T1767): the parsed sweep

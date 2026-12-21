@@ -163,22 +163,20 @@ fn xtask_writes_the_page() {
 
 /// T1514: the subcommands with `-q, --quiet` (they read a configuration
 /// and print its files' warnings on stderr).
-const QUIET: [&str; 14] = [
+const QUIET: [&str; 15] = [
     "fmt", "stl", "solve", "derivs", "hinge", "modes", "trim", "shear", "run", "loads", "grid",
-    "response", "locus", "polars",
+    "response", "locus", "polars", "sweep",
 ];
 
 /// T1514: the subcommands without it: `check` reports the warnings as its
 /// output, `mass` and `runcases` report their own file's warnings as
 /// theirs, and `diff-mrf`, `replay` and `completions` print no `.avl`
-/// warnings on stderr; `sweep` prints no `.avl` warnings either (its
-/// `--no-summary` leaves out its summary). (T1515 gave `fmt` and `stl` -q.)
-const NOT_QUIET: [&str; 7] = [
+/// warnings on stderr. (T1515 gave `fmt` and `stl` -q, T1555 `sweep`.)
+const NOT_QUIET: [&str; 6] = [
     "check",
     "mass",
     "runcases",
     "diff-mrf",
-    "sweep",
     "replay",
     "completions",
 ];

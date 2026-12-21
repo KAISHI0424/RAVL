@@ -115,6 +115,13 @@ fn every_row_gives_its_code() {
         )
         .unwrap();
     }
+    // T1555: a sweep file for `ravl sweep -q`.
+    std::fs::write(
+        dir.join("plane.sweep.toml"),
+        "[sweep]\nmodel = \"plane.avl\"\ncase = 1\n\n[[parameter]]\npath = \"alpha\"\n\
+         values = [0, 2]\n\n[output]\ncolumns = [\"CL\"]\n",
+    )
+    .unwrap();
     let rows = rows(&page);
     let mut seen: BTreeMap<String, BTreeSet<i32>> = BTreeMap::new();
     let mut untrim_rows = 0;
@@ -161,7 +168,7 @@ fn every_row_gives_its_code() {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 173);
+    assert_eq!(rows.len(), 174);
     assert_eq!(untrim_rows, 2);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",
@@ -234,5 +241,5 @@ fn every_quiet_command_has_a_row() {
             "ravl {sub} has -q but no row runs it"
         );
     }
-    assert_eq!(quiet, 14);
+    assert_eq!(quiet, 15);
 }

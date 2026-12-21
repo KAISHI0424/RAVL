@@ -418,6 +418,22 @@ test("T1748: the points preview's rows", async () => {
     ],
   });
   assert.deepStrictEqual(f.previewOf({ parameters: ["alpha"], total: 1, points: [[3]] }).caption, "The point:");
+  // T1892: geometries and design sets, named only when more than one.
+  const groups = (geometries: number, design_sets: number, total = 2) =>
+    f.previewOf({
+      parameters: ["Sref", "Des1"],
+      total,
+      points: [
+        [10, 0],
+        [12, 1],
+      ],
+      geometries,
+      design_sets,
+    }).caption;
+  assert.strictEqual(groups(2, 1), "All 2 points (2 geometries):");
+  assert.strictEqual(groups(1, 2), "All 2 points (2 design sets):");
+  assert.strictEqual(groups(2, 2, 40), "The first 2 of 40 points (2 geometries, 2 design sets):");
+  assert.strictEqual(groups(1, 1), "All 2 points:");
   assert.deepStrictEqual(f.previewOf({ parameters: ["a", "b"], total: 1000000, points: null }), {
     caption: "1000000 points: too many to preview.",
     header: [],

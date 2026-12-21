@@ -558,7 +558,7 @@ Usage: `ravl sweep [OPTIONS] [FILE]`
 | `--parquet` | `<FILE>` |  | Also write the results as a Parquet file (one column per CSV column, null outputs in failed rows, an error column) |
 | `--force` |  |  | Replace an existing output file |
 | `--no-summary` |  |  | Leave out the summary on stderr (errors are still printed) |
-| `-q`, `--quiet` |  |  | Leave out the model's .avl and .run files' warnings on stderr (errors are still printed) |
+| `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `--dry-run` |  |  | Check the sweep file and print its points (a CSV of the parameters) and the files it reads, without solving |
 | `--rerun-failed` | `<CSV>` |  | Solve again only the failed rows of a CSV this sweep file wrote and write the whole table with those rows replaced (to --output, the csv key with --force, or standard output) |
 | `--failed-parameters` | `<CSV>` |  | Print the failed points of a CSV this sweep file wrote as `[[parameter]]` tables (zip value lists) to paste into a sweep file, without solving |

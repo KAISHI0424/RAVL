@@ -1390,8 +1390,8 @@ pub enum Command {
         /// Leave out the summary on stderr (errors are still printed)
         #[arg(long)]
         no_summary: bool,
-        /// Leave out the model's .avl and .run files' warnings on stderr
-        /// (errors are still printed)
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
         #[arg(short, long, conflicts_with_all = ["summary", "dry_run", "failed_parameters"])]
         quiet: bool,
         /// Check the sweep file and print its points (a CSV of the

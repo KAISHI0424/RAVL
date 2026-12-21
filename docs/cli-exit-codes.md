@@ -204,3 +204,4 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `ravl response vanilla.avl --control elevator --step 1 -q` | Prints the time response without the files' warnings | 0 |
 | `ravl locus vanilla.avl --speed 10:20:5 -q` | Prints the root locus without the files' warnings | 0 |
 | `ravl polars polar.avl --alpha 0 -q` | Writes the strips' polars without the files' warnings | 0 |
+| `ravl sweep plane.sweep.toml -q --no-summary` | Prints the sweep's CSV without the model's warnings (`plane.sweep.toml` sweeps plane's alpha over 0 and 2) | 0 |

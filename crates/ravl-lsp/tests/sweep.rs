@@ -823,3 +823,97 @@ fn rerun_json_rows_read_the_summary() {
     assert_eq!(rerun_json_rows("{\"summary\":{}}"), None);
     assert_eq!(rerun_json_rows(""), None);
 }
+
+/// T1892: with the sweep file's path, the points answer also counts the
+/// geometries and design sets as `ravl sweep --dry-run --json` does
+/// (`ravl_aero::sweep::dry_run_groups`), and leaves them out when the
+/// model does not parse; the request answers with the document's path.
+#[test]
+fn the_points_answer_counts_geometries_and_design_sets() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-groups-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = ravl_testdata::workspace_root().join("tests/data/sweepfile");
+    for f in ["sub.avl", "sub.dat", "sub.run"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("testdes.avl"),
+        dir.join("testdes.avl"),
+    )
+    .unwrap();
+    let sref = "[sweep]\nmodel = \"sub.avl\"\ncase = 1\n\
+                [[parameter]]\npath = \"Sref\"\nvalues = [10, 12, 10]\n\
+                [[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n";
+    let des = "[sweep]\nmodel = \"testdes.avl\"\ncase = 1\n\
+               [[parameter]]\npath = \"Des1\"\nvalues = [0, 1]\n\
+               [[parameter]]\npath = \"Des2\"\nvalues = [0, 1, 2]\n";
+    let alpha = "[sweep]\nmodel = \"nope.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n";
+    let at = dir.join("s.sweep.toml");
+    for (text, want) in [(sref, (2, 1)), (des, (1, 6)), (alpha, (1, 1))] {
+        let got = ravl_lsp::sweep::sweep_points_at(text, Some(&at));
+        assert_eq!(
+            (got["geometries"].clone(), got["design_sets"].clone()),
+            (json!(want.0), json!(want.1)),
+            "{text}"
+        );
+        // The rest is the plain answer.
+        let mut plain = got.clone();
+        plain.as_object_mut().unwrap().remove("geometries");
+        plain.as_object_mut().unwrap().remove("design_sets");
+        assert_eq!(plain, sweep_points(text));
+        // The CLI's library gives the same counts.
+        let sweep = ravl_io::sweep::parse_sweep(text).unwrap();
+        if let Some(g) = ravl_aero::sweep::dry_run_groups(&sweep, &dir.join(&sweep.model)) {
+            assert_eq!((g.geometries, g.design_sets), want, "{text}");
+        }
+    }
+    // A model that does not parse, and no path: no counts.
+    std::fs::write(dir.join("sub.avl"), "not an avl file\n").unwrap();
+    assert_eq!(
+        ravl_lsp::sweep::sweep_points_at(sref, Some(&at)),
+        sweep_points(sref)
+    );
+    assert!(sweep_points(sref).get("geometries").is_none());
+    // The request passes the document's path.
+    std::fs::copy(data.join("sub.avl"), dir.join("sub.avl")).unwrap();
+    let mut s = Server::new();
+    let uri = file_uri(&at);
+    s.handle_notification(Notification::new(
+        DidOpenTextDocument::METHOD.to_string(),
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri.parse().unwrap(),
+                language_id: SWEEP_LANGUAGE.into(),
+                version: 1,
+                text: sref.into(),
+            },
+        },
+    ));
+    let got = s
+        .handle_request(Request::new(
+            RequestId::from(8),
+            POINTS_METHOD.to_string(),
+            json!({"textDocument": {"uri": uri}}),
+        ))
+        .response_result
+        .unwrap();
+    assert_eq!(got["geometries"], json!(2));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A `file:` URI for a local path (as tests/diagnostics.rs builds them).
+fn file_uri(path: &std::path::Path) -> String {
+    let s = path.to_str().unwrap().replace('\\', "/");
+    let mut enc = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
+                enc.push(b as char);
+            }
+            _ => enc.push_str(&format!("%{b:02X}")),
+        }
+    }
+    let lead = if enc.starts_with('/') { "" } else { "/" };
+    format!("file://{lead}{enc}")
+}

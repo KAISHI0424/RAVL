@@ -144,7 +144,11 @@ export function unknownNames(answer, id, names) {
   }
   const unknown = names.filter((n) => !known.includes(n));
   if (unknown.length === 0) {
-    return {};
+    // T1756: mode columns need the sweep's mass file, as ravl sweep says.
+    const mode = id === "output.columns" && !answer.sweep?.mass ? names.find((n) => n.includes(".")) : undefined;
+    return mode === undefined
+      ? {}
+      : { note: `mode column \`${mode}\` needs a mass file (the system's mass and inertia)` };
   }
   const list = unknown.map((n) => `\`${n}\``).join(", ");
   const one = unknown.length === 1;

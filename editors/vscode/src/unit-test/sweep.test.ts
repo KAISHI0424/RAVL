@@ -535,3 +535,24 @@ test("T1754: unknown columns and sensitivities get a note", async () => {
     ["output.sensitivities", "`flap`, `Bref` are not model paths of the model"],
   ]);
 });
+
+test("T1756: a mode column without a mass file gets ravl sweep's note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const note = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "output.columns")?.note;
+  const modes = {
+    ...full,
+    sweep: {
+      ...full.sweep,
+      columns: [
+        { name: "CL", line: 28 },
+        { name: "dutch_roll.zeta", line: 28 },
+        { name: "spiral.re", line: 28 },
+      ],
+    },
+  };
+  assert.strictEqual(note(modes), undefined, "full.json names a mass file");
+  const noMass = { ...modes, sweep: { ...modes.sweep, mass: null } };
+  assert.strictEqual(note(noMass), "mode column `dutch_roll.zeta` needs a mass file (the system's mass and inertia)");
+  assert.strictEqual(note({ ...full, sweep: { ...full.sweep, mass: null } }), undefined);
+});

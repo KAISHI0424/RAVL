@@ -23,6 +23,11 @@ AR = b^2 / S
 e  = CL^2 / (pi AR CDi)        (e = 1 for an elliptic span load)
 ```
 
+AVL takes CL and CDi from the Trefftz plane (CLff, CDff) and adds the side
+force: e = (CLff^2 + CYff^2) / (pi AR CDff), with AR = Bref^2 / Sref, and
+e = 0 when CDff is 0 (atpforc.f, TPFORC). The two forms differ only with
+sideslip.
+
 Non-dimensional rotation rates (Etkin and Reid [2]):
 
 ```text

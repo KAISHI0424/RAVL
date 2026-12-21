@@ -26,11 +26,10 @@ fn files(dir: &Path, exts: &[&str], out: &mut Vec<PathBuf>) {
     }
 }
 
-const UNREAD: [&str; 7] = [
+const UNREAD: [&str; 6] = [
     "docs/theory/horseshoe-vortex.md",
     "docs/theory/image-planes.md",
     "docs/theory/induced-drag.md",
-    "docs/theory/input-files-and-units.md",
     "docs/theory/plate-interference.md",
     "docs/theory/strips.md",
     "docs/theory/vortex-spacing.md",

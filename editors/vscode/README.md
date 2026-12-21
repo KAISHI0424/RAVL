@@ -232,7 +232,8 @@ applies):
 - **Copy report**: every table as one Markdown report on the clipboard.
 - **Save report**: the same report saved to a `.md` file.
 - **Save JSON**: the run's answer as `NAME-case-N.ravl-solve.json` (with its
-  derivatives and modes beside it), checked against the JSON schemas.
+  derivatives and modes beside it), or the All cases table's runs as one
+  `NAME-all-cases.ravl-solve.json`, checked against the JSON schemas.
 - **Export CSV**: every table in one CSV file.
 - **Pin** (then **Unpin**): compare later runs of the case with this run.
 - **Compare...**: each number's difference from another run case of the file.

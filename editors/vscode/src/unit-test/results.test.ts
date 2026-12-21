@@ -24,6 +24,7 @@ import {
   cellDifference,
   csvCell,
   csvFileName,
+  allCasesSolveJson,
   extraJsonFiles,
   solveJsonFileName,
   solveJsonText,
@@ -1067,4 +1068,40 @@ test("T1812: the All cases heading's note after a rerun of failed cases", () => 
     "Bubble Dancer RES, all cases: 1 run case; 1 of 1 failed case solved",
   );
   assert.strictEqual(allCasesTables([{ n: 1, answer: bd }]).heading, "Bubble Dancer RES, all cases: 1 run case");
+});
+
+test("T1832: the All cases table's Save JSON is one solve document of its runs", () => {
+  const schema = JSON.parse(
+    fs.readFileSync(path.resolve(FIXTURES, "..", "..", "..", "..", "docs", "schema", "solve.schema.json"), "utf8"),
+  ) as { required: string[]; properties: Record<string, unknown> };
+  const one = load("bd");
+  const two = load("bd-2");
+  const failed: RunAnswer = { schema: 1, ok: false, result: null, error: "ravl: trim failed", stale: false };
+  // Runs in any order: the cases come out in case order.
+  const text = allCasesSolveJson([
+    { n: 3, answer: failed },
+    { n: 2, answer: two },
+    { n: 4, answer: null },
+    { n: 1, answer: one },
+  ]);
+  assert.ok(text !== undefined && text.endsWith("}\n"));
+  const doc = JSON.parse(text) as Record<string, unknown> & { cases: unknown[]; skipped: unknown[] };
+  for (const key of schema.required) {
+    assert.ok(key in doc, key);
+  }
+  for (const key of Object.keys(doc)) {
+    assert.ok(key in schema.properties, key);
+  }
+  const r1 = one.result as { file: string; run: string; cases: unknown[] };
+  const r2 = two.result as { cases: unknown[] };
+  assert.strictEqual(doc.file, r1.file);
+  assert.strictEqual(doc.run, r1.run);
+  assert.deepStrictEqual(doc.cases, JSON.parse(JSON.stringify([...r1.cases, ...r2.cases])));
+  assert.deepStrictEqual(doc.skipped, [
+    { case: 3, message: "ravl: trim failed" },
+    { case: 4, message: "the server gave no answer" },
+  ]);
+  // No run gave JSON: nothing to save.
+  assert.strictEqual(allCasesSolveJson([{ n: 1, answer: failed }]), undefined);
+  assert.strictEqual(allCasesSolveJson([]), undefined);
 });

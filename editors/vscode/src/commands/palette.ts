@@ -235,7 +235,7 @@ export function registerCommands(
     // drawing, so a change redraws the table without running).
     const table = (waiting: readonly number[], note = "") => {
       const rows = mergedRuns(before, answers);
-      results?.showTables((format) => allCasesTables(rows, format, file, waiting, allCasesColumns(), note));
+      results?.showTables((format) => allCasesTables(rows, format, file, waiting, allCasesColumns(), note), rows);
       return rows;
     };
     if (results !== undefined) {

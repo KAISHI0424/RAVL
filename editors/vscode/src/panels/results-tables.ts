@@ -742,6 +742,43 @@ export function solveJsonText(answer: RunAnswer | null | undefined): string | un
 }
 
 /**
+ * T1832: the All cases table's Save JSON text: one `ravl solve --json`
+ * document for every run of the table (`runs`, as Run All Cases answered
+ * them): the first answer's file, run and option keys, every solved case in
+ * case order, and the skipped cases (a run without an answer is skipped
+ * with its error); undefined when no run gave a JSON object.
+ */
+export function allCasesSolveJson(runs: readonly { n: number; answer: RunAnswer | null }[]): string | undefined {
+  type Doc = Record<string, unknown> & { cases?: unknown; skipped?: unknown };
+  const docs = runs.map((r) => {
+    const v = r.answer?.result;
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Doc) : undefined;
+  });
+  const first = docs.find((d) => d !== undefined);
+  if (first === undefined) {
+    return undefined;
+  }
+  const caseOf = (c: unknown) =>
+    c !== null && typeof c === "object" && typeof (c as { case?: unknown }).case === "number"
+      ? (c as { case: number }).case
+      : 0;
+  const cases: unknown[] = [];
+  const skipped: unknown[] = [];
+  runs.forEach((r, i) => {
+    const d = docs[i];
+    if (d === undefined) {
+      skipped.push({ case: r.n, message: r.answer?.error ?? "the server gave no answer" });
+      return;
+    }
+    cases.push(...(Array.isArray(d.cases) ? d.cases : []));
+    skipped.push(...(Array.isArray(d.skipped) ? d.skipped : []));
+  });
+  cases.sort((a, b) => caseOf(a) - caseOf(b));
+  skipped.sort((a, b) => caseOf(a) - caseOf(b));
+  return `${JSON.stringify({ ...first, cases, skipped }, null, 2)}\n`;
+}
+
+/**
  * T1819: the files Save JSON writes beside the solve file at `solvePath`:
  * the run's derivatives (`ravl derivs --json`) and modes (`ravl modes
  * --json`) answers, when the run gave them, each named for its own schema

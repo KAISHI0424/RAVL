@@ -4,7 +4,7 @@
 
 import * as crypto from "crypto";
 import * as vscode from "vscode";
-import type { RunEvent } from "../commands/report";
+import type { RunAnswer, RunEvent } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
 import { COMMANDS } from "../commands/messages";
 import {
@@ -19,6 +19,7 @@ import {
   resultsCsv,
   resultsMarkdown,
   resultTables,
+  allCasesSolveJson,
   extraJsonFiles,
   solveJsonFileName,
   solveJsonText,
@@ -150,7 +151,14 @@ export class ResultsPanel implements vscode.Disposable {
   /** T1729: the row order of each sorted table, as the webview last said. */
   private orders = new Map<string, readonly number[]>();
   /** T1724: the last All cases table, rebuilt in the current number format, and its file. */
-  private allCases: { readonly uri: string; readonly build: (format: NumberFormat) => Results } | undefined;
+  private allCases:
+    | {
+        readonly uri: string;
+        readonly build: (format: NumberFormat) => Results;
+        /** T1832: the runs of the table (for its Save JSON). */
+        readonly runs?: readonly { n: number; answer: RunAnswer | null }[];
+      }
+    | undefined;
   /** T1621, T1636: what a new run of the shown case is compared with. */
   private readonly history = new RunHistory();
   private readonly reports = new vscode.EventEmitter<ResultsReport>();
@@ -182,7 +190,7 @@ export class ResultsPanel implements vscode.Disposable {
     if (all === undefined || this.last !== undefined || this.shown?.allCasesOf !== all.uri) {
       return false;
     }
-    this.showTables(all.build);
+    this.showTables(all.build, all.runs);
     return true;
   }
 
@@ -251,12 +259,19 @@ export class ResultsPanel implements vscode.Disposable {
    * (Run All Cases' table) as they are, not as a run of
    * a case (no differences; later runs of a case compare as before).
    */
-  showTables(build: (format: NumberFormat) => Results): void {
+  showTables(
+    build: (format: NumberFormat) => Results,
+    runs?: readonly { n: number; answer: RunAnswer | null }[],
+  ): void {
     this.last = undefined;
     this.shown = build(this.format());
+    // T1832: an All cases table whose runs gave JSON can be saved as one document.
+    if (runs !== undefined && this.shown.allCasesOf !== undefined && allCasesSolveJson(runs) !== undefined) {
+      this.shown = { ...this.shown, json: true };
+    }
     // T1724: an All cases table stays one step back from the runs of its file.
     const uri = this.shown.allCasesOf;
-    this.allCases = uri === undefined ? undefined : { uri, build };
+    this.allCases = uri === undefined ? undefined : { uri, build, runs };
     this.redo = undefined;
     if (this.panel === undefined) {
       this.open();
@@ -475,7 +490,7 @@ export class ResultsPanel implements vscode.Disposable {
           const back = this.allCases;
           if (back !== undefined && canGoBack(back.uri, this.last?.uri)) {
             const viewed = this.last?.case;
-            this.showTables(back.build);
+            this.showTables(back.build, back.runs);
             // T1725: the case just viewed stays picked in the table.
             const row = viewed === undefined ? undefined : rowOfCase(this.shown, viewed);
             if (row !== undefined) {
@@ -691,6 +706,20 @@ export class ResultsPanel implements vscode.Disposable {
    */
   async saveJson(target?: vscode.Uri): Promise<vscode.Uri | undefined> {
     const last = this.last;
+    // T1832: the All cases table: one document of all its runs.
+    const all = this.allCases;
+    if (last === undefined && all?.runs !== undefined && this.shown?.allCasesOf === all.uri) {
+      const doc = allCasesSolveJson(all.runs);
+      if (doc === undefined) {
+        return undefined;
+      }
+      const avl = vscode.Uri.parse(all.uri);
+      return this.writeJson(
+        target,
+        vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, null, "ravl-solve.json")),
+        doc,
+      );
+    }
     const text = solveJsonText(last?.answer);
     if (last === undefined || text === undefined) {
       return undefined;
@@ -710,6 +739,21 @@ export class ResultsPanel implements vscode.Disposable {
     // T1819: and the run's derivatives and modes beside it, each for its own schema.
     for (const f of extraJsonFiles(last.answer, uri.path)) {
       await vscode.workspace.fs.writeFile(uri.with({ path: f.path }), Buffer.from(f.text, "utf8"));
+    }
+    return uri;
+  }
+
+  /** T1832: write `text` to `target`, or to a JSON file the user picks (offered as `offered`). */
+  private async writeJson(target: vscode.Uri | undefined, offered: vscode.Uri, text: string) {
+    const uri =
+      target ??
+      (await vscode.window.showSaveDialog({
+        defaultUri: offered,
+        filters: { JSON: ["json"] },
+        title: "Save the RAVL runs as JSON",
+      }));
+    if (uri !== undefined) {
+      await vscode.workspace.fs.writeFile(uri, Buffer.from(text, "utf8"));
     }
     return uri;
   }
@@ -886,7 +930,7 @@ export class ResultsPanel implements vscode.Disposable {
 <button id="back" hidden title="Show the All cases table again, without running anything">Back to all cases</button>
 <button id="report" hidden title="Copy all tables as one Markdown report">Copy report</button>
 <button id="save-report" hidden title="Save all tables as one Markdown file">Save report</button>
-<button id="save-json" hidden title="Save this run's answer as JSON (NAME-case-N.ravl-solve.json, checked against the solve schema)">Save JSON</button>
+<button id="save-json" hidden title="Save the answer as JSON (NAME-case-N.ravl-solve.json, or NAME-all-cases.ravl-solve.json for the All cases table; checked against the solve schema)">Save JSON</button>
 <button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>
 <span id="sep" class="sep" hidden aria-hidden="true"></span>
 <button id="pin" hidden title="Compare later runs of this case with this run">Pin</button>

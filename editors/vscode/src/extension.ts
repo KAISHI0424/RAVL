@@ -166,7 +166,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       panel.onDidPickStrip((p) => {
         const last = rp.last;
         if (last !== undefined && last.uri === tree?.document?.toString()) {
-          rp.revealStrip(last.case, p.surface, p.strip);
+          rp.revealStrip(last.case, p.surface, p.strip, p.quantity);
         }
       }),
     );

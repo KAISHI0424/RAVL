@@ -90,7 +90,12 @@ export class GeometryPanel implements vscode.Disposable {
   /** Fires after the panel colours its surfaces by a run (T138). */
   readonly onDidColour = this.coloured.event;
   private readonly hovered = new vscode.EventEmitter<string | null>();
-  private readonly pickedStrip = new vscode.EventEmitter<{ readonly surface: number; readonly strip: number }>();
+  /** T1696: with the quantity the panel colours by. */
+  private readonly pickedStrip = new vscode.EventEmitter<{
+    readonly surface: number;
+    readonly strip: number;
+    readonly quantity?: string;
+  }>();
   /** T1651: fires when a click picks a panel: its geometry surface and strip (from 0 on the surface). */
   readonly onDidPickStrip = this.pickedStrip.event;
   private readonly viewed = new vscode.EventEmitter<readonly number[]>();
@@ -323,7 +328,11 @@ export class GeometryPanel implements vscode.Disposable {
         void revealLine(uri, surface.line);
       }
       if (typeof m.surface === "number" && typeof m.strip === "number") {
-        this.pickedStrip.fire({ surface: m.surface, strip: m.strip });
+        this.pickedStrip.fire({
+          surface: m.surface,
+          strip: m.strip,
+          ...(typeof m.quantity === "string" ? { quantity: m.quantity } : {}),
+        });
       }
     }
   }

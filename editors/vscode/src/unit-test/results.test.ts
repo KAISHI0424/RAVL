@@ -26,6 +26,7 @@ import {
   resultsMarkdown,
   resultTables,
   dcpTableTitle,
+  pickedTableTitle,
   stripTableSurface,
   stripTableTitle,
   tableMarkdown,
@@ -646,4 +647,14 @@ test("the surface a strip or Delta Cp table lists", () => {
   assert.strictEqual(stripTableSurface("Delta Cp: Fin", names), -1);
   assert.strictEqual(stripTableSurface("Forces and moments (FT)", names), -1);
   assert.strictEqual(stripTableSurface("Delta Cp: Wing", []), -1);
+});
+
+// T1696: the table a 3D click scrolls to.
+test("a 3D click scrolls to the Delta Cp table only while Delta Cp is shown and listed", () => {
+  const titles = ["Strips", "Strips: Wing", "Delta Cp: Wing"];
+  assert.strictEqual(pickedTableTitle("Wing", "dcp", titles), "Delta Cp: Wing");
+  assert.strictEqual(pickedTableTitle("Wing", "cl", titles), "Strips: Wing");
+  assert.strictEqual(pickedTableTitle("Wing", undefined, titles), "Strips: Wing");
+  assert.strictEqual(pickedTableTitle("Wing", "dcp", ["Strips", "Strips: Wing"]), "Strips: Wing");
+  assert.strictEqual(pickedTableTitle("H-stab", "dcp", titles), "Strips: H-stab");
 });

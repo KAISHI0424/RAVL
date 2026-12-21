@@ -148,6 +148,16 @@ export function stripTableSurface(title: string, names: readonly string[]): numb
   return names.findIndex((n) => stripTableTitle(n) === title || dcpTableTitle(n) === title);
 }
 
+/**
+ * T1696: the table a 3D panel click on a strip of surface `name` scrolls
+ * to: its Delta Cp table while the 3D panel colours by Delta Cp
+ * (`quantity` "dcp") and the results hold that table (`titles`), else its
+ * Strips table.
+ */
+export function pickedTableTitle(name: string, quantity: string | undefined, titles: readonly string[]): string {
+  return quantity === "dcp" && titles.includes(dcpTableTitle(name)) ? dcpTableTitle(name) : stripTableTitle(name);
+}
+
 /** AVL's FS listing columns: label and `ravl solve --json` key. */
 const STRIP_COLUMNS = [
   ["Xle", "Xle"],

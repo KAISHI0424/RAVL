@@ -15,7 +15,8 @@
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
 //                       {type: "selected", selection, highlighted}
-//                       {type: "pick", selection, surface, strip}   (a click on a surface; T1651: its strip)
+//                       {type: "pick", selection, surface, strip, quantity}   (a click on a surface; T1651: its strip;
+//                       T1696: the quantity coloured by)
 //                       {type: "coloured", quantity, min, max, map, panels, range, rangeError}
 //                       {type: "hovered", label}   (T1644, after a "hover" message)
 //                       {type: "strip-shown", surface, strip, found, moved, target}   (T1657, after a "strip"
@@ -489,7 +490,7 @@ function pick(surface, panel) {
   const sel = { kind: "surface", index: s.source };
   select(sel);
   const strip = stripOfPanel(geometryAnswer, surface, panel);
-  vscode.postMessage({ type: "pick", selection: sel, surface, strip: strip?.strip ?? null });
+  vscode.postMessage({ type: "pick", selection: sel, surface, strip: strip?.strip ?? null, quantity });
 }
 /**
  * T1657: a click on a results row: outline strip `strip` of geometry

@@ -260,7 +260,7 @@ suite("3D geometry panel", () => {
     });
     const pickedStrip = next(geometry.onDidPickStrip, "the strip pick");
     geometry.click(2, 13);
-    assert.deepStrictEqual(await pickedStrip, { surface: 2, strip: 2 });
+    assert.deepStrictEqual(await pickedStrip, { surface: 2, strip: 2, quantity: "cl" });
     assert.deepStrictEqual(await scrolled, {
       type: "scrolled",
       title: "Strips: H-stab",
@@ -268,6 +268,27 @@ suite("3D geometry panel", () => {
       unfolded: true,
       row: 2,
     });
+    // T1696: with Delta Cp picked, a click scrolls to the strip's Delta Cp row.
+    await picked("dcp");
+    const dcpScrolled = new Promise<unknown>((resolve) => {
+      const d = results.onDidReport((r) => {
+        if (r.type === "scrolled") {
+          d.dispose();
+          resolve(r);
+        }
+      });
+    });
+    const dcpPick = next(geometry.onDidPickStrip, "the Delta Cp strip pick");
+    geometry.click(0, 10);
+    assert.deepStrictEqual(await dcpPick, { surface: 0, strip: 1, quantity: "dcp" });
+    assert.deepStrictEqual(await dcpScrolled, {
+      type: "scrolled",
+      title: "Delta Cp: Wing",
+      found: true,
+      unfolded: true,
+      row: 1,
+    });
+    await picked("cl");
     // T1657: a click on H-stab's row 3 in the results outlines that strip in
     // the 3D view (the selection), turning the camera to it if needed.
     const rowReport = (want: string) =>

@@ -13,8 +13,8 @@ import {
   resultsCsv,
   resultsMarkdown,
   resultTables,
+  pickedTableTitle,
   stripTableSurface,
-  stripTableTitle,
   trimmedAs,
   withTargets,
   type Results,
@@ -308,9 +308,10 @@ export class ResultsPanel implements vscode.Disposable {
   /**
    * T1626: scroll to strip `strip` (from 0) of surface `index` of run case
    * `n`, when the panel shows that case (false otherwise), without
-   * bringing the panel forward.
+   * bringing the panel forward; T1696: in its Delta Cp table when the 3D
+   * panel colours by Delta Cp (`quantity` "dcp") and the run has it.
    */
-  revealStrip(n: number, index: number, strip: number): boolean {
+  revealStrip(n: number, index: number, strip: number, quantity?: string): boolean {
     const c = (this.last?.answer?.result as { cases?: { surfaces?: { name?: unknown }[] }[] } | null)?.cases?.[0];
     const name = c?.surfaces?.[index]?.name;
     if (this.panel === undefined || this.last?.case !== n || name === undefined) {
@@ -319,7 +320,12 @@ export class ResultsPanel implements vscode.Disposable {
     // No reveal: the 3D view may share the panel's group, and the strip's
     // outline there is what the click is for (the panel keeps its context
     // while hidden, so it is scrolled when next shown).
-    void this.panel.webview.postMessage({ type: "scroll", title: stripTableTitle(String(name)), row: strip });
+    const titles = this.shown?.tables.map((t) => t.title) ?? [];
+    void this.panel.webview.postMessage({
+      type: "scroll",
+      title: pickedTableTitle(String(name), quantity, titles),
+      row: strip,
+    });
     return true;
   }
 

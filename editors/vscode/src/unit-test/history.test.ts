@@ -1,0 +1,107 @@
+// T1621, T1636: what a new run of the results panel's case is compared
+// with: the run before, or a pinned baseline (src/panels/history.ts).
+
+import * as assert from "assert";
+import * as fs from "fs";
+import * as path from "path";
+import { test } from "node:test";
+import type { RunAnswer } from "../commands/report";
+import { RunHistory, comparedCases, withPinned } from "../panels/history";
+import { resultTables, withDifferences, type Results } from "../panels/results-tables";
+
+const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run");
+
+/** bd case 1's tables with alpha set to `alpha`. */
+function bd(alpha: number): Results {
+  const a = JSON.parse(fs.readFileSync(path.join(FIXTURES, "bd.json"), "utf8")) as RunAnswer;
+  (a.result as { cases: { state: Record<string, number> }[] }).cases[0].state.alpha = alpha;
+  return resultTables(a, 1);
+}
+
+const alphaDiff = (r: Results) => {
+  const t = r.tables.find((x) => x.title === "Flight state");
+  const i = t?.rows.findIndex((row) => row[0] === "Alpha") ?? -1;
+  return t?.diffs?.[i]?.[1];
+};
+
+test("a pinned baseline: later runs compare with it; unpinned, with the run before", () => {
+  const h = new RunHistory();
+  const [r1, r2, r3, r4] = [bd(2), bd(3), bd(3.5), bd(4)];
+  assert.deepStrictEqual(h.next("1 bd", r1), r1, "the first run: no differences");
+  assert.strictEqual(h.pin(), true);
+  assert.strictEqual(h.isPinned, true);
+  assert.deepStrictEqual(h.next("1 bd", r2), withPinned(withDifferences(r2, r1), true));
+  const third = h.next("1 bd", r3);
+  // From the pinned first run, not the second.
+  assert.deepStrictEqual(third, withPinned(withDifferences(r3, r1), true));
+  assert.strictEqual(alphaDiff(third), "+1.50000");
+  assert.strictEqual(third.pinned, true);
+  // Clear differences keeps the pin.
+  assert.deepStrictEqual(h.cleared(), withPinned(r3, true));
+  assert.strictEqual(h.unpin(), true);
+  assert.strictEqual(h.unpin(), false, "nothing pinned");
+  const fourth = h.next("1 bd", r4);
+  assert.deepStrictEqual(fourth, withDifferences(r4, r3));
+  assert.strictEqual(alphaDiff(fourth), "+0.50000");
+  assert.strictEqual(fourth.pinned, undefined);
+});
+
+test("another case drops the pin; a failed run keeps the last tables", () => {
+  const h = new RunHistory();
+  assert.strictEqual(h.pin(), false, "nothing to pin yet");
+  const [r1, r2] = [bd(2), bd(3)];
+  h.next("1 bd", r1);
+  h.pin();
+  const failed: Results = { heading: "run case 1", tables: [], error: "x", stale: false };
+  assert.deepStrictEqual(h.next("1 bd", failed), withPinned(failed, true));
+  assert.strictEqual(alphaDiff(h.next("1 bd", r2)), "+1.00000");
+  // Case 2: fresh, unpinned.
+  assert.deepStrictEqual(h.next("2 bd", r1), r1);
+  assert.strictEqual(h.isPinned, false);
+  assert.strictEqual(h.pin(), true);
+  assert.strictEqual(alphaDiff(h.next("2 bd", r2)), "+1.00000");
+  assert.strictEqual(alphaDiff(h.next("2 bd", r2)), "+1.00000", "still from the pinned run");
+});
+
+// T1642: bd case 1 compared with case 2 (10 degrees of bank;
+// crates/ravl-lsp/tests/run/bd-2.json): each number's difference from
+// case 2's, marked with the other case.
+test("one run case compared with another", () => {
+  const read = (f: string, n: number) =>
+    resultTables(JSON.parse(fs.readFileSync(path.join(FIXTURES, f), "utf8")) as RunAnswer, n);
+  const [one, two] = [read("bd.json", 1), read("bd-2.json", 2)];
+  const c = comparedCases(one, two, 2);
+  assert.deepStrictEqual(c, { ...withDifferences(one, two), comparedWith: 2 });
+  assert.strictEqual(c.compared, true);
+  assert.strictEqual(c.heading, one.heading);
+  // The bank angle differs (0 against 10 degrees): its row says so.
+  const marked = c.tables.flatMap((t) => (t.diffs ?? []).flat()).filter((d) => d !== "");
+  assert.ok(marked.length > 10, String(marked.length));
+  // Compared with itself: nothing differs.
+  const same = comparedCases(one, one, 1);
+  assert.deepStrictEqual(
+    same.tables.flatMap((t) => (t.diffs ?? []).flat()).filter((d) => d !== ""),
+    [],
+  );
+});
+
+// T1653: a comparison with another case lasts until Clear or another case.
+test("the compared case stays until cleared or another case", () => {
+  const h = new RunHistory();
+  assert.strictEqual(h.comparing, undefined);
+  assert.strictEqual(h.last, undefined);
+  const [a, b] = [bd(2), bd(3)];
+  h.next("1 bd", a);
+  assert.deepStrictEqual(h.last, a);
+  h.compareWith(2);
+  assert.strictEqual(h.comparing, 2);
+  assert.deepStrictEqual(h.last, a, "last keeps the comparison");
+  assert.strictEqual(h.comparing, 2);
+  h.next("1 bd", b);
+  assert.strictEqual(h.comparing, 2, "a re-run keeps it");
+  assert.deepStrictEqual(h.cleared(), b);
+  assert.strictEqual(h.comparing, undefined, "Clear ends it");
+  h.compareWith(3);
+  h.next("2 bd", a);
+  assert.strictEqual(h.comparing, undefined, "another case ends it");
+});

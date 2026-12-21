@@ -1,0 +1,100 @@
+// The results panel's run history (T1621, T1636): what a new run of the
+// shown case is compared with, the run just before or a pinned baseline.
+// Free of the vscode module so unit tests can load it.
+
+import { withDifferences, type Results } from "./results-tables";
+
+export class RunHistory {
+  private key: string | undefined;
+  /** The last tables of the case, without differences. */
+  private plain: Results | undefined;
+  /** T1636: the pinned baseline of the case, if any. */
+  private pinned: Results | undefined;
+  /** T1653: the other run case the case is compared with, if any. */
+  private other: number | undefined;
+
+  /**
+   * The tables to show for a run of case `key` (file and case number):
+   * compared with the pinned baseline, else with the case's last tables;
+   * another case starts afresh (and drops the pin). A run without tables
+   * (a failure) is shown as it is and keeps the last tables.
+   */
+  next(key: string, fresh: Results): Results {
+    if (key !== this.key) {
+      this.key = key;
+      this.plain = undefined;
+      this.pinned = undefined;
+      this.other = undefined;
+    }
+    const before = this.pinned ?? this.plain;
+    const shown =
+      before !== undefined && before.tables.length > 0 && fresh.tables.length > 0
+        ? withDifferences(fresh, before)
+        : fresh;
+    if (fresh.tables.length > 0 || this.plain === undefined) {
+      this.plain = fresh;
+    }
+    return this.mark(shown);
+  }
+
+  /** The last tables without differences (the Clear differences button; T1653: it also ends a comparison with another case). */
+  cleared(): Results | undefined {
+    this.other = undefined;
+    return this.plain === undefined ? undefined : this.mark(this.plain);
+  }
+
+  /** The last tables without differences, keeping any comparison (T1642: the base of one). */
+  get last(): Results | undefined {
+    return this.plain === undefined ? undefined : this.mark(this.plain);
+  }
+
+  /** T1653: compare later runs of the case with run case `n` until cleared or another case is shown. */
+  compareWith(n: number): void {
+    this.other = n;
+  }
+
+  /** T1653: the other run case the case is compared with, or undefined. */
+  get comparing(): number | undefined {
+    return this.other;
+  }
+
+  /** T1636: pin the last tables as the baseline; false when there are none. */
+  pin(): boolean {
+    if (this.plain === undefined || this.plain.tables.length === 0) {
+      return false;
+    }
+    this.pinned = this.plain;
+    return true;
+  }
+
+  /** T1636: drop the baseline (later runs compare with the run before); false when none was pinned. */
+  unpin(): boolean {
+    const was = this.pinned !== undefined;
+    this.pinned = undefined;
+    return was;
+  }
+
+  /** Whether a baseline is pinned. */
+  get isPinned(): boolean {
+    return this.pinned !== undefined;
+  }
+
+  private mark(r: Results): Results {
+    return withPinned(r, this.pinned !== undefined);
+  }
+}
+
+/** `r` marked as compared with a pinned baseline, or not (T1636: the Pin button reads "Unpin" then). */
+export function withPinned(r: Results, pinned: boolean): Results {
+  const rest = { ...r };
+  delete (rest as { pinned?: boolean }).pinned;
+  return pinned ? { ...rest, pinned: true } : rest;
+}
+
+/**
+ * T1642: `now` (tables without differences) with each number's difference
+ * from the tables of run case `n`, `other`, marked as compared with it.
+ */
+export function comparedCases(now: Results, other: Results, n: number): Results {
+  return { ...withDifferences(now, other), comparedWith: n };
+}

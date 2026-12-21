@@ -6,7 +6,16 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import type { Model, RunCases } from "../tree/model";
-import { badgeCount, buildNodes, resultNodes, runCasesNode, runSummary, type Node } from "../tree/nodes";
+import {
+  badgeCount,
+  buildNodes,
+  resultNodes,
+  runCasesNode,
+  runFileOf,
+  runSummary,
+  sameFile,
+  type Node,
+} from "../tree/nodes";
 
 const SNAPS = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "model");
 
@@ -224,7 +233,7 @@ test("results nodes after a run of vanilla, exact", () => {
     [
       ["runcase/1/forces", "Forces", "", "Forces and moments (FT)"],
       ["runcase/1/derivatives", "Derivatives", "", "Stability derivatives (ST)"],
-      ["runcase/1/strips", "Strips", "41 strips", ""],
+      ["runcase/1/strips", "Strips", "41 strips", "Strips"],
       ["runcase/1/modes", "Modes", "eigenvalues", "ravl.showModes"],
     ],
   );
@@ -259,4 +268,17 @@ test("results nodes after a run of vanilla, exact", () => {
   assert.strictEqual(new Set(ids).size, ids.length);
   assert.strictEqual(runSummary(null), undefined);
   assert.strictEqual(runSummary({ cases: [{}] }), undefined);
+});
+
+// T1619: the .run file whose editor changes the tree's run cases.
+test("the .run file beside an .avl file, and same-file checks", () => {
+  assert.strictEqual(runFileOf("/a/b/vanilla.avl"), "/a/b/vanilla.run");
+  assert.strictEqual(runFileOf("C:\\x\\b737.avl"), "C:\\x\\b737.run");
+  // AVL's name: up to the first dot of the file name (not of the folder).
+  assert.strictEqual(runFileOf("/a.b/plane.v2.avl"), "/a.b/plane.run");
+  assert.strictEqual(runFileOf("/a/noext"), "/a/noext.run");
+  assert.strictEqual(runFileOf("plane.avl"), "plane.run");
+  assert.strictEqual(sameFile("d:\\x\\v.run", "D:\\x\\v.run", "win32"), true);
+  assert.strictEqual(sameFile("/x/V.run", "/x/v.run", "linux"), false);
+  assert.strictEqual(sameFile("/x/v.run", "/x/v.run", "darwin"), true);
 });

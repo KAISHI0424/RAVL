@@ -8,7 +8,7 @@ use lsp_types::notification::{DidOpenTextDocument, Notification as _};
 use lsp_types::{DidOpenTextDocumentParams, TextDocumentItem};
 use ravl_lsp::diagnostics::path_to_uri;
 use ravl_lsp::run::{METHOD, run_case};
-use ravl_lsp::{AVL_LANGUAGE, Server};
+use ravl_lsp::{AVL_LANGUAGE, RUN_LANGUAGE, Server};
 use ravl_testdata::runs_dir;
 use serde_json::{Value, json};
 
@@ -103,10 +103,23 @@ fn bad_parameters_and_other_documents() {
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimCl": "0.5"}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimCl": null}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimCl": 0.5, "modes": true}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": 0}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": -230}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": "230"}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": null}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": 230, "trimCl": 0.5}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": 230, "modes": true}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": ["elevator"]}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": null}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": {"cm": "elevator"}}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": {"cm": [1]}}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": {"cm": [" "]}}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": {"pitch": ["elevator"]}}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": {"yaw": ["rudder"]}, "modes": true}),
     ] {
         assert_eq!(
             ask(&mut s, p.clone()).unwrap_err(),
-            "bad ravl/run parameters (case is a number from 1; derivatives and modes are true or false; trimCl is a finite number, not with modes)",
+            "bad ravl/run parameters (case is a number from 1; derivatives and modes are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; no trim with modes)",
             "{p}"
         );
     }
@@ -114,6 +127,25 @@ fn bad_parameters_and_other_documents() {
         ask(
             &mut s,
             json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1})
+        )
+        .unwrap(),
+        Value::Null
+    );
+    // Well-formed trim targets pass the checks (a .mass document has no
+    // answer); empty lists and missing keys are no target.
+    assert_eq!(
+        ask(
+            &mut s,
+            json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": 230,
+                   "zeroMoments": {"cm": ["elevator"], "roll": [], "yaw": ["rudder"]}})
+        )
+        .unwrap(),
+        Value::Null
+    );
+    assert_eq!(
+        ask(
+            &mut s,
+            json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "modes": true, "zeroMoments": {"cm": []}})
         )
         .unwrap(),
         Value::Null
@@ -246,6 +278,117 @@ fn run_cases_from_the_files() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// T1619: an open `.run` editor is read in place of the file on disk:
+/// vanilla's `.run` with a sixth case added (unsaved) lists six cases,
+/// and five again once it is closed unsaved; an open `.run` with no file
+/// on disk gives its own cases; a document of another language at the
+/// `.run` path is not read.
+#[test]
+fn run_cases_from_an_open_run_editor() {
+    use lsp_types::notification::DidCloseTextDocument;
+    let path = runs_dir().join("vanilla.avl");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let run_path = runs_dir().join("vanilla.run");
+    let run = std::fs::read_to_string(&run_path).unwrap();
+    let mut s = Server::new();
+    let uri = path_to_uri(&path).unwrap();
+    let run_uri = path_to_uri(&run_path).unwrap();
+    open(&mut s, uri.as_str(), AVL_LANGUAGE, &text);
+    let titles = |got: &Value| -> Vec<String> {
+        got["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["title"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(titles(&cases(&mut s, uri.as_str())).len(), 5);
+    // Case 5 again as case 6, with a title.
+    let last = run.rfind(" -----").unwrap();
+    let sixth = run[last..].replacen("Run case  5:   -unnamed-", "Run case  6:   Added case", 1);
+    assert_ne!(sixth, run[last..], "vanilla.run's fifth header");
+    let edited = format!("{run}{sixth}");
+    open(&mut s, run_uri.as_str(), RUN_LANGUAGE, &edited);
+    let got = cases(&mut s, uri.as_str());
+    assert_eq!(got["error"], Value::Null);
+    assert_eq!(
+        titles(&got),
+        [
+            "-unnamed-",
+            "-unnamed-",
+            "-unnamed-",
+            "-unnamed-",
+            "-unnamed-",
+            "Added case"
+        ]
+    );
+    assert_eq!(got["cases"][5]["trim"], got["cases"][4]["trim"]);
+    assert_eq!(got["cases"][5]["number"], json!(6));
+    // Closed without saving: the file on disk again.
+    s.handle_notification(Notification::new(
+        DidCloseTextDocument::METHOD.to_string(),
+        lsp_types::DidCloseTextDocumentParams {
+            text_document: lsp_types::TextDocumentIdentifier {
+                uri: run_uri.as_str().parse().unwrap(),
+            },
+        },
+    ));
+    assert_eq!(
+        std::fs::read_to_string(&run_path).unwrap(),
+        run,
+        "the sample is unchanged"
+    );
+    assert_eq!(titles(&cases(&mut s, uri.as_str())).len(), 5);
+    // In a scratch folder with no .run file on disk: the editor's cases;
+    // another language at that path is not a .run editor.
+    let d = scratch("open-run");
+    let avl = d.join("v.avl");
+    std::fs::write(&avl, &text).unwrap();
+    let avl_uri = path_to_uri(&avl).unwrap();
+    let v_run = path_to_uri(&d.join("v.run")).unwrap();
+    open(&mut s, avl_uri.as_str(), AVL_LANGUAGE, &text);
+    open(&mut s, v_run.as_str(), "plaintext", &edited);
+    assert_eq!(cases(&mut s, avl_uri.as_str())["run"], Value::Null);
+    open(&mut s, v_run.as_str(), RUN_LANGUAGE, &edited);
+    let got = cases(&mut s, avl_uri.as_str());
+    assert_eq!(titles(&got).len(), 6);
+    assert_eq!(
+        got["run"],
+        json!(
+            ravl_lsp::diagnostics::uri_to_path(&avl_uri)
+                .unwrap()
+                .parent()
+                .unwrap()
+                .join("v.run")
+                .display()
+                .to_string()
+        )
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// T1619: paths compare by components (the `.run` path the server makes
+/// from a URI's path mixes separators on Windows).
+#[test]
+fn same_path_by_components() {
+    use ravl_lsp::same_path;
+    use std::path::Path;
+    assert!(same_path(Path::new("/x/y/v.run"), Path::new("/x/y/v.run")));
+    assert!(same_path(
+        Path::new("/x/y/v.run"),
+        Path::new("/x//y/./v.run")
+    ));
+    assert!(!same_path(Path::new("/x/y/v.run"), Path::new("/x/y/w.run")));
+    if cfg!(windows) {
+        assert!(same_path(
+            Path::new("d:/x/y\\v.run"),
+            Path::new("D:\\x\\y\\V.run")
+        ));
+    } else {
+        assert!(!same_path(Path::new("/x/y/V.run"), Path::new("/x/y/v.run")));
+    }
+}
+
 /// T119: snapshots in `tests/runcases/` for the extension's node unit tests
 /// (the `.run` path cut to its file name, which is all the tree shows).
 /// Set `RAVL_UPDATE_SNAPSHOTS=1` to rewrite them.
@@ -257,7 +400,7 @@ fn run_cases_snapshots() {
         let text = ravl_io::text::decode(&std::fs::read(&path).unwrap())
             .text
             .into_owned();
-        let mut got = ravl_lsp::run::run_cases(&path, &text);
+        let mut got = ravl_lsp::run::run_cases(&path, &text, None);
         if let Some(run) = got["run"].as_str() {
             let base = std::path::Path::new(run).file_name().unwrap();
             got["run"] = json!(base.to_str().unwrap());
@@ -277,7 +420,8 @@ fn run_cases_snapshots() {
 
 /// T1630: the arguments that put `ravl derivs` at the state `ravl trim
 /// --json` reached: alpha and every control, in the shortest form that
-/// reads back to the same f64.
+/// reads back to the same f64 (T1649: and beta always, each nonzero
+/// stability-axis rate).
 #[test]
 fn trimmed_state_arguments() {
     let result = json!({"cases": [{
@@ -293,12 +437,32 @@ fn trimmed_state_arguments() {
         [
             "--alpha",
             "1.5499594672785568",
+            "--beta",
+            "0",
             "--control",
             "flap=0",
             "--control",
             "elevator=1.06528552348422",
             "--control",
             "rudder=-0.000000000000000025",
+        ]
+    );
+    // T1649: nonzero rates follow beta; a zero rate is left out.
+    let turning = json!({"cases": [{
+        "state": {"alpha": 2.0, "beta": -0.5, "p'b/2V": -4.9e-20, "qc/2V": 0.0, "r'b/2V": 0.0123},
+        "controls": [],
+    }]});
+    assert_eq!(
+        ravl_lsp::run::trimmed_state(&turning),
+        [
+            "--alpha",
+            "2",
+            "--beta",
+            "-0.5",
+            "--roll-rate",
+            "-0.000000000000000000049",
+            "--yaw-rate",
+            "0.0123",
         ]
     );
     assert!(ravl_lsp::run::trimmed_state(&Value::Null).is_empty());

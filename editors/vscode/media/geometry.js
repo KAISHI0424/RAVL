@@ -4,12 +4,16 @@
 //
 //   extension -> panel: {type: "geometry", geometry, selection}
 //                       {type: "select", selection}
-//                       {type: "run", uri, result, quantity, map}   (T138)
+//                       {type: "run", uri, result, map}   (T138; T1638: the quantity is the panel's)
+//                       {type: "range", text}   (T1623, as if typed in the range box)
+//                       {type: "quantity", quantity}   (T1638, as if picked)
+//                       {type: "hover", surface, panel}   (T1644, as if the mouse were over it)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
 //                       {type: "selected", selection, highlighted}
 //                       {type: "pick", selection}   (a click on a surface)
-//                       {type: "coloured", quantity, min, max, panels}
+//                       {type: "coloured", quantity, min, max, panels, range, rangeError}
+//                       {type: "hovered", label}   (T1644, after a "hover" message)
 //
 // Drag: orbit. Shift+drag or right drag: pan. Wheel: zoom. Double-click:
 // frame the whole model again.
@@ -22,6 +26,8 @@ import {
   isSelected,
   orbitPosition,
   panelColours,
+  panelLabel,
+  panelOfTriangle,
   panelValues,
   QUANTITIES,
   restoredView,
@@ -31,7 +37,7 @@ import {
   VIEWS,
   viewStateOf,
 } from "./geometry-scene.js";
-import { legendSvg } from "./legend.js";
+import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
 
 const vscode = acquireVsCodeApi();
 const status = document.getElementById("status");
@@ -66,8 +72,13 @@ scene3.add(light);
 let model = null;
 let current = null; // {scene, objects: [{kind, item, mesh, lines}]}
 let selection = null;
-let run = null; // T138: {uri, result, quantity, map}
+let run = null; // T138: {uri, result, map}
 let geometryAnswer = null;
+// T1623: the legend's range setting (parseRange), kept in the state.
+let range = { mode: "auto" };
+let rangeError = null;
+// T1638: the strip quantity the panel colours by (QUANTITIES), kept in the state.
+let quantity = "cl";
 const view = { target: [0, 0, 0], distance: 5, azimuth: Math.PI / 5, elevation: Math.PI / 7 };
 // T131: after a reload, keep the camera and selection this panel last had.
 const saved = restoredView(vscode.getState());
@@ -75,6 +86,8 @@ if (saved !== null) {
   Object.assign(view, saved.view);
   model = { uri: saved.uri };
   selection = saved.selection;
+  range = saved.range;
+  quantity = saved.quantity;
 }
 
 function background() {
@@ -95,7 +108,7 @@ function placeCamera() {
 
 function render() {
   if (model !== null) {
-    vscode.setState(viewStateOf(model.uri, view, selection));
+    vscode.setState(viewStateOf(model.uri, view, selection, range, quantity));
   }
   if (renderer === null) {
     drawTriad();
@@ -156,13 +169,13 @@ function draw(geometry, keepView) {
   const scene = buildScene(geometry);
   const objects = [];
   if (scene !== null) {
-    for (const s of scene.surfaces) {
+    for (const [index, s] of scene.surfaces.entries()) {
       const mesh = new THREE.Mesh(
         geometryOf(s.triangles),
         new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, transparent: true, opacity: 0.85 }),
       );
       mesh.geometry.computeVertexNormals();
-      mesh.userData = { kind: "surface", source: s.source };
+      mesh.userData = { kind: "surface", source: s.source, surface: index };
       const lines = new THREE.LineSegments(geometryOf(s.grid), new THREE.LineBasicMaterial());
       scene3.add(mesh, lines);
       objects.push({ kind: "surface", item: s, mesh, lines });
@@ -200,10 +213,12 @@ function draw(geometry, keepView) {
  */
 function colourSurfaces(report) {
   const legend = document.getElementById("legend");
-  const values =
+  const data =
     run !== null && model !== null && run.uri === model.uri
-      ? panelValues(geometryAnswer, run.result, run.quantity)
+      ? panelValues(geometryAnswer, run.result, quantity)
       : null;
+  // T1623: the range the user set (auto: the data's own).
+  const values = data === null ? null : { ...data, ...colourRange(data.min, data.max, range) };
   let panels = 0;
   if (current !== null) {
     current.objects
@@ -229,17 +244,21 @@ function colourSurfaces(report) {
       });
   }
   legend.hidden = values === null;
+  rangeBox.hidden = values === null;
+  quantityBox.hidden = values === null;
   legend.innerHTML =
     values === null
       ? ""
-      : legendSvg({ title: QUANTITIES[run.quantity] ?? run.quantity, min: values.min, max: values.max, map: run.map });
+      : legendSvg({ title: QUANTITIES[quantity] ?? quantity, min: values.min, max: values.max, map: run.map });
   if (report) {
     vscode.postMessage({
       type: "coloured",
-      quantity: values === null ? null : run.quantity,
+      quantity: values === null ? null : quantity,
       min: values === null ? null : values.min,
       max: values === null ? null : values.max,
       panels,
+      range: rangeText(range),
+      rangeError,
     });
   }
 }
@@ -261,6 +280,49 @@ function drawTriad() {
     })
     .join("");
 }
+
+// T1623: the range box: "auto", "symmetric" or "min max"; Enter or
+// leaving the box applies it, a bad entry is marked and changes nothing.
+const rangeBox = document.getElementById("range");
+rangeBox.value = rangeText(range);
+
+function applyRange(text) {
+  const r = parseRange(text);
+  rangeError = r.error ?? null;
+  rangeBox.classList.toggle("bad", rangeError !== null);
+  rangeBox.title = rangeError ?? "Colour range: auto, symmetric, or the min and max";
+  if (rangeError === null) {
+    range = r;
+    rangeBox.value = rangeText(range);
+  }
+  colourSurfaces(true);
+  paint();
+  render();
+}
+
+rangeBox.addEventListener("change", () => applyRange(rangeBox.value));
+
+// T1638: the quantity picker recolours without a re-run.
+const quantityBox = document.getElementById("quantity");
+for (const [key, label] of Object.entries(QUANTITIES)) {
+  const o = document.createElement("option");
+  o.value = key;
+  o.textContent = label;
+  quantityBox.append(o);
+}
+quantityBox.value = quantity;
+
+function applyQuantity(q) {
+  if (Object.hasOwn(QUANTITIES, q)) {
+    quantity = q;
+  }
+  quantityBox.value = quantity;
+  colourSurfaces(true);
+  paint();
+  render();
+}
+
+quantityBox.addEventListener("change", () => applyQuantity(quantityBox.value));
 
 for (const b of document.querySelectorAll("#toolbar button")) {
   b.addEventListener("click", () => {
@@ -316,10 +378,19 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "select") {
     select(msg.selection);
   } else if (msg.type === "run") {
-    run = { uri: msg.uri, result: msg.result, quantity: msg.quantity, map: msg.map };
+    run = { uri: msg.uri, result: msg.result, map: msg.map };
     colourSurfaces(true);
     paint();
     render();
+  } else if (msg.type === "quantity") {
+    applyQuantity(String(msg.quantity));
+  } else if (msg.type === "range") {
+    rangeBox.value = String(msg.text);
+    applyRange(rangeBox.value);
+  } else if (msg.type === "hover") {
+    // T1644: the extension's tests hover a panel the way the mouse does.
+    const label = showTip(Number(msg.surface), Number(msg.panel), window.innerWidth / 2, window.innerHeight / 2);
+    vscode.postMessage({ type: "hovered", label });
   }
 });
 
@@ -372,6 +443,49 @@ target.addEventListener("pointerup", (e) => {
     select(sel);
     vscode.postMessage({ type: "pick", selection: sel });
   }
+});
+// T1644: hovering a panel shows its surface, strip and coloured value.
+const tip = document.getElementById("tip");
+let hoverFrame = 0;
+
+/** The label of panel `panel` of geometry surface `surface` (null for none), shown at (x, y) or hidden. */
+function showTip(surface, panel, x, y) {
+  const matches = run !== null && model !== null && run.uri === model.uri;
+  const label = panelLabel(geometryAnswer, matches ? run.result : null, quantity, surface, panel);
+  tip.hidden = label === null;
+  tip.textContent = label ?? "";
+  if (label !== null) {
+    tip.style.left = `${Math.min(x + 14, window.innerWidth - tip.offsetWidth - 4)}px`;
+    tip.style.top = `${Math.min(y + 14, window.innerHeight - tip.offsetHeight - 4)}px`;
+  }
+  return label;
+}
+
+target.addEventListener("pointermove", (e) => {
+  if (drag !== null || current === null || renderer === null) {
+    return;
+  }
+  cancelAnimationFrame(hoverFrame);
+  hoverFrame = requestAnimationFrame(() => {
+    const rect = renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, camera);
+    const hit = ray.intersectObjects(current.objects.filter((o) => o.mesh).map((o) => o.mesh))[0];
+    const surface = hit?.object.userData.surface;
+    const panels = geometryAnswer?.surfaces?.[surface]?.panels;
+    showTip(surface, panels === undefined ? -1 : panelOfTriangle(panels, hit.faceIndex), e.clientX, e.clientY);
+  });
+});
+target.addEventListener("pointerleave", () => {
+  cancelAnimationFrame(hoverFrame);
+  tip.hidden = true;
+});
+target.addEventListener("pointerdown", () => {
+  tip.hidden = true;
 });
 target.addEventListener(
   "wheel",

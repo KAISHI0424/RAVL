@@ -1,7 +1,8 @@
 // The results panel's webview (T120): draws the tables the extension sends
 // (src/panels/results-tables.ts) and reports back when it has drawn them.
 
-import { restoredResults, stateOf } from "./results-state.js";
+import { markedParts, normalizedFilter, shownRows, stripes } from "./results-filter.js";
+import { restoredFilter, restoredResults, stateOf } from "./results-state.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -11,6 +12,21 @@ function el(tag, text) {
     e.textContent = text;
   }
   return e;
+}
+
+// T1632: the folded tables the user opened (kept open across re-runs).
+const opened = new Set();
+
+/** Show or hide folded table `table` under heading `h`. */
+function setOpen(h, table, open) {
+  table.hidden = !open;
+  h.classList.toggle("open", open);
+  h.setAttribute("aria-expanded", String(open));
+  if (open) {
+    opened.add(h.dataset.title);
+  } else {
+    opened.delete(h.dataset.title);
+  }
 }
 
 function draw(r) {
@@ -23,39 +39,294 @@ function draw(r) {
   banner.textContent = r.error ?? "";
   const root = document.getElementById("tables");
   root.replaceChildren();
+  let differences = 0;
+  let folded = 0;
+  document.getElementById("export").hidden = r.tables.length === 0;
+  document.getElementById("report").hidden = r.tables.length === 0;
+  document.getElementById("save-report").hidden = r.tables.length === 0;
+  // T1646: the toolbar's separator, between the export and comparison buttons.
+  document.getElementById("sep").hidden = r.tables.length === 0;
+  document.getElementById("clear").hidden = r.compared !== true;
+  // T1642: compare with another run case, and which case the differences are from.
+  document.getElementById("compare").hidden = r.tables.length === 0;
+  const compared = document.getElementById("compared");
+  const other = typeof r.comparedWith === "number" ? r.comparedWith : null;
+  compared.hidden = other === null;
+  compared.textContent = other === null ? "" : `Differences from run case ${other}`;
+  // T1636: pin this run as the baseline, or unpin it.
+  const pin = document.getElementById("pin");
+  pin.hidden = r.tables.length === 0;
+  pin.textContent = r.pinned === true ? "Unpin" : "Pin";
+  let parent;
   for (const t of r.tables) {
-    root.append(el("h2", t.title));
+    // T1620: the title, and a button that copies the table as text.
+    const h = el("h2");
+    h.dataset.title = t.title;
+    const copy = el("button", "Copy");
+    copy.className = "copy";
+    copy.title = "Copy this table as tab-separated text";
+    copy.addEventListener("click", () => vscode.postMessage({ type: "copy", title: t.title }));
+    // T1635: the same table as Markdown.
+    const md = el("button", "MD");
+    md.className = "markdown";
+    md.title = "Copy this table as Markdown";
+    md.addEventListener("click", () => vscode.postMessage({ type: "copy", title: t.title, as: "markdown" }));
+    h.append(el("span", t.title), copy, md);
+    root.append(h);
     const table = el("table");
+    if (t.folded === true) {
+      // T1632: a surface's strips, folded under the Strips table until
+      // its heading is clicked (or a strip node opens it).
+      h.classList.add("fold");
+      table.classList.add("fold");
+      setOpen(h, table, opened.has(t.title));
+      folded += table.hidden ? 1 : 0;
+      h.addEventListener("click", (e) => {
+        if (e.target !== copy && e.target !== md) {
+          setOpen(h, table, table.hidden);
+        }
+      });
+      // T1647: a folded heading takes the keyboard focus; Enter or Space opens or folds it.
+      h.tabIndex = 0;
+      h.setAttribute("role", "button");
+      h.addEventListener("keydown", (e) => {
+        if (e.target === h && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          setOpen(h, table, table.hidden);
+          vscode.postMessage({ type: "keyed", title: t.title, open: !table.hidden });
+        }
+      });
+    }
     const head = el("tr");
     for (const c of t.columns) {
       head.append(el("th", c));
     }
     table.append(head);
-    for (const row of t.rows) {
+    t.rows.forEach((row, i) => {
       const tr = el("tr");
-      for (const cell of row) {
-        tr.append(el("td", cell));
-      }
+      row.forEach((cell, j) => {
+        const td = el("td", cell);
+        // T1621: the change since the previous run of the case.
+        const d = Array.isArray(t.diffs) ? t.diffs[i]?.[j] : undefined;
+        if (typeof d === "string" && d !== "") {
+          const span = el("span", d);
+          span.className = "diff";
+          td.append(span);
+          differences += 1;
+        }
+        tr.append(td);
+      });
       table.append(tr);
-    }
+    });
     root.append(table);
+    if (t.folded === true) {
+      parent?.foldGroup.push([h, table]);
+    } else {
+      h.foldGroup = [];
+      parent = h;
+    }
+    // T1637: a row of the Strips or modes table opens the table it names.
+    if (Array.isArray(t.links)) {
+      t.links.forEach((target, i) => {
+        const td = table.querySelectorAll("tr")[i + 1]?.firstElementChild;
+        if (typeof target === "string" && td) {
+          const a = el("a", td.textContent);
+          a.href = "#";
+          a.title = `Show ${target}`;
+          a.addEventListener("click", (e) => {
+            e.preventDefault();
+            scrollTo(target);
+          });
+          // T1647: Enter follows the link (and moves the focus to the table it opened).
+          a.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              scrollTo(target);
+              [...document.querySelectorAll("h2")].find((x) => x.dataset.title === target)?.focus();
+            }
+          });
+          td.replaceChildren(a);
+        }
+      });
+    }
   }
-  vscode.setState(stateOf(r));
-  vscode.postMessage({ type: "drawn", heading: r.heading, tables: r.tables.length });
+  // T1637: Open all and Fold all on a table with folded tables under it.
+  for (const h of root.querySelectorAll("h2")) {
+    if (h.foldGroup?.length > 0) {
+      for (const [label, open] of [
+        ["Open all", true],
+        ["Fold all", false],
+      ]) {
+        const b = el("button", label);
+        b.className = open ? "open-all" : "fold-all";
+        b.title = `${label} tables under ${h.dataset.title}`;
+        b.addEventListener("click", () => setAll(h, open));
+        h.append(b);
+      }
+    }
+  }
+  shown = r;
+  const rows = applyFilter(false);
+  // T1646: the toolbar buttons shown, in order.
+  const buttons = [...document.querySelectorAll("#actions button")].filter((b) => !b.hidden).map((b) => b.id);
+  vscode.postMessage({
+    type: "drawn",
+    heading: r.heading,
+    tables: r.tables.length,
+    differences,
+    folded,
+    buttons,
+    rows,
+    comparedWith: other,
+  });
 }
+
+// T1643: the results drawn last, for the filter box.
+let shown;
+const filterBox = document.getElementById("filter");
+
+/**
+ * T1643: hide the rows (and tables with no row left) that don't match the
+ * filter box; save it with the results; with `report`, say how many rows
+ * and tables show.
+ */
+function applyFilter(report) {
+  if (shown === undefined) {
+    return 0;
+  }
+  const filter = filterBox.value;
+  let rows = 0;
+  let tables = 0;
+  let marked = 0;
+  const heads = [...document.querySelectorAll("#tables h2")];
+  shown.tables.forEach((t, k) => {
+    const h = heads[k];
+    const kept = shownRows(filter, t);
+    const keep = new Set(kept);
+    const striped = stripes(t.rows.length, kept);
+    [...h.nextElementSibling.querySelectorAll("tr")].slice(1).forEach((tr, i) => {
+      tr.hidden = !keep.has(i);
+      // T1650: stripes over the rows that show; the match marked in each name.
+      tr.classList.toggle("alt", striped[i]);
+      const td = tr.firstElementChild;
+      const holder = td?.firstElementChild?.tagName === "A" ? td.firstElementChild : td;
+      if (holder) {
+        holder.dataset.name ??= holder.textContent;
+        const parts = markedParts(holder.dataset.name, filter);
+        holder.replaceChildren(...parts.map((p) => (p.match ? el("mark", p.text) : document.createTextNode(p.text))));
+        marked += keep.has(i) && parts.some((p) => p.match) ? 1 : 0;
+      }
+    });
+    // A table shows while any row of it does, and every table without a filter.
+    const any = keep.size > 0 || normalizedFilter(filter) === "";
+    h.classList.toggle("filtered", !any);
+    h.nextElementSibling.classList.toggle("filtered", !any);
+    rows += keep.size;
+    tables += any ? 1 : 0;
+  });
+  filterBox.hidden = shown.tables.length === 0;
+  vscode.setState(stateOf(shown, filter));
+  if (report) {
+    vscode.postMessage({ type: "filtered", filter, rows, tables, marked });
+  }
+  return rows;
+}
+
+filterBox.addEventListener("input", () => applyFilter(true));
+// T1650: Escape clears the box.
+filterBox.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && filterBox.value !== "") {
+    e.preventDefault();
+    filterBox.value = "";
+    applyFilter(true);
+  }
+});
+
+/**
+ * T136: show the table titled `title` (T1626: and mark its row `row`, until
+ * the next scroll), opening it if folded (T1632), and report back.
+ */
+function scrollTo(title, row) {
+  const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === title);
+  for (const r of document.querySelectorAll("tr.picked")) {
+    r.classList.remove("picked");
+  }
+  const table = h?.nextElementSibling;
+  const unfolded = h !== undefined && table?.hidden === true;
+  if (unfolded) {
+    setOpen(h, table, true);
+  }
+  const tr = typeof row === "number" ? table?.querySelectorAll("tr")[row + 1] : undefined;
+  if (tr !== undefined) {
+    tr.classList.add("picked");
+    tr.scrollIntoView({ block: "center" });
+  } else {
+    h?.scrollIntoView({ block: "start" });
+  }
+  const found = h !== undefined && (typeof row !== "number" || tr !== undefined);
+  vscode.postMessage({ type: "scrolled", title, found, unfolded, ...(typeof row === "number" ? { row } : {}) });
+}
+
+/** T1637: open or fold every folded table under heading `h`'s table; report how many are folded. */
+function setAll(h, open) {
+  for (const [fh, ft] of h.foldGroup ?? []) {
+    setOpen(fh, ft, open);
+  }
+  vscode.postMessage({
+    type: "folds",
+    title: h.dataset.title,
+    folded: document.querySelectorAll("table.fold[hidden]").length,
+  });
+}
+
+document.getElementById("export").addEventListener("click", () => vscode.postMessage({ type: "export" }));
+document.getElementById("report").addEventListener("click", () => vscode.postMessage({ type: "report" }));
+document.getElementById("save-report").addEventListener("click", () => vscode.postMessage({ type: "save-report" }));
+document.getElementById("clear").addEventListener("click", () => vscode.postMessage({ type: "clear" }));
+document.getElementById("pin").addEventListener("click", () => vscode.postMessage({ type: "pin" }));
+document.getElementById("compare").addEventListener("click", () => vscode.postMessage({ type: "compare" }));
 
 window.addEventListener("message", (e) => {
   if (e.data?.type === "results") {
     draw(e.data.results);
+  } else if (e.data?.type === "press") {
+    // T1620: the extension's tests press a button the way a click does.
+    const b = ["export", "report", "save-report", "clear", "pin", "compare"].includes(e.data.button)
+      ? document.getElementById(e.data.button)
+      : e.data.button === "link"
+        ? [...document.querySelectorAll("h2")]
+            .find((x) => x.dataset.title === e.data.title)
+            ?.nextElementSibling?.querySelectorAll("tr")
+            [e.data.row + 1]?.querySelector("a")
+        : [...document.querySelectorAll("h2")]
+            .find((x) => x.dataset.title === e.data.title)
+            ?.querySelector(`button.${e.data.button}`);
+    b?.click();
+  } else if (e.data?.type === "key") {
+    // T1647: the extension's tests press a key on a table's heading, or
+    // (with a row) on that row's link.
+    const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title);
+    const at =
+      typeof e.data.row === "number"
+        ? h?.nextElementSibling?.querySelectorAll("tr")[e.data.row + 1]?.querySelector("a")
+        : h;
+    at?.focus();
+    at?.dispatchEvent(new KeyboardEvent("keydown", { key: String(e.data.key), bubbles: true, cancelable: true }));
+  } else if (e.data?.type === "filter") {
+    // T1643: the extension's tests type into the filter box.
+    if (e.data.key === "Escape") {
+      filterBox.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    } else {
+      filterBox.value = String(e.data.text ?? "");
+      applyFilter(true);
+    }
   } else if (e.data?.type === "scroll") {
-    // T136: a results node of the tree shows its table.
-    const h = [...document.querySelectorAll("h2")].find((x) => x.textContent === e.data.title);
-    h?.scrollIntoView({ block: "start" });
-    vscode.postMessage({ type: "scrolled", title: e.data.title, found: h !== undefined });
+    scrollTo(e.data.title, e.data.row);
   }
 });
 // T131: after a reload, draw the tables this panel last showed.
 const saved = restoredResults(vscode.getState());
+filterBox.value = restoredFilter(vscode.getState());
 if (saved !== null) {
   draw(saved);
 }

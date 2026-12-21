@@ -2,7 +2,17 @@
 
 import * as assert from "assert";
 import { test } from "node:test";
-import { runParams, runReport, trimTarget } from "../commands/report";
+import {
+  runDescription,
+  runParams,
+  runReport,
+  trimOptions,
+  trimTarget,
+  velocityTarget,
+  zeroMomentItems,
+  zeroMomentsOf,
+  zeroMomentsParam,
+} from "../commands/report";
 
 test("a solved case: header, then the JSON", () => {
   assert.deepStrictEqual(
@@ -63,6 +73,75 @@ test("ravl/run parameters for each kind of run", () => {
     trimCl: -0.25,
   });
   assert.deepStrictEqual(runParams(u, 1, { modes: false, trimCl: undefined }), runParams(u, 1));
+  // T1648: a velocity and the zero-moment lists that name a control.
+  assert.deepStrictEqual(
+    runParams(u, 2, { trimVelocity: 230, zeroMoments: { cm: ["elevator"], roll: [], yaw: ["rudder", "tab"] } }),
+    {
+      textDocument: { uri: u },
+      case: 2,
+      derivatives: true,
+      trimVelocity: 230,
+      zeroMoments: { cm: ["elevator"], yaw: ["rudder", "tab"] },
+    },
+  );
+  assert.deepStrictEqual(runParams(u, 1, { zeroMoments: { cm: [], roll: [], yaw: [] } }), runParams(u, 1));
+  assert.deepStrictEqual(runParams(u, 1, { zeroMoments: { roll: ["aileron"] } }), {
+    textDocument: { uri: u },
+    case: 1,
+    derivatives: true,
+    zeroMoments: { roll: ["aileron"] },
+  });
+});
+
+// T1648: Trim's pick of controls and moments, and what each pick sends.
+test("Trim's zero-moment choices", () => {
+  const items = zeroMomentItems(["elevator", "aileron"]);
+  assert.deepStrictEqual(
+    items.map((i) => [i.label, i.description]),
+    [
+      ["elevator → Cm = 0", "pitching moment"],
+      ["elevator → Cl = 0", "rolling moment"],
+      ["elevator → Cn = 0", "yawing moment"],
+      ["aileron → Cm = 0", "pitching moment"],
+      ["aileron → Cl = 0", "rolling moment"],
+      ["aileron → Cn = 0", "yawing moment"],
+    ],
+  );
+  assert.deepStrictEqual(zeroMomentItems([]), []);
+  assert.deepStrictEqual(zeroMomentsOf([items[0], items[4], items[5]]), {
+    cm: ["elevator"],
+    roll: ["aileron"],
+    yaw: ["aileron"],
+  });
+  assert.deepStrictEqual(zeroMomentsOf([]), { cm: [], roll: [], yaw: [] });
+  assert.strictEqual(zeroMomentsParam(zeroMomentsOf([])), undefined);
+  assert.strictEqual(zeroMomentsParam(undefined), undefined);
+  assert.deepStrictEqual(zeroMomentsParam(zeroMomentsOf([items[3]])), { cm: ["aileron"] });
+});
+
+test("Trim's velocity, third argument and progress text", () => {
+  assert.deepStrictEqual(velocityTarget("230"), { velocity: 230 });
+  assert.deepStrictEqual(velocityTarget(" 2.5e2 "), { velocity: 250 });
+  assert.deepStrictEqual(velocityTarget("+.5"), { velocity: 0.5 });
+  const error = { error: "a positive number, the velocity in the .mass file's units, such as 230" };
+  for (const bad of ["", "0", "-230", "0e5", "abc", "230 m/s", "Infinity", "1e999", "NaN"]) {
+    assert.deepStrictEqual(velocityTarget(bad), error, bad);
+  }
+  assert.deepStrictEqual(trimOptions(null), {});
+  assert.deepStrictEqual(trimOptions(0.8), { trimCl: 0.8 });
+  assert.deepStrictEqual(trimOptions({ trimVelocity: 30, modes: true, zeroMoments: { cm: [], yaw: ["rudder"] } }), {
+    trimVelocity: 30,
+    zeroMoments: { yaw: ["rudder"] },
+  });
+  assert.deepStrictEqual(trimOptions({ modes: true }), {});
+  assert.strictEqual(runDescription({}), "solving");
+  assert.strictEqual(runDescription({ modes: true }), "solving");
+  assert.strictEqual(runDescription({ trimCl: 0.5 }), "trimming to CL 0.5");
+  assert.strictEqual(
+    runDescription({ trimVelocity: 230, zeroMoments: { cm: ["elevator"], roll: [], yaw: ["rudder"] } }),
+    "trimming to level flight at V 230, elevator to Cm = 0, rudder to Cn = 0",
+  );
+  assert.strictEqual(runDescription({ zeroMoments: { roll: ["aileron"] } }), "trimming aileron to Cl = 0");
 });
 
 test("Trim's typed target", () => {

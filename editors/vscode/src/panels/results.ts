@@ -6,22 +6,76 @@ import * as crypto from "crypto";
 import * as vscode from "vscode";
 import type { RunEvent } from "../commands/report";
 import type { NumberFormat } from "../settings";
-import { resultTables, type Results } from "./results-tables";
+import { COMMANDS } from "../commands/messages";
+import {
+  csvFileName,
+  resultsCsv,
+  resultsMarkdown,
+  resultTables,
+  stripTableTitle,
+  tableMarkdown,
+  tableText,
+  type Results,
+} from "./results-tables";
+
+import { RunHistory, comparedCases, withPinned } from "./history";
 
 export const RESULTS_VIEW_TYPE = "ravl.results";
 
 /** What the webview reports back (tests wait on it). */
 export type ResultsReport =
-  | { readonly type: "drawn"; readonly heading: string; readonly tables: number }
-  | { readonly type: "scrolled"; readonly title: string; readonly found: boolean };
+  | {
+      readonly type: "drawn";
+      readonly heading: string;
+      readonly tables: number;
+      readonly differences: number;
+      /** T1632: how many tables are drawn folded. */
+      readonly folded: number;
+      /** T1646: the ids of the toolbar buttons shown, in order. */
+      readonly buttons: readonly string[];
+      /** T1643: how many table rows show under the filter box's text. */
+      readonly rows: number;
+      /** T1642: the other run case the differences are from, or null. */
+      readonly comparedWith: number | null;
+    }
+  | {
+      readonly type: "scrolled";
+      readonly title: string;
+      readonly found: boolean;
+      /** T1632: the table was folded and the scroll opened it. */
+      readonly unfolded: boolean;
+      readonly row?: number;
+    }
+  | { readonly type: "copied"; readonly title: string; readonly found: boolean; readonly as: "text" | "markdown" }
+  | { readonly type: "exported"; readonly path: string | undefined }
+  /** T1641: the report was copied (false without tables). */
+  | { readonly type: "reported"; readonly copied: boolean }
+  /** T1637: after Open all or Fold all under the table titled `title`: how many tables are folded. */
+  | { readonly type: "folds"; readonly title: string; readonly folded: number }
+  /** T1647: after Enter or Space on the folded table titled `title`: whether it is open now. */
+  | { readonly type: "keyed"; readonly title: string; readonly open: boolean }
+  /** T1643: after the filter box changed: how many table rows and tables show. */
+  | {
+      readonly type: "filtered";
+      readonly filter: string;
+      readonly rows: number;
+      readonly tables: number;
+      /** T1650: how many shown rows have the match marked in their name. */
+      readonly marked: number;
+    };
 
 export class ResultsPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
   private shown: Results | undefined;
+  /** T1621, T1636: what a new run of the shown case is compared with. */
+  private readonly history = new RunHistory();
   private readonly reports = new vscode.EventEmitter<ResultsReport>();
   /** Fires each time the webview has drawn the tables. */
   readonly onDidReport = this.reports.event;
+  private readonly needComparison = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
+  /** T1653: fires when a new run of a compared case needs the other case's answer again. */
+  readonly onDidNeedComparison = this.needComparison.event;
   /** The run the panel shows. */
   last: RunEvent | undefined;
 
@@ -42,11 +96,20 @@ export class ResultsPanel implements vscode.Disposable {
 
   /** Show the answer of run `e`, opening the panel beside the editor if needed; an open panel stays where it is. */
   show(e: RunEvent): void {
-    this.last = e;
-    this.shown =
+    const fresh: Results =
       e.answer === null
         ? { heading: `run case ${e.case}`, tables: [], error: "the server gave no answer", stale: false }
         : resultTables(e.answer, e.case, this.format());
+    // T1621: a new run of the case shown is compared with its last tables
+    // (T1636: or its pinned baseline); another case starts afresh.
+    this.last = e;
+    this.shown = this.history.next(`${e.case} ${e.uri}`, fresh);
+    // T1653: a case compared with another stays compared: that case is run
+    // again (onDidNeedComparison) and compareWith shows the new differences.
+    const other = this.history.comparing;
+    if (other !== undefined && fresh.tables.length > 0) {
+      this.needComparison.fire({ uri: e.uri, case: other });
+    }
     if (this.panel === undefined) {
       this.open();
     } else {
@@ -84,14 +147,76 @@ export class ResultsPanel implements vscode.Disposable {
     this.ready = false;
     panel.webview.html = this.html(panel.webview, media);
     panel.webview.onDidReceiveMessage(
-      (m: { type?: string; heading?: string; tables?: number; title?: string; found?: boolean }) => {
+      (m: {
+        type?: string;
+        heading?: string;
+        tables?: number;
+        differences?: number;
+        folded?: number;
+        unfolded?: boolean;
+        title?: string;
+        found?: boolean;
+        row?: number;
+        as?: string;
+        buttons?: unknown[];
+        rows?: number;
+        filter?: string;
+        open?: boolean;
+        comparedWith?: number | null;
+        marked?: number;
+      }) => {
         if (m.type === "ready") {
           this.ready = true;
           this.post();
         } else if (m.type === "drawn") {
-          this.reports.fire({ type: "drawn", heading: String(m.heading), tables: Number(m.tables) });
+          this.reports.fire({
+            type: "drawn",
+            heading: String(m.heading),
+            tables: Number(m.tables),
+            differences: Number(m.differences ?? 0),
+            folded: Number(m.folded ?? 0),
+            buttons: Array.isArray(m.buttons) ? m.buttons.map(String) : [],
+            rows: Number(m.rows ?? 0),
+            comparedWith: typeof m.comparedWith === "number" ? m.comparedWith : null,
+          });
         } else if (m.type === "scrolled") {
-          this.reports.fire({ type: "scrolled", title: String(m.title), found: m.found === true });
+          this.reports.fire({
+            type: "scrolled",
+            title: String(m.title),
+            found: m.found === true,
+            unfolded: m.unfolded === true,
+            ...(typeof m.row === "number" ? { row: m.row } : {}),
+          });
+        } else if (m.type === "keyed") {
+          this.reports.fire({ type: "keyed", title: String(m.title), open: m.open === true });
+        } else if (m.type === "filtered") {
+          this.reports.fire({
+            type: "filtered",
+            filter: String(m.filter),
+            rows: Number(m.rows),
+            tables: Number(m.tables),
+            marked: Number(m.marked ?? 0),
+          });
+        } else if (m.type === "folds") {
+          this.reports.fire({ type: "folds", title: String(m.title), folded: Number(m.folded) });
+        } else if (m.type === "copy") {
+          const title = String(m.title);
+          const as = m.as === "markdown" ? "markdown" : "text";
+          void this.copy(title, as).then((text) =>
+            this.reports.fire({ type: "copied", title, found: text !== undefined, as }),
+          );
+        } else if (m.type === "clear") {
+          this.clearDifferences();
+        } else if (m.type === "compare") {
+          void vscode.commands.executeCommand(COMMANDS.compareCase);
+        } else if (m.type === "pin") {
+          this.setPinned(!this.history.isPinned);
+        } else if (m.type === "report") {
+          void this.copyReport().then((t) => this.reports.fire({ type: "reported", copied: t !== undefined }));
+        } else if (m.type === "save-report") {
+          void this.saveReport().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
+        } else if (m.type === "export") {
+          void this.exportCsv().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
         }
       },
     );
@@ -111,6 +236,180 @@ export class ResultsPanel implements vscode.Disposable {
     }
     this.panel.reveal(undefined, true);
     void this.panel.webview.postMessage({ type: "scroll", title });
+    return true;
+  }
+
+  /**
+   * T1626: scroll to strip `strip` (from 0) of surface `index` of run case
+   * `n`, when the panel shows that case (false otherwise), without
+   * bringing the panel forward.
+   */
+  revealStrip(n: number, index: number, strip: number): boolean {
+    const c = (this.last?.answer?.result as { cases?: { surfaces?: { name?: unknown }[] }[] } | null)?.cases?.[0];
+    const name = c?.surfaces?.[index]?.name;
+    if (this.panel === undefined || this.last?.case !== n || name === undefined) {
+      return false;
+    }
+    // No reveal: the 3D view may share the panel's group, and the strip's
+    // outline there is what the click is for (the panel keeps its context
+    // while hidden, so it is scrolled when next shown).
+    void this.panel.webview.postMessage({ type: "scroll", title: stripTableTitle(String(name)), row: strip });
+    return true;
+  }
+
+  /**
+   * T1642: show each number's difference from run case `n` of the same
+   * file, whose answer is `answer` (run in the background); false when the
+   * panel shows no tables, `n` is the case shown, or `answer` has none.
+   */
+  compareWith(n: number, answer: RunEvent["answer"]): boolean {
+    const plain = this.history.last;
+    if (this.last === undefined || n === this.last.case || plain === undefined || plain.tables.length === 0) {
+      return false;
+    }
+    const other = answer === null ? undefined : resultTables(answer, n, this.format());
+    if (other === undefined || other.tables.length === 0) {
+      return false;
+    }
+    this.shown = comparedCases(plain, other, n);
+    // T1653: later runs of the case compare with case n again.
+    this.history.compareWith(n);
+    if (this.panel === undefined) {
+      this.open();
+    }
+    this.post();
+    return true;
+  }
+
+  /** T1621: show the tables without the differences (the Clear button); false when none are shown. */
+  clearDifferences(): boolean {
+    const plain = this.history.cleared();
+    if (this.shown?.compared !== true || plain === undefined) {
+      return false;
+    }
+    this.shown = plain;
+    this.post();
+    return true;
+  }
+
+  /**
+   * T1636: pin the shown case's last tables as the baseline later runs
+   * compare with (the Pin button), or unpin it; false when there was
+   * nothing to do.
+   */
+  setPinned(pin: boolean): boolean {
+    const done = pin ? this.history.pin() : this.history.unpin();
+    if (done && this.shown !== undefined) {
+      this.shown = withPinned(this.shown, pin);
+      this.post();
+    }
+    return done;
+  }
+
+  /**
+   * T1620: put the shown table titled `title` on the clipboard as
+   * tab-separated text, or (T1635) as Markdown; the text, or undefined
+   * without that table.
+   */
+  async copy(title: string, as: "text" | "markdown" = "text"): Promise<string | undefined> {
+    const t = this.shown?.tables.find((x) => x.title === title);
+    if (t === undefined) {
+      return undefined;
+    }
+    const text = as === "markdown" ? tableMarkdown(t) : tableText(t);
+    await vscode.env.clipboard.writeText(text);
+    return text;
+  }
+
+  /** T1641: put all shown tables on the clipboard as one Markdown report; the text, or undefined without tables. */
+  async copyReport(): Promise<string | undefined> {
+    if (this.shown === undefined || this.shown.tables.length === 0) {
+      return undefined;
+    }
+    const text = resultsMarkdown(this.shown);
+    await vscode.env.clipboard.writeText(text);
+    return text;
+  }
+
+  /**
+   * T1620: write all shown tables as CSV to `target`, or to a file the
+   * user picks (offered beside the .avl file); the file written, if any.
+   */
+  async exportCsv(target?: vscode.Uri): Promise<vscode.Uri | undefined> {
+    return this.save(target, "csv", resultsCsv, "Export the RAVL results as CSV");
+  }
+
+  /** T1645: write the Markdown report (Save report) to `target`, or to a file the user picks; the file written, if any. */
+  async saveReport(target?: vscode.Uri): Promise<vscode.Uri | undefined> {
+    return this.save(target, "md", resultsMarkdown, "Save the RAVL results report");
+  }
+
+  private async save(
+    target: vscode.Uri | undefined,
+    ext: "csv" | "md",
+    text: (r: Results) => string,
+    title: string,
+  ): Promise<vscode.Uri | undefined> {
+    const shown = this.shown;
+    const last = this.last;
+    if (shown === undefined || last === undefined || shown.tables.length === 0) {
+      return undefined;
+    }
+    const avl = vscode.Uri.parse(last.uri);
+    const uri =
+      target ??
+      (await vscode.window.showSaveDialog({
+        defaultUri: vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, last.case, ext)),
+        filters: ext === "csv" ? { CSV: ["csv"] } : { Markdown: ["md"] },
+        title,
+      }));
+    if (uri === undefined) {
+      return undefined;
+    }
+    await vscode.workspace.fs.writeFile(uri, Buffer.from(text(shown), "utf8"));
+    return uri;
+  }
+
+  /** T1620, for tests: press the panel's Export CSV or Clear differences button, or the Copy or (T1635) MD button of the table titled `title`. */
+  press(
+    button:
+      | "copy"
+      | "markdown"
+      | "export"
+      | "report"
+      | "save-report"
+      | "clear"
+      | "pin"
+      | "open-all"
+      | "fold-all"
+      | "link",
+    title?: string,
+    row?: number,
+  ): boolean {
+    if (this.panel === undefined) {
+      return false;
+    }
+    void this.panel.webview.postMessage({ type: "press", button, title, row });
+    return true;
+  }
+
+  /** T1647, for tests: press `key` on the heading of the table titled `title`, or on its row `row`'s link. */
+  key(key: string, title: string, row?: number): boolean {
+    if (this.panel === undefined) {
+      return false;
+    }
+    void this.panel.webview.postMessage({ type: "key", key, title, row });
+    return true;
+  }
+
+  /** T1643, for tests: type `text` into the filter box, or (T1650) press Escape in it with `"\u001b"` (its "filtered" report follows). */
+  filter(text: string): boolean {
+    if (this.panel === undefined) {
+      return false;
+    }
+    void this.panel.webview.postMessage(
+      text === "\u001b" ? { type: "filter", key: "Escape" } : { type: "filter", text },
+    );
     return true;
   }
 
@@ -138,19 +437,48 @@ export class ResultsPanel implements vscode.Disposable {
 <style>
   body { color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 8px 16px; }
   h1 { font-size: 1.2em; font-weight: 600; margin: 4px 0 8px; }
-  h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; }
+  h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; display: flex; align-items: center; gap: 8px; }
+  button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; font-family: inherit; font-size: 0.85em; cursor: pointer; }
+  button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+  button:focus-visible, h2.fold:focus-visible, td a:focus-visible, #filter:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+  #actions { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 2px 0 6px; }
+  #actions [hidden] { display: none; }
+  #actions .sep { width: 1px; background: var(--vscode-panel-border); margin: 0 2px; }
+  .diff { color: var(--vscode-charts-orange); font-size: 0.85em; padding-left: 6px; }
   table { border-collapse: collapse; }
   th { text-align: right; font-weight: 600; padding: 2px 10px; color: var(--vscode-descriptionForeground); }
   th:first-child, td:first-child { text-align: left; }
   td { text-align: right; padding: 2px 10px; font-family: var(--vscode-editor-font-family); white-space: pre; }
-  tr:nth-child(even) td { background: var(--vscode-list-hoverBackground); }
+  tr.alt td { background: var(--vscode-list-hoverBackground); }
+  td mark { color: inherit; background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33)); }
+  h2.fold { cursor: pointer; margin-left: 16px; font-weight: 500; }
+  h2.fold > span::before { content: "▸ "; }
+  h2.fold.open > span::before { content: "▾ "; }
+  table.fold { margin-left: 16px; }
+  td a { color: var(--vscode-textLink-foreground); text-decoration: none; }
+  td a:hover { text-decoration: underline; }
+  tr.picked td { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; white-space: pre-wrap; }
+  #filter { margin-left: auto; min-width: 10em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 1px 6px; font-family: inherit; font-size: 0.85em; }
+  #tables .filtered { display: none; }
+  #compared { color: var(--vscode-charts-orange); margin-bottom: 8px; }
   #note { color: var(--vscode-editorWarning-foreground); margin-bottom: 8px; }
 </style>
 </head>
 <body>
 <h1 id="heading">Run a case from the RAVL Model tree.</h1>
+<div id="actions" role="toolbar" aria-label="Results">
+<button id="report" hidden title="Copy all tables as one Markdown report">Copy report</button>
+<button id="save-report" hidden title="Save all tables as one Markdown file">Save report</button>
+<button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>
+<span id="sep" class="sep" hidden aria-hidden="true"></span>
+<button id="pin" hidden title="Compare later runs of this case with this run">Pin</button>
+<button id="compare" hidden title="Show each number's difference from another run case of this file">Compare...</button>
+<button id="clear" hidden title="Hide the differences">Clear differences</button>
+<input id="filter" type="search" hidden placeholder="Filter rows" aria-label="Filter rows by name or table title">
+</div>
 <div id="note" hidden></div>
+<div id="compared" hidden></div>
 <div id="banner" hidden></div>
 <div id="tables"></div>
 <script type="module" nonce="${nonce}" src="${main.toString()}"></script>
@@ -161,5 +489,6 @@ export class ResultsPanel implements vscode.Disposable {
   dispose(): void {
     this.panel?.dispose();
     this.reports.dispose();
+    this.needComparison.dispose();
   }
 }

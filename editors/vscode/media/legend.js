@@ -119,3 +119,69 @@ export function legendSvg({ title, min, max, map = "rainbow", height = 200 }) {
     `</svg>`
   );
 }
+
+/**
+ * T1623: the legend's range setting from what the user typed: "auto" (or
+ * nothing) for the data's min and max, "symmetric" (or "sym") for
+ * [-m, m] with m the data's largest magnitude, or two numbers "min max"
+ * (comma, space or ".." between them) with min below max. `{error}` for
+ * anything else.
+ */
+export function parseRange(text) {
+  const s = String(text ?? "")
+    .trim()
+    .toLowerCase();
+  if (s === "" || s === "auto") {
+    return { mode: "auto" };
+  }
+  if (s === "sym" || s === "symmetric") {
+    return { mode: "symmetric" };
+  }
+  const m = /^(\S+?)\s*(?:,|\.\.|\s)\s*(\S+)$/.exec(s);
+  const num = (x) => (/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/.test(x) ? Number(x) : Number.NaN);
+  const [min, max] = m === null ? [Number.NaN, Number.NaN] : [num(m[1]), num(m[2])];
+  if (!(Number.isFinite(min) && Number.isFinite(max))) {
+    return { error: 'type "auto", "symmetric" or two numbers, the min and the max' };
+  }
+  if (!(min < max)) {
+    return { error: "the min must be below the max" };
+  }
+  return { mode: "fixed", min, max };
+}
+
+/** T1623: the text that `parseRange` reads back as `setting`. */
+export function rangeText(setting) {
+  return setting?.mode === "fixed"
+    ? `${setting.min} ${setting.max}`
+    : setting?.mode === "symmetric"
+      ? "symmetric"
+      : "auto";
+}
+
+/** T1623: whether `setting` is one `parseRange` gives (for a restored state). */
+export function isRange(setting) {
+  if (setting?.mode === "auto" || setting?.mode === "symmetric") {
+    return true;
+  }
+  return (
+    setting?.mode === "fixed" &&
+    Number.isFinite(setting.min) &&
+    Number.isFinite(setting.max) &&
+    setting.min < setting.max
+  );
+}
+
+/**
+ * T1623: the colour range for data from `min` to `max` under `setting`
+ * (values outside it take the end colours).
+ */
+export function colourRange(min, max, setting) {
+  if (setting?.mode === "fixed" && isRange(setting)) {
+    return { min: setting.min, max: setting.max };
+  }
+  if (setting?.mode === "symmetric") {
+    const m = Math.max(Math.abs(min), Math.abs(max));
+    return { min: -m, max: m };
+  }
+  return { min, max };
+}

@@ -6,7 +6,7 @@
 
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
-import { runParams, runReport, type RunAnswer, type RunEvent, type RunOptions } from "./report";
+import { runDescription, runParams, runReport, type RunAnswer, type RunEvent, type RunOptions } from "./report";
 
 export type { RunAnswer, RunEvent } from "./report";
 
@@ -21,6 +21,18 @@ export class CaseRunner implements vscode.Disposable {
   constructor(private readonly client: LanguageClient) {}
 
   /**
+   * T1642: case `n`'s answer without showing it (no output channel, no
+   * run event), for a comparison.
+   */
+  async answer(uri: vscode.Uri, n: number): Promise<RunAnswer | null> {
+    const name = uri.path.split("/").pop() ?? uri.toString();
+    return vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Window, title: `RAVL: solving ${name} case ${n} to compare` },
+      () => this.client.sendRequest<RunAnswer | null>("ravl/run", runParams(uri.toString(), n)),
+    );
+  }
+
+  /**
    * Runs case `n` of the `.avl` file `uri` and shows the answer; `opts`
    * also asks for the case's modes (T1629) or trims to a CL (T1630).
    */
@@ -29,7 +41,7 @@ export class CaseRunner implements vscode.Disposable {
     const answer = await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Window,
-        title: `RAVL: ${opts.trimCl === undefined ? "solving" : `trimming to CL ${opts.trimCl}`} ${name} case ${n}`,
+        title: `RAVL: ${runDescription(opts)} ${name} case ${n}`,
       },
       () => this.client.sendRequest<RunAnswer | null>("ravl/run", runParams(uri.toString(), n, opts)),
     );

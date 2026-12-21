@@ -6,13 +6,24 @@
 
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
-import type { RunCases } from "../tree/model";
+import type { Model, RunCases } from "../tree/model";
 import type { Node } from "../tree/nodes";
 import { COMMANDS, MESSAGES, stlCommand, sweepCommand } from "./messages";
 import { MODES_TABLE } from "../panels/results-tables";
 import { SHOW_RESULTS_COMMAND, type ModelTreeProvider } from "../tree/provider";
-import { trimTarget } from "./report";
+import {
+  TRIM_KINDS,
+  trimOptions,
+  trimTarget,
+  velocityTarget,
+  zeroMomentItems,
+  zeroMomentsOf,
+  zeroMomentsParam,
+  type RunAnswer,
+  type RunOptions,
+} from "./report";
 import type { CaseRunner } from "./run";
+import type { ResultsPanel } from "../panels/results";
 
 /** The `.avl` file a command acts on: the given one, else the active editor's, else the tree's. */
 function avlTarget(arg: unknown, tree: ModelTreeProvider | undefined): vscode.Uri | undefined {
@@ -45,6 +56,7 @@ export function registerCommands(
   runner: CaseRunner,
   tree: ModelTreeProvider | undefined,
   defaultCase: () => number = () => 0,
+  results?: ResultsPanel,
 ): vscode.Disposable[] {
   /** The `.avl` file and run case a command acts on (see Run Case). */
   async function chooseCase(arg: unknown, n: unknown): Promise<{ uri: vscode.Uri; n: number } | undefined> {
@@ -85,6 +97,63 @@ export function registerCommands(
             );
     return pick === undefined ? undefined : { uri, n: pick.n };
   }
+  /** T1648: Trim's questions; undefined when one is dismissed. */
+  async function askTrim(uri: vscode.Uri, n: number): Promise<RunOptions | undefined> {
+    const kind = await vscode.window.showQuickPick(
+      TRIM_KINDS.map((k) => ({ ...k })),
+      { title: `RAVL: Trim case ${n}`, placeHolder: "What sets the lift?" },
+    );
+    if (kind === undefined) {
+      return undefined;
+    }
+    let lift: RunOptions = {};
+    if (kind.target === "cl") {
+      const typed = await vscode.window.showInputBox({
+        title: `RAVL: Trim case ${n}`,
+        prompt: "Trim alpha to this lift coefficient CL (the run case's other constraints stay)",
+        placeHolder: "blank: the run case's own constraints",
+        validateInput: (t) => {
+          const r = trimTarget(t);
+          return "error" in r ? r.error : undefined;
+        },
+      });
+      if (typed === undefined) {
+        return undefined;
+      }
+      const r = trimTarget(typed);
+      lift = "cl" in r && r.cl !== undefined ? { trimCl: r.cl } : {};
+    } else if (kind.target === "velocity") {
+      const typed = await vscode.window.showInputBox({
+        title: `RAVL: Trim case ${n}`,
+        prompt: "Trim for level flight at this velocity (in the .mass file's units)",
+        validateInput: (t) => {
+          const r = velocityTarget(t);
+          return "error" in r ? r.error : undefined;
+        },
+      });
+      if (typed === undefined) {
+        return undefined;
+      }
+      const r = velocityTarget(typed);
+      lift = "velocity" in r ? { trimVelocity: r.velocity } : {};
+    }
+    const model = await client.sendRequest<Model | null>("ravl/model", { textDocument: { uri: uri.toString() } });
+    const controls = (model?.controls ?? []).map((c) => c.name);
+    if (controls.length === 0) {
+      return lift;
+    }
+    const picked = await vscode.window.showQuickPick(zeroMomentItems(controls), {
+      title: `RAVL: Trim case ${n}`,
+      placeHolder: "Controls to trim to zero moment (none: the run case's own)",
+      canPickMany: true,
+    });
+    if (picked === undefined) {
+      return undefined;
+    }
+    const zeroMoments = zeroMomentsParam(zeroMomentsOf(picked));
+    return zeroMoments === undefined ? lift : { ...lift, zeroMoments };
+  }
+
   return [
     // From the tree: (uri, n) on a click, the node from the context menu;
     // from the palette or title bar: the active .avl file, asking which case.
@@ -92,33 +161,23 @@ export function registerCommands(
       const target = await chooseCase(arg, n);
       return target === undefined ? undefined : runner.run(target.uri, target.n);
     }),
-    // T1630: the case chosen as Run Case chooses it, trimmed to the CL
-    // typed (a third argument skips the question: a number, or null for the
-    // run case's own constraints).
-    vscode.commands.registerCommand(COMMANDS.trim, async (arg?: unknown, n?: number, cl?: number | null) => {
-      const target = await chooseCase(arg, n);
-      if (target === undefined) {
-        return undefined;
-      }
-      let trimCl: number | undefined = cl ?? undefined;
-      if (cl === undefined) {
-        const typed = await vscode.window.showInputBox({
-          title: `RAVL: Trim case ${target.n}`,
-          prompt: "Trim alpha to this lift coefficient CL (the run case's other constraints stay)",
-          placeHolder: "blank: the run case's own constraints",
-          validateInput: (t) => {
-            const r = trimTarget(t);
-            return "error" in r ? r.error : undefined;
-          },
-        });
-        if (typed === undefined) {
+    // T1630, T1648: the case chosen as Run Case chooses it, trimmed to the
+    // targets picked: a lift coefficient, a velocity (level flight) or the
+    // run case's own constraints, then any controls to drive to zero Cm, Cl
+    // or Cn. A third argument skips the questions: a CL, null for the run
+    // case's own constraints, or the run options themselves
+    // ({trimCl, trimVelocity, zeroMoments}).
+    vscode.commands.registerCommand(
+      COMMANDS.trim,
+      async (arg?: unknown, n?: number, targets?: number | null | RunOptions) => {
+        const target = await chooseCase(arg, n);
+        if (target === undefined) {
           return undefined;
         }
-        const r = trimTarget(typed);
-        trimCl = "cl" in r ? r.cl : undefined;
-      }
-      return runner.run(target.uri, target.n, trimCl === undefined ? {} : { trimCl });
-    }),
+        const opts = targets === undefined ? await askTrim(target.uri, target.n) : trimOptions(targets);
+        return opts === undefined ? undefined : runner.run(target.uri, target.n, opts);
+      },
+    ),
     // T1629: the case chosen as Run Case chooses it, run with its modes; the
     // results panel then shows its modes table.
     vscode.commands.registerCommand(COMMANDS.showModes, async (arg?: unknown, n?: number) => {
@@ -129,6 +188,44 @@ export function registerCommands(
       const answer = await runner.run(target.uri, target.n, { modes: true });
       void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, MODES_TABLE);
       return answer;
+    }),
+    // T1642: the results panel's case compared with another case of the
+    // same file, picked (or given as the first argument), run in the
+    // background. A second argument stands for that run's answer (tests).
+    vscode.commands.registerCommand(COMMANDS.compareCase, async (n?: number, given?: RunAnswer | null) => {
+      const last = results?.last;
+      if (results === undefined || last === undefined || results.current?.tables.length === 0) {
+        void vscode.window.showWarningMessage(MESSAGES.noResults);
+        return false;
+      }
+      const uri = vscode.Uri.parse(last.uri);
+      let other = typeof n === "number" ? n : undefined;
+      if (other === undefined) {
+        const rc = await client.sendRequest<RunCases | null>("ravl/runCases", {
+          textDocument: { uri: uri.toString() },
+        });
+        const cases = (rc?.cases ?? []).filter((c) => c.number !== last.case);
+        if (cases.length === 0) {
+          void vscode.window.showWarningMessage(rc?.error ?? "RAVL: this file has no other run case to compare with.");
+          return false;
+        }
+        const pick = await vscode.window.showQuickPick(
+          cases.map((c) => ({ label: `Case ${c.number}`, description: c.title, n: c.number })),
+          { placeHolder: `Compare case ${last.case} with` },
+        );
+        if (pick === undefined) {
+          return false;
+        }
+        other = pick.n;
+      }
+      const answer = given !== undefined ? given : await runner.answer(uri, other);
+      const done = results.compareWith(other, answer);
+      if (!done) {
+        void vscode.window.showErrorMessage(
+          `RAVL: case ${other} gave no tables to compare with: ${answer?.error ?? "no answer"}`,
+        );
+      }
+      return done;
     }),
     vscode.commands.registerCommand(COMMANDS.runSweep, (arg?: unknown) => {
       const uri =

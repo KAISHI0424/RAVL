@@ -219,6 +219,48 @@ fn portable(mut v: Value) -> Value {
     v
 }
 
+/// An eigenvector (`[{"state", "re", "im"}, ...]`) times the unit complex
+/// number that makes its largest component real and positive (the first
+/// of equal ones); the component itself gets exactly zero imaginary part.
+/// Only IEEE-exact operations, so the result is the same with every libm.
+fn phase_fixed(vector: &Value) -> Value {
+    let parts: Vec<(f64, f64)> = vector
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["re"].as_f64().unwrap(), c["im"].as_f64().unwrap()))
+        .collect();
+    let (k, _) = parts
+        .iter()
+        .enumerate()
+        .fold((0, -1.0), |(bk, bm), (i, &(re, im))| {
+            let m = re * re + im * im;
+            if m > bm { (i, m) } else { (bk, bm) }
+        });
+    // sqrt and the four basic operations round the same everywhere (IEEE
+    // 754); hypot comes from the math library, whose last bit differs
+    // between glibc versions (CI's Ubuntu against this fixture's).
+    let (br, bi) = parts[k];
+    let r = (br * br + bi * bi).sqrt();
+    let (pr, pi) = (br / r, -bi / r);
+    let fixed: Vec<Value> = vector
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(&parts)
+        .enumerate()
+        .map(|(i, (c, &(re, im)))| {
+            let (re, im) = if i == k {
+                (r, 0.0)
+            } else {
+                (re * pr - im * pi, re * pi + im * pr)
+            };
+            json!({"im": im, "re": re, "state": c["state"]})
+        })
+        .collect();
+    Value::Array(fixed)
+}
+
 /// The largest magnitude of any number in `v`.
 fn peak(v: &Value) -> f64 {
     match v {
@@ -257,19 +299,20 @@ fn assert_close(a: &Value, b: &Value, tol: f64, at: &str) {
 }
 
 /// T120: with `derivatives`, the answer adds `ravl derivs --json` for the
-/// case; the b737 and bd answers, as the panel reads them, are the
+/// case; the b737 and bd answers (T1642: and bd case 2's, bd-2.json, for
+/// the comparison of two cases), as the panel reads them, are the
 /// extension's results-panel fixtures in crates/ravl-lsp/tests/run/ (bit for bit with glibc's math,
 /// 1e-12 of the answer's peak off it, Kaishi's 2026-12-07 rule). Set
 /// `RAVL_UPDATE_SNAPSHOTS=1` to rewrite them.
 #[test]
 fn derivatives_are_ravl_derivs_json_and_the_panel_fixtures() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ravl-lsp/tests/run");
-    for name in ["vanilla", "b737", "bd"] {
+    for (name, case) in [("vanilla", 1), ("b737", 1), ("bd", 1), ("bd", 2)] {
         let (mut s, uri) = server_with(name);
-        let got = run_with_derivatives(&mut s, &uri, 1);
+        let got = run_with_derivatives(&mut s, &uri, case);
         assert_eq!(got["ok"], json!(true), "{name}: {got}");
         assert_eq!(got["error"], Value::Null, "{name}");
-        let (_, stdout, _) = solve_json(name, 1);
+        let (_, stdout, _) = solve_json(name, case);
         assert_eq!(
             got["result"],
             serde_json::from_str::<Value>(&stdout).unwrap()
@@ -278,7 +321,7 @@ fn derivatives_are_ravl_derivs_json_and_the_panel_fixtures() {
             .current_dir(runs_dir())
             .arg("derivs")
             .arg(served_path(name))
-            .args(["--case", "1", "--json", "--quiet"])
+            .args(["--case", &case.to_string(), "--json", "--quiet"])
             .output()
             .unwrap();
         assert!(out.status.success(), "{name}");
@@ -289,7 +332,10 @@ fn derivatives_are_ravl_derivs_json_and_the_panel_fixtures() {
             continue;
         }
         let got = portable(got);
-        let snap = dir.join(format!("{name}.json"));
+        let snap = dir.join(match case {
+            1 => format!("{name}.json"),
+            _ => format!("{name}-{case}.json"),
+        });
         if std::env::var("RAVL_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
@@ -344,8 +390,9 @@ fn vanilla_strip_fixture() {
 /// --json --quiet` under `"modes"`, and bd's modes table (each mode's name,
 /// eigenvalue and the derived columns, without the eigenvectors) is the
 /// results panel's fixture crates/ravl-lsp/tests/run/bd-modes.json (bit for
-/// bit with glibc's math, 1e-12 of the peak off it). Set
-/// `RAVL_UPDATE_SNAPSHOTS=1` to rewrite it.
+/// bit with glibc's math, 1e-12 of the peak off it), and (T1634) its
+/// eigenvectors are crates/ravl-lsp/tests/run/bd-mode-shapes.json, checked
+/// the same way. Set `RAVL_UPDATE_SNAPSHOTS=1` to rewrite them.
 #[test]
 fn modes_are_ravl_modes_json_and_the_panel_fixture() {
     for name in ["vanilla", "b737", "bd"] {
@@ -409,6 +456,36 @@ fn modes_are_ravl_modes_json_and_the_panel_fixture() {
                 None => assert_eq!(got, fixture),
                 Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "bd modes"),
             }
+            // T1634: each mode's name and eigenvector, for the shape tables
+            // (crates/ravl-lsp/tests/run/bd-mode-shapes.json), with its
+            // phase fixed (largest component real and positive): a
+            // complex eigenvector holds only up to a complex factor, and
+            // faer's phase follows the math library's rounding (Windows
+            // gave the Dutch roll's conjugate phase). The panel shows
+            // shapes relative to the largest angle, whatever the phase.
+            let shapes: Vec<Value> = want["cases"][0]["modes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| json!({"name": m["name"], "vector": phase_fixed(&m["vector"])}))
+                .collect();
+            assert!(
+                shapes
+                    .iter()
+                    .all(|m| m["vector"].as_array().unwrap().len() == 12)
+            );
+            let got = json!({"modes": {"cases": [{"case": 1, "modes": shapes}]}});
+            let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../ravl-lsp/tests/run/bd-mode-shapes.json");
+            if std::env::var("RAVL_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+                std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+            }
+            let fixture: Value =
+                serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+            match ravl_testdata::exact_match_tol() {
+                None => assert_eq!(got, fixture),
+                Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "bd mode shapes"),
+            }
         }
     }
 }
@@ -461,5 +538,176 @@ fn a_cl_target_is_ravl_trim_cl_and_derivs_at_its_state() {
         // At another state than the run case's own: other derivatives.
         let own = ravl(&common("derivs"));
         assert_ne!(got["derivatives"], own, "{name}");
+    }
+}
+
+/// T1648: `ravl/run` with `"trimVelocity": V` and `"zeroMoments"` is `ravl
+/// trim FILE --case N --json --quiet --velocity V --cm-zero NAME ...`, and
+/// its derivatives are `ravl derivs` at the trimmed alpha and deflections.
+#[test]
+fn velocity_and_zero_moment_targets_are_ravl_trim() {
+    let ravl = |args: &[String]| -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_ravl"))
+            .current_dir(runs_dir())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let (mut s, uri) = server_with("b737");
+    let file = served_path("b737").display().to_string();
+    let common = |cmd: &str| -> Vec<String> {
+        [cmd, &file, "--case", "1", "--json", "--quiet"]
+            .map(String::from)
+            .to_vec()
+    };
+    for (params, extra) in [
+        (json!({"trimVelocity": 230}), vec!["--velocity", "230"]),
+        (
+            json!({"trimVelocity": 230, "zeroMoments": {"cm": ["elevator"], "roll": ["aileron"], "yaw": ["rudder"]}}),
+            vec![
+                "--velocity",
+                "230",
+                "--cm-zero",
+                "elevator",
+                "--roll-zero",
+                "aileron",
+                "--yaw-zero",
+                "rudder",
+            ],
+        ),
+        (
+            json!({"zeroMoments": {"roll": ["aileron"]}}),
+            vec!["--roll-zero", "aileron"],
+        ),
+    ] {
+        let mut p = json!({"textDocument": {"uri": uri}, "case": 1, "derivatives": true});
+        for (k, v) in params.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        let got = s
+            .handle_request(Request::new(
+                RequestId::from(3),
+                ravl_lsp::run::METHOD.to_string(),
+                p,
+            ))
+            .response_result
+            .unwrap();
+        assert_eq!(got["ok"], json!(true), "{params}: {got}");
+        assert_eq!(got["error"], Value::Null, "{params}");
+        let mut trim = common("trim");
+        trim.extend(extra.iter().map(|a| a.to_string()));
+        assert_eq!(got["result"], ravl(&trim), "{params}");
+        let mut derivs = common("derivs");
+        derivs.extend(ravl_lsp::run::trimmed_state(&got["result"]));
+        assert_eq!(got["derivatives"], ravl(&derivs), "{params}");
+    }
+    // T1649: bd case 2, a banked turn: the velocity turns its rates, and
+    // the derivatives take them (and beta) from the trim.
+    let (mut bd, bd_uri) = server_with("bd");
+    let got = bd
+        .handle_request(Request::new(
+            RequestId::from(5),
+            ravl_lsp::run::METHOD.to_string(),
+            json!({"textDocument": {"uri": bd_uri}, "case": 2, "derivatives": true, "trimVelocity": 7}),
+        ))
+        .response_result
+        .unwrap();
+    assert_eq!(got["ok"], json!(true), "{got}");
+    let at = ravl_lsp::run::trimmed_state(&got["result"]);
+    // (p'b/2V is trimmed to zero: round-off with glibc, exactly zero with
+    // musl, so --roll-rate may be left out.)
+    for flag in [
+        "--alpha",
+        "--beta",
+        "--pitch-rate",
+        "--yaw-rate",
+        "--control",
+    ] {
+        assert!(at.iter().any(|a| a == flag), "{flag} in {at:?}");
+    }
+    let bd_file = served_path("bd").display().to_string();
+    let mut derivs: Vec<String> = ["derivs", &bd_file, "--case", "2", "--json", "--quiet"]
+        .map(String::from)
+        .to_vec();
+    derivs.extend(at);
+    assert_eq!(got["derivatives"], ravl(&derivs));
+    let mut own: Vec<String> = ["derivs", &bd_file, "--case", "2", "--json", "--quiet"]
+        .map(String::from)
+        .to_vec();
+    own.extend([
+        "--alpha".to_string(),
+        format!("{}", got["result"]["cases"][0]["state"]["alpha"]),
+    ]);
+    assert_ne!(got["derivatives"], ravl(&own));
+    // A control the trim can't use: ravl trim's own error, no derivatives.
+    let got = s
+        .handle_request(Request::new(
+            RequestId::from(4),
+            ravl_lsp::run::METHOD.to_string(),
+            json!({"textDocument": {"uri": uri}, "case": 1, "derivatives": true, "zeroMoments": {"cm": ["canard"]}}),
+        ))
+        .response_result
+        .unwrap();
+    assert_eq!(got["ok"], json!(false), "{got}");
+    assert_eq!(got["derivatives"], Value::Null);
+    let error = got["error"].as_str().unwrap();
+    assert!(error.contains("has no control named"), "{error}");
+}
+
+/// T1626: vanilla case 1's surfaces and strips as the results panel's strip
+/// tables read them (crates/ravl-lsp/tests/run/vanilla-strip-table.json):
+/// each surface's name, its CL on Sref and on its own area (T1632) and each
+/// strip's FS listing values from `ravl solve
+/// --json` (bit for bit with glibc's math, 1e-12 of the peak off it),
+/// without `xcp`: a strip with almost no lift (the fin's) has a centre of
+/// pressure that is rounding noise off glibc (0.43 against 0.29 under
+/// musl). Set `RAVL_UPDATE_SNAPSHOTS=1` to rewrite it.
+#[test]
+fn vanilla_strip_table_fixture() {
+    const KEYS: [&str; 14] = [
+        "number", "Xle", "Yle", "Zle", "chord", "area", "c_cl", "ai", "cl_norm", "cl", "cd", "cdv",
+        "cm_c4", "cm_LE",
+    ];
+    let (mut s, uri) = server_with("vanilla");
+    let got = run(&mut s, &uri, 1);
+    let (_, stdout, _) = solve_json("vanilla", 1);
+    assert_eq!(
+        got["result"],
+        serde_json::from_str::<Value>(&stdout).unwrap()
+    );
+    let surfaces: Vec<Value> = got["result"]["cases"][0]["surfaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            let strips: Vec<Value> = f["strips"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| {
+                    let mut o = serde_json::Map::new();
+                    for k in KEYS {
+                        assert!(!t[k].is_null(), "strip key {k}");
+                        o.insert(k.to_string(), t[k].clone());
+                    }
+                    Value::Object(o)
+                })
+                .collect();
+            json!({"name": f["name"], "CL": f["CL"], "CL_surface": f["CL_surface"], "strips": strips})
+        })
+        .collect();
+    let got = json!({"schema": 1, "ok": true, "error": null, "stale": false,
+                     "result": {"cases": [{"surfaces": surfaces}]}});
+    let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../ravl-lsp/tests/run/vanilla-strip-table.json");
+    if std::env::var("RAVL_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+    }
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    match ravl_testdata::exact_match_tol() {
+        None => assert_eq!(got, fixture),
+        Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "vanilla strip table"),
     }
 }

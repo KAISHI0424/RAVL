@@ -44,6 +44,10 @@ export interface ColouredReport {
   readonly max: number | null;
   /** Panels coloured. */
   readonly panels: number;
+  /** T1623: the legend's range setting ("auto", "symmetric" or "min max"). */
+  readonly range: string;
+  /** T1623: why the last typed range was refused, or null. */
+  readonly rangeError: string | null;
 }
 
 /** The panel's report after a selection. */
@@ -63,6 +67,9 @@ export class GeometryPanel implements vscode.Disposable {
   private readonly coloured = new vscode.EventEmitter<ColouredReport>();
   /** Fires after the panel colours its surfaces by a run (T138). */
   readonly onDidColour = this.coloured.event;
+  private readonly hovered = new vscode.EventEmitter<string | null>();
+  /** T1644: fires with the label a hover message showed (null: no such panel). */
+  readonly onDidHover = this.hovered.event;
   private readonly subscriptions: vscode.Disposable[] = [];
   private shownUri: string | undefined;
   /** Fires after each drawing (tests wait on it). */
@@ -162,7 +169,33 @@ export class GeometryPanel implements vscode.Disposable {
     if (this.panel === undefined || e.uri !== this.shownUri || e.answer?.ok !== true) {
       return;
     }
-    this.post({ type: "run", uri: e.uri, result: e.answer.result, quantity: "cl", map: this.colourMap() });
+    this.post({ type: "run", uri: e.uri, result: e.answer.result, map: this.colourMap() });
+  }
+
+  /**
+   * T1623: set the legend's colour range as if `text` were typed in the
+   * panel's range box ("auto", "symmetric" or "min max"); the panel answers
+   * with a colouring report.
+   */
+  setRange(text: string): void {
+    this.post({ type: "range", text });
+  }
+
+  /**
+   * T1638: colour by strip quantity `quantity` (cl, cl_norm or c_cl) as if
+   * picked in the panel; an unknown one keeps the current quantity. The
+   * panel answers with a colouring report.
+   */
+  setQuantity(quantity: string): void {
+    this.post({ type: "quantity", quantity });
+  }
+
+  /**
+   * T1644: hover panel `panel` of geometry surface `surface` as the mouse
+   * does; the panel answers with its label (onDidHover).
+   */
+  hover(surface: number, panel: number): void {
+    this.post({ type: "hover", surface, panel });
   }
 
   /** Highlight what a model-tree item (by id) selects. */
@@ -204,7 +237,11 @@ export class GeometryPanel implements vscode.Disposable {
         min: (m.min as number | null) ?? null,
         max: (m.max as number | null) ?? null,
         panels: Number(m.panels),
+        range: String(m.range ?? "auto"),
+        rangeError: (m.rangeError as string | null) ?? null,
       });
+    } else if (m.type === "hovered") {
+      this.hovered.fire(typeof m.label === "string" ? m.label : null);
     } else if (m.type === "selected") {
       this.selected.fire({
         selection: (m.selection as Selection | null) ?? null,
@@ -242,18 +279,23 @@ export class GeometryPanel implements vscode.Disposable {
   html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
   body { background: var(--vscode-editor-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); }
   canvas { display: block; }
+  #tip { position: fixed; pointer-events: none; padding: 3px 8px; font-size: 12px; white-space: nowrap; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); z-index: 3; }
   #status { padding: 4px 8px; font-size: 12px; opacity: 0.8; }
   #toolbar { position: absolute; top: 4px; right: 8px; }
   #toolbar button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; margin-left: 4px; cursor: pointer; font-family: inherit; }
   #legend { position: absolute; top: 36px; right: 8px; pointer-events: none; }
+  #range { width: 9em; margin-left: 8px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 1px 4px; }
+  #quantity { margin-left: 8px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; }
+  #range.bad { border-color: var(--vscode-inputValidation-errorBorder); }
   #triad { position: absolute; left: 8px; bottom: 8px; pointer-events: none; }
 </style>
 <script type="importmap" nonce="${nonce}">{"imports": {"three": "${three.toString()}"}}</script>
 </head>
 <body>
 <div id="status">Loading…</div>
-<div id="toolbar"><button data-view="front">Front</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="iso">Iso</button></div>
+<div id="toolbar"><button data-view="front">Front</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="iso">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"></div>
 <div id="legend" hidden></div>
+<div id="tip" hidden role="tooltip"></div>
 <svg id="triad" width="90" height="90" viewBox="-45 -45 90 90" font-size="12"></svg>
 <script type="module" nonce="${nonce}" src="${main.toString()}"></script>
 </body>
@@ -264,6 +306,7 @@ export class GeometryPanel implements vscode.Disposable {
     this.panel?.dispose();
     this.subscriptions.forEach((s) => s.dispose());
     this.coloured.dispose();
+    this.hovered.dispose();
     this.drawn.dispose();
     this.selected.dispose();
   }

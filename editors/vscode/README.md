@@ -29,17 +29,34 @@ solve it with the `ravl` program (from `RAVL_CLI`, beside `ravl-lsp`, or on
 values, flight state, deflections and totals as AVL's FT listing prints them
 and the stability and control derivatives as its ST listing does. Saving the
 `.avl`, `.run` or `.mass` file, or an airfoil or body file it reads, re-runs
-the case shown (setting `ravl.autoRun`, on by default).
+the case shown (setting `ravl.autoRun`, on by default). Each table's
+**Copy** button copies it as tab-separated text (pastes into a spreadsheet as
+columns), **MD** copies it as a Markdown table, **Copy report** copies every
+table as one Markdown report (**Save report** writes it to a `.md` file),
+and **Export CSV** saves all tables in one
+CSV file. When the same
+case runs again (after a save, for example), each changed number shows its
+change since the run before; **Clear differences** hides them, and **Pin**
+keeps comparing later runs with this one until **Unpin**.
 
 **Results in the tree:** a case that has run shows Forces, Derivatives,
 Strips and Modes under it. Forces and Derivatives show their table in the
-results panel; selecting a strip outlines it in the 3D view. Modes (or
+results panel; selecting a strip outlines it in the 3D view and marks its
+row in the panel's strip tables (each surface's strips as AVL's FS listing
+prints them, folded under a Strips table with each surface's CL; click a
+heading or a surface's name to open its table; Open all and Fold all
+act on all of them). Modes (or
 **RAVL: Show Modes**) runs the case again with its dynamic modes and adds an
 eigenvalue table (name, eigenvalue, natural frequency, damping, period and
-time to half or double amplitude, as `ravl modes --table` prints them).
+time to half or double amplitude, as `ravl modes --table` prints them),
+with each mode's shape folded under it (every state's magnitude and phase,
+relative to the mode's largest angle).
 
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
-panel by its strip's lift coefficient, with a colour scale; the triad in
+panel by its strip's lift coefficient (or, picked beside the view buttons,
+its normal-force cl or c cl / Cref), with a colour scale (the box beside
+the view buttons sets its range: `auto`, `symmetric` about zero, or a min
+and max such as `0 1.5`); the triad in
 the lower-left corner shows the axes, and Front, Top, Side and Iso set the
 camera.
 
@@ -47,16 +64,21 @@ camera.
 **RAVL: Run Sweep** and **RAVL: Export STL** are in the command palette, on
 the editor's title bar (play button; the rest under `...`) and in the RAVL
 Model tree's right-click menus. Run Sweep and Export STL start the `ravl`
-program in a terminal (trusted folders only). Trim asks for a lift
-coefficient and trims the case's alpha to it (the run case's other
-constraints stay; blank keeps its own), showing the trimmed answer and its
-derivatives in the results panel.
+program in a terminal (trusted folders only). Trim asks what sets the lift
+(a lift coefficient to trim alpha to, a velocity for level flight, or the
+run case's own constraints), then which controls to trim to zero Cm, Cl or
+Cn, and shows the trimmed answer and its derivatives in the results panel.
+**RAVL: Compare with Case...** (also the results panel's Compare... button)
+runs another case of the same file in the background and shows each
+number's difference from it; Clear differences removes them.
 
 **Settings:** `ravl.defaultRunCase` (the case Run Case runs without
 asking; 0 asks), `ravl.autoRun`, `ravl.colourMap` (rainbow or
-blue-white-red) and `ravl.numberFormat` (AVL's decimals or 6 significant
-digits). The results and 3D panels come back after a reload, with their
-tables, camera and selection.
+blue-white-red), `ravl.numberFormat` (AVL's decimals or 6 significant
+digits) and `ravl.cliPath` (the `ravl` program, when it is not beside the
+server or on `PATH`). The results and 3D panels come back after a reload, with their
+tables, camera and selection. The gear button on the RAVL Model tree (or **RAVL: Open Settings**) opens
+them in the Settings editor.
 
 **Restricted Mode:** the extension also works in folders you have not
 trusted, because it only reads AVL files. The one difference: a folder's own

@@ -10,8 +10,10 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
+import { COMMANDS } from "../commands/messages";
 import type { RunEvent } from "../commands/report";
 import type { ResultsReport } from "../panels/results";
+import { resultsCsv, resultsMarkdown, tableMarkdown, tableText } from "../panels/results-tables";
 
 suite("results panel", () => {
   teardown(async () => {
@@ -44,13 +46,354 @@ suite("results panel", () => {
     assert.ok(shown);
     if (results.last?.answer?.ok === true) {
       assert.strictEqual(r.heading, "Plane Vanilla, run case 1: -unnamed-");
-      assert.strictEqual(r.tables, 7);
+      // 7, the Strips table (T1632), then the 5 surfaces' strip tables
+      // (T1626), folded.
+      assert.strictEqual(r.tables, 13);
+      assert.strictEqual(r.folded, 5);
       assert.strictEqual(shown.error, null);
     } else {
       assert.strictEqual(r.heading, "run case 1");
       assert.strictEqual(r.tables, 0);
       assert.ok(shown.error?.startsWith("can't find the ravl program"), String(shown.error));
     }
+    // T1626: a strip node scrolls the panel to its row (only after a run
+    // that gave the strips; another case or no strips: nothing).
+    assert.strictEqual(results.revealStrip(2, 0, 3), false, "another case");
+    if (results.last?.answer?.ok === true) {
+      const scrolled = new Promise<ResultsReport>((resolve) => {
+        const d = results.onDidReport((m) => {
+          if (m.type === "scrolled") {
+            d.dispose();
+            resolve(m);
+          }
+        });
+      });
+      assert.strictEqual(results.revealStrip(1, 2, 3), true);
+      assert.deepStrictEqual(await scrolled, {
+        type: "scrolled",
+        title: "Strips: H-stab",
+        found: true,
+        unfolded: true,
+        row: 3,
+      });
+    } else {
+      assert.strictEqual(results.revealStrip(1, 0, 0), false, "no strips");
+    }
+  });
+  // T1620: with bd's answer shown (crates/ravl-lsp/tests/run/bd.json, so
+  // this runs without the `ravl` program), the Copy button puts its table
+  // on the clipboard and Export CSV writes every table.
+  test("the Copy button copies a table; Export CSV writes them all", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.results);
+    const results = a.results;
+    const next = <T extends ResultsReport["type"]>(type: T) =>
+      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === type) {
+            d.dispose();
+            resolve(r as Extract<ResultsReport, { type: T }>);
+          }
+        });
+      });
+    const fixture = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run", "bd.json");
+    const answer = JSON.parse(fs.readFileSync(fixture, "utf8")) as RunEvent["answer"];
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl")).toString();
+    const drawn = next("drawn");
+    results.show({ uri, case: 1, answer });
+    const d = await drawn;
+    assert.strictEqual(d.tables, 7);
+    // T1646: the toolbar (no Clear differences without a comparison).
+    assert.deepStrictEqual(d.buttons, ["report", "save-report", "export", "pin", "compare"]);
+    const shown = results.current;
+    assert.ok(shown);
+    await vscode.env.clipboard.writeText("");
+    const copied = next("copied");
+    assert.strictEqual(results.press("copy", "Forces and moments (FT)"), true);
+    assert.deepStrictEqual(await copied, { type: "copied", title: "Forces and moments (FT)", found: true, as: "text" });
+    const ft = shown.tables.find((t) => t.title === "Forces and moments (FT)");
+    assert.ok(ft);
+    assert.strictEqual(await vscode.env.clipboard.readText(), tableText(ft));
+    assert.match(await vscode.env.clipboard.readText(), /^Forces and moments \(FT\)\n\tvalue\nCXtot\t0\.00562\n/);
+    assert.strictEqual(await results.copy("no such table"), undefined);
+    // T1635: the MD button, the same table as Markdown.
+    const md = next("copied");
+    assert.strictEqual(results.press("markdown", "Forces and moments (FT)"), true);
+    assert.deepStrictEqual(await md, { type: "copied", title: "Forces and moments (FT)", found: true, as: "markdown" });
+    assert.strictEqual(await vscode.env.clipboard.readText(), tableMarkdown(ft));
+    assert.match(
+      await vscode.env.clipboard.readText(),
+      /^### Forces and moments \(FT\)\n\n\|  \| value \|\n\| --- \| ---: \|\n/,
+    );
+    // T1641: Copy report, every table as Markdown.
+    const reported = next("reported");
+    assert.strictEqual(results.press("report"), true);
+    assert.deepStrictEqual(await reported, { type: "reported", copied: true });
+    assert.strictEqual(await vscode.env.clipboard.readText(), resultsMarkdown(shown));
+    // The export, to a file given here (the button opens a save dialog).
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-csv-"));
+    const target = vscode.Uri.file(path.join(dir, "bd-case-1.csv"));
+    assert.strictEqual((await results.exportCsv(target))?.fsPath, target.fsPath);
+    assert.strictEqual(fs.readFileSync(target.fsPath, "utf8"), resultsCsv(shown));
+    // T1645: Save report, to a file given here.
+    const mdFile = vscode.Uri.file(path.join(dir, "bd-case-1.md"));
+    assert.strictEqual((await results.saveReport(mdFile))?.fsPath, mdFile.fsPath);
+    assert.strictEqual(fs.readFileSync(mdFile.fsPath, "utf8"), resultsMarkdown(shown));
+    // T1643: the filter box keeps the rows named with "Cl" in any case
+    // (and every row of a table whose title holds it), hides the tables
+    // left empty, and stays across a re-run; blank shows every row again.
+    const all = shown.tables.reduce((n, t) => n + t.rows.length, 0);
+    assert.strictEqual(d.rows, all);
+    const kept = shown.tables.map(
+      (t) =>
+        t.rows.filter((r) => t.title.toLowerCase().includes("cl") || (r[0] ?? "").toLowerCase().includes("cl")).length,
+    );
+    const clRows = kept.reduce((n, k) => n + k, 0);
+    assert.ok(clRows > 0 && clRows < all, `${clRows} of ${all}`);
+    let filtered = next("filtered");
+    assert.strictEqual(results.filter("Cl"), true);
+    // T1650: the shown rows with "cl" in their own name have it marked.
+    const named = shown.tables.reduce(
+      (n, t) => n + t.rows.filter((r) => (r[0] ?? "").toLowerCase().includes("cl")).length,
+      0,
+    );
+    assert.ok(named > 0);
+    assert.deepStrictEqual(await filtered, {
+      type: "filtered",
+      filter: "Cl",
+      rows: clRows,
+      tables: kept.filter((k) => k > 0).length,
+      marked: named,
+    });
+    const again = next("drawn");
+    results.show({ uri, case: 1, answer });
+    assert.strictEqual((await again).rows, clRows);
+    filtered = next("filtered");
+    assert.strictEqual(results.filter("  "), true);
+    assert.deepStrictEqual(await filtered, { type: "filtered", filter: "  ", rows: all, tables: 7, marked: 0 });
+    // T1650: Escape in the box clears it.
+    filtered = next("filtered");
+    assert.strictEqual(results.filter("Cl"), true);
+    await filtered;
+    filtered = next("filtered");
+    assert.strictEqual(results.filter("\u001b"), true);
+    assert.deepStrictEqual(await filtered, { type: "filtered", filter: "", rows: all, tables: 7, marked: 0 });
+  });
+  // T1621: a second run of the same case shows each changed number's
+  // change; Clear differences removes them; another case starts afresh.
+  test("a re-run shows the differences; Clear removes them", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.results);
+    const results = a.results;
+    const drawn = () =>
+      new Promise<Extract<ResultsReport, { type: "drawn" }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === "drawn") {
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
+    const fixture = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run", "bd.json");
+    const answer = () => JSON.parse(fs.readFileSync(fixture, "utf8")) as NonNullable<RunEvent["answer"]>;
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl")).toString();
+    let next = drawn();
+    results.show({ uri, case: 3, answer: answer() });
+    assert.strictEqual((await next).differences, 0);
+    const changed = answer();
+    const c = (changed.result as { cases: { state: Record<string, number>; totals: Record<string, number> }[] })
+      .cases[0];
+    c.state.alpha = 3.0;
+    c.totals.CL = 0.75;
+    next = drawn();
+    results.show({ uri, case: 3, answer: changed });
+    const compared = await next;
+    assert.strictEqual(compared.differences, 2);
+    assert.deepStrictEqual(compared.buttons, ["report", "save-report", "export", "pin", "compare", "clear"]);
+    assert.strictEqual(results.current?.compared, true);
+    next = drawn();
+    assert.strictEqual(results.press("clear"), true);
+    assert.strictEqual((await next).differences, 0);
+    assert.strictEqual(results.current?.compared, undefined);
+    assert.strictEqual(results.clearDifferences(), false, "nothing left to clear");
+    // T1636: Pin this run (alpha 3), then two more runs: both compare with it.
+    next = drawn();
+    assert.strictEqual(results.press("pin"), true);
+    await next;
+    assert.strictEqual(results.current?.pinned, true);
+    const alphaRun = (alpha: number) => {
+      const r = answer();
+      (r.result as { cases: { state: Record<string, number> }[] }).cases[0].state.alpha = alpha;
+      return r;
+    };
+    const alphaDiff = () => {
+      const t = results.current?.tables.find((x) => x.title === "Flight state");
+      return t?.diffs?.[t.rows.findIndex((row) => row[0] === "Alpha")]?.[1];
+    };
+    next = drawn();
+    results.show({ uri, case: 3, answer: alphaRun(3.5) });
+    await next;
+    assert.strictEqual(alphaDiff(), "+0.50000");
+    next = drawn();
+    results.show({ uri, case: 3, answer: alphaRun(4) });
+    await next;
+    assert.strictEqual(alphaDiff(), "+1.00000", "from the pinned run");
+    // Unpin: the next run compares with the run before.
+    next = drawn();
+    assert.strictEqual(results.press("pin"), true);
+    await next;
+    assert.strictEqual(results.current?.pinned, undefined);
+    next = drawn();
+    results.show({ uri, case: 3, answer: alphaRun(4.25) });
+    await next;
+    assert.strictEqual(alphaDiff(), "+0.25000");
+    assert.strictEqual(results.setPinned(false), false, "nothing pinned");
+    // Another case: no comparison.
+    next = drawn();
+    results.show({ uri, case: 4, answer: answer() });
+    const fresh = await next;
+    assert.strictEqual(fresh.differences, 0);
+    assert.strictEqual(fresh.comparedWith, null);
+    // T1642: Compare with Case: case 4 against case 2 (bd case 2's answer
+    // given, as the command would run it), marked, and cleared again.
+    const two = JSON.parse(fs.readFileSync(path.join(path.dirname(fixture), "bd-2.json"), "utf8"));
+    next = drawn();
+    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.compareCase, 2, two), true);
+    const vs2 = await next;
+    assert.strictEqual(vs2.comparedWith, 2);
+    assert.ok(vs2.differences > 10, String(vs2.differences));
+    assert.deepStrictEqual(vs2.buttons, ["report", "save-report", "export", "pin", "compare", "clear"]);
+    assert.strictEqual(results.current?.comparedWith, 2);
+    // T1653: a re-run of case 4 asks for case 2 again (no ravl program
+    // here, so its answer is given as the extension's handler would).
+    const needed = new Promise<{ uri: string; case: number }>((resolve) => {
+      const d = results.onDidNeedComparison((c) => {
+        d.dispose();
+        resolve(c);
+      });
+    });
+    next = drawn();
+    results.show({ uri, case: 4, answer: answer() });
+    await next;
+    assert.deepStrictEqual(await needed, { uri, case: 2 });
+    next = drawn();
+    assert.strictEqual(results.compareWith(2, two), true);
+    assert.strictEqual((await next).comparedWith, 2);
+    next = drawn();
+    assert.strictEqual(results.press("clear"), true);
+    const cleared = await next;
+    assert.deepStrictEqual([cleared.differences, cleared.comparedWith], [0, null]);
+    // Cleared: a re-run no longer asks for case 2.
+    let asked = 0;
+    const sub = results.onDidNeedComparison(() => asked++);
+    next = drawn();
+    results.show({ uri, case: 4, answer: answer() });
+    await next;
+    sub.dispose();
+    assert.strictEqual(asked, 0);
+    // Not with the case itself, nor with a failed run.
+    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.compareCase, 4, two), false);
+    assert.strictEqual(
+      await vscode.commands.executeCommand(COMMANDS.compareCase, 2, {
+        schema: 1,
+        ok: false,
+        result: null,
+        error: "x",
+        stale: false,
+      }),
+      false,
+    );
+  });
+  // T1632: the strip tables start folded; a strip node opens its table
+  // (vanilla's answer from crates/ravl-lsp/tests/run/vanilla-strip-table.json,
+  // so this runs without the `ravl` program).
+  test("strip tables start folded; a strip opens its table", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.results);
+    const results = a.results;
+    const next = <T extends ResultsReport["type"]>(type: T) =>
+      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === type) {
+            d.dispose();
+            resolve(r as Extract<ResultsReport, { type: T }>);
+          }
+        });
+      });
+    const fixture = path.resolve(
+      __dirname,
+      "..",
+      "..",
+      "..",
+      "..",
+      "crates",
+      "ravl-lsp",
+      "tests",
+      "run",
+      "vanilla-strip-table.json",
+    );
+    const answer = JSON.parse(fs.readFileSync(fixture, "utf8")) as RunEvent["answer"];
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl")).toString();
+    const drawn = next("drawn");
+    results.show({ uri, case: 7, answer });
+    const d = await drawn;
+    // Reference, Flight state and FT (blank: the fixture holds only the surfaces), Strips, 5 strip tables.
+    assert.strictEqual(d.tables, 9);
+    assert.strictEqual(d.folded, 5);
+    let scrolled = next("scrolled");
+    assert.strictEqual(results.revealStrip(7, 2, 3), true);
+    assert.deepStrictEqual(await scrolled, {
+      type: "scrolled",
+      title: "Strips: H-stab",
+      found: true,
+      unfolded: true,
+      row: 3,
+    });
+    // Open now: a second strip of it scrolls without unfolding.
+    scrolled = next("scrolled");
+    assert.strictEqual(results.revealStrip(7, 2, 1), true);
+    assert.deepStrictEqual(await scrolled, {
+      type: "scrolled",
+      title: "Strips: H-stab",
+      found: true,
+      unfolded: false,
+      row: 1,
+    });
+    // T1637: Open all and Fold all under the Strips table; a surface's
+    // name in it opens that surface's table.
+    let folds = next("folds");
+    assert.strictEqual(results.press("open-all", "Strips"), true);
+    assert.deepStrictEqual(await folds, { type: "folds", title: "Strips", folded: 0 });
+    folds = next("folds");
+    assert.strictEqual(results.press("fold-all", "Strips"), true);
+    assert.deepStrictEqual(await folds, { type: "folds", title: "Strips", folded: 5 });
+    scrolled = next("scrolled");
+    assert.strictEqual(results.press("link", "Strips", 4), true);
+    assert.deepStrictEqual(await scrolled, { type: "scrolled", title: "Strips: V-stab", found: true, unfolded: true });
+    // T1647: the keyboard: Enter on a folded heading opens it, Space folds
+    // it again, another key does nothing; Enter on a row link follows it.
+    let keyed = next("keyed");
+    assert.strictEqual(results.key("Enter", "Strips: Wing"), true);
+    assert.deepStrictEqual(await keyed, { type: "keyed", title: "Strips: Wing", open: true });
+    keyed = next("keyed");
+    results.key("a", "Strips: Wing");
+    results.key(" ", "Strips: Wing");
+    assert.deepStrictEqual(await keyed, { type: "keyed", title: "Strips: Wing", open: false });
+    scrolled = next("scrolled");
+    assert.strictEqual(results.key("Enter", "Strips", 2), true);
+    assert.deepStrictEqual(await scrolled, { type: "scrolled", title: "Strips: H-stab", found: true, unfolded: true });
   });
   test("saving the .avl file re-runs the shown case, unless ravl.autoRun is off", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];

@@ -351,6 +351,18 @@ pub enum Command {
         /// Use this Mach number instead of the run case's
         #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
         mach: Option<f64>,
+        /// Set the roll rate p'b/2V (stability axes) directly, as a .run
+        /// file's `pb/2V -> pb/2V = P` line does (a run case of a .run file)
+        #[arg(long, value_name = "P", value_parser = finite, allow_negative_numbers = true)]
+        roll_rate: Option<f64>,
+        /// Set the pitch rate qc/2V directly, as a .run file's `qc/2V ->
+        /// qc/2V = Q` line does (a run case of a .run file)
+        #[arg(long, value_name = "Q", value_parser = finite, allow_negative_numbers = true)]
+        pitch_rate: Option<f64>,
+        /// Set the yaw rate r'b/2V (stability axes) directly, as a .run
+        /// file's `rb/2V -> rb/2V = R` line does (a run case of a .run file)
+        #[arg(long, value_name = "R", value_parser = finite, allow_negative_numbers = true)]
+        yaw_rate: Option<f64>,
         /// Set a control's deflection directly (degrees); may be given
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
@@ -660,6 +672,24 @@ pub enum Command {
         /// case's alpha constraint
         #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true, conflicts_with = "alpha")]
         cl: Option<f64>,
+        /// Trim for level flight at this velocity (in the .mass file's
+        /// units), as OPER's C1 menu does after V: the CL from the run
+        /// case's mass, gravity and density, the rates zero (a run case
+        /// of a .run file)
+        #[arg(long, value_name = "V", value_parser = positive, conflicts_with_all = ["alpha", "cl"])]
+        velocity: Option<f64>,
+        /// Trim this control to zero pitching moment (Cm), as a .run line
+        /// `NAME -> Cm pitchmom = 0` does; may be given once per control
+        #[arg(long = "cm-zero", value_name = "CONTROL")]
+        cm_zero: Vec<String>,
+        /// Trim this control to zero rolling moment (Cl), as a .run line
+        /// `NAME -> Cl roll mom = 0` does; may be given once per control
+        #[arg(long = "roll-zero", value_name = "CONTROL")]
+        roll_zero: Vec<String>,
+        /// Trim this control to zero yawing moment (Cn), as a .run line
+        /// `NAME -> Cn yaw mom = 0` does; may be given once per control
+        #[arg(long = "yaw-zero", value_name = "CONTROL")]
+        yaw_zero: Vec<String>,
         /// Also write AVL's machine-readable files of each trimmed case
         /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and
         /// fs-N.txt for run case N) into this folder, made if missing, as

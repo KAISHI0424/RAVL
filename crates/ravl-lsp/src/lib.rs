@@ -14,7 +14,7 @@
 //! edits (`ravl/sweepEdit`, T1615).
 
 /// The error for bad `ravl/run` parameters.
-const RUN_PARAMS: &str = "bad ravl/run parameters (case is a number from 1; derivatives and modes are true or false; trimCl is a finite number, not with modes)";
+const RUN_PARAMS: &str = "bad ravl/run parameters (case is a number from 1; derivatives and modes are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; no trim with modes)";
 
 pub mod completion;
 pub mod diagnostics;
@@ -92,6 +92,10 @@ pub const MASS_LANGUAGE: &str = "avl-mass";
 /// The language id of RAVL sweep files (`ravl sweep`'s TOML).
 pub const SWEEP_LANGUAGE: &str = "ravl-sweep";
 
+/// The language id of AVL run-case files (T1619: open ones are read in
+/// place of the file on disk for `ravl/runCases`).
+pub const RUN_LANGUAGE: &str = "avl-run";
+
 /// The server's state: the open documents and the messages waiting to go
 /// to the client.
 #[derive(Debug, Default)]
@@ -120,6 +124,15 @@ impl Server {
     /// as when none is found), instead of looking it up.
     pub fn set_cli(&mut self, cli: Option<PathBuf>) {
         self.cli = Some(cli);
+    }
+
+    /// The editor text of the open document of language `language` at
+    /// `path` (T1619), if there is one.
+    fn open_text(&self, path: &std::path::Path, language: &str) -> Option<&str> {
+        self.documents.iter().find_map(|(uri, (doc, lang))| {
+            (lang == language && diagnostics::uri_to_path(uri).is_some_and(|p| same_path(&p, path)))
+                .then(|| doc.text())
+        })
     }
 
     /// How many documents are open.
@@ -422,8 +435,34 @@ impl Server {
                 None => Some(None),
                 Some(v) => v.as_f64().filter(|x| x.is_finite()).map(Some),
             };
-            let (Ok(p), Some(case @ 1..), Some(derivatives), Some(modes), Some(trim_cl)) =
-                (doc_id, case, derivatives, modes, trim_cl)
+            // T1648: `trimVelocity`, a positive finite number, trims for
+            // level flight at that velocity; `zeroMoments` names controls
+            // trimmed to zero Cm, Cl or Cn.
+            let trim_velocity = match r.params.get("trimVelocity") {
+                None => Some(None),
+                Some(v) => v.as_f64().filter(|x| x.is_finite() && *x > 0.0).map(Some),
+            };
+            let zero_moments = match r.params.get("zeroMoments") {
+                None => Some(run::ZeroMoments::default()),
+                Some(v) => zero_moments(v),
+            };
+            let (
+                Ok(p),
+                Some(case @ 1..),
+                Some(derivatives),
+                Some(modes),
+                Some(trim_cl),
+                Some(trim_velocity),
+                Some(zero_moments),
+            ) = (
+                doc_id,
+                case,
+                derivatives,
+                modes,
+                trim_cl,
+                trim_velocity,
+                zero_moments,
+            )
             else {
                 return Response::new_err(
                     r.id,
@@ -431,7 +470,15 @@ impl Server {
                     RUN_PARAMS.to_string(),
                 );
             };
-            if modes && trim_cl.is_some() {
+            let opts = run::RunOptions {
+                derivatives,
+                modes,
+                trim_cl,
+                trim_velocity,
+                zero_moments,
+            };
+            let trims = opts.trim_args().is_some();
+            if (modes && trims) || (trim_cl.is_some() && trim_velocity.is_some()) {
                 return Response::new_err(
                     r.id,
                     ErrorCode::InvalidParams as i32,
@@ -443,17 +490,7 @@ impl Server {
                     let cli = self.cli.clone().unwrap_or_else(run::cli_path);
                     Response::new_ok(
                         r.id,
-                        run::run_case_opts(
-                            cli.as_deref(),
-                            &path,
-                            case as usize,
-                            doc.text(),
-                            run::RunOptions {
-                                derivatives,
-                                modes,
-                                trim_cl,
-                            },
-                        ),
+                        run::run_case_opts(cli.as_deref(), &path, case as usize, doc.text(), opts),
                     )
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
@@ -471,7 +508,9 @@ impl Server {
             };
             return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
                 (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
-                    Response::new_ok(r.id, run::run_cases(&path, doc.text()))
+                    let run_path = ravl_io::case::companion_path(&path, "run");
+                    let run_text = self.open_text(&run_path, RUN_LANGUAGE);
+                    Response::new_ok(r.id, run::run_cases(&path, doc.text(), run_text))
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
@@ -562,4 +601,49 @@ pub fn run(connection: &Connection) -> Result<(), Box<dyn std::error::Error + Se
         }
     }
     Ok(())
+}
+
+/// Whether `a` and `b` name the same file as the client spells paths:
+/// compared by components, so `d:/x/v.run` from a URI equals the
+/// `d:/x\v.run` that `companion_path` makes of it on Windows, where also
+/// the drive letter comes in either case and names are not case sensitive.
+pub fn same_path(a: &std::path::Path, b: &std::path::Path) -> bool {
+    if cfg!(windows) {
+        let lower =
+            |p: &std::path::Path| std::path::PathBuf::from(p.to_string_lossy().to_lowercase());
+        lower(a).components().eq(lower(b).components())
+    } else {
+        a.components().eq(b.components())
+    }
+}
+
+/// `ravl/run`'s `zeroMoments` (T1648): an object whose optional `cm`,
+/// `roll` and `yaw` are lists of non-empty control names, and no other key;
+/// `None` for anything else.
+fn zero_moments(v: &serde_json::Value) -> Option<run::ZeroMoments> {
+    let o = v.as_object()?;
+    let names = |key: &str| -> Option<Vec<String>> {
+        match o.get(key) {
+            None => Some(Vec::new()),
+            Some(list) => list
+                .as_array()?
+                .iter()
+                .map(|n| {
+                    n.as_str()
+                        .filter(|n| !n.trim().is_empty())
+                        .map(str::to_string)
+                })
+                .collect(),
+        }
+    };
+    if o.keys()
+        .any(|k| !["cm", "roll", "yaw"].contains(&k.as_str()))
+    {
+        return None;
+    }
+    Some(run::ZeroMoments {
+        cm: names("cm")?,
+        roll: names("roll")?,
+        yaw: names("yaw")?,
+    })
 }

@@ -9,13 +9,16 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import { startClient } from "./server";
 import { GeometryPanel, SHOW_GEOMETRY_COMMAND, VIEW_TYPE } from "./panels/geometry";
 import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
+import { stripNodeOf } from "./panels/selection";
 import { OPEN_SWEEP_EDITOR_COMMAND, SWEEP_EDITOR_VIEW_TYPE, SweepEditorProvider } from "./panels/sweep";
 import { Debouncer, affects } from "./commands/autorun";
+import { COMMANDS, SETTINGS_QUERY } from "./commands/messages";
 import { registerCommands } from "./commands/palette";
 import { readSettings } from "./settings";
 import { CaseRunner } from "./commands/run";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine } from "./tree/provider";
+import { runFileOf, sameFile } from "./tree/nodes";
 
 /** Language ids contributed in `package.json`, one per AVL file kind. */
 export const LANGUAGE_IDS = {
@@ -62,6 +65,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       vscode.window.showInformationMessage(`RAVL ${version}`),
     ),
     vscode.commands.registerCommand(REVEAL_COMMAND, revealLine),
+    // T1625: VS Code's Settings editor filtered to RAVL's settings (the
+    // query is returned, for tests).
+    vscode.commands.registerCommand(COMMANDS.openSettings, async () => {
+      await vscode.commands.executeCommand("workbench.action.openSettings", SETTINGS_QUERY);
+      return SETTINGS_QUERY;
+    }),
   );
   const started = await startClient(context);
   client = started?.client;
@@ -95,6 +104,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
     const view = vscode.window.createTreeView("ravl.model", { treeDataProvider: tree, showCollapseAll: true });
     tree.view = view;
     const t = tree;
+    const isShownRun = (d: vscode.TextDocument) =>
+      d.languageId === LANGUAGE_IDS.run &&
+      t.document !== undefined &&
+      sameFile(d.uri.fsPath, runFileOf(t.document.fsPath));
     context.subscriptions.push(
       tree,
       view,
@@ -105,18 +118,39 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
           t.schedule();
         }
       }),
+      // T1619: so do edits to the shown file's .run editor (the server
+      // reads it unsaved), and closing it unsaved.
       vscode.workspace.onDidChangeTextDocument((e) => {
-        if (e.document.uri.toString() === t.document?.toString()) {
+        if (e.document.uri.toString() === t.document?.toString() || isShownRun(e.document)) {
+          t.schedule();
+        }
+      }),
+      vscode.workspace.onDidCloseTextDocument((d) => {
+        if (isShownRun(d)) {
           t.schedule();
         }
       }),
     );
-    context.subscriptions.push(...registerCommands(client, r, tree, () => settings().defaultRunCase));
+    context.subscriptions.push(...registerCommands(client, r, tree, () => settings().defaultRunCase, rp));
     // T136: runs add their results nodes to the tree; those nodes show their table.
     const t2 = tree;
     context.subscriptions.push(
       r.onDidRun((e) => t2.addRun(e)),
+      // T1653: a re-run of a case compared with another runs that one too.
+      rp.onDidNeedComparison(async (c) => {
+        const answer = await r.answer(vscode.Uri.parse(c.uri), c.case);
+        if (rp.last?.uri === c.uri) {
+          rp.compareWith(c.case, answer);
+        }
+      }),
       vscode.commands.registerCommand(SHOW_RESULTS_COMMAND, (title: string) => rp.reveal(title)),
+      // T1626: a strip node also scrolls the results panel to its row.
+      view.onDidChangeSelection((e) => {
+        const s = stripNodeOf(e.selection[0]?.id);
+        if (s !== null) {
+          rp.revealStrip(s.case, s.index, s.strip);
+        }
+      }),
     );
     status = new ModelStatusBar(tree);
     context.subscriptions.push(status);
@@ -164,7 +198,12 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
   const rerun = new Debouncer(() => {
     const last = panel.last;
     if (last !== undefined && panel.isOpen) {
-      void runner.run(vscode.Uri.parse(last.uri), last.case, { modes: last.modes, trimCl: last.trimCl });
+      void runner.run(vscode.Uri.parse(last.uri), last.case, {
+        modes: last.modes,
+        trimCl: last.trimCl,
+        trimVelocity: last.trimVelocity,
+        zeroMoments: last.zeroMoments,
+      });
     }
   });
   const save = vscode.workspace.onDidSaveTextDocument(async (doc) => {

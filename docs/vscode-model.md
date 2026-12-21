@@ -129,8 +129,17 @@ Runs run case `case` (from 1) of an open `.avl` file. Parameters:
 `false`), and `"trimCl"`: a finite number (T1630, RAVL: Trim; not with
 `modes`), which runs `ravl trim FILE --case N --json --quiet --cl X` in
 the solve's place (the same JSON, with the Newton steps under `trim`) and
-takes the derivatives at the trimmed state (`ravl derivs` with `--alpha`
-and every `--control` the trim reached). The server runs the `ravl`
+takes the derivatives at the trimmed state (`ravl derivs` with `--alpha`,
+`--beta`, every `--control` the trim reached and, T1649, its nonzero
+stability-axis rates as `--roll-rate`, `--pitch-rate`, `--yaw-rate`). T1648: `"trimVelocity"`, a
+positive finite number (not with `trimCl`), trims for level flight at that
+velocity (`--velocity V`), and `"zeroMoments"`, an object whose optional
+`cm`, `roll` and `yaw` are lists of control names (no other key), trims
+those controls to zero Cm, Cl or Cn (`--cm-zero`, `--roll-zero`,
+`--yaw-zero`, in that order); either one makes the run a `ravl trim` as
+`trimCl` does, and neither goes with `modes`. Empty lists ask for nothing.
+Bad parameters get the InvalidParams error `bad ravl/run parameters (...)`.
+The server runs the `ravl`
 program, `ravl solve FILE --case N --json --quiet` in the file's folder,
 on the file **as saved** (with its companion `.run` and `.mass` files), so
 `result` is exactly `ravl solve --json`'s object (docs/cli-json.md). The
@@ -154,7 +163,9 @@ Lists the run cases of an open `.avl` file for the RAVL Model tree's "Run
 cases" node. Parameters: `{"textDocument": {"uri": ...}}`. The server reads
 the companion `.run` file (the `.avl` name up to its first `.`, then
 `run`) itself, with the editor's configuration for the control names, as
-`ravl runcases FILE.run --json` reads it. Without a `.run` file, or when
+`ravl runcases FILE.run --json` reads it. When the `.run` file is open in
+an editor (language `avl-run`), its editor text is read instead, saved or
+not (T1619); `ravl/run` still solves the saved files. Without a `.run` file, or when
 AVL reads no case from it (a value that is not a number), the list is
 AVL's one default case, as `ravl solve` uses it. `null` for a document
 that is not an open `.avl` file. Clicking a case in the tree sends

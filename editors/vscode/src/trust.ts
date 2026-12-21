@@ -1,4 +1,5 @@
-// Restricted Mode (T519): which `ravl.serverPath` value may be used.
+// Restricted Mode (T519): which `ravl.serverPath` value may be used (and,
+// T1633, which `ravl.cliPath` value: the same rule).
 //
 // The extension declares `untrustedWorkspaces: { supported: "limited" }`, so
 // it runs in folders the user has not trusted. Everything it does there only
@@ -23,4 +24,17 @@ export function serverPathSetting(values: SettingValues | undefined, trusted: bo
     ? (values.workspaceFolderValue ?? values.workspaceValue ?? values.globalValue)
     : values.globalValue;
   return (pick ?? "").trim();
+}
+
+/**
+ * T1633: the server's environment for a `ravl.cliPath` value (already
+ * picked by {@link serverPathSetting}): `base` with `RAVL_CLI` set to it, or
+ * `undefined` (the server inherits the extension host's environment) when
+ * it is empty.
+ */
+export function serverEnv(
+  cliPath: string,
+  base: Readonly<Record<string, string | undefined>>,
+): Record<string, string | undefined> | undefined {
+  return cliPath === "" ? undefined : { ...base, RAVL_CLI: cliPath };
 }

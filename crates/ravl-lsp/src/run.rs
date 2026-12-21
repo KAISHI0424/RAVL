@@ -81,13 +81,13 @@ pub fn run_case_extra(
         RunOptions {
             derivatives,
             modes,
-            trim_cl: None,
+            ..RunOptions::default()
         },
     )
 }
 
 /// What a `ravl/run` request asks for besides the solve.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct RunOptions {
     /// Also `ravl derivs --json` (T120).
     pub derivatives: bool,
@@ -99,6 +99,50 @@ pub struct RunOptions {
     /// the derivatives are `ravl derivs` at the trimmed state (`--alpha` and
     /// every `--control` the trim gave, so the same state bit for bit).
     pub trim_cl: Option<f64>,
+    /// T1648: trim for level flight at this velocity instead (`ravl trim
+    /// --velocity V`, the CL from the run case's mass, gravity and density);
+    /// not with `trim_cl`.
+    pub trim_velocity: Option<f64>,
+    /// T1648: controls to trim to zero moment (`--cm-zero`, `--roll-zero`,
+    /// `--yaw-zero`), with or without a CL or velocity target.
+    pub zero_moments: ZeroMoments,
+}
+
+/// The controls a trim drives to zero pitching, rolling and yawing moment
+/// (T1648), by name.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ZeroMoments {
+    /// Controls trimmed to zero Cm (`--cm-zero`).
+    pub cm: Vec<String>,
+    /// Controls trimmed to zero Cl (`--roll-zero`).
+    pub roll: Vec<String>,
+    /// Controls trimmed to zero Cn (`--yaw-zero`).
+    pub yaw: Vec<String>,
+}
+
+impl RunOptions {
+    /// The `ravl trim` arguments these options ask for, or `None` when the
+    /// run is a plain solve.
+    pub fn trim_args(&self) -> Option<Vec<String>> {
+        let mut args = Vec::new();
+        if let Some(cl) = self.trim_cl {
+            args.extend(["--cl".to_string(), format!("{cl}")]);
+        }
+        if let Some(v) = self.trim_velocity {
+            args.extend(["--velocity".to_string(), format!("{v}")]);
+        }
+        let z = &self.zero_moments;
+        for (flag, names) in [
+            ("--cm-zero", &z.cm),
+            ("--roll-zero", &z.roll),
+            ("--yaw-zero", &z.yaw),
+        ] {
+            for n in names {
+                args.extend([flag.to_string(), n.clone()]);
+            }
+        }
+        (!args.is_empty()).then_some(args)
+    }
 }
 
 /// [`run_case_extra`] with a CL target (T1630): see [`RunOptions`].
@@ -109,9 +153,10 @@ pub fn run_case_opts(
     text: &str,
     opts: RunOptions,
 ) -> Value {
-    let mut answer = solve_case(cli, avl, case, text, opts.trim_cl);
+    let trim = opts.trim_args();
+    let mut answer = solve_case(cli, avl, case, text, trim.as_deref());
     // The state the trim reached, for the derivatives.
-    let at_state: Vec<String> = match opts.trim_cl {
+    let at_state: Vec<String> = match trim {
         None => Vec::new(),
         Some(_) => trimmed_state(&answer["result"]),
     };
@@ -140,14 +185,28 @@ pub fn run_case_opts(
     answer
 }
 
-/// `--alpha A --control NAME=DEG ...` for the state of the first case of
-/// `ravl trim --json`'s object `result` (empty when it has none); Rust's
-/// shortest round-trip form keeps each number bit for bit.
+/// `--alpha A --beta B [--roll-rate P --pitch-rate Q --yaw-rate R]
+/// --control NAME=DEG ...` for the state of the first case of `ravl trim
+/// --json`'s object `result` (empty when it has none): T1649 adds beta and
+/// the stability-axis rates p'b/2V, qc/2V, r'b/2V (a velocity trim turns
+/// them; a rate that is zero is left out, so a case without a `.run` file,
+/// whose rates are zero, needs none). Rust's shortest round-trip form keeps
+/// each number bit for bit.
 pub fn trimmed_state(result: &Value) -> Vec<String> {
     let c = &result["cases"][0];
     let mut args = Vec::new();
-    if let Some(a) = c["state"]["alpha"].as_f64() {
-        args.extend(["--alpha".to_string(), format!("{a}")]);
+    for (key, flag, always) in [
+        ("alpha", "--alpha", true),
+        ("beta", "--beta", true),
+        ("p'b/2V", "--roll-rate", false),
+        ("qc/2V", "--pitch-rate", false),
+        ("r'b/2V", "--yaw-rate", false),
+    ] {
+        if let Some(x) = c["state"][key].as_f64()
+            && (always || x != 0.0)
+        {
+            args.extend([flag.to_string(), format!("{x}")]);
+        }
     }
     for k in c["controls"].as_array().into_iter().flatten() {
         if let (Some(name), Some(d)) = (k["name"].as_str(), k["deflection"].as_f64()) {
@@ -186,7 +245,7 @@ fn solve_case(
     avl: &Path,
     case: usize,
     text: &str,
-    trim_cl: Option<f64>,
+    trim: Option<&[String]>,
 ) -> Value {
     let stale = std::fs::read(avl)
         .map(|disk| ravl_io::text::decode(&disk).text != text)
@@ -198,11 +257,11 @@ fn solve_case(
             stale,
         );
     };
-    let (command, extra) = match trim_cl {
-        None => ("solve", Vec::new()),
-        Some(cl) => ("trim", vec!["--cl".to_string(), format!("{cl}")]),
+    let (command, extra) = match trim {
+        None => ("solve", &[][..]),
+        Some(args) => ("trim", args),
     };
-    let (ok, result, stderr) = match ravl_json(cli, command, avl, case, &extra) {
+    let (ok, result, stderr) = match ravl_json(cli, command, avl, case, extra) {
         Ok(r) => r,
         Err(e) => return failure(e, stale),
     };
@@ -231,8 +290,10 @@ pub const CASES_METHOD: &str = "ravl/runCases";
 /// file, or when AVL reads no case from it (a value that is not a
 /// number), it is AVL's one default case, as `ravl solve` uses it.
 /// `error` says why there are no cases: the configuration doesn't load,
-/// or AVL would stop on the `.run` file.
-pub fn run_cases(avl: &Path, text: &str) -> Value {
+/// or AVL would stop on the `.run` file. `run_text` is the `.run` file's
+/// editor text when it is open (T1619: read in place of the file on disk,
+/// so the cases follow unsaved edits).
+pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
     use ravl_io::run::names::RunNames;
     use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
     use ravl_io::run::tables::{IVTOT, UNNAMED, Variable};
@@ -253,8 +314,12 @@ pub fn run_cases(avl: &Path, text: &str) -> Value {
             );
         }
     };
-    let Ok(run_bytes) = std::fs::read(&run) else {
-        return answer(Value::Null, default(), None);
+    let run_bytes = match run_text {
+        Some(t) => crate::diagnostics::load_bytes(t, Some(&run)),
+        None => match std::fs::read(&run) {
+            Ok(b) => b,
+            Err(_) => return answer(Value::Null, default(), None),
+        },
     };
     let controls = file.control_name_bytes();
     let mut tables = RunTables::zeroed(controls.len());

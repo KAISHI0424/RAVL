@@ -183,6 +183,55 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             }
         }
     }
+    // T1631: controls trimmed to zero moment.
+    let mut moment_zero = Vec::new();
+    for (c, wanted, flag) in &overrides.zero_moments {
+        match control_names.iter().position(|n| n == wanted) {
+            Some(i) if controls.iter().any(|&(k, _)| k == i) => {
+                return fail(format!(
+                    "{flag} {wanted}: --control already sets {wanted:?}"
+                ));
+            }
+            Some(i) if moment_zero.iter().any(|&(k, _)| k == i) => {
+                return fail(format!("{flag} {wanted}: {wanted:?} is already trimmed"));
+            }
+            Some(i) => moment_zero.push((i, *c)),
+            None => {
+                let list = if control_names.is_empty() {
+                    "it has none".to_string()
+                } else {
+                    format!("its controls: {}", control_names.join(", "))
+                };
+                return fail(format!(
+                    "{flag} {wanted}: {name} has no control named {wanted:?} ({list})"
+                ));
+            }
+        }
+    }
+    const RATE_FLAGS: [&str; 3] = ["--roll-rate", "--pitch-rate", "--yaw-rate"];
+    let rate_flag = (0..3)
+        .find(|&i| overrides.rates[i].is_some())
+        .map(|i| RATE_FLAGS[i]);
+    if (overrides.velocity.is_some() || !moment_zero.is_empty() || rate_flag.is_some())
+        && !matches!(run, RunFile::Read { .. })
+    {
+        let flag = if overrides.velocity.is_some() {
+            "--velocity"
+        } else if let Some(f) = rate_flag {
+            f
+        } else {
+            overrides.zero_moments[0].2
+        };
+        return fail(format!(
+            "{flag} changes a run case of a .run file, and {name} has none ({} can't be read)",
+            run_path.display()
+        ));
+    }
+    // T1631: the run case's mass, gravity and density defaults and length
+    // unit for --velocity, as C1 takes them (MASGET's, MASINI's without a
+    // .mass file).
+    let mass_file = ravl_io::mass::read_mass_file(&companion_path(path, "mass")).ok();
+    let mass = ravl_io::run::mass::MassValues::from_file(mass_file.as_ref());
     let design_names = file.design_names();
     let mut deldes = vec![0.0; mesh.n_designs];
     for (wanted, value) in &overrides.designs {
@@ -229,6 +278,8 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         run: &run,
         overrides,
         controls,
+        moment_zero,
+        mass,
         sink: listings
             .output
             .as_ref()
@@ -404,6 +455,15 @@ pub struct Overrides {
     pub designs: Vec<(String, f64)>,
     /// `ravl trim --cl X` (T914): alpha trimmed to this lift coefficient.
     pub cl: Option<f64>,
+    /// `ravl trim --velocity V` (T1631): level flight at this velocity, as
+    /// the C1 menu's `V` sets it (the CL from the run case's weight).
+    pub velocity: Option<f64>,
+    /// `ravl trim --cm-zero`, `--roll-zero`, `--yaw-zero` (T1631): each
+    /// control driven to zero of that moment, with the option's name.
+    pub zero_moments: Vec<(Constraint, String, &'static str)>,
+    /// `ravl derivs --roll-rate`, `--pitch-rate`, `--yaw-rate` (T1649):
+    /// p'b/2V, qc/2V and r'b/2V set directly, as a .run file's rate lines.
+    pub rates: [Option<f64>; 3],
 }
 
 /// Why one run case printed no listing.
@@ -452,6 +512,10 @@ struct Model<'a> {
     mesh: &'a Mesh,
     run: &'a RunFile,
     overrides: &'a Overrides,
+    /// T1631: controls driven to zero of a moment (control index, constraint).
+    moment_zero: Vec<(usize, Constraint)>,
+    /// T1631: the mass file's values (`MassValues::from_file`) for --velocity.
+    mass: ravl_io::run::mass::MassValues,
     /// `overrides.controls` by control index.
     controls: Vec<(usize, f64)>,
     /// `DELDES`: `overrides.designs` by design index, the rest zero.
@@ -2300,7 +2364,10 @@ impl Model<'_> {
             && o.beta.is_none()
             && o.mach.is_none()
             && o.cl.is_none()
+            && o.velocity.is_none()
             && self.controls.is_empty()
+            && self.moment_zero.is_empty()
+            && o.rates.iter().all(Option::is_none)
         {
             return None;
         }
@@ -2319,9 +2386,49 @@ impl Model<'_> {
             set(Variable::Alpha, Constraint::Alpha, o.alpha);
             set(Variable::Alpha, Constraint::Cl, o.cl);
             set(Variable::Beta, Constraint::Beta, o.beta);
+            set(Variable::RollRate, Constraint::RollRate, o.rates[0]);
+            set(Variable::PitchRate, Constraint::PitchRate, o.rates[1]);
+            set(Variable::YawRate, Constraint::YawRate, o.rates[2]);
             for &(i, deg) in &self.controls {
                 tables.icon[ir][IVTOT + i] = ICTOT + i + 1;
                 tables.conval[ir][ICTOT + i] = deg;
+            }
+            // T1631: a control driven to zero moment, as the .run line
+            // `elevator -> Cm pitchmom = 0` sets it.
+            for &(i, c) in &self.moment_zero {
+                tables.icon[ir][IVTOT + i] = c.index();
+                tables.conval[ir][c.index() - 1] = 0.0;
+            }
+            // T1631: --velocity V is OPER's C1 then its V command: the
+            // level-flight setup, then V with the CL cleared, recomputed.
+            if let Some(v) = o.velocity {
+                use ravl_io::run::flight::{
+                    FlightReferences, level_flight, level_flight_recompute,
+                };
+                let r = references(&self.file.header);
+                let refs = FlightReferences {
+                    sref: r.sref,
+                    cref: r.cref,
+                    bref: r.bref,
+                };
+                let (icon, conval, parval) = (
+                    &mut tables.icon[ir],
+                    &mut tables.conval[ir],
+                    &mut tables.parval[ir],
+                );
+                level_flight(icon, conval, parval, case, refs, &self.mass);
+                parval[Parameter::Velocity as usize] = v;
+                parval[Parameter::Cl as usize] = 0.0;
+                let mut messages = Vec::new();
+                level_flight_recompute(
+                    icon,
+                    conval,
+                    parval,
+                    case,
+                    refs,
+                    self.mass.length_unit,
+                    &mut messages,
+                );
             }
             if let Some(m) = o.mach {
                 tables.parval[ir][Parameter::Mach as usize] = m;

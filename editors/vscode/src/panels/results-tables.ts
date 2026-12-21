@@ -11,6 +11,15 @@ export interface Table {
   readonly title: string;
   readonly columns: readonly string[];
   readonly rows: readonly (readonly string[])[];
+  /**
+   * T1621: each cell's change since the previous run of the same case
+   * ("+0.01234"; blank when unchanged or not a number), when comparing.
+   */
+  readonly diffs?: readonly (readonly string[])[];
+  /** T1632: the panel shows the table folded until it is opened (each surface's strips). */
+  readonly folded?: boolean;
+  /** T1637: per row, the title of the table its first cell opens (the Strips and modes tables). */
+  readonly links?: readonly (string | null)[];
 }
 
 /** What the panel shows for one answer. */
@@ -22,6 +31,12 @@ export interface Results {
   readonly error: string | null;
   /** The editor had unsaved changes: the saved file was solved. */
   readonly stale: boolean;
+  /** T1642: the differences are from this other run case of the file (not the previous run). */
+  readonly comparedWith?: number;
+  /** T1621: the tables carry differences from the previous run. */
+  readonly compared?: boolean;
+  /** T1636: the differences are from a pinned baseline run. */
+  readonly pinned?: boolean;
 }
 
 type Json = Record<string, unknown>;
@@ -96,6 +111,32 @@ const RATES = [
 ] as const;
 const CONTROL_COLUMNS = ["CL", "CD", "CY", "Cl", "Cm", "Cn", "CDff", "e"] as const;
 
+/** T1626: the title of surface `name`'s strip table (a strip node scrolls to its row). */
+export function stripTableTitle(name: string): string {
+  return `Strips: ${name}`;
+}
+
+/** AVL's FS listing columns: label and `ravl solve --json` key. */
+const STRIP_COLUMNS = [
+  ["Xle", "Xle"],
+  ["Yle", "Yle"],
+  ["Zle", "Zle"],
+  ["Chord", "chord"],
+  ["Area", "area"],
+  ["c cl", "c_cl"],
+  ["ai", "ai"],
+  ["cl norm", "cl_norm"],
+  ["cl", "cl"],
+  ["cd", "cd"],
+  ["cdv", "cdv"],
+  ["cm c/4", "cm_c4"],
+  ["cm LE", "cm_LE"],
+  ["C.P.x/c", "xcp"],
+] as const;
+
+/** T1632: the title of the table with a row per surface, above the folded strip tables. */
+export const STRIPS_TABLE = "Strips";
+
 /** T1629: the title of the modes table (the tree's Modes node scrolls to it). */
 export const MODES_TABLE = "Modes (eigenvalues)";
 
@@ -107,6 +148,59 @@ const MODE_LABELS: Readonly<Record<string, string>> = {
   roll: "roll",
   spiral: "spiral",
 };
+
+/** T1634: the title of mode `k`'s (from 0) shape table. */
+export function modeShapeTitle(k: number, name: unknown): string {
+  return `Mode ${k + 1} shape: ${modeLabel(name)}`;
+}
+
+/** T1634: `ravl modes --json` state names as the shape tables show them. */
+const STATE_LABELS: Readonly<Record<string, string>> = { the: "theta" };
+
+/** The angle states a shape is normalised to (theta, phi, psi). */
+const ANGLES = ["the", "phi", "psi"];
+
+/**
+ * T1634: a mode's eigenvector as rows `[state, magnitude, phase deg]`,
+ * divided by its angle state (theta, phi or psi) of largest magnitude, so
+ * that one reads 1 at 0 degrees. A phase is shown only where the magnitude
+ * is above 1e-6 of the largest ("-" below: the phase of rounding noise).
+ * Without an angle state above zero, the largest state is the reference.
+ */
+export function modeShapeRows(vector: unknown, format: NumberFormat = "avl"): string[][] {
+  const comps = (Array.isArray(vector) ? (vector as Json[]) : []).map((c) => ({
+    state: String(c.state),
+    re: Number(c.re),
+    im: Number(c.im),
+  }));
+  const size = (c: { re: number; im: number }) => Math.hypot(c.re, c.im);
+  const pick = (list: typeof comps) =>
+    list.reduce<(typeof comps)[number] | undefined>(
+      (b, c) => (b === undefined || size(c) > size(b) ? c : b),
+      undefined,
+    );
+  const angle = pick(comps.filter((c) => ANGLES.includes(c.state)));
+  const ref = angle !== undefined && size(angle) > 0 ? angle : pick(comps);
+  if (ref === undefined || !(size(ref) > 0)) {
+    return comps.map((c) => [STATE_LABELS[c.state] ?? c.state, "-", "-"]);
+  }
+  const r2 = ref.re * ref.re + ref.im * ref.im;
+  const scaled = comps.map((c) => ({
+    state: c.state,
+    re: (c.re * ref.re + c.im * ref.im) / r2,
+    im: (c.im * ref.re - c.re * ref.im) / r2,
+  }));
+  const peak = Math.max(...scaled.map(size));
+  return scaled.map((c) => {
+    const m = size(c);
+    const phase = m > 1e-6 * peak ? (Math.atan2(c.im, c.re) * 180) / Math.PI : null;
+    return [
+      STATE_LABELS[c.state] ?? c.state,
+      formatNumber(m, 5, format),
+      phase === null ? "-" : formatNumber(phase, 1, format),
+    ];
+  });
+}
 
 /** A mode's name for the table: AVL's names, else the JSON name with spaces. */
 export function modeLabel(name: unknown): string {
@@ -200,7 +294,147 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         v(k.time_to_half, 4),
         v(k.time_to_double, 4),
       ]),
+      // T1637: a mode's name opens its shape.
+      ...((m.modes as Json[]).some((k) => Array.isArray(k.vector))
+        ? { links: (m.modes as Json[]).map((k, i) => (Array.isArray(k.vector) ? modeShapeTitle(i, k.name) : null)) }
+        : {}),
+    });
+    // T1634: each mode's shape, folded under the modes table.
+    (m.modes as Json[]).forEach((k, i) => {
+      if (Array.isArray(k.vector)) {
+        tables.push({
+          title: modeShapeTitle(i, k.name),
+          columns: ["state", "magnitude", "phase deg"],
+          rows: modeShapeRows(k.vector, format),
+          folded: true,
+        });
+      }
+    });
+  }
+  // T1626: each surface's strips as AVL's FS listing shows them (4 decimals,
+  // 3 for the centre of pressure).
+  const surfaces = Array.isArray(c.surfaces) ? (c.surfaces as Json[]) : [];
+  if (surfaces.length > 0) {
+    // T1632: one row per surface (its CL as FS prints it, on Sref and on
+    // the surface's own area), then each surface's strips, folded.
+    tables.push({
+      title: STRIPS_TABLE,
+      columns: ["surface", "strips", "CL (Sref)", "CL (Ssurf)"],
+      rows: surfaces.map((f) => [
+        String(f.name),
+        String(Array.isArray(f.strips) ? f.strips.length : 0),
+        num(f.CL, 5),
+        num(f.CL_surface, 5),
+      ]),
+      links: surfaces.map((f) => stripTableTitle(String(f.name))),
+    });
+  }
+  for (const f of surfaces) {
+    const strips = Array.isArray(f.strips) ? (f.strips as Json[]) : [];
+    tables.push({
+      title: stripTableTitle(String(f.name)),
+      columns: ["j", ...STRIP_COLUMNS.map(([l]) => l)],
+      rows: strips.map((t, k) => [
+        String(t.number ?? k + 1),
+        ...STRIP_COLUMNS.map(([, key]) => num(t[key], key === "xcp" ? 3 : 4)),
+      ]),
+      folded: true,
     });
   }
   return { heading, tables, error: a.error, stale: a.stale };
+}
+
+/**
+ * T1620: table `t` as tab-separated text for a spreadsheet or a text file:
+ * its title, the column headings, then one line per row, the cells as the
+ * panel shows them (AVL's `F` format by default), lines ending in "\n".
+ */
+export function tableText(t: Table): string {
+  return [t.title, t.columns.join("\t"), ...t.rows.map((r) => r.join("\t"))].map((l) => `${l}\n`).join("");
+}
+
+/**
+ * T1635: table `t` as Markdown: its title as a heading, then a pipe table
+ * (the first column left-aligned, the others right-aligned as the panel
+ * shows numbers); a `|` in a cell is escaped, lines end in "\n".
+ */
+export function tableMarkdown(t: Table): string {
+  const cell = (s: string) => s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
+  const line = (cells: readonly string[]) => `| ${cells.map(cell).join(" | ")} |\n`;
+  const rule = `|${t.columns.map((_, j) => (j === 0 ? " --- " : " ---: ")).join("|")}|\n`;
+  return [`### ${t.title}\n\n`, line(t.columns), rule, ...t.rows.map(line)].join("");
+}
+
+/**
+ * T1641: all tables of `r` as one Markdown report: the heading as a
+ * level-2 heading, then each table's `tableMarkdown`, a blank line between.
+ */
+export function resultsMarkdown(r: Results): string {
+  return [`## ${r.heading}\n`, ...r.tables.map(tableMarkdown)].join("\n");
+}
+
+/** A CSV cell (RFC 4180): quoted when it holds a comma, a quote or a line break. */
+export function csvCell(s: string): string {
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/**
+ * T1620: all tables of `r` as CSV: the heading on the first line, then one
+ * block per table (a blank line, the title, the column headings, the rows),
+ * lines ending in "\r\n" as RFC 4180 has them.
+ */
+export function resultsCsv(r: Results): string {
+  const line = (cells: readonly string[]) => `${cells.map(csvCell).join(",")}\r\n`;
+  return [
+    line([r.heading]),
+    ...r.tables.map((t) => ["\r\n", line([t.title]), line(t.columns), ...t.rows.map(line)].join("")),
+  ].join("");
+}
+
+/** T1620: the file name the export offers: "bd-case-1.csv" for bd.avl's case 1 (T1645: `ext` "md" for the report). */
+export function csvFileName(avlPath: string, n: number, ext = "csv"): string {
+  const base = avlPath.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "");
+  return `${base === "" ? "ravl" : base}-case-${n}.${ext}`;
+}
+
+/**
+ * T1621: the change from cell `before` to cell `now` as the panel shows
+ * it: signed, with `now`'s decimals ("+0.01234", "-0.00100"), or 3
+ * significant digits when `now` is not fixed point; blank when either is
+ * not a number or the change rounds to zero.
+ */
+export function cellDifference(now: string, before: string): string {
+  const a = Number(now);
+  const b = Number(before);
+  if (now.trim() === "" || before.trim() === "" || !Number.isFinite(a) || !Number.isFinite(b)) {
+    return "";
+  }
+  const fixed = /^\s*-?\d+\.(\d+)\s*$/.exec(now);
+  const d = a - b;
+  const text = fixed !== null ? Math.abs(d).toFixed(fixed[1].length) : Math.abs(d).toPrecision(3);
+  if (Number(text) === 0) {
+    return "";
+  }
+  return `${d < 0 ? "-" : "+"}${text}`;
+}
+
+/**
+ * T1621: `now` with each table's differences from the table of the same
+ * title in `before`, cells matched by row name (first cell) and column
+ * heading; a table, row or column that `before` lacks gets blank ones.
+ */
+export function withDifferences(now: Results, before: Results): Results {
+  const tables = now.tables.map((t) => {
+    const old = before.tables.find((x) => x.title === t.title);
+    const rowOf = new Map(old?.rows.map((r) => [r[0], r]) ?? []);
+    const colOf = t.columns.map((c) => old?.columns.indexOf(c) ?? -1);
+    const diffs = t.rows.map((r) => {
+      const o = rowOf.get(r[0]);
+      return r.map((cell, j) =>
+        j === 0 || o === undefined || colOf[j] < 1 ? "" : cellDifference(cell, o[colOf[j]] ?? ""),
+      );
+    });
+    return { ...t, diffs };
+  });
+  return { ...now, tables, compared: true };
 }

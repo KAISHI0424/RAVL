@@ -18,6 +18,7 @@ test("the settings schema, exact", () => {
   const p = PKG.contributes.configuration.properties;
   assert.deepStrictEqual(Object.keys(p), [
     "ravl.serverPath",
+    "ravl.cliPath",
     "ravl.autoRun",
     "ravl.defaultRunCase",
     "ravl.colourMap",
@@ -29,6 +30,7 @@ test("the settings schema, exact", () => {
     ),
     {
       "ravl.serverPath": ["string", ""],
+      "ravl.cliPath": ["string", ""],
       "ravl.autoRun": ["boolean", true],
       "ravl.defaultRunCase": ["integer", 0],
       "ravl.colourMap": ["string", "rainbow"],
@@ -43,6 +45,10 @@ test("the settings schema, exact", () => {
     "The run case **RAVL: Run Case** runs from the command palette and the editor title bar (from 1). `0` asks which case when the file has more than one.",
   );
   assert.strictEqual(p["ravl.colourMap"].markdownDescription, "The colour map of the 3D view after a run.");
+  assert.strictEqual(
+    p["ravl.cliPath"].markdownDescription,
+    "Path to the `ravl` program that runs cases, trims and modes. Empty: the `RAVL_CLI` environment variable, else `ravl` beside the `ravl-lsp` server, else the first `ravl` on `PATH`. Takes effect when VS Code reloads the window.",
+  );
   assert.strictEqual(p["ravl.numberFormat"].markdownDescription, "How the RAVL Results panel writes numbers.");
   // The manifest's defaults are the code's.
   assert.deepStrictEqual(
@@ -106,7 +112,7 @@ interface ResultsState {
   restoredResults(s: unknown): unknown;
 }
 interface ViewState {
-  viewStateOf(uri: string, view: object, selection: unknown): unknown;
+  viewStateOf(uri: string, view: object, selection: unknown, range?: unknown, quantity?: unknown): unknown;
   restoredView(s: unknown): unknown;
 }
 
@@ -133,16 +139,34 @@ test("the 3D panel's state round trip", async () => {
   const m = await media<ViewState>("geometry-scene.js");
   const view = { target: [1, 2, 3], distance: 7.5, azimuth: 0.3, elevation: -0.4 };
   const sel = { kind: "surface", index: 2 };
+  const auto = { mode: "auto" };
+  const quantity = "cl";
   assert.deepStrictEqual(m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel)))), {
     uri: "file:///a.avl",
     view,
     selection: sel,
+    range: auto,
+    quantity,
   });
   assert.deepStrictEqual(m.restoredView(m.viewStateOf("file:///a.avl", view, { kind: "surface", index: 1.5 })), {
     uri: "file:///a.avl",
     view,
     selection: null,
+    range: auto,
+    quantity,
   });
+  // T1623: the legend's range is kept; a bad one is "auto".
+  for (const range of [{ mode: "symmetric" }, { mode: "fixed", min: -0.5, max: 2 }]) {
+    const back = m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel, range))));
+    assert.deepStrictEqual(back, { uri: "file:///a.avl", view, selection: sel, range, quantity });
+  }
+  for (const bad of [{ mode: "fixed", min: 2, max: 1 }, { mode: "fixed" }, "symmetric", null]) {
+    assert.deepStrictEqual(
+      (m.restoredView(m.viewStateOf("file:///a.avl", view, sel, bad)) as { range: unknown }).range,
+      auto,
+      JSON.stringify(bad),
+    );
+  }
   for (const v of [
     { ...view, distance: 0 },
     { ...view, elevation: 2 },
@@ -150,6 +174,15 @@ test("the 3D panel's state round trip", async () => {
     { ...view, azimuth: Number.NaN },
   ]) {
     assert.strictEqual(m.restoredView(m.viewStateOf("file:///a.avl", v, null)), null, JSON.stringify(v));
+  }
+  // T1638: the colouring quantity is kept; an unknown one is cl.
+  for (const q of ["cl", "cl_norm", "c_cl"]) {
+    const back = m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel, auto, q))));
+    assert.strictEqual((back as { quantity: unknown }).quantity, q);
+  }
+  for (const bad of ["cp", "", null, 3, "toString", "__proto__"]) {
+    const back = m.restoredView(m.viewStateOf("file:///a.avl", view, sel, auto, bad));
+    assert.strictEqual((back as { quantity: unknown }).quantity, "cl", String(bad));
   }
   assert.strictEqual(m.restoredView({ schema: 1, view }), null);
 });

@@ -12,7 +12,13 @@ interface Legend {
   ticks(min: number, max: number, count?: number): { value: number; label: string }[];
   endLabel(v: number): string;
   legendSvg(o: { title: string; min: number; max: number; map?: string; height?: number }): string;
+  parseRange(text: unknown): Range | { error: string };
+  rangeText(r: unknown): string;
+  isRange(r: unknown): boolean;
+  colourRange(min: number, max: number, r: unknown): { min: number; max: number };
+  fraction(v: number, min: number, max: number): number;
 }
+type Range = { mode: "auto" } | { mode: "symmetric" } | { mode: "fixed"; min: number; max: number };
 
 const ROOT = path.resolve(__dirname, "..", "..");
 
@@ -71,4 +77,71 @@ test("the legend's text and strokes use the theme's foreground colour", async ()
   assert.strictEqual(fills[31], l.cssColour("rainbow", 0.5 / 32));
   // Titles are escaped.
   assert.match(l.legendSvg({ title: "a<b", min: 0, max: 1 }), />a&lt;b</);
+});
+
+// T1623: the legend's range box.
+test("range settings from the range box", async () => {
+  const l = await legend();
+  assert.deepStrictEqual(l.parseRange(""), { mode: "auto" });
+  assert.deepStrictEqual(l.parseRange(" Auto "), { mode: "auto" });
+  assert.deepStrictEqual(l.parseRange(undefined), { mode: "auto" });
+  assert.deepStrictEqual(l.parseRange("sym"), { mode: "symmetric" });
+  assert.deepStrictEqual(l.parseRange("Symmetric"), { mode: "symmetric" });
+  assert.deepStrictEqual(l.parseRange("-0.5 1.5"), { mode: "fixed", min: -0.5, max: 1.5 });
+  assert.deepStrictEqual(l.parseRange("-0.5, 1.5"), { mode: "fixed", min: -0.5, max: 1.5 });
+  assert.deepStrictEqual(l.parseRange("-1e-1..2E0"), { mode: "fixed", min: -0.1, max: 2 });
+  assert.deepStrictEqual(l.parseRange(".5 +1"), { mode: "fixed", min: 0.5, max: 1 });
+  const usage = { error: 'type "auto", "symmetric" or two numbers, the min and the max' };
+  for (const bad of ["x", "1", "1 2 3", "1 two", "NaN 1", "Infinity 2", "0x1 2", "1,"]) {
+    assert.deepStrictEqual(l.parseRange(bad), usage, bad);
+  }
+  assert.deepStrictEqual(l.parseRange("1 1"), { error: "the min must be below the max" });
+  assert.deepStrictEqual(l.parseRange("2 1"), { error: "the min must be below the max" });
+  // Round trip through the box's text.
+  for (const r of [{ mode: "auto" }, { mode: "symmetric" }, { mode: "fixed", min: -0.25, max: 1e-7 }]) {
+    assert.deepStrictEqual(l.parseRange(l.rangeText(r)), r);
+    assert.strictEqual(l.isRange(r), true);
+  }
+  for (const bad of [
+    null,
+    {},
+    { mode: "fixed", min: 1, max: 1 },
+    { mode: "fixed", min: 0, max: Number.NaN },
+    { mode: "x" },
+  ]) {
+    assert.strictEqual(l.isRange(bad), false, JSON.stringify(bad));
+  }
+});
+
+test("colours of 5 values with a fixed and a symmetric range, exact", async () => {
+  const l = await legend();
+  const values = [-0.4, -0.1, 0, 0.6, 1.4];
+  const colours = (map: string, r: { min: number; max: number }) =>
+    values.map((v) => l.colourAt(map, l.fraction(v, r.min, r.max)));
+  // The data's own range (auto): -0.4 to 1.4.
+  assert.deepStrictEqual(l.colourRange(-0.4, 1.4, { mode: "auto" }), { min: -0.4, max: 1.4 });
+  // Fixed 0 to 1: -0.4 and -0.1 take the min's colour, 1.4 the max's.
+  const fixed = l.colourRange(-0.4, 1.4, { mode: "fixed", min: 0, max: 1 });
+  assert.deepStrictEqual(fixed, { min: 0, max: 1 });
+  assert.deepStrictEqual(colours("rainbow", fixed), [
+    [0, 0, 255],
+    [0, 0, 255],
+    [0, 0, 255],
+    [102, 255, 0],
+    [255, 0, 0],
+  ]);
+  // Symmetric about zero: -1.4 to 1.4, zero white on blue-white-red.
+  const sym = l.colourRange(-0.4, 1.4, { mode: "symmetric" });
+  assert.deepStrictEqual(sym, { min: -1.4, max: 1.4 });
+  assert.deepStrictEqual(colours("blue-white-red", sym), [
+    [182, 182, 255],
+    [237, 237, 255],
+    [255, 255, 255],
+    [255, 146, 146],
+    [255, 0, 0],
+  ]);
+  assert.deepStrictEqual(l.colourRange(-3, -1, { mode: "symmetric" }), { min: -3, max: 3 });
+  assert.deepStrictEqual(l.colourRange(0, 0, { mode: "symmetric" }), { min: -0, max: 0 });
+  // A bad fixed setting falls back to the data's range.
+  assert.deepStrictEqual(l.colourRange(1, 2, { mode: "fixed", min: 3, max: 3 }), { min: 1, max: 2 });
 });

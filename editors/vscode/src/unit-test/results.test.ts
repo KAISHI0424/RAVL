@@ -7,7 +7,25 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import type { RunAnswer } from "../commands/report";
-import { MODES_TABLE, avlNumber, modeLabel, resultTables, type Results } from "../panels/results-tables";
+import {
+  MODES_TABLE,
+  STRIPS_TABLE,
+  avlNumber,
+  cellDifference,
+  csvCell,
+  csvFileName,
+  modeLabel,
+  modeShapeRows,
+  modeShapeTitle,
+  resultsCsv,
+  resultsMarkdown,
+  resultTables,
+  stripTableTitle,
+  tableMarkdown,
+  tableText,
+  withDifferences,
+  type Results,
+} from "../panels/results-tables";
 
 const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run");
 
@@ -83,4 +101,355 @@ test("mode names", () => {
     "heave like",
     "3",
   ]);
+});
+
+// T1626: vanilla case 1's strip tables (crates/ravl-lsp/tests/run/
+// vanilla-strip-table.json, checked against `ravl solve --json` in
+// crates/ravl-cli/tests/lsp_run.rs; it has no x_cp, so that column is blank).
+test("vanilla strip tables, exact", () => {
+  const r = resultTables(load("vanilla-strip-table"), 1);
+  // The fixture holds only the surfaces, so the other tables are blank.
+  const strips = { ...r, tables: r.tables.filter((t) => t.title.startsWith("Strips: ")) };
+  assert.deepStrictEqual(
+    strips.tables.map((t) => [t.title, t.rows.length]),
+    [
+      ["Strips: Wing", 12],
+      ["Strips: Wing (YDUP)", 12],
+      ["Strips: H-stab", 6],
+      ["Strips: H-stab (YDUP)", 6],
+      ["Strips: V-stab", 5],
+    ],
+  );
+  assert.deepStrictEqual(r.tables.slice(-5), strips.tables, "the strip tables come last");
+  assert.strictEqual(stripTableTitle("Fin"), "Strips: Fin");
+  assert.strictEqual(dumpResults(strips) + "\n", want("vanilla-strips"));
+  // Each row as AVL 3.52 printed it (reference/outputs/vanilla/text/fs-1.txt),
+  // all but the centre of pressure, which the fixture leaves out.
+  const fs1 = fs
+    .readFileSync(
+      path.resolve(FIXTURES, "..", "..", "..", "..", "reference", "outputs", "vanilla", "text", "fs-1.txt"),
+      "utf8",
+    )
+    .split(/\r?\n/);
+  const avl: string[][][] = [];
+  for (let i = 0; i < fs1.length; i++) {
+    if (/^\s+j\s+Xle\s+Yle/.test(fs1[i])) {
+      const rows: string[][] = [];
+      for (let k = i + 1; k < fs1.length && /^\s+\d+\s/.test(fs1[k]); k++) {
+        rows.push(fs1[k].trim().split(/\s+/));
+      }
+      avl.push(rows);
+    }
+  }
+  assert.strictEqual(avl.length, 5);
+  // Equal numbers as printed; a printed -0.0000 equals 0.0000 (the sign of
+  // a strip force that is rounding noise, as on the fin, is not compared).
+  strips.tables.forEach((t, i) => {
+    assert.strictEqual(t.rows.length, avl[i].length, t.title);
+    t.rows.forEach((r, k) => {
+      for (let c = 0; c < 14; c++) {
+        assert.ok(
+          Number(r[c]) === Number(avl[i][k][c]),
+          `${t.title} row ${k + 1} column ${c}: ${r[c]} vs ${avl[i][k][c]}`,
+        );
+      }
+    });
+  });
+});
+
+// T1620: the Copy button's text (tab-separated, as the panel shows the
+// cells) and the Export CSV file.
+test("bd FT and ST tables copied as text, exact", () => {
+  const r = resultTables(load("bd"), 1);
+  const text = (title: string) => {
+    const t = r.tables.find((x) => x.title === title);
+    assert.ok(t, title);
+    return tableText(t);
+  };
+  assert.strictEqual(text("Forces and moments (FT)"), want("bd-ft"));
+  assert.strictEqual(text("Stability derivatives (ST)") + text("Control derivatives (ST, per degree)"), want("bd-st"));
+});
+
+test("b737 CSV: the heading, then one block per table with its headings", () => {
+  const r = resultTables(load("b737"), 1);
+  const csv = resultsCsv(r);
+  assert.ok(csv.endsWith("\r\n"));
+  const [first, ...blocks] = csv.split("\r\n\r\n");
+  assert.strictEqual(first, csvCell(r.heading));
+  assert.strictEqual(blocks.length, r.tables.length);
+  const heads = blocks.map((b) => b.split("\r\n").slice(0, 2));
+  assert.deepStrictEqual(heads, [
+    ["Reference", ",value"],
+    ["Flight state", ",value"],
+    ["Control deflections", ",deflection"],
+    ["Forces and moments (FT)", ",value"],
+    ["Stability derivatives (ST)", ",alpha,beta,roll rate p,pitch rate q,yaw rate r"],
+    ['"Control derivatives (ST, per degree)"', ",CL,CD,CY,Cl,Cm,Cn,CDff,e"],
+    ["Stability", ",value"],
+  ]);
+  // Every row, cell for cell (no row cell of b737 needs quotes).
+  blocks.forEach((b, i) => {
+    const lines = b.replace(/\r\n$/, "").split("\r\n");
+    assert.deepStrictEqual(
+      lines.slice(2).map((l) => l.split(",")),
+      r.tables[i].rows.map((row) => [...row]),
+      r.tables[i].title,
+    );
+  });
+});
+
+test("CSV quoting and the export's file name", () => {
+  assert.strictEqual(csvCell("Plane Vanilla, run case 1"), '"Plane Vanilla, run case 1"');
+  assert.strictEqual(csvCell('a "b"'), '"a ""b"""');
+  assert.strictEqual(csvCell("x\ny"), '"x\ny"');
+  assert.strictEqual(csvCell("-0.00000"), "-0.00000");
+  const csv = resultsCsv({
+    heading: "h",
+    tables: [{ title: "T, 1", columns: ["", "v"], rows: [["a,b", "1"]] }],
+    error: null,
+    stale: false,
+  });
+  assert.strictEqual(csv, 'h\r\n\r\n"T, 1"\r\n,v\r\n"a,b",1\r\n');
+  assert.strictEqual(csvFileName("/x/y/bd.avl", 1), "bd-case-1.csv");
+  assert.strictEqual(csvFileName("C:\\x\\b737.avl", 12), "b737-case-12.csv");
+  assert.strictEqual(csvFileName("", 2), "ravl-case-2.csv");
+  // T1645: the report's file name.
+  assert.strictEqual(csvFileName("/x/bd.avl", 2, "md"), "bd-case-2.md");
+});
+
+// T1621: a re-run of bd case 1 with a changed state, compared with the run
+// before it: the changed cells show their change in the panel's format,
+// every other cell is blank.
+test("differences between two bd runs, exact", () => {
+  const before = load("bd");
+  const now = JSON.parse(JSON.stringify(before)) as RunAnswer;
+  const c = (now.result as { cases: Record<string, Record<string, unknown>>[] }).cases[0];
+  c.state.alpha = 3.0;
+  c.totals.CL = 0.75;
+  c.totals.CD = 0.02;
+  const d = (now.derivatives as { cases: { derivatives: Record<string, number> }[] }).cases[0].derivatives;
+  d.CLa = 5.7;
+  const r = withDifferences(resultTables(now, 1), resultTables(before, 1));
+  assert.strictEqual(r.compared, true);
+  const changed: string[] = [];
+  for (const t of r.tables) {
+    assert.ok(t.diffs);
+    assert.strictEqual(t.diffs.length, t.rows.length);
+    t.diffs.forEach((row, i) => {
+      assert.strictEqual(row.length, t.rows[i].length);
+      row.forEach((x, j) => {
+        if (x !== "") {
+          changed.push(`${t.title} / ${t.rows[i][0]} / ${t.columns[j]}: ${t.rows[i][j]} ${x}`);
+        }
+      });
+    });
+  }
+  assert.deepStrictEqual(changed, [
+    "Flight state / Alpha / value: 3.00000 +0.22401",
+    "Forces and moments (FT) / CLtot / value: 0.75000 +0.05000",
+    "Forces and moments (FT) / CDtot / value: 0.02000 -0.00831",
+    "Stability derivatives (ST) / CL / alpha: 5.700000 +0.025492",
+  ]);
+  // The same run twice: no differences.
+  const same = withDifferences(resultTables(before, 1), resultTables(before, 1));
+  assert.ok(same.tables.every((t) => t.diffs?.every((row) => row.every((x) => x === ""))));
+});
+
+test("cell differences: sign, decimals, blanks", () => {
+  assert.strictEqual(cellDifference("1.00000", "0.99000"), "+0.01000");
+  assert.strictEqual(cellDifference("-0.00000", "0.00000"), "");
+  assert.strictEqual(cellDifference("0.000004", "0.000001"), "+0.000003");
+  assert.strictEqual(cellDifference("0.10000", "0.100004"), "");
+  assert.strictEqual(cellDifference("1.23457e+6", "1.23e+6"), "+4.57e+3");
+  assert.strictEqual(cellDifference("NaN", "1.0"), "");
+  assert.strictEqual(cellDifference("", "1.0"), "");
+  assert.strictEqual(cellDifference("short period", "1.0"), "");
+  // A table, row or column the earlier run lacks: blank.
+  const t = (title: string, columns: string[], rows: string[][]) => ({ title, columns, rows });
+  const now = {
+    heading: "h",
+    error: null,
+    stale: false,
+    tables: [
+      t(
+        "A",
+        ["", "x", "y"],
+        [
+          ["r", "2.0", "3.0"],
+          ["s", "1.0", "1.0"],
+        ],
+      ),
+      t("B", ["", "x"], [["r", "1.0"]]),
+    ],
+  };
+  const before = { heading: "h", error: null, stale: false, tables: [t("A", ["", "y"], [["r", "1.0"]])] };
+  assert.deepStrictEqual(
+    withDifferences(now, before).tables.map((x) => x.diffs),
+    [
+      [
+        ["", "", "+2.0"],
+        ["", "", ""],
+      ],
+      [["", ""]],
+    ],
+  );
+});
+
+// T1632: the Strips table (a row per surface) above the folded strip
+// tables; its CL on Sref and on the surface's own area as AVL 3.52 printed
+// them (reference/outputs/vanilla/text/fs-1.txt, CLsurf twice per surface).
+test("vanilla Strips table, exact and as AVL printed it", () => {
+  const r = resultTables(load("vanilla-strip-table"), 1);
+  const i = r.tables.findIndex((t) => t.title === STRIPS_TABLE);
+  assert.strictEqual(i, r.tables.length - 6, "just above the 5 strip tables");
+  const t = r.tables[i];
+  assert.strictEqual(t.folded, undefined);
+  assert.ok(r.tables.slice(i + 1).every((x) => x.folded === true && x.title.startsWith("Strips: ")));
+  assert.ok(r.tables.slice(0, i).every((x) => x.folded === undefined));
+  assert.deepStrictEqual(t.columns, ["surface", "strips", "CL (Sref)", "CL (Ssurf)"]);
+  assert.deepStrictEqual(t.rows, [
+    ["Wing", "12", "0.54522", "1.22526"],
+    ["Wing (YDUP)", "12", "0.54522", "1.22526"],
+    ["H-stab", "6", "0.03802", "0.48881"],
+    ["H-stab (YDUP)", "6", "0.03802", "0.48881"],
+    ["V-stab", "5", "-0.00000", "0.00000"],
+  ]);
+  const cl = fs
+    .readFileSync(
+      path.resolve(FIXTURES, "..", "..", "..", "..", "reference", "outputs", "vanilla", "text", "fs-1.txt"),
+      "utf8",
+    )
+    .split(/\r?\n/)
+    .flatMap((l) => /^\s+CLsurf\s+=\s+(\S+)/.exec(l)?.[1] ?? []);
+  assert.strictEqual(cl.length, 10);
+  // Equal as printed numbers (AVL's -0.00000 equals 0.00000 at this noise).
+  assert.deepStrictEqual(
+    t.rows.flatMap((row) => [Number(row[2]), Number(row[3])]).map((x) => x + 0),
+    cl.map((x) => Number(x) + 0),
+  );
+});
+
+// T1634: bd case 1's mode shapes (crates/ravl-lsp/tests/run/bd-mode-shapes.json,
+// checked against `ravl modes --json` in crates/ravl-cli/tests/lsp_run.rs),
+// folded under the modes table, each normalised to its largest angle state.
+test("bd short-period and Dutch-roll shapes, exact", () => {
+  const shapes = load("bd-mode-shapes") as unknown as { modes: { cases: { modes: Record<string, unknown>[] }[] } };
+  const a = { ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer;
+  // The eigenvalues' fixture with the vectors added.
+  const modes = (a as unknown as { modes: { cases: { modes: Record<string, unknown>[] }[] } }).modes.cases[0].modes;
+  const vectors = shapes.modes.cases[0].modes;
+  assert.deepStrictEqual(
+    modes.map((m) => m.name),
+    vectors.map((m) => m.name),
+  );
+  const withVectors = {
+    ...a,
+    modes: { cases: [{ case: 1, modes: modes.map((m, i) => ({ ...m, vector: vectors[i].vector })) }] },
+  } as unknown as RunAnswer;
+  const r = resultTables(withVectors, 1);
+  const k = r.tables.findIndex((t) => t.title === MODES_TABLE);
+  const shapeTables = r.tables.slice(k + 1, k + 9);
+  assert.deepStrictEqual(
+    shapeTables.map((t) => t.title),
+    modes.map((m, i) => modeShapeTitle(i, m.name)),
+  );
+  assert.ok(shapeTables.every((t) => t.folded === true && t.rows.length === 12));
+  assert.deepStrictEqual(shapeTables[0].columns, ["state", "magnitude", "phase deg"]);
+  const dump = [shapeTables[1], shapeTables[3]]
+    .flatMap((t) => [`## ${t.title}`, ...t.rows.map((row) => row.join(" | "))])
+    .join("\n");
+  assert.strictEqual(dump + "\n", want("bd-mode-shapes"));
+  // q = s theta: in the short period's shape, |q| is the natural frequency
+  // and its phase the eigenvalue's angle.
+  const sp = modes[1] as { re: number; im: number; natural_frequency: number };
+  const q = shapeTables[1].rows.find((row) => row[0] === "q");
+  assert.ok(q);
+  assert.strictEqual(q[1], sp.natural_frequency.toFixed(5));
+  assert.strictEqual(q[2], ((Math.atan2(sp.im, sp.re) * 180) / Math.PI).toFixed(1));
+});
+
+test("mode shape edge cases", () => {
+  assert.deepStrictEqual(modeShapeRows(undefined), []);
+  assert.deepStrictEqual(
+    modeShapeRows([
+      { state: "u", re: 0, im: 0 },
+      { state: "the", re: 0, im: 0 },
+    ]),
+    [
+      ["u", "-", "-"],
+      ["theta", "-", "-"],
+    ],
+  );
+  // No angle above zero: the largest state is the reference.
+  assert.deepStrictEqual(
+    modeShapeRows([
+      { state: "u", re: 0, im: 2 },
+      { state: "w", re: 1, im: 0 },
+      { state: "the", re: 0, im: 0 },
+    ]),
+    [
+      ["u", "1.00000", "0.0"],
+      ["w", "0.50000", "-90.0"],
+      ["theta", "0.00000", "-"],
+    ],
+  );
+  assert.strictEqual(modeShapeTitle(0, "dutch_roll"), "Mode 1 shape: Dutch roll");
+});
+
+// T1635: the MD button's text.
+test("bd FT and ST tables as Markdown, exact; pipes escaped", () => {
+  const r = resultTables(load("bd"), 1);
+  const md = (title: string) => {
+    const t = r.tables.find((x) => x.title === title);
+    assert.ok(t, title);
+    return tableMarkdown(t);
+  };
+  const wantMd = (name: string) =>
+    fs
+      .readFileSync(path.join(__dirname, "..", "..", "src", "unit-test", "results", `${name}.md`), "utf8")
+      .replace(/\r\n/g, "\n");
+  assert.strictEqual(md("Forces and moments (FT)"), wantMd("bd-ft"));
+  assert.strictEqual(md("Stability derivatives (ST)") + md("Control derivatives (ST, per degree)"), wantMd("bd-st"));
+  assert.strictEqual(
+    tableMarkdown({ title: "T", columns: ["a|b", "v"], rows: [["x\\y", "1"]] }),
+    "### T\n\n| a\\|b | v |\n| --- | ---: |\n| x\\\\y | 1 |\n",
+  );
+});
+
+// T1637: the Strips table's surface names open their strip tables; with
+// shapes, the modes table's names open them.
+test("row links of the Strips and modes tables", () => {
+  const r = resultTables(load("vanilla-strip-table"), 1);
+  assert.deepStrictEqual(r.tables.find((t) => t.title === STRIPS_TABLE)?.links, [
+    "Strips: Wing",
+    "Strips: Wing (YDUP)",
+    "Strips: H-stab",
+    "Strips: H-stab (YDUP)",
+    "Strips: V-stab",
+  ]);
+  assert.ok(r.tables.filter((t) => t.title !== STRIPS_TABLE).every((t) => t.links === undefined));
+  const a = { ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer;
+  assert.strictEqual(resultTables(a, 1).tables.find((t) => t.title === MODES_TABLE)?.links, undefined, "no shapes");
+  const shapes = load("bd-mode-shapes") as unknown as RunAnswer;
+  const withShapes = resultTables({ ...a, ...(shapes as unknown as object) } as RunAnswer, 1);
+  assert.deepStrictEqual(withShapes.tables.find((t) => t.title === MODES_TABLE)?.links, [
+    "Mode 1 shape: roll",
+    "Mode 2 shape: short period",
+    "Mode 3 shape: short period",
+    "Mode 4 shape: Dutch roll",
+    "Mode 5 shape: Dutch roll",
+    "Mode 6 shape: spiral",
+    "Mode 7 shape: phugoid",
+    "Mode 8 shape: phugoid",
+  ]);
+});
+
+// T1641: Copy report: the heading, then every table as Markdown.
+test("b737 Markdown report", () => {
+  const r = resultTables(load("b737"), 1);
+  const report = resultsMarkdown(r);
+  assert.strictEqual(report, [`## ${r.heading}\n`, ...r.tables.map(tableMarkdown)].join("\n"));
+  assert.ok(report.startsWith("## Boeing 737-800, run case 1: -unnamed-\n\n### Reference\n"), report.slice(0, 60));
+  assert.strictEqual(report.match(/^### /gm)?.length, r.tables.length);
+  assert.strictEqual(report.match(/^\| --- \|/gm)?.length, r.tables.length);
 });

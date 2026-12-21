@@ -149,6 +149,53 @@ suite("3D geometry panel", () => {
     assert.strictEqual(c.panels, 294);
     assert.strictEqual(c.min, -0.09183646212004226);
     assert.strictEqual(c.max, 1.3234354070366574);
+    assert.strictEqual(c.range, "auto");
+    assert.strictEqual(c.rangeError, null);
+    // T1623: the range box: symmetric, fixed, a bad entry (kept as it was), auto.
+    const ranged = async (text: string) => {
+      const r = next<ColouredReport>(geometry.onDidColour, `the range ${text}`);
+      geometry.setRange(text);
+      return r;
+    };
+    let r = await ranged("symmetric");
+    assert.deepStrictEqual(
+      [r.min, r.max, r.range, r.rangeError, r.panels],
+      [-1.3234354070366574, 1.3234354070366574, "symmetric", null, 294],
+    );
+    r = await ranged("0, 1.5");
+    assert.deepStrictEqual([r.min, r.max, r.range, r.rangeError], [0, 1.5, "0 1.5", null]);
+    r = await ranged("1 0");
+    assert.deepStrictEqual([r.min, r.max, r.range, r.rangeError], [0, 1.5, "0 1.5", "the min must be below the max"]);
+    r = await ranged("auto");
+    assert.deepStrictEqual(
+      [r.min, r.max, r.range, r.rangeError],
+      [-0.09183646212004226, 1.3234354070366574, "auto", null],
+    );
+    // T1638: the quantity picker: c cl / Cref recolours with its own min
+    // and max; an unknown quantity keeps it; back to cl.
+    const picked = async (q: string) => {
+      const p = next<ColouredReport>(geometry.onDidColour, `the quantity ${q}`);
+      geometry.setQuantity(q);
+      return p;
+    };
+    const ccl = (result as { cases: { surfaces: { strips: { c_cl: number }[] }[] }[] }).cases[0].surfaces.flatMap((f) =>
+      f.strips.map((t) => t.c_cl),
+    );
+    r = await picked("c_cl");
+    assert.deepStrictEqual([r.quantity, r.min, r.max, r.panels], ["c_cl", Math.min(...ccl), Math.max(...ccl), 294]);
+    r = await picked("bogus");
+    assert.strictEqual(r.quantity, "c_cl");
+    r = await picked("cl");
+    assert.deepStrictEqual([r.quantity, r.min, r.max], ["cl", -0.09183646212004226, 1.3234354070366574]);
+    // T1644: hovering a panel shows its surface, strip and coloured value.
+    const hovered = async (surface: number, panel: number) => {
+      const h = next<string | null>(geometry.onDidHover, `the hover of ${surface}/${panel}`);
+      geometry.hover(surface, panel);
+      return h;
+    };
+    assert.strictEqual(await hovered(2, 13), "H-stab, strip 3: Strip cl 0.61084");
+    assert.strictEqual(await hovered(0, 95), "Wing, strip 12: Strip cl 0.27654");
+    assert.strictEqual(await hovered(0, 96), null);
     // A failed run, or one of another file, colours nothing.
     let other = 0;
     const sub = geometry.onDidColour(() => other++);

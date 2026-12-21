@@ -153,6 +153,39 @@ suite("model tree", () => {
       await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     }
   });
+  test("T1619: editing the .run file updates the run cases before saving; closing it unsaved restores them", async () => {
+    const a = await api();
+    assert.ok(a.tree);
+    const tree = a.tree;
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    await tree.refresh();
+    const count = () =>
+      tree.document?.toString() === uri.toString()
+        ? tree.getChildren().find((n) => n.id === "runcases")?.label
+        : undefined;
+    await until("five run cases", () => (count() === "Run cases (5)" ? true : undefined));
+    // The .run file in its own editor (the tree keeps vanilla.avl), a sixth
+    // case added and not saved.
+    const run = await vscode.workspace.openTextDocument(sample("vanilla.run"));
+    const editor = await vscode.window.showTextDocument(run, vscode.ViewColumn.Beside);
+    const text = run.getText();
+    const last = text.lastIndexOf(" -----");
+    assert.ok(last > 0);
+    const sixth = text.slice(last).replace("Run case  5:   -unnamed-", "Run case  6:   Added case");
+    assert.notStrictEqual(sixth, text.slice(last));
+    await editor.edit((e) => e.insert(run.positionAt(text.length), sixth));
+    assert.ok(run.isDirty);
+    await until("six run cases", () => (count() === "Run cases (6)" ? true : undefined));
+    const node = tree.getChildren().find((n) => n.id === "runcases");
+    assert.ok(node);
+    assert.strictEqual(tree.getChildren(node)[5].label, "Case 6: Added case");
+    // Closed without saving: the file on disk again.
+    await vscode.window.showTextDocument(run);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    await until("five run cases again", () => (count() === "Run cases (5)" ? true : undefined));
+  });
+
   test("T136: after a run of vanilla, its case shows Forces, Derivatives, Strips and Modes; a strip shows in 3D", async () => {
     const uri = sample("vanilla.avl");
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));

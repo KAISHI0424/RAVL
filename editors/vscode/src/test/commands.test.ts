@@ -52,6 +52,26 @@ suite("commands", () => {
       const cl = (trimmed.result as { cases: { totals: { CL: number } }[] }).cases[0].totals.CL;
       assert.ok(Math.abs(cl - 0.8) < 1e-10, String(cl));
     }
+    // T1648: Trim with run options (given, so no questions) keeps only the
+    // targets set: an empty zero-moment list is no target.
+    const sub3 = a.runner?.onDidRun((e) => ran.push(e));
+    const level = (await vscode.commands.executeCommand(COMMANDS.trim, vanilla, 1, {
+      trimVelocity: 30,
+      zeroMoments: { cm: [], roll: ["aileron"] },
+      modes: true,
+    })) as RunAnswer | null;
+    sub3?.dispose();
+    assert.ok(level !== null && level !== undefined && level.schema === 1, JSON.stringify(level));
+    assert.deepStrictEqual(ran[2], {
+      uri: vanilla.toString(),
+      case: 1,
+      answer: level,
+      trimVelocity: 30,
+      zeroMoments: { roll: ["aileron"] },
+    });
+    // T1625: Open Settings searches VS Code's settings for RAVL's own.
+    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.openSettings), "@ext:ravl.ravl");
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     // Copies, so nothing is written next to the samples.
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);

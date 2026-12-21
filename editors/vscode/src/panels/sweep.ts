@@ -17,6 +17,7 @@ import {
   RERUN_CHOICES,
   csvRowRange,
   failedLinesText,
+  parameterBlocks,
   rerunNotice,
   SweepForm,
   failedPoints,
@@ -121,6 +122,14 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           const error = await this.openFile(document, String(m.name));
           if (error !== undefined) {
             void panel.webview.postMessage({ type: "error", message: error });
+          }
+        } else if (m.type === "copy-failed-parameters") {
+          // T1800: the failed points as [[parameter]] tables.
+          const got = await this.copyFailedParameters(document);
+          if (typeof got === "string") {
+            void panel.webview.postMessage({ type: "error", message: got });
+          } else {
+            this.reports.fire({ type: "copied", uri, text: got.text });
           }
         } else if (m.type === "copy-failed") {
           // T1799: the CSV's header and failed lines, as `ravl sweep --summary CSV --failed` prints them.
@@ -302,6 +311,39 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
    * file's URI, or why there is none.
    */
   async rerunFailed(document: vscode.TextDocument): Promise<vscode.Uri | string> {
+    const failed = await this.failedOf(document);
+    if (typeof failed === "string") {
+      return failed;
+    }
+    const { sweep, points, dir } = failed;
+    const base = path.basename(document.uri.fsPath);
+    const stem = base.replace(/(\.sweep)?\.toml$/i, "");
+    const name = freeSweepName(`${stem}-failed`, (n) => fs.existsSync(path.join(dir, n)));
+    const target = vscode.Uri.file(path.join(dir, name));
+    fs.writeFileSync(target.fsPath, rerunSweepText(sweep, points, base));
+    await vscode.commands.executeCommand("vscode.openWith", target, SWEEP_EDITOR_VIEW_TYPE);
+    return target;
+  }
+
+  /**
+   * T1800: put the `[[parameter]]` tables of the failed points of
+   * `document`'s CSV on the clipboard (as Rerun failed writes them); the
+   * text, or why not.
+   */
+  async copyFailedParameters(document: vscode.TextDocument): Promise<{ text: string } | string> {
+    const failed = await this.failedOf(document);
+    if (typeof failed === "string") {
+      return failed;
+    }
+    const text = parameterBlocks(failed.sweep, failed.points);
+    await vscode.env.clipboard.writeText(text);
+    return { text };
+  }
+
+  /** T1786/T1800: the parsed sweep of `document`, its CSV's failed points and its folder; or why not. */
+  private async failedOf(
+    document: vscode.TextDocument,
+  ): Promise<{ sweep: SweepForm; points: number[][]; dir: string } | string> {
     const answer = await this.client.sendRequest<{ error: unknown; sweep: SweepForm | null } | null>("ravl/sweep", {
       textDocument: { uri: document.uri.toString() },
     });
@@ -326,13 +368,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     if (points.length === 0) {
       return `no point of ${sweep.csv} failed`;
     }
-    const base = path.basename(document.uri.fsPath);
-    const stem = base.replace(/(\.sweep)?\.toml$/i, "");
-    const name = freeSweepName(`${stem}-failed`, (n) => fs.existsSync(path.join(dir, n)));
-    const target = vscode.Uri.file(path.join(dir, name));
-    fs.writeFileSync(target.fsPath, rerunSweepText(sweep, points, base));
-    await vscode.commands.executeCommand("vscode.openWith", target, SWEEP_EDITOR_VIEW_TYPE);
-    return target;
+    return { sweep, points, dir };
   }
 
   /**

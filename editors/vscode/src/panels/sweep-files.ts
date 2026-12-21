@@ -150,6 +150,23 @@ export interface SweepForm {
  * derived values and output, zip sampling over list values, and the csv
  * key (when set) with "-failed" before ".csv". Comments are not copied.
  */
+/**
+ * T1800: the `[[parameter]]` tables of `points` (one value list per swept
+ * parameter, the points in order, for `sampling = "zip"`), blank-line
+ * separated with a final line end, as rerunSweepText writes them; "" for
+ * a sweep without parameters.
+ */
+export function parameterBlocks(sweep: Pick<SweepForm, "parameters">, points: readonly (readonly number[])[]): string {
+  const blocks = sweep.parameters.map((p, k) =>
+    [
+      "[[parameter]]",
+      `path = ${JSON.stringify(p.path)}`,
+      `values = [${points.map((q) => String(q[k])).join(", ")}]`,
+    ].join("\n"),
+  );
+  return blocks.length === 0 ? "" : blocks.join("\n\n") + "\n";
+}
+
 export function rerunSweepText(sweep: SweepForm, points: readonly (readonly number[])[], from: string): string {
   const str = (v: string) => JSON.stringify(v);
   const out = [`# The failed points of ${from}, to run again (RAVL: Rerun failed).`, "[sweep]"];
@@ -170,9 +187,9 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
   if (sweep.fast !== null) {
     out.push(`fast = ${sweep.fast}`);
   }
-  sweep.parameters.forEach((p, k) => {
-    out.push("", "[[parameter]]", `path = ${str(p.path)}`, `values = [${points.map((q) => String(q[k])).join(", ")}]`);
-  });
+  if (sweep.parameters.length > 0) {
+    out.push("", parameterBlocks(sweep, points).trimEnd());
+  }
   for (const d of sweep.derived) {
     out.push("", "[[derived]]", `path = ${str(d.path)}`, `expr = ${str(d.expr)}`);
   }

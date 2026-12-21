@@ -13,6 +13,7 @@ import {
   RERUN_CHOICES,
   csvRowRange,
   failedLinesText,
+  parameterBlocks,
   rerunNotice,
   failedPoints,
   freeSweepName,
@@ -856,6 +857,8 @@ test("T1786: the failed points of a CSV and the sweep file that reruns them", as
     rerunSweepText(full.sweep, points, "plane.sweep.toml"),
     fs.readFileSync(path.join(SNAPS, "rerun.sweep.toml"), "utf8").replace(/\r\n/g, "\n"),
   );
+  // T1800: Copy as parameters copies the same tables.
+  assert.ok(rerunSweepText(full.sweep, points, "plane.sweep.toml").includes(parameterBlocks(full.sweep, points)));
   // Without the optional keys.
   assert.strictEqual(
     rerunSweepText(
@@ -972,4 +975,18 @@ test("T1799: the failed lines as ravl sweep --summary --failed prints them", () 
   // A last line without its line end stays so; rows past the end add nothing.
   assert.strictEqual(failedLinesText("a,error\n1,x", [1, 5, 0]), "a,error\n1,x");
   assert.strictEqual(failedLinesText("", [1]), "");
+});
+
+test("T1800: the failed points as [[parameter]] tables", () => {
+  const sweep = { parameters: [{ path: "alpha" }, { path: "WING.section2.chord" }] };
+  const points = [
+    [1, 0.55],
+    [-2.5, 0.6],
+  ];
+  const blocks = parameterBlocks(sweep, points);
+  assert.strictEqual(
+    blocks,
+    '[[parameter]]\npath = "alpha"\nvalues = [1, -2.5]\n\n[[parameter]]\npath = "WING.section2.chord"\nvalues = [0.55, 0.6]\n',
+  );
+  assert.strictEqual(parameterBlocks({ parameters: [] }, points), "");
 });

@@ -232,6 +232,12 @@ function showSummary(reply) {
       title: "Copy the CSV's header and failed lines",
       onclick: () => vscode.postMessage({ type: "copy-failed", name: csv, rows: reply.summary.failed_rows }),
     }, "Copy failed"));
+    // T1800: the failed points as [[parameter]] tables for a sweep file.
+    box.lastChild.append(" ", el("button", {
+      class: "copy-failed-parameters",
+      title: "Copy the failed points as [[parameter]] tables (sampling = \"zip\")",
+      onclick: () => vscode.postMessage({ type: "copy-failed-parameters" }),
+    }, "Copy as parameters"));
   }
   if (csv !== null) {
     box.lastChild.append(" ", el("button", {

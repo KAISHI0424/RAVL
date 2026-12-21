@@ -5,6 +5,7 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
+import { pathToFileURL } from "url";
 
 const ROOT = path.resolve(__dirname, "..", "..");
 
@@ -99,7 +100,7 @@ test("T1828: README's Keyboard shortcuts section quotes both key lists", async (
   assert.ok(help !== undefined);
   const results = help.replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&");
   assert.ok(section.includes(results), results);
-  const scene = (await import(path.join(ROOT, "media", "geometry-scene.js"))) as {
+  const scene = (await import(pathToFileURL(path.join(ROOT, "media", "geometry-scene.js")).href)) as {
     KEYS_HELP: string;
     viewForKey: (k: string) => string | null;
   };

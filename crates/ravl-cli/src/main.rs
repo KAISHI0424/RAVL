@@ -715,8 +715,9 @@ fn run(cli: Cli) -> ExitCode {
         Command::Sweep {
             file: Some(file),
             dry_run: true,
+            json,
             ..
-        } => sweep::dry_run(&file),
+        } => sweep::dry_run(&file, json),
         Command::Sweep {
             file,
             fast,

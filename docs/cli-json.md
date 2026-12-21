@@ -682,6 +682,22 @@ the top-level `command`, and the `avl` and `ravl` lines), `log_ends` (with
 the `command` the log ends before) or `no_prompt`. A replay that stops
 before `quit` (a command RAVL does not replay) prints no JSON.
 
+## `ravl sweep --json --dry-run <file.toml>` (T1769)
+
+With `--dry-run`, `ravl sweep` makes the checks a run makes before its
+first solve and prints the points and the files it would read; `--json`
+prints them as one JSON object (the schema is
+`docs/schema/sweep-dry-run.schema.json`), with nothing on standard error.
+For the `tests/data/sweepfile` sweep, run in its folder:
+
+```json
+{"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run"}
+```
+
+`mass` and `run` are `null` when the sweep names no such file and the
+model's companion does not exist. A sweep the checks refuse prints its
+message on standard error, nothing on standard output, and exits 1.
+
 ## `ravl sweep --json --summary <file.csv>` (T1309)
 
 With `--summary CSV`, `ravl sweep` reads a CSV it wrote and prints its

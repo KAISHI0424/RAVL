@@ -50,7 +50,8 @@ that fail are in the CSV and the summary. `ravl sweep --dry-run FILE`
 prints the points as CSV (a header of the parameter paths, one row per
 point) on stdout and `ravl sweep: N points; model M, mass X, run R` on
 stderr (`none` for a companion file that does not exist), solving
-nothing. `ravl sweep --summary CSV`
+nothing; with `--json` (T1769) one JSON object instead
+(`docs/schema/sweep-dry-run.schema.json`). `ravl sweep --summary CSV`
 (T1307) prints the summary of a CSV a sweep wrote without solving again,
 on standard output; with `--json` as one object
 (`docs/schema/sweep-summary.schema.json`, T1309). Tests:

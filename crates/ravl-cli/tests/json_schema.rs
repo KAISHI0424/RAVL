@@ -3453,3 +3453,22 @@ fn sweep_summary_outputs() {
     assert_eq!(v["columns"][0]["least"], Value::Null);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1769: `ravl sweep --dry-run --json` against its schema.
+#[test]
+fn sweep_dry_run_output() {
+    let s = schema("sweep-dry-run.schema.json");
+    let data = workspace_root().join("tests/data/sweepfile");
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&data)
+        .args(["sweep", "sweep.toml", "--dry-run", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&v, &s), None, "{v}");
+    assert_mutations_fail(&v, &s, "sweep dry run");
+    assert_eq!(v["points"].as_array().unwrap().len(), 6);
+    assert_eq!(v["mass"], Value::Null);
+}

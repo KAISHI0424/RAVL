@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/sweep-dry-run.schema.json",
+  "title": "ravl sweep --dry-run --json",
+  "description": "A sweep file's points and the files ravl sweep reads (T1769), after the checks a run makes before its first solve; nothing is solved. See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "parameters": {
+      "type": "array",
+      "description": "The parameter paths, in file order.",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "points": {
+      "type": "array",
+      "description": "One row per point, one value per parameter.",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 1
+      },
+      "minItems": 1
+    },
+    "model": {
+      "type": "string",
+      "description": "The model path, from the sweep file's folder."
+    },
+    "mass": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The mass file read (named, or the model's companion), or null when none exists."
+    },
+    "run": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The run file read (named, or the model's companion), or null when none exists."
+    }
+  },
+  "required": [
+    "parameters",
+    "points",
+    "model",
+    "mass",
+    "run"
+  ],
+  "additionalProperties": false
+}

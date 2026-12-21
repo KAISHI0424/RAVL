@@ -94,8 +94,10 @@ pub fn run(
 /// point, values as Rust prints them) and the files on stderr: `ravl
 /// sweep: N points; model M, mass X, run R` (a companion that does not
 /// exist: `none`). Nothing is loaded or solved. Exit code 1 when a check
-/// fails, with `ravl sweep`'s message.
-pub fn dry_run(path: &Path) -> ExitCode {
+/// fails, with `ravl sweep`'s message. With `json` (T1769) stdout holds
+/// one JSON object instead (`parameters`, `points`, `model`, `mass`,
+/// `run`; `null` for a companion that does not exist) and stderr nothing.
+pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     let (sweep, model, mass, run) = match ravl_aero::sweep::checked_sweep_file(path) {
         Ok(c) => c,
         Err(e) => {
@@ -103,6 +105,19 @@ pub fn dry_run(path: &Path) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let exists = |p: &Path| std::fs::read(p).is_ok();
+    if json {
+        let file = |p: &Path| p.display().to_string();
+        let v = serde_json::json!({
+            "parameters": sweep.parameters.iter().map(|p| p.path.as_str()).collect::<Vec<_>>(),
+            "points": sweep.points(),
+            "model": file(&model),
+            "mass": exists(&mass).then(|| file(&mass)),
+            "run": exists(&run).then(|| file(&run)),
+        });
+        println!("{v}");
+        return ExitCode::SUCCESS;
+    }
     let mut out = String::new();
     let header: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();
     out.push_str(&header.join(","));
@@ -118,7 +133,7 @@ pub fn dry_run(path: &Path) -> ExitCode {
         return ExitCode::FAILURE;
     }
     let shown = |p: &Path| {
-        if std::fs::read(p).is_ok() {
+        if exists(p) {
             p.display().to_string()
         } else {
             "none".to_string()

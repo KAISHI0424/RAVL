@@ -1337,6 +1337,7 @@ pub enum Command {
     /// the sweep file), else to standard output. A summary (points solved
     /// and failed, each column's range) follows on stderr. The sweep
     /// file's mass key names the mass file (there is no --mass here).
+    #[command(group(clap::ArgGroup::new("json_of").args(["summary", "dry_run"])))]
     Sweep {
         /// The sweep file (TOML); its model, mass and run files are read
         /// relative to its folder
@@ -1347,9 +1348,9 @@ pub enum Command {
         /// output, without solving again
         #[arg(long, value_name = "CSV", conflicts_with_all = ["file", "fast", "exact", "progress", "output", "parquet", "force", "no_summary"])]
         summary: Option<PathBuf>,
-        /// With --summary: print it as one JSON object (see
+        /// With --summary or --dry-run: print it as one JSON object (see
         /// docs/cli-json.md)
-        #[arg(long, requires = "summary", conflicts_with = "file")]
+        #[arg(long, requires = "json_of")]
         json: bool,
         /// Solve each geometry's states in batches with a shared setup
         /// (equal to round-off) instead of each alone; overrides the

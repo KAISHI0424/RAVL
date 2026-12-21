@@ -450,3 +450,26 @@ fn dry_run_prints_the_points_and_the_files() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&bad);
 }
+
+/// T1769: `--dry-run --json` prints the dry run as one JSON object.
+#[test]
+fn dry_run_as_json() {
+    let dir = folder(&sweep_text());
+    let out = ravl(&dir, &["s.toml", "--dry-run", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(out.stderr.is_empty());
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        v,
+        serde_json::json!({
+            "parameters": ["alpha", "rudder"],
+            "points": [[-2.0, 0.0], [-2.0, 3.0], [0.0, 0.0], [0.0, 3.0], [4.0, 0.0], [4.0, 3.0]],
+            "model": Path::new("sub.avl").display().to_string(),
+            "mass": null,
+            "run": Path::new("sub.run").display().to_string(),
+        })
+    );
+    // --json goes with --summary or --dry-run only.
+    assert_eq!(ravl(&dir, &["s.toml", "--json"]).status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&dir);
+}

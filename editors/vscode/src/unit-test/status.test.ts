@@ -54,3 +54,12 @@ test("T1813: the status bar text while cases run", () => {
     tooltip: "Running the cases of vanilla.avl; click to stop",
   });
 });
+
+test("T1822: the tooltip names the cases waiting their turn", () => {
+  const tip = (w: number[]) => progressText(2, 5, "vanilla.avl", w).tooltip;
+  assert.strictEqual(tip([]), "Running the cases of vanilla.avl; click to stop");
+  assert.strictEqual(tip([4]), "Running the cases of vanilla.avl; then case 4; click to stop");
+  assert.strictEqual(tip([4, 3]), "Running the cases of vanilla.avl; then cases 4 and 3; click to stop");
+  assert.strictEqual(tip([4, 3, 4]), "Running the cases of vanilla.avl; then cases 4, 3 and 4; click to stop");
+  assert.strictEqual(progressText(2, 5, "vanilla.avl", [4]).text, "$(sync~spin) RAVL: case 2 of 5");
+});

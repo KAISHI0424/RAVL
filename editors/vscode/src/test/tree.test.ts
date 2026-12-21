@@ -425,8 +425,13 @@ suite("model tree", () => {
     const queuedRuns: number[] = [];
     let single: Thenable<unknown> | undefined;
     let trimmed: Thenable<unknown> | undefined;
+    let tipDuringFour: string | undefined;
     const queueSub = a.runner.onDidRun((e) => {
       queuedRuns.push(e.case);
+      // T1822: while the queued Run Case (4) runs, the tooltip names the Trim (3) still waiting.
+      if (queuedRuns.length === 2) {
+        tipDuringFour = a.status?.tooltip;
+      }
       if (queuedRuns.length === 1) {
         single = vscode.commands.executeCommand("ravl.runCase", uri, 4);
         // T1821: a Trim with its targets given (the case's own constraints) waits its turn too.
@@ -438,6 +443,10 @@ suite("model tree", () => {
       await single;
       await trimmed;
       assert.deepStrictEqual(queuedRuns, [1, 4, 3, 2, 3, 4, 5]);
+      if (a.status !== undefined) {
+        assert.strictEqual(tipDuringFour, "Running the cases of vanilla.avl; then case 3; click to stop");
+        assert.ok(!(a.status.tooltip ?? "").includes("then case"), a.status.tooltip);
+      }
       assert.strictEqual(rp.current?.tables[0]?.title, "All cases");
       assert.deepStrictEqual(
         rp.current?.tables[0]?.rows.map((r) => r[0]),

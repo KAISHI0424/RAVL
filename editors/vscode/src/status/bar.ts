@@ -32,6 +32,12 @@ export class ModelStatusBar implements vscode.Disposable {
     this.changed.fire(this.shown ? this.item.text : "");
   }
 
+  /** T1822, for tests: the item's tooltip now. */
+  get tooltip(): string | undefined {
+    const t = this.item.tooltip;
+    return typeof t === "string" ? t : t?.value;
+  }
+
   /** T1813, for tests: fires with the item's text after each progress change ("" when hidden). */
   readonly onDidChangeProgress: vscode.Event<string>;
 

@@ -87,6 +87,13 @@ export function registerCommands(
    * that runs and goes before the next one.
    */
   let queue: Promise<unknown> = Promise.resolve();
+  /** T1822: the cases waiting in the queue, in order, and the progress shown (named in its tooltip). */
+  const waiting: number[] = [];
+  let progressShown: { k: number; n: number; file: string } | undefined;
+  function report(): void {
+    const p = progressShown;
+    showProgress(p === undefined ? undefined : progressText(p.k, p.n, p.file, waiting));
+  }
   function queued<T>(run: () => Promise<T>): Promise<T> {
     const next = queue.then(run, run);
     queue = next.catch(() => undefined);
@@ -128,11 +135,22 @@ export function registerCommands(
       if (opts === undefined) {
         return undefined;
       }
+      if (slot === undefined && running === undefined) {
+        return run(target, opts);
+      }
+      // T1822: named in the status bar's tooltip until its turn comes.
+      waiting.push(target.n);
+      report();
+      const go = () => {
+        waiting.splice(waiting.indexOf(target.n), 1);
+        report();
+        return run(target, opts);
+      };
       if (slot !== undefined) {
         await slot.start;
-        return await run(target, opts);
+        return await go();
       }
-      return running === undefined ? run(target, opts) : queued(() => run(target, opts));
+      return queued(go);
     } finally {
       slot?.done();
     }
@@ -207,7 +225,8 @@ export function registerCommands(
             }
             progress.report({ message: `case ${n} of ${cases.length}`, increment: 100 / cases.length });
             // T1813: the status bar too.
-            showProgress(progressText(answers.length + 1, cases.length, name));
+            progressShown = { k: answers.length + 1, n: cases.length, file: name };
+            report();
             const answer = await queued(() => runner.run(uri, n));
             solved.push(answer?.ok === true);
             answers.push({ n, answer });
@@ -219,6 +238,7 @@ export function registerCommands(
       if (results !== undefined) {
         results.quiet = false;
       }
+      progressShown = undefined;
       showProgress(undefined);
       if (running === own) {
         running = undefined;

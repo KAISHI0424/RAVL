@@ -29,6 +29,7 @@ import {
   resultsCsv,
   resultsMarkdown,
   resultTables,
+  orderedResults,
   rowOfCase,
   dcpColumns,
   dcpTableTitle,
@@ -229,6 +230,9 @@ test("CSV quoting and the export's file name", () => {
   assert.strictEqual(csvFileName("", 2), "ravl-case-2.csv");
   // T1645: the report's file name.
   assert.strictEqual(csvFileName("/x/bd.avl", 2, "md"), "bd-case-2.md");
+  // T1729: the All cases table.
+  assert.strictEqual(csvFileName("/x/bd.avl", null), "bd-all-cases.csv");
+  assert.strictEqual(csvFileName("", null, "md"), "ravl-all-cases.md");
 });
 
 // T1621: a re-run of bd case 1 with a changed state, compared with the run
@@ -785,4 +789,67 @@ test("T1725: the All cases row of a run case", () => {
   assert.strictEqual(rowOfCase(r, 3), undefined);
   assert.strictEqual(rowOfCase(resultTables(bd, 1), 1), undefined);
   assert.strictEqual(rowOfCase(undefined, 1), undefined);
+});
+
+test("T1729: a sorted table's rows (and their diffs, links, points) in the order shown", () => {
+  const r: Results = {
+    heading: "h",
+    error: null,
+    stale: false,
+    tables: [
+      {
+        title: "All cases",
+        columns: ["case", "CL"],
+        rows: [
+          ["1", "0.7"],
+          ["2", "0.9"],
+          ["3", "0.5"],
+        ],
+        diffs: [
+          ["", "+0.1"],
+          ["", ""],
+          ["", "-0.2"],
+        ],
+        links: ["a", null, "c"],
+        points: [[[0, 1]], [], [[0.5, 2]]],
+      },
+      { title: "Other", columns: ["x"], rows: [["p"], ["q"]] },
+    ],
+  };
+  const o = orderedResults(r, new Map([["All cases", [1, 0, 2]]]));
+  assert.deepStrictEqual(o.tables[0].rows, [
+    ["2", "0.9"],
+    ["1", "0.7"],
+    ["3", "0.5"],
+  ]);
+  assert.deepStrictEqual(o.tables[0].diffs, [
+    ["", ""],
+    ["", "+0.1"],
+    ["", "-0.2"],
+  ]);
+  assert.deepStrictEqual(o.tables[0].links, [null, "a", "c"]);
+  assert.deepStrictEqual(o.tables[0].points, [[], [[0, 1]], [[0.5, 2]]]);
+  assert.strictEqual(o.tables[1], r.tables[1]);
+  assert.strictEqual(o.heading, "h");
+  // The CSV and the report follow it.
+  assert.strictEqual(
+    resultsCsv(o),
+    "h\r\n\r\nAll cases\r\ncase,CL,CL change\r\n2,0.9,\r\n1,0.7,+0.1\r\n3,0.5,-0.2\r\n\r\nOther\r\nx\r\np\r\nq\r\n",
+  );
+  // Not a permutation of the rows (short, repeated, out of range, not whole): left as it is.
+  for (const bad of [
+    [1, 0],
+    [1, 1, 0],
+    [0, 1, 3],
+    [0, 1, -1],
+    [0, 1, 1.5],
+    [0, 1, 2, 3],
+  ]) {
+    assert.deepStrictEqual(orderedResults(r, new Map([["All cases", bad]])).tables[0], r.tables[0], String(bad));
+  }
+  // No table of that title, no orders: the same results.
+  assert.deepStrictEqual(orderedResults(r, new Map([["Nope", [0]]])), r);
+  assert.deepStrictEqual(orderedResults(r, new Map()), r);
+  // A table without diffs gets none.
+  assert.strictEqual("diffs" in orderedResults(r, new Map([["Other", [1, 0]]])).tables[1], false);
 });

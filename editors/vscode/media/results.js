@@ -51,6 +51,8 @@ function el(tag, text) {
 const opened = new Set();
 // T1728: the sorted tables, by title: {column, descending}.
 const sorts = new Map();
+// T1729: the row order (indices into its rows) of each table sorted now, by title.
+const orders = new Map();
 
 /**
  * T1643, T1668, T1683, T1685: save the drawn results, the filter box, the
@@ -92,6 +94,8 @@ function setOpen(h, table, open) {
 }
 
 function draw(r) {
+  // T1729: the row orders of the tables sorted in this drawing.
+  orders.clear();
   // T1700: a new drawing starts without a chart.
   chartLines = [];
   chartTable = null;
@@ -295,6 +299,8 @@ function draw(r) {
   }
   // T1646: the toolbar buttons shown, in order.
   const buttons = [...document.querySelectorAll("#actions button")].filter((b) => !b.hidden).map((b) => b.id);
+  // T1729: copies and exports follow the sorted order (sent before "drawn").
+  postOrders();
   vscode.postMessage({
     type: "drawn",
     heading: r.heading,
@@ -660,6 +666,11 @@ function renderChart(table, columns) {
   tr.firstChild.prepend(copy, el("br"));
 }
 
+/** T1729: tell the extension the sorted tables' row orders. */
+function postOrders() {
+  vscode.postMessage({ type: "orders", orders: Object.fromEntries(orders) });
+}
+
 /**
  * T1726: sort `table` (of table `t`) by column `column`, `descending` or
  * not (a click: descending first, then each click reverses); T1728:
@@ -677,6 +688,7 @@ function sortTable(table, t, column, descending, report) {
   const trs = [...table.querySelectorAll("tr[data-row]")];
   const byRow = new Map(trs.map((tr) => [Number(tr.dataset.row), tr]));
   const order = sortOrder(t.rows, column, descending);
+  orders.set(t.title, order);
   for (const i of order) {
     table.append(byRow.get(i));
   }
@@ -687,6 +699,7 @@ function sortTable(table, t, column, descending, report) {
   }
   if (report) {
     applyFilter();
+    postOrders();
     vscode.postMessage({ type: "sorted", title: t.title, column: t.columns[column], descending, order });
   }
 }
@@ -771,14 +784,19 @@ window.addEventListener("message", (e) => {
       ? document.getElementById(e.data.button)
       : e.data.button === "chart-copy"
         ? document.querySelector("button.chart-copy")
-        : e.data.button === "link"
-          ? [...document.querySelectorAll("h2")]
+        : e.data.button === "sort"
+          ? // T1729: a sortable table's column heading (row: the column, from 0).
+            [...document.querySelectorAll("h2")]
               .find((x) => x.dataset.title === e.data.title)
-              ?.nextElementSibling?.querySelectorAll("tr")
-              [e.data.row + 1]?.querySelector("a")
-          : [...document.querySelectorAll("h2")]
-              .find((x) => x.dataset.title === e.data.title)
-              ?.querySelector(`button.${e.data.button}`);
+              ?.nextElementSibling?.querySelectorAll("th")[e.data.row]
+          : e.data.button === "link"
+            ? [...document.querySelectorAll("h2")]
+                .find((x) => x.dataset.title === e.data.title)
+                ?.nextElementSibling?.querySelectorAll("tr")
+                [e.data.row + 1]?.querySelector("a")
+            : [...document.querySelectorAll("h2")]
+                .find((x) => x.dataset.title === e.data.title)
+                ?.querySelector(`button.${e.data.button}`);
     b?.click();
   } else if (e.data?.type === "key") {
     // T1647: the extension's tests press a key on a table's heading, or

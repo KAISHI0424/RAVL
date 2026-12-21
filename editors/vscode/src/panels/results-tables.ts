@@ -628,9 +628,41 @@ export function resultsCsv(r: Results): string {
 }
 
 /** T1620: the file name the export offers: "bd-case-1.csv" for bd.avl's case 1 (T1645: `ext` "md" for the report). */
-export function csvFileName(avlPath: string, n: number, ext = "csv"): string {
+export function csvFileName(avlPath: string, n: number | null, ext = "csv"): string {
   const base = avlPath.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "");
-  return `${base === "" ? "ravl" : base}-case-${n}.${ext}`;
+  // T1729: the All cases table (no one case) of the file.
+  return `${base === "" ? "ravl" : base}-${n === null ? "all-cases" : `case-${n}`}.${ext}`;
+}
+
+/**
+ * T1729: `r` with the rows of each table titled in `orders` in that order
+ * (indices into its rows, as the panel shows a sorted table); an order
+ * that is not a permutation of the table's rows is left out.
+ */
+export function orderedResults(r: Results, orders: ReadonlyMap<string, readonly number[]>): Results {
+  const permutes = (o: readonly number[], n: number) =>
+    o.length === n && new Set(o).size === n && o.every((i) => Number.isInteger(i) && i >= 0 && i < n);
+  const pick = <T>(xs: readonly T[] | undefined, o: readonly number[]) =>
+    xs === undefined ? undefined : o.map((i) => xs[i]);
+  return {
+    ...r,
+    tables: r.tables.map((t) => {
+      const o = orders.get(t.title);
+      if (o === undefined || !permutes(o, t.rows.length)) {
+        return t;
+      }
+      const diffs = pick(t.diffs, o);
+      const links = pick(t.links, o);
+      const points = pick(t.points, o);
+      return {
+        ...t,
+        rows: o.map((i) => t.rows[i]),
+        ...(diffs === undefined ? {} : { diffs }),
+        ...(links === undefined ? {} : { links }),
+        ...(points === undefined ? {} : { points }),
+      };
+    }),
+  };
 }
 
 /**

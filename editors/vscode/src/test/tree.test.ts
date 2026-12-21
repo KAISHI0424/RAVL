@@ -3,6 +3,7 @@
 
 import * as assert from "assert";
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
@@ -282,6 +283,41 @@ suite("model tree", () => {
     assert.strictEqual(rp.last, undefined);
     assert.strictEqual(rp.current?.tables[0]?.title, "All cases");
     assert.strictEqual(rp.current?.tables[0]?.rows.length, 5);
+    // T1729: sorted by CL (high to low), Copy gives the rows in that order,
+    // and Export CSV saves the All cases table.
+    const sorted = new Promise<unknown>((resolve) => {
+      const d = rp.onDidReport((m) => {
+        if (m.type === "sorted") {
+          d.dispose();
+          resolve(m);
+        }
+      });
+    });
+    assert.ok(rp.press("sort", "All cases", 3));
+    const order = (await sorted) as { column: string; descending: boolean; order: number[] };
+    assert.strictEqual(order.column, "CL");
+    assert.strictEqual(order.descending, true);
+    const text = await rp.copy("All cases");
+    assert.ok(text);
+    const cls = text
+      .split("\n")
+      .slice(2)
+      .filter((l) => l !== "")
+      .map((l) => l.split("\t"));
+    const all = rp.current?.tables[0]?.rows ?? [];
+    assert.deepStrictEqual(
+      cls,
+      order.order.map((k) => all[k]),
+    );
+    const numbers = cls.map((c) => Number(c[3])).filter((v) => Number.isFinite(v) && v !== 0);
+    assert.deepStrictEqual(
+      numbers,
+      [...numbers].sort((x, y) => y - x),
+    );
+    const csv = vscode.Uri.file(path.join(os.tmpdir(), `ravl-all-cases-${process.pid}.csv`));
+    assert.strictEqual((await rp.exportCsv(csv))?.fsPath, csv.fsPath);
+    assert.match(fs.readFileSync(csv.fsPath, "utf8"), /\r\nAll cases\r\ncase,title,alpha,CL,CD,Cm,e\r\n/);
+    fs.rmSync(csv.fsPath);
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   });
   test("T1619: editing the .run file updates the run cases before saving; closing it unsaved restores them", async () => {

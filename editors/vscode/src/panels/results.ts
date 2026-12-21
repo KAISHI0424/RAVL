@@ -10,6 +10,7 @@ import { COMMANDS } from "../commands/messages";
 import {
   ALL_CASES_TABLE,
   csvFileName,
+  orderedResults,
   canGoBack,
   caseOfRow,
   rowOfCase,
@@ -131,6 +132,8 @@ export class ResultsPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
   private shown: Results | undefined;
+  /** T1729: the row order of each sorted table, as the webview last said. */
+  private orders = new Map<string, readonly number[]>();
   /** T1724: the last All cases table, rebuilt in the current number format, and its file. */
   private allCases: { readonly uri: string; readonly build: (format: NumberFormat) => Results } | undefined;
   /** T1621, T1636: what a new run of the shown case is compared with. */
@@ -285,6 +288,7 @@ export class ResultsPanel implements vscode.Disposable {
         column?: string;
         descending?: boolean;
         order?: unknown[];
+        orders?: Record<string, unknown> | null;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -393,6 +397,13 @@ export class ResultsPanel implements vscode.Disposable {
           void this.saveReport().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
         } else if (m.type === "export") {
           void this.exportCsv().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
+        } else if (m.type === "orders") {
+          // T1729: the sorted tables' row orders, after each drawing or sort.
+          this.orders = new Map(
+            Object.entries(typeof m.orders === "object" && m.orders !== null ? m.orders : {})
+              .filter(([, o]) => Array.isArray(o))
+              .map(([title, o]) => [title, (o as unknown[]).map(Number)]),
+          );
         } else if (m.type === "sorted") {
           this.reports.fire({
             type: "sorted",
@@ -569,12 +580,13 @@ export class ResultsPanel implements vscode.Disposable {
    * without that table.
    */
   async copy(title: string, as: "text" | "markdown" = "text"): Promise<string | undefined> {
-    const t = this.shown?.tables.find((x) => x.title === title);
-    if (this.shown === undefined || t === undefined) {
+    const shown = this.ordered();
+    const t = shown?.tables.find((x) => x.title === title);
+    if (shown === undefined || t === undefined) {
       return undefined;
     }
     // T1660: a compared table keeps its comparison and differences.
-    const text = copiedTable(this.shown, t, as);
+    const text = copiedTable(shown, t, as);
     await vscode.env.clipboard.writeText(text);
     return text;
   }
@@ -584,7 +596,7 @@ export class ResultsPanel implements vscode.Disposable {
     if (this.shown === undefined || this.shown.tables.length === 0) {
       return undefined;
     }
-    const text = resultsMarkdown(this.shown);
+    const text = resultsMarkdown(this.ordered() ?? this.shown);
     await vscode.env.clipboard.writeText(text);
     return text;
   }
@@ -602,22 +614,29 @@ export class ResultsPanel implements vscode.Disposable {
     return this.save(target, "md", resultsMarkdown, "Save the RAVL results report");
   }
 
+  /** T1729: the results shown, each sorted table in the order the panel shows it. */
+  private ordered(): Results | undefined {
+    return this.shown === undefined ? undefined : orderedResults(this.shown, this.orders);
+  }
+
   private async save(
     target: vscode.Uri | undefined,
     ext: "csv" | "md",
     text: (r: Results) => string,
     title: string,
   ): Promise<vscode.Uri | undefined> {
-    const shown = this.shown;
+    const shown = this.ordered();
     const last = this.last;
-    if (shown === undefined || last === undefined || shown.tables.length === 0) {
+    // T1729: the All cases table is saved too (no one case: "bd-all-cases.csv").
+    const file = last?.uri ?? shown?.allCasesOf;
+    if (shown === undefined || file === undefined || shown.tables.length === 0) {
       return undefined;
     }
-    const avl = vscode.Uri.parse(last.uri);
+    const avl = vscode.Uri.parse(file);
     const uri =
       target ??
       (await vscode.window.showSaveDialog({
-        defaultUri: vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, last.case, ext)),
+        defaultUri: vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, last?.case ?? null, ext)),
         filters: ext === "csv" ? { CSV: ["csv"] } : { Markdown: ["md"] },
         title,
       }));
@@ -643,7 +662,8 @@ export class ResultsPanel implements vscode.Disposable {
       | "link"
       | "chart-copy"
       | "diff-mode"
-      | "back",
+      | "back"
+      | "sort",
     title?: string,
     row?: number,
   ): boolean {

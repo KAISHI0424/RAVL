@@ -54,6 +54,16 @@ export type ResultsReport =
   | { readonly type: "folds"; readonly title: string; readonly folded: number }
   /** T1652: after a shortcut moved the focus: the heading's title, or the filter box. */
   | { readonly type: "focused"; readonly title: string | null; readonly filter: boolean }
+  /**
+   * T1657: after a click on row `row` (null: no such row) of the table titled
+   * `title`: the strip it is (surface and strip from 0) when it is a strip table's row.
+   */
+  | {
+      readonly type: "row";
+      readonly title: string;
+      readonly row: number | null;
+      readonly strip: { readonly surface: number; readonly strip: number } | null;
+    }
   /** T1647: after Enter or Space on the folded table titled `title`: whether it is open now. */
   | { readonly type: "keyed"; readonly title: string; readonly open: boolean }
   /** T1643: after the filter box changed: how many table rows and tables show. */
@@ -78,6 +88,14 @@ export class ResultsPanel implements vscode.Disposable {
   private readonly needComparison = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
   /** T1653: fires when a new run of a compared case needs the other case's answer again. */
   readonly onDidNeedComparison = this.needComparison.event;
+  private readonly pickedStrip = new vscode.EventEmitter<{
+    readonly uri: string;
+    readonly case: number;
+    readonly surface: number;
+    readonly strip: number;
+  }>();
+  /** T1657: fires when a click on a strip table's row picks a strip of the run shown. */
+  readonly onDidPickStrip = this.pickedStrip.event;
   /** The run the panel shows. */
   last: RunEvent | undefined;
 
@@ -195,6 +213,14 @@ export class ResultsPanel implements vscode.Disposable {
             title: typeof m.title === "string" ? m.title : null,
             filter: m.filter === true,
           });
+        } else if (m.type === "row") {
+          const title = String(m.title);
+          const row = typeof m.row === "number" ? m.row : null;
+          const strip = row === null ? null : this.stripOfRow(title, row);
+          this.reports.fire({ type: "row", title, row, strip });
+          if (strip !== null && this.last !== undefined) {
+            this.pickedStrip.fire({ uri: this.last.uri, case: this.last.case, ...strip });
+          }
         } else if (m.type === "keyed") {
           this.reports.fire({ type: "keyed", title: String(m.title), open: m.open === true });
         } else if (m.type === "filtered") {
@@ -263,6 +289,24 @@ export class ResultsPanel implements vscode.Disposable {
     // while hidden, so it is scrolled when next shown).
     void this.panel.webview.postMessage({ type: "scroll", title: stripTableTitle(String(name)), row: strip });
     return true;
+  }
+
+  /**
+   * T1657: the strip (surface and strip, from 0) that row `row` of the
+   * table titled `title` lists, when that is a strip table of the run shown.
+   */
+  private stripOfRow(title: string, row: number): { surface: number; strip: number } | null {
+    const c = (
+      this.last?.answer?.result as { cases?: { surfaces?: { name?: unknown; strips?: unknown[] }[] }[] } | null
+    )?.cases?.[0];
+    const surface = c?.surfaces?.findIndex((f) => stripTableTitle(String(f.name)) === title) ?? -1;
+    const strips = c?.surfaces?.[surface]?.strips;
+    return surface < 0 || !Array.isArray(strips) || row < 0 || row >= strips.length ? null : { surface, strip: row };
+  }
+
+  /** T1657, for tests: click row `row` (from 0) of the table titled `title` as the mouse does. */
+  clickRow(title: string, row: number): void {
+    void this.panel?.webview.postMessage({ type: "click-row", title, row });
   }
 
   /**
@@ -505,5 +549,6 @@ export class ResultsPanel implements vscode.Disposable {
     this.panel?.dispose();
     this.reports.dispose();
     this.needComparison.dispose();
+    this.pickedStrip.dispose();
   }
 }

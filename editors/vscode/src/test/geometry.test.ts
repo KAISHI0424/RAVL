@@ -8,6 +8,7 @@ import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
 import type { ColouredReport, DrawnReport, GeometryPanel, SelectedReport } from "../panels/geometry";
 import * as fs from "fs";
+import { STRIPS_TABLE } from "../panels/results-tables";
 
 function sample(name: string): vscode.Uri {
   const folder = vscode.workspace.workspaceFolders?.[0];
@@ -230,6 +231,37 @@ suite("3D geometry panel", () => {
       unfolded: true,
       row: 2,
     });
+    // T1657: a click on H-stab's row 3 in the results outlines that strip in
+    // the 3D view (the selection), turning the camera to it if needed.
+    const rowReport = (want: string) =>
+      new Promise<unknown>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === "row" && r.title === want) {
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
+    let row = rowReport("Strips: H-stab");
+    const shown = next(geometry.onDidShowStrip, "the strip shown");
+    const selected = next(geometry.onDidSelect, "the strip selection", (s) => s.selection?.kind === "strip");
+    results.clickRow("Strips: H-stab", 2);
+    assert.deepStrictEqual(await row, {
+      type: "row",
+      title: "Strips: H-stab",
+      row: 2,
+      strip: { surface: 2, strip: 2 },
+    });
+    const s = await shown;
+    assert.deepStrictEqual([s.surface, s.strip, s.found, typeof s.moved], [2, 2, true, "boolean"]);
+    assert.deepStrictEqual((await selected).selection, { kind: "strip", index: 2, strip: 2 });
+    // A row of another table, or past the last strip, picks no strip.
+    row = rowReport(STRIPS_TABLE);
+    results.clickRow(STRIPS_TABLE, 0);
+    assert.deepStrictEqual(await row, { type: "row", title: STRIPS_TABLE, row: 0, strip: null });
+    row = rowReport("Strips: V-stab");
+    results.clickRow("Strips: V-stab", 5);
+    assert.deepStrictEqual(await row, { type: "row", title: "Strips: V-stab", row: null, strip: null });
     // A failed run, or one of another file, colours nothing.
     let other = 0;
     const sub = geometry.onDidColour(() => other++);

@@ -57,6 +57,16 @@ export interface SelectedReport {
   readonly highlighted: number;
 }
 
+/** T1657: the 3D panel's answer to showStrip. */
+export interface StripShownReport {
+  readonly surface: number;
+  readonly strip: number;
+  /** The geometry has that strip (it is outlined as the selection). */
+  readonly found: boolean;
+  /** It was out of view and the camera turned to it. */
+  readonly moved: boolean;
+}
+
 export class GeometryPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
@@ -71,6 +81,9 @@ export class GeometryPanel implements vscode.Disposable {
   private readonly pickedStrip = new vscode.EventEmitter<{ readonly surface: number; readonly strip: number }>();
   /** T1651: fires when a click picks a panel: its geometry surface and strip (from 0 on the surface). */
   readonly onDidPickStrip = this.pickedStrip.event;
+  private readonly shownStrip = new vscode.EventEmitter<StripShownReport>();
+  /** T1657: fires after showStrip: whether the strip exists and the camera turned to it. */
+  readonly onDidShowStrip = this.shownStrip.event;
   /** T1644: fires with the label a hover message showed (null: no such panel). */
   readonly onDidHover = this.hovered.event;
   private readonly subscriptions: vscode.Disposable[] = [];
@@ -201,6 +214,15 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "hover", surface, panel });
   }
 
+  /**
+   * T1657: outline strip `strip` (from 0) of geometry surface `surface` as
+   * the selection and turn the camera to it when it is out of view (a
+   * click on a results row); the panel answers with onDidShowStrip.
+   */
+  showStrip(surface: number, strip: number): void {
+    this.post({ type: "strip", surface, strip });
+  }
+
   /** T1651, for tests: click panel `panel` of geometry surface `surface` as the mouse does. */
   click(surface: number, panel: number): void {
     this.post({ type: "click", surface, panel });
@@ -247,6 +269,13 @@ export class GeometryPanel implements vscode.Disposable {
         panels: Number(m.panels),
         range: String(m.range ?? "auto"),
         rangeError: (m.rangeError as string | null) ?? null,
+      });
+    } else if (m.type === "strip-shown") {
+      this.shownStrip.fire({
+        surface: Number(m.surface),
+        strip: Number(m.strip),
+        found: m.found === true,
+        moved: m.moved === true,
       });
     } else if (m.type === "hovered") {
       this.hovered.fire(typeof m.label === "string" ? m.label : null);
@@ -319,6 +348,7 @@ export class GeometryPanel implements vscode.Disposable {
     this.coloured.dispose();
     this.hovered.dispose();
     this.pickedStrip.dispose();
+    this.shownStrip.dispose();
     this.drawn.dispose();
     this.selected.dispose();
   }

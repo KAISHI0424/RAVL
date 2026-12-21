@@ -19,6 +19,13 @@ interface Scene {
   panelLabel(g: unknown, r: unknown, q: string, index: number, panel: number): string | null;
   stripOfPanel(g: unknown, index: number, panel: number): { surface: number; strip: number } | null;
   stripOutline(g: unknown, index: number, strip: number): number[];
+  stripCentre(g: unknown, index: number, strip: number): number[] | null;
+  inView(
+    p: number[],
+    view: { target: number[]; distance: number; azimuth: number; elevation: number },
+    fov?: number,
+    aspect?: number,
+  ): boolean;
   orbitPosition(t: Vec, d: number, az: number, el: number): Vec;
   VIEWS: Record<string, { azimuth: number; elevation: number }>;
 }
@@ -201,4 +208,41 @@ test("the strip of a panel and its outline", async () => {
     const found = [0, 1, 2, 3, 4, 5, 6, 7].some((k) => [0, 1, 2].every((j) => outline[k * 3 + j] === corner[j]));
     assert.ok(found, JSON.stringify(corner));
   }
+});
+
+// T1657: a results row turns the 3D camera to its strip when that strip is out of view.
+test("the middle of a strip and whether a point shows in the camera", async () => {
+  const s = await scene();
+  const g = json(path.join(CRATE, "geometry", "vanilla.avl.json"));
+  const quad = (g.surfaces as { strips: number[][][] }[])[2].strips[2];
+  const c = s.stripCentre(g, 2, 2);
+  assert.ok(c !== null);
+  for (let k = 0; k < 3; k++) {
+    assert.strictEqual(c[k], (quad[0][k] + quad[1][k] + quad[2][k] + quad[3][k]) / 4);
+  }
+  assert.strictEqual(s.stripCentre(g, 2, 99), null);
+  assert.strictEqual(s.stripCentre(g, 9, 0), null);
+  // Four cameras 10 from the origin looking at it (fov 40, so the half
+  // height at the origin is 10 tan 20 = 3.64): from the nose, from the
+  // right, from above (nearly) and from behind.
+  const at = (azimuth: number, elevation: number, target = [0, 0, 0]) => ({ target, distance: 10, azimuth, elevation });
+  const nose = at(0, 0);
+  assert.strictEqual(s.inView([0, 0, 0], nose), true);
+  assert.strictEqual(s.inView([0, 3.5, 0], nose), true, "inside the right edge");
+  assert.strictEqual(s.inView([0, 3.8, 0], nose), false, "past the right edge");
+  assert.strictEqual(s.inView([0, 3.8, 0], nose, 40, 2), true, "a wide panel shows it");
+  assert.strictEqual(s.inView([0, 0, 3.8], nose, 40, 2), false, "but not above the top edge");
+  assert.strictEqual(s.inView([-20, 0, 0], nose), false, "behind the camera");
+  const right = at(Math.PI / 2, 0);
+  assert.strictEqual(s.inView([3.5, 0, 0], right), true);
+  assert.strictEqual(s.inView([0, 3.5, 0], right), true, "on the line of sight");
+  assert.strictEqual(s.inView([0, -11, 0], right), false, "behind the camera");
+  const above = at(0, 1.55);
+  assert.strictEqual(s.inView([0, 3.5, 0], above), true);
+  assert.strictEqual(s.inView([0, 0, 3.5], above), true);
+  assert.strictEqual(s.inView([0, 0, 11], above), false, "behind the camera");
+  const behind = at(Math.PI, 0.3, [1, 0, 0]);
+  assert.strictEqual(s.inView([1, 0, 0], behind), true);
+  assert.strictEqual(s.inView([1, 8, 0], behind), false);
+  assert.strictEqual(s.inView(c, at(0, 0, c)), true, "a camera turned to the strip shows it");
 });

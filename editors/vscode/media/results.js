@@ -117,6 +117,12 @@ function draw(r) {
         }
         tr.append(td);
       });
+      // T1657: a click on a row marks it and tells the extension (a strip row outlines its strip in 3D).
+      tr.addEventListener("click", (e) => {
+        if (e.target.closest("a") === null) {
+          pickRow(tr, t.title, i);
+        }
+      });
       table.append(tr);
     });
     root.append(table);
@@ -274,6 +280,15 @@ filterBox.addEventListener("keydown", (e) => {
   }
 });
 
+/** T1657: mark row `tr` (row `row` of the table titled `title`) and report the click. */
+function pickRow(tr, title, row) {
+  for (const r of document.querySelectorAll("tr.picked")) {
+    r.classList.remove("picked");
+  }
+  tr.classList.add("picked");
+  vscode.postMessage({ type: "row", title, row });
+}
+
 /**
  * T136: show the table titled `title` (T1626: and mark its row `row`, until
  * the next scroll), opening it if folded (T1632), and report back.
@@ -371,6 +386,15 @@ window.addEventListener("message", (e) => {
     } else {
       filterBox.value = String(e.data.text ?? "");
       applyFilter(true);
+    }
+  } else if (e.data?.type === "click-row") {
+    // T1657: the extension's tests click a table row the way the mouse does.
+    const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title);
+    const tr = h?.nextElementSibling?.querySelectorAll("tr")[Number(e.data.row) + 1];
+    if (tr === undefined) {
+      vscode.postMessage({ type: "row", title: String(e.data.title), row: null });
+    } else {
+      tr.click();
     }
   } else if (e.data?.type === "scroll") {
     scrollTo(e.data.title, e.data.row);

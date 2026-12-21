@@ -373,3 +373,42 @@ export function stripOfPanel(geometry, index, panel) {
   }
   return { surface: index, strip: Math.floor(panel / s.chordwise) };
 }
+
+/**
+ * T1657: the middle of strip `strip` of geometry surface `index` (the mean
+ * of its four corners), or null when there is no such strip.
+ */
+export function stripCentre(geometry, index, strip) {
+  const q = geometry?.surfaces?.[index]?.strips?.[strip];
+  if (!Array.isArray(q) || q.length !== 4 || !q.every(finite)) {
+    return null;
+  }
+  return [0, 1, 2].map((k) => (q[0][k] + q[1][k] + q[2][k] + q[3][k]) / 4);
+}
+
+/**
+ * T1657: true if `point` shows in the camera of orbit `view` ({target,
+ * distance, azimuth, elevation}, z up) with a vertical field of view of
+ * `fovDeg` and width-to-height `aspect`: in front of the camera and inside
+ * the view's four edges.
+ */
+export function inView(point, view, fovDeg = 40, aspect = 1) {
+  const cam = orbitPosition(view.target, view.distance, view.azimuth, view.elevation);
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const unit = (a) => {
+    const n = Math.sqrt(dot(a, a));
+    return n > 0 ? a.map((x) => x / n) : a;
+  };
+  const forward = unit(sub(view.target, cam));
+  const right = unit(cross(forward, [0, 0, 1]));
+  const up = cross(right, forward);
+  const d = sub(point, cam);
+  const depth = dot(d, forward);
+  if (!(depth > 0)) {
+    return false;
+  }
+  const half = depth * Math.tan(((fovDeg / 2) * Math.PI) / 180);
+  return Math.abs(dot(d, up)) <= half && Math.abs(dot(d, right)) <= half * aspect;
+}

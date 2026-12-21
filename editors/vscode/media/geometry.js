@@ -9,12 +9,14 @@
 //                       {type: "quantity", quantity}   (T1638, as if picked)
 //                       {type: "hover", surface, panel}   (T1644, as if the mouse were over it)
 //                       {type: "click", surface, panel}   (T1651, as if that panel were clicked)
+//                       {type: "strip", surface, strip}   (T1657, a results row: outline it, turn to it)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
 //                       {type: "selected", selection, highlighted}
 //                       {type: "pick", selection, surface, strip}   (a click on a surface; T1651: its strip)
 //                       {type: "coloured", quantity, min, max, panels, range, rangeError}
 //                       {type: "hovered", label}   (T1644, after a "hover" message)
+//                       {type: "strip-shown", surface, strip, found, moved}   (T1657, after a "strip" message)
 //
 // Drag: orbit. Shift+drag or right drag: pan. Wheel: zoom. Double-click:
 // frame the whole model again.
@@ -24,6 +26,7 @@ import {
   buildScene,
   frame,
   highlighted,
+  inView,
   isSelected,
   orbitPosition,
   panelColours,
@@ -32,6 +35,7 @@ import {
   panelValues,
   QUANTITIES,
   restoredView,
+  stripCentre,
   stripOfPanel,
   stripOutline,
   summary,
@@ -392,6 +396,8 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "click") {
     // T1651: the extension's tests click a panel the way the mouse does.
     pick(Number(msg.surface), Number(msg.panel));
+  } else if (msg.type === "strip") {
+    showStrip(Number(msg.surface), Number(msg.strip));
   } else if (msg.type === "hover") {
     // T1644: the extension's tests hover a panel the way the mouse does.
     const label = showTip(Number(msg.surface), Number(msg.panel), window.innerWidth / 2, window.innerHeight / 2);
@@ -461,6 +467,25 @@ function pick(surface, panel) {
   const strip = stripOfPanel(geometryAnswer, surface, panel);
   vscode.postMessage({ type: "pick", selection: sel, surface, strip: strip?.strip ?? null });
 }
+/**
+ * T1657: a click on a results row: outline strip `strip` of geometry
+ * surface `surface` as the selection, and turn the camera to it when it is
+ * out of view.
+ */
+function showStrip(surface, strip) {
+  const centre = stripCentre(geometryAnswer, surface, strip);
+  let moved = false;
+  if (centre !== null) {
+    select({ kind: "strip", index: surface, strip });
+    if (!inView(centre, view, camera.fov, camera.aspect)) {
+      view.target = centre;
+      moved = true;
+      render();
+    }
+  }
+  vscode.postMessage({ type: "strip-shown", surface, strip, found: centre !== null, moved });
+}
+
 // T1644: hovering a panel shows its surface, strip and coloured value.
 const tip = document.getElementById("tip");
 let hoverFrame = 0;

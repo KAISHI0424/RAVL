@@ -164,6 +164,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
         }
       }),
     );
+    // T1657: a click on a strip row of the results outlines that strip in the 3D view of its file.
+    context.subscriptions.push(
+      rp.onDidPickStrip((p) => {
+        if (p.uri === tree?.document?.toString()) {
+          panel.showStrip(p.surface, p.strip);
+        }
+      }),
+    );
     context.subscriptions.push(
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (p) => panel.restore(p) }),
     );

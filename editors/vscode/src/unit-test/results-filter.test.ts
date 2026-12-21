@@ -52,7 +52,9 @@ interface State {
     opened?: string[],
     top?: string | null,
     chart?: unknown,
+    differences?: string,
   ): unknown;
+  restoredDifferences(state: unknown): string;
   restoredChart(state: unknown): { table: string; lines: { label: string; points: number[][] }[] } | null;
   restoredTop(state: unknown): string | null;
   restoredOpened(state: unknown): string[];
@@ -544,4 +546,26 @@ test("the Recent dropdown lists the recent filters, newest first", async () => {
     ["Recent", "x", "y", "Clear recent"],
   );
   assert.strictEqual(s.CLEAR_RECENT, "\u0000clear");
+});
+
+// T1706: the difference mode survives a reload.
+test("the difference mode round-trips through the saved state", async () => {
+  const s = await media<State>("results-state.js");
+  const r = { heading: "h", tables: [], error: null, stale: false };
+  const rel = JSON.parse(JSON.stringify(s.stateOf(r, "", [], [], null, null, "relative")));
+  assert.deepStrictEqual(rel, { schema: 1, results: r, differences: "relative" });
+  assert.strictEqual(s.restoredDifferences(rel), "relative");
+  // Absolute is the default and isn't stored.
+  assert.deepStrictEqual(s.stateOf(r, "", [], [], null, null, "absolute"), { schema: 1, results: r });
+  assert.strictEqual(s.restoredDifferences(s.stateOf(r)), "absolute");
+  // Bad values, other schemas and no state read as absolute.
+  for (const bad of [
+    { schema: 1, differences: "percent" },
+    { schema: 1, differences: 1 },
+    { schema: 2, differences: "relative" },
+    null,
+    undefined,
+  ]) {
+    assert.strictEqual(s.restoredDifferences(bad), "absolute");
+  }
 });

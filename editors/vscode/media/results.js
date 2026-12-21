@@ -18,6 +18,7 @@ import {
   rememberedFilters,
   restoredFilter,
   restoredChart,
+  restoredDifferences,
   restoredOpened,
   recentOptions,
   CLEAR_RECENT,
@@ -43,13 +44,14 @@ const opened = new Set();
 
 /**
  * T1643, T1668, T1683, T1685: save the drawn results, the filter box, the
- * recent filters, the opened tables and the table at the top of the view.
+ * recent filters, the opened tables and the table at the top of the view
+ * (T1702: and the chart; T1706: and the difference mode).
  */
 function saveState() {
   if (shown !== undefined) {
     const top = topOfView(document.getElementById("tables"));
     const chart = chartTable === null || chartLines.length === 0 ? null : { table: chartTable, lines: chartLines };
-    vscode.setState(stateOf(shown, filterBox.value, recent, [...opened], top?.title ?? null, chart));
+    vscode.setState(stateOf(shown, filterBox.value, recent, [...opened], top?.title ?? null, chart, differenceMode));
   }
 }
 
@@ -710,6 +712,8 @@ for (const t of restoredOpened(vscode.getState())) {
 }
 // T1702: read before drawing, which saves the state again.
 const chart = restoredChart(vscode.getState());
+// T1706: the Percent/Absolute button reads as before the reload.
+differenceMode = restoredDifferences(vscode.getState());
 if (saved !== null) {
   draw(saved);
   // T1702: the chart, back in its table.

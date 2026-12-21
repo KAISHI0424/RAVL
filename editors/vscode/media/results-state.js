@@ -10,9 +10,10 @@ export const STATE_SCHEMA = 1;
  * text, when not blank; T1668: and the recent filters, when there are any;
  * T1683: and the folded tables opened, by title, when there are any;
  * T1685: and the title of the table at the top of the view, if any;
- * T1702: and the Delta Cp chart, `{table, lines}`, when one is shown).
+ * T1702: and the Delta Cp chart, `{table, lines}`, when one is shown;
+ * T1706: and the difference mode, when it is "relative").
  */
-export function stateOf(r, filter = "", recent = [], opened = [], top = null, chart = null) {
+export function stateOf(r, filter = "", recent = [], opened = [], top = null, chart = null, differences = "absolute") {
   return {
     schema: STATE_SCHEMA,
     results: r,
@@ -21,7 +22,16 @@ export function stateOf(r, filter = "", recent = [], opened = [], top = null, ch
     ...(opened.length > 0 ? { opened } : {}),
     ...(typeof top === "string" ? { top } : {}),
     ...(chart !== null ? { chart } : {}),
+    ...(differences === "relative" ? { differences } : {}),
   };
+}
+
+/**
+ * T1706: the difference mode in a restored `state`: "relative" (percent)
+ * when it says so, else "absolute".
+ */
+export function restoredDifferences(state) {
+  return state?.schema === STATE_SCHEMA && state.differences === "relative" ? "relative" : "absolute";
 }
 
 /**

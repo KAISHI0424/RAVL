@@ -32,6 +32,7 @@ interface FormModule {
   pointsText(a: unknown): string;
   sweepKey(a: unknown): string | null;
   pathOptions(a: unknown): string[];
+  RUN_CASE_NAMES: string[];
   previewText(p: { caption: string; header: string[]; rows: string[][] }): string;
   keepPreview(key: string | null, a: unknown): boolean;
   previewOf(p: unknown): { caption: string; header: string[]; rows: string[][] };
@@ -447,4 +448,23 @@ test("T1751: the parameter path suggestions", async () => {
   assert.deepStrictEqual(f.pathOptions(answer("error")), []);
   assert.deepStrictEqual(f.pathOptions({ ...answer("full"), paths: ["alpha", 3, null] }), ["alpha"]);
   assert.deepStrictEqual(f.pathOptions(null), []);
+});
+
+test("T1752: a parameter path the model does not have gets a note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { paths: string[] };
+  assert.deepStrictEqual(f.RUN_CASE_NAMES, full.paths);
+  const notes = (a: unknown) =>
+    f
+      .fieldsOf(a)
+      .fields.filter((x) => x.id.startsWith("parameter.") && x.note !== undefined)
+      .map((x) => [x.id, x.note]);
+  // Only the run-case names (the model did not read): no notes.
+  assert.deepStrictEqual(notes(full), []);
+  const known = { ...full, paths: [...full.paths, "flap", "WING.section2.chord"] };
+  assert.deepStrictEqual(notes(known), []);
+  const other = { ...full, paths: [...full.paths, "flap", "Wing.section2.chord"] };
+  assert.deepStrictEqual(notes(other), [
+    ["parameter.1.path", "`WING.section2.chord` is not a run-case variable, control, design variable or model path"],
+  ]);
 });

@@ -95,6 +95,22 @@ export function previewOf(points) {
   return { caption, header, rows };
 }
 
+/** T1752: the run-case names (the start of every answer's `paths`). */
+export const RUN_CASE_NAMES = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
+
+/**
+ * T1752: `{note}` for a parameter path the model does not have, when the
+ * answer lists the model's names (its `paths` go past the run-case
+ * names); `{}` otherwise.
+ */
+export function unknownPath(answer, path) {
+  const known = pathOptions(answer);
+  if (known.length <= RUN_CASE_NAMES.length || known.includes(path)) {
+    return {};
+  }
+  return { note: `\`${path}\` is not a run-case variable, control, design variable or model path` };
+}
+
 /**
  * T1751: the names a parameter's path may take, for the path fields'
  * suggestion list: the answer's `paths` (run-case names, then the model's
@@ -183,7 +199,7 @@ export function fieldsOf(answer) {
     add("sweep.seed", "Seed", "integer", s.sampling.seed);
   }
   s.parameters.forEach((p, k) => {
-    add(`parameter.${k}.path`, `Parameter ${k + 1}`, "text", p.path, p.line);
+    add(`parameter.${k}.path`, `Parameter ${k + 1}`, "text", p.path, p.line, unknownPath(answer, p.path));
     add(`parameter.${k}.kind`, "Values", "choice", p.values.kind, p.line, { choices: KINDS });
     for (const key of KIND_KEYS[p.values.kind]) {
       const v = p.values[key];

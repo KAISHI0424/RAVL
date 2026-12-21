@@ -213,6 +213,18 @@ pub fn rerun_json_counts(stdout: &str) -> Option<(usize, usize)> {
     Some((count("before")?, count("after")?))
 }
 
+/// T1794: the rows (from 1, in file order) that still fail after a rerun,
+/// from `ravl sweep --rerun-failed --json`'s `summary.failed_rows`.
+pub fn rerun_json_rows(stdout: &str) -> Option<Vec<usize>> {
+    let v: Value = serde_json::from_str(stdout.trim()).ok()?;
+    v.get("summary")?
+        .get("failed_rows")?
+        .as_array()?
+        .iter()
+        .map(|n| n.as_u64().and_then(|n| usize::try_from(n).ok()))
+        .collect()
+}
+
 /// `ravl sweep FILE --rerun-failed CSV --output CSV --force --json` for the sweep
 /// file at `path` (whose editor text is `text`) and the CSV its `csv` key
 /// names: `{"csv", "ok", "error"}`. Refused, with `ok: false` and why,
@@ -224,7 +236,8 @@ pub fn rerun_json_counts(stdout: &str) -> Option<(usize, usize)> {
 /// come from the program's JSON answer ([`rerun_json_counts`]); a program
 /// older than T1792 refuses `--json` there (a usage error, exit code 2),
 /// so the request runs again without it and reads the `ravl sweep: N failed points run again: ...`
-/// line ([`rerun_counts`]).
+/// line ([`rerun_counts`]). T1794: `stillFailed` lists the rows (from 1)
+/// that still fail, from the JSON answer; `null` without it.
 pub fn sweep_rerun(cli: Option<&std::path::Path>, text: &str, path: &std::path::Path) -> Value {
     let answer = |csv: Option<&std::path::Path>, error: Option<String>| {
         json!({
@@ -233,6 +246,7 @@ pub fn sweep_rerun(cli: Option<&std::path::Path>, text: &str, path: &std::path::
             "error": error,
             "before": null,
             "after": null,
+            "stillFailed": null,
         })
     };
     let Ok(s) = parse_sweep(text) else {
@@ -285,8 +299,12 @@ pub fn sweep_rerun(cli: Option<&std::path::Path>, text: &str, path: &std::path::
         ),
         Ok(o) if o.status.success() => {
             let mut a = answer(Some(&csv), None);
-            let counts = rerun_json_counts(&String::from_utf8_lossy(&o.stdout))
+            let stdout = String::from_utf8_lossy(&o.stdout);
+            let counts = rerun_json_counts(&stdout)
                 .or_else(|| rerun_counts(&String::from_utf8_lossy(&o.stderr)));
+            if let Some(rows) = rerun_json_rows(&stdout) {
+                a["stillFailed"] = json!(rows);
+            }
             if let Some((before, after)) = counts {
                 a["before"] = json!(before);
                 a["after"] = json!(after);

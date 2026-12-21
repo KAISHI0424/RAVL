@@ -147,7 +147,10 @@ program's message when it fails.
 a run, `null` without one: from the program's JSON answer's `rerun`
 object (T1793), or, when a program older than T1792 refuses `--json`
 there (a usage error, exit code 2), from a second run without it and its
-`ravl sweep: N failed points run again: ...` line.
+`ravl sweep: N failed points run again: ...` line. `stillFailed` (T1794) lists
+the rows (from 1) that still fail, from the JSON answer's
+`summary.failed_rows` (`null` from an older program); the editor's
+notice names the first ten.
 
 # `ravl/sweepEdit`: form changes as text edits (T1615)
 

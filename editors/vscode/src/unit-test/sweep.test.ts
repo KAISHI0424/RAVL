@@ -896,4 +896,21 @@ test("T1791: the notification after Complete the CSV", () => {
   assert.strictEqual(rerunNotice({ before: 1, after: 1 }), "RAVL: 1 failed point run again: 0 solved, 1 still failed");
   assert.strictEqual(rerunNotice({ before: null, after: null }), undefined);
   assert.strictEqual(rerunNotice(null), undefined);
+  // T1794: the rows that still fail.
+  assert.strictEqual(
+    rerunNotice({ before: 2, after: 1, stillFailed: [6] }),
+    "RAVL: 2 failed points run again: 1 solved, 1 still failed (row 6)",
+  );
+  assert.strictEqual(
+    rerunNotice({ before: 12, after: 12, stillFailed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }),
+    "RAVL: 12 failed points run again: 0 solved, 12 still failed (rows 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more)",
+  );
+  assert.strictEqual(
+    rerunNotice({ before: 2, after: 0, stillFailed: [] }),
+    "RAVL: 2 failed points run again: 2 solved, 0 still failed",
+  );
+  assert.strictEqual(
+    rerunNotice({ before: 1, after: 1, stillFailed: null }),
+    "RAVL: 1 failed point run again: 0 solved, 1 still failed",
+  );
 });

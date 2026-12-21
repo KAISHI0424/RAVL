@@ -106,7 +106,7 @@ fn the_summary_is_the_programs() {
 /// the sweep's gives the program's message and stays as it was.
 #[test]
 fn the_rerun_completes_the_csv() {
-    rerun_completes_the_csv("rerun", env!("CARGO_BIN_EXE_ravl").into());
+    rerun_completes_the_csv("rerun", env!("CARGO_BIN_EXE_ravl").into(), json!([]));
 }
 
 /// T1793: a program older than T1792 refuses `--json` with
@@ -129,11 +129,13 @@ fn the_rerun_reads_an_older_programs_line() {
     )
     .unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    rerun_completes_the_csv("rerun-old", script);
+    rerun_completes_the_csv("rerun-old", script, Value::Null);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-fn rerun_completes_the_csv(tag: &str, cli: std::path::PathBuf) {
+/// `still` is the answer's `stillFailed`: `[]` from a program that answers
+/// JSON, `null` from an older one.
+fn rerun_completes_the_csv(tag: &str, cli: std::path::PathBuf, still: Value) {
     let dir = folder(tag);
     let text = std::fs::read_to_string(workspace_root().join("tests/data/sweepfile/sweep.toml"))
         .unwrap()
@@ -184,7 +186,7 @@ fn rerun_completes_the_csv(tag: &str, cli: std::path::PathBuf) {
     // T1791: two failed rows, both solved.
     assert_eq!(
         ask(),
-        json!({"csv": csv, "ok": true, "error": null, "before": 2, "after": 0})
+        json!({"csv": csv, "ok": true, "error": null, "before": 2, "after": 0, "stillFailed": still})
     );
     assert_eq!(std::fs::read_to_string(dir.join("out.csv")).unwrap(), fresh);
     // Not this sweep's CSV: the program's message, the file unchanged.

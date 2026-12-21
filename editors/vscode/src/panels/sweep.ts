@@ -322,6 +322,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         error: string | null;
         before?: number | null;
         after?: number | null;
+        stillFailed?: number[] | null;
       } | null>("ravl/sweepRerun", {
         textDocument: { uri: document.uri.toString() },
       });

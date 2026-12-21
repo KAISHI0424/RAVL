@@ -215,12 +215,21 @@ export const RERUN_CHOICES: readonly {
  * T1791: the notification after "Complete the CSV", from the
  * `ravl/sweepRerun` answer's failed counts; undefined without them.
  */
-export function rerunNotice(answer: { before?: unknown; after?: unknown } | null): string | undefined {
+export function rerunNotice(
+  answer: { before?: unknown; after?: unknown; stillFailed?: unknown } | null,
+): string | undefined {
   const before = answer?.before;
   const after = answer?.after;
   if (typeof before !== "number" || typeof after !== "number") {
     return undefined;
   }
   const solved = Math.max(before - after, 0);
-  return `RAVL: ${before} failed point${before === 1 ? "" : "s"} run again: ${solved} solved, ${after} still failed`;
+  let notice = `RAVL: ${before} failed point${before === 1 ? "" : "s"} run again: ${solved} solved, ${after} still failed`;
+  // T1794: which rows still fail (the first ten, as `ravl sweep` lists them).
+  const rows = answer?.stillFailed;
+  if (Array.isArray(rows) && rows.length > 0 && rows.every((r) => typeof r === "number")) {
+    const more = rows.length - 10;
+    notice += ` (row${rows.length === 1 ? "" : "s"} ${rows.slice(0, 10).join(", ")}${more > 0 ? ` and ${more} more` : ""})`;
+  }
+  return notice;
 }

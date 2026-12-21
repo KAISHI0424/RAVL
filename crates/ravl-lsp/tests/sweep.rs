@@ -720,7 +720,7 @@ fn the_rerun_request_refuses_before_running() {
     let base = "[sweep]\nmodel = \"p.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 1]\n";
     let with_csv = format!("{base}\n[output]\ncsv = \"out.csv\"\n");
     let csv = dir.join("out.csv").to_string_lossy().into_owned();
-    let refused = |csv: Value, error: &str| json!({"csv": csv, "ok": false, "error": error, "before": null, "after": null});
+    let refused = |csv: Value, error: &str| json!({"csv": csv, "ok": false, "error": error, "before": null, "after": null, "stillFailed": null});
     assert_eq!(
         sweep_rerun(None, "[sweep", &path),
         refused(Value::Null, "the sweep file does not parse")
@@ -791,4 +791,26 @@ fn rerun_json_counts_read_the_programs_object() {
         None
     );
     assert_eq!(rerun_json_counts(""), None);
+}
+
+/// T1794: the rows still failing after a rerun, from the JSON answer.
+#[test]
+fn rerun_json_rows_read_the_summary() {
+    use ravl_lsp::sweep::rerun_json_rows;
+    assert_eq!(
+        rerun_json_rows(
+            "{\"rerun\":{\"before\":2,\"after\":2},\"summary\":{\"failed_rows\":[3,6]}}"
+        ),
+        Some(vec![3, 6])
+    );
+    assert_eq!(
+        rerun_json_rows("{\"summary\":{\"failed_rows\":[]}}"),
+        Some(vec![])
+    );
+    assert_eq!(
+        rerun_json_rows("{\"summary\":{\"failed_rows\":[1,-2]}}"),
+        None
+    );
+    assert_eq!(rerun_json_rows("{\"summary\":{}}"), None);
+    assert_eq!(rerun_json_rows(""), None);
 }

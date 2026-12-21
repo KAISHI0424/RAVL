@@ -464,14 +464,31 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
 /// `least` and `greatest`, each a `(value, row)` tuple or None for a
 /// column without values. Raises OSError when the file can't be read and
 /// ValueError with `ravl sweep`'s message for a file that is not a sweep
-/// CSV.
+/// CSV. T1777: `text=` summarises the CSV text itself (what `sweep_csv`
+/// returns) instead of a file; give one of the two (TypeError otherwise).
 #[pyfunction]
-fn sweep_summary<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Bound<'py, PyDict>> {
-    let bytes = std::fs::read(&path).map_err(|e| {
-        pyo3::exceptions::PyOSError::new_err(format!("can't read {}: {e}", path.display()))
-    })?;
-    let s = ravl_aero::sweep::sweep_summary(&String::from_utf8_lossy(&bytes))
-        .map_err(|e| PyValueError::new_err(format!("{}: {e}", path.display())))?;
+#[pyo3(signature = (path=None, *, text=None))]
+fn sweep_summary<'py>(
+    py: Python<'py>,
+    path: Option<std::path::PathBuf>,
+    text: Option<String>,
+) -> PyResult<Bound<'py, PyDict>> {
+    use pyo3::exceptions::{PyOSError, PyTypeError};
+    let s = match (path, text) {
+        (Some(_), Some(_)) => {
+            return Err(PyTypeError::new_err("give a CSV path or text=, not both"));
+        }
+        (None, None) => return Err(PyTypeError::new_err("give a CSV path or text=")),
+        (None, Some(t)) => {
+            ravl_aero::sweep::sweep_summary(&t).map_err(|e| PyValueError::new_err(e.to_string()))?
+        }
+        (Some(path), None) => {
+            let bytes = std::fs::read(&path)
+                .map_err(|e| PyOSError::new_err(format!("can't read {}: {e}", path.display())))?;
+            ravl_aero::sweep::sweep_summary(&String::from_utf8_lossy(&bytes))
+                .map_err(|e| PyValueError::new_err(format!("{}: {e}", path.display())))?
+        }
+    };
     let d = PyDict::new(py);
     d.set_item("solved", s.solved)?;
     d.set_item("failed", s.failed)?;

@@ -30,7 +30,9 @@ file as `ravl sweep --dry-run` does and returns its `parameters`, its
 `run` paths it reads, solving nothing. `ravl.sweep_summary("out.csv")`
 (T1776) returns the summary of a CSV a sweep wrote, as `ravl sweep
 --summary CSV --json` prints it (`solved`, `failed`, `failed_rows` and each
-column's `least` and `greatest` as `(value, row)` tuples, rows from 1).
+column's `least` and `greatest` as `(value, row)` tuples, rows from 1);
+`ravl.sweep_summary(text=csv_text)` (T1777) summarises `sweep_csv`'s text
+without a file.
 
 `outputs`' moments are in geometry axes, as `ravl grid` writes them (AVL's
 listings and `ravl solve --json` print Cl and Cn with the opposite sign,

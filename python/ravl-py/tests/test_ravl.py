@@ -332,3 +332,25 @@ def test_sweep_summary_errors(tmp_path):
     assert str(e.value) == message
     with pytest.raises(OSError, match=r"^can't read .*missing\.csv: "):
         ravl.sweep_summary(tmp_path / "missing.csv")
+
+
+def test_sweep_summary_of_text(tmp_path):
+    path = sweep_folder(tmp_path)
+    text = ravl.sweep_csv(path)
+    out = tmp_path / "out.csv"
+    out.write_text(text)
+    assert ravl.sweep_summary(text=text) == ravl.sweep_summary(out)
+    with pytest.raises(TypeError) as e:
+        ravl.sweep_summary(out, text=text)
+    assert str(e.value) == "give a CSV path or text=, not both"
+    with pytest.raises(TypeError) as e:
+        ravl.sweep_summary()
+    assert str(e.value) == "give a CSV path or text="
+    # A text error has no path in front.
+    with pytest.raises(ValueError) as e:
+        ravl.sweep_summary(text="not a sweep\n")
+    bad = tmp_path / "x.csv"
+    bad.write_text("not a sweep\n")
+    with pytest.raises(ValueError) as from_file:
+        ravl.sweep_summary(bad)
+    assert str(from_file.value) == f"{bad}: {e.value}"

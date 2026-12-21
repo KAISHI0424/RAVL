@@ -214,7 +214,14 @@ suite("sweep editor", () => {
       30000,
       "the summary redrawn after the CSV was written",
     );
-    fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL\n");
+    // The file watcher starts asynchronously, so a write right after it was
+    // made can go unseen: write again (a new mtime) until the redraw comes.
+    let seen = false;
+    void redrawn.then(() => (seen = true)).catch(() => undefined);
+    for (let k = 0; k < 20 && !seen; k++) {
+      fs.writeFileSync(path.join(dir, "out.csv"), `alpha,CL\n${"\n".repeat(k)}`);
+      await new Promise((r) => setTimeout(r, 1000));
+    }
     const s = await redrawn;
     assert.ok(s.type === "summarised" && s.caption.length > 0, JSON.stringify(s));
   });

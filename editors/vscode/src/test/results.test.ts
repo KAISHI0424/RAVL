@@ -288,9 +288,21 @@ suite("results panel", () => {
     const items = [...(await listed).items];
     assert.deepStrictEqual(items.slice(0, 3), ["gamma>0", "Cl", ">0.5 <1 >0 <2 <-100"]);
     assert.strictEqual(new Set(items).size, items.length, "no filter twice");
+    // T1707: a pinned filter stays first after 11 other filters, and
+    // Clear recent keeps it.
+    const pinnedNow = next("recent");
+    results.pickRecent("\u0000pin");
+    assert.deepStrictEqual((await pinnedNow).pinned, ["gamma>0"]);
+    let last: readonly string[] = [];
+    for (let i = 0; i < 11; i++) {
+      const used = next("recent");
+      assert.strictEqual(results.filter(`f${i}`), true);
+      last = (await used).items;
+    }
+    assert.deepStrictEqual([...last], ["gamma>0", ...Array.from({ length: 10 }, (_, i) => `f${10 - i}`)]);
     const cleared = next("recent");
     results.pickRecent("\u0000clear");
-    assert.deepStrictEqual(await cleared, { type: "recent", items: [] });
+    assert.deepStrictEqual(await cleared, { type: "recent", items: ["gamma>0"], pinned: ["gamma>0"] });
   });
   // T1621: a second run of the same case shows each changed number's
   // change; Clear differences removes them; another case starts afresh.

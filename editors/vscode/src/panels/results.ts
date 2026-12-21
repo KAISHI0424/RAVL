@@ -61,7 +61,7 @@ export type ResultsReport =
   | { readonly type: "copied"; readonly title: string; readonly found: boolean; readonly as: "text" | "markdown" }
   | { readonly type: "exported"; readonly path: string | undefined }
   /** T1682: the Recent dropdown's filters, newest first, after they changed. */
-  | { readonly type: "recent"; readonly items: readonly string[] }
+  | { readonly type: "recent"; readonly items: readonly string[]; readonly pinned: readonly string[] }
   /** T1701: the chart's data was copied: how many strips and rows. */
   | { readonly type: "chart-copied"; readonly lines: number; readonly rows: number }
   /** T1641: the report was copied (false without tables). */
@@ -237,6 +237,7 @@ export class ResultsPanel implements vscode.Disposable {
         text?: string;
         mode?: string;
         items?: unknown[];
+        pinned?: unknown[];
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -308,7 +309,12 @@ export class ResultsPanel implements vscode.Disposable {
             this.reports.fire({ type: "copied", title, found: text !== undefined, as }),
           );
         } else if (m.type === "recent") {
-          this.reports.fire({ type: "recent", items: Array.isArray(m.items) ? m.items.map(String) : [] });
+          this.reports.fire({
+            type: "recent",
+            items: Array.isArray(m.items) ? m.items.map(String) : [],
+            // T1707: the pinned filters, first in the list.
+            pinned: Array.isArray(m.pinned) ? m.pinned.map(String) : [],
+          });
         } else if (m.type === "copy-chart") {
           const lines = Number(m.lines);
           const rows = Number(m.rows);
@@ -396,7 +402,11 @@ export class ResultsPanel implements vscode.Disposable {
     return surface < 0 || !Array.isArray(strips) || row < 0 || row >= strips.length ? null : { surface, strip: row };
   }
 
-  /** T1682, for tests: pick `value` in the Recent dropdown (a filter, or "Clear recent" with CLEAR_RECENT). */
+  /**
+   * T1682, for tests: pick `value` in the Recent dropdown (a filter, or
+   * "Clear recent" with CLEAR_RECENT; T1707: "\u0000pin" or "\u0000unpin"
+   * pins or unpins the filter in the box).
+   */
   pickRecent(value: string): void {
     void this.panel?.webview.postMessage({ type: "pick-recent", value });
   }

@@ -50,6 +50,8 @@ with a number past it, and one written against a column's heading, such as
 (`alpha>0 alpha<1`) keep the rows that meet them all. Up and Down in the
 box recall the last 10 filters used, and the **Recent** list beside it
 holds them too (pick one to filter by it; Clear recent empties the list).
+**Pin** in that list keeps the filter in the box at the top, under
+Pinned, outside the limit of 10 and through Clear recent; Unpin lets it go.
 
 **Results in the tree:** a case that has run shows Forces, Derivatives,
 Strips and Modes under it. Forces and Derivatives show their table in the

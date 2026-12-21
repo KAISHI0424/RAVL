@@ -53,16 +53,27 @@ interface State {
     top?: string | null,
     chart?: unknown,
     differences?: string,
+    pinned?: string[],
   ): unknown;
+  limitedFilters(recent: string[], pinned?: string[]): string[];
+  pinnedFilters(pinned: string[], filter: string): string[];
+  restoredPinned(state: unknown): string[];
+  MAX_PINNED: number;
+  PIN_FILTER: string;
+  UNPIN_FILTER: string;
   restoredDifferences(state: unknown): string;
   restoredChart(state: unknown): { table: string; lines: { label: string; points: number[][] }[] } | null;
   restoredTop(state: unknown): string | null;
   restoredOpened(state: unknown): string[];
   restoredFilter(state: unknown): string;
   MAX_RECENT: number;
-  rememberedFilters(recent: string[], filter: string): string[];
+  rememberedFilters(recent: string[], filter: string, pinned?: string[]): string[];
   restoredRecent(state: unknown): string[];
-  recentOptions(recent: unknown): { value: string; label: string }[];
+  recentOptions(
+    recent: unknown,
+    pinned?: unknown,
+    current?: string,
+  ): { value: string; label: string; group?: string }[];
   CLEAR_RECENT: string;
   recalled(recent: string[], at: number, step: number, typed: string): { at: number; filter: string } | null;
 }
@@ -537,8 +548,8 @@ test("the Recent dropdown lists the recent filters, newest first", async () => {
   const saved = s.stateOf({ heading: "h", tables: [], error: null, stale: false }, "", ["Cl", "alpha>0"]);
   assert.deepStrictEqual(s.recentOptions(s.restoredRecent(saved)), [
     { value: "", label: "Recent" },
-    { value: "Cl", label: "Cl" },
-    { value: "alpha>0", label: "alpha>0" },
+    { value: "Cl", label: "Cl", group: "recent" },
+    { value: "alpha>0", label: "alpha>0", group: "recent" },
     { value: s.CLEAR_RECENT, label: "Clear recent" },
   ]);
   assert.deepStrictEqual(
@@ -568,4 +579,72 @@ test("the difference mode round-trips through the saved state", async () => {
   ]) {
     assert.strictEqual(s.restoredDifferences(bad), "absolute");
   }
+});
+
+// T1707: pinned filters stay first and outside the recent limit.
+test("pinned filters come first in the dropdown and don't count to the limit", async () => {
+  const s = await media<State>("results-state.js");
+  assert.strictEqual(s.PIN_FILTER, "\u0000pin");
+  assert.strictEqual(s.UNPIN_FILTER, "\u0000unpin");
+  assert.deepStrictEqual(s.recentOptions(["a", "Cl", "b"], ["Cl"], "a"), [
+    { value: "", label: "Recent" },
+    { value: "Cl", label: "Cl", group: "pinned" },
+    { value: "a", label: "a", group: "recent" },
+    { value: "b", label: "b", group: "recent" },
+    { value: s.PIN_FILTER, label: 'Pin "a"' },
+    { value: s.CLEAR_RECENT, label: "Clear recent" },
+  ]);
+  // A pinned filter in the box offers Unpin; with only pinned ones there is nothing to clear.
+  assert.deepStrictEqual(s.recentOptions(["Cl"], ["Cl"], " Cl "), [
+    { value: "", label: "Recent" },
+    { value: "Cl", label: "Cl", group: "pinned" },
+    { value: s.UNPIN_FILTER, label: 'Unpin "Cl"' },
+  ]);
+  // No recent filters yet: Pin alone, for the text typed.
+  assert.deepStrictEqual(s.recentOptions([], [], "x>0"), [
+    { value: "", label: "Recent" },
+    { value: s.PIN_FILTER, label: 'Pin "x>0"' },
+  ]);
+  // Pinning.
+  assert.deepStrictEqual(s.pinnedFilters([], " Cl "), ["Cl"]);
+  assert.deepStrictEqual(s.pinnedFilters(["Cl"], "Cl"), ["Cl"]);
+  assert.deepStrictEqual(s.pinnedFilters(["Cl"], "  "), ["Cl"]);
+  const full = Array.from({ length: s.MAX_PINNED }, (_, i) => `p${i}`);
+  assert.strictEqual(s.MAX_PINNED, 10);
+  assert.deepStrictEqual(s.pinnedFilters(full, "more"), full);
+  assert.ok(!s.recentOptions([], full, "more").some((o) => o.value === s.PIN_FILTER), "no Pin when full");
+  // The limit counts only unpinned filters: 11 later filters keep the pinned one.
+  let recent = s.rememberedFilters([], "Cl");
+  const pinned = ["Cl"];
+  for (let i = 0; i < 11; i++) {
+    recent = s.rememberedFilters(recent, `f${i}`, pinned);
+  }
+  assert.strictEqual(recent.length, s.MAX_RECENT + 1);
+  assert.ok(recent.includes("Cl"));
+  assert.deepStrictEqual(recent.slice(0, 2), ["f10", "f9"]);
+  assert.ok(!recent.includes("f0"), "the oldest unpinned went");
+  assert.deepStrictEqual(
+    s
+      .recentOptions(recent, pinned)
+      .map((o) => o.label)
+      .slice(0, 3),
+    ["Recent", "Cl", "f10"],
+  );
+  // Without the pin the same list drops back to MAX_RECENT.
+  assert.strictEqual(s.limitedFilters(recent).length, s.MAX_RECENT);
+  assert.ok(!s.limitedFilters(recent).includes("Cl"));
+  // State round trip.
+  const r = { heading: "h", tables: [], error: null, stale: false };
+  const saved = JSON.parse(JSON.stringify(s.stateOf(r, "", recent, [], null, null, "absolute", pinned)));
+  assert.deepStrictEqual(saved.pinned, ["Cl"]);
+  assert.deepStrictEqual(s.restoredPinned(saved), ["Cl"]);
+  assert.deepStrictEqual(s.restoredRecent(saved), recent);
+  assert.ok(!("pinned" in (s.stateOf(r) as object)));
+  // Bad pinned lists restore as none (and the recent ones fall back to the limit).
+  for (const bad of [["x", 3], ["  "], "Cl", null]) {
+    assert.deepStrictEqual(s.restoredPinned({ schema: 1, pinned: bad }), []);
+  }
+  assert.strictEqual(s.restoredRecent({ schema: 1, recent, pinned: [3] }).length, s.MAX_RECENT);
+  assert.deepStrictEqual(s.restoredPinned({ schema: 1, pinned: ["a", "a", "b"] }), ["a", "b"]);
+  assert.deepStrictEqual(s.restoredPinned({ schema: 2, pinned: ["a"] }), []);
 });

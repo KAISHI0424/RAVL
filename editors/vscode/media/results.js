@@ -22,6 +22,11 @@ import {
   restoredOpened,
   recentOptions,
   CLEAR_RECENT,
+  PIN_FILTER,
+  UNPIN_FILTER,
+  limitedFilters,
+  pinnedFilters,
+  restoredPinned,
   restoredRecent,
   restoredTop,
   restoredResults,
@@ -51,7 +56,9 @@ function saveState() {
   if (shown !== undefined) {
     const top = topOfView(document.getElementById("tables"));
     const chart = chartTable === null || chartLines.length === 0 ? null : { table: chartTable, lines: chartLines };
-    vscode.setState(stateOf(shown, filterBox.value, recent, [...opened], top?.title ?? null, chart, differenceMode));
+    vscode.setState(
+      stateOf(shown, filterBox.value, recent, [...opened], top?.title ?? null, chart, differenceMode, pinned),
+    );
   }
 }
 
@@ -324,7 +331,8 @@ function applyFilter(report) {
     tables += any ? 1 : 0;
   });
   filterBox.hidden = shown.tables.length === 0;
-  recentBox.hidden = filterBox.hidden || recent.length === 0;
+  // T1707: the Pin item follows the box's text.
+  showRecent();
   // T1661: a column condition whose column no table has says so (T1667:
   // and conditions past the most a filter holds).
   const unknown = unknownColumn(filter, shown.tables);
@@ -341,35 +349,74 @@ function applyFilter(report) {
 // T1668: the filters used last (newest first), and which one Up recalled
 // (-1: none; `typed` holds the text typed before the first Up).
 let recent = [];
+// T1707: the pinned filters (first in the Recent dropdown, outside its limit).
+let pinned = [];
 let recallAt = -1;
 let typed = "";
 /** T1668: remember the box's text as used (Enter, leaving the box). */
 function remember() {
-  recent = rememberedFilters(recent, filterBox.value);
+  recent = rememberedFilters(recent, filterBox.value, pinned);
   saveState();
   showRecent();
 }
 
 // T1682: the Recent dropdown beside the box: picking a filter fills the box
-// and filters; Clear recent empties the list.
+// and filters; Clear recent empties the list (T1707: but for the pinned
+// filters, listed first; Pin and Unpin act on the box's filter).
 const recentBox = document.getElementById("recent");
+let recentReported = "";
 function showRecent() {
-  const items = recentOptions(recent);
+  const items = recentOptions(recent, pinned, filterBox.value);
   recentBox.replaceChildren(
-    ...items.map((o) => {
-      const opt = el("option", o.label);
-      opt.value = o.value;
-      return opt;
-    }),
+    ...items
+      .filter((o) => o.group === undefined)
+      .slice(0, 1)
+      .map(option),
+    ...["pinned", "recent"]
+      .map((g) => {
+        const of = items.filter((o) => o.group === g);
+        if (of.length === 0) {
+          return null;
+        }
+        const group = el("optgroup");
+        group.label = g === "pinned" ? "Pinned" : "Recent";
+        group.append(...of.map(option));
+        return group;
+      })
+      .filter((g) => g !== null),
+    ...items
+      .slice(1)
+      .filter((o) => o.group === undefined)
+      .map(option),
   );
   recentBox.value = "";
   recentBox.hidden = filterBox.hidden || items.length === 1;
-  vscode.postMessage({ type: "recent", items: items.slice(1).map((o) => o.label) });
+  // Reported to the extension's tests when the filters listed change.
+  const report = {
+    type: "recent",
+    items: items.filter((o) => o.group !== undefined).map((o) => o.label),
+    pinned: [...pinned],
+  };
+  if (JSON.stringify(report) !== recentReported) {
+    recentReported = JSON.stringify(report);
+    vscode.postMessage(report);
+  }
+}
+function option(o) {
+  const opt = el("option", o.label);
+  opt.value = o.value;
+  return opt;
 }
 recentBox.addEventListener("change", () => {
   const v = recentBox.value;
   if (v === CLEAR_RECENT) {
-    recent = [];
+    recent = recent.filter((f) => pinned.includes(f));
+    saveState();
+    showRecent();
+  } else if (v === PIN_FILTER || v === UNPIN_FILTER) {
+    const f = filterBox.value.trim();
+    pinned = v === PIN_FILTER ? pinnedFilters(pinned, f) : pinned.filter((x) => x !== f);
+    recent = limitedFilters(rememberedFilters(recent, f, pinned), pinned);
     saveState();
     showRecent();
   } else if (v !== "") {
@@ -705,6 +752,7 @@ window.addEventListener("message", (e) => {
 // T131: after a reload, draw the tables this panel last showed.
 const saved = restoredResults(vscode.getState());
 filterBox.value = restoredFilter(vscode.getState());
+pinned = restoredPinned(vscode.getState());
 recent = restoredRecent(vscode.getState());
 showRecent();
 for (const t of restoredOpened(vscode.getState())) {

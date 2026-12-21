@@ -11,9 +11,19 @@ export const STATE_SCHEMA = 1;
  * T1683: and the folded tables opened, by title, when there are any;
  * T1685: and the title of the table at the top of the view, if any;
  * T1702: and the Delta Cp chart, `{table, lines}`, when one is shown;
- * T1706: and the difference mode, when it is "relative").
+ * T1706: and the difference mode, when it is "relative"; T1707: and the
+ * pinned filters, when there are any).
  */
-export function stateOf(r, filter = "", recent = [], opened = [], top = null, chart = null, differences = "absolute") {
+export function stateOf(
+  r,
+  filter = "",
+  recent = [],
+  opened = [],
+  top = null,
+  chart = null,
+  differences = "absolute",
+  pinned = [],
+) {
   return {
     schema: STATE_SCHEMA,
     results: r,
@@ -23,6 +33,7 @@ export function stateOf(r, filter = "", recent = [], opened = [], top = null, ch
     ...(typeof top === "string" ? { top } : {}),
     ...(chart !== null ? { chart } : {}),
     ...(differences === "relative" ? { differences } : {}),
+    ...(pinned.length > 0 ? { pinned } : {}),
   };
 }
 
@@ -72,18 +83,52 @@ export const MAX_RECENT = 10;
  * text trimmed; blank changes nothing), an earlier copy goes, and only
  * the last MAX_RECENT stay.
  */
-export function rememberedFilters(recent, filter) {
+export function rememberedFilters(recent, filter, pinned = []) {
   const f = String(filter).trim();
   if (f === "") {
     return recent;
   }
-  return [f, ...recent.filter((x) => x !== f)].slice(0, MAX_RECENT);
+  return limitedFilters([f, ...recent.filter((x) => x !== f)], pinned);
 }
 
-/** T1668: the recent filters in a restored `state` ([] when it has none or they aren't strings). */
+/**
+ * T1707: the recent filters `recent` (newest first) with only MAX_RECENT
+ * of those not pinned kept; pinned ones stay, wherever they are.
+ */
+export function limitedFilters(recent, pinned = []) {
+  let unpinned = 0;
+  return recent.filter((x) => pinned.includes(x) || ++unpinned <= MAX_RECENT);
+}
+
+/** T1707: how many filters can be pinned. */
+export const MAX_PINNED = 10;
+
+/**
+ * T1707: the pinned filters after pinning `filter` (its text trimmed; it
+ * goes last; blank, already pinned or past MAX_PINNED changes nothing).
+ */
+export function pinnedFilters(pinned, filter) {
+  const f = String(filter).trim();
+  return f === "" || pinned.includes(f) || pinned.length >= MAX_PINNED ? pinned : [...pinned, f];
+}
+
+/** T1707: the pinned filters in a restored `state` ([] when none or not filters). */
+export function restoredPinned(state) {
+  const p = state?.schema === STATE_SCHEMA ? state.pinned : undefined;
+  return Array.isArray(p) && p.every((x) => typeof x === "string" && x.trim() !== "")
+    ? [...new Set(p)].slice(0, MAX_PINNED)
+    : [];
+}
+
+/**
+ * T1668: the recent filters in a restored `state` ([] when it has none or
+ * they aren't strings; T1707: MAX_RECENT unpinned ones, and the pinned).
+ */
 export function restoredRecent(state) {
   const r = state?.schema === STATE_SCHEMA ? state.recent : undefined;
-  return Array.isArray(r) && r.every((x) => typeof x === "string" && x.trim() !== "") ? r.slice(0, MAX_RECENT) : [];
+  return Array.isArray(r) && r.every((x) => typeof x === "string" && x.trim() !== "")
+    ? limitedFilters(r, restoredPinned(state))
+    : [];
 }
 
 /**
@@ -131,16 +176,37 @@ export function restoredResults(state) {
 /** T1682: the Recent dropdown's "Clear recent" item's value (no filter can be it). */
 export const CLEAR_RECENT = "\u0000clear";
 
+/** T1707: the Recent dropdown's "Pin" and "Unpin" items' values (no filter can be them). */
+export const PIN_FILTER = "\u0000pin";
+export const UNPIN_FILTER = "\u0000unpin";
+
 /**
  * T1682: the Recent dropdown's items for the recent filters `recent`
  * (newest first): a "Recent" heading, each filter, then "Clear recent";
- * only the heading when there are none.
+ * only the heading when there are none. T1707: the `pinned` filters come
+ * first (group "pinned"), the other recent ones after them (group
+ * "recent"); with filter `current` in the box, a "Pin" item (or "Unpin"
+ * when it is pinned) comes before "Clear recent", which clears only the
+ * filters not pinned.
  */
-export function recentOptions(recent) {
-  const items = (Array.isArray(recent) ? recent : []).filter((f) => typeof f === "string" && f !== "");
+export function recentOptions(recent, pinned = [], current = "") {
+  const ok = (f) => typeof f === "string" && f !== "";
+  const pins = (Array.isArray(pinned) ? pinned : []).filter(ok);
+  const items = (Array.isArray(recent) ? recent : []).filter((f) => ok(f) && !pins.includes(f));
+  const c = String(current).trim();
+  const pin =
+    c === ""
+      ? []
+      : pins.includes(c)
+        ? [{ value: UNPIN_FILTER, label: `Unpin "${c}"` }]
+        : pins.length < MAX_PINNED
+          ? [{ value: PIN_FILTER, label: `Pin "${c}"` }]
+          : [];
   return [
     { value: "", label: "Recent" },
-    ...items.map((f) => ({ value: f, label: f })),
+    ...pins.map((f) => ({ value: f, label: f, group: "pinned" })),
+    ...items.map((f) => ({ value: f, label: f, group: "recent" })),
+    ...pin,
     ...(items.length > 0 ? [{ value: CLEAR_RECENT, label: "Clear recent" }] : []),
   ];
 }

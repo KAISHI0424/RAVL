@@ -46,7 +46,9 @@ eigenvalue table (name, eigenvalue, natural frequency, damping, period and
 time to half or double amplitude, as `ravl modes --table` prints them).
 
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
-panel by its strip's lift coefficient, with a colour scale; the triad in
+panel by its strip's lift coefficient, with a colour scale (the box beside
+the view buttons sets its range: `auto`, `symmetric` about zero, or a min
+and max such as `0 1.5`); the triad in
 the lower-left corner shows the axes, and Front, Top, Side and Iso set the
 camera.
 

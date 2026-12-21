@@ -7,7 +7,7 @@
 // Coordinates stay in AVL's axes (x aft, y right, z up); the panel's camera
 // uses z as up.
 
-import { colourAt, fraction } from "./legend.js";
+import { colourAt, fraction, isRange } from "./legend.js";
 
 /** The `ravl/geometry` shape this panel reads. */
 export const SCHEMA = 1;
@@ -270,9 +270,9 @@ export function panelColours(panels, values, map, min, max) {
   return out;
 }
 
-/** The 3D panel's saved webview state (T131): the file, camera and selection. */
-export function viewStateOf(uri, view, selection) {
-  return { schema: SCHEMA, uri, view: { ...view, target: [...view.target] }, selection };
+/** The 3D panel's saved webview state (T131): the file, camera and selection, and (T1623) the legend's range. */
+export function viewStateOf(uri, view, selection, range = { mode: "auto" }) {
+  return { schema: SCHEMA, uri, view: { ...view, target: [...view.target] }, selection, range };
 }
 
 /**
@@ -305,6 +305,8 @@ export function restoredView(state) {
     uri: state.uri,
     view: { target: [...v.target], distance: v.distance, azimuth: v.azimuth, elevation: v.elevation },
     selection,
+    // T1623: a missing or bad range is "auto".
+    range: isRange(state.range) ? { ...state.range } : { mode: "auto" },
   };
 }
 

@@ -149,6 +149,28 @@ suite("3D geometry panel", () => {
     assert.strictEqual(c.panels, 294);
     assert.strictEqual(c.min, -0.09183646212004226);
     assert.strictEqual(c.max, 1.3234354070366574);
+    assert.strictEqual(c.range, "auto");
+    assert.strictEqual(c.rangeError, null);
+    // T1623: the range box: symmetric, fixed, a bad entry (kept as it was), auto.
+    const ranged = async (text: string) => {
+      const r = next<ColouredReport>(geometry.onDidColour, `the range ${text}`);
+      geometry.setRange(text);
+      return r;
+    };
+    let r = await ranged("symmetric");
+    assert.deepStrictEqual(
+      [r.min, r.max, r.range, r.rangeError, r.panels],
+      [-1.3234354070366574, 1.3234354070366574, "symmetric", null, 294],
+    );
+    r = await ranged("0, 1.5");
+    assert.deepStrictEqual([r.min, r.max, r.range, r.rangeError], [0, 1.5, "0 1.5", null]);
+    r = await ranged("1 0");
+    assert.deepStrictEqual([r.min, r.max, r.range, r.rangeError], [0, 1.5, "0 1.5", "the min must be below the max"]);
+    r = await ranged("auto");
+    assert.deepStrictEqual(
+      [r.min, r.max, r.range, r.rangeError],
+      [-0.09183646212004226, 1.3234354070366574, "auto", null],
+    );
     // A failed run, or one of another file, colours nothing.
     let other = 0;
     const sub = geometry.onDidColour(() => other++);

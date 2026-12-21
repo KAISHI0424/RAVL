@@ -44,6 +44,10 @@ export interface ColouredReport {
   readonly max: number | null;
   /** Panels coloured. */
   readonly panels: number;
+  /** T1623: the legend's range setting ("auto", "symmetric" or "min max"). */
+  readonly range: string;
+  /** T1623: why the last typed range was refused, or null. */
+  readonly rangeError: string | null;
 }
 
 /** The panel's report after a selection. */
@@ -165,6 +169,15 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "run", uri: e.uri, result: e.answer.result, quantity: "cl", map: this.colourMap() });
   }
 
+  /**
+   * T1623: set the legend's colour range as if `text` were typed in the
+   * panel's range box ("auto", "symmetric" or "min max"); the panel answers
+   * with a colouring report.
+   */
+  setRange(text: string): void {
+    this.post({ type: "range", text });
+  }
+
   /** Highlight what a model-tree item (by id) selects. */
   select(nodeId: string | undefined): void {
     this.selection = selectionOf(nodeId);
@@ -204,6 +217,8 @@ export class GeometryPanel implements vscode.Disposable {
         min: (m.min as number | null) ?? null,
         max: (m.max as number | null) ?? null,
         panels: Number(m.panels),
+        range: String(m.range ?? "auto"),
+        rangeError: (m.rangeError as string | null) ?? null,
       });
     } else if (m.type === "selected") {
       this.selected.fire({
@@ -246,13 +261,15 @@ export class GeometryPanel implements vscode.Disposable {
   #toolbar { position: absolute; top: 4px; right: 8px; }
   #toolbar button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; margin-left: 4px; cursor: pointer; font-family: inherit; }
   #legend { position: absolute; top: 36px; right: 8px; pointer-events: none; }
+  #range { width: 9em; margin-left: 8px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 1px 4px; }
+  #range.bad { border-color: var(--vscode-inputValidation-errorBorder); }
   #triad { position: absolute; left: 8px; bottom: 8px; pointer-events: none; }
 </style>
 <script type="importmap" nonce="${nonce}">{"imports": {"three": "${three.toString()}"}}</script>
 </head>
 <body>
 <div id="status">Loading…</div>
-<div id="toolbar"><button data-view="front">Front</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="iso">Iso</button></div>
+<div id="toolbar"><button data-view="front">Front</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="iso">Iso</button><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"></div>
 <div id="legend" hidden></div>
 <svg id="triad" width="90" height="90" viewBox="-45 -45 90 90" font-size="12"></svg>
 <script type="module" nonce="${nonce}" src="${main.toString()}"></script>

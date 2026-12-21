@@ -112,7 +112,7 @@ interface ResultsState {
   restoredResults(s: unknown): unknown;
 }
 interface ViewState {
-  viewStateOf(uri: string, view: object, selection: unknown): unknown;
+  viewStateOf(uri: string, view: object, selection: unknown, range?: unknown): unknown;
   restoredView(s: unknown): unknown;
 }
 
@@ -139,16 +139,31 @@ test("the 3D panel's state round trip", async () => {
   const m = await media<ViewState>("geometry-scene.js");
   const view = { target: [1, 2, 3], distance: 7.5, azimuth: 0.3, elevation: -0.4 };
   const sel = { kind: "surface", index: 2 };
+  const auto = { mode: "auto" };
   assert.deepStrictEqual(m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel)))), {
     uri: "file:///a.avl",
     view,
     selection: sel,
+    range: auto,
   });
   assert.deepStrictEqual(m.restoredView(m.viewStateOf("file:///a.avl", view, { kind: "surface", index: 1.5 })), {
     uri: "file:///a.avl",
     view,
     selection: null,
+    range: auto,
   });
+  // T1623: the legend's range is kept; a bad one is "auto".
+  for (const range of [{ mode: "symmetric" }, { mode: "fixed", min: -0.5, max: 2 }]) {
+    const back = m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel, range))));
+    assert.deepStrictEqual(back, { uri: "file:///a.avl", view, selection: sel, range });
+  }
+  for (const bad of [{ mode: "fixed", min: 2, max: 1 }, { mode: "fixed" }, "symmetric", null]) {
+    assert.deepStrictEqual(
+      (m.restoredView(m.viewStateOf("file:///a.avl", view, sel, bad)) as { range: unknown }).range,
+      auto,
+      JSON.stringify(bad),
+    );
+  }
   for (const v of [
     { ...view, distance: 0 },
     { ...view, elevation: 2 },

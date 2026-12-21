@@ -5,11 +5,12 @@
 //   extension -> panel: {type: "geometry", geometry, selection}
 //                       {type: "select", selection}
 //                       {type: "run", uri, result, quantity, map}   (T138)
+//                       {type: "range", text}   (T1623, as if typed in the range box)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
 //                       {type: "selected", selection, highlighted}
 //                       {type: "pick", selection}   (a click on a surface)
-//                       {type: "coloured", quantity, min, max, panels}
+//                       {type: "coloured", quantity, min, max, panels, range, rangeError}
 //
 // Drag: orbit. Shift+drag or right drag: pan. Wheel: zoom. Double-click:
 // frame the whole model again.
@@ -31,7 +32,7 @@ import {
   VIEWS,
   viewStateOf,
 } from "./geometry-scene.js";
-import { legendSvg } from "./legend.js";
+import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
 
 const vscode = acquireVsCodeApi();
 const status = document.getElementById("status");
@@ -68,6 +69,9 @@ let current = null; // {scene, objects: [{kind, item, mesh, lines}]}
 let selection = null;
 let run = null; // T138: {uri, result, quantity, map}
 let geometryAnswer = null;
+// T1623: the legend's range setting (parseRange), kept in the state.
+let range = { mode: "auto" };
+let rangeError = null;
 const view = { target: [0, 0, 0], distance: 5, azimuth: Math.PI / 5, elevation: Math.PI / 7 };
 // T131: after a reload, keep the camera and selection this panel last had.
 const saved = restoredView(vscode.getState());
@@ -75,6 +79,7 @@ if (saved !== null) {
   Object.assign(view, saved.view);
   model = { uri: saved.uri };
   selection = saved.selection;
+  range = saved.range;
 }
 
 function background() {
@@ -95,7 +100,7 @@ function placeCamera() {
 
 function render() {
   if (model !== null) {
-    vscode.setState(viewStateOf(model.uri, view, selection));
+    vscode.setState(viewStateOf(model.uri, view, selection, range));
   }
   if (renderer === null) {
     drawTriad();
@@ -200,10 +205,12 @@ function draw(geometry, keepView) {
  */
 function colourSurfaces(report) {
   const legend = document.getElementById("legend");
-  const values =
+  const data =
     run !== null && model !== null && run.uri === model.uri
       ? panelValues(geometryAnswer, run.result, run.quantity)
       : null;
+  // T1623: the range the user set (auto: the data's own).
+  const values = data === null ? null : { ...data, ...colourRange(data.min, data.max, range) };
   let panels = 0;
   if (current !== null) {
     current.objects
@@ -229,6 +236,7 @@ function colourSurfaces(report) {
       });
   }
   legend.hidden = values === null;
+  rangeBox.hidden = values === null;
   legend.innerHTML =
     values === null
       ? ""
@@ -240,6 +248,8 @@ function colourSurfaces(report) {
       min: values === null ? null : values.min,
       max: values === null ? null : values.max,
       panels,
+      range: rangeText(range),
+      rangeError,
     });
   }
 }
@@ -261,6 +271,27 @@ function drawTriad() {
     })
     .join("");
 }
+
+// T1623: the range box: "auto", "symmetric" or "min max"; Enter or
+// leaving the box applies it, a bad entry is marked and changes nothing.
+const rangeBox = document.getElementById("range");
+rangeBox.value = rangeText(range);
+
+function applyRange(text) {
+  const r = parseRange(text);
+  rangeError = r.error ?? null;
+  rangeBox.classList.toggle("bad", rangeError !== null);
+  rangeBox.title = rangeError ?? "Colour range: auto, symmetric, or the min and max";
+  if (rangeError === null) {
+    range = r;
+    rangeBox.value = rangeText(range);
+  }
+  colourSurfaces(true);
+  paint();
+  render();
+}
+
+rangeBox.addEventListener("change", () => applyRange(rangeBox.value));
 
 for (const b of document.querySelectorAll("#toolbar button")) {
   b.addEventListener("click", () => {
@@ -320,6 +351,9 @@ window.addEventListener("message", (e) => {
     colourSurfaces(true);
     paint();
     render();
+  } else if (msg.type === "range") {
+    rangeBox.value = String(msg.text);
+    applyRange(rangeBox.value);
   }
 });
 

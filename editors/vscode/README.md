@@ -94,7 +94,7 @@ cases" table with each case's alpha, CL, CD, Cm and e, or its failure; a click o
 and shows its full results, with a **Back to all cases** button that shows
 the table again without running anything, the case just viewed picked; a click on a
 column heading sorts the table by that column, high to low and then low to
-high, failed cases last), **RAVL: Trim**, **RAVL: Show Modes**,
+high, failed cases last; the sort stays after a redraw or a reload), **RAVL: Trim**, **RAVL: Show Modes**,
 **RAVL: Run Sweep** and **RAVL: Export STL** are in the command palette, on
 the editor's title bar (play button; the rest under `...`) and in the RAVL
 Model tree's right-click menus. Run Sweep and Export STL start the `ravl`

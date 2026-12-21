@@ -56,7 +56,9 @@ interface State {
     chart?: unknown,
     differences?: string,
     pinned?: string[],
+    sorts?: { table: string; column: string; descending: boolean }[],
   ): unknown;
+  restoredSorts(state: unknown): { table: string; column: string; descending: boolean }[];
   limitedFilters(recent: string[], pinned?: string[]): string[];
   pinnedFilters(pinned: string[], filter: string): string[];
   restoredPinned(state: unknown): string[];
@@ -708,4 +710,38 @@ test("textColumns finds the columns that hold text", async () => {
   // Number-like text is still text ("1.2.3", "1,5"), and so is a lower-case "nan".
   assert.deepStrictEqual(f.textColumns([["1.2.3"], ["1,5"]], 1), [true]);
   assert.deepStrictEqual(f.textColumns([["nan"]], 1), [true]);
+});
+
+// T1728: the sorted tables round-trip through the panel state.
+test("sorted tables are saved and restored", async () => {
+  const s = await media<State>("results-state.js");
+  const r = { heading: "h", tables: [], error: null, stale: false };
+  const sorts = [
+    { table: "All cases", column: "CL", descending: true },
+    { table: "Other", column: "e", descending: false },
+  ];
+  const saved = s.stateOf(r, "", [], [], null, null, "absolute", [], sorts);
+  assert.deepStrictEqual(saved, { schema: 1, results: r, sorts });
+  assert.deepStrictEqual(s.restoredSorts(JSON.parse(JSON.stringify(saved))), sorts);
+  // None saved: no key; nothing restored from an old or another state.
+  assert.deepStrictEqual(s.stateOf(r, "", [], [], null, null, "absolute", [], []), { schema: 1, results: r });
+  assert.deepStrictEqual(s.restoredSorts({ schema: 1, results: r }), []);
+  assert.deepStrictEqual(s.restoredSorts({ schema: 2, sorts }), []);
+  assert.deepStrictEqual(s.restoredSorts(undefined), []);
+  assert.deepStrictEqual(s.restoredSorts({ schema: 1, sorts: "CL" }), []);
+  // Entries of another shape are dropped, extra keys too; a table's first entry wins.
+  assert.deepStrictEqual(
+    s.restoredSorts({
+      schema: 1,
+      sorts: [
+        null,
+        { table: "All cases", column: 3, descending: true },
+        { table: "All cases", column: "CL", descending: "yes" },
+        { table: "All cases", column: "CD", descending: false, extra: 1 },
+        { table: "All cases", column: "CL", descending: true },
+        { column: "CL", descending: true },
+      ],
+    }),
+    [{ table: "All cases", column: "CD", descending: false }],
+  );
 });

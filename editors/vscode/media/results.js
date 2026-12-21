@@ -29,6 +29,7 @@ import {
   limitedFilters,
   pinnedFilters,
   restoredPinned,
+  restoredSorts,
   restoredRecent,
   restoredTop,
   restoredResults,
@@ -48,6 +49,8 @@ function el(tag, text) {
 
 // T1632: the folded tables the user opened (kept open across re-runs).
 const opened = new Set();
+// T1728: the sorted tables, by title: {column, descending}.
+const sorts = new Map();
 
 /**
  * T1643, T1668, T1683, T1685: save the drawn results, the filter box, the
@@ -59,7 +62,17 @@ function saveState() {
     const top = topOfView(document.getElementById("tables"));
     const chart = chartTable === null || chartLines.length === 0 ? null : { table: chartTable, lines: chartLines };
     vscode.setState(
-      stateOf(shown, filterBox.value, recent, [...opened], top?.title ?? null, chart, differenceMode, pinned),
+      stateOf(
+        shown,
+        filterBox.value,
+        recent,
+        [...opened],
+        top?.title ?? null,
+        chart,
+        differenceMode,
+        pinned,
+        [...sorts].map(([table, x]) => ({ table, ...x })),
+      ),
     );
   }
 }
@@ -172,7 +185,10 @@ function draw(r) {
       if (t.sortable === true) {
         th.classList.add("sort");
         th.title = `Sort by ${c}`;
-        th.addEventListener("click", () => sortTable(table, t, j));
+        th.addEventListener("click", () => {
+          const again = sorts.get(t.title);
+          sortTable(table, t, j, !(again?.column === c && again.descending), true);
+        });
       }
       head.append(th);
     });
@@ -207,6 +223,11 @@ function draw(r) {
       table.append(tr);
     });
     root.append(table);
+    // T1728: a table sorted before is sorted again (its column, if it still has it).
+    const sorted = t.sortable === true ? sorts.get(t.title) : undefined;
+    if (sorted !== undefined && t.columns.includes(sorted.column)) {
+      sortTable(table, t, t.columns.indexOf(sorted.column), sorted.descending, false);
+    }
     if (t.folded === true) {
       parent?.foldGroup.push([h, table]);
     } else {
@@ -639,9 +660,13 @@ function renderChart(table, columns) {
   tr.firstChild.prepend(copy, el("br"));
 }
 
-/** T1726: sort `table` (of table `t`) by column `column`: descending on the first click, then each click reverses. */
-function sortTable(table, t, column) {
-  const descending = !(table.dataset.sortColumn === String(column) && table.dataset.sortOrder === "descending");
+/**
+ * T1726: sort `table` (of table `t`) by column `column`, `descending` or
+ * not (a click: descending first, then each click reverses); T1728:
+ * remembered in the panel state, and with `report` told to the extension.
+ */
+function sortTable(table, t, column, descending, report) {
+  sorts.set(t.title, { column: t.columns[column], descending });
   table.dataset.sortColumn = String(column);
   table.dataset.sortOrder = descending ? "descending" : "ascending";
   const ths = [...table.querySelectorAll("th")];
@@ -660,8 +685,10 @@ function sortTable(table, t, column) {
   if (chart) {
     table.append(chart);
   }
-  applyFilter();
-  vscode.postMessage({ type: "sorted", title: t.title, column: t.columns[column], descending, order });
+  if (report) {
+    applyFilter();
+    vscode.postMessage({ type: "sorted", title: t.title, column: t.columns[column], descending, order });
+  }
 }
 
 /** T1657: mark row `tr` (row `row` of the table titled `title`) and report the click. */
@@ -830,6 +857,10 @@ for (const t of restoredOpened(vscode.getState())) {
 }
 // T1702: read before drawing, which saves the state again.
 const chart = restoredChart(vscode.getState());
+// T1728: the sorted tables, sorted again when drawn.
+for (const x of restoredSorts(vscode.getState())) {
+  sorts.set(x.table, { column: x.column, descending: x.descending });
+}
 // T1706: the Percent/Absolute button reads as before the reload.
 differenceMode = restoredDifferences(vscode.getState());
 if (saved !== null) {

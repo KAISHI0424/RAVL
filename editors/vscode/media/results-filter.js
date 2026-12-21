@@ -22,3 +22,40 @@ export function rowShown(filter, title, name) {
 export function shownRows(filter, t) {
   return t.rows.flatMap((row, i) => (rowShown(filter, t.title, row[0] ?? "") ? [i] : []));
 }
+
+/**
+ * T1650: row `name` cut into the parts the filter matches and the rest,
+ * as [{text, match}], every case-insensitive match (left to right, not
+ * overlapping); one unmatched part when the filter is blank or absent.
+ */
+export function markedParts(name, filter) {
+  const text = String(name);
+  const f = normalizedFilter(filter);
+  if (f === "") {
+    return [{ text, match: false }];
+  }
+  const lower = text.toLowerCase();
+  const parts = [];
+  let at = 0;
+  for (let i = lower.indexOf(f); i !== -1; i = lower.indexOf(f, at)) {
+    if (i > at) {
+      parts.push({ text: text.slice(at, i), match: false });
+    }
+    parts.push({ text: text.slice(i, i + f.length), match: true });
+    at = i + f.length;
+  }
+  if (at < text.length || parts.length === 0) {
+    parts.push({ text: text.slice(at), match: false });
+  }
+  return parts;
+}
+
+/**
+ * T1650: which of a table's `count` rows get the stripe when only the rows
+ * in `shown` (indices) show: every other shown row, from the first.
+ */
+export function stripes(count, shown) {
+  const keep = new Set(shown);
+  let k = 0;
+  return Array.from({ length: count }, (_, i) => keep.has(i) && k++ % 2 === 0);
+}

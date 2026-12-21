@@ -13,6 +13,8 @@ interface Filter {
   normalizedFilter(f: unknown): string;
   rowShown(filter: string, title: string, name: string): boolean;
   shownRows(filter: string, t: { title: string; rows: string[][] }): number[];
+  markedParts(name: string, filter: string | undefined): { text: string; match: boolean }[];
+  stripes(count: number, shown: number[]): boolean[];
 }
 interface State {
   stateOf(r: unknown, filter?: string): unknown;
@@ -61,4 +63,39 @@ test("the filter box's text is saved with the results", async () => {
   assert.strictEqual(s.restoredFilter({ schema: 2, results: r, filter: "Cl" }), "");
   assert.strictEqual(s.restoredFilter({ schema: 1, results: r, filter: 3 }), "");
   assert.strictEqual(s.restoredFilter(undefined), "");
+});
+
+// T1650: the match marked in a row name, and stripes over the rows shown.
+test("the matched text in a row name", async () => {
+  const f = await media<Filter>("results-filter.js");
+  const m = (name: string, filter?: string) =>
+    f
+      .markedParts(name, filter)
+      .map((p) => (p.match ? `[${p.text}]` : p.text))
+      .join("");
+  assert.strictEqual(m("Cl'tot", "cl"), "[Cl]'tot");
+  assert.strictEqual(m("Clb Cnr / Clr Cnb", " CL "), "[Cl]b Cnr / [Cl]r Cnb");
+  assert.strictEqual(m("CLa", "a"), "CL[a]");
+  assert.strictEqual(m("aaa", "aa"), "[aa]a");
+  assert.strictEqual(m("Xnp", "zz"), "Xnp");
+  assert.strictEqual(m("Xnp", ""), "Xnp");
+  assert.strictEqual(m("Xnp"), "Xnp");
+  assert.strictEqual(m("cl", "CL"), "[cl]");
+  assert.deepStrictEqual(f.markedParts("", "x"), [{ text: "", match: false }]);
+  assert.deepStrictEqual(f.markedParts("CL", "cl"), [{ text: "CL", match: true }]);
+});
+
+test("stripes alternate over the shown rows", async () => {
+  const f = await media<Filter>("results-filter.js");
+  assert.deepStrictEqual(f.stripes(4, [0, 1, 2, 3]), [true, false, true, false]);
+  assert.deepStrictEqual(f.stripes(6, [1, 2, 4]), [false, true, false, false, true, false]);
+  assert.deepStrictEqual(f.stripes(3, []), [false, false, false]);
+  // bd's ST table under "Cl": its rows CL and Cl show, and stripe in turn.
+  const st = {
+    title: "Stability derivatives (ST)",
+    rows: ["CL", "CY", "Cl", "Cm", "Cn"].map((n) => [n, "0"]),
+  };
+  const shown = f.shownRows("Cl", { ...st, title: "ST" });
+  assert.deepStrictEqual(shown, [0, 2]);
+  assert.deepStrictEqual(f.stripes(5, shown), [true, false, false, false, false]);
 });

@@ -55,7 +55,14 @@ export type ResultsReport =
   /** T1647: after Enter or Space on the folded table titled `title`: whether it is open now. */
   | { readonly type: "keyed"; readonly title: string; readonly open: boolean }
   /** T1643: after the filter box changed: how many table rows and tables show. */
-  | { readonly type: "filtered"; readonly filter: string; readonly rows: number; readonly tables: number };
+  | {
+      readonly type: "filtered";
+      readonly filter: string;
+      readonly rows: number;
+      readonly tables: number;
+      /** T1650: how many shown rows have the match marked in their name. */
+      readonly marked: number;
+    };
 
 export class ResultsPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
@@ -156,6 +163,7 @@ export class ResultsPanel implements vscode.Disposable {
         filter?: string;
         open?: boolean;
         comparedWith?: number | null;
+        marked?: number;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -187,6 +195,7 @@ export class ResultsPanel implements vscode.Disposable {
             filter: String(m.filter),
             rows: Number(m.rows),
             tables: Number(m.tables),
+            marked: Number(m.marked ?? 0),
           });
         } else if (m.type === "folds") {
           this.reports.fire({ type: "folds", title: String(m.title), folded: Number(m.folded) });
@@ -393,12 +402,14 @@ export class ResultsPanel implements vscode.Disposable {
     return true;
   }
 
-  /** T1643, for tests: type `text` into the filter box (its "filtered" report follows). */
+  /** T1643, for tests: type `text` into the filter box, or (T1650) press Escape in it with `"\u001b"` (its "filtered" report follows). */
   filter(text: string): boolean {
     if (this.panel === undefined) {
       return false;
     }
-    void this.panel.webview.postMessage({ type: "filter", text });
+    void this.panel.webview.postMessage(
+      text === "\u001b" ? { type: "filter", key: "Escape" } : { type: "filter", text },
+    );
     return true;
   }
 
@@ -438,7 +449,8 @@ export class ResultsPanel implements vscode.Disposable {
   th { text-align: right; font-weight: 600; padding: 2px 10px; color: var(--vscode-descriptionForeground); }
   th:first-child, td:first-child { text-align: left; }
   td { text-align: right; padding: 2px 10px; font-family: var(--vscode-editor-font-family); white-space: pre; }
-  tr:nth-child(even) td { background: var(--vscode-list-hoverBackground); }
+  tr.alt td { background: var(--vscode-list-hoverBackground); }
+  td mark { color: inherit; background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33)); }
   h2.fold { cursor: pointer; margin-left: 16px; font-weight: 500; }
   h2.fold > span::before { content: "▸ "; }
   h2.fold.open > span::before { content: "▾ "; }

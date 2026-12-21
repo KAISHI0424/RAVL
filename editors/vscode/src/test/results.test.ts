@@ -156,18 +156,32 @@ suite("results panel", () => {
     assert.ok(clRows > 0 && clRows < all, `${clRows} of ${all}`);
     let filtered = next("filtered");
     assert.strictEqual(results.filter("Cl"), true);
+    // T1650: the shown rows with "cl" in their own name have it marked.
+    const named = shown.tables.reduce(
+      (n, t) => n + t.rows.filter((r) => (r[0] ?? "").toLowerCase().includes("cl")).length,
+      0,
+    );
+    assert.ok(named > 0);
     assert.deepStrictEqual(await filtered, {
       type: "filtered",
       filter: "Cl",
       rows: clRows,
       tables: kept.filter((k) => k > 0).length,
+      marked: named,
     });
     const again = next("drawn");
     results.show({ uri, case: 1, answer });
     assert.strictEqual((await again).rows, clRows);
     filtered = next("filtered");
     assert.strictEqual(results.filter("  "), true);
-    assert.deepStrictEqual(await filtered, { type: "filtered", filter: "  ", rows: all, tables: 7 });
+    assert.deepStrictEqual(await filtered, { type: "filtered", filter: "  ", rows: all, tables: 7, marked: 0 });
+    // T1650: Escape in the box clears it.
+    filtered = next("filtered");
+    assert.strictEqual(results.filter("Cl"), true);
+    await filtered;
+    filtered = next("filtered");
+    assert.strictEqual(results.filter("\u001b"), true);
+    assert.deepStrictEqual(await filtered, { type: "filtered", filter: "", rows: all, tables: 7, marked: 0 });
   });
   // T1621: a second run of the same case shows each changed number's
   // change; Clear differences removes them; another case starts afresh.

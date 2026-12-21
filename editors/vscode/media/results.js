@@ -1,7 +1,7 @@
 // The results panel's webview (T120): draws the tables the extension sends
 // (src/panels/results-tables.ts) and reports back when it has drawn them.
 
-import { normalizedFilter, shownRows } from "./results-filter.js";
+import { markedParts, normalizedFilter, shownRows, stripes } from "./results-filter.js";
 import { restoredFilter, restoredResults, stateOf } from "./results-state.js";
 
 const vscode = acquireVsCodeApi();
@@ -197,12 +197,25 @@ function applyFilter(report) {
   const filter = filterBox.value;
   let rows = 0;
   let tables = 0;
+  let marked = 0;
   const heads = [...document.querySelectorAll("#tables h2")];
   shown.tables.forEach((t, k) => {
     const h = heads[k];
-    const keep = new Set(shownRows(filter, t));
+    const kept = shownRows(filter, t);
+    const keep = new Set(kept);
+    const striped = stripes(t.rows.length, kept);
     [...h.nextElementSibling.querySelectorAll("tr")].slice(1).forEach((tr, i) => {
       tr.hidden = !keep.has(i);
+      // T1650: stripes over the rows that show; the match marked in each name.
+      tr.classList.toggle("alt", striped[i]);
+      const td = tr.firstElementChild;
+      const holder = td?.firstElementChild?.tagName === "A" ? td.firstElementChild : td;
+      if (holder) {
+        holder.dataset.name ??= holder.textContent;
+        const parts = markedParts(holder.dataset.name, filter);
+        holder.replaceChildren(...parts.map((p) => (p.match ? el("mark", p.text) : document.createTextNode(p.text))));
+        marked += keep.has(i) && parts.some((p) => p.match) ? 1 : 0;
+      }
     });
     // A table shows while any row of it does, and every table without a filter.
     const any = keep.size > 0 || normalizedFilter(filter) === "";
@@ -214,12 +227,20 @@ function applyFilter(report) {
   filterBox.hidden = shown.tables.length === 0;
   vscode.setState(stateOf(shown, filter));
   if (report) {
-    vscode.postMessage({ type: "filtered", filter, rows, tables });
+    vscode.postMessage({ type: "filtered", filter, rows, tables, marked });
   }
   return rows;
 }
 
 filterBox.addEventListener("input", () => applyFilter(true));
+// T1650: Escape clears the box.
+filterBox.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && filterBox.value !== "") {
+    e.preventDefault();
+    filterBox.value = "";
+    applyFilter(true);
+  }
+});
 
 /**
  * T136: show the table titled `title` (T1626: and mark its row `row`, until
@@ -293,8 +314,12 @@ window.addEventListener("message", (e) => {
     at?.dispatchEvent(new KeyboardEvent("keydown", { key: String(e.data.key), bubbles: true, cancelable: true }));
   } else if (e.data?.type === "filter") {
     // T1643: the extension's tests type into the filter box.
-    filterBox.value = String(e.data.text ?? "");
-    applyFilter(true);
+    if (e.data.key === "Escape") {
+      filterBox.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    } else {
+      filterBox.value = String(e.data.text ?? "");
+      applyFilter(true);
+    }
   } else if (e.data?.type === "scroll") {
     scrollTo(e.data.title, e.data.row);
   }

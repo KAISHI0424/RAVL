@@ -119,3 +119,14 @@ export function pickedColumns(all: readonly string[], current: readonly string[]
   const kept = current.filter((q) => picked.includes(q));
   return [...kept, ...all.filter((q) => picked.includes(q) && !kept.includes(q))];
 }
+
+/**
+ * T1823: what Stop Running Cases says when Run Case, Trim or Show Modes
+ * runs wait in the queue: only Run All Cases stops, they still follow.
+ */
+export function stopNote(queued: number): string | undefined {
+  if (queued <= 0) {
+    return undefined;
+  }
+  return `RAVL: Run All Cases stops after the case that runs; ${queued} queued run${queued === 1 ? " still follows" : "s still follow"}.`;
+}

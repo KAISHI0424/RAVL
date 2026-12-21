@@ -14,6 +14,7 @@ import {
   pickedColumns,
   quoted,
   rerunNote,
+  stopNote,
   runAllSummary,
   stlCommand,
   sweepCommand,
@@ -189,4 +190,10 @@ test("T1812: how many rerun failed cases solved", () => {
   assert.strictEqual(rerunNote([true, false, true]), "2 of 3 failed cases solved");
   assert.strictEqual(rerunNote([false]), "0 of 1 failed case solved");
   assert.strictEqual(rerunNote([]), "");
+});
+
+test("T1823: Stop Running Cases counts the queued runs that still follow", () => {
+  assert.strictEqual(stopNote(0), undefined);
+  assert.strictEqual(stopNote(1), "RAVL: Run All Cases stops after the case that runs; 1 queued run still follows.");
+  assert.strictEqual(stopNote(3), "RAVL: Run All Cases stops after the case that runs; 3 queued runs still follow.");
 });

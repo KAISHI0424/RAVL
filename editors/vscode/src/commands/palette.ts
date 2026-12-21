@@ -16,6 +16,7 @@ import {
   rerunNote,
   runAllSummary,
   stlCommand,
+  stopNote,
   sweepCommand,
 } from "./messages";
 import { allCasesTables, failedCases, mergedRuns, MODES_TABLE } from "../panels/results-tables";
@@ -121,11 +122,29 @@ export function registerCommands(
   async function inTurn<O, T>(
     arg: unknown,
     n: unknown,
-    given: boolean,
+    given: number | undefined,
     prepare: (target: { uri: vscode.Uri; n: number }) => Promise<O | undefined>,
     run: (target: { uri: vscode.Uri; n: number }, opts: O) => Promise<T>,
   ): Promise<T | undefined> {
-    const slot = running !== undefined && given ? reserve() : undefined;
+    const slot = running !== undefined && given !== undefined ? reserve() : undefined;
+    // T1822, T1823: named in the status bar's tooltip (and counted by Stop
+    // Running Cases) from the moment it waits until its turn comes.
+    let listed: number | undefined;
+    const list = (k: number) => {
+      listed = k;
+      waiting.push(k);
+      report();
+    };
+    const unlist = () => {
+      if (listed !== undefined) {
+        waiting.splice(waiting.indexOf(listed), 1);
+        listed = undefined;
+        report();
+      }
+    };
+    if (slot !== undefined && given !== undefined) {
+      list(given);
+    }
     try {
       const target = await chooseCase(arg, n);
       if (target === undefined) {
@@ -136,22 +155,22 @@ export function registerCommands(
         return undefined;
       }
       if (slot === undefined && running === undefined) {
-        return run(target, opts);
+        return await run(target, opts);
       }
-      // T1822: named in the status bar's tooltip until its turn comes.
-      waiting.push(target.n);
-      report();
+      if (slot === undefined) {
+        list(target.n);
+      }
       const go = () => {
-        waiting.splice(waiting.indexOf(target.n), 1);
-        report();
+        unlist();
         return run(target, opts);
       };
       if (slot !== undefined) {
         await slot.start;
         return await go();
       }
-      return queued(go);
+      return await queued(go);
     } finally {
+      unlist();
       slot?.done();
     }
   }
@@ -163,9 +182,13 @@ export function registerCommands(
     }
     return answer;
   }
-  /** T1816: whether a command's arguments name the case (no question asked). */
-  function caseGiven(arg: unknown, n: unknown): boolean {
-    return typeof n === "number" || (typeof arg === "object" && arg !== null && "runCase" in arg);
+  /** T1816: the case a command's arguments name (no question asked), if any. */
+  function caseGiven(arg: unknown, n: unknown): number | undefined {
+    if (typeof n === "number") {
+      return n;
+    }
+    const k = typeof arg === "object" && arg !== null && "runCase" in arg ? arg.runCase : undefined;
+    return typeof k === "number" ? k : undefined;
   }
   /** T1731: the last Run All Cases answers of each file (by URI), for Run Failed Cases. */
   const allCasesRuns = new Map<string, readonly { n: number; answer: RunAnswer | null }[]>();
@@ -414,7 +437,7 @@ export function registerCommands(
       inTurn(
         arg,
         n,
-        caseGiven(arg, n) && targets !== undefined,
+        targets === undefined ? undefined : caseGiven(arg, n),
         (t) => (targets === undefined ? askTrim(t.uri, t.n) : Promise.resolve(trimOptions(targets))),
         trimRun,
       ),
@@ -427,7 +450,7 @@ export function registerCommands(
         inTurn(
           arg,
           n,
-          caseGiven(arg, n) && targets !== undefined,
+          targets === undefined ? undefined : caseGiven(arg, n),
           async (t) =>
             targets === undefined
               ? askTrim(t.uri, t.n, clTarget((await runCasesOf(t.uri)) ?? undefined, t.n))
@@ -458,6 +481,11 @@ export function registerCommands(
         return false;
       }
       running.cancel();
+      // T1823: the runs queued meanwhile still follow.
+      const note = stopNote(waiting.length);
+      if (note !== undefined) {
+        void vscode.window.showInformationMessage(note);
+      }
       return true;
     }),
     vscode.commands.registerCommand(COMMANDS.runFailedCases, async (arg?: unknown) => {

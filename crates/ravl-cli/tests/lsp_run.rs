@@ -219,6 +219,44 @@ fn portable(mut v: Value) -> Value {
     v
 }
 
+/// An eigenvector (`[{"state", "re", "im"}, ...]`) times the unit complex
+/// number that makes its largest component real and positive (the first
+/// of equal ones); the component itself gets exactly zero imaginary part.
+fn phase_fixed(vector: &Value) -> Value {
+    let parts: Vec<(f64, f64)> = vector
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["re"].as_f64().unwrap(), c["im"].as_f64().unwrap()))
+        .collect();
+    let (k, _) = parts
+        .iter()
+        .enumerate()
+        .fold((0, -1.0), |(bk, bm), (i, &(re, im))| {
+            let m = re.hypot(im);
+            if m > bm { (i, m) } else { (bk, bm) }
+        });
+    let (br, bi) = parts[k];
+    let r = br.hypot(bi);
+    let (pr, pi) = (br / r, -bi / r);
+    let fixed: Vec<Value> = vector
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(&parts)
+        .enumerate()
+        .map(|(i, (c, &(re, im)))| {
+            let (re, im) = if i == k {
+                (r, 0.0)
+            } else {
+                (re * pr - im * pi, re * pi + im * pr)
+            };
+            json!({"im": im, "re": re, "state": c["state"]})
+        })
+        .collect();
+    Value::Array(fixed)
+}
+
 /// The largest magnitude of any number in `v`.
 fn peak(v: &Value) -> f64 {
     match v {
@@ -415,12 +453,17 @@ fn modes_are_ravl_modes_json_and_the_panel_fixture() {
                 Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "bd modes"),
             }
             // T1634: each mode's name and eigenvector, for the shape tables
-            // (crates/ravl-lsp/tests/run/bd-mode-shapes.json).
+            // (crates/ravl-lsp/tests/run/bd-mode-shapes.json), with its
+            // phase fixed (largest component real and positive): a
+            // complex eigenvector holds only up to a complex factor, and
+            // faer's phase follows the math library's rounding (Windows
+            // gave the Dutch roll's conjugate phase). The panel shows
+            // shapes relative to the largest angle, whatever the phase.
             let shapes: Vec<Value> = want["cases"][0]["modes"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|m| json!({"name": m["name"], "vector": m["vector"]}))
+                .map(|m| json!({"name": m["name"], "vector": phase_fixed(&m["vector"])}))
                 .collect();
             assert!(
                 shapes

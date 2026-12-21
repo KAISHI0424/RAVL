@@ -6,7 +6,7 @@
 
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
-import { runParams, runReport, type RunAnswer, type RunEvent, type RunOptions } from "./report";
+import { runDescription, runParams, runReport, type RunAnswer, type RunEvent, type RunOptions } from "./report";
 
 export type { RunAnswer, RunEvent } from "./report";
 
@@ -29,7 +29,7 @@ export class CaseRunner implements vscode.Disposable {
     const answer = await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Window,
-        title: `RAVL: ${opts.trimCl === undefined ? "solving" : `trimming to CL ${opts.trimCl}`} ${name} case ${n}`,
+        title: `RAVL: ${runDescription(opts)} ${name} case ${n}`,
       },
       () => this.client.sendRequest<RunAnswer | null>("ravl/run", runParams(uri.toString(), n, opts)),
     );

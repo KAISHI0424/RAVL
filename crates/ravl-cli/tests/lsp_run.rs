@@ -490,6 +490,83 @@ fn a_cl_target_is_ravl_trim_cl_and_derivs_at_its_state() {
     }
 }
 
+/// T1648: `ravl/run` with `"trimVelocity": V` and `"zeroMoments"` is `ravl
+/// trim FILE --case N --json --quiet --velocity V --cm-zero NAME ...`, and
+/// its derivatives are `ravl derivs` at the trimmed alpha and deflections.
+#[test]
+fn velocity_and_zero_moment_targets_are_ravl_trim() {
+    let ravl = |args: &[String]| -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_ravl"))
+            .current_dir(runs_dir())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let (mut s, uri) = server_with("b737");
+    let file = served_path("b737").display().to_string();
+    let common = |cmd: &str| -> Vec<String> {
+        [cmd, &file, "--case", "1", "--json", "--quiet"]
+            .map(String::from)
+            .to_vec()
+    };
+    for (params, extra) in [
+        (json!({"trimVelocity": 230}), vec!["--velocity", "230"]),
+        (
+            json!({"trimVelocity": 230, "zeroMoments": {"cm": ["elevator"], "roll": ["aileron"], "yaw": ["rudder"]}}),
+            vec![
+                "--velocity",
+                "230",
+                "--cm-zero",
+                "elevator",
+                "--roll-zero",
+                "aileron",
+                "--yaw-zero",
+                "rudder",
+            ],
+        ),
+        (
+            json!({"zeroMoments": {"roll": ["aileron"]}}),
+            vec!["--roll-zero", "aileron"],
+        ),
+    ] {
+        let mut p = json!({"textDocument": {"uri": uri}, "case": 1, "derivatives": true});
+        for (k, v) in params.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        let got = s
+            .handle_request(Request::new(
+                RequestId::from(3),
+                ravl_lsp::run::METHOD.to_string(),
+                p,
+            ))
+            .response_result
+            .unwrap();
+        assert_eq!(got["ok"], json!(true), "{params}: {got}");
+        assert_eq!(got["error"], Value::Null, "{params}");
+        let mut trim = common("trim");
+        trim.extend(extra.iter().map(|a| a.to_string()));
+        assert_eq!(got["result"], ravl(&trim), "{params}");
+        let mut derivs = common("derivs");
+        derivs.extend(ravl_lsp::run::trimmed_state(&got["result"]));
+        assert_eq!(got["derivatives"], ravl(&derivs), "{params}");
+    }
+    // A control the trim can't use: ravl trim's own error, no derivatives.
+    let got = s
+        .handle_request(Request::new(
+            RequestId::from(4),
+            ravl_lsp::run::METHOD.to_string(),
+            json!({"textDocument": {"uri": uri}, "case": 1, "derivatives": true, "zeroMoments": {"cm": ["canard"]}}),
+        ))
+        .response_result
+        .unwrap();
+    assert_eq!(got["ok"], json!(false), "{got}");
+    assert_eq!(got["derivatives"], Value::Null);
+    let error = got["error"].as_str().unwrap();
+    assert!(error.contains("has no control named"), "{error}");
+}
+
 /// T1626: vanilla case 1's surfaces and strips as the results panel's strip
 /// tables read them (crates/ravl-lsp/tests/run/vanilla-strip-table.json):
 /// each surface's name, its CL on Sref and on its own area (T1632) and each

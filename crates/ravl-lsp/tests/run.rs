@@ -103,10 +103,23 @@ fn bad_parameters_and_other_documents() {
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimCl": "0.5"}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimCl": null}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimCl": 0.5, "modes": true}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": 0}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": -230}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": "230"}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": null}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": 230, "trimCl": 0.5}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": 230, "modes": true}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": ["elevator"]}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": null}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": {"cm": "elevator"}}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": {"cm": [1]}}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": {"cm": [" "]}}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": {"pitch": ["elevator"]}}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": {"yaw": ["rudder"]}, "modes": true}),
     ] {
         assert_eq!(
             ask(&mut s, p.clone()).unwrap_err(),
-            "bad ravl/run parameters (case is a number from 1; derivatives and modes are true or false; trimCl is a finite number, not with modes)",
+            "bad ravl/run parameters (case is a number from 1; derivatives and modes are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; no trim with modes)",
             "{p}"
         );
     }
@@ -114,6 +127,25 @@ fn bad_parameters_and_other_documents() {
         ask(
             &mut s,
             json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1})
+        )
+        .unwrap(),
+        Value::Null
+    );
+    // Well-formed trim targets pass the checks (a .mass document has no
+    // answer); empty lists and missing keys are no target.
+    assert_eq!(
+        ask(
+            &mut s,
+            json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": 230,
+                   "zeroMoments": {"cm": ["elevator"], "roll": [], "yaw": ["rudder"]}})
+        )
+        .unwrap(),
+        Value::Null
+    );
+    assert_eq!(
+        ask(
+            &mut s,
+            json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "modes": true, "zeroMoments": {"cm": []}})
         )
         .unwrap(),
         Value::Null

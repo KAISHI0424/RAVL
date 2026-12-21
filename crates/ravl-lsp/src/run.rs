@@ -81,13 +81,13 @@ pub fn run_case_extra(
         RunOptions {
             derivatives,
             modes,
-            trim_cl: None,
+            ..RunOptions::default()
         },
     )
 }
 
 /// What a `ravl/run` request asks for besides the solve.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct RunOptions {
     /// Also `ravl derivs --json` (T120).
     pub derivatives: bool,
@@ -99,6 +99,50 @@ pub struct RunOptions {
     /// the derivatives are `ravl derivs` at the trimmed state (`--alpha` and
     /// every `--control` the trim gave, so the same state bit for bit).
     pub trim_cl: Option<f64>,
+    /// T1648: trim for level flight at this velocity instead (`ravl trim
+    /// --velocity V`, the CL from the run case's mass, gravity and density);
+    /// not with `trim_cl`.
+    pub trim_velocity: Option<f64>,
+    /// T1648: controls to trim to zero moment (`--cm-zero`, `--roll-zero`,
+    /// `--yaw-zero`), with or without a CL or velocity target.
+    pub zero_moments: ZeroMoments,
+}
+
+/// The controls a trim drives to zero pitching, rolling and yawing moment
+/// (T1648), by name.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ZeroMoments {
+    /// Controls trimmed to zero Cm (`--cm-zero`).
+    pub cm: Vec<String>,
+    /// Controls trimmed to zero Cl (`--roll-zero`).
+    pub roll: Vec<String>,
+    /// Controls trimmed to zero Cn (`--yaw-zero`).
+    pub yaw: Vec<String>,
+}
+
+impl RunOptions {
+    /// The `ravl trim` arguments these options ask for, or `None` when the
+    /// run is a plain solve.
+    pub fn trim_args(&self) -> Option<Vec<String>> {
+        let mut args = Vec::new();
+        if let Some(cl) = self.trim_cl {
+            args.extend(["--cl".to_string(), format!("{cl}")]);
+        }
+        if let Some(v) = self.trim_velocity {
+            args.extend(["--velocity".to_string(), format!("{v}")]);
+        }
+        let z = &self.zero_moments;
+        for (flag, names) in [
+            ("--cm-zero", &z.cm),
+            ("--roll-zero", &z.roll),
+            ("--yaw-zero", &z.yaw),
+        ] {
+            for n in names {
+                args.extend([flag.to_string(), n.clone()]);
+            }
+        }
+        (!args.is_empty()).then_some(args)
+    }
 }
 
 /// [`run_case_extra`] with a CL target (T1630): see [`RunOptions`].
@@ -109,9 +153,10 @@ pub fn run_case_opts(
     text: &str,
     opts: RunOptions,
 ) -> Value {
-    let mut answer = solve_case(cli, avl, case, text, opts.trim_cl);
+    let trim = opts.trim_args();
+    let mut answer = solve_case(cli, avl, case, text, trim.as_deref());
     // The state the trim reached, for the derivatives.
-    let at_state: Vec<String> = match opts.trim_cl {
+    let at_state: Vec<String> = match trim {
         None => Vec::new(),
         Some(_) => trimmed_state(&answer["result"]),
     };
@@ -186,7 +231,7 @@ fn solve_case(
     avl: &Path,
     case: usize,
     text: &str,
-    trim_cl: Option<f64>,
+    trim: Option<&[String]>,
 ) -> Value {
     let stale = std::fs::read(avl)
         .map(|disk| ravl_io::text::decode(&disk).text != text)
@@ -198,11 +243,11 @@ fn solve_case(
             stale,
         );
     };
-    let (command, extra) = match trim_cl {
-        None => ("solve", Vec::new()),
-        Some(cl) => ("trim", vec!["--cl".to_string(), format!("{cl}")]),
+    let (command, extra) = match trim {
+        None => ("solve", &[][..]),
+        Some(args) => ("trim", args),
     };
-    let (ok, result, stderr) = match ravl_json(cli, command, avl, case, &extra) {
+    let (ok, result, stderr) = match ravl_json(cli, command, avl, case, extra) {
         Ok(r) => r,
         Err(e) => return failure(e, stale),
     };

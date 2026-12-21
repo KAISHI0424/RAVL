@@ -24,7 +24,25 @@ export interface RunEvent {
   readonly modes?: boolean;
   /** T1630: the run trimmed alpha to this CL (a re-run trims again). */
   readonly trimCl?: number;
+  /** T1648: the run trimmed for level flight at this velocity. */
+  readonly trimVelocity?: number;
+  /** T1648: the controls the run trimmed to zero moment. */
+  readonly zeroMoments?: ZeroMoments;
 }
+
+/** T1648: controls trimmed to zero pitching (Cm), rolling (Cl) and yawing (Cn) moment, by name. */
+export interface ZeroMoments {
+  readonly cm?: readonly string[];
+  readonly roll?: readonly string[];
+  readonly yaw?: readonly string[];
+}
+
+/** The three moments a control can be trimmed to zero, as `ravl/run`'s `zeroMoments` keys name them. */
+export const MOMENTS = [
+  { key: "cm", coefficient: "Cm", moment: "pitching moment" },
+  { key: "roll", coefficient: "Cl", moment: "rolling moment" },
+  { key: "yaw", coefficient: "Cn", moment: "yawing moment" },
+] as const;
 
 /** What a run asks for besides the solve and its derivatives. */
 export interface RunOptions {
@@ -32,6 +50,22 @@ export interface RunOptions {
   readonly modes?: boolean;
   /** T1630: trim alpha to this CL (`ravl trim --cl`), not with `modes`. */
   readonly trimCl?: number;
+  /** T1648: trim for level flight at this velocity (`ravl trim --velocity`), not with `trimCl` or `modes`. */
+  readonly trimVelocity?: number;
+  /** T1648: controls to trim to zero moment (`--cm-zero`, `--roll-zero`, `--yaw-zero`), not with `modes`. */
+  readonly zeroMoments?: ZeroMoments;
+}
+
+/** T1648: `zeroMoments` with only its non-empty lists, or undefined when it names no control. */
+export function zeroMomentsParam(z: ZeroMoments | undefined): ZeroMoments | undefined {
+  const out: Record<string, readonly string[]> = {};
+  for (const m of MOMENTS) {
+    const names = z?.[m.key] ?? [];
+    if (names.length > 0) {
+      out[m.key] = [...names];
+    }
+  }
+  return Object.keys(out).length === 0 ? undefined : out;
 }
 
 /** The `ravl/run` parameters for case `n` of the document `uri` (docs/vscode-model.md). */
@@ -42,7 +76,88 @@ export function runParams(uri: string, n: number, opts: RunOptions = {}): Record
     derivatives: true,
     ...(opts.modes === true ? { modes: true } : {}),
     ...(opts.trimCl !== undefined ? { trimCl: opts.trimCl } : {}),
+    ...(opts.trimVelocity !== undefined ? { trimVelocity: opts.trimVelocity } : {}),
+    ...(zeroMomentsParam(opts.zeroMoments) !== undefined ? { zeroMoments: zeroMomentsParam(opts.zeroMoments) } : {}),
   };
+}
+
+/**
+ * T1648: what a run does, for its progress message: "solving", or the
+ * trim's targets, such as "trimming to V 230, elevator to Cm = 0".
+ */
+export function runDescription(opts: RunOptions): string {
+  const targets: string[] = [];
+  if (opts.trimCl !== undefined) {
+    targets.push(`to CL ${opts.trimCl}`);
+  }
+  if (opts.trimVelocity !== undefined) {
+    targets.push(`to level flight at V ${opts.trimVelocity}`);
+  }
+  const z = zeroMomentsParam(opts.zeroMoments);
+  for (const m of MOMENTS) {
+    for (const name of z?.[m.key] ?? []) {
+      targets.push(`${name} to ${m.coefficient} = 0`);
+    }
+  }
+  return targets.length === 0 ? "solving" : `trimming ${targets.join(", ")}`;
+}
+
+/** T1648: Trim's first question: what sets the lift. */
+export const TRIM_KINDS = [
+  { label: "Lift coefficient", description: "trim alpha to a CL", target: "cl" },
+  {
+    label: "Velocity",
+    description: "level flight: the CL from the run case's mass, gravity and density",
+    target: "velocity",
+  },
+  { label: "The run case's own constraints", description: "", target: "own" },
+] as const;
+
+/** T1648: Trim's choices of controls to drive to zero moment: each control with each moment. */
+export function zeroMomentItems(
+  controls: readonly string[],
+): { label: string; description: string; key: "cm" | "roll" | "yaw"; control: string }[] {
+  return controls.flatMap((control) =>
+    MOMENTS.map((m) => ({ label: `${control} → ${m.coefficient} = 0`, description: m.moment, key: m.key, control })),
+  );
+}
+
+/** T1648: the `zeroMoments` of the choices picked. */
+export function zeroMomentsOf(picked: readonly { key: "cm" | "roll" | "yaw"; control: string }[]): ZeroMoments {
+  const out: { cm: string[]; roll: string[]; yaw: string[] } = { cm: [], roll: [], yaw: [] };
+  for (const p of picked) {
+    out[p.key].push(p.control);
+  }
+  return out;
+}
+
+/**
+ * T1648: Trim's third argument as run options: a CL, null for the run
+ * case's own constraints, or the options themselves (only the trim's
+ * targets are kept, and only those that are set).
+ */
+export function trimOptions(t: number | null | RunOptions): RunOptions {
+  if (t === null) {
+    return {};
+  }
+  if (typeof t === "number") {
+    return { trimCl: t };
+  }
+  const zeroMoments = zeroMomentsParam(t.zeroMoments);
+  return {
+    ...(t.trimCl !== undefined ? { trimCl: t.trimCl } : {}),
+    ...(t.trimVelocity !== undefined ? { trimVelocity: t.trimVelocity } : {}),
+    ...(zeroMoments !== undefined ? { zeroMoments } : {}),
+  };
+}
+
+/** T1648: Trim's velocity as typed: a positive finite number, else the message to show. */
+export function velocityTarget(text: string): { velocity: number } | { error: string } {
+  const t = text.trim();
+  const v = Number(t);
+  return /^[+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(t) && Number.isFinite(v) && v > 0
+    ? { velocity: v }
+    : { error: "a positive number, the velocity in the .mass file's units, such as 230" };
 }
 
 /**

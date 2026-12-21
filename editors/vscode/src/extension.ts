@@ -191,7 +191,12 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
   const rerun = new Debouncer(() => {
     const last = panel.last;
     if (last !== undefined && panel.isOpen) {
-      void runner.run(vscode.Uri.parse(last.uri), last.case, { modes: last.modes, trimCl: last.trimCl });
+      void runner.run(vscode.Uri.parse(last.uri), last.case, {
+        modes: last.modes,
+        trimCl: last.trimCl,
+        trimVelocity: last.trimVelocity,
+        zeroMoments: last.zeroMoments,
+      });
     }
   });
   const save = vscode.workspace.onDidSaveTextDocument(async (doc) => {

@@ -130,7 +130,15 @@ Runs run case `case` (from 1) of an open `.avl` file. Parameters:
 `modes`), which runs `ravl trim FILE --case N --json --quiet --cl X` in
 the solve's place (the same JSON, with the Newton steps under `trim`) and
 takes the derivatives at the trimmed state (`ravl derivs` with `--alpha`
-and every `--control` the trim reached). The server runs the `ravl`
+and every `--control` the trim reached). T1648: `"trimVelocity"`, a
+positive finite number (not with `trimCl`), trims for level flight at that
+velocity (`--velocity V`), and `"zeroMoments"`, an object whose optional
+`cm`, `roll` and `yaw` are lists of control names (no other key), trims
+those controls to zero Cm, Cl or Cn (`--cm-zero`, `--roll-zero`,
+`--yaw-zero`, in that order); either one makes the run a `ravl trim` as
+`trimCl` does, and neither goes with `modes`. Empty lists ask for nothing.
+Bad parameters get the InvalidParams error `bad ravl/run parameters (...)`.
+The server runs the `ravl`
 program, `ravl solve FILE --case N --json --quiet` in the file's folder,
 on the file **as saved** (with its companion `.run` and `.mass` files), so
 `result` is exactly `ravl solve --json`'s object (docs/cli-json.md). The

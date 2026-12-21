@@ -1,0 +1,163 @@
+// The results panel (T120): a webview beside the editor that shows the
+// last run case's tables (src/panels/results-tables.ts) in VS Code's
+// theme colours, refreshed on each run (CaseRunner.onDidRun).
+
+import * as crypto from "crypto";
+import * as vscode from "vscode";
+import type { RunEvent } from "../commands/report";
+import type { NumberFormat } from "../settings";
+import { resultTables, type Results } from "./results-tables";
+
+export const RESULTS_VIEW_TYPE = "ravl.results";
+
+/** What the webview reports back (tests wait on it). */
+export type ResultsReport =
+  | { readonly type: "drawn"; readonly heading: string; readonly tables: number }
+  | { readonly type: "scrolled"; readonly title: string; readonly found: boolean };
+
+export class ResultsPanel implements vscode.Disposable {
+  private panel: vscode.WebviewPanel | undefined;
+  private ready = false;
+  private shown: Results | undefined;
+  private readonly reports = new vscode.EventEmitter<ResultsReport>();
+  /** Fires each time the webview has drawn the tables. */
+  readonly onDidReport = this.reports.event;
+  /** The run the panel shows. */
+  last: RunEvent | undefined;
+
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly format: () => NumberFormat = () => "avl",
+  ) {}
+
+  /** Whether the panel is open (T121 re-runs only then). */
+  get isOpen(): boolean {
+    return this.panel !== undefined;
+  }
+
+  /** The content now shown, if any. */
+  get current(): Results | undefined {
+    return this.shown;
+  }
+
+  /** Show the answer of run `e`, opening the panel beside the editor if needed. */
+  show(e: RunEvent): void {
+    this.last = e;
+    this.shown =
+      e.answer === null
+        ? { heading: `run case ${e.case}`, tables: [], error: "the server gave no answer", stale: false }
+        : resultTables(e.answer, e.case, this.format());
+    if (this.panel === undefined) {
+      this.open();
+    } else {
+      this.panel.reveal(vscode.ViewColumn.Beside, true);
+    }
+    this.post();
+  }
+
+  private open(): void {
+    const media = vscode.Uri.joinPath(this.extensionUri, "media");
+    const panel = vscode.window.createWebviewPanel(
+      RESULTS_VIEW_TYPE,
+      "RAVL Results",
+      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+      { enableScripts: true, localResourceRoots: [media], retainContextWhenHidden: true },
+    );
+    this.attach(panel);
+  }
+
+  /**
+   * T131: take back the panel VS Code restores after a reload; the webview
+   * draws its last tables from its saved state (media/results-state.js).
+   */
+  restore(panel: vscode.WebviewPanel): void {
+    const media = vscode.Uri.joinPath(this.extensionUri, "media");
+    panel.webview.options = { enableScripts: true, localResourceRoots: [media] };
+    this.attach(panel);
+  }
+
+  private attach(panel: vscode.WebviewPanel): void {
+    const media = vscode.Uri.joinPath(this.extensionUri, "media");
+    this.panel = panel;
+    this.ready = false;
+    panel.webview.html = this.html(panel.webview, media);
+    panel.webview.onDidReceiveMessage(
+      (m: { type?: string; heading?: string; tables?: number; title?: string; found?: boolean }) => {
+        if (m.type === "ready") {
+          this.ready = true;
+          this.post();
+        } else if (m.type === "drawn") {
+          this.reports.fire({ type: "drawn", heading: String(m.heading), tables: Number(m.tables) });
+        } else if (m.type === "scrolled") {
+          this.reports.fire({ type: "scrolled", title: String(m.title), found: m.found === true });
+        }
+      },
+    );
+    panel.onDidDispose(() => {
+      this.panel = undefined;
+      this.ready = false;
+    });
+  }
+
+  /**
+   * T136: bring the panel forward and scroll to the table titled `title`
+   * (does nothing before a run has opened the panel).
+   */
+  reveal(title: string): boolean {
+    if (this.panel === undefined) {
+      return false;
+    }
+    this.panel.reveal(undefined, true);
+    void this.panel.webview.postMessage({ type: "scroll", title });
+    return true;
+  }
+
+  private post(): void {
+    if (this.panel !== undefined && this.ready && this.shown !== undefined) {
+      void this.panel.webview.postMessage({ type: "results", results: this.shown });
+    }
+  }
+
+  private html(webview: vscode.Webview, media: vscode.Uri): string {
+    const nonce = crypto.randomBytes(16).toString("base64");
+    const main = webview.asWebviewUri(vscode.Uri.joinPath(media, "results.js"));
+    const csp = [
+      "default-src 'none'",
+      `style-src ${webview.cspSource} 'unsafe-inline'`,
+      `script-src 'nonce-${nonce}' ${webview.cspSource}`,
+    ].join("; ");
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="${csp}">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAVL Results</title>
+<style>
+  body { color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 8px 16px; }
+  h1 { font-size: 1.2em; font-weight: 600; margin: 4px 0 8px; }
+  h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; }
+  table { border-collapse: collapse; }
+  th { text-align: right; font-weight: 600; padding: 2px 10px; color: var(--vscode-descriptionForeground); }
+  th:first-child, td:first-child { text-align: left; }
+  td { text-align: right; padding: 2px 10px; font-family: var(--vscode-editor-font-family); white-space: pre; }
+  tr:nth-child(even) td { background: var(--vscode-list-hoverBackground); }
+  #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; white-space: pre-wrap; }
+  #note { color: var(--vscode-editorWarning-foreground); margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<h1 id="heading">Run a case from the RAVL Model tree.</h1>
+<div id="note" hidden></div>
+<div id="banner" hidden></div>
+<div id="tables"></div>
+<script type="module" nonce="${nonce}" src="${main.toString()}"></script>
+</body>
+</html>`;
+  }
+
+  dispose(): void {
+    this.panel?.dispose();
+    this.reports.dispose();
+  }
+}

@@ -7,7 +7,9 @@
 //!   (`Prepared::solve_fast`), the best of several runs;
 //! - a 48-state batch (`Prepared::solve_batch`) against 48 exact states;
 //! - a decambered state (T1042: `decamber::decamber` with its lattice lift
-//!   and sensitivity matrix) against an exact state.
+//!   and sensitivity matrix) against an exact state;
+//! - the AIC matrix after the fin moves (T1605: `update_aic` on the fin's
+//!   rows and columns) against a full `normalwash_aic`.
 //!
 //! It prints the timings and the ratios, and exits with status 1 when a
 //! ratio passes its limit in `tools/bench/budget.txt`. Ratios of timings
@@ -161,10 +163,10 @@ mod run {
 
     pub fn measure(name: &str, slowdown: Duration, ratios: &mut BTreeMap<String, f64>) {
         let dir = ravl_testdata::runs_dir();
-        let path = dir.join(format!("{name}.avl"));
-        let bytes = std::fs::read(&path).unwrap();
+        let path_avl = dir.join(format!("{name}.avl"));
+        let bytes = std::fs::read(&path_avl).unwrap();
         let latin1 = ravl_io::text::decode(&bytes).latin1;
-        let case = ravl_io::case::load(&path).unwrap();
+        let case = ravl_io::case::load(&path_avl).unwrap();
         let mesh = ravl_geom::mesh::Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
         let h = &case.avl.header;
         let new = || Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
@@ -309,6 +311,91 @@ mod run {
             mesh.strips.len()
         );
         ratios.insert(format!("{name}.decamber_vs_exact"), decamber_state / exact);
+        // T1605 (plan B8a): the AIC matrix after the fin moves, by
+        // updating its rows and columns over a full assembly.
+        let fin = if name == "b737" { "Fin" } else { "FIN" };
+        let path = format!("{fin}.translate_x");
+        let mut moved = case.avl.clone();
+        let x = ravl_io::avl::model_value(&moved, &path).unwrap();
+        ravl_io::avl::set_model_value(&mut moved, &path, x + 0.1).unwrap();
+        let moved_mesh = ravl_geom::mesh::Mesh::from_avl(&moved, &dir, latin1).unwrap();
+        let beta = ravl_aero::prandtl_glauert(h.mach).unwrap();
+        let (planes, core) = (ravl_aero::image_planes(h), ravl_aero::core_size(h));
+        let full = best(3, || {
+            drop(ravl_aero::normalwash_aic(&moved_mesh, beta, &planes, &core));
+        });
+        let changed = ravl_aero::changed_vortices(&mesh, &moved_mesh).unwrap();
+        // The update in place (the copy of the old matrix is not timed).
+        let mut a = prep.aic().clone();
+        let updated = best(3, || {
+            ravl_aero::update_aic(&mut a, &moved_mesh, beta, &planes, &core, &changed);
+            std::thread::sleep(slowdown);
+        });
+        println!(
+            "{name}: AIC after the fin moves {:.2} ms updated ({} of {} vortices), {:.2} ms in full",
+            updated * 1e3,
+            changed.len(),
+            mesh.vortices.len(),
+            full * 1e3
+        );
+        ratios.insert(format!("{name}.aic_update_vs_full"), updated / full);
+        // T1609 (plan B8b): a 20-point sweep of the fin's x on the fast
+        // path, its setups chained through the first one's bordered
+        // factors, over 20 fresh one-point fast sweeps (b737 only: plane's
+        // setup is too small to gain).
+        if name == "b737" {
+            let x0 = ravl_io::avl::model_value(&case.avl, &path).unwrap();
+            let xs: Vec<String> = (0..20)
+                .map(|k| format!("{}", x0 + 0.05 * f64::from(k)))
+                .collect();
+            // b737.avl alone: its run file's cases are trimmed.
+            let tmp = std::env::temp_dir().join(format!("ravl-budget-{}", std::process::id()));
+            std::fs::create_dir_all(&tmp).unwrap();
+            std::fs::copy(&path_avl, tmp.join("b737.avl")).unwrap();
+            let alone = ravl_io::case::load(&tmp.join("b737.avl")).unwrap();
+            let _ = std::fs::remove_dir_all(&tmp);
+            let n = case.avl.control_names().len();
+            let base = ravl_aero::exec::case_values(&alone.run, h, n, 0).unwrap();
+            let s = ravl_io::sweep::parse_sweep(&format!(
+                "[sweep]\nmodel = 'b737.avl'\n[[parameter]]\npath = '{path}'\nvalues = [{}]\n",
+                xs.join(",")
+            ))
+            .unwrap();
+            let one = ravl_io::sweep::parse_sweep(
+                "[sweep]\nmodel = 'b737.avl'\n[[parameter]]\npath = 'alpha'\nvalues = [0]\n",
+            )
+            .unwrap();
+            let axes = ravl_aero::exec::AxisOptions::default();
+            let chain = best(1, || {
+                ravl_aero::sweep::sweep_file_csv_models_with(
+                    &s,
+                    &case.avl,
+                    &mesh,
+                    &dir,
+                    latin1,
+                    &base,
+                    &d,
+                    axes,
+                    true,
+                    &mut |_, _| {},
+                )
+                .unwrap();
+                std::thread::sleep(slowdown * 20);
+            });
+            let fresh = best(1, || {
+                for x in &xs {
+                    let mut f = case.avl.clone();
+                    ravl_io::avl::set_model_value(&mut f, &path, x.parse().unwrap()).unwrap();
+                    let m = ravl_geom::mesh::Mesh::from_avl(&f, &dir, latin1).unwrap();
+                    ravl_aero::sweep::sweep_file_csv(&one, &f, &m, &base, &d, axes, true).unwrap();
+                }
+            });
+            println!(
+                "{name}: 20-point fin sweep {:.2} s chained, {:.2} s fresh",
+                chain, fresh
+            );
+            ratios.insert(format!("{name}.moved_sweep_vs_fresh"), chain / fresh);
+        }
         ratios.insert(format!("{name}.fast_vs_exact"), fast / exact);
         ratios.insert(format!("{name}.setup_with_fast"), setup_on / setup_off);
         ratios.insert(format!("{name}.batch_vs_exact"), batch / exact_all);
@@ -365,8 +452,9 @@ mod tests {
             std::fs::read_to_string(ravl_testdata::workspace_root().join("tools/bench/budget.txt"))
                 .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 13);
+        assert_eq!(b.len(), 16);
         assert!(b.contains_key("bd.grid_vs_fresh"));
+        assert!(b.contains_key("b737.moved_sweep_vs_fresh"));
         for s in ["b737", "plane"] {
             for r in [
                 "fast_vs_exact",
@@ -375,6 +463,7 @@ mod tests {
                 "grid_vs_fresh",
                 "polar_sweep",
                 "decamber_vs_exact",
+                "aic_update_vs_full",
             ] {
                 assert!(b.contains_key(&format!("{s}.{r}")), "{s}.{r}");
             }

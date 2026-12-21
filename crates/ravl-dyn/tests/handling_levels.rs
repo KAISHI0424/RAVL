@@ -67,8 +67,8 @@ fn dutch_roll_limits() {
         (C::C, K::I, 0.08, 0.15, 1.0),
         (C::C, K::IIC, 0.08, 0.15, 1.0),
         (C::C, K::IV, 0.08, 0.15, 1.0),
-        (C::C, K::IIL, 0.08, 0.15, 0.4),
-        (C::C, K::III, 0.08, 0.15, 0.4),
+        (C::C, K::IIL, 0.08, 0.10, 0.4),
+        (C::C, K::III, 0.08, 0.10, 0.4),
     ];
     for (cat, class, z, zw, w) in rows {
         // Damping-limited: omega large enough that zeta omega passes.
@@ -113,6 +113,23 @@ fn dutch_roll_limits() {
         assert_eq!(dutch_roll_level(0.0, down(0.4), cat, class), L::Worse);
         assert_eq!(dutch_roll_level(-0.01, 2.0, cat, class), L::Worse);
     }
+}
+
+/// Table VI's footnote: a damping ratio of 0.7 is the most required of
+/// Class III, whatever the damping-frequency product; the frequency
+/// limits still hold.
+#[test]
+fn class_three_dutch_roll_damping_is_capped_at_0_7() {
+    for cat in [C::A, C::B, C::C] {
+        // Product 0.7 * 0.41 = 0.287, under Category A's 0.35.
+        assert_eq!(dutch_roll_level(0.7, 0.41, cat, K::III), L::One, "{cat:?}");
+        assert_eq!(dutch_roll_level(0.7, down(0.4), cat, K::III), L::Worse);
+    }
+    assert_eq!(dutch_roll_level(0.7, 0.41, C::A, K::IIL), L::Two);
+    assert_eq!(dutch_roll_level(down(0.7), 0.41, C::A, K::III), L::Two);
+    assert_eq!(dutch_roll_level(0.7, 0.49, C::A, K::III), L::One);
+    // Under every level's 0.4 rad/s, even at 0.7.
+    assert_eq!(dutch_roll_level(0.7, 0.1, C::A, K::III), L::Worse);
 }
 
 #[test]

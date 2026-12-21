@@ -13,9 +13,12 @@ test("the extension runs in Restricted Mode with the server path restricted", ()
   assert.strictEqual(u.supported, "limited");
   assert.match(u.description, /ravl\.serverPath/);
   // Every setting is restricted unless it is known to be safe in an
-  // untrusted folder; today the only setting names a program to run.
+  // untrusted folder; ravl.serverPath names a program to run. T121's
+  // ravl.autoRun only re-runs a case the user ran (the `ravl` program
+  // comes from RAVL_CLI, beside ravl-lsp or PATH, never from the folder);
+  // T131's other settings only choose a case, colours and number format.
   const settings = Object.keys(PKG.contributes.configuration.properties).sort();
-  const SAFE: string[] = [];
+  const SAFE: string[] = ["ravl.autoRun", "ravl.defaultRunCase", "ravl.colourMap", "ravl.numberFormat"];
   assert.deepStrictEqual(
     [...u.restrictedConfigurations].sort(),
     settings.filter((s) => !SAFE.includes(s)),
@@ -24,23 +27,35 @@ test("the extension runs in Restricted Mode with the server path restricted", ()
 });
 
 test("activation needs no trust-only event", () => {
-  assert.deepStrictEqual(PKG.activationEvents, ["onLanguage:avl", "onLanguage:avl-mass", "onLanguage:avl-run"]);
+  assert.deepStrictEqual(PKG.activationEvents, [
+    "onLanguage:avl",
+    "onLanguage:avl-mass",
+    "onLanguage:avl-run",
+    "onLanguage:ravl-sweep",
+    // T131: the results and 3D panels come back after a reload.
+    "onWebviewPanel:ravl.results",
+    "onWebviewPanel:ravl.geometry",
+  ]);
 });
 
 test("the 3D view command is on the .avl editor title bar, the tree title bar and the palette", () => {
   const menus = PKG.contributes.menus;
-  assert.deepStrictEqual(menus["editor/title"], [
-    { command: "ravl.showGeometry", when: "resourceLangId == avl", group: "navigation" },
-  ]);
+  const has = (menu: string, entry: object) =>
+    assert.ok(
+      (menus[menu] as object[]).some((e) => JSON.stringify(e) === JSON.stringify(entry)),
+      `${menu}: ${JSON.stringify(entry)}`,
+    );
+  has("editor/title", { command: "ravl.showGeometry", when: "resourceLangId == avl", group: "navigation" });
+  has("editor/title", { command: "ravl.openSweepEditor", when: "resourceLangId == ravl-sweep", group: "navigation" });
   assert.deepStrictEqual(menus["view/title"], [
     { command: "ravl.showGeometry", when: "view == ravl.model", group: "navigation" },
   ]);
-  assert.deepStrictEqual(menus.commandPalette, [
-    {
-      command: "ravl.showGeometry",
-      when: "editorLangId == avl || view == ravl.model || activeWebviewPanelId == ravl.geometry",
-    },
-  ]);
+  has("commandPalette", {
+    command: "ravl.showGeometry",
+    when: "editorLangId == avl || view == ravl.model || activeWebviewPanelId == ravl.geometry",
+  });
+  has("commandPalette", { command: "ravl.openSweepEditor", when: "editorLangId == ravl-sweep" });
+  // The whole menus are checked in commands.test.ts (T135).
   const cmd = PKG.contributes.commands.find((c: { command: string }) => c.command === "ravl.showGeometry");
   assert.deepStrictEqual(cmd, { command: "ravl.showGeometry", title: "RAVL: Show 3D Geometry", icon: "$(globe)" });
 });

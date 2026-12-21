@@ -76,3 +76,87 @@ y right, z up), in the file's length unit.
 | `surfaces[].boundLegs` | array | Per vortex element, `[RV1, RV2]` |
 | `surfaces[].controlPoints` | array | Per vortex element, `RC` |
 | `bodies` | array | One per AVL body, images included: `name`, `source` (0-based `BODY` index in the file), `image`, `nodes` (each `[x, y, z, radius]` of the source line, `RL` and `RADL`) |
+
+# `ravl/sweep`: the sweep editor's form JSON (T1614)
+
+The form of an open sweep file (language `ravl-sweep`: files named
+`*.sweep.toml`), for the sweep editor. Parameters: `{"textDocument":
+{"uri": ...}}`. The answer is `null` for a document that is not a sweep
+file; otherwise `{"schema": 1, "error": E, "sweep": S}`. When
+`ravl_io::sweep::parse_sweep` refuses the file, `E` is `{"line",
+"message"}` (the same message the editor shows as an error over that
+line) and `S` is `null`; otherwise `E` is `null` and `S` is:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `model`, `mass`, `run`, `csv` | string (`mass`, `run`, `csv` or `null`) | The file names as written |
+| `case`, `max_points` | number or `null` | `[sweep]` `case` and `max_points` |
+| `fast` | boolean or `null` | `[sweep]` `fast` |
+| `sampling` | object | `{"kind": "factorial"}`, `{"kind": "zip"}` or `{"kind": "lhs", "samples", "seed"}`; `seed` is a string (a u64 does not fit a JavaScript number) |
+| `parameters` | array | In file order: `path`, `line` (of its `[[parameter]]` header, from 1) and `values`: `{"kind": "list", "values"}`, `{"kind": "count", "start", "stop", "count"}`, `{"kind": "step", "start", "stop", "step"}` or `{"kind": "bounds", "start", "stop"}` (Latin hypercube) |
+| `derived` | array | `[[derived]]` values: `path`, `expr` (as written), `line` |
+| `columns`, `sensitivities` | array | `[output]` entries: `name`, `line` |
+
+# `ravl/sweepEdit`: form changes as text edits (T1615)
+
+Applies one change of the sweep editor's form to an open sweep file.
+Parameters: `{"textDocument": {"uri": ...}, "change": C}`. The file is
+edited with `toml_edit`, so comments, key order and every untouched line
+stay byte for byte, and the answer is a `WorkspaceEdit` with one
+`TextEdit` over the changed span only (none when nothing changes); the
+client applies it like a hand edit (one undo step). `null` for a document
+that is not a sweep file. When the result would not parse, the request
+fails with the parser's message (`line N: ...`) and nothing changes.
+
+| `C.op` | Other keys | Change |
+|---|---|---|
+| `set` | `table` (`sweep` or `output`), `key`, `value` | Sets the key (string, number, boolean or array); `value: null` removes it. A missing table is added at the end |
+| `addParameter` | `path`, `values` | A new `[[parameter]]` right after the last one |
+| `removeParameter` | `index` | Removes it with its comments |
+| `moveParameter` | `from`, `to` | Reorders the parameters; each keeps its text |
+| `setParameterPath` | `index`, `path` | |
+| `setParameterValues` | `index`, `values` | Replaces `values`/`start`/`stop`/`count`/`step` (the kind may change) |
+| `addDerived`, `removeDerived`, `setDerived` | `path`, `expr`; `index`; `index`, `path`?, `expr`? | The same for `[[derived]]` |
+
+`values` is the `values` object of `ravl/sweep` (`list`, `count`, `step`
+or `bounds`); whole numbers are written as integers, as by hand.
+
+# `ravl/run`: run a case (T118)
+
+Runs run case `case` (from 1) of an open `.avl` file. Parameters:
+`{"textDocument": {"uri": ...}, "case": N}`, and optionally
+`"derivatives": true` or `false` (default `false`). The server runs the `ravl`
+program, `ravl solve FILE --case N --json --quiet` in the file's folder,
+on the file **as saved** (with its companion `.run` and `.mass` files), so
+`result` is exactly `ravl solve --json`'s object (docs/cli-json.md). The
+program is `RAVL_CLI` when set, else `ravl` beside the `ravl-lsp`
+executable, else the first `ravl` on `PATH`. `null` for a document that is
+not an open `.avl` file.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `schema` | number | 1 |
+| `ok` | boolean | Whether `ravl solve` succeeded |
+| `result` | object or `null` | Its JSON (also when it fails after printing some) |
+| `error` | string or `null` | Its error output, or why it could not run (`can't find the ravl program: ...`, `can't run PATH: ...`) |
+| `stale` | boolean | Whether the editor's text differs from the file on disk (the disk file is what ran) |
+| `derivatives` | object or `null` | Only when the request has `"derivatives": true` (T120, the results panel): `ravl derivs FILE --case N --json --quiet` once the solve succeeded (docs/cli-json.md), else `null`; a failure's output goes to `error` as `ravl derivs: ...` |
+
+# `ravl/runCases`: the run cases in the tree (T119)
+
+Lists the run cases of an open `.avl` file for the RAVL Model tree's "Run
+cases" node. Parameters: `{"textDocument": {"uri": ...}}`. The server reads
+the companion `.run` file (the `.avl` name up to its first `.`, then
+`run`) itself, with the editor's configuration for the control names, as
+`ravl runcases FILE.run --json` reads it. Without a `.run` file, or when
+AVL reads no case from it (a value that is not a number), the list is
+AVL's one default case, as `ravl solve` uses it. `null` for a document
+that is not an open `.avl` file. Clicking a case in the tree sends
+[`ravl/run`](#ravlrun-run-a-case-t118) with its number.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `schema` | number | 1 |
+| `run` | string or `null` | The `.run` file read, or `null` when it can't be opened |
+| `cases` | array | One `{"number", "title", "trim"}` per case: number from 1, title (`-unnamed-` when the file gives none), and the variables a constraint other than their own value drives (the case needs trim) |
+| `error` | string or `null` | Why there are no cases: `the .avl file doesn't load: ...`, or `RUN:LINE: a blank value or run-case index; AVL 3.52 stops with ...` |

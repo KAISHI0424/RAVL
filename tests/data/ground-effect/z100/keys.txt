@@ -1,0 +1,12 @@
+oper
+1
+x
+ft text-ft.txt
+fs text-fs.txt
+vm text-vm.txt
+mrf
+ft mrf-ft.txt
+fs mrf-fs.txt
+vm mrf-vm.txt
+
+quit

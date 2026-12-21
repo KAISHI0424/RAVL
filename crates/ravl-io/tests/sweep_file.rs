@@ -78,6 +78,7 @@ fn full_file() {
             max_points: None,
             max_points_line: 0,
             fast: None,
+            derived: Vec::new(),
         }
     );
     let v: Vec<Vec<f64>> = f.parameters.iter().map(|p| p.values.values()).collect();

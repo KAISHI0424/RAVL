@@ -1,0 +1,57 @@
+{
+  "cases": [
+    {
+      "number": 1,
+      "title": "-unnamed-",
+      "trim": [
+        "alpha",
+        "aileron",
+        "elevator",
+        "rudder"
+      ]
+    },
+    {
+      "number": 2,
+      "title": "-unnamed-",
+      "trim": [
+        "alpha",
+        "aileron",
+        "elevator",
+        "rudder"
+      ]
+    },
+    {
+      "number": 3,
+      "title": "-unnamed-",
+      "trim": [
+        "alpha",
+        "aileron",
+        "elevator",
+        "rudder"
+      ]
+    },
+    {
+      "number": 4,
+      "title": "-unnamed-",
+      "trim": [
+        "alpha",
+        "aileron",
+        "elevator",
+        "rudder"
+      ]
+    },
+    {
+      "number": 5,
+      "title": "-unnamed-",
+      "trim": [
+        "alpha",
+        "aileron",
+        "elevator",
+        "rudder"
+      ]
+    }
+  ],
+  "error": null,
+  "run": "vanilla.run",
+  "schema": 1
+}

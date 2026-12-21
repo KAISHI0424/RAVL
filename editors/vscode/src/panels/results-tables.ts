@@ -1,0 +1,168 @@
+// The results panel's tables (T120), built from a `ravl/run` answer with
+// derivatives: the run case's state and totals as AVL's FT listing shows
+// them, and its stability and control derivatives as the ST listing does.
+// Free of the vscode module so unit tests can load it.
+
+import type { RunAnswer } from "../commands/report";
+import type { NumberFormat } from "../settings";
+
+/** One table: a title, column headings and rows of text cells. */
+export interface Table {
+  readonly title: string;
+  readonly columns: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+}
+
+/** What the panel shows for one answer. */
+export interface Results {
+  /** "Plane Vanilla, run case 1: -unnamed-" */
+  readonly heading: string;
+  readonly tables: readonly Table[];
+  /** The error output, if any (shown above the tables). */
+  readonly error: string | null;
+  /** The editor had unsaved changes: the saved file was solved. */
+  readonly stale: boolean;
+}
+
+type Json = Record<string, unknown>;
+
+/**
+ * A number as AVL's Fortran `F` format writes it with `d` decimals
+ * (`F10.5` in FT, `F11.6` in ST): fixed point, the sign kept on a value
+ * that rounds to zero (`-0.00000`). JSON's `"NaN"`, `"Infinity"` and
+ * `"-Infinity"` and anything else that is not a number stay as text.
+ */
+export function avlNumber(v: unknown, d: number): string {
+  if (typeof v !== "number") {
+    return v === null || v === undefined ? "" : String(v);
+  }
+  return Object.is(v, -0) ? `-${(0).toFixed(d)}` : v.toFixed(d);
+}
+
+/** A number in the panel's format (T131): AVL's `F` format, or 6 significant digits. */
+export function formatNumber(v: unknown, d: number, format: NumberFormat): string {
+  if (format === "significant" && typeof v === "number") {
+    return Object.is(v, -0) ? "-0.00000" : v.toPrecision(6);
+  }
+  return avlNumber(v, d);
+}
+
+const obj = (v: unknown): Json => (typeof v === "object" && v !== null ? (v as Json) : {});
+
+/** Two-column rows `[name, value]` for `keys` of `o` (`[label, key]` pairs). */
+function pairs(o: Json, keys: readonly (readonly [string, string])[], d: number, format: NumberFormat): string[][] {
+  return keys.filter(([, k]) => k in o).map(([label, k]) => [label, formatNumber(o[k], d, format)]);
+}
+
+/** FT's totals, in its order. */
+const TOTALS: readonly (readonly [string, string])[] = [
+  ["CXtot", "CX"],
+  ["CYtot", "CY"],
+  ["CZtot", "CZ"],
+  ["Cltot", "Cl"],
+  ["Cmtot", "Cm"],
+  ["Cntot", "Cn"],
+  ["Cl'tot", "Cl'"],
+  ["Cn'tot", "Cn'"],
+  ["CLtot", "CL"],
+  ["CDtot", "CD"],
+  ["CDvis", "CDvis"],
+  ["CDind", "CDind"],
+  ["CLff", "CLff"],
+  ["CDff", "CDff"],
+  ["CYff", "CYff"],
+  ["e", "e"],
+];
+
+const STATE: readonly (readonly [string, string])[] = [
+  ["Alpha", "alpha"],
+  ["Beta", "beta"],
+  ["Mach", "Mach"],
+  ["pb/2V", "pb/2V"],
+  ["qc/2V", "qc/2V"],
+  ["rb/2V", "rb/2V"],
+  ["p'b/2V", "p'b/2V"],
+  ["r'b/2V", "r'b/2V"],
+];
+
+/** ST's force and moment rows and its state columns. */
+const COEFFICIENTS = ["CL", "CD", "CY", "Cl", "Cm", "Cn"] as const;
+const RATES = [
+  ["alpha", "a"],
+  ["beta", "b"],
+  ["roll rate p", "p"],
+  ["pitch rate q", "q"],
+  ["yaw rate r", "r"],
+] as const;
+const CONTROL_COLUMNS = ["CL", "CD", "CY", "Cl", "Cm", "Cn", "CDff", "e"] as const;
+
+/** The panel's content for answer `a` of run case `n`, numbers in `format` (T131). */
+export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "avl"): Results {
+  const num = (v: unknown, d: number) => formatNumber(v, d, format);
+  const c = obj((obj(a.result).cases as unknown[] | undefined)?.[0]);
+  const d = obj((obj((a as unknown as Json).derivatives).cases as unknown[] | undefined)?.[0]);
+  const tables: Table[] = [];
+  const title = typeof c.title === "string" ? c.title : "";
+  const config = typeof c.configuration === "string" ? c.configuration : "";
+  const heading = `${config === "" ? "" : `${config}, `}run case ${n}${title === "" ? "" : `: ${title}`}`;
+  if (Object.keys(c).length > 0) {
+    const ref = obj(c.reference);
+    const xyz = Array.isArray(ref.xyz) ? (ref.xyz as unknown[]) : [];
+    tables.push({
+      title: "Reference",
+      columns: ["", "value"],
+      rows: [
+        ...pairs(
+          ref,
+          [
+            ["Sref", "Sref"],
+            ["Cref", "Cref"],
+            ["Bref", "Bref"],
+          ],
+          5,
+          format,
+        ),
+        ...["Xref", "Yref", "Zref"].map((l, i) => [l, num(xyz[i], 5)]),
+      ],
+    });
+    tables.push({ title: "Flight state", columns: ["", "value"], rows: pairs(obj(c.state), STATE, 5, format) });
+    const controls = Array.isArray(c.controls) ? (c.controls as Json[]) : [];
+    if (controls.length > 0) {
+      tables.push({
+        title: "Control deflections",
+        columns: ["", "deflection"],
+        rows: controls.map((k) => [String(k.name), num(k.deflection, 5)]),
+      });
+    }
+    tables.push({
+      title: "Forces and moments (FT)",
+      columns: ["", "value"],
+      rows: pairs(obj(c.totals), TOTALS, 5, format),
+    });
+  }
+  if (Object.keys(d).length > 0) {
+    const der = obj(d.derivatives);
+    tables.push({
+      title: "Stability derivatives (ST)",
+      columns: ["", ...RATES.map(([l]) => l)],
+      rows: COEFFICIENTS.map((k) => [k, ...RATES.map(([, s]) => num(der[`${k}${s}`], 6))]),
+    });
+    const controls = Array.isArray(d.controls) ? (d.controls as Json[]) : [];
+    if (controls.length > 0) {
+      tables.push({
+        title: "Control derivatives (ST, per degree)",
+        columns: ["", ...CONTROL_COLUMNS],
+        rows: controls.map((k) => [String(k.name), ...CONTROL_COLUMNS.map((s) => num(k[s], 6))]),
+      });
+    }
+    tables.push({
+      title: "Stability",
+      columns: ["", "value"],
+      rows: [
+        ["Neutral point Xnp", d.neutral_point === null ? "none" : num(d.neutral_point, 6)],
+        ["Clb Cnr / Clr Cnb", d.spiral === null ? "none" : num(d.spiral, 6)],
+      ],
+    });
+  }
+  return { heading, tables, error: a.error, stale: a.stale };
+}

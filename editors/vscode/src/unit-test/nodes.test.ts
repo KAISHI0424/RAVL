@@ -5,10 +5,16 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
-import type { Model } from "../tree/model";
-import { badgeCount, buildNodes, type Node } from "../tree/nodes";
+import type { Model, RunCases } from "../tree/model";
+import { badgeCount, buildNodes, resultNodes, runCasesNode, runSummary, type Node } from "../tree/nodes";
 
 const SNAPS = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "model");
+
+const RUN_SNAPS = path.resolve(SNAPS, "..", "runcases");
+
+function loadRunCases(name: string): RunCases {
+  return JSON.parse(fs.readFileSync(path.join(RUN_SNAPS, `${name}.json`), "utf8")) as RunCases;
+}
 
 function load(name: string): Model {
   return JSON.parse(fs.readFileSync(path.join(SNAPS, `${name}.json`), "utf8")) as Model;
@@ -119,4 +125,136 @@ test("warnings show on the configuration node and the badge", () => {
   assert.strictEqual(config.icon, "warning");
   assert.strictEqual(badgeCount(m), 2);
   assert.strictEqual(buildNodes({ ...m, warnings: 1 })[0].description, "Mach 0, Sref 9, 1 warning");
+});
+
+// T119: the run-case nodes for the `ravl/runCases` snapshots of
+// crates/ravl-lsp/tests/runcases/.
+const runDump = (n: Node) => dump([n]) + n.children.map((c) => `${c.id} runs ${c.runCase}`).join("\n");
+
+test("vanilla run cases, exact", () => {
+  assert.strictEqual(
+    runDump(runCasesNode(loadRunCases("vanilla"))),
+    `Run cases (5) [vanilla.run] <run-all>
+  Case 1 [trims alpha, aileron, elevator, rudder] <debug-alt>
+  Case 2 [trims alpha, aileron, elevator, rudder] <debug-alt>
+  Case 3 [trims alpha, aileron, elevator, rudder] <debug-alt>
+  Case 4 [trims alpha, aileron, elevator, rudder] <debug-alt>
+  Case 5 [trims alpha, aileron, elevator, rudder] <debug-alt>
+runcase/1 runs 1
+runcase/2 runs 2
+runcase/3 runs 3
+runcase/4 runs 4
+runcase/5 runs 5`,
+  );
+});
+
+test("bd, b737 and testdes run cases, exact", () => {
+  const bd = runCasesNode(loadRunCases("bd"));
+  assert.deepStrictEqual(
+    bd.children.map((c) => `${c.label} | ${c.description}`),
+    [0, 10, 20, 30, 40, 50, 60].map(
+      (deg, i) => `Case ${i + 1}: ${deg} deg. bank | trims alpha, beta, elevator, rudder`,
+    ),
+  );
+  assert.strictEqual(
+    runDump(runCasesNode(loadRunCases("b737"))),
+    `Run cases (1) [b737.run] <run-all>
+  Case 1 [trims alpha, elevator] <debug-alt>
+runcase/1 runs 1`,
+  );
+  // No .run file: AVL's one default case, untrimmed.
+  const t = runCasesNode(loadRunCases("testdes"));
+  assert.strictEqual(
+    runDump(t),
+    `Run cases (1) [AVL's default case] <run-all>
+  Case 1 [untrimmed] <play>
+runcase/1 runs 1`,
+  );
+  assert.strictEqual(t.tooltip, "No .run file beside the .avl file: AVL's one default case.");
+});
+
+test("run cases come last in the tree, only when given", () => {
+  const m = load("vanilla.avl");
+  assert.strictEqual(buildNodes(m).length, 5);
+  const nodes = buildNodes(m, loadRunCases("vanilla"));
+  assert.deepStrictEqual(
+    nodes.map((n) => n.id),
+    ["config", "surfaces", "bodies", "controls", "designs", "runcases"],
+  );
+  // Only run-case nodes run a case; the others jump to a line.
+  const all = (ns: readonly Node[]): Node[] => ns.flatMap((n) => [n, ...all(n.children)]);
+  const runs = all(nodes).filter((n) => n.runCase !== undefined);
+  assert.deepStrictEqual(
+    runs.map((n) => n.id),
+    ["runcase/1", "runcase/2", "runcase/3", "runcase/4", "runcase/5"],
+  );
+  assert.ok(runs.every((n) => n.line === undefined));
+});
+
+test("a run-case error shows on the node, with no children", () => {
+  const n = runCasesNode({
+    schema: 1,
+    run: "/x/v.run",
+    cases: [],
+    error: "/x/v.run:5: a blank value or run-case index",
+  });
+  assert.strictEqual(runDump(n), "Run cases [error] <error!>\n");
+  assert.strictEqual(n.tooltip, "/x/v.run:5: a blank value or run-case index");
+  // A titled case, and a Windows path for the file name.
+  const w = runCasesNode({
+    schema: 1,
+    run: "C:\\dev\\RAVL\\a.run",
+    cases: [{ number: 2, title: "Cruise", trim: [] }],
+    error: null,
+  });
+  assert.strictEqual(w.description, "a.run");
+  assert.strictEqual(w.children[0].label, "Case 2: Cruise");
+  assert.strictEqual(w.children[0].description, "untrimmed");
+});
+
+// T136: the results nodes under a case that has run (vanilla case 1's
+// strips: crates/ravl-lsp/tests/run/vanilla-strips.json).
+test("results nodes after a run of vanilla, exact", () => {
+  const strips = JSON.parse(fs.readFileSync(path.resolve(SNAPS, "..", "run", "vanilla-strips.json"), "utf8"));
+  const run = runSummary(strips);
+  assert.ok(run);
+  const nodes = resultNodes(1, run);
+  assert.deepStrictEqual(
+    nodes.map((n) => [n.id, n.label, n.description ?? "", n.results ?? n.command ?? ""]),
+    [
+      ["runcase/1/forces", "Forces", "", "Forces and moments (FT)"],
+      ["runcase/1/derivatives", "Derivatives", "", "Stability derivatives (ST)"],
+      ["runcase/1/strips", "Strips", "41 strips", ""],
+      ["runcase/1/modes", "Modes", "not available yet", "ravl.showModes"],
+    ],
+  );
+  assert.deepStrictEqual(
+    nodes[2].children.map((n) => `${n.id} ${n.label} [${n.description}]`),
+    [
+      "runcase/1/strips/0 Wing [12 strips]",
+      "runcase/1/strips/1 Wing (YDUP) [12 strips]",
+      "runcase/1/strips/2 H-stab [6 strips]",
+      "runcase/1/strips/3 H-stab (YDUP) [6 strips]",
+      "runcase/1/strips/4 V-stab [5 strips]",
+    ],
+  );
+  assert.deepStrictEqual(
+    nodes[2].children[0].children.slice(0, 3).map((n) => `${n.id} ${n.label} [${n.description}]`),
+    [
+      "runcase/1/strips/0/0 Strip 1 [cl 1.3234]",
+      "runcase/1/strips/0/1 Strip 2 [cl 1.2719]",
+      "runcase/1/strips/0/2 Strip 3 [cl 1.2763]",
+    ],
+  );
+  // Only cases that ran have them; ids stay unique.
+  const tree = runCasesNode(loadRunCases("vanilla"), new Map([[2, run]]));
+  assert.deepStrictEqual(
+    tree.children.map((c) => c.children.length),
+    [0, 4, 0, 0, 0],
+  );
+  const all = (ns: readonly Node[]): Node[] => ns.flatMap((n) => [n, ...all(n.children)]);
+  const ids = all([tree]).map((n) => n.id);
+  assert.strictEqual(new Set(ids).size, ids.length);
+  assert.strictEqual(runSummary(null), undefined);
+  assert.strictEqual(runSummary({ cases: [{}] }), undefined);
 });

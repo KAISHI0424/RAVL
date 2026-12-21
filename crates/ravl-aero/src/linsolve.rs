@@ -152,6 +152,14 @@ impl Lu {
         Ok(())
     }
 
+    /// Solve `A X = B` for all columns of `b` at once (blocked; each
+    /// column agrees with [`Lu::solve`] to rounding, not bit for bit).
+    pub(crate) fn solve_block_in_place(&self, b: MatMut<'_, f64>) -> Result<(), LuError> {
+        self.check_len(b.nrows())?;
+        self.lu.solve_in_place(b);
+        Ok(())
+    }
+
     /// Solve `A x = b` and return `x`.
     pub fn solve(&self, b: &[f64]) -> Result<Vec<f64>, LuError> {
         let mut x = b.to_vec();
@@ -556,5 +564,250 @@ mod tests {
             let y = Lu::from_rows(n, &a).unwrap().solve(&b).unwrap();
             prop_assert_eq!(x, y);
         }
+    }
+}
+
+/// Why a [`BorderedLu`] could not be built or updated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BorderError {
+    /// A moving index is not below the matrix size `n`.
+    Index { index: usize, n: usize },
+    /// A moving index is given twice.
+    Repeated { index: usize },
+    /// The matrix has `got` entries; `n * n` = `expected` were wanted.
+    Size { expected: usize, got: usize },
+    /// The fixed block of an updated matrix differs from the factored one
+    /// at (0-based) `row`, `col` (indices of the whole matrix).
+    FixedChanged { row: usize, col: usize },
+    /// The fixed block can't be factored.
+    Fixed(LuError),
+    /// The Schur complement of an updated matrix can't be factored.
+    Schur(LuError),
+}
+
+impl fmt::Display for BorderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            Self::Index { index, n } => {
+                write!(f, "moving index {} is past the matrix size {n}", index + 1)
+            }
+            Self::Repeated { index } => write!(f, "moving index {} is given twice", index + 1),
+            Self::Size { expected, got } => {
+                write!(f, "matrix has {got} entries; {expected} were wanted")
+            }
+            Self::FixedChanged { row, col } => write!(
+                f,
+                "entry ({}, {}) of the fixed block changed; refactor instead",
+                row + 1,
+                col + 1
+            ),
+            Self::Fixed(e) => write!(f, "fixed block: {e}"),
+            Self::Schur(e) => write!(f, "Schur complement: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for BorderError {}
+
+/// The LU factors of the fixed block of a matrix whose `moving` rows and
+/// columns change while the rest stays (T1607, improvement plan B8b: a
+/// moved surface's vortices): `A_FF` (the rows and columns not in
+/// `moving`, in order) factored once. [`BorderedLu::update`] takes a matrix
+/// with the same fixed block and gives a [`BorderedSolve`] through the
+/// Schur complement `S = A_MM - A_MF A_FF^-1 A_FM`, which costs `m`
+/// solves with the fixed factors and an `m` x `m` factorization instead
+/// of a full one. The pivots stay inside each block, so solutions agree
+/// with a full [`Lu`] to rounding of the blocks' conditioning, not bit for
+/// bit.
+#[derive(Debug, Clone)]
+pub struct BorderedLu {
+    n: usize,
+    /// The moving indices, in the order given.
+    moving: Vec<usize>,
+    /// The fixed indices, increasing.
+    fixed: Vec<usize>,
+    /// The fixed block, row-major over `fixed` x `fixed`.
+    a_ff: Vec<f64>,
+    lu_ff: Lu,
+}
+
+/// A matrix's solver through a [`BorderedLu`] (see
+/// [`BorderedLu::update`]).
+#[derive(Debug, Clone)]
+pub struct BorderedSolve<'a> {
+    base: &'a BorderedLu,
+    /// `A_MF` (moving x fixed).
+    a_mf: Mat<f64>,
+    /// `Y = A_FF^-1 A_FM` (fixed x moving).
+    y: Mat<f64>,
+    lu_s: Lu,
+}
+
+impl BorderedLu {
+    /// Factors the fixed block of the `n` x `n` matrix `rows` (row-major)
+    /// for the moving indices `moving`.
+    ///
+    /// # Errors
+    /// A bad index or size, or a fixed block that can't be factored.
+    pub fn new(n: usize, rows: &[f64], moving: &[usize]) -> Result<Self, BorderError> {
+        if rows.len() != n * n {
+            return Err(BorderError::Size {
+                expected: n * n,
+                got: rows.len(),
+            });
+        }
+        let mut is_moving = vec![false; n];
+        for &index in moving {
+            if index >= n {
+                return Err(BorderError::Index { index, n });
+            }
+            if is_moving[index] {
+                return Err(BorderError::Repeated { index });
+            }
+            is_moving[index] = true;
+        }
+        let fixed: Vec<usize> = (0..n).filter(|&i| !is_moving[i]).collect();
+        let nf = fixed.len();
+        let mut a_ff = Vec::with_capacity(nf * nf);
+        for &i in &fixed {
+            a_ff.extend(fixed.iter().map(|&j| rows[i * n + j]));
+        }
+        let lu_ff =
+            Lu::from_rows(nf, &a_ff).map_err(|e| BorderError::Fixed(fixed_error(e, &fixed)))?;
+        Ok(Self {
+            n,
+            moving: moving.to_vec(),
+            fixed,
+            a_ff,
+            lu_ff,
+        })
+    }
+
+    /// The matrix size.
+    #[must_use]
+    pub fn dim(&self) -> usize {
+        self.n
+    }
+
+    /// The moving indices.
+    #[must_use]
+    pub fn moving(&self) -> &[usize] {
+        &self.moving
+    }
+
+    /// The solver of the `n` x `n` matrix `rows` (row-major), whose fixed
+    /// block must equal the factored one bit for bit.
+    ///
+    /// # Errors
+    /// Another size, a changed fixed entry, or a singular Schur complement.
+    pub fn update(&self, rows: &[f64]) -> Result<BorderedSolve<'_>, BorderError> {
+        let n = self.n;
+        if rows.len() != n * n {
+            return Err(BorderError::Size {
+                expected: n * n,
+                got: rows.len(),
+            });
+        }
+        let nf = self.fixed.len();
+        for (a, &i) in self.fixed.iter().enumerate() {
+            for (b, &j) in self.fixed.iter().enumerate() {
+                if rows[i * n + j].to_bits() != self.a_ff[a * nf + b].to_bits() {
+                    return Err(BorderError::FixedChanged { row: i, col: j });
+                }
+            }
+        }
+        let m = self.moving.len();
+        // Y = A_FF^-1 A_FM, all columns in one blocked solve.
+        let mut y = Mat::<f64>::from_fn(nf, m, |a, k| rows[self.fixed[a] * n + self.moving[k]]);
+        if nf > 0 && m > 0 {
+            self.lu_ff
+                .solve_block_in_place(y.as_mut())
+                .map_err(BorderError::Fixed)?;
+        }
+        let a_mf = Mat::<f64>::from_fn(m, nf, |r, a| rows[self.moving[r] * n + self.fixed[a]]);
+        // S = A_MM - A_MF Y.
+        let a_mm = Mat::<f64>::from_fn(m, m, |r, k| rows[self.moving[r] * n + self.moving[k]]);
+        let s = if nf > 0 { &a_mm - &a_mf * &y } else { a_mm };
+        let lu_s = Lu::new(s.as_ref()).map_err(BorderError::Schur)?;
+        Ok(BorderedSolve {
+            base: self,
+            a_mf,
+            y,
+            lu_s,
+        })
+    }
+}
+
+/// `e` with its column in whole-matrix indices.
+fn fixed_error(e: LuError, fixed: &[usize]) -> LuError {
+    match e {
+        LuError::Singular { column } => LuError::Singular {
+            column: fixed[column],
+        },
+        LuError::NonFinite { row, col } => LuError::NonFinite {
+            row: fixed[row],
+            col: fixed[col],
+        },
+        other => other,
+    }
+}
+
+impl BorderedSolve<'_> {
+    /// Solves the updated matrix for the right-hand side `b` (one value
+    /// per row), in place: `z = A_FF^-1 b_F`, `x_M = S^-1 (b_M - A_MF z)`,
+    /// `x_F = z - Y x_M`.
+    ///
+    /// # Errors
+    /// A right-hand side of another length.
+    pub fn solve_in_place(&self, b: &mut [f64]) -> Result<(), LuError> {
+        let mut cols = vec![b.to_vec()];
+        self.solve_many_in_place(&mut cols)?;
+        b.copy_from_slice(&cols[0]);
+        Ok(())
+    }
+
+    /// [`BorderedSolve::solve_in_place`] for every vector of `cols` at
+    /// once (blocked solves and products).
+    ///
+    /// # Errors
+    /// A right-hand side of another length.
+    pub fn solve_many_in_place(&self, cols: &mut [Vec<f64>]) -> Result<(), LuError> {
+        let base = self.base;
+        if let Some(c) = cols.iter().find(|c| c.len() != base.n) {
+            return Err(LuError::RhsLength {
+                expected: base.n,
+                got: c.len(),
+            });
+        }
+        let (nf, m, k) = (base.fixed.len(), base.moving.len(), cols.len());
+        let mut z = Mat::<f64>::from_fn(nf, k, |a, c| cols[c][base.fixed[a]]);
+        if nf > 0 && k > 0 {
+            base.lu_ff.solve_block_in_place(z.as_mut())?;
+        }
+        let bm = Mat::<f64>::from_fn(m, k, |r, c| cols[c][base.moving[r]]);
+        let mut xm = if nf > 0 { &bm - &self.a_mf * &z } else { bm };
+        if m > 0 && k > 0 {
+            self.lu_s.solve_block_in_place(xm.as_mut())?;
+        }
+        let xf = if m > 0 { &z - &self.y * &xm } else { z };
+        for (c, col) in cols.iter_mut().enumerate() {
+            for (a, &i) in base.fixed.iter().enumerate() {
+                col[i] = xf[(a, c)];
+            }
+            for (r, &i) in base.moving.iter().enumerate() {
+                col[i] = xm[(r, c)];
+            }
+        }
+        Ok(())
+    }
+
+    /// [`BorderedSolve::solve_in_place`] into a new vector.
+    ///
+    /// # Errors
+    /// As [`BorderedSolve::solve_in_place`].
+    pub fn solve(&self, b: &[f64]) -> Result<Vec<f64>, LuError> {
+        let mut x = b.to_vec();
+        self.solve_in_place(&mut x)?;
+        Ok(x)
     }
 }

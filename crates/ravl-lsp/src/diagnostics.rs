@@ -58,6 +58,16 @@ pub fn mass_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
         .collect()
 }
 
+/// A diagnostic covering a whole 1-based line (line 0: the first line).
+pub fn line_diagnostic(
+    text: &str,
+    line: usize,
+    severity: DiagnosticSeverity,
+    message: &str,
+) -> Diagnostic {
+    diagnostic(text, line, 1, severity, message)
+}
+
 /// A diagnostic from a 1-based line and 1-based character column, running
 /// to the end of that line. Line 0 (no line known) means the first line.
 fn diagnostic(

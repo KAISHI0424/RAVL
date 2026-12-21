@@ -53,6 +53,8 @@ export async function startClient(context: vscode.ExtensionContext): Promise<Sta
       { scheme: "untitled", language: "avl" },
       { scheme: "file", language: "avl-mass" },
       { scheme: "untitled", language: "avl-mass" },
+      { scheme: "file", language: "ravl-sweep" },
+      { scheme: "untitled", language: "ravl-sweep" },
     ],
   };
   const client = new LanguageClient("ravl", "RAVL", serverOptions, clientOptions);

@@ -20,7 +20,10 @@
   "activationEvents": [
     "onLanguage:avl",
     "onLanguage:avl-mass",
-    "onLanguage:avl-run"
+    "onLanguage:avl-run",
+    "onLanguage:ravl-sweep",
+    "onWebviewPanel:ravl.results",
+    "onWebviewPanel:ravl.geometry"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -63,6 +66,15 @@
           ".run"
         ],
         "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "ravl-sweep",
+        "aliases": [
+          "RAVL sweep file"
+        ],
+        "filenamePatterns": [
+          "*.sweep.toml"
+        ]
       }
     ],
     "commands": [
@@ -74,6 +86,48 @@
         "command": "ravl.showGeometry",
         "title": "RAVL: Show 3D Geometry",
         "icon": "$(globe)"
+      },
+      {
+        "command": "ravl.openSweepEditor",
+        "title": "RAVL: Open Sweep Editor",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "ravl.runCase",
+        "title": "RAVL: Run Case",
+        "icon": "$(play)"
+      },
+      {
+        "command": "ravl.trim",
+        "title": "RAVL: Trim",
+        "icon": "$(target)"
+      },
+      {
+        "command": "ravl.showModes",
+        "title": "RAVL: Show Modes",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "ravl.runSweep",
+        "title": "RAVL: Run Sweep",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "ravl.exportStl",
+        "title": "RAVL: Export STL",
+        "icon": "$(export)"
+      }
+    ],
+    "customEditors": [
+      {
+        "viewType": "ravl.sweepEditor",
+        "displayName": "RAVL Sweep Editor",
+        "selector": [
+          {
+            "filenamePattern": "*.sweep.toml"
+          }
+        ],
+        "priority": "option"
       }
     ],
     "grammars": [
@@ -118,6 +172,43 @@
           "type": "string",
           "default": "",
           "markdownDescription": "Path to the `ravl-lsp` server. Empty: use the copy bundled with the extension, or `target/debug/ravl-lsp` when running from the RAVL repository."
+        },
+        "ravl.autoRun": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Re-run the case shown in the RAVL Results panel when its `.avl` file, its `.run` or `.mass` file, or an airfoil or body file it reads is saved."
+        },
+        "ravl.defaultRunCase": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "markdownDescription": "The run case **RAVL: Run Case** runs from the command palette and the editor title bar (from 1). `0` asks which case when the file has more than one."
+        },
+        "ravl.colourMap": {
+          "type": "string",
+          "default": "rainbow",
+          "enum": [
+            "rainbow",
+            "blue-white-red"
+          ],
+          "enumDescriptions": [
+            "Blue (lowest) through green to red (highest).",
+            "Blue (lowest) through white to red (highest)."
+          ],
+          "markdownDescription": "The colour map of the 3D view after a run."
+        },
+        "ravl.numberFormat": {
+          "type": "string",
+          "default": "avl",
+          "enum": [
+            "avl",
+            "significant"
+          ],
+          "enumDescriptions": [
+            "Fixed decimals as AVL's listings print them (5 for totals, 6 for derivatives).",
+            "6 significant digits."
+          ],
+          "markdownDescription": "How the RAVL Results panel writes numbers."
         }
       }
     },
@@ -131,15 +222,101 @@
       ],
       "editor/title": [
         {
+          "command": "ravl.runCase",
+          "when": "resourceLangId == avl",
+          "group": "navigation"
+        },
+        {
           "command": "ravl.showGeometry",
           "when": "resourceLangId == avl",
           "group": "navigation"
+        },
+        {
+          "command": "ravl.openSweepEditor",
+          "when": "resourceLangId == ravl-sweep",
+          "group": "navigation"
+        },
+        {
+          "command": "ravl.runSweep",
+          "when": "resourceLangId == ravl-sweep",
+          "group": "navigation"
+        },
+        {
+          "command": "ravl.exportStl",
+          "when": "resourceLangId == avl",
+          "group": "1_ravl"
+        },
+        {
+          "command": "ravl.trim",
+          "when": "resourceLangId == avl",
+          "group": "1_ravl"
+        },
+        {
+          "command": "ravl.showModes",
+          "when": "resourceLangId == avl",
+          "group": "1_ravl"
         }
       ],
       "commandPalette": [
         {
           "command": "ravl.showGeometry",
           "when": "editorLangId == avl || view == ravl.model || activeWebviewPanelId == ravl.geometry"
+        },
+        {
+          "command": "ravl.openSweepEditor",
+          "when": "editorLangId == ravl-sweep"
+        },
+        {
+          "command": "ravl.runCase",
+          "when": "editorLangId == avl || view == ravl.model"
+        },
+        {
+          "command": "ravl.trim",
+          "when": "editorLangId == avl || view == ravl.model"
+        },
+        {
+          "command": "ravl.showModes",
+          "when": "editorLangId == avl || view == ravl.model"
+        },
+        {
+          "command": "ravl.runSweep",
+          "when": "editorLangId == ravl-sweep"
+        },
+        {
+          "command": "ravl.exportStl",
+          "when": "editorLangId == avl || view == ravl.model"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "ravl.runCase",
+          "when": "view == ravl.model && viewItem == runCase",
+          "group": "inline"
+        },
+        {
+          "command": "ravl.runCase",
+          "when": "view == ravl.model && viewItem == runCase",
+          "group": "1_run@1"
+        },
+        {
+          "command": "ravl.trim",
+          "when": "view == ravl.model && viewItem == runCase",
+          "group": "1_run@2"
+        },
+        {
+          "command": "ravl.showModes",
+          "when": "view == ravl.model && viewItem == runCase",
+          "group": "1_run@3"
+        },
+        {
+          "command": "ravl.exportStl",
+          "when": "view == ravl.model && viewItem == configuration",
+          "group": "1_export"
+        },
+        {
+          "command": "ravl.showGeometry",
+          "when": "view == ravl.model && viewItem == configuration",
+          "group": "1_export"
         }
       ]
     }

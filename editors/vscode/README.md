@@ -13,6 +13,46 @@ double-click to frame the whole model. Selecting a tree item highlights its
 surface (and its `YDUPLICATE` image); clicking a surface jumps to its
 `SURFACE` line. The view redraws as you edit.
 
+**Sweep editor:** name a `ravl sweep` file `*.sweep.toml` and click the
+tree button at the top right (or run **RAVL: Open Sweep Editor**, or use
+**Open With...**) to edit it as a form: model files, sampling, one group per
+parameter (a list, a count, a step or bounds), derived values and outputs.
+Each change is written to the file as the edit you would make by hand, so
+comments stay and Undo works; a value the sweep parser refuses shows its
+message above the form. **Run sweep** runs `ravl sweep` on the file in a
+terminal (trusted folders only).
+
+**Run cases and results:** the RAVL Model tree lists the run cases of the
+`.run` file beside the `.avl` file (or AVL's one default case). Click one to
+solve it with the `ravl` program (from `RAVL_CLI`, beside `ravl-lsp`, or on
+`PATH`): the RAVL Results panel opens beside the editor with the reference
+values, flight state, deflections and totals as AVL's FT listing prints them
+and the stability and control derivatives as its ST listing does. Saving the
+`.avl`, `.run` or `.mass` file, or an airfoil or body file it reads, re-runs
+the case shown (setting `ravl.autoRun`, on by default).
+
+**Results in the tree:** a case that has run shows Forces, Derivatives,
+Strips and Modes under it. Forces and Derivatives show their table in the
+results panel; selecting a strip outlines it in the 3D view.
+
+**Coloured 3D view:** after a run, the 3D view of the same file colours each
+panel by its strip's lift coefficient, with a colour scale; the triad in
+the lower-left corner shows the axes, and Front, Top, Side and Iso set the
+camera.
+
+**Commands:** **RAVL: Run Case**, **RAVL: Trim**, **RAVL: Show Modes**,
+**RAVL: Run Sweep** and **RAVL: Export STL** are in the command palette, on
+the editor's title bar (play button; the rest under `...`) and in the RAVL
+Model tree's right-click menus. Run Sweep and Export STL start the `ravl`
+program in a terminal (trusted folders only); Trim and Show Modes are not
+available yet.
+
+**Settings:** `ravl.defaultRunCase` (the case Run Case runs without
+asking; 0 asks), `ravl.autoRun`, `ravl.colourMap` (rainbow or
+blue-white-red) and `ravl.numberFormat` (AVL's decimals or 6 significant
+digits). The results and 3D panels come back after a reload, with their
+tables, camera and selection.
+
 **Restricted Mode:** the extension also works in folders you have not
 trusted, because it only reads AVL files. The one difference: a folder's own
 `ravl.serverPath` setting is ignored until you trust the folder (your user

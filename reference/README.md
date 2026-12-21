@@ -17,6 +17,14 @@ Do not edit anything here except in a task that says so (see `CLAUDE.md`).
   GNU Library General Public License (see `avl-3.52/plotlib/GPL-library`). RAVL as a whole
   is GPL-3.0; see the top-level `LICENSE`.
 
+## `standards/`
+
+- **`MIL-F-8785C.pdf`:** *Military Specification, Flying Qualities of Piloted Airplanes*
+  (MIL-F-8785C, 5 November 1980), a US Government specification. This is a 40-page retyped
+  copy (Microsoft Word, 1997), not a scan of the 1980 print, so its page numbers differ.
+  Kaishi supplied it on 2026-12-20 (T883). `crates/ravl-dyn/src/hq.rs` cites its limits by
+  section, table and this copy's printed page.
+
 ## Updating to a new AVL version
 
 Add a new folder `avl-<version>/` next to this one (keep the old one), record its origin

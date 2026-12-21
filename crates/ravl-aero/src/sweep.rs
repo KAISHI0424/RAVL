@@ -741,7 +741,7 @@ pub fn sweep_file_csv_models_with(
     let model: Vec<usize> = (0..sweep.parameters.len())
         .filter(|&k| is_model(&sweep.parameters[k].path))
         .collect();
-    if model.is_empty() && sweep.sensitivities.is_empty() {
+    if model.is_empty() && sweep.sensitivities.is_empty() && sweep.derived.is_empty() {
         return sweep_file_csv_with(sweep, file, mesh, base, base_deldes, axes, fast, progress);
     }
     let (columns, pick) = output_columns(sweep)?;
@@ -769,6 +769,7 @@ pub fn sweep_file_csv_models_with(
     let run_params: Vec<&ravl_io::sweep::Parameter> =
         run.iter().map(|&k| &sweep.parameters[k]).collect();
     let rows = sweep.points();
+    let derived = derived_rows(sweep, file, &controls, &designs, &rows)?;
     // Check the run-case names once, before any geometry is built.
     bind_rows(
         &run_params,
@@ -782,7 +783,11 @@ pub fn sweep_file_csv_models_with(
     // The geometry groups: model values (bits) and their rows, in order.
     let mut groups: Vec<(Vec<u64>, Vec<usize>)> = Vec::new();
     for (i, row) in rows.iter().enumerate() {
-        let key: Vec<u64> = model.iter().map(|&k| row[k].to_bits()).collect();
+        let key: Vec<u64> = model
+            .iter()
+            .map(|&k| row[k].to_bits())
+            .chain(derived[i].iter().map(|x| x.to_bits()))
+            .collect();
         match groups.iter_mut().find(|(g, _)| *g == key) {
             Some((_, members)) => members.push(i),
             None => groups.push((key, vec![i])),
@@ -802,6 +807,9 @@ pub fn sweep_file_csv_models_with(
             let x = rows[members[0]][k];
             ravl_io::avl::set_model_value(&mut edited, &sweep.parameters[k].path, x)
                 .expect("checked above");
+        }
+        for (d, &x) in sweep.derived.iter().zip(&derived[members[0]]) {
+            ravl_io::avl::set_model_value(&mut edited, &d.path, x).expect("checked above");
         }
         let values: Vec<Vec<f64>> = members
             .iter()
@@ -859,17 +867,148 @@ pub fn sweep_file_csv_models_with(
             .collect();
         (members.clone(), points, results, refs, sens)
     };
-    // The groups in parallel, a thread's worth at a time, so `progress`
-    // (not `Send`) is called here after each batch.
-    let batch = rayon::current_num_threads().max(1);
-    let mut solved: Vec<Solved> = Vec::with_capacity(groups.len());
-    let mut n_done = 0;
-    for chunk in groups.chunks(batch) {
-        let part: Vec<Solved> = chunk.par_iter().map(|(_, m)| solve_group(m)).collect();
-        n_done += part.iter().map(|g| g.0.len()).sum::<usize>();
-        solved.extend(part);
-        progress(n_done, total);
-    }
+    // T1606/T1609: one Mach number and reference point for every row and
+    // every geometry meshed: the groups' setups as a chain of moves, each
+    // from the previous one (`Prepared::into_moved`, bit for bit a fresh
+    // setup; with `fast`, `into_moved_fast` through the first setup's
+    // bordered factors), the groups one after another.
+    let chained = |progress: &mut dyn FnMut(usize, usize)| -> Option<Vec<Solved>> {
+        if !sweep.sensitivities.is_empty() || groups.len() < 2 {
+            return None;
+        }
+        let mut parts = Vec::with_capacity(groups.len());
+        for (_, members) in &groups {
+            let mut edited = file.clone();
+            for &k in &model {
+                let x = rows[members[0]][k];
+                ravl_io::avl::set_model_value(&mut edited, &sweep.parameters[k].path, x)
+                    .expect("checked above");
+            }
+            for (d, &x) in sweep.derived.iter().zip(&derived[members[0]]) {
+                ravl_io::avl::set_model_value(&mut edited, &d.path, x).expect("checked above");
+            }
+            let m = ravl_geom::mesh::Mesh::from_avl(&edited, model_dir, latin1).ok()?;
+            let values: Vec<Vec<f64>> = members
+                .iter()
+                .map(|&i| run.iter().map(|&k| rows[i][k]).collect())
+                .collect();
+            let bound = bind_rows(&run_params, values, base, base_deldes, &controls, &designs)
+                .expect("checked above");
+            let points: Vec<OperatingPoint> = bound
+                .iter()
+                .map(|(v, _)| v.point(&edited.header, axes))
+                .collect();
+            parts.push((edited, m, bound, points));
+        }
+        let key = |p: &OperatingPoint| (p.mach.to_bits(), p.xyz_ref.map(f64::to_bits));
+        let first_key = key(&parts[0].3[0]);
+        if parts
+            .iter()
+            .any(|(_, _, _, pts)| pts.iter().any(|p| key(p) != first_key))
+        {
+            return None;
+        }
+        let (mach, xyz_ref) = (parts[0].3[0].mach, parts[0].3[0].xyz_ref);
+        let mut moving = Vec::new();
+        if fast {
+            let mut any = vec![false; parts[0].1.vortices.len()];
+            for (_, m, _, _) in &parts[1..] {
+                for k in crate::aic::changed_vortices(&parts[0].1, m)? {
+                    any[k] = true;
+                }
+            }
+            moving = (0..any.len()).filter(|&k| any[k]).collect();
+            // A move of most of the lattice gains nothing.
+            if moving.len() * 2 > any.len() {
+                return None;
+            }
+        }
+        let mut prep =
+            crate::Prepared::new(&parts[0].0, &parts[0].1, mach, xyz_ref, xyz_ref).ok()?;
+        let bordered = if fast {
+            Some(prep.bordered(&moving).ok()?)
+        } else {
+            None
+        };
+        let mut out: Vec<Solved> = Vec::with_capacity(groups.len());
+        let mut n_done = 0;
+        let n_parts = parts.len();
+        for g in 0..n_parts {
+            if g > 0 {
+                let (prev, cur) = (&parts[g - 1].1, &parts[g]);
+                prep = match &bordered {
+                    Some(b) => prep.into_moved_fast(b, prev, &cur.0, &cur.1),
+                    None => prep.into_moved(prev, &cur.0, &cur.1),
+                }
+                .ok()?;
+            }
+            let (edited, m, bound, points) = &parts[g];
+            // One solve per design-change set, as `solve_bound` groups them.
+            let mut results: Vec<Option<Result<Solution, SolveError>>> = vec![None; points.len()];
+            for i in 0..points.len() {
+                if results[i].is_some() {
+                    continue;
+                }
+                let set: Vec<usize> = (i..points.len())
+                    .filter(|&j| {
+                        results[j].is_none()
+                            && bound[j]
+                                .1
+                                .iter()
+                                .map(|x| x.to_bits())
+                                .eq(bound[i].1.iter().map(|x| x.to_bits()))
+                    })
+                    .collect();
+                let pts: Vec<OperatingPoint> = set.iter().map(|&j| points[j].clone()).collect();
+                // The fast path's unit velocities cost a few exact
+                // states, so a set with fewer is solved exactly.
+                let solved: Vec<Result<Solution, SolveError>> =
+                    if fast && pts.len() >= CHAIN_BATCH_MIN {
+                        prep.solve_batch(edited, m, &pts, &bound[i].1)
+                    } else {
+                        pts.par_iter()
+                            .map(|p| prep.solve(edited, m, p, &bound[i].1))
+                            .collect()
+                    };
+                for (j, r) in set.into_iter().zip(solved) {
+                    results[j] = Some(r);
+                }
+            }
+            let results: Vec<Result<Solution, SolveError>> = results
+                .into_iter()
+                .map(|r| r.expect("every point solved"))
+                .collect();
+            let members = groups[g].1.clone();
+            n_done += members.len();
+            out.push((
+                members.clone(),
+                points.clone(),
+                Ok(results),
+                crate::exec::references(&edited.header),
+                vec![Vec::new(); members.len()],
+            ));
+            progress(n_done, total);
+        }
+        Some(out)
+    };
+    let chain = chained(progress);
+    // Otherwise the groups in parallel, a thread's worth at a time, so
+    // `progress` (not `Send`) is called here after each batch.
+    let solved: Vec<Solved> = match chain {
+        Some(s) => s,
+        None => {
+            let batch = rayon::current_num_threads().max(1);
+            let mut solved: Vec<Solved> = Vec::with_capacity(groups.len());
+            let mut n_done = 0;
+            for chunk in groups.chunks(batch) {
+                let part: Vec<Solved> = chunk.par_iter().map(|(_, m)| solve_group(m)).collect();
+                n_done += part.iter().map(|g| g.0.len()).sum::<usize>();
+                solved.extend(part);
+                progress(n_done, total);
+            }
+            solved
+        }
+    };
     let mut order: Vec<Option<(usize, usize)>> = vec![None; total];
     for (g, (members, ..)) in solved.iter().enumerate() {
         for (j, &i) in members.iter().enumerate() {
@@ -894,6 +1033,55 @@ pub fn sweep_file_csv_models_with(
     ))
 }
 
+/// The derived values (T1551) of every row, after checking that each
+/// derived path is a model value of `file`: a run-case, control or
+/// design name is refused, so is a path the file has no value for, and
+/// a row whose expression divides by zero, each with its line.
+fn derived_rows(
+    sweep: &ravl_io::sweep::SweepFile,
+    file: &ravl_io::avl::AvlFile,
+    controls: &[&str],
+    designs: &[&str],
+    rows: &[Vec<f64>],
+) -> Result<Vec<Vec<f64>>, SweepFileError> {
+    for d in &sweep.derived {
+        let path = d.path.as_str();
+        let message = if RUN_CASE_NAMES.contains(&path)
+            || controls.contains(&path)
+            || designs.contains(&path)
+        {
+            Some(format!(
+                "derived path `{path}` must be a model value, not a run-case, control or design variable"
+            ))
+        } else {
+            ravl_io::avl::model_value(file, path).err()
+        };
+        if let Some(message) = message {
+            return Err(SweepFileError::Bind(BindError {
+                line: d.line,
+                message,
+            }));
+        }
+    }
+    rows.iter()
+        .map(|row| {
+            sweep.derived_values(row).map_err(|e| {
+                SweepFileError::Bind(BindError {
+                    line: e.line,
+                    message: e.message,
+                })
+            })
+        })
+        .collect()
+}
+
+/// The fewest states of one design-change set that a chained fast
+/// geometry sweep (T1609) solves on the fast path
+/// ([`crate::Prepared::solve_batch`]); a set with fewer is solved exactly,
+/// because the fast path's unit velocities, built anew for every moved
+/// setup, cost about as much as three exact states (b737).
+pub const CHAIN_BATCH_MIN: usize = 4;
+
 /// The CSV name of the column of a trimmed variable (T1553):
 /// `trim(alpha)`, `trim(pb2V)`, `trim(elevator)`.
 #[must_use]
@@ -903,6 +1091,119 @@ pub fn trim_column(variable: &str) -> String {
 
 /// The CSV column of [`sweep_file_csv_trimmed`]'s Newton step counts.
 pub const ITERATIONS_COLUMN: &str = "iterations";
+
+/// The modes of [`MODE_COLUMNS`], in order, with their column prefixes
+/// (T1554).
+const MODE_PREFIXES: [(ravl_dyn::ModeName, &str); 5] = [
+    (ravl_dyn::ModeName::ShortPeriod, "short_period"),
+    (ravl_dyn::ModeName::Phugoid, "phugoid"),
+    (ravl_dyn::ModeName::DutchRoll, "dutch_roll"),
+    (ravl_dyn::ModeName::Roll, "roll"),
+    (ravl_dyn::ModeName::Spiral, "spiral"),
+];
+
+/// The quantities of each mode column, in order: the eigenvalue's real
+/// and imaginary parts (1/s), the damping ratio and the natural
+/// frequency (rad/s).
+const MODE_QUANTITIES: [&str; 4] = ["re", "im", "zeta", "wn"];
+
+/// The `[output]` columns that give a point's eigenmodes (T1554, plan
+/// B5a): `MODE.QUANTITY` for the modes `short_period`, `phugoid`,
+/// `dutch_roll`, `roll` and `spiral` and the quantities `re`, `im`
+/// (the eigenvalue, 1/s), `zeta` (damping ratio) and `wn` (natural
+/// frequency, rad/s), as `ravl modes --json` names and gives them.
+pub const MODE_COLUMNS: [&str; 20] = [
+    "short_period.re",
+    "short_period.im",
+    "short_period.zeta",
+    "short_period.wn",
+    "phugoid.re",
+    "phugoid.im",
+    "phugoid.zeta",
+    "phugoid.wn",
+    "dutch_roll.re",
+    "dutch_roll.im",
+    "dutch_roll.zeta",
+    "dutch_roll.wn",
+    "roll.re",
+    "roll.im",
+    "roll.zeta",
+    "roll.wn",
+    "spiral.re",
+    "spiral.im",
+    "spiral.zeta",
+    "spiral.wn",
+];
+
+/// What a sweep's mode columns (T1554) need besides each point's trimmed
+/// state: the base run case's parameters (`PARVAL`: velocity, density,
+/// gravity, mass and inertia in the mass file's units, as
+/// [`crate::case_parameters`] gives them) and the mass file's length
+/// unit, as `ravl modes` builds the system.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModeBase {
+    /// The base run case's parameters.
+    pub parval: [f64; ravl_io::run::tables::IPTOT],
+    /// The mass file's length unit (`UNITL`).
+    pub unitl: f64,
+}
+
+/// The mode cells of one trimmed point (T1554), in the order of `wanted`
+/// (indices into [`MODE_COLUMNS`]): `SYSMAT` at the point (`parval` with
+/// the trimmed state stored as `MODE` stores it), the eigenmodes ordered
+/// as `ravl modes` lists them (by real part, the positive imaginary part
+/// first) and named; each mode's cells come from the first of that name
+/// with a non-negative imaginary part, and are `NaN` when there is none.
+fn mode_cells(
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    parval: [f64; ravl_io::run::tables::IPTOT],
+    unitl: f64,
+    t: &crate::exec::Trimmed,
+    wanted: &[usize],
+) -> Result<Vec<String>, String> {
+    use ravl_io::run::tables::Parameter as P;
+    let refs = crate::exec::references(&file.header);
+    let mut parval = parval;
+    crate::exec::store_converged(t, &refs, &mut parval);
+    let inp = crate::sys_inputs(file, mesh, parval, unitl, &t.solution);
+    let system = ravl_dyn::sysmat::sysmat(&inp).map_err(|missing| {
+        let lines: Vec<&str> = missing.iter().map(|m| m.message().trim()).collect();
+        format!("modes: {}", lines.join(" "))
+    })?;
+    let vee = parval[P::Velocity as usize];
+    let mut modes = ravl_dyn::eigen::eigenmodes(&system.a, vee, refs.bref, unitl)
+        .map_err(|e| format!("modes: {}", e.0))?;
+    modes.sort_by(|a, b| {
+        a.value
+            .re
+            .total_cmp(&b.value.re)
+            .then(b.value.im.total_cmp(&a.value.im))
+    });
+    let infos = ravl_dyn::mode_infos(&modes, vee);
+    Ok(wanted
+        .iter()
+        .map(|&c| {
+            let (name, _) = MODE_PREFIXES[c / MODE_QUANTITIES.len()];
+            modes
+                .iter()
+                .zip(&infos)
+                .find(|(m, i)| i.name == name && m.value.im >= 0.0)
+                .map_or_else(
+                    || f64::NAN.to_string(),
+                    |(m, i)| {
+                        match c % MODE_QUANTITIES.len() {
+                            0 => m.value.re,
+                            1 => m.value.im,
+                            2 => i.damping_ratio,
+                            _ => i.natural_frequency,
+                        }
+                        .to_string()
+                    },
+                )
+        })
+        .collect())
+}
 
 /// A trimmed state's value of variable `v` (from 0: alpha, beta, the
 /// three rates, then the controls) in the run file's units: degrees,
@@ -962,6 +1263,7 @@ pub fn sweep_file_csv_trimmed(
     base: &crate::exec::RunConstraints,
     base_deldes: &[f64],
     axes: AxisOptions,
+    modes: Option<&ModeBase>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<String, SweepFileError> {
     use crate::exec::{Session, TRIM_ITERATIONS, exec_with_setup};
@@ -977,7 +1279,35 @@ pub fn sweep_file_csv_trimmed(
             ),
         }));
     }
-    let (columns, pick) = output_columns(sweep)?;
+    // T1554: the mode columns, apart from the other outputs.
+    let mut rest = sweep.clone();
+    rest.columns.clear();
+    rest.column_lines.clear();
+    let mut wanted_modes = Vec::new();
+    for (c, &line) in sweep.columns.iter().zip(&sweep.column_lines) {
+        match MODE_COLUMNS.iter().position(|m| m == c) {
+            Some(k) => {
+                if modes.is_none() {
+                    return Err(SweepFileError::Bind(BindError {
+                        line,
+                        message: format!(
+                            "mode column `{c}` needs a mass file (the system's mass and inertia)"
+                        ),
+                    }));
+                }
+                wanted_modes.push(k);
+            }
+            None => {
+                rest.columns.push(c.clone());
+                rest.column_lines.push(line);
+            }
+        }
+    }
+    let (columns, pick) = if !sweep.columns.is_empty() && rest.columns.is_empty() {
+        (Vec::new(), Vec::new())
+    } else {
+        output_columns(&rest)?
+    };
     let controls = file.control_names();
     let designs = file.design_names();
     enum Slot {
@@ -1036,13 +1366,19 @@ pub fn sweep_file_csv_trimmed(
             controls[v - IVTOT]
         })
     }));
+    extra.extend(wanted_modes.iter().map(|&k| MODE_COLUMNS[k].to_string()));
     let model: Vec<usize> = (0..slots.len())
         .filter(|&k| matches!(slots[k], Slot::Model))
         .collect();
     let rows = sweep.points();
+    let derived = derived_rows(sweep, file, &controls, &designs, &rows)?;
     let mut groups: Vec<(Vec<u64>, Vec<usize>)> = Vec::new();
     for (i, row) in rows.iter().enumerate() {
-        let key: Vec<u64> = model.iter().map(|&k| row[k].to_bits()).collect();
+        let key: Vec<u64> = model
+            .iter()
+            .map(|&k| row[k].to_bits())
+            .chain(derived[i].iter().map(|x| x.to_bits()))
+            .collect();
         match groups.iter_mut().find(|(g, _)| *g == key) {
             Some((_, members)) => members.push(i),
             None => groups.push((key, vec![i])),
@@ -1068,10 +1404,13 @@ pub fn sweep_file_csv_trimmed(
             )
             .expect("checked above");
         }
+        for (d, &x) in sweep.derived.iter().zip(&derived[members[0]]) {
+            ravl_io::avl::set_model_value(&mut edited, &d.path, x).expect("checked above");
+        }
         let refs = crate::exec::references(&edited.header);
         let (bref, cref) = (edited.header.bref_used(), edited.header.cref_used());
         let built;
-        let mesh = if model.is_empty() {
+        let mesh = if model.is_empty() && sweep.derived.is_empty() {
             Ok(mesh)
         } else {
             built = ravl_geom::mesh::Mesh::from_avl(&edited, model_dir, latin1);
@@ -1143,6 +1482,33 @@ pub fn sweep_file_csv_trimmed(
                                 run_file_value(&t.point, v, bref, cref, axes).to_string()
                             }),
                         );
+                        if let Some(m) = modes.filter(|_| !wanted_modes.is_empty()) {
+                            use ravl_io::run::tables::Parameter as P;
+                            let mut parval = m.parval;
+                            parval[P::Mach as usize] = c.mach;
+                            parval[P::Cd0 as usize] = c.cdref;
+                            // `ravl modes` on a run file of this case
+                            // alone: OPER's X (the trim above), then
+                            // MODE's own EXEC from the state X left.
+                            let again = exec_with_setup(
+                                prepared,
+                                &edited,
+                                mesh,
+                                &c.icon,
+                                &c.conval,
+                                &t.point,
+                                &deldes,
+                                crate::MODE_ITERATIONS,
+                                AxisOptions::default(),
+                            );
+                            let more = again.map_err(|e| format!("modes: {e}")).and_then(|t2| {
+                                mode_cells(&edited, mesh, parval, m.unitl, &t2, &wanted_modes)
+                            });
+                            match more {
+                                Ok(more) => cells.extend(more),
+                                Err(e) => return (i, (t.point, Err(e), refs, empty.clone())),
+                            }
+                        }
                         (i, (t.point, Ok(Ok(t.solution)), refs, cells))
                     }
                     Err(e) => (i, (start, Err(e.to_string()), refs, empty.clone())),
@@ -1418,6 +1784,7 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
     let known = |c: &&&str| {
         output(c)
             || **c == ITERATIONS_COLUMN
+            || MODE_COLUMNS.contains(*c)
             || c.strip_prefix("trim(")
                 .is_some_and(|v| v.len() > 1 && v.ends_with(')'))
             || c.strip_prefix("d(")
@@ -1782,17 +2149,45 @@ fn run_parsed(
         message: base_message(e),
     };
     let deldes = vec![0.0; case.avl.design_names().len()];
+    // T1554: mode columns go through EXEC as `ravl modes` does, also
+    // when the base case sets every variable directly.
+    let with_modes = sweep
+        .columns
+        .iter()
+        .any(|c| MODE_COLUMNS.contains(&c.as_str()));
+    let trimmed = |progress: &mut dyn FnMut(usize, usize)| -> Result<String, RunSweepError> {
+        let c = crate::exec::case_constraints(&case.run, &case.avl.header, controls.len(), ir - 1)
+            .map_err(|e| base_err(&e))?;
+        let modes = match &case.mass {
+            Some(m) if with_modes => Some(ModeBase {
+                parval: crate::case_parameters(&case, ir - 1).map_err(|e| base_err(&e))?,
+                unitl: m.length_unit.value,
+            }),
+            _ => None,
+        };
+        sweep_file_csv_trimmed(
+            &sweep,
+            &case.avl,
+            &mesh,
+            model_dir,
+            latin1,
+            &c,
+            &deldes,
+            axes,
+            modes.as_ref(),
+            progress,
+        )
+        .map_err(RunSweepError::Sweep)
+    };
     let base = match crate::exec::case_values(&case.run, &case.avl.header, controls.len(), ir - 1) {
+        Ok(_) if with_modes => {
+            let text = trimmed(progress)?;
+            return Ok((sweep, text));
+        }
         Ok(b) => b,
         // T1553: a base case that needs trim trims every point.
         Err(crate::exec::DirectError::Trimmed { .. }) => {
-            let c =
-                crate::exec::case_constraints(&case.run, &case.avl.header, controls.len(), ir - 1)
-                    .map_err(|e| base_err(&e))?;
-            let text = sweep_file_csv_trimmed(
-                &sweep, &case.avl, &mesh, model_dir, latin1, &c, &deldes, axes, progress,
-            )
-            .map_err(RunSweepError::Sweep)?;
+            let text = trimmed(progress)?;
             return Ok((sweep, text));
         }
         Err(e) => return Err(base_err(&e)),

@@ -1,0 +1,61 @@
+{
+  "error": null,
+  "schema": 1,
+  "sweep": {
+    "case": 2,
+    "columns": [
+      {
+        "line": 28,
+        "name": "CL"
+      },
+      {
+        "line": 28,
+        "name": "Cm"
+      }
+    ],
+    "csv": "out.csv",
+    "derived": [
+      {
+        "expr": "2 * WING.section2.chord",
+        "line": 23,
+        "path": "Sref"
+      }
+    ],
+    "fast": true,
+    "mass": "plane.mass",
+    "max_points": 100,
+    "model": "plane.avl",
+    "parameters": [
+      {
+        "line": 13,
+        "path": "alpha",
+        "values": {
+          "kind": "bounds",
+          "start": -2.0,
+          "stop": 8.0
+        }
+      },
+      {
+        "line": 18,
+        "path": "WING.section2.chord",
+        "values": {
+          "kind": "bounds",
+          "start": 0.5,
+          "stop": 0.7
+        }
+      }
+    ],
+    "run": "plane.run",
+    "sampling": {
+      "kind": "lhs",
+      "samples": 5,
+      "seed": "9007199254740993"
+    },
+    "sensitivities": [
+      {
+        "line": 29,
+        "name": "Sref"
+      }
+    ]
+  }
+}

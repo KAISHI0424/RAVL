@@ -54,5 +54,28 @@ What the table shows:
   the plan's 5 ms (T1042; budgeted as `decamber_vs_exact` in
   `tools/bench/budget.txt`, run by `cargo run --release -p ravl-aero
   --example budget`).
+- **A moved surface** (T1604, T1605): `update_aic` recomputes only the
+  moved vortices' AIC rows and columns, bit for bit the full matrix;
+  after b737's fin moves (77 of 1505 vortices) that takes 3.9 ms instead
+  of 51 ms (`aic_update_vs_full` in the budget). `Prepared::with_moved`
+  builds the moved mesh's setup that way; the LU factorization and unit
+  solutions are still built in full there (see `with_moved_fast` below).
+- **Bordered LU** (T1607): `BorderedLu` factors the AIC's fixed block
+  once; after a move it solves through the Schur complement of the
+  moved vortices (`m` fixed-block solves and an `m` x `m` factorization
+  instead of a full one), to 1e-10 of a full solve, not bit for bit
+  (the pivots stay inside each block), so only the fast path uses it.
+  `Prepared::with_moved_fast` (T1608) solves a moved mesh's unit
+  solutions through it and updates the velocity matrices' moved rows
+  and columns (bit for bit, also in `with_moved`): after b737's fin moves
+  a fresh setup takes 289 ms, `with_moved` 197 ms (bit for bit) and
+  `with_moved_fast` 130 ms (to 1e-10).
+- **Geometry sweeps** (T1606, T1609): a sweep of model paths at one
+  Mach number and reference point chains its setups
+  (`Prepared::into_moved`, `into_moved_fast`, no copies of the
+  matrices), and `BorderedSolve` solves all right-hand sides as one
+  block: a 20-point fast sweep of b737's fin position takes 2.3 s
+  against 7.6 s for 20 fresh setups (`moved_sweep_vs_fresh` 0.31 in the
+  budget); exact, 3.6 s against 6.2 s.
 - **Velocity matrices** serial are slower in RAVL than AVL's VVOR; RAVL
   builds them in parallel, which brings them level.

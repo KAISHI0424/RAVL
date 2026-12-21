@@ -178,6 +178,7 @@ pub mod body;
 pub mod body_setup;
 pub mod cdcl;
 pub mod compress;
+pub mod convergence;
 pub mod decamber;
 pub mod dermatb;
 pub mod dermatm;
@@ -219,10 +220,14 @@ pub mod totals;
 pub mod tpforc;
 pub mod trimmenu;
 pub mod unit;
+pub mod validation;
 pub mod velsum;
 pub mod vortex;
 
-pub use aic::{Aic, core_size, image_planes, normalwash_aic, normalwash_aic_serial};
+pub use aic::{
+    Aic, changed_vortices, core_size, full_assemblies, image_planes, normalwash_aic,
+    normalwash_aic_serial, update_aic,
+};
 pub use bdforc::{BodyForce, bodies_total_u, body_force, body_forces};
 pub use body::{
     BodyLine, SegmentStrength, SourceDoubletVelocity, UNIT_COMPONENTS, srdset, srdset_after,
@@ -254,7 +259,9 @@ pub use getvm::{ShearHeader, ShearStation, SurfaceShear, shear_bending, shear_be
 pub use hinge::{HingeMoment, hinge_moments};
 pub use influence::{CoreSize, FieldPoint, Horseshoe, ImagePlanes, vvor, vvor_par};
 pub use lattice::{bound_points, control_points, horseshoes};
-pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
+pub use linsolve::{
+    BorderError, BorderedLu, BorderedSolve, CONDITION_WARNING, ConditionWarning, Lu, LuError,
+};
 pub use listings::{Listing, NoMrfFile, SolvedState};
 pub use mach::{MachError, prandtl_glauert};
 pub use modeanim::{AnimationError, MODE_ITERATIONS, ModeAnimation, mode_animation};

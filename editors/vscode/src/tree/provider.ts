@@ -1,11 +1,17 @@
 // The RAVL Model tree view (T506): asks the server for `ravl/model` for the
 // active AVL editor, rebuilds the tree after each edit (debounced), and jumps
-// to an item's line when it is clicked.
+// to an item's line when it is clicked. T119: it also lists the run cases
+// of the companion `.run` file (`ravl/runCases`); clicking one runs it.
 
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
-import { SCHEMA, type Model } from "./model";
-import { badgeCount, buildNodes, type Node } from "./nodes";
+import type { RunEvent } from "../commands/report";
+import { RUN_CASE_COMMAND } from "../commands/run";
+import { SCHEMA, type Model, type RunCases } from "./model";
+import { badgeCount, buildNodes, runSummary, type Node, type RunSummary } from "./nodes";
+
+/** T136: the command that shows a results panel table. */
+export const SHOW_RESULTS_COMMAND = "ravl.showResults";
 
 /** Delay after the last edit before the tree is rebuilt. */
 export const REFRESH_DELAY_MS = 300;
@@ -22,6 +28,9 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   /** Fires after each rebuild with the model shown (tests wait on it). */
   readonly onDidRefresh = this.refreshed.event;
   private model: Model | undefined;
+  private runCases: RunCases | undefined;
+  /** T136: the runs of the shown document's cases, by case number. */
+  private runs = new Map<number, RunSummary>();
   view: vscode.TreeView<Node> | undefined;
 
   constructor(private readonly client: LanguageClient) {}
@@ -29,6 +38,27 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   /** The model now shown, if any. */
   get current(): Model | undefined {
     return this.model;
+  }
+
+  /** The run cases now shown (T119), if any. */
+  get currentRunCases(): RunCases | undefined {
+    return this.runCases;
+  }
+
+  /**
+   * T136: record a run of the shown document (a successful one) so its case
+   * shows its results nodes.
+   */
+  addRun(e: RunEvent): void {
+    const run = e.answer?.ok === true ? runSummary(e.answer.result) : undefined;
+    if (run === undefined || e.uri !== this.uri?.toString()) {
+      return;
+    }
+    this.runs.set(e.case, run);
+    if (this.model !== undefined) {
+      this.nodes = buildNodes(this.model, this.runCases, this.runs);
+      this.changed.fire(undefined);
+    }
   }
 
   /** The document the tree shows. */
@@ -46,13 +76,25 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
           : vscode.TreeItemCollapsibleState.Collapsed,
     );
     item.id = n.id;
+    // T135: the context menus' `viewItem` (package.json).
+    item.contextValue = n.runCase !== undefined ? "runCase" : n.id === "config" ? "configuration" : undefined;
     item.description = n.description;
     item.tooltip = n.tooltip;
     item.iconPath = new vscode.ThemeIcon(
       n.icon,
       n.error === true ? new vscode.ThemeColor("errorForeground") : undefined,
     );
-    if (n.line !== undefined && this.uri !== undefined) {
+    if (n.results !== undefined) {
+      item.command = { command: SHOW_RESULTS_COMMAND, title: "Show results", arguments: [n.results] };
+    } else if (n.command !== undefined) {
+      item.command = { command: n.command, title: n.label };
+    } else if (n.runCase !== undefined && this.uri !== undefined) {
+      item.command = {
+        command: RUN_CASE_COMMAND,
+        title: "Run case",
+        arguments: [this.uri, n.runCase],
+      };
+    } else if (n.line !== undefined && this.uri !== undefined) {
       item.command = {
         command: REVEAL_COMMAND,
         title: "Go to line",
@@ -81,17 +123,28 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   async refresh(): Promise<void> {
     const editor = vscode.window.activeTextEditor;
     if (editor !== undefined && editor.document.languageId === "avl") {
+      if (editor.document.uri.toString() !== this.uri?.toString()) {
+        this.runs = new Map();
+      }
       this.uri = editor.document.uri;
     }
     let model: Model | undefined;
+    let runCases: RunCases | undefined;
     if (this.uri !== undefined) {
       const answer = await this.client.sendRequest<Model | null>("ravl/model", {
         textDocument: { uri: this.uri.toString() },
       });
       model = answer !== null && answer.schema === SCHEMA ? answer : undefined;
+      if (model !== undefined) {
+        const rc = await this.client.sendRequest<RunCases | null>("ravl/runCases", {
+          textDocument: { uri: this.uri.toString() },
+        });
+        runCases = rc !== null && rc.schema === SCHEMA ? rc : undefined;
+      }
     }
     this.model = model;
-    this.nodes = model === undefined ? [] : buildNodes(model);
+    this.runCases = runCases;
+    this.nodes = model === undefined ? [] : buildNodes(model, runCases, this.runs);
     if (this.view !== undefined) {
       const count = model === undefined ? 0 : badgeCount(model);
       this.view.badge =

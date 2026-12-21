@@ -7,15 +7,22 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { startClient } from "./server";
-import { GeometryPanel, SHOW_GEOMETRY_COMMAND } from "./panels/geometry";
+import { GeometryPanel, SHOW_GEOMETRY_COMMAND, VIEW_TYPE } from "./panels/geometry";
+import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
+import { OPEN_SWEEP_EDITOR_COMMAND, SWEEP_EDITOR_VIEW_TYPE, SweepEditorProvider } from "./panels/sweep";
+import { Debouncer, affects } from "./commands/autorun";
+import { registerCommands } from "./commands/palette";
+import { readSettings } from "./settings";
+import { CaseRunner } from "./commands/run";
 import { ModelStatusBar } from "./status/bar";
-import { ModelTreeProvider, REVEAL_COMMAND, revealLine } from "./tree/provider";
+import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine } from "./tree/provider";
 
 /** Language ids contributed in `package.json`, one per AVL file kind. */
 export const LANGUAGE_IDS = {
   configuration: "avl",
   mass: "avl-mass",
   run: "avl-run",
+  sweep: "ravl-sweep",
 } as const;
 
 /** What `activate` returns; tests use it to reach the extension's parts. */
@@ -32,9 +39,21 @@ export interface RavlApi {
   readonly status: ModelStatusBar | undefined;
   /** The 3D geometry panel (T513), if the server is running. */
   readonly geometry: GeometryPanel | undefined;
+  /** The sweep editor (T1616), if the server is running. */
+  readonly sweepEditor: SweepEditorProvider | undefined;
+  /** Runs run cases from the tree (T119), if the server is running. */
+  readonly runner: CaseRunner | undefined;
+  /** The results panel (T120), if the server is running. */
+  readonly results: ResultsPanel | undefined;
 }
 
 let client: LanguageClient | undefined;
+
+/** The `ravl.*` settings now (T131). */
+export function settings() {
+  const c = vscode.workspace.getConfiguration("ravl");
+  return readSettings((k) => c.get(k));
+}
 
 export async function activate(context: vscode.ExtensionContext): Promise<RavlApi> {
   const version: string = context.extension.packageJSON.version;
@@ -49,7 +68,29 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
   let tree: ModelTreeProvider | undefined;
   let status: ModelStatusBar | undefined;
   let geometry: GeometryPanel | undefined;
+  let sweepEditor: SweepEditorProvider | undefined;
+  let runner: CaseRunner | undefined;
+  let results: ResultsPanel | undefined;
   if (client !== undefined) {
+    const r = new CaseRunner(client);
+    runner = r;
+    const rp = new ResultsPanel(context.extensionUri, () => settings().numberFormat);
+    results = rp;
+    context.subscriptions.push(
+      r,
+      rp,
+      r.onDidRun((e) => rp.show(e)),
+      // T131: panels come back after a reload.
+      vscode.window.registerWebviewPanelSerializer(RESULTS_VIEW_TYPE, {
+        deserializeWebviewPanel: async (p) => rp.restore(p),
+      }),
+      ...autoRun(client, r, rp),
+    );
+    sweepEditor = new SweepEditorProvider(context.extensionUri, client);
+    context.subscriptions.push(
+      sweepEditor,
+      vscode.window.registerCustomEditorProvider(SWEEP_EDITOR_VIEW_TYPE, sweepEditor),
+    );
     tree = new ModelTreeProvider(client);
     const view = vscode.window.createTreeView("ravl.model", { treeDataProvider: tree, showCollapseAll: true });
     tree.view = view;
@@ -58,16 +99,34 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       tree,
       view,
       vscode.window.onDidChangeActiveTextEditor(() => t.schedule()),
+      // A saved .run file changes the run cases.
+      vscode.workspace.onDidSaveTextDocument((d) => {
+        if (d.languageId === LANGUAGE_IDS.run) {
+          t.schedule();
+        }
+      }),
       vscode.workspace.onDidChangeTextDocument((e) => {
         if (e.document.uri.toString() === t.document?.toString()) {
           t.schedule();
         }
       }),
     );
+    context.subscriptions.push(...registerCommands(client, r, tree, () => settings().defaultRunCase));
+    // T136: runs add their results nodes to the tree; those nodes show their table.
+    const t2 = tree;
+    context.subscriptions.push(
+      r.onDidRun((e) => t2.addRun(e)),
+      vscode.commands.registerCommand(SHOW_RESULTS_COMMAND, (title: string) => rp.reveal(title)),
+    );
     status = new ModelStatusBar(tree);
     context.subscriptions.push(status);
-    const panel = new GeometryPanel(context.extensionUri, client, tree);
+    const panel = new GeometryPanel(context.extensionUri, client, tree, () => settings().colourMap);
+    context.subscriptions.push(
+      vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (p) => panel.restore(p) }),
+    );
     geometry = panel;
+    // T138: a run colours the 3D view of its file.
+    context.subscriptions.push(r.onDidRun((e) => panel.colour(e)));
     context.subscriptions.push(panel);
     await tree.refresh();
   }
@@ -80,7 +139,53 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       await geometry.show();
     }),
   );
-  return { version, client, tree, serverPath: started?.serverPath, status, geometry };
+  context.subscriptions.push(
+    vscode.commands.registerCommand(OPEN_SWEEP_EDITOR_COMMAND, async (uri?: vscode.Uri) => {
+      const target = uri ?? vscode.window.activeTextEditor?.document.uri;
+      if (target === undefined) {
+        return;
+      }
+      if (sweepEditor === undefined) {
+        void vscode.window.showWarningMessage("RAVL: the sweep editor needs the ravl-lsp server, which is not running.");
+        return;
+      }
+      await vscode.commands.executeCommand("vscode.openWith", target, SWEEP_EDITOR_VIEW_TYPE);
+    }),
+  );
+  return { version, client, tree, serverPath: started?.serverPath, status, geometry, sweepEditor, runner, results };
+}
+
+/**
+ * T121: re-run the results panel's case when a file it reads is saved
+ * (the `.avl` file, its `.run` and `.mass` files, its AFILE and BFILE
+ * files), 300 ms after the last such save, while `ravl.autoRun` is on.
+ */
+function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vscode.Disposable[] {
+  const rerun = new Debouncer(() => {
+    const last = panel.last;
+    if (last !== undefined && panel.isOpen) {
+      void runner.run(vscode.Uri.parse(last.uri), last.case);
+    }
+  });
+  const save = vscode.workspace.onDidSaveTextDocument(async (doc) => {
+    const last = panel.last;
+    if (last === undefined || !panel.isOpen || !settings().autoRun) {
+      return;
+    }
+    let links: string[] = [];
+    try {
+      const answer = await c.sendRequest<{ target?: string }[] | null>("textDocument/documentLink", {
+        textDocument: { uri: last.uri },
+      });
+      links = (answer ?? []).flatMap((l) => (l.target === undefined ? [] : [vscode.Uri.parse(l.target).fsPath]));
+    } catch {
+      // The .avl file is not open in the server: its own files still count.
+    }
+    if (affects(doc.uri.fsPath, vscode.Uri.parse(last.uri).fsPath, links, process.platform === "win32")) {
+      rerun.trigger();
+    }
+  });
+  return [save, { dispose: () => rerun.cancel() }];
 }
 
 export async function deactivate(): Promise<void> {

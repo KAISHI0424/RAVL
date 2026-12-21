@@ -6,7 +6,8 @@ import * as assert from "assert";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
-import type { DrawnReport, GeometryPanel, SelectedReport } from "../panels/geometry";
+import type { ColouredReport, DrawnReport, GeometryPanel, SelectedReport } from "../panels/geometry";
+import * as fs from "fs";
 
 function sample(name: string): vscode.Uri {
   const folder = vscode.workspace.workspaceFolders?.[0];
@@ -112,5 +113,57 @@ suite("3D geometry panel", () => {
     await vscode.commands.executeCommand("undo");
     await fixed;
     await vscode.commands.executeCommand("workbench.action.files.revert");
+  });
+  test("T138: a run of vanilla colours its panels by strip cl, with the legend", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+    await vscode.commands.executeCommand("ravl.showGeometry");
+    await drawn;
+    // The run's strips (the fixture checked against `ravl solve --json` in
+    // crates/ravl-cli/tests/lsp_run.rs; CI's extension tests have no ravl program).
+    const fixture = path.resolve(
+      __dirname,
+      "..",
+      "..",
+      "..",
+      "..",
+      "crates",
+      "ravl-lsp",
+      "tests",
+      "run",
+      "vanilla-strips.json",
+    );
+    const result = JSON.parse(fs.readFileSync(fixture, "utf8"));
+    const coloured = next<ColouredReport>(geometry.onDidColour, "the colouring");
+    geometry.colour({
+      uri: uri.toString(),
+      case: 1,
+      answer: { schema: 1, ok: true, result, error: null, stale: false },
+    });
+    const c = await coloured;
+    assert.strictEqual(c.quantity, "cl");
+    assert.strictEqual(c.panels, 294);
+    assert.strictEqual(c.min, -0.09183646212004226);
+    assert.strictEqual(c.max, 1.3234354070366574);
+    // A failed run, or one of another file, colours nothing.
+    let other = 0;
+    const sub = geometry.onDidColour(() => other++);
+    geometry.colour({
+      uri: uri.toString(),
+      case: 1,
+      answer: { schema: 1, ok: false, result: null, error: "x", stale: false },
+    });
+    geometry.colour({
+      uri: "file:///elsewhere.avl",
+      case: 1,
+      answer: { schema: 1, ok: true, result, error: null, stale: false },
+    });
+    await new Promise((r) => setTimeout(r, 500));
+    sub.dispose();
+    assert.strictEqual(other, 0);
   });
 });

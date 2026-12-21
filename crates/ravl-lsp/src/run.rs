@@ -1,0 +1,210 @@
+//! Running a case from the editor (T118, Phase 7 milestone M3): the
+//! `ravl/run` request solves run case N of an open `.avl` file by running
+//! the `ravl` program (`ravl solve FILE --case N --json --quiet`) on the
+//! file as saved, so the answer is exactly what `ravl solve --json` prints
+//! (schema in `docs/cli-json.md`), with its companion `.run` and `.mass`
+//! files and `AFILE`/`BFILE` names resolved as the command resolves them.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde_json::{Value, json};
+
+/// The request that runs a case.
+pub const METHOD: &str = "ravl/run";
+
+/// The `ravl` program the server runs: `RAVL_CLI` when set, else `ravl`
+/// beside the server's own executable (the extension bundles both), else
+/// the first `ravl` on `PATH`.
+pub fn cli_path() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("RAVL_CLI").filter(|p| !p.is_empty()) {
+        return Some(PathBuf::from(p));
+    }
+    let exe = format!("ravl{}", std::env::consts::EXE_SUFFIX);
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf))
+    {
+        let p = dir.join(&exe);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|d| d.join(&exe))
+        .find(|p| p.is_file())
+}
+
+/// The `ravl/run` answer for run case `case` (from 1) of the `.avl` file
+/// at `avl`, run with the program `cli`: `{"schema": 1, "ok", "result",
+/// "error", "stale"}`. `ok` is true when `ravl solve` succeeds; `result`
+/// is its JSON (also when it fails after printing some, as a trim that
+/// fails does), `error` its error output (null when empty), and `stale`
+/// whether the editor's text differs from the file on disk (`text`), which
+/// is what was solved.
+pub fn run_case(cli: Option<&Path>, avl: &Path, case: usize, text: &str) -> Value {
+    run_case_with(cli, avl, case, text, false)
+}
+
+/// [`run_case`], and with `derivatives` (T120) also `ravl derivs FILE --case
+/// N --json --quiet` once the solve succeeds: its JSON under
+/// `"derivatives"` (null when it fails; its error output is then added to
+/// `error`), for the results panel's stability-derivative tables.
+pub fn run_case_with(
+    cli: Option<&Path>,
+    avl: &Path,
+    case: usize,
+    text: &str,
+    derivatives: bool,
+) -> Value {
+    let mut answer = solve_case(cli, avl, case, text);
+    if derivatives {
+        let mut d = Value::Null;
+        if answer["ok"] == json!(true)
+            && let Some(cli) = cli
+        {
+            match ravl_json(cli, "derivs", avl, case) {
+                Ok((true, v, _)) => d = v,
+                Ok((false, _, e)) | Err(e) => {
+                    answer["error"] = json!(format!("ravl derivs: {e}"));
+                }
+            }
+        }
+        answer["derivatives"] = d;
+    }
+    answer
+}
+
+/// Runs `ravl COMMAND FILE --case N --json --quiet` in the file's folder:
+/// whether it succeeded, its JSON (null when stdout isn't JSON) and its
+/// error output; `Err` when the program can't start.
+fn ravl_json(
+    cli: &Path,
+    command: &str,
+    avl: &Path,
+    case: usize,
+) -> Result<(bool, Value, String), String> {
+    let out = Command::new(cli)
+        .arg(command)
+        .arg(avl)
+        .args(["--case", &case.to_string(), "--json", "--quiet"])
+        .current_dir(avl.parent().unwrap_or(Path::new(".")))
+        .output()
+        .map_err(|e| format!("can't run {}: {e}", cli.display()))?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr).trim_end().to_string();
+    let result = serde_json::from_str::<Value>(&stdout).unwrap_or(Value::Null);
+    Ok((out.status.success(), result, stderr))
+}
+
+fn solve_case(cli: Option<&Path>, avl: &Path, case: usize, text: &str) -> Value {
+    let stale = std::fs::read(avl)
+        .map(|disk| ravl_io::text::decode(&disk).text != text)
+        .unwrap_or(true);
+    let Some(cli) = cli else {
+        return failure(
+            "can't find the ravl program: set RAVL_CLI, put ravl beside ravl-lsp, or add it to PATH"
+                .to_string(),
+            stale,
+        );
+    };
+    let (ok, result, stderr) = match ravl_json(cli, "solve", avl, case) {
+        Ok(r) => r,
+        Err(e) => return failure(e, stale),
+    };
+    json!({
+        "schema": 1,
+        "ok": ok,
+        "result": result,
+        "error": if stderr.is_empty() { Value::Null } else { Value::String(stderr) },
+        "stale": stale,
+    })
+}
+
+fn failure(message: String, stale: bool) -> Value {
+    json!({"schema": 1, "ok": false, "result": null, "error": message, "stale": stale})
+}
+
+/// The request that lists the run cases (T119).
+pub const CASES_METHOD: &str = "ravl/runCases";
+
+/// The `ravl/runCases` answer for the `.avl` file at `avl` with the
+/// editor's `text`: `{"schema": 1, "run", "cases", "error"}`. `run` is the
+/// companion `.run` file read (null when it can't be opened); `cases`
+/// lists `{"number", "title", "trim"}` per run case as `ravl runcases
+/// --json` reads them (`trim`: the variables a constraint other than
+/// their own value drives, named as AVL names them). Without a `.run`
+/// file, or when AVL reads no case from it (a value that is not a
+/// number), it is AVL's one default case, as `ravl solve` uses it.
+/// `error` says why there are no cases: the configuration doesn't load,
+/// or AVL would stop on the `.run` file.
+pub fn run_cases(avl: &Path, text: &str) -> Value {
+    use ravl_io::run::names::RunNames;
+    use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
+    use ravl_io::run::tables::{IVTOT, UNNAMED, Variable};
+
+    let run = ravl_io::case::companion_path(avl, "run");
+    let run_name = run.display().to_string();
+    let answer = |run: Value, cases: Vec<Value>, error: Option<String>| json!({"schema": 1, "run": run, "cases": cases, "error": error});
+    let default = || vec![json!({"number": 1, "title": UNNAMED.trim(), "trim": []})];
+    let dir = avl.parent().unwrap_or(Path::new(""));
+    let bytes = crate::diagnostics::load_bytes(text, Some(avl));
+    let file = match ravl_geom::input::load_avl_bytes(&bytes, dir) {
+        Ok(f) => f,
+        Err(e) => {
+            return answer(
+                Value::Null,
+                Vec::new(),
+                Some(format!("the .avl file doesn't load: {e}")),
+            );
+        }
+    };
+    let Ok(run_bytes) = std::fs::read(&run) else {
+        return answer(Value::Null, default(), None);
+    };
+    let controls = file.control_name_bytes();
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(&run_bytes, &RunNames::new(&controls), &mut tables);
+    match report.error {
+        Some(RunGetError::AvlCrash { line }) => {
+            return answer(
+                run_name.clone().into(),
+                Vec::new(),
+                Some(format!(
+                    "{run_name}:{line}: a blank value or run-case index; AVL 3.52 stops with \
+                     \"Fortran runtime error: End of file\""
+                )),
+            );
+        }
+        Some(RunGetError::ReadError { .. }) => return answer(run_name.into(), default(), None),
+        None => {}
+    }
+    if tables.nrun == 0 {
+        return answer(run_name.into(), default(), None);
+    }
+    let name = |bytes: &[u8]| {
+        let end = bytes.iter().rposition(|&b| b != b' ').map_or(0, |e| e + 1);
+        ravl_io::run::lines::text_of(&bytes[..end], report.latin1)
+    };
+    let cases = (0..tables.nrun)
+        .map(|ir| {
+            let trim: Vec<String> = tables
+                .trimmed_variables(ir)
+                .into_iter()
+                .map(|k| {
+                    if k < IVTOT {
+                        name(&Variable::ALL[k].name())
+                    } else {
+                        let c = controls[k - IVTOT];
+                        name(&c[..c.len().min(12)])
+                    }
+                })
+                .collect();
+            let title = tables.titles[ir]
+                .clone()
+                .unwrap_or_else(|| UNNAMED.to_string());
+            json!({"number": ir + 1, "title": title.trim(), "trim": trim})
+        })
+        .collect();
+    answer(run_name.into(), cases, None)
+}

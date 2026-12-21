@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "url";
 import { selectionOf } from "../panels/selection";
 
-type Sel = { kind: string; index: number } | null;
+type Sel = { kind: string; index: number; strip?: number } | null;
 type Quad = number[][];
 interface Scene {
   status: string;
@@ -57,6 +57,13 @@ test("tree ids select a surface or a body, the same in the panel and the extensi
     ["config", null],
     ["controls/0", null],
     ["surface/x", null],
+    // T136: a strip under a run case's results.
+    ["runcase/1/strips/2/5", { kind: "strip", index: 2, strip: 5 }],
+    ["runcase/12/strips/0/0", { kind: "strip", index: 0, strip: 0 }],
+    ["runcase/1/strips/2", null],
+    ["runcase/1/strips", null],
+    ["runcase/1/forces", null],
+    ["runcase/1/strips/2/5/x", null],
     ["surface/", null],
     ["surface/12abc", null],
     ["xsurface/1", null],
@@ -163,6 +170,17 @@ test("selection highlights a surface and its image, or a body", async () => {
   assert.strictEqual(m.highlighted(s, { kind: "body", index: 0 }), 0);
   assert.strictEqual(m.highlighted(s, null), 0);
   assert.strictEqual(m.highlighted(null, { kind: "surface", index: 0 }), 0);
+  // T136: one strip of a drawn surface (vanilla's wing has 12).
+  assert.strictEqual(m.highlighted(s, { kind: "strip", index: 0, strip: 11 }), 1);
+  assert.strictEqual(m.highlighted(s, { kind: "strip", index: 0, strip: 12 }), 0);
+  assert.strictEqual(m.highlighted(s, { kind: "strip", index: 9, strip: 0 }), 0);
+  const outline = (m as unknown as { stripOutline(g: unknown, i: number, k: number): number[] }).stripOutline;
+  const q = (vanilla() as { surfaces: { strips: number[][][] }[] }).surfaces[0].strips[3];
+  assert.deepStrictEqual(
+    outline(vanilla(), 0, 3),
+    [0, 1, 1, 2, 2, 3, 3, 0].flatMap((k) => q[k]),
+  );
+  assert.deepStrictEqual(outline(vanilla(), 0, 12), []);
   const withBody = m.buildScene({
     schema: 1,
     status: "loaded",

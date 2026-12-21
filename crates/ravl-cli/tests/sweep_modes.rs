@@ -1,0 +1,224 @@
+//! T1554: mode columns in sweep files. Each point is trimmed and its
+//! system built as `ravl modes` builds it (the mass file's units), so
+//! every row's `MODE.re`, `.im`, `.zeta` and `.wn` equal `ravl modes
+//! --json` of that state (a copy of the case whose run file holds the
+//! row's values) to 1e-12, on plane and b737; a sweep without a mass file
+//! is refused with the column's line.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use assert_cmd::Command;
+use ravl_testdata::runs_dir;
+use serde_json::Value;
+
+fn ravl(dir: &Path, args: &[&str]) -> Output {
+    Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// A fresh folder holding `files` copied from the samples folder (the
+/// run file with `edits` applied: each a whole line and its new text).
+fn folder(tag: &str, name: &str, extra: &[&str], edits: &[(&str, &str)]) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ravl-sweep-modes-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let runs = runs_dir();
+    for f in [format!("{name}.avl"), format!("{name}.mass")]
+        .iter()
+        .chain(
+            extra
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect::<Vec<_>>()
+                .iter(),
+        )
+    {
+        std::fs::copy(runs.join(f), d.join(f)).unwrap();
+    }
+    let mut run = std::fs::read_to_string(runs.join(format!("{name}.run"))).unwrap();
+    for (old, new) in edits {
+        let line = run
+            .lines()
+            .find(|l| l.trim_start().starts_with(old))
+            .unwrap_or_else(|| panic!("{old}"))
+            .to_string();
+        run = run.replacen(&line, new, 1);
+    }
+    std::fs::write(d.join(format!("{name}.run")), run).unwrap();
+    d
+}
+
+const MODES: [&str; 5] = ["short_period", "phugoid", "dutch_roll", "roll", "spiral"];
+
+fn columns() -> Vec<String> {
+    MODES
+        .iter()
+        .flat_map(|m| ["re", "im", "zeta", "wn"].map(|q| format!("{m}.{q}")))
+        .collect()
+}
+
+/// `ravl modes --json` of case 1 in `dir`: for each mode name the first
+/// mode of that name with a non-negative imaginary part, as
+/// `[re, im, damping ratio, natural frequency]`.
+fn modes_json(dir: &Path, name: &str) -> Vec<Option<[f64; 4]>> {
+    let out = ravl(
+        dir,
+        &["modes", &format!("{name}.avl"), "--json", "--case", "1"],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let modes = v["cases"][0]["modes"].as_array().unwrap();
+    assert!(modes.len() >= 8, "{v}");
+    MODES
+        .iter()
+        .map(|m| {
+            modes
+                .iter()
+                .find(|x| x["name"] == *m && x["im"].as_f64().unwrap() >= 0.0)
+                .map(|x| {
+                    ["re", "im", "damping_ratio", "natural_frequency"]
+                        .map(|k| x[k].as_f64().unwrap_or_else(|| panic!("{k} {x}")))
+                })
+        })
+        .collect()
+}
+
+fn close(a: f64, b: f64) -> bool {
+    a == b || (a - b).abs() <= 1e-12 * a.abs().max(b.abs()).max(1.0)
+}
+
+/// A swept parameter: its path, its values, the start of the run-file
+/// line its value goes on and that line's text for a value.
+type Param<'a> = (&'a str, &'a [f64], &'a str, &'a dyn Fn(f64) -> String);
+
+/// Sweeps `name` over `params` (path, values, the run-file line each
+/// value goes on) and checks every row against `ravl modes --json`.
+fn check(name: &str, extra: &[&str], params: &[Param<'_>]) {
+    let cols = columns();
+    let quoted: Vec<String> = cols.iter().map(|c| format!("{c:?}")).collect();
+    let mut toml = format!("[sweep]\nmodel = \"{name}.avl\"\ncase = 1\n\n");
+    for (path, values, _, _) in params {
+        let v: Vec<String> = values.iter().map(|x| format!("{x:?}")).collect();
+        toml.push_str(&format!(
+            "[[parameter]]\npath = {path:?}\nvalues = [{}]\n\n",
+            v.join(", ")
+        ));
+    }
+    toml.push_str(&format!(
+        "[output]\ncolumns = [\"CL\", {}]\n",
+        quoted.join(", ")
+    ));
+    let dir = folder(&format!("{name}-sweep"), name, extra, &[]);
+    std::fs::write(dir.join("s.toml"), &toml).unwrap();
+    let out = ravl(&dir, &["sweep", "s.toml"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8(out.stdout).unwrap();
+    let mut lines = text.lines();
+    let header: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let at = |c: &str| header.iter().position(|h| *h == c).unwrap();
+    assert_eq!(header.last(), Some(&"error"));
+    // The mode columns follow the trim columns, in the order asked.
+    let first = at("short_period.re");
+    assert_eq!(
+        header[first..first + cols.len()],
+        cols.iter().map(String::as_str).collect::<Vec<_>>()[..]
+    );
+    let mut rows = 0;
+    let mut named = 0;
+    for line in lines {
+        let cells: Vec<&str> = line.split(',').collect();
+        assert_eq!(cells.last(), Some(&""), "{line}");
+        let edits: Vec<(&str, String)> = params
+            .iter()
+            .enumerate()
+            .map(|(k, (_, _, key, fmt))| (*key, fmt(cells[k].parse().unwrap())))
+            .collect();
+        let edits: Vec<(&str, &str)> = edits.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let d = folder(&format!("{name}-{rows}"), name, extra, &edits);
+        let want = modes_json(&d, name);
+        let _ = std::fs::remove_dir_all(&d);
+        for (m, w) in MODES.iter().zip(&want) {
+            let got: Vec<&str> = ["re", "im", "zeta", "wn"]
+                .iter()
+                .map(|q| cells[at(&format!("{m}.{q}"))])
+                .collect();
+            match w {
+                None => assert_eq!(got, ["NaN", "NaN", "NaN", "NaN"], "{name} {m} {line}"),
+                Some(w) => {
+                    named += 1;
+                    for (g, w) in got.iter().zip(w) {
+                        let g: f64 = g.parse().unwrap();
+                        assert!(close(g, *w), "{name} {m}: {g} vs {w} ({line})");
+                    }
+                }
+            }
+        }
+        rows += 1;
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(rows, params.iter().map(|p| p.1.len()).product::<usize>());
+    // Most modes are found on every row.
+    assert!(named >= 4 * rows, "{named} of {rows} rows");
+}
+
+#[test]
+fn plane_rows_equal_ravl_modes() {
+    check(
+        "plane",
+        &[],
+        &[
+            ("beta", &[0.0, 2.0], "beta         ->", &|x| {
+                format!(" beta         ->  beta        =   {x}")
+            }),
+            ("Mach", &[0.0, 0.3], "Mach      =", &|x| {
+                format!(" Mach      =   {x}")
+            }),
+        ],
+    );
+}
+
+#[test]
+fn b737_rows_equal_ravl_modes() {
+    check(
+        "b737",
+        &["a1.dat"],
+        &[("Mach", &[0.5, 0.7], "Mach      =", &|x| {
+            format!(" Mach      =   {x}")
+        })],
+    );
+}
+
+#[test]
+fn mode_columns_need_a_mass_file() {
+    let dir = folder("nomass", "plane", &[], &[]);
+    std::fs::remove_file(dir.join("plane.mass")).unwrap();
+    std::fs::write(
+        dir.join("s.toml"),
+        "[sweep]\nmodel = \"plane.avl\"\ncase = 1\n\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n\n\
+         [output]\ncolumns = [\"CL\",\n  \"roll.re\"]\n",
+    )
+    .unwrap();
+    let out = ravl(&dir, &["sweep", "s.toml"]);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "ravl sweep: line 11: mode column `roll.re` needs a mass file (the system's mass and inertia)\n"
+    );
+}

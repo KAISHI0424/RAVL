@@ -18,7 +18,9 @@ use ravl_aero::{
     AxisOptions, Listing, SolvedState, TotalForceHeader, TotalForceValues, references,
     total_force_values, total_forces_text,
 };
-use ravl_testdata::{CommandFormat, SIDESLIP_CASES, SOLVER_CASES, parse_mrf, workspace_root};
+use ravl_testdata::{
+    CASE2_CASES, CommandFormat, SIDESLIP_CASES, SOLVER_CASES, parse_mrf, workspace_root,
+};
 
 /// A number below this (and not zero) is rounding noise.
 const NOISE: f64 = 1e-9;
@@ -29,6 +31,8 @@ const NOISE: f64 = 1e-9;
 const COVERED: (usize, usize) = (210, 170);
 /// The same at the sideslipped state (vanilla and bd).
 const COVERED_S: (usize, usize) = (68, 68);
+/// The same at run case 2 of bd and supra (T1284).
+const COVERED_2: (usize, usize) = (69, 56);
 
 /// The numbers of each listing line, by line index (the lines that carry
 /// numbers from [`TotalForceValues`] or the deflections).
@@ -67,7 +71,7 @@ fn check(src: Source) -> (usize, usize) {
     let (case, mesh) = load_case(src.name);
     // The MRF parser trims its text lines; the titles' leading blanks
     // count, so they come from the file itself.
-    let ft_raw = if src.sideslip {
+    let ft_raw = if src.sideslip || src.second {
         src.output(CommandFormat::Mrf, "ft")
     } else {
         std::fs::read_to_string(
@@ -109,11 +113,11 @@ fn check(src: Source) -> (usize, usize) {
     assert_eq!(written, text, "{name}: AVL's numbers through the writer");
 
     // RAVL's own listing at the state AVL printed.
-    let p = printed_point(&case, ft, 0, name);
-    let sol = solved(&case, &mesh, &p, 0, true).unwrap();
+    let p = printed_point(&case, ft, src.run_index(), name);
+    let sol = solved(&case, &mesh, &p, src.run_index(), true).unwrap();
     let own = total_force_values(&p, &sol, refs, AxisOptions::default());
     let run_name = match &case.run {
-        ravl_io::case::RunFile::Read { tables, .. } => tables.titles[0]
+        ravl_io::case::RunFile::Read { tables, .. } => tables.titles[src.run_index()]
             .clone()
             .unwrap_or_else(|| "-unnamed-".to_string()),
         _ => ravl_io::run::tables::UNNAMED.to_string(),
@@ -161,7 +165,7 @@ fn check(src: Source) -> (usize, usize) {
         mesh: &mesh,
         point: &p,
         solution: &sol,
-        run_case: 0,
+        run_case: src.run_index(),
         axes: AxisOptions::default(),
     };
     assert_eq!(state.text(Listing::Ft), mine, "{name}: the listing builder");
@@ -209,4 +213,17 @@ fn the_sideslipped_total_forces_listing_is_avls() {
         total = (total.0 + lines, total.1 + compared);
     }
     assert_lines_covered("byte-for-byte lines", total, COVERED_S);
+}
+
+/// T1284: run case 2 of bd and supra (T727's `<cmd>-2.txt`), as the
+/// first run case is checked.
+#[test]
+fn the_sideslipped_total_forces_listing_is_avls_at_run_case_2() {
+    let mut total = (0, 0);
+    for name in CASE2_CASES {
+        let (lines, compared) = check(Source::second_case(name));
+        eprintln!("{name} -2: {compared} of {lines} lines compared");
+        total = (total.0 + lines, total.1 + compared);
+    }
+    assert_lines_covered("byte-for-byte lines", total, COVERED_2);
 }

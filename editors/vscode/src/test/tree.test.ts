@@ -2,9 +2,11 @@
 // (built by `cargo build -p ravl-lsp` before the tests run).
 
 import * as assert from "assert";
+import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
+import type { RunEvent } from "../commands/report";
 import type { Node } from "../tree/nodes";
 
 function sample(name: string): vscode.Uri {
@@ -52,7 +54,7 @@ suite("model tree", () => {
     );
     assert.deepStrictEqual(
       top.map((n) => n.label),
-      ["Plane Vanilla", "Surfaces (3)", "Bodies (0)", "Controls (4)", "Design variables (0)"],
+      ["Plane Vanilla", "Surfaces (3)", "Bodies (0)", "Controls (4)", "Design variables (0)", "Run cases (5)"],
     );
     const surfaces = tree.getChildren(top[1]);
     assert.deepStrictEqual(
@@ -102,5 +104,107 @@ suite("model tree", () => {
     assert.strictEqual(diags[0].severity, vscode.DiagnosticSeverity.Error);
     assert.strictEqual(diags[0].range.start.line, 4);
     assert.strictEqual(diags[0].source, "ravl");
+  });
+  test("run cases: vanilla and b737 list theirs; a click sends ravl/run with the case number", async () => {
+    const a = await api();
+    assert.ok(a.tree && a.runner, "the server is running");
+    const tree = a.tree;
+    const runner = a.runner;
+    const want: Record<string, string[]> = {
+      "vanilla.avl": [1, 2, 3, 4, 5].map((n) => `Case ${n} | trims alpha, aileron, elevator, rudder`),
+      "b737.avl": ["Case 1 | trims alpha, elevator"],
+    };
+    for (const [name, labels] of Object.entries(want)) {
+      const uri = sample(name);
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+      await tree.refresh();
+      const node = await until(`${name}'s run cases`, () =>
+        tree.document?.toString() === uri.toString() && tree.currentRunCases !== undefined
+          ? tree.getChildren().find((n) => n.id === "runcases")
+          : undefined,
+      );
+      assert.strictEqual(node.label, `Run cases (${labels.length})`);
+      assert.strictEqual(node.description, name.replace(".avl", ".run"));
+      const cases = tree.getChildren(node);
+      assert.deepStrictEqual(
+        cases.map((n) => `${n.label} | ${n.description}`),
+        labels,
+      );
+      // The click: the item's command runs the case through ravl/run.
+      const last = cases[cases.length - 1];
+      const item = tree.getTreeItem(last);
+      assert.ok(item.command);
+      assert.strictEqual(item.command.command, "ravl.runCase");
+      assert.deepStrictEqual(item.command.arguments?.[1], labels.length);
+      const ran = new Promise<RunEvent>((resolve) => {
+        const d = runner.onDidRun((e) => {
+          d.dispose();
+          resolve(e);
+        });
+      });
+      await vscode.commands.executeCommand(item.command.command, ...(item.command.arguments ?? []));
+      const e = await ran;
+      assert.strictEqual(e.uri, uri.toString());
+      assert.strictEqual(e.case, labels.length);
+      // With or without the ravl program on this machine, the server answers.
+      assert.ok(e.answer);
+      assert.strictEqual(e.answer.schema, 1);
+      assert.strictEqual(e.answer.stale, false);
+      await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+    }
+  });
+  test("T136: after a run of vanilla, its case shows Forces, Derivatives, Strips and Modes; a strip shows in 3D", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const a = await api();
+    assert.ok(a.tree && a.geometry);
+    const tree = a.tree;
+    const geometry = a.geometry;
+    await tree.refresh();
+    const runcases = await until("the run cases", () =>
+      tree.document?.toString() === uri.toString() ? tree.getChildren().find((n) => n.id === "runcases") : undefined,
+    );
+    // The run's answer (CI has no ravl program): vanilla case 1's strips,
+    // checked against `ravl solve --json` in crates/ravl-cli/tests/lsp_run.rs.
+    const fixture = path.resolve(
+      __dirname,
+      "..",
+      "..",
+      "..",
+      "..",
+      "crates",
+      "ravl-lsp",
+      "tests",
+      "run",
+      "vanilla-strips.json",
+    );
+    const result = JSON.parse(fs.readFileSync(fixture, "utf8"));
+    tree.addRun({ uri: uri.toString(), case: 1, answer: { schema: 1, ok: true, result, error: null, stale: false } });
+    const case1 = tree.getChildren(tree.getChildren().find((n) => n.id === "runcases") ?? runcases)[0];
+    assert.deepStrictEqual(
+      tree.getChildren(case1).map((n) => n.label),
+      ["Forces", "Derivatives", "Strips", "Modes"],
+    );
+    const forces = tree.getTreeItem(tree.getChildren(case1)[0]);
+    assert.deepStrictEqual(forces.command?.command, "ravl.showResults");
+    assert.deepStrictEqual(forces.command?.arguments, ["Forces and moments (FT)"]);
+    // Selecting a strip outlines it in the 3D panel.
+    const drawn = new Promise<void>((resolve) => {
+      const d = geometry.onDidDraw(() => {
+        d.dispose();
+        resolve();
+      });
+    });
+    await vscode.commands.executeCommand("ravl.showGeometry");
+    await drawn;
+    const selected = new Promise<number>((resolve) => {
+      const d = geometry.onDidSelect((r) => {
+        d.dispose();
+        resolve(r.highlighted);
+      });
+    });
+    geometry.select("runcase/1/strips/0/3");
+    assert.strictEqual(await selected, 1);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 });

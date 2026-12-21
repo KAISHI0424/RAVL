@@ -7,8 +7,11 @@
 //! T505), the 3D geometry (`ravl/geometry`, T512), hover help on keywords and numbers (T507), column hints before
 //! each number (T508), links to airfoil and body files and folding of
 //! SURFACE, BODY and SECTION blocks (T509), keyword completion (T516), go to definition and references for
-//! CONTROL and DESIGN names (T517); for `.mass` files, hover help
-//! and column hints (T515).
+//! CONTROL and DESIGN names (T517), and runs a case with the `ravl` program
+//! (`ravl/run`, T118); for `.mass` files, hover help
+//! and column hints (T515); for sweep files (`ravl-sweep`), the parser's
+//! error, the parsed form (`ravl/sweep`, T1614) and form changes as text
+//! edits (`ravl/sweepEdit`, T1615).
 
 pub mod completion;
 pub mod diagnostics;
@@ -21,9 +24,13 @@ pub mod links;
 pub mod mass;
 pub mod model;
 pub mod outline;
+pub mod run;
+pub mod sweep;
+pub mod sweep_edit;
 pub mod variables;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
 use lsp_types::notification::{
@@ -79,6 +86,9 @@ pub const AVL_LANGUAGE: &str = "avl";
 /// The language id of AVL mass files.
 pub const MASS_LANGUAGE: &str = "avl-mass";
 
+/// The language id of RAVL sweep files (`ravl sweep`'s TOML).
+pub const SWEEP_LANGUAGE: &str = "ravl-sweep";
+
 /// The server's state: the open documents and the messages waiting to go
 /// to the client.
 #[derive(Debug, Default)]
@@ -87,6 +97,9 @@ pub struct Server {
     /// Notifications for the client (diagnostics, log messages); drained by
     /// the main loop.
     outbox: Vec<Notification>,
+    /// The `ravl` program for `ravl/run`, when set by [`Server::set_cli`]
+    /// (otherwise [`run::cli_path`] finds it).
+    cli: Option<Option<PathBuf>>,
 }
 
 impl Server {
@@ -98,6 +111,12 @@ impl Server {
     /// An open document.
     pub fn document(&self, uri: &Uri) -> Option<&Document> {
         self.documents.get(uri).map(|(d, _)| d)
+    }
+
+    /// Use `cli` as the `ravl` program for `ravl/run` (`None`: no program,
+    /// as when none is found), instead of looking it up.
+    pub fn set_cli(&mut self, cli: Option<PathBuf>) {
+        self.cli = Some(cli);
     }
 
     /// How many documents are open.
@@ -130,6 +149,7 @@ impl Server {
         let found = match language.as_str() {
             AVL_LANGUAGE => diagnostics::avl_diagnostics(doc.text(), path.as_deref()),
             MASS_LANGUAGE => diagnostics::mass_diagnostics(doc.text(), path.as_deref()),
+            SWEEP_LANGUAGE => sweep::sweep_diagnostics(doc.text()),
             _ => return,
         };
         let params = lsp_types::PublishDiagnosticsParams {
@@ -190,7 +210,7 @@ impl Server {
             DidCloseTextDocument::METHOD => {
                 if let Some(p) = params::<lsp_types::DidCloseTextDocumentParams>(&n)
                     && let Some((_, language)) = self.documents.remove(&p.text_document.uri)
-                    && (language == AVL_LANGUAGE || language == MASS_LANGUAGE)
+                    && [AVL_LANGUAGE, MASS_LANGUAGE, SWEEP_LANGUAGE].contains(&language.as_str())
                 {
                     self.clear(p.text_document.uri);
                 }
@@ -200,7 +220,7 @@ impl Server {
     }
 
     /// Answer one request from the client (other than `initialize` and
-    /// `shutdown`, which [`run`] handles).
+    /// `shutdown`, which [`run()`] handles).
     pub fn handle_request(&mut self, r: Request) -> Response {
         use lsp_types::request::{DocumentSymbolRequest, Request as _};
         if r.method == DocumentSymbolRequest::METHOD {
@@ -376,6 +396,109 @@ impl Server {
                 Some((doc, language)) if language == AVL_LANGUAGE => {
                     let path = diagnostics::uri_to_path(&p.uri);
                     Response::new_ok(r.id, geometry::avl_geometry(doc.text(), path.as_deref()))
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
+        if r.method == run::METHOD {
+            let doc_id = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            );
+            let case = r.params.get("case").and_then(serde_json::Value::as_u64);
+            // `derivatives` is optional: absent means false.
+            let derivatives = r
+                .params
+                .get("derivatives")
+                .map_or(Some(false), serde_json::Value::as_bool);
+            let (Ok(p), Some(case @ 1..), Some(derivatives)) = (doc_id, case, derivatives) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad ravl/run parameters (case is a number from 1; derivatives is true or false)".to_string(),
+                );
+            };
+            return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
+                    let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    Response::new_ok(
+                        r.id,
+                        run::run_case_with(
+                            cli.as_deref(),
+                            &path,
+                            case as usize,
+                            doc.text(),
+                            derivatives,
+                        ),
+                    )
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
+        if r.method == run::CASES_METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad ravl/runCases parameters".to_string(),
+                );
+            };
+            return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
+                    Response::new_ok(r.id, run::run_cases(&path, doc.text()))
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
+        if r.method == sweep::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad ravl/sweep parameters".to_string(),
+                );
+            };
+            return match self.documents.get(&p.uri) {
+                Some((doc, language)) if language == SWEEP_LANGUAGE => {
+                    Response::new_ok(r.id, sweep::sweep_form(doc.text()))
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
+        if r.method == sweep_edit::METHOD {
+            let doc_id = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            );
+            let change = serde_json::from_value::<sweep_edit::Change>(
+                r.params.get("change").cloned().unwrap_or_default(),
+            );
+            let (Ok(p), Ok(change)) = (doc_id, change) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad ravl/sweepEdit parameters".to_string(),
+                );
+            };
+            return match self.documents.get(&p.uri) {
+                Some((doc, language)) if language == SWEEP_LANGUAGE => {
+                    match sweep_edit::apply(doc.text(), &change) {
+                        Ok(new) => {
+                            let edits: Vec<_> = sweep_edit::minimal_edit(doc.text(), &new)
+                                .into_iter()
+                                .collect();
+                            Response::new_ok(
+                                r.id,
+                                lsp_types::WorkspaceEdit {
+                                    changes: Some(std::iter::once((p.uri, edits)).collect()),
+                                    ..lsp_types::WorkspaceEdit::default()
+                                },
+                            )
+                        }
+                        Err(e) => Response::new_err(r.id, ErrorCode::RequestFailed as i32, e),
+                    }
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };

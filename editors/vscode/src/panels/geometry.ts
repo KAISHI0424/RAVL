@@ -8,6 +8,8 @@ import * as crypto from "crypto";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { revealLine, type ModelTreeProvider } from "../tree/provider";
+import type { RunEvent } from "../commands/report";
+import type { ColourMap } from "../settings";
 import { selectionOf, type Selection } from "./selection";
 
 export { selectionOf, type Selection };
@@ -33,6 +35,17 @@ export interface DrawnReport {
   readonly error: string | null;
 }
 
+/** The panel's report after colouring by a run (T138). */
+export interface ColouredReport {
+  readonly uri: string;
+  /** The strip quantity, or null when the run didn't match the geometry. */
+  readonly quantity: string | null;
+  readonly min: number | null;
+  readonly max: number | null;
+  /** Panels coloured. */
+  readonly panels: number;
+}
+
 /** The panel's report after a selection. */
 export interface SelectedReport {
   readonly selection: Selection | null;
@@ -47,6 +60,9 @@ export class GeometryPanel implements vscode.Disposable {
   private selection: Selection | null = null;
   private readonly drawn = new vscode.EventEmitter<DrawnReport>();
   private readonly selected = new vscode.EventEmitter<SelectedReport>();
+  private readonly coloured = new vscode.EventEmitter<ColouredReport>();
+  /** Fires after the panel colours its surfaces by a run (T138). */
+  readonly onDidColour = this.coloured.event;
   private readonly subscriptions: vscode.Disposable[] = [];
   private shownUri: string | undefined;
   /** Fires after each drawing (tests wait on it). */
@@ -60,6 +76,7 @@ export class GeometryPanel implements vscode.Disposable {
     private readonly extensionUri: vscode.Uri,
     private readonly client: LanguageClient,
     private readonly tree: ModelTreeProvider,
+    private readonly colourMap: () => ColourMap = () => "rainbow",
   ) {
     this.subscriptions.push(tree.onDidRefresh(() => void this.update()));
     if (tree.view !== undefined) {
@@ -75,26 +92,48 @@ export class GeometryPanel implements vscode.Disposable {
   /** Open the panel (or bring it forward) and draw the tree's document. */
   async show(): Promise<void> {
     if (this.panel === undefined) {
-      const media = vscode.Uri.joinPath(this.extensionUri, "media");
-      const vendor = vscode.Uri.joinPath(this.extensionUri, "out", "vendor", "three");
-      this.panel = vscode.window.createWebviewPanel(
-        VIEW_TYPE,
-        "RAVL 3D Geometry",
-        { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
-        { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [media, vendor] },
+      this.attach(
+        vscode.window.createWebviewPanel(
+          VIEW_TYPE,
+          "RAVL 3D Geometry",
+          { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+          { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: this.roots() },
+        ),
       );
-      this.ready = false;
-      this.shownUri = undefined;
-      this.panel.webview.html = this.html(this.panel.webview, media, vendor);
-      this.panel.webview.onDidReceiveMessage((m) => this.receive(m));
-      this.panel.onDidDispose(() => {
-        this.panel = undefined;
-        this.ready = false;
-        this.queue = [];
-      });
     } else {
       this.panel.reveal(undefined, true);
     }
+    await this.update();
+  }
+
+  private roots(): vscode.Uri[] {
+    return [
+      vscode.Uri.joinPath(this.extensionUri, "media"),
+      vscode.Uri.joinPath(this.extensionUri, "out", "vendor", "three"),
+    ];
+  }
+
+  private attach(panel: vscode.WebviewPanel): void {
+    const [media, vendor] = this.roots();
+    this.panel = panel;
+    this.ready = false;
+    this.shownUri = undefined;
+    panel.webview.html = this.html(panel.webview, media, vendor);
+    panel.webview.onDidReceiveMessage((m) => this.receive(m));
+    panel.onDidDispose(() => {
+      this.panel = undefined;
+      this.ready = false;
+      this.queue = [];
+    });
+  }
+
+  /**
+   * T131: take back the panel VS Code restores after a reload; the webview
+   * keeps its camera from its saved state, and the tree's document is drawn.
+   */
+  async restore(panel: vscode.WebviewPanel): Promise<void> {
+    panel.webview.options = { enableScripts: true, localResourceRoots: this.roots() };
+    this.attach(panel);
     await this.update();
   }
 
@@ -113,6 +152,17 @@ export class GeometryPanel implements vscode.Disposable {
     this.shownUri = uri.toString();
     this.panel.title = `RAVL 3D: ${uri.path.split("/").pop() ?? ""}`;
     this.post({ type: "geometry", uri: uri.toString(), geometry, selection: this.selection });
+  }
+
+  /**
+   * T138: colour the surfaces by run `e`'s strip lift coefficients, when
+   * the panel shows its file and the run succeeded.
+   */
+  colour(e: RunEvent): void {
+    if (this.panel === undefined || e.uri !== this.shownUri || e.answer?.ok !== true) {
+      return;
+    }
+    this.post({ type: "run", uri: e.uri, result: e.answer.result, quantity: "cl", map: this.colourMap() });
   }
 
   /** Highlight what a model-tree item (by id) selects. */
@@ -147,6 +197,14 @@ export class GeometryPanel implements vscode.Disposable {
       };
       this.lastDrawn = report;
       this.drawn.fire(report);
+    } else if (m.type === "coloured") {
+      this.coloured.fire({
+        uri: this.shownUri ?? "",
+        quantity: (m.quantity as string | null) ?? null,
+        min: (m.min as number | null) ?? null,
+        max: (m.max as number | null) ?? null,
+        panels: Number(m.panels),
+      });
     } else if (m.type === "selected") {
       this.selected.fire({
         selection: (m.selection as Selection | null) ?? null,
@@ -185,11 +243,18 @@ export class GeometryPanel implements vscode.Disposable {
   body { background: var(--vscode-editor-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); }
   canvas { display: block; }
   #status { padding: 4px 8px; font-size: 12px; opacity: 0.8; }
+  #toolbar { position: absolute; top: 4px; right: 8px; }
+  #toolbar button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; margin-left: 4px; cursor: pointer; font-family: inherit; }
+  #legend { position: absolute; top: 36px; right: 8px; pointer-events: none; }
+  #triad { position: absolute; left: 8px; bottom: 8px; pointer-events: none; }
 </style>
 <script type="importmap" nonce="${nonce}">{"imports": {"three": "${three.toString()}"}}</script>
 </head>
 <body>
 <div id="status">Loading…</div>
+<div id="toolbar"><button data-view="front">Front</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="iso">Iso</button></div>
+<div id="legend" hidden></div>
+<svg id="triad" width="90" height="90" viewBox="-45 -45 90 90" font-size="12"></svg>
 <script type="module" nonce="${nonce}" src="${main.toString()}"></script>
 </body>
 </html>`;
@@ -198,6 +263,7 @@ export class GeometryPanel implements vscode.Disposable {
   dispose(): void {
     this.panel?.dispose();
     this.subscriptions.forEach((s) => s.dispose());
+    this.coloured.dispose();
     this.drawn.dispose();
     this.selected.dispose();
   }

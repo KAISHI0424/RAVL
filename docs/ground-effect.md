@@ -1,0 +1,11 @@
+# Ground effect (image method)
+
+AVL models the ground as a `Z` image plane (`iZsym = 1`, `Zsym` the plane's height below the geometry's z origin, in the `.avl` header's third line): every vortex gets a mirror image of opposite sign there. RAVL ports the same images. As a check of the method against itself and against AVL (T1287), the Hershey wing of AVL's sample hers-zsym05.avl (span 2, chord 0.2 at the root, 5 deg incidence, alpha 0) was run by AVL 3.52 at three heights and in free air (`tools/run_avl_ground.sh`, outputs in `tests/data/ground-effect/`). RAVL gives AVL's CLtot and CDind to 1e-10 at every height, and every strip's cl to 1e-10 of the largest (crates/ravl-aero/tests/ground_effect.rs, which also reads this table).
+
+| Zsym | height / span | CLtot | CDind | CL / CL free | CDind / CDind free |
+| --- | --- | --- | --- | --- | --- |
+| -0.25 | 0.125 | 0.486266 | 0.0034064 | 1.058054 | 0.667494 |
+| -0.5 | 0.25 | 0.472061 | 0.0041884 | 1.027147 | 0.820735 |
+| -1.0 | 0.5 | 0.464329 | 0.0047413 | 1.010323 | 0.929082 |
+
+Free air: CLtot 0.459585, CDind 0.0051032. Nearer the ground the wing lifts more and its induced drag falls, as the image method predicts (the image's upwash at the wing and the reduced downwash behind it); the effect fades with height: at half a span (Zsym -1.0) the lift is within 1.1 % of free air, while the induced drag is still 7 % lower. The wing lies in z = 0, so its height is `-Zsym`.

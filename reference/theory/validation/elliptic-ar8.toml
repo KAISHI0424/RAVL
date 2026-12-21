@@ -1,0 +1,18 @@
+# T1598: an analytic validation case (improvement plan V1).
+[case]
+name = "Elliptic wing, aspect ratio 8"
+model = "elliptic-ar8.avl"
+kind = "analytic"
+source = "Prandtl's lifting-line theory: an untwisted elliptic planform has an elliptic load, span efficiency 1 (L. Prandtl, Tragflügeltheorie, Nachrichten der Gesellschaft der Wissenschaften zu Göttingen, 1918; public domain)"
+alpha = [0, 2]
+
+[[expect]]
+quantity = "e"
+value = 1.0
+band = 0.005
+
+[[expect]]
+quantity = "CLa"
+value = 4.9058
+band = 0.03
+source = "Helmbold's equation for an elliptic wing, CLa = 2 pi A / (2 + sqrt(A^2 + 4)) at A = 8 (H. B. Helmbold, Der unverwundene Ellipsenflügel als tragende Wirbelfläche, Jahrbuch 1942 der deutschen Luftfahrtforschung, pp. I 111-113)"

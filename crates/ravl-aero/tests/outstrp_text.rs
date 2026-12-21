@@ -25,16 +25,20 @@ use ravl_aero::{
     AxisOptions, Listing, SolvedState, StripForceRow, SurfaceForceRow, SurfaceStrips, references,
     strip_force_blocks, strip_forces_mrf, strip_forces_text,
 };
-use ravl_testdata::{CommandFormat, SIDESLIP_CASES, SOLVER_CASES};
+use ravl_testdata::{CASE2_CASES, CommandFormat, SIDESLIP_CASES, SOLVER_CASES};
 
 /// Lines of the six listings, and how many of them RAVL's own text
 /// equals byte for byte.
 const COVERED: (usize, usize) = (1035, 972);
 /// The same at the sideslipped state (vanilla and bd).
 const COVERED_S: (usize, usize) = (306, 306);
+/// The same at run case 2 of bd and supra (T1284).
+const COVERED_2: (usize, usize) = (387, 371);
 /// The sideslipped state's noisy and last-digit C.P. lines (text, MRF,
 /// last digit).
 const CP_S: (usize, usize, usize) = (0, 0, 9);
+/// The same at run case 2 of bd and supra (T1284).
+const CP_2: (usize, usize, usize) = (12, 12, 17);
 
 /// RAVL's MRF numbers against AVL's (T388): a part of the largest number
 /// on the line.
@@ -219,8 +223,8 @@ fn check(
 
     // RAVL's own listing at the state AVL printed.
     let st = &src.st();
-    let p = printed_point(&case, st, 0, name);
-    let sol = solved(&case, &mesh, &p, 0, true).unwrap();
+    let p = printed_point(&case, st, src.run_index(), name);
+    let sol = solved(&case, &mesh, &p, src.run_index(), true).unwrap();
     assert_eq!(p.xyz_ref, xyz_ref, "{name}");
     let own_blocks = strip_force_blocks(&mesh, &sol, p.xyz_ref, axes.dir());
     let mine = strip_forces_text(refs, p.xyz_ref, axes, &own_blocks);
@@ -259,7 +263,7 @@ fn check(
         mesh: &mesh,
         point: &p,
         solution: &sol,
-        run_case: 0,
+        run_case: src.run_index(),
         axes: AxisOptions::default(),
     };
     assert_eq!(state.text(Listing::Fs), mine, "{name}: the listing builder");
@@ -342,4 +346,23 @@ fn the_sideslipped_strip_force_listing_is_avls() {
     assert_glibc_count("noisy C.P. lines", noisy_cp, CP_S.0);
     assert_glibc_count("noisy MRF C.P. lines", noisy_mrf_cp, CP_S.1);
     assert_eq!(last_digit, CP_S.2);
+}
+
+/// T1284: run case 2 of bd and supra (T727's `<cmd>-2.txt`), as the
+/// first run case is checked.
+#[test]
+fn the_sideslipped_strip_force_listing_is_avls_at_run_case_2() {
+    let mut total = (0, 0);
+    let (mut noisy_cp, mut noisy_mrf_cp, mut last_digit) = (0, 0, 0);
+    for name in CASE2_CASES {
+        let src = Source::second_case(name);
+        let (lines, exact) = check(src, &mut noisy_cp, &mut noisy_mrf_cp, &mut last_digit);
+        eprintln!("{name} -2: {exact} of {lines} lines byte for byte");
+        total = (total.0 + lines, total.1 + exact);
+    }
+    assert_lines_covered("byte-for-byte lines", total, COVERED_2);
+    eprintln!("C.P. lines: {noisy_cp} noisy, {noisy_mrf_cp} noisy in MRF, {last_digit} last digit");
+    assert_glibc_count("noisy C.P. lines", noisy_cp, CP_2.0);
+    assert_glibc_count("noisy MRF C.P. lines", noisy_mrf_cp, CP_2.1);
+    assert_eq!(last_digit, CP_2.2);
 }

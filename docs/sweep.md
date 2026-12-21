@@ -128,6 +128,35 @@ deflections, as the run file gives them). A point whose trim fails keeps
 AVL's message in `error` (`Cannot trim.  Alpha too large. ...`).
 Sensitivities of a trimmed sweep are refused for now (T1557).
 
+### Mode columns
+
+The `[output]` columns may also ask for each point's eigenmodes (T1554,
+plan B5a): `MODE.QUANTITY`, MODE one of `short_period`, `phugoid`,
+`dutch_roll`, `roll`, `spiral` and QUANTITY one of `re` and `im` (the
+eigenvalue, 1/s), `zeta` (damping ratio) and `wn` (natural frequency,
+rad/s):
+
+```toml
+[output]
+columns = ["CL", "short_period.zeta", "short_period.wn", "dutch_roll.zeta"]
+```
+
+Every point then goes through EXEC as `ravl modes` takes a run file
+holding that case alone (also when the base case needs no trim): OPER's
+`X` (the trim above, which gives the other columns), MODE's own EXEC
+from the state `X` left, and the system built with the run case's
+velocity, density, mass and inertia in the mass file's units. The
+modes are listed and named as `ravl modes --json` lists them; a mode's
+cells come from the first of its name with a non-negative imaginary
+part, and are `NaN` when the point has no mode of that name. The mode
+columns follow the `iterations` and `trim(...)` columns, in the order
+asked. A sweep without a mass file is refused with the column's line
+("mode column `roll.re` needs a mass file (the system's mass and
+inertia)"), and a point whose system can't be built (a zero velocity,
+mass or inertia) gets `modes: ` and AVL's message in `error`. Tests:
+`crates/ravl-cli/tests/sweep_modes.rs` (every row of plane and b737
+sweeps equals `ravl modes --json` of an edited run file to 1e-12).
+
 ## Model paths
 
 A parameter can also name a number of the `.avl` file itself
@@ -167,6 +196,36 @@ gives its rows the error `geometry: <message>` on one line. Tests:
 The sweep-file and run-case binding tests are `crates/ravl-io/tests/sweep_file.rs`,
 `crates/ravl-io/tests/sweep_points.rs` and
 `crates/ravl-aero/tests/sweep_bind.rs`.
+
+## Derived values
+
+A `[[derived]]` table (T1551, plan B4c) sets a model path from the
+parameters at every point, after the parameters are set, so a taper
+sweep can keep the tip chord at a fraction of the root chord:
+
+```toml
+[[parameter]]
+path = "WING.section1.chord"
+values = [0.9, 1.1, 1.37]
+
+[[derived]]
+path = "WING.section2.chord"
+expr = "0.45 * WING.section1.chord + 0.02"
+```
+
+`expr` holds numbers, the sweep's parameter paths (matched as written,
+the longest first), `+ - * /`, unary minus and parentheses, with the
+usual precedence (`ravl_io::sweep::Expr`). The path must be a model
+path: a run-case, control or design name is refused, so is a path the
+file has no value for, a path that is also a parameter or is derived
+twice, and an expression that does not parse (with its column). A point
+whose expression divides by zero stops the sweep with the
+`[[derived]]` line. Each derived value is set with `set_model_value`
+exactly as a parameter would be, so a derived chord gives the rows a
+zip sweep over the same values by hand gives, bit for bit; the CSV has
+no column for it. Derived values work in plain and trimmed sweeps.
+Tests: `crates/ravl-io/tests/sweep_derived.rs` and
+`crates/ravl-aero/tests/sweep_derived.rs`.
 
 ## Sensitivities
 

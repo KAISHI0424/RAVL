@@ -146,6 +146,7 @@ fn small_files_exact() {
         max_points: None,
         max_points_line: 0,
         fast: Some(true),
+        derived: Vec::new(),
     };
     assert_eq!(
         write_sweep(&f),
@@ -336,6 +337,7 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                     max_points,
                     max_points_line: 0,
                     fast,
+                    derived: Vec::new(),
                 }
             },
         )

@@ -1,0 +1,193 @@
+// T1616: the sweep editor's form model (media/sweep-form.js) on the
+// server's ravl/sweep answers (crates/ravl-lsp/tests/sweep/*.json): the
+// fields shown, the change each edit sends, the messages for text the
+// form refuses, and the manifest's custom editor.
+
+import * as assert from "assert";
+import * as fs from "fs";
+import * as path from "path";
+import { test } from "node:test";
+import { pathToFileURL } from "url";
+
+interface Field {
+  id: string;
+  label: string;
+  kind: string;
+  value: string;
+  line: number;
+  choices?: string[];
+}
+type Answer = { schema: number; error: unknown; sweep: unknown };
+type Result = { change?: Record<string, unknown>; error?: string };
+interface FormModule {
+  fieldsOf(a: unknown): { error: { line: number; message: string } | null; fields: Field[] };
+  changeOf(a: Answer, id: string, text: string): Result;
+  addParameter(a: Answer): Record<string, unknown>;
+  parseList(t: string, l: string): { value?: number[]; error?: string };
+}
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const SNAPS = path.resolve(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "sweep");
+const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+
+async function form(): Promise<FormModule> {
+  return (await import(pathToFileURL(path.join(ROOT, "media", "sweep-form.js")).href)) as FormModule;
+}
+
+function answer(name: string): Answer {
+  return JSON.parse(fs.readFileSync(path.join(SNAPS, `${name}.json`), "utf8")) as Answer;
+}
+
+test("full.json: every field, in order, with its value", async () => {
+  const f = await form();
+  const { error, fields } = f.fieldsOf(answer("full"));
+  assert.strictEqual(error, null);
+  assert.deepStrictEqual(
+    fields.map((x) => [x.id, x.value]),
+    [
+      ["sweep.model", "plane.avl"],
+      ["sweep.mass", "plane.mass"],
+      ["sweep.run", "plane.run"],
+      ["sweep.case", "2"],
+      ["sweep.sampling", "lhs"],
+      ["sweep.samples", "5"],
+      ["sweep.seed", "9007199254740993"],
+      ["parameter.0.path", "alpha"],
+      ["parameter.0.kind", "bounds"],
+      ["parameter.0.start", "-2"],
+      ["parameter.0.stop", "8"],
+      ["parameter.1.path", "WING.section2.chord"],
+      ["parameter.1.kind", "bounds"],
+      ["parameter.1.start", "0.5"],
+      ["parameter.1.stop", "0.7"],
+      ["derived.0.path", "Sref"],
+      ["derived.0.expr", "2 * WING.section2.chord"],
+      ["output.columns", "CL, Cm"],
+      ["output.sensitivities", "Sref"],
+      ["output.csv", "out.csv"],
+      ["sweep.max_points", "100"],
+      ["sweep.fast", "true"],
+    ],
+  );
+  assert.strictEqual(fields.find((x) => x.id === "parameter.1.path")?.line, 18);
+});
+
+test("kinds.json: list, step and count parameters", async () => {
+  const f = await form();
+  const { fields } = f.fieldsOf(answer("kinds"));
+  const ids = fields.filter((x) => x.id.startsWith("parameter.")).map((x) => `${x.id}=${x.value}`);
+  assert.deepStrictEqual(ids, [
+    "parameter.0.path=alpha",
+    "parameter.0.kind=list",
+    "parameter.0.values=0, 2.5",
+    "parameter.1.path=beta",
+    "parameter.1.kind=step",
+    "parameter.1.start=0",
+    "parameter.1.stop=1",
+    "parameter.1.step=1",
+    "parameter.2.path=Mach",
+    "parameter.2.kind=count",
+    "parameter.2.start=0.1",
+    "parameter.2.stop=0.3",
+    "parameter.2.count=2",
+  ]);
+  assert.strictEqual(fields.find((x) => x.id === "sweep.fast")?.value, "");
+  assert.strictEqual(fields.some((x) => x.id === "sweep.samples"), false);
+});
+
+test("error.json: only the parser's error", async () => {
+  const f = await form();
+  const a = answer("error") as { error: { line: number; message: string } };
+  const got = f.fieldsOf(a);
+  assert.deepStrictEqual(got, { error: a.error, fields: [] });
+  assert.strictEqual(got.error?.line, 5);
+  assert.deepStrictEqual(f.fieldsOf(null).error, { line: 0, message: "not a RAVL sweep file" });
+});
+
+test("each edit sends its change", async () => {
+  const f = await form();
+  const a = answer("kinds");
+  const cases: [string, string, Record<string, unknown>][] = [
+    ["sweep.model", " b737.avl ", { op: "set", table: "sweep", key: "model", value: "b737.avl" }],
+    ["sweep.mass", "", { op: "set", table: "sweep", key: "mass", value: null }],
+    ["sweep.case", "3", { op: "set", table: "sweep", key: "case", value: 3 }],
+    ["sweep.case", "", { op: "set", table: "sweep", key: "case", value: null }],
+    ["sweep.sampling", "factorial", { op: "set", table: "sweep", key: "sampling", value: null }],
+    ["sweep.fast", "false", { op: "set", table: "sweep", key: "fast", value: false }],
+    ["output.columns", "CL, CD  Cm", { op: "set", table: "output", key: "columns", value: ["CL", "CD", "Cm"] }],
+    ["output.columns", " ", { op: "set", table: "output", key: "columns", value: null }],
+    ["parameter.0.path", "beta2", { op: "setParameterPath", index: 0, path: "beta2" }],
+    [
+      "parameter.0.values",
+      "-1, 0 1e-1",
+      { op: "setParameterValues", index: 0, values: { kind: "list", values: [-1, 0, 0.1] } },
+    ],
+    [
+      "parameter.2.count",
+      "5",
+      { op: "setParameterValues", index: 2, values: { kind: "count", start: 0.1, stop: 0.3, count: 5 } },
+    ],
+    [
+      "parameter.0.kind",
+      "count",
+      { op: "setParameterValues", index: 0, values: { kind: "count", start: 0, stop: 2.5, count: 2 } },
+    ],
+    [
+      "parameter.1.kind",
+      "list",
+      { op: "setParameterValues", index: 1, values: { kind: "list", values: [0, 1] } },
+    ],
+    [
+      "parameter.2.kind",
+      "bounds",
+      { op: "setParameterValues", index: 2, values: { kind: "bounds", start: 0.1, stop: 0.3 } },
+    ],
+  ];
+  for (const [id, text, want] of cases) {
+    assert.deepStrictEqual(f.changeOf(a, id, text), { change: want }, `${id} = ${text}`);
+  }
+  assert.deepStrictEqual(f.addParameter(a), {
+    op: "addParameter",
+    path: "pb2V",
+    values: { kind: "count", start: 0, stop: 10, count: 6 },
+  });
+  assert.deepStrictEqual(f.changeOf(answer("full"), "derived.0.expr", " 3 * alpha "), {
+    change: { op: "setDerived", index: 0, expr: "3 * alpha" },
+  });
+});
+
+test("text the form cannot take gets an exact message", async () => {
+  const f = await form();
+  const a = answer("kinds");
+  const cases: [string, string, string][] = [
+    ["sweep.model", "  ", "a sweep needs a model"],
+    ["sweep.case", "two", 'case: "two" is not a number'],
+    ["sweep.case", "1.5", 'case: "1.5" is not a whole number'],
+    ["parameter.0.values", "", "values: give at least one number"],
+    ["parameter.0.values", "1, x", 'values: "x" is not a number'],
+    ["parameter.2.count", "2.5", 'count: "2.5" is not a whole number'],
+    ["parameter.1.start", "", 'start: "" is not a number'],
+    ["parameter.0.path", " ", "a parameter needs a path"],
+    ["parameter.0.kind", "spiral", 'no value kind "spiral"'],
+    ["parameter.7.path", "x", "no parameter 8"],
+    ["bogus.key", "1", "no field bogus.key"],
+  ];
+  for (const [id, text, want] of cases) {
+    assert.deepStrictEqual(f.changeOf(a, id, text), { error: want }, `${id} = ${text}`);
+  }
+});
+
+test("the manifest offers the sweep editor for *.sweep.toml", () => {
+  assert.deepStrictEqual(PKG.contributes.customEditors, [
+    {
+      viewType: "ravl.sweepEditor",
+      displayName: "RAVL Sweep Editor",
+      selector: [{ filenamePattern: "*.sweep.toml" }],
+      priority: "option",
+    },
+  ]);
+  const lang = PKG.contributes.languages.find((l: { id: string }) => l.id === "ravl-sweep");
+  assert.deepStrictEqual(lang, { id: "ravl-sweep", aliases: ["RAVL sweep file"], filenamePatterns: ["*.sweep.toml"] });
+  const cmd = PKG.contributes.commands.find((c: { command: string }) => c.command === "ravl.openSweepEditor");
+  assert.deepStrictEqual(cmd, { command: "ravl.openSweepEditor", title: "RAVL: Open Sweep Editor", icon: "$(list-tree)" });
+});

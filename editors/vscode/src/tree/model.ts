@@ -69,3 +69,21 @@ export interface Model {
 
 /** The schema version this extension reads. */
 export const SCHEMA = 1;
+
+/** One run case of a `ravl/runCases` answer (T119). */
+export interface RunCase {
+  readonly number: number;
+  readonly title: string;
+  /** The variables trimmed to a constraint other than their own value. */
+  readonly trim: readonly string[];
+}
+
+/** The `ravl/runCases` answer (T119, docs/vscode-model.md). */
+export interface RunCases {
+  readonly schema: number;
+  /** The `.run` file read, or null without one (AVL's default case). */
+  readonly run: string | null;
+  readonly cases: readonly RunCase[];
+  /** Why there are no cases, or null. */
+  readonly error: string | null;
+}

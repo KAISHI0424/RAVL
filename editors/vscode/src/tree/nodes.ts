@@ -1,7 +1,7 @@
 // The RAVL Model tree's nodes, built from a `ravl/model` answer (T506).
 // Pure functions of the model, so they can be tested without a server.
 
-import type { Model, Variable } from "./model";
+import type { Model, RunCases, Variable } from "./model";
 
 /** A tree node: what it shows and where it jumps to. */
 export interface Node {
@@ -15,6 +15,12 @@ export interface Node {
   readonly error?: boolean;
   /** 0-based line to reveal when clicked. */
   readonly line?: number;
+  /** Run case (from 1) to run when clicked (T119). */
+  readonly runCase?: number;
+  /** T136: the results panel table to show when clicked. */
+  readonly results?: string;
+  /** T136: the command to run when clicked (with no arguments). */
+  readonly command?: string;
   readonly children: readonly Node[];
 }
 
@@ -37,8 +43,109 @@ function variableNodes(kind: string, vars: readonly Variable[]): Node[] {
   }));
 }
 
-/** The top-level nodes for a model. */
-export function buildNodes(m: Model): Node[] {
+/** AVL's title of a run case without one. */
+export const UNNAMED = "-unnamed-";
+
+/**
+ * The "Run cases" node (T119) for a `ravl/runCases` answer: one child per
+ * case, which runs it when clicked; the reason on the node when there are
+ * none.
+ */
+/** T136: what the tree keeps of a run: each surface's name and strip cl. */
+export interface RunSummary {
+  readonly surfaces: readonly { readonly name: string; readonly strips: readonly { readonly cl: unknown }[] }[];
+}
+
+/** The run summary of a `ravl solve --json` result, or undefined. */
+export function runSummary(result: unknown): RunSummary | undefined {
+  const c = (result as { cases?: { surfaces?: unknown }[] } | null)?.cases?.[0];
+  if (!Array.isArray(c?.surfaces)) {
+    return undefined;
+  }
+  return {
+    surfaces: (c.surfaces as { name?: unknown; strips?: unknown }[]).map((f) => ({
+      name: String(f.name),
+      strips: Array.isArray(f.strips) ? (f.strips as { cl: unknown }[]).map((t) => ({ cl: t.cl })) : [],
+    })),
+  };
+}
+
+/** T136: the results nodes under run case `n` once it has run. */
+export function resultNodes(n: number, run: RunSummary): Node[] {
+  const id = `runcase/${n}`;
+  const cl = (v: unknown) => (typeof v === "number" ? `cl ${v.toFixed(4)}` : "");
+  return [
+    { id: `${id}/forces`, label: "Forces", icon: "symbol-number", results: "Forces and moments (FT)", children: [] },
+    {
+      id: `${id}/derivatives`,
+      label: "Derivatives",
+      icon: "symbol-operator",
+      results: "Stability derivatives (ST)",
+      children: [],
+    },
+    {
+      id: `${id}/strips`,
+      label: "Strips",
+      description: `${run.surfaces.reduce((k, f) => k + f.strips.length, 0)} strips`,
+      icon: "list-flat",
+      children: run.surfaces.map((f, i) => ({
+        id: `${id}/strips/${i}`,
+        label: f.name,
+        description: `${f.strips.length} strips`,
+        icon: "symbol-class",
+        children: f.strips.map((t, k) => ({
+          id: `${id}/strips/${i}/${k}`,
+          label: `Strip ${k + 1}`,
+          description: cl(t.cl),
+          icon: "symbol-field",
+          children: [],
+        })),
+      })),
+    },
+    {
+      id: `${id}/modes`,
+      label: "Modes",
+      description: "not available yet",
+      icon: "pulse",
+      command: "ravl.showModes",
+      children: [],
+    },
+  ];
+}
+
+export function runCasesNode(rc: RunCases, runs: ReadonlyMap<number, RunSummary> = new Map()): Node {
+  if (rc.error !== null) {
+    return {
+      id: "runcases",
+      label: "Run cases",
+      description: "error",
+      tooltip: rc.error,
+      icon: "error",
+      error: true,
+      children: [],
+    };
+  }
+  const base = rc.run === null ? undefined : rc.run.split(/[\\/]/).pop();
+  return {
+    id: "runcases",
+    label: `Run cases (${rc.cases.length})`,
+    description: base ?? "AVL's default case",
+    tooltip: rc.run ?? "No .run file beside the .avl file: AVL's one default case.",
+    icon: "run-all",
+    children: rc.cases.map((c) => ({
+      id: `runcase/${c.number}`,
+      label: c.title === UNNAMED || c.title === "" ? `Case ${c.number}` : `Case ${c.number}: ${c.title}`,
+      description: c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`,
+      tooltip: `Run case ${c.number}`,
+      icon: c.trim.length === 0 ? "play" : "debug-alt",
+      runCase: c.number,
+      children: runs.has(c.number) ? resultNodes(c.number, runs.get(c.number) as RunSummary) : [],
+    })),
+  };
+}
+
+/** The top-level nodes for a model, with its run cases when given (T119). */
+export function buildNodes(m: Model, runCases?: RunCases, runs?: ReadonlyMap<number, RunSummary>): Node[] {
   const config: Node = (() => {
     const base = { id: "config", icon: "settings-gear", line: m.title?.line, children: [] };
     if (m.status === "error" && m.error !== null) {
@@ -127,7 +234,8 @@ export function buildNodes(m: Model): Node[] {
     icon: "symbol-constant",
     children: variableNodes("design", m.designs),
   };
-  return [config, surfaces, bodies, controls, designs];
+  const nodes = [config, surfaces, bodies, controls, designs];
+  return runCases === undefined ? nodes : [...nodes, runCasesNode(runCases, runs)];
 }
 
 /** The number on the view's badge: 1 for an error, else the warning count. */

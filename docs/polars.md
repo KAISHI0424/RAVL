@@ -550,6 +550,24 @@ with the unswept one of the first table; `b737_swept_trim` checks it.
 
 Section polars measured at Mach 0 can be used at higher Mach numbers through the Karman-Tsien rule, `c = c0 / (beta + M^2 / (1 + beta) * c0 / 2)` with `beta = sqrt(1 - M^2)` (`karman_tsien`, `karman_tsien_inverse`, `karman_tsien_slope`). `lookup_karman_tsien` takes the solve's cl back to the table's Mach-0 lift, looks cd and cm up there at Mach 0, gives cd as it is and cm through the rule, and carries the slopes by the chain rule. At Mach 0 it is `lookup` bit for bit (`karman_tsien.rs`). `SpanPolars::karman_tsien` makes every strip lookup of a polar solve or trim use it (`polar_karman_tsien.rs`), and `ravl solve --polars FILE --karman-tsien` and `ravl trim --polars FILE --karman-tsien` turn it on. With the rule on, a solve or trim (and `ravl derivs`, `hinge`, `shear`, `run` and `loads`, T1381, and `modes`, `response` and `locus` at each trimmed case, T1384) names on stderr the strips whose Korn critical Mach number (conventional kappa, `--kappa KAPPA`'s, or the kappa of `--wave-drag` when it is given, so the strips named are the ones the rule adds drag to; the strip's cl and `strip_thickness_ratios`) its Mach number passes, where the rule no longer holds. `ravl grid` names them once for all its states, each at its own Mach number. It also names, in a second line, the strips within 0.05 below their critical Mach number at any of its states. A second line names the strips whose critical Mach number is less than 0.05 above the Mach number (`mcr - 0.05 < M <= mcr`, plan C3): drag rise is near there.
 
+### Karman-Tsien against Prandtl-Glauert (T1286)
+
+AVL scales the whole lattice by Prandtl-Glauert; the Karman-Tsien option changes only the section polars' lookups. With no polar tables, a polar solve with the rule on or off gives the plain solve bit for bit, and the plain solve gives AVL's totals on T363's dumps of vanilla at Mach 0.3, 0.6 and 0.8 to 1e-12 of the row's peak (crates/ravl-aero/tests/kt_vs_pg.rs). For scale, the rule's own lift at the dumps' CL, taking the incompressible lift as `CL0 = CL beta` (`karman_tsien(CL0, M)`), against Prandtl-Glauert's `CL`:
+
+| Mach | CL (Prandtl-Glauert) | CL0 = CL beta | Karman-Tsien CL | ratio |
+| --- | --- | --- | --- | --- |
+| 0.3 | 0.460280 | 0.439079 | 0.455452 | 0.989511 |
+| 0.6 | 0.517979 | 0.414383 | 0.492470 | 0.950753 |
+| 0.8 | 0.620208 | 0.372125 | 0.551766 | 0.889647 |
+
+The rule lifts less than Prandtl-Glauert at positive lift, more so at higher Mach. With one polar table (two Reynolds numbers, cl from -0.8 to 1.5) on every section, switching the rule on changes the totals by:
+
+| Mach | change in CL | change in CD |
+| --- | --- | --- |
+| 0.3 | -0.000024674 | -0.000038649 |
+| 0.6 | -0.000114973 | -0.000129801 |
+| 0.8 | -0.000231871 | -0.000148480 |
+
 ## Critical Mach outputs per command
 
 Every command that names strips near or past their Korn critical Mach number takes `--kappa KAPPA` for the technology factor (default 0.87, `KAPPA_CONVENTIONAL`). With `--wave-drag KAPPA` the wave drag's kappa is used instead, and `--kappa` is refused next to it. Apart from `ravl polars`, `--kappa` needs `--karman-tsien`. "Two lines" are the stderr lines above: the strips past the critical Mach number, then the strips within 0.05 below it. The last column says where the JSON holds `cdw`, the wave drag's share of CD (or, for `ravl polars`, each strip's wave drag).

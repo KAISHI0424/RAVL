@@ -91,7 +91,9 @@ export function summaryWatch(
     return undefined;
   }
   const p = windows ? path.win32 : path.posix;
-  return { folder: p.dirname(csv), file: p.basename(csv) };
+  // The server may join a "/" path with "\\" on Windows: one separator.
+  const whole = p.normalize(csv);
+  return { folder: p.dirname(whole), file: p.basename(whole) };
 }
 
 /**

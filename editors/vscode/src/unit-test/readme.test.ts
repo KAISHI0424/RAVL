@@ -153,3 +153,13 @@ test("T1830: README's Commands table says where each command is, as package.json
   );
   assert.deepStrictEqual(got, want);
 });
+
+test("T1831: no long bold-lead paragraph (long ones are bullet lists)", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  for (const block of readme.split(/\n\s*\n/)) {
+    if (block.startsWith("**")) {
+      const lines = block.split("\n").length;
+      assert.ok(lines <= 12, `${lines} lines: ${block.slice(0, 60)}`);
+    }
+  }
+});

@@ -190,13 +190,18 @@ suite("results panel", () => {
     // T1661: a column's condition: alpha>1 keeps the ST table's CL row,
     // Cm<-0.01 the control derivatives' elevator row; a column no table
     // has keeps nothing and says so.
-    for (const [text, rows] of [
-      ["alpha>1", 1],
-      ["Cm<-0.01", 1],
+    // T1666: several conditions, each met: alpha between 0 and 1 is the
+    // ST table's CD row; a number above 0.5 and one below 1 holds for
+    // CLtot and CLff (FT) and CL (ST).
+    for (const [text, rows, tables] of [
+      ["alpha>1", 1, 1],
+      ["Cm<-0.01", 1, 1],
+      ["alpha>0 alpha<1", 1, 1],
+      [">0.5 <1", 3, 2],
     ] as const) {
       filtered = next("filtered");
       assert.strictEqual(results.filter(text), true);
-      assert.deepStrictEqual(await filtered, { type: "filtered", filter: text, rows, tables: 1, marked: 0 });
+      assert.deepStrictEqual(await filtered, { type: "filtered", filter: text, rows, tables, marked: 0 });
     }
     filtered = next("filtered");
     assert.strictEqual(results.filter("gamma>0"), true);

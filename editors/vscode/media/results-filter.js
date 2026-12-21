@@ -11,31 +11,40 @@ export function normalizedFilter(filter) {
 // T1655: a number as the tables print it (AVL's F format or 6 significant digits).
 const NUMBER = "[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?";
 const IS_NUMBER = new RegExp(`^${NUMBER}$`, "i");
-const CONDITION = new RegExp(`(?:^|\\s)(>=|<=|>|<)\\s*(${NUMBER})(?=\\s|$)`, "i");
-// T1661: a column's condition, its heading written against the sign (`alpha>0.5`).
-const COLUMN_CONDITION = new RegExp(`(?:^|\\s)([a-z][\\w'/.]*)(>=|<=|>|<)\\s*(${NUMBER})(?=\\s|$)`, "i");
+// T1655: a condition on any column (`>0.5`); T1661: on one column, its
+// heading written against the sign (`alpha>0.5`).
+const CONDITIONS = new RegExp(`(?:^|\\s)(?:([a-z][\\w'/.]*)(>=|<=|>|<)|(>=|<=|>|<))\\s*(${NUMBER})(?=\\s|$)`, "gi");
+/** T1666: the most conditions a filter holds; later ones stay in its name part. */
+export const MAX_CONDITIONS = 4;
 
 /**
  * T1655: `filter` split into its name part (as `normalizedFilter` gives it)
- * and its value condition `{op, bound}` (`>0.5`, `<= -1e-3`; the first one
- * typed), or null without one. Text that isn't a condition (`>x`, `>`,
- * `=1`) stays in the name part.
+ * and its value condition `{op, bound, column}` (`>0.5`, `<= -1e-3`;
+ * T1661: `alpha>0.5`, column "alpha", else column null), or null without
+ * one. Text that isn't a condition (`>x`, `>`, `=1`) stays in the name
+ * part. T1666: `values` lists every condition in the order typed (up to
+ * MAX_CONDITIONS), `value` is the first.
  */
 export function parsedFilter(filter) {
   const text = String(filter ?? "");
-  // T1661: a column's condition (`alpha>0.5`) first, then any column's (`>0.5`).
-  const c = COLUMN_CONDITION.exec(text);
-  const m = c === null ? CONDITION.exec(text) : null;
-  if (c === null && m === null) {
-    return { name: normalizedFilter(text), value: null };
+  const values = [];
+  let rest = "";
+  let at = 0;
+  for (const m of text.matchAll(CONDITIONS)) {
+    if (values.length === MAX_CONDITIONS) {
+      break;
+    }
+    values.push(
+      m[1] === undefined
+        ? { op: m[3], bound: Number(m[4]), column: null }
+        : { op: m[2], bound: Number(m[4]), column: m[1].toLowerCase() },
+    );
+    rest += ` ${text.slice(at, m.index)}`;
+    at = m.index + m[0].length;
   }
-  const hit = c ?? m;
-  const rest = `${text.slice(0, hit.index).trimEnd()} ${text.slice(hit.index + hit[0].length).trimStart()}`;
-  const value =
-    c === null
-      ? { op: m[1], bound: Number(m[2]), column: null }
-      : { op: c[2], bound: Number(c[3]), column: c[1].toLowerCase() };
-  return { name: normalizedFilter(rest), value };
+  rest += ` ${text.slice(at)}`;
+  const name = normalizedFilter(rest.replace(/\s+/g, " "));
+  return { name: values.length === 0 ? normalizedFilter(text) : name, value: values[0] ?? null, values };
 }
 
 /**
@@ -56,11 +65,11 @@ export function conditionColumn(value, columns) {
  * has a column of that heading (the panel says so), else null.
  */
 export function unknownColumn(filter, tables) {
-  const { value } = parsedFilter(filter);
-  if (value === null || value.column === null) {
-    return null;
-  }
-  return tables.some((t) => conditionColumn(value, t.columns) > 0) ? null : value.column;
+  // T1666: the first condition whose column no table has.
+  const missing = parsedFilter(filter).values.find(
+    (v) => v.column !== null && !tables.some((t) => conditionColumn(v, t.columns) > 0),
+  );
+  return missing?.column ?? null;
 }
 
 /** T1655: whether table cell `cell` is a number past condition `value` ({op, bound}). */
@@ -89,16 +98,20 @@ export function cellPast(cell, value) {
  * T1655: with a value condition, only those of them with a number past it
  * among their other cells `cells` (the whole row; its first cell is the name).
  * T1661: `alpha>0.5` tests the column headed alpha (any case) only.
+ * T1666: with several conditions, the row meets them all.
  */
 export function rowShown(filter, title, name, cells = [], columns = []) {
-  const { name: f, value } = parsedFilter(filter);
+  const { name: f, values } = parsedFilter(filter);
   const named = f === "" || String(title).toLowerCase().includes(f) || String(name).toLowerCase().includes(f);
-  if (!named || value === null) {
-    return named;
-  }
-  // T1661: a column's condition tests that column only (of `columns`, the table's headings).
-  const j = conditionColumn(value, columns);
-  return j === 0 ? cells.slice(1).some((c) => cellPast(c, value)) : j > 0 && cellPast(cells[j], value);
+  // T1661: a column's condition tests that column only (of `columns`, the
+  // table's headings); T1666: the row meets every condition.
+  return (
+    named &&
+    values.every((value) => {
+      const j = conditionColumn(value, columns);
+      return j === 0 ? cells.slice(1).some((c) => cellPast(c, value)) : j > 0 && cellPast(cells[j], value);
+    })
+  );
 }
 
 /** The indices of the rows of table `t` ({title, columns, rows}) that show under `filter`. */

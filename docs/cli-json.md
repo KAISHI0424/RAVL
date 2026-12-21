@@ -492,7 +492,9 @@ has none), as `ravl modes --table` prints them; with `--conditions`
 `ravl_dyn::eigen::condition_numbers`; with `--levels CAT,CLASS` (T1613)
 also `level`, the mode's MIL-F-8785C level (`"one"`, `"two"`,
 `"three"` or `"worse"`), and on the short period `cap`, `n_alpha` and
-`pair_level`)
+`pair_level`; with `--mass-sensitivities` (T1906) also
+`mass_sensitivities`, the eigenvalue's change per unit of `mass`, `ixx`,
+`iyy`, `izz`, `ixy`, `iyz` and `izx`, each `{"re", "im"}`)
 and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
 `velocity` and `mass` parameters. With `--polars` each case also holds `clamped`
 (T1274): the strips whose polar lookups went past a table's edge at the

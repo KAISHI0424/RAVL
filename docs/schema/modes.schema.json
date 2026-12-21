@@ -81,6 +81,15 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "complex": {
+      "type": "object",
+      "properties": {
+        "re": {"$ref": "#/$defs/float"},
+        "im": {"$ref": "#/$defs/float"}
+      },
+      "required": ["re", "im"],
+      "additionalProperties": false
+    },
     "float": {
       "oneOf": [
         {
@@ -301,6 +310,21 @@
         "pair_level": {
           "description": "Only with --levels, on the short period (T1613): the worse of its frequency (CAP) and damping levels",
           "enum": ["one", "two", "three", "worse"]
+        },
+        "mass_sensitivities": {
+          "description": "Only with --mass-sensitivities (T1906): the eigenvalue's change per unit of each mass property (ravl_dyn::eigen::mass_sensitivities), in the mass file's units",
+          "type": "object",
+          "properties": {
+            "mass": {"$ref": "#/$defs/complex"},
+            "ixx": {"$ref": "#/$defs/complex"},
+            "iyy": {"$ref": "#/$defs/complex"},
+            "izz": {"$ref": "#/$defs/complex"},
+            "ixy": {"$ref": "#/$defs/complex"},
+            "iyz": {"$ref": "#/$defs/complex"},
+            "izx": {"$ref": "#/$defs/complex"}
+          },
+          "required": ["mass", "ixx", "iyy", "izz", "ixy", "iyz", "izx"],
+          "additionalProperties": false
         }
       },
       "required": [

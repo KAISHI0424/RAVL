@@ -578,6 +578,12 @@ pub enum Command {
         /// RAVL addition)
         #[arg(long, value_name = "CAT,CLASS", value_parser = levels, requires = "listed")]
         levels: Option<Levels>,
+        /// With --json: each mode's eigenvalue change per unit of the mass,
+        /// the principal inertias and the products of inertia (a RAVL
+        /// addition, ravl_dyn::eigen::mass_sensitivities), in the mass
+        /// file's units
+        #[arg(long, requires = "json", conflicts_with = "table")]
+        mass_sensitivities: bool,
         /// The order of each case's eigenvalues (in the text, --table and
         /// --json): real (by real part, then imaginary part from the top;
         /// the default) or eispack (EISPACK RG's order, as AVL's MODE

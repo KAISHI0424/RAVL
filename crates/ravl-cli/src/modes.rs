@@ -225,7 +225,13 @@ pub struct Targets {
 pub fn run(
     path: &Path,
     (case, run_path): (CaseArg, Option<&Path>),
-    (json, table, eispack, conditions, levels): (bool, bool, bool, bool, Option<Levels>),
+    (json, table, eispack, conditions, (levels, mass_sens)): (
+        bool,
+        bool,
+        bool,
+        bool,
+        (Option<Levels>, bool),
+    ),
     [eig, locus]: [Written<'_>; 2],
     quiet: bool,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
@@ -410,6 +416,47 @@ pub fn run(
                                 if let (Some(c), Some(list)) = (&kappas, v.as_array_mut()) {
                                     for (m, kappa) in list.iter_mut().zip(c) {
                                         m["condition"] = number(*kappa);
+                                    }
+                                }
+                                // T1906: each mode's eigenvalue change per
+                                // unit of each mass property.
+                                if let (true, Some(list)) = (mass_sens, v.as_array_mut()) {
+                                    let table =
+                                        ravl_dyn::eigen::left_modes(&cs.system.a, &modes)
+                                            .map_err(|e| e.0)
+                                            .and_then(|left| {
+                                                ravl_dyn::eigen::mass_sensitivities(
+                                                    &cs.inputs, &modes, &left,
+                                                )
+                                                .map_err(|missing| {
+                                                    let lines: Vec<&str> = missing
+                                                        .iter()
+                                                        .map(|m| m.message().trim())
+                                                        .collect();
+                                                    lines.join(" ")
+                                                })
+                                            });
+                                    match table {
+                                        Ok(table) => {
+                                            for (j, m) in list.iter_mut().enumerate() {
+                                                let mut o = serde_json::Map::new();
+                                                for (p, row) in &table {
+                                                    o.insert(
+                                                        mass_key(*p).to_string(),
+                                                        serde_json::json!({"re": number(row[j].re), "im": number(row[j].im)}),
+                                                    );
+                                                }
+                                                m["mass_sensitivities"] =
+                                                    serde_json::Value::Object(o);
+                                            }
+                                        }
+                                        Err(e) => {
+                                            skipped.push((
+                                                k,
+                                                vec![format!("run case {k} of {run_name}: {e}")],
+                                            ));
+                                            continue;
+                                        }
                                     }
                                 }
                                 // T1613: each mode's level (and the short
@@ -668,6 +715,20 @@ fn modes_json(modes: &[Mode], vee: f64) -> serde_json::Value {
             })
         })
         .collect()
+}
+
+/// The JSON key of a mass property (`--mass-sensitivities`, T1906).
+fn mass_key(p: ravl_dyn::eigen::MassParameter) -> &'static str {
+    use ravl_dyn::eigen::MassParameter as P;
+    match p {
+        P::Mass => "mass",
+        P::Ixx => "ixx",
+        P::Iyy => "iyy",
+        P::Izz => "izz",
+        P::Ixy => "ixy",
+        P::Iyz => "iyz",
+        P::Izx => "izx",
+    }
 }
 
 /// What `--levels` (T1613) rates the modes with: the category and class,

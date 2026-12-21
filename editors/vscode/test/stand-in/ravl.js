@@ -11,15 +11,21 @@ const path = require("path");
 
 const [command, file, ...rest] = process.argv.slice(2);
 const n = Number(rest[rest.indexOf("--case") + 1]);
-const fixture = { 1: "bd.json", 2: "bd-2.json" }[n];
-if (path.basename(file ?? "") !== "bd.avl" || fixture === undefined || !rest.includes("--json")) {
+// T1837: vanilla.avl case 1 from vanilla-strips.json (a solve answer with its strips, no derivatives).
+const fixtures = { "bd.avl": { 1: "bd.json", 2: "bd-2.json" }, "vanilla.avl": { 1: "vanilla-strips.json" } };
+const fixture = (fixtures[path.basename(file ?? "")] ?? {})[n];
+if (fixture === undefined || !rest.includes("--json")) {
   process.stderr.write(`stand-in ravl: no answer for ${command} ${file} case ${n}\n`);
   process.exit(1);
 }
 const dir = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run");
-const answer = JSON.parse(fs.readFileSync(path.join(dir, fixture), "utf8"));
+const read = JSON.parse(fs.readFileSync(path.join(dir, fixture), "utf8"));
+const answer = "cases" in read ? { result: read, derivatives: null } : read;
 // T1834: `ravl modes` for case 1 from bd-modes.json (the modes table without the eigenvectors).
-const modes = n === 1 ? JSON.parse(fs.readFileSync(path.join(dir, "bd-modes.json"), "utf8")).modes : undefined;
+const modes =
+  n === 1 && fixture === "bd.json"
+    ? JSON.parse(fs.readFileSync(path.join(dir, "bd-modes.json"), "utf8")).modes
+    : undefined;
 // T1835: `ravl trim` answers as the solve does (the heading names the targets).
 const out = { solve: answer.result, trim: answer.result, derivs: answer.derivatives, modes }[command];
 if (out === undefined || out === null) {

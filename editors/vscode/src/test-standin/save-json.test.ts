@@ -8,6 +8,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
+import type { ColouredReport } from "../panels/geometry";
 import { MODES_TABLE } from "../panels/results-tables";
 
 const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run");
@@ -143,5 +144,42 @@ suite("stand-in ravl", () => {
       .flat()
       .filter((d) => d !== "").length;
     assert.ok(changed >= 10, String(changed));
+  });
+
+  test("T1837: a run of vanilla colours the 3D view by strip cl", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.geometry && a.tree);
+    const geometry = a.geometry;
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    await a.tree.refresh();
+    const drawn = new Promise<void>((resolve) => {
+      const d = geometry.onDidDraw((r) => {
+        if (r.uri === uri.toString()) {
+          d.dispose();
+          resolve();
+        }
+      });
+    });
+    await vscode.commands.executeCommand("ravl.showGeometry");
+    await drawn;
+    const coloured = new Promise<ColouredReport>((resolve) => {
+      const d = geometry.onDidColour((c) => {
+        d.dispose();
+        resolve(c);
+      });
+    });
+    const answer = await vscode.commands.executeCommand<{ ok: boolean } | null>("ravl.runCase", uri, 1);
+    assert.strictEqual(answer?.ok, true);
+    const c = await coloured;
+    // As geometry.test.ts's T138 test, from the same fixture, now through the program.
+    assert.strictEqual(c.quantity, "cl");
+    assert.strictEqual(c.panels, 294);
+    assert.strictEqual(c.min, -0.09183646212004226);
+    assert.strictEqual(c.max, 1.3234354070366574);
   });
 });

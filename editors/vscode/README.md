@@ -31,7 +31,9 @@ and the stability and control derivatives as its ST listing does. Saving the
 `.avl`, `.run` or `.mass` file, or an airfoil or body file it reads, re-runs
 the case shown (setting `ravl.autoRun`, on by default). Each table's
 **Copy** button copies it as tab-separated text (pastes into a spreadsheet as
-columns), and **Export CSV** saves all tables in one CSV file.
+columns), and **Export CSV** saves all tables in one CSV file. When the same
+case runs again (after a save, for example), each changed number shows its
+change since the run before; **Clear differences** hides them.
 
 **Results in the tree:** a case that has run shows Forces, Derivatives,
 Strips and Modes under it. Forces and Derivatives show their table in the

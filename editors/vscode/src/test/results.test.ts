@@ -114,6 +114,50 @@ suite("results panel", () => {
     assert.strictEqual((await results.exportCsv(target))?.fsPath, target.fsPath);
     assert.strictEqual(fs.readFileSync(target.fsPath, "utf8"), resultsCsv(shown));
   });
+  // T1621: a second run of the same case shows each changed number's
+  // change; Clear differences removes them; another case starts afresh.
+  test("a re-run shows the differences; Clear removes them", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.results);
+    const results = a.results;
+    const drawn = () =>
+      new Promise<Extract<ResultsReport, { type: "drawn" }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === "drawn") {
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
+    const fixture = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run", "bd.json");
+    const answer = () => JSON.parse(fs.readFileSync(fixture, "utf8")) as NonNullable<RunEvent["answer"]>;
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl")).toString();
+    let next = drawn();
+    results.show({ uri, case: 3, answer: answer() });
+    assert.strictEqual((await next).differences, 0);
+    const changed = answer();
+    const c = (changed.result as { cases: { state: Record<string, number>; totals: Record<string, number> }[] })
+      .cases[0];
+    c.state.alpha = 3.0;
+    c.totals.CL = 0.75;
+    next = drawn();
+    results.show({ uri, case: 3, answer: changed });
+    assert.strictEqual((await next).differences, 2);
+    assert.strictEqual(results.current?.compared, true);
+    next = drawn();
+    assert.strictEqual(results.press("clear"), true);
+    assert.strictEqual((await next).differences, 0);
+    assert.strictEqual(results.current?.compared, undefined);
+    assert.strictEqual(results.clearDifferences(), false, "nothing left to clear");
+    // Another case: no comparison.
+    next = drawn();
+    results.show({ uri, case: 4, answer: answer() });
+    assert.strictEqual((await next).differences, 0);
+  });
   test("saving the .avl file re-runs the shown case, unless ravl.autoRun is off", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);

@@ -6,13 +6,21 @@ import * as crypto from "crypto";
 import * as vscode from "vscode";
 import type { RunEvent } from "../commands/report";
 import type { NumberFormat } from "../settings";
-import { csvFileName, resultsCsv, resultTables, stripTableTitle, tableText, type Results } from "./results-tables";
+import {
+  csvFileName,
+  resultsCsv,
+  resultTables,
+  stripTableTitle,
+  tableText,
+  withDifferences,
+  type Results,
+} from "./results-tables";
 
 export const RESULTS_VIEW_TYPE = "ravl.results";
 
 /** What the webview reports back (tests wait on it). */
 export type ResultsReport =
-  | { readonly type: "drawn"; readonly heading: string; readonly tables: number }
+  | { readonly type: "drawn"; readonly heading: string; readonly tables: number; readonly differences: number }
   | { readonly type: "scrolled"; readonly title: string; readonly found: boolean; readonly row?: number }
   | { readonly type: "copied"; readonly title: string; readonly found: boolean }
   | { readonly type: "exported"; readonly path: string | undefined };
@@ -21,6 +29,8 @@ export class ResultsPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
   private shown: Results | undefined;
+  /** T1621: the last tables of the shown case, without differences (what the next run compares with). */
+  private plain: Results | undefined;
   private readonly reports = new vscode.EventEmitter<ResultsReport>();
   /** Fires each time the webview has drawn the tables. */
   readonly onDidReport = this.reports.event;
@@ -44,11 +54,22 @@ export class ResultsPanel implements vscode.Disposable {
 
   /** Show the answer of run `e`, opening the panel beside the editor if needed; an open panel stays where it is. */
   show(e: RunEvent): void {
-    this.last = e;
-    this.shown =
+    const fresh: Results =
       e.answer === null
         ? { heading: `run case ${e.case}`, tables: [], error: "the server gave no answer", stale: false }
         : resultTables(e.answer, e.case, this.format());
+    // T1621: a new run of the case shown is compared with its last tables;
+    // another case (or file) starts afresh.
+    const sameCase = this.last !== undefined && this.last.uri === e.uri && this.last.case === e.case;
+    const before = sameCase ? this.plain : undefined;
+    this.last = e;
+    this.shown =
+      before !== undefined && before.tables.length > 0 && fresh.tables.length > 0
+        ? withDifferences(fresh, before)
+        : fresh;
+    if (fresh.tables.length > 0 || !sameCase) {
+      this.plain = fresh;
+    }
     if (this.panel === undefined) {
       this.open();
     } else {
@@ -86,12 +107,25 @@ export class ResultsPanel implements vscode.Disposable {
     this.ready = false;
     panel.webview.html = this.html(panel.webview, media);
     panel.webview.onDidReceiveMessage(
-      (m: { type?: string; heading?: string; tables?: number; title?: string; found?: boolean; row?: number }) => {
+      (m: {
+        type?: string;
+        heading?: string;
+        tables?: number;
+        differences?: number;
+        title?: string;
+        found?: boolean;
+        row?: number;
+      }) => {
         if (m.type === "ready") {
           this.ready = true;
           this.post();
         } else if (m.type === "drawn") {
-          this.reports.fire({ type: "drawn", heading: String(m.heading), tables: Number(m.tables) });
+          this.reports.fire({
+            type: "drawn",
+            heading: String(m.heading),
+            tables: Number(m.tables),
+            differences: Number(m.differences ?? 0),
+          });
         } else if (m.type === "scrolled") {
           this.reports.fire({
             type: "scrolled",
@@ -102,6 +136,8 @@ export class ResultsPanel implements vscode.Disposable {
         } else if (m.type === "copy") {
           const title = String(m.title);
           void this.copy(title).then((text) => this.reports.fire({ type: "copied", title, found: text !== undefined }));
+        } else if (m.type === "clear") {
+          this.clearDifferences();
         } else if (m.type === "export") {
           void this.exportCsv().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
         }
@@ -144,6 +180,16 @@ export class ResultsPanel implements vscode.Disposable {
     return true;
   }
 
+  /** T1621: show the tables without the differences (the Clear button); false when none are shown. */
+  clearDifferences(): boolean {
+    if (this.shown?.compared !== true || this.plain === undefined) {
+      return false;
+    }
+    this.shown = this.plain;
+    this.post();
+    return true;
+  }
+
   /** T1620: put the shown table titled `title` on the clipboard as text; its text, or undefined without that table. */
   async copy(title: string): Promise<string | undefined> {
     const t = this.shown?.tables.find((x) => x.title === title);
@@ -180,8 +226,8 @@ export class ResultsPanel implements vscode.Disposable {
     return uri;
   }
 
-  /** T1620, for tests: press the panel's Export CSV button, or the Copy button of the table titled `title`. */
-  press(button: "copy" | "export", title?: string): boolean {
+  /** T1620, for tests: press the panel's Export CSV or Clear differences button, or the Copy button of the table titled `title`. */
+  press(button: "copy" | "export" | "clear", title?: string): boolean {
     if (this.panel === undefined) {
       return false;
     }
@@ -216,7 +262,8 @@ export class ResultsPanel implements vscode.Disposable {
   h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; display: flex; align-items: center; gap: 8px; }
   button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; font-family: inherit; font-size: 0.85em; cursor: pointer; }
   button:hover { background: var(--vscode-button-secondaryHoverBackground); }
-  #export { float: right; margin-top: 4px; }
+  #export, #clear { float: right; margin: 4px 0 0 6px; }
+  .diff { color: var(--vscode-charts-orange); font-size: 0.85em; padding-left: 6px; }
   table { border-collapse: collapse; }
   th { text-align: right; font-weight: 600; padding: 2px 10px; color: var(--vscode-descriptionForeground); }
   th:first-child, td:first-child { text-align: left; }
@@ -229,6 +276,7 @@ export class ResultsPanel implements vscode.Disposable {
 </head>
 <body>
 <button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>
+<button id="clear" hidden title="Hide the changes since the previous run of this case">Clear differences</button>
 <h1 id="heading">Run a case from the RAVL Model tree.</h1>
 <div id="note" hidden></div>
 <div id="banner" hidden></div>

@@ -10,6 +10,7 @@ import type { RunAnswer } from "../commands/report";
 import {
   MODES_TABLE,
   avlNumber,
+  cellDifference,
   csvCell,
   csvFileName,
   modeLabel,
@@ -17,6 +18,7 @@ import {
   resultTables,
   stripTableTitle,
   tableText,
+  withDifferences,
   type Results,
 } from "../panels/results-tables";
 
@@ -206,4 +208,82 @@ test("CSV quoting and the export's file name", () => {
   assert.strictEqual(csvFileName("/x/y/bd.avl", 1), "bd-case-1.csv");
   assert.strictEqual(csvFileName("C:\\x\\b737.avl", 12), "b737-case-12.csv");
   assert.strictEqual(csvFileName("", 2), "ravl-case-2.csv");
+});
+
+// T1621: a re-run of bd case 1 with a changed state, compared with the run
+// before it: the changed cells show their change in the panel's format,
+// every other cell is blank.
+test("differences between two bd runs, exact", () => {
+  const before = load("bd");
+  const now = JSON.parse(JSON.stringify(before)) as RunAnswer;
+  const c = (now.result as { cases: Record<string, Record<string, unknown>>[] }).cases[0];
+  c.state.alpha = 3.0;
+  c.totals.CL = 0.75;
+  c.totals.CD = 0.02;
+  const d = (now.derivatives as { cases: { derivatives: Record<string, number> }[] }).cases[0].derivatives;
+  d.CLa = 5.7;
+  const r = withDifferences(resultTables(now, 1), resultTables(before, 1));
+  assert.strictEqual(r.compared, true);
+  const changed: string[] = [];
+  for (const t of r.tables) {
+    assert.ok(t.diffs);
+    assert.strictEqual(t.diffs.length, t.rows.length);
+    t.diffs.forEach((row, i) => {
+      assert.strictEqual(row.length, t.rows[i].length);
+      row.forEach((x, j) => {
+        if (x !== "") {
+          changed.push(`${t.title} / ${t.rows[i][0]} / ${t.columns[j]}: ${t.rows[i][j]} ${x}`);
+        }
+      });
+    });
+  }
+  assert.deepStrictEqual(changed, [
+    "Flight state / Alpha / value: 3.00000 +0.22401",
+    "Forces and moments (FT) / CLtot / value: 0.75000 +0.05000",
+    "Forces and moments (FT) / CDtot / value: 0.02000 -0.00831",
+    "Stability derivatives (ST) / CL / alpha: 5.700000 +0.025492",
+  ]);
+  // The same run twice: no differences.
+  const same = withDifferences(resultTables(before, 1), resultTables(before, 1));
+  assert.ok(same.tables.every((t) => t.diffs?.every((row) => row.every((x) => x === ""))));
+});
+
+test("cell differences: sign, decimals, blanks", () => {
+  assert.strictEqual(cellDifference("1.00000", "0.99000"), "+0.01000");
+  assert.strictEqual(cellDifference("-0.00000", "0.00000"), "");
+  assert.strictEqual(cellDifference("0.000004", "0.000001"), "+0.000003");
+  assert.strictEqual(cellDifference("0.10000", "0.100004"), "");
+  assert.strictEqual(cellDifference("1.23457e+6", "1.23e+6"), "+4.57e+3");
+  assert.strictEqual(cellDifference("NaN", "1.0"), "");
+  assert.strictEqual(cellDifference("", "1.0"), "");
+  assert.strictEqual(cellDifference("short period", "1.0"), "");
+  // A table, row or column the earlier run lacks: blank.
+  const t = (title: string, columns: string[], rows: string[][]) => ({ title, columns, rows });
+  const now = {
+    heading: "h",
+    error: null,
+    stale: false,
+    tables: [
+      t(
+        "A",
+        ["", "x", "y"],
+        [
+          ["r", "2.0", "3.0"],
+          ["s", "1.0", "1.0"],
+        ],
+      ),
+      t("B", ["", "x"], [["r", "1.0"]]),
+    ],
+  };
+  const before = { heading: "h", error: null, stale: false, tables: [t("A", ["", "y"], [["r", "1.0"]])] };
+  assert.deepStrictEqual(
+    withDifferences(now, before).tables.map((x) => x.diffs),
+    [
+      [
+        ["", "", "+2.0"],
+        ["", "", ""],
+      ],
+      [["", ""]],
+    ],
+  );
 });

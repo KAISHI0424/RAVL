@@ -11,6 +11,11 @@ export interface Table {
   readonly title: string;
   readonly columns: readonly string[];
   readonly rows: readonly (readonly string[])[];
+  /**
+   * T1621: each cell's change since the previous run of the same case
+   * ("+0.01234"; blank when unchanged or not a number), when comparing.
+   */
+  readonly diffs?: readonly (readonly string[])[];
 }
 
 /** What the panel shows for one answer. */
@@ -22,6 +27,8 @@ export interface Results {
   readonly error: string | null;
   /** The editor had unsaved changes: the saved file was solved. */
   readonly stale: boolean;
+  /** T1621: the tables carry differences from the previous run. */
+  readonly compared?: boolean;
 }
 
 type Json = Record<string, unknown>;
@@ -273,4 +280,46 @@ export function resultsCsv(r: Results): string {
 export function csvFileName(avlPath: string, n: number): string {
   const base = avlPath.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "");
   return `${base === "" ? "ravl" : base}-case-${n}.csv`;
+}
+
+/**
+ * T1621: the change from cell `before` to cell `now` as the panel shows
+ * it: signed, with `now`'s decimals ("+0.01234", "-0.00100"), or 3
+ * significant digits when `now` is not fixed point; blank when either is
+ * not a number or the change rounds to zero.
+ */
+export function cellDifference(now: string, before: string): string {
+  const a = Number(now);
+  const b = Number(before);
+  if (now.trim() === "" || before.trim() === "" || !Number.isFinite(a) || !Number.isFinite(b)) {
+    return "";
+  }
+  const fixed = /^\s*-?\d+\.(\d+)\s*$/.exec(now);
+  const d = a - b;
+  const text = fixed !== null ? Math.abs(d).toFixed(fixed[1].length) : Math.abs(d).toPrecision(3);
+  if (Number(text) === 0) {
+    return "";
+  }
+  return `${d < 0 ? "-" : "+"}${text}`;
+}
+
+/**
+ * T1621: `now` with each table's differences from the table of the same
+ * title in `before`, cells matched by row name (first cell) and column
+ * heading; a table, row or column that `before` lacks gets blank ones.
+ */
+export function withDifferences(now: Results, before: Results): Results {
+  const tables = now.tables.map((t) => {
+    const old = before.tables.find((x) => x.title === t.title);
+    const rowOf = new Map(old?.rows.map((r) => [r[0], r]) ?? []);
+    const colOf = t.columns.map((c) => old?.columns.indexOf(c) ?? -1);
+    const diffs = t.rows.map((r) => {
+      const o = rowOf.get(r[0]);
+      return r.map((cell, j) =>
+        j === 0 || o === undefined || colOf[j] < 1 ? "" : cellDifference(cell, o[colOf[j]] ?? ""),
+      );
+    });
+    return { ...t, diffs };
+  });
+  return { ...now, tables, compared: true };
 }

@@ -40,7 +40,7 @@ export class ResultsPanel implements vscode.Disposable {
     return this.shown;
   }
 
-  /** Show the answer of run `e`, opening the panel beside the editor if needed. */
+  /** Show the answer of run `e`, opening the panel beside the editor if needed; an open panel stays where it is. */
   show(e: RunEvent): void {
     this.last = e;
     this.shown =
@@ -50,7 +50,9 @@ export class ResultsPanel implements vscode.Disposable {
     if (this.panel === undefined) {
       this.open();
     } else {
-      this.panel.reveal(vscode.ViewColumn.Beside, true);
+      // T1628: stay in the panel's own group (Beside would move it next to
+      // whichever editor is active, on top of the 3D view).
+      this.panel.reveal(undefined, true);
     }
     this.post();
   }

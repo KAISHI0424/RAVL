@@ -13,6 +13,9 @@
 //! error, the parsed form (`ravl/sweep`, T1614) and form changes as text
 //! edits (`ravl/sweepEdit`, T1615).
 
+/// The error for bad `ravl/run` parameters.
+const RUN_PARAMS: &str = "bad ravl/run parameters (case is a number from 1; derivatives and modes are true or false; trimCl is a finite number, not with modes)";
+
 pub mod completion;
 pub mod diagnostics;
 pub mod document;
@@ -405,29 +408,51 @@ impl Server {
                 r.params.get("textDocument").cloned().unwrap_or_default(),
             );
             let case = r.params.get("case").and_then(serde_json::Value::as_u64);
-            // `derivatives` is optional: absent means false.
+            // `derivatives` and `modes` are optional: absent means false.
             let derivatives = r
                 .params
                 .get("derivatives")
                 .map_or(Some(false), serde_json::Value::as_bool);
-            let (Ok(p), Some(case @ 1..), Some(derivatives)) = (doc_id, case, derivatives) else {
+            let modes = r
+                .params
+                .get("modes")
+                .map_or(Some(false), serde_json::Value::as_bool);
+            // T1630: `trimCl`, a finite number, trims alpha to that CL.
+            let trim_cl = match r.params.get("trimCl") {
+                None => Some(None),
+                Some(v) => v.as_f64().filter(|x| x.is_finite()).map(Some),
+            };
+            let (Ok(p), Some(case @ 1..), Some(derivatives), Some(modes), Some(trim_cl)) =
+                (doc_id, case, derivatives, modes, trim_cl)
+            else {
                 return Response::new_err(
                     r.id,
                     ErrorCode::InvalidParams as i32,
-                    "bad ravl/run parameters (case is a number from 1; derivatives is true or false)".to_string(),
+                    RUN_PARAMS.to_string(),
                 );
             };
+            if modes && trim_cl.is_some() {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    RUN_PARAMS.to_string(),
+                );
+            }
             return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
                 (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
                     let cli = self.cli.clone().unwrap_or_else(run::cli_path);
                     Response::new_ok(
                         r.id,
-                        run::run_case_with(
+                        run::run_case_opts(
                             cli.as_deref(),
                             &path,
                             case as usize,
                             doc.text(),
-                            derivatives,
+                            run::RunOptions {
+                                derivatives,
+                                modes,
+                                trim_cl,
+                            },
                         ),
                     )
                 }

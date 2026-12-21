@@ -339,3 +339,127 @@ fn vanilla_strip_fixture() {
         Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "vanilla strips"),
     }
 }
+
+/// T1629: `ravl/run` with `"modes": true` adds `ravl modes FILE --case N
+/// --json --quiet` under `"modes"`, and bd's modes table (each mode's name,
+/// eigenvalue and the derived columns, without the eigenvectors) is the
+/// results panel's fixture crates/ravl-lsp/tests/run/bd-modes.json (bit for
+/// bit with glibc's math, 1e-12 of the peak off it). Set
+/// `RAVL_UPDATE_SNAPSHOTS=1` to rewrite it.
+#[test]
+fn modes_are_ravl_modes_json_and_the_panel_fixture() {
+    for name in ["vanilla", "b737", "bd"] {
+        for case in [1, 2] {
+            let (mut s, uri) = server_with(name);
+            let got = s
+                .handle_request(Request::new(
+                    RequestId::from(3),
+                    ravl_lsp::run::METHOD.to_string(),
+                    json!({"textDocument": {"uri": uri}, "case": case, "modes": true}),
+                ))
+                .response_result
+                .unwrap();
+            let out = Command::new(env!("CARGO_BIN_EXE_ravl"))
+                .current_dir(runs_dir())
+                .arg("modes")
+                .arg(served_path(name))
+                .args(["--case", &case.to_string(), "--json", "--quiet"])
+                .output()
+                .unwrap();
+            let (ok, _, _) = solve_json(name, case);
+            if !ok {
+                // vanilla and b737 have one run case: no modes without a solve.
+                assert_eq!(got["ok"], json!(false), "{name} {case}");
+                assert_eq!(got["modes"], Value::Null, "{name} {case}");
+                continue;
+            }
+            assert!(out.status.success(), "{name} {case}");
+            assert_eq!(got["error"], Value::Null, "{name} {case}");
+            assert!(got.get("derivatives").is_none(), "{name} {case}");
+            let want: Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(got["modes"], want, "{name} {case}");
+            assert_eq!(
+                got["modes"]["cases"][0]["case"],
+                json!(case),
+                "{name} {case}"
+            );
+            if name != "bd" || case != 1 {
+                continue;
+            }
+            let modes: Vec<Value> = got["modes"]["cases"][0]["modes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| {
+                    let mut m = m.clone();
+                    m.as_object_mut().unwrap().remove("vector");
+                    m
+                })
+                .collect();
+            assert_eq!(modes.len(), 8);
+            let got = json!({"modes": {"cases": [{"case": 1, "modes": modes}]}});
+            let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../ravl-lsp/tests/run/bd-modes.json");
+            if std::env::var("RAVL_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+                std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+            }
+            let fixture: Value =
+                serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+            match ravl_testdata::exact_match_tol() {
+                None => assert_eq!(got, fixture),
+                Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "bd modes"),
+            }
+        }
+    }
+}
+
+/// T1630: `ravl/run` with `"trimCl": X` is `ravl trim FILE --case N --json
+/// --quiet --cl X` (CL reaches X), and its derivatives are `ravl derivs` at
+/// the trimmed alpha and deflections.
+#[test]
+fn a_cl_target_is_ravl_trim_cl_and_derivs_at_its_state() {
+    for (name, cl) in [("b737", 0.5), ("bd", 0.3), ("vanilla", 1.0)] {
+        let (mut s, uri) = server_with(name);
+        let got = s
+            .handle_request(Request::new(
+                RequestId::from(3),
+                ravl_lsp::run::METHOD.to_string(),
+                json!({"textDocument": {"uri": uri}, "case": 1, "trimCl": cl, "derivatives": true}),
+            ))
+            .response_result
+            .unwrap();
+        assert_eq!(got["ok"], json!(true), "{name}: {got}");
+        assert_eq!(got["error"], Value::Null, "{name}");
+        let ravl = |args: &[String]| -> Value {
+            let out = Command::new(env!("CARGO_BIN_EXE_ravl"))
+                .current_dir(runs_dir())
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{name} {args:?}");
+            serde_json::from_slice(&out.stdout).unwrap()
+        };
+        let file = served_path(name).display().to_string();
+        let common = |cmd: &str| -> Vec<String> {
+            [cmd, &file, "--case", "1", "--json", "--quiet"]
+                .map(String::from)
+                .to_vec()
+        };
+        let mut trim = common("trim");
+        trim.extend(["--cl".to_string(), format!("{cl}")]);
+        assert_eq!(got["result"], ravl(&trim), "{name}");
+        let reached = got["result"]["cases"][0]["totals"]["CL"].as_f64().unwrap();
+        assert!((reached - cl).abs() < 1e-10, "{name}: CL {reached}");
+        assert!(
+            got["result"]["cases"][0]["trim"].is_object()
+                || got["result"]["cases"][0]["trim"].is_array(),
+            "{name}"
+        );
+        let mut derivs = common("derivs");
+        derivs.extend(ravl_lsp::run::trimmed_state(&got["result"]));
+        assert_eq!(got["derivatives"], ravl(&derivs), "{name}");
+        // At another state than the run case's own: other derivatives.
+        let own = ravl(&common("derivs"));
+        assert_ne!(got["derivatives"], own, "{name}");
+    }
+}

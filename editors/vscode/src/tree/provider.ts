@@ -3,6 +3,7 @@
 // to an item's line when it is clicked. T119: it also lists the run cases
 // of the companion `.run` file (`ravl/runCases`); clicking one runs it.
 
+import { jumpColumn } from "../panels/columns";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { RunEvent } from "../commands/report";
@@ -87,7 +88,10 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     if (n.results !== undefined) {
       item.command = { command: SHOW_RESULTS_COMMAND, title: "Show results", arguments: [n.results] };
     } else if (n.command !== undefined) {
-      item.command = { command: n.command, title: n.label };
+      item.command =
+        n.commandCase !== undefined && this.uri !== undefined
+          ? { command: n.command, title: n.label, arguments: [this.uri, n.commandCase] }
+          : { command: n.command, title: n.label };
     } else if (n.runCase !== undefined && this.uri !== undefined) {
       item.command = {
         command: RUN_CASE_COMMAND,
@@ -166,10 +170,19 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   }
 }
 
-/** Show `uri` with the cursor at the start of `line` (0-based). */
+/**
+ * Show `uri` with the cursor at the start of `line` (0-based), in the editor
+ * group that already shows it (T1627: not over the 3D view when that is the
+ * active panel).
+ */
 export async function revealLine(uri: vscode.Uri, line: number): Promise<void> {
   const doc = await vscode.workspace.openTextDocument(uri);
-  const editor = await vscode.window.showTextDocument(doc, { preserveFocus: false });
+  const shown = vscode.window.visibleTextEditors.map((e) => ({
+    uri: e.document.uri.toString(),
+    column: e.viewColumn,
+  }));
+  const viewColumn = jumpColumn(uri.toString(), shown) ?? vscode.ViewColumn.One;
+  const editor = await vscode.window.showTextDocument(doc, { viewColumn, preserveFocus: false });
   const pos = new vscode.Position(line, 0);
   editor.selection = new vscode.Selection(pos, pos);
   editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);

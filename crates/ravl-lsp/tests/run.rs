@@ -98,10 +98,15 @@ fn bad_parameters_and_other_documents() {
         json!({"textDocument": 3, "case": 1}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "derivatives": 1}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "derivatives": null}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "modes": "yes"}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "modes": null}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimCl": "0.5"}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimCl": null}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimCl": 0.5, "modes": true}),
     ] {
         assert_eq!(
             ask(&mut s, p.clone()).unwrap_err(),
-            "bad ravl/run parameters (case is a number from 1; derivatives is true or false)",
+            "bad ravl/run parameters (case is a number from 1; derivatives and modes are true or false; trimCl is a finite number, not with modes)",
             "{p}"
         );
     }
@@ -268,4 +273,34 @@ fn run_cases_snapshots() {
             .replace("\r\n", "\n");
         assert_eq!(got, want, "{name}");
     }
+}
+
+/// T1630: the arguments that put `ravl derivs` at the state `ravl trim
+/// --json` reached: alpha and every control, in the shortest form that
+/// reads back to the same f64.
+#[test]
+fn trimmed_state_arguments() {
+    let result = json!({"cases": [{
+        "state": {"alpha": 1.5499594672785568, "beta": 0.0},
+        "controls": [
+            {"name": "flap", "deflection": 0.0},
+            {"name": "elevator", "deflection": 1.06528552348422},
+            {"name": "rudder", "deflection": -2.5e-17},
+        ],
+    }]});
+    assert_eq!(
+        ravl_lsp::run::trimmed_state(&result),
+        [
+            "--alpha",
+            "1.5499594672785568",
+            "--control",
+            "flap=0",
+            "--control",
+            "elevator=1.06528552348422",
+            "--control",
+            "rudder=-0.000000000000000025",
+        ]
+    );
+    assert!(ravl_lsp::run::trimmed_state(&Value::Null).is_empty());
+    assert!(ravl_lsp::run::trimmed_state(&json!({"cases": [{"state": {}}]})).is_empty());
 }

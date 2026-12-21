@@ -225,9 +225,11 @@ test("results nodes after a run of vanilla, exact", () => {
       ["runcase/1/forces", "Forces", "", "Forces and moments (FT)"],
       ["runcase/1/derivatives", "Derivatives", "", "Stability derivatives (ST)"],
       ["runcase/1/strips", "Strips", "41 strips", ""],
-      ["runcase/1/modes", "Modes", "not available yet", "ravl.showModes"],
+      ["runcase/1/modes", "Modes", "eigenvalues", "ravl.showModes"],
     ],
   );
+  assert.strictEqual(nodes[3].commandCase, 1);
+  assert.strictEqual(resultNodes(4, run)[3].commandCase, 4);
   assert.deepStrictEqual(
     nodes[2].children.map((n) => `${n.id} ${n.label} [${n.description}]`),
     [

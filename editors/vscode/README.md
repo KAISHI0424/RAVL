@@ -33,7 +33,10 @@ the case shown (setting `ravl.autoRun`, on by default).
 
 **Results in the tree:** a case that has run shows Forces, Derivatives,
 Strips and Modes under it. Forces and Derivatives show their table in the
-results panel; selecting a strip outlines it in the 3D view.
+results panel; selecting a strip outlines it in the 3D view. Modes (or
+**RAVL: Show Modes**) runs the case again with its dynamic modes and adds an
+eigenvalue table (name, eigenvalue, natural frequency, damping, period and
+time to half or double amplitude, as `ravl modes --table` prints them).
 
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
 panel by its strip's lift coefficient, with a colour scale; the triad in
@@ -44,8 +47,10 @@ camera.
 **RAVL: Run Sweep** and **RAVL: Export STL** are in the command palette, on
 the editor's title bar (play button; the rest under `...`) and in the RAVL
 Model tree's right-click menus. Run Sweep and Export STL start the `ravl`
-program in a terminal (trusted folders only); Trim and Show Modes are not
-available yet.
+program in a terminal (trusted folders only). Trim asks for a lift
+coefficient and trims the case's alpha to it (the run case's other
+constraints stay; blank keeps its own), showing the trimmed answer and its
+derivatives in the results panel.
 
 **Settings:** `ravl.defaultRunCase` (the case Run Case runs without
 asking; 0 asks), `ravl.autoRun`, `ravl.colourMap` (rainbow or

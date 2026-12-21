@@ -96,6 +96,24 @@ const RATES = [
 ] as const;
 const CONTROL_COLUMNS = ["CL", "CD", "CY", "Cl", "Cm", "Cn", "CDff", "e"] as const;
 
+/** T1629: the title of the modes table (the tree's Modes node scrolls to it). */
+export const MODES_TABLE = "Modes (eigenvalues)";
+
+/** `ravl modes --json` mode names as `ravl modes --table` prints them. */
+const MODE_LABELS: Readonly<Record<string, string>> = {
+  short_period: "short period",
+  phugoid: "phugoid",
+  dutch_roll: "Dutch roll",
+  roll: "roll",
+  spiral: "spiral",
+};
+
+/** A mode's name for the table: AVL's names, else the JSON name with spaces. */
+export function modeLabel(name: unknown): string {
+  const s = String(name);
+  return MODE_LABELS[s] ?? s.replace(/_/g, " ");
+}
+
 /** The panel's content for answer `a` of run case `n`, numbers in `format` (T131). */
 export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "avl"): Results {
   const num = (v: unknown, d: number) => formatNumber(v, d, format);
@@ -162,6 +180,26 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         ["Neutral point Xnp", d.neutral_point === null ? "none" : num(d.neutral_point, 6)],
         ["Clb Cnr / Clr Cnb", d.spiral === null ? "none" : num(d.spiral, 6)],
       ],
+    });
+  }
+  const m = obj((obj((a as unknown as Json).modes).cases as unknown[] | undefined)?.[0]);
+  if (Array.isArray(m.modes)) {
+    // A missing value (no period for a real eigenvalue, no time to double
+    // for a stable mode) prints as "-", as `ravl modes --table` does.
+    const v = (x: unknown, d: number) => (x === null || x === undefined ? "-" : num(x, d));
+    tables.push({
+      title: MODES_TABLE,
+      columns: ["mode", "real", "imag", "freq rad/s", "damping", "period s", "t half s", "t double s"],
+      rows: (m.modes as Json[]).map((k) => [
+        modeLabel(k.name),
+        v(k.re, 5),
+        v(k.im, 5),
+        v(k.natural_frequency, 5),
+        v(k.damping_ratio, 4),
+        v(k.period, 4),
+        v(k.time_to_half, 4),
+        v(k.time_to_double, 4),
+      ]),
     });
   }
   return { heading, tables, error: a.error, stale: a.stale };

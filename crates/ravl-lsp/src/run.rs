@@ -57,37 +57,121 @@ pub fn run_case_with(
     text: &str,
     derivatives: bool,
 ) -> Value {
-    let mut answer = solve_case(cli, avl, case, text);
-    if derivatives {
-        let mut d = Value::Null;
+    run_case_extra(cli, avl, case, text, derivatives, false)
+}
+
+/// [`run_case_with`], and with `modes` (T1629) also `ravl modes FILE --case
+/// N --json --quiet` once the solve succeeds: its JSON under `"modes"`
+/// (null when it fails; its error output is then added to `error`), for
+/// the results panel's eigenvalue table. Like the command, it trims every
+/// run case before N in order, as AVL's session does before its MODE menu.
+pub fn run_case_extra(
+    cli: Option<&Path>,
+    avl: &Path,
+    case: usize,
+    text: &str,
+    derivatives: bool,
+    modes: bool,
+) -> Value {
+    run_case_opts(
+        cli,
+        avl,
+        case,
+        text,
+        RunOptions {
+            derivatives,
+            modes,
+            trim_cl: None,
+        },
+    )
+}
+
+/// What a `ravl/run` request asks for besides the solve.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct RunOptions {
+    /// Also `ravl derivs --json` (T120).
+    pub derivatives: bool,
+    /// Also `ravl modes --json` (T1629); not with `trim_cl`.
+    pub modes: bool,
+    /// T1630: trim alpha to this CL instead of the run case's alpha
+    /// constraint: `ravl trim FILE --case N --json --quiet --cl X` takes the
+    /// solve's place (the same JSON, with the Newton steps under `trim`), and
+    /// the derivatives are `ravl derivs` at the trimmed state (`--alpha` and
+    /// every `--control` the trim gave, so the same state bit for bit).
+    pub trim_cl: Option<f64>,
+}
+
+/// [`run_case_extra`] with a CL target (T1630): see [`RunOptions`].
+pub fn run_case_opts(
+    cli: Option<&Path>,
+    avl: &Path,
+    case: usize,
+    text: &str,
+    opts: RunOptions,
+) -> Value {
+    let mut answer = solve_case(cli, avl, case, text, opts.trim_cl);
+    // The state the trim reached, for the derivatives.
+    let at_state: Vec<String> = match opts.trim_cl {
+        None => Vec::new(),
+        Some(_) => trimmed_state(&answer["result"]),
+    };
+    let mut errors = Vec::new();
+    for (asked, command, key, extra) in [
+        (opts.derivatives, "derivs", "derivatives", &at_state[..]),
+        (opts.modes, "modes", "modes", &[][..]),
+    ] {
+        if !asked {
+            continue;
+        }
+        let mut v = Value::Null;
         if answer["ok"] == json!(true)
             && let Some(cli) = cli
         {
-            match ravl_json(cli, "derivs", avl, case) {
-                Ok((true, v, _)) => d = v,
-                Ok((false, _, e)) | Err(e) => {
-                    answer["error"] = json!(format!("ravl derivs: {e}"));
-                }
+            match ravl_json(cli, command, avl, case, extra) {
+                Ok((true, got, _)) => v = got,
+                Ok((false, _, e)) | Err(e) => errors.push(format!("ravl {command}: {e}")),
             }
         }
-        answer["derivatives"] = d;
+        answer[key] = v;
+    }
+    if !errors.is_empty() {
+        answer["error"] = json!(errors.join("\n"));
     }
     answer
 }
 
-/// Runs `ravl COMMAND FILE --case N --json --quiet` in the file's folder:
-/// whether it succeeded, its JSON (null when stdout isn't JSON) and its
-/// error output; `Err` when the program can't start.
+/// `--alpha A --control NAME=DEG ...` for the state of the first case of
+/// `ravl trim --json`'s object `result` (empty when it has none); Rust's
+/// shortest round-trip form keeps each number bit for bit.
+pub fn trimmed_state(result: &Value) -> Vec<String> {
+    let c = &result["cases"][0];
+    let mut args = Vec::new();
+    if let Some(a) = c["state"]["alpha"].as_f64() {
+        args.extend(["--alpha".to_string(), format!("{a}")]);
+    }
+    for k in c["controls"].as_array().into_iter().flatten() {
+        if let (Some(name), Some(d)) = (k["name"].as_str(), k["deflection"].as_f64()) {
+            args.extend(["--control".to_string(), format!("{name}={d}")]);
+        }
+    }
+    args
+}
+
+/// Runs `ravl COMMAND FILE --case N --json --quiet EXTRA...` in the file's
+/// folder: whether it succeeded, its JSON (null when stdout isn't JSON) and
+/// its error output; `Err` when the program can't start.
 fn ravl_json(
     cli: &Path,
     command: &str,
     avl: &Path,
     case: usize,
+    extra: &[String],
 ) -> Result<(bool, Value, String), String> {
     let out = Command::new(cli)
         .arg(command)
         .arg(avl)
         .args(["--case", &case.to_string(), "--json", "--quiet"])
+        .args(extra)
         .current_dir(avl.parent().unwrap_or(Path::new(".")))
         .output()
         .map_err(|e| format!("can't run {}: {e}", cli.display()))?;
@@ -97,7 +181,13 @@ fn ravl_json(
     Ok((out.status.success(), result, stderr))
 }
 
-fn solve_case(cli: Option<&Path>, avl: &Path, case: usize, text: &str) -> Value {
+fn solve_case(
+    cli: Option<&Path>,
+    avl: &Path,
+    case: usize,
+    text: &str,
+    trim_cl: Option<f64>,
+) -> Value {
     let stale = std::fs::read(avl)
         .map(|disk| ravl_io::text::decode(&disk).text != text)
         .unwrap_or(true);
@@ -108,7 +198,11 @@ fn solve_case(cli: Option<&Path>, avl: &Path, case: usize, text: &str) -> Value 
             stale,
         );
     };
-    let (ok, result, stderr) = match ravl_json(cli, "solve", avl, case) {
+    let (command, extra) = match trim_cl {
+        None => ("solve", Vec::new()),
+        Some(cl) => ("trim", vec!["--cl".to_string(), format!("{cl}")]),
+    };
+    let (ok, result, stderr) = match ravl_json(cli, command, avl, case, &extra) {
         Ok(r) => r,
         Err(e) => return failure(e, stale),
     };

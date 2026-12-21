@@ -357,6 +357,31 @@ suite("model tree", () => {
       rp.current?.tables[0]?.rows.map((r) => r[0]),
       ["1", "2", "3", "4", "5"],
     );
+    // T1809: the table's Run failed button runs the failed cases again (it
+    // shows only when some case failed, as without the ravl program).
+    const stillFailed = (rp.current?.tables[0]?.notes ?? []).flatMap((n, i) =>
+      typeof n === "string" ? [Number(rp.current?.tables[0]?.rows[i]?.[0])] : [],
+    );
+    if (stillFailed.length > 0) {
+      const pressedRuns: number[] = [];
+      let asked: string | undefined;
+      const pressSub = a.runner.onDidRun((e) => pressedRuns.push(e.case));
+      const askedSub = rp.onDidReport((m) => {
+        if (m.type === "runFailed") {
+          asked = m.uri;
+        }
+      });
+      try {
+        assert.ok(rp.press("run-failed", "All cases"));
+        await until("the failed cases run again", () => (pressedRuns.length === stillFailed.length ? true : undefined));
+        assert.deepStrictEqual(pressedRuns, stillFailed);
+        // Drive letters may differ in case on Windows.
+        assert.strictEqual(vscode.Uri.parse(asked ?? "").fsPath.toLowerCase(), uri.fsPath.toLowerCase());
+      } finally {
+        pressSub.dispose();
+        askedSub.dispose();
+      }
+    }
     // T1732: the ravl.allCasesColumns setting picks the table's numbers on the next Run All Cases.
     const config = vscode.workspace.getConfiguration("ravl");
     await config.update("allCasesColumns", ["Xnp", "CL"], vscode.ConfigurationTarget.Global);

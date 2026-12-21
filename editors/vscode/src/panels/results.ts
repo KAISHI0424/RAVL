@@ -725,7 +725,8 @@ export class ResultsPanel implements vscode.Disposable {
       | "diff-mode"
       | "back"
       | "sort"
-      | "columns",
+      | "columns"
+      | "run-failed",
     title?: string,
     row?: number,
   ): boolean {

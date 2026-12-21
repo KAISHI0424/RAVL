@@ -10,7 +10,7 @@ use lsp_types::{
     DiagnosticSeverity, DidCloseTextDocumentParams, DidOpenTextDocumentParams, Position,
     PublishDiagnosticsParams, Range, TextDocumentIdentifier, TextDocumentItem,
 };
-use ravl_lsp::sweep::{METHOD, sweep_diagnostics, sweep_form};
+use ravl_lsp::sweep::{METHOD, sweep_diagnostics, sweep_diagnostics_at, sweep_form};
 use ravl_lsp::{SWEEP_LANGUAGE, Server};
 use serde_json::{Value, json};
 
@@ -85,7 +85,27 @@ fn the_form_of_a_file_with_every_key_is_exact() {
     let n = open(&mut s, SWEEP_LANGUAGE, FULL);
     let p = published(&n);
     assert_eq!(p.len(), 1);
-    assert!(p[0].diagnostics.is_empty(), "{:?}", p[0].diagnostics);
+    // T1739: the files it names don't exist beside it (the sweep file is
+    // opened as /tmp/s.sweep.toml): an error on each key's line.
+    let dir = ravl_lsp::diagnostics::uri_to_path(&URI.parse().unwrap())
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let d = &p[0].diagnostics;
+    assert_eq!(d.len(), 3, "{d:?}");
+    for (k, (line, what, name)) in [
+        (2, "model", "plane.avl"),
+        (3, "mass", "plane.mass"),
+        (4, "run", "plane.run"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(d[k].range.start.line, line);
+        let head = format!("{what} file {}: ", dir.join(name).display());
+        assert!(d[k].message.starts_with(&head), "{}", d[k].message);
+    }
     let want = json!({
         "schema": 1,
         "error": null,
@@ -277,4 +297,62 @@ fn form_snapshots_for_the_extension() {
             "{name}; rerun with RAVL_UPDATE_SNAPSHOTS=1 and review"
         );
     }
+}
+
+/// T1739: a model, mass or run key whose file does not read gets an error
+/// on its line, with `ravl sweep`'s message; files that read get none.
+#[test]
+fn keys_naming_missing_files_get_their_line() {
+    let data = ravl_testdata::workspace_root().join("tests/data/sweepfile");
+    let base = std::fs::read_to_string(data.join("sweep.toml")).unwrap();
+    let here = data.join("sweep.toml");
+    assert!(sweep_diagnostics_at(&base, Some(&here)).is_empty());
+    let text = base
+        .replace("sub.avl", "nope.avl")
+        .replace("case = 1", "mass = \"nope.mass\"\ncase = 1");
+    let d = sweep_diagnostics_at(&text, Some(&here));
+    let missing = |name: &str| std::fs::read(data.join(name)).unwrap_err().to_string();
+    assert_eq!(
+        d.iter()
+            .map(|d| (d.range.start.line, d.message.clone()))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                2,
+                format!(
+                    "model file {}: {}",
+                    data.join("nope.avl").display(),
+                    missing("nope.avl")
+                )
+            ),
+            (
+                4,
+                format!(
+                    "mass file {}: {}",
+                    data.join("nope.mass").display(),
+                    missing("nope.mass")
+                )
+            ),
+        ]
+    );
+    assert!(
+        d.iter()
+            .all(|d| d.severity == Some(DiagnosticSeverity::ERROR))
+    );
+    // A folder is no mass file either; without a path nothing is checked.
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-sweep-keys-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("m.mass")).unwrap();
+    for f in ["sub.avl", "sub.dat", "sub.run"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let folder = base.replace("case = 1", "mass = \"m.mass\"\ncase = 1");
+    let d = sweep_diagnostics_at(&folder, Some(&dir.join("s.toml")));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 4);
+    assert!(
+        d[0].message
+            .starts_with(&format!("mass file {}: ", dir.join("m.mass").display()))
+    );
+    assert!(sweep_diagnostics(&text).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -15,8 +15,37 @@ pub const METHOD: &str = "ravl/sweep";
 /// The diagnostics of a sweep file's text: [`parse_sweep`]'s error, from
 /// the start of its line to the line's end (none when the file parses).
 pub fn sweep_diagnostics(text: &str) -> Vec<Diagnostic> {
+    sweep_diagnostics_at(text, None)
+}
+
+/// [`sweep_diagnostics`] of the sweep file at `path` (T1739): when it
+/// parses, also each model, mass or run key whose file (beside the sweep
+/// file) does not read, on that key's line, with the message `ravl sweep`
+/// gives ("mass file DIR/x.mass: No such file or directory (os error 2)").
+pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<Diagnostic> {
     match parse_sweep(text) {
-        Ok(_) => Vec::new(),
+        Ok(s) => {
+            let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))) else {
+                return Vec::new();
+            };
+            [
+                ("model", Some(&s.model), s.model_line),
+                ("mass", s.mass.as_ref(), s.mass_line),
+                ("run", s.run.as_ref(), s.run_line),
+            ]
+            .into_iter()
+            .filter_map(|(what, name, line)| {
+                let p = dir.join(name?);
+                let e = std::fs::read(&p).err()?;
+                Some(diagnostics::line_diagnostic(
+                    text,
+                    line,
+                    DiagnosticSeverity::ERROR,
+                    &format!("{what} file {}: {e}", p.display()),
+                ))
+            })
+            .collect()
+        }
         Err(e) => vec![diagnostics::line_diagnostic(
             text,
             e.line,

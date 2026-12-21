@@ -165,7 +165,7 @@ impl Server {
         let found = match language.as_str() {
             AVL_LANGUAGE => diagnostics::avl_diagnostics(doc.text(), path.as_deref()),
             MASS_LANGUAGE => diagnostics::mass_diagnostics(doc.text(), path.as_deref()),
-            SWEEP_LANGUAGE => sweep::sweep_diagnostics(doc.text()),
+            SWEEP_LANGUAGE => sweep::sweep_diagnostics_at(doc.text(), path.as_deref()),
             _ => return,
         };
         let params = lsp_types::PublishDiagnosticsParams {

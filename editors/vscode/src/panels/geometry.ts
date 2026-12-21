@@ -42,6 +42,8 @@ export interface ColouredReport {
   readonly quantity: string | null;
   readonly min: number | null;
   readonly max: number | null;
+  /** T1691: the colour map ("rainbow", "blue-white-red"), or null when nothing is coloured. */
+  readonly map: string | null;
   /** Panels coloured. */
   readonly panels: number;
   /** T1623: the legend's range setting ("auto", "symmetric" or "min max"). */
@@ -57,6 +59,32 @@ export interface SelectedReport {
   readonly highlighted: number;
 }
 
+/** T1657: the 3D panel's answer to showStrip. */
+export interface StripShownReport {
+  readonly surface: number;
+  readonly strip: number;
+  /** The geometry has that strip (it is outlined as the selection). */
+  readonly found: boolean;
+  /** It was out of view and the camera turned to it. */
+  readonly moved: boolean;
+  /** T1659: the camera's target once the (eased) turn ended. */
+  readonly target: readonly number[];
+}
+
+/** T1659, for tests: a camera orbit ({@link GeometryPanel.setView}). */
+export interface CameraView {
+  readonly target: readonly number[];
+  readonly distance: number;
+  readonly azimuth: number;
+  readonly elevation: number;
+}
+
+/** T1689: the camera after a view key. */
+export interface TurnedReport extends CameraView {
+  /** "front", "top", "side", "iso" or "frame" (T1705: or "left", "right", "up", "down", "in", "out"). */
+  readonly view: string;
+}
+
 export class GeometryPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
@@ -68,6 +96,26 @@ export class GeometryPanel implements vscode.Disposable {
   /** Fires after the panel colours its surfaces by a run (T138). */
   readonly onDidColour = this.coloured.event;
   private readonly hovered = new vscode.EventEmitter<string | null>();
+  /** T1696: with the quantity the panel colours by. */
+  private readonly pickedStrip = new vscode.EventEmitter<{
+    readonly surface: number;
+    readonly strip: number;
+    readonly quantity?: string;
+  }>();
+  /** T1651: fires when a click picks a panel: its geometry surface and strip (from 0 on the surface). */
+  readonly onDidPickStrip = this.pickedStrip.event;
+  private readonly viewed = new vscode.EventEmitter<readonly number[]>();
+  /** T1659: fires after setView with the camera's target. */
+  readonly onDidView = this.viewed.event;
+  private readonly turned = new vscode.EventEmitter<TurnedReport>();
+  /** T1689: fires after a view key (1 to 4, 0) turned or framed the camera. */
+  readonly onDidTurn = this.turned.event;
+  private readonly keysHelp = new vscode.EventEmitter<{ readonly shown: boolean; readonly text: string }>();
+  /** T1711: fires after the ? button showed or hid the view's keys (and their text). */
+  readonly onDidShowKeys = this.keysHelp.event;
+  private readonly shownStrip = new vscode.EventEmitter<StripShownReport>();
+  /** T1657: fires after showStrip: whether the strip exists and the camera turned to it. */
+  readonly onDidShowStrip = this.shownStrip.event;
   /** T1644: fires with the label a hover message showed (null: no such panel). */
   readonly onDidHover = this.hovered.event;
   private readonly subscriptions: vscode.Disposable[] = [];
@@ -198,6 +246,39 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "hover", surface, panel });
   }
 
+  /**
+   * T1657: outline strip `strip` (from 0) of geometry surface `surface` as
+   * the selection and turn the camera to it when it is out of view (a
+   * click on a results row; T1659: eased over a few frames); the panel
+   * answers with onDidShowStrip once the turn ends.
+   */
+  showStrip(surface: number, strip: number): void {
+    this.post({ type: "strip", surface, strip });
+  }
+
+  /** T1659, for tests: point the camera; the panel answers with onDidView. */
+  setView(view: CameraView): void {
+    this.post({ type: "view", view });
+  }
+
+  /** T1711, for tests: press the toolbar's ? button (onDidShowKeys answers). */
+  pressKeys(): void {
+    this.post({ type: "press", button: "keys" });
+  }
+
+  /**
+   * T1688, for tests: press key `key` on the view (Escape clears the
+   * selection; onDidSelect answers); T1705: with Shift held when `shift`.
+   */
+  key(key: string, shift = false): void {
+    this.post({ type: "key", key, shift });
+  }
+
+  /** T1651, for tests: click panel `panel` of geometry surface `surface` as the mouse does. */
+  click(surface: number, panel: number): void {
+    this.post({ type: "click", surface, panel });
+  }
+
   /** Highlight what a model-tree item (by id) selects. */
   select(nodeId: string | undefined): void {
     this.selection = selectionOf(nodeId);
@@ -236,10 +317,31 @@ export class GeometryPanel implements vscode.Disposable {
         quantity: (m.quantity as string | null) ?? null,
         min: (m.min as number | null) ?? null,
         max: (m.max as number | null) ?? null,
+        map: (m.map as string | null) ?? null,
         panels: Number(m.panels),
         range: String(m.range ?? "auto"),
         rangeError: (m.rangeError as string | null) ?? null,
       });
+    } else if (m.type === "strip-shown") {
+      this.shownStrip.fire({
+        surface: Number(m.surface),
+        strip: Number(m.strip),
+        found: m.found === true,
+        moved: m.moved === true,
+        target: Array.isArray(m.target) ? m.target.map(Number) : [],
+      });
+    } else if (m.type === "turned") {
+      this.turned.fire({
+        view: String(m.view),
+        azimuth: Number(m.azimuth),
+        elevation: Number(m.elevation),
+        distance: Number(m.distance),
+        target: Array.isArray(m.target) ? m.target.map(Number) : [],
+      });
+    } else if (m.type === "keys-help") {
+      this.keysHelp.fire({ shown: m.shown === true, text: String(m.text) });
+    } else if (m.type === "viewed") {
+      this.viewed.fire(Array.isArray(m.target) ? m.target.map(Number) : []);
     } else if (m.type === "hovered") {
       this.hovered.fire(typeof m.label === "string" ? m.label : null);
     } else if (m.type === "selected") {
@@ -254,6 +356,13 @@ export class GeometryPanel implements vscode.Disposable {
       const uri = this.tree.document;
       if (surface !== undefined && uri !== undefined) {
         void revealLine(uri, surface.line);
+      }
+      if (typeof m.surface === "number" && typeof m.strip === "number") {
+        this.pickedStrip.fire({
+          surface: m.surface,
+          strip: m.strip,
+          ...(typeof m.quantity === "string" ? { quantity: m.quantity } : {}),
+        });
       }
     }
   }
@@ -287,13 +396,15 @@ export class GeometryPanel implements vscode.Disposable {
   #range { width: 9em; margin-left: 8px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 1px 4px; }
   #quantity { margin-left: 8px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; }
   #range.bad { border-color: var(--vscode-inputValidation-errorBorder); }
+  #keys-help { position: absolute; top: 32px; right: 8px; max-width: 26em; padding: 4px 8px; font-size: 12px; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); z-index: 2; }
   #triad { position: absolute; left: 8px; bottom: 8px; pointer-events: none; }
 </style>
 <script type="importmap" nonce="${nonce}">{"imports": {"three": "${three.toString()}"}}</script>
 </head>
 <body>
 <div id="status">Loading…</div>
-<div id="toolbar"><button data-view="front">Front</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="iso">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"></div>
+<div id="toolbar"><button data-view="front" title="Front view (1)">Front</button><button data-view="top" title="Top view (2)">Top</button><button data-view="side" title="Side view (3)">Side</button><button data-view="iso" title="Iso view (4); 0 frames the whole model">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"><button id="keys" title="Keyboard shortcuts" aria-expanded="false">?</button></div>
+<div id="keys-help" hidden></div>
 <div id="legend" hidden></div>
 <div id="tip" hidden role="tooltip"></div>
 <svg id="triad" width="90" height="90" viewBox="-45 -45 90 90" font-size="12"></svg>
@@ -307,6 +418,11 @@ export class GeometryPanel implements vscode.Disposable {
     this.subscriptions.forEach((s) => s.dispose());
     this.coloured.dispose();
     this.hovered.dispose();
+    this.pickedStrip.dispose();
+    this.shownStrip.dispose();
+    this.viewed.dispose();
+    this.turned.dispose();
+    this.keysHelp.dispose();
     this.drawn.dispose();
     this.selected.dispose();
   }

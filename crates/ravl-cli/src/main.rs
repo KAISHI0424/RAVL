@@ -16,6 +16,7 @@ mod replay;
 mod response;
 mod runcases;
 mod solve;
+mod state_from;
 mod stl;
 mod sweep;
 
@@ -28,6 +29,15 @@ fn run(cli: Cli) -> ExitCode {
     if let Some((name, task)) = cli.command.pending_task() {
         eprintln!("ravl {name}: not implemented yet (task {task})");
         return ExitCode::FAILURE;
+    }
+    // T1671: `--mass FILE` instead of the .mass file beside the .avl file
+    // (it must exist), for every place the command reads one.
+    if let Some(m) = cli.command.mass_file() {
+        if let Err(e) = std::fs::read(m) {
+            eprintln!("can't read {}: {e}", m.display());
+            return ExitCode::FAILURE;
+        }
+        ravl_cli::mass_file::set(m.clone());
     }
     match cli.command {
         Command::Check {
@@ -85,6 +95,8 @@ fn run(cli: Cli) -> ExitCode {
         } => runcases::run(&file, avl.as_deref(), json, needs_trim, &case),
         Command::DiffMrf { a, b, tol } => diff_mrf::run(&a, &b, tol),
         Command::Solve {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
             run,
@@ -158,6 +170,8 @@ fn run(cli: Cli) -> ExitCode {
             },
         ),
         Command::Derivs {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
             run,
@@ -171,6 +185,7 @@ fn run(cli: Cli) -> ExitCode {
             pitch_rate,
             yaw_rate,
             controls,
+            state_from,
             designs,
             body,
             mixed,
@@ -183,44 +198,60 @@ fn run(cli: Cli) -> ExitCode {
             wave_drag,
             kappa,
             json,
-        } => solve::run(
-            &file,
-            case,
-            &solve::Overrides {
-                alpha,
-                beta,
-                mach,
-                controls,
-                designs,
-                cl: None,
-                rates: [roll_rate, pitch_rate, yaw_rate],
-                ..Default::default()
-            },
-            solve::Listings {
-                run,
-                quiet,
-                output,
-                force,
-                derivs: Some(if body {
-                    solve::Derivs::Body
-                } else if mixed {
-                    solve::Derivs::Mixed
-                } else {
-                    solve::Derivs::Stability
-                }),
-                json,
-                mrf_file: mrf,
-                alpha_dot,
-                lag_along: lag == ravl_cli::cli::LagAxis::Along,
-                lag_pairs,
-                polars,
-                karman_tsien,
-                wave_drag,
-                kappa,
-                ..Default::default()
-            },
-        ),
+        } => {
+            // T1656: the state a `ravl trim --json` output reached (clap
+            // refuses it with the options it stands for).
+            let (alpha, beta, rates, controls) = match &state_from {
+                None => (alpha, beta, [roll_rate, pitch_rate, yaw_rate], controls),
+                Some(path) => match state_from::read(path, &case) {
+                    Ok(s) => (Some(s.alpha), Some(s.beta), s.rates, s.controls),
+                    Err(msg) => {
+                        eprintln!("ravl derivs: {msg}");
+                        return ExitCode::FAILURE;
+                    }
+                },
+            };
+            solve::run(
+                &file,
+                case,
+                &solve::Overrides {
+                    alpha,
+                    beta,
+                    mach,
+                    controls,
+                    designs,
+                    cl: None,
+                    rates,
+                    ..Default::default()
+                },
+                solve::Listings {
+                    run,
+                    quiet,
+                    output,
+                    force,
+                    derivs: Some(if body {
+                        solve::Derivs::Body
+                    } else if mixed {
+                        solve::Derivs::Mixed
+                    } else {
+                        solve::Derivs::Stability
+                    }),
+                    json,
+                    mrf_file: mrf,
+                    alpha_dot,
+                    lag_along: lag == ravl_cli::cli::LagAxis::Along,
+                    lag_pairs,
+                    polars,
+                    karman_tsien,
+                    wave_drag,
+                    kappa,
+                    ..Default::default()
+                },
+            )
+        }
         Command::Hinge {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
             run,
@@ -300,6 +331,8 @@ fn run(cli: Cli) -> ExitCode {
             )
         }
         Command::Polars {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
             run,
@@ -375,6 +408,8 @@ fn run(cli: Cli) -> ExitCode {
             )
         }
         Command::Loads {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
             run,
@@ -414,6 +449,8 @@ fn run(cli: Cli) -> ExitCode {
             },
         ),
         Command::Grid {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
             run,
@@ -507,8 +544,11 @@ fn run(cli: Cli) -> ExitCode {
             )
         }
         Command::Modes {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
+            run,
             json,
             eig,
             locus,
@@ -523,16 +563,27 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            cl,
+            velocity,
+            cm_zero,
+            roll_zero,
+            yaw_zero,
             animate,
             dt_frame,
             movie_time,
             output,
             force,
         } => match animate {
-            Some(dir) => modes::animate(&file, case, &dir, quiet, (dt_frame, movie_time)),
+            Some(dir) => modes::animate(
+                &file,
+                (case, run.as_deref()),
+                &dir,
+                quiet,
+                (dt_frame, movie_time),
+            ),
             None => modes::run(
                 &file,
-                case,
+                (case, run.as_deref()),
                 (json, table, order == ravl_cli::cli::ModeOrder::Eispack),
                 [
                     eig.as_deref().map(|p| (p, force)),
@@ -541,10 +592,17 @@ fn run(cli: Cli) -> ExitCode {
                 quiet,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
+                &modes::Targets {
+                    cl,
+                    velocity,
+                    zero_moments: zero_moments(&cm_zero, &roll_zero, &yaw_zero),
+                },
                 output.as_deref().map(|p| (p, force)),
             ),
         },
         Command::Trim {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
             run,
@@ -566,6 +624,7 @@ fn run(cli: Cli) -> ExitCode {
             cm_zero,
             roll_zero,
             yaw_zero,
+            elements,
             mrf,
             json,
         } => solve::run(
@@ -588,6 +647,7 @@ fn run(cli: Cli) -> ExitCode {
                 max_iterations,
                 output,
                 force,
+                elements,
                 trim: true,
                 trace: !json,
                 json,
@@ -600,6 +660,8 @@ fn run(cli: Cli) -> ExitCode {
             },
         ),
         Command::Shear {
+            // T1671: read through ravl_cli::mass_file.
+            mass: _,
             file,
             case,
             run,

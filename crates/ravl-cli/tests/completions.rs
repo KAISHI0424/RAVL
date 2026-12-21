@@ -84,6 +84,7 @@ fn polars_options_complete() {
     let want = [
         "case",
         "run",
+        "mass",
         "polars",
         "karman-tsien",
         "wave-drag",

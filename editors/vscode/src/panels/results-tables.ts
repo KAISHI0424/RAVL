@@ -3,8 +3,24 @@
 // them, and its stability and control derivatives as the ST listing does.
 // Free of the vscode module so unit tests can load it.
 
-import type { RunAnswer } from "../commands/report";
-import type { NumberFormat } from "../settings";
+import { runDescription, type RunAnswer, type RunOptions } from "../commands/report";
+import type { DifferenceMode, NumberFormat } from "../settings";
+
+/**
+ * T1674: results of a trimmed run name its targets after the heading, as
+ * the run's description words them ("... (trimmed to CL 0.5)"), so its
+ * tables, copies and reports are told apart from an untrimmed run's.
+ */
+export function withTargets(r: Results, opts: RunOptions): Results {
+  const d = trimmedAs(opts);
+  return d === undefined ? r : { ...r, heading: `${r.heading} (${d})` };
+}
+
+/** T1675: the trim targets of `opts` as "trimmed to CL 0.5", or undefined for none. */
+export function trimmedAs(opts: RunOptions): string | undefined {
+  const d = runDescription(opts);
+  return d === "solving" ? undefined : d.replace(/^trimming/, "trimmed");
+}
 
 /** One table: a title, column headings and rows of text cells. */
 export interface Table {
@@ -20,6 +36,11 @@ export interface Table {
   readonly folded?: boolean;
   /** T1637: per row, the title of the table its first cell opens (the Strips and modes tables). */
   readonly links?: readonly (string | null)[];
+  /**
+   * T1699: per row, the points a click on it charts ([x/c, Delta Cp] for
+   * each vortex of the Delta Cp tables' strips, when the run gives x/c).
+   */
+  readonly points?: readonly (readonly (readonly [number, number])[])[];
 }
 
 /** What the panel shows for one answer. */
@@ -33,10 +54,14 @@ export interface Results {
   readonly stale: boolean;
   /** T1642: the differences are from this other run case of the file (not the previous run). */
   readonly comparedWith?: number;
+  /** T1675: that case was trimmed to the shown run's targets ("trimmed to CL 0.5"). */
+  readonly comparedAs?: string;
   /** T1621: the tables carry differences from the previous run. */
   readonly compared?: boolean;
   /** T1636: the differences are from a pinned baseline run. */
   readonly pinned?: boolean;
+  /** T1723: the All cases table's file (a click on a row runs its case). */
+  readonly allCasesOf?: string;
 }
 
 type Json = Record<string, unknown>;
@@ -114,6 +139,56 @@ const CONTROL_COLUMNS = ["CL", "CD", "CY", "Cl", "Cm", "Cn", "CDff", "e"] as con
 /** T1626: the title of surface `name`'s strip table (a strip node scrolls to its row). */
 export function stripTableTitle(name: string): string {
   return `Strips: ${name}`;
+}
+
+/** T1694: the folded table of surface `name`'s Delta Cp, strips by chordwise vortices. */
+export function dcpTableTitle(name: string): string {
+  return `Delta Cp: ${name}`;
+}
+
+/**
+ * T1657, T1695: the surface (index into `names`) whose strips the table
+ * titled `title` lists a row each of: its Strips or (T1695) Delta Cp table;
+ * -1 for any other table.
+ */
+export function stripTableSurface(title: string, names: readonly string[]): number {
+  return names.findIndex((n) => stripTableTitle(n) === title || dcpTableTitle(n) === title);
+}
+
+/**
+ * T1696: the table a 3D panel click on a strip of surface `name` scrolls
+ * to: its Delta Cp table while the 3D panel colours by Delta Cp
+ * (`quantity` "dcp") and the results hold that table (`titles`), else its
+ * Strips table.
+ */
+export function pickedTableTitle(name: string, quantity: string | undefined, titles: readonly string[]): string {
+  return quantity === "dcp" && titles.includes(dcpTableTitle(name)) ? dcpTableTitle(name) : stripTableTitle(name);
+}
+
+/**
+ * T1698: the headings of a Delta Cp table's `n` vortex columns: "x/c" and
+ * the first strip's place of each vortex (`xc`, the run's `x_c`) to 3
+ * decimals, or the vortex's number from 1 where that is missing.
+ */
+export function dcpColumns(xc: unknown, n: number): string[] {
+  return Array.from({ length: n }, (_, i) => {
+    const x = Array.isArray(xc) ? xc[i] : undefined;
+    return typeof x === "number" && Number.isFinite(x) ? `x/c ${x.toFixed(3)}` : String(i + 1);
+  });
+}
+
+/** T1699: a strip's [x/c, Delta Cp] pairs, those whose both numbers are finite. */
+export function dcpPoints(strip: Json): [number, number][] {
+  const xc = Array.isArray(strip.x_c) ? (strip.x_c as unknown[]) : [];
+  const dcp = Array.isArray(strip.dcp) ? (strip.dcp as unknown[]) : [];
+  const out: [number, number][] = [];
+  xc.forEach((x, i) => {
+    const y = dcp[i];
+    if (typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y)) {
+      out.push([x, y]);
+    }
+  });
+  return out;
 }
 
 /** AVL's FS listing columns: label and `ravl solve --json` key. */
@@ -206,6 +281,79 @@ export function modeShapeRows(vector: unknown, format: NumberFormat = "avl"): st
 export function modeLabel(name: unknown): string {
   const s = String(name);
   return MODE_LABELS[s] ?? s.replace(/_/g, " ");
+}
+
+/** T1722: the All cases table's title and columns. */
+export const ALL_CASES_TABLE = "All cases";
+const ALL_CASES_COLUMNS = ["case", "title", "alpha", "CL", "CD", "Cm", "e"];
+
+/**
+ * T1722: one table comparing the run cases of a file after Run All Cases:
+ * a row per case (its number and title, then alpha, CL, CD, Cm and e of
+ * its answer, 5 decimals), or for a failed case "failed: " and the first
+ * line of its error under title, the numbers blank. The heading names the
+ * configuration (from the first answer that gives it) and the case count.
+ */
+export function allCasesTables(
+  runs: readonly { readonly n: number; readonly answer: RunAnswer | null }[],
+  format: NumberFormat = "avl",
+  uri?: string,
+): Results {
+  const num = (v: unknown) => formatNumber(v, 5, format);
+  let config = "";
+  const rows = runs.map(({ n, answer }) => {
+    const c = obj((obj(answer?.result).cases as unknown[] | undefined)?.[0]);
+    if (config === "" && typeof c.configuration === "string") {
+      config = c.configuration.trim();
+    }
+    if (answer?.ok !== true) {
+      const first = (answer?.error ?? "the server gave no answer").split("\n").find((l) => l.trim() !== "");
+      return [String(n), `failed: ${(first ?? "no message").trim()}`, "", "", "", "", ""];
+    }
+    const t = obj(c.totals);
+    const title = typeof c.title === "string" ? c.title.trim() : "";
+    return [String(n), title, num(obj(c.state).alpha), num(t.CL), num(t.CD), num(t.Cm), num(t.e)];
+  });
+  const count = `${runs.length} run case${runs.length === 1 ? "" : "s"}`;
+  return {
+    heading: config === "" ? `All cases: ${count}` : `${config}, all cases: ${count}`,
+    tables: [{ title: ALL_CASES_TABLE, columns: ALL_CASES_COLUMNS, rows }],
+    error: null,
+    stale: runs.some((r) => r.answer?.stale === true),
+    ...(uri === undefined ? {} : { allCasesOf: uri }),
+  };
+}
+
+/**
+ * T1724: whether the results of a run of `shownUri` offer "Back to all
+ * cases": the panel keeps an All cases table of that same file.
+ */
+export function canGoBack(allCasesOf: string | undefined, shownUri: string | undefined): boolean {
+  return allCasesOf !== undefined && shownUri !== undefined && allCasesOf === shownUri;
+}
+
+/** T1725: the row (from 0) of run case `n` in the All cases table of `r`, if it has one. */
+export function rowOfCase(r: Results | undefined, n: number): number | undefined {
+  const rows = r?.tables.find((t) => t.title === ALL_CASES_TABLE)?.rows ?? [];
+  const i = rows.findIndex((row) => row[0] === String(n));
+  return i < 0 ? undefined : i;
+}
+
+/**
+ * T1723: the file and run case that row `row` of the table titled `title`
+ * stands for, when `r` is an All cases table of a file; undefined otherwise.
+ */
+export function caseOfRow(
+  r: Results | undefined,
+  title: string,
+  row: number | null,
+): { readonly uri: string; readonly case: number } | undefined {
+  if (r?.allCasesOf === undefined || title !== ALL_CASES_TABLE || row === null) {
+    return undefined;
+  }
+  const cell = r.tables.find((t) => t.title === ALL_CASES_TABLE)?.rows[row]?.[0];
+  const n = cell === undefined || !/^[1-9][0-9]*$/.test(cell) ? NaN : Number(cell);
+  return Number.isNaN(n) ? undefined : { uri: r.allCasesOf, case: n };
 }
 
 /** The panel's content for answer `a` of run case `n`, numbers in `format` (T131). */
@@ -341,6 +489,27 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       folded: true,
     });
   }
+  // T1694: each surface's Delta Cp (the run's `dcp`, `--elements`), one
+  // row per strip and one column per chordwise vortex from the leading
+  // edge, 5 decimals as AVL's FE listing prints them; T1698: each column
+  // headed by its vortex's x/c on the first strip, when the run gives it.
+  for (const f of surfaces) {
+    const strips = Array.isArray(f.strips) ? (f.strips as Json[]) : [];
+    const n = Math.max(0, ...strips.map((t) => (Array.isArray(t.dcp) ? t.dcp.length : 0)));
+    if (n === 0) {
+      continue;
+    }
+    tables.push({
+      title: dcpTableTitle(String(f.name)),
+      columns: ["j", ...dcpColumns(strips[0]?.x_c, n)],
+      rows: strips.map((t, k) => [
+        String(t.number ?? k + 1),
+        ...Array.from({ length: n }, (_, i) => num(Array.isArray(t.dcp) ? t.dcp[i] : undefined, 5)),
+      ]),
+      folded: true,
+      ...(strips.some((t) => Array.isArray(t.x_c)) ? { points: strips.map(dcpPoints) } : {}),
+    });
+  }
   return { heading, tables, error: a.error, stale: a.stale };
 }
 
@@ -366,11 +535,70 @@ export function tableMarkdown(t: Table): string {
 }
 
 /**
+ * T1654: the line that names what the differences `r` carries are from
+ * ("Differences from run case 2", "... from the pinned run", "... from the
+ * previous run"), or null when it carries none.
+ */
+export function comparisonLine(r: Results): string | null {
+  if (typeof r.comparedWith === "number") {
+    return `Differences from run case ${r.comparedWith}${r.comparedAs === undefined ? "" : `, ${r.comparedAs}`}`;
+  }
+  if (r.compared !== true) {
+    return null;
+  }
+  return r.pinned === true ? "Differences from the pinned run" : "Differences from the previous run";
+}
+
+/**
+ * T1654: table `t` for an export: each column with a difference in any row
+ * is followed by a "<column> change" column holding the differences (the
+ * text the panel shows beside the number, empty where there is none).
+ */
+export function withDifferenceColumns(t: Table): Table {
+  const diffs = t.diffs;
+  if (!Array.isArray(diffs)) {
+    return t;
+  }
+  const has = t.columns.map((_, j) => j > 0 && diffs.some((r) => (r[j] ?? "") !== ""));
+  if (!has.some(Boolean)) {
+    return t;
+  }
+  const columns = t.columns.flatMap((c, j) => (has[j] ? [c, `${c} change`] : [c]));
+  const rows = t.rows.map((r, i) => r.flatMap((cell, j) => (has[j] ? [cell, diffs[i]?.[j] ?? ""] : [cell])));
+  return { ...t, columns, rows };
+}
+
+/**
  * T1641: all tables of `r` as one Markdown report: the heading as a
  * level-2 heading, then each table's `tableMarkdown`, a blank line between.
+ * T1654: a compared report names the comparison under the heading and
+ * holds the differences as their own columns (`withDifferenceColumns`).
  */
 export function resultsMarkdown(r: Results): string {
-  return [`## ${r.heading}\n`, ...r.tables.map(tableMarkdown)].join("\n");
+  const line = comparisonLine(r);
+  return [
+    `## ${r.heading}\n`,
+    ...(line === null ? [] : [`${line}.\n`]),
+    ...r.tables.map((t) => tableMarkdown(withDifferenceColumns(t))),
+  ].join("\n");
+}
+
+/**
+ * T1660: table `t` of `r` as a table's Copy (`"text"`, `tableText`) or MD
+ * (`"markdown"`, `tableMarkdown`) button puts it on the clipboard: when `r`
+ * carries differences, its comparison line follows the title and the
+ * differences are columns of their own (`withDifferenceColumns`).
+ */
+export function copiedTable(r: Results, t: Table, as: "text" | "markdown"): string {
+  const line = comparisonLine(r);
+  const shown = withDifferenceColumns(t);
+  const body = as === "markdown" ? tableMarkdown(shown) : tableText(shown);
+  if (line === null) {
+    return body;
+  }
+  // After the title line ("Title\n" or "### Title\n\n").
+  const cut = body.indexOf("\n") + (as === "markdown" ? 2 : 1);
+  return body.slice(0, cut) + (as === "markdown" ? `${line}.\n\n` : `${line}\n`) + body.slice(cut);
 }
 
 /** A CSV cell (RFC 4180): quoted when it holds a comma, a quote or a line break. */
@@ -382,12 +610,18 @@ export function csvCell(s: string): string {
  * T1620: all tables of `r` as CSV: the heading on the first line, then one
  * block per table (a blank line, the title, the column headings, the rows),
  * lines ending in "\r\n" as RFC 4180 has them.
+ * T1654: a compared export names the comparison on the second line.
  */
 export function resultsCsv(r: Results): string {
   const line = (cells: readonly string[]) => `${cells.map(csvCell).join(",")}\r\n`;
+  const compared = comparisonLine(r);
   return [
     line([r.heading]),
-    ...r.tables.map((t) => ["\r\n", line([t.title]), line(t.columns), ...t.rows.map(line)].join("")),
+    // T1654: the comparison on the second line, the differences as columns.
+    ...(compared === null ? [] : [line([compared])]),
+    ...r.tables
+      .map(withDifferenceColumns)
+      .map((t) => ["\r\n", line([t.title]), line(t.columns), ...t.rows.map(line)].join("")),
   ].join("");
 }
 
@@ -403,7 +637,7 @@ export function csvFileName(avlPath: string, n: number, ext = "csv"): string {
  * significant digits when `now` is not fixed point; blank when either is
  * not a number or the change rounds to zero.
  */
-export function cellDifference(now: string, before: string): string {
+export function cellDifference(now: string, before: string, mode: DifferenceMode = "absolute"): string {
   const a = Number(now);
   const b = Number(before);
   if (now.trim() === "" || before.trim() === "" || !Number.isFinite(a) || !Number.isFinite(b)) {
@@ -415,6 +649,10 @@ export function cellDifference(now: string, before: string): string {
   if (Number(text) === 0) {
     return "";
   }
+  // T1665: in percent of the other value, 3 significant digits.
+  if (mode === "relative") {
+    return b === 0 ? "n/a" : `${d < 0 ? "-" : "+"}${Math.abs((d / b) * 100).toPrecision(3)}%`;
+  }
   return `${d < 0 ? "-" : "+"}${text}`;
 }
 
@@ -423,7 +661,7 @@ export function cellDifference(now: string, before: string): string {
  * title in `before`, cells matched by row name (first cell) and column
  * heading; a table, row or column that `before` lacks gets blank ones.
  */
-export function withDifferences(now: Results, before: Results): Results {
+export function withDifferences(now: Results, before: Results, mode: DifferenceMode = "absolute"): Results {
   const tables = now.tables.map((t) => {
     const old = before.tables.find((x) => x.title === t.title);
     const rowOf = new Map(old?.rows.map((r) => [r[0], r]) ?? []);
@@ -431,7 +669,7 @@ export function withDifferences(now: Results, before: Results): Results {
     const diffs = t.rows.map((r) => {
       const o = rowOf.get(r[0]);
       return r.map((cell, j) =>
-        j === 0 || o === undefined || colOf[j] < 1 ? "" : cellDifference(cell, o[colOf[j]] ?? ""),
+        j === 0 || o === undefined || colOf[j] < 1 ? "" : cellDifference(cell, o[colOf[j]] ?? "", mode),
       );
     });
     return { ...t, diffs };

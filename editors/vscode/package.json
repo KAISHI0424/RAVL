@@ -104,9 +104,19 @@
         "icon": "$(target)"
       },
       {
+        "command": "ravl.trimToCl",
+        "title": "RAVL: Trim to This CL...",
+        "icon": "$(target)"
+      },
+      {
         "command": "ravl.showModes",
         "title": "RAVL: Show Modes",
         "icon": "$(pulse)"
+      },
+      {
+        "command": "ravl.runAllCases",
+        "title": "RAVL: Run All Cases",
+        "icon": "$(run-all)"
       },
       {
         "command": "ravl.compareCase",
@@ -225,6 +235,19 @@
             "6 significant digits."
           ],
           "markdownDescription": "How the RAVL Results panel writes numbers."
+        },
+        "ravl.differences": {
+          "type": "string",
+          "default": "absolute",
+          "enum": [
+            "absolute",
+            "relative"
+          ],
+          "enumDescriptions": [
+            "The difference itself, with the number's decimals.",
+            "In percent of the other value (3 significant digits; n/a where that value is zero)."
+          ],
+          "markdownDescription": "How the RAVL Results panel writes a number's change from another run (its differences, Copy, the report and the CSV)."
         }
       }
     },
@@ -296,7 +319,15 @@
           "when": "editorLangId == avl || view == ravl.model"
         },
         {
+          "command": "ravl.trimToCl",
+          "when": "false"
+        },
+        {
           "command": "ravl.showModes",
+          "when": "editorLangId == avl || view == ravl.model"
+        },
+        {
+          "command": "ravl.runAllCases",
           "when": "editorLangId == avl || view == ravl.model"
         },
         {
@@ -329,9 +360,24 @@
           "group": "1_run@2"
         },
         {
-          "command": "ravl.showModes",
+          "command": "ravl.trimToCl",
           "when": "view == ravl.model && viewItem == runCase",
           "group": "1_run@3"
+        },
+        {
+          "command": "ravl.showModes",
+          "when": "view == ravl.model && viewItem == runCase",
+          "group": "1_run@4"
+        },
+        {
+          "command": "ravl.runAllCases",
+          "when": "view == ravl.model && viewItem == runCases",
+          "group": "inline"
+        },
+        {
+          "command": "ravl.runAllCases",
+          "when": "view == ravl.model && viewItem == runCases",
+          "group": "1_run@1"
         },
         {
           "command": "ravl.exportStl",

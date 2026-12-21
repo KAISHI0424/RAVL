@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-grid \- Solve a full\-factorial grid of states about a run case\*(Aqs state (a RAVL addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
 .SH SYNOPSIS
-\fBravl grid\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-design\fR] [\fB\-\-vary\fR] [\fB\-\-states\fR] [\fB\-\-fast\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-derivatives\fR] [\fB\-\-json\fR] [\fB\-\-timing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl grid\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-design\fR] [\fB\-\-vary\fR] [\fB\-\-states\fR] [\fB\-\-fast\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-derivatives\fR] [\fB\-\-json\fR] [\fB\-\-timing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Solve a full\-factorial grid of states about a run case\*(Aqs state (a RAVL addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
 .SH OPTIONS
@@ -14,6 +14,9 @@ The run case whose state (trimmed when the case needs it) the grid varies, from 
 .TP
 \fB\-\-run\fR \fI<FILE>\fR
 Read the run cases from this .run file instead of the one beside the .avl file
+.TP
+\fB\-\-mass\fR \fI<FILE>\fR
+Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file
 .TP
 \fB\-\-design\fR \fI<NAME=VAL>\fR
 Set a design variable (AVL\*(Aqs DELDES) for the case\*(Aqs state and every state of the grid; may be given once per design variable (they are zero otherwise, as in AVL)

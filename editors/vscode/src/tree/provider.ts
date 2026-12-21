@@ -9,7 +9,7 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import type { RunEvent } from "../commands/report";
 import { RUN_CASE_COMMAND } from "../commands/run";
 import { SCHEMA, type Model, type RunCases } from "./model";
-import { badgeCount, buildNodes, runSummary, type Node, type RunSummary } from "./nodes";
+import { badgeCount, buildNodes, failedRun, runSummary, type Node, type RunSummary } from "./nodes";
 
 /** T136: the command that shows a results panel table. */
 export const SHOW_RESULTS_COMMAND = "ravl.showResults";
@@ -51,7 +51,13 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
    * shows its results nodes.
    */
   addRun(e: RunEvent): void {
-    const run = e.answer?.ok === true ? runSummary(e.answer.result) : undefined;
+    // T1720: a failed run marks the case until it runs again.
+    const run =
+      e.answer?.ok === true
+        ? runSummary(e.answer.result)
+        : e.answer !== null && e.answer !== undefined
+          ? failedRun(e.answer.error)
+          : undefined;
     if (run === undefined || e.uri !== this.uri?.toString()) {
       return;
     }
@@ -78,7 +84,15 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     );
     item.id = n.id;
     // T135: the context menus' `viewItem` (package.json).
-    item.contextValue = n.runCase !== undefined ? "runCase" : n.id === "config" ? "configuration" : undefined;
+    item.contextValue =
+      n.runCase !== undefined
+        ? "runCase"
+        : n.id === "config"
+          ? "configuration"
+          : // T1721: the Run cases node runs them all.
+            n.id === "runcases"
+            ? "runCases"
+            : undefined;
     item.description = n.description;
     item.tooltip = n.tooltip;
     item.iconPath = new vscode.ThemeIcon(

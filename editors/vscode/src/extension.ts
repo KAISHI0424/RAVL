@@ -16,6 +16,7 @@ import { COMMANDS, SETTINGS_QUERY } from "./commands/messages";
 import { registerCommands } from "./commands/palette";
 import { readSettings } from "./settings";
 import { CaseRunner } from "./commands/run";
+import { trimOptions } from "./commands/report";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine } from "./tree/provider";
 import { runFileOf, sameFile } from "./tree/nodes";
@@ -83,7 +84,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
   if (client !== undefined) {
     const r = new CaseRunner(client);
     runner = r;
-    const rp = new ResultsPanel(context.extensionUri, () => settings().numberFormat);
+    const rp = new ResultsPanel(
+      context.extensionUri,
+      () => settings().numberFormat,
+      () => settings().differences,
+    );
     results = rp;
     context.subscriptions.push(
       r,
@@ -138,7 +143,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       r.onDidRun((e) => t2.addRun(e)),
       // T1653: a re-run of a case compared with another runs that one too.
       rp.onDidNeedComparison(async (c) => {
-        const answer = await r.answer(vscode.Uri.parse(c.uri), c.case);
+        // T1675: trimmed to the shown run's targets.
+        const answer = await r.answer(vscode.Uri.parse(c.uri), c.case, trimOptions(rp.last ?? {}));
         if (rp.last?.uri === c.uri) {
           rp.compareWith(c.case, answer);
         }
@@ -155,6 +161,27 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
     status = new ModelStatusBar(tree);
     context.subscriptions.push(status);
     const panel = new GeometryPanel(context.extensionUri, client, tree, () => settings().colourMap);
+    // T1651: a click on a panel of the run shown scrolls the results panel to its strip.
+    context.subscriptions.push(
+      panel.onDidPickStrip((p) => {
+        const last = rp.last;
+        if (last !== undefined && last.uri === tree?.document?.toString()) {
+          rp.revealStrip(last.case, p.surface, p.strip, p.quantity);
+        }
+      }),
+    );
+    // T1723: a click on a row of the All cases table runs that case and shows its results.
+    context.subscriptions.push(
+      rp.onDidPickCase((p) => void vscode.commands.executeCommand(COMMANDS.runCase, vscode.Uri.parse(p.uri), p.case)),
+    );
+    // T1657: a click on a strip row of the results outlines that strip in the 3D view of its file.
+    context.subscriptions.push(
+      rp.onDidPickStrip((p) => {
+        if (p.uri === tree?.document?.toString()) {
+          panel.showStrip(p.surface, p.strip);
+        }
+      }),
+    );
     context.subscriptions.push(
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (p) => panel.restore(p) }),
     );

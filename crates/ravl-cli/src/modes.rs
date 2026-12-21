@@ -103,6 +103,45 @@ pub(crate) fn load_with_run(
     })
 }
 
+/// Edits the `wanted` run cases (from 1) of `loaded` for `targets`, as
+/// `ravl trim` edits its case (T1663), or the message for an unknown
+/// control.
+fn edit_for_targets(
+    loaded: &mut Loaded,
+    path: &Path,
+    wanted: &[usize],
+    targets: &Targets,
+) -> Result<(), String> {
+    let name = path.display().to_string();
+    let control_names = loaded.file.control_names();
+    let moment_zero =
+        crate::solve::resolve_zero_moments(&targets.zero_moments, &[], &control_names, &name)?;
+    let t = ravl_cli::trim_edit::TrimTargets {
+        cl: targets.cl,
+        velocity: targets.velocity,
+        moment_zero,
+        ..Default::default()
+    };
+    if t.is_empty() {
+        return Ok(());
+    }
+    // The mass file's values for --velocity, as `ravl trim` reads them.
+    let mass_file = ravl_io::mass::read_mass_file(&ravl_cli::mass_file::path_for(path)).ok();
+    let mass = ravl_io::run::mass::MassValues::from_file(mass_file.as_ref());
+    let r = references(&loaded.file.header);
+    let refs = ravl_io::run::flight::FlightReferences {
+        sref: r.sref,
+        cref: r.cref,
+        bref: r.bref,
+    };
+    if let RunFile::Read { tables, .. } = &mut loaded.run {
+        for &case in wanted {
+            ravl_cli::trim_edit::edit_case(tables, case, &t, refs, &mass);
+        }
+    }
+    Ok(())
+}
+
 /// The run cases `case` names (from 1), or the message when one is past
 /// the file's `n`.
 pub(crate) fn wanted_cases(case: CaseArg, n: usize, run_name: &str) -> Result<Vec<usize>, String> {
@@ -169,14 +208,29 @@ type Written<'a> = Option<(&'a Path, bool)>;
 /// `"lag": "along"`. With `LagModel::Named` (task T1332) they come from
 /// the named surface pairs; the JSON says `"lag": "pairs"` and lists
 /// them under `lag_pairs`.
+/// `ravl trim`'s targets that `ravl modes` takes (T1663): each wanted
+/// run case is edited for them, as `ravl trim` edits it, before its
+/// system is built.
+pub struct Targets {
+    /// Alpha trimmed to this lift coefficient.
+    pub cl: Option<f64>,
+    /// Level flight at this velocity.
+    pub velocity: Option<f64>,
+    /// `--cm-zero`, `--roll-zero` and `--yaw-zero` (constraint, control,
+    /// option).
+    pub zero_moments: Vec<(ravl_io::run::tables::Constraint, String, &'static str)>,
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     path: &Path,
-    case: CaseArg,
+    (case, run_path): (CaseArg, Option<&Path>),
     (json, table, eispack): (bool, bool, bool),
     [eig, locus]: [Written<'_>; 2],
     quiet: bool,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
+    targets: &Targets,
     output: Option<(&Path, bool)>,
 ) -> ExitCode {
     let name = path.display().to_string();
@@ -195,7 +249,8 @@ pub fn run(
     }
     let eig = eig.map(|(p, _)| p);
     let locus = locus.map(|(p, _)| p);
-    let loaded = match load(path, quiet, "modes") {
+    // T1639: `--run FILE` reads the run cases from that file.
+    let mut loaded = match load_with_run(path, run_path, quiet, "modes") {
         Ok(l) => l,
         Err(code) => return code,
     };
@@ -208,6 +263,10 @@ pub fn run(
         Ok(w) => w,
         Err(msg) => return fail(msg),
     };
+    // T1663: the wanted cases edited for ravl trim's targets.
+    if let Err(msg) = edit_for_targets(&mut loaded, path, &wanted, targets) {
+        return fail(msg);
+    }
     if let LagModel::Named(names) = lag
         && let Err(e) = ravl_cli::dynamics::named_pairs(&loaded.mesh, names)
     {
@@ -582,7 +641,7 @@ fn run_title(run: &RunFile, k: usize) -> String {
 /// are refused before any work with `FrameError`'s text.
 pub fn animate(
     path: &Path,
-    case: CaseArg,
+    (case, run_path): (CaseArg, Option<&Path>),
     dir: &Path,
     quiet: bool,
     (dt_frame, movie_time): (f64, f64),
@@ -599,7 +658,7 @@ pub fn animate(
             "--dt-frame {dt_frame}, --movie-time {movie_time}: {e}"
         ));
     }
-    let loaded = match load(path, quiet, "modes") {
+    let loaded = match load_with_run(path, run_path, quiet, "modes") {
         Ok(l) => l,
         Err(code) => return code,
     };

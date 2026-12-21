@@ -74,6 +74,8 @@ export function runParams(uri: string, n: number, opts: RunOptions = {}): Record
     textDocument: { uri },
     case: n,
     derivatives: true,
+    // T1691: each strip's Delta Cp, for the 3D panel.
+    elements: true,
     ...(opts.modes === true ? { modes: true } : {}),
     ...(opts.trimCl !== undefined ? { trimCl: opts.trimCl } : {}),
     ...(opts.trimVelocity !== undefined ? { trimVelocity: opts.trimVelocity } : {}),
@@ -113,6 +115,12 @@ export const TRIM_KINDS = [
   { label: "The run case's own constraints", description: "", target: "own" },
 ] as const;
 
+/** T1673: Trim's last question: whether to add the trimmed case's modes. */
+export const TRIM_MODES_ITEMS = [
+  { label: "Forces only", description: "", modes: false },
+  { label: "Forces and the trimmed modes", description: "ravl modes at the same targets", modes: true },
+] as const;
+
 /** T1648: Trim's choices of controls to drive to zero moment: each control with each moment. */
 export function zeroMomentItems(
   controls: readonly string[],
@@ -134,7 +142,8 @@ export function zeroMomentsOf(picked: readonly { key: "cm" | "roll" | "yaw"; con
 /**
  * T1648: Trim's third argument as run options: a CL, null for the run
  * case's own constraints, or the options themselves (only the trim's
- * targets are kept, and only those that are set).
+ * targets are kept, and only those that are set, and T1673: `modes` when
+ * true, for the trimmed case's modes).
  */
 export function trimOptions(t: number | null | RunOptions): RunOptions {
   if (t === null) {
@@ -148,6 +157,7 @@ export function trimOptions(t: number | null | RunOptions): RunOptions {
     ...(t.trimCl !== undefined ? { trimCl: t.trimCl } : {}),
     ...(t.trimVelocity !== undefined ? { trimVelocity: t.trimVelocity } : {}),
     ...(zeroMoments !== undefined ? { zeroMoments } : {}),
+    ...(t.modes === true ? { modes: true } : {}),
   };
 }
 
@@ -176,6 +186,85 @@ export function trimTarget(text: string): { cl: number | undefined } | { error: 
     : { error: "a number, such as 0.5, or blank for the run case's own constraints" };
 }
 
+/** T1680: past this alpha (degrees) Trim's CL box warns. */
+export const HIGH_ALPHA_DEG = 20;
+
+/**
+ * T1680: what trimming to lift coefficient `cl` needs, from the case's
+ * last answer `last`: "needs alpha near ... deg (from the last run: ...);
+ * past about 20 deg ..." when alpha + (cl - CL) / CLa (the last run's
+ * state, total CL and CLa per radian) is past HIGH_ALPHA_DEG either way;
+ * undefined when it isn't, or the answer lacks those numbers or has CLa
+ * <= 0.
+ */
+function highAlphaNote(last: RunAnswer | null | undefined, cl: number | undefined): string | undefined {
+  if (cl === undefined || !Number.isFinite(cl) || last?.ok !== true) {
+    return undefined;
+  }
+  const c = (last.result as { cases?: { state?: { alpha?: unknown }; totals?: { CL?: unknown } }[] } | null)
+    ?.cases?.[0];
+  const d = (last.derivatives as { cases?: { derivatives?: { CLa?: unknown } }[] } | null | undefined)?.cases?.[0];
+  const alpha = c?.state?.alpha;
+  const now = c?.totals?.CL;
+  const cla = d?.derivatives?.CLa;
+  if (typeof alpha !== "number" || typeof now !== "number" || typeof cla !== "number" || !(cla > 0)) {
+    return undefined;
+  }
+  const needed = alpha + ((cl - now) / cla) * (180 / Math.PI);
+  if (!Number.isFinite(needed) || Math.abs(needed) <= HIGH_ALPHA_DEG) {
+    return undefined;
+  }
+  return (
+    `needs alpha near ${needed.toFixed(1)} deg (from the last run: CL ${now.toFixed(3)} at alpha ` +
+    `${alpha.toFixed(2)} deg, CLa ${cla.toFixed(3)} per radian); past about ${HIGH_ALPHA_DEG} deg AVL's ` +
+    `linear model is unreliable and the trim may not converge`
+  );
+}
+
+/**
+ * T1680: Trim's CL box warning for lift coefficient `cl` (see
+ * `highAlphaNote`), such as "CL 3 needs alpha near 26.0 deg (...)"; a
+ * warning, not a refusal.
+ */
+export function highAlphaWarning(last: RunAnswer | null | undefined, cl: number | undefined): string | undefined {
+  const note = highAlphaNote(last, cl);
+  return note === undefined ? undefined : `CL ${cl} ${note}`;
+}
+
+/**
+ * T1717: the level-flight CL at velocity `v` from a run case's own pair
+ * `level` (its `CL =` and `velocity =` values, which AVL's C1 keeps
+ * matched for its mass, gravity and density): CL (V_case / v)^2;
+ * undefined without a positive pair or velocity.
+ */
+export function levelFlightCl(
+  level: { readonly CL: number; readonly velocity: number } | undefined,
+  v: number | undefined,
+): number | undefined {
+  if (level === undefined || !(level.CL > 0) || !(level.velocity > 0) || v === undefined || !(v > 0)) {
+    return undefined;
+  }
+  return level.CL * (level.velocity / v) ** 2;
+}
+
+/**
+ * T1717: Trim's velocity box warning: the level-flight CL at `v`
+ * (`levelFlightCl`) when it needs an alpha past HIGH_ALPHA_DEG
+ * (`highAlphaNote`, from the case's last answer `last`).
+ */
+export function velocityWarning(
+  level: { readonly CL: number; readonly velocity: number } | undefined,
+  last: RunAnswer | null | undefined,
+  v: number | undefined,
+): string | undefined {
+  const cl = levelFlightCl(level, v);
+  const note = highAlphaNote(last, cl);
+  return note === undefined || cl === undefined || level === undefined
+    ? undefined
+    : `Velocity ${v} gives level-flight CL ${cl.toFixed(3)} (from the case's CL ${level.CL} at velocity ` +
+        `${level.velocity}), which ${note}`;
+}
+
 /** The lines the output channel shows for a run. */
 export function runReport(file: string, n: number, a: RunAnswer | null): string[] {
   if (a === null) {
@@ -198,4 +287,39 @@ export function runReport(file: string, n: number, a: RunAnswer | null): string[
     lines.push(JSON.stringify(a.modes, null, 2));
   }
   return lines;
+}
+
+/**
+ * T1676: what run case `c` trims, for Compare with Case's list: each
+ * trimmed variable with its constraint and target ("alpha → CL 0.7,
+ * elevator → Cm pitchmom 0"), or "untrimmed".
+ */
+export function constraintSummary(c: {
+  readonly trim: readonly string[];
+  readonly constraints?: readonly { readonly variable: string; readonly constraint: string; readonly value: number }[];
+}): string {
+  const list = c.constraints ?? [];
+  if (list.length === 0) {
+    return c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`;
+  }
+  return list.map((k) => `${k.variable} → ${k.constraint.replace(/\s+/g, " ")} ${k.value}`).join(", ");
+}
+
+/**
+ * T1679: run case `n`'s CL target in `rc` as Trim's input box shows it
+ * ("0.7"), or "" when the case trims to no CL (or is not listed).
+ */
+export function clTarget(
+  rc:
+    | {
+        readonly cases: readonly {
+          readonly number: number;
+          readonly constraints?: readonly { readonly constraint: string; readonly value: number }[];
+        }[];
+      }
+    | undefined,
+  n: number,
+): string {
+  const k = rc?.cases.find((c) => c.number === n)?.constraints?.find((c) => c.constraint === "CL");
+  return k === undefined ? "" : String(k.value);
 }

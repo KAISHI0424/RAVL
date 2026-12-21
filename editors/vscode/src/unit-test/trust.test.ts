@@ -17,9 +17,16 @@ test("the extension runs in Restricted Mode with the server path restricted", ()
   // untrusted folder; ravl.serverPath names a program to run. T121's
   // ravl.autoRun only re-runs a case the user ran (the `ravl` program
   // comes from RAVL_CLI, beside ravl-lsp or PATH, never from the folder);
-  // T131's other settings only choose a case, colours and number format.
+  // T131's other settings only choose a case, colours and number format
+  // (T1665: and how changes are written).
   const settings = Object.keys(PKG.contributes.configuration.properties).sort();
-  const SAFE: string[] = ["ravl.autoRun", "ravl.defaultRunCase", "ravl.colourMap", "ravl.numberFormat"];
+  const SAFE: string[] = [
+    "ravl.autoRun",
+    "ravl.defaultRunCase",
+    "ravl.colourMap",
+    "ravl.numberFormat",
+    "ravl.differences",
+  ];
   assert.deepStrictEqual(
     [...u.restrictedConfigurations].sort(),
     settings.filter((s) => !SAFE.includes(s)),

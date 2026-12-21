@@ -8,12 +8,21 @@
 //                       {type: "range", text}   (T1623, as if typed in the range box)
 //                       {type: "quantity", quantity}   (T1638, as if picked)
 //                       {type: "hover", surface, panel}   (T1644, as if the mouse were over it)
+//                       {type: "click", surface, panel}   (T1651, as if that panel were clicked)
+//                       {type: "strip", surface, strip}   (T1657, a results row: outline it, turn to it)
+//                       {type: "view", view}   (T1659, for tests: point the camera)
+//                       {type: "key", key}   (T1688, for tests: a key pressed on the view)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
 //                       {type: "selected", selection, highlighted}
-//                       {type: "pick", selection}   (a click on a surface)
-//                       {type: "coloured", quantity, min, max, panels, range, rangeError}
+//                       {type: "pick", selection, surface, strip, quantity}   (a click on a surface; T1651: its strip;
+//                       T1696: the quantity coloured by)
+//                       {type: "coloured", quantity, min, max, map, panels, range, rangeError}
 //                       {type: "hovered", label}   (T1644, after a "hover" message)
+//                       {type: "strip-shown", surface, strip, found, moved, target}   (T1657, after a "strip"
+//                       message; T1659: once the eased turn ends, with the camera's target)
+//                       {type: "viewed", target}   (T1659, after a "view" message)
+//                       {type: "turned", view, azimuth, elevation, target, distance}   (T1689, after a view key)
 //
 // Drag: orbit. Shift+drag or right drag: pan. Wheel: zoom. Double-click:
 // frame the whole model again.
@@ -23,6 +32,8 @@ import {
   buildScene,
   frame,
   highlighted,
+  easedTargets,
+  inView,
   isSelected,
   orbitPosition,
   panelColours,
@@ -30,12 +41,23 @@ import {
   panelOfTriangle,
   panelValues,
   QUANTITIES,
+  DCP_MAP,
+  viewForKey,
+  keyStep,
+  steppedView,
+  MAX_ELEVATION,
+  KEYS_HELP,
+  clampedDistance,
+  legendTitle,
   restoredView,
+  stripCentre,
+  stripOfPanel,
   stripOutline,
   summary,
   triadAxes,
   VIEWS,
   viewStateOf,
+  keptSelection,
 } from "./geometry-scene.js";
 import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
 
@@ -107,6 +129,10 @@ function placeCamera() {
 }
 
 function render() {
+  // T1714: keys, the wheel and a restored state zoom only so far from the framed model.
+  if (current !== null && current.scene !== null) {
+    view.distance = clampedDistance(view.distance, frame(current.scene.bounds, camera.fov).distance);
+  }
   if (model !== null) {
     vscode.setState(viewStateOf(model.uri, view, selection, range, quantity));
   }
@@ -193,6 +219,10 @@ function draw(geometry, keepView) {
   }
   current = { scene, objects };
   colourSurfaces(false);
+  // T1687: a strip the new geometry lacks is no longer selected, and the
+  // hover outline (drawn on the old geometry) goes.
+  selection = keptSelection(geometry, selection);
+  outlineHover(null);
   outlineStrip();
   paint();
   const s = summary(scene);
@@ -213,12 +243,17 @@ function draw(geometry, keepView) {
  */
 function colourSurfaces(report) {
   const legend = document.getElementById("legend");
-  const data =
-    run !== null && model !== null && run.uri === model.uri
-      ? panelValues(geometryAnswer, run.result, quantity)
-      : null;
-  // T1623: the range the user set (auto: the data's own).
-  const values = data === null ? null : { ...data, ...colourRange(data.min, data.max, range) };
+  const matches = run !== null && model !== null && run.uri === model.uri;
+  const data = matches ? panelValues(geometryAnswer, run.result, quantity) : null;
+  // T1623: the range the user set (auto: the data's own; T1691: symmetric
+  // about zero for Delta Cp, on its own map).
+  const dcp = quantity === "dcp";
+  const setting = dcp && range.mode === "auto" ? { mode: "symmetric" } : range;
+  const map = dcp ? DCP_MAP : run?.map;
+  const values = data === null ? null : { ...data, ...colourRange(data.min, data.max, setting) };
+  // T1691: the picker stays while the run matches, so a quantity the run
+  // lacks can be changed back.
+  const pickable = matches && panelValues(geometryAnswer, run.result, "cl") !== null;
   let panels = 0;
   if (current !== null) {
     current.objects
@@ -233,7 +268,7 @@ function colourSurfaces(report) {
           g.setAttribute(
             "color",
             new THREE.Float32BufferAttribute(
-              panelColours(s.panels, values.values[i], run.map, values.min, values.max),
+              panelColours(s.panels, values.values[i], map, values.min, values.max),
               3,
             ),
           );
@@ -245,17 +280,18 @@ function colourSurfaces(report) {
   }
   legend.hidden = values === null;
   rangeBox.hidden = values === null;
-  quantityBox.hidden = values === null;
+  quantityBox.hidden = !pickable;
   legend.innerHTML =
     values === null
       ? ""
-      : legendSvg({ title: QUANTITIES[quantity] ?? quantity, min: values.min, max: values.max, map: run.map });
+      : legendSvg({ title: legendTitle(quantity), min: values.min, max: values.max, map });
   if (report) {
     vscode.postMessage({
       type: "coloured",
       quantity: values === null ? null : quantity,
       min: values === null ? null : values.min,
       max: values === null ? null : values.max,
+      map: values === null ? null : map,
       panels,
       range: rangeText(range),
       rangeError,
@@ -324,7 +360,18 @@ function applyQuantity(q) {
 
 quantityBox.addEventListener("change", () => applyQuantity(quantityBox.value));
 
-for (const b of document.querySelectorAll("#toolbar button")) {
+// T1711: the ? button shows and hides the view's keys.
+const keysButton = document.getElementById("keys");
+const keysHelp = document.getElementById("keys-help");
+keysHelp.textContent = KEYS_HELP;
+function showKeys(shown) {
+  keysHelp.hidden = !shown;
+  keysButton.setAttribute("aria-expanded", String(shown));
+  vscode.postMessage({ type: "keys-help", shown, text: keysHelp.textContent });
+}
+keysButton.addEventListener("click", () => showKeys(keysHelp.hidden));
+
+for (const b of document.querySelectorAll("#toolbar button[data-view]")) {
   b.addEventListener("click", () => {
     const v = VIEWS[b.dataset.view];
     view.azimuth = v.azimuth;
@@ -377,6 +424,13 @@ window.addEventListener("message", (e) => {
     draw(msg.geometry, same);
   } else if (msg.type === "select") {
     select(msg.selection);
+  } else if (msg.type === "key") {
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: String(msg.key), shiftKey: msg.shift === true, cancelable: true }),
+    );
+  } else if (msg.type === "press" && msg.button === "keys") {
+    // T1711: the extension's tests press the ? button.
+    document.getElementById("keys").click();
   } else if (msg.type === "run") {
     run = { uri: msg.uri, result: msg.result, map: msg.map };
     colourSurfaces(true);
@@ -387,6 +441,16 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "range") {
     rangeBox.value = String(msg.text);
     applyRange(rangeBox.value);
+  } else if (msg.type === "click") {
+    // T1651: the extension's tests click a panel the way the mouse does.
+    pick(Number(msg.surface), Number(msg.panel));
+  } else if (msg.type === "view") {
+    // T1659, for tests: point the camera (target, distance, azimuth, elevation).
+    Object.assign(view, msg.view);
+    render();
+    vscode.postMessage({ type: "viewed", target: [...view.target] });
+  } else if (msg.type === "strip") {
+    showStrip(Number(msg.surface), Number(msg.strip));
   } else if (msg.type === "hover") {
     // T1644: the extension's tests hover a panel the way the mouse does.
     const label = showTip(Number(msg.surface), Number(msg.panel), window.innerWidth / 2, window.innerHeight / 2);
@@ -420,7 +484,7 @@ target.addEventListener("pointermove", (e) => {
     view.target = [0, 1, 2].map((i) => view.target[i] + right.getComponent(i) + up.getComponent(i));
   } else {
     view.azimuth -= dx * 0.01;
-    view.elevation = Math.max(-1.55, Math.min(1.55, view.elevation + dy * 0.01));
+    view.elevation = Math.max(-MAX_ELEVATION, Math.min(MAX_ELEVATION, view.elevation + dy * 0.01));
   }
   render();
 });
@@ -439,11 +503,66 @@ target.addEventListener("pointerup", (e) => {
   ray.setFromCamera(ndc, camera);
   const hits = ray.intersectObjects(current.objects.filter((o) => o.mesh).map((o) => o.mesh));
   if (hits.length > 0) {
-    const sel = { kind: "surface", index: hits[0].object.userData.source };
-    select(sel);
-    vscode.postMessage({ type: "pick", selection: sel });
+    const surface = hits[0].object.userData.surface;
+    const panels = geometryAnswer?.surfaces?.[surface]?.panels;
+    pick(surface, panels === undefined ? -1 : panelOfTriangle(panels, hits[0].faceIndex));
   }
 });
+
+/** A click on panel `panel` of geometry surface `surface`: select its surface; T1651: and report its strip. */
+function pick(surface, panel) {
+  const s = geometryAnswer?.surfaces?.[surface];
+  if (s === undefined) {
+    return;
+  }
+  const sel = { kind: "surface", index: s.source };
+  select(sel);
+  const strip = stripOfPanel(geometryAnswer, surface, panel);
+  vscode.postMessage({ type: "pick", selection: sel, surface, strip: strip?.strip ?? null, quantity });
+}
+/**
+ * T1657: a click on a results row: outline strip `strip` of geometry
+ * surface `surface` as the selection, and turn the camera to it when it is
+ * out of view.
+ */
+function showStrip(surface, strip) {
+  const centre = stripCentre(geometryAnswer, surface, strip);
+  const report = (moved) =>
+    vscode.postMessage({
+      type: "strip-shown",
+      surface,
+      strip,
+      found: centre !== null,
+      moved,
+      target: [...view.target],
+    });
+  clearTimeout(turning);
+  if (centre === null) {
+    report(false);
+    return;
+  }
+  select({ kind: "strip", index: surface, strip });
+  if (inView(centre, view, camera.fov, camera.aspect)) {
+    report(false);
+    return;
+  }
+  // T1659: ease the turn over a few frames (timers, not animation frames,
+  // which a hidden panel doesn't get); the report follows the last, and a
+  // later pick or a double-click ends the turn without one.
+  const steps = easedTargets(view.target, centre);
+  const next = () => {
+    view.target = steps.shift();
+    render();
+    if (steps.length > 0) {
+      turning = setTimeout(next, 16);
+    } else {
+      report(true);
+    }
+  };
+  turning = setTimeout(next, 16);
+}
+let turning = 0;
+
 // T1644: hovering a panel shows its surface, strip and coloured value.
 const tip = document.getElementById("tip");
 let hoverFrame = 0;
@@ -452,6 +571,7 @@ let hoverFrame = 0;
 function showTip(surface, panel, x, y) {
   const matches = run !== null && model !== null && run.uri === model.uri;
   const label = panelLabel(geometryAnswer, matches ? run.result : null, quantity, surface, panel);
+  outlineHover(label === null ? null : stripOfPanel(geometryAnswer, surface, panel));
   tip.hidden = label === null;
   tip.textContent = label ?? "";
   if (label !== null) {
@@ -483,10 +603,39 @@ target.addEventListener("pointermove", (e) => {
 target.addEventListener("pointerleave", () => {
   cancelAnimationFrame(hoverFrame);
   tip.hidden = true;
+  outlineHover(null);
 });
 target.addEventListener("pointerdown", () => {
   tip.hidden = true;
+  outlineHover(null);
 });
+
+// T1651: the hovered strip's outline (thinner than the selected strip's).
+let hoverLines = null;
+let hovering = null;
+
+function outlineHover(strip) {
+  if (strip?.surface === hovering?.surface && strip?.strip === hovering?.strip) {
+    return;
+  }
+  hovering = strip;
+  if (hoverLines !== null) {
+    scene3.remove(hoverLines);
+    hoverLines.geometry.dispose();
+    hoverLines.material.dispose();
+    hoverLines = null;
+  }
+  const flat = strip === null ? [] : stripOutline(geometryAnswer, strip.surface, strip.strip);
+  if (flat.length > 0) {
+    hoverLines = new THREE.LineSegments(
+      geometryOf(flat),
+      new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.8 }),
+    );
+    hoverLines.renderOrder = 2;
+    scene3.add(hoverLines);
+  }
+  render();
+}
 target.addEventListener(
   "wheel",
   (e) => {
@@ -496,14 +645,76 @@ target.addEventListener(
   },
   { passive: false },
 );
-target.addEventListener("dblclick", () => {
+/** T1659, T1689: frame the whole model. */
+function frameAll() {
   if (current !== null && current.scene !== null) {
     const f = frame(current.scene.bounds, camera.fov);
     view.target = f.target;
     view.distance = f.distance;
     render();
   }
+}
+target.addEventListener("dblclick", () => {
+  // T1659: a double-click ends a turn to a strip and frames the whole model.
+  clearTimeout(turning);
+  frameAll();
 });
 window.addEventListener("resize", render);
+// T1688: Escape clears the selection (not while typing in the range box).
+// T1689: 1 to 4 turn to the toolbar's views, 0 frames the whole model (not
+// in the range box or the quantity picker, nor with a modifier).
+window.addEventListener("keydown", (e) => {
+  const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
+  // T1712: ? shows and hides the key list; Escape hides it first (the selection stays).
+  if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "?" || (e.key === "Escape" && !keysHelp.hidden))) {
+    e.preventDefault();
+    showKeys(e.key === "?" ? keysHelp.hidden : false);
+    return;
+  }
+  if (e.key === "Escape" && selection !== null && !typing) {
+    e.preventDefault();
+    clearTimeout(turning);
+    select(null);
+    return;
+  }
+  // T1705: the arrow keys orbit, + and - zoom.
+  const step = typing || e.altKey || e.ctrlKey || e.metaKey ? null : keyStep(e.key, e.shiftKey);
+  if (step !== null) {
+    e.preventDefault();
+    clearTimeout(turning);
+    Object.assign(view, steppedView(view, step));
+    render();
+    vscode.postMessage({
+      type: "turned",
+      view: step.move,
+      azimuth: view.azimuth,
+      elevation: view.elevation,
+      target: [...view.target],
+      distance: view.distance,
+    });
+    return;
+  }
+  const what = typing || e.altKey || e.ctrlKey || e.metaKey ? null : viewForKey(e.key);
+  if (what === null) {
+    return;
+  }
+  e.preventDefault();
+  clearTimeout(turning);
+  if (what === "frame") {
+    frameAll();
+  } else {
+    view.azimuth = VIEWS[what].azimuth;
+    view.elevation = VIEWS[what].elevation;
+    render();
+  }
+  vscode.postMessage({
+    type: "turned",
+    view: what,
+    azimuth: view.azimuth,
+    elevation: view.elevation,
+    target: [...view.target],
+    distance: view.distance,
+  });
+});
 
 vscode.postMessage({ type: "ready" });

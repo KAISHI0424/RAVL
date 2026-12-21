@@ -23,6 +23,7 @@ test("the settings schema, exact", () => {
     "ravl.defaultRunCase",
     "ravl.colourMap",
     "ravl.numberFormat",
+    "ravl.differences",
   ]);
   assert.deepStrictEqual(
     Object.fromEntries(
@@ -35,11 +36,13 @@ test("the settings schema, exact", () => {
       "ravl.defaultRunCase": ["integer", 0],
       "ravl.colourMap": ["string", "rainbow"],
       "ravl.numberFormat": ["string", "avl"],
+      "ravl.differences": ["string", "absolute"],
     },
   );
   assert.strictEqual(p["ravl.defaultRunCase"].minimum, 0);
   assert.deepStrictEqual(p["ravl.colourMap"].enum, ["rainbow", "blue-white-red"]);
   assert.deepStrictEqual(p["ravl.numberFormat"].enum, ["avl", "significant"]);
+  assert.deepStrictEqual(p["ravl.differences"].enum, ["absolute", "relative"]);
   assert.strictEqual(
     p["ravl.defaultRunCase"].markdownDescription,
     "The run case **RAVL: Run Case** runs from the command palette and the editor title bar (from 1). `0` asks which case when the file has more than one.",
@@ -62,7 +65,13 @@ test("missing or invalid values fall back to the defaults", () => {
     readSettings(() => undefined),
     DEFAULTS,
   );
-  const bad: Record<string, unknown> = { defaultRunCase: -1, autoRun: "yes", colourMap: "grey", numberFormat: 3 };
+  const bad: Record<string, unknown> = {
+    defaultRunCase: -1,
+    autoRun: "yes",
+    colourMap: "grey",
+    numberFormat: 3,
+    differences: "percent",
+  };
   assert.deepStrictEqual(
     readSettings((k) => bad[k]),
     DEFAULTS,
@@ -73,6 +82,7 @@ test("missing or invalid values fall back to the defaults", () => {
     autoRun: false,
     colourMap: "blue-white-red",
     numberFormat: "significant",
+    differences: "relative",
   };
   assert.deepStrictEqual(
     readSettings((k) => good[k]),
@@ -155,6 +165,31 @@ test("the 3D panel's state round trip", async () => {
     range: auto,
     quantity,
   });
+  // T1686: a strip selection comes back with its strip; a bad strip or
+  // index drops the selection.
+  const stripSel = { kind: "strip", index: 1, strip: 4 };
+  assert.deepStrictEqual(
+    (
+      m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, stripSel)))) as {
+        selection: unknown;
+      }
+    ).selection,
+    stripSel,
+  );
+  for (const bad of [
+    { kind: "strip", index: 1 },
+    { kind: "strip", index: 1, strip: -1 },
+    { kind: "strip", index: 1, strip: 2.5 },
+    { kind: "strip", index: 1, strip: "3" },
+    { kind: "strip", index: -1, strip: 3 },
+    { kind: "surface", index: -2 },
+  ]) {
+    assert.strictEqual(
+      (m.restoredView(m.viewStateOf("file:///a.avl", view, bad)) as { selection: unknown }).selection,
+      null,
+      JSON.stringify(bad),
+    );
+  }
   // T1623: the legend's range is kept; a bad one is "auto".
   for (const range of [{ mode: "symmetric" }, { mode: "fixed", min: -0.5, max: 2 }]) {
     const back = m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel, range))));
@@ -185,4 +220,33 @@ test("the 3D panel's state round trip", async () => {
     assert.strictEqual((back as { quantity: unknown }).quantity, "cl", String(bad));
   }
   assert.strictEqual(m.restoredView({ schema: 1, view }), null);
+});
+
+// T1713: the camera after the arrow keys and + and - (T1705) is what the
+// saved state gives back, bit for bit, even at the elevation limit.
+test("a camera moved by the keys survives a reload", async () => {
+  type View = { target: number[]; distance: number; azimuth: number; elevation: number };
+  const m = await media<
+    ViewState & {
+      keyStep(key: string, shift?: boolean): { azimuth: number; elevation: number; zoom: number } | null;
+      steppedView(v: View, step: unknown): Omit<View, "target">;
+    }
+  >("geometry-scene.js");
+  let view: View = { target: [2.35, 0, 0.5], distance: 16.2192, azimuth: Math.PI / 5, elevation: Math.PI / 7 };
+  const keys: [string, boolean][] = [
+    ["ArrowLeft", false],
+    ["+", false],
+    ["ArrowDown", true],
+    ...Array.from({ length: 12 }, (): [string, boolean] => ["ArrowUp", false]),
+    ["-", false],
+    ["-", false],
+    ["ArrowRight", true],
+  ];
+  for (const [key, shift] of keys) {
+    view = { ...view, ...m.steppedView(view, m.keyStep(key, shift)) };
+    const saved = JSON.parse(JSON.stringify(m.viewStateOf("file:///v.avl", view, null))) as unknown;
+    assert.deepStrictEqual((m.restoredView(saved) as { view: View }).view, view, key);
+  }
+  assert.strictEqual(view.elevation, 1.55, "up to the limit");
+  assert.strictEqual(view.distance, 16.2192 * 0.8 * 1.25 * 1.25);
 });

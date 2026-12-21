@@ -44,7 +44,7 @@ fn the_command_line_is_the_programs() {
         assert!(text.lines().any(|l| l == line), "{line}");
     }
     assert!(text.starts_with("check --json --controls "));
-    assert!(text.contains("\nsolve --case --run --alpha"));
+    assert!(text.contains("\nsolve --case --run --mass --alpha"));
     assert!(!text.contains("--help") && !text.contains("--version"));
 }
 

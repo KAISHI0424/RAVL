@@ -100,26 +100,25 @@ fn bad_parameters_and_other_documents() {
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "derivatives": null}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "modes": "yes"}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "modes": null}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "elements": 1}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "elements": null}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimCl": "0.5"}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimCl": null}),
-        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimCl": 0.5, "modes": true}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": 0}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": -230}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": "230"}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": null}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": 230, "trimCl": 0.5}),
-        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": 230, "modes": true}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": ["elevator"]}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": null}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": {"cm": "elevator"}}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": {"cm": [1]}}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": {"cm": [" "]}}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": {"pitch": ["elevator"]}}),
-        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": {"yaw": ["rudder"]}, "modes": true}),
     ] {
         assert_eq!(
             ask(&mut s, p.clone()).unwrap_err(),
-            "bad ravl/run parameters (case is a number from 1; derivatives and modes are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; no trim with modes)",
+            "bad ravl/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw)",
             "{p}"
         );
     }
@@ -150,6 +149,14 @@ fn bad_parameters_and_other_documents() {
         .unwrap(),
         Value::Null
     );
+    // T1663: a trim goes with modes (ravl modes takes the same targets).
+    for p in [
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimCl": 0.5, "modes": true}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": 230, "modes": true}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": {"yaw": ["rudder"]}, "modes": true}),
+    ] {
+        assert_eq!(ask(&mut s, p.clone()).unwrap(), Value::Null, "{p}");
+    }
     assert_eq!(
         ask(
             &mut s,
@@ -192,12 +199,22 @@ fn run_cases_from_the_files() {
     open(&mut s, uri.as_str(), AVL_LANGUAGE, &text);
     let got = cases(&mut s, uri.as_str());
     let trim = json!(["alpha", "aileron", "elevator", "rudder"]);
+    // T1676: each trimmed variable's constraint and target, as the .run
+    // file's lines read them (T1717: and the case's level-flight CL and
+    // velocity, its `CL =` and `velocity =` lines).
+    let constraints = json!([
+        {"variable": "alpha", "constraint": "CL", "value": 1.16647},
+        {"variable": "aileron", "constraint": "Cl roll mom", "value": 0.0},
+        {"variable": "elevator", "constraint": "Cm pitchmom", "value": 0.0},
+        {"variable": "rudder", "constraint": "Cn yaw  mom", "value": 0.0},
+    ]);
     assert_eq!(got["error"], Value::Null);
     assert_eq!(got["cases"].as_array().unwrap().len(), 5);
     for (k, c) in got["cases"].as_array().unwrap().iter().enumerate() {
         assert_eq!(
             c,
-            &json!({"number": k + 1, "title": "-unnamed-", "trim": trim})
+            &json!({"number": k + 1, "title": "-unnamed-", "trim": trim, "constraints": constraints,
+                    "level": {"CL": 1.16647, "velocity": 30.8633, "velocityUnit": "Lunit/Tunit"}})
         );
     }
     // Copies in a scratch folder: titles, no .run, a bad number, a blank.
@@ -207,7 +224,7 @@ fn run_cases_from_the_files() {
     let run = std::fs::read_to_string(runs_dir().join("vanilla.run")).unwrap();
     let uri = path_to_uri(&avl).unwrap();
     open(&mut s, uri.as_str(), AVL_LANGUAGE, &text);
-    let default = json!([{"number": 1, "title": "-unnamed-", "trim": []}]);
+    let default = json!([{"number": 1, "title": "-unnamed-", "trim": [], "constraints": []}]);
     assert_eq!(
         cases(&mut s, uri.as_str()),
         json!({"schema": 1, "run": null, "error": null, "cases": default})
@@ -416,6 +433,35 @@ fn run_cases_snapshots() {
             .replace("\r\n", "\n");
         assert_eq!(got, want, "{name}");
     }
+}
+
+/// T1662: the trim's JSON goes to `ravl derivs` as `--state-from FILE`:
+/// the file holds the answer exactly, each state file is new, and dropping
+/// it removes the file.
+#[test]
+fn trimmed_state_file() {
+    let result = json!({"cases": [{"case": 2, "state": {"alpha": 1.5, "beta": -0.25}}]});
+    let one = ravl_lsp::run::StateFile::new(&result).unwrap();
+    let two = ravl_lsp::run::StateFile::new(&result).unwrap();
+    assert_ne!(one.path(), two.path());
+    let path = one.path().to_path_buf();
+    assert_eq!(
+        one.args(),
+        [
+            "--state-from".to_string(),
+            path.to_string_lossy().into_owned()
+        ]
+    );
+    assert!(path.is_absolute(), "{}", path.display());
+    let back: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(back, result);
+    drop(one);
+    assert!(!path.exists(), "{}", path.display());
+    assert!(two.path().exists());
+    let other = two.path().to_path_buf();
+    drop(two);
+    assert!(!other.exists());
 }
 
 /// T1630: the arguments that put `ravl derivs` at the state `ravl trim

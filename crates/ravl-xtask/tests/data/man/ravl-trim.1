@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-trim \- Trim one run case of a configuration with AVL\*(Aqs Newton loop (EXEC, as OPER\*(Aqs X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT)
 .SH SYNOPSIS
-\fBravl trim\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-max\-iterations\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl trim\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-max\-iterations\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-cl\fR] [\fB\-\-velocity\fR] [\fB\-\-cm\-zero\fR] [\fB\-\-roll\-zero\fR] [\fB\-\-yaw\-zero\fR] [\fB\-\-elements\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Trim one run case of a configuration with AVL\*(Aqs Newton loop (EXEC, as OPER\*(Aqs X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT)
 .SH OPTIONS
@@ -14,6 +14,9 @@ The run case to trim, from 1 (without a .run file, AVL\*(Aqs one default case), 
 .TP
 \fB\-\-run\fR \fI<FILE>\fR
 Read the run cases from this .run file instead of the one beside the .avl file
+.TP
+\fB\-\-mass\fR \fI<FILE>\fR
+Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file
 .TP
 \fB\-\-alpha\fR \fI<DEG>\fR
 Set alpha directly to this angle (degrees)
@@ -59,6 +62,9 @@ Trim this control to zero rolling moment (Cl), as a .run line `NAME \-> Cl roll 
 .TP
 \fB\-\-yaw\-zero\fR \fI<CONTROL>\fR
 Trim this control to zero yawing moment (Cn), as a .run line `NAME \-> Cn yaw mom = 0` does; may be given once per control
+.TP
+\fB\-\-elements\fR
+Also print the vortex strengths and loads of each element (AVL\*(Aqs FE listing) after each trimmed case; with \-\-json, each strip gains its vortices\*(Aq Delta Cp as "dcp" and their places along the chord as "x_c"
 .TP
 \fB\-\-mrf\fR \fI<DIR>\fR
 Also write AVL\*(Aqs machine\-readable files of each trimmed case (ft\-N.txt, st\-N.txt, sb\-N.txt, sm\-N.txt, fn\-N.txt and fs\-N.txt for run case N) into this folder, made if missing, as `ravl solve \-\-mrf` does

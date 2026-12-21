@@ -186,15 +186,33 @@ export function orbitPosition(target, distance, azimuth, elevation) {
   ];
 }
 
-/** The strip quantities the panel can colour by (T138): `ravl solve --json` strip keys. */
-export const QUANTITIES = { cl: "Strip cl", cl_norm: "Strip cl (normal)", c_cl: "Strip c cl / Cref" };
+/**
+ * The quantities the panel can colour by (T138): `ravl solve --json` strip
+ * keys, and (T1691) `dcp`, each vortex's Delta Cp (`--elements`).
+ */
+export const QUANTITIES = {
+  cl: "Strip cl",
+  cl_norm: "Strip cl (normal)",
+  c_cl: "Strip c cl / Cref",
+  dcp: "Delta Cp",
+};
+
+/** T1697: the colour scale's title for `quantity`. */
+export function legendTitle(quantity) {
+  return quantity === "dcp" ? "Delta Cp (loading)" : (QUANTITIES[quantity] ?? quantity);
+}
+
+/** T1691: Delta Cp's colour map, white at zero over a range symmetric about it. */
+export const DCP_MAP = "blue-white-red";
 
 /**
  * Per-panel values of strip quantity `quantity` for `geometry` (the
  * `ravl/geometry` answer) from a run's `result` (`ravl solve --json`):
  * each panel takes its strip's value (the panels of a strip are
- * consecutive, `chordwise` of them). `null` when the run's surfaces or
- * strips don't match the geometry's (the file changed since the run).
+ * consecutive, `chordwise` of them), or for `dcp` (T1691) its own vortex's
+ * value from the strip's `dcp` list (front to back, as the panels are).
+ * `null` when the run's surfaces or strips don't match the geometry's (the
+ * file changed since the run).
  */
 export function panelValues(geometry, result, quantity) {
   const runSurfaces = result?.cases?.[0]?.surfaces;
@@ -213,7 +231,8 @@ export function panelValues(geometry, result, quantity) {
     }
     const per = [];
     for (let k = 0; k < s.panels.length; k++) {
-      const v = Number(strips[Math.floor(k / s.chordwise)][quantity]);
+      const strip = strips[Math.floor(k / s.chordwise)];
+      const v = quantity === "dcp" ? Number(strip.dcp?.[k % s.chordwise]) : Number(strip[quantity]);
       per.push(v);
       if (Number.isFinite(v)) {
         min = Math.min(min, v);
@@ -240,6 +259,84 @@ export function triadAxes(azimuth, elevation) {
   const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
   const axis = (k) => [r[k], u[k]];
   return { x: axis(0), y: axis(1), z: axis(2) };
+}
+
+/**
+ * T1689: the view keys: 1, 2, 3 and 4 turn to the front, top, side and iso
+ * views (the toolbar's buttons, in order), 0 frames the whole model.
+ */
+export const VIEW_KEYS = { 1: "front", 2: "top", 3: "side", 4: "iso", 0: "frame" };
+
+/** T1689: what key `key` does to the view ("front" ... "iso", "frame"), or null for other keys. */
+export function viewForKey(key) {
+  return Object.hasOwn(VIEW_KEYS, key) ? VIEW_KEYS[key] : null;
+}
+
+/** T1711: the view's keys, as the toolbar's ? button lists them. */
+export const KEYS_HELP =
+  "1, 2, 3, 4: front, top, side, iso view. 0 (or a double-click): frame the whole model. " +
+  "Left, Right, Up, Down: orbit 15 degrees (with Shift: 5). + and -: zoom in and out. " +
+  "?: show or hide this list. Escape: hide it, or clear the selection. Click a panel: select its strip; drag: orbit; right-drag or Shift-drag: pan; wheel: zoom.";
+
+/** T1705: the highest the camera orbits above (or below) the model, radians (as a mouse drag). */
+export const MAX_ELEVATION = 1.55;
+
+/**
+ * T1705: what key `key` (with Shift held: `shift`) does to the camera:
+ * the arrow keys orbit it ("left", "right": azimuth; "up", "down":
+ * elevation) by 15 degrees a press, 5 with Shift; + (or =) and - zoom in
+ * and out by 1.25. `{move, azimuth, elevation, zoom}` with the steps
+ * (radians; zoom multiplies the distance), or null for other keys.
+ */
+export function keyStep(key, shift = false) {
+  const a = ((shift ? 5 : 15) * Math.PI) / 180;
+  switch (key) {
+    case "ArrowLeft":
+      return { move: "left", azimuth: a, elevation: 0, zoom: 1 };
+    case "ArrowRight":
+      return { move: "right", azimuth: -a, elevation: 0, zoom: 1 };
+    case "ArrowUp":
+      return { move: "up", azimuth: 0, elevation: a, zoom: 1 };
+    case "ArrowDown":
+      return { move: "down", azimuth: 0, elevation: -a, zoom: 1 };
+    case "+":
+    case "=":
+      return { move: "in", azimuth: 0, elevation: 0, zoom: 1 / 1.25 };
+    case "-":
+      return { move: "out", azimuth: 0, elevation: 0, zoom: 1.25 };
+    default:
+      return null;
+  }
+}
+
+/** T1714: how far the camera may zoom from the framed distance, either way. */
+export const ZOOM_LIMIT = 1000;
+
+/**
+ * T1714: camera distance `d` kept within ZOOM_LIMIT times the model's
+ * `framed` distance either way (`framed` itself when `d` isn't a positive
+ * number); `d` as it is when `framed` isn't one.
+ */
+export function clampedDistance(d, framed) {
+  if (!(Number.isFinite(framed) && framed > 0)) {
+    return d;
+  }
+  if (!(Number.isFinite(d) && d > 0)) {
+    return framed;
+  }
+  return Math.min(framed * ZOOM_LIMIT, Math.max(framed / ZOOM_LIMIT, d));
+}
+
+/**
+ * T1705: camera `view` ({azimuth, elevation, distance}) after `step`
+ * (from `keyStep`): the elevation kept within MAX_ELEVATION either way.
+ */
+export function steppedView(view, step) {
+  return {
+    azimuth: view.azimuth + step.azimuth,
+    elevation: Math.max(-MAX_ELEVATION, Math.min(MAX_ELEVATION, view.elevation + step.elevation)),
+    distance: view.distance * step.zoom,
+  };
 }
 
 /** The view buttons' camera angles (radians). */
@@ -299,8 +396,20 @@ export function restoredView(state) {
     return null;
   }
   const sel = state.selection;
+  // T1686: a strip selection (T1651, T1657) keeps its strip only as a
+  // whole number from 0; another value drops the selection.
+  const strip = sel?.kind !== "strip" || (Number.isInteger(sel.strip) && sel.strip >= 0);
   const selection =
-    sel !== null && typeof sel === "object" && typeof sel.kind === "string" && Number.isInteger(sel.index) ? sel : null;
+    sel !== null &&
+    typeof sel === "object" &&
+    typeof sel.kind === "string" &&
+    Number.isInteger(sel.index) &&
+    sel.index >= 0 &&
+    strip
+      ? sel.kind === "strip"
+        ? { kind: "strip", index: sel.index, strip: sel.strip }
+        : sel
+      : null;
   return {
     uri: state.uri,
     view: { target: [...v.target], distance: v.distance, azimuth: v.azimuth, elevation: v.elevation },
@@ -313,6 +422,18 @@ export function restoredView(state) {
 }
 
 /** T136: the outline of strip `strip` of geometry surface `index`, as line segments (empty when there is none). */
+/**
+ * T1687: `selection` after the geometry is redrawn as `geometry`: a strip
+ * selection stays while that surface still has that strip, else it goes
+ * (null); other selections stay.
+ */
+export function keptSelection(geometry, selection) {
+  if (selection?.kind !== "strip") {
+    return selection ?? null;
+  }
+  return Array.isArray(geometry?.surfaces?.[selection.index]?.strips?.[selection.strip]) ? selection : null;
+}
+
 export function stripOutline(geometry, index, strip) {
   const q = geometry?.surfaces?.[index]?.strips?.[strip];
   return Array.isArray(q) ? quadEdges([q]) : [];
@@ -342,7 +463,9 @@ export function panelOfTriangle(panels, face) {
  * the surface's name and its strip's number (the run's strip `number`
  * when it has one, else the strip's place on the surface from 1), and,
  * when `result` (`ravl solve --json`) matches the geometry, the coloured
- * quantity's value to 5 significant digits. `null` for no such panel.
+ * quantity's value to 5 significant digits; T1693: for Delta Cp also the
+ * panel's chordwise vortex, from 1 at the leading edge. `null` for no such
+ * panel.
  */
 export function panelLabel(geometry, result, quantity, index, panel) {
   const s = geometry?.surfaces?.[index];
@@ -358,5 +481,80 @@ export function panelLabel(geometry, result, quantity, index, panel) {
     return name;
   }
   const v = values.values[index][panel];
-  return `${name}: ${QUANTITIES[quantity] ?? quantity} ${Number.isFinite(v) ? String(Number(v.toPrecision(5))) : String(v)}`;
+  const where = quantity === "dcp" ? `${name}, vortex ${(panel % s.chordwise) + 1}` : name;
+  return `${where}: ${QUANTITIES[quantity] ?? quantity} ${Number.isFinite(v) ? String(Number(v.toPrecision(5))) : String(v)}`;
+}
+
+/**
+ * T1651: the strip of panel `panel` of geometry surface `index`
+ * (`{surface, strip}`, the strip counted from 0 on the surface), or null
+ * for no such panel.
+ */
+export function stripOfPanel(geometry, index, panel) {
+  const s = geometry?.surfaces?.[index];
+  if (s === undefined || !Number.isInteger(panel) || panel < 0 || panel >= s.panels.length) {
+    return null;
+  }
+  return { surface: index, strip: Math.floor(panel / s.chordwise) };
+}
+
+/**
+ * T1657: the middle of strip `strip` of geometry surface `index` (the mean
+ * of its four corners), or null when there is no such strip.
+ */
+export function stripCentre(geometry, index, strip) {
+  const q = geometry?.surfaces?.[index]?.strips?.[strip];
+  if (!Array.isArray(q) || q.length !== 4 || !q.every(finite)) {
+    return null;
+  }
+  return [0, 1, 2].map((k) => (q[0][k] + q[1][k] + q[2][k] + q[3][k]) / 4);
+}
+
+/**
+ * T1657: true if `point` shows in the camera of orbit `view` ({target,
+ * distance, azimuth, elevation}, z up) with a vertical field of view of
+ * `fovDeg` and width-to-height `aspect`: in front of the camera and inside
+ * the view's four edges.
+ */
+export function inView(point, view, fovDeg = 40, aspect = 1) {
+  const cam = orbitPosition(view.target, view.distance, view.azimuth, view.elevation);
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const unit = (a) => {
+    const n = Math.sqrt(dot(a, a));
+    return n > 0 ? a.map((x) => x / n) : a;
+  };
+  const forward = unit(sub(view.target, cam));
+  const right = unit(cross(forward, [0, 0, 1]));
+  const up = cross(right, forward);
+  const d = sub(point, cam);
+  const depth = dot(d, forward);
+  if (!(depth > 0)) {
+    return false;
+  }
+  const half = depth * Math.tan(((fovDeg / 2) * Math.PI) / 180);
+  return Math.abs(dot(d, up)) <= half && Math.abs(dot(d, right)) <= half * aspect;
+}
+
+/** T1659: how many frames the camera takes to turn to a strip picked in the results. */
+export const TURN_FRAMES = 12;
+
+/**
+ * T1659: the camera targets of an eased turn from `from` to `to` over
+ * `steps` frames (smoothstep: slow, fast, slow), one per frame; the last
+ * is `to` itself. No steps for `steps` below 1.
+ */
+export function easedTargets(from, to, steps = TURN_FRAMES) {
+  const out = [];
+  for (let k = 1; k <= steps; k++) {
+    if (k === steps) {
+      out.push([...to]);
+    } else {
+      const t = k / steps;
+      const s = t * t * (3 - 2 * t);
+      out.push([0, 1, 2].map((i) => from[i] + (to[i] - from[i]) * s));
+    }
+  }
+  return out;
 }

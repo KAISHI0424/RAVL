@@ -11,7 +11,7 @@ syntax colours, error checks and a model tree of the airplane.
 the editor. Drag to orbit, Shift+drag or right-drag to pan, scroll to zoom,
 double-click to frame the whole model. Selecting a tree item highlights its
 surface (and its `YDUPLICATE` image); clicking a surface jumps to its
-`SURFACE` line. The view redraws as you edit.
+`SURFACE` line; Escape clears the highlight. The view redraws as you edit.
 
 **Sweep editor:** name a `ravl sweep` file `*.sweep.toml` and click the
 tree button at the top right (or run **RAVL: Open Sweep Editor**, or use
@@ -36,8 +36,22 @@ table as one Markdown report (**Save report** writes it to a `.md` file),
 and **Export CSV** saves all tables in one
 CSV file. When the same
 case runs again (after a save, for example), each changed number shows its
-change since the run before; **Clear differences** hides them, and **Pin**
-keeps comparing later runs with this one until **Unpin**.
+change since the run before; **Percent** (or **Absolute**) shows the same
+changes as percentages (or plain changes) without a re-run and keeps the
+choice in `ravl.differences`; **Clear differences** hides them, and **Pin**
+keeps comparing later runs with this one until **Unpin**. A report or CSV
+file saved (or a table copied) while differences show names what they are from (for example
+"Differences from run case 2") and holds them in a "change" column beside
+each column that changed. The filter box above the tables keeps the rows
+whose name or table title holds the typed text; a value condition such as
+`>0.5` or `<-1e-3` (alone or after a name, as in `cl >0.5`) keeps the rows
+with a number past it, and one written against a column's heading, such as
+`alpha>0.5` or `Cm<0`, tests that column only; several conditions
+(`alpha>0 alpha<1`) keep the rows that meet them all. Up and Down in the
+box recall the last 10 filters used, and the **Recent** list beside it
+holds them too (pick one to filter by it; Clear recent empties the list).
+**Pin** in that list keeps the filter in the box at the top, under
+Pinned, outside the limit of 10 and through Clear recent; Unpin lets it go.
 
 **Results in the tree:** a case that has run shows Forces, Derivatives,
 Strips and Modes under it. Forces and Derivatives show their table in the
@@ -53,29 +67,57 @@ with each mode's shape folded under it (every state's magnitude and phase,
 relative to the mode's largest angle).
 
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
-panel by its strip's lift coefficient (or, picked beside the view buttons,
-its normal-force cl or c cl / Cref), with a colour scale (the box beside
-the view buttons sets its range: `auto`, `symmetric` about zero, or a min
-and max such as `0 1.5`); the triad in
+panel by its strip's lift coefficient (Strip cl; or, picked beside the view
+buttons, Strip cl (normal), Strip c cl / Cref, or Delta Cp), with a colour
+scale (the box beside the view buttons sets its range: `auto`, `symmetric`
+about zero, or a min and max such as `0 1.5`); the triad in
 the lower-left corner shows the axes, and Front, Top, Side and Iso set the
-camera.
+camera (keys 1 to 4; 0 frames the whole model, as a double-click does). The
+arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
 
-**Commands:** **RAVL: Run Case**, **RAVL: Trim**, **RAVL: Show Modes**,
+**Delta Cp:** Delta Cp is AVL's DCP, the pressure difference across the
+surface at each panel's vortex (the loading: positive where the panel
+lifts, as AVL's FE listing prints it). Picked as the 3D view's quantity, it
+colours each panel by its own vortex's value, blue-white-red over a range
+symmetric about zero (white is no loading); hovering a panel names its strip
+and vortex (from 1 at the leading edge). The results panel lists each
+surface's Delta Cp as a folded table (a row per strip, a column per vortex);
+a click on one of its rows outlines that strip in the 3D view, and a click
+on a panel while Delta Cp is shown scrolls to its row. A row click also
+charts that strip's Delta Cp against x/c under the table (up to 4 strips,
+one colour each; **Copy data** copies the numbers, Escape clears the chart),
+and a click on a chart's dot opens its strip's row and outlines the strip.
+
+**Commands:** **RAVL: Run Case**, **RAVL: Run All Cases** (each case in
+turn; also on the Run cases node; the results panel then shows an "All
+cases" table with each case's alpha, CL, CD, Cm and e, or its failure; a click on a row runs that case again
+and shows its full results, with a **Back to all cases** button that shows
+the table again without running anything, the case just viewed picked), **RAVL: Trim**, **RAVL: Show Modes**,
 **RAVL: Run Sweep** and **RAVL: Export STL** are in the command palette, on
 the editor's title bar (play button; the rest under `...`) and in the RAVL
 Model tree's right-click menus. Run Sweep and Export STL start the `ravl`
 program in a terminal (trusted folders only). Trim asks what sets the lift
 (a lift coefficient to trim alpha to, a velocity for level flight, or the
 run case's own constraints), then which controls to trim to zero Cm, Cl or
-Cn, and shows the trimmed answer and its derivatives in the results panel.
+Cn, and whether to add the trimmed modes, and shows the trimmed answer, its
+derivatives and (when asked) its modes table in the results panel, whose
+heading names the targets ("... (trimmed to CL 0.5)"). When the case has
+run, a CL whose alpha (from that run's CL and CLa) would be past 20 degrees
+gets a warning under the box; the trim still runs. A velocity gets the same
+warning for its level-flight CL (the case's own CL scaled by the square of
+its velocity over the one typed).
+A run case's right-click menu also has **RAVL: Trim to This CL...**, which
+asks for the CL starting from the case's own target.
 **RAVL: Compare with Case...** (also the results panel's Compare... button)
-runs another case of the same file in the background and shows each
-number's difference from it; Clear differences removes them.
+runs another case of the same file in the background (trimmed to the same
+targets when the shown run is trimmed) and shows each number's difference
+from it; Clear differences removes them.
 
 **Settings:** `ravl.defaultRunCase` (the case Run Case runs without
 asking; 0 asks), `ravl.autoRun`, `ravl.colourMap` (rainbow or
 blue-white-red), `ravl.numberFormat` (AVL's decimals or 6 significant
-digits) and `ravl.cliPath` (the `ravl` program, when it is not beside the
+digits), `ravl.differences` (changes as differences or in percent) and
+`ravl.cliPath` (the `ravl` program, when it is not beside the
 server or on `PATH`). The results and 3D panels come back after a reload, with their
 tables, camera and selection. The gear button on the RAVL Model tree (or **RAVL: Open Settings**) opens
 them in the Settings editor.

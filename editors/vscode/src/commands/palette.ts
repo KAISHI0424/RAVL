@@ -8,14 +8,19 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { Model, RunCases } from "../tree/model";
 import type { Node } from "../tree/nodes";
-import { COMMANDS, MESSAGES, stlCommand, sweepCommand } from "./messages";
-import { MODES_TABLE } from "../panels/results-tables";
+import { COMMANDS, MESSAGES, runAllSummary, stlCommand, sweepCommand } from "./messages";
+import { allCasesTables, MODES_TABLE } from "../panels/results-tables";
 import { SHOW_RESULTS_COMMAND, type ModelTreeProvider } from "../tree/provider";
 import {
   TRIM_KINDS,
   trimOptions,
   trimTarget,
+  highAlphaWarning,
+  velocityWarning,
   velocityTarget,
+  TRIM_MODES_ITEMS,
+  clTarget,
+  constraintSummary,
   zeroMomentItems,
   zeroMomentsOf,
   zeroMomentsParam,
@@ -97,12 +102,25 @@ export function registerCommands(
             );
     return pick === undefined ? undefined : { uri, n: pick.n };
   }
-  /** T1648: Trim's questions; undefined when one is dismissed. */
-  async function askTrim(uri: vscode.Uri, n: number): Promise<RunOptions | undefined> {
-    const kind = await vscode.window.showQuickPick(
-      TRIM_KINDS.map((k) => ({ ...k })),
-      { title: `RAVL: Trim case ${n}`, placeHolder: "What sets the lift?" },
-    );
+  /** T1679, T1717: the run cases of `uri`, from the tree when it shows that file. */
+  async function runCasesOf(uri: vscode.Uri): Promise<RunCases | null | undefined> {
+    return tree?.document?.toString() === uri.toString()
+      ? tree.currentRunCases
+      : await client.sendRequest<RunCases | null>("ravl/runCases", { textDocument: { uri: uri.toString() } });
+  }
+
+  /**
+   * T1648: Trim's questions; undefined when one is dismissed. T1679: with
+   * `cl`, the lift is a CL and its input box starts with that value.
+   */
+  async function askTrim(uri: vscode.Uri, n: number, cl?: string): Promise<RunOptions | undefined> {
+    const kind =
+      cl !== undefined
+        ? { target: "cl" as const }
+        : await vscode.window.showQuickPick(
+            TRIM_KINDS.map((k) => ({ ...k })),
+            { title: `RAVL: Trim case ${n}`, placeHolder: "What sets the lift?" },
+          );
     if (kind === undefined) {
       return undefined;
     }
@@ -112,9 +130,17 @@ export function registerCommands(
         title: `RAVL: Trim case ${n}`,
         prompt: "Trim alpha to this lift coefficient CL (the run case's other constraints stay)",
         placeHolder: "blank: the run case's own constraints",
+        value: cl,
         validateInput: (t) => {
           const r = trimTarget(t);
-          return "error" in r ? r.error : undefined;
+          if ("error" in r) {
+            return r.error;
+          }
+          // T1680: a CL that needs a high alpha warns (the trim still runs).
+          const warning = highAlphaWarning(runner.lastAnswer(uri, n), r.cl);
+          return warning === undefined
+            ? undefined
+            : { message: warning, severity: vscode.InputBoxValidationSeverity.Warning };
         },
       });
       if (typed === undefined) {
@@ -123,12 +149,20 @@ export function registerCommands(
       const r = trimTarget(typed);
       lift = "cl" in r && r.cl !== undefined ? { trimCl: r.cl } : {};
     } else if (kind.target === "velocity") {
+      // T1717: the case's level-flight CL and velocity, for the warning.
+      const level = (await runCasesOf(uri))?.cases.find((c) => c.number === n)?.level;
       const typed = await vscode.window.showInputBox({
         title: `RAVL: Trim case ${n}`,
         prompt: "Trim for level flight at this velocity (in the .mass file's units)",
         validateInput: (t) => {
           const r = velocityTarget(t);
-          return "error" in r ? r.error : undefined;
+          if ("error" in r) {
+            return r.error;
+          }
+          const warning = velocityWarning(level, runner.lastAnswer(uri, n), r.velocity);
+          return warning === undefined
+            ? undefined
+            : { message: warning, severity: vscode.InputBoxValidationSeverity.Warning };
         },
       });
       if (typed === undefined) {
@@ -139,19 +173,28 @@ export function registerCommands(
     }
     const model = await client.sendRequest<Model | null>("ravl/model", { textDocument: { uri: uri.toString() } });
     const controls = (model?.controls ?? []).map((c) => c.name);
-    if (controls.length === 0) {
-      return lift;
+    let opts = lift;
+    if (controls.length > 0) {
+      const picked = await vscode.window.showQuickPick(zeroMomentItems(controls), {
+        title: `RAVL: Trim case ${n}`,
+        placeHolder: "Controls to trim to zero moment (none: the run case's own)",
+        canPickMany: true,
+      });
+      if (picked === undefined) {
+        return undefined;
+      }
+      const zeroMoments = zeroMomentsParam(zeroMomentsOf(picked));
+      opts = zeroMoments === undefined ? lift : { ...lift, zeroMoments };
     }
-    const picked = await vscode.window.showQuickPick(zeroMomentItems(controls), {
-      title: `RAVL: Trim case ${n}`,
-      placeHolder: "Controls to trim to zero moment (none: the run case's own)",
-      canPickMany: true,
-    });
-    if (picked === undefined) {
+    // T1673: the trimmed case's modes too (ravl modes at the same targets).
+    const shown = await vscode.window.showQuickPick(
+      TRIM_MODES_ITEMS.map((k) => ({ ...k })),
+      { title: `RAVL: Trim case ${n}`, placeHolder: "Show the trimmed modes too?" },
+    );
+    if (shown === undefined) {
       return undefined;
     }
-    const zeroMoments = zeroMomentsParam(zeroMomentsOf(picked));
-    return zeroMoments === undefined ? lift : { ...lift, zeroMoments };
+    return shown.modes ? { ...opts, modes: true } : opts;
   }
 
   return [
@@ -164,9 +207,10 @@ export function registerCommands(
     // T1630, T1648: the case chosen as Run Case chooses it, trimmed to the
     // targets picked: a lift coefficient, a velocity (level flight) or the
     // run case's own constraints, then any controls to drive to zero Cm, Cl
-    // or Cn. A third argument skips the questions: a CL, null for the run
-    // case's own constraints, or the run options themselves
-    // ({trimCl, trimVelocity, zeroMoments}).
+    // or Cn, and (T1673) whether to add the trimmed modes. A third argument
+    // skips the questions: a CL, null for the run case's own constraints,
+    // or the run options themselves ({trimCl, trimVelocity, zeroMoments,
+    // modes}).
     vscode.commands.registerCommand(
       COMMANDS.trim,
       async (arg?: unknown, n?: number, targets?: number | null | RunOptions) => {
@@ -175,9 +219,85 @@ export function registerCommands(
           return undefined;
         }
         const opts = targets === undefined ? await askTrim(target.uri, target.n) : trimOptions(targets);
-        return opts === undefined ? undefined : runner.run(target.uri, target.n, opts);
+        if (opts === undefined) {
+          return undefined;
+        }
+        const answer = await runner.run(target.uri, target.n, opts);
+        // T1673: with the modes, the results panel shows their table.
+        if (opts.modes === true) {
+          void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, MODES_TABLE);
+        }
+        return answer;
       },
     ),
+    // T1679: Trim with the case's own CL target filled in (the tree's run
+    // case menu). A third argument skips the questions, as Trim's does.
+    vscode.commands.registerCommand(
+      COMMANDS.trimToCl,
+      async (arg?: unknown, n?: number, targets?: number | null | RunOptions) => {
+        const target = await chooseCase(arg, n);
+        if (target === undefined) {
+          return undefined;
+        }
+        const rc = await runCasesOf(target.uri);
+        const opts =
+          targets === undefined
+            ? await askTrim(target.uri, target.n, clTarget(rc ?? undefined, target.n))
+            : trimOptions(targets);
+        if (opts === undefined) {
+          return undefined;
+        }
+        const answer = await runner.run(target.uri, target.n, opts);
+        if (opts.modes === true) {
+          void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, MODES_TABLE);
+        }
+        return answer;
+      },
+    ),
+    // T1721: every run case of the file in turn, with one cancellable
+    // progress notification; each run marks its case in the tree.
+    vscode.commands.registerCommand(COMMANDS.runAllCases, async (arg?: unknown) => {
+      const node = arg as Node | undefined;
+      const uri =
+        node !== undefined && typeof node === "object" && "id" in node && node.id === "runcases"
+          ? tree?.document
+          : avlTarget(arg, tree);
+      if (uri === undefined) {
+        void vscode.window.showWarningMessage(MESSAGES.noAvl);
+        return undefined;
+      }
+      const cases = ((await runCasesOf(uri))?.cases ?? []).map((c) => c.number);
+      if (cases.length === 0) {
+        void vscode.window.showWarningMessage(MESSAGES.noCases);
+        return undefined;
+      }
+      const name = uri.path.split("/").pop() ?? uri.toString();
+      const solved: boolean[] = [];
+      const answers: { n: number; answer: RunAnswer | null }[] = [];
+      let cancelled = false;
+      await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: `RAVL: running ${name}`, cancellable: true },
+        async (progress, token) => {
+          for (const n of cases) {
+            if (token.isCancellationRequested) {
+              cancelled = true;
+              break;
+            }
+            progress.report({ message: `case ${n} of ${cases.length}`, increment: 100 / cases.length });
+            const answer = await runner.run(uri, n);
+            solved.push(answer?.ok === true);
+            answers.push({ n, answer });
+          }
+        },
+      );
+      // T1722: the cases side by side in the results panel.
+      if (answers.length > 0) {
+        results?.showTables((format) => allCasesTables(answers, format, uri.toString()));
+      }
+      const summary = runAllSummary(solved, cases, cancelled);
+      void vscode.window.showInformationMessage(summary);
+      return summary;
+    }),
     // T1629: the case chosen as Run Case chooses it, run with its modes; the
     // results panel then shows its modes table.
     vscode.commands.registerCommand(COMMANDS.showModes, async (arg?: unknown, n?: number) => {
@@ -210,7 +330,13 @@ export function registerCommands(
           return false;
         }
         const pick = await vscode.window.showQuickPick(
-          cases.map((c) => ({ label: `Case ${c.number}`, description: c.title, n: c.number })),
+          // T1676: each case with what it trims.
+          cases.map((c) => ({
+            label: `Case ${c.number}`,
+            description: c.title,
+            detail: constraintSummary(c),
+            n: c.number,
+          })),
           { placeHolder: `Compare case ${last.case} with` },
         );
         if (pick === undefined) {
@@ -218,7 +344,8 @@ export function registerCommands(
         }
         other = pick.n;
       }
-      const answer = given !== undefined ? given : await runner.answer(uri, other);
+      // T1675: a trimmed run compares with the other case trimmed alike.
+      const answer = given !== undefined ? given : await runner.answer(uri, other, trimOptions(last));
       const done = results.compareWith(other, answer);
       if (!done) {
         void vscode.window.showErrorMessage(

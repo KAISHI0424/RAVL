@@ -111,8 +111,8 @@ suite("model tree", () => {
     const tree = a.tree;
     const runner = a.runner;
     const want: Record<string, string[]> = {
-      "vanilla.avl": [1, 2, 3, 4, 5].map((n) => `Case ${n} | trims alpha, aileron, elevator, rudder`),
-      "b737.avl": ["Case 1 | trims alpha, elevator"],
+      "vanilla.avl": [1, 2, 3, 4, 5].map((n) => `Case ${n} | trims alpha (CL 1.16647), aileron, elevator, rudder`),
+      "b737.avl": ["Case 1 | trims alpha (CL 0.544438), elevator"],
     };
     for (const [name, labels] of Object.entries(want)) {
       const uri = sample(name);
@@ -133,6 +133,15 @@ suite("model tree", () => {
       // The click: the item's command runs the case through ravl/run.
       const last = cases[cases.length - 1];
       const item = tree.getTreeItem(last);
+      // T1718: the item's tooltip ends with the case's level-flight pair.
+      assert.ok(
+        String(item.tooltip).endsWith(
+          name === "b737.avl"
+            ? "\nlevel flight: CL 0.544438 at velocity 250 m/s"
+            : "\nlevel flight: CL 1.16647 at velocity 30.8633 Lunit/Tunit",
+        ),
+        String(item.tooltip),
+      );
       assert.ok(item.command);
       assert.strictEqual(item.command.command, "ravl.runCase");
       assert.deepStrictEqual(item.command.arguments?.[1], labels.length);
@@ -150,8 +159,130 @@ suite("model tree", () => {
       assert.ok(e.answer);
       assert.strictEqual(e.answer.schema, 1);
       assert.strictEqual(e.answer.stale, false);
+      // T1719: once solved, the case's tooltip names the last run's CL and alpha.
+      if (e.answer.ok) {
+        const tip = await until("the last run in the tooltip", () => {
+          const ran = tree
+            .getChildren(tree.getChildren().find((n) => n.id === "runcases"))
+            .find((n) => n.runCase === labels.length);
+          return ran?.tooltip?.includes("\nlast run: CL ") ? ran.tooltip : undefined;
+        });
+        assert.match(tip, /\nlast run: CL -?\d+\.\d{3} at alpha -?\d+\.\d{2} deg$/);
+      }
+      // T1720: a failed run marks the case; the good run again clears it.
+      const caseNode = () =>
+        tree.getChildren(tree.getChildren().find((n) => n.id === "runcases")).find((n) => n.runCase === labels.length);
+      tree.addRun({
+        uri: uri.toString(),
+        case: labels.length,
+        answer: { schema: 1, ok: false, result: null, error: "test failure\nsecond line", stale: false },
+      });
+      assert.strictEqual(caseNode()?.icon, "error");
+      assert.ok(caseNode()?.tooltip?.endsWith("\nlast run failed: test failure"), caseNode()?.tooltip);
+      tree.addRun(e);
+      if (e.answer.ok) {
+        assert.notStrictEqual(caseNode()?.icon, "error");
+        assert.ok(!caseNode()?.tooltip?.includes("failed"));
+      }
       await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     }
+  });
+  // T1721: Run All Cases on the Run cases node runs each case in turn and marks it.
+  test("Run All Cases runs and marks vanilla's five cases", async () => {
+    const a = await api();
+    assert.ok(a.tree && a.runner);
+    const tree = a.tree;
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    await tree.refresh();
+    const node = await until("vanilla's run cases", () =>
+      tree.document?.toString() === uri.toString() && tree.currentRunCases !== undefined
+        ? tree.getChildren().find((n) => n.id === "runcases")
+        : undefined,
+    );
+    assert.strictEqual(tree.getTreeItem(node).contextValue, "runCases");
+    const ran: number[] = [];
+    const sub = a.runner.onDidRun((e) => ran.push(e.case));
+    const summary = await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
+    sub.dispose();
+    assert.deepStrictEqual(ran, [1, 2, 3, 4, 5]);
+    assert.match(summary, /^RAVL: 5 cases run/);
+    // Each case now ends its tooltip with its last run, or its failure.
+    const cases = tree.getChildren(tree.getChildren().find((n) => n.id === "runcases"));
+    assert.strictEqual(cases.length, 5);
+    for (const c of cases) {
+      assert.match(c.tooltip ?? "", /\nlast run(: CL | failed: )/, c.tooltip);
+    }
+    // T1722: the results panel then shows one "All cases" table, a row per case.
+    const shown = a.results?.current;
+    assert.strictEqual(shown?.tables[0]?.title, "All cases");
+    assert.strictEqual(shown?.tables[0]?.rows.length, 5);
+    // T1723: a click on row 3 runs case 3 and shows its own tables. The
+    // panel may still be loading the table (it opened during the runs), so
+    // a click that finds no row yet is tried again.
+    assert.ok(a.results);
+    const rp = a.results;
+    const again = new Promise<number>((resolve) => {
+      const d = a.runner?.onDidRun((e) => {
+        d?.dispose();
+        resolve(e.case);
+      });
+    });
+    let reported: unknown;
+    for (let tries = 0; tries < 40; tries++) {
+      reported = await new Promise<unknown>((resolve) => {
+        const d = rp.onDidReport((m) => {
+          if (m.type === "row") {
+            d.dispose();
+            resolve(m);
+          }
+        });
+        rp.clickRow("All cases", 2);
+      });
+      if ((reported as { row: number | null }).row !== null) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.deepStrictEqual(reported, { type: "row", title: "All cases", row: 2, strip: null, case: 3 });
+    assert.strictEqual(await again, 3);
+    assert.strictEqual(rp.last?.case, 3);
+    assert.notStrictEqual(rp.current?.tables[0]?.title, "All cases");
+    // T1724: Back to all cases shows the five-row table again and runs nothing.
+    let runs = 0;
+    const counting = a.runner.onDidRun(() => runs++);
+    const back = new Promise<unknown>((resolve) => {
+      const d = rp.onDidReport((m) => {
+        if (m.type === "back") {
+          d.dispose();
+          resolve(m);
+        }
+      });
+    });
+    // T1725: and case 3's row is picked and scrolled to.
+    const scrolled = new Promise<unknown>((resolve) => {
+      const d = rp.onDidReport((m) => {
+        if (m.type === "scrolled") {
+          d.dispose();
+          resolve(m);
+        }
+      });
+    });
+    assert.ok(rp.press("back"));
+    assert.deepStrictEqual(await back, { type: "back", shown: true });
+    assert.deepStrictEqual(await scrolled, {
+      type: "scrolled",
+      title: "All cases",
+      found: true,
+      unfolded: false,
+      row: 2,
+    });
+    counting.dispose();
+    assert.strictEqual(runs, 0);
+    assert.strictEqual(rp.last, undefined);
+    assert.strictEqual(rp.current?.tables[0]?.title, "All cases");
+    assert.strictEqual(rp.current?.tables[0]?.rows.length, 5);
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   });
   test("T1619: editing the .run file updates the run cases before saving; closing it unsaved restores them", async () => {
     const a = await api();

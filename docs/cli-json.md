@@ -255,8 +255,9 @@ stops on or rejects (exit code 1):
 
 The run cases `ravl solve` solves (`--case N`, default 1, or `--case all`),
 with the same overrides (`--alpha`, `--beta`, `--mach`, `--control`), as
-one object. It replaces the text listings, so `--surfaces`, `--strips`,
-`--elements` and `--bodies` can't go with it. Numbers follow the geometry
+one object. It replaces the text listings, so `--surfaces`, `--strips`
+and `--bodies` can't go with it; `--elements` adds each strip's `dcp`
+(T1690). Numbers follow the geometry
 JSON's rules: the shortest form that reads back to the same bits, and the
 strings `"NaN"`, `"Infinity"` and `"-Infinity"` where JSON has no number.
 The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
@@ -329,7 +330,10 @@ Each case holds:
   `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999
   when `cl` is 0, as the MRF file writes it; the text prints 999 outside
-  (-1, 2)).
+  (-1, 2)); with `--elements` (T1690) also `dcp`, each of its vortices'
+  Delta Cp, front to back (the FE listing's `dCp`), and (T1698) `x_c`,
+  each vortex's place along the chord (the FE listing's `X`, the bound
+  leg's midpoint, minus `Xle`, over `chord`).
 
 Any other error (a file that can't be read or is refused, a run case that
 doesn't exist) prints the text's message on stderr, no JSON, and exit
@@ -343,7 +347,7 @@ with the same overrides, as one object in the form of `ravl solve
 the converged `state`, `controls` and `totals`, the surfaces and strips,
 and `trim`, EXEC's Newton steps (one step for a case that needs no
 trim). A case whose trim fails is listed under `skipped` with AVL's
-message (exit code 1).
+message (exit code 1). `--elements` adds each strip's `dcp` (T1692).
 For `plane.avl` (trimmed in 3 steps), shortened (`...`):
 
 ```text

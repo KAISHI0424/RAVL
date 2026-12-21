@@ -1,11 +1,19 @@
 // T119: the output channel's report of a `ravl/run` answer.
 
 import * as assert from "assert";
+import * as fs from "fs";
+import * as path from "path";
 import { test } from "node:test";
 import {
+  HIGH_ALPHA_DEG,
+  highAlphaWarning,
+  levelFlightCl,
+  velocityWarning,
+  type RunAnswer,
   runDescription,
   runParams,
   runReport,
+  TRIM_MODES_ITEMS,
   trimOptions,
   trimTarget,
   velocityTarget,
@@ -53,23 +61,26 @@ test("no answer", () => {
 // T1629, T1630: the ravl/run parameters a run sends, exact.
 test("ravl/run parameters for each kind of run", () => {
   const u = "file:///r/b737.avl";
-  assert.deepStrictEqual(runParams(u, 1), { textDocument: { uri: u }, case: 1, derivatives: true });
+  assert.deepStrictEqual(runParams(u, 1), { textDocument: { uri: u }, case: 1, derivatives: true, elements: true });
   assert.deepStrictEqual(runParams(u, 2, { modes: true }), {
     textDocument: { uri: u },
     case: 2,
     derivatives: true,
+    elements: true,
     modes: true,
   });
   assert.deepStrictEqual(runParams(u, 1, { trimCl: 0.5 }), {
     textDocument: { uri: u },
     case: 1,
     derivatives: true,
+    elements: true,
     trimCl: 0.5,
   });
   assert.deepStrictEqual(runParams(u, 3, { trimCl: -0.25, modes: false }), {
     textDocument: { uri: u },
     case: 3,
     derivatives: true,
+    elements: true,
     trimCl: -0.25,
   });
   assert.deepStrictEqual(runParams(u, 1, { modes: false, trimCl: undefined }), runParams(u, 1));
@@ -80,6 +91,7 @@ test("ravl/run parameters for each kind of run", () => {
       textDocument: { uri: u },
       case: 2,
       derivatives: true,
+      elements: true,
       trimVelocity: 230,
       zeroMoments: { cm: ["elevator"], yaw: ["rudder", "tab"] },
     },
@@ -89,6 +101,7 @@ test("ravl/run parameters for each kind of run", () => {
     textDocument: { uri: u },
     case: 1,
     derivatives: true,
+    elements: true,
     zeroMoments: { roll: ["aileron"] },
   });
 });
@@ -129,11 +142,21 @@ test("Trim's velocity, third argument and progress text", () => {
   }
   assert.deepStrictEqual(trimOptions(null), {});
   assert.deepStrictEqual(trimOptions(0.8), { trimCl: 0.8 });
+  // T1673: modes stay when true (the trimmed case's modes).
   assert.deepStrictEqual(trimOptions({ trimVelocity: 30, modes: true, zeroMoments: { cm: [], yaw: ["rudder"] } }), {
     trimVelocity: 30,
     zeroMoments: { yaw: ["rudder"] },
+    modes: true,
   });
-  assert.deepStrictEqual(trimOptions({ modes: true }), {});
+  assert.deepStrictEqual(trimOptions({ trimCl: 0.5, modes: false }), { trimCl: 0.5 });
+  assert.deepStrictEqual(trimOptions({ modes: true }), { modes: true });
+  assert.deepStrictEqual(
+    TRIM_MODES_ITEMS.map((k) => [k.label, k.modes]),
+    [
+      ["Forces only", false],
+      ["Forces and the trimmed modes", true],
+    ],
+  );
   assert.strictEqual(runDescription({}), "solving");
   assert.strictEqual(runDescription({ modes: true }), "solving");
   assert.strictEqual(runDescription({ trimCl: 0.5 }), "trimming to CL 0.5");
@@ -142,6 +165,42 @@ test("Trim's velocity, third argument and progress text", () => {
     "trimming to level flight at V 230, elevator to Cm = 0, rudder to Cn = 0",
   );
   assert.strictEqual(runDescription({ zeroMoments: { roll: ["aileron"] } }), "trimming aileron to Cl = 0");
+});
+
+const plainEvent = { uri: "u", case: 1, answer: null, modes: false };
+// T1675: the comparison run of a shown run carries its trim targets (and
+// its modes), whatever else the run event holds.
+test("a comparison run's parameters", () => {
+  const shown = { uri: "file:///a.avl", case: 1, answer: null, trimCl: 0.5, modes: true };
+  assert.deepStrictEqual(runParams("file:///a.avl", 2, trimOptions(shown)), {
+    textDocument: { uri: "file:///a.avl" },
+    case: 2,
+    derivatives: true,
+    elements: true,
+    modes: true,
+    trimCl: 0.5,
+  });
+  const level = {
+    uri: "file:///a.avl",
+    case: 3,
+    answer: null,
+    trimVelocity: 7,
+    zeroMoments: { cm: [], yaw: ["rudder"] },
+  };
+  assert.deepStrictEqual(runParams("file:///a.avl", 1, trimOptions(level)), {
+    textDocument: { uri: "file:///a.avl" },
+    case: 1,
+    derivatives: true,
+    elements: true,
+    trimVelocity: 7,
+    zeroMoments: { yaw: ["rudder"] },
+  });
+  assert.deepStrictEqual(runParams("file:///a.avl", 2, trimOptions(plainEvent)), {
+    textDocument: { uri: "file:///a.avl" },
+    case: 2,
+    derivatives: true,
+    elements: true,
+  });
 });
 
 test("Trim's typed target", () => {
@@ -155,4 +214,71 @@ test("Trim's typed target", () => {
   for (const t of ["abc", "0.5.1", "1e400", "Infinity", "NaN", "0x10", "1,5", "--1"]) {
     assert.deepStrictEqual(trimTarget(t), no, t);
   }
+});
+
+// T1680: Trim's CL box warns when the CL needs a high alpha.
+test("a CL that needs a high alpha warns, from the case's last answer", () => {
+  const bd = JSON.parse(
+    fs.readFileSync(
+      path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run", "bd.json"),
+      "utf8",
+    ),
+  ) as RunAnswer;
+  // bd case 1: CL 0.7 at alpha 2.776 deg, CLa 5.6745 per radian.
+  const c = (bd.result as { cases: { state: { alpha: number }; totals: { CL: number } }[] }).cases[0];
+  const cla = (bd.derivatives as { cases: { derivatives: { CLa: number } }[] }).cases[0].derivatives.CLa;
+  assert.strictEqual(HIGH_ALPHA_DEG, 20);
+  const needed = c.state.alpha + ((3 - c.totals.CL) / cla) * (180 / Math.PI);
+  assert.strictEqual(needed.toFixed(1), "26.0");
+  assert.strictEqual(
+    highAlphaWarning(bd, 3),
+    "CL 3 needs alpha near 26.0 deg (from the last run: CL 0.700 at alpha 2.78 deg, CLa 5.675 per radian); " +
+      "past about 20 deg AVL's linear model is unreliable and the trim may not converge",
+  );
+  // The case's own CL, and CLs within 20 deg either way, don't warn.
+  for (const cl of [0.7, 0.5, 2.3, -1.2]) {
+    assert.strictEqual(highAlphaWarning(bd, cl), undefined, String(cl));
+  }
+  assert.ok(highAlphaWarning(bd, -1.6)?.startsWith("CL -1.6 needs alpha near -"));
+  // No answer, a failed one, no derivatives, CLa not positive, no CL typed: no warning.
+  assert.strictEqual(highAlphaWarning(undefined, 3), undefined);
+  assert.strictEqual(highAlphaWarning(null, 3), undefined);
+  assert.strictEqual(highAlphaWarning({ ...bd, ok: false }, 3), undefined);
+  assert.strictEqual(highAlphaWarning({ ...bd, derivatives: null }, 3), undefined);
+  const flat = { cases: [{ derivatives: { CLa: 0 } }] };
+  assert.strictEqual(highAlphaWarning({ ...bd, derivatives: flat }, 3), undefined);
+  assert.strictEqual(highAlphaWarning(bd, undefined), undefined);
+  assert.strictEqual(highAlphaWarning(bd, NaN), undefined);
+});
+
+// T1717: Trim's velocity box warns when the level-flight CL needs a high alpha.
+test("a velocity whose level-flight CL needs a high alpha warns", () => {
+  const root = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests");
+  const bd = JSON.parse(fs.readFileSync(path.join(root, "run", "bd.json"), "utf8")) as RunAnswer;
+  const cases = JSON.parse(fs.readFileSync(path.join(root, "runcases", "bd.json"), "utf8")) as {
+    cases: { number: number; level?: { CL: number; velocity: number; velocityUnit?: string } }[];
+  };
+  const level = cases.cases[0].level;
+  assert.deepStrictEqual(level, { CL: 0.7, velocity: 5.64806, velocityUnit: "m/s" });
+  // The case's own velocity gives its own CL; half the speed, four times the CL.
+  assert.strictEqual(levelFlightCl(level, 5.64806), 0.7);
+  assert.strictEqual(levelFlightCl(level, 5.64806 / 2), 0.7 * 4);
+  assert.strictEqual(levelFlightCl(level, 10), 0.7 * (5.64806 / 10) ** 2);
+  // 3 velocity units: CL 2.481, alpha near 20.8 deg: a warning.
+  assert.strictEqual(
+    velocityWarning(level, bd, 3),
+    "Velocity 3 gives level-flight CL 2.481 (from the case's CL 0.7 at velocity 5.64806), which needs alpha " +
+      "near 20.8 deg (from the last run: CL 0.700 at alpha 2.78 deg, CLa 5.675 per radian); past about 20 deg " +
+      "AVL's linear model is unreliable and the trim may not converge",
+  );
+  // 4 velocity units: CL 1.396, alpha near 9.8 deg: none.
+  assert.strictEqual(velocityWarning(level, bd, 4), undefined);
+  // No answer, no level pair, a zero pair: no warning.
+  assert.strictEqual(velocityWarning(level, undefined, 3), undefined);
+  assert.strictEqual(velocityWarning(undefined, bd, 3), undefined);
+  assert.strictEqual(velocityWarning({ CL: 0, velocity: 5 }, bd, 3), undefined);
+  assert.strictEqual(velocityWarning({ CL: 0.7, velocity: 0 }, bd, 3), undefined);
+  assert.strictEqual(levelFlightCl(level, 0), undefined);
+  // The CL box's text is unchanged by the refactor.
+  assert.ok(highAlphaWarning(bd, 3)?.startsWith("CL 3 needs alpha near 26.0 deg"));
 });

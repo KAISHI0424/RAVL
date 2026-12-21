@@ -235,6 +235,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees), as a .run file's
         /// `alpha -> alpha = DEG` line does
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -276,7 +280,8 @@ pub enum Command {
         #[arg(long)]
         strips: bool,
         /// Also print the vortex strengths and loads of each element (AVL's
-        /// FE listing)
+        /// FE listing); with --json, each strip gains its vortices' Delta Cp
+        /// as "dcp" and their places along the chord as "x_c"
         #[arg(long)]
         elements: bool,
         /// Also print the forces of each body (AVL's FB listing)
@@ -284,7 +289,7 @@ pub enum Command {
         bodies: bool,
         /// Print the state, total forces, and each surface's and strip's
         /// forces as one JSON object instead (see docs/cli-json.md)
-        #[arg(long, conflicts_with_all = ["surfaces", "strips", "elements", "bodies"])]
+        #[arg(long, conflicts_with_all = ["surfaces", "strips", "bodies"])]
         json: bool,
         /// Also write AVL's machine-readable files of each solved case
         /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and
@@ -342,6 +347,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
         alpha: Option<f64>,
@@ -367,6 +376,16 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// Run at the state that `ravl trim --json` wrote to this file for
+        /// the --case (one case): its alpha, beta, nonzero rates p'b/2V,
+        /// qc/2V, r'b/2V and every control deflection, as the options of
+        /// those names set them
+        #[arg(
+            long = "state-from",
+            value_name = "FILE",
+            conflicts_with_all = ["alpha", "beta", "roll_rate", "pitch_rate", "yaw_rate", "controls"]
+        )]
+        state_from: Option<PathBuf>,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// ADES/DESIGN lines scale) for the solve; may be given once per
         /// design variable (they are zero otherwise, as in AVL)
@@ -452,6 +471,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
         alpha: Option<f64>,
@@ -514,6 +537,14 @@ pub enum Command {
         /// trimmed in order, as the session does
         #[arg(long, value_name = "N|all", default_value = "all", value_parser = case_arg)]
         case: CaseArg,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Print each case's eigenvalues and state as one JSON object
         /// instead (see docs/cli-json.md)
         #[arg(long)]
@@ -578,12 +609,33 @@ pub enum Command {
         wave_drag: Option<f64>,
         #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag", help = KAPPA_HELP)]
         kappa: Option<f64>,
+        /// Trim alpha of each case to this lift coefficient (CL) instead of
+        /// its alpha constraint, as ravl trim --cl does, before its system
+        /// is built
+        #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true)]
+        cl: Option<f64>,
+        /// Trim each case for level flight at this velocity (in the .mass
+        /// file's units), as ravl trim --velocity does (OPER's C1, then V)
+        #[arg(long, value_name = "V", value_parser = positive, conflicts_with = "cl")]
+        velocity: Option<f64>,
+        /// Trim this control of each case to zero pitching moment (Cm), as
+        /// ravl trim --cm-zero does; may be repeated
+        #[arg(long = "cm-zero", value_name = "CONTROL")]
+        cm_zero: Vec<String>,
+        /// Trim this control of each case to zero rolling moment, as ravl
+        /// trim --roll-zero does; may be repeated
+        #[arg(long = "roll-zero", value_name = "CONTROL")]
+        roll_zero: Vec<String>,
+        /// Trim this control of each case to zero yawing moment, as ravl
+        /// trim --yaw-zero does; may be repeated
+        #[arg(long = "yaw-zero", value_name = "CONTROL")]
+        yaw_zero: Vec<String>,
         /// Instead, write each mode's animation frames of the one run case
         /// asked for (time, position and angles, as CSV for a viewer) into
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
         /// from a fresh session as MODE's N does, and list the files with
         /// each mode's name (a RAVL addition)
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "approximate", "rate_terms", "polars"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero"])]
         animate: Option<PathBuf>,
         /// With --animate: the time between two frames, seconds (the MODE
         /// menu's T value DTMOVIE)
@@ -635,6 +687,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
         alpha: Option<f64>,
@@ -690,6 +746,12 @@ pub enum Command {
         /// `NAME -> Cn yaw mom = 0` does; may be given once per control
         #[arg(long = "yaw-zero", value_name = "CONTROL")]
         yaw_zero: Vec<String>,
+        /// Also print the vortex strengths and loads of each element (AVL's
+        /// FE listing) after each trimmed case; with --json, each strip
+        /// gains its vortices' Delta Cp as "dcp" and their places along the
+        /// chord as "x_c"
+        #[arg(long)]
+        elements: bool,
         /// Also write AVL's machine-readable files of each trimmed case
         /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and
         /// fs-N.txt for run case N) into this folder, made if missing, as
@@ -729,6 +791,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
         alpha: Option<f64>,
@@ -833,6 +899,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// The dynamic pressure that multiplies each force [default: 1,
         /// the forces per unit dynamic pressure]; in pascals with the
         /// geometry in metres the forces are in newtons
@@ -904,6 +974,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Set a design variable (AVL's DELDES) for the case's state and
         /// every state of the grid; may be given once per design variable
         /// (they are zero otherwise, as in AVL)
@@ -1169,6 +1243,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Read the section polars from this side file instead of
         /// NAME.polars beside the .avl file
         #[arg(long, value_name = "FILE")]
@@ -1703,6 +1781,24 @@ fn at_least<const MIN: usize>(s: &str) -> Result<usize, String> {
 }
 
 impl Command {
+    /// `--mass FILE` (T1671): the `.mass` file a command reads instead of
+    /// the one beside its `.avl` file, if it was given.
+    #[must_use]
+    pub fn mass_file(&self) -> Option<&PathBuf> {
+        match self {
+            Self::Solve { mass, .. }
+            | Self::Derivs { mass, .. }
+            | Self::Hinge { mass, .. }
+            | Self::Modes { mass, .. }
+            | Self::Trim { mass, .. }
+            | Self::Shear { mass, .. }
+            | Self::Loads { mass, .. }
+            | Self::Grid { mass, .. }
+            | Self::Polars { mass, .. } => mass.as_ref(),
+            _ => None,
+        }
+    }
+
     /// For a subcommand not implemented yet: its name and the task that will
     /// implement it.
     pub fn pending_task(&self) -> Option<(&'static str, &'static str)> {

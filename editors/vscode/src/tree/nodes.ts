@@ -56,15 +56,35 @@ export const UNNAMED = "-unnamed-";
 /** T136: what the tree keeps of a run: each surface's name and strip cl. */
 export interface RunSummary {
   readonly surfaces: readonly { readonly name: string; readonly strips: readonly { readonly cl: unknown }[] }[];
+  /** T1719: the solve's total CL and alpha (degrees), when it gives them. */
+  readonly CL?: number;
+  readonly alpha?: number;
+  /** T1720: the run failed: the first line of its error (no results then). */
+  readonly failed?: string;
+}
+
+/** T1720: the summary of a failed run: the first line of its error. */
+export function failedRun(error: string | null): RunSummary {
+  const first = (error ?? "")
+    .split("\n")
+    .find((l) => l.trim() !== "")
+    ?.trim();
+  return { surfaces: [], failed: first ?? "no message" };
 }
 
 /** The run summary of a `ravl solve --json` result, or undefined. */
 export function runSummary(result: unknown): RunSummary | undefined {
-  const c = (result as { cases?: { surfaces?: unknown }[] } | null)?.cases?.[0];
+  const c = (
+    result as { cases?: { surfaces?: unknown; totals?: { CL?: unknown }; state?: { alpha?: unknown } }[] } | null
+  )?.cases?.[0];
   if (!Array.isArray(c?.surfaces)) {
     return undefined;
   }
+  const CL = c.totals?.CL;
+  const alpha = c.state?.alpha;
   return {
+    ...(typeof CL === "number" ? { CL } : {}),
+    ...(typeof alpha === "number" ? { alpha } : {}),
     surfaces: (c.surfaces as { name?: unknown; strips?: unknown }[]).map((f) => ({
       name: String(f.name),
       strips: Array.isArray(f.strips) ? (f.strips as { cl: unknown }[]).map((t) => ({ cl: t.cl })) : [],
@@ -140,13 +160,59 @@ export function runCasesNode(rc: RunCases, runs: ReadonlyMap<number, RunSummary>
     children: rc.cases.map((c) => ({
       id: `runcase/${c.number}`,
       label: c.title === UNNAMED || c.title === "" ? `Case ${c.number}` : `Case ${c.number}: ${c.title}`,
-      description: c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`,
-      tooltip: `Run case ${c.number}`,
-      icon: c.trim.length === 0 ? "play" : "debug-alt",
+      description: caseDescription(c),
+      tooltip: caseTooltip(c, runs.get(c.number)),
+      // T1720: a case whose last run failed shows an error icon (and no results).
+      icon: runs.get(c.number)?.failed !== undefined ? "error" : c.trim.length === 0 ? "play" : "debug-alt",
       runCase: c.number,
-      children: runs.has(c.number) ? resultNodes(c.number, runs.get(c.number) as RunSummary) : [],
+      children:
+        runs.has(c.number) && runs.get(c.number)?.failed === undefined
+          ? resultNodes(c.number, runs.get(c.number) as RunSummary)
+          : [],
     })),
   };
+}
+
+/**
+ * A run case node's description: "untrimmed", or "trims " and the trimmed
+ * variables, T1678: a CL target after its variable ("trims alpha (CL 0.7),
+ * elevator, rudder").
+ */
+export function caseDescription(c: RunCases["cases"][number]): string {
+  if (c.trim.length === 0) {
+    return "untrimmed";
+  }
+  const cl = new Map((c.constraints ?? []).filter((k) => k.constraint === "CL").map((k) => [k.variable, k.value]));
+  return `trims ${c.trim.map((v) => (cl.has(v) ? `${v} (CL ${cl.get(v)})` : v)).join(", ")}`;
+}
+
+/**
+ * T1677: a run case node's tooltip: "Run case N", then each trimmed
+ * variable's constraint and target on its own line ("alpha → CL 0.7"), or
+ * "untrimmed"; T1718: then the case's level-flight pair, "level flight:
+ * CL 0.7 at velocity 5.64806 m/s", when it has a velocity; T1719: then,
+ * once it has run (`run`), "last run: CL 0.700 at alpha 2.78 deg"
+ * (T1720: or "last run failed: MESSAGE").
+ */
+export function caseTooltip(c: RunCases["cases"][number], run?: RunSummary): string {
+  const list = c.constraints ?? [];
+  const lines =
+    list.length > 0
+      ? list.map((k) => `${k.variable} → ${k.constraint.replace(/\s+/g, " ")} ${k.value}`)
+      : [c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`];
+  const l = c.level;
+  const level =
+    l !== undefined && l.velocity > 0
+      ? [`level flight: CL ${l.CL} at velocity ${l.velocity}${l.velocityUnit ? ` ${l.velocityUnit}` : ""}`]
+      : [];
+  // T1719: the last solve's CL and alpha, once the case has run.
+  const last =
+    run?.CL !== undefined && run.alpha !== undefined
+      ? [`last run: CL ${run.CL.toFixed(3)} at alpha ${run.alpha.toFixed(2)} deg`]
+      : [];
+  // T1720: or the failure of the last run.
+  const failed = run?.failed !== undefined ? [`last run failed: ${run.failed}`] : [];
+  return [`Run case ${c.number}`, ...lines, ...level, ...last, ...failed].join("\n");
 }
 
 /** The top-level nodes for a model, with its run cases when given (T119). */

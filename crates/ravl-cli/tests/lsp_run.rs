@@ -118,7 +118,8 @@ fn a_missing_case_gives_the_commands_message() {
 
 /// T119: `ravl/runCases` lists, for every sample with a `.run` file, the
 /// cases `ravl runcases FILE.run --json` reads (number, title, trimmed
-/// variables), and AVL's one default case for every sample without one.
+/// variables and, T1676, their constraints; T1717: the CL and velocity
+/// parameters as `"level"`, T1718: with the velocity's unit), and AVL's one default case for every sample without one.
 #[test]
 fn run_cases_are_ravl_runcases_json() {
     let mut with_run = 0;
@@ -145,7 +146,7 @@ fn run_cases_are_ravl_runcases_json() {
             assert_eq!(
                 got,
                 json!({"schema": 1, "run": null, "error": null,
-                       "cases": [{"number": 1, "title": "-unnamed-", "trim": []}]}),
+                       "cases": [{"number": 1, "title": "-unnamed-", "trim": [], "constraints": []}]}),
                 "{name}"
             );
             continue;
@@ -166,10 +167,32 @@ fn run_cases_are_ravl_runcases_json() {
             .unwrap()
             .iter()
             .map(|c| {
+                // T1676: the trimmed variables' lines of `variables`.
+                let trim = c["trim"].as_array().unwrap();
+                let constraints: Vec<&Value> = c["variables"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|v| trim.contains(&v["variable"]))
+                    .collect();
+                assert_eq!(constraints.len(), trim.len(), "{name}");
+                // T1717: the case's CL and velocity parameters.
+                let parameter = |n: &str, key: &str| {
+                    c["parameters"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|p| p["name"] == n)
+                        .unwrap_or_else(|| panic!("{name}: no {n}"))[key]
+                        .clone()
+                };
                 json!({
                     "number": c["number"],
                     "title": c["title"].as_str().unwrap_or("-unnamed-").trim(),
                     "trim": c["trim"],
+                    "constraints": constraints,
+                    "level": {"CL": parameter("CL", "value"), "velocity": parameter("velocity", "value"),
+                              "velocityUnit": parameter("velocity", "unit")},
                 })
             })
             .collect();
@@ -710,4 +733,360 @@ fn vanilla_strip_table_fixture() {
         None => assert_eq!(got, fixture),
         Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "vanilla strip table"),
     }
+}
+
+/// T1639: an open `.run` editor's unsaved text runs: vanilla's `.run` with
+/// a sixth case added (case 5 retitled), not saved, runs case 6 (with its
+/// derivatives and modes) exactly as `ravl solve`, `derivs` and `modes`
+/// do with `--run` naming a saved copy of that text; the answer is stale,
+/// the temporary copy beside the `.avl` file is gone afterwards, and the
+/// saved text (the editor equal to the file) runs without a copy.
+#[test]
+fn an_unsaved_run_editor_runs() {
+    use ravl_lsp::RUN_LANGUAGE;
+    let d = std::env::temp_dir().join(format!("ravl-lsp-unsaved-run-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let e = e.unwrap();
+        if e.file_type().unwrap().is_file() {
+            std::fs::copy(e.path(), d.join(e.file_name())).unwrap();
+        }
+    }
+    let avl = d.join("vanilla.avl");
+    let uri = path_to_uri(&avl).unwrap();
+    let path = ravl_lsp::diagnostics::uri_to_path(&uri).unwrap();
+    let run = std::fs::read_to_string(d.join("vanilla.run")).unwrap();
+    let last = run.rfind(" -----").unwrap();
+    let sixth = run[last..].replacen("Run case  5:   -unnamed-", "Run case  6:   Added case", 1);
+    assert_ne!(sixth, run[last..]);
+    let edited = format!("{run}{sixth}");
+    let saved_copy = d.join("saved-copy.run");
+    std::fs::write(&saved_copy, &edited).unwrap();
+    let mut s = Server::new();
+    s.set_cli(Some(env!("CARGO_BIN_EXE_ravl").into()));
+    let open = |s: &mut Server, uri: &str, language: &str, text: &str| {
+        s.handle_notification(Notification::new(
+            DidOpenTextDocument::METHOD.to_string(),
+            DidOpenTextDocumentParams {
+                text_document: TextDocumentItem {
+                    uri: uri.parse().unwrap(),
+                    language_id: language.into(),
+                    version: 1,
+                    text: text.to_string(),
+                },
+            },
+        ));
+        s.take_outbox();
+    };
+    open(
+        &mut s,
+        uri.as_str(),
+        AVL_LANGUAGE,
+        &std::fs::read_to_string(&avl).unwrap(),
+    );
+    let run_uri = path_to_uri(&d.join("vanilla.run")).unwrap();
+    open(&mut s, run_uri.as_str(), RUN_LANGUAGE, &edited);
+    let ask = |s: &mut Server, case: usize| -> Value {
+        s.handle_request(Request::new(
+            RequestId::from(9),
+            ravl_lsp::run::METHOD.to_string(),
+            json!({"textDocument": {"uri": uri.as_str()}, "case": case, "derivatives": true, "modes": true}),
+        ))
+        .response_result
+        .unwrap()
+    };
+    let cli = |command: &str, case: usize| -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_ravl"))
+            .current_dir(&d)
+            .arg(command)
+            .arg(&path)
+            .args(["--case", &case.to_string(), "--json", "--quiet", "--run"])
+            .arg(&saved_copy)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    // The `.run` path in each answer names the file read: blank it.
+    let blank = |mut v: Value| {
+        if v.get("run").is_some() {
+            v["run"] = Value::Null;
+        }
+        v
+    };
+    let got = ask(&mut s, 6);
+    assert_eq!(got["ok"], json!(true), "{got}");
+    assert_eq!(got["error"], Value::Null, "{got}");
+    assert_eq!(got["stale"], json!(true));
+    assert_eq!(got["result"]["cases"][0]["title"], json!("Added case"));
+    assert_eq!(blank(got["result"].clone()), blank(cli("solve", 6)));
+    assert_eq!(blank(got["derivatives"].clone()), blank(cli("derivs", 6)));
+    assert_eq!(blank(got["modes"].clone()), blank(cli("modes", 6)));
+    let left: Vec<_> = std::fs::read_dir(&d)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(".ravl-unsaved-"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    // The editor equal to the file: no copy, not stale; case 6 is gone.
+    open(&mut s, run_uri.as_str(), RUN_LANGUAGE, &run);
+    let got = ask(&mut s, 5);
+    assert_eq!(got["stale"], json!(false), "{got}");
+    let read = got["result"]["run"].as_str().unwrap();
+    assert!(
+        read.ends_with("vanilla.run") && !read.contains(".ravl-unsaved-"),
+        "{read}"
+    );
+    assert_eq!(ask(&mut s, 6)["ok"], json!(false));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// T1671: an open `.mass` editor's unsaved text runs: bd.mass with Lunit
+/// 0.03 m (for 0.0254 m), not saved, trims bd case 1 to 10 velocity units
+/// (with its derivatives and modes) exactly as `ravl trim`, `derivs` and
+/// `modes` do with `--mass` naming a saved copy of that text, and not as
+/// the saved bd.mass does; the answer is stale, the temporary copy beside
+/// the `.avl` file is gone afterwards, and the saved text runs as before.
+#[test]
+fn an_unsaved_mass_editor_runs() {
+    use ravl_lsp::MASS_LANGUAGE;
+    let d = std::env::temp_dir().join(format!("ravl-lsp-unsaved-mass-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let e = e.unwrap();
+        if e.file_type().unwrap().is_file() {
+            std::fs::copy(e.path(), d.join(e.file_name())).unwrap();
+        }
+    }
+    let avl = d.join("bd.avl");
+    let uri = path_to_uri(&avl).unwrap();
+    let path = ravl_lsp::diagnostics::uri_to_path(&uri).unwrap();
+    let mass = std::fs::read_to_string(d.join("bd.mass")).unwrap();
+    let edited = mass.replacen("Lunit = 0.0254 m", "Lunit = 0.03 m", 1);
+    assert_ne!(edited, mass);
+    let saved_copy = d.join("saved-copy.mass");
+    std::fs::write(&saved_copy, &edited).unwrap();
+    let mut s = Server::new();
+    s.set_cli(Some(env!("CARGO_BIN_EXE_ravl").into()));
+    let open = |s: &mut Server, uri: &str, language: &str, text: &str| {
+        s.handle_notification(Notification::new(
+            DidOpenTextDocument::METHOD.to_string(),
+            DidOpenTextDocumentParams {
+                text_document: TextDocumentItem {
+                    uri: uri.parse().unwrap(),
+                    language_id: language.into(),
+                    version: 1,
+                    text: text.to_string(),
+                },
+            },
+        ));
+        s.take_outbox();
+    };
+    open(
+        &mut s,
+        uri.as_str(),
+        AVL_LANGUAGE,
+        &std::fs::read_to_string(&avl).unwrap(),
+    );
+    let mass_uri = path_to_uri(&d.join("bd.mass")).unwrap();
+    open(&mut s, mass_uri.as_str(), MASS_LANGUAGE, &edited);
+    let ask = |s: &mut Server| -> Value {
+        s.handle_request(Request::new(
+            RequestId::from(9),
+            ravl_lsp::run::METHOD.to_string(),
+            json!({"textDocument": {"uri": uri.as_str()}, "case": 1, "derivatives": true,
+                   "modes": true, "trimVelocity": 10}),
+        ))
+        .response_result
+        .unwrap()
+    };
+    let cli = |command: &str, extra: &[String], mass: Option<&std::path::Path>| -> Value {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_ravl"));
+        c.current_dir(&d)
+            .arg(command)
+            .arg(&path)
+            .args(["--case", "1", "--json", "--quiet"])
+            .args(extra);
+        if let Some(m) = mass {
+            c.arg("--mass").arg(m);
+        }
+        let out = c.output().unwrap();
+        assert!(
+            out.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let velocity = ["--velocity".to_string(), "10".to_string()];
+    let got = ask(&mut s);
+    assert_eq!(got["ok"], json!(true), "{got}");
+    assert_eq!(got["error"], Value::Null, "{got}");
+    assert_eq!(got["stale"], json!(true));
+    let trim = cli("trim", &velocity, Some(&saved_copy));
+    assert_eq!(got["result"], trim);
+    assert_ne!(got["result"], cli("trim", &velocity, None));
+    let at = ravl_lsp::run::trimmed_state(&got["result"]);
+    assert_eq!(got["derivatives"], cli("derivs", &at, Some(&saved_copy)));
+    assert_eq!(got["modes"], cli("modes", &velocity, Some(&saved_copy)));
+    assert_ne!(got["modes"], cli("modes", &velocity, None));
+    let left: Vec<_> = std::fs::read_dir(&d)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(".ravl-unsaved-"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    // The editor equal to the file: no copy, not stale, the saved mass.
+    open(&mut s, mass_uri.as_str(), MASS_LANGUAGE, &mass);
+    let got = ask(&mut s);
+    assert_eq!(got["stale"], json!(false), "{got}");
+    assert_eq!(got["result"], cli("trim", &velocity, None));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// T1663: a trim target with `"modes": true` runs `ravl modes` with the
+/// same targets: the answer's `"modes"` is that command's JSON.
+#[test]
+fn trim_targets_go_with_modes() {
+    let (mut s, uri) = server_with("bd");
+    let file = served_path("bd").display().to_string();
+    for (params, extra) in [
+        (json!({"trimCl": 0.5}), vec!["--cl", "0.5"]),
+        (json!({"trimVelocity": 7}), vec!["--velocity", "7"]),
+        (
+            json!({"trimCl": 0.6, "zeroMoments": {"cm": ["elevator"], "yaw": ["rudder"]}}),
+            vec![
+                "--cl",
+                "0.6",
+                "--cm-zero",
+                "elevator",
+                "--yaw-zero",
+                "rudder",
+            ],
+        ),
+    ] {
+        let mut p = json!({"textDocument": {"uri": uri}, "case": 2, "modes": true});
+        for (k, v) in params.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        let got = s
+            .handle_request(Request::new(
+                RequestId::from(3),
+                ravl_lsp::run::METHOD.to_string(),
+                p,
+            ))
+            .response_result
+            .unwrap();
+        assert_eq!(got["ok"], json!(true), "{params}: {got}");
+        assert_eq!(got["error"], Value::Null, "{params}");
+        let out = Command::new(env!("CARGO_BIN_EXE_ravl"))
+            .current_dir(runs_dir())
+            .args(["modes", &file, "--case", "2", "--json", "--quiet"])
+            .args(&extra)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{extra:?}");
+        let want: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(got["modes"], want, "{params}");
+        // The targets change the modes.
+        let plain = Command::new(env!("CARGO_BIN_EXE_ravl"))
+            .current_dir(runs_dir())
+            .args(["modes", &file, "--case", "2", "--json", "--quiet"])
+            .output()
+            .unwrap();
+        let plain: Value = serde_json::from_slice(&plain.stdout).unwrap();
+        assert_ne!(got["modes"], plain, "{params}");
+    }
+}
+
+/// T1691: `ravl/run` with `"elements": true` adds `--elements` to the
+/// solve (vanilla case 1) or the trim (bd case 2 to CL 0.5), so the result
+/// is that command's JSON with each strip's `dcp`; without it no strip has
+/// one. Vanilla's per-strip Delta Cp is the 3D panel's colour fixture
+/// crates/ravl-lsp/tests/run/vanilla-dcp.json (bit for bit with glibc's
+/// math, 1e-12 of the peak off it; `RAVL_UPDATE_SNAPSHOTS=1` rewrites it).
+#[test]
+fn elements_give_each_strip_its_delta_cp() {
+    let ask = |s: &mut Server, p: Value| {
+        s.handle_request(Request::new(
+            RequestId::from(4),
+            ravl_lsp::run::METHOD.to_string(),
+            p,
+        ))
+        .response_result
+        .unwrap()
+    };
+    let cli = |name: &str, args: &[&str]| -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_ravl"))
+            .current_dir(runs_dir())
+            .arg(args[0])
+            .arg(served_path(name))
+            .args(&args[1..])
+            .args(["--json", "--quiet"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let (mut s, uri) = server_with("vanilla");
+    let got = ask(
+        &mut s,
+        json!({"textDocument": {"uri": uri}, "case": 1, "elements": true}),
+    );
+    assert_eq!(got["ok"], json!(true), "{got}");
+    assert_eq!(
+        got["result"],
+        cli("vanilla", &["solve", "--case", "1", "--elements"])
+    );
+    let plain = run(&mut s, &uri, 1);
+    assert!(
+        plain["result"]["cases"][0]["surfaces"][0]["strips"][0]
+            .get("dcp")
+            .is_none()
+    );
+    // The fixture: each surface's name and per strip its dcp and (T1698)
+    // x_c.
+    let surfaces: Vec<Value> = got["result"]["cases"][0]["surfaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            let strips: Vec<Value> = f["strips"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| json!({"dcp": t["dcp"], "x_c": t["x_c"]}))
+                .collect();
+            json!({"name": f["name"], "strips": strips})
+        })
+        .collect();
+    let fixture_now = json!({"cases": [{"surfaces": surfaces}]});
+    let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../ravl-lsp/tests/run/vanilla-dcp.json");
+    if std::env::var("RAVL_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(&snap, serde_json::to_string(&fixture_now).unwrap() + "\n").unwrap();
+    }
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    match ravl_testdata::exact_match_tol() {
+        None => assert_eq!(fixture_now, fixture),
+        Some(rel) => assert_close(&fixture_now, &fixture, rel * peak(&fixture), "vanilla dcp"),
+    }
+    // A trim takes --elements too.
+    let (mut s, uri) = server_with("bd");
+    let got = ask(
+        &mut s,
+        json!({"textDocument": {"uri": uri}, "case": 2, "trimCl": 0.5, "elements": true}),
+    );
+    assert_eq!(got["ok"], json!(true), "{got}");
+    assert_eq!(
+        got["result"],
+        cli("bd", &["trim", "--case", "2", "--cl", "0.5", "--elements"])
+    );
+    assert!(got["result"]["cases"][0]["surfaces"][0]["strips"][0]["dcp"].is_array());
 }

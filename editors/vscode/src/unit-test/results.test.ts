@@ -7,7 +7,14 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import type { RunAnswer } from "../commands/report";
+import { comparedCases, withPinned } from "../panels/history";
 import {
+  ALL_CASES_TABLE,
+  allCasesTables,
+  canGoBack,
+  caseOfRow,
+  trimmedAs,
+  withTargets,
   MODES_TABLE,
   STRIPS_TABLE,
   avlNumber,
@@ -17,9 +24,16 @@ import {
   modeLabel,
   modeShapeRows,
   modeShapeTitle,
+  comparisonLine,
+  copiedTable,
   resultsCsv,
   resultsMarkdown,
   resultTables,
+  rowOfCase,
+  dcpColumns,
+  dcpTableTitle,
+  pickedTableTitle,
+  stripTableSurface,
   stripTableTitle,
   tableMarkdown,
   tableText,
@@ -452,4 +466,322 @@ test("b737 Markdown report", () => {
   assert.ok(report.startsWith("## Boeing 737-800, run case 1: -unnamed-\n\n### Reference\n"), report.slice(0, 60));
   assert.strictEqual(report.match(/^### /gm)?.length, r.tables.length);
   assert.strictEqual(report.match(/^\| --- \|/gm)?.length, r.tables.length);
+});
+
+// T1654: a compared export names the comparison and holds the differences as columns.
+test("bd case 1 compared with case 2: report and CSV", () => {
+  const one = resultTables(load("bd"), 1);
+  const r = comparedCases(one, resultTables(load("bd-2"), 2), 2);
+  assert.strictEqual(comparisonLine(r), "Differences from run case 2");
+  const wantFile = (name: string) =>
+    fs
+      .readFileSync(path.join(__dirname, "..", "..", "src", "unit-test", "results", name), "utf8")
+      .replace(/\r\n/g, "\n");
+  const report = resultsMarkdown(r);
+  assert.strictEqual(report, wantFile("bd-compared-2.md"));
+  assert.ok(report.startsWith(`## ${one.heading}\n\nDifferences from run case 2.\n\n### Reference\n`));
+  // The CSV holds the same line second and the same difference columns.
+  const csv = resultsCsv(r).split("\r\n");
+  assert.deepStrictEqual(csv.slice(1, 2), ["Differences from run case 2"]);
+  const at = csv.indexOf("Forces and moments (FT)");
+  assert.strictEqual(csv[at + 1], ",value,value change");
+  // Without a comparison nothing changes; the previous and pinned runs name themselves.
+  assert.strictEqual(comparisonLine(one), null);
+  assert.strictEqual(resultsMarkdown(one), [`## ${one.heading}\n`, ...one.tables.map(tableMarkdown)].join("\n"));
+  const before = withDifferences(one, resultTables(load("bd-2"), 2));
+  assert.strictEqual(comparisonLine(before), "Differences from the previous run");
+  assert.strictEqual(comparisonLine(withPinned(before, true)), "Differences from the pinned run");
+  // A compared table with no difference keeps its columns.
+  const same = withDifferences(one, one);
+  assert.strictEqual(
+    resultsMarkdown(same),
+    [`## ${one.heading}\n`, "Differences from the previous run.\n", ...one.tables.map(tableMarkdown)].join("\n"),
+  );
+});
+
+// T1660: a compared table's Copy and MD keep the comparison and the differences.
+test("bd FT compared with case 2: Copy and MD", () => {
+  const one = resultTables(load("bd"), 1);
+  const r = comparedCases(one, resultTables(load("bd-2"), 2), 2);
+  const ft = r.tables.find((t) => t.title === "Forces and moments (FT)");
+  assert.ok(ft);
+  const wantFile = (name: string) =>
+    fs
+      .readFileSync(path.join(__dirname, "..", "..", "src", "unit-test", "results", name), "utf8")
+      .replace(/\r\n/g, "\n");
+  assert.strictEqual(copiedTable(r, ft, "text"), wantFile("bd-ft-compared-2.txt"));
+  assert.strictEqual(copiedTable(r, ft, "markdown"), wantFile("bd-ft-compared-2.md"));
+  // Uncompared: the plain table, as before.
+  const plain = one.tables.find((t) => t.title === "Forces and moments (FT)");
+  assert.ok(plain);
+  assert.strictEqual(copiedTable(one, plain, "text"), tableText(plain));
+  assert.strictEqual(copiedTable(one, plain, "markdown"), tableMarkdown(plain));
+  // A compared table without a difference keeps its columns but names the comparison.
+  const same = withDifferences(one, one);
+  const ref = same.tables[0];
+  assert.strictEqual(
+    copiedTable(same, ref, "text"),
+    tableText(ref).replace(/^Reference\n/, "Reference\nDifferences from the previous run\n"),
+  );
+});
+
+// T1674: a trimmed run's heading names its targets; nothing else changes.
+test("a trimmed run's heading names its targets", () => {
+  const a = { ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer;
+  const r = resultTables(a, 1);
+  const h = "Bubble Dancer RES, run case 1: 0 deg. bank";
+  assert.strictEqual(r.heading, h);
+  for (const [opts, want] of [
+    [{}, h],
+    [{ modes: true }, h],
+    [{ zeroMoments: { cm: [] } }, h],
+    [{ trimCl: 0.5 }, `${h} (trimmed to CL 0.5)`],
+    [{ trimVelocity: 7, modes: true }, `${h} (trimmed to level flight at V 7)`],
+    [
+      { trimCl: -0.25, zeroMoments: { cm: ["elevator"], roll: [], yaw: ["rudder"] } },
+      `${h} (trimmed to CL -0.25, elevator to Cm = 0, rudder to Cn = 0)`,
+    ],
+    [{ zeroMoments: { roll: ["aileron"] } }, `${h} (trimmed aileron to Cl = 0)`],
+  ] as const) {
+    const t = withTargets(r, opts);
+    assert.strictEqual(t.heading, want, JSON.stringify(opts));
+    assert.deepStrictEqual({ ...t, heading: h }, r, JSON.stringify(opts));
+  }
+  // The Markdown report of a trimmed run with modes: the heading line
+  // names the targets, the tables (the modes table last) are the same.
+  const t = withTargets(r, { trimCl: 0.5, modes: true });
+  const [first, ...rest] = resultsMarkdown(t).split("\n");
+  assert.strictEqual(first, `## ${h} (trimmed to CL 0.5)`);
+  assert.deepStrictEqual(rest, resultsMarkdown(r).split("\n").slice(1));
+  assert.ok(rest.includes(`### ${MODES_TABLE}`));
+});
+
+// T1675: a comparison with a case trimmed alike names the targets.
+test("a trimmed comparison's line", () => {
+  const one = resultTables(load("bd"), 1);
+  const two = resultTables(load("bd-2"), 2);
+  assert.strictEqual(trimmedAs({}), undefined);
+  assert.strictEqual(trimmedAs({ modes: true }), undefined);
+  assert.strictEqual(trimmedAs({ trimCl: 0.5, modes: true }), "trimmed to CL 0.5");
+  const r = comparedCases(one, two, 2, trimmedAs({ trimVelocity: 7, zeroMoments: { cm: ["elevator"] } }));
+  assert.strictEqual(r.comparedAs, "trimmed to level flight at V 7, elevator to Cm = 0");
+  assert.strictEqual(
+    comparisonLine(r),
+    "Differences from run case 2, trimmed to level flight at V 7, elevator to Cm = 0",
+  );
+  const plain = comparedCases(one, two, 2, trimmedAs({}));
+  assert.strictEqual(plain.comparedAs, undefined);
+  assert.strictEqual(comparisonLine(plain), "Differences from run case 2");
+  assert.ok(!("comparedAs" in plain));
+  // The report and CSV carry the line.
+  assert.ok(
+    resultsMarkdown(r).includes(
+      "\n\nDifferences from run case 2, trimmed to level flight at V 7, elevator to Cm = 0.\n\n",
+    ),
+  );
+  assert.strictEqual(
+    resultsCsv(r).split("\r\n")[1],
+    '"Differences from run case 2, trimmed to level flight at V 7, elevator to Cm = 0"',
+  );
+});
+
+// T1665: changes in percent of the other value.
+test("relative differences", () => {
+  assert.strictEqual(cellDifference("0.70000", "0.50000", "relative"), "+40.0%");
+  assert.strictEqual(cellDifference("0.45000", "0.50000", "relative"), "-10.0%");
+  assert.strictEqual(cellDifference("-0.60000", "-0.50000", "relative"), "-20.0%", "of the other value's size");
+  assert.strictEqual(cellDifference("0.10000", "0.00000", "relative"), "n/a");
+  assert.strictEqual(cellDifference("0.00000", "0.00000", "relative"), "", "no change");
+  assert.strictEqual(cellDifference("0.500001", "0.500001", "relative"), "");
+  assert.strictEqual(cellDifference("0.50000", "0.500001", "relative"), "", "rounds to no change at 5 decimals");
+  assert.strictEqual(cellDifference("x", "0.5", "relative"), "");
+  assert.strictEqual(cellDifference("1.5e-3", "1e-3", "relative"), "+50.0%");
+  // bd case 1 compared with case 2 in percent: a snapshot.
+  const r = comparedCases(resultTables(load("bd"), 1), resultTables(load("bd-2"), 2), 2, undefined, "relative");
+  const ft = r.tables.find((t) => t.title === "Forces and moments (FT)");
+  assert.ok(ft !== undefined);
+  const wantFile = fs
+    .readFileSync(path.join(__dirname, "..", "..", "src", "unit-test", "results", "bd-ft-relative-2.txt"), "utf8")
+    .replace(/\r\n/g, "\n");
+  assert.strictEqual(copiedTable(r, ft, "text"), wantFile);
+  assert.ok(ft.diffs?.flat().some((d) => d.endsWith("%")));
+  assert.ok(ft.diffs?.flat().every((d) => d === "" || d === "n/a" || /^[+-]\d.*%$/.test(d)));
+});
+
+// T1694: each surface's Delta Cp (crates/ravl-lsp/tests/run/vanilla-dcp.json,
+// the run's `dcp` with --elements), folded, after the strip tables.
+test("vanilla's Delta Cp tables: one row per strip, one column per vortex", () => {
+  const result = JSON.parse(fs.readFileSync(path.join(FIXTURES, "vanilla-dcp.json"), "utf8"));
+  const r = resultTables({ schema: 1, ok: true, result, error: null, stale: false } as RunAnswer, 1);
+  const dcp = r.tables.filter((t) => t.title.startsWith("Delta Cp: "));
+  assert.deepStrictEqual(
+    dcp.map((t) => [t.title, t.rows.length, t.columns.length, t.folded]),
+    [
+      ["Delta Cp: Wing", 12, 9, true],
+      ["Delta Cp: Wing (YDUP)", 12, 9, true],
+      ["Delta Cp: H-stab", 6, 7, true],
+      ["Delta Cp: H-stab (YDUP)", 6, 7, true],
+      ["Delta Cp: V-stab", 5, 7, true],
+    ],
+  );
+  assert.strictEqual(dcpTableTitle("Fin"), "Delta Cp: Fin");
+  assert.deepStrictEqual(r.tables.slice(-5), dcp, "the Delta Cp tables come last");
+  // Every cell is its vortex's value with 5 decimals.
+  const surfaces = result.cases[0].surfaces as { strips: { dcp: number[] }[] }[];
+  dcp.forEach((t, i) =>
+    t.rows.forEach((row, j) => {
+      assert.strictEqual(row[0], String(j + 1));
+      assert.deepStrictEqual(
+        row.slice(1),
+        surfaces[i].strips[j].dcp.map((v) => (Object.is(v, -0) ? "-0.00000" : v.toFixed(5))),
+      );
+    }),
+  );
+  assert.strictEqual(dumpResults({ ...r, tables: dcp.slice(0, 1) }) + "\n", want("vanilla-dcp"));
+  // A run without Delta Cp has no such table.
+  assert.ok(resultTables(load("vanilla-strip-table"), 1).tables.every((t) => !t.title.startsWith("Delta Cp")));
+});
+
+// T1695: the Strips and Delta Cp tables list a row per strip of their surface.
+test("the surface a strip or Delta Cp table lists", () => {
+  const names = ["Wing", "Wing (YDUP)", "H-stab", "H-stab (YDUP)", "V-stab"];
+  assert.strictEqual(stripTableSurface("Strips: H-stab", names), 2);
+  assert.strictEqual(stripTableSurface("Delta Cp: H-stab", names), 2);
+  assert.strictEqual(stripTableSurface("Delta Cp: V-stab", names), 4);
+  assert.strictEqual(stripTableSurface("Delta Cp: Wing (YDUP)", names), 1);
+  assert.strictEqual(stripTableSurface("Strips", names), -1);
+  assert.strictEqual(stripTableSurface("Delta Cp: Fin", names), -1);
+  assert.strictEqual(stripTableSurface("Forces and moments (FT)", names), -1);
+  assert.strictEqual(stripTableSurface("Delta Cp: Wing", []), -1);
+});
+
+// T1696: the table a 3D click scrolls to.
+test("a 3D click scrolls to the Delta Cp table only while Delta Cp is shown and listed", () => {
+  const titles = ["Strips", "Strips: Wing", "Delta Cp: Wing"];
+  assert.strictEqual(pickedTableTitle("Wing", "dcp", titles), "Delta Cp: Wing");
+  assert.strictEqual(pickedTableTitle("Wing", "cl", titles), "Strips: Wing");
+  assert.strictEqual(pickedTableTitle("Wing", undefined, titles), "Strips: Wing");
+  assert.strictEqual(pickedTableTitle("Wing", "dcp", ["Strips", "Strips: Wing"]), "Strips: Wing");
+  assert.strictEqual(pickedTableTitle("H-stab", "dcp", titles), "Strips: H-stab");
+});
+
+// T1698: the Delta Cp columns' x/c headings.
+test("Delta Cp columns are headed by the first strip's x/c", () => {
+  const result = JSON.parse(fs.readFileSync(path.join(FIXTURES, "vanilla-dcp.json"), "utf8"));
+  const r = resultTables({ schema: 1, ok: true, result, error: null, stale: false } as RunAnswer, 1);
+  const wing = r.tables.find((t) => t.title === "Delta Cp: Wing");
+  assert.ok(wing);
+  const xc = result.cases[0].surfaces[0].strips[0].x_c as number[];
+  assert.deepStrictEqual(wing.columns, ["j", ...xc.map((x) => `x/c ${x.toFixed(3)}`)]);
+  assert.deepStrictEqual(dcpColumns([0.0093, 0.5, NaN], 4), ["x/c 0.009", "x/c 0.500", "3", "4"]);
+  assert.deepStrictEqual(dcpColumns(undefined, 2), ["1", "2"]);
+});
+
+// T1722: Run All Cases' table, a row per case.
+test("the All cases table from five answers, one failed, exact", () => {
+  const bd = load("bd");
+  const bd2 = load("bd-2");
+  const failed: RunAnswer = {
+    schema: 1,
+    ok: false,
+    result: null,
+    error: "\nravl trim: trim convergence failed\nmore",
+    stale: false,
+  };
+  const r = allCasesTables([
+    { n: 1, answer: bd },
+    { n: 2, answer: bd2 },
+    { n: 3, answer: failed },
+    { n: 4, answer: null },
+    { n: 5, answer: { ...bd, stale: true } },
+  ]);
+  assert.strictEqual(r.heading, "Bubble Dancer RES, all cases: 5 run cases");
+  assert.strictEqual(r.stale, true);
+  assert.strictEqual(r.error, null);
+  assert.strictEqual(r.tables.length, 1);
+  assert.strictEqual(r.tables[0].title, ALL_CASES_TABLE);
+  assert.deepStrictEqual(r.tables[0].columns, ["case", "title", "alpha", "CL", "CD", "Cm", "e"]);
+  const t = (a: RunAnswer) => {
+    const c = (a.result as { cases: { title: string; state: { alpha: number }; totals: Record<string, number> }[] })
+      .cases[0];
+    return [
+      c.title.trim(),
+      ...[c.state.alpha, c.totals.CL, c.totals.CD, c.totals.Cm, c.totals.e].map((v) => avlNumber(v, 5)),
+    ];
+  };
+  assert.deepStrictEqual(r.tables[0].rows, [
+    ["1", ...t(bd)],
+    ["2", ...t(bd2)],
+    ["3", "failed: ravl trim: trim convergence failed", "", "", "", "", ""],
+    ["4", "failed: the server gave no answer", "", "", "", "", ""],
+    ["5", ...t(bd)],
+  ]);
+  assert.deepStrictEqual(r.tables[0].rows[0], [
+    "1",
+    "0 deg. bank",
+    "2.77599",
+    "0.70000",
+    "0.02831",
+    "-0.00000",
+    "1.01450",
+  ]);
+  // Without a configuration name (every case failed), and one case.
+  assert.strictEqual(allCasesTables([{ n: 1, answer: failed }]).heading, "All cases: 1 run case");
+});
+
+test("T1723: a row of the All cases table stands for its file's run case", () => {
+  const bd = load("bd");
+  const failed: RunAnswer = { schema: 1, ok: false, result: null, error: "x", stale: false };
+  const runs = [
+    { n: 2, answer: bd },
+    { n: 5, answer: failed },
+    { n: 12, answer: bd },
+  ];
+  const uri = "file:///w/bd.avl";
+  const r = allCasesTables(runs, "avl", uri);
+  assert.strictEqual(r.allCasesOf, uri);
+  assert.deepStrictEqual(caseOfRow(r, ALL_CASES_TABLE, 0), { uri, case: 2 });
+  // A failed case's row runs it too; the case number is the row's own, not its position.
+  assert.deepStrictEqual(caseOfRow(r, ALL_CASES_TABLE, 1), { uri, case: 5 });
+  assert.deepStrictEqual(caseOfRow(r, ALL_CASES_TABLE, 2), { uri, case: 12 });
+  // No such row, no row, another table, or tables without a file: nothing.
+  assert.strictEqual(caseOfRow(r, ALL_CASES_TABLE, 3), undefined);
+  assert.strictEqual(caseOfRow(r, ALL_CASES_TABLE, -1), undefined);
+  assert.strictEqual(caseOfRow(r, ALL_CASES_TABLE, null), undefined);
+  assert.strictEqual(caseOfRow(r, "Totals", 0), undefined);
+  assert.strictEqual(caseOfRow(allCasesTables(runs), ALL_CASES_TABLE, 0), undefined);
+  assert.strictEqual("allCasesOf" in allCasesTables(runs), false);
+  assert.strictEqual(caseOfRow(undefined, ALL_CASES_TABLE, 0), undefined);
+  assert.strictEqual(caseOfRow(resultTables(bd, 1), ALL_CASES_TABLE, 0), undefined);
+});
+
+test("T1724: Back to all cases shows only for a run of the All cases table's file", () => {
+  assert.strictEqual(canGoBack("file:///w/bd.avl", "file:///w/bd.avl"), true);
+  assert.strictEqual(canGoBack("file:///w/bd.avl", "file:///w/vanilla.avl"), false);
+  // No All cases table kept, or no run shown (the table itself shows).
+  assert.strictEqual(canGoBack(undefined, "file:///w/bd.avl"), false);
+  assert.strictEqual(canGoBack("file:///w/bd.avl", undefined), false);
+  assert.strictEqual(canGoBack(undefined, undefined), false);
+});
+
+test("T1725: the All cases row of a run case", () => {
+  const bd = load("bd");
+  const failed: RunAnswer = { schema: 1, ok: false, result: null, error: "x", stale: false };
+  const r = allCasesTables(
+    [
+      { n: 2, answer: bd },
+      { n: 5, answer: failed },
+      { n: 12, answer: bd },
+    ],
+    "avl",
+    "file:///w/bd.avl",
+  );
+  assert.strictEqual(rowOfCase(r, 2), 0);
+  assert.strictEqual(rowOfCase(r, 5), 1);
+  assert.strictEqual(rowOfCase(r, 12), 2);
+  // Not a case of the table (1 is not 12's prefix match), no table, nothing shown.
+  assert.strictEqual(rowOfCase(r, 1), undefined);
+  assert.strictEqual(rowOfCase(r, 3), undefined);
+  assert.strictEqual(rowOfCase(resultTables(bd, 1), 1), undefined);
+  assert.strictEqual(rowOfCase(undefined, 1), undefined);
 });

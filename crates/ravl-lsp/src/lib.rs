@@ -14,7 +14,7 @@
 //! edits (`ravl/sweepEdit`, T1615).
 
 /// The error for bad `ravl/run` parameters.
-const RUN_PARAMS: &str = "bad ravl/run parameters (case is a number from 1; derivatives and modes are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; no trim with modes)";
+const RUN_PARAMS: &str = "bad ravl/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw)";
 
 pub mod completion;
 pub mod diagnostics;
@@ -430,6 +430,11 @@ impl Server {
                 .params
                 .get("modes")
                 .map_or(Some(false), serde_json::Value::as_bool);
+            // T1691: `elements`, optional, adds each strip's Delta Cp.
+            let elements = r
+                .params
+                .get("elements")
+                .map_or(Some(false), serde_json::Value::as_bool);
             // T1630: `trimCl`, a finite number, trims alpha to that CL.
             let trim_cl = match r.params.get("trimCl") {
                 None => Some(None),
@@ -451,6 +456,7 @@ impl Server {
                 Some(case @ 1..),
                 Some(derivatives),
                 Some(modes),
+                Some(elements),
                 Some(trim_cl),
                 Some(trim_velocity),
                 Some(zero_moments),
@@ -459,6 +465,7 @@ impl Server {
                 case,
                 derivatives,
                 modes,
+                elements,
                 trim_cl,
                 trim_velocity,
                 zero_moments,
@@ -470,15 +477,17 @@ impl Server {
                     RUN_PARAMS.to_string(),
                 );
             };
-            let opts = run::RunOptions {
+            let mut opts = run::RunOptions {
                 derivatives,
                 modes,
+                elements,
                 trim_cl,
                 trim_velocity,
                 zero_moments,
+                run_text: None,
+                mass_text: None,
             };
-            let trims = opts.trim_args().is_some();
-            if (modes && trims) || (trim_cl.is_some() && trim_velocity.is_some()) {
+            if trim_cl.is_some() && trim_velocity.is_some() {
                 return Response::new_err(
                     r.id,
                     ErrorCode::InvalidParams as i32,
@@ -488,6 +497,14 @@ impl Server {
             return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
                 (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
                     let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    // T1639: an open `.run` editor's text, saved or not.
+                    let run_path = ravl_io::case::companion_path(&path, "run");
+                    opts.run_text = self.open_text(&run_path, RUN_LANGUAGE).map(str::to_string);
+                    // T1671: and an open `.mass` editor's.
+                    let mass_path = ravl_io::case::companion_path(&path, "mass");
+                    opts.mass_text = self
+                        .open_text(&mass_path, MASS_LANGUAGE)
+                        .map(str::to_string);
                     Response::new_ok(
                         r.id,
                         run::run_case_opts(cli.as_deref(), &path, case as usize, doc.text(), opts),

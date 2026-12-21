@@ -180,7 +180,7 @@ pub fn run(
             tables.parval[ir][Parameter::Mach as usize] = m;
         }
     }
-    let mass_path = companion_path(path, "mass");
+    let mass_path = ravl_cli::mass_file::path_for(path);
     let case_files = Case {
         avl_path: path.to_path_buf(),
         avl: loaded.file,

@@ -4,7 +4,9 @@
 export const COMMANDS = {
   runCase: "ravl.runCase",
   trim: "ravl.trim",
+  trimToCl: "ravl.trimToCl",
   showModes: "ravl.showModes",
+  runAllCases: "ravl.runAllCases",
   compareCase: "ravl.compareCase",
   runSweep: "ravl.runSweep",
   exportStl: "ravl.exportStl",
@@ -37,4 +39,17 @@ export function stlCommand(avl: string): string {
 /** The terminal command that runs the sweep file `file`. */
 export function sweepCommand(file: string): string {
   return `ravl sweep ${quoted(file)}`;
+}
+
+/**
+ * T1721: what Run All Cases says when done, from each case's outcome in
+ * order (true: solved): "5 cases run", "5 cases run, 1 failed (case 3)";
+ * with `cancelled`, how many ran before the cancel.
+ */
+export function runAllSummary(solved: readonly boolean[], cases: readonly number[], cancelled = false): string {
+  const failed = cases.filter((_, i) => solved[i] === false);
+  const ran = `${solved.length} case${solved.length === 1 ? "" : "s"} run`;
+  const bad =
+    failed.length === 0 ? "" : `, ${failed.length} failed (case${failed.length === 1 ? "" : "s"} ${failed.join(", ")})`;
+  return `RAVL: ${ran}${bad}${cancelled ? ", then cancelled" : ""}.`;
 }

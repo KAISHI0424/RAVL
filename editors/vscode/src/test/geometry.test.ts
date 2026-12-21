@@ -8,6 +8,7 @@ import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
 import type { ColouredReport, DrawnReport, GeometryPanel, SelectedReport } from "../panels/geometry";
 import * as fs from "fs";
+import { STRIPS_TABLE } from "../panels/results-tables";
 
 function sample(name: string): vscode.Uri {
   const folder = vscode.workspace.workspaceFolders?.[0];
@@ -187,6 +188,38 @@ suite("3D geometry panel", () => {
     assert.strictEqual(r.quantity, "c_cl");
     r = await picked("cl");
     assert.deepStrictEqual([r.quantity, r.min, r.max], ["cl", -0.09183646212004226, 1.3234354070366574]);
+    // T1691: Delta Cp needs the run's per-vortex values: without them
+    // nothing is coloured; with them (vanilla-dcp.json, checked in
+    // lsp_run.rs) every panel is, over a symmetric range on blue-white-red.
+    r = await picked("dcp");
+    assert.deepStrictEqual([r.quantity, r.panels], [null, 0]);
+    const dcp = JSON.parse(fs.readFileSync(fixture.replace("vanilla-strips.json", "vanilla-dcp.json"), "utf8"));
+    const both = structuredClone(result);
+    both.cases[0].surfaces.forEach((f: { strips: { dcp?: number[] }[] }, i: number) =>
+      f.strips.forEach((t, j) => (t.dcp = dcp.cases[0].surfaces[i].strips[j].dcp)),
+    );
+    const values = (dcp.cases[0].surfaces as { strips: { dcp: number[] }[] }[]).flatMap((f) =>
+      f.strips.flatMap((t) => t.dcp),
+    );
+    const peak = Math.max(...values.map(Math.abs));
+    const withDcp = next<ColouredReport>(geometry.onDidColour, "the Delta Cp colouring");
+    geometry.colour({
+      uri: uri.toString(),
+      case: 1,
+      answer: { schema: 1, ok: true, result: both, error: null, stale: false },
+    });
+    r = await withDcp;
+    assert.deepStrictEqual(
+      [r.quantity, r.min, r.max, r.map, r.panels, r.range],
+      ["dcp", -peak, peak, "blue-white-red", 294, "auto"],
+    );
+    // T1693: the hover names the vortex.
+    const dcpHover = next<string | null>(geometry.onDidHover, "the Delta Cp hover");
+    geometry.hover(0, 2);
+    assert.strictEqual(await dcpHover, `Wing, strip 1, vortex 3: Delta Cp ${Number(values[2].toPrecision(5))}`);
+    r = await picked("cl");
+    assert.deepStrictEqual([r.quantity, r.min, r.max], ["cl", -0.09183646212004226, 1.3234354070366574]);
+    assert.strictEqual(r.map, c.map);
     // T1644: hovering a panel shows its surface, strip and coloured value.
     const hovered = async (surface: number, panel: number) => {
       const h = next<string | null>(geometry.onDidHover, `the hover of ${surface}/${panel}`);
@@ -196,6 +229,192 @@ suite("3D geometry panel", () => {
     assert.strictEqual(await hovered(2, 13), "H-stab, strip 3: Strip cl 0.61084");
     assert.strictEqual(await hovered(0, 95), "Wing, strip 12: Strip cl 0.27654");
     assert.strictEqual(await hovered(0, 96), null);
+    // T1651: a click on H-stab strip 3 with vanilla's run shown scrolls the
+    // results panel to that strip's row (the strip tables' fixture).
+    const a = await api();
+    assert.ok(a.results);
+    const results = a.results;
+    const tableFixture = path.join(path.dirname(fixture), "vanilla-strip-table.json");
+    const drawnResults = new Promise<void>((resolve) => {
+      const d = results.onDidReport((r) => {
+        if (r.type === "drawn") {
+          d.dispose();
+          resolve();
+        }
+      });
+    });
+    // T1695: with each strip's Delta Cp too (vanilla-dcp.json), for its tables.
+    const tableAnswer = JSON.parse(fs.readFileSync(tableFixture, "utf8"));
+    tableAnswer.result.cases[0].surfaces.forEach((f: { strips: { dcp?: number[] }[] }, i: number) =>
+      f.strips.forEach((t, j) => (t.dcp = dcp.cases[0].surfaces[i].strips[j].dcp)),
+    );
+    results.show({ uri: uri.toString(), case: 1, answer: tableAnswer });
+    await drawnResults;
+    const scrolled = new Promise<unknown>((resolve) => {
+      const d = results.onDidReport((r) => {
+        if (r.type === "scrolled") {
+          d.dispose();
+          resolve(r);
+        }
+      });
+    });
+    const pickedStrip = next(geometry.onDidPickStrip, "the strip pick");
+    geometry.click(2, 13);
+    assert.deepStrictEqual(await pickedStrip, { surface: 2, strip: 2, quantity: "cl" });
+    assert.deepStrictEqual(await scrolled, {
+      type: "scrolled",
+      title: "Strips: H-stab",
+      found: true,
+      unfolded: true,
+      row: 2,
+    });
+    // T1696: with Delta Cp picked, a click scrolls to the strip's Delta Cp row.
+    await picked("dcp");
+    const dcpScrolled = new Promise<unknown>((resolve) => {
+      const d = results.onDidReport((r) => {
+        if (r.type === "scrolled") {
+          d.dispose();
+          resolve(r);
+        }
+      });
+    });
+    const dcpPick = next(geometry.onDidPickStrip, "the Delta Cp strip pick");
+    geometry.click(0, 10);
+    assert.deepStrictEqual(await dcpPick, { surface: 0, strip: 1, quantity: "dcp" });
+    assert.deepStrictEqual(await dcpScrolled, {
+      type: "scrolled",
+      title: "Delta Cp: Wing",
+      found: true,
+      unfolded: true,
+      row: 1,
+    });
+    await picked("cl");
+    // T1657: a click on H-stab's row 3 in the results outlines that strip in
+    // the 3D view (the selection), turning the camera to it if needed.
+    const rowReport = (want: string) =>
+      new Promise<unknown>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === "row" && r.title === want) {
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
+    let row = rowReport("Strips: H-stab");
+    const shown = next(geometry.onDidShowStrip, "the strip shown");
+    const selected = next(geometry.onDidSelect, "the strip selection", (s) => s.selection?.kind === "strip");
+    results.clickRow("Strips: H-stab", 2);
+    assert.deepStrictEqual(await row, {
+      type: "row",
+      title: "Strips: H-stab",
+      row: 2,
+      strip: { surface: 2, strip: 2 },
+    });
+    const s = await shown;
+    assert.deepStrictEqual([s.surface, s.strip, s.found, typeof s.moved], [2, 2, true, "boolean"]);
+    assert.deepStrictEqual((await selected).selection, { kind: "strip", index: 2, strip: 2 });
+    // T1659: with the camera pointed far away, the row turns the camera
+    // (eased) to the strip; a second click finds it in view.
+    const viewed = next(geometry.onDidView, "the camera pointed");
+    geometry.setView({ target: [500, 500, 500], distance: 1, azimuth: 0, elevation: 0 });
+    assert.deepStrictEqual(await viewed, [500, 500, 500]);
+    let turned = next(geometry.onDidShowStrip, "the turn to the strip");
+    results.clickRow("Strips: H-stab", 2);
+    const t = await turned;
+    assert.deepStrictEqual([t.surface, t.strip, t.found, t.moved], [2, 2, true, true]);
+    assert.strictEqual(t.target.length, 3);
+    assert.ok(
+      t.target.every((x) => Math.abs(x) < 100),
+      String(t.target),
+    );
+    turned = next(geometry.onDidShowStrip, "the strip in view");
+    results.clickRow("Strips: H-stab", 2);
+    const again = await turned;
+    assert.deepStrictEqual([again.moved, again.target], [false, t.target]);
+    // T1695: a row of a Delta Cp table picks its strip the same way.
+    row = rowReport("Delta Cp: H-stab");
+    const dcpShown = next(geometry.onDidShowStrip, "the Delta Cp row's strip");
+    results.clickRow("Delta Cp: H-stab", 4);
+    assert.deepStrictEqual(await row, {
+      type: "row",
+      title: "Delta Cp: H-stab",
+      row: 4,
+      strip: { surface: 2, strip: 4 },
+    });
+    const ds = await dcpShown;
+    assert.deepStrictEqual([ds.surface, ds.strip, ds.found], [2, 4, true]);
+    // T1712: ? shows the key list; Escape then hides it and keeps the selection.
+    let keyHelp = next(geometry.onDidShowKeys, "the key list from ?");
+    geometry.key("?");
+    assert.strictEqual((await keyHelp).shown, true);
+    let selects = 0;
+    const counting = geometry.onDidSelect(() => selects++);
+    keyHelp = next(geometry.onDidShowKeys, "the key list hidden by Escape");
+    geometry.key("Escape");
+    assert.strictEqual((await keyHelp).shown, false);
+    counting.dispose();
+    assert.strictEqual(selects, 0, "Escape hid the list, not the selection");
+    // T1688: Escape on the view clears the selection.
+    const cleared = next(geometry.onDidSelect, "the selection cleared", (r) => r.selection === null);
+    geometry.key("Escape");
+    assert.deepStrictEqual(await cleared, { selection: null, highlighted: 0 });
+    // T1689: 2 turns to the top view; 0 frames the whole model (the target
+    // back where the first drawing framed it).
+    let turned2 = next(geometry.onDidTurn, "the top view");
+    geometry.key("2");
+    let k = await turned2;
+    assert.deepStrictEqual([k.view, k.azimuth, k.elevation], ["top", Math.PI, Math.PI / 2 - 1e-6]);
+    turned2 = next(geometry.onDidTurn, "the framed model");
+    geometry.key("0");
+    k = await turned2;
+    assert.strictEqual(k.view, "frame");
+    assert.strictEqual(k.target.length, 3);
+    assert.ok(k.distance > 0);
+    const framed0 = k;
+    // T1714: 40 presses of - stop 1000 times the framed distance away; 0 frames the model again.
+    for (let i = 0; i < 40; i++) {
+      turned2 = next(geometry.onDidTurn, "a zoom out");
+      geometry.key("-");
+      k = await turned2;
+    }
+    assert.strictEqual(k.distance, framed0.distance * 1000);
+    turned2 = next(geometry.onDidTurn, "the model framed again");
+    geometry.key("0");
+    k = await turned2;
+    assert.deepStrictEqual([k.distance, k.target], [framed0.distance, framed0.target]);
+    // T1711: the ? button shows the view's keys, and hides them again.
+    let help = next(geometry.onDidShowKeys, "the key list shown");
+    geometry.pressKeys();
+    const shownHelp = await help;
+    assert.strictEqual(shownHelp.shown, true);
+    assert.ok(shownHelp.text.startsWith("1, 2, 3, 4: front, top, side, iso view."), shownHelp.text);
+    help = next(geometry.onDidShowKeys, "the key list hidden");
+    geometry.pressKeys();
+    assert.strictEqual((await help).shown, false);
+    // T1705: ArrowLeft orbits 15 degrees, + zooms in by 1.25, Shift+ArrowUp raises 5 degrees.
+    const framed = k;
+    turned2 = next(geometry.onDidTurn, "the orbit left");
+    geometry.key("ArrowLeft");
+    k = await turned2;
+    assert.deepStrictEqual(
+      [k.view, k.azimuth, k.elevation, k.distance, k.target],
+      ["left", framed.azimuth + (15 * Math.PI) / 180, framed.elevation, framed.distance, framed.target],
+    );
+    turned2 = next(geometry.onDidTurn, "the zoom in");
+    geometry.key("+");
+    k = await turned2;
+    assert.deepStrictEqual([k.view, k.distance], ["in", framed.distance * 0.8]);
+    turned2 = next(geometry.onDidTurn, "the small orbit up");
+    geometry.key("ArrowUp", true);
+    k = await turned2;
+    assert.deepStrictEqual([k.view, k.elevation], ["up", Math.min(1.55, framed.elevation + (5 * Math.PI) / 180)]);
+    // A row of another table, or past the last strip, picks no strip.
+    row = rowReport(STRIPS_TABLE);
+    results.clickRow(STRIPS_TABLE, 0);
+    assert.deepStrictEqual(await row, { type: "row", title: STRIPS_TABLE, row: 0, strip: null });
+    row = rowReport("Strips: V-stab");
+    results.clickRow("Strips: V-stab", 5);
+    assert.deepStrictEqual(await row, { type: "row", title: "Strips: V-stab", row: null, strip: null });
     // A failed run, or one of another file, colours nothing.
     let other = 0;
     const sub = geometry.onDidColour(() => other++);

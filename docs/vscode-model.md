@@ -126,18 +126,24 @@ or `bounds`); whole numbers are written as integers, as by hand.
 Runs run case `case` (from 1) of an open `.avl` file. Parameters:
 `{"textDocument": {"uri": ...}, "case": N}`, and optionally
 `"derivatives": true` or `false` and `"modes": true` or `false` (both default
-`false`), and `"trimCl"`: a finite number (T1630, RAVL: Trim; not with
-`modes`), which runs `ravl trim FILE --case N --json --quiet --cl X` in
+`false`), and `"trimCl"`: a finite number (T1630, RAVL: Trim), which runs
+`ravl trim FILE --case N --json --quiet --cl X` in
 the solve's place (the same JSON, with the Newton steps under `trim`) and
-takes the derivatives at the trimmed state (`ravl derivs` with `--alpha`,
-`--beta`, every `--control` the trim reached and, T1649, its nonzero
-stability-axis rates as `--roll-rate`, `--pitch-rate`, `--yaw-rate`). T1648: `"trimVelocity"`, a
+takes the derivatives at the trimmed state (T1662: `ravl derivs
+--state-from FILE`, FILE the trim's JSON written to the temporary folder and
+removed after the run, which sets alpha, beta, every control the trim reached
+and its nonzero stability-axis rates as `--alpha`, `--beta`, `--control`,
+`--roll-rate`, `--pitch-rate`, `--yaw-rate` would). T1648: `"trimVelocity"`, a
 positive finite number (not with `trimCl`), trims for level flight at that
 velocity (`--velocity V`), and `"zeroMoments"`, an object whose optional
 `cm`, `roll` and `yaw` are lists of control names (no other key), trims
 those controls to zero Cm, Cl or Cn (`--cm-zero`, `--roll-zero`,
 `--yaw-zero`, in that order); either one makes the run a `ravl trim` as
-`trimCl` does, and neither goes with `modes`. Empty lists ask for nothing.
+`trimCl` does. With a trim, `modes` runs `ravl modes` with the same targets
+(T1663). Empty lists ask for nothing. T1691: `"elements": true` (default
+`false`) adds `--elements` to the solve or trim, so each strip of `result`
+also has `dcp`, its vortices' Delta Cp front to back (docs/cli-json.md);
+the 3D panel colours each panel by it.
 Bad parameters get the InvalidParams error `bad ravl/run parameters (...)`.
 The server runs the `ravl`
 program, `ravl solve FILE --case N --json --quiet` in the file's folder,
@@ -165,7 +171,12 @@ the companion `.run` file (the `.avl` name up to its first `.`, then
 `run`) itself, with the editor's configuration for the control names, as
 `ravl runcases FILE.run --json` reads it. When the `.run` file is open in
 an editor (language `avl-run`), its editor text is read instead, saved or
-not (T1619); `ravl/run` still solves the saved files. Without a `.run` file, or when
+not (T1619); T1639: `ravl/run` reads it too, from a temporary copy beside
+the `.avl` file (`.ravl-unsaved-*.run`, passed to every command as `--run`
+and removed after the run) when it differs from the file on disk, and its
+answer is then stale. T1671: an open `.mass` editor (language `avl-mass`)
+that differs from the `.mass` file on disk is read the same way
+(`.ravl-unsaved-*.mass`, passed as `--mass`). Without a `.run` file, or when
 AVL reads no case from it (a value that is not a number), the list is
 AVL's one default case, as `ravl solve` uses it. `null` for a document
 that is not an open `.avl` file. Clicking a case in the tree sends
@@ -175,5 +186,5 @@ that is not an open `.avl` file. Clicking a case in the tree sends
 |---|---|---|
 | `schema` | number | 1 |
 | `run` | string or `null` | The `.run` file read, or `null` when it can't be opened |
-| `cases` | array | One `{"number", "title", "trim"}` per case: number from 1, title (`-unnamed-` when the file gives none), and the variables a constraint other than their own value drives (the case needs trim) |
+| `cases` | array | One `{"number", "title", "trim", "constraints", "level"}` per case: number from 1, title (`-unnamed-` when the file gives none), the variables a constraint other than their own value drives (the case needs trim), and (T1676) for each of them `{"variable", "constraint", "value"}`: the constraint's name as the `.run` file writes it (`CL`, `Cm pitchmom`, a control's name) and its target; and (T1717) `"level": {"CL", "velocity", "velocityUnit"}`, the case's `CL =` and `velocity =` values (AVL's level-flight pair; absent for AVL's default case) and (T1718) the velocity's unit as `ravl runcases` names it from the `.mass` file (`Lunit/Tunit` without one) |
 | `error` | string or `null` | Why there are no cases: `the .avl file doesn't load: ...`, or `RUN:LINE: a blank value or run-case index; AVL 3.52 stops with ...` |

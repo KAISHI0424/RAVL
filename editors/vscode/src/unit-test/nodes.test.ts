@@ -6,13 +6,17 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import type { Model, RunCases } from "../tree/model";
+import { clTarget, constraintSummary } from "../commands/report";
 import {
   badgeCount,
   buildNodes,
+  caseDescription,
+  caseTooltip,
   resultNodes,
   runCasesNode,
   runFileOf,
   runSummary,
+  failedRun,
   sameFile,
   type Node,
 } from "../tree/nodes";
@@ -144,11 +148,11 @@ test("vanilla run cases, exact", () => {
   assert.strictEqual(
     runDump(runCasesNode(loadRunCases("vanilla"))),
     `Run cases (5) [vanilla.run] <run-all>
-  Case 1 [trims alpha, aileron, elevator, rudder] <debug-alt>
-  Case 2 [trims alpha, aileron, elevator, rudder] <debug-alt>
-  Case 3 [trims alpha, aileron, elevator, rudder] <debug-alt>
-  Case 4 [trims alpha, aileron, elevator, rudder] <debug-alt>
-  Case 5 [trims alpha, aileron, elevator, rudder] <debug-alt>
+  Case 1 [trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
+  Case 2 [trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
+  Case 3 [trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
+  Case 4 [trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
+  Case 5 [trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
 runcase/1 runs 1
 runcase/2 runs 2
 runcase/3 runs 3
@@ -162,13 +166,13 @@ test("bd, b737 and testdes run cases, exact", () => {
   assert.deepStrictEqual(
     bd.children.map((c) => `${c.label} | ${c.description}`),
     [0, 10, 20, 30, 40, 50, 60].map(
-      (deg, i) => `Case ${i + 1}: ${deg} deg. bank | trims alpha, beta, elevator, rudder`,
+      (deg, i) => `Case ${i + 1}: ${deg} deg. bank | trims alpha (CL 0.7), beta, elevator, rudder`,
     ),
   );
   assert.strictEqual(
     runDump(runCasesNode(loadRunCases("b737"))),
     `Run cases (1) [b737.run] <run-all>
-  Case 1 [trims alpha, elevator] <debug-alt>
+  Case 1 [trims alpha (CL 0.544438), elevator] <debug-alt>
 runcase/1 runs 1`,
   );
   // No .run file: AVL's one default case, untrimmed.
@@ -281,4 +285,136 @@ test("the .run file beside an .avl file, and same-file checks", () => {
   assert.strictEqual(sameFile("d:\\x\\v.run", "D:\\x\\v.run", "win32"), true);
   assert.strictEqual(sameFile("/x/V.run", "/x/v.run", "linux"), false);
   assert.strictEqual(sameFile("/x/v.run", "/x/v.run", "darwin"), true);
+});
+
+// T1676: Compare with Case lists each case with what it trims, from the
+// ravl/runCases snapshots.
+test("each run case's constraint summary", () => {
+  const bd = loadRunCases("bd");
+  assert.strictEqual(bd.cases.length, 7);
+  for (const c of bd.cases) {
+    assert.strictEqual(
+      constraintSummary(c),
+      "alpha → CL 0.7, beta → Cl roll mom 0, elevator → Cm pitchmom 0, rudder → Cn yaw mom 0",
+    );
+  }
+  const vanilla = loadRunCases("vanilla");
+  assert.strictEqual(
+    constraintSummary(vanilla.cases[0]),
+    "alpha → CL 1.16647, aileron → Cl roll mom 0, elevator → Cm pitchmom 0, rudder → Cn yaw mom 0",
+  );
+  const testdes = loadRunCases("testdes");
+  assert.strictEqual(constraintSummary(testdes.cases[0]), "untrimmed");
+  // An older server's answer without constraints.
+  assert.strictEqual(constraintSummary({ trim: ["alpha", "elevator"] }), "trims alpha, elevator");
+  assert.strictEqual(constraintSummary({ trim: [], constraints: [] }), "untrimmed");
+  assert.strictEqual(
+    constraintSummary({ trim: ["alpha"], constraints: [{ variable: "alpha", constraint: "CL", value: -0.25 }] }),
+    "alpha → CL -0.25",
+  );
+});
+
+// T1677: a run case node's tooltip lists its constraints, one per line.
+test("run case tooltips", () => {
+  const bd = runCasesNode(loadRunCases("bd"));
+  assert.strictEqual(
+    bd.children[0].tooltip,
+    "Run case 1\nalpha → CL 0.7\nbeta → Cl roll mom 0\nelevator → Cm pitchmom 0\nrudder → Cn yaw mom 0\n" +
+      "level flight: CL 0.7 at velocity 5.64806 m/s",
+  );
+  // T1718: the level-flight line, last, for every bd case; vanilla (no .mass file) names AVL's units.
+  assert.ok(bd.children.every((n) => /\nlevel flight: CL 0\.7 at velocity [0-9.]+ m\/s$/.test(n.tooltip ?? "")));
+  assert.ok(
+    runCasesNode(loadRunCases("vanilla")).children[0].tooltip?.endsWith(
+      "\nlevel flight: CL 1.16647 at velocity 30.8633 Lunit/Tunit",
+    ),
+  );
+  assert.strictEqual(bd.children.length, 7);
+  assert.ok(bd.children.every((n, i) => n.tooltip?.startsWith(`Run case ${i + 1}\nalpha → CL 0.7\n`)));
+  const testdes = runCasesNode(loadRunCases("testdes"));
+  assert.strictEqual(testdes.children[0].tooltip, "Run case 1\nuntrimmed");
+  assert.strictEqual(caseTooltip({ number: 2, title: "", trim: ["alpha"] }), "Run case 2\ntrims alpha");
+  // No velocity (AVL's default case has no pair; a zero velocity says nothing): no level line.
+  assert.strictEqual(
+    caseTooltip({ number: 1, title: "", trim: [], level: { CL: 0, velocity: 0, velocityUnit: "m/s" } }),
+    "Run case 1\nuntrimmed",
+  );
+  assert.strictEqual(
+    caseTooltip({ number: 1, title: "", trim: [], level: { CL: 0.5, velocity: 20 } }),
+    "Run case 1\nuntrimmed\nlevel flight: CL 0.5 at velocity 20",
+  );
+});
+
+// T1678: a run case node's description names its CL target.
+test("run case descriptions", () => {
+  const bd = runCasesNode(loadRunCases("bd"));
+  assert.ok(bd.children.every((n) => n.description === "trims alpha (CL 0.7), beta, elevator, rudder"));
+  const vanilla = runCasesNode(loadRunCases("vanilla"));
+  assert.strictEqual(vanilla.children[0].description, "trims alpha (CL 1.16647), aileron, elevator, rudder");
+  assert.strictEqual(runCasesNode(loadRunCases("testdes")).children[0].description, "untrimmed");
+  // Without constraints (an older server): the variables alone.
+  assert.strictEqual(caseDescription({ number: 1, title: "", trim: ["alpha", "elevator"] }), "trims alpha, elevator");
+});
+
+// T1679: Trim to This CL starts from the case's own CL target.
+test("a run case's CL target", () => {
+  const bd = loadRunCases("bd");
+  assert.deepStrictEqual(
+    bd.cases.map((c) => clTarget(bd, c.number)),
+    ["0.7", "0.7", "0.7", "0.7", "0.7", "0.7", "0.7"],
+  );
+  assert.strictEqual(clTarget(loadRunCases("b737"), 1), "0.544438");
+  assert.strictEqual(clTarget(loadRunCases("testdes"), 1), "");
+  assert.strictEqual(clTarget(bd, 8), "", "no such case");
+  assert.strictEqual(clTarget(undefined, 1), "");
+  assert.strictEqual(clTarget({ cases: [{ number: 1 }] }, 1), "", "an older server");
+});
+
+// T1719: a case that has run shows its last solve's CL and alpha in its tooltip.
+test("a run case's tooltip names its last run", () => {
+  const bd = JSON.parse(fs.readFileSync(path.resolve(SNAPS, "..", "run", "bd.json"), "utf8")) as {
+    result: { cases: Record<string, unknown>[] };
+  };
+  // The fixture keeps no strips: give the case an empty surface list, as a run without surfaces would.
+  const run = runSummary({ cases: [{ ...bd.result.cases[0], surfaces: [] }] });
+  assert.ok(run);
+  assert.strictEqual(run.CL, 0.699999999999992);
+  assert.strictEqual(run.alpha, 2.7759850159548973);
+  const cases = loadRunCases("bd");
+  const node = runCasesNode(cases, new Map([[1, run]]));
+  assert.strictEqual(
+    node.children[0].tooltip,
+    "Run case 1\nalpha → CL 0.7\nbeta → Cl roll mom 0\nelevator → Cm pitchmom 0\nrudder → Cn yaw mom 0\n" +
+      "level flight: CL 0.7 at velocity 5.64806 m/s\nlast run: CL 0.700 at alpha 2.78 deg",
+  );
+  // Cases that haven't run, and a summary without the numbers, have no such line.
+  assert.ok(!node.children[1].tooltip?.includes("last run"));
+  assert.ok(!caseTooltip(cases.cases[0], { surfaces: [] }).includes("last run"));
+  assert.deepStrictEqual(runSummary({ cases: [{ surfaces: [] }] }), { surfaces: [] });
+});
+
+// T1720: a case whose last run failed is marked until it runs again.
+test("a failed run marks its case", () => {
+  const cases = loadRunCases("bd");
+  const failed = failedRun("\n  trim convergence failed for run case 1  \nsecond line");
+  assert.deepStrictEqual(failed, { surfaces: [], failed: "trim convergence failed for run case 1" });
+  assert.deepStrictEqual(failedRun(null), { surfaces: [], failed: "no message" });
+  assert.deepStrictEqual(failedRun(" \n "), { surfaces: [], failed: "no message" });
+  const node = runCasesNode(cases, new Map([[1, failed]]));
+  const c = node.children[0];
+  assert.strictEqual(c.icon, "error");
+  assert.deepStrictEqual(c.children, [], "no results nodes");
+  assert.ok(c.tooltip?.endsWith("\nlast run failed: trim convergence failed for run case 1"), c.tooltip);
+  assert.ok(!c.tooltip?.includes("last run: CL"));
+  // The other cases are as before; a good run clears the mark.
+  assert.strictEqual(node.children[1].icon, "debug-alt");
+  const bd = JSON.parse(fs.readFileSync(path.resolve(SNAPS, "..", "run", "bd.json"), "utf8")) as {
+    result: { cases: Record<string, unknown>[] };
+  };
+  const good = runSummary({ cases: [{ ...bd.result.cases[0], surfaces: [] }] });
+  assert.ok(good);
+  const again = runCasesNode(cases, new Map([[1, good]])).children[0];
+  assert.strictEqual(again.icon, "debug-alt");
+  assert.ok(!again.tooltip?.includes("failed"));
+  assert.strictEqual(again.children.length, 4);
 });

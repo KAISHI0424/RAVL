@@ -17,8 +17,32 @@ interface Scene {
   triadAxes(az: number, el: number): { x: Vec; y: Vec; z: Vec };
   panelOfTriangle(panels: unknown[], face: number): number;
   panelLabel(g: unknown, r: unknown, q: string, index: number, panel: number): string | null;
+  legendTitle(q: string): string;
+  QUANTITIES: Record<string, string>;
+  stripOfPanel(g: unknown, index: number, panel: number): { surface: number; strip: number } | null;
+  stripOutline(g: unknown, index: number, strip: number): number[];
+  stripCentre(g: unknown, index: number, strip: number): number[] | null;
+  easedTargets(from: number[], to: number[], steps?: number): number[][];
+  TURN_FRAMES: number;
+  inView(
+    p: number[],
+    view: { target: number[]; distance: number; azimuth: number; elevation: number },
+    fov?: number,
+    aspect?: number,
+  ): boolean;
   orbitPosition(t: Vec, d: number, az: number, el: number): Vec;
   VIEWS: Record<string, { azimuth: number; elevation: number }>;
+  viewForKey(key: string): string | null;
+  VIEW_KEYS: Record<string, string>;
+  keyStep(key: string, shift?: boolean): { move: string; azimuth: number; elevation: number; zoom: number } | null;
+  steppedView(
+    v: { azimuth: number; elevation: number; distance: number },
+    step: { azimuth: number; elevation: number; zoom: number },
+  ): { azimuth: number; elevation: number; distance: number };
+  MAX_ELEVATION: number;
+  KEYS_HELP: string;
+  ZOOM_LIMIT: number;
+  clampedDistance(d: number, framed: number): number;
 }
 interface Surface {
   name: string;
@@ -70,6 +94,57 @@ test("vanilla coloured by strip cl, exact", async () => {
     "H-stab (YDUP) (image): #0000ff #00e6ff #00ff04 #5fff00 #11ff00 #00fff8",
     "V-stab: #0042ff #0042ff #0042ff #0042ff #0042ff",
   ]);
+});
+
+// T1691: Delta Cp per panel (crates/ravl-lsp/tests/run/vanilla-dcp.json):
+// each panel takes its own vortex's value, on the blue-white-red map over a
+// range symmetric about zero.
+test("vanilla coloured by Delta Cp per panel, exact", async () => {
+  const s = await scene();
+  const legend = (await import(pathToFileURL(path.join(ROOT, "media", "legend.js")).href)) as {
+    colourRange(min: number, max: number, setting: unknown): { min: number; max: number };
+  };
+  const g = json(path.join(CRATE, "geometry", "vanilla.avl.json"));
+  const r = json(path.join(CRATE, "run", "vanilla-dcp.json"));
+  const v = s.panelValues(g, r, "dcp");
+  assert.ok(v);
+  // Each panel's value is its vortex's, in the strip's order.
+  (g.surfaces as Surface[]).forEach((f, i) => {
+    for (let k = 0; k < f.panels.length; k++) {
+      const strip = r.cases[0].surfaces[i].strips[Math.floor(k / f.chordwise)];
+      assert.strictEqual(v.values[i][k], strip.dcp[k % f.chordwise]);
+    }
+  });
+  assert.strictEqual(v.values.flat().length, 294);
+  assert.strictEqual(v.min, -2.41534169087384);
+  assert.strictEqual(v.max, 4.5248824531020615);
+  const range = legend.colourRange(v.min, v.max, { mode: "symmetric" });
+  assert.strictEqual(range.min, -range.max);
+  const hex = (c: number[], o: number) =>
+    "#" +
+    [0, 1, 2]
+      .map((j) =>
+        Math.round(c[o + j] * 255)
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("");
+  // The first strip of each surface, front to back.
+  const lines = (g.surfaces as Surface[]).map((f, i) => {
+    const c = s.panelColours(f.panels, v.values[i], "blue-white-red", range.min, range.max);
+    assert.strictEqual(c.length, f.panels.length * 18, f.name);
+    const first = Array.from({ length: f.chordwise }, (_, k) => hex(c, k * 18));
+    return `${f.name}${f.image ? " (image)" : ""}: ${first.join(" ")}`;
+  });
+  assert.deepStrictEqual(lines, [
+    "Wing: #ff1010 #ff7e7e #ffa2a2 #ffb7b7 #ffc7c7 #ffd3d3 #ffdfdf #fff0f0",
+    "Wing (YDUP) (image): #ff1010 #ff7e7e #ffa2a2 #ffb7b7 #ffc7c7 #ffd3d3 #ffdfdf #fff0f0",
+    "H-stab: #7777ff #e1e1ff #fffdfd #ffeeee #ffdddd #fff3f3",
+    "H-stab (YDUP) (image): #7777ff #e1e1ff #fffdfd #ffeeee #ffdddd #fff3f3",
+    "V-stab: #ffffff #ffffff #ffffff #ffffff #ffffff #ffffff",
+  ]);
+  // A run without Delta Cp (no --elements) has nothing to colour by it.
+  assert.strictEqual(s.panelValues(g, json(path.join(CRATE, "run", "vanilla-strips.json")), "dcp"), null);
 });
 
 test("a run that doesn't match the geometry colours nothing", async () => {
@@ -155,6 +230,28 @@ test("vanilla's hover labels, exact against the strip fixture", async () => {
   assert.strictEqual(s.panelLabel(null, r, "cl", 0, 0), null);
 });
 
+// T1693: with Delta Cp the label names the panel's chordwise vortex.
+test("vanilla's Delta Cp hover labels name the vortex, exact", async () => {
+  const s = await scene();
+  const g = json(path.join(CRATE, "geometry", "vanilla.avl.json"));
+  const r = json(path.join(CRATE, "run", "vanilla-dcp.json"));
+  const label = (i: number, k: number, q = "dcp") => s.panelLabel(g, r, q, i, k);
+  const dcp = (i: number, j: number, v: number) =>
+    String(Number(r.cases[0].surfaces[i].strips[j].dcp[v].toPrecision(5)));
+  assert.strictEqual(label(0, 0), `Wing, strip 1, vortex 1: Delta Cp ${dcp(0, 0, 0)}`);
+  assert.strictEqual(label(0, 0), "Wing, strip 1, vortex 1: Delta Cp 4.2493");
+  assert.strictEqual(label(0, 7), `Wing, strip 1, vortex 8: Delta Cp ${dcp(0, 0, 7)}`);
+  assert.strictEqual(label(0, 95), `Wing, strip 12, vortex 8: Delta Cp ${dcp(0, 11, 7)}`);
+  assert.strictEqual(label(2, 12), `H-stab, strip 3, vortex 1: Delta Cp ${dcp(2, 2, 0)}`);
+  assert.strictEqual(label(2, 17), `H-stab, strip 3, vortex 6: Delta Cp ${dcp(2, 2, 5)}`);
+  // The strip quantities keep their label; a run without Delta Cp gives the strip only.
+  assert.strictEqual(label(0, 7, "cl"), "Wing, strip 1");
+  assert.strictEqual(
+    s.panelLabel(g, json(path.join(CRATE, "run", "vanilla-strips.json")), "dcp", 0, 7),
+    "Wing, strip 1",
+  );
+});
+
 test("the panel a mesh triangle belongs to", async () => {
   const s = await scene();
   const q = [
@@ -179,4 +276,205 @@ test("the panel a mesh triangle belongs to", async () => {
   assert.strictEqual(s.panelOfTriangle(wing, 0), 0);
   assert.strictEqual(s.panelOfTriangle(wing, 191), 95);
   assert.strictEqual(s.panelOfTriangle(wing, 192), -1);
+});
+
+// T1651: the strip a hovered or clicked panel belongs to, and its outline.
+test("the strip of a panel and its outline", async () => {
+  const s = await scene();
+  const g = json(path.join(CRATE, "geometry", "vanilla.avl.json"));
+  assert.deepStrictEqual(s.stripOfPanel(g, 2, 13), { surface: 2, strip: 2 });
+  assert.deepStrictEqual(s.stripOfPanel(g, 0, 95), { surface: 0, strip: 11 });
+  assert.deepStrictEqual(s.stripOfPanel(g, 4, 0), { surface: 4, strip: 0 });
+  assert.strictEqual(s.stripOfPanel(g, 0, 96), null);
+  assert.strictEqual(s.stripOfPanel(g, 9, 0), null);
+  // H-stab strip 3's outline: its strip quad's four edges (8 points, 24
+  // numbers), which enclose its 6 chordwise panels' corners.
+  const outline = s.stripOutline(g, 2, 2);
+  assert.strictEqual(outline.length, 24);
+  const quad = (g.surfaces as { strips: number[][][] }[])[2].strips[2];
+  for (const corner of quad) {
+    const found = [0, 1, 2, 3, 4, 5, 6, 7].some((k) => [0, 1, 2].every((j) => outline[k * 3 + j] === corner[j]));
+    assert.ok(found, JSON.stringify(corner));
+  }
+});
+
+// T1657: a results row turns the 3D camera to its strip when that strip is out of view.
+test("the middle of a strip and whether a point shows in the camera", async () => {
+  const s = await scene();
+  const g = json(path.join(CRATE, "geometry", "vanilla.avl.json"));
+  const quad = (g.surfaces as { strips: number[][][] }[])[2].strips[2];
+  const c = s.stripCentre(g, 2, 2);
+  assert.ok(c !== null);
+  for (let k = 0; k < 3; k++) {
+    assert.strictEqual(c[k], (quad[0][k] + quad[1][k] + quad[2][k] + quad[3][k]) / 4);
+  }
+  assert.strictEqual(s.stripCentre(g, 2, 99), null);
+  assert.strictEqual(s.stripCentre(g, 9, 0), null);
+  // Four cameras 10 from the origin looking at it (fov 40, so the half
+  // height at the origin is 10 tan 20 = 3.64): from the nose, from the
+  // right, from above (nearly) and from behind.
+  const at = (azimuth: number, elevation: number, target = [0, 0, 0]) => ({ target, distance: 10, azimuth, elevation });
+  const nose = at(0, 0);
+  assert.strictEqual(s.inView([0, 0, 0], nose), true);
+  assert.strictEqual(s.inView([0, 3.5, 0], nose), true, "inside the right edge");
+  assert.strictEqual(s.inView([0, 3.8, 0], nose), false, "past the right edge");
+  assert.strictEqual(s.inView([0, 3.8, 0], nose, 40, 2), true, "a wide panel shows it");
+  assert.strictEqual(s.inView([0, 0, 3.8], nose, 40, 2), false, "but not above the top edge");
+  assert.strictEqual(s.inView([-20, 0, 0], nose), false, "behind the camera");
+  const right = at(Math.PI / 2, 0);
+  assert.strictEqual(s.inView([3.5, 0, 0], right), true);
+  assert.strictEqual(s.inView([0, 3.5, 0], right), true, "on the line of sight");
+  assert.strictEqual(s.inView([0, -11, 0], right), false, "behind the camera");
+  const above = at(0, 1.55);
+  assert.strictEqual(s.inView([0, 3.5, 0], above), true);
+  assert.strictEqual(s.inView([0, 0, 3.5], above), true);
+  assert.strictEqual(s.inView([0, 0, 11], above), false, "behind the camera");
+  const behind = at(Math.PI, 0.3, [1, 0, 0]);
+  assert.strictEqual(s.inView([1, 0, 0], behind), true);
+  assert.strictEqual(s.inView([1, 8, 0], behind), false);
+  assert.strictEqual(s.inView(c, at(0, 0, c)), true, "a camera turned to the strip shows it");
+});
+
+// T1659: the eased turn's camera targets.
+test("an eased turn of the camera", async () => {
+  const s = await scene();
+  const steps = s.easedTargets([0, 0, 0], [3, 6, 9], 3);
+  assert.strictEqual(steps.length, 3);
+  // Smoothstep at 1/3 and 2/3: 7/27 and 20/27 of the way; the last exactly there.
+  for (const [k, f] of [
+    [0, 7 / 27],
+    [1, 20 / 27],
+  ]) {
+    steps[k].forEach((x, i) => assert.ok(Math.abs(x - [3, 6, 9][i] * f) < 1e-12, `${k}: ${steps[k]}`));
+  }
+  assert.deepStrictEqual(steps[2], [3, 6, 9]);
+  const from = [1.5, -2, 0.25];
+  const to = [-0.1, 0.3, 1e-3];
+  const many = s.easedTargets(from, to);
+  assert.strictEqual(many.length, s.TURN_FRAMES);
+  assert.deepStrictEqual(many[many.length - 1], to);
+  // Each coordinate moves one way only, without overshoot.
+  for (let i = 0; i < 3; i++) {
+    const xs = [from[i], ...many.map((p) => p[i])];
+    const dir = Math.sign(to[i] - from[i]);
+    xs.slice(1).forEach((x, k) => assert.ok((x - xs[k]) * dir >= 0, `${i}: ${xs}`));
+  }
+  assert.deepStrictEqual(s.easedTargets(from, to, 1), [to]);
+  assert.deepStrictEqual(s.easedTargets(from, to, 0), []);
+});
+
+// T1697: the colour scale's titles, and the README names every quantity.
+test("legend titles, and the README names every 3D quantity", async () => {
+  const s = await scene();
+  assert.strictEqual(s.legendTitle("dcp"), "Delta Cp (loading)");
+  assert.strictEqual(s.legendTitle("cl"), "Strip cl");
+  assert.strictEqual(s.legendTitle("c_cl"), "Strip c cl / Cref");
+  assert.strictEqual(s.legendTitle("other"), "other");
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\s+/g, " ");
+  for (const label of Object.values(s.QUANTITIES)) {
+    assert.ok(readme.includes(label), label);
+  }
+  assert.deepStrictEqual(Object.keys(s.QUANTITIES), ["cl", "cl_norm", "c_cl", "dcp"]);
+});
+
+// T1689: the view keys.
+test("the view keys turn to the toolbar's views, 0 frames the model", async () => {
+  const s = await scene();
+  assert.deepStrictEqual(
+    ["1", "2", "3", "4", "0"].map((k) => s.viewForKey(k)),
+    ["front", "top", "side", "iso", "frame"],
+  );
+  for (const k of ["5", "9", "a", "Escape", "", "toString", "constructor"]) {
+    assert.strictEqual(s.viewForKey(k), null, k);
+  }
+  for (const v of ["front", "top", "side", "iso"]) {
+    assert.ok(s.VIEWS[v], v);
+  }
+});
+
+// T1705: the arrow keys orbit, + and - zoom.
+test("the arrow keys orbit by 15 degrees (5 with Shift), + and - zoom by 1.25", async () => {
+  const s = await scene();
+  const d15 = (15 * Math.PI) / 180;
+  const d5 = (5 * Math.PI) / 180;
+  assert.deepStrictEqual(s.keyStep("ArrowLeft"), { move: "left", azimuth: d15, elevation: 0, zoom: 1 });
+  assert.deepStrictEqual(s.keyStep("ArrowRight"), { move: "right", azimuth: -d15, elevation: 0, zoom: 1 });
+  assert.deepStrictEqual(s.keyStep("ArrowUp"), { move: "up", azimuth: 0, elevation: d15, zoom: 1 });
+  assert.deepStrictEqual(s.keyStep("ArrowDown"), { move: "down", azimuth: 0, elevation: -d15, zoom: 1 });
+  assert.deepStrictEqual(s.keyStep("ArrowLeft", true), { move: "left", azimuth: d5, elevation: 0, zoom: 1 });
+  assert.deepStrictEqual(s.keyStep("ArrowDown", true), { move: "down", azimuth: 0, elevation: -d5, zoom: 1 });
+  assert.deepStrictEqual(s.keyStep("+"), { move: "in", azimuth: 0, elevation: 0, zoom: 0.8 });
+  assert.deepStrictEqual(s.keyStep("="), s.keyStep("+"));
+  assert.deepStrictEqual(s.keyStep("-"), { move: "out", azimuth: 0, elevation: 0, zoom: 1.25 });
+  // Zoom doesn't change with Shift; the view keys and others aren't steps.
+  assert.deepStrictEqual(s.keyStep("-", true), s.keyStep("-"));
+  for (const k of ["1", "0", "a", "Escape", "", "Left"]) {
+    assert.strictEqual(s.keyStep(k), null, k);
+  }
+  // Stepping: in then out is the same distance; the elevation stops at the limit.
+  const step = (key: string) => {
+    const st = s.keyStep(key);
+    assert.ok(st, key);
+    return st;
+  };
+  const v = { azimuth: 0.3, elevation: 0.2, distance: 10 };
+  assert.deepStrictEqual(s.steppedView(v, step("ArrowLeft")), { azimuth: 0.3 + d15, elevation: 0.2, distance: 10 });
+  assert.strictEqual(s.steppedView(s.steppedView(v, step("+")), step("-")).distance, 10);
+  assert.strictEqual(s.MAX_ELEVATION, 1.55);
+  let up = v;
+  for (let i = 0; i < 10; i++) {
+    up = s.steppedView(up, step("ArrowUp"));
+  }
+  assert.strictEqual(up.elevation, 1.55);
+  let down = v;
+  for (let i = 0; i < 10; i++) {
+    down = s.steppedView(down, step("ArrowDown"));
+  }
+  assert.strictEqual(down.elevation, -1.55);
+  assert.deepStrictEqual(v, { azimuth: 0.3, elevation: 0.2, distance: 10 }, "the view given is left alone");
+});
+
+// T1711: the ? button's list of the view's keys.
+test("the 3D view's key list", async () => {
+  const s = await scene();
+  assert.strictEqual(
+    s.KEYS_HELP,
+    "1, 2, 3, 4: front, top, side, iso view. 0 (or a double-click): frame the whole model. " +
+      "Left, Right, Up, Down: orbit 15 degrees (with Shift: 5). + and -: zoom in and out. " +
+      "?: show or hide this list. Escape: hide it, or clear the selection. Click a panel: select its strip; drag: orbit; right-drag or Shift-drag: pan; wheel: zoom.",
+  );
+  // Every view key and every key step is in it.
+  for (const k of Object.keys(s.VIEW_KEYS)) {
+    assert.ok(s.KEYS_HELP.includes(k), k);
+  }
+  for (const k of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
+    assert.ok(s.keyStep(k) && s.KEYS_HELP.includes(k.slice(5)), k);
+  }
+});
+
+// T1714: the camera zooms only so far from the framed model.
+test("the camera distance stays within 1000 times the framed distance", async () => {
+  const s = await scene();
+  assert.strictEqual(s.ZOOM_LIMIT, 1000);
+  assert.strictEqual(s.clampedDistance(12, 16), 12);
+  assert.strictEqual(s.clampedDistance(16000, 16), 16000);
+  assert.strictEqual(s.clampedDistance(16001, 16), 16000);
+  assert.strictEqual(s.clampedDistance(0.016, 16), 0.016);
+  assert.strictEqual(s.clampedDistance(0.0159, 16), 0.016);
+  for (const bad of [0, -1, NaN, Infinity]) {
+    assert.strictEqual(s.clampedDistance(bad, 16), 16, String(bad));
+  }
+  // No framed model: left alone.
+  assert.strictEqual(s.clampedDistance(1e9, NaN), 1e9);
+  assert.strictEqual(s.clampedDistance(1e9, 0), 1e9);
+  // 40 presses of - (1.25 each) stop at the limit; + presses come back.
+  let d = 16;
+  for (let i = 0; i < 40; i++) {
+    d = s.clampedDistance(d * 1.25, 16);
+  }
+  assert.strictEqual(d, 16000);
+  for (let i = 0; i < 80; i++) {
+    d = s.clampedDistance(d * 0.8, 16);
+  }
+  assert.strictEqual(d, 0.016);
 });

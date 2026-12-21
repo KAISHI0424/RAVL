@@ -1,0 +1,200 @@
+// T1699: the results panel's chordwise Delta Cp chart (media/chart.js):
+// vanilla's Wing strip 1 from crates/ravl-lsp/tests/run/vanilla-dcp.json.
+
+import * as assert from "assert";
+import * as fs from "fs";
+import * as path from "path";
+import { test } from "node:test";
+import { pathToFileURL } from "url";
+import { dcpPoints, resultTables } from "../panels/results-tables";
+import type { RunAnswer } from "../commands/report";
+
+interface Chart {
+  CHART: { width: number; height: number; pad: number };
+  chartRange(p: unknown): { xmin: number; xmax: number; ymin: number; ymax: number } | null;
+  chartPath(p: unknown): string;
+  chartSvg(p: unknown, title: string): string;
+}
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const FIXTURE = path.resolve(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "run", "vanilla-dcp.json");
+
+async function chart(): Promise<Chart> {
+  return (await import(pathToFileURL(path.join(ROOT, "media", "chart.js")).href)) as Chart;
+}
+
+test("vanilla's Wing strip 1 chart, exact", async () => {
+  const c = await chart();
+  const result = JSON.parse(fs.readFileSync(FIXTURE, "utf8"));
+  const strip = result.cases[0].surfaces[0].strips[0];
+  const points = dcpPoints(strip);
+  assert.strictEqual(points.length, 8);
+  assert.deepStrictEqual(
+    points.map((p) => p[0]),
+    strip.x_c,
+  );
+  const r = c.chartRange(points);
+  assert.ok(r);
+  assert.deepStrictEqual([r.xmin, r.xmax, r.ymin], [0, 1, 0]);
+  assert.strictEqual(r.ymax, strip.dcp[0]);
+  // Each point's pixels from its own numbers: x across 300 px from 30, y up 100 px from 130.
+  const want = points
+    .map(([x, y], i) => {
+      const px = Number((30 + x * 300).toFixed(2));
+      const py = Number((130 - (y / r.ymax) * 100).toFixed(2));
+      return `${i === 0 ? "M" : "L"} ${px} ${py}`;
+    })
+    .join(" ");
+  assert.strictEqual(c.chartPath(points), want);
+  assert.strictEqual(
+    c.chartPath(points),
+    "M 32.8 30 L 52.68 76.28 L 89.76 91.35 L 139.02 100.06 L 193.82 106.56 L 246.75 111.46 L 290.66 116.59 L 319.63 123.76",
+  );
+  const svg = c.chartSvg(points, "Strip 1: Delta Cp against x/c");
+  assert.ok(svg.startsWith('<svg class="chart" width="360" height="160"'));
+  assert.strictEqual((svg.match(/<circle /g) ?? []).length, 8);
+  assert.ok(svg.includes('<line class="zero" x1="30" y1="130" x2="330" y2="130"/>'), svg);
+  assert.ok(svg.includes(">4.25</text>"));
+  // The Delta Cp table carries the points of each strip.
+  const t = resultTables({ schema: 1, ok: true, result, error: null, stale: false } as RunAnswer, 1).tables.find(
+    (x) => x.title === "Delta Cp: Wing",
+  );
+  assert.ok(t?.points);
+  assert.strictEqual(t.points.length, 12);
+  assert.deepStrictEqual(t.points[0], points);
+});
+
+test("charts of nothing, of zeros and of points outside [0, 1]", async () => {
+  const c = await chart();
+  assert.strictEqual(c.chartRange([]), null);
+  assert.strictEqual(c.chartRange([[NaN, 1]]), null);
+  assert.strictEqual(c.chartPath([]), "");
+  assert.strictEqual(c.chartSvg([], "x"), "");
+  assert.deepStrictEqual(c.chartRange([[0.5, 0]]), { xmin: 0, xmax: 1, ymin: -1, ymax: 1 });
+  assert.deepStrictEqual(
+    c.chartRange([
+      [-0.1, -2],
+      [1.2, 1],
+    ]),
+    { xmin: -0.1, xmax: 1.2, ymin: -2, ymax: 1 },
+  );
+  // Non-finite points are left out of the path.
+  assert.strictEqual(
+    c.chartPath([
+      [0, 1],
+      [NaN, 2],
+      [1, 0],
+    ]),
+    "M 30 30 L 330 130",
+  );
+  // A title is escaped.
+  assert.ok(c.chartSvg([[0, 1]], "a<b&c").includes("<title>a&lt;b&amp;c</title>"));
+  // A strip without x/c gives no points.
+  assert.deepStrictEqual(dcpPoints({ dcp: [1, 2] }), []);
+  assert.deepStrictEqual(dcpPoints({ dcp: [1, null], x_c: [0.1, 0.2] }), [[0.1, 1]]);
+});
+
+// T1700: several strips on one chart.
+test("two strips share the chart's range, each its own colour, with a legend", async () => {
+  const c = (await chart()) as Chart & {
+    MAX_LINES: number;
+    addedLine(lines: { label: string }[], line: { label: string; points: unknown }): { label: string }[];
+    linesRange(lines: unknown): { xmin: number; xmax: number; ymin: number; ymax: number } | null;
+    linesSvg(lines: unknown, title: string): string;
+  };
+  const result = JSON.parse(fs.readFileSync(FIXTURE, "utf8"));
+  const wing = { label: "Wing strip 1", points: dcpPoints(result.cases[0].surfaces[0].strips[0]) };
+  const tail = { label: "H-stab strip 3", points: dcpPoints(result.cases[0].surfaces[2].strips[2]) };
+  const both = [wing, tail];
+  const r = c.linesRange(both);
+  assert.deepStrictEqual(r, c.chartRange([...wing.points, ...tail.points]));
+  const svg = c.linesSvg(both, "Delta Cp against x/c");
+  assert.strictEqual((svg.match(/<g class="line-0">/g) ?? []).length, 1);
+  assert.strictEqual((svg.match(/<g class="line-1">/g) ?? []).length, 1);
+  assert.strictEqual((svg.match(/<circle /g) ?? []).length, 14);
+  assert.ok(svg.includes('<text class="line-0" x="330" y="42" text-anchor="end">Wing strip 1</text>'), svg);
+  assert.ok(svg.includes('<text class="line-1" x="330" y="54" text-anchor="end">H-stab strip 3</text>'), svg);
+  // One line: no legend.
+  assert.ok(!c.linesSvg([wing], "x").includes('class="legend"'));
+  // Adding: the same label moves to the end; at most MAX_LINES, the oldest dropped.
+  const label = (lines: { label: string }[]) => lines.map((l) => l.label);
+  let lines: { label: string }[] = [];
+  for (const k of ["a", "b", "a", "c", "d", "e"]) {
+    lines = c.addedLine(lines, { label: k, points: [] });
+  }
+  assert.strictEqual(c.MAX_LINES, 4);
+  assert.deepStrictEqual(label(lines), ["a", "c", "d", "e"]);
+  assert.deepStrictEqual(label(c.addedLine([{ label: "a" }, { label: "b" }], { label: "a", points: [] })), ["b", "a"]);
+});
+
+// T1701: the chart's data as text.
+test("the charted strips as tab-separated columns", async () => {
+  const c = (await chart()) as Chart & { chartText(lines: unknown): string };
+  const result = JSON.parse(fs.readFileSync(FIXTURE, "utf8"));
+  const wing = result.cases[0].surfaces[0].strips[0];
+  const tail = result.cases[0].surfaces[2].strips[2];
+  const text = c.chartText([
+    { label: "Wing strip 1", points: dcpPoints(wing) },
+    { label: "H-stab strip 3", points: dcpPoints(tail) },
+  ]);
+  const lines = text.split("\n");
+  assert.strictEqual(lines.length, 10);
+  assert.strictEqual(lines[0], "x/c\tWing strip 1\tx/c\tH-stab strip 3");
+  for (let i = 0; i < 8; i++) {
+    const want =
+      i < 6
+        ? [wing.x_c[i], wing.dcp[i], tail.x_c[i], tail.dcp[i]].map(String)
+        : [String(wing.x_c[i]), String(wing.dcp[i]), "", ""];
+    assert.deepStrictEqual(lines[i + 1].split("\t"), want);
+  }
+  assert.strictEqual(lines[9], "");
+  assert.strictEqual(c.chartText([]), "\n");
+  assert.strictEqual(c.chartText([{ label: "a", points: [[0.5, NaN]] }]), "x/c\ta\n");
+});
+
+// T1703: the dots' hover texts.
+test("each dot names its strip, x/c and Delta Cp", async () => {
+  const c = (await chart()) as Chart & {
+    dotTitle(label: string, p: number[]): string;
+    linesSvg(lines: unknown, title: string): string;
+  };
+  const result = JSON.parse(fs.readFileSync(FIXTURE, "utf8"));
+  const strip = result.cases[0].surfaces[0].strips[0];
+  const points = dcpPoints(strip);
+  const svg = c.linesSvg([{ label: "Wing strip 1", points }], "t");
+  const titles = [...svg.matchAll(/<circle [^>]*><title>([^<]*)<\/title><\/circle>/g)].map((m) => m[1]);
+  assert.deepStrictEqual(
+    titles,
+    points.map(([x, y]) => `Wing strip 1: x/c ${x.toFixed(3)}, Delta Cp ${Number(y.toPrecision(5))}`),
+  );
+  assert.strictEqual(titles[0], "Wing strip 1: x/c 0.009, Delta Cp 4.2493");
+  assert.strictEqual(titles[7], "Wing strip 1: x/c 0.965, Delta Cp 0.26524");
+  assert.strictEqual(c.dotTitle("", [0.5, -1.23456789]), "x/c 0.500, Delta Cp -1.2346");
+  assert.ok(
+    c.linesSvg([{ label: "a<b", points: [[0, 1]] }], "t").includes("<title>a&lt;b: x/c 0.000, Delta Cp 1</title>"),
+  );
+});
+
+// T1704: a dot click goes to the row its line came from.
+test("a dot's line names its table and row", async () => {
+  const c = (await chart()) as Chart & {
+    dotTarget(lines: unknown, k: number): { table: string; row: number } | null;
+    linesSvg(lines: unknown, title: string): string;
+  };
+  const lines = [
+    { label: "Wing strip 1", points: [[0.1, 1]], table: "Delta Cp: Wing", row: 0 },
+    { label: "H-stab strip 3", points: [[0.2, -1]], table: "Delta Cp: H-stab", row: 2 },
+  ];
+  assert.deepStrictEqual(c.dotTarget(lines, 0), { table: "Delta Cp: Wing", row: 0 });
+  assert.deepStrictEqual(c.dotTarget(lines, 1), { table: "Delta Cp: H-stab", row: 2 });
+  // The dots sit in their line's group, line-0 and line-1, which the click reads.
+  const svg = c.linesSvg(lines, "t");
+  assert.match(svg, /<g class="line-0">.*?<circle [^>]*><title>Wing strip 1: [^<]*<\/title><\/circle>/);
+  assert.match(svg, /<g class="line-1">.*?<circle [^>]*><title>H-stab strip 3: [^<]*<\/title><\/circle>/);
+  // No such line, or a line that names no row (an older saved chart).
+  assert.strictEqual(c.dotTarget(lines, 2), null);
+  assert.strictEqual(c.dotTarget([{ label: "x", points: [] }], 0), null);
+  assert.strictEqual(c.dotTarget([{ label: "x", points: [], table: "T", row: -1 }], 0), null);
+  assert.strictEqual(c.dotTarget([{ label: "x", points: [], table: "T", row: 1.5 }], 0), null);
+  assert.strictEqual(c.dotTarget(null, 0), null);
+});

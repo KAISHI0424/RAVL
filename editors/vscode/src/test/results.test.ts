@@ -13,7 +13,7 @@ import type { RavlApi } from "../extension";
 import { COMMANDS } from "../commands/messages";
 import type { RunEvent } from "../commands/report";
 import type { ResultsReport } from "../panels/results";
-import { resultsCsv, resultsMarkdown, tableMarkdown, tableText } from "../panels/results-tables";
+import { resultTables, resultsCsv, resultsMarkdown, tableMarkdown, tableText } from "../panels/results-tables";
 
 suite("results panel", () => {
   teardown(async () => {
@@ -108,7 +108,7 @@ suite("results panel", () => {
     const d = await drawn;
     assert.strictEqual(d.tables, 7);
     // T1646: the toolbar (no Clear differences without a comparison).
-    assert.deepStrictEqual(d.buttons, ["report", "save-report", "export", "pin", "compare"]);
+    assert.deepStrictEqual(d.buttons, ["report", "save-report", "export", "pin", "compare", "keys"]);
     const shown = results.current;
     assert.ok(shown);
     await vscode.env.clipboard.writeText("");
@@ -143,6 +143,39 @@ suite("results panel", () => {
     const mdFile = vscode.Uri.file(path.join(dir, "bd-case-1.md"));
     assert.strictEqual((await results.saveReport(mdFile))?.fsPath, mdFile.fsPath);
     assert.strictEqual(fs.readFileSync(mdFile.fsPath, "utf8"), resultsMarkdown(shown));
+    // T1669: a re-run keeps the table at the top of the view there.
+    const scrolledSt = next("scrolled");
+    assert.strictEqual(results.reveal("Stability derivatives (ST)"), true);
+    assert.strictEqual((await scrolledSt).found, true);
+    const keptDrawn = next("drawn");
+    results.show({ uri, case: 1, answer });
+    const topKept = await keptDrawn;
+    assert.notStrictEqual(topKept.keptTop, null);
+    assert.strictEqual(topKept.topTitle, topKept.keptTop);
+    // T1672: a re-run without the derivatives keeps the nearest table
+    // before them at the top instead.
+    const before = shown.tables.map((t) => t.title);
+    const noDerivs = { ...(answer as object), derivatives: null } as RunEvent["answer"];
+    const after = resultTables(noDerivs as NonNullable<RunEvent["answer"]>, 1).tables.map((t) => t.title);
+    assert.ok(!after.includes("Stability derivatives (ST)"));
+    const st = before.indexOf("Stability derivatives (ST)");
+    const nearest = before
+      .slice(0, st)
+      .reverse()
+      .find((t) => after.includes(t));
+    assert.ok(nearest !== undefined);
+    const nearDrawn = next("drawn");
+    results.show({ uri, case: 1, answer: noDerivs });
+    const near = await nearDrawn;
+    assert.strictEqual(near.keptTop, "Stability derivatives (ST)");
+    assert.strictEqual(near.topTitle, nearest);
+    // And back: the full answer again (T1681: the view has not moved, so
+    // the ST table returns to the top).
+    const backDrawn = next("drawn");
+    results.show({ uri, case: 1, answer });
+    const back = await backDrawn;
+    assert.strictEqual(back.keptTop, nearest);
+    assert.strictEqual(back.topTitle, "Stability derivatives (ST)");
     // T1643: the filter box keeps the rows named with "Cl" in any case
     // (and every row of a table whose title holds it), hides the tables
     // left empty, and stays across a re-run; blank shows every row again.
@@ -175,6 +208,56 @@ suite("results panel", () => {
     filtered = next("filtered");
     assert.strictEqual(results.filter("  "), true);
     assert.deepStrictEqual(await filtered, { type: "filtered", filter: "  ", rows: all, tables: 7, marked: 0 });
+    // T1655: a value condition keeps the rows with a number past it (bd
+    // case 1: Sref, Cref, Bref, Xref, Alpha, CLtot, CLff, e, CL, Xnp and
+    // the spiral parameter; Zref 0.50000 only with >=), alone or with a name.
+    for (const [text, rows, tables, marked] of [
+      [">0.5", 11, 5, 0],
+      [">=0.5", 12, 5, 0],
+      ["cl >0.5", 4, 3, 4],
+    ] as const) {
+      filtered = next("filtered");
+      assert.strictEqual(results.filter(text), true);
+      assert.deepStrictEqual(await filtered, { type: "filtered", filter: text, rows, tables, marked });
+    }
+    // T1661: a column's condition: alpha>1 keeps the ST table's CL row,
+    // Cm<-0.01 the control derivatives' elevator row; a column no table
+    // has keeps nothing and says so.
+    // T1666: several conditions, each met: alpha between 0 and 1 is the
+    // ST table's CD row; a number above 0.5 and one below 1 holds for
+    // CLtot and CLff (FT) and CL (ST).
+    for (const [text, rows, tables] of [
+      ["alpha>1", 1, 1],
+      ["Cm<-0.01", 1, 1],
+      ["alpha>0 alpha<1", 1, 1],
+      [">0.5 <1", 3, 2],
+    ] as const) {
+      filtered = next("filtered");
+      assert.strictEqual(results.filter(text), true);
+      assert.deepStrictEqual(await filtered, { type: "filtered", filter: text, rows, tables, marked: 0 });
+    }
+    filtered = next("filtered");
+    assert.strictEqual(results.filter("gamma>0"), true);
+    assert.deepStrictEqual(await filtered, {
+      type: "filtered",
+      filter: "gamma>0",
+      rows: 0,
+      tables: 0,
+      marked: 0,
+      unknownColumn: "gamma",
+      note: 'No table has a column "gamma".',
+    });
+    // T1667: a fifth condition is read as text (so no row's name holds it), and the note says so.
+    filtered = next("filtered");
+    assert.strictEqual(results.filter(">0.5 <1 >0 <2 <-100"), true);
+    assert.deepStrictEqual(await filtered, {
+      type: "filtered",
+      filter: ">0.5 <1 >0 <2 <-100",
+      rows: 0,
+      tables: 0,
+      marked: 0,
+      note: "Only the first 4 conditions are used; the next one is read as text.",
+    });
     // T1650: Escape in the box clears it.
     filtered = next("filtered");
     assert.strictEqual(results.filter("Cl"), true);
@@ -182,6 +265,44 @@ suite("results panel", () => {
     filtered = next("filtered");
     assert.strictEqual(results.filter("\u001b"), true);
     assert.deepStrictEqual(await filtered, { type: "filtered", filter: "", rows: all, tables: 7, marked: 0 });
+    // T1668: Up in the filter box recalls the filters used, newest first
+    // ("Cl", then the conditions before it), and Down goes back.
+    const focusedBox = next("focused");
+    assert.strictEqual(results.key("Ctrl+F"), true);
+    assert.deepStrictEqual(await focusedBox, { type: "focused", title: null, filter: true });
+    const recall = async (key: string) => {
+      const f = next("filtered");
+      assert.strictEqual(results.key(key), true);
+      return ((await f) as { filter: string }).filter;
+    };
+    assert.strictEqual(await recall("ArrowUp"), "Cl");
+    assert.strictEqual(await recall("ArrowUp"), ">0.5 <1 >0 <2 <-100");
+    assert.strictEqual(await recall("ArrowDown"), "Cl");
+    assert.strictEqual(await recall("ArrowDown"), "", "back to the text typed");
+    // T1682: the Recent dropdown: a pick filters and moves to the top;
+    // Clear recent empties the list.
+    const picked = next("filtered");
+    const listed = next("recent");
+    results.pickRecent("gamma>0");
+    assert.strictEqual(((await picked) as { filter: string }).filter, "gamma>0");
+    const items = [...(await listed).items];
+    assert.deepStrictEqual(items.slice(0, 3), ["gamma>0", "Cl", ">0.5 <1 >0 <2 <-100"]);
+    assert.strictEqual(new Set(items).size, items.length, "no filter twice");
+    // T1707: a pinned filter stays first after 11 other filters, and
+    // Clear recent keeps it.
+    const pinnedNow = next("recent");
+    results.pickRecent("\u0000pin");
+    assert.deepStrictEqual((await pinnedNow).pinned, ["gamma>0"]);
+    let last: readonly string[] = [];
+    for (let i = 0; i < 11; i++) {
+      const used = next("recent");
+      assert.strictEqual(results.filter(`f${i}`), true);
+      last = (await used).items;
+    }
+    assert.deepStrictEqual([...last], ["gamma>0", ...Array.from({ length: 10 }, (_, i) => `f${10 - i}`)]);
+    const cleared = next("recent");
+    results.pickRecent("\u0000clear");
+    assert.deepStrictEqual(await cleared, { type: "recent", items: ["gamma>0"], pinned: ["gamma>0"] });
   });
   // T1621: a second run of the same case shows each changed number's
   // change; Clear differences removes them; another case starts afresh.
@@ -217,12 +338,52 @@ suite("results panel", () => {
     results.show({ uri, case: 3, answer: changed });
     const compared = await next;
     assert.strictEqual(compared.differences, 2);
-    assert.deepStrictEqual(compared.buttons, ["report", "save-report", "export", "pin", "compare", "clear"]);
+    assert.deepStrictEqual(compared.buttons, [
+      "report",
+      "save-report",
+      "export",
+      "pin",
+      "compare",
+      "clear",
+      "diff-mode",
+      "keys",
+    ]);
     assert.strictEqual(results.current?.compared, true);
+    // T1684: the switch shows the same comparison in percent, then back,
+    // without a re-run, and keeps the choice in ravl.differences.
+    const diffCells = () =>
+      (results.current?.tables ?? []).flatMap((t) => (t.diffs ?? []).flat()).filter((d) => d !== "");
+    const setting = async (want: string) => {
+      const get = () => vscode.workspace.getConfiguration("ravl").get("differences");
+      for (let i = 0; i < 100 && get() !== want; i++) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return get();
+    };
+    const absolute = diffCells();
+    assert.strictEqual(absolute.length, 2);
+    assert.ok(
+      absolute.every((d) => !d.endsWith("%")),
+      String(absolute),
+    );
+    next = drawn();
+    assert.strictEqual(results.press("diff-mode"), true);
+    assert.strictEqual((await next).differences, 2);
+    assert.ok(
+      diffCells().every((d) => d.endsWith("%")),
+      String(diffCells()),
+    );
+    assert.strictEqual(await setting("relative"), "relative");
+    next = drawn();
+    assert.strictEqual(results.press("diff-mode"), true);
+    await next;
+    assert.deepStrictEqual(diffCells(), absolute);
+    assert.strictEqual(await setting("absolute"), "absolute");
     next = drawn();
     assert.strictEqual(results.press("clear"), true);
     assert.strictEqual((await next).differences, 0);
     assert.strictEqual(results.current?.compared, undefined);
+    assert.strictEqual(results.showDifferencesAs("relative"), false, "no comparison to redraw");
     assert.strictEqual(results.clearDifferences(), false, "nothing left to clear");
     // T1636: Pin this run (alpha 3), then two more runs: both compare with it.
     next = drawn();
@@ -270,8 +431,33 @@ suite("results panel", () => {
     const vs2 = await next;
     assert.strictEqual(vs2.comparedWith, 2);
     assert.ok(vs2.differences > 10, String(vs2.differences));
-    assert.deepStrictEqual(vs2.buttons, ["report", "save-report", "export", "pin", "compare", "clear"]);
+    assert.deepStrictEqual(vs2.buttons, [
+      "report",
+      "save-report",
+      "export",
+      "pin",
+      "compare",
+      "clear",
+      "diff-mode",
+      "keys",
+    ]);
     assert.strictEqual(results.current?.comparedWith, 2);
+    // T1654: Save report of the compared panel names the comparison and holds the differences.
+    const compareDir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-compare-"));
+    const comparedFile = vscode.Uri.file(path.join(compareDir, "case-4.md"));
+    assert.strictEqual((await results.saveReport(comparedFile))?.fsPath, comparedFile.fsPath);
+    const saved = fs.readFileSync(comparedFile.fsPath, "utf8");
+    assert.ok(results.current !== undefined);
+    assert.strictEqual(saved, resultsMarkdown(results.current));
+    assert.match(saved, /^## [^\n]*\n\nDifferences from run case 2\.\n\n### Reference\n/);
+    assert.match(saved, /\| {2}\| value \| value change \|/);
+    // T1660: so does one table's MD copy.
+    const copiedFt = await results.copy("Forces and moments (FT)", "markdown");
+    assert.strictEqual(await vscode.env.clipboard.readText(), copiedFt);
+    assert.match(
+      copiedFt ?? "",
+      /^### Forces and moments \(FT\)\n\nDifferences from run case 2\.\n\n\| {2}\| value \| value change \|\n/,
+    );
     // T1653: a re-run of case 4 asks for case 2 again (no ravl program
     // here, so its answer is given as the extension's handler would).
     const needed = new Promise<{ uri: string; case: number }>((resolve) => {
@@ -299,6 +485,19 @@ suite("results panel", () => {
     await next;
     sub.dispose();
     assert.strictEqual(asked, 0);
+    // T1675: a trimmed run's comparison names its targets (the other case
+    // is run trimmed alike; its answer is given here).
+    next = drawn();
+    results.show({ uri, case: 4, answer: answer(), trimCl: 0.5 });
+    const trimmed = await next;
+    assert.ok(trimmed.heading.endsWith(" (trimmed to CL 0.5)"), trimmed.heading);
+    next = drawn();
+    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.compareCase, 2, two), true);
+    const trimmedVs2 = await next;
+    assert.strictEqual(trimmedVs2.comparedText, "Differences from run case 2, trimmed to CL 0.5");
+    next = drawn();
+    assert.strictEqual(results.press("clear"), true);
+    assert.strictEqual((await next).comparedText, "");
     // Not with the case itself, nor with a failed run.
     assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.compareCase, 4, two), false);
     assert.strictEqual(
@@ -352,6 +551,71 @@ suite("results panel", () => {
     // Reference, Flight state and FT (blank: the fixture holds only the surfaces), Strips, 5 strip tables.
     assert.strictEqual(d.tables, 9);
     assert.strictEqual(d.folded, 5);
+    // T1694: a run with Delta Cp (vanilla-dcp.json) adds a folded table per surface.
+    const dcpAnswer = {
+      schema: 1,
+      ok: true,
+      result: JSON.parse(fs.readFileSync(fixture.replace("vanilla-strip-table.json", "vanilla-dcp.json"), "utf8")),
+      error: null,
+      stale: false,
+    } as RunEvent["answer"];
+    const dcpDrawn = next("drawn");
+    results.show({ uri, case: 8, answer: dcpAnswer });
+    const dd = await dcpDrawn;
+    assert.strictEqual(dd.tables, 14);
+    assert.strictEqual(dd.folded, 10);
+    // T1699: a Delta Cp row charts its strip (8 vortices on the wing).
+    let charted = next("chart");
+    results.clickRow("Delta Cp: Wing", 0);
+    assert.deepStrictEqual(await charted, {
+      type: "chart",
+      title: "Delta Cp: Wing",
+      row: 0,
+      points: 8,
+      lines: ["Wing strip 1"],
+    });
+    // T1700: a row of another table adds a second line; Escape clears them.
+    charted = next("chart");
+    results.clickRow("Delta Cp: H-stab", 2);
+    assert.deepStrictEqual(await charted, {
+      type: "chart",
+      title: "Delta Cp: H-stab",
+      row: 2,
+      points: 6,
+      lines: ["Wing strip 1", "H-stab strip 3"],
+    });
+    // T1704: a click on a dot of the first line opens its row and picks its strip.
+    const dotRow = next("row");
+    const dotScrolled = next("scrolled");
+    results.clickDot(0, 3);
+    assert.deepStrictEqual(await dotRow, {
+      type: "row",
+      title: "Delta Cp: Wing",
+      row: 0,
+      strip: { surface: 0, strip: 0 },
+    });
+    assert.deepStrictEqual(await dotScrolled, {
+      type: "scrolled",
+      title: "Delta Cp: Wing",
+      found: true,
+      // The Wing's Delta Cp table was still folded: the click opens it.
+      unfolded: true,
+      row: 0,
+    });
+    // T1701: Copy data puts both strips' numbers on the clipboard.
+    const copiedChart = next("chart-copied");
+    results.press("chart-copy");
+    assert.deepStrictEqual(await copiedChart, { type: "chart-copied", lines: 2, rows: 8 });
+    const clip = (await vscode.env.clipboard.readText()).split("\n");
+    assert.strictEqual(clip[0], "x/c\tWing strip 1\tx/c\tH-stab strip 3");
+    assert.strictEqual(clip.length, 10);
+    assert.ok(clip[8].endsWith("\t\t"), clip[8]);
+    charted = next("chart");
+    results.key("Escape");
+    assert.deepStrictEqual(await charted, { type: "chart", title: null, row: null, points: 0, lines: [] });
+    const again = next("drawn");
+    results.show({ uri, case: 7, answer });
+    assert.strictEqual((await again).tables, 9);
     let scrolled = next("scrolled");
     assert.strictEqual(results.revealStrip(7, 2, 3), true);
     assert.deepStrictEqual(await scrolled, {
@@ -382,6 +646,31 @@ suite("results panel", () => {
     scrolled = next("scrolled");
     assert.strictEqual(results.press("link", "Strips", 4), true);
     assert.deepStrictEqual(await scrolled, { type: "scrolled", title: "Strips: V-stab", found: true, unfolded: true });
+    // T1652: Alt+Down and Alt+Up move heading by heading (no heading has
+    // the focus yet: Down starts at the first), staying at the ends; Ctrl+F
+    // focuses the filter box, and from there Alt+Up goes to the last.
+    const focused = () =>
+      new Promise<unknown>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === "focused") {
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
+    const press = async (key: string) => {
+      const f = focused();
+      assert.strictEqual(results.key(key), true);
+      return f;
+    };
+    const at = (title: string | null, filter = false) => ({ type: "focused", title, filter });
+    assert.deepStrictEqual(await press("Alt+ArrowDown"), at("Reference"));
+    assert.deepStrictEqual(await press("Alt+ArrowDown"), at("Flight state"));
+    assert.deepStrictEqual(await press("Alt+ArrowUp"), at("Reference"));
+    assert.deepStrictEqual(await press("Alt+ArrowUp"), at("Reference"));
+    assert.deepStrictEqual(await press("Ctrl+f"), at(null, true));
+    assert.deepStrictEqual(await press("Alt+ArrowUp"), at("Strips: V-stab"));
+    assert.deepStrictEqual(await press("Alt+ArrowDown"), at("Strips: V-stab"));
     // T1647: the keyboard: Enter on a folded heading opens it, Space folds
     // it again, another key does nothing; Enter on a row link follows it.
     let keyed = next("keyed");
@@ -391,6 +680,33 @@ suite("results panel", () => {
     results.key("a", "Strips: Wing");
     results.key(" ", "Strips: Wing");
     assert.deepStrictEqual(await keyed, { type: "keyed", title: "Strips: Wing", open: false });
+    // T1658: Alt+Right opens a folded table and Alt+Left folds it; from a
+    // heading, End and Home go to the last and first heading.
+    keyed = next("keyed");
+    results.key("Alt+ArrowRight", "Strips: H-stab");
+    assert.deepStrictEqual(await keyed, { type: "keyed", title: "Strips: H-stab", open: true });
+    keyed = next("keyed");
+    results.key("Alt+ArrowLeft", "Strips: H-stab");
+    assert.deepStrictEqual(await keyed, { type: "keyed", title: "Strips: H-stab", open: false });
+    assert.deepStrictEqual(await press("End"), at("Strips: V-stab"));
+    assert.deepStrictEqual(await press("Home"), at("Reference"));
+    assert.deepStrictEqual(await press("End"), at("Strips: V-stab"));
+    // T1664: a re-run keeps the focused heading focused, and the filter box.
+    assert.deepStrictEqual(await press("Home"), at("Reference"));
+    const second = (await press("Alt+ArrowDown")) as { title: string };
+    const third = (await press("Alt+ArrowDown")) as { title: string };
+    assert.notStrictEqual(third.title, second.title);
+    assert.deepStrictEqual(await press("Alt+ArrowUp"), at(second.title));
+    let redrawn = next("drawn");
+    results.show({ uri, case: 7, answer });
+    let r = await redrawn;
+    assert.deepStrictEqual([r.focusedTitle, r.filterFocused], [second.title, false]);
+    assert.deepStrictEqual(await press("Alt+ArrowDown"), at(third.title));
+    assert.deepStrictEqual(await press("Ctrl+f"), at(null, true));
+    redrawn = next("drawn");
+    results.show({ uri, case: 7, answer });
+    r = await redrawn;
+    assert.deepStrictEqual([r.focusedTitle, r.filterFocused], [null, true]);
     scrolled = next("scrolled");
     assert.strictEqual(results.key("Enter", "Strips", 2), true);
     assert.deepStrictEqual(await scrolled, { type: "scrolled", title: "Strips: H-stab", found: true, unfolded: true });

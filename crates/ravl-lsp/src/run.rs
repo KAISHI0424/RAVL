@@ -91,8 +91,12 @@ pub fn run_case_extra(
 pub struct RunOptions {
     /// Also `ravl derivs --json` (T120).
     pub derivatives: bool,
-    /// Also `ravl modes --json` (T1629); not with `trim_cl`.
+    /// Also `ravl modes --json` (T1629); with a trim, `ravl modes` takes
+    /// the same targets (T1663).
     pub modes: bool,
+    /// T1691: the solve (or trim) with `--elements`, so each strip of the
+    /// answer has its vortices' Delta Cp under `"dcp"`.
+    pub elements: bool,
     /// T1630: trim alpha to this CL instead of the run case's alpha
     /// constraint: `ravl trim FILE --case N --json --quiet --cl X` takes the
     /// solve's place (the same JSON, with the Newton steps under `trim`), and
@@ -106,6 +110,14 @@ pub struct RunOptions {
     /// T1648: controls to trim to zero moment (`--cm-zero`, `--roll-zero`,
     /// `--yaw-zero`), with or without a CL or velocity target.
     pub zero_moments: ZeroMoments,
+    /// T1639: the text of the companion `.run` file's open editor. When it
+    /// differs from the file on disk, every command reads it from a
+    /// temporary copy beside the files (`--run`, removed after the run) and
+    /// the answer is stale.
+    pub run_text: Option<String>,
+    /// T1671: the text of the companion `.mass` file's open editor, read as
+    /// `run_text` is (`--mass COPY`, the answer stale when it differs).
+    pub mass_text: Option<String>,
 }
 
 /// The controls a trim drives to zero pitching, rolling and yawing moment
@@ -154,16 +166,49 @@ pub fn run_case_opts(
     opts: RunOptions,
 ) -> Value {
     let trim = opts.trim_args();
-    let mut answer = solve_case(cli, avl, case, text, trim.as_deref());
-    // The state the trim reached, for the derivatives.
-    let at_state: Vec<String> = match trim {
-        None => Vec::new(),
-        Some(_) => trimmed_state(&answer["result"]),
-    };
     let mut errors = Vec::new();
+    // T1639: an unsaved `.run` editor, read from a temporary copy (T1671:
+    // and an unsaved `.mass` editor the same way).
+    let mut unsaved = Vec::new();
+    for (text, ext) in [(&opts.run_text, "run"), (&opts.mass_text, "mass")] {
+        match text.as_deref().map(|t| Unsaved::new(avl, t, ext)) {
+            Some(Ok(Some(u))) => unsaved.push(u),
+            Some(Err(e)) => errors.push(format!("can't copy the unsaved .{ext} file: {e}")),
+            _ => {}
+        }
+    }
+    let run_args: Vec<String> = unsaved.iter().flat_map(Unsaved::args).collect();
+    let mut solve_args = run_args.clone();
+    if opts.elements {
+        solve_args.push("--elements".to_string());
+    }
+    let mut answer = solve_case(cli, avl, case, text, trim.as_deref(), &solve_args);
+    if !unsaved.is_empty() {
+        answer["stale"] = json!(true);
+    }
+    // The state the trim reached, for the derivatives (T1662: the trim's
+    // JSON in a file of its own for `ravl derivs --state-from`, removed
+    // when this function returns).
+    let state = match trim {
+        Some(_) if opts.derivatives && answer["ok"] == json!(true) => {
+            match StateFile::new(&answer["result"]) {
+                Ok(f) => Some(f),
+                Err(e) => {
+                    errors.push(format!("ravl derivs: can't write the trimmed state: {e}"));
+                    None
+                }
+            }
+        }
+        _ => None,
+    };
+    let mut at_state = run_args.clone();
+    at_state.extend(state.as_ref().map(StateFile::args).unwrap_or_default());
+    // T1663: `ravl modes` takes the trim's targets itself.
+    let mut modes_args = run_args.clone();
+    modes_args.extend(trim.clone().unwrap_or_default());
     for (asked, command, key, extra) in [
         (opts.derivatives, "derivs", "derivatives", &at_state[..]),
-        (opts.modes, "modes", "modes", &[][..]),
+        (opts.modes, "modes", "modes", &modes_args[..]),
     ] {
         if !asked {
             continue;
@@ -183,6 +228,93 @@ pub fn run_case_opts(
         answer["error"] = json!(errors.join("\n"));
     }
     answer
+}
+
+/// T1639: an open `.run` editor's unsaved text, copied beside the `.avl`
+/// file (so the airfoil and body files it names resolve as from the saved
+/// one) for `ravl ... --run COPY`; T1671: or a `.mass` editor's, for
+/// `--mass COPY`. Dropping it removes the copy.
+#[derive(Debug)]
+pub struct Unsaved {
+    path: PathBuf,
+    ext: &'static str,
+}
+
+impl Unsaved {
+    /// A copy of `text` when it differs from the file with extension `ext`
+    /// ("run" or "mass") beside `avl` on disk (decoded as `ravl` reads
+    /// it); `None` when they are the same.
+    pub fn new(avl: &Path, text: &str, ext: &'static str) -> std::io::Result<Option<Unsaved>> {
+        let saved = ravl_io::case::companion_path(avl, ext);
+        if std::fs::read(&saved).is_ok_and(|disk| ravl_io::text::decode(&disk).text == text) {
+            return Ok(None);
+        }
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = avl.parent().unwrap_or(Path::new("."));
+        let path = dir.join(format!(".ravl-unsaved-{}-{n}.{ext}", std::process::id()));
+        std::fs::write(&path, text)?;
+        Ok(Some(Unsaved { path, ext }))
+    }
+
+    /// The copy's path.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// `--run COPY` (or `--mass COPY`), the arguments that make a command
+    /// read it.
+    pub fn args(&self) -> Vec<String> {
+        vec![
+            format!("--{}", self.ext),
+            self.path.to_string_lossy().into_owned(),
+        ]
+    }
+}
+
+impl Drop for Unsaved {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// T1662: a `ravl trim --json` answer written to a file of its own in the
+/// temporary folder for `ravl derivs --state-from`; dropping it removes
+/// the file.
+#[derive(Debug)]
+pub struct StateFile {
+    path: PathBuf,
+}
+
+impl StateFile {
+    /// Writes `result` (`ravl trim --json`'s object) to a new file.
+    pub fn new(result: &Value) -> std::io::Result<StateFile> {
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("ravl-lsp-trim-{}-{n}.json", std::process::id()));
+        std::fs::write(&path, result.to_string())?;
+        Ok(StateFile { path })
+    }
+
+    /// The file's path.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// `--state-from FILE`, the `ravl derivs` arguments for the state.
+    pub fn args(&self) -> Vec<String> {
+        vec![
+            "--state-from".to_string(),
+            self.path.to_string_lossy().into_owned(),
+        ]
+    }
+}
+
+impl Drop for StateFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
 }
 
 /// `--alpha A --beta B [--roll-rate P --pitch-rate Q --yaw-rate R]
@@ -246,6 +378,7 @@ fn solve_case(
     case: usize,
     text: &str,
     trim: Option<&[String]>,
+    run_args: &[String],
 ) -> Value {
     let stale = std::fs::read(avl)
         .map(|disk| ravl_io::text::decode(&disk).text != text)
@@ -257,11 +390,12 @@ fn solve_case(
             stale,
         );
     };
-    let (command, extra) = match trim {
-        None => ("solve", &[][..]),
-        Some(args) => ("trim", args),
+    let (command, mut extra) = match trim {
+        None => ("solve", Vec::new()),
+        Some(args) => ("trim", args.to_vec()),
     };
-    let (ok, result, stderr) = match ravl_json(cli, command, avl, case, extra) {
+    extra.extend_from_slice(run_args);
+    let (ok, result, stderr) = match ravl_json(cli, command, avl, case, &extra) {
         Ok(r) => r,
         Err(e) => return failure(e, stale),
     };
@@ -296,12 +430,13 @@ pub const CASES_METHOD: &str = "ravl/runCases";
 pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
     use ravl_io::run::names::RunNames;
     use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
-    use ravl_io::run::tables::{IVTOT, UNNAMED, Variable};
+    use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, UNNAMED, UnitNames, Variable};
 
     let run = ravl_io::case::companion_path(avl, "run");
     let run_name = run.display().to_string();
     let answer = |run: Value, cases: Vec<Value>, error: Option<String>| json!({"schema": 1, "run": run, "cases": cases, "error": error});
-    let default = || vec![json!({"number": 1, "title": UNNAMED.trim(), "trim": []})];
+    let default =
+        || vec![json!({"number": 1, "title": UNNAMED.trim(), "trim": [], "constraints": []})];
     let dir = avl.parent().unwrap_or(Path::new(""));
     let bytes = crate::diagnostics::load_bytes(text, Some(avl));
     let file = match ravl_geom::input::load_avl_bytes(&bytes, dir) {
@@ -345,6 +480,9 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
         let end = bytes.iter().rposition(|&b| b != b' ').map_or(0, |e| e + 1);
         ravl_io::run::lines::text_of(&bytes[..end], report.latin1)
     };
+    // T1718: the unit names of the `.mass` file beside the `.avl` file.
+    let units = ravl_io::mass::read_mass_file(&ravl_io::case::companion_path(avl, "mass"))
+        .map_or_else(|_| UnitNames::default(), |m| UnitNames::from_mass(&m));
     let cases = (0..tables.nrun)
         .map(|ir| {
             let trim: Vec<String> = tables
@@ -359,10 +497,32 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
                     }
                 })
                 .collect();
+            // T1676: each trimmed variable's constraint and target value.
+            let constraints: Vec<Value> = tables
+                .trimmed_variables(ir)
+                .into_iter()
+                .zip(&trim)
+                .map(|(k, variable)| {
+                    let ic = tables.icon[ir][k];
+                    let constraint = if ic <= ICTOT {
+                        name(&Constraint::ALL[ic - 1].name())
+                    } else {
+                        let c = controls[ic - ICTOT - 1];
+                        name(&c[..c.len().min(12)])
+                    };
+                    json!({"variable": variable, "constraint": constraint, "value": tables.conval[ir][ic - 1]})
+                })
+                .collect();
             let title = tables.titles[ir]
                 .clone()
                 .unwrap_or_else(|| UNNAMED.to_string());
-            json!({"number": ir + 1, "title": title.trim(), "trim": trim})
+            // T1717: the level-flight CL and velocity the case keeps (AVL's
+            // C1 sets each from the other), for Trim's velocity warning.
+            // T1718: with the velocity's unit, as `ravl runcases` names it.
+            let p = &tables.parval[ir];
+            let level = json!({"CL": p[Parameter::Cl as usize], "velocity": p[Parameter::Velocity as usize],
+                               "velocityUnit": Parameter::Velocity.unit(&units)});
+            json!({"number": ir + 1, "title": title.trim(), "trim": trim, "constraints": constraints, "level": level})
         })
         .collect();
     answer(run_name.into(), cases, None)

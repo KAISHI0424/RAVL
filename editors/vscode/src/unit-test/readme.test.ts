@@ -85,3 +85,28 @@ test("T1827: README's Sweep editor section names every sweep editor button", () 
   const showRows = /export const SHOW_ROWS = "([^"]+)"/.exec(ts)?.[1];
   assert.ok(showRows !== undefined && section.includes(`**${showRows}**`), String(showRows));
 });
+
+test("T1828: README's Keyboard shortcuts section quotes both key lists", async () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  const start = readme.indexOf("\n## Keyboard shortcuts\n");
+  assert.ok(start >= 0, "no Keyboard shortcuts section");
+  const section = readme
+    .slice(start, readme.indexOf("\n## ", start + 1))
+    .replace(/^> ?/gm, "")
+    .replace(/\s+/g, " ");
+  const ts = fs.readFileSync(path.join(ROOT, "src", "panels", "results.ts"), "utf8");
+  const help = /<div id="keys-help" hidden>([^<]*)<\/div>/.exec(ts)?.[1];
+  assert.ok(help !== undefined);
+  const results = help.replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&");
+  assert.ok(section.includes(results), results);
+  const scene = (await import(path.join(ROOT, "media", "geometry-scene.js"))) as {
+    KEYS_HELP: string;
+    viewForKey: (k: string) => string | null;
+  };
+  assert.ok(section.includes(scene.KEYS_HELP), scene.KEYS_HELP);
+  // Every view key the 3D view handles is in its list.
+  for (const k of ["0", "1", "2", "3", "4"]) {
+    assert.notStrictEqual(scene.viewForKey(k), null, k);
+    assert.ok(scene.KEYS_HELP.includes(k), k);
+  }
+});

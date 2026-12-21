@@ -235,6 +235,27 @@ its buttons:
   again only the cases that failed in the last Run All Cases and keeps the
   other rows; the table's heading then says how many of them solved.
 
+## Keyboard shortcuts
+
+The **?** button of the results panel and of the 3D view shows the same lists.
+
+Results panel:
+
+> Ctrl+F (Cmd+F): filter rows. Alt+Up, Alt+Down: previous, next table; Home,
+> End: first, last. Enter or Space on a folded table's title: open or fold
+> it; Alt+Right, Alt+Left: open, fold. Enter on a row link: open its table.
+> Escape in the filter box: clear it. Filter: a row name or table title (cl),
+> a number past a bound in any column (>0.5, <-1e-3) or in one column
+> (alpha>0.5), up to 4 conditions, all met (cl alpha>0 alpha<1).
+
+3D view:
+
+> 1, 2, 3, 4: front, top, side, iso view. 0 (or a double-click): frame the
+> whole model. Left, Right, Up, Down: orbit 15 degrees (with Shift: 5). + and
+> -: zoom in and out. ?: show or hide this list. Escape: hide it, or clear
+> the selection. Click a panel: select its strip; drag: orbit; right-drag or
+> Shift-drag: pan; wheel: zoom.
+
 ## Install a build from CI
 
 Every pull request's "VS Code extension" CI run uploads one `.vsix` per

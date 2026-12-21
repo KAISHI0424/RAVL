@@ -56,3 +56,40 @@ fn rust_literal_reads_continuations() {
     assert_eq!(rust_literal("f(\"a\\n\\\n     b\\n\")"), "a\nb\n");
     assert_eq!(rust_literal("\"x\""), "x");
 }
+
+/// T1854: the page's first side-file example (`Wing, 1, root.csv` ...) is
+/// a side file `read_side_file` reads for a three-section wing: sections 1
+/// and 2 share root.csv (the page's CSV example), section 3 gets tip.csv.
+#[test]
+fn the_side_file_example_reads() {
+    let side = doc_blocks("docs/polars.md", "text")
+        .into_iter()
+        .find(|b| b.starts_with("# surface, section"))
+        .expect("the side-file example");
+    let csv = doc_blocks("docs/polars.md", "text")
+        .into_iter()
+        .find(|b| b.starts_with("re,mach,alpha,cl,cd,cm\n"))
+        .unwrap();
+    let d = std::env::temp_dir().join(format!("ravl-polar-doc-blocks-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("root.csv"), &csv).unwrap();
+    std::fs::write(
+        d.join("tip.csv"),
+        "re,mach,alpha,cl,cd,cm\n1e6,0,-4,-0.2,0.010,0.01\n1e6,0,8,0.7,0.020,-0.01\n",
+    )
+    .unwrap();
+    let avl = ravl_io::avl::parse_avl(
+        "Side\n0.0\n0 0 0.0\n6.0 1.0 8.0\n0.25 0.0 0.0\n0.0\n\
+         SURFACE\nWing\n4 1.0 8 1.0\n\
+         SECTION\n0 0 0 1 0\nSECTION\n0.2 2 0 0.7 0\nSECTION\n0.5 4 0 0.4 0\n",
+    )
+    .unwrap();
+    let polars = ravl_aero::polar::read_side_file(&side, &avl, &d).unwrap();
+    assert_eq!(polars.sections, vec![vec![Some(0), Some(0), Some(1)]]);
+    assert_eq!(polars.tables.len(), 2);
+    assert_eq!(polars.tables[0], read_polar_csv(&csv).unwrap());
+    // A surface the model lacks is refused.
+    let wrong = side.replace("Wing, 3", "Fin, 3");
+    assert!(ravl_aero::polar::read_side_file(&wrong, &avl, &d).is_err());
+    std::fs::remove_dir_all(&d).unwrap();
+}

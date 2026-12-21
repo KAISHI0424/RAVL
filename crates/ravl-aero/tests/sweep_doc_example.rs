@@ -178,3 +178,77 @@ fn the_factorial_example_takes_every_combination() {
     let rudders: Vec<f64> = sweep.points()[..3].iter().map(|p| p[1]).collect();
     assert_eq!(rudders, [0.0, 2.5, 5.0]);
 }
+
+/// T1845: docs/sweep.md's `[[derived]]` example on the sub sample.
+fn derived_example() -> String {
+    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut at = 0;
+    while let Some(k) = page[at..].find("```toml\n") {
+        let start = at + k + "```toml\n".len();
+        let end = start + page[start..].find("```").expect("its end");
+        if page[start..end].contains("[[derived]]")
+            && page[start..end].contains("model = \"sub.avl\"")
+        {
+            return page[start..end].to_string();
+        }
+        at = end;
+    }
+    panic!("no derived example on sub.avl");
+}
+
+fn sub_rows(text: &str, tag: &str) -> ravl_aero::sweep::SweepFileTable {
+    let dir = std::env::temp_dir().join(format!("ravl-sweep-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = workspace_root().join("tests/data/sweepfile");
+    for f in ["sub.avl", "sub.run", "sub.dat"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    std::fs::write(dir.join("sweep.toml"), text).unwrap();
+    let csv = run_sweep_file(&dir.join("sweep.toml"), AxisOptions::default(), None).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    read_sweep_file_csv(&csv).unwrap()
+}
+
+#[test]
+fn the_derived_example_equals_a_zip_sweep_by_hand() {
+    let text = derived_example();
+    let derived = sub_rows(&text, "derived");
+    assert_eq!(derived.parameters, ["Bref"]);
+    assert_eq!(derived.rows.len(), 3);
+    // The same points by hand: Sref = 0.05 * Bref as a second parameter.
+    let srefs: Vec<String> = [4.0f64, 5.0, 6.0]
+        .iter()
+        .map(|b| format!("{:?}", 0.05 * b))
+        .collect();
+    let by_hand = text
+        .replace("case = 1\n", "case = 1\nsampling = \"zip\"\n")
+        .replace(
+            "[[derived]]\npath = \"Sref\"\nexpr = \"0.05 * Bref\"\n",
+            &format!(
+                "[[parameter]]\npath = \"Sref\"\nvalues = [{}]\n",
+                srefs.join(", ")
+            ),
+        );
+    assert_ne!(by_hand, text);
+    let zip = sub_rows(&by_hand, "derived-zip");
+    assert_eq!(zip.parameters, ["Bref", "Sref"]);
+    for (d, z) in derived.rows.iter().zip(&zip.rows) {
+        assert_eq!(d.values[0], z.values[0]);
+        let (d, z) = (d.result.as_ref().unwrap(), z.result.as_ref().unwrap());
+        assert_eq!(
+            d.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            z.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+    }
+    // The reference area changes the coefficients: three different CLs.
+    let mut cl: Vec<u64> = derived
+        .rows
+        .iter()
+        .map(|r| r.result.as_ref().unwrap()[0].to_bits())
+        .collect();
+    cl.dedup();
+    assert_eq!(cl.len(), 3);
+}

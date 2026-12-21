@@ -356,6 +356,29 @@ no column for it. Derived values work in plain and trimmed sweeps.
 Tests: `crates/ravl-io/tests/sweep_derived.rs` and
 `crates/ravl-aero/tests/sweep_derived.rs`.
 
+On the sub sample (as the sampling examples above), a span sweep that
+keeps the reference area at 0.05 times the span gives the rows of a zip
+sweep over `Bref` and `Sref` by hand, bit for bit (test:
+`crates/ravl-aero/tests/sweep_doc_example.rs`):
+
+```toml
+[sweep]
+model = "sub.avl"
+run = "sub.run"
+case = 1
+
+[[parameter]]
+path = "Bref"
+values = [4, 5, 6]
+
+[[derived]]
+path = "Sref"
+expr = "0.05 * Bref"
+
+[output]
+columns = ["CL", "Cn"]
+```
+
 ## Sensitivities
 
 `ravl_aero::geomsens::sensitivities` (T802, plan B6a) gives the

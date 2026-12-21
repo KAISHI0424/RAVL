@@ -12,7 +12,7 @@ import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
 import type { RunEvent } from "../commands/report";
 import type { ResultsReport } from "../panels/results";
-import { resultsCsv, tableMarkdown, tableText } from "../panels/results-tables";
+import { resultsCsv, resultsMarkdown, tableMarkdown, tableText } from "../panels/results-tables";
 
 suite("results panel", () => {
   teardown(async () => {
@@ -125,6 +125,11 @@ suite("results panel", () => {
       await vscode.env.clipboard.readText(),
       /^### Forces and moments \(FT\)\n\n\|  \| value \|\n\| --- \| ---: \|\n/,
     );
+    // T1641: Copy report, every table as Markdown.
+    const reported = next("reported");
+    assert.strictEqual(results.press("report"), true);
+    assert.deepStrictEqual(await reported, { type: "reported", copied: true });
+    assert.strictEqual(await vscode.env.clipboard.readText(), resultsMarkdown(shown));
     // The export, to a file given here (the button opens a save dialog).
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-csv-"));
     const target = vscode.Uri.file(path.join(dir, "bd-case-1.csv"));

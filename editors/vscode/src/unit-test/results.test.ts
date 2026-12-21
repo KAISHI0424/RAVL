@@ -18,6 +18,7 @@ import {
   modeShapeRows,
   modeShapeTitle,
   resultsCsv,
+  resultsMarkdown,
   resultTables,
   stripTableTitle,
   tableMarkdown,
@@ -439,4 +440,14 @@ test("row links of the Strips and modes tables", () => {
     "Mode 7 shape: phugoid",
     "Mode 8 shape: phugoid",
   ]);
+});
+
+// T1641: Copy report: the heading, then every table as Markdown.
+test("b737 Markdown report", () => {
+  const r = resultTables(load("b737"), 1);
+  const report = resultsMarkdown(r);
+  assert.strictEqual(report, [`## ${r.heading}\n`, ...r.tables.map(tableMarkdown)].join("\n"));
+  assert.ok(report.startsWith("## Boeing 737-800, run case 1: -unnamed-\n\n### Reference\n"), report.slice(0, 60));
+  assert.strictEqual(report.match(/^### /gm)?.length, r.tables.length);
+  assert.strictEqual(report.match(/^\| --- \|/gm)?.length, r.tables.length);
 });

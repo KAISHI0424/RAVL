@@ -9,6 +9,7 @@ import type { NumberFormat } from "../settings";
 import {
   csvFileName,
   resultsCsv,
+  resultsMarkdown,
   resultTables,
   stripTableTitle,
   tableMarkdown,
@@ -40,6 +41,8 @@ export type ResultsReport =
     }
   | { readonly type: "copied"; readonly title: string; readonly found: boolean; readonly as: "text" | "markdown" }
   | { readonly type: "exported"; readonly path: string | undefined }
+  /** T1641: the report was copied (false without tables). */
+  | { readonly type: "reported"; readonly copied: boolean }
   /** T1637: after Open all or Fold all under the table titled `title`: how many tables are folded. */
   | { readonly type: "folds"; readonly title: string; readonly folded: number };
 
@@ -160,6 +163,8 @@ export class ResultsPanel implements vscode.Disposable {
           this.clearDifferences();
         } else if (m.type === "pin") {
           this.setPinned(!this.history.isPinned);
+        } else if (m.type === "report") {
+          void this.copyReport().then((t) => this.reports.fire({ type: "reported", copied: t !== undefined }));
         } else if (m.type === "export") {
           void this.exportCsv().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
         }
@@ -242,6 +247,16 @@ export class ResultsPanel implements vscode.Disposable {
     return text;
   }
 
+  /** T1641: put all shown tables on the clipboard as one Markdown report; the text, or undefined without tables. */
+  async copyReport(): Promise<string | undefined> {
+    if (this.shown === undefined || this.shown.tables.length === 0) {
+      return undefined;
+    }
+    const text = resultsMarkdown(this.shown);
+    await vscode.env.clipboard.writeText(text);
+    return text;
+  }
+
   /**
    * T1620: write all shown tables as CSV to `target`, or to a file the
    * user picks (offered beside the .avl file); the file written, if any.
@@ -269,7 +284,7 @@ export class ResultsPanel implements vscode.Disposable {
 
   /** T1620, for tests: press the panel's Export CSV or Clear differences button, or the Copy or (T1635) MD button of the table titled `title`. */
   press(
-    button: "copy" | "markdown" | "export" | "clear" | "pin" | "open-all" | "fold-all" | "link",
+    button: "copy" | "markdown" | "export" | "report" | "clear" | "pin" | "open-all" | "fold-all" | "link",
     title?: string,
     row?: number,
   ): boolean {
@@ -307,7 +322,7 @@ export class ResultsPanel implements vscode.Disposable {
   h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; display: flex; align-items: center; gap: 8px; }
   button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; font-family: inherit; font-size: 0.85em; cursor: pointer; }
   button:hover { background: var(--vscode-button-secondaryHoverBackground); }
-  #export, #clear, #pin { float: right; margin: 4px 0 0 6px; }
+  #export, #report, #clear, #pin { float: right; margin: 4px 0 0 6px; }
   .diff { color: var(--vscode-charts-orange); font-size: 0.85em; padding-left: 6px; }
   table { border-collapse: collapse; }
   th { text-align: right; font-weight: 600; padding: 2px 10px; color: var(--vscode-descriptionForeground); }
@@ -327,6 +342,7 @@ export class ResultsPanel implements vscode.Disposable {
 </head>
 <body>
 <button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>
+<button id="report" hidden title="Copy all tables as one Markdown report">Copy report</button>
 <button id="clear" hidden title="Hide the changes since the previous run of this case">Clear differences</button>
 <button id="pin" hidden title="Compare later runs of this case with this run">Pin</button>
 <h1 id="heading">Run a case from the RAVL Model tree.</h1>

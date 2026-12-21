@@ -363,6 +363,14 @@ export function tableMarkdown(t: Table): string {
   return [`### ${t.title}\n\n`, line(t.columns), rule, ...t.rows.map(line)].join("");
 }
 
+/**
+ * T1641: all tables of `r` as one Markdown report: the heading as a
+ * level-2 heading, then each table's `tableMarkdown`, a blank line between.
+ */
+export function resultsMarkdown(r: Results): string {
+  return [`## ${r.heading}\n`, ...r.tables.map(tableMarkdown)].join("\n");
+}
+
 /** A CSV cell (RFC 4180): quoted when it holds a comma, a quote or a line break. */
 export function csvCell(s: string): string {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;

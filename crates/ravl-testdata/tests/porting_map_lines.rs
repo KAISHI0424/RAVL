@@ -452,3 +452,48 @@ fn replace_items_exist_and_skips_give_reasons() {
     assert_eq!(items, 4);
     assert_eq!(skips, 8);
 }
+
+/// T1879: the second part of the page (files not built into AVL): each
+/// row's routine is declared on its line in that file, as
+/// every_row_names_its_routine_on_its_line checks for built files.
+#[test]
+fn unbuilt_rows_name_their_routine_on_their_line() {
+    let root = workspace_root();
+    let avl = root.join("reference/avl-3.52");
+    let mut files = HashMap::new();
+    fortran_files(&avl.join("src"), &mut files);
+    fortran_files(&avl, &mut files);
+    let map = std::fs::read_to_string(root.join("docs/porting-map.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let start = map.find("## AVL source files not built into AVL").unwrap();
+    let end = start + map[start..].find("## EISPACK").unwrap();
+    let (mut checked, mut wrong) = (0, Vec::new());
+    for l in map[start..end].lines() {
+        let cells: Vec<&str> = l
+            .trim()
+            .trim_matches('|')
+            .split('|')
+            .map(str::trim)
+            .collect();
+        if cells.len() < 6 || !cells[0].starts_with('`') {
+            continue;
+        }
+        let (file, routine) = (cells[0].trim_matches('`'), cells[1].trim_matches('`'));
+        let path = files
+            .get(file)
+            .unwrap_or_else(|| panic!("{file}: no such Fortran file"));
+        let text = std::fs::read_to_string(path).unwrap();
+        let line_no: usize = cells[3].parse().unwrap();
+        let line = text.lines().nth(line_no - 1).unwrap_or("");
+        if !declares(line, routine) {
+            wrong.push(format!(
+                "{file} {routine}: line {line_no} is `{}`",
+                line.trim()
+            ));
+        }
+        checked += 1;
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(checked, 50);
+}

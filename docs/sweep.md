@@ -314,6 +314,26 @@ mass or inertia) gets `modes: ` and AVL's message in `error`. Tests:
 `crates/ravl-cli/tests/sweep_modes.rs` (every row of plane and b737
 sweeps equals `ravl modes --json` of an edited run file to 1e-12).
 
+b737 (beside its mass and run files, as the first example) at two
+angles of attack, each point trimmed in the elevator:
+
+```toml
+[sweep]
+model = "b737.avl"
+mass = "b737.mass"
+run = "b737.run"
+case = 1
+
+[[parameter]]
+path = "alpha"
+values = [2, 4]
+
+[output]
+columns = ["CL", "short_period.zeta", "short_period.wn", "dutch_roll.zeta"]
+```
+
+CSV header: `alpha,CL,iterations,trim(elevator),short_period.zeta,short_period.wn,dutch_roll.zeta,error`
+
 ## Model paths
 
 A parameter can also name a number of the `.avl` file itself

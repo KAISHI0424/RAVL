@@ -372,3 +372,42 @@ fn the_trimmed_example_trims_every_point() {
         .collect();
     assert_ne!(e[0].to_bits(), e[1].to_bits());
 }
+
+#[test]
+fn the_mode_columns_example_names_the_modes() {
+    let page = page();
+    let marker =
+        "columns = [\"CL\", \"short_period.zeta\", \"short_period.wn\", \"dutch_roll.zeta\"]\n```";
+    let at = page.rfind(marker).expect("the mode example");
+    let start = page[..at].rfind("```toml\n").unwrap() + "```toml\n".len();
+    let text = &page[start..start + page[start..].find("```").unwrap()];
+    assert!(text.contains("model = \"b737.avl\""));
+    let dir = std::env::temp_dir().join(format!("ravl-sweep-modes-doc-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in std::fs::read_dir(runs_dir()).unwrap() {
+        let p = f.unwrap().path();
+        let name = p.file_name().unwrap().to_string_lossy().to_string();
+        if name.starts_with("b737") || name.ends_with(".dat") {
+            std::fs::copy(&p, dir.join(&name)).unwrap();
+        }
+    }
+    std::fs::write(dir.join("sweep.toml"), text).unwrap();
+    let csv = run_sweep_file(&dir.join("sweep.toml"), AxisOptions::default(), None).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        csv.lines().next(),
+        Some(stated_header(&page, start).as_str())
+    );
+    let table = read_sweep_file_csv(&csv).unwrap();
+    assert_eq!(table.rows.len(), 2);
+    let k = |name: &str| table.outputs.iter().position(|o| o == name).unwrap();
+    for r in &table.rows {
+        let v = r.result.as_ref().unwrap_or_else(|e| panic!("{r:?}: {e}"));
+        // b737's short period and Dutch roll are damped oscillations.
+        for c in ["short_period.zeta", "dutch_roll.zeta"] {
+            assert!(v[k(c)] > 0.0 && v[k(c)] < 1.0, "{c}: {r:?}");
+        }
+        assert!(v[k("short_period.wn")] > 0.0, "{r:?}");
+    }
+}

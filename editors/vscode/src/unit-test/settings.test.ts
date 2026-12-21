@@ -25,6 +25,7 @@ test("the settings schema, exact", () => {
     "ravl.numberFormat",
     "ravl.differences",
     "ravl.allCasesColumns",
+    "ravl.levels",
   ]);
   assert.deepStrictEqual(
     Object.fromEntries(
@@ -39,6 +40,7 @@ test("the settings schema, exact", () => {
       "ravl.numberFormat": ["string", "avl"],
       "ravl.differences": ["string", "absolute"],
       "ravl.allCasesColumns": ["array", ["alpha", "CL", "CD", "Cm", "e"]],
+      "ravl.levels": ["string", ""],
     },
   );
   assert.strictEqual(p["ravl.defaultRunCase"].minimum, 0);
@@ -76,6 +78,7 @@ test("missing or invalid values fall back to the defaults", () => {
     numberFormat: 3,
     differences: "percent",
     allCasesColumns: ["cl", "nope", 3],
+    levels: "a,iil",
   };
   assert.deepStrictEqual(
     readSettings((k) => bad[k]),
@@ -89,6 +92,7 @@ test("missing or invalid values fall back to the defaults", () => {
     numberFormat: "significant",
     differences: "relative",
     allCasesColumns: ["Xnp", "CL", "spiral"],
+    levels: "B,IV",
   };
   assert.deepStrictEqual(
     readSettings((k) => good[k]),
@@ -99,6 +103,20 @@ test("missing or invalid values fall back to the defaults", () => {
   assert.deepStrictEqual(cols(["e", "Cl", "bogus", "e", "CL", 1, null]), ["e", "Cl", "CL"]);
   assert.deepStrictEqual(cols([]), DEFAULTS.allCasesColumns);
   assert.deepStrictEqual(cols("CL"), DEFAULTS.allCasesColumns);
+  // T1907: the categories and classes ravl modes --levels takes, and the manifest's pattern agrees.
+  const lv = (v: unknown) => readSettings((k) => (k === "levels" ? v : undefined)).levels;
+  const pattern = new RegExp(PKG.contributes.configuration.properties["ravl.levels"].pattern);
+  for (const c of ["A", "B", "C"]) {
+    for (const k of ["I", "IIL", "IIC", "III", "IV"]) {
+      assert.strictEqual(lv(`${c},${k}`), `${c},${k}`);
+      assert.ok(pattern.test(`${c},${k}`));
+    }
+  }
+  for (const bad of ["a,iil", "D,I", "A,II", "A, IIL", "A", "A,IIL,", 3]) {
+    assert.strictEqual(lv(bad), "");
+    assert.ok(typeof bad !== "string" || !pattern.test(bad), String(bad));
+  }
+  assert.ok(pattern.test(""));
 });
 
 test("6 significant digits", () => {

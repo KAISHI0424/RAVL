@@ -20,7 +20,11 @@ export class CaseRunner implements vscode.Disposable {
   /** T1680: each case's last answer, by "uri#n". */
   private readonly answers = new Map<string, RunAnswer | null>();
 
-  constructor(private readonly client: LanguageClient) {}
+  /** `levels`: T1907's `ravl.levels` setting, read at each run. */
+  constructor(
+    private readonly client: LanguageClient,
+    private readonly levels: () => string = () => "",
+  ) {}
 
   /**
    * T1642: case `n`'s answer without showing it (no output channel, no
@@ -30,7 +34,7 @@ export class CaseRunner implements vscode.Disposable {
     const name = uri.path.split("/").pop() ?? uri.toString();
     return vscode.window.withProgress(
       { location: vscode.ProgressLocation.Window, title: `RAVL: ${runDescription(opts)} ${name} case ${n} to compare` },
-      () => this.client.sendRequest<RunAnswer | null>("ravl/run", runParams(uri.toString(), n, opts)),
+      () => this.client.sendRequest<RunAnswer | null>("ravl/run", runParams(uri.toString(), n, opts, this.levels())),
     );
   }
 
@@ -45,7 +49,7 @@ export class CaseRunner implements vscode.Disposable {
         location: vscode.ProgressLocation.Window,
         title: `RAVL: ${runDescription(opts)} ${name} case ${n}`,
       },
-      () => this.client.sendRequest<RunAnswer | null>("ravl/run", runParams(uri.toString(), n, opts)),
+      () => this.client.sendRequest<RunAnswer | null>("ravl/run", runParams(uri.toString(), n, opts, this.levels())),
     );
     this.channel ??= vscode.window.createOutputChannel("RAVL Results");
     this.channel.clear();

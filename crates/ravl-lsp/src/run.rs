@@ -114,6 +114,10 @@ pub struct RunOptions {
     /// T1648: controls to trim to zero moment (`--cm-zero`, `--roll-zero`,
     /// `--yaw-zero`), with or without a CL or velocity target.
     pub zero_moments: ZeroMoments,
+    /// T1907: a MIL-F-8785C category and class such as `A,IIL` (see
+    /// [`levels_ok`]), passed to `ravl modes` as `--levels`, so each mode
+    /// has its `level` and the short period its `cap`.
+    pub levels: Option<String>,
     /// T1639: the text of the companion `.run` file's open editor. When it
     /// differs from the file on disk, every command reads it from a
     /// temporary copy beside the files (`--run`, removed after the run) and
@@ -122,6 +126,16 @@ pub struct RunOptions {
     /// T1671: the text of the companion `.mass` file's open editor, read as
     /// `run_text` is (`--mass COPY`, the answer stale when it differs).
     pub mass_text: Option<String>,
+}
+
+/// T1907: whether `s` is a category and class `ravl modes --levels` takes:
+/// `A`, `B` or `C`, a comma, then `I`, `IIL`, `IIC`, `III` or `IV` (upper
+/// case, no spaces).
+pub fn levels_ok(s: &str) -> bool {
+    matches!(
+        s.split_once(','),
+        Some(("A" | "B" | "C", "I" | "IIL" | "IIC" | "III" | "IV"))
+    )
 }
 
 /// The controls a trim drives to zero pitching, rolling and yawing moment
@@ -210,6 +224,9 @@ pub fn run_case_opts(
     // T1663: `ravl modes` takes the trim's targets itself.
     let mut modes_args = run_args.clone();
     modes_args.extend(trim.clone().unwrap_or_default());
+    if let Some(l) = &opts.levels {
+        modes_args.push(format!("--levels={l}"));
+    }
     for (asked, command, key, extra) in [
         (opts.derivatives, "derivs", "derivatives", &at_state[..]),
         (opts.modes, "modes", "modes", &modes_args[..]),

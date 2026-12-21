@@ -18,6 +18,7 @@ import {
   caseOfRow,
   trimmedAs,
   withTargets,
+  levelLabel,
   MODES_TABLE,
   STRIPS_TABLE,
   avlNumber,
@@ -111,6 +112,40 @@ test("bd modes table, exact", () => {
   assert.strictEqual(dumpResults(r) + "\n", want("bd") + want("bd-modes"));
   const only = resultTables({ schema: 1, ok: true, result: null, error: null, stale: false, modes: { cases: [] } }, 1);
   assert.deepStrictEqual(only.tables, []);
+});
+
+// T1907: with `ravl modes --levels`, the modes table adds each mode's level
+// and the short period's CAP; without levels it keeps its 8 columns.
+test("modes table with levels", () => {
+  const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
+  const names = ["one", "two", "three", "worse"];
+  const modes = plain.modes.cases[0].modes.map((m, i) => ({
+    ...m,
+    level: names[i % 4],
+    ...(m.name === "short_period" ? { cap: 16.86711063593468, n_alpha: 8.1, pair_level: "three" } : {}),
+  }));
+  const a = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes }] } } as unknown as RunAnswer;
+  const t = resultTables(a, 1).tables.find((x) => x.title === MODES_TABLE);
+  assert.ok(t);
+  assert.deepStrictEqual(t.columns.slice(8), ["level", "CAP (rad/s)^2/g"]);
+  assert.deepStrictEqual(
+    t.rows.map((r) => [r[0], ...r.slice(8)]),
+    modes.map((m, i) => [
+      t.rows[i][0],
+      ["1", "2", "3", "worse"][i % 4],
+      m.name === "short_period" ? "16.8671" : "-",
+    ]),
+  );
+  assert.ok(modes.some((m) => m.name === "short_period"));
+  const before = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
+  assert.strictEqual(before.tables.find((x) => x.title === MODES_TABLE)?.columns.length, 8);
+  // The plain table's 8 columns are unchanged.
+  assert.deepStrictEqual(
+    t.rows.map((r) => r.slice(0, 8)),
+    before.tables.find((x) => x.title === MODES_TABLE)?.rows,
+  );
+  assert.strictEqual(levelLabel(undefined), "-");
+  assert.strictEqual(levelLabel("two"), "2");
 });
 
 test("mode names", () => {

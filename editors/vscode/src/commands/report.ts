@@ -68,8 +68,11 @@ export function zeroMomentsParam(z: ZeroMoments | undefined): ZeroMoments | unde
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
-/** The `ravl/run` parameters for case `n` of the document `uri` (docs/vscode-model.md). */
-export function runParams(uri: string, n: number, opts: RunOptions = {}): Record<string, unknown> {
+/**
+ * The `ravl/run` parameters for case `n` of the document `uri` (docs/vscode-model.md);
+ * T1907: with the modes, `levels` (the `ravl.levels` setting) when not empty.
+ */
+export function runParams(uri: string, n: number, opts: RunOptions = {}, levels = ""): Record<string, unknown> {
   return {
     textDocument: { uri },
     case: n,
@@ -77,6 +80,7 @@ export function runParams(uri: string, n: number, opts: RunOptions = {}): Record
     // T1691: each strip's Delta Cp, for the 3D panel.
     elements: true,
     ...(opts.modes === true ? { modes: true } : {}),
+    ...(opts.modes === true && levels !== "" ? { levels } : {}),
     ...(opts.trimCl !== undefined ? { trimCl: opts.trimCl } : {}),
     ...(opts.trimVelocity !== undefined ? { trimVelocity: opts.trimVelocity } : {}),
     ...(zeroMomentsParam(opts.zeroMoments) !== undefined ? { zeroMoments: zeroMomentsParam(opts.zeroMoments) } : {}),

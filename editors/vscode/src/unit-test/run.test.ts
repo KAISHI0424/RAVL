@@ -69,6 +69,17 @@ test("ravl/run parameters for each kind of run", () => {
     elements: true,
     modes: true,
   });
+  // T1907: the levels setting goes with the modes only.
+  assert.deepStrictEqual(runParams(u, 2, { modes: true }, "A,IIL"), {
+    textDocument: { uri: u },
+    case: 2,
+    derivatives: true,
+    elements: true,
+    modes: true,
+    levels: "A,IIL",
+  });
+  assert.deepStrictEqual(runParams(u, 2, { modes: true }, ""), runParams(u, 2, { modes: true }));
+  assert.deepStrictEqual(runParams(u, 2, {}, "A,IIL"), runParams(u, 2));
   assert.deepStrictEqual(runParams(u, 1, { trimCl: 0.5 }), {
     textDocument: { uri: u },
     case: 1,

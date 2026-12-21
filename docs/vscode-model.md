@@ -206,7 +206,10 @@ those controls to zero Cm, Cl or Cn (`--cm-zero`, `--roll-zero`,
 (T1663). Empty lists ask for nothing. T1691: `"elements": true` (default
 `false`) adds `--elements` to the solve or trim, so each strip of `result`
 also has `dcp`, its vortices' Delta Cp front to back (docs/cli-json.md);
-the 3D panel colours each panel by it.
+the 3D panel colours each panel by it. T1907: `"levels"`, a MIL-F-8785C
+category and class such as `"A,IIL"` (`A`, `B` or `C`, a comma, then `I`,
+`IIL`, `IIC`, `III` or `IV`; the `ravl.levels` setting), adds `--levels` to
+`ravl modes`, so each mode has its `level` and the short period its `cap`.
 Bad parameters get the InvalidParams error `bad ravl/run parameters (...)`.
 The server runs the `ravl`
 program, `ravl solve FILE --case N --json --quiet` in the file's folder,

@@ -49,7 +49,12 @@ export interface Settings {
   readonly differences: DifferenceMode;
   /** T1732: the All cases table's quantity columns, in order. */
   readonly allCasesColumns: readonly string[];
+  /** T1907: the MIL-F-8785C category and class for the modes' levels (`A,IIL`); empty: none. */
+  readonly levels: string;
 }
+
+/** T1907: a category and class `ravl modes --levels` takes (upper case, no spaces). */
+export const LEVELS_PATTERN = "^[ABC],(I|IIL|IIC|III|IV)$";
 
 export const DEFAULTS: Settings = {
   defaultRunCase: 0,
@@ -58,6 +63,7 @@ export const DEFAULTS: Settings = {
   numberFormat: "avl",
   differences: "absolute",
   allCasesColumns: ["alpha", "CL", "CD", "Cm", "e"],
+  levels: "",
 };
 
 /** The settings from `get` (VS Code's `getConfiguration("ravl").get`), each checked. */
@@ -69,6 +75,7 @@ export function readSettings(get: (key: string) => unknown): Settings {
   const diff = get("differences");
   // T1732: known names only, each once, in the order given; none: the default.
   const cols = get("allCasesColumns");
+  const levels = get("levels");
   const known: readonly string[] = ALL_CASES_QUANTITIES;
   const columns = Array.isArray(cols)
     ? [...new Set(cols.filter((c): c is string => typeof c === "string" && known.includes(c)))]
@@ -80,5 +87,6 @@ export function readSettings(get: (key: string) => unknown): Settings {
     numberFormat: fmt === "avl" || fmt === "significant" ? fmt : DEFAULTS.numberFormat,
     differences: diff === "absolute" || diff === "relative" ? diff : DEFAULTS.differences,
     allCasesColumns: columns.length > 0 ? columns : DEFAULTS.allCasesColumns,
+    levels: typeof levels === "string" && new RegExp(LEVELS_PATTERN).test(levels) ? levels : DEFAULTS.levels,
   };
 }

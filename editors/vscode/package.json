@@ -391,6 +391,13 @@
           },
           "uniqueItems": true,
           "markdownDescription": "The numbers the **All cases** table shows for each run case, in order: flight state (`alpha`, `beta`, `Mach`, rates), totals (`CL`, `CD`, `CDind`, `CDvis`, `Cl`, `Cm`, `Cn`, `e`, ...), the neutral point `Xnp` and the `spiral` stability parameter. Unknown names are ignored; none left gives the default."
+        },
+        "ravl.levels": {
+          "type": "string",
+          "default": "",
+          "pattern": "^$|^[ABC],(I|IIL|IIC|III|IV)$",
+          "patternErrorMessage": "A category and class such as A,IIL: A, B or C, a comma, then I, IIL, IIC, III or IV.",
+          "markdownDescription": "The MIL-F-8785C flight phase category and airplane class for the modes' flying-quality levels, such as `A,IIL` (`ravl modes --levels`). With it the RAVL Results panel's Modes table shows each mode's level and the short period's CAP. Empty: no levels."
         }
       }
     },

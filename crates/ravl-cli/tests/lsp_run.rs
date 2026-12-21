@@ -1005,6 +1005,73 @@ fn trim_targets_go_with_modes() {
     }
 }
 
+/// T1907: `"levels"` with `"modes": true` runs `ravl modes --levels`: the
+/// answer's `"modes"` is that command's JSON, every mode has a `level` and
+/// the short period its `cap`; without it no mode has a level, and with a
+/// trim target the levels go with the targets.
+#[test]
+fn levels_go_to_ravl_modes() {
+    let (mut s, uri) = server_with("bd");
+    let file = served_path("bd").display().to_string();
+    let modes = |v: &Value| v["cases"][0]["modes"].as_array().unwrap().clone();
+    for (params, extra) in [
+        (json!({"levels": "A,IIL"}), vec!["--levels", "A,IIL"]),
+        (json!({"levels": "C,IV"}), vec!["--levels", "C,IV"]),
+        (
+            json!({"levels": "B,I", "trimCl": 0.5}),
+            vec!["--cl", "0.5", "--levels", "B,I"],
+        ),
+    ] {
+        let mut p = json!({"textDocument": {"uri": uri}, "case": 2, "modes": true});
+        for (k, v) in params.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        let got = s
+            .handle_request(Request::new(
+                RequestId::from(3),
+                ravl_lsp::run::METHOD.to_string(),
+                p,
+            ))
+            .response_result
+            .unwrap();
+        assert_eq!(got["ok"], json!(true), "{params}: {got}");
+        assert_eq!(got["error"], Value::Null, "{params}");
+        let out = Command::new(env!("CARGO_BIN_EXE_ravl"))
+            .current_dir(runs_dir())
+            .args(["modes", &file, "--case", "2", "--json", "--quiet"])
+            .args(&extra)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{extra:?}");
+        let want: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(got["modes"], want, "{params}");
+        let got = modes(&got["modes"]);
+        assert!(got.iter().all(|m| m["level"].is_string()), "{params}");
+        let sp: Vec<&Value> = got.iter().filter(|m| m["name"] == "short_period").collect();
+        assert!(!sp.is_empty(), "{params}");
+        assert!(sp.iter().all(|m| m["cap"].is_number()), "{params}");
+        assert!(
+            got.iter()
+                .filter(|m| m["name"] != "short_period")
+                .all(|m| m.get("cap").is_none()),
+            "{params}"
+        );
+    }
+    let plain = s
+        .handle_request(Request::new(
+            RequestId::from(4),
+            ravl_lsp::run::METHOD.to_string(),
+            json!({"textDocument": {"uri": uri}, "case": 2, "modes": true}),
+        ))
+        .response_result
+        .unwrap();
+    assert!(
+        modes(&plain["modes"])
+            .iter()
+            .all(|m| m.get("level").is_none())
+    );
+}
+
 /// T1691: `ravl/run` with `"elements": true` adds `--elements` to the
 /// solve (vanilla case 1) or the trim (bd case 2 to CL 0.5), so the result
 /// is that command's JSON with each strip's `dcp`; without it no strip has

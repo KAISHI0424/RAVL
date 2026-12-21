@@ -223,6 +223,12 @@ const STRIP_COLUMNS = [
 /** T1632: the title of the table with a row per surface, above the folded strip tables. */
 export const STRIPS_TABLE = "Strips";
 
+/** T1907: a mode's MIL-F-8785C level as `ravl modes --table` writes it ("1", "2", "3", "worse"; "-" for none). */
+export function levelLabel(level: unknown): string {
+  const n: Record<string, string> = { one: "1", two: "2", three: "3", worse: "worse" };
+  return typeof level === "string" ? (n[level] ?? level) : "-";
+}
+
 /** T1629: the title of the modes table (the tree's Modes node scrolls to it). */
 export const MODES_TABLE = "Modes (eigenvalues)";
 
@@ -500,9 +506,22 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     // A missing value (no period for a real eigenvalue, no time to double
     // for a stable mode) prints as "-", as `ravl modes --table` does.
     const v = (x: unknown, d: number) => (x === null || x === undefined ? "-" : num(x, d));
+    // T1907: with `ravl modes --levels` (the ravl.levels setting), each
+    // mode's MIL-F-8785C level and the short period's CAP.
+    const levels = (m.modes as Json[]).some((k) => typeof k.level === "string");
     tables.push({
       title: MODES_TABLE,
-      columns: ["mode", "real", "imag", "freq rad/s", "damping", "period s", "t half s", "t double s"],
+      columns: [
+        "mode",
+        "real",
+        "imag",
+        "freq rad/s",
+        "damping",
+        "period s",
+        "t half s",
+        "t double s",
+        ...(levels ? ["level", "CAP (rad/s)^2/g"] : []),
+      ],
       rows: (m.modes as Json[]).map((k) => [
         modeLabel(k.name),
         v(k.re, 5),
@@ -512,6 +531,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         v(k.period, 4),
         v(k.time_to_half, 4),
         v(k.time_to_double, 4),
+        ...(levels ? [levelLabel(k.level), v(k.cap, 4)] : []),
       ]),
       // T1637: a mode's name opens its shape.
       ...((m.modes as Json[]).some((k) => Array.isArray(k.vector))

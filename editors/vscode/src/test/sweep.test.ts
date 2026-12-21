@@ -151,6 +151,9 @@ suite("sweep editor", () => {
       parameters: ["alpha"],
       total: 3,
       points: [[0], [2], [4]],
+      // T1892: the groups of points that share a geometry and a design set.
+      geometries: 1,
+      design_sets: 1,
     });
   });
   test("T1771: Show summary says why there is none until the CSV is written", async () => {
@@ -261,6 +264,8 @@ suite("sweep editor", () => {
       parameters: ["alpha"],
       total: 2,
       points: [[2], [4]],
+      geometries: 1,
+      design_sets: 1,
     });
     assert.ok(rerun.getText().includes('csv = "out-failed.csv"'), rerun.getText());
     // A second rerun never overwrites the first.

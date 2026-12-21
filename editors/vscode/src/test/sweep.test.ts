@@ -159,7 +159,8 @@ suite("sweep editor", () => {
     const before = (await a.sweepEditor.sweepSummary(doc)) as { csv: string; summary: unknown; error: string };
     // Drive letters may differ in case on Windows: the same file, compared
     // as the file system does.
-    const same = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
+    // (and the server may join a "/" path with "\\"): compare them resolved.
+    const same = (p: string) => (process.platform === "win32" ? path.resolve(p).toLowerCase() : p);
     assert.strictEqual(same(before.csv), same(csv));
     assert.deepStrictEqual(before, {
       csv: before.csv,
@@ -176,7 +177,9 @@ suite("sweep editor", () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
     const editor = a.sweepEditor;
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-refresh-"));
+    // The long name of the temporary folder (Windows runners give an 8.3
+    // short one, which file events do not use).
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-refresh-")));
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
     const doc = await vscode.workspace.openTextDocument(file);

@@ -16,7 +16,7 @@ function sample(name: string): vscode.Uri {
   return vscode.Uri.file(path.join(folder.uri.fsPath, name));
 }
 
-async function until<T>(what: string, get: () => T | undefined, ms = 20000): Promise<T> {
+async function until<T>(what: string | (() => string), get: () => T | undefined, ms = 20000): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
     const v = get();
@@ -24,7 +24,7 @@ async function until<T>(what: string, get: () => T | undefined, ms = 20000): Pro
       return v;
     }
     if (Date.now() > end) {
-      throw new Error(`timed out waiting for ${what}`);
+      throw new Error(`timed out waiting for ${typeof what === "string" ? what : what()}`);
     }
     await new Promise((r) => setTimeout(r, 50));
   }
@@ -218,8 +218,9 @@ suite("model tree", () => {
     const summary = await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
     sub.dispose();
     assert.deepStrictEqual(ran, [1, 2, 3, 4, 5]);
-    await until("the full All cases table drawn", () =>
-      headings.some((h) => /all cases: 5 run cases$/.test(h)) ? true : undefined,
+    await until(
+      () => `the full All cases table drawn (drawn: ${JSON.stringify(headings)})`,
+      () => (headings.some((h) => /all cases: 5 run cases$/.test(h)) ? true : undefined),
     );
     drawn?.dispose();
     assert.ok(
@@ -480,7 +481,9 @@ suite("model tree", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
   test("T1763: a Sweeps node lists the sweep files that sweep the model", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-tree-sweeps-"));
+    // The long name of the temporary folder (Windows runners give an 8.3
+    // short one, which file events do not use).
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ravl-tree-sweeps-")));
     fs.copyFileSync(sample("vanilla.avl").fsPath, path.join(dir, "vanilla.avl"));
     fs.writeFileSync(
       path.join(dir, "alpha.sweep.toml"),
@@ -499,9 +502,11 @@ suite("model tree", () => {
     );
     const sweeps = top[top.length - 1];
     assert.strictEqual(sweeps.label, "Sweeps (1)");
+    // Drive letters may differ in case on Windows.
+    const same = (p: string | undefined) => (process.platform === "win32" ? p?.toLowerCase() : p);
     assert.deepStrictEqual(
-      tree.getChildren(sweeps).map((n) => [n.label, n.command, n.commandUri]),
-      [["alpha.sweep.toml", "ravl.openSweepEditor", path.join(dir, "alpha.sweep.toml")]],
+      tree.getChildren(sweeps).map((n) => [n.label, n.command, same(n.commandUri)]),
+      [["alpha.sweep.toml", "ravl.openSweepEditor", same(path.join(dir, "alpha.sweep.toml"))]],
     );
     // T1766: the sweep's size.
     assert.strictEqual(tree.getChildren(sweeps)[0].description, "3 points, factorial");

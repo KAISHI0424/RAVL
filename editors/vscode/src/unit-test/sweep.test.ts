@@ -764,6 +764,11 @@ test("T1772: the summary watches the csv file the answer names", () => {
     summaryWatch({ csv: null, summary: null, error: "the sweep file has no csv key" }, false),
     undefined,
   );
+  // A "/" path joined with "\\" (the server on Windows): one separator.
+  assert.deepStrictEqual(summaryWatch({ csv: "c:/w/runs\\out.csv", summary: null, error: null }, true), {
+    folder: "c:\\w\\runs",
+    file: "out.csv",
+  });
   assert.strictEqual(summaryWatch(null, false), undefined);
   assert.strictEqual(summaryWatch({ csv: "" }, false), undefined);
 });

@@ -267,6 +267,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 |---|---|---|---|---|---|
 | `DGEMM` | subroutine | 196 | | replace | use a Rust linear algebra crate |
 | `DGETRF` | subroutine | 496 | | replace | use a Rust linear algebra crate |
+| `DGETRF2` | subroutine | 723 | | replace | use a Rust linear algebra crate (recursive LU panel step of DGETRF) |
 | `DGETRS` | subroutine | 1000 | | replace | use a Rust linear algebra crate |
 | `DLAMCH` | function | 1170 | | replace | use a Rust linear algebra crate |
 | `DLAMC3` | function | 1270 | | replace | use a Rust linear algebra crate |
@@ -280,6 +281,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `LSAME` | function | 3479 | | replace | use a Rust linear algebra crate |
 | `SGEMM` | subroutine | 3737 | | replace | use a Rust linear algebra crate |
 | `SGETRF` | subroutine | 4037 | | replace | use a Rust linear algebra crate |
+| `SGETRF2` | subroutine | 4264 | | replace | use a Rust linear algebra crate (recursive LU panel step of SGETRF) |
 | `SGETRS` | subroutine | 4541 | | replace | use a Rust linear algebra crate |
 | `SLAMCH` | function | 4710 | | replace | use a Rust linear algebra crate |
 | `SLAMC3` | function | 4811 | | replace | use a Rust linear algebra crate |

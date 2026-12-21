@@ -3,6 +3,10 @@
 //! name) declares on the row's line: `SUBROUTINE NAME`, `FUNCTION NAME`
 //! (with or without a type), `ENTRY NAME` or `PROGRAM NAME`. A wrong line or a renamed
 //! routine fails; BDUPL's line was 890 for 894 before this test.
+//!
+//! T1872: and the map is complete: every routine a mapped Fortran file
+//! declares has a row (EISPACK aside, whose table lists only `RG` and
+//! what it reaches); DGETRF2 and SGETRF2 had none.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -99,7 +103,7 @@ fn every_row_names_its_routine_on_its_line() {
         checked += 1;
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert_eq!(checked, 219);
+    assert_eq!(checked, 221);
 }
 
 #[test]
@@ -109,4 +113,81 @@ fn declares_reads_fortran_headers() {
     assert!(declares("      ENTRY RUNINI2", "RUNINI2"));
     assert!(!declares("        CALL BDUPL(NN,YDUPL,MSG)", "BDUPL"));
     assert!(!declares("      SUBROUTINE BDUPLX(NN)", "BDUPL"));
+}
+
+#[test]
+fn every_declared_routine_has_a_row() {
+    let root = workspace_root();
+    let avl = root.join("reference/avl-3.52");
+    let mut files = HashMap::new();
+    fortran_files(&avl.join("src"), &mut files);
+    fortran_files(&avl, &mut files);
+    let map = std::fs::read_to_string(root.join("docs/porting-map.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut rows: HashMap<String, Vec<String>> = HashMap::new();
+    let mut file = String::new();
+    for l in map.lines() {
+        if let Some(h) = l.strip_prefix("### `") {
+            file = h.split('`').next().unwrap().to_string();
+        } else if l.starts_with("## ") {
+            file.clear();
+        } else if let Some(r) = l.strip_prefix("| `").filter(|_| !file.is_empty()) {
+            let name = r.split('`').next().unwrap().to_uppercase();
+            rows.entry(file.clone()).or_default().push(name);
+        }
+    }
+    let mut missing = Vec::new();
+    let mut names = 0;
+    let mut mapped: Vec<&String> = rows.keys().collect();
+    mapped.sort();
+    for f in mapped {
+        if f == "eispack.f" {
+            continue;
+        }
+        let text = std::fs::read_to_string(&files[f]).unwrap();
+        for (i, line) in text.lines().enumerate() {
+            if line.starts_with(['c', 'C', '*', '!']) {
+                continue;
+            }
+            let up = line.to_uppercase();
+            let words: Vec<&str> = up
+                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .filter(|w| !w.is_empty())
+                .collect();
+            let Some(k) = words
+                .iter()
+                .position(|w| matches!(*w, "SUBROUTINE" | "FUNCTION" | "ENTRY" | "PROGRAM"))
+            else {
+                continue;
+            };
+            // A declaration: only type words or RECURSIVE before the keyword.
+            if !words[..k].iter().all(|w| {
+                matches!(
+                    *w,
+                    "RECURSIVE"
+                        | "REAL"
+                        | "INTEGER"
+                        | "LOGICAL"
+                        | "DOUBLE"
+                        | "PRECISION"
+                        | "COMPLEX"
+                        | "CHARACTER"
+                ) || w.parse::<u32>().is_ok()
+            }) || k + 1 >= words.len()
+            {
+                continue;
+            }
+            names += 1;
+            if !rows[f].iter().any(|r| r == words[k + 1]) {
+                missing.push(format!("{f}:{}: {}", i + 1, words[k + 1]));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "routines with no row:\n{}",
+        missing.join("\n")
+    );
+    assert!(names >= 150, "{names}");
 }

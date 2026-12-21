@@ -4,7 +4,7 @@
 // Free of the vscode module so unit tests can load it.
 
 import { runDescription, type RunAnswer, type RunOptions } from "../commands/report";
-import type { NumberFormat } from "../settings";
+import type { DifferenceMode, NumberFormat } from "../settings";
 
 /**
  * T1674: results of a trimmed run name its targets after the heading, as
@@ -486,7 +486,7 @@ export function csvFileName(avlPath: string, n: number, ext = "csv"): string {
  * significant digits when `now` is not fixed point; blank when either is
  * not a number or the change rounds to zero.
  */
-export function cellDifference(now: string, before: string): string {
+export function cellDifference(now: string, before: string, mode: DifferenceMode = "absolute"): string {
   const a = Number(now);
   const b = Number(before);
   if (now.trim() === "" || before.trim() === "" || !Number.isFinite(a) || !Number.isFinite(b)) {
@@ -498,6 +498,10 @@ export function cellDifference(now: string, before: string): string {
   if (Number(text) === 0) {
     return "";
   }
+  // T1665: in percent of the other value, 3 significant digits.
+  if (mode === "relative") {
+    return b === 0 ? "n/a" : `${d < 0 ? "-" : "+"}${Math.abs((d / b) * 100).toPrecision(3)}%`;
+  }
   return `${d < 0 ? "-" : "+"}${text}`;
 }
 
@@ -506,7 +510,7 @@ export function cellDifference(now: string, before: string): string {
  * title in `before`, cells matched by row name (first cell) and column
  * heading; a table, row or column that `before` lacks gets blank ones.
  */
-export function withDifferences(now: Results, before: Results): Results {
+export function withDifferences(now: Results, before: Results, mode: DifferenceMode = "absolute"): Results {
   const tables = now.tables.map((t) => {
     const old = before.tables.find((x) => x.title === t.title);
     const rowOf = new Map(old?.rows.map((r) => [r[0], r]) ?? []);
@@ -514,7 +518,7 @@ export function withDifferences(now: Results, before: Results): Results {
     const diffs = t.rows.map((r) => {
       const o = rowOf.get(r[0]);
       return r.map((cell, j) =>
-        j === 0 || o === undefined || colOf[j] < 1 ? "" : cellDifference(cell, o[colOf[j]] ?? ""),
+        j === 0 || o === undefined || colOf[j] < 1 ? "" : cellDifference(cell, o[colOf[j]] ?? "", mode),
       );
     });
     return { ...t, diffs };

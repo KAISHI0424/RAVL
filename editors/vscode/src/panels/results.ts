@@ -5,7 +5,7 @@
 import * as crypto from "crypto";
 import * as vscode from "vscode";
 import type { RunEvent } from "../commands/report";
-import type { NumberFormat } from "../settings";
+import type { DifferenceMode, NumberFormat } from "../settings";
 import { COMMANDS } from "../commands/messages";
 import {
   csvFileName,
@@ -117,6 +117,8 @@ export class ResultsPanel implements vscode.Disposable {
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly format: () => NumberFormat = () => "avl",
+    // T1665: changes as differences or percentages.
+    private readonly differences: () => DifferenceMode = () => "absolute",
   ) {}
 
   /** Whether the panel is open (T121 re-runs only then). */
@@ -138,7 +140,7 @@ export class ResultsPanel implements vscode.Disposable {
     // T1621: a new run of the case shown is compared with its last tables
     // (T1636: or its pinned baseline); another case starts afresh.
     this.last = e;
-    this.shown = this.history.next(`${e.case} ${e.uri}`, fresh);
+    this.shown = this.history.next(`${e.case} ${e.uri}`, fresh, this.differences());
     // T1653: a case compared with another stays compared: that case is run
     // again (onDidNeedComparison) and compareWith shows the new differences.
     const other = this.history.comparing;
@@ -353,7 +355,7 @@ export class ResultsPanel implements vscode.Disposable {
       return false;
     }
     // T1675: the other case was trimmed to this run's targets.
-    this.shown = comparedCases(plain, other, n, trimmedAs(this.last));
+    this.shown = comparedCases(plain, other, n, trimmedAs(this.last), this.differences());
     // T1653: later runs of the case compare with case n again.
     this.history.compareWith(n);
     if (this.panel === undefined) {

@@ -2,6 +2,7 @@
 // shown case is compared with, the run just before or a pinned baseline.
 // Free of the vscode module so unit tests can load it.
 
+import type { DifferenceMode } from "../settings";
 import { withDifferences, type Results } from "./results-tables";
 
 export class RunHistory {
@@ -19,7 +20,7 @@ export class RunHistory {
    * another case starts afresh (and drops the pin). A run without tables
    * (a failure) is shown as it is and keeps the last tables.
    */
-  next(key: string, fresh: Results): Results {
+  next(key: string, fresh: Results, mode: DifferenceMode = "absolute"): Results {
     if (key !== this.key) {
       this.key = key;
       this.plain = undefined;
@@ -29,7 +30,7 @@ export class RunHistory {
     const before = this.pinned ?? this.plain;
     const shown =
       before !== undefined && before.tables.length > 0 && fresh.tables.length > 0
-        ? withDifferences(fresh, before)
+        ? withDifferences(fresh, before, mode)
         : fresh;
     if (fresh.tables.length > 0 || this.plain === undefined) {
       this.plain = fresh;
@@ -95,6 +96,12 @@ export function withPinned(r: Results, pinned: boolean): Results {
  * T1642: `now` (tables without differences) with each number's difference
  * from the tables of run case `n`, `other`, marked as compared with it.
  */
-export function comparedCases(now: Results, other: Results, n: number, as?: string): Results {
-  return { ...withDifferences(now, other), comparedWith: n, ...(as === undefined ? {} : { comparedAs: as }) };
+export function comparedCases(
+  now: Results,
+  other: Results,
+  n: number,
+  as?: string,
+  mode: DifferenceMode = "absolute",
+): Results {
+  return { ...withDifferences(now, other, mode), comparedWith: n, ...(as === undefined ? {} : { comparedAs: as }) };
 }

@@ -23,6 +23,7 @@ test("the settings schema, exact", () => {
     "ravl.defaultRunCase",
     "ravl.colourMap",
     "ravl.numberFormat",
+    "ravl.differences",
   ]);
   assert.deepStrictEqual(
     Object.fromEntries(
@@ -35,11 +36,13 @@ test("the settings schema, exact", () => {
       "ravl.defaultRunCase": ["integer", 0],
       "ravl.colourMap": ["string", "rainbow"],
       "ravl.numberFormat": ["string", "avl"],
+      "ravl.differences": ["string", "absolute"],
     },
   );
   assert.strictEqual(p["ravl.defaultRunCase"].minimum, 0);
   assert.deepStrictEqual(p["ravl.colourMap"].enum, ["rainbow", "blue-white-red"]);
   assert.deepStrictEqual(p["ravl.numberFormat"].enum, ["avl", "significant"]);
+  assert.deepStrictEqual(p["ravl.differences"].enum, ["absolute", "relative"]);
   assert.strictEqual(
     p["ravl.defaultRunCase"].markdownDescription,
     "The run case **RAVL: Run Case** runs from the command palette and the editor title bar (from 1). `0` asks which case when the file has more than one.",
@@ -62,7 +65,13 @@ test("missing or invalid values fall back to the defaults", () => {
     readSettings(() => undefined),
     DEFAULTS,
   );
-  const bad: Record<string, unknown> = { defaultRunCase: -1, autoRun: "yes", colourMap: "grey", numberFormat: 3 };
+  const bad: Record<string, unknown> = {
+    defaultRunCase: -1,
+    autoRun: "yes",
+    colourMap: "grey",
+    numberFormat: 3,
+    differences: "percent",
+  };
   assert.deepStrictEqual(
     readSettings((k) => bad[k]),
     DEFAULTS,
@@ -73,6 +82,7 @@ test("missing or invalid values fall back to the defaults", () => {
     autoRun: false,
     colourMap: "blue-white-red",
     numberFormat: "significant",
+    differences: "relative",
   };
   assert.deepStrictEqual(
     readSettings((k) => good[k]),

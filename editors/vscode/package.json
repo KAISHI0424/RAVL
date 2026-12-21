@@ -230,6 +230,19 @@
             "6 significant digits."
           ],
           "markdownDescription": "How the RAVL Results panel writes numbers."
+        },
+        "ravl.differences": {
+          "type": "string",
+          "default": "absolute",
+          "enum": [
+            "absolute",
+            "relative"
+          ],
+          "enumDescriptions": [
+            "The difference itself, with the number's decimals.",
+            "In percent of the other value (3 significant digits; n/a where that value is zero)."
+          ],
+          "markdownDescription": "How the RAVL Results panel writes a number's change from another run (its differences, Copy, the report and the CSV)."
         }
       }
     },

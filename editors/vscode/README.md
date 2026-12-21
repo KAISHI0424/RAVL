@@ -89,7 +89,8 @@ from it; Clear differences removes them.
 **Settings:** `ravl.defaultRunCase` (the case Run Case runs without
 asking; 0 asks), `ravl.autoRun`, `ravl.colourMap` (rainbow or
 blue-white-red), `ravl.numberFormat` (AVL's decimals or 6 significant
-digits) and `ravl.cliPath` (the `ravl` program, when it is not beside the
+digits), `ravl.differences` (changes as differences or in percent) and
+`ravl.cliPath` (the `ravl` program, when it is not beside the
 server or on `PATH`). The results and 3D panels come back after a reload, with their
 tables, camera and selection. The gear button on the RAVL Model tree (or **RAVL: Open Settings**) opens
 them in the Settings editor.

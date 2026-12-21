@@ -84,7 +84,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
   if (client !== undefined) {
     const r = new CaseRunner(client);
     runner = r;
-    const rp = new ResultsPanel(context.extensionUri, () => settings().numberFormat);
+    const rp = new ResultsPanel(
+      context.extensionUri,
+      () => settings().numberFormat,
+      () => settings().differences,
+    );
     results = rp;
     context.subscriptions.push(
       r,

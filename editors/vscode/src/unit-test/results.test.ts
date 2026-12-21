@@ -575,3 +575,26 @@ test("a trimmed comparison's line", () => {
     '"Differences from run case 2, trimmed to level flight at V 7, elevator to Cm = 0"',
   );
 });
+
+// T1665: changes in percent of the other value.
+test("relative differences", () => {
+  assert.strictEqual(cellDifference("0.70000", "0.50000", "relative"), "+40.0%");
+  assert.strictEqual(cellDifference("0.45000", "0.50000", "relative"), "-10.0%");
+  assert.strictEqual(cellDifference("-0.60000", "-0.50000", "relative"), "-20.0%", "of the other value's size");
+  assert.strictEqual(cellDifference("0.10000", "0.00000", "relative"), "n/a");
+  assert.strictEqual(cellDifference("0.00000", "0.00000", "relative"), "", "no change");
+  assert.strictEqual(cellDifference("0.500001", "0.500001", "relative"), "");
+  assert.strictEqual(cellDifference("0.50000", "0.500001", "relative"), "", "rounds to no change at 5 decimals");
+  assert.strictEqual(cellDifference("x", "0.5", "relative"), "");
+  assert.strictEqual(cellDifference("1.5e-3", "1e-3", "relative"), "+50.0%");
+  // bd case 1 compared with case 2 in percent: a snapshot.
+  const r = comparedCases(resultTables(load("bd"), 1), resultTables(load("bd-2"), 2), 2, undefined, "relative");
+  const ft = r.tables.find((t) => t.title === "Forces and moments (FT)");
+  assert.ok(ft !== undefined);
+  const wantFile = fs
+    .readFileSync(path.join(__dirname, "..", "..", "src", "unit-test", "results", "bd-ft-relative-2.txt"), "utf8")
+    .replace(/\r\n/g, "\n");
+  assert.strictEqual(copiedTable(r, ft, "text"), wantFile);
+  assert.ok(ft.diffs?.flat().some((d) => d.endsWith("%")));
+  assert.ok(ft.diffs?.flat().every((d) => d === "" || d === "n/a" || /^[+-]\d.*%$/.test(d)));
+});

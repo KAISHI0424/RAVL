@@ -1117,8 +1117,13 @@ const MODE_QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
 /// of [`ravl_dyn::hq::lift_and_slope`] at the point's system) and `cap`
 /// (the control anticipation parameter,
 /// [`ravl_dyn::hq::control_anticipation`] of the short period's natural
-/// frequency; `NaN` without a short period), built from the same system.
-pub const MODE_COLUMNS: [&str; 27] = [
+/// frequency; `NaN` without a short period), built from the same system;
+/// and (T1905) `sp_level`, the short period's MIL-F-8785C level
+/// ([`ravl_dyn::hq::short_period_pair_level`] of its damping ratio and
+/// natural frequency and `n_alpha`) for `[output]`'s `hq_category` and
+/// `hq_class`, as a number: 1, 2 or 3, and 4 for worse than Level 3
+/// (`NaN` without a short period).
+pub const MODE_COLUMNS: [&str; 28] = [
     "short_period.re",
     "short_period.im",
     "short_period.zeta",
@@ -1146,11 +1151,31 @@ pub const MODE_COLUMNS: [&str; 27] = [
     "spiral.cond",
     "n_alpha",
     "cap",
+    "sp_level",
 ];
 
 /// The index in [`MODE_COLUMNS`] of the first handling-qualities column
-/// (`n_alpha`, then `cap`; T1283).
+/// (`n_alpha`, then `cap`, T1283; then `sp_level`, T1905).
 const HQ_FIRST: usize = MODE_PREFIXES.len() * MODE_QUANTITIES.len();
+
+/// T1905: a sweep file's `hq_category` and `hq_class` (checked by
+/// [`ravl_io::sweep::parse_sweep`]) as [`ravl_dyn::hq`]'s types.
+fn hq_names(category: &str, class: &str) -> (ravl_dyn::hq::Category, ravl_dyn::hq::AircraftClass) {
+    use ravl_dyn::hq::{AircraftClass as K, Category as C};
+    let cat = match category {
+        "A" => C::A,
+        "B" => C::B,
+        _ => C::C,
+    };
+    let class = match class {
+        "I" => K::I,
+        "IIL" => K::IIL,
+        "IIC" => K::IIC,
+        "III" => K::III,
+        _ => K::IV,
+    };
+    (cat, class)
+}
 
 /// What a sweep's mode columns (T1554) need besides each point's trimmed
 /// state: the base run case's parameters (`PARVAL`: velocity, density,
@@ -1178,6 +1203,7 @@ fn mode_cells(
     unitl: f64,
     t: &crate::exec::Trimmed,
     wanted: &[usize],
+    hq: Option<(ravl_dyn::hq::Category, ravl_dyn::hq::AircraftClass)>,
 ) -> Result<Vec<String>, String> {
     use ravl_io::run::tables::Parameter as P;
     let refs = crate::exec::references(&file.header);
@@ -1209,11 +1235,12 @@ fn mode_cells(
         let (cl, cl_a) = ravl_dyn::hq::lift_and_slope(&inp);
         ravl_dyn::hq::load_factor_per_alpha(cl, cl_a)
     };
-    let omega_sp = modes
+    let short_period = modes
         .iter()
         .zip(&infos)
         .find(|(m, i)| i.name == ravl_dyn::ModeName::ShortPeriod && m.value.im >= 0.0)
-        .map(|(_, i)| i.natural_frequency);
+        .map(|(_, i)| i);
+    let omega_sp = short_period.map(|i| i.natural_frequency);
     Ok(wanted
         .iter()
         .map(|&c| {
@@ -1223,6 +1250,26 @@ fn mode_cells(
             if c == HQ_FIRST + 1 {
                 return omega_sp
                     .map_or(f64::NAN, |w| ravl_dyn::hq::control_anticipation(w, n_alpha))
+                    .to_string();
+            }
+            if c == HQ_FIRST + 2 {
+                // T1905: checked before the sweep runs.
+                let (cat, class) = hq.expect("sp_level needs hq_category and hq_class");
+                return short_period
+                    .map_or(f64::NAN, |i| {
+                        match ravl_dyn::hq::short_period_pair_level(
+                            i.damping_ratio,
+                            i.natural_frequency,
+                            n_alpha,
+                            cat,
+                            class,
+                        ) {
+                            ravl_dyn::hq::Level::One => 1.0,
+                            ravl_dyn::hq::Level::Two => 2.0,
+                            ravl_dyn::hq::Level::Three => 3.0,
+                            ravl_dyn::hq::Level::Worse => 4.0,
+                        }
+                    })
                     .to_string();
             }
             let (name, _) = MODE_PREFIXES[c / MODE_QUANTITIES.len()];
@@ -1322,6 +1369,8 @@ pub fn sweep_file_csv_trimmed(
             ),
         }));
     }
+    // T1905: the category and class of `sp_level`.
+    let hq = sweep.hq.as_ref().map(|(a, b)| hq_names(a, b));
     // T1554: the mode columns, apart from the other outputs.
     let mut rest = sweep.clone();
     rest.columns.clear();
@@ -1336,6 +1385,13 @@ pub fn sweep_file_csv_trimmed(
                         message: format!(
                             "mode column `{c}` needs a mass file (the system's mass and inertia)"
                         ),
+                    }));
+                }
+                // T1905: the level column needs the category and class.
+                if MODE_COLUMNS[k] == "sp_level" && hq.is_none() {
+                    return Err(SweepFileError::Bind(BindError {
+                        line,
+                        message: "mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")".to_string(),
                     }));
                 }
                 wanted_modes.push(k);
@@ -1545,7 +1601,7 @@ pub fn sweep_file_csv_trimmed(
                                 AxisOptions::default(),
                             );
                             let more = again.map_err(|e| format!("modes: {e}")).and_then(|t2| {
-                                mode_cells(&edited, mesh, parval, m.unitl, &t2, &wanted_modes)
+                                mode_cells(&edited, mesh, parval, m.unitl, &t2, &wanted_modes, hq)
                             });
                             match more {
                                 Ok(more) => cells.extend(more),

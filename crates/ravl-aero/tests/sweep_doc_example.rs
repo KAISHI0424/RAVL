@@ -547,7 +547,7 @@ fn with_sweep_table(fragment: &str) -> String {
 fn every_fragment_parses_and_a_misspelled_key_fails() {
     let page = page();
     let frags = fragments(&page);
-    assert_eq!(frags.len(), 3, "{frags:#?}");
+    assert_eq!(frags.len(), 4, "{frags:#?}");
     let mut keys_checked = 0;
     for frag in &frags {
         let text = with_sweep_table(frag);
@@ -555,7 +555,21 @@ fn every_fragment_parses_and_a_misspelled_key_fails() {
         if frag.contains("[[derived]]") {
             assert_eq!(file.derived.len(), 1, "{text}");
         }
-        for key in ["path", "values", "columns", "expr"] {
+        if frag.contains("hq_category") {
+            assert_eq!(
+                file.hq,
+                Some(("A".to_string(), "IIL".to_string())),
+                "{text}"
+            );
+        }
+        for key in [
+            "path",
+            "values",
+            "columns",
+            "expr",
+            "hq_category",
+            "hq_class",
+        ] {
             let line = format!("\n{key} =");
             if !frag.contains(&line) {
                 continue;
@@ -567,6 +581,7 @@ fn every_fragment_parses_and_a_misspelled_key_fails() {
             keys_checked += 1;
         }
     }
-    // path and values twice (first and third fragments), columns, expr.
-    assert_eq!(keys_checked, 6);
+    // path and values twice (first and fourth fragments), columns twice,
+    // expr, and (T1905) hq_category and hq_class.
+    assert_eq!(keys_checked, 9);
 }

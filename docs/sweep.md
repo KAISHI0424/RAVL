@@ -129,6 +129,8 @@ uncompressed. An existing file needs `--force`. Tests:
 - `fast`, when given, is `true` or `false`: the solve path
   `run_sweep_file` takes when its caller leaves it open (default `false`).
 - A parameter's `path` is swept once; an output column is listed once.
+- `hq_category` and `hq_class` (T1905) come together, with the names
+  `ravl modes --levels` takes (upper case).
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
   keep the TOML parser's message.
 
@@ -302,11 +304,27 @@ handling-qualities columns come from the same system (T1283): `n_alpha`,
 the load factor per angle of attack in level flight (`CL_alpha / CL`, g
 per radian), and `cap`, the control anticipation parameter
 `short_period.wn^2 / n_alpha` (rad/s^2 per g; `NaN` without a short
-period) behind MIL-F-8785C's short-period frequency limits:
+period) behind MIL-F-8785C's short-period frequency limits. A third,
+`sp_level` (T1905), is the short period's MIL-F-8785C level for the
+flight phase category and aircraft class `[output]` names as
+`hq_category` (`"A"`, `"B"` or `"C"`) and `hq_class` (`"I"`, `"IIL"`,
+`"IIC"`, `"III"` or `"IV"`), both or neither, as `ravl modes --levels
+CAT,CLASS` takes them: the worse of its damping level and its CAP
+frequency level (`ravl modes --json --levels`'s `pair_level`), written
+as 1, 2 or 3, and 4 for worse than Level 3 (`NaN` without a short
+period). The column without the two keys is refused before any point
+runs:
 
 ```toml
 [output]
 columns = ["CL", "short_period.zeta", "short_period.wn", "dutch_roll.zeta"]
+```
+
+```toml
+[output]
+columns = ["CL", "cap", "sp_level"]
+hq_category = "A"
+hq_class = "IIL"
 ```
 
 Every point then goes through EXEC as `ravl modes` takes a run file

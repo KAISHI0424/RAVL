@@ -161,6 +161,7 @@ fn small_files_exact() {
         run_line: 0,
         fast: Some(true),
         derived: Vec::new(),
+        hq: None,
     };
     assert_eq!(
         write_sweep(&f),
@@ -355,9 +356,24 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                     run_line: 0,
                     fast,
                     derived: Vec::new(),
+                    hq: None,
                 }
             },
         )
+        // T1905: with or without a category and class.
+        .prop_flat_map(|f| {
+            (
+                Just(f),
+                prop::option::of((
+                    prop::sample::select(ravl_io::sweep::HQ_CATEGORIES.to_vec()),
+                    prop::sample::select(ravl_io::sweep::HQ_CLASSES.to_vec()),
+                )),
+            )
+        })
+        .prop_map(|(mut f, hq)| {
+            f.hq = hq.map(|(a, b)| (a.to_string(), b.to_string()));
+            f
+        })
 }
 
 proptest! {

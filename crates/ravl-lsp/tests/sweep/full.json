@@ -43,7 +43,8 @@
     "spiral.wn",
     "spiral.cond",
     "n_alpha",
-    "cap"
+    "cap",
+    "sp_level"
   ],
   "error": null,
   "files": {

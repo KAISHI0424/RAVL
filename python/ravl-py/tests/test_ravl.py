@@ -335,7 +335,7 @@ def test_mode_columns(tmp_path):
     assert run.returncode == 1
     listed = run.stderr.split("and the mode columns ", 1)[1].strip().split(", ")
     assert ravl.MODE_COLUMNS == listed
-    assert len(ravl.MODE_COLUMNS) == 27  # T1283 added n_alpha and cap
+    assert len(ravl.MODE_COLUMNS) == 28  # T1283 added n_alpha and cap, T1905 sp_level
     assert "short_period.cond" in ravl.MODE_COLUMNS
 
 

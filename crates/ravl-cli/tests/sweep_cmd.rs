@@ -196,6 +196,11 @@ fn failed_rows_are_counted() {
         err.lines().next(),
         Some("ravl sweep: 12 points: 6 solved, 6 failed")
     );
+    // T1784: the failed rows (Mach 1.5), rows from 1.
+    assert_eq!(
+        err.lines().nth(1),
+        Some("  failed rows: 3, 4, 7, 8, 11, 12")
+    );
     let text = String::from_utf8(out.stdout).unwrap();
     // The solved rows end with an empty error cell.
     assert_eq!(text.lines().filter(|l| l.ends_with(',')).count(), 6);
@@ -471,5 +476,26 @@ fn dry_run_as_json() {
     );
     // --json goes with --summary or --dry-run only.
     assert_eq!(ravl(&dir, &["s.toml", "--json"]).status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1784: `--summary` of a CSV with more than ten failed rows names the
+/// first ten and how many more.
+#[test]
+fn summary_names_at_most_ten_failed_rows() {
+    let dir = folder(&sweep_text());
+    let mut csv = String::from("alpha,CL,error\n0,0.5,\n");
+    for k in 0..12 {
+        csv.push_str(&format!("{k},,singular\n"));
+    }
+    std::fs::write(dir.join("f.csv"), csv).unwrap();
+    let out = ravl(&dir, &["--summary", "f.csv"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "ravl sweep: 13 points: 1 solved, 12 failed\n\
+         \x20 failed rows: 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 and 2 more\n\
+         \x20 CL  0.5 (row 1) to 0.5 (row 1)\n"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

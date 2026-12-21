@@ -42,8 +42,9 @@ csv = "out.csv"
 else to standard output; an existing file needs `--force`. `--fast` or
 `--exact` override the file's `fast` key, `--progress` prints `ravl
 sweep: N of M points` on stderr as it runs, and a summary follows on
-stderr (points solved and failed, then each output column's least and
-greatest value with its row; `--no-summary` leaves it out). Exit code 1
+stderr (points solved and failed, the failed rows when any failed (the
+first ten, T1784), then each output column's least and greatest value with
+its row; `--no-summary` leaves it out). Exit code 1
 for a sweep the library refuses or a file that can't be written; rows
 that fail are in the CSV and the summary. `ravl sweep --dry-run FILE`
 (T1767) makes the same checks as a run before its first solve, then

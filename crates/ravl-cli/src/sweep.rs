@@ -182,7 +182,8 @@ pub fn summary(csv: &Path, json: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The summary lines: the point counts (and the file written), then each
+/// The summary lines: the point counts (and the file written), the failed
+/// rows when any failed (T1784), then each
 /// output column's least and greatest value with its row (from 1), as
 /// `ravl sweep` prints them on stderr.
 pub fn summary_text(s: &SweepSummary, written: Option<&Path>) -> String {
@@ -197,6 +198,21 @@ pub fn summary_text(s: &SweepSummary, written: Option<&Path>) -> String {
         out.push_str(&format!("; wrote {}", w.display()));
     }
     out.push('\n');
+    // T1775/T1784: which rows failed (the first ten).
+    if !s.failed_rows.is_empty() {
+        let shown: Vec<String> = s
+            .failed_rows
+            .iter()
+            .take(10)
+            .map(|r| r.to_string())
+            .collect();
+        let more = s.failed_rows.len().saturating_sub(10);
+        out.push_str(&format!("  failed rows: {}", shown.join(", ")));
+        if more > 0 {
+            out.push_str(&format!(" and {more} more"));
+        }
+        out.push('\n');
+    }
     let width = s.columns.iter().map(|c| c.name.len()).max().unwrap_or(0);
     for c in &s.columns {
         let line = match (c.least, c.greatest) {

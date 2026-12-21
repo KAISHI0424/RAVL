@@ -112,7 +112,10 @@ Model tree's right-click menus. Run Sweep and Export STL start the `ravl`
 program in a terminal (trusted folders only). **RAVL: Copy Failed Points as
 Parameters** (a sweep file's palette entry and its Sweeps item's menu)
 puts the failed points of the sweep's CSV on the clipboard as
-`[[parameter]]` tables to paste into a sweep file. Trim asks what sets the lift
+`[[parameter]]` tables to paste into a sweep file. **RAVL: Rerun Failed
+Sweep Points** (also on such an item's menu) asks, as the editor's Rerun
+failed does, whether to complete the CSV or write a sweep file of the
+failed points. Trim asks what sets the lift
 (a lift coefficient to trim alpha to, a velocity for level flight, or the
 run case's own constraints), then which controls to trim to zero Cm, Cl or
 Cn, and whether to add the trimmed modes, and shows the trimmed answer, its

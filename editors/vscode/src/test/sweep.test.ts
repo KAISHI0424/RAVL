@@ -286,6 +286,23 @@ suite("sweep editor", () => {
     assert.strictEqual(text, want);
     assert.strictEqual(await vscode.env.clipboard.readText(), want);
   });
+  test("T1808: Rerun Failed Sweep Points writes a sweep of the failed points from the tree", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-tree-rerun-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
+    // No CSV yet: the editor's refusal.
+    assert.strictEqual(
+      await vscode.commands.executeCommand("ravl.rerunFailedSweep", file, "file"),
+      "out.csv is not written yet: run the sweep",
+    );
+    fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL,error\n0,0.1,\n2,,singular\n4,,no, trim\n");
+    const made = await vscode.commands.executeCommand<vscode.Uri>("ravl.rerunFailedSweep", file, "file");
+    assert.ok(made instanceof vscode.Uri, String(made));
+    assert.strictEqual(path.basename(made.fsPath), "t-failed.sweep.toml");
+    assert.ok(fs.readFileSync(made.fsPath, "utf8").includes("values = [2, 4]"));
+  });
   test("T1788: Complete the CSV passes the server's refusals on", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");

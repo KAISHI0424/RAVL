@@ -149,6 +149,11 @@
         "icon": "$(clippy)"
       },
       {
+        "command": "ravl.rerunFailedSweep",
+        "title": "RAVL: Rerun Failed Sweep Points",
+        "icon": "$(debug-rerun)"
+      },
+      {
         "command": "ravl.exportStl",
         "title": "RAVL: Export STL",
         "icon": "$(export)"
@@ -419,6 +424,10 @@
           "when": "editorLangId == ravl-sweep"
         },
         {
+          "command": "ravl.rerunFailedSweep",
+          "when": "editorLangId == ravl-sweep"
+        },
+        {
           "command": "ravl.exportStl",
           "when": "editorLangId == avl || view == ravl.model"
         }
@@ -483,6 +492,11 @@
           "command": "ravl.copyFailedParameters",
           "when": "view == ravl.model && viewItem == sweepFileFailed",
           "group": "inline"
+        },
+        {
+          "command": "ravl.rerunFailedSweep",
+          "when": "view == ravl.model && viewItem == sweepFileFailed",
+          "group": "1_run@3"
         },
         {
           "command": "ravl.exportStl",

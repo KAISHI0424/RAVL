@@ -39,6 +39,8 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "ravl.runSweep", title: "RAVL: Run Sweep", icon: "$(run-all)" },
     // T1805: the failed points of a sweep's CSV as [[parameter]] tables.
     { command: "ravl.copyFailedParameters", title: "RAVL: Copy Failed Points as Parameters", icon: "$(clippy)" },
+    // T1808: the sweep editor's Rerun failed, from the tree or the palette.
+    { command: "ravl.rerunFailedSweep", title: "RAVL: Rerun Failed Sweep Points", icon: "$(debug-rerun)" },
     { command: "ravl.exportStl", title: "RAVL: Export STL", icon: "$(export)" },
     { command: "ravl.openSettings", title: "RAVL: Open Settings", icon: "$(gear)" },
   ]);
@@ -98,6 +100,7 @@ test("menus and when clauses, exact", () => {
       when: "view == ravl.model && viewItem == sweepFileFailed",
       group: "inline",
     },
+    { command: "ravl.rerunFailedSweep", when: "view == ravl.model && viewItem == sweepFileFailed", group: "1_run@3" },
     { command: "ravl.exportStl", when: config, group: "1_export" },
     { command: "ravl.showGeometry", when: config, group: "1_export" },
   ]);
@@ -120,6 +123,7 @@ test("menus and when clauses, exact", () => {
     { command: "ravl.allCasesColumns", when: "activeWebviewPanelId == ravl.results" },
     { command: "ravl.runSweep", when: "editorLangId == ravl-sweep" },
     { command: "ravl.copyFailedParameters", when: "editorLangId == ravl-sweep" },
+    { command: "ravl.rerunFailedSweep", when: "editorLangId == ravl-sweep" },
     { command: "ravl.exportStl", when: avl },
   ]);
 });

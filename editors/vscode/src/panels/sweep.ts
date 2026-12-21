@@ -32,6 +32,8 @@ export const SWEEP_EDITOR_VIEW_TYPE = "ravl.sweepEditor";
 export const OPEN_SWEEP_EDITOR_COMMAND = "ravl.openSweepEditor";
 /** T1762: write a starter sweep file beside an .avl file and open it. */
 export const NEW_SWEEP_FILE_COMMAND = "ravl.newSweepFile";
+/** T1808: rerun a sweep file's failed points (complete the CSV or a new sweep file) without its editor. */
+export const RERUN_FAILED_SWEEP_COMMAND = "ravl.rerunFailedSweep";
 /** T1805: the failed points of a sweep file's CSV as [[parameter]] tables on the clipboard. */
 export const COPY_FAILED_PARAMETERS_COMMAND = "ravl.copyFailedParameters";
 

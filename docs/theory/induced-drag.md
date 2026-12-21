@@ -15,6 +15,10 @@ Di = ½ ρ ∮ Γ (∂φ/∂n) ds = −½ ρ ∫ Γ w_n ds,      L = ρ V ∫ Γ
 CDi = CL² / (π AR e),                           AR = b² / S
 ```
 
+AVL prints CLff, CDff, CYff and e for the Trefftz plane and counts the side
+force in e: CDff = (CLff² + CYff²) / (π AR e), with AR = Bref² / Sref
+(atpforc.f, TPFORC); without sideslip CYff is 0 and this is the line above.
+
 Munk's theorem (Munk [3]): of all planar loadings of span `b` with a given lift, the elliptic one (constant downwash) has the least induced drag, so `e ≤ 1` for any flat wing, with equality for the ellipse. The near field gives the same drag in the limit of a fine lattice: the Kutta-Joukowski force on each bound vortex, `F = ρ Γ (V + v) × l`, has a streamwise part from the induced velocity `v`.
 
 ![Span efficiency of the AR 8 elliptic wing against the mesh](induced-drag.svg)

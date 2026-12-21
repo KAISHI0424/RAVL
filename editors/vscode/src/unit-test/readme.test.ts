@@ -49,3 +49,39 @@ test("T1826: README's Results panel section names every toolbar button", () => {
   assert.ok(/<input id="filter"/.test(toolbar));
   assert.ok(section.includes("**Filter rows**"));
 });
+
+test("T1827: README's Sweep editor section names every sweep editor button", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  const start = readme.indexOf("\n## Sweep editor\n");
+  assert.ok(start >= 0, "no Sweep editor section");
+  const section = readme.slice(start, readme.indexOf("\n## ", start + 1)).replace(/\s+/g, " ");
+  const js = fs.readFileSync(path.join(ROOT, "media", "sweep.js"), "utf8");
+  // Each el("button", {...}, "LABEL") of the form.
+  // Each el("button", {...}, "LABEL") of the form: the label after the
+  // attributes' closing brace (braces counted, as onclick bodies nest).
+  const labels: string[] = [];
+  for (let i = js.indexOf('el("button", {'); i >= 0; i = js.indexOf('el("button", {', i + 1)) {
+    let depth = 0;
+    let j = js.indexOf("{", i);
+    for (; j < js.length; j++) {
+      depth += js[j] === "{" ? 1 : js[j] === "}" ? -1 : 0;
+      if (depth === 0) {
+        break;
+      }
+    }
+    const label = /^\}, "([^"]+)"\)/.exec(js.slice(j, j + 80))?.[1];
+    if (label !== undefined && !labels.includes(label)) {
+      labels.push(label);
+    }
+  }
+  for (const want of ["Run sweep", "Preview points", "Show summary", "Rerun failed", "Paste parameters", "Open"]) {
+    assert.ok(labels.includes(want), `${want} not found among ${labels.join(", ")}`);
+  }
+  for (const label of labels) {
+    assert.ok(section.includes(`**${label}**`), `the section does not name **${label}**`);
+  }
+  // The notice's button (src/panels/sweep.ts SHOW_ROWS).
+  const ts = fs.readFileSync(path.join(ROOT, "src", "panels", "sweep.ts"), "utf8");
+  const showRows = /export const SHOW_ROWS = "([^"]+)"/.exec(ts)?.[1];
+  assert.ok(showRows !== undefined && section.includes(`**${showRows}**`), String(showRows));
+});

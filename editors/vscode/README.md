@@ -192,6 +192,28 @@ applies):
   (`>0.5`, `alpha>0.5`); recent filters are in the list beside it.
 - **?**: the keyboard shortcuts.
 
+## Sweep editor
+
+The form a `*.sweep.toml` file opens in (see **Sweep editor** above), by
+its buttons:
+
+- **...** beside a file field picks the file; **Open** opens it (an empty
+  mass or run field opens the file `ravl sweep` reads by default).
+- **↑** moves a parameter up; **✕** removes it; **Add parameter** adds one.
+- **Paste parameters** replaces the parameters with `[[parameter]]` tables
+  from the clipboard (sampling becomes `zip`).
+- **Run sweep** runs `ravl sweep` in a terminal (trusted folders only;
+  disabled while a named file is missing).
+- **Preview points** lists the first points under the form; its **Copy**
+  copies them as tab-separated text.
+- **Show summary** reads the written CSV (`ravl sweep --summary`): **Copy**
+  copies the table, **Open CSV** opens the file, and when points failed,
+  **Rerun failed** writes a sweep file of the failed points (or reruns them
+  in place), **Copy failed** copies the CSV's header and failed lines, and
+  **Copy as parameters** copies the failed points as `[[parameter]]` tables.
+  The caption's row numbers open those rows of the CSV, and a rerun's notice
+  has a **Show rows** button for the rows still failing.
+
 ## Running cases
 
 - **RAVL: Run Case** runs one run case of the `.avl` file (a click on a run

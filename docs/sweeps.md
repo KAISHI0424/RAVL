@@ -118,7 +118,11 @@ edited file's own sweep, one full assembly for the whole sweep:
 factors (rows to 1e-10 of each column's peak, `sweep_chain.rs`), and a
 design-change set of at least `CHAIN_BATCH_MIN` states takes the fast
 path, a smaller one exact solves. A move of more than half the lattice
-gets fresh setups. With the
+gets fresh setups. `run_sweep_file_points` runs the same file at
+given points only (one value per axis, in the axes' order; `ravl sweep
+--rerun-failed`, tested in ravl-cli). `checked_sweep_file` makes the same reads and checks
+without solving and returns the parsed file with its model, mass and run
+paths (`ravl sweep --dry-run`). With the
 `[output]` key `sensitivities` it adds `d(COLUMN)/d(PATH)` columns
 (`sensitivity_column` names them), each cell `geomsens::sensitivities`
 of the row's edited file at the row's state

@@ -32,6 +32,8 @@ export const RESULTS_VIEW_TYPE = "ravl.results";
 
 /** What the webview reports back (tests wait on it). */
 export type ResultsReport =
+  /** T1809: the All cases table's Run failed button, for its file. */
+  | { readonly type: "runFailed"; readonly uri: string }
   | {
       readonly type: "drawn";
       readonly heading: string;
@@ -452,6 +454,13 @@ export class ResultsPanel implements vscode.Disposable {
           this.reports.fire({ type: "chart-flipped", flip: m.flip === true });
         } else if (m.type === "pick-columns") {
           this.askedColumns.fire();
+        } else if (m.type === "run-failed") {
+          // T1809: the All cases table's file runs its failed cases again.
+          const of = this.shown?.allCasesOf;
+          if (of !== undefined) {
+            this.reports.fire({ type: "runFailed", uri: of });
+            void vscode.commands.executeCommand(COMMANDS.runFailedCases, vscode.Uri.parse(of));
+          }
         } else if (m.type === "back") {
           // T1724: the All cases table again, without running anything.
           const back = this.allCases;

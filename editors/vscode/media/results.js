@@ -164,6 +164,14 @@ function draw(r) {
       cols.addEventListener("click", () => vscode.postMessage({ type: "pick-columns" }));
       h.append(cols);
     }
+    // T1809: the All cases table runs its failed cases again.
+    if (t.columnsButton === true && Array.isArray(t.notes) && t.notes.some((n) => typeof n === "string" && n !== "")) {
+      const again = el("button", "Run failed");
+      again.className = "run-failed";
+      again.title = "Run the failed cases again";
+      again.addEventListener("click", () => vscode.postMessage({ type: "run-failed" }));
+      h.append(again);
+    }
     // T1798: the failed cases' whole errors as text.
     if (Array.isArray(t.notes) && t.notes.some((n) => typeof n === "string" && n !== "")) {
       const errs = el("button", "Copy errors");

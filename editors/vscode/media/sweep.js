@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { addParameter, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { addParameter, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -193,6 +193,15 @@ function showSummary(reply) {
   summary = { csv: answer?.sweep?.csv ?? null, reply };
   const t = summaryOf(reply);
   box.replaceChildren(el("p", {}, t.caption));
+  // T1774: the written CSV opens beside the form.
+  const csv = summaryCsv(reply);
+  if (csv !== null) {
+    box.lastChild.append(" ", el("button", {
+      class: "open-csv",
+      title: `Open ${csv}`,
+      onclick: () => vscode.postMessage({ type: "open-file", name: csv }),
+    }, "Open CSV"));
+  }
   if (t.rows.length > 0) {
     // T1773: the table as tab-separated text, as the preview copies.
     box.lastChild.append(" ", el("button", {

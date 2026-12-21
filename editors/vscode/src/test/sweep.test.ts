@@ -198,6 +198,24 @@ suite("sweep editor", () => {
     const s = await redrawn;
     assert.ok(s.type === "summarised" && s.caption.length > 0, JSON.stringify(s));
   });
+  test("T1774: Open CSV opens the summary's CSV beside the form", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-open-csv-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
+    const doc = await vscode.workspace.openTextDocument(file);
+    const missing = (await a.sweepEditor.sweepSummary(doc)) as { csv: string };
+    const refused = await a.sweepEditor.openFile(doc, missing.csv);
+    assert.ok(refused !== undefined && refused.startsWith(`${missing.csv}: `), refused);
+    fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL\n");
+    const reply = (await a.sweepEditor.sweepSummary(doc)) as { csv: string };
+    assert.strictEqual(await a.sweepEditor.openFile(doc, reply.csv), undefined);
+    assert.strictEqual(
+      vscode.window.activeTextEditor?.document.uri.fsPath,
+      vscode.Uri.file(path.join(dir, "out.csv")).fsPath,
+    );
+  });
   test("T1760: an absolute companion path opens", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");

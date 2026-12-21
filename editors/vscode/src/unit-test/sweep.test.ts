@@ -47,6 +47,7 @@ interface FormModule {
   OUTSIDE_HINT: string;
   summaryOf(r: unknown): { caption: string; header: string[]; rows: string[][] };
   summaryState(a: unknown): { disabled: boolean; title: string };
+  summaryCsv(r: unknown): string | null;
 }
 
 const ROOT = path.resolve(__dirname, "..", "..");
@@ -773,4 +774,21 @@ test("T1773: the summary copies as tab-separated text", async () => {
     "Column\tLeast\tRow\tGreatest\tRow\nCL\t-0.5\t2\t1.25\t6\nCm\t\t\t\t\n",
   );
   assert.strictEqual(f.previewText(f.summaryOf({ csv: null, summary: null, error: "no csv" })), "");
+});
+
+test("T1774: Open CSV opens the written file", async () => {
+  const f = await form();
+  const summary = { solved: 1, failed: 0, columns: [] };
+  assert.strictEqual(f.summaryCsv({ csv: "/w/out.csv", summary, error: null }), "/w/out.csv");
+  assert.strictEqual(
+    f.summaryCsv({ csv: "/w/out.csv", summary: null, error: "ravl sweep: /w/out.csv: not a sweep CSV" }),
+    "/w/out.csv",
+    "a file the program refuses still opens",
+  );
+  assert.strictEqual(
+    f.summaryCsv({ csv: "/w/out.csv", summary: null, error: "out.csv is not written yet: run the sweep" }),
+    null,
+  );
+  assert.strictEqual(f.summaryCsv({ csv: null, summary: null, error: "the sweep file has no csv key" }), null);
+  assert.strictEqual(f.summaryCsv(null), null);
 });

@@ -550,3 +550,15 @@ export function summaryState(answer) {
     ? { disabled: false, title: `Summarise ${answer.sweep.csv}, the CSV the sweep writes` }
     : { disabled: true, title: "Add a CSV file (csv) to summarise the sweep's results" };
 }
+
+/**
+ * T1774: the CSV "Open CSV" opens beside the form (the answer's full
+ * path), or null when the file is not written yet or not named.
+ */
+export function summaryCsv(reply) {
+  if (typeof reply?.csv !== "string" || reply.csv === "") {
+    return null;
+  }
+  const waiting = typeof reply.error === "string" && reply.error.endsWith(" is not written yet: run the sweep");
+  return waiting ? null : reply.csv;
+}

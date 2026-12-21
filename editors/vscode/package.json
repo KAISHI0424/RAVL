@@ -144,6 +144,11 @@
         "icon": "$(run-all)"
       },
       {
+        "command": "ravl.copyFailedParameters",
+        "title": "RAVL: Copy Failed Points as Parameters",
+        "icon": "$(clippy)"
+      },
+      {
         "command": "ravl.exportStl",
         "title": "RAVL: Export STL",
         "icon": "$(export)"
@@ -410,6 +415,10 @@
           "when": "editorLangId == ravl-sweep"
         },
         {
+          "command": "ravl.copyFailedParameters",
+          "when": "editorLangId == ravl-sweep"
+        },
+        {
           "command": "ravl.exportStl",
           "when": "editorLangId == avl || view == ravl.model"
         }
@@ -464,6 +473,11 @@
           "command": "ravl.runSweep",
           "when": "view == ravl.model && viewItem == sweepFile",
           "group": "1_run@1"
+        },
+        {
+          "command": "ravl.copyFailedParameters",
+          "when": "view == ravl.model && viewItem == sweepFile",
+          "group": "1_run@2"
         },
         {
           "command": "ravl.exportStl",

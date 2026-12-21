@@ -13,6 +13,7 @@ import { GeometryPanel, SHOW_GEOMETRY_COMMAND, VIEW_TYPE } from "./panels/geomet
 import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
 import { stripNodeOf } from "./panels/selection";
 import {
+  COPY_FAILED_PARAMETERS_COMMAND,
   NEW_SWEEP_FILE_COMMAND,
   OPEN_SWEEP_EDITOR_COMMAND,
   SWEEP_EDITOR_VIEW_TYPE,
@@ -28,6 +29,7 @@ import { trimOptions } from "./commands/report";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine } from "./tree/provider";
 import { runFileOf, sameFile } from "./tree/nodes";
+import { sweepItemFile } from "./tree/sweeps";
 
 /** Language ids contributed in `package.json`, one per AVL file kind. */
 export const LANGUAGE_IDS = {
@@ -249,6 +251,36 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       void tree?.refresh();
       await vscode.commands.executeCommand("vscode.openWith", file, SWEEP_EDITOR_VIEW_TYPE);
       return file;
+    }),
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand(COPY_FAILED_PARAMETERS_COMMAND, async (arg?: unknown) => {
+      // T1805: a sweep file from the tree's Sweeps item, the argument or the active editor.
+      const item = sweepItemFile(arg);
+      const active = vscode.window.activeTextEditor?.document;
+      const uri =
+        arg instanceof vscode.Uri
+          ? arg
+          : item !== undefined
+            ? vscode.Uri.file(item)
+            : active?.languageId === "ravl-sweep"
+              ? active.uri
+              : undefined;
+      if (uri === undefined) {
+        void vscode.window.showWarningMessage("RAVL: open a sweep file first.");
+        return undefined;
+      }
+      if (sweepEditor === undefined) {
+        void vscode.window.showWarningMessage("RAVL: this needs the ravl-lsp server, which is not running.");
+        return undefined;
+      }
+      const got = await sweepEditor.copyFailedParameters(await vscode.workspace.openTextDocument(uri));
+      if (typeof got === "string") {
+        void vscode.window.showWarningMessage(`RAVL: ${got}`);
+        return undefined;
+      }
+      void vscode.window.showInformationMessage("RAVL: copied the failed points as [[parameter]] tables");
+      return got.text;
     }),
   );
   return { version, client, tree, serverPath: started?.serverPath, status, geometry, sweepEditor, runner, results };

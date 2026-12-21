@@ -37,6 +37,8 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "ravl.compareCase", title: "RAVL: Compare with Case...", icon: "$(diff)" },
     { command: "ravl.allCasesColumns", title: "RAVL: All Cases Columns...", icon: "$(list-selection)" },
     { command: "ravl.runSweep", title: "RAVL: Run Sweep", icon: "$(run-all)" },
+    // T1805: the failed points of a sweep's CSV as [[parameter]] tables.
+    { command: "ravl.copyFailedParameters", title: "RAVL: Copy Failed Points as Parameters", icon: "$(clippy)" },
     { command: "ravl.exportStl", title: "RAVL: Export STL", icon: "$(export)" },
     { command: "ravl.openSettings", title: "RAVL: Open Settings", icon: "$(gear)" },
   ]);
@@ -85,6 +87,11 @@ test("menus and when clauses, exact", () => {
     // T1764: a Sweeps item runs its sweep file.
     { command: "ravl.runSweep", when: "view == ravl.model && viewItem == sweepFile", group: "inline" },
     { command: "ravl.runSweep", when: "view == ravl.model && viewItem == sweepFile", group: "1_run@1" },
+    {
+      command: "ravl.copyFailedParameters",
+      when: "view == ravl.model && viewItem == sweepFile",
+      group: "1_run@2",
+    },
     { command: "ravl.exportStl", when: config, group: "1_export" },
     { command: "ravl.showGeometry", when: config, group: "1_export" },
   ]);
@@ -106,6 +113,7 @@ test("menus and when clauses, exact", () => {
     { command: "ravl.compareCase", when: "activeWebviewPanelId == ravl.results" },
     { command: "ravl.allCasesColumns", when: "activeWebviewPanelId == ravl.results" },
     { command: "ravl.runSweep", when: "editorLangId == ravl-sweep" },
+    { command: "ravl.copyFailedParameters", when: "editorLangId == ravl-sweep" },
     { command: "ravl.exportStl", when: avl },
   ]);
 });

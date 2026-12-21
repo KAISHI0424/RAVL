@@ -60,6 +60,7 @@ interface FormModule {
   previewOf(p: unknown): { caption: string; header: string[]; rows: string[][] };
   OUTSIDE_HINT: string;
   summaryOf(r: unknown): { caption: string; header: string[]; rows: string[][] };
+  levelCounts(counts: unknown): string;
   summaryState(a: unknown): { disabled: boolean; title: string };
   summaryCsv(r: unknown): string | null;
   captionLinks(r: unknown): { before: string; rows: number[]; after: string } | null;
@@ -800,6 +801,26 @@ test("T1771: the summary table of the CSV the sweep wrote", async () => {
       ["spiral.re", "-0.1", "2", "-0.1", "2", "2"],
     ],
   });
+  // T1919: a "Levels" column once an sp_level column has level counts, as
+  // the CLI's text summary writes them (crates/ravl-cli/tests/sweep_cmd.rs).
+  const withLevels = {
+    ...summary,
+    columns: [
+      summary.columns[0],
+      { name: "sp_level", least: [1, 1], greatest: [4, 4], missing: 1, level_counts: [2, 0, 0, 1] },
+    ],
+  };
+  assert.deepStrictEqual(f.summaryOf({ csv: "/w/out.csv", summary: withLevels, error: null }), {
+    caption: "out.csv: 6 solved, 0 failed",
+    header: ["Column", "Least", "Row", "Greatest", "Row", "NaN rows", "Levels"],
+    rows: [
+      ["CL", "-0.01666664145605879", "1", "0.15104171188076249", "5", "", ""],
+      ["sp_level", "1", "1", "4", "4", "1", "2 at level 1, 1 worse"],
+    ],
+  });
+  assert.strictEqual(f.levelCounts([0, 3, 1, 0]), "3 at level 2, 1 at level 3");
+  assert.strictEqual(f.levelCounts([0, 0, 0, 0]), "");
+  assert.strictEqual(f.levelCounts(undefined), "");
   assert.deepStrictEqual(
     f.summaryOf({ csv: "/w/out.csv", summary: null, error: "out.csv is not written yet: run the sweep" }),
     {

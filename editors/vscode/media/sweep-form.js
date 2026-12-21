@@ -577,16 +577,35 @@ export function summaryOf(reply) {
   // T1899: a "NaN rows" column (solved rows without a value: a mode the
   // point does not have) only when some column has any.
   const nan = s.columns.some((c) => typeof c.missing === "number" && c.missing > 0);
+  // T1919: a "Levels" column when an sp_level column counts its levels (T1915).
+  const lv = s.columns.some((c) => Array.isArray(c.level_counts));
   return {
     caption: `${name}: ${s.solved} solved, ${s.failed} failed${rows}`,
-    header: ["Column", "Least", "Row", "Greatest", "Row", ...(nan ? ["NaN rows"] : [])],
+    header: ["Column", "Least", "Row", "Greatest", "Row", ...(nan ? ["NaN rows"] : []), ...(lv ? ["Levels"] : [])],
     rows: s.columns.map((c) => [
       c.name,
       ...end(c.least),
       ...end(c.greatest),
       ...(nan ? [typeof c.missing === "number" && c.missing > 0 ? String(c.missing) : ""] : []),
+      ...(lv ? [levelCounts(c.level_counts)] : []),
     ]),
   };
+}
+
+/**
+ * T1919: an sp_level column's `level_counts` as `ravl sweep`'s summary
+ * writes them ("2 at level 1, 1 worse"; levels without rows left out), or
+ * "" for a column without counts.
+ */
+export function levelCounts(counts) {
+  if (!Array.isArray(counts)) {
+    return "";
+  }
+  const what = ["at level 1", "at level 2", "at level 3", "worse"];
+  return counts
+    .map((n, k) => (n > 0 ? `${n} ${what[k]}` : null))
+    .filter((p) => p !== null)
+    .join(", ");
 }
 
 /**

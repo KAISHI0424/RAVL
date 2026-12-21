@@ -458,12 +458,46 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
     Ok(d)
 }
 
+/// The summary of a CSV `ravl sweep` wrote (T1776), as `ravl sweep
+/// --summary CSV --json` prints it: a dict with `solved`, `failed`,
+/// `failed_rows` (rows from 1) and `columns`, a list of dicts with `name`,
+/// `least` and `greatest`, each a `(value, row)` tuple or None for a
+/// column without values. Raises OSError when the file can't be read and
+/// ValueError with `ravl sweep`'s message for a file that is not a sweep
+/// CSV.
+#[pyfunction]
+fn sweep_summary<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Bound<'py, PyDict>> {
+    let bytes = std::fs::read(&path).map_err(|e| {
+        pyo3::exceptions::PyOSError::new_err(format!("can't read {}: {e}", path.display()))
+    })?;
+    let s = ravl_aero::sweep::sweep_summary(&String::from_utf8_lossy(&bytes))
+        .map_err(|e| PyValueError::new_err(format!("{}: {e}", path.display())))?;
+    let d = PyDict::new(py);
+    d.set_item("solved", s.solved)?;
+    d.set_item("failed", s.failed)?;
+    d.set_item("failed_rows", s.failed_rows)?;
+    let columns = s
+        .columns
+        .into_iter()
+        .map(|c| {
+            let col = PyDict::new(py);
+            col.set_item("name", c.name)?;
+            col.set_item("least", c.least)?;
+            col.set_item("greatest", c.greatest)?;
+            Ok(col)
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    d.set_item("columns", columns)?;
+    Ok(d)
+}
+
 #[pymodule]
 fn ravl(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(load, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_csv, m)?)?;
     m.add_function(wrap_pyfunction!(sweep, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_points, m)?)?;
+    m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;
     m.add_class::<Model>()?;
     m.add_class::<Prepared>()?;
     m.add("OUTPUTS", OUTPUTS.to_vec())?;

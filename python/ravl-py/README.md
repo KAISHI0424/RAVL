@@ -27,7 +27,10 @@ solved point). Both take `fast=True` or `fast=False` to override the
 file's `fast` key. `ravl.sweep_points("sweep.toml")` (T1768) checks the
 file as `ravl sweep --dry-run` does and returns its `parameters`, its
 `points` (a numpy array, one row per point) and the `model`, `mass` and
-`run` paths it reads, solving nothing.
+`run` paths it reads, solving nothing. `ravl.sweep_summary("out.csv")`
+(T1776) returns the summary of a CSV a sweep wrote, as `ravl sweep
+--summary CSV --json` prints it (`solved`, `failed`, `failed_rows` and each
+column's `least` and `greatest` as `(value, row)` tuples, rows from 1).
 
 `outputs`' moments are in geometry axes, as `ravl grid` writes them (AVL's
 listings and `ravl solve --json` print Cl and Cn with the opposite sign,

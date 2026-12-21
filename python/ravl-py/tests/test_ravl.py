@@ -290,3 +290,45 @@ def test_sweep_points_refusal(tmp_path):
     path.write_text('[sweep]\nmodel = "nope.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n')
     with pytest.raises(ValueError, match=r"^line 2: model file .*nope\.avl: "):
         ravl.sweep_points(path)
+
+
+def cli_summary(csv_path):
+    out = subprocess.run([RAVL, "sweep", "--summary", str(csv_path), "--json"], check=True, capture_output=True, text=True)
+    s = json.loads(out.stdout)
+    # JSON arrays are lists; the binding gives (value, row) tuples.
+    for c in s["columns"]:
+        for k in ("least", "greatest"):
+            c[k] = tuple(c[k]) if c[k] is not None else None
+    return s
+
+
+def test_sweep_summary_equals_the_cli(tmp_path):
+    path = sweep_folder(tmp_path)
+    out = tmp_path / "out.csv"
+    subprocess.run([RAVL, "sweep", str(path), "--output", str(out)], check=True, capture_output=True)
+    got = ravl.sweep_summary(out)
+    assert got == cli_summary(out)
+    assert (got["solved"], got["failed"], got["failed_rows"]) == (6, 0, [])
+    # Failed rows and a column without values.
+    bad = tmp_path / "bad.csv"
+    bad.write_text("alpha,CL,CD,error\n0,0.1,NaN,\n2,,,singular\n4,0.3,NaN,\n6,,,singular\n")
+    got = ravl.sweep_summary(bad)
+    assert got == cli_summary(bad)
+    assert got["failed_rows"] == [2, 4]
+    assert got["columns"] == [
+        {"name": "CL", "least": (0.1, 1), "greatest": (0.3, 3)},
+        {"name": "CD", "least": None, "greatest": None},
+    ]
+
+
+def test_sweep_summary_errors(tmp_path):
+    bad = tmp_path / "x.csv"
+    bad.write_text("not a sweep\n")
+    cli = subprocess.run([RAVL, "sweep", "--summary", str(bad), "--json"], capture_output=True, text=True)
+    assert cli.returncode == 1
+    message = cli.stderr.strip().removeprefix("ravl sweep: ")
+    with pytest.raises(ValueError) as e:
+        ravl.sweep_summary(bad)
+    assert str(e.value) == message
+    with pytest.raises(OSError, match=r"^can't read .*missing\.csv: "):
+        ravl.sweep_summary(tmp_path / "missing.csv")

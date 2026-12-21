@@ -120,7 +120,10 @@ design-change set of at least `CHAIN_BATCH_MIN` states takes the fast
 path, a smaller one exact solves. A move of more than half the lattice
 gets fresh setups. `run_sweep_file_points` runs the same file at
 given points only (one value per axis, in the axes' order; `ravl sweep
---rerun-failed`, tested in ravl-cli). `checked_sweep_file` makes the same reads and checks
+--rerun-failed`, tested in ravl-cli);
+`rerun_failed_csv` reruns a CSV's failed rows that way and returns the
+table with those rows replaced, or a `RerunError` when the CSV is
+unreadable or its columns don't match the file. `checked_sweep_file` makes the same reads and checks
 without solving and returns the parsed file with its model, mass and run
 paths (`ravl sweep --dry-run`). With the
 `[output]` key `sensitivities` it adds `d(COLUMN)/d(PATH)` columns

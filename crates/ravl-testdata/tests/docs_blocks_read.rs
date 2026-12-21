@@ -1,8 +1,8 @@
 //! T1855: the docs pages whose ```text or ```toml blocks no test or source
 //! file reads (none names the page's path) are pinned here, so a new page
 //! with examples can't go unchecked unnoticed, and the list shrinks as
-//! pages get tests. The pinned pages are theory notes whose blocks show
-//! formulas and AVL listings, not inputs a command reads.
+//! pages get tests. Since T1862 every such page has a reader, so the list
+//! is empty.
 
 use std::path::{Path, PathBuf};
 
@@ -26,10 +26,7 @@ fn files(dir: &Path, exts: &[&str], out: &mut Vec<PathBuf>) {
     }
 }
 
-const UNREAD: [&str; 2] = [
-    "docs/theory/image-planes.md",
-    "docs/theory/plate-interference.md",
-];
+const UNREAD: [&str; 0] = [];
 
 #[test]
 fn pages_with_unread_examples_are_the_pinned_ones() {

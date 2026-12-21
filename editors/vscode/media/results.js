@@ -17,6 +17,7 @@ import {
   recalled,
   rememberedFilters,
   restoredFilter,
+  restoredOpened,
   restoredRecent,
   restoredResults,
   stateOf,
@@ -35,6 +36,13 @@ function el(tag, text) {
 // T1632: the folded tables the user opened (kept open across re-runs).
 const opened = new Set();
 
+/** T1643, T1668, T1683: save the drawn results, the filter box, the recent filters and the opened tables. */
+function saveState() {
+  if (shown !== undefined) {
+    vscode.setState(stateOf(shown, filterBox.value, recent, [...opened]));
+  }
+}
+
 /** Show or hide folded table `table` under heading `h`. */
 function setOpen(h, table, open) {
   table.hidden = !open;
@@ -45,6 +53,8 @@ function setOpen(h, table, open) {
   } else {
     opened.delete(h.dataset.title);
   }
+  // T1683: kept across a reload too.
+  saveState();
 }
 
 function draw(r) {
@@ -292,7 +302,7 @@ function applyFilter(report) {
   const note = filterNoteText(filter, shown.tables);
   filterNote.hidden = note === "";
   filterNote.textContent = note;
-  vscode.setState(stateOf(shown, filter, recent));
+  saveState();
   if (report) {
     vscode.postMessage({ type: "filtered", filter, rows, tables, marked, unknownColumn: unknown, note });
   }
@@ -307,7 +317,7 @@ let typed = "";
 /** T1668: remember the box's text as used (Enter, leaving the box). */
 function remember() {
   recent = rememberedFilters(recent, filterBox.value);
-  vscode.setState(stateOf(shown, filterBox.value, recent));
+  saveState();
 }
 filterBox.addEventListener("input", () => {
   recallAt = -1;
@@ -547,6 +557,9 @@ window.addEventListener("message", (e) => {
 const saved = restoredResults(vscode.getState());
 filterBox.value = restoredFilter(vscode.getState());
 recent = restoredRecent(vscode.getState());
+for (const t of restoredOpened(vscode.getState())) {
+  opened.add(t);
+}
 if (saved !== null) {
   draw(saved);
 }

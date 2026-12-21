@@ -7,15 +7,23 @@ export const STATE_SCHEMA = 1;
 
 /**
  * The state to save for drawn results `r` (T1643: and the filter box's
- * text, when not blank; T1668: and the recent filters, when there are any).
+ * text, when not blank; T1668: and the recent filters, when there are any;
+ * T1683: and the folded tables opened, by title, when there are any).
  */
-export function stateOf(r, filter = "", recent = []) {
+export function stateOf(r, filter = "", recent = [], opened = []) {
   return {
     schema: STATE_SCHEMA,
     results: r,
     ...(filter !== "" ? { filter } : {}),
     ...(recent.length > 0 ? { recent } : {}),
+    ...(opened.length > 0 ? { opened } : {}),
   };
+}
+
+/** T1683: the opened folded tables' titles in a restored `state` ([] when none or not strings). */
+export function restoredOpened(state) {
+  const o = state?.schema === STATE_SCHEMA ? state.opened : undefined;
+  return Array.isArray(o) && o.every((x) => typeof x === "string") ? o : [];
 }
 
 /** T1668: how many filters Up and Down in the filter box recall. */

@@ -45,7 +45,8 @@ interface Displaced {
   heading: string;
 }
 interface State {
-  stateOf(r: unknown, filter?: string, recent?: string[]): unknown;
+  stateOf(r: unknown, filter?: string, recent?: string[], opened?: string[]): unknown;
+  restoredOpened(state: unknown): string[];
   restoredFilter(state: unknown): string;
   MAX_RECENT: number;
   rememberedFilters(recent: string[], filter: string): string[];
@@ -95,6 +96,26 @@ test("the filter box's text is saved with the results", async () => {
   assert.strictEqual(s.restoredFilter({ schema: 2, results: r, filter: "Cl" }), "");
   assert.strictEqual(s.restoredFilter({ schema: 1, results: r, filter: 3 }), "");
   assert.strictEqual(s.restoredFilter(undefined), "");
+});
+
+// T1683: the opened folded tables are saved with the results.
+test("the opened tables are saved", async () => {
+  const s = await media<State>("results-state.js");
+  const r = { heading: "h", stale: false, error: null, tables: [] };
+  assert.deepStrictEqual(s.stateOf(r, "", [], ["Strips: Wing"]), { schema: 1, results: r, opened: ["Strips: Wing"] });
+  assert.deepStrictEqual(s.stateOf(r, "", [], []), { schema: 1, results: r });
+  const saved = JSON.parse(JSON.stringify(s.stateOf(r, "Cl", ["Cl"], ["Strips: Wing", "Strips: H-stab"])));
+  assert.deepStrictEqual(s.restoredOpened(saved), ["Strips: Wing", "Strips: H-stab"]);
+  assert.strictEqual(s.restoredFilter(saved), "Cl");
+  for (const bad of [
+    undefined,
+    null,
+    { schema: 2, results: r, opened: ["a"] },
+    { schema: 1, results: r, opened: "a" },
+    { schema: 1, results: r, opened: ["a", 1] },
+  ]) {
+    assert.deepStrictEqual(s.restoredOpened(bad), [], JSON.stringify(bad));
+  }
 });
 
 // T1668: the recent filters: newest first, no repeats, 10 kept, saved.

@@ -62,7 +62,9 @@ the failed rows of a CSV that FILE wrote (its parameter columns and points
 must be FILE's) and writes the whole table with those lines replaced, the
 others as in the file, where a sweep writes its CSV (`--output`, the csv
 key with `--force` to replace it in place, or standard output). With exact
-solves (the default) the result equals a fresh sweep's CSV byte for byte. Tests:
+solves (the default) the result equals a fresh sweep's CSV byte for byte. Its stderr
+first names the rerun (`ravl sweep: 2 failed points run again: 2 solved,
+0 still failed`, T1790), then the merged table's summary. Tests:
 `crates/ravl-cli/tests/sweep_cmd.rs`.
 
 `--parquet FILE` (T800) also writes the table as one Parquet file

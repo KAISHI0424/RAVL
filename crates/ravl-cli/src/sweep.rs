@@ -49,10 +49,15 @@ pub fn run(
             eprintln!("ravl sweep: {done} of {total} points");
         }
     };
+    // T1790: with a rerun, the failed rows before it.
+    let mut failed_before = None;
     let text = match rerun {
         // T1787: only the failed rows of a CSV, merged back into it.
         Some(csv) => match rerun_failed(path, csv, fast, &mut report) {
-            Ok(t) => t,
+            Ok((t, before)) => {
+                failed_before = Some(before);
+                t
+            }
             Err(e) => return fail(e),
         },
         None => match run_sweep_file_with(path, AxisOptions::default(), fast, &mut report) {
@@ -89,7 +94,12 @@ pub fn run(
     };
     if !no_summary {
         match sweep_summary(&text) {
-            Ok(s) => eprint!("{}", summary_text(&s, written.map(PathBuf::as_path))),
+            Ok(s) => {
+                if let Some(before) = failed_before {
+                    eprintln!("{}", rerun_line(before, s.failed));
+                }
+                eprint!("{}", summary_text(&s, written.map(PathBuf::as_path)))
+            }
             Err(e) => return fail(format!("the CSV does not read back: {e}")),
         }
     }
@@ -97,22 +107,35 @@ pub fn run(
 }
 
 /// `ravl sweep FILE --rerun-failed CSV` (T1787): the CSV's text with its
-/// failed rows replaced ([`ravl_aero::sweep::rerun_failed_csv`]); messages
-/// about the CSV name it first.
+/// failed rows replaced ([`ravl_aero::sweep::rerun_failed_csv`]), and how
+/// many rows had failed (T1790); messages about the CSV name it first.
 fn rerun_failed(
     path: &Path,
     csv: &Path,
     fast: Option<bool>,
     progress: &mut dyn FnMut(usize, usize),
-) -> Result<String, String> {
+) -> Result<(String, usize), String> {
     let text = std::fs::read(csv)
         .map(|b| String::from_utf8_lossy(&b).into_owned())
         .map_err(|e| format!("can't read {}: {e}", csv.display()))?;
-    ravl_aero::sweep::rerun_failed_csv(path, &text, AxisOptions::default(), fast, progress).map_err(
-        |e| match e {
-            ravl_aero::sweep::RerunError::Sweep(e) => e.to_string(),
-            other => format!("{}: {other}", csv.display()),
-        },
+    let merged =
+        ravl_aero::sweep::rerun_failed_csv(path, &text, AxisOptions::default(), fast, progress)
+            .map_err(|e| match e {
+                ravl_aero::sweep::RerunError::Sweep(e) => e.to_string(),
+                other => format!("{}: {other}", csv.display()),
+            })?;
+    // The CSV read as a sweep CSV above, so its summary reads too.
+    let before = sweep_summary(&text).map_or(0, |s| s.failed);
+    Ok((merged, before))
+}
+
+/// T1790: the line `ravl sweep --rerun-failed` prints before the summary:
+/// how many failed points were solved again and how many still failed.
+pub fn rerun_line(before: usize, after: usize) -> String {
+    let solved = before.saturating_sub(after);
+    format!(
+        "ravl sweep: {before} failed point{} run again: {solved} solved, {after} still failed",
+        if before == 1 { "" } else { "s" }
     )
 }
 

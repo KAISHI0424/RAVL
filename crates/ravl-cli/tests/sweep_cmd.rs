@@ -575,9 +575,23 @@ fn rerun_failed_completes_the_csv() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert_eq!(String::from_utf8(out.stdout).unwrap(), fresh);
+    // T1790: the rerun's counts, then the summary of the merged table.
+    let err = String::from_utf8(out.stderr).unwrap();
     assert!(
-        String::from_utf8(out.stderr).unwrap().starts_with(SUMMARY),
-        "the summary of the merged table"
+        err.starts_with(&format!(
+            "ravl sweep: 2 failed points run again: 2 solved, 0 still failed\n{SUMMARY}"
+        )),
+        "{err}"
+    );
+    // One failed row: "point", singular.
+    let mut one: Vec<String> = lines.iter().map(|l| (*l).to_string()).collect();
+    one[3] = failed(lines[3]);
+    std::fs::write(dir.join("one.csv"), one.join("\n") + "\n").unwrap();
+    let out = ravl(&dir, &["s.toml", "--rerun-failed", "one.csv"]);
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), fresh);
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap().lines().next(),
+        Some("ravl sweep: 1 failed point run again: 1 solved, 0 still failed")
     );
     // CRLF line ends stay; a CSV without failed rows comes back unchanged.
     std::fs::write(dir.join("crlf.csv"), broken.replace('\n', "\r\n")).unwrap();
@@ -632,4 +646,29 @@ fn rerun_failed_completes_the_csv() {
     assert_eq!(out.status.code(), Some(2));
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&keyed);
+}
+
+/// T1790: rerun rows that fail again are counted as still failed.
+#[test]
+fn rerun_counts_rows_that_fail_again() {
+    let sweep = sweep_text().replace(
+        "[[parameter]]\npath = \"rudder\"",
+        "[[parameter]]\npath = \"Mach\"\nvalues = [0, 1.5]\n\n[[parameter]]\npath = \"rudder\"",
+    );
+    let dir = folder(&sweep);
+    let out = ravl(&dir, &["s.toml", "--output", "f.csv"]);
+    assert_eq!(out.status.code(), Some(0));
+    let written = std::fs::read_to_string(dir.join("f.csv")).unwrap();
+    let out = ravl(&dir, &["s.toml", "--rerun-failed", "f.csv"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), written);
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(
+        err.lines().take(2).collect::<Vec<_>>(),
+        [
+            "ravl sweep: 6 failed points run again: 0 solved, 6 still failed",
+            "ravl sweep: 12 points: 6 solved, 6 failed",
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

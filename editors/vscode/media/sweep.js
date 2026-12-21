@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { addParameter, changeOf, fieldsOf } from "./sweep-form.js";
+import { addParameter, changeOf, fieldsOf, runState } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -150,10 +150,10 @@ function draw() {
   }
   params.append(el("button", { onclick: () => vscode.postMessage({ type: "change", change: addParameter(answer) }) }, "Add parameter"));
   const run = el("button", { class: "primary", onclick: () => vscode.postMessage({ type: "run" }) }, "Run sweep");
-  if (!trusted) {
-    run.disabled = true;
-    run.title = "Trust this folder to run sweeps";
-  }
+  // T1745: no run while a named file is missing.
+  const state = runState(answer, trusted);
+  run.disabled = state.disabled;
+  run.title = state.title;
   root.append(el("div", { class: "actions" }, run));
 }
 

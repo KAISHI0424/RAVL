@@ -27,6 +27,24 @@ export function listText(xs) {
   return xs.map((x) => (typeof x === "number" ? numberText(x) : String(x))).join(", ");
 }
 
+/**
+ * T1745: the "Run sweep" button's state for an answer: `{disabled, title}`.
+ * It is off in an untrusted folder, and while the model, mass or run file
+ * does not read (the first such message is its tooltip).
+ */
+export function runState(answer, trusted) {
+  if (!trusted) {
+    return { disabled: true, title: "Trust this folder to run sweeps" };
+  }
+  for (const key of ["model", "mass", "run"]) {
+    const message = answer?.files?.[key];
+    if (typeof message === "string") {
+      return { disabled: true, title: message };
+    }
+  }
+  return { disabled: false, title: "Run ravl sweep on this file" };
+}
+
 /** T1743: the hint under a file name that leaves the sweep file's folder. */
 export const OUTSIDE_HINT = "outside the sweep file's folder: moving the folder breaks this name";
 

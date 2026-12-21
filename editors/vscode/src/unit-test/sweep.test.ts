@@ -28,6 +28,7 @@ interface FormModule {
   addParameter(a: Answer): Record<string, unknown>;
   parseList(t: string, l: string): { value?: number[]; error?: string };
   outsideFolder(name: unknown): boolean;
+  runState(a: unknown, trusted: boolean): { disabled: boolean; title: string };
   OUTSIDE_HINT: string;
 }
 
@@ -286,4 +287,28 @@ test("T1743: a name that leaves the sweep file's folder gets a hint, a missing f
       .map((x) => [x.id, x.hint, x.note]),
     [["sweep.model", undefined, missing]],
   );
+});
+
+test("T1745: Run sweep is off while a named file is missing or the folder is untrusted", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { files: Record<string, string | null> };
+  assert.deepStrictEqual(f.runState(full, true), { disabled: false, title: "Run ravl sweep on this file" });
+  assert.deepStrictEqual(f.runState(full, false), { disabled: true, title: "Trust this folder to run sweeps" });
+  const mass = "mass file /w/plane.mass: No such file or directory (os error 2)";
+  const run = "run file /w/plane.run: No such file or directory (os error 2)";
+  assert.deepStrictEqual(f.runState({ ...full, files: { model: null, mass, run } }, true), {
+    disabled: true,
+    title: mass,
+  });
+  assert.deepStrictEqual(f.runState({ ...full, files: { model: null, mass: null, run } }, true), {
+    disabled: true,
+    title: run,
+  });
+  assert.deepStrictEqual(f.runState({ ...full, files: { model: null, mass, run } }, false), {
+    disabled: true,
+    title: "Trust this folder to run sweeps",
+  });
+  const old: Record<string, unknown> = { ...full };
+  delete old.files;
+  assert.deepStrictEqual(f.runState(old, true), { disabled: false, title: "Run ravl sweep on this file" });
 });

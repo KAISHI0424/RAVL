@@ -50,7 +50,7 @@ export interface Table {
    * error in the All cases table), or null; only when some row has one.
    */
   readonly notes?: readonly (string | null)[];
-  /** T1904: a line the panel shows under the table (the modes table's missing names). */
+  /** T1904: lines the panel shows under the table (the modes table's missing names; T1910: the short period's pair level). */
   readonly caption?: string;
 }
 
@@ -522,7 +522,15 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     const levels = (m.modes as Json[]).some((k) => typeof k.level === "string");
     // T1890: with `ravl modes --conditions` (ravl.conditionNumbers), each eigenvalue's condition number.
     const conditions = (m.modes as Json[]).some((k) => typeof k.condition === "number");
-    const caption = missingModesNote(m.modes as Json[]);
+    // T1910: with levels, the short period's n/alpha and pair level under the table.
+    const sp = (m.modes as Json[]).find((k) => k.name === "short_period" && typeof k.pair_level === "string");
+    const notes = [
+      missingModesNote(m.modes as Json[]),
+      sp === undefined
+        ? null
+        : `short period: n/alpha ${v(sp.n_alpha, 4)} g/rad, pair level ${levelLabel(sp.pair_level)} (the worse of its damping level and its CAP frequency level)`,
+    ].filter((n): n is string => n !== null);
+    const caption = notes.length === 0 ? null : notes.join("\n");
     tables.push({
       title: MODES_TABLE,
       columns: [

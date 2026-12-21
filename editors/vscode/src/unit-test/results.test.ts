@@ -196,6 +196,21 @@ test("modes table with levels", () => {
     t.rows.map((r) => r.slice(0, 8)),
     before.tables.find((x) => x.title === MODES_TABLE)?.rows,
   );
+  // T1910: the short period's n/alpha and pair level under the table.
+  assert.strictEqual(
+    t.caption,
+    "short period: n/alpha 8.1000 g/rad, pair level 3 (the worse of its damping level and its CAP frequency level)",
+  );
+  // With a missing spiral too, both notes, the missing name first.
+  const noSpiral = modes.filter((m) => m.name !== "spiral");
+  const both = resultTables(
+    { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes: noSpiral }] } } as unknown as RunAnswer,
+    1,
+  ).tables.find((x) => x.title === MODES_TABLE);
+  assert.deepStrictEqual(both?.caption?.split("\n"), [
+    'no mode named spiral (see docs/dynamics.md, "Names in a banked turn")',
+    "short period: n/alpha 8.1000 g/rad, pair level 3 (the worse of its damping level and its CAP frequency level)",
+  ]);
   assert.strictEqual(levelLabel(undefined), "-");
   assert.strictEqual(levelLabel("two"), "2");
 });

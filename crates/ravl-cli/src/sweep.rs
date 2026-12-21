@@ -97,11 +97,8 @@ pub fn run(
 }
 
 /// `ravl sweep FILE --rerun-failed CSV` (T1787): the CSV's text with its
-/// failed rows' lines replaced by a new solve of those points
-/// ([`ravl_aero::sweep::run_sweep_file_points`]), every other line as in
-/// the file. The CSV must be one the sweep file writes: its parameter
-/// columns are the file's parameter paths, its rows its points in order
-/// (bit for bit), and the new rows' header equals its header.
+/// failed rows replaced ([`ravl_aero::sweep::rerun_failed_csv`]); messages
+/// about the CSV name it first.
 fn rerun_failed(
     path: &Path,
     csv: &Path,
@@ -111,72 +108,12 @@ fn rerun_failed(
     let text = std::fs::read(csv)
         .map(|b| String::from_utf8_lossy(&b).into_owned())
         .map_err(|e| format!("can't read {}: {e}", csv.display()))?;
-    let table = ravl_aero::sweep::read_sweep_file_csv(&text)
-        .map_err(|e| format!("{}: {e}", csv.display()))?;
-    let (sweep, ..) = ravl_aero::sweep::checked_sweep_file(path).map_err(|e| e.to_string())?;
-    let paths: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();
-    if table.parameters != paths {
-        return Err(format!(
-            "{}: its parameter columns ({}) are not the sweep file's ({})",
-            csv.display(),
-            table.parameters.join(", "),
-            paths.join(", ")
-        ));
-    }
-    let points = sweep.points();
-    if table.rows.len() != points.len() {
-        return Err(format!(
-            "{}: {} rows, but the sweep file has {} points",
-            csv.display(),
-            table.rows.len(),
-            points.len()
-        ));
-    }
-    let same = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits());
-    if let Some(k) = (0..points.len()).find(|&k| !same(&table.rows[k].values, &points[k])) {
-        return Err(format!(
-            "{}: row {} is not the sweep file's point {}",
-            csv.display(),
-            k + 1,
-            k + 1
-        ));
-    }
-    let failed: Vec<usize> = (0..points.len())
-        .filter(|&k| table.rows[k].result.is_err())
-        .collect();
-    if failed.is_empty() {
-        return Ok(text);
-    }
-    let chosen: Vec<Vec<f64>> = failed.iter().map(|&k| points[k].clone()).collect();
-    let new = ravl_aero::sweep::run_sweep_file_points(
-        path,
-        AxisOptions::default(),
-        fast,
-        &chosen,
-        progress,
+    ravl_aero::sweep::rerun_failed_csv(path, &text, AxisOptions::default(), fast, progress).map_err(
+        |e| match e {
+            ravl_aero::sweep::RerunError::Sweep(e) => e.to_string(),
+            other => format!("{}: {other}", csv.display()),
+        },
     )
-    .map_err(|e| e.to_string())?;
-    let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_string).collect();
-    let mut fresh = new.split_inclusive('\n');
-    let (old_head, new_head) = (lines[0].trim_end(), fresh.next().unwrap_or("").trim_end());
-    if old_head != new_head {
-        return Err(format!(
-            "{}: its header is not the one the sweep file writes now",
-            csv.display()
-        ));
-    }
-    for (&k, line) in failed.iter().zip(fresh) {
-        // Keep the file's own line end.
-        let end = if lines[k + 1].ends_with("\r\n") {
-            "\r\n"
-        } else if lines[k + 1].ends_with('\n') {
-            "\n"
-        } else {
-            ""
-        };
-        lines[k + 1] = format!("{}{end}", line.trim_end_matches(['\r', '\n']));
-    }
-    Ok(lines.concat())
 }
 
 /// `ravl sweep --dry-run FILE` (T1767): the checks `ravl sweep` makes

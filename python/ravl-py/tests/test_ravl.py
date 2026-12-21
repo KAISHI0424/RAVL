@@ -423,7 +423,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 17
+    assert seen == 18
 
 
 def test_arrays_stub_keys():
@@ -436,3 +436,44 @@ def test_arrays_stub_keys():
     keys = [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
     got = ravl.load(RUNS / "plane.avl").prepare().evaluate_arrays(0.1)
     assert keys == list(got.keys())
+
+
+def test_rerun_failed_and_points(tmp_path):
+    """T1789: rerun_failed equals ravl sweep --rerun-failed, and points=
+    gives the CLI's rows for those points."""
+    path = sweep_folder(tmp_path)
+    fresh = ravl.sweep_csv(path)
+    lines = fresh.splitlines()
+    width = len(lines[0].split(","))
+    broken = list(lines)
+    for k in (2, 5):
+        cells = lines[k].split(",")
+        broken[k] = f"{cells[0]},{cells[1]}," + "," * (width - 4) + ",singular"
+    bad = tmp_path / "bad.csv"
+    bad.write_text("\n".join(broken) + "\n")
+    cli = subprocess.run(
+        [RAVL, "sweep", str(path), "--rerun-failed", str(bad), "--no-summary"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert ravl.rerun_failed(path, bad) == cli.stdout == fresh
+    # points=: the rows of those points, as the full sweep has them.
+    got = ravl.sweep_csv(path, points=[[-2, 3], [4, 0]])
+    assert got.splitlines() == [lines[0], lines[2], lines[5]]
+    with pytest.raises(ValueError) as e:
+        ravl.sweep_csv(path, points=[[1.0]])
+    assert str(e.value) == "points: point 1 has 1 values, the sweep file has 2 parameters"
+    with pytest.raises(ValueError) as e:
+        ravl.sweep_csv(path, points=[])
+    assert str(e.value) == "points: give at least one point"
+    # Refusals: the CLI's message without its "ravl sweep: " prefix.
+    other = tmp_path / "other.csv"
+    other.write_text(fresh.replace("rudder", "elevator", 1))
+    cli = subprocess.run([RAVL, "sweep", str(path), "--rerun-failed", str(other)], capture_output=True, text=True)
+    assert cli.returncode == 1
+    with pytest.raises(ValueError) as e:
+        ravl.rerun_failed(path, other)
+    assert str(e.value) == cli.stderr.strip().removeprefix("ravl sweep: ")
+    with pytest.raises(OSError):
+        ravl.rerun_failed(path, tmp_path / "missing.csv")

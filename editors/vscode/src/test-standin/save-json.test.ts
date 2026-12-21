@@ -183,6 +183,62 @@ suite("stand-in ravl", () => {
     assert.strictEqual(c.max, 1.3234354070366574);
   });
 
+  test("T1841: a Run Case queued during Run All Cases answers with the program's answer", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.tree && a.results && a.runner);
+    const tree = a.tree;
+    const rp = a.results;
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    await tree.refresh();
+    const node = await until("bd's run cases", () =>
+      tree.document?.toString() === uri.toString() && tree.currentRunCases !== undefined
+        ? tree.getChildren().find((n) => n.id === "runcases")
+        : undefined,
+    );
+    const ran: number[] = [];
+    let queued: Thenable<{ ok: boolean } | null | undefined> | undefined;
+    const sub = a.runner.onDidRun((e) => {
+      ran.push(e.case);
+      if (ran.length === 1) {
+        queued = vscode.commands.executeCommand("ravl.runCase", uri, 2);
+      }
+    });
+    try {
+      await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
+      assert.strictEqual((await queued)?.ok, true);
+    } finally {
+      sub.dispose();
+    }
+    assert.deepStrictEqual(ran, [1, 2, 2, 3, 4, 5, 6, 7]);
+    // The queued run shows once the table is done; Back shows the table.
+    assert.strictEqual(rp.last?.case, 2);
+    const back = new Promise<void>((resolve) => {
+      const d = rp.onDidReport((m) => {
+        if (m.type === "back") {
+          d.dispose();
+          resolve();
+        }
+      });
+    });
+    assert.ok(rp.press("back"));
+    await back;
+    const table = rp.current?.tables[0];
+    assert.strictEqual(table?.title, "All cases");
+    assert.deepStrictEqual(
+      table.rows.map((r) => r[0]),
+      ["1", "2", "3", "4", "5", "6", "7"],
+    );
+    assert.deepStrictEqual(
+      (table.notes ?? []).map((n) => typeof n === "string"),
+      [false, false, true, true, true, true, true],
+    );
+  });
+
   test("T1839: Show summary draws the stand-in's summary and its failed rows", async () => {
     const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
     assert.ok(ext);

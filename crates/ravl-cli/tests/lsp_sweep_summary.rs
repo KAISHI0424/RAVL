@@ -9,7 +9,7 @@ use std::process::Command;
 use lsp_server::{Notification, Request, RequestId};
 use lsp_types::notification::{DidOpenTextDocument, Notification as _};
 use lsp_types::{DidOpenTextDocumentParams, TextDocumentItem};
-use ravl_lsp::diagnostics::path_to_uri;
+use ravl_lsp::diagnostics::{path_to_uri, uri_to_path};
 use ravl_lsp::sweep::SUMMARY_METHOD;
 use ravl_lsp::{SWEEP_LANGUAGE, Server};
 use ravl_testdata::workspace_root;
@@ -67,7 +67,9 @@ fn the_summary_is_the_programs() {
         .response_result
         .unwrap()
     };
-    let csv = dir.join("out.csv");
+    // The CSV's path as the server builds it (on Windows with "/" from the
+    // URI and "\\" from the join).
+    let csv = uri_to_path(&uri).unwrap().parent().unwrap().join("out.csv");
     let csv_name = csv.to_string_lossy().into_owned();
     assert_eq!(
         ask(),
@@ -182,7 +184,14 @@ fn rerun_completes_the_csv(tag: &str, cli: std::path::PathBuf, still: Value) {
         .response_result
         .unwrap()
     };
-    let csv = dir.join("out.csv").to_string_lossy().into_owned();
+    // As the server builds it (see the_summary_is_the_programs).
+    let csv = uri_to_path(&uri)
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("out.csv")
+        .to_string_lossy()
+        .into_owned();
     // T1791: two failed rows, both solved.
     assert_eq!(
         ask(),

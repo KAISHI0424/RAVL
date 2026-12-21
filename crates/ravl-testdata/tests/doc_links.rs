@@ -277,3 +277,95 @@ fn every_docs_path_named_in_the_code_exists() {
     assert!(named >= 200, "{named}");
     eprintln!("{named} docs paths");
 }
+
+/// Whether `path` names something under `base`: the file or folder
+/// itself, or a stem of entries of its folder (`plane-mset` for
+/// plane-mset.keys and plane-mset.log, `af` for af0.avl ...).
+fn names_something(base: &Path, path: &str) -> bool {
+    let p = base.join(path);
+    if p.exists() {
+        return true;
+    }
+    let (Some(dir), Some(stem)) = (p.parent(), p.file_name()) else {
+        return false;
+    };
+    let stem = stem.to_string_lossy();
+    std::fs::read_dir(dir).is_ok_and(|mut entries| {
+        entries.any(|e| {
+            e.unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(stem.as_ref())
+        })
+    })
+}
+
+/// T1870: every `tests/data/...` and `tools/...` path named in crates/
+/// (code and comments) and in the docs pages names something: relative to
+/// the workspace or, in a crate, to that crate (ravl-xtask has its own
+/// tests/data), as a file, a folder or a file-name stem. probe_inventory.rs
+/// is left out: it writes made-up probe trees to a temporary folder.
+#[test]
+fn every_data_and_tools_path_named_exists() {
+    let root = workspace_root();
+    let mut files = Vec::new();
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in entries {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                if !p.ends_with("target") {
+                    walk(&p, out);
+                }
+            } else if p.extension().is_some_and(|x| x == "rs" || x == "md") {
+                out.push(p);
+            }
+        }
+    }
+    walk(&root.join("crates"), &mut files);
+    walk(&root.join("docs"), &mut files);
+    files.retain(|f| !f.ends_with("probe_inventory.rs"));
+    let (mut named, mut missing) = (0, Vec::new());
+    for f in &files {
+        let rel = f.strip_prefix(&root).unwrap();
+        // The crate folder (crates/NAME) for files under crates/.
+        let krate: Option<PathBuf> = (rel.starts_with("crates"))
+            .then(|| root.join(rel.components().take(2).collect::<PathBuf>()));
+        let text = std::fs::read_to_string(f).unwrap_or_default();
+        for prefix in ["tests/data/", "tools/"] {
+            let mut rest = text.as_str();
+            while let Some(k) = rest.find(prefix) {
+                let before = rest[..k].chars().next_back();
+                let tail = &rest[k..];
+                rest = &rest[k + prefix.len()..];
+                if before.is_some_and(|c| c.is_alphanumeric() || "_-/.".contains(c)) {
+                    continue;
+                }
+                let end = tail
+                    .find(|c: char| !(c.is_alphanumeric() || "/._-".contains(c)))
+                    .unwrap_or(tail.len());
+                let path = tail[..end].trim_end_matches(['.', '/', '_', '-']);
+                if path.len() <= prefix.len() || tail[end..].starts_with(['*', '<', '{']) {
+                    continue;
+                }
+                named += 1;
+                let found = names_something(&root, path)
+                    || krate.as_deref().is_some_and(|c| names_something(c, path));
+                if !found {
+                    missing.push(format!("{}: {path}", rel.display()));
+                }
+            }
+        }
+    }
+    missing.sort();
+    missing.dedup();
+    assert!(
+        missing.is_empty(),
+        "paths naming nothing:\n{}",
+        missing.join("\n")
+    );
+    assert!(named >= 800, "{named}");
+    eprintln!("{named} tests/data and tools paths");
+}

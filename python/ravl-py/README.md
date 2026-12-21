@@ -60,3 +60,7 @@ workspace, so the root workspace's build and tests need no Python. CI
 (`.github/workflows/python.yml`, T808) builds the wheel on Linux, Windows
 and macOS, installs it and runs these tests against the `ravl` program of
 the same commit; the wheels are kept as the run's artifacts.
+
+The wheel ships type stubs (`ravl.pyi` as `ravl/__init__.pyi`, with a PEP
+561 `py.typed` marker; T1779), so editors and `mypy --strict` know every
+function's arguments and the shapes of the dicts it returns.

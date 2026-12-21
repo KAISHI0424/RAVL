@@ -375,3 +375,30 @@ def test_sweep_with_summary(tmp_path, extra):
         assert summary["failed_rows"] == [2, 4, 6, 8, 10, 12]
     else:
         assert summary["failed_rows"] == []
+
+
+def test_stubs_cover_the_module():
+    """T1779: ravl.pyi has a stub for every public name of the module
+    (and each class's public members), and no stub for anything else;
+    names with a leading underscore are stub-only types."""
+    import ast
+    import inspect
+
+    tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text())
+    stubs = {}
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            members = {n.name for n in node.body if isinstance(n, ast.FunctionDef)}
+            members |= {n.target.id for n in node.body if isinstance(n, ast.AnnAssign)}
+            stubs[node.name] = members
+        elif isinstance(node, ast.FunctionDef):
+            stubs[node.name] = None
+        elif isinstance(node, ast.AnnAssign):
+            stubs[node.target.id] = None
+    public = {n for n in stubs if not n.startswith("_")}
+    module = {n for n in dir(ravl) if not n.startswith("_") and not inspect.ismodule(getattr(ravl, n))}
+    assert public == module
+    for name in public:
+        obj = getattr(ravl, name)
+        if inspect.isclass(obj):
+            assert stubs[name] == {m for m in dir(obj) if not m.startswith("_")}, name

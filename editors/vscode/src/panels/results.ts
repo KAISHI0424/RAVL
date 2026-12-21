@@ -721,6 +721,7 @@ export class ResultsPanel implements vscode.Disposable {
   table { border-collapse: collapse; }
   th { text-align: right; font-weight: 600; padding: 2px 10px; color: var(--vscode-descriptionForeground); }
   th:first-child, td:first-child { text-align: left; }
+  th.text, td.text { text-align: left; }
   td { text-align: right; padding: 2px 10px; font-family: var(--vscode-editor-font-family); white-space: pre; }
   tr.alt td { background: var(--vscode-list-hoverBackground); }
   td mark { color: inherit; background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33)); }

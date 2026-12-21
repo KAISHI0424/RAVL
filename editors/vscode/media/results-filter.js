@@ -290,3 +290,16 @@ export function sortOrder(rows, column, descending) {
     })
     .map((x) => x.i);
 }
+
+/**
+ * T1727: which of the `columns` columns of `rows` hold text: a column
+ * aligns left when any cell is neither blank nor a number (JSON's "NaN"
+ * and "Infinity" count as numbers).
+ */
+export function textColumns(rows, columns) {
+  const numeric = (cell) => {
+    const c = String(cell ?? "").trim();
+    return c === "" || /^[+-]?(NaN|Infinity)$/.test(c) || Number.isFinite(Number(c));
+  };
+  return Array.from({ length: columns }, (_, j) => rows.some((row) => !numeric(row[j])));
+}

@@ -16,6 +16,7 @@ interface Condition {
   column: string | null;
 }
 interface Filter {
+  textColumns(rows: string[][], columns: number): boolean[];
   sortOrder(rows: string[][], column: number, descending: boolean): number[];
   normalizedFilter(f: unknown): string;
   rowShown(filter: string, title: string, name: string, cells?: string[]): boolean;
@@ -690,4 +691,21 @@ test("sortOrder sorts by numbers, ties in order, failed rows last", async () => 
   assert.deepStrictEqual(f.sortOrder([], 0, true), []);
   // NaN and Infinity cells count as no number.
   assert.deepStrictEqual(f.sortOrder([["NaN"], ["1"], ["Infinity"], ["0"]], 0, true), [1, 3, 0, 2]);
+});
+
+// T1727: text columns align left; number columns (blanks, -0, NaN allowed) stay right.
+test("textColumns finds the columns that hold text", async () => {
+  const f = await media<Filter>("results-filter.js");
+  const rows = [
+    ["1", "0 deg. bank", "2.77599", "-0.00000", "NaN", ""],
+    ["2", "failed: no trim", "", "", "Infinity", ""],
+    ["3", "", "1e-3", "+0.5", "-Infinity", ""],
+  ];
+  assert.deepStrictEqual(f.textColumns(rows, 6), [false, true, false, false, false, false]);
+  // One text cell makes the column text; a missing cell is blank; no rows, no text.
+  assert.deepStrictEqual(f.textColumns([["1", "x"], ["2.5"], ["stable", "3"]], 3), [true, true, false]);
+  assert.deepStrictEqual(f.textColumns([], 2), [false, false]);
+  // Number-like text is still text ("1.2.3", "1,5"), and so is a lower-case "nan".
+  assert.deepStrictEqual(f.textColumns([["1.2.3"], ["1,5"]], 1), [true]);
+  assert.deepStrictEqual(f.textColumns([["nan"]], 1), [true]);
 });

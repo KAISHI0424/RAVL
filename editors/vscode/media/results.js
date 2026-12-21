@@ -11,6 +11,7 @@ import {
   shownRows,
   sortOrder,
   stripes,
+  textColumns,
   topHeading,
   unknownColumn,
 } from "./results-filter.js";
@@ -161,12 +162,15 @@ function draw(r) {
       });
     }
     const head = el("tr");
+    // T1727: text columns (a title, a failure) align left.
+    const text = textColumns(t.rows, t.columns.length);
     t.columns.forEach((c, j) => {
       const th = el("th", c);
+      th.classList.toggle("text", text[j]);
       // T1726: a sortable table sorts by a column on a click on its heading
       // (numbers high to low first, then low to high; rows without one last).
       if (t.sortable === true) {
-        th.className = "sort";
+        th.classList.add("sort");
         th.title = `Sort by ${c}`;
         th.addEventListener("click", () => sortTable(table, t, j));
       }
@@ -179,6 +183,7 @@ function draw(r) {
       tr.dataset.row = String(i);
       row.forEach((cell, j) => {
         const td = el("td", cell);
+        td.classList.toggle("text", text[j]);
         // T1621: the change since the previous run of the case.
         const d = Array.isArray(t.diffs) ? t.diffs[i]?.[j] : undefined;
         if (typeof d === "string" && d !== "") {

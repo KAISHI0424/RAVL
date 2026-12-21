@@ -12,9 +12,11 @@ const media = async <T>(name: string) => (await import(pathToFileURL(path.join(R
 interface Filter {
   normalizedFilter(f: unknown): string;
   rowShown(filter: string, title: string, name: string, cells?: string[]): boolean;
-  parsedFilter(f: unknown): { name: string; value: { op: string; bound: number } | null };
+  parsedFilter(f: unknown): { name: string; value: { op: string; bound: number; column: string | null } | null };
   cellPast(cell: unknown, value: { op: string; bound: number }): boolean;
-  shownRows(filter: string, t: { title: string; rows: string[][] }): number[];
+  conditionColumn(value: { column: string | null } | null, columns: string[]): number;
+  unknownColumn(filter: string, tables: { columns: string[] }[]): string | null;
+  shownRows(filter: string, t: { title: string; columns?: string[]; rows: string[][] }): number[];
   markedParts(name: string, filter: string | undefined): { text: string; match: boolean }[];
   stripes(count: number, shown: number[]): boolean[];
   nextHeading(shown: boolean[], at: number, step: number): number;
@@ -127,14 +129,18 @@ test("the next and previous heading", async () => {
 test("value conditions: parser and the rows they keep", async () => {
   const f = await media<Filter>("results-filter.js");
   const parsed = (text: string) => f.parsedFilter(text);
-  assert.deepStrictEqual(parsed(">0.5"), { name: "", value: { op: ">", bound: 0.5 } });
-  assert.deepStrictEqual(parsed("  < -1e-3 "), { name: "", value: { op: "<", bound: -0.001 } });
-  assert.deepStrictEqual(parsed("Cl >=.5E1"), { name: "cl", value: { op: ">=", bound: 5 } });
-  assert.deepStrictEqual(parsed("<=+2 Cm"), { name: "cm", value: { op: "<=", bound: 2 } });
-  assert.deepStrictEqual(parsed("a >1 b"), { name: "a b", value: { op: ">", bound: 1 } });
-  assert.deepStrictEqual(parsed(">1 <2"), { name: "<2", value: { op: ">", bound: 1 } }, "the first condition");
-  // Not a condition: stays a name filter.
-  for (const text of [">x", ">", "=1", "> 1e", ">1.2.3", "a>1", ">-", "1.0"]) {
+  assert.deepStrictEqual(parsed(">0.5"), { name: "", value: { op: ">", bound: 0.5, column: null } });
+  assert.deepStrictEqual(parsed("  < -1e-3 "), { name: "", value: { op: "<", bound: -0.001, column: null } });
+  assert.deepStrictEqual(parsed("Cl >=.5E1"), { name: "cl", value: { op: ">=", bound: 5, column: null } });
+  assert.deepStrictEqual(parsed("<=+2 Cm"), { name: "cm", value: { op: "<=", bound: 2, column: null } });
+  assert.deepStrictEqual(parsed("a >1 b"), { name: "a b", value: { op: ">", bound: 1, column: null } });
+  assert.deepStrictEqual(
+    parsed(">1 <2"),
+    { name: "<2", value: { op: ">", bound: 1, column: null } },
+    "the first condition",
+  );
+  // Not a condition: stays a name filter (T1661: "a>1" is column a's).
+  for (const text of [">x", ">", "=1", "> 1e", ">1.2.3", ">-", "1.0"]) {
     assert.deepStrictEqual(parsed(text), { name: text.trim().toLowerCase(), value: null }, text);
   }
   assert.deepStrictEqual(f.parsedFilter(undefined), { name: "", value: null });
@@ -191,4 +197,49 @@ test("the first and last heading", async () => {
   assert.strictEqual(f.edgeHeading([false, false, true], true), 2);
   assert.strictEqual(f.edgeHeading([false, false], true), -1);
   assert.strictEqual(f.edgeHeading([], false), -1);
+});
+
+// T1661: a condition on one column, its heading written against the sign.
+test("column conditions: parser, match and unknown columns", async () => {
+  const f = await media<Filter>("results-filter.js");
+  assert.deepStrictEqual(f.parsedFilter("alpha>0.5"), { name: "", value: { op: ">", bound: 0.5, column: "alpha" } });
+  assert.deepStrictEqual(f.parsedFilter("cl Cm<=-1E-2"), {
+    name: "cl",
+    value: { op: "<=", bound: -0.01, column: "cm" },
+  });
+  assert.deepStrictEqual(
+    f.parsedFilter("cl >0.5"),
+    { name: "cl", value: { op: ">", bound: 0.5, column: null } },
+    "a space: any column",
+  );
+  assert.deepStrictEqual(f.parsedFilter("Cl'>1"), { name: "", value: { op: ">", bound: 1, column: "cl'" } });
+  assert.deepStrictEqual(f.parsedFilter("alpha>x"), { name: "alpha>x", value: null });
+  assert.deepStrictEqual(f.parsedFilter("1alpha>1"), { name: "1alpha>1", value: null });
+  // The bd ST table's 5 columns.
+  const st = {
+    title: "Stability derivatives (ST)",
+    columns: ["", "alpha", "beta", "roll rate p", "pitch rate q", "yaw rate r"],
+    rows: [
+      ["CL", "5.674508", "-0.000000", "0.000000", "7.284341", "-0.000000"],
+      ["CD", "0.184873", "-0.000000", "-0.000000", "0.232397", "0.000000"],
+      ["CY", "0.000000", "-0.382909", "-0.423667", "-0.000000", "0.295020"],
+      ["Cl", "-0.000000", "-0.232534", "-0.634821", "0.000000", "0.180654"],
+      ["Cm", "-0.903930", "-0.000000", "0.000000", "-12.192474", "0.000000"],
+      ["Cn", "0.000000", "0.055500", "-0.066728", "-0.000000", "-0.065903"],
+    ],
+  };
+  assert.deepStrictEqual(f.shownRows("alpha>0.1", st), [0, 1]);
+  assert.deepStrictEqual(f.shownRows("ALPHA<0", st), [4]);
+  assert.deepStrictEqual(f.shownRows("beta<-0.1", st), [2, 3]);
+  assert.deepStrictEqual(f.shownRows("beta>0", st), [5]);
+  assert.deepStrictEqual(f.shownRows("c beta<-0.3", st), [2]);
+  assert.deepStrictEqual(f.shownRows(">0.25", st), [0, 2]);
+  assert.deepStrictEqual(f.shownRows("gamma>0", st), [], "no such column");
+  assert.strictEqual(f.conditionColumn({ column: "beta" }, st.columns), 2);
+  assert.strictEqual(f.conditionColumn({ column: null }, st.columns), 0);
+  assert.strictEqual(f.conditionColumn({ column: "" }, st.columns), -1, "the names column is not a condition's");
+  assert.strictEqual(f.unknownColumn("gamma>0", [st]), "gamma");
+  assert.strictEqual(f.unknownColumn("Beta>0", [{ columns: ["", "value"] }, st]), null);
+  assert.strictEqual(f.unknownColumn(">0", [st]), null);
+  assert.strictEqual(f.unknownColumn("cl", [st]), null);
 });

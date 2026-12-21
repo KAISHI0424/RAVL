@@ -73,6 +73,8 @@ export type ResultsReport =
       readonly tables: number;
       /** T1650: how many shown rows have the match marked in their name. */
       readonly marked: number;
+      /** T1661: the column a condition names that no table has (only then). */
+      readonly unknownColumn?: string;
     };
 
 export class ResultsPanel implements vscode.Disposable {
@@ -183,6 +185,7 @@ export class ResultsPanel implements vscode.Disposable {
         open?: boolean;
         comparedWith?: number | null;
         marked?: number;
+        unknownColumn?: string | null;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -229,6 +232,7 @@ export class ResultsPanel implements vscode.Disposable {
             rows: Number(m.rows),
             tables: Number(m.tables),
             marked: Number(m.marked ?? 0),
+            ...(typeof m.unknownColumn === "string" ? { unknownColumn: m.unknownColumn } : {}),
           });
         } else if (m.type === "folds") {
           this.reports.fire({ type: "folds", title: String(m.title), folded: Number(m.folded) });
@@ -518,6 +522,7 @@ export class ResultsPanel implements vscode.Disposable {
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; white-space: pre-wrap; }
   #filter { margin-left: auto; min-width: 10em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 1px 6px; font-family: inherit; font-size: 0.85em; }
   #tables .filtered { display: none; }
+  #filter-note { color: var(--vscode-editorWarning-foreground); margin-left: 8px; }
   #keys-help { color: var(--vscode-descriptionForeground); font-size: 0.9em; margin: 0 0 8px; }
   #compared { color: var(--vscode-charts-orange); margin-bottom: 8px; }
   #note { color: var(--vscode-editorWarning-foreground); margin-bottom: 8px; }
@@ -533,7 +538,8 @@ export class ResultsPanel implements vscode.Disposable {
 <button id="pin" hidden title="Compare later runs of this case with this run">Pin</button>
 <button id="compare" hidden title="Show each number's difference from another run case of this file">Compare...</button>
 <button id="clear" hidden title="Hide the differences">Clear differences</button>
-<input id="filter" type="search" hidden placeholder="Filter rows (name, &gt;0.5)" title="A row name or table title, a value condition such as &gt;0.5 or &lt;-1e-3, or both" aria-label="Filter rows by name or table title, or by value">
+<input id="filter" type="search" hidden placeholder="Filter rows (name, &gt;0.5)" title="A row name or table title, a value condition such as &gt;0.5 or &lt;-1e-3 (any column) or alpha&gt;0.5 (that column), or both" aria-label="Filter rows by name or table title, or by value">
+<span id="filter-note" hidden role="status"></span>
 <button id="keys" hidden title="Keyboard shortcuts" aria-expanded="false">?</button>
 </div>
 <div id="keys-help" hidden>Ctrl+F (Cmd+F): filter rows. Alt+Up, Alt+Down: previous, next table; Home, End: first, last. Enter or Space on a folded table's title: open or fold it; Alt+Right, Alt+Left: open, fold. Enter on a row link: open its table. Escape in the filter box: clear it.</div>

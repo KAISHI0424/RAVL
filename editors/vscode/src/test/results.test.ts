@@ -187,6 +187,27 @@ suite("results panel", () => {
       assert.strictEqual(results.filter(text), true);
       assert.deepStrictEqual(await filtered, { type: "filtered", filter: text, rows, tables, marked });
     }
+    // T1661: a column's condition: alpha>1 keeps the ST table's CL row,
+    // Cm<-0.01 the control derivatives' elevator row; a column no table
+    // has keeps nothing and says so.
+    for (const [text, rows] of [
+      ["alpha>1", 1],
+      ["Cm<-0.01", 1],
+    ] as const) {
+      filtered = next("filtered");
+      assert.strictEqual(results.filter(text), true);
+      assert.deepStrictEqual(await filtered, { type: "filtered", filter: text, rows, tables: 1, marked: 0 });
+    }
+    filtered = next("filtered");
+    assert.strictEqual(results.filter("gamma>0"), true);
+    assert.deepStrictEqual(await filtered, {
+      type: "filtered",
+      filter: "gamma>0",
+      rows: 0,
+      tables: 0,
+      marked: 0,
+      unknownColumn: "gamma",
+    });
     // T1650: Escape in the box clears it.
     filtered = next("filtered");
     assert.strictEqual(results.filter("Cl"), true);

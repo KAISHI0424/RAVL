@@ -1,7 +1,15 @@
 // The results panel's webview (T120): draws the tables the extension sends
 // (src/panels/results-tables.ts) and reports back when it has drawn them.
 
-import { edgeHeading, markedParts, nextHeading, normalizedFilter, shownRows, stripes } from "./results-filter.js";
+import {
+  edgeHeading,
+  markedParts,
+  nextHeading,
+  normalizedFilter,
+  shownRows,
+  stripes,
+  unknownColumn,
+} from "./results-filter.js";
 import { restoredFilter, restoredResults, stateOf } from "./results-state.js";
 
 const vscode = acquireVsCodeApi();
@@ -191,6 +199,7 @@ function draw(r) {
 // T1643: the results drawn last, for the filter box.
 let shown;
 const filterBox = document.getElementById("filter");
+const filterNote = document.getElementById("filter-note");
 
 /**
  * T1643: hide the rows (and tables with no row left) that don't match the
@@ -232,9 +241,13 @@ function applyFilter(report) {
     tables += any ? 1 : 0;
   });
   filterBox.hidden = shown.tables.length === 0;
+  // T1661: a column condition whose column no table has says so.
+  const unknown = unknownColumn(filter, shown.tables);
+  filterNote.hidden = unknown === null;
+  filterNote.textContent = unknown === null ? "" : `No table has a column "${unknown}".`;
   vscode.setState(stateOf(shown, filter));
   if (report) {
-    vscode.postMessage({ type: "filtered", filter, rows, tables, marked });
+    vscode.postMessage({ type: "filtered", filter, rows, tables, marked, unknownColumn: unknown });
   }
   return rows;
 }

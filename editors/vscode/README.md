@@ -43,7 +43,8 @@ file saved (or a table copied) while differences show names what they are from (
 each column that changed. The filter box above the tables keeps the rows
 whose name or table title holds the typed text; a value condition such as
 `>0.5` or `<-1e-3` (alone or after a name, as in `cl >0.5`) keeps the rows
-with a number past it.
+with a number past it, and one written against a column's heading, such as
+`alpha>0.5` or `Cm<0`, tests that column only.
 
 **Results in the tree:** a case that has run shows Forces, Derivatives,
 Strips and Modes under it. Forces and Derivatives show their table in the

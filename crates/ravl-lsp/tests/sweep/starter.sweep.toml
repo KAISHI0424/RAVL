@@ -1,0 +1,13 @@
+# A sweep of vanilla.avl (made by RAVL: New Sweep File). Run it with
+# RAVL: Run Sweep or `ravl sweep FILE`; docs/sweep.md lists every key.
+[sweep]
+model = "vanilla.avl"
+
+[[parameter]]
+path = "alpha"
+start = -4
+stop = 10
+step = 2
+
+[output]
+columns = ["CL", "CD", "Cm"]

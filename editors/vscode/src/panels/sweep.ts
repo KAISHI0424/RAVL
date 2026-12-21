@@ -16,6 +16,8 @@ import { PICKED_FILES, relativeName } from "./sweep-files";
 
 export const SWEEP_EDITOR_VIEW_TYPE = "ravl.sweepEditor";
 export const OPEN_SWEEP_EDITOR_COMMAND = "ravl.openSweepEditor";
+/** T1762: write a starter sweep file beside an .avl file and open it. */
+export const NEW_SWEEP_FILE_COMMAND = "ravl.newSweepFile";
 
 /** What the webview reports back (tests wait on these). */
 export type SweepReport =

@@ -13,9 +13,11 @@ double-click to frame the whole model. Selecting a tree item highlights its
 surface (and its `YDUPLICATE` image); clicking a surface jumps to its
 `SURFACE` line; Escape clears the highlight. The view redraws as you edit.
 
-**Sweep editor:** name a `ravl sweep` file `*.sweep.toml` and click the tree
-button at the top right (or run **RAVL: Open Sweep Editor**, or use **Open
-With...**) to edit it as a form: model files, sampling, one group per
+**Sweep editor:** **RAVL: New Sweep File** (on an `.avl` file) writes a
+starter `NAME.sweep.toml` beside it (an alpha sweep; never over an existing
+file) and opens it here. name a `ravl sweep` file `*.sweep.toml` and click
+the tree button at the top right (or run **RAVL: Open Sweep Editor**, or use
+**Open With...**) to edit it as a form: model files, sampling, one group per
 parameter (a list, a count, a step or bounds; the path field suggests the
 run-case names and the model's controls and paths, and notes a name the
 model does not have), derived values and outputs (the columns and

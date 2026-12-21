@@ -578,3 +578,18 @@ fn the_form_names_the_files_used_and_the_run_cases() {
     assert_eq!(sweep_form(&text)["cases"], json!([]));
     assert_eq!(sweep_form(&text)["uses"], json!(null));
 }
+
+/// T1762: the starter sweep file the extension writes parses, with
+/// 8 points (alpha -4 to 10 by 2).
+#[test]
+fn the_extensions_starter_sweep_parses() {
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sweep/starter.sweep.toml"),
+    )
+    .unwrap()
+    .replace("\r\n", "\n");
+    let s = ravl_io::sweep::parse_sweep(&text).unwrap();
+    assert_eq!(s.model, "vanilla.avl");
+    assert_eq!(s.point_count(), Some(8));
+    assert_eq!(s.columns, ["CL", "CD", "Cm"]);
+}

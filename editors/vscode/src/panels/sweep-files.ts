@@ -39,3 +39,40 @@ export function relativeName(
   }
   return rel.split(p.sep).join("/");
 }
+
+/**
+ * T1762: the starter sweep file "RAVL: New Sweep File" writes for the
+ * model `avlName` (a file name beside it): alpha from -4 to 10 by 2 and
+ * the columns CL, CD, Cm (crates/ravl-lsp/tests/sweep/starter.sweep.toml
+ * is the one for vanilla.avl, which the sweep parser's test reads).
+ */
+export function starterSweep(avlName: string): string {
+  return `# A sweep of ${avlName} (made by RAVL: New Sweep File). Run it with
+# RAVL: Run Sweep or \`ravl sweep FILE\`; docs/sweep.md lists every key.
+[sweep]
+model = ${JSON.stringify(avlName)}
+
+[[parameter]]
+path = "alpha"
+start = -4
+stop = 10
+step = 2
+
+[output]
+columns = ["CL", "CD", "Cm"]
+`;
+}
+
+/**
+ * T1762: the first free name for a new sweep file of `stem` among the
+ * names `exists` says are taken: STEM.sweep.toml, then STEM-2.sweep.toml,
+ * STEM-3.sweep.toml, ...
+ */
+export function freeSweepName(stem: string, exists: (name: string) => boolean): string {
+  for (let k = 1; ; k++) {
+    const name = k === 1 ? `${stem}.sweep.toml` : `${stem}-${k}.sweep.toml`;
+    if (!exists(name)) {
+      return name;
+    }
+  }
+}

@@ -26,6 +26,8 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "ravl.showVersion", title: "RAVL: Show Version" },
     { command: "ravl.showGeometry", title: "RAVL: Show 3D Geometry", icon: "$(globe)" },
     { command: "ravl.openSweepEditor", title: "RAVL: Open Sweep Editor", icon: "$(list-tree)" },
+    // T1762: a starter sweep file beside the .avl file.
+    { command: "ravl.newSweepFile", title: "RAVL: New Sweep File", icon: "$(new-file)" },
     { command: "ravl.runCase", title: "RAVL: Run Case", icon: "$(play)" },
     { command: "ravl.trim", title: "RAVL: Trim", icon: "$(target)" },
     { command: "ravl.trimToCl", title: "RAVL: Trim to This CL...", icon: "$(target)" },
@@ -66,6 +68,7 @@ test("menus and when clauses, exact", () => {
     { command: "ravl.exportStl", when: "resourceLangId == avl", group: "1_ravl" },
     { command: "ravl.trim", when: "resourceLangId == avl", group: "1_ravl" },
     { command: "ravl.showModes", when: "resourceLangId == avl", group: "1_ravl" },
+    { command: "ravl.newSweepFile", when: "resourceLangId == avl", group: "1_ravl" },
   ]);
   const runCase = "view == ravl.model && viewItem == runCase";
   const config = "view == ravl.model && viewItem == configuration";
@@ -84,6 +87,7 @@ test("menus and when clauses, exact", () => {
   ]);
   const avl = "editorLangId == avl || view == ravl.model";
   assert.deepStrictEqual(m.commandPalette, [
+    { command: "ravl.newSweepFile", when: "editorLangId == avl" },
     {
       command: "ravl.showGeometry",
       when: "editorLangId == avl || view == ravl.model || activeWebviewPanelId == ravl.geometry",

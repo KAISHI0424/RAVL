@@ -94,6 +94,11 @@
         "icon": "$(list-tree)"
       },
       {
+        "command": "ravl.newSweepFile",
+        "title": "RAVL: New Sweep File",
+        "icon": "$(new-file)"
+      },
+      {
         "command": "ravl.runCase",
         "title": "RAVL: Run Case",
         "icon": "$(play)"
@@ -348,9 +353,18 @@
           "command": "ravl.showModes",
           "when": "resourceLangId == avl",
           "group": "1_ravl"
+        },
+        {
+          "command": "ravl.newSweepFile",
+          "when": "resourceLangId == avl",
+          "group": "1_ravl"
         }
       ],
       "commandPalette": [
+        {
+          "command": "ravl.newSweepFile",
+          "when": "editorLangId == avl"
+        },
         {
           "command": "ravl.showGeometry",
           "when": "editorLangId == avl || view == ravl.model || activeWebviewPanelId == ravl.geometry"

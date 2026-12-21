@@ -160,4 +160,20 @@ suite("sweep editor", () => {
     assert.strictEqual(await a.sweepEditor.openFile(doc, run), undefined);
     assert.strictEqual(vscode.window.activeTextEditor?.document.uri.fsPath, vscode.Uri.file(run).fsPath);
   });
+  test("T1762: New Sweep File writes a starter beside the .avl file and never overwrites", async () => {
+    await api();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-new-"));
+    const avl = vscode.Uri.file(path.join(dir, "vanilla.avl"));
+    fs.writeFileSync(avl.fsPath, "Vanilla\n");
+    const first = await vscode.commands.executeCommand<vscode.Uri>("ravl.newSweepFile", avl);
+    assert.ok(first);
+    assert.strictEqual(path.basename(first.fsPath), "vanilla.sweep.toml");
+    const text = fs.readFileSync(first.fsPath, "utf8");
+    assert.ok(text.includes('model = "vanilla.avl"'), text);
+    fs.writeFileSync(first.fsPath, "# mine\n");
+    const second = await vscode.commands.executeCommand<vscode.Uri>("ravl.newSweepFile", avl);
+    assert.ok(second);
+    assert.strictEqual(path.basename(second.fsPath), "vanilla-2.sweep.toml");
+    assert.strictEqual(fs.readFileSync(first.fsPath, "utf8"), "# mine\n");
+  });
 });

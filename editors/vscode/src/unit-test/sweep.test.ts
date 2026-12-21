@@ -8,7 +8,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
-import { PICKED_FILES, relativeName } from "../panels/sweep-files";
+import { PICKED_FILES, freeSweepName, relativeName, starterSweep } from "../panels/sweep-files";
 
 interface Field {
   id: string;
@@ -656,4 +656,23 @@ test("T1761: the form's title line", async () => {
   );
   assert.strictEqual(f.titleOf("k.sweep.toml", answer("kinds")), "k.sweep.toml: sweeps m.avl, run case 1");
   assert.strictEqual(f.titleOf("e.sweep.toml", answer("error")), "e.sweep.toml");
+});
+
+test("T1762: the starter sweep file and its free name", () => {
+  assert.strictEqual(
+    starterSweep("vanilla.avl"),
+    fs.readFileSync(path.join(SNAPS, "starter.sweep.toml"), "utf8").replace(/\r\n/g, "\n"),
+  );
+  assert.ok(starterSweep('my "plane".avl').includes('model = "my \\"plane\\".avl"'));
+  const taken = new Set(["vanilla.sweep.toml", "vanilla-2.sweep.toml"]);
+  assert.strictEqual(
+    freeSweepName("vanilla", (n) => taken.has(n)),
+    "vanilla-3.sweep.toml",
+  );
+  assert.strictEqual(
+    freeSweepName("b737", (n) => taken.has(n)),
+    "b737.sweep.toml",
+  );
+  const cmd = PKG.contributes.commands.find((c: { command: string }) => c.command === "ravl.newSweepFile");
+  assert.deepStrictEqual(cmd, { command: "ravl.newSweepFile", title: "RAVL: New Sweep File", icon: "$(new-file)" });
 });

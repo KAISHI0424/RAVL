@@ -332,6 +332,22 @@ export function allCasesTables(
   };
 }
 
+/** T1731: the cases whose run in `runs` failed (no answer, or not ok), in order. */
+export function failedCases(runs: readonly { readonly n: number; readonly answer: RunAnswer | null }[]): number[] {
+  return runs.filter((r) => r.answer?.ok !== true).map((r) => r.n);
+}
+
+/**
+ * T1731: the runs of `before` with those of `fresh` in place of the same
+ * cases (their rows stay where they were); new cases follow, in order.
+ */
+export function mergedRuns<T extends { readonly n: number }>(before: readonly T[], fresh: readonly T[]): T[] {
+  const latest = new Map(fresh.map((r) => [r.n, r]));
+  const kept = before.map((r) => latest.get(r.n) ?? r);
+  const known = new Set(before.map((r) => r.n));
+  return [...kept, ...fresh.filter((r) => !known.has(r.n))];
+}
+
 /**
  * T1724: whether the results of a run of `shownUri` offer "Back to all
  * cases": the panel keeps an All cases table of that same file.

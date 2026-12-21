@@ -7,6 +7,7 @@ export const COMMANDS = {
   trimToCl: "ravl.trimToCl",
   showModes: "ravl.showModes",
   runAllCases: "ravl.runAllCases",
+  runFailedCases: "ravl.runFailedCases",
   compareCase: "ravl.compareCase",
   runSweep: "ravl.runSweep",
   exportStl: "ravl.exportStl",
@@ -23,6 +24,8 @@ export const MESSAGES = {
   untrusted: "RAVL: trust this folder to run the ravl program from it.",
   noCases: "RAVL: this file has no run cases.",
   noResults: "RAVL: run a case first; Compare with Case compares the results panel's case with another.",
+  noAllCases: "RAVL: run all cases first; Run Failed Cases runs again the ones that failed then.",
+  noFailed: "RAVL: no case failed in the last Run All Cases.",
 } as const;
 
 /** A path quoted for a terminal command line (bash, zsh, PowerShell and cmd read double quotes). */

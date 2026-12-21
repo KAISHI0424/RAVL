@@ -27,6 +27,7 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "ravl.trimToCl", title: "RAVL: Trim to This CL...", icon: "$(target)" },
     { command: "ravl.showModes", title: "RAVL: Show Modes", icon: "$(pulse)" },
     { command: "ravl.runAllCases", title: "RAVL: Run All Cases", icon: "$(run-all)" },
+    { command: "ravl.runFailedCases", title: "RAVL: Run Failed Cases", icon: "$(debug-rerun)" },
     { command: "ravl.compareCase", title: "RAVL: Compare with Case...", icon: "$(diff)" },
     { command: "ravl.runSweep", title: "RAVL: Run Sweep", icon: "$(run-all)" },
     { command: "ravl.exportStl", title: "RAVL: Export STL", icon: "$(export)" },
@@ -38,6 +39,7 @@ test("the commands, their titles and codicons, exact", () => {
     "ravl.trimToCl",
     "ravl.showModes",
     "ravl.runAllCases",
+    "ravl.runFailedCases",
     "ravl.compareCase",
     "ravl.runSweep",
     "ravl.exportStl",
@@ -70,6 +72,7 @@ test("menus and when clauses, exact", () => {
     // T1721: the Run cases node runs them all.
     { command: "ravl.runAllCases", when: "view == ravl.model && viewItem == runCases", group: "inline" },
     { command: "ravl.runAllCases", when: "view == ravl.model && viewItem == runCases", group: "1_run@1" },
+    { command: "ravl.runFailedCases", when: "view == ravl.model && viewItem == runCases", group: "1_run@2" },
     { command: "ravl.exportStl", when: config, group: "1_export" },
     { command: "ravl.showGeometry", when: config, group: "1_export" },
   ]);
@@ -86,6 +89,7 @@ test("menus and when clauses, exact", () => {
     { command: "ravl.trimToCl", when: "false" },
     { command: "ravl.showModes", when: avl },
     { command: "ravl.runAllCases", when: avl },
+    { command: "ravl.runFailedCases", when: avl },
     { command: "ravl.compareCase", when: "activeWebviewPanelId == ravl.results" },
     { command: "ravl.runSweep", when: "editorLangId == ravl-sweep" },
     { command: "ravl.exportStl", when: avl },

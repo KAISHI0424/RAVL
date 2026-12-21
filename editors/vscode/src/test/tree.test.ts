@@ -338,6 +338,24 @@ suite("model tree", () => {
     assert.strictEqual((await rp.exportCsv(csv))?.fsPath, csv.fsPath);
     assert.match(fs.readFileSync(csv.fsPath, "utf8"), /\r\nAll cases\r\ncase,title,alpha,CL,CD,Cm,e\r\n/);
     fs.rmSync(csv.fsPath);
+    // T1731: Run Failed Cases runs again only the cases whose run failed
+    // (the tooltips say which), and the table keeps all five rows.
+    const failedNow = cases.filter((c) => /\nlast run failed: /.test(c.tooltip ?? "")).map((c) => c.runCase);
+    const rerun: number[] = [];
+    const rerunSub = a.runner.onDidRun((e) => rerun.push(e.case));
+    const failedSummary = await vscode.commands.executeCommand<string>("ravl.runFailedCases", node);
+    rerunSub.dispose();
+    assert.deepStrictEqual(rerun, failedNow);
+    if (failedNow.length === 0) {
+      assert.strictEqual(failedSummary, "RAVL: no case failed in the last Run All Cases.");
+    } else {
+      assert.match(failedSummary, new RegExp(`^RAVL: ${failedNow.length} cases? run`));
+    }
+    assert.strictEqual(rp.current?.tables[0]?.title, "All cases");
+    assert.deepStrictEqual(
+      rp.current?.tables[0]?.rows.map((r) => r[0]),
+      ["1", "2", "3", "4", "5"],
+    );
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   });
   test("T1619: editing the .run file updates the run cases before saving; closing it unsaved restores them", async () => {

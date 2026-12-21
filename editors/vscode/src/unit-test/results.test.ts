@@ -11,6 +11,8 @@ import { comparedCases, withPinned } from "../panels/history";
 import {
   ALL_CASES_TABLE,
   allCasesTables,
+  failedCases,
+  mergedRuns,
   canGoBack,
   caseOfRow,
   trimmedAs,
@@ -884,4 +886,41 @@ test("T1730: the All cases table while the cases run, exact", () => {
   assert.strictEqual(allCasesTables([], "avl", undefined, [7]).heading, "All cases: 1 run case, 0 run so far");
   // A waiting row is a case row too (a click runs it).
   assert.deepStrictEqual(caseOfRow(none, ALL_CASES_TABLE, 1), { uri: "file:///w/bd.avl", case: 2 });
+});
+
+test("T1731: the failed cases of a Run All Cases, and the runs merged again", () => {
+  const ok = load("bd");
+  const failed: RunAnswer = { schema: 1, ok: false, result: null, error: "x", stale: false };
+  const runs = [
+    { n: 1, answer: ok },
+    { n: 2, answer: failed },
+    { n: 3, answer: null },
+    { n: 4, answer: ok },
+    { n: 5, answer: failed },
+  ];
+  assert.deepStrictEqual(failedCases(runs), [2, 3, 5]);
+  assert.deepStrictEqual(failedCases([{ n: 1, answer: ok }]), []);
+  assert.deepStrictEqual(failedCases([]), []);
+  // The new runs take their cases' places; the other rows stay.
+  const again = [
+    { n: 2, answer: ok },
+    { n: 5, answer: null },
+  ];
+  assert.deepStrictEqual(
+    mergedRuns(runs, again).map((r) => [r.n, r.answer === null ? "none" : r.answer.ok]),
+    [
+      [1, true],
+      [2, true],
+      [3, "none"],
+      [4, true],
+      [5, "none"],
+    ],
+  );
+  // A case not in the earlier runs comes last; nothing before: the new runs.
+  assert.deepStrictEqual(
+    mergedRuns([{ n: 2 }, { n: 1 }], [{ n: 7 }, { n: 1 }]).map((r) => r.n),
+    [2, 1, 7],
+  );
+  assert.deepStrictEqual(mergedRuns([], again), again);
+  assert.deepStrictEqual(mergedRuns(runs, []), runs);
 });

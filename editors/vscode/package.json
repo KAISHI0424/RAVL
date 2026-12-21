@@ -119,6 +119,11 @@
         "icon": "$(run-all)"
       },
       {
+        "command": "ravl.runFailedCases",
+        "title": "RAVL: Run Failed Cases",
+        "icon": "$(debug-rerun)"
+      },
+      {
         "command": "ravl.compareCase",
         "title": "RAVL: Compare with Case...",
         "icon": "$(diff)"
@@ -331,6 +336,10 @@
           "when": "editorLangId == avl || view == ravl.model"
         },
         {
+          "command": "ravl.runFailedCases",
+          "when": "editorLangId == avl || view == ravl.model"
+        },
+        {
           "command": "ravl.compareCase",
           "when": "activeWebviewPanelId == ravl.results"
         },
@@ -378,6 +387,11 @@
           "command": "ravl.runAllCases",
           "when": "view == ravl.model && viewItem == runCases",
           "group": "1_run@1"
+        },
+        {
+          "command": "ravl.runFailedCases",
+          "when": "view == ravl.model && viewItem == runCases",
+          "group": "1_run@2"
         },
         {
           "command": "ravl.exportStl",

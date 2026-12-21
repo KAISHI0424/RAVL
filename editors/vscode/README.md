@@ -88,14 +88,8 @@ charts that strip's Delta Cp against x/c under the table (up to 4 strips,
 one colour each; **Copy data** copies the numbers, Escape clears the chart),
 and a click on a chart's dot opens its strip's row and outlines the strip.
 
-**Commands:** **RAVL: Run Case**, **RAVL: Run All Cases** (each case in
-turn; also on the Run cases node; the results panel shows an "All
-cases" table, filled in as the cases run, with each case's alpha, CL, CD, Cm and e, or its failure; a click on a row runs that case again
-and shows its full results, with a **Back to all cases** button that shows
-the table again without running anything, the case just viewed picked; a click on a
-column heading sorts the table by that column, high to low and then low to
-high, failed cases last; the sort stays after a redraw or a reload, and Copy, Export CSV and the
-report keep the sorted order), **RAVL: Trim**, **RAVL: Show Modes**,
+**Commands:** **RAVL: Run Case**, **RAVL: Run All Cases**, **RAVL: Run
+Failed Cases**, **RAVL: Trim**, **RAVL: Show Modes**,
 **RAVL: Run Sweep** and **RAVL: Export STL** are in the command palette, on
 the editor's title bar (play button; the rest under `...`) and in the RAVL
 Model tree's right-click menus. Run Sweep and Export STL start the `ravl`
@@ -115,6 +109,17 @@ asks for the CL starting from the case's own target.
 runs another case of the same file in the background (trimmed to the same
 targets when the shown run is trimmed) and shows each number's difference
 from it; Clear differences removes them.
+
+**Run All Cases** runs each case in turn (also on the Run cases node). The
+results panel shows an "All cases" table, filled in as the cases run, with
+each case's alpha, CL, CD, Cm and e, or its failure. A click on a row runs
+that case again and shows its full results, with a **Back to all cases**
+button that shows the table again, without running anything, with the case
+just viewed picked. A click on a column heading sorts the table by that
+column, high to low and then low to high, failed cases last. The sort stays
+after a redraw or a reload, and Copy, Export CSV and the report keep the
+sorted order. **Run Failed Cases** runs again only the cases that failed in
+the last Run All Cases and keeps the other rows.
 
 **Settings:** `ravl.defaultRunCase` (the case Run Case runs without
 asking; 0 asks), `ravl.autoRun`, `ravl.colourMap` (rainbow or

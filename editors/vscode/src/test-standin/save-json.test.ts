@@ -123,4 +123,25 @@ suite("stand-in ravl", () => {
       (rp.current?.tables ?? []).map((t) => t.title).join(", "),
     );
   });
+
+  test("T1836: Compare with Case 2 on bd case 1 shows the differences", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.results);
+    const rp = a.results;
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    await vscode.commands.executeCommand("ravl.runCase", uri, 1);
+    assert.strictEqual(rp.last?.case, 1);
+    assert.strictEqual(await vscode.commands.executeCommand("ravl.compareCase", 2), true);
+    assert.strictEqual(rp.current?.comparedWith, 2);
+    assert.strictEqual(rp.current?.compared, true);
+    const changed = (rp.current?.tables ?? [])
+      .flatMap((t) => t.diffs ?? [])
+      .flat()
+      .filter((d) => d !== "").length;
+    assert.ok(changed >= 10, String(changed));
+  });
 });

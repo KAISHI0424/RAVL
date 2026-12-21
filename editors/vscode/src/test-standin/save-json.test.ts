@@ -103,4 +103,24 @@ suite("stand-in ravl", () => {
     );
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  test("T1835: Trim bd case 1 to CL 0.5: the heading names the target", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.results);
+    const rp = a.results;
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    const answer = await vscode.commands.executeCommand<{ ok: boolean } | null>("ravl.trim", uri, 1, 0.5);
+    assert.strictEqual(answer?.ok, true);
+    assert.strictEqual(rp.last?.case, 1);
+    assert.strictEqual(rp.last?.trimCl, 0.5);
+    assert.match(rp.current?.heading ?? "", /\(trimmed to CL 0\.5\)$/);
+    assert.ok(
+      rp.current?.tables.some((t) => t.title === "Stability derivatives (ST)"),
+      (rp.current?.tables ?? []).map((t) => t.title).join(", "),
+    );
+  });
 });

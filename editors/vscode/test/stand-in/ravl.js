@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // T1833: a stand-in for the `ravl` program in the extension's CI tests
-// (which have no real one): `ravl solve|derivs|modes FILE --case N --json ...`
+// (which have no real one): `ravl solve|trim|derivs|modes FILE --case N --json ...`
 // prints the ravl-lsp test fixtures of bd.avl (crates/ravl-lsp/tests/run:
 // bd.json for case 1, bd-2.json for case 2; T1834: bd-modes.json for the
 // modes of case 1) and fails for other cases,
@@ -20,7 +20,8 @@ const dir = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp"
 const answer = JSON.parse(fs.readFileSync(path.join(dir, fixture), "utf8"));
 // T1834: `ravl modes` for case 1 from bd-modes.json (the modes table without the eigenvectors).
 const modes = n === 1 ? JSON.parse(fs.readFileSync(path.join(dir, "bd-modes.json"), "utf8")).modes : undefined;
-const out = { solve: answer.result, derivs: answer.derivatives, modes }[command];
+// T1835: `ravl trim` answers as the solve does (the heading names the targets).
+const out = { solve: answer.result, trim: answer.result, derivs: answer.derivatives, modes }[command];
 if (out === undefined || out === null) {
   process.stderr.write(`stand-in ravl: no ${command} answer\n`);
   process.exit(1);

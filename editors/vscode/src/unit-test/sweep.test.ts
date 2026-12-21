@@ -30,6 +30,7 @@ interface FormModule {
   outsideFolder(name: unknown): boolean;
   runState(a: unknown, trusted: boolean): { disabled: boolean; title: string };
   pointsText(a: unknown): string;
+  previewOf(p: unknown): { caption: string; header: string[]; rows: string[][] };
   OUTSIDE_HINT: string;
 }
 
@@ -353,5 +354,51 @@ test("T1747: Run sweep is off over max_points", async () => {
   assert.deepStrictEqual(f.runState({ ...full, points: 101, files: { model: null, mass: missing, run: null } }, true), {
     disabled: true,
     title: missing,
+  });
+});
+
+test("T1748: the points preview's rows", async () => {
+  const f = await form();
+  assert.deepStrictEqual(
+    f.previewOf({
+      parameters: ["alpha", "WING.section2.chord"],
+      total: 24,
+      points: [
+        [0, 0.5],
+        [2.5, -1e-7],
+      ],
+    }),
+    {
+      caption: "The first 2 of 24 points:",
+      header: ["#", "alpha", "WING.section2.chord"],
+      rows: [
+        ["1", "0", "0.5"],
+        ["2", "2.5", "-1e-7"],
+      ],
+    },
+  );
+  assert.deepStrictEqual(f.previewOf({ parameters: ["alpha"], total: 2, points: [[0], [4]] }), {
+    caption: "All 2 points:",
+    header: ["#", "alpha"],
+    rows: [
+      ["1", "0"],
+      ["2", "4"],
+    ],
+  });
+  assert.deepStrictEqual(f.previewOf({ parameters: ["alpha"], total: 1, points: [[3]] }).caption, "The point:");
+  assert.deepStrictEqual(f.previewOf({ parameters: ["a", "b"], total: 1000000, points: null }), {
+    caption: "1000000 points: too many to preview.",
+    header: [],
+    rows: [],
+  });
+  assert.deepStrictEqual(f.previewOf({ parameters: ["a"], total: null, points: null }), {
+    caption: "Too many points to count or preview.",
+    header: [],
+    rows: [],
+  });
+  assert.deepStrictEqual(f.previewOf(null), {
+    caption: "The file does not parse: no points to preview.",
+    header: [],
+    rows: [],
   });
 });

@@ -135,4 +135,17 @@ suite("sweep editor", () => {
     assert.strictEqual(await editor.openFile(doc, "sub"), "sub: not a file");
     assert.strictEqual(await editor.openFile(doc, " "), "no file named");
   });
+  test("T1748: Preview points asks the server for the first points", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-points-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT);
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.deepStrictEqual(await a.sweepEditor.previewPoints(doc), {
+      parameters: ["alpha"],
+      total: 3,
+      points: [[0], [2], [4]],
+    });
+  });
 });

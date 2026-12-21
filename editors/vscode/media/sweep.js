@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { addParameter, changeOf, fieldsOf, pointsText, runState } from "./sweep-form.js";
+import { addParameter, changeOf, fieldsOf, pointsText, previewOf, runState } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -112,6 +112,24 @@ function row(f) {
   return r;
 }
 
+function showPreview(points) {
+  const box = document.getElementById("preview");
+  if (box === null) {
+    return;
+  }
+  const p = previewOf(points);
+  box.replaceChildren(el("p", {}, p.caption));
+  if (p.rows.length > 0) {
+    const table = el("table", { class: "preview" });
+    table.append(el("tr", {}, ...p.header.map((h) => el("th", {}, h))));
+    for (const r of p.rows) {
+      table.append(el("tr", {}, ...r.map((v) => el("td", {}, v))));
+    }
+    box.append(table);
+  }
+  vscode.postMessage({ type: "previewed", rows: p.rows.length });
+}
+
 function draw() {
   root.replaceChildren();
   const { error, fields } = fieldsOf(answer);
@@ -155,7 +173,10 @@ function draw() {
   run.disabled = state.disabled;
   run.title = state.title;
   // T1746: how many points the run takes.
-  root.append(el("div", { class: "actions" }, run, el("span", { class: "points", role: "status" }, pointsText(answer))));
+  // T1748: "Preview points" lists the first points under the form.
+  const preview = el("button", { class: "preview-points", onclick: () => vscode.postMessage({ type: "preview-points" }) }, "Preview points");
+  root.append(el("div", { class: "actions" }, run, preview, el("span", { class: "points", role: "status" }, pointsText(answer))));
+  root.append(el("div", { id: "preview" }));
 }
 
 window.addEventListener("message", (e) => {
@@ -166,6 +187,8 @@ window.addEventListener("message", (e) => {
     showError(null);
     draw();
     vscode.postMessage({ type: "drawn", fields: fieldsOf(answer).fields.length });
+  } else if (m.type === "points") {
+    showPreview(m.points);
   } else if (m.type === "error") {
     showError(m.message);
     vscode.postMessage({ type: "shownError", message: m.message });

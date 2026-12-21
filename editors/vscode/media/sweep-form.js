@@ -69,6 +69,32 @@ export function pointsText(answer) {
   return max !== null && n > max ? `${text}, more than max_points = ${max}` : text;
 }
 
+/**
+ * T1748: the preview of a `ravl/sweepPoints` answer: `{caption, header,
+ * rows}` with one row of value texts per point (numbers as JavaScript
+ * prints them) under a header of "#" and the parameter paths; `rows` is
+ * empty with a caption saying why when there is nothing to list.
+ */
+export function previewOf(points) {
+  if (points === null || points === undefined) {
+    return { caption: "The file does not parse: no points to preview.", header: [], rows: [] };
+  }
+  const header = ["#", ...points.parameters];
+  if (points.points === null) {
+    const caption =
+      points.total === null
+        ? "Too many points to count or preview."
+        : `${points.total} points: too many to preview.`;
+    return { caption, header: [], rows: [] };
+  }
+  const rows = points.points.map((p, i) => [String(i + 1), ...p.map((v) => String(v))]);
+  const caption =
+    points.total > rows.length
+      ? `The first ${rows.length} of ${points.total} points:`
+      : `${points.total === 1 ? "The point" : `All ${points.total} points`}:`;
+  return { caption, header, rows };
+}
+
 /** T1743: the hint under a file name that leaves the sweep file's folder. */
 export const OUTSIDE_HINT = "outside the sweep file's folder: moving the folder breaks this name";
 

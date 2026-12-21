@@ -20,7 +20,8 @@ export const OPEN_SWEEP_EDITOR_COMMAND = "ravl.openSweepEditor";
 /** What the webview reports back (tests wait on these). */
 export type SweepReport =
   | { readonly type: "drawn"; readonly uri: string; readonly fields: number }
-  | { readonly type: "shownError"; readonly uri: string; readonly message: string };
+  | { readonly type: "shownError"; readonly uri: string; readonly message: string }
+  | { readonly type: "previewed"; readonly uri: string; readonly rows: number };
 
 /** A `ravl/sweepEdit` change (see docs/vscode-model.md). */
 export type SweepChange = { readonly op: string } & Record<string, unknown>;
@@ -73,6 +74,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           if (error !== undefined) {
             void panel.webview.postMessage({ type: "error", message: error });
           }
+        } else if (m.type === "preview-points") {
+          const points = await this.previewPoints(document);
+          void panel.webview.postMessage({ type: "points", points });
+        } else if (m.type === "previewed") {
+          this.reports.fire({ type: "previewed", uri, rows: Number(m.rows) });
         } else if (m.type === "run") {
           this.run(document);
         } else if (m.type === "drawn") {
@@ -177,6 +183,17 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     }
   }
 
+  /** T1748: the `ravl/sweepPoints` answer for `document` (null on failure). */
+  async previewPoints(document: vscode.TextDocument): Promise<unknown> {
+    try {
+      return await this.client.sendRequest<unknown>("ravl/sweepPoints", {
+        textDocument: { uri: document.uri.toString() },
+      });
+    } catch {
+      return null;
+    }
+  }
+
   private run(document: vscode.TextDocument): void {
     // T135: the same as RAVL: Run Sweep.
     void vscode.commands.executeCommand(COMMANDS.runSweep, document.uri);
@@ -214,6 +231,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   button:disabled { opacity: 0.5; cursor: default; }
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; }
   .actions { margin-top: 16px; }
+  table.preview { border-collapse: collapse; margin-top: 4px; }
+  table.preview th, table.preview td { border: 1px solid var(--vscode-panel-border); padding: 2px 8px; text-align: right; font-variant-numeric: tabular-nums; }
   .points { margin-left: 8px; color: var(--vscode-descriptionForeground); }
 </style>
 </head>

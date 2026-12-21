@@ -102,6 +102,14 @@ number of points the sweep runs, the count `ravl sweep` checks against
 | `derived` | array | `[[derived]]` values: `path`, `expr` (as written), `line` |
 | `columns`, `sensitivities` | array | `[output]` entries: `name`, `line` |
 
+`ravl/sweepPoints` (T1748) takes the same parameters and answers the
+first points the sweep runs, for the editor's "Preview points": `null` for
+a document that is not a sweep file or does not parse; otherwise
+`{"parameters": [path...], "total": n, "points": [[value...]...]}`, the
+first 20 rows of `SweepFile::points` (one value per parameter, in file
+order). `total` is the point count (`null` when too large to count);
+`points` is `null` when the sweep has more than 100 000 points.
+
 # `ravl/sweepEdit`: form changes as text edits (T1615)
 
 Applies one change of the sweep editor's form to an open sweep file.

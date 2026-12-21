@@ -27,7 +27,8 @@ the sweep file, and **Open** opens the named file beside the form; a name
 that leaves the sweep file's folder gets a grey hint under its field. **Run
 sweep** runs `ravl sweep` on the file in a terminal (trusted folders only;
 it is off while a named file is missing or the sweep has more points than
-max_points); beside it the form says how many points the sweep runs.
+max_points); beside it the form says how many points the sweep runs, and
+**Preview points** lists the first 20 of them.
 
 **Run cases and results:** the RAVL Model tree lists the run cases of the
 `.run` file beside the `.avl` file (or AVL's one default case). Click one to

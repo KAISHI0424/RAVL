@@ -10,7 +10,10 @@ use lsp_types::{
     DiagnosticSeverity, DidCloseTextDocumentParams, DidOpenTextDocumentParams, Position,
     PublishDiagnosticsParams, Range, TextDocumentIdentifier, TextDocumentItem,
 };
-use ravl_lsp::sweep::{METHOD, sweep_diagnostics, sweep_diagnostics_at, sweep_form, sweep_form_at};
+use ravl_lsp::sweep::{
+    METHOD, POINTS_METHOD, PREVIEW_POINTS, sweep_diagnostics, sweep_diagnostics_at, sweep_form,
+    sweep_form_at, sweep_points,
+};
 use ravl_lsp::{SWEEP_LANGUAGE, Server};
 use serde_json::{Value, json};
 
@@ -411,4 +414,75 @@ fn the_form_gives_the_point_count() {
     assert_eq!(zip["points"], json!(3));
     // A file that does not parse has no count.
     assert_eq!(sweep_form("[sweep]\n")["points"], json!(null));
+}
+
+/// T1748: `ravl/sweepPoints` gives the first points `ravl sweep` runs.
+#[test]
+fn the_first_points_are_the_sweeps_points() {
+    let factorial = "[sweep]\nmodel = \"m.avl\"\n\
+                     [[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 10\ncount = 6\n\
+                     [[parameter]]\npath = \"beta\"\nvalues = [-1, 0, 1, 2]\n";
+    let kinds = "[sweep]\nmodel = \"m.avl\"\nsampling = \"zip\"\n\
+                 [[parameter]]\npath = \"alpha\"\nvalues = [0, 2.5]\n\
+                 [[parameter]]\npath = \"beta\"\nstart = 0\nstop = 1\nstep = 1\n";
+    for (text, total, shown) in [(FULL, 5, 5), (kinds, 2, 2), (factorial, 24, PREVIEW_POINTS)] {
+        let parsed = ravl_io::sweep::parse_sweep(text).unwrap();
+        let mut want = parsed.points();
+        assert_eq!(want.len(), total);
+        want.truncate(PREVIEW_POINTS);
+        assert_eq!(want.len(), shown);
+        let paths: Vec<&str> = parsed.parameters.iter().map(|p| p.path.as_str()).collect();
+        assert_eq!(
+            sweep_points(text),
+            json!({"parameters": paths, "total": total, "points": want}),
+            "{text}"
+        );
+    }
+    // The factorial order: the last parameter varies fastest.
+    assert_eq!(sweep_points(factorial)["points"][5], json!([2.0, 0.0]));
+    // Too large to build, too large to count, and a file that does not parse.
+    let big = "[sweep]\nmodel = \"m.avl\"\n\
+               [[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\ncount = 1000\n\
+               [[parameter]]\npath = \"beta\"\nstart = 0\nstop = 1\ncount = 1000\n";
+    assert_eq!(
+        sweep_points(big),
+        json!({"parameters": ["alpha", "beta"], "total": 1_000_000, "points": null})
+    );
+    let huge = "[sweep]\nmodel = \"m.avl\"\n\
+                [[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1e300\nstep = 1e-300\n";
+    assert_eq!(
+        sweep_points(huge),
+        json!({"parameters": ["alpha"], "total": null, "points": null})
+    );
+    assert_eq!(sweep_points("[sweep]\n"), Value::Null);
+}
+
+/// T1748: the request answers for open sweep files only.
+#[test]
+fn the_points_request_answers_open_sweep_files() {
+    let mut s = Server::new();
+    open(&mut s, SWEEP_LANGUAGE, FULL);
+    let ask = |s: &mut Server, uri: &str| {
+        s.handle_request(Request::new(
+            RequestId::from(8),
+            POINTS_METHOD.to_string(),
+            json!({"textDocument": {"uri": uri}}),
+        ))
+    };
+    assert_eq!(
+        ask(&mut s, URI).response_result.unwrap(),
+        sweep_points(FULL)
+    );
+    assert_eq!(
+        ask(&mut s, "file:///tmp/other.sweep.toml")
+            .response_result
+            .unwrap(),
+        Value::Null
+    );
+    let bad = s.handle_request(Request::new(
+        RequestId::from(9),
+        POINTS_METHOD.to_string(),
+        json!({}),
+    ));
+    assert!(bad.response_result.is_err());
 }

@@ -12,6 +12,39 @@ use crate::diagnostics;
 /// The request that answers the form of an open sweep file.
 pub const METHOD: &str = "ravl/sweep";
 
+/// The request that answers the first points of an open sweep file (T1748).
+pub const POINTS_METHOD: &str = "ravl/sweepPoints";
+
+/// How many points `ravl/sweepPoints` gives at most.
+pub const PREVIEW_POINTS: usize = 20;
+
+/// The largest sweep whose points `ravl/sweepPoints` builds (they are all
+/// built to take the first ones, as `ravl sweep` builds them).
+pub const PREVIEW_BUILD_MAX: usize = 100_000;
+
+/// The `ravl/sweepPoints` answer for a sweep file's text (T1748): `null`
+/// when it does not parse; else `{"parameters": [path...], "total": n,
+/// "points": [[value...]...]}` with the first [`PREVIEW_POINTS`] of
+/// `SweepFile::points` (one value per parameter, in file order), `total`
+/// its point count (`null` when too large to count) and `points` `null`
+/// when the sweep has more than [`PREVIEW_BUILD_MAX`] points.
+pub fn sweep_points(text: &str) -> Value {
+    let Ok(s) = parse_sweep(text) else {
+        return Value::Null;
+    };
+    let total = s.point_count();
+    let points = match total {
+        Some(n) if n <= PREVIEW_BUILD_MAX => {
+            let mut p = s.points();
+            p.truncate(PREVIEW_POINTS);
+            json!(p)
+        }
+        _ => Value::Null,
+    };
+    let parameters: Vec<&str> = s.parameters.iter().map(|p| p.path.as_str()).collect();
+    json!({"parameters": parameters, "total": total, "points": points})
+}
+
 /// The diagnostics of a sweep file's text: [`parse_sweep`]'s error, from
 /// the start of its line to the line's end (none when the file parses).
 pub fn sweep_diagnostics(text: &str) -> Vec<Diagnostic> {

@@ -342,6 +342,18 @@ export function tableText(t: Table): string {
   return [t.title, t.columns.join("\t"), ...t.rows.map((r) => r.join("\t"))].map((l) => `${l}\n`).join("");
 }
 
+/**
+ * T1635: table `t` as Markdown: its title as a heading, then a pipe table
+ * (the first column left-aligned, the others right-aligned as the panel
+ * shows numbers); a `|` in a cell is escaped, lines end in "\n".
+ */
+export function tableMarkdown(t: Table): string {
+  const cell = (s: string) => s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
+  const line = (cells: readonly string[]) => `| ${cells.map(cell).join(" | ")} |\n`;
+  const rule = `|${t.columns.map((_, j) => (j === 0 ? " --- " : " ---: ")).join("|")}|\n`;
+  return [`### ${t.title}\n\n`, line(t.columns), rule, ...t.rows.map(line)].join("");
+}
+
 /** A CSV cell (RFC 4180): quoted when it holds a comma, a quote or a line break. */
 export function csvCell(s: string): string {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;

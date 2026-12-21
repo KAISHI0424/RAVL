@@ -20,6 +20,7 @@ import {
   resultsCsv,
   resultTables,
   stripTableTitle,
+  tableMarkdown,
   tableText,
   withDifferences,
   type Results,
@@ -390,4 +391,24 @@ test("mode shape edge cases", () => {
     ],
   );
   assert.strictEqual(modeShapeTitle(0, "dutch_roll"), "Mode 1 shape: Dutch roll");
+});
+
+// T1635: the MD button's text.
+test("bd FT and ST tables as Markdown, exact; pipes escaped", () => {
+  const r = resultTables(load("bd"), 1);
+  const md = (title: string) => {
+    const t = r.tables.find((x) => x.title === title);
+    assert.ok(t, title);
+    return tableMarkdown(t);
+  };
+  const wantMd = (name: string) =>
+    fs
+      .readFileSync(path.join(__dirname, "..", "..", "src", "unit-test", "results", `${name}.md`), "utf8")
+      .replace(/\r\n/g, "\n");
+  assert.strictEqual(md("Forces and moments (FT)"), wantMd("bd-ft"));
+  assert.strictEqual(md("Stability derivatives (ST)") + md("Control derivatives (ST, per degree)"), wantMd("bd-st"));
+  assert.strictEqual(
+    tableMarkdown({ title: "T", columns: ["a|b", "v"], rows: [["x\\y", "1"]] }),
+    "### T\n\n| a\\|b | v |\n| --- | ---: |\n| x\\\\y | 1 |\n",
+  );
 });

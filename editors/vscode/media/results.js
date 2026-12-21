@@ -49,7 +49,12 @@ function draw(r) {
     copy.className = "copy";
     copy.title = "Copy this table as tab-separated text";
     copy.addEventListener("click", () => vscode.postMessage({ type: "copy", title: t.title }));
-    h.append(el("span", t.title), copy);
+    // T1635: the same table as Markdown.
+    const md = el("button", "MD");
+    md.className = "markdown";
+    md.title = "Copy this table as Markdown";
+    md.addEventListener("click", () => vscode.postMessage({ type: "copy", title: t.title, as: "markdown" }));
+    h.append(el("span", t.title), copy, md);
     root.append(h);
     const table = el("table");
     if (t.folded === true) {
@@ -60,7 +65,7 @@ function draw(r) {
       setOpen(h, table, opened.has(t.title));
       folded += table.hidden ? 1 : 0;
       h.addEventListener("click", (e) => {
-        if (e.target !== copy) {
+        if (e.target !== copy && e.target !== md) {
           setOpen(h, table, table.hidden);
         }
       });
@@ -103,7 +108,9 @@ window.addEventListener("message", (e) => {
     const b =
       e.data.button === "export" || e.data.button === "clear"
         ? document.getElementById(e.data.button)
-        : [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title)?.querySelector("button");
+        : [...document.querySelectorAll("h2")]
+            .find((x) => x.dataset.title === e.data.title)
+            ?.querySelector(e.data.button === "markdown" ? "button.markdown" : "button.copy");
     b?.click();
   } else if (e.data?.type === "scroll") {
     // T136: a results node of the tree shows its table; T1626: a strip

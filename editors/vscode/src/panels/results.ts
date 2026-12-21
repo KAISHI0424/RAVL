@@ -11,6 +11,7 @@ import {
   resultsCsv,
   resultTables,
   stripTableTitle,
+  tableMarkdown,
   tableText,
   withDifferences,
   type Results,
@@ -36,7 +37,7 @@ export type ResultsReport =
       readonly unfolded: boolean;
       readonly row?: number;
     }
-  | { readonly type: "copied"; readonly title: string; readonly found: boolean }
+  | { readonly type: "copied"; readonly title: string; readonly found: boolean; readonly as: "text" | "markdown" }
   | { readonly type: "exported"; readonly path: string | undefined };
 
 export class ResultsPanel implements vscode.Disposable {
@@ -131,6 +132,7 @@ export class ResultsPanel implements vscode.Disposable {
         title?: string;
         found?: boolean;
         row?: number;
+        as?: string;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -153,7 +155,10 @@ export class ResultsPanel implements vscode.Disposable {
           });
         } else if (m.type === "copy") {
           const title = String(m.title);
-          void this.copy(title).then((text) => this.reports.fire({ type: "copied", title, found: text !== undefined }));
+          const as = m.as === "markdown" ? "markdown" : "text";
+          void this.copy(title, as).then((text) =>
+            this.reports.fire({ type: "copied", title, found: text !== undefined, as }),
+          );
         } else if (m.type === "clear") {
           this.clearDifferences();
         } else if (m.type === "export") {
@@ -208,13 +213,17 @@ export class ResultsPanel implements vscode.Disposable {
     return true;
   }
 
-  /** T1620: put the shown table titled `title` on the clipboard as text; its text, or undefined without that table. */
-  async copy(title: string): Promise<string | undefined> {
+  /**
+   * T1620: put the shown table titled `title` on the clipboard as
+   * tab-separated text, or (T1635) as Markdown; the text, or undefined
+   * without that table.
+   */
+  async copy(title: string, as: "text" | "markdown" = "text"): Promise<string | undefined> {
     const t = this.shown?.tables.find((x) => x.title === title);
     if (t === undefined) {
       return undefined;
     }
-    const text = tableText(t);
+    const text = as === "markdown" ? tableMarkdown(t) : tableText(t);
     await vscode.env.clipboard.writeText(text);
     return text;
   }
@@ -244,8 +253,8 @@ export class ResultsPanel implements vscode.Disposable {
     return uri;
   }
 
-  /** T1620, for tests: press the panel's Export CSV or Clear differences button, or the Copy button of the table titled `title`. */
-  press(button: "copy" | "export" | "clear", title?: string): boolean {
+  /** T1620, for tests: press the panel's Export CSV or Clear differences button, or the Copy or (T1635) MD button of the table titled `title`. */
+  press(button: "copy" | "markdown" | "export" | "clear", title?: string): boolean {
     if (this.panel === undefined) {
       return false;
     }

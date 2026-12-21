@@ -12,7 +12,7 @@ import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
 import type { RunEvent } from "../commands/report";
 import type { ResultsReport } from "../panels/results";
-import { resultsCsv, tableText } from "../panels/results-tables";
+import { resultsCsv, tableMarkdown, tableText } from "../panels/results-tables";
 
 suite("results panel", () => {
   teardown(async () => {
@@ -110,12 +110,21 @@ suite("results panel", () => {
     await vscode.env.clipboard.writeText("");
     const copied = next("copied");
     assert.strictEqual(results.press("copy", "Forces and moments (FT)"), true);
-    assert.deepStrictEqual(await copied, { type: "copied", title: "Forces and moments (FT)", found: true });
+    assert.deepStrictEqual(await copied, { type: "copied", title: "Forces and moments (FT)", found: true, as: "text" });
     const ft = shown.tables.find((t) => t.title === "Forces and moments (FT)");
     assert.ok(ft);
     assert.strictEqual(await vscode.env.clipboard.readText(), tableText(ft));
     assert.match(await vscode.env.clipboard.readText(), /^Forces and moments \(FT\)\n\tvalue\nCXtot\t0\.00562\n/);
     assert.strictEqual(await results.copy("no such table"), undefined);
+    // T1635: the MD button, the same table as Markdown.
+    const md = next("copied");
+    assert.strictEqual(results.press("markdown", "Forces and moments (FT)"), true);
+    assert.deepStrictEqual(await md, { type: "copied", title: "Forces and moments (FT)", found: true, as: "markdown" });
+    assert.strictEqual(await vscode.env.clipboard.readText(), tableMarkdown(ft));
+    assert.match(
+      await vscode.env.clipboard.readText(),
+      /^### Forces and moments \(FT\)\n\n\|  \| value \|\n\| --- \| ---: \|\n/,
+    );
     // The export, to a file given here (the button opens a save dialog).
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-csv-"));
     const target = vscode.Uri.file(path.join(dir, "bd-case-1.csv"));

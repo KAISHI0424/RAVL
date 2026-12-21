@@ -129,6 +129,11 @@
         "icon": "$(diff)"
       },
       {
+        "command": "ravl.allCasesColumns",
+        "title": "RAVL: All Cases Columns...",
+        "icon": "$(list-selection)"
+      },
+      {
         "command": "ravl.runSweep",
         "title": "RAVL: Run Sweep",
         "icon": "$(run-all)"
@@ -380,6 +385,10 @@
         },
         {
           "command": "ravl.compareCase",
+          "when": "activeWebviewPanelId == ravl.results"
+        },
+        {
+          "command": "ravl.allCasesColumns",
           "when": "activeWebviewPanelId == ravl.results"
         },
         {

@@ -113,7 +113,8 @@ from it; Clear differences removes them.
 **Run All Cases** runs each case in turn (also on the Run cases node). The
 results panel shows an "All cases" table, filled in as the cases run, with
 each case's alpha, CL, CD, Cm and e (the `ravl.allCasesColumns` setting
-picks others: beta, Mach, rates, CDind, CDvis, Cl, Cn, Xnp, spiral, ...), or
+picks others: beta, Mach, rates, CDind, CDvis, Cl, Cn, Xnp, spiral, ...; the
+table's **Columns...** button picks them in a list and redraws the table), or
 its failure. A click on a row runs
 that case again and shows its full results, with a **Back to all cases**
 button that shows the table again, without running anything, with the case

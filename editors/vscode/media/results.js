@@ -153,6 +153,14 @@ function draw(r) {
     md.title = "Copy this table as Markdown";
     md.addEventListener("click", () => vscode.postMessage({ type: "copy", title: t.title, as: "markdown" }));
     h.append(el("span", t.title), copy, md);
+    // T1733: the All cases table's quantities, picked in a QuickPick.
+    if (t.columnsButton === true) {
+      const cols = el("button", "Columns...");
+      cols.className = "columns";
+      cols.title = "Choose the numbers this table shows";
+      cols.addEventListener("click", () => vscode.postMessage({ type: "pick-columns" }));
+      h.append(cols);
+    }
     root.append(h);
     const table = el("table");
     if (t.folded === true) {

@@ -366,6 +366,30 @@ suite("model tree", () => {
     } finally {
       await config.update("allCasesColumns", undefined, vscode.ConfigurationTarget.Global);
     }
+    // T1733: All Cases Columns (the table's Columns... button) saves the
+    // quantities and redraws the table shown, running nothing.
+    const asked = new Promise<void>((resolve) => {
+      const d = rp.onDidAskColumns(() => {
+        d.dispose();
+        resolve();
+      });
+    });
+    assert.ok(rp.press("columns", "All cases"));
+    await asked;
+    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+    let runsAfter = 0;
+    const noRuns = a.runner.onDidRun(() => runsAfter++);
+    try {
+      const picked = await vscode.commands.executeCommand<string[]>("ravl.allCasesColumns", ["spiral", "alpha"]);
+      assert.deepStrictEqual(picked, ["alpha", "spiral"]);
+      assert.deepStrictEqual(vscode.workspace.getConfiguration("ravl").get("allCasesColumns"), ["alpha", "spiral"]);
+      assert.deepStrictEqual(rp.current?.tables[0]?.columns, ["case", "title", "alpha", "spiral"]);
+      assert.strictEqual(rp.current?.tables[0]?.rows.length, 5);
+      assert.strictEqual(runsAfter, 0);
+    } finally {
+      noRuns.dispose();
+      await config.update("allCasesColumns", undefined, vscode.ConfigurationTarget.Global);
+    }
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   });
   test("T1619: editing the .run file updates the run cases before saving; closing it unsaved restores them", async () => {

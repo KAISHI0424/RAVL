@@ -8,9 +8,9 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { Model, RunCases } from "../tree/model";
 import type { Node } from "../tree/nodes";
-import { COMMANDS, MESSAGES, runAllSummary, stlCommand, sweepCommand } from "./messages";
+import { COMMANDS, MESSAGES, columnItems, pickedColumns, runAllSummary, stlCommand, sweepCommand } from "./messages";
 import { allCasesTables, failedCases, mergedRuns, MODES_TABLE } from "../panels/results-tables";
-import { DEFAULTS } from "../settings";
+import { ALL_CASES_QUANTITIES, DEFAULTS } from "../settings";
 import { SHOW_RESULTS_COMMAND, type ModelTreeProvider } from "../tree/provider";
 import {
   TRIM_KINDS,
@@ -93,11 +93,11 @@ export function registerCommands(
     let cancelled = false;
     const file = uri.toString();
     // The runs themselves don't replace the table in the panel meanwhile.
-    // T1732: the quantity columns the setting asks for (read once per run).
-    const columns = allCasesColumns();
+    // T1732: the quantity columns the setting asks for (T1733: read at each
+    // drawing, so a change redraws the table without running).
     const table = (waiting: readonly number[]) => {
       const rows = mergedRuns(before, answers);
-      results?.showTables((format) => allCasesTables(rows, format, file, waiting, columns));
+      results?.showTables((format) => allCasesTables(rows, format, file, waiting, allCasesColumns()));
       return rows;
     };
     if (results !== undefined) {
@@ -359,6 +359,29 @@ export function registerCommands(
         return MESSAGES.noFailed;
       }
       return runInTable(uri, failed, before);
+    }),
+    // T1733: the All cases table's quantities, picked (or given, for tests),
+    // saved in ravl.allCasesColumns; the table shown redraws with them.
+    vscode.commands.registerCommand(COMMANDS.allCasesColumns, async (given?: readonly string[]) => {
+      const current = allCasesColumns();
+      let chosen: readonly string[] | undefined = given;
+      if (chosen === undefined) {
+        const items = await vscode.window.showQuickPick(columnItems(ALL_CASES_QUANTITIES, current), {
+          canPickMany: true,
+          title: "RAVL: All Cases Columns",
+          placeHolder: "The numbers the All cases table shows for each run case",
+        });
+        chosen = items?.map((i) => i.label);
+      }
+      if (chosen === undefined || chosen.length === 0) {
+        return undefined;
+      }
+      const columns = pickedColumns(ALL_CASES_QUANTITIES, current, chosen);
+      await vscode.workspace
+        .getConfiguration("ravl")
+        .update("allCasesColumns", columns, vscode.ConfigurationTarget.Global);
+      results?.redrawAllCases();
+      return columns;
     }),
     // T1629: the case chosen as Run Case chooses it, run with its modes; the
     // results panel then shows its modes table.

@@ -43,6 +43,8 @@ export interface Table {
   readonly points?: readonly (readonly (readonly [number, number])[])[];
   /** T1726: a click on a column heading sorts the rows by that column's numbers (the All cases table). */
   readonly sortable?: boolean;
+  /** T1733: the heading has a Columns... button (the All cases table's quantities). */
+  readonly columnsButton?: boolean;
 }
 
 /** What the panel shows for one answer. */
@@ -344,7 +346,9 @@ export function allCasesTables(
   const count = `${total} run case${total === 1 ? "" : "s"}${waiting.length === 0 ? "" : `, ${runs.length} run so far`}`;
   return {
     heading: config === "" ? `All cases: ${count}` : `${config}, all cases: ${count}`,
-    tables: [{ title: ALL_CASES_TABLE, columns: ["case", "title", ...quantities], rows, sortable: true }],
+    tables: [
+      { title: ALL_CASES_TABLE, columns: ["case", "title", ...quantities], rows, sortable: true, columnsButton: true },
+    ],
     error: null,
     stale: runs.some((r) => r.answer?.stale === true),
     ...(uri === undefined ? {} : { allCasesOf: uri }),

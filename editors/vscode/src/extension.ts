@@ -179,6 +179,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
         }
       }),
     );
+    // T1733: the All cases table's Columns... button picks its quantities.
+    context.subscriptions.push(rp.onDidAskColumns(() => void vscode.commands.executeCommand(COMMANDS.allCasesColumns)));
     // T1723: a click on a row of the All cases table runs that case and shows its results.
     context.subscriptions.push(
       rp.onDidPickCase((p) => void vscode.commands.executeCommand(COMMANDS.runCase, vscode.Uri.parse(p.uri), p.case)),

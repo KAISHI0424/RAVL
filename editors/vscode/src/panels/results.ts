@@ -155,8 +155,24 @@ export class ResultsPanel implements vscode.Disposable {
   /** T1657: fires when a click on a strip table's row picks a strip of the run shown. */
   readonly onDidPickStrip = this.pickedStrip.event;
   private readonly pickedCase = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
+  private readonly askedColumns = new vscode.EventEmitter<void>();
+  /** T1733: fires on the All cases table's Columns... button. */
+  readonly onDidAskColumns = this.askedColumns.event;
   /** T1723: fires when a click on a row of the All cases table picks its run case. */
   readonly onDidPickCase = this.pickedCase.event;
+  /**
+   * T1733: draw the All cases table again (its columns from the setting
+   * now), when the panel shows it; false otherwise. Nothing runs.
+   */
+  redrawAllCases(): boolean {
+    const all = this.allCases;
+    if (all === undefined || this.last !== undefined || this.shown?.allCasesOf !== all.uri) {
+      return false;
+    }
+    this.showTables(all.build);
+    return true;
+  }
+
   /** The run the panel shows. */
   last: RunEvent | undefined;
   /** T1684: the shown comparison in another difference mode, while one is shown. */
@@ -417,6 +433,8 @@ export class ResultsPanel implements vscode.Disposable {
             descending: m.descending === true,
             order: Array.isArray(m.order) ? m.order.map(Number) : [],
           });
+        } else if (m.type === "pick-columns") {
+          this.askedColumns.fire();
         } else if (m.type === "back") {
           // T1724: the All cases table again, without running anything.
           const back = this.allCases;
@@ -668,7 +686,8 @@ export class ResultsPanel implements vscode.Disposable {
       | "chart-copy"
       | "diff-mode"
       | "back"
-      | "sort",
+      | "sort"
+      | "columns",
     title?: string,
     row?: number,
   ): boolean {
@@ -814,5 +833,6 @@ export class ResultsPanel implements vscode.Disposable {
     this.needComparison.dispose();
     this.pickedStrip.dispose();
     this.pickedCase.dispose();
+    this.askedColumns.dispose();
   }
 }

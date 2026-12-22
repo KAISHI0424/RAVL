@@ -250,7 +250,10 @@ fn requirement_names() {
         assert!(doc.contains(&row), "{row}");
     }
     // Each names the section its level function's docs cite.
-    let src = std::fs::read_to_string(workspace_root().join("crates/ravl-dyn/src/hq.rs")).unwrap();
+    // Windows checks sources out with CRLF.
+    let src = std::fs::read_to_string(workspace_root().join("crates/ravl-dyn/src/hq.rs"))
+        .unwrap()
+        .replace("\r\n", "\n");
     for (sect, func) in [
         ("3.2.2.1.2, Table IV", "short_period_level"),
         ("3.2.1.2", "phugoid_level"),

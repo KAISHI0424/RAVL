@@ -761,7 +761,7 @@ test("T1959: a refused derived value's message is its field's note", async () =>
   assert.strictEqual(f.refusedNote("derived.2.path", msg), msg);
   // Other fields keep their refusals above the form only.
   assert.strictEqual(f.refusedNote("sweep.model", msg), null);
-  assert.strictEqual(f.refusedNote("output.csv", msg), null);
+  assert.strictEqual(f.refusedNote("sweep.mass", msg), null);
   assert.strictEqual(f.refusedNote("derived.0.exprs", msg), null);
   assert.strictEqual(f.refusedNote(null, msg), null);
   assert.strictEqual(f.refusedNote("derived.0.expr", ""), null);
@@ -848,6 +848,14 @@ test("T1965: a refused run case change is the case field's note", async () => {
   // The webview hides the field's own note while the refused one shows.
   const js = fs.readFileSync(path.join(ROOT, "media", "sweep.js"), "utf8");
   assert.ok(js.includes('own.hidden = typeof refused[id] === "string";'));
+});
+
+test("T1966: a refused CSV file change is the CSV field's note", async () => {
+  const f = await form();
+  // `ravl sweep --dry-run` on a sweep file with [output] `csv = ""`.
+  const msg = "line 10: `csv` must be a non-empty string";
+  assert.strictEqual(f.refusedNote("output.csv", msg), msg);
+  assert.strictEqual(f.refusedNote("output.csvs", msg), null);
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with

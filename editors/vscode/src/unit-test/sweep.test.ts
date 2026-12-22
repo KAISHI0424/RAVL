@@ -634,7 +634,8 @@ test("T1754: unknown columns and sensitivities get a note", async () => {
   };
   assert.deepStrictEqual(notes(bad), [
     ["output.columns", "`CLtot` is not a column ravl sweep knows"],
-    ["output.sensitivities", "`flap`, `Bref` are not model paths of the model"],
+    // T1955: with the nearest model path of each.
+    ["output.sensitivities", "`flap`, `Bref` are not model paths of the model; for `Bref` did you mean `Sref`?"],
   ]);
 });
 
@@ -685,6 +686,23 @@ test("T1954: an unknown parameter path's note names the nearest paths", async ()
     "`nothing.like.it` is not a run-case variable, control, design variable or model path",
   );
   assert.strictEqual(note(params("alpha")), undefined);
+});
+
+test("T1955: an unknown sensitivity's note names the nearest model paths", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; paths: string[] };
+  const withModel = { ...full, paths: [...full.paths, "elevator", "Sref", "STAB.angle"] };
+  const sens = (names: string[]) => ({
+    ...withModel,
+    sweep: { ...full.sweep, sensitivities: names.map((name) => ({ name, line: 29 })) },
+  });
+  const note = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "output.sensitivities")?.note;
+  assert.strictEqual(
+    note(sens(["Sref", "STAB.angel"])),
+    "`STAB.angel` is not a model path of the model; for `STAB.angel` did you mean `STAB.angle`?",
+  );
+  // `elevator` is a control, not a model path: no suggestion of it.
+  assert.strictEqual(note(sens(["elevatr"])), "`elevatr` is not a model path of the model");
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with

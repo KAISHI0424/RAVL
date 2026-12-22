@@ -206,8 +206,9 @@ export function unknownNames(answer, id, names) {
       : one ? "is not a model path of the model" : "are not model paths of the model";
   // T1953: the nearest known names of each unknown column, as the editor's
   // quick fix offers them (ravl-lsp's sweep_fixes rule).
+  // T1955: and of each unknown sensitivity path, among the model paths.
   const hints =
-    id === "output.columns"
+    id === "output.columns" || id === "output.sensitivities"
       ? unknown
           .map((n) => [n, nearestNames(n, known)])
           .filter(([, near]) => near.length > 0)

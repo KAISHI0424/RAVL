@@ -251,3 +251,9 @@ test("T2210: the docs name the sweep's Mach warnings", () => {
   const readme = unix(path.join(ROOT, "README.md"));
   assert.match(readme, /a Mach\n {2}value outside 0 <= Mach < 1 with the points that take it/);
 });
+
+// T2221: the README names the Mach warning's quick fix.
+test("T2221: README names the Mach quick fix", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  assert.match(readme, /and the Mach\n {2}warning's removes those values from a `values` list\./);
+});

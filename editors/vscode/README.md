@@ -39,7 +39,8 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   Sweeps tree shows a warning for that one), and, as a warning, a Mach
   value outside 0 <= Mach < 1 with the points that take it (also shown
   under that parameter in the form); an unknown column's or
-  parameter's quick fix offers the nearest known names.
+  parameter's quick fix offers the nearest known names, and the Mach
+  warning's removes those values from a `values` list.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name

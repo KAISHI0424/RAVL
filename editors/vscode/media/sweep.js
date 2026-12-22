@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { LEVEL_CHOICES, addParameter, expressionCompletions, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { LEVEL_CHOICES, addParameter, expressionCompletions, refusedNote, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -36,7 +36,11 @@ function showError(message) {
   banner.hidden = !message;
 }
 
+// T1959: the field whose change was sent last, for the server's refusal.
+let lastSent = null;
+
 function send(id, text) {
+  lastSent = id;
   const r = changeOf(answer, id, text);
   if (r.error !== undefined) {
     showError(r.error);
@@ -369,6 +373,14 @@ window.addEventListener("message", (e) => {
     showPreview(m.points);
   } else if (m.type === "error") {
     showError(m.message);
+    // T1959: a refused derived value also says so under its field.
+    const note = refusedNote(lastSent, m.message);
+    const field = lastSent === null ? null : document.getElementById(lastSent);
+    const r = field?.closest(".row");
+    if (note !== null && r) {
+      r.querySelector(".note.refused")?.remove();
+      r.append(el("div", { class: "note refused", role: "status" }, note));
+    }
     vscode.postMessage({ type: "shownError", message: m.message });
   }
 });

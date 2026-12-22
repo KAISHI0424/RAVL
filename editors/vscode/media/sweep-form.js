@@ -160,6 +160,19 @@ export function listCompletions(text, names) {
 }
 
 /**
+ * T1959: the note a refused change leaves under the derived field `id`
+ * it came from (`derived.N.path` or `derived.N.expr`): the server's
+ * message as `ravl sweep` prints it ("line N: ..."); null for any other
+ * field (their refusals show above the form only).
+ */
+export function refusedNote(id, message) {
+  if (typeof id !== "string" || !/^derived\.\d+\.(path|expr)$/.test(id)) {
+    return null;
+  }
+  return typeof message === "string" && message !== "" ? message : null;
+}
+
+/**
  * T1958: the suggestions for a derived expression holding `text`: each of
  * the sweep's parameter `names` that starts with the last word being
  * typed (letters, digits, `_` and `.`), as the whole field's text; [] when

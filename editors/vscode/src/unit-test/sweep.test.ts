@@ -47,6 +47,7 @@ interface FormModule {
   pointsText(a: unknown): string;
   nearestNames(name: string, known: string[]): string[];
   expressionCompletions(text: string, names: string[]): string[];
+  refusedNote(id: string | null, message: string): string | null;
   maxPointsNote(a: unknown): string;
   maxPointsHint(a: unknown): string;
   sweepKey(a: unknown): string | null;
@@ -748,6 +749,20 @@ test("T1958: a derived expression suggests the parameter names", async () => {
   assert.deepStrictEqual(f.expressionCompletions("2 * alpha", names), []);
   assert.deepStrictEqual(f.expressionCompletions("2 * ", names), []);
   assert.deepStrictEqual(f.expressionCompletions("2.5", names), []);
+});
+
+test("T1959: a refused derived value's message is its field's note", async () => {
+  const f = await form();
+  // `ravl sweep --dry-run` on tests/data/sweepfile/sweep.toml with
+  // [[derived]] path = "Bref", expr = "2 * chord" appended.
+  const msg = "line 20: `expr`: `c` at column 5 starts no number, parameter path or `(`";
+  assert.strictEqual(f.refusedNote("derived.0.expr", msg), msg);
+  assert.strictEqual(f.refusedNote("derived.2.path", msg), msg);
+  // Other fields keep their refusals above the form only.
+  assert.strictEqual(f.refusedNote("parameter.0.path", msg), null);
+  assert.strictEqual(f.refusedNote("derived.0.exprs", msg), null);
+  assert.strictEqual(f.refusedNote(null, msg), null);
+  assert.strictEqual(f.refusedNote("derived.0.expr", ""), null);
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with

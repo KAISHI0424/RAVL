@@ -82,7 +82,8 @@ name and point count after it, and on its link's tooltip.
   missing units" writes every one in the file. A line naming a different
   unit than AVL writes gets a quick fix that rewrites the unit, and then
   the source action "Write AVL 3.52's units everywhere" fixes both kinds
-  at once.
+  at once. With a `.mass` file beside it, the Problems view lists each
+  differing unit as information.
 - Between a constraint line's `->` and `=`, completion offers AVL's
   constraint names and the model's controls.
 - Lines AVL would skip or stop on are marked in `ravl check`'s words, and

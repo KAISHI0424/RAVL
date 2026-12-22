@@ -603,13 +603,24 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2412: the README names the derived units on the unit-line hover (T2411).
+test("T2412: README names the mass unit-line hover", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "Hovering a `Lunit`, `Munit` or `Tunit` line lists the units AVL derives from them (force, area, velocity, acceleration, inertia and density).",
+    ),
+  );
+});
+
 // T2410: the README names the mass total hint (T2409).
 test("T2410: README names the mass total hint", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      "**Mass files:** the last row of a `.mass` file's table shows the total mass and the CG in the file's units, as AVL sums them, with the inertia about the CG on its tooltip.",
+      "**Mass files:** the last row of a `.mass` file's table shows the total mass and the CG in the file's units, as AVL sums them, with the inertia about the CG on its tooltip",
     ),
   );
 });

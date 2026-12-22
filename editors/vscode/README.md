@@ -24,7 +24,9 @@ name and point count after it, and on its link's tooltip.
 
 **Mass files:** the last row of a `.mass` file's table shows the total
 mass and the CG in the file's units, as AVL sums them, with the inertia
-about the CG on its tooltip.
+about the CG on its tooltip. Hovering a `Lunit`, `Munit` or `Tunit` line
+lists the units AVL derives from them (force, area, velocity,
+acceleration, inertia and density).
 
 **Sweep editor:**
 

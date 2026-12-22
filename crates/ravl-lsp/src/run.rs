@@ -514,6 +514,91 @@ pub fn run_case_hints(
     out
 }
 
+/// T2491: a code action on a `Run case N:` header line: copy that case's
+/// block (its dashes line through the line before the next case's dashes
+/// line, or the end) to the end of the file, numbered one past the
+/// highest case number. None off a header.
+pub fn run_copy_case(text: &str, uri: &lsp_types::Uri, line: u32) -> Option<lsp_types::CodeAction> {
+    let lines = crate::layout::lsp_lines(text);
+    let at = line as usize;
+    let number = header_number(lines.get(at)?)?;
+    let is_dashes = |l: &str| {
+        let t = l.trim();
+        t.len() >= 10 && t.chars().all(|c| c == '-')
+    };
+    let headers: Vec<usize> = (0..lines.len())
+        .filter(|&k| header_number(lines[k]).is_some())
+        .collect();
+    let next = headers.iter().copied().find(|&k| k > at);
+    // The block starts at the dashes line above the header (when there is one).
+    let start = (0..at)
+        .rev()
+        .take_while(|&k| header_number(lines[k]).is_none())
+        .find(|&k| is_dashes(lines[k]))
+        .unwrap_or(at);
+    let end = match next {
+        Some(n) => (start..n).rev().find(|&k| is_dashes(lines[k])).unwrap_or(n),
+        None => lines.len(),
+    };
+    let highest = headers
+        .iter()
+        .filter_map(|&k| header_number(lines[k]))
+        .max()
+        .unwrap_or(number);
+    let new_number = highest + 1;
+    let mut block: Vec<String> = lines[start..end].iter().map(|l| (*l).to_string()).collect();
+    while block.last().is_some_and(|l| l.is_empty()) {
+        block.pop();
+    }
+    let h = at - start;
+    let header = &block[h];
+    let colon = header.find(':')?;
+    let old_field = &header[..colon];
+    let digits = format!("{number}");
+    let pos = old_field.rfind(&digits)?;
+    // Keep the header's width: "Run case  1:" becomes "Run case  8:".
+    let new_digits = format!("{new_number}");
+    let mut new_header = header[..pos].to_string();
+    if new_digits.len() > digits.len() {
+        let pad = new_digits.len() - digits.len();
+        let trimmed = new_header.trim_end_matches(' ');
+        let spaces = new_header.len() - trimmed.len();
+        new_header.truncate(new_header.len() - spaces.min(pad));
+    }
+    new_header.push_str(&new_digits);
+    new_header.push_str(&header[pos + digits.len()..]);
+    block[h] = new_header;
+    let last = lines.len() - 1;
+    let tail_empty = lines[last].is_empty();
+    let insert_at =
+        lsp_types::Position::new(last as u32, lines[last].encode_utf16().count() as u32);
+    let mut new_text = String::new();
+    if !tail_empty {
+        new_text.push('\n');
+    }
+    new_text.push('\n');
+    new_text.push_str(&block.join("\n"));
+    new_text.push('\n');
+    Some(lsp_types::CodeAction {
+        title: format!("Copy run case {number} to a new run case {new_number}"),
+        kind: Some(lsp_types::CodeActionKind::REFACTOR),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(
+                std::iter::once((
+                    uri.clone(),
+                    vec![lsp_types::TextEdit::new(
+                        lsp_types::Range::new(insert_at, insert_at),
+                        new_text,
+                    )],
+                ))
+                .collect(),
+            ),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
 /// T2489: the range of the title of a `Run case N:` header at `pos`:
 /// from the first non-blank after the colon to the last one, or the empty
 /// range after the colon's blanks for an untitled case. None when `pos` is

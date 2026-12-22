@@ -1409,3 +1409,69 @@ fn renaming_a_run_case_title() {
             .is_none()
     );
 }
+
+/// T2491: a code action copies the run case under the cursor to a new case.
+#[test]
+fn copying_a_run_case() {
+    use ravl_lsp::run::{run_cases, run_copy_case};
+    let uri: lsp_types::Uri = "file:///r.run".parse().unwrap();
+    let avl_path = runs().join("bd.avl");
+    let avl = read(&avl_path);
+    let run = read(&runs().join("bd.run"));
+    let headers: Vec<u32> = run
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.trim_start().starts_with("Run case"))
+        .map(|(k, _)| k as u32)
+        .collect();
+    assert_eq!(headers.len(), 7);
+    let apply = |a: &lsp_types::CodeAction| -> String {
+        let e = &a.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+        assert_eq!(e.range.start, e.range.end);
+        let mut out = run.clone();
+        assert_eq!(e.range.start.line as usize, run.split('\n').count() - 1);
+        out.push_str(&e.new_text);
+        out
+    };
+    let before = run_cases(&avl_path, &avl, Some(&run));
+    let cases = before["cases"].as_array().unwrap().clone();
+    for (k, &h) in headers.iter().enumerate() {
+        let action = run_copy_case(&run, &uri, h).unwrap();
+        assert_eq!(
+            action.title,
+            format!("Copy run case {} to a new run case 8", k + 1)
+        );
+        assert_eq!(action.kind, Some(lsp_types::CodeActionKind::REFACTOR));
+        let copied = apply(&action);
+        let after = run_cases(&avl_path, &avl, Some(&copied));
+        let all = after["cases"].as_array().unwrap();
+        assert_eq!(all.len(), 8, "{}", after);
+        // The new case 8 reads as case k+1 did, but for its number.
+        let mut new = all[7].clone();
+        let mut old = cases[k].clone();
+        for v in [&mut new, &mut old] {
+            v.as_object_mut().unwrap().remove("number");
+            v.as_object_mut().unwrap().remove("index");
+            v.as_object_mut().unwrap().remove("line");
+        }
+        assert_eq!(new, old, "case {}", k + 1);
+        assert_eq!(&all[..7], &cases[..]);
+        // The header keeps its width.
+        let line = copied
+            .lines()
+            .filter(|l| l.contains("Run case  8:"))
+            .count();
+        assert_eq!(line, 1);
+    }
+    // Off a header: none.
+    assert!(run_copy_case(&run, &uri, headers[0] + 2).is_none());
+    // Case 9 to 10 takes one blank of the padding.
+    let t = " ---------------------------------------------\n Run case  9:  a\n\n alpha        ->  alpha       =   1.00000\n";
+    let a = run_copy_case(t, &uri, 1).unwrap();
+    let e = &a.edit.unwrap().changes.unwrap()[&uri][0].clone();
+    assert!(
+        e.new_text.contains("\n Run case 10:  a\n"),
+        "{:?}",
+        e.new_text
+    );
+}

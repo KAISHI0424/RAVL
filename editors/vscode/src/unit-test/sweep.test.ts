@@ -45,6 +45,8 @@ interface FormModule {
   outsideFolder(name: unknown): boolean;
   runState(a: unknown, trusted: boolean): { disabled: boolean; title: string };
   pointsText(a: unknown): string;
+  maxPointsNote(a: unknown): string;
+  maxPointsHint(a: unknown): string;
   sweepKey(a: unknown): string | null;
   pathOptions(a: unknown): string[];
   RUN_CASE_NAMES: string[];
@@ -369,6 +371,32 @@ test("T1746: the point count beside Run sweep", async () => {
   assert.strictEqual(f.pointsText(old), "");
 });
 
+test("T1930: the max_points field names the point count and the refusal", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { points: number | null; sweep: Record<string, unknown> };
+  const field = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "sweep.max_points");
+  const hint = f.FIELD_HINTS.max_points;
+  assert.strictEqual(field(full)?.hint, `${hint} (the sweep has 5 points)`);
+  assert.strictEqual(field(full)?.note, undefined);
+  assert.strictEqual(f.maxPointsHint({ ...full, points: 1 }), `${hint} (the sweep has 1 point)`);
+  assert.strictEqual(f.maxPointsHint({ ...full, points: null }), hint);
+  assert.strictEqual(f.maxPointsNote({ ...full, points: 100 }), "");
+  assert.strictEqual(field({ ...full, points: 100 })?.note, undefined);
+  const over = "the sweep has 101 points, more than max_points = 100";
+  assert.strictEqual(f.maxPointsNote({ ...full, points: 101 }), over);
+  assert.strictEqual(field({ ...full, points: 101 })?.note, over);
+  assert.strictEqual(
+    f.maxPointsNote({ ...full, points: null }),
+    "the sweep has too many points to count, more than max_points = 100",
+  );
+  const unlimited = { ...full, sweep: { ...full.sweep, max_points: null } };
+  assert.strictEqual(f.maxPointsNote({ ...unlimited, points: 10 ** 6 }), "");
+  const old: Record<string, unknown> = { ...full };
+  delete old.points;
+  assert.strictEqual(f.maxPointsNote(old), "");
+  assert.strictEqual(f.maxPointsHint(old), hint);
+});
+
 test("T1747: Run sweep is off over max_points", async () => {
   const f = await form();
   const full = answer("full") as Answer & { points: number | null; sweep: Record<string, unknown> };
@@ -679,7 +707,8 @@ test("T1757: the explained fields carry their hints", async () => {
     ],
     ["output.sensitivities", "model paths: adds a d(COLUMN)/d(PATH) column per path and output column"],
     ["output.hq", "MIL-F-8785C category and class for the sp_level column, such as A,IIL"],
-    ["sweep.max_points", "refuse the sweep when it has more points than this"],
+    // T1930: with the point count of the answer.
+    ["sweep.max_points", "refuse the sweep when it has more points than this (the sweep has 5 points)"],
     ["sweep.fast", "reuse one setup for every state: totals equal a fresh solve to round-off, much faster"],
   ]);
   // Every hint's key is a documented sweep file key.

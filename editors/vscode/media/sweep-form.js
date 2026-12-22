@@ -52,6 +52,35 @@ export function runState(answer, trusted) {
 }
 
 /**
+ * T1930: the `max_points` field's note when the sweep has more points
+ * than `max_points`, with `ravl sweep`'s refusal (as the editor's
+ * diagnostic on that line says, T1929); "" otherwise, and without a count.
+ */
+export function maxPointsNote(answer) {
+  const max = answer?.sweep?.max_points;
+  if (typeof max !== "number" || answer?.error !== null || !("points" in answer)) {
+    return "";
+  }
+  const n = answer.points;
+  if (n === null) {
+    return `the sweep has too many points to count, more than max_points = ${max}`;
+  }
+  return n > max ? `the sweep has ${n} points, more than max_points = ${max}` : "";
+}
+
+/**
+ * T1930: the `max_points` field's hint, with the sweep's point count when
+ * the server gives one.
+ */
+export function maxPointsHint(answer) {
+  const n = answer?.error === null && answer !== null && "points" in answer ? answer.points : undefined;
+  if (typeof n !== "number") {
+    return FIELD_HINTS.max_points;
+  }
+  return `${FIELD_HINTS.max_points} (the sweep has ${n === 1 ? "1 point" : `${n} points`})`;
+}
+
+/**
  * T1746: the text beside "Run sweep": how many points the sweep runs, and
  * the max_points refusal `ravl sweep` would give; "" without a count
  * (an older server, or a file that does not parse).
@@ -399,7 +428,11 @@ export function fieldsOf(answer) {
       : {}),
   });
   add("output.csv", "CSV file", "text", s.csv ?? "");
-  add("sweep.max_points", "Most points", "integer", numberText(s.max_points), 0, { hint: FIELD_HINTS.max_points });
+  const over = maxPointsNote(answer);
+  add("sweep.max_points", "Most points", "integer", numberText(s.max_points), 0, {
+    hint: maxPointsHint(answer),
+    ...(over === "" ? {} : { note: over }),
+  });
   add("sweep.fast", "Fast path", "bool", s.fast === null ? "" : String(s.fast), 0, { hint: FIELD_HINTS.fast });
   return { error: null, fields: f };
 }

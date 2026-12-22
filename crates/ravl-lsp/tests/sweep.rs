@@ -869,6 +869,46 @@ fn an_unknown_parameter_offers_the_nearest_paths() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T1948: an unknown sensitivity path and an unknown derived path each get
+/// the nearest model paths as quick fixes.
+#[test]
+fn unknown_sensitivity_and_derived_paths_offer_the_nearest() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-fix-paths-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                [[derived]]\npath = \"STAB.angel\"\nexpr = \"2\"\n\n\
+                [output]\ncolumns = [\"CL\"]\nsensitivities = [\"Sref\", \"STAB.angel\"]\n";
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    let got: Vec<(String, u64, u64)> = ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20)
+        .iter()
+        .map(|a| {
+            let v = serde_json::to_value(a).unwrap();
+            let e = &v["edit"]["changes"]["file:///w/s.toml"][0];
+            (
+                e["newText"].as_str().unwrap().to_string(),
+                e["range"]["start"]["line"].as_u64().unwrap(),
+                e["range"]["start"]["character"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("STAB.angle".to_string(), 13, 26),
+            ("STAB.angle".to_string(), 8, 8),
+        ]
+    );
+    // Without the model, nothing for them.
+    assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, None, 0, 20).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1746: `points` is the point count `ravl sweep` checks, for each
 /// sampling, and null when it does not fit.
 #[test]

@@ -57,7 +57,9 @@ pub fn column_fixes(
 /// `[[parameter]]` `path` on lines `first..=last` that is none of
 /// `ravl/sweep`'s `paths` (the run-case names, and with the model its
 /// control, design and model paths): the nearest of those paths, by the
-/// same rule, replacing the name inside the quotes of its `path = ` line.
+/// same rule, replacing the name inside the quotes of its `path = ` line;
+/// T1948: with the model, also each `[output]` sensitivity path and
+/// `[[derived]]` path that names no value of it, against its model paths.
 pub fn sweep_fixes(
     text: &str,
     uri: &lsp_types::Uri,
@@ -90,6 +92,30 @@ pub fn sweep_fixes(
         });
         if let Some(row) = row.filter(|&r| in_range(r)) {
             out.extend(fixes_at(&lines, row, &p.path, &paths, uri));
+        }
+    }
+    // T1948: sensitivity and derived paths that name no value of the model,
+    // against its model paths.
+    if let Some(avl) = read_model(&s, path) {
+        let model_paths = ravl_io::avl::model_paths(&avl);
+        let unknown = |p: &str| ravl_io::avl::model_value(&avl, p).is_err();
+        for (p, &line) in s.sensitivities.iter().zip(&s.sensitivity_lines) {
+            if unknown(p) && in_range(line - 1) {
+                out.extend(fixes_at(&lines, line - 1, p, &model_paths, uri));
+            }
+        }
+        for d in &s.derived {
+            if !unknown(&d.path) {
+                continue;
+            }
+            let quoted = format!("\"{}\"", d.path);
+            let row = (d.line..lines.len()).find(|&r| {
+                let l = lines[r].trim_start();
+                l.starts_with("path") && l.contains(&quoted)
+            });
+            if let Some(row) = row.filter(|&r| in_range(r)) {
+                out.extend(fixes_at(&lines, row, &d.path, &model_paths, uri));
+            }
         }
     }
     out

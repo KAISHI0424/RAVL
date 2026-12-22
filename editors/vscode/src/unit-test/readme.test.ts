@@ -323,5 +323,12 @@ test("T2290: README names the key and value completions", () => {
 test("T2293: README names the key and header hovers", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
-  assert.ok(text.includes("Hovering a key or a table header says what it sets or holds."));
+  assert.ok(text.includes("Hovering a key or a table header says what it sets or holds,"));
+});
+
+// T2296: the README names the misspelt key and table quick fixes.
+test("T2296: README names the key and table quick fixes", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("a misspelt key or table name gets a quick fix to the nearest one the file accepts."));
 });

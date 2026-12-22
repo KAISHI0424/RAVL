@@ -819,11 +819,17 @@ pub fn mach_warnings(s: &ravl_io::sweep::SweepFile) -> Vec<(usize, String)> {
     let line = s.parameters[k].line;
     bad.into_iter()
         .map(|(m, pts)| {
-            let list: Vec<String> = pts.iter().map(ToString::to_string).collect();
+            // T2219: the first ten points, then how many more.
+            let list: Vec<String> = pts.iter().take(10).map(ToString::to_string).collect();
+            let more = if pts.len() > 10 {
+                format!(" and {} more", pts.len() - 10)
+            } else {
+                String::new()
+            };
             let what = if pts.len() == 1 { "point" } else { "points" };
             (
                 line,
-                format!("{} ({what} {})", mach_message(m), list.join(", ")),
+                format!("{} ({what} {}{more})", mach_message(m), list.join(", ")),
             )
         })
         .collect()

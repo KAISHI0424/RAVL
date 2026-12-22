@@ -1664,3 +1664,40 @@ fn the_form_lists_mach_warnings() {
         json!([{"line": 4, "message": format!("{} (point 2)", ravl_lsp::sweep::mach_message(1.2))}])
     );
 }
+
+/// T2219: past ten points a Mach warning lists the first ten and how many
+/// more.
+#[test]
+fn long_mach_warnings_are_capped() {
+    use ravl_lsp::sweep::{mach_message, mach_warnings};
+    let alphas: Vec<String> = (0..12).map(|a| a.to_string()).collect();
+    let text = format!(
+        "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [1.2, 0.5]\n\n\
+         [[parameter]]\npath = \"alpha\"\nvalues = [{}]\n",
+        alphas.join(", ")
+    );
+    let s = ravl_io::sweep::parse_sweep(&text).unwrap();
+    assert_eq!(
+        mach_warnings(&s),
+        vec![(
+            4,
+            format!(
+                "{} (points 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more)",
+                mach_message(1.2)
+            )
+        )]
+    );
+    // Exactly ten: no "more".
+    let ten = text.replace(&alphas.join(", "), &alphas[..10].join(", "));
+    let s = ravl_io::sweep::parse_sweep(&ten).unwrap();
+    assert_eq!(
+        mach_warnings(&s),
+        vec![(
+            4,
+            format!(
+                "{} (points 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)",
+                mach_message(1.2)
+            )
+        )]
+    );
+}

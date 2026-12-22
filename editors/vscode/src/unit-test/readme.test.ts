@@ -558,6 +558,15 @@ test("T2389: README says the form and the tree follow the files on disk", () => 
   assert.ok(text.includes("; so do the sweep editor form and the RAVL Model tree's Sweeps node."));
 });
 
+// T2392: the README names the watched airfoil and body files (T2391).
+test("T2392: README names the watched .dat files", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes("Error marks in `.avl` files follow their airfoil and body files (`.dat`) on disk the same way."),
+  );
+});
+
 // T2366: the README names the other dropped-trim notes (T2354, T2363, T2365).
 test("T2366: README names the dropped-trim notes", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

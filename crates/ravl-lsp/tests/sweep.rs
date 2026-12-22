@@ -3668,3 +3668,41 @@ fn extension_hq_choices_match_the_parser() {
     );
     assert_eq!(ravl_lsp::sweep::HQ_CLASSES.map(|(v, _)| v), HQ_CLASSES);
 }
+
+/// T2360: the sweep form's sampling choices (media/sweep-form.js) are
+/// `SAMPLINGS`' names in order, and its field hint opens each with the
+/// same first two words as the lsp's.
+#[test]
+fn extension_samplings_match() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let js = std::fs::read_to_string(root.join("editors/vscode/media/sweep-form.js"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let names: Vec<&str> = ravl_lsp::sweep::SAMPLINGS.iter().map(|(n, _)| *n).collect();
+    let quoted = names
+        .iter()
+        .map(|n| format!("\"{n}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    assert!(
+        js.contains(&format!("choices: [{quoted}],")),
+        "the form's sampling choices"
+    );
+    let hint = js
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("sampling: \""))
+        .and_then(|r| r.strip_suffix("\","))
+        .expect("FIELD_HINTS.sampling");
+    let parts: Vec<(&str, &str)> = hint
+        .split("; ")
+        .filter_map(|p| p.split_once(": "))
+        .collect();
+    assert_eq!(parts.iter().map(|(n, _)| *n).collect::<Vec<_>>(), names);
+    for ((_, words), (_, lsp)) in parts.iter().zip(ravl_lsp::sweep::SAMPLINGS) {
+        let two = |s: &str| s.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
+        assert_eq!(
+            two(words),
+            two(lsp.trim_end_matches(|c: char| !c.is_alphanumeric()))
+        );
+    }
+}

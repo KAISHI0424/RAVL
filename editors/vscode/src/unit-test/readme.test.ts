@@ -273,7 +273,7 @@ test("T2272: README names the angle and rate hovers", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      "hovering an alpha, beta, pb2V, qc2V or rb2V parameter's `values` (or `start`) line gives its meaning, unit and smallest and largest value.",
+      "hovering an alpha, beta, pb2V, qc2V or rb2V parameter's `values` (or `start`) line gives its meaning, unit and smallest and largest value",
     ),
   );
 });

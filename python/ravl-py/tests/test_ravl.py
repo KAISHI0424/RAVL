@@ -1199,3 +1199,16 @@ def test_modes_without_a_run_file(tmp_path):
     with pytest.raises(ValueError) as e:
         ravl.modes(path)
     assert str(e.value) == want
+
+
+def test_modes_of_a_missing_file(tmp_path):
+    """A missing `.avl` file gives `ravl modes`'s message."""
+    path = tmp_path / "nope.avl"
+    cli = subprocess.run([RAVL, "modes", str(path), "--json", "-q"], capture_output=True, text=True)
+    assert cli.returncode == 1
+    lead = "ravl modes: "
+    want = cli.stderr.splitlines()[0]
+    assert want.startswith(lead + "can't read ")
+    with pytest.raises(ValueError) as e:
+        ravl.modes(path)
+    assert str(e.value) == want[len(lead) :]

@@ -428,33 +428,42 @@ fn sp_level_without_levels_gets_its_line() {
         "mode column `sp_level` needs a mass file (the system's mass and inertia)"
     );
     let roll = text.replace("\"sp_level\"", "\"roll.re\", \"cap\"");
+    // T1943: each mode column gets its own diagnostic.
     let d = sweep_diagnostics_at(&roll, Some(&here));
-    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d.len(), 2, "{d:?}");
     assert_eq!(
         d[0].message,
         "mode column `roll.re` needs a mass file (the system's mass and inertia)"
     );
+    assert_eq!(
+        d[1].message,
+        "mode column `cap` needs a mass file (the system's mass and inertia)"
+    );
+    assert_eq!(d[1].range.start.line, 10);
     assert!(sweep_diagnostics_at(&without, Some(&here)).is_empty());
     assert!(sweep_diagnostics(&roll).is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// T1924: the first unknown `[output]` column gets `ravl sweep`'s refusal
-/// (without its "line N: ") on its line, with or without a path; known
-/// columns get none.
+/// T1924: an unknown `[output]` column gets `ravl sweep`'s refusal
+/// (without its "line N: ") on its line, with or without a path (T1943:
+/// every one); known columns get none.
 #[test]
 fn an_unknown_column_gets_ravl_sweeps_message() {
     let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
                 [output]\ncolumns = [\"CL\",\n  \"CLtot\", \"nope\"]\n";
+    // T1943: every unknown column gets its own diagnostic.
     let d = sweep_diagnostics(text);
-    assert_eq!(d.len(), 1, "{d:?}");
-    assert_eq!(d[0].range.start.line, 9);
-    let want = ravl_aero::sweep::SweepFileError::Column {
-        name: "CLtot".into(),
-        line: 10,
+    assert_eq!(d.len(), 2, "{d:?}");
+    for (k, name) in ["CLtot", "nope"].into_iter().enumerate() {
+        assert_eq!(d[k].range.start.line, 9);
+        let want = ravl_aero::sweep::SweepFileError::Column {
+            name: name.into(),
+            line: 10,
+        }
+        .to_string();
+        assert_eq!(format!("line 10: {}", d[k].message), want);
     }
-    .to_string();
-    assert_eq!(format!("line 10: {}", d[0].message), want);
     assert!(
         d[0].message
             .starts_with("[output] column `CLtot` is none of CL, CD, ")

@@ -90,9 +90,9 @@ line) and `S` is `null`; otherwise `E` is `null`, the answer also has
 it names, beside the sweep file, does not read, as the editor's
 diagnostic on that line says; else `null`; T1922: the editor also marks an
 `sp_level` column without `hq_category` and `hq_class` on its line, with
-`ravl sweep`'s message, when the mass file reads, T1923 the first
-mode column when no mass file reads, T1924 the first column
-`ravl sweep` does not know, with its "is none of" message, T1925 the
+`ravl sweep`'s message, when the mass file reads, T1923 each
+mode column when no mass file reads, T1924 each column
+`ravl sweep` does not know (T1943: every one, not only the first), with its "is none of" message, T1925 the
 parameter `ravl sweep` can't bind, with its message, when the model
 reads, T1926 first an `[output]` sensitivity path the model does not
 have, T1927 a `[[derived]]` path that is not a model value, T1928 a

@@ -512,7 +512,8 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
             // `column_names`, and a test checks the text against
             // `ravl_aero::sweep::SweepFileError::Column`.)
             let names = column_names();
-            if let Some(k) = s.columns.iter().position(|c| !names.contains(c)) {
+            // T1943: every such column, each on its line.
+            for k in (0..s.columns.len()).filter(|&k| !names.contains(&s.columns[k])) {
                 d.push(diagnostics::line_diagnostic(
                     text,
                     s.column_lines[k],
@@ -558,13 +559,11 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                     &message,
                 ));
             }
-            // T1923: the first mode column when no mass file reads (with a
-            // path), as `ravl sweep` refuses it.
+            // T1923: a mode column when no mass file reads (with a path),
+            // as `ravl sweep` refuses it; T1943: every one, each on its line.
             let modes = &column_names()[16..];
-            if path.is_some()
-                && !mass
-                && let Some(k) = s.columns.iter().position(|c| modes.contains(c))
-            {
+            let no_mass = path.is_some() && !mass;
+            for k in (0..s.columns.len()).filter(|&k| no_mass && modes.contains(&s.columns[k])) {
                 d.push(diagnostics::line_diagnostic(
                     text,
                     s.column_lines[k],

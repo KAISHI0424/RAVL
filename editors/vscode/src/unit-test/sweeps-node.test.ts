@@ -219,3 +219,32 @@ test("T1939: a sweep whose derived expression divides by zero gets a warning", (
   assert.strictEqual(clean.icon, "list-tree");
   assert.strictEqual(clean.tooltip, f);
 });
+
+test("T2212: a sweep with a refused Mach value gets a warning", () => {
+  const ok = { schema: 1, error: null, sweep: { sampling: { kind: "factorial" } }, points: 3 };
+  const message = (m: number, p: string) =>
+    `Mach ${m} is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs (point ${p})`;
+  const one = sweepDescription({ ...ok, mach_warnings: [{ line: 4, message: message(1.2, "2") }] });
+  assert.deepStrictEqual(one, { text: "3 points, factorial", error: false, mach: `line 4: ${message(1.2, "2")}` });
+  const two = sweepDescription({
+    ...ok,
+    mach_warnings: [
+      { line: 4, message: message(1.2, "2") },
+      { line: 4, message: message(-0.1, "3") },
+    ],
+  });
+  assert.strictEqual(two?.mach, `line 4: ${message(1.2, "2")} (and 1 more)`);
+  assert.deepStrictEqual(sweepDescription({ ...ok, mach_warnings: [] }), { text: "3 points, factorial", error: false });
+  // With a written CSV's counts as well.
+  assert.strictEqual(
+    sweepDescription(
+      { ...ok, mach_warnings: [{ line: 4, message: message(1.2, "2") }] },
+      { summary: { solved: 2, failed: 0, failed_rows: [] } },
+    )?.mach,
+    `line 4: ${message(1.2, "2")}`,
+  );
+  const f = "/w/m.sweep.toml";
+  const item = sweepsNode([f], new Map([[f, one as NonNullable<typeof one>]])).children[0];
+  assert.strictEqual(item.icon, "warning");
+  assert.strictEqual(item.tooltip, `${f}\nline 4: ${message(1.2, "2")}`);
+});

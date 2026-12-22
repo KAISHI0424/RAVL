@@ -351,6 +351,10 @@ impl Server {
                     run::run_case_hover_at(doc.text(), path.as_deref(), tp.position)
                         // T2417: or a constraint line's words.
                         .or_else(|| run::run_line_hover(doc.text(), tp.position))
+                        // T2419: or a parameter line's words and unit.
+                        .or_else(|| {
+                            run::run_parameter_hover(doc.text(), path.as_deref(), tp.position)
+                        })
                 }
                 _ => None,
             };

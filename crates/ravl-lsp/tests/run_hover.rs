@@ -301,3 +301,70 @@ fn constraint_lines_in_words() {
         }
     }
 }
+
+/// T2419: a parameter line's name: its words and the unit AVL 3.52 writes
+/// with the `.mass` file beside it, and when the line says otherwise.
+#[test]
+fn parameter_lines_in_words() {
+    let bd = runs().join("bd.run");
+    let t = read(&bd);
+    let lines: Vec<&str> = t.lines().collect();
+    let at = |needle: &str| lines.iter().position(|l| l.starts_with(needle)).unwrap() as u32;
+    let words = |t: &str, path: Option<&std::path::Path>, line: u32, ch: u32| {
+        ravl_lsp::run::run_parameter_hover(t, path, Position::new(line, ch)).map(|h| {
+            let r = h.range.unwrap();
+            let HoverContents::Markup(m) = h.contents else {
+                panic!("plain text")
+            };
+            (r.start.character, r.end.character, m.value)
+        })
+    };
+    let v = at(" velocity ");
+    assert_eq!(
+        words(&t, Some(&bd), v, 3).unwrap(),
+        (1, 9, "velocity: the flight speed, in m/s.".to_string())
+    );
+    assert_eq!(
+        words(&t, Some(&bd), at(" CDo "), 2).unwrap().2,
+        "CDo: the baseline drag coefficient added to CD."
+    );
+    assert_eq!(
+        words(&t, Some(&bd), at(" Izx "), 2).unwrap().2,
+        "Izx: the product of inertia Izx about the CG, in kg-m^2."
+    );
+    // AVL 3.52 gives the CG the unit Lunit; this older file wrote none.
+    assert_eq!(
+        words(&t, Some(&bd), at(" X_cg "), 2).unwrap().2,
+        "X_cg: the CG's x location, in Lunit. The line says no unit; AVL 3.52 writes `Lunit` with the .mass file beside it."
+    );
+    // Without a .mass file (no path): AVL's default names.
+    assert_eq!(
+        words(&t, None, v, 3).unwrap().2,
+        "velocity: the flight speed, in Lunit/Tunit. The line says `m/s`; AVL 3.52 writes `Lunit/Tunit` with the .mass file beside it."
+    );
+    // Only on the name; not after the `=`, nor on constraint or header lines.
+    let eq = lines[v as usize].find('=').unwrap() as u32;
+    assert!(words(&t, Some(&bd), v, eq).is_some());
+    assert!(words(&t, Some(&bd), v, eq + 2).is_none());
+    assert!(words(&t, Some(&bd), at(" alpha        ->"), 2).is_none());
+    assert!(words(&t, Some(&bd), 2, 3).is_none());
+    assert!(words(" nonsense = 3\n", None, 0, 2).is_none());
+    // Every parameter line of every sample: 30 per case, each named.
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run") {
+            continue;
+        }
+        let t = read(&p);
+        let cases = t.lines().filter(|l| l.contains("Run case")).count();
+        let mut n = 0;
+        for (k, l) in t.lines().enumerate() {
+            if let Some((_, _, h)) = words(&t, Some(&p), k as u32, 2) {
+                let name = l.split_once('=').unwrap().0.trim();
+                assert!(h.starts_with(&format!("{name}: the ")), "{p:?}:{k} {h}");
+                n += 1;
+            }
+        }
+        assert_eq!(n, 30 * cases, "{p:?}");
+    }
+}

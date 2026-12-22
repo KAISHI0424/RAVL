@@ -570,6 +570,107 @@ pub fn run_line_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types:
     })
 }
 
+/// T2419: hover on the name of a `.run` parameter line (`velocity  =
+/// 5.6 m/s`): the parameter in words and its unit as AVL writes it with
+/// the `.mass` file beside the `.run` file at `path` (AVL's default names
+/// without one), and a note when the line's own unit differs from it.
+pub fn run_parameter_hover(
+    text: &str,
+    path: Option<&Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
+    use ravl_io::run::tables::{Parameter, UnitNames};
+    let lines = crate::layout::lsp_lines(text);
+    let line = *lines.get(pos.line as usize)?;
+    if line.contains("->") {
+        return None;
+    }
+    let (name, rest) = line.split_once('=')?;
+    let eq = name.len();
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    if pos.character > col(eq) {
+        return None;
+    }
+    let name = name.trim();
+    let parameter = Parameter::ALL
+        .into_iter()
+        .find(|p| String::from_utf8_lossy(&p.name()).trim_end() == name)?;
+    let words = parameter_words(parameter);
+    let units = path
+        .and_then(|p| ravl_io::mass::read_mass_file(&ravl_io::case::companion_path(p, "mass")).ok())
+        .map_or_else(UnitNames::default, |m| UnitNames::from_mass(&m));
+    let unit = parameter.unit(&units);
+    let written = rest.split_whitespace().nth(1).unwrap_or("");
+    let mut body = if unit.is_empty() {
+        format!("{name}: {words}.")
+    } else {
+        format!("{name}: {words}, in {unit}.")
+    };
+    if written != unit {
+        let said = if written.is_empty() {
+            "no unit".to_string()
+        } else {
+            format!("`{written}`")
+        };
+        body.push_str(&format!(
+            " The line says {said}; AVL 3.52 writes {} with the .mass file beside it.",
+            if unit.is_empty() {
+                "none".to_string()
+            } else {
+                format!("`{unit}`")
+            }
+        ));
+    }
+    let first = line.len() - line.trim_start().len();
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::PlainText,
+            value: body,
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(pos.line, col(first)),
+            lsp_types::Position::new(pos.line, col(first + name.len())),
+        )),
+    })
+}
+
+/// What each run case parameter is (AVL's `PARNAM` order).
+fn parameter_words(p: ravl_io::run::tables::Parameter) -> &'static str {
+    use ravl_io::run::tables::Parameter::*;
+    match p {
+        Alpha => "the angle of attack",
+        Beta => "the sideslip angle",
+        RollRate => "the nondimensional roll rate p b/2V",
+        PitchRate => "the nondimensional pitch rate q c/2V",
+        YawRate => "the nondimensional yaw rate r b/2V",
+        Cl => "the lift coefficient CL",
+        Cd0 => "the baseline drag coefficient added to CD",
+        Bank => "the bank angle",
+        Elevation => "the elevation (climb) angle",
+        Heading => "the heading angle",
+        Mach => "the Mach number",
+        Velocity => "the flight speed",
+        Density => "the air density",
+        Gravity => "the gravitational acceleration",
+        TurnRadius => "the turn radius",
+        LoadFactor => "the load factor",
+        XCg => "the CG's x location",
+        YCg => "the CG's y location",
+        ZCg => "the CG's z location",
+        Mass => "the airplane's mass",
+        Ixx => "the moment of inertia Ixx about the CG",
+        Iyy => "the moment of inertia Iyy about the CG",
+        Izz => "the moment of inertia Izz about the CG",
+        Ixy => "the product of inertia Ixy about the CG",
+        Iyz => "the product of inertia Iyz about the CG",
+        Izx => "the product of inertia Izx about the CG",
+        ViscClA => "the viscous lift slope added to CL_alpha",
+        ViscClU => "the viscous lift change with speed added to CL_u",
+        ViscCmA => "the viscous pitching moment slope added to CM_alpha",
+        ViscCmU => "the viscous pitching moment change with speed added to CM_u",
+    }
+}
+
 /// The case number of a `Run case N:` line.
 fn header_number(line: &str) -> Option<u64> {
     let rest = line.trim_start().strip_prefix("Run case")?;

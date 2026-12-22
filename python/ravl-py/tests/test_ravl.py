@@ -996,3 +996,14 @@ def test_check_sweep_stub_keys(tmp_path):
     refused = ravl.check_sweep(bad)
     assert set(refused) == keys("_CheckSweep")
     assert set(refused["error"]) == keys("_CheckError")
+
+
+def test_sweep_points_stub_keys(tmp_path):
+    """The stub's _SweepPoints TypedDict names exactly sweep_points' keys,
+    in order."""
+    import ast
+
+    tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text())
+    (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_SweepPoints"]
+    keys = [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
+    assert list(ravl.sweep_points(sweep_folder(tmp_path)).keys()) == keys

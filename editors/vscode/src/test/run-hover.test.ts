@@ -740,4 +740,37 @@ suite(".run file hovers", () => {
     assert.ok(doc.lineAt(row).text.startsWith(" density   =   1.22500     kg/m^3"), doc.lineAt(row).text);
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
+
+  // T2546: supergee.run's X_cg names m where AVL writes Lunit (T2544).
+  test("supergee.run's X_cg unit is marked with a fix", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "supergee.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.trimStart().startsWith("X_cg "));
+    const end = Date.now() + 20000;
+    let mark: vscode.Diagnostic | undefined;
+    while (mark === undefined && Date.now() < end) {
+      mark = vscode.languages
+        .getDiagnostics(uri)
+        .find((d) => d.severity === vscode.DiagnosticSeverity.Information && d.range.start.line === row);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(mark);
+    assert.strictEqual(mark.message, "X_cg is in Lunit with the .mass file beside it; the line says m");
+    const actions =
+      (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+        "vscode.executeCodeActionProvider",
+        uri,
+        new vscode.Range(row, 3, row, 3),
+      )) ?? [];
+    assert.ok(actions.some((a) => a.title === "Write the unit Lunit in place of m, as AVL 3.52 does"));
+  });
 });

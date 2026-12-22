@@ -1283,6 +1283,15 @@ test("modes table rows name their level's requirement on hover", () => {
   assert.strictEqual(levelNote("short_period", "worse"), `level worse by ${MODE_REQUIREMENTS.short_period}`);
   assert.strictEqual(levelNote("mode 3", "one"), null);
   assert.strictEqual(levelNote("roll", undefined), null);
+  // T1994: the JSON's own requirement wins over the table.
+  assert.strictEqual(levelNote("roll", "one", "a newer requirement"), "level 1 by a newer requirement");
+  assert.strictEqual(levelNote("roll", "one", ""), `level 1 by ${MODE_REQUIREMENTS.roll}`);
+  const withReq = plain.modes.cases[0].modes.map((m) => ({ ...m, level: "one", requirement: `R ${m.name}` }));
+  const b = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes: withReq }] } } as unknown as RunAnswer;
+  assert.deepStrictEqual(
+    resultTables(b, 1).tables.find((x) => x.title === MODES_TABLE)?.notes,
+    withReq.map((m) => `level 1 by R ${m.name}`),
+  );
   // Without levels, no hovers.
   const before = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
   assert.strictEqual(before.tables.find((x) => x.title === MODES_TABLE)?.notes, undefined);

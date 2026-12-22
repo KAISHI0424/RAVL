@@ -243,9 +243,18 @@ export const MODE_REQUIREMENTS: Readonly<Record<string, string>> = {
   spiral: "MIL-F-8785C 3.3.1.3, Table VIII: spiral time to double amplitude",
 };
 
-/** T1917: a modes table row's hover with levels: "level 2 by MIL-F-8785C ..."; null for an unnamed mode. */
-export function levelNote(name: unknown, level: unknown): string | null {
-  const req = typeof name === "string" ? MODE_REQUIREMENTS[name] : undefined;
+/**
+ * T1917: a modes table row's hover with levels: "level 2 by MIL-F-8785C ...";
+ * null for an unnamed mode. T1994: the mode's own `requirement` (the modes
+ * JSON's, T1993) wins; the table serves an older ravl.
+ */
+export function levelNote(name: unknown, level: unknown, requirement?: unknown): string | null {
+  const req =
+    typeof requirement === "string" && requirement !== ""
+      ? requirement
+      : typeof name === "string"
+        ? MODE_REQUIREMENTS[name]
+        : undefined;
   return req === undefined || typeof level !== "string" ? null : `level ${levelLabel(level)} by ${req}`;
 }
 
@@ -583,7 +592,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       ]),
       ...(caption !== null ? { caption } : {}),
       // T1917: with levels, each named mode's row names the requirement on hover.
-      ...(levels ? { notes: (m.modes as Json[]).map((k) => levelNote(k.name, k.level)) } : {}),
+      ...(levels ? { notes: (m.modes as Json[]).map((k) => levelNote(k.name, k.level, k.requirement)) } : {}),
       // T1637: a mode's name opens its shape.
       ...((m.modes as Json[]).some((k) => Array.isArray(k.vector))
         ? { links: (m.modes as Json[]).map((k, i) => (Array.isArray(k.vector) ? modeShapeTitle(i, k.name) : null)) }

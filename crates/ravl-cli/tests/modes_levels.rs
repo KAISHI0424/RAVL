@@ -147,6 +147,14 @@ fn levels_equal_the_library() {
                     level_json(mode_level(info, cat, class)),
                     "{name} {arg}"
                 );
+                // T2238: the level's meaning, as the table prints it.
+                let words = match mode_level(info, cat, class) {
+                    Level::One => "satisfactory",
+                    Level::Two => "acceptable",
+                    Level::Three => "controllable",
+                    Level::Worse => "worse than Level 3",
+                };
+                assert_eq!(m["level_words"].as_str(), Some(words), "{name} {arg}");
                 // T1993: the requirement the level was judged by.
                 assert_eq!(
                     m["requirement"].as_str(),

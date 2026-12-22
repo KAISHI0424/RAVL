@@ -161,6 +161,8 @@ impl Hq {
     pub fn add_json(&self, m: &mut serde_json::Value, info: &ravl_dyn::names::ModeInfo) {
         let level = |l| serde_json::to_value(l).expect("a level serializes");
         m["level"] = level(self.level(info));
+        // T2238: the level's meaning, as the table prints it (T2236).
+        m["level_words"] = serde_json::Value::String(level_meaning(self.level(info)).into());
         // T1993: the requirement the level was judged by.
         m["requirement"] = serde_json::Value::String(ravl_dyn::hq::requirement(info.name).into());
         if info.name == ravl_dyn::ModeName::ShortPeriod {
@@ -170,6 +172,20 @@ impl Hq {
             m["pair_level"] = level(pair);
         }
     }
+}
+
+/// T2238: a level's meaning, [`ravl_aero::sweep::LEVEL_WORDS`]
+/// (`"acceptable"` for Level 2).
+#[must_use]
+pub fn level_meaning(l: ravl_dyn::hq::Level) -> &'static str {
+    use ravl_dyn::hq::Level;
+    let k = match l {
+        Level::One => 0,
+        Level::Two => 1,
+        Level::Three => 2,
+        Level::Worse => 3,
+    };
+    ravl_aero::sweep::LEVEL_WORDS[k]
 }
 
 /// The options of `ravl modes --json` that change a case's modes.

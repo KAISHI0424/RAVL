@@ -326,6 +326,10 @@
           "description": "Only with --levels (T1613): the mode's MIL-F-8785C level for the category and class (ravl_dyn::hq::mode_level)",
           "enum": ["one", "two", "three", "worse"]
         },
+        "level_words": {
+          "description": "Only with --levels (T2238): the level's meaning, as ravl modes --table --levels prints it (ravl_aero::sweep::LEVEL_WORDS)",
+          "enum": ["satisfactory", "acceptable", "controllable", "worse than Level 3"]
+        },
         "requirement": {
           "description": "Only with --levels (T1993): the MIL-F-8785C requirement the level was judged by (ravl_dyn::hq::requirement)",
           "type": "string"

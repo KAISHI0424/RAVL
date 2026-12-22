@@ -40,6 +40,7 @@ class _MassSensitivities(TypedDict):
     izx: _Complex
 
 _Level = Literal["one", "two", "three", "worse"]
+_LevelWords = Literal["satisfactory", "acceptable", "controllable", "worse than Level 3"]
 
 class _ModeBase(TypedDict):
     re: float
@@ -57,6 +58,7 @@ class _Mode(_ModeBase, total=False):
     condition: float
     # Only with levels (cap, n_alpha and pair_level on the short period).
     level: _Level
+    level_words: _LevelWords
     requirement: str
     cap: float
     n_alpha: float

@@ -513,7 +513,9 @@ has none), as `ravl modes --table` prints them; with `--conditions`
 (T1191) also `condition`, the eigenvalue's condition number from
 `ravl_dyn::eigen::condition_numbers`; with `--levels CAT,CLASS` (T1613)
 also `level`, the mode's MIL-F-8785C level (`"one"`, `"two"`,
-`"three"` or `"worse"`) and `requirement`, the MIL-F-8785C requirement
+`"three"` or `"worse"`), `level_words`, its meaning as the table prints
+it (T2238: `"satisfactory"`, `"acceptable"`, `"controllable"` or
+`"worse than Level 3"`), and `requirement`, the MIL-F-8785C requirement
 it was judged by (T1993, `ravl_dyn::hq::requirement`), and on the short
 period `cap`, `n_alpha` and
 `pair_level`; with `--mass-sensitivities` (T1906) also

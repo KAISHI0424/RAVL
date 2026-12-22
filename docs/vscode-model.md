@@ -178,7 +178,9 @@ T1946: on a sweep file the server also answers `textDocument/codeAction`
 with quick fixes for each unknown `[output]` column in the range: the
 known column names at most 2 edits away (nearest first, then in the
 `columns` order above, at most 3), each replacing the name inside its
-quotes (`ravl_lsp::sweep::column_fixes`).
+quotes (`ravl_lsp::sweep::column_fixes`). T1947: also for each
+`[[parameter]]` `path` that is none of `paths`, the nearest of `paths`
+by the same rule, on its `path = ` line (`ravl_lsp::sweep::sweep_fixes`).
 
 # `ravl/sweepEdit`: form changes as text edits (T1615)
 

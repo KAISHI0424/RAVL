@@ -339,10 +339,17 @@ impl Server {
             let uri = &p.text_document.uri;
             let actions: Vec<lsp_types::CodeActionOrCommand> = match self.documents.get(uri) {
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
-                    sweep::column_fixes(doc.text(), uri, p.range.start.line, p.range.end.line)
-                        .into_iter()
-                        .map(lsp_types::CodeActionOrCommand::CodeAction)
-                        .collect()
+                    let path = diagnostics::uri_to_path(uri);
+                    sweep::sweep_fixes(
+                        doc.text(),
+                        uri,
+                        path.as_deref(),
+                        p.range.start.line,
+                        p.range.end.line,
+                    )
+                    .into_iter()
+                    .map(lsp_types::CodeActionOrCommand::CodeAction)
+                    .collect()
                 }
                 _ => Vec::new(),
             };

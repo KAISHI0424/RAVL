@@ -822,6 +822,53 @@ fn an_unknown_column_offers_the_nearest_names() {
     );
 }
 
+/// T1947: a parameter path that is none of `ravl/sweep`'s `paths` gets the
+/// nearest paths as quick fixes on its `path = ` line; a known path none.
+#[test]
+fn an_unknown_parameter_offers_the_nearest_paths() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-fix-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpah\"\nvalues = [0]\n\n\
+                [[parameter]]\npath = \"WING.angel\"\nvalues = [1]\n\n\
+                [[parameter]]\npath = \"beta\"\nvalues = [0]\n";
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    let fixes = ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20);
+    let got: Vec<(String, u32, u32, u32)> = fixes
+        .iter()
+        .map(|a| {
+            let v = serde_json::to_value(a).unwrap();
+            let e = &v["edit"]["changes"]["file:///w/s.toml"][0];
+            (
+                e["newText"].as_str().unwrap().to_string(),
+                e["range"]["start"]["line"].as_u64().unwrap() as u32,
+                e["range"]["start"]["character"].as_u64().unwrap() as u32,
+                e["range"]["end"]["character"].as_u64().unwrap() as u32,
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("alpha".to_string(), 4, 8, 13),
+            ("WING.angle".to_string(), 8, 8, 18),
+        ]
+    );
+    // Without the model only the run-case names are known: `alpah` still
+    // gets `alpha`, and the model path is left alone (nothing to compare).
+    let bare = ravl_lsp::sweep::sweep_fixes(text, &uri, None, 0, 20);
+    let titles: Vec<&str> = bare.iter().map(|a| a.title.as_str()).collect();
+    assert_eq!(titles, ["Change to `alpha`"]);
+    // Only lines in the range.
+    assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 5, 7).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1746: `points` is the point count `ravl sweep` checks, for each
 /// sampling, and null when it does not fit.
 #[test]

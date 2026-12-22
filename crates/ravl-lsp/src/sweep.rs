@@ -50,47 +50,92 @@ pub fn column_fixes(
     first: u32,
     last: u32,
 ) -> Vec<lsp_types::CodeAction> {
+    sweep_fixes(text, uri, None, first, last)
+}
+
+/// T1947: [`column_fixes`], and for the sweep file at `path` also each
+/// `[[parameter]]` `path` on lines `first..=last` that is none of
+/// `ravl/sweep`'s `paths` (the run-case names, and with the model its
+/// control, design and model paths): the nearest of those paths, by the
+/// same rule, replacing the name inside the quotes of its `path = ` line.
+pub fn sweep_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&std::path::Path>,
+    first: u32,
+    last: u32,
+) -> Vec<lsp_types::CodeAction> {
     let Ok(s) = parse_sweep(text) else {
         return Vec::new();
     };
-    let names = column_names();
     let lines: Vec<&str> = text.lines().collect();
+    let in_range = |row: usize| row >= first as usize && row <= last as usize;
     let mut out = Vec::new();
+    let names = column_names();
     for (name, &line) in s.columns.iter().zip(&s.column_lines) {
-        let row = line - 1;
-        if names.contains(name) || row < first as usize || row > last as usize {
+        if !names.contains(name) && in_range(line - 1) {
+            out.extend(fixes_at(&lines, line - 1, name, &names, uri));
+        }
+    }
+    let paths = parameter_paths(&s, path);
+    for p in &s.parameters {
+        if paths.contains(&p.path) {
             continue;
         }
-        let Some(at) = lines.get(row).and_then(|l| l.find(&format!("\"{name}\""))) else {
-            continue;
-        };
-        let utf16 = |s: &str| s.encode_utf16().count() as u32;
-        let start = utf16(&lines[row][..=at]);
-        let range = lsp_types::Range::new(
-            lsp_types::Position::new(row as u32, start),
-            lsp_types::Position::new(row as u32, start + utf16(name)),
-        );
-        let mut near: Vec<(usize, usize)> = names
-            .iter()
-            .enumerate()
-            .map(|(k, n)| (edit_distance(name, n), k))
-            .filter(|&(d, _)| d <= 2)
-            .collect();
-        near.sort_unstable();
-        for (_, k) in near.into_iter().take(3) {
-            let edit = lsp_types::TextEdit::new(range, names[k].clone());
-            out.push(lsp_types::CodeAction {
-                title: format!("Change to `{}`", names[k]),
+        // The `path = "..."` line of this `[[parameter]]` table.
+        let quoted = format!("\"{}\"", p.path);
+        let row = (p.line..lines.len()).find(|&r| {
+            let l = lines[r].trim_start();
+            l.starts_with("path") && l.contains(&quoted)
+        });
+        if let Some(row) = row.filter(|&r| in_range(r)) {
+            out.extend(fixes_at(&lines, row, &p.path, &paths, uri));
+        }
+    }
+    out
+}
+
+/// The quick fixes replacing `name` (quoted on line `row`) by the entries of
+/// `known` at most 2 edits away: nearest first, then in `known` order, at
+/// most 3.
+fn fixes_at(
+    lines: &[&str],
+    row: usize,
+    name: &str,
+    known: &[String],
+    uri: &lsp_types::Uri,
+) -> Vec<lsp_types::CodeAction> {
+    let Some(at) = lines.get(row).and_then(|l| l.find(&format!("\"{name}\""))) else {
+        return Vec::new();
+    };
+    let utf16 = |s: &str| s.encode_utf16().count() as u32;
+    let start = utf16(&lines[row][..=at]);
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new(row as u32, start),
+        lsp_types::Position::new(row as u32, start + utf16(name)),
+    );
+    let mut near: Vec<(usize, usize)> = known
+        .iter()
+        .enumerate()
+        .map(|(k, n)| (edit_distance(name, n), k))
+        .filter(|&(d, _)| d <= 2)
+        .collect();
+    near.sort_unstable();
+    near.into_iter()
+        .take(3)
+        .map(|(_, k)| {
+            let edit = lsp_types::TextEdit::new(range, known[k].clone());
+            lsp_types::CodeAction {
+                title: format!("Change to `{}`", known[k]),
                 kind: Some(lsp_types::CodeActionKind::QUICKFIX),
                 edit: Some(lsp_types::WorkspaceEdit {
                     changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
                     ..lsp_types::WorkspaceEdit::default()
                 }),
                 ..lsp_types::CodeAction::default()
-            });
-        }
-    }
-    out
+            }
+        })
+        .collect()
 }
 
 /// The Levenshtein distance between `a` and `b`, by characters.

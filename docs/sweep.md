@@ -112,6 +112,30 @@ message; values equal the CSV's bit for bit, pages are plain and
 uncompressed. An existing file needs `--force`. Tests:
 `crates/ravl-cli/tests/sweep_parquet.rs`.
 
+### Checks before the first solve
+
+`ravl sweep` and `ravl sweep --dry-run` refuse a sweep file, before the
+model is built, at the first of these checks that fails, in this order
+(T1941). Each message below is what a dry run prints after `ravl sweep: `
+for the sweep over `tests/data/sweepfile` (one parameter, `alpha` over
+-2, 0 and 4, and one column) with one thing changed; `...` stands for
+the system's own message, which differs between systems.
+
+1. The file must parse: an unknown key gives ``line 5: unknown key `nope` in [sweep]``.
+2. The points must fit `max_points`: ``line 5: the sweep has 3 points, more than max_points = 2``.
+3. The model must read: ``line 2: model file gone.avl: ...``.
+4. A named mass file must read: ``line 5: mass file gone.mass: ...``.
+5. A named run file must read: ``line 3: run file gone.run: ...``.
+6. An `sp_level` column needs the levels when the mass file reads: ``line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")``.
+7. No derived expression may divide by zero at a point (T1936): ``line 13: `expr` of `Cref` divides by zero``.
+
+After these the run loads the model and refuses, with their lines, an
+output column it does not know, a mode column without a mass file, a
+sensitivity path, parameter path or derived path the model does not
+have, and a name that is no run-case, control or design variable. The
+VS Code editor marks the same problems on their lines while you type
+(`docs/vscode-model.md`). Test: `crates/ravl-cli/tests/sweep_checks_doc.rs`.
+
 ## Rules
 
 - The file holds only the tables `[sweep]`, `[[parameter]]` and

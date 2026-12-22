@@ -47,8 +47,13 @@ function showRefused(id) {
     return;
   }
   r.querySelector(".note.refused")?.remove();
+  const own = r.querySelector(".note:not(.refused)");
   if (typeof refused[id] === "string") {
     r.append(el("div", { class: "note refused", role: "status" }, refused[id]));
+  }
+  // T1965: the field's own note gives way to the refusal.
+  if (own !== null) {
+    own.hidden = typeof refused[id] === "string";
   }
 }
 

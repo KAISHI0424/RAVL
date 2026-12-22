@@ -205,7 +205,8 @@ parameter's field (`parameter.N.path`, its values kind or values) or a
 derived value's path or expression (`derived.N.path`, `derived.N.expr`)
 also shows it under that field (T1959, T1960), as does a refused change of
 the `[output]` columns or sensitivities (T1963) or of the sampling,
-samples or seed (T1964), until the field is edited
+samples or seed (T1964) or of the run case (T1965, in place of the case
+field's own note), until the field is edited
 again (T1961).
 
 | `C.op` | Other keys | Change |

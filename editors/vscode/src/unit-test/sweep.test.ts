@@ -834,8 +834,20 @@ test("T1964: a refused sampling, samples or seed change is that field's note", a
   assert.strictEqual(f.refusedNote("sweep.samples", samples), samples);
   assert.strictEqual(f.refusedNote("sweep.seed", seed), seed);
   assert.strictEqual(f.refusedNote("sweep.sampling", samples), samples);
-  assert.strictEqual(f.refusedNote("sweep.case", samples), null);
   assert.strictEqual(f.refusedNote("sweep.model", samples), null);
+});
+
+test("T1965: a refused run case change is the case field's note", async () => {
+  const f = await form();
+  // `ravl sweep --dry-run` on a sweep file with `case = 0`.
+  const msg = "line 4: `case` must be a positive integer";
+  assert.strictEqual(f.refusedNote("sweep.case", msg), msg);
+  assert.deepStrictEqual(f.nextRefusedNotes({}, { type: "refused", id: "sweep.case", message: msg }), {
+    "sweep.case": msg,
+  });
+  // The webview hides the field's own note while the refused one shows.
+  const js = fs.readFileSync(path.join(ROOT, "media", "sweep.js"), "utf8");
+  assert.ok(js.includes('own.hidden = typeof refused[id] === "string";'));
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with

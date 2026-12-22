@@ -337,5 +337,12 @@ test("T2296: README names the key and table quick fixes", () => {
 test("T2298: README names the sweep outline", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
-  assert.ok(text.includes("The Outline view lists the file's tables, each parameter and derived value by its path."));
+  assert.ok(text.includes("The Outline view lists the file's tables, each parameter and derived value by its path;"));
+});
+
+// T2301: the README names the sweep file folding and file links.
+test("T2301: README names the sweep folding and links", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("each table folds, and the model, mass, run and CSV names open their files with Ctrl+click."));
 });

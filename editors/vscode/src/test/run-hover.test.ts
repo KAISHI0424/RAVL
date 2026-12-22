@@ -700,4 +700,44 @@ suite(".run file hovers", () => {
     }
     assert.deepStrictEqual(labels, ["= 19.6717 m/s"]);
   });
+
+  // T2541: the unit rewrite quick fix on a copy of bd.run (T2539).
+  test("rewriting bd.run's density unit to AVL's", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-unit-rewrite-"));
+    for (const f of ["bd.avl", "bd.mass"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const run = fs.readFileSync(path.join(folder.uri.fsPath, "bd.run"), "utf8").replace("kg/m^3   ", "slug/ft^3");
+    fs.writeFileSync(path.join(dir, "bd.run"), run);
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.includes("slug/ft^3"));
+    const end = Date.now() + 20000;
+    let fix: vscode.CodeAction | undefined;
+    while (fix === undefined && Date.now() < end) {
+      const actions =
+        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          uri,
+          new vscode.Range(row, 3, row, 3),
+        )) ?? [];
+      fix = actions.find((a) => a.title === "Write the unit kg/m^3 in place of slug/ft^3, as AVL 3.52 does");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(fix);
+    assert.ok(fix.edit);
+    assert.ok(await vscode.workspace.applyEdit(fix.edit));
+    assert.ok(doc.lineAt(row).text.startsWith(" density   =   1.22500     kg/m^3"), doc.lineAt(row).text);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
 });

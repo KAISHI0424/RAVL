@@ -248,3 +248,27 @@ fn documented_dropped_trim_note_is_the_dry_run_s() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T2372: the dropped-trim paragraph names every place the note shows.
+#[test]
+fn dropped_trim_paragraph_names_every_output() {
+    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let at = page.find("drops that trim").unwrap();
+    let para = &page[at..];
+    let para = para[..para.find("\n### ").unwrap()].replace('\n', " ");
+    for name in [
+        "`ravl sweep --dry-run`",
+        "`dropped_trims`",
+        "`--rerun-failed`",
+        "`ravl check FILE.toml`",
+        "`ravl check: note: ...`",
+        "`ravl.sweep_points`",
+        "`ravl.check_sweep`",
+        "Problems view",
+        "Sweeps view",
+    ] {
+        assert!(para.contains(name), "{name}");
+    }
+}

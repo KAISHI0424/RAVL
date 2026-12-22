@@ -345,7 +345,12 @@ rudder above, `ravl sweep --dry-run` prints on stderr
 ravl sweep: note: Run case 2 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped.
 ```
 
-and its `--json` lists it in `dropped_trims`. The VS Code editor gives
+and its `--json` lists it in `dropped_trims`. A real run and a
+`--rerun-failed` run print the same note before solving (the rerun's
+`--json` lists it in `dropped_trims` instead), `ravl check FILE.toml`
+prints it as `ravl check: note: ...` (its `--json` lists `dropped_trims`
+too), and the Python `ravl.sweep_points` and `ravl.check_sweep` dicts
+carry the same `dropped_trims` list. The VS Code editor gives
 the same words when hovering the parameter's path, in the Problems view
 (as information), under the path on the form and in the Sweeps view's
 tooltip.

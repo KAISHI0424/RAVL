@@ -127,7 +127,8 @@ suite("column hints", () => {
       await new Promise((r) => setTimeout(r, 100));
     }
     assert.deepStrictEqual(got, ["8 trimmed"]);
-    fs.rmSync(dir, { recursive: true, force: true });
+    // Windows may still hold a file of the folder for a moment: retry.
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
   // T2385: a sweep file outside the workspace: its run file changed on
   // disk updates the case hint (T2383, T2384).

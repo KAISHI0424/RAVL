@@ -79,17 +79,19 @@ fn sensitivity_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usi
         .collect()
 }
 
-/// T1925: the parameter `ravl sweep` refuses to bind, when the model beside
-/// the sweep file reads: its line and `ravl sweep`'s message. As
-/// `ravl_aero::sweep::sweep_file_csv_models_with` checks them, a model path
-/// (`ravl_io::avl::is_model_path`, not a run-case, control or design name)
-/// that names no value of the model comes first, with
-/// `ravl_io::avl::model_value`'s message; then (T1927) a `[[derived]]`
-/// path that is a run-case, control or design name or names no value;
-/// then any other name that is none
-/// of the run-case, control and design names.
-fn parameter_error(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usize, String)> {
-    let avl = read_model(s, path)?;
+/// T1925: the parameters and derived paths `ravl sweep` refuses to bind,
+/// when the model beside the sweep file reads: each one's line and
+/// `ravl sweep`'s message (T1945: every one, not only the first), in the
+/// order `ravl_aero::sweep::sweep_file_csv_models_with` checks them: model
+/// paths (`ravl_io::avl::is_model_path`, not a run-case, control or design
+/// name) that name no value of the model, with
+/// `ravl_io::avl::model_value`'s message; then (T1927) `[[derived]]` paths
+/// that are run-case, control or design names or name no value; then the
+/// other names that are none of the run-case, control and design names.
+fn binding_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, String)> {
+    let Some(avl) = read_model(s, path) else {
+        return Vec::new();
+    };
     let controls = avl.control_names();
     let designs = avl.design_names();
     let named =
@@ -98,44 +100,40 @@ fn parameter_error(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usi
         .parameters
         .iter()
         .filter(|p| !named(&p.path) && ravl_io::avl::is_model_path(&p.path))
-        .find_map(|p| {
+        .filter_map(|p| {
             ravl_io::avl::model_value(&avl, &p.path)
                 .err()
                 .map(|m| (p.line, m))
         });
-    // T1927: then a `[[derived]]` path that is a run-case, control or
-    // design name, or names no value of the model.
-    let derived = || {
-        s.derived.iter().find_map(|d| {
-            if named(&d.path) {
-                Some((
-                    d.line,
-                    format!(
-                        "derived path `{}` must be a model value, not a run-case, control or design variable",
-                        d.path
-                    ),
-                ))
-            } else {
-                ravl_io::avl::model_value(&avl, &d.path)
-                    .err()
-                    .map(|m| (d.line, m))
-            }
-        })
-    };
-    model.or_else(derived).or_else(|| {
-        s.parameters
-            .iter()
-            .find(|p| !named(&p.path) && !ravl_io::avl::is_model_path(&p.path))
-            .map(|p| {
-                (
-                    p.line,
-                    format!(
-                        "`{}` is not a run-case variable, control or design variable",
-                        p.path
-                    ),
-                )
-            })
-    })
+    let derived = s.derived.iter().filter_map(|d| {
+        if named(&d.path) {
+            Some((
+                d.line,
+                format!(
+                    "derived path `{}` must be a model value, not a run-case, control or design variable",
+                    d.path
+                ),
+            ))
+        } else {
+            ravl_io::avl::model_value(&avl, &d.path)
+                .err()
+                .map(|m| (d.line, m))
+        }
+    });
+    let plain = s
+        .parameters
+        .iter()
+        .filter(|p| !named(&p.path) && !ravl_io::avl::is_model_path(&p.path))
+        .map(|p| {
+            (
+                p.line,
+                format!(
+                    "`{}` is not a run-case variable, control or design variable",
+                    p.path
+                ),
+            )
+        });
+    model.chain(derived).chain(plain).collect()
 }
 
 /// The mass and run files `ravl sweep` reads for the sweep at `path`
@@ -568,7 +566,11 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
             // T1925: the parameter `ravl sweep` can't bind; T1942: after a
             // derived expression that divides by zero, which `ravl sweep`
             // refuses before loading the model (T1936), so it needs none.
-            if let Some((line, message)) = derived_zero(&s).or_else(|| parameter_error(&s, path)) {
+            let binding = match derived_zero(&s) {
+                Some(zero) => vec![zero],
+                None => binding_errors(&s, path),
+            };
+            for (line, message) in binding {
                 d.push(diagnostics::line_diagnostic(
                     text,
                     line,

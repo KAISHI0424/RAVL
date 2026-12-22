@@ -502,7 +502,8 @@ fn an_unknown_parameter_gets_ravl_sweeps_message() {
         sweep_diagnostics_at(&ok, Some(&here))
     );
     // The `[[parameter]]` of `nope` is line 7, of `WING.nope` line 10: the
-    // model path is reported, as `ravl sweep` checks model paths first.
+    // model path comes first, as `ravl sweep` checks model paths first
+    // (T1945: and `nope` is marked too).
     let both = format!(
         "{head}{}{}{}",
         param("alpha"),
@@ -510,8 +511,13 @@ fn an_unknown_parameter_gets_ravl_sweeps_message() {
         param("WING.nope")
     );
     let d = sweep_diagnostics_at(&both, Some(&here));
-    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d.len(), 2, "{d:?}");
     assert_eq!(d[0].range.start.line, 9);
+    assert_eq!(d[1].range.start.line, 6);
+    assert_eq!(
+        d[1].message,
+        "`nope` is not a run-case variable, control or design variable"
+    );
     assert_eq!(d[0].severity, Some(DiagnosticSeverity::ERROR));
     let avl =
         ravl_io::avl::parse_avl(&std::fs::read_to_string(dir.join("plane.avl")).unwrap()).unwrap();
@@ -604,9 +610,11 @@ fn an_unknown_derived_path_gets_its_line() {
     };
     let avl =
         ravl_io::avl::parse_avl(&std::fs::read_to_string(dir.join("plane.avl")).unwrap()).unwrap();
+    // T1945: the derived path first, then the parameter's name, each marked.
     let d = sweep_diagnostics_at(&text("STAB.nope", "nope"), Some(&here));
-    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d.len(), 2, "{d:?}");
     assert_eq!(d[0].range.start.line, 7);
+    assert_eq!(d[1].range.start.line, 3);
     assert_eq!(
         d[0].message,
         ravl_io::avl::model_value(&avl, "STAB.nope").unwrap_err()
@@ -619,6 +627,18 @@ fn an_unknown_derived_path_gets_its_line() {
         "derived path `elevator` must be a model value, not a run-case, control or design variable"
     );
     assert!(sweep_diagnostics_at(&text("Cref", "alpha"), Some(&here)).is_empty());
+    // T1945: two bad derived paths give two diagnostics.
+    let two = format!(
+        "{}\n[[derived]]\npath = \"FIN.nope\"\nexpr = \"3\"\n",
+        text("STAB.nope", "alpha")
+    );
+    let d = sweep_diagnostics_at(&two, Some(&here));
+    assert_eq!(d.len(), 2, "{d:?}");
+    assert_eq!((d[0].range.start.line, d[1].range.start.line), (7, 11));
+    assert_eq!(
+        d[1].message,
+        ravl_io::avl::model_value(&avl, "FIN.nope").unwrap_err()
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -3255,3 +3255,46 @@ fn sweep_doc_lists_the_editor_helps() {
         );
     }
 }
+
+/// T2335: hovers on the samples, seed, max_points and fast values.
+#[test]
+fn number_value_hover() {
+    use lsp_types::{HoverContents, Position};
+    let value = |text: &str, line: u32, ch: u32| -> Option<String> {
+        ravl_lsp::sweep::sweep_hover_at(text, None, Position::new(line, ch)).map(|h| {
+            match h.contents {
+                HoverContents::Markup(m) => m.value,
+                other => panic!("{other:?}"),
+            }
+        })
+    };
+    let lhs = "[sweep]\nmodel = \"m.avl\"\nsampling = \"lhs\"\nsamples = 7  # points\nseed = 42\nmax_points = 10\nfast = true\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\n";
+    assert_eq!(value(lhs, 3, 11).unwrap(), "7 Latin-hypercube points.");
+    assert_eq!(
+        value(lhs, 4, 8).unwrap(),
+        "Seeds the Latin hypercube: the same seed gives the same points on every system."
+    );
+    assert_eq!(
+        value(lhs, 5, 14).unwrap(),
+        "`ravl sweep` refuses more than 10 points; this sweep has 7."
+    );
+    assert_eq!(
+        value(lhs, 6, 8).unwrap(),
+        "The sweep solves on the fast path unless `--exact` is given."
+    );
+    // In the comment after the value: not this hover.
+    assert!(value(lhs, 3, 16).is_none_or(|v| !v.contains("Latin")));
+    let zip = "[sweep]\nmodel = \"m.avl\"\nsampling = \"zip\"\nsamples = 3\nseed = 1\nfast = false\nmax_points = 1\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 1]\n";
+    // samples and seed go with lhs only: that file doesn't parse, so no hover.
+    assert!(ravl_io::sweep::parse_sweep(zip).is_err());
+    assert!(value(zip, 3, 11).is_none_or(|v| !v.contains("Latin")));
+    let factorial = "[sweep]\nmodel = \"m.avl\"\nfast = false\nmax_points = 1\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 1]\n";
+    assert_eq!(
+        value(factorial, 2, 8).unwrap(),
+        "The sweep solves on the exact path unless `--fast` is given."
+    );
+    assert_eq!(
+        value(factorial, 3, 14).unwrap(),
+        "`ravl sweep` refuses more than 1 points; this sweep has 2."
+    );
+}

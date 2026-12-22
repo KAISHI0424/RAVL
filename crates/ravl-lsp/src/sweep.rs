@@ -786,6 +786,7 @@ pub fn sweep_hover_at(
     sweep_value_hover_at(text, path, pos)
         .or_else(|| model_file_hover(text, path, pos))
         .or_else(|| hq_value_hover(text, pos))
+        .or_else(|| number_value_hover(text, pos))
         .or_else(|| key_hover(text, pos))
         .or_else(|| header_hover(text, pos))
 }
@@ -1213,6 +1214,69 @@ fn hq_value_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hov
                 "Class" => format!("{what} {name}: {meaning} (MIL-F-8785C 1.2)."),
                 _ => format!("{what} {name}: {meaning}."),
             },
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(at as u32, from),
+            lsp_types::Position::new(at as u32, to),
+        )),
+    })
+}
+
+/// T2335: hover on the value of `[sweep]` `samples`, `seed`, `max_points`
+/// or `fast` in a file that parses: what it does here (`samples` and
+/// `seed` parse only with `lhs`); `max_points` names this sweep's point
+/// count.
+fn number_value_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let line = *lines.get(at)?;
+    let (key, value) = line.split_once('=')?;
+    let key = key.trim();
+    if !matches!(key, "samples" | "seed" | "max_points" | "fast") {
+        return None;
+    }
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))?;
+    if table.trim() != "[sweep]" {
+        return None;
+    }
+    let token = value.split('#').next()?.trim();
+    if token.is_empty() {
+        return None;
+    }
+    let start = line.len() - value.len() + value.find(token)?;
+    let to16 = |b: usize| line[..b].encode_utf16().count() as u32;
+    let (from, to) = (to16(start), to16(start + token.len()));
+    if pos.character < from || pos.character > to {
+        return None;
+    }
+    let s = parse_sweep(text).ok()?;
+    let body = match (key, s.sampling) {
+        ("samples", Sampling::Lhs { samples, .. }) => format!("{samples} Latin-hypercube points."),
+        ("seed", Sampling::Lhs { .. }) => {
+            "Seeds the Latin hypercube: the same seed gives the same points on every system."
+                .to_string()
+        }
+        // The parser refuses `samples` and `seed` with another sampling.
+        ("samples" | "seed", _) => return None,
+        ("max_points", _) => {
+            let max = s.max_points?;
+            let has = s
+                .point_count()
+                .map_or_else(|| format!("more than {}", usize::MAX), |n| n.to_string());
+            format!("`ravl sweep` refuses more than {max} points; this sweep has {has}.")
+        }
+        _ => match s.fast? {
+            true => "The sweep solves on the fast path unless `--exact` is given.".to_string(),
+            false => "The sweep solves on the exact path unless `--fast` is given.".to_string(),
+        },
+    };
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::PlainText,
+            value: body,
         }),
         range: Some(lsp_types::Range::new(
             lsp_types::Position::new(at as u32, from),

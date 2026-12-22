@@ -542,6 +542,45 @@ pub fn mass_unit_si_hints(text: &str, range: Range) -> Vec<InlayHint> {
     out
 }
 
+/// T2531: at the end of each `g` and `rho` line inside `range`, the value
+/// in SI units when the file's unit names are non-SI ones
+/// ([`named_si_scale`]): "= 9.80846 m/s^2", "= 1.22555 kg/m^3".
+pub fn mass_g_rho_si_hints(text: &str, range: Range) -> Vec<InlayHint> {
+    let file = ravl_io::mass::parse_mass(text);
+    let mut out = Vec::new();
+    for (row, line) in lsp_lines(text).into_iter().enumerate() {
+        let MassRole::Parameter(name) = mass_role(line) else {
+            continue;
+        };
+        let own = ravl_io::mass::parse_mass(line);
+        let (q, scale, si) = match name {
+            "g" => (own.gravity, named_si_scale(&file, 1, 0, -2), "m/s^2"),
+            "rho" => (own.density, named_si_scale(&file, -3, 1, 0), "kg/m^3"),
+            _ => continue,
+        };
+        let Some(scale) = scale else {
+            continue;
+        };
+        let pos = Position::new(row as u32, utf16_column(line, line.trim_end().len()));
+        if pos < range.start || pos >= range.end {
+            continue;
+        }
+        out.push(InlayHint {
+            position: pos,
+            label: InlayHintLabel::String(format!("= {} {si}", short_number(q.value * scale))),
+            kind: None,
+            text_edits: None,
+            tooltip: Some(InlayHintTooltip::String(
+                "In SI units, from the file's Lunit, Munit and Tunit names.".to_string(),
+            )),
+            padding_left: Some(true),
+            padding_right: None,
+            data: None,
+        });
+    }
+    out
+}
+
 /// Column hints before each number of the table rows and the `*` and `+`
 /// lines whose position lies in `range`.
 pub fn mass_inlay_hints(text: &str, range: Range) -> Vec<InlayHint> {

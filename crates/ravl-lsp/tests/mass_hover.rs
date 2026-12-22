@@ -1134,3 +1134,58 @@ fn total_tooltip_in_si_units() {
     let plane = read(&runs_dir().join("plane.mass"));
     assert!(tip(&plane).contains(". In SI units: "), "{}", tip(&plane));
 }
+
+/// T2531: SI values after g and rho in a file with non-SI unit names.
+#[test]
+fn g_and_rho_in_si_units() {
+    use ravl_lsp::mass::mass_g_rho_si_hints;
+    let all = lsp_types::Range::new(Position::new(0, 0), Position::new(u32::MAX, 0));
+    let labels = |t: &str| -> Vec<(u32, String)> {
+        mass_g_rho_si_hints(t, all)
+            .into_iter()
+            .map(|h| {
+                let lsp_types::InlayHintLabel::String(s) = h.label else {
+                    panic!("label parts")
+                };
+                (h.position.line, s)
+            })
+            .collect()
+    };
+    let (ft, slug): (f64, f64) = (0.3048, 0.45359237 * 9.80665 / 0.3048);
+    // plane.mass: g = 32.18 ft/s^2, rho = 0.002378 slug/ft^3.
+    let plane = read(&runs_dir().join("plane.mass"));
+    assert_eq!(
+        labels(&plane),
+        [
+            (18, "= 9.80846 m/s^2".to_string()),
+            (19, "= 1.22557 kg/m^3".to_string())
+        ]
+    );
+    assert!((32.18 * ft - 9.80846).abs() < 5e-6);
+    assert!((0.002378 * slug / ft.powi(3) - 1.22557).abs() < 5e-6);
+    // Every other sample names m, kg and s: none.
+    for p in mass_files(&runs_dir()) {
+        if p.file_name().unwrap() != "plane.mass" {
+            assert!(labels(&read(&p)).is_empty(), "{p:?}");
+        }
+    }
+    // Mixed names: g needs only length and time; without a Tunit line the
+    // time unit is named "Tunit", which is no known unit.
+    assert_eq!(
+        labels("Lunit = 1 in\nMunit = 1 kg\nTunit = 1 s\ng = 386.1\nrho = 1\n"),
+        [
+            (3, "= 9.80694 m/s^2".to_string()),
+            (4, "= 61023.7 kg/m^3".to_string())
+        ]
+    );
+    assert_eq!(
+        labels("Lunit = 1 in\nMunit = 1 kg\ng = 386.1\nrho = 1\n"),
+        [(3, "= 61023.7 kg/m^3".to_string())]
+    );
+    assert_eq!(
+        labels("Lunit = 1 m\nMunit = 1 lb\ng = 9.81\nrho = 2\n"),
+        [(3, "= 0.907185 kg/m^3".to_string())]
+    );
+    // An unknown name: none.
+    assert!(labels("Lunit = 1 furlong\ng = 1\n").is_empty());
+}

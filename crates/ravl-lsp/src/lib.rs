@@ -411,6 +411,8 @@ impl Server {
                     h.extend(mass::mass_factor_hints(doc.text(), p.range));
                     // T2513: SI values of named non-SI units.
                     h.extend(mass::mass_unit_si_hints(doc.text(), p.range));
+                    // T2531: and of g and rho.
+                    h.extend(mass::mass_g_rho_si_hints(doc.text(), p.range));
                     h
                 }
                 // T2324: point and value counts.

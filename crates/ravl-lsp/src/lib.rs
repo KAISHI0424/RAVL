@@ -323,6 +323,10 @@ impl Server {
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
                     sweep::sweep_symbols(doc.text())
                 }
+                // T2439: a .mass file's unit lines and table rows.
+                Some((doc, language)) if language == MASS_LANGUAGE => {
+                    mass::mass_symbols(doc.text())
+                }
                 // T2429: a .run file's run cases and their lines.
                 Some((doc, language)) if language == RUN_LANGUAGE => run::run_symbols(doc.text()),
                 _ => Vec::new(),

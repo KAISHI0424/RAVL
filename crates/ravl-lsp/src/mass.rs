@@ -326,6 +326,66 @@ pub fn mass_total_hint(text: &str, range: Range) -> Option<InlayHint> {
     })
 }
 
+/// T2439: the Outline of a `.mass` file: each parameter line AVL reads
+/// (`Lunit`, `Munit`, `Tunit`, `g`, `rho`; detail the text after its `=`)
+/// and each table row AVL keeps ([`ravl_io::mass::parse_mass`], after the
+/// `*` and `+` lines), named by its `!` label or else "line N", with its
+/// mass and location as detail, in file order.
+#[allow(deprecated)] // DocumentSymbol::deprecated must still be given.
+pub fn mass_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
+    use lsp_types::{DocumentSymbol, SymbolKind};
+    let lines = lsp_lines(text);
+    let whole = |row: usize| {
+        let l = lines.get(row).copied().unwrap_or("");
+        Range::new(
+            Position::new(row as u32, 0),
+            Position::new(row as u32, l.encode_utf16().count() as u32),
+        )
+    };
+    let symbol = |name: String, detail: String, kind, row: usize| DocumentSymbol {
+        name,
+        detail: Some(detail),
+        kind,
+        tags: None,
+        deprecated: None,
+        range: whole(row),
+        selection_range: whole(row),
+        children: None,
+    };
+    let mut out: Vec<(usize, DocumentSymbol)> = Vec::new();
+    for (row, line) in lines.iter().enumerate() {
+        if let MassRole::Parameter(name) = mass_role(line) {
+            let value = line.split_once('=').map_or("", |(_, v)| v);
+            let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
+            out.push((
+                row,
+                symbol(name.to_string(), value, SymbolKind::CONSTANT, row),
+            ));
+        }
+    }
+    let file = ravl_io::mass::parse_mass(text);
+    for item in &file.items {
+        let row = item.line - 1;
+        let name = item
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map_or_else(|| format!("line {}", item.line), str::to_string);
+        let [x, y, z] = item.xyz;
+        let detail = format!(
+            "mass {} at ({}, {}, {})",
+            short_number(item.mass),
+            short_number(x),
+            short_number(y),
+            short_number(z)
+        );
+        out.push((row, symbol(name, detail, SymbolKind::OBJECT, row)));
+    }
+    out.sort_by_key(|(row, _)| *row);
+    out.into_iter().map(|(_, s)| s).collect()
+}
+
 /// T2411: the units AVL's UNITSET derives from the file's `Lunit`,
 /// `Munit` and `Tunit` ([`ravl_io::mass::MassFile::derived_units`]), as a
 /// markdown list after a blank line.

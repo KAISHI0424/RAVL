@@ -314,3 +314,60 @@ fn unit_lines_list_the_derived_units() {
         "\n- force: 24 `N`\n- area: 4 `m^2`\n- velocity: 4 `m/s`\n- acceleration: 8 `m/s^2`\n- inertia: 12 `kg-m^2`\n- density: 0.375 `kg/m^3`"
     ));
 }
+
+/// T2439: the Outline of a `.mass` file: its unit lines, then each row
+/// by its label, with the multiplied mass and location as detail.
+#[test]
+fn mass_file_outline() {
+    let t = read(&runs_dir().join("b737.mass"));
+    let symbols = ravl_lsp::mass::mass_symbols(&t);
+    let shown: Vec<(u32, &str, &str)> = symbols
+        .iter()
+        .map(|s| {
+            (
+                s.range.start.line,
+                s.name.as_str(),
+                s.detail.as_deref().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        &shown[..7],
+        [
+            (10, "Lunit", "0.3048 m"),
+            (11, "Munit", "0.4535 kg"),
+            (12, "Tunit", "1.0 s"),
+            (17, "g", "9.81"),
+            (18, "rho", "0.38"),
+            // The * line multiplies by 1.25: 3000 -> 3750, x 8 -> 10, z 5 -> 6.25.
+            (31, "cockpit", "mass 3750 at (10, 0, 6.25)"),
+            (32, "wing", "mass 24275 at (72.5, 0, -1.25)"),
+        ]
+    );
+    assert_eq!(symbols[0].kind, lsp_types::SymbolKind::CONSTANT);
+    assert_eq!(symbols[5].kind, lsp_types::SymbolKind::OBJECT);
+    // A row without a label is named by its line.
+    let small = "Lunit = 1 m\n 2 1 0 0\n 3 0 0 0 ! tail\n";
+    let names: Vec<String> = ravl_lsp::mass::mass_symbols(small)
+        .into_iter()
+        .map(|s| s.name)
+        .collect();
+    assert_eq!(names, ["Lunit", "line 2", "tail"]);
+    assert!(ravl_lsp::mass::mass_symbols("").is_empty());
+    // Every sample: one symbol per parameter line and per row AVL keeps,
+    // in file order.
+    for p in mass_files(&runs_dir()) {
+        let t = read(&p);
+        let file = ravl_io::mass::parse_mass(&t);
+        let params = t
+            .lines()
+            .filter(|l| matches!(ravl_lsp::mass::mass_role(l), MassRole::Parameter(_)))
+            .count();
+        let symbols = ravl_lsp::mass::mass_symbols(&t);
+        assert_eq!(symbols.len(), params + file.items.len(), "{p:?}");
+        let rows: Vec<u32> = symbols.iter().map(|s| s.range.start.line).collect();
+        let mut sorted = rows.clone();
+        sorted.sort();
+        assert_eq!(rows, sorted, "{p:?}");
+    }
+}

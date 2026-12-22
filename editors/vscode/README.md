@@ -84,7 +84,9 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   tooltip the range over all points. The `case = N` line shows that run
   case's title when the run file has it, and the `model` line the model's
   title when it reads. The `mass` and `run` lines count the mass items and
-  run cases of the file they name.
+  run cases of the file they name. Hints and error marks follow changes
+  to the model, mass and run files on disk, also for a sweep file outside
+  the workspace.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name

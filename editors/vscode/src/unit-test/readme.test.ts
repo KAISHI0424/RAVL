@@ -540,6 +540,17 @@ test("T2379: README names the mass and run count hints", () => {
   assert.ok(text.includes("The `mass` and `run` lines count the mass items and run cases of the file they name."));
 });
 
+// T2386: the README says the hints follow the files on disk (T2383-T2385).
+test("T2386: README says sweep hints follow the files on disk", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "Hints and error marks follow changes to the model, mass and run files on disk, also for a sweep file outside the workspace.",
+    ),
+  );
+});
+
 // T2366: the README names the other dropped-trim notes (T2354, T2363, T2365).
 test("T2366: README names the dropped-trim notes", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

@@ -1411,6 +1411,30 @@ fn mass_and_run_file_hover() {
     for f in ["b737.avl", "b737.mass", "b737.run"] {
         std::fs::copy(runs.join(f), dir.join(f)).unwrap();
     }
+    // T2308: a missing mass or run file, in the diagnostic's words.
+    let missing = "[sweep]\nmodel = \"b737.avl\"\nmass = \"no.mass\"\nrun = \"no.run\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    let diagnostics =
+        ravl_lsp::sweep::sweep_diagnostics_at(missing, Some(&dir.join("s.sweep.toml")));
+    for (line, what) in [(2u32, "mass file "), (3, "run file ")] {
+        let got = match ravl_lsp::sweep::sweep_hover_at(
+            missing,
+            Some(&dir.join("s.sweep.toml")),
+            Position::new(line, 9),
+        )
+        .unwrap()
+        .contents
+        {
+            HoverContents::Markup(m) => m.value,
+            other => panic!("{other:?}"),
+        };
+        assert!(got.starts_with(what), "{got}");
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d.message == got && d.range.start.line == line),
+            "{got}: {diagnostics:?}"
+        );
+    }
     std::fs::write(
         dir.join("bad.run"),
         "\n Run case  1:  x\n alpha -> alpha = \n",
@@ -2725,11 +2749,19 @@ fn model_file_hover() {
     };
     let got = value(text, 1, 12).unwrap();
     assert_eq!(got, "Plane Vanilla: 3 surfaces, 0 bodies.");
-    assert!(!got.starts_with("can't"), "{got}");
-    let missing = "[sweep]\nmodel = \"missing.avl\"\n";
+    let missing =
+        "[sweep]\nmodel = \"missing.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
     let got = value(missing, 1, 12).unwrap();
+    // T2308: in the words of the diagnostic on that line.
+    let diagnostic = ravl_lsp::sweep::sweep_diagnostics_at(missing, Some(&sweep));
     assert!(
-        got.starts_with("can't read ") && got.contains("missing.avl"),
+        diagnostic
+            .iter()
+            .any(|d| d.message == got && d.range.start.line == 1),
+        "{diagnostic:?}"
+    );
+    assert!(
+        got.starts_with("model file ") && got.contains("missing.avl"),
         "{got}"
     );
     // Outside the name: not this hover.

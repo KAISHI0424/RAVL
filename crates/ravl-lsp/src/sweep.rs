@@ -860,7 +860,8 @@ fn model_file_hover(
     let dir = path.parent().unwrap_or(std::path::Path::new(""));
     let file = dir.join(name);
     let body = match std::fs::read(&file) {
-        Err(e) => format!("can't read {}: {e}", file.display()),
+        // T2308: the words of the diagnostic `ravl sweep` gives (T1739).
+        Err(e) => format!("{key} file {}: {e}", file.display()),
         Ok(bytes) if key == "mass" => mass_meaning(name, &bytes),
         Ok(bytes) if key == "run" => run_meaning(&lines[..at], dir, name, &bytes),
         Ok(bytes) => {

@@ -386,6 +386,10 @@ impl Server {
                     if items.is_empty() {
                         items = sweep::sweep_sampling_completion(doc.text(), tp.position);
                     }
+                    // T2289: or a category or class.
+                    if items.is_empty() {
+                        items = sweep::sweep_levels_completion(doc.text(), tp.position);
+                    }
                     items
                 }
                 _ => Vec::new(),

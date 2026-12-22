@@ -177,6 +177,85 @@ fn name_meaning(name: &str, controls: &[String], designs: &[String]) -> Option<&
     })
 }
 
+/// The flight phase categories and airplane classes `ravl modes --levels`
+/// takes, with MIL-F-8785C's meanings (1.3 and 1.2) (T2289).
+pub const HQ_CATEGORIES: [(&str, &str); 3] = [
+    (
+        "A",
+        "nonterminal phases needing rapid maneuvering, precise tracking or precise flight-path control",
+    ),
+    (
+        "B",
+        "nonterminal phases with gradual maneuvers, less precise tracking",
+    ),
+    ("C", "terminal phases: takeoff, approach, landing"),
+];
+
+/// See [`HQ_CATEGORIES`].
+pub const HQ_CLASSES: [(&str, &str); 5] = [
+    ("I", "small, light airplanes"),
+    (
+        "IIL",
+        "medium weight, low-to-medium maneuverability, land-based",
+    ),
+    (
+        "IIC",
+        "medium weight, low-to-medium maneuverability, carrier-based",
+    ),
+    (
+        "III",
+        "large, heavy, low-to-medium maneuverability airplanes",
+    ),
+    ("IV", "high-maneuverability airplanes"),
+];
+
+/// T2289: completion inside `hq_category = "` and `hq_class = "` of the
+/// `[output]` table: [`HQ_CATEGORIES`] or [`HQ_CLASSES`].
+pub fn sweep_levels_completion(
+    text: &str,
+    pos: lsp_types::Position,
+) -> Vec<lsp_types::CompletionItem> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let Some(line) = lines.get(at) else {
+        return Vec::new();
+    };
+    let units: Vec<u16> = line.encode_utf16().take(pos.character as usize).collect();
+    let upto = String::from_utf16_lossy(&units);
+    let open = |key: &str| {
+        upto.trim_start()
+            .strip_prefix(key)
+            .map(str::trim_start)
+            .and_then(|r| r.strip_prefix('='))
+            .map(str::trim_start)
+            .and_then(|r| r.strip_prefix('"'))
+            .is_some_and(|r| !r.contains('"'))
+    };
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))
+        .map(|l| l.trim());
+    if table != Some("[output]") {
+        return Vec::new();
+    }
+    let list: &[(&str, &str)] = if open("hq_category") {
+        &HQ_CATEGORIES
+    } else if open("hq_class") {
+        &HQ_CLASSES
+    } else {
+        return Vec::new();
+    };
+    list.iter()
+        .map(|(v, d)| lsp_types::CompletionItem {
+            label: (*v).to_string(),
+            kind: Some(lsp_types::CompletionItemKind::ENUM_MEMBER),
+            detail: Some((*d).to_string()),
+            ..Default::default()
+        })
+        .collect()
+}
+
 /// T2288: completion inside `sampling = "` of the `[sweep]` table: the
 /// three samplings, each with what it does (docs/sweep.md's words).
 pub fn sweep_sampling_completion(

@@ -2293,3 +2293,44 @@ fn sampling_completion() {
     let closed = "[sweep]\nsampling = \"zip\" \n";
     assert!(ravl_lsp::sweep::sweep_sampling_completion(closed, Position::new(1, 17)).is_empty());
 }
+
+/// T2289: inside `hq_category = "` and `hq_class = "` of `[output]`, the
+/// categories and classes `ravl modes --levels` takes (each accepted by its
+/// parser), with their meanings.
+#[test]
+fn levels_completion() {
+    use lsp_types::Position;
+    let text = "[output]\nhq_category = \"\nhq_class = \"I\n\n[sweep]\nhq_class = \"\n";
+    let labels = |line: u32, ch: u32| -> Vec<String> {
+        ravl_lsp::sweep::sweep_levels_completion(text, Position::new(line, ch))
+            .into_iter()
+            .map(|i| i.label)
+            .collect()
+    };
+    assert_eq!(labels(1, 15), ["A", "B", "C"]);
+    assert_eq!(labels(2, 13), ["I", "IIL", "IIC", "III", "IV"]);
+    assert!(labels(1, 12).is_empty());
+    assert!(labels(5, 12).is_empty());
+    for (c, _) in ravl_lsp::sweep::HQ_CATEGORIES {
+        for (k, _) in ravl_lsp::sweep::HQ_CLASSES {
+            assert!(ravl_cli_levels_ok(&format!("{c},{k}")), "{c},{k}");
+        }
+    }
+    assert!(!ravl_cli_levels_ok("D,I") && !ravl_cli_levels_ok("A,V"));
+    let item = ravl_lsp::sweep::sweep_levels_completion(text, Position::new(1, 15)).remove(2);
+    assert_eq!(
+        item.detail.as_deref(),
+        Some("terminal phases: takeoff, approach, landing")
+    );
+}
+
+/// Whether the sweep parser takes `hq_category` and `hq_class` from
+/// "CAT,CLASS" (the names `ravl modes --levels` takes).
+fn ravl_cli_levels_ok(levels: &str) -> bool {
+    let (c, k) = levels.split_once(',').unwrap();
+    let text = format!(
+        "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+         [output]\ncolumns = [\"sp_level\"]\nhq_category = \"{c}\"\nhq_class = \"{k}\"\n"
+    );
+    ravl_io::sweep::parse_sweep(&text).is_ok()
+}

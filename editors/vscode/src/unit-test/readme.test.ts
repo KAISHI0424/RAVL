@@ -370,3 +370,14 @@ test("T2307: README names the file-name hovers", () => {
     ),
   );
 });
+
+// T2310: the README names the hover on the CSV name (T2309).
+test("T2310: README names the CSV hover", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "Hovering the `[output]` CSV name shows how many rows it holds, or that the sweep has not written it yet.",
+    ),
+  );
+});

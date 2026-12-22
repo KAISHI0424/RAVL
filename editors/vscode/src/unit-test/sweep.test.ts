@@ -60,6 +60,7 @@ interface FormModule {
   PARAMETER_PATH_HINT: string;
   KIND_HINT: string;
   inputAttributes(f: unknown): Record<string, string>;
+  summaryCells(t: { rows: string[][] }): string[][];
   KINDS: string[];
   KIND_KEYS: Record<string, string[]>;
   casesOf(a: unknown): { number: number; title: string }[];
@@ -1081,6 +1082,40 @@ test("T1983: the Levels for hint names the levels docs/sweep.md gives", async ()
   assert.strictEqual(f.FIELD_HINTS.hq_category, HINT_T1983);
   const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8").replace(/\s+/g, " ");
   assert.ok(docs.includes("written as 1, 2 or 3, and 4 for worse than Level 3"));
+});
+
+test("T1984: the summary shows sp_level values with their meaning, Copy the numbers", async () => {
+  const f = await form();
+  const column = (name: string, least: number, greatest: number) => ({
+    name,
+    least: [least, 2],
+    greatest: [greatest, 5],
+    ...(name === "sp_level" ? { level_counts: [1, 1, 1, 1] } : {}),
+  });
+  const reply = (least: number, greatest: number) => ({
+    csv: "/w/out.csv",
+    error: null,
+    summary: { solved: 4, failed: 0, columns: [column("CL", 1, 4), column("sp_level", least, greatest)] },
+  });
+  const t = f.summaryOf(reply(1, 4));
+  assert.deepStrictEqual(f.summaryCells(t), [
+    ["CL", "1", "2", "4", "5", ""],
+    [
+      "sp_level",
+      "1 (satisfactory)",
+      "2",
+      "4 (worse than Level 3)",
+      "5",
+      "1 at level 1, 1 at level 2, 1 at level 3, 1 worse",
+    ],
+  ]);
+  assert.deepStrictEqual(f.summaryCells(f.summaryOf(reply(2, 3)))[1].slice(1, 4), [
+    "2 (acceptable)",
+    "2",
+    "3 (controllable)",
+  ]);
+  // Copy (previewText of summaryOf) keeps the numbers.
+  assert.ok(f.previewText(t).includes("sp_level\t1\t2\t4\t5"));
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with

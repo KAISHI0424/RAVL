@@ -845,6 +845,23 @@ export function summaryOf(reply) {
   };
 }
 
+/** T1984: what each sp_level value means (MIL-F-8785C, `ravl_dyn::hq::Level`). */
+const LEVEL_WORDS = { 1: "satisfactory", 2: "acceptable", 3: "controllable", 4: "worse than Level 3" };
+
+/**
+ * T1984: the summary table's cells as the form shows them: the `sp_level`
+ * row's least and greatest values with their meaning ("1 (satisfactory)",
+ * "4 (worse than Level 3)"); every other cell as `summaryOf` gives it, which
+ * Copy keeps (numbers only).
+ */
+export function summaryCells(t) {
+  return t.rows.map((r) =>
+    r[0] !== "sp_level"
+      ? r
+      : r.map((v, k) => ((k === 1 || k === 3) && LEVEL_WORDS[v] !== undefined ? `${v} (${LEVEL_WORDS[v]})` : v)),
+  );
+}
+
 /**
  * T1919: an sp_level column's `level_counts` as `ravl sweep`'s summary
  * writes them ("2 at level 1, 1 worse"; levels without rows left out), or

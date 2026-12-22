@@ -69,7 +69,8 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   doesn't read gets a quick fix to the nearest names of that kind of file.
   Hovering an `hq_category` or `hq_class` value shows what that MIL-F-8785C
   category or class covers, and hovering a `sampling` value what that
-  sampling does. Hints after the `[sweep]` header and each `[[parameter]]`
+  sampling does. Hovering a `samples`, `seed`, `max_points` or `fast`
+  value says what it does in this sweep. Hints after the `[sweep]` header and each `[[parameter]]`
   header count the sweep's points and the parameter's values; their
   tooltips show how the points come about and the first values. A
   `[[derived]]` header shows its value at the sweep's first point, and its

@@ -462,3 +462,12 @@ test("T2333: README names the derived range tooltip", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(text.includes("its value at the sweep's first point, and its tooltip the range over all points."));
 });
+
+// T2336: the README names the hovers on the number and switch values (T2335).
+test("T2336: README names the number value hovers", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes("Hovering a `samples`, `seed`, `max_points` or `fast` value says what it does in this sweep."),
+  );
+});

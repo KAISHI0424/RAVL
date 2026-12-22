@@ -30,8 +30,9 @@ export function listText(xs) {
 /**
  * T1745: the "Run sweep" button's state for an answer: `{disabled, title}`.
  * It is off in an untrusted folder, while the model, mass or run file
- * does not read (the first such message is its tooltip), and (T1747) when
- * the sweep has more points than `max_points`.
+ * does not read (the first such message is its tooltip), (T1938) while a
+ * derived expression divides by zero, and (T1747) when the sweep has more
+ * points than `max_points`.
  */
 export function runState(answer, trusted) {
   if (!trusted) {
@@ -42,6 +43,11 @@ export function runState(answer, trusted) {
     if (typeof message === "string") {
       return { disabled: true, title: message };
     }
+  }
+  // T1938: nor a derived expression that divides by zero at a point.
+  const zero = answer?.derived_error;
+  if (zero && typeof zero.message === "string") {
+    return { disabled: true, title: `line ${zero.line}: ${zero.message}` };
   }
   // T1747: ravl sweep refuses more points than max_points at once.
   const max = answer?.sweep?.max_points;

@@ -412,6 +412,20 @@ test("T1931: a derived expression that divides by zero gets the refusal as its n
   assert.strictEqual(expr(old)?.note, undefined);
 });
 
+test("T1938: Run sweep is off while a derived expression divides by zero", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { derived_error: unknown };
+  const on = { disabled: false, title: "Run ravl sweep on this file" };
+  assert.deepStrictEqual(f.runState(full, true), on);
+  const zero = { ...full, derived_error: { line: 23, message: "`expr` of `Sref` divides by zero" } };
+  assert.deepStrictEqual(f.runState(zero, true), {
+    disabled: true,
+    title: "line 23: `expr` of `Sref` divides by zero",
+  });
+  // An untrusted folder still says so first.
+  assert.deepStrictEqual(f.runState(zero, false), { disabled: true, title: "Trust this folder to run sweeps" });
+});
+
 test("T1747: Run sweep is off over max_points", async () => {
   const f = await form();
   const full = answer("full") as Answer & { points: number | null; sweep: Record<string, unknown> };

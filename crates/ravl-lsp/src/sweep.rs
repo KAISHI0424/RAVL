@@ -1078,13 +1078,23 @@ pub fn sweep_links(text: &str, dir: &std::path::Path) -> Vec<lsp_types::Document
         };
         let start = line.len() - value.len() + open + 1;
         let utf16 = |b: usize| line[..b].encode_utf16().count() as u32;
+        // T2403: the name hover's words (title and counts) as tooltip;
+        // the hover reads only the folder of the sweep file's path.
+        let at = lsp_types::Position::new(row as u32, utf16(start));
+        let tooltip = match model_file_hover(text, Some(&dir.join("sweep.toml")), at) {
+            Some(lsp_types::Hover {
+                contents: lsp_types::HoverContents::Markup(m),
+                ..
+            }) => m.value,
+            _ => name.to_string(),
+        };
         out.push(lsp_types::DocumentLink {
             range: lsp_types::Range::new(
                 lsp_types::Position::new(row as u32, utf16(start)),
                 lsp_types::Position::new(row as u32, utf16(start + name.len())),
             ),
             target: Some(target),
-            tooltip: Some(name.to_string()),
+            tooltip: Some(tooltip),
             data: None,
         });
     }

@@ -2672,15 +2672,14 @@ fn sweep_links() {
         .into_iter()
         .map(|l| {
             let target = ravl_lsp::diagnostics::uri_to_path(&l.target.unwrap()).unwrap();
-            assert!(ravl_lsp::same_path(
-                &target,
-                &dir.join(l.tooltip.as_deref().unwrap())
-            ));
+            let line = text.lines().nth(l.range.start.line as usize).unwrap();
+            let name = &line[l.range.start.character as usize..l.range.end.character as usize];
+            assert!(ravl_lsp::same_path(&target, &dir.join(name)));
             (
                 l.range.start.line,
                 l.range.start.character,
                 l.range.end.character,
-                l.tooltip.unwrap(),
+                name.to_string(),
             )
         })
         .collect();
@@ -2691,6 +2690,49 @@ fn sweep_links() {
             (2, 8, 22, "sub/plane.mass".to_string()),
             (9, 9, 14, "o.csv".to_string()),
         ]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2403: each link's tooltip holds the name hover's words: the model's
+/// title and counts, the mass units and items, the run cases, the csv rows.
+#[test]
+fn sweep_link_tooltips() {
+    use lsp_types::{HoverContents, Position};
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-link-tips-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    for f in ["b737.avl", "b737.mass", "b737.run"] {
+        std::fs::copy(runs.join(f), dir.join(f)).unwrap();
+    }
+    std::fs::write(dir.join("o.csv"), "a,b\n1,2\n3,4\n").unwrap();
+    let text = "[sweep]\nmodel = \"b737.avl\"\nmass = \"b737.mass\"\nrun = \"b737.run\"\n\n\
+                [[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n[output]\ncsv = \"o.csv\"\n";
+    let links = ravl_lsp::sweep::sweep_links(text, &dir);
+    assert_eq!(links.len(), 4);
+    let sweep = dir.join("s.sweep.toml");
+    for l in &links {
+        let hover = ravl_lsp::sweep::sweep_hover_at(text, Some(&sweep), l.range.start).unwrap();
+        let HoverContents::Markup(m) = hover.contents else {
+            panic!("plain text hover")
+        };
+        assert_eq!(l.tooltip.as_deref(), Some(m.value.as_str()));
+    }
+    let tips: Vec<&str> = links
+        .iter()
+        .map(|l| l.tooltip.as_deref().unwrap())
+        .collect();
+    assert_eq!(tips[0], "Boeing 737-800: 7 surfaces, 0 bodies.");
+    assert!(tips[1].starts_with("b737.mass"), "{}", tips[1]);
+    assert!(tips[1].contains("11 mass items"), "{}", tips[1]);
+    assert!(tips[2].starts_with("b737.run"), "{}", tips[2]);
+    assert_eq!(tips[3], "o.csv: 2 rows below the header (12 bytes).");
+    // The hover only takes the name's characters; the link's start is one.
+    assert!(
+        ravl_lsp::sweep::sweep_hover_at(text, Some(&sweep), Position::new(1, 2)).is_none_or(
+            |h| !matches!(h.contents, HoverContents::Markup(ref m) if m.value == tips[0])
+        )
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -321,6 +321,10 @@ its buttons:
   The caption's row numbers open those rows of the CSV, and a rerun's notice
   has a **Show rows** button for the rows still failing.
 
+A run case the run file does not have gets a note under **Run case** in
+the words of `ravl sweep` and of the text editor's error on the `case`
+line, such as "run case 9: does not exist (7 read)".
+
 ### Field hints
 
 The line under each field while it has no note (T1981):

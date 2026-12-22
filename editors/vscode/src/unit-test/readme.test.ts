@@ -482,3 +482,14 @@ test("T2339: README names the run case hover and completion", () => {
     ),
   );
 });
+
+// T2344: the README says the Case note uses the CLI's words (T2342, T2343).
+test("T2344: README names the run case note's words", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      'A run case the run file does not have gets a note under **Run case** in the words of `ravl sweep` and of the text editor\'s error on the `case` line, such as "run case 9: does not exist (7 read)".',
+    ),
+  );
+});

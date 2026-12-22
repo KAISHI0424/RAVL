@@ -90,7 +90,8 @@ fn exact_hover_text_on_b737() {
             "30:2 2-6 | **mass** multiplier - applied to the mass column of every row after this line (until the next * line)",
             "31:3 2-8 | **mass** (Munit) - the item's mass\\n\\nmass table, column 1",
             "32:33 30-36 | **Ixx** (Munit Lunit^2) - moment of inertia int (y^2 + z^2) dm about the item's own CG [optional, default 0]\\n\\nmass table, column 5",
-            "32:60 none",
+            // T2441: the row's label gives the item as AVL keeps it.
+            "32:60 58-64 | **wing**: mass 24275 kg at x 72.5, y 0, z -1.25 m; Ixx 10000000, Iyy 125000, Izz 10125000, Ixy 0, Ixz 0, Iyz 0 kg-m^2 (after the `*` and `+` lines)",
             "43:10 10-14 | **x** adder (Lunit) - added to the x column of every row after this line (until the next + line)",
         ]
     );
@@ -370,4 +371,55 @@ fn mass_file_outline() {
         sorted.sort();
         assert_eq!(rows, sorted, "{p:?}");
     }
+}
+
+/// T2441: every labelled row of every sample: the label's hover names
+/// the label and the item's multiplied mass, to 6 digits.
+#[test]
+fn row_labels_give_the_item() {
+    let mut checked = 0;
+    for p in mass_files(&runs_dir()) {
+        let t = read(&p);
+        let file = ravl_io::mass::parse_mass(&t);
+        let lines: Vec<&str> = t.lines().collect();
+        for item in &file.items {
+            let line = lines[item.line - 1];
+            let Some(bang) = line.find('!') else {
+                continue;
+            };
+            let col = line[..bang].encode_utf16().count() as u32;
+            let h =
+                mass_hover(&t, lsp_types::Position::new(item.line as u32 - 1, col + 1)).unwrap();
+            let lsp_types::HoverContents::Markup(m) = h.contents else {
+                panic!("markup")
+            };
+            let label = item.label.as_deref().unwrap().trim();
+            assert!(
+                m.value.starts_with(&format!("**{label}**: mass ")),
+                "{p:?}: {}",
+                m.value
+            );
+            let mass: f64 = m.value[format!("**{label}**: mass ").len()..]
+                .split(' ')
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap();
+            assert!(
+                (mass - item.mass).abs() <= 5e-6 * item.mass.abs(),
+                "{p:?}: {mass} vs {}",
+                item.mass
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked >= 20, "{checked}");
+    // Before the `!`, the column hover as before; past the line, none.
+    let t = " 2 1 0 0 ! tail\n";
+    let col = mass_hover(t, lsp_types::Position::new(0, 1)).unwrap();
+    let lsp_types::HoverContents::Markup(m) = col.contents else {
+        panic!("markup")
+    };
+    assert!(m.value.starts_with("**mass**"), "{}", m.value);
+    assert!(mass_hover(t, lsp_types::Position::new(0, 40)).is_none());
 }

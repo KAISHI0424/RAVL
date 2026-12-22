@@ -243,6 +243,39 @@ pub fn mass_hover(text: &str, pos: Position) -> Option<Hover> {
     if role == MassRole::Comment {
         return None;
     }
+    // T2441: on a row's `!` label, the item as AVL keeps it.
+    if role == MassRole::Row
+        && let Some(bang) = chars.iter().position(|&c| c == '!')
+        && col >= bang
+        && col < chars.len()
+    {
+        let file = ravl_io::mass::parse_mass(text);
+        let item = file
+            .items
+            .iter()
+            .find(|i| i.line == pos.line as usize + 1)?;
+        let n = short_number;
+        let [x, y, z] = item.xyz;
+        let [ixx, iyy, izz, ixy, ixz, iyz] = item.inertia;
+        let (m, l) = (&file.mass_unit.unit, &file.length_unit.unit);
+        let label = item.label.as_deref().map_or("", str::trim);
+        return Some(Hover {
+            contents: HoverContents::Markup(markup(format!(
+                "**{label}**: mass {} {m} at x {}, y {}, z {} {l}; Ixx {}, Iyy {}, Izz {}, Ixy {}, Ixz {}, Iyz {} {m}-{l}^2 (after the `*` and `+` lines)",
+                n(item.mass),
+                n(x),
+                n(y),
+                n(z),
+                n(ixx),
+                n(iyy),
+                n(izz),
+                n(ixy),
+                n(ixz),
+                n(iyz)
+            ))),
+            range: range(bang, chars.len()),
+        });
+    }
     let (i, n) = columns_of(line)
         .into_iter()
         .find(|(_, n)| n.start <= col && col < n.end)?;

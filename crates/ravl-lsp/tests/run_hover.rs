@@ -2103,3 +2103,90 @@ fn parameter_hover_in_si_units() {
         }
     }
 }
+
+/// T2528: SI values at the end of plane.run's parameter lines, matching
+/// the hover's; none on the other samples.
+#[test]
+fn si_hints_match_the_hover() {
+    use ravl_lsp::run::{run_parameter_hover, run_si_hints};
+    let all = lsp_types::Range::new(Position::new(0, 0), Position::new(u32::MAX, 0));
+    let path = runs().join("plane.run");
+    let t = read(&path);
+    let hints = run_si_hints(&t, Some(&path), all);
+    let lines: Vec<&str> = t.lines().collect();
+    let mut names = Vec::new();
+    for h in &hints {
+        let line = lines[h.position.line as usize];
+        assert_eq!(h.position.character as usize, line.trim_end().len());
+        let lsp_types::InlayHintLabel::String(label) = &h.label else {
+            panic!("label parts")
+        };
+        let hover =
+            run_parameter_hover(&t, Some(&path), Position::new(h.position.line, 2)).unwrap();
+        let lsp_types::HoverContents::Markup(m) = hover.contents else {
+            panic!("plain text")
+        };
+        let said = label.strip_prefix("= ").unwrap();
+        assert!(
+            m.value.contains(&format!(" In SI units: {said}.")),
+            "{}",
+            m.value
+        );
+        if names.len() < 11 {
+            names.push(line.split('=').next().unwrap().trim().to_string());
+        }
+    }
+    let cases = t
+        .lines()
+        .filter(|l| l.trim_start().starts_with("Run case"))
+        .count();
+    // velocity, density, grav.acc., turn_rad., X_cg, Y_cg, Z_cg, mass and
+    // the six inertias: 14 a case.
+    assert_eq!(hints.len(), 14 * cases);
+    assert_eq!(
+        names,
+        [
+            "velocity",
+            "density",
+            "grav.acc.",
+            "turn_rad.",
+            "X_cg",
+            "Y_cg",
+            "Z_cg",
+            "mass",
+            "Ixx",
+            "Iyy",
+            "Izz"
+        ]
+    );
+    let vel = hints
+        .iter()
+        .find(|h| {
+            lines[h.position.line as usize]
+                .trim_start()
+                .starts_with("velocity")
+        })
+        .unwrap();
+    assert!(matches!(&vel.label, lsp_types::InlayHintLabel::String(s) if s == "= 19.6717 m/s"));
+    // Range filter.
+    let one = lsp_types::Range::new(
+        vel.position,
+        Position::new(vel.position.line, vel.position.character + 1),
+    );
+    assert_eq!(run_si_hints(&t, Some(&path), one).len(), 1);
+    // No .mass beside it, or m/kg/s names: none.
+    assert!(run_si_hints(&t, None, all).is_empty());
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run")
+            || p.file_name().unwrap() == "plane.run"
+        {
+            continue;
+        }
+        assert!(
+            run_si_hints(&read(&p), Some(&p), all).is_empty(),
+            "{}",
+            p.display()
+        );
+    }
+}

@@ -1611,6 +1611,20 @@ fn si_value_words(
     mass: &ravl_io::mass::MassFile,
     rest: &str,
 ) -> Option<String> {
+    let (value, si) = si_value(parameter, mass, rest)?;
+    Some(format!(
+        " In SI units: {} {si}.",
+        crate::mass::short_number(value)
+    ))
+}
+
+/// T2525: the value of a parameter line (`rest` is the text after `=`)
+/// in SI units, and that unit, as [`si_value_words`] says it.
+fn si_value(
+    parameter: ravl_io::run::tables::Parameter,
+    mass: &ravl_io::mass::MassFile,
+    rest: &str,
+) -> Option<(f64, &'static str)> {
     use ravl_io::run::tables::Parameter::*;
     let value: f64 = rest.split_whitespace().next()?.parse().ok()?;
     let (l, m, t, si, lunit) = match parameter {
@@ -1624,10 +1638,63 @@ fn si_value_words(
         _ => return None,
     };
     let scale = crate::mass::named_si_scale(mass, l, m, t)?;
-    Some(format!(
-        " In SI units: {} {si}.",
-        crate::mass::short_number(value * lunit * scale)
-    ))
+    Some((value * lunit * scale, si))
+}
+
+/// T2528: at the end of each parameter line inside `range` whose value the
+/// parameter hover gives in SI units (a `.mass` file beside it naming
+/// `ft`, `slug`, ...), that value ("= 19.6717 m/s").
+pub fn run_si_hints(
+    text: &str,
+    path: Option<&Path>,
+    range: lsp_types::Range,
+) -> Vec<lsp_types::InlayHint> {
+    use ravl_io::run::tables::Parameter;
+    let Some(mass) = path.and_then(|p| {
+        ravl_io::mass::read_mass_file(&ravl_io::case::companion_path(p, "mass")).ok()
+    }) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (row, line) in crate::layout::lsp_lines(text).into_iter().enumerate() {
+        if line.contains("->") {
+            continue;
+        }
+        let Some((name, rest)) = line.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        let Some(parameter) = Parameter::ALL
+            .into_iter()
+            .find(|p| String::from_utf8_lossy(&p.name()).trim_end() == name)
+        else {
+            continue;
+        };
+        let Some((value, si)) = si_value(parameter, &mass, rest) else {
+            continue;
+        };
+        let pos =
+            lsp_types::Position::new(row as u32, line.trim_end().encode_utf16().count() as u32);
+        if pos < range.start || pos >= range.end {
+            continue;
+        }
+        out.push(lsp_types::InlayHint {
+            position: pos,
+            label: lsp_types::InlayHintLabel::String(format!(
+                "= {} {si}",
+                crate::mass::short_number(value)
+            )),
+            kind: None,
+            text_edits: None,
+            tooltip: Some(lsp_types::InlayHintTooltip::String(
+                "In SI units, from the unit names of the .mass file beside it.".to_string(),
+            )),
+            padding_left: Some(true),
+            padding_right: None,
+            data: None,
+        });
+    }
+    out
 }
 
 /// T2504: a code action on a parameter line whose value is not AVL's

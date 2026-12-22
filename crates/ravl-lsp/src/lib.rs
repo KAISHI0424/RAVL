@@ -400,6 +400,8 @@ impl Server {
                     let mut h = run::run_case_hints(doc.text(), path.as_deref(), p.range);
                     // T2432: and the unit AVL writes where a line has none.
                     h.extend(run::run_unit_hints(doc.text(), path.as_deref(), p.range));
+                    // T2528: and SI values with a ft/slug .mass file.
+                    h.extend(run::run_si_hints(doc.text(), path.as_deref(), p.range));
                     h
                 }
                 Some((doc, language)) if language == MASS_LANGUAGE => {

@@ -3992,5 +3992,26 @@ fn mass_and_run_lines_show_their_counts() {
     std::fs::write(dir.join("bad.run"), "x\n").unwrap();
     let bad = text.replace("\"b737.run\"", "\"bad.run\"");
     assert_eq!(hint(&bad, Some(&here), 3), None);
+    // T2407: the csv name of a written file counts its rows.
+    let out = format!("{text}\n[output]\ncsv = \"o.csv\"\n");
+    assert_eq!(hint(&out, Some(&here), 10), None, "not written yet");
+    for (body, label) in [
+        ("a,b\n1,2\n3,4\n", "2 rows"),
+        ("a,b\n1,2\n\n", "1 row"),
+        ("a,b\n", "0 rows"),
+    ] {
+        std::fs::write(dir.join("o.csv"), body).unwrap();
+        let csv = hint(&out, Some(&here), 10).unwrap();
+        assert_eq!((csv.0, csv.1.as_str()), (13, label));
+        let h = ravl_lsp::sweep::sweep_hover_at(&out, Some(&here), lsp_types::Position::new(10, 8))
+            .unwrap();
+        let lsp_types::HoverContents::Markup(m) = h.contents else {
+            panic!("markup")
+        };
+        assert_eq!(csv.2, m.value);
+    }
+    assert_eq!(hint(&out, None, 10), None);
+    let empty = out.replace("\"o.csv\"", "\"\"");
+    assert_eq!(hint(&empty, Some(&here), 10), None);
     std::fs::remove_dir_all(dir).unwrap();
 }

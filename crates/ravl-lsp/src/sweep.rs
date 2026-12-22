@@ -1570,7 +1570,9 @@ fn model_hint(
 /// T2378: the rows (from 0) of `[sweep]` `mass` and `run` naming a file
 /// that reads, each with a short label ("11 mass items", "2 run cases")
 /// and the name hover's words as the tooltip; none for a file that does
-/// not read, or a run file AVL would read no case from.
+/// not read, or a run file AVL would read no case from. T2407: also the
+/// `[output]` `csv` name of a written file ("2 rows", the rows below its
+/// header).
 fn file_hints(text: &str, path: Option<&std::path::Path>) -> Vec<(usize, String, Option<String>)> {
     let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))) else {
         return Vec::new();
@@ -1588,7 +1590,8 @@ fn file_hints(text: &str, path: Option<&std::path::Path>) -> Vec<(usize, String,
             continue;
         };
         let key = key.trim();
-        if table != "[sweep]" || !matches!(key, "mass" | "run") {
+        let csv = table == "[output]" && key == "csv";
+        if !csv && (table != "[sweep]" || !matches!(key, "mass" | "run")) {
             continue;
         }
         let Some(open) = value.find('"') else {
@@ -1598,9 +1601,34 @@ fn file_hints(text: &str, path: Option<&std::path::Path>) -> Vec<(usize, String,
             continue;
         };
         let name = &value[open + 1..open + 1 + len];
+        if name.is_empty() {
+            continue;
+        }
         let Ok(bytes) = std::fs::read(dir.join(name)) else {
             continue;
         };
+        if csv {
+            let b = l.len() - value.len() + open + 1;
+            let at = lsp_types::Position::new(k as u32, l[..b].encode_utf16().count() as u32);
+            let Some(lsp_types::Hover {
+                contents: lsp_types::HoverContents::Markup(m),
+                ..
+            }) = model_file_hover(text, path, at)
+            else {
+                continue;
+            };
+            let rows = String::from_utf8_lossy(&bytes)
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .count()
+                .saturating_sub(1);
+            out.push((
+                k,
+                format!("{rows} row{}", if rows == 1 { "" } else { "s" }),
+                Some(m.value),
+            ));
+            continue;
+        }
         let (meaning, unit) = if key == "mass" {
             (mass_meaning(name, &bytes), "mass item")
         } else {

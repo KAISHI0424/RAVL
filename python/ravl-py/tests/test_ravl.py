@@ -965,3 +965,29 @@ def test_readme_names_every_public_name():
     assert len(public) >= 15
     missing = [n for n in public if not re.search(rf"\bravl\.{n}\b", readme)]
     assert missing == []
+
+
+def test_check_sweep_stub_keys(tmp_path):
+    """The stub's _CheckSweep, _CheckError and _MachWarning TypedDicts
+    name exactly check_sweep's keys, for a passing sweep with a Mach
+    warning and a refused one."""
+    import ast
+
+    tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text())
+
+    def keys(name):
+        (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == name]
+        return {n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)}
+
+    path = sweep_folder(tmp_path)
+    mach = path.parent / "m.toml"
+    mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [1.2]\n')
+    ok = ravl.check_sweep(mach)
+    assert set(ok) == keys("_CheckSweep")
+    assert ok["status"] == "ok"
+    assert set(ok["mach_warnings"][0]) == keys("_MachWarning")
+    bad = path.parent / "b.toml"
+    bad.write_text("[sweep]\nnope = 1\n")
+    refused = ravl.check_sweep(bad)
+    assert set(refused) == keys("_CheckSweep")
+    assert set(refused["error"]) == keys("_CheckError")

@@ -2395,8 +2395,43 @@ fn key_hover() {
         "{}",
         m.value
     );
-    // Past the key, an unknown table, the header line: no key hover.
+    // Past the key, an unknown table: no key hover.
     assert!(hover(12, 6).is_none());
     assert!(hover(15, 0).is_none());
-    assert!(hover(0, 2).is_none());
+    // T2292: a header line gets the table's hover, not a key's.
+    assert!(hover(0, 2).unwrap().0.starts_with("**[sweep]**: "));
+}
+
+/// T2292: hover on a table header says what the table does.
+#[test]
+fn header_hover() {
+    use lsp_types::{HoverContents, Position};
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                [[derived]]\npath = \"Sref\"\nexpr = \"2\"\n\n  [output]\ncsv = \"o.csv\"\n";
+    let hover = |line: u32| {
+        ravl_lsp::sweep::sweep_hover(text, Position::new(line, 3)).map(|h| {
+            let HoverContents::Markup(m) = h.contents else {
+                panic!()
+            };
+            let r = h.range.unwrap();
+            (m.value, r.start.character, r.end.character)
+        })
+    };
+    for (line, header) in [(0, "[sweep]"), (3, "[[parameter]]"), (7, "[[derived]]")] {
+        let (value, from, to) = hover(line).unwrap();
+        let meaning = ravl_lsp::sweep::table_meaning(header).unwrap();
+        assert_eq!(value, format!("**{header}**: {meaning}."));
+        assert_eq!((from, to as usize), (0, header.len()));
+    }
+    assert_eq!(
+        hover(11),
+        Some((
+            "**[output]**: the CSV's columns, its file, the sensitivities and the handling-qualities levels."
+                .to_string(),
+            2,
+            10
+        ))
+    );
+    assert_eq!(ravl_lsp::sweep::table_meaning("[nope]"), None);
+    assert!(hover(2).is_none());
 }

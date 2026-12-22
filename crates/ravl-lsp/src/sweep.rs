@@ -614,7 +614,44 @@ pub fn sweep_hover_at(
     pos: lsp_types::Position,
 ) -> Option<lsp_types::Hover> {
     // T2291: a key's meaning where no value hover applies.
-    sweep_value_hover_at(text, path, pos).or_else(|| key_hover(text, pos))
+    sweep_value_hover_at(text, path, pos)
+        .or_else(|| key_hover(text, pos))
+        .or_else(|| header_hover(text, pos))
+}
+
+/// What a sweep file's table does (T2292), for the hover on its header.
+#[must_use]
+pub fn table_meaning(header: &str) -> Option<&'static str> {
+    Some(match header {
+        "[sweep]" => {
+            "the model, its mass and run files, the run case and how the points are sampled"
+        }
+        "[[parameter]]" => "one swept value: its path and its values (a list, or start and stop)",
+        "[[derived]]" => "a model path set at every point from an expression of the swept values",
+        "[output]" => {
+            "the CSV's columns, its file, the sensitivities and the handling-qualities levels"
+        }
+        _ => return None,
+    })
+}
+
+/// T2292: hover on a table header line: [`table_meaning`].
+fn header_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    let line = text.lines().nth(pos.line as usize)?;
+    let header = line.trim();
+    let meaning = table_meaning(header)?;
+    let start = line.find(header)?;
+    let to16 = |b: usize| line[..b].encode_utf16().count() as u32;
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::Markdown,
+            value: format!("**{header}**: {meaning}."),
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(pos.line, to16(start)),
+            lsp_types::Position::new(pos.line, to16(start + header.len())),
+        )),
+    })
 }
 
 /// [`sweep_hover`] without the key hover (T2291): a values line's or a

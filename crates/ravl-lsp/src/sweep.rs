@@ -671,6 +671,60 @@ pub fn sweep_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
         .collect()
 }
 
+/// T2300: links on the file names of a sweep file in folder `dir`: the
+/// `[sweep]` table's `model`, `mass` and `run` and the `[output]` table's
+/// `csv`, over the name inside its quotes, to the file beside the sweep
+/// file when it exists (the file need not parse).
+pub fn sweep_links(text: &str, dir: &std::path::Path) -> Vec<lsp_types::DocumentLink> {
+    let mut out = Vec::new();
+    let mut table = "";
+    for (row, line) in text.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            table = trimmed;
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let wanted = match table {
+            "[sweep]" => ["model", "mass", "run"].contains(&key),
+            "[output]" => key == "csv",
+            _ => false,
+        };
+        if !wanted {
+            continue;
+        }
+        let Some(open) = value.find('"') else {
+            continue;
+        };
+        let Some(len) = value[open + 1..].find('"') else {
+            continue;
+        };
+        let name = &value[open + 1..open + 1 + len];
+        let path = dir.join(name);
+        if name.is_empty() || !path.is_file() {
+            continue;
+        }
+        let Some(target) = diagnostics::path_to_uri(&path) else {
+            continue;
+        };
+        let start = line.len() - value.len() + open + 1;
+        let utf16 = |b: usize| line[..b].encode_utf16().count() as u32;
+        out.push(lsp_types::DocumentLink {
+            range: lsp_types::Range::new(
+                lsp_types::Position::new(row as u32, utf16(start)),
+                lsp_types::Position::new(row as u32, utf16(start + name.len())),
+            ),
+            target: Some(target),
+            tooltip: Some(name.to_string()),
+            data: None,
+        });
+    }
+    out
+}
+
 /// T2299: folding ranges of a sweep file: each table of [`sweep_symbols`]
 /// that spans more than its header line, from the header to its last
 /// non-blank line.

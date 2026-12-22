@@ -319,6 +319,11 @@ impl Server {
                     let dir = path.parent().unwrap_or(std::path::Path::new(""));
                     links::avl_links(doc.text(), dir)
                 }
+                // T2300: a sweep file's model, mass, run and CSV files.
+                (Some((doc, language)), Some(path)) if language == SWEEP_LANGUAGE => {
+                    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+                    sweep::sweep_links(doc.text(), dir)
+                }
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, links);

@@ -2565,3 +2565,41 @@ fn sweep_folding() {
         .collect();
     assert_eq!(got, [(0, 1), (3, 5), (9, 11)]);
 }
+
+/// T2300: the model, mass, run and csv names link to their files when
+/// they exist beside the sweep file.
+#[test]
+fn sweep_links() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-sweep-links-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    for f in ["plane.avl", "sub/plane.mass", "o.csv"] {
+        std::fs::write(dir.join(f), "x").unwrap();
+    }
+    let text = "[sweep]\nmodel = \"plane.avl\"\nmass = \"sub/plane.mass\"\nrun = \"gone.run\"\n\n\
+                [[parameter]]\npath = \"plane.avl\"\n\n[output]\n  csv = \"o.csv\"\n";
+    let got: Vec<(u32, u32, u32, String)> = ravl_lsp::sweep::sweep_links(text, &dir)
+        .into_iter()
+        .map(|l| {
+            let target = ravl_lsp::diagnostics::uri_to_path(&l.target.unwrap()).unwrap();
+            assert!(ravl_lsp::same_path(
+                &target,
+                &dir.join(l.tooltip.as_deref().unwrap())
+            ));
+            (
+                l.range.start.line,
+                l.range.start.character,
+                l.range.end.character,
+                l.tooltip.unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (1, 9, 18, "plane.avl".to_string()),
+            (2, 8, 22, "sub/plane.mass".to_string()),
+            (9, 9, 14, "o.csv".to_string()),
+        ]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

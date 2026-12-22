@@ -421,7 +421,14 @@ test("T2321: README names the hq value hover", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      "Hovering an `hq_category` or `hq_class` value shows what that MIL-F-8785C category or class covers.",
+      "Hovering an `hq_category` or `hq_class` value shows what that MIL-F-8785C category or class covers",
     ),
   );
+});
+
+// T2323: the README names the hover on the sampling value (T2322).
+test("T2323: README names the sampling hover", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("category or class covers, and hovering a `sampling` value what that sampling does."));
 });

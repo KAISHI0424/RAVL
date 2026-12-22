@@ -59,7 +59,7 @@ fn initialize_answers_exact_capabilities_and_shutdown_ends_cleanly() {
                 "completionProvider": {},
                 "definitionProvider": true,
                 "referencesProvider": true,
-                "renameProvider": true,
+                "renameProvider": {"prepareProvider": true},
                 "documentLinkProvider": {"resolveProvider": false},
                 "foldingRangeProvider": true
             },
@@ -725,4 +725,60 @@ fn rename_a_control_through_the_server() {
         ask(&mut s, alpha, "x").response_result.unwrap(),
         serde_json::Value::Null
     );
+}
+
+/// T2473: textDocument/prepareRename names the control's range in a .run
+/// or .avl document, and answers null off a control name.
+#[test]
+fn prepare_rename_names_only_controls() {
+    let runs = ravl_testdata::runs_dir();
+    let mut s = Server::new();
+    let open = |s: &mut Server, name: &str, language: &str| {
+        let path = runs.join(name);
+        let uri = ravl_lsp::diagnostics::path_to_uri(&path).unwrap();
+        let text = String::from_utf8(std::fs::read(&path).unwrap()).unwrap();
+        s.handle_notification(notify(
+            DidOpenTextDocument::METHOD,
+            DidOpenTextDocumentParams {
+                text_document: TextDocumentItem {
+                    uri: uri.clone(),
+                    language_id: language.into(),
+                    version: 1,
+                    text: text.clone(),
+                },
+            },
+        ));
+        (uri, text)
+    };
+    let (run_uri, run) = open(&mut s, "bd.run", "avl-run");
+    let (avl_uri, _) = open(&mut s, "bd.avl", "avl");
+    let ask = |s: &mut Server, u: &lsp_types::Uri, line: usize, ch: u32| {
+        s.handle_request(Request::new(
+            RequestId::from(9),
+            "textDocument/prepareRename".into(),
+            json!({"textDocument": {"uri": u.as_str()}, "position": {"line": line, "character": ch}}),
+        ))
+        .response_result
+        .unwrap()
+    };
+    let row = run
+        .lines()
+        .position(|l| l.trim_start().starts_with("rudder "))
+        .unwrap();
+    let alpha = run
+        .lines()
+        .position(|l| l.trim_start().starts_with("alpha "))
+        .unwrap();
+    let lead = run.lines().nth(row).unwrap().find('r').unwrap();
+    assert_eq!(
+        ask(&mut s, &run_uri, row, 3),
+        json!({"start": {"line": row, "character": lead}, "end": {"line": row, "character": lead + 6}})
+    );
+    assert_eq!(ask(&mut s, &run_uri, alpha, 2), serde_json::Value::Null);
+    assert_eq!(ask(&mut s, &run_uri, row, 40), serde_json::Value::Null);
+    assert_eq!(
+        ask(&mut s, &avl_uri, 103, 2),
+        json!({"start": {"line": 103, "character": 0}, "end": {"line": 103, "character": 6}})
+    );
+    assert_eq!(ask(&mut s, &avl_uri, 102, 2), serde_json::Value::Null);
 }

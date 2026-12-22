@@ -514,6 +514,47 @@ pub fn run_case_hints(
     out
 }
 
+/// T2473: the range of the CONTROL name at `pos` of an `.avl` file, for
+/// prepareRename; None off a control name.
+pub fn control_name_range_in_avl(
+    avl_text: &str,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Range> {
+    use crate::variables::{Kind, occurrences};
+    occurrences(avl_text)
+        .into_iter()
+        .find(|o| {
+            o.kind == Kind::Control
+                && o.range.start.line == pos.line
+                && o.range.start.character <= pos.character
+                && pos.character <= o.range.end.character
+        })
+        .map(|o| o.range)
+}
+
+/// T2473: the range of the control name at `pos` of a `.run` constraint
+/// line, when the `.avl` text has a control of that name; None otherwise.
+pub fn control_name_range_in_run(
+    avl_text: &str,
+    run_text: &str,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Range> {
+    use crate::variables::{Kind, occurrences};
+    let lines = crate::layout::lsp_lines(run_text);
+    let line = *lines.get(pos.line as usize)?;
+    let (name, s) = constraint_word_at(line, pos.character)?;
+    occurrences(avl_text)
+        .iter()
+        .any(|o| o.kind == Kind::Control && o.name == name)
+        .then(|| {
+            let col = |b: usize| line[..b].encode_utf16().count() as u32;
+            lsp_types::Range::new(
+                lsp_types::Position::new(pos.line, col(s)),
+                lsp_types::Position::new(pos.line, col(s + name.len())),
+            )
+        })
+}
+
 /// T2471: rename from a `.run` constraint line: when the word at `pos`
 /// (either side of the `->`) is a control of the `.avl` file, the edit
 /// renaming it in both files ([`control_rename_from_avl`]). `Ok(None)` when

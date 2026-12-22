@@ -71,7 +71,11 @@ pub fn capabilities() -> ServerCapabilities {
         // T1946: quick fixes for unknown sweep columns.
         code_action_provider: Some(lsp_types::CodeActionProviderCapability::Simple(true)),
         // T2471: renaming a control in the .avl and .run files together.
-        rename_provider: Some(lsp_types::OneOf::Left(true)),
+        // T2473: with a prepare step that names the control's range.
+        rename_provider: Some(lsp_types::OneOf::Right(lsp_types::RenameOptions {
+            prepare_provider: Some(true),
+            work_done_progress_options: Default::default(),
+        })),
         ..ServerCapabilities::default()
     }
 }
@@ -613,6 +617,36 @@ impl Server {
                 _ => None,
             };
             return Response::new_ok(r.id, found);
+        }
+        if r.method == lsp_types::request::PrepareRenameRequest::METHOD {
+            let Ok(tp) = serde_json::from_value::<lsp_types::TextDocumentPositionParams>(r.params)
+            else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad prepareRename parameters".to_string(),
+                );
+            };
+            let path = diagnostics::uri_to_path(&tp.text_document.uri);
+            let found = match (self.documents.get(&tp.text_document.uri), path) {
+                (Some((doc, language)), _) if language == AVL_LANGUAGE => {
+                    run::control_name_range_in_avl(doc.text(), tp.position)
+                }
+                (Some((doc, language)), Some(path)) if language == RUN_LANGUAGE => {
+                    let avl = ravl_io::case::companion_path(&path, "avl");
+                    let avl_text = diagnostics::path_to_uri(&avl)
+                        .and_then(|u| self.documents.get(&u).map(|(d, _)| d.text().to_string()))
+                        .or_else(|| {
+                            std::fs::read(&avl)
+                                .ok()
+                                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                        });
+                    avl_text
+                        .and_then(|a| run::control_name_range_in_run(&a, doc.text(), tp.position))
+                }
+                _ => None,
+            };
+            return Response::new_ok(r.id, found.map(lsp_types::PrepareRenameResponse::Range));
         }
         if r.method == lsp_types::request::Rename::METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::RenameParams>(r.params) else {

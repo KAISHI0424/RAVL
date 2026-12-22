@@ -604,7 +604,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 19
+    assert seen == 20  # check_sweep added
 
 
 def test_arrays_stub_keys():
@@ -923,3 +923,31 @@ def test_ci_fails_on_unasserted_warnings():
     workflow = (ROOT / ".github" / "workflows" / "python.yml").read_text(encoding="utf-8")
     steps = [line for line in workflow.splitlines() if "python -m pytest" in line]
     assert steps and all("-W error::UserWarning" in s for s in steps), steps
+
+
+def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
+    """`ravl.check_sweep` is `ravl check --json FILE.toml`'s object, for a
+    clean sweep, one with refused Mach values and refused ones."""
+    path = sweep_folder(tmp_path)
+    base = path.read_text()
+    cases = {
+        "ok.toml": base,
+        "mach.toml": '[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [0.5, 1.2]\n',
+        "gone.toml": base.replace("sub.avl", "gone.avl"),
+        "parse.toml": "[sweep]\nnope = 1\n",
+        "derived.toml": base + '\n[[derived]]\npath = "Cref"\nexpr = "1 / 0"\n',
+    }
+    seen = set()
+    for name, text in cases.items():
+        f = path.parent / name
+        f.write_text(text)
+        cli = subprocess.run([RAVL, "check", "--json", name], cwd=path.parent, capture_output=True, text=True)
+        want = json.loads(cli.stdout)
+        monkeypatch.chdir(path.parent)
+        got = ravl.check_sweep(name)
+        assert got == want, name
+        assert (cli.returncode == 0) == (got["status"] == "ok"), name
+        seen.add(got["status"])
+    assert seen == {"ok", "error"}
+    mach = ravl.check_sweep(path.parent / "mach.toml")
+    assert [w["point"] for w in mach["mach_warnings"]] == [2]

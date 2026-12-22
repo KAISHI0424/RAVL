@@ -401,6 +401,69 @@ fn warn_mach(py: Python<'_>, sweep: &ravl_io::sweep::SweepFile, rows: &[Vec<f64>
     Ok(())
 }
 
+/// A sweep file's checks before solving, as `ravl check --json FILE.toml`
+/// prints them: a dict with `file` (the path as given), `status` ("ok" or
+/// "error"), `points` (the point count; None when refused), `error`
+/// (None, or a dict with `line`, from the message's "line N: " or None,
+/// and `message`, the rest) and `mach_warnings` (a dict with `point` and
+/// `message` for each point whose Mach value lies outside 0 <= Mach < 1).
+/// Never raises for a refused file; the dict says why.
+#[pyfunction]
+fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("file", path.display().to_string())?;
+    let refused = |message: String| -> PyResult<Bound<'_, PyDict>> {
+        let e = PyDict::new(py);
+        match message
+            .strip_prefix("line ")
+            .and_then(|r| r.split_once(": "))
+        {
+            Some((n, rest)) if n.parse::<usize>().is_ok() => {
+                e.set_item("line", n.parse::<usize>().unwrap_or(0))?;
+                e.set_item("message", rest)?;
+            }
+            _ => {
+                e.set_item("line", py.None())?;
+                e.set_item("message", &message)?;
+            }
+        }
+        Ok(e)
+    };
+    let checked = ravl_aero::sweep::checked_sweep_file(&path)
+        .map_err(|e| e.to_string())
+        .and_then(|(s, ..)| match s.derived_error() {
+            Some(e) => Err(format!("line {}: {}", e.line, e.message)),
+            None => Ok(s),
+        });
+    match checked {
+        Ok(s) => {
+            let rows = s.points();
+            d.set_item("status", "ok")?;
+            d.set_item("points", rows.len())?;
+            d.set_item("error", py.None())?;
+            let warned = pyo3::types::PyList::empty(py);
+            if let Some(k) = s.parameters.iter().position(|p| p.path == "Mach") {
+                for (i, p) in rows.iter().enumerate() {
+                    if let Err(e) = ravl_aero::mach::prandtl_glauert(p[k]) {
+                        let w = PyDict::new(py);
+                        w.set_item("point", i + 1)?;
+                        w.set_item("message", e.to_string())?;
+                        warned.append(w)?;
+                    }
+                }
+            }
+            d.set_item("mach_warnings", warned)?;
+        }
+        Err(message) => {
+            d.set_item("status", "error")?;
+            d.set_item("points", py.None())?;
+            d.set_item("error", refused(message)?)?;
+            d.set_item("mach_warnings", pyo3::types::PyList::empty(py))?;
+        }
+    }
+    Ok(d)
+}
+
 // T807.
 /// A sweep file's CSV, what `ravl sweep FILE` writes, byte for byte
 /// (`ravl_aero::sweep::run_sweep_file`). `fast` overrides the file's
@@ -707,6 +770,7 @@ fn ravl(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sweep_csv, m)?)?;
     m.add_function(wrap_pyfunction!(sweep, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_points, m)?)?;
+    m.add_function(wrap_pyfunction!(check_sweep, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;
     m.add_function(wrap_pyfunction!(rerun_failed, m)?)?;
     m.add_function(wrap_pyfunction!(failed_parameters, m)?)?;

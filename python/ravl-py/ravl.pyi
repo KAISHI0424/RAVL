@@ -45,6 +45,21 @@ class _SweepPoints(TypedDict):
     geometries: Optional[int]
     design_sets: Optional[int]
 
+class _CheckError(TypedDict):
+    line: Optional[int]
+    message: str
+
+class _MachWarning(TypedDict):
+    point: int
+    message: str
+
+class _CheckSweep(TypedDict):
+    file: str
+    status: Literal["ok", "error"]
+    points: Optional[int]
+    error: Optional[_CheckError]
+    mach_warnings: list[_MachWarning]
+
 class _Arrays(TypedDict):
     le: _Floats
     chord: _Floats
@@ -126,6 +141,7 @@ def sweep(
     path: _Path, *, fast: Optional[bool] = None, summary: Literal[True]
 ) -> tuple[dict[str, object], _SweepSummary]: ...
 def sweep_points(path: _Path) -> _SweepPoints: ...
+def check_sweep(path: _Path) -> _CheckSweep: ...
 @overload
 def sweep_summary(path: _Path) -> _SweepSummary: ...
 @overload

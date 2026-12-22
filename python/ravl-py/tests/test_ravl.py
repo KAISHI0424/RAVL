@@ -1182,3 +1182,20 @@ def test_modes_refuses_case_zero_alone():
     with pytest.raises(ValueError) as listed:
         ravl.modes(path, [0])
     assert str(one.value) == str(listed.value) == '"0" is not a run case number: must be a whole number from 1 up'
+
+
+def test_modes_without_a_run_file(tmp_path):
+    """Without a `.run` file beside the `.avl`, the error is the one
+    `ravl modes` prints."""
+    path = tmp_path / "plane.avl"
+    path.write_bytes((RUNS / "plane.avl").read_bytes())
+    cli = subprocess.run([RAVL, "modes", str(path), "--json", "-q"], capture_output=True, text=True)
+    assert cli.returncode == 1
+    lead = "ravl modes: "
+    want = cli.stderr.splitlines()[0]
+    assert want.startswith(lead)
+    want = want[len(lead) :]
+    assert want.endswith("can't be read; the eigenvalues need its run cases (mass, inertia, velocity)")
+    with pytest.raises(ValueError) as e:
+        ravl.modes(path)
+    assert str(e.value) == want

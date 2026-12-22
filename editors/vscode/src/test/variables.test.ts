@@ -29,9 +29,21 @@ suite("control names", () => {
         )) ?? [];
       await new Promise((r) => setTimeout(r, 100));
     }
+    // T2469: the .avl lines, then vanilla.run's aileron constraint lines.
     assert.deepStrictEqual(
-      refs.map((l) => `${l.range.start.line}:${l.range.start.character}-${l.range.end.character}`),
-      ["35:0-7", "52:0-7"],
+      refs.map(
+        (l) =>
+          `${path.basename(l.uri.fsPath)} ${l.range.start.line}:${l.range.start.character}-${l.range.end.character}`,
+      ),
+      [
+        "vanilla.avl 35:0-7",
+        "vanilla.avl 52:0-7",
+        "vanilla.run 10:1-8",
+        "vanilla.run 54:1-8",
+        "vanilla.run 98:1-8",
+        "vanilla.run 142:1-8",
+        "vanilla.run 186:1-8",
+      ],
     );
     const defs =
       (await vscode.commands.executeCommand<(vscode.Location | vscode.LocationLink)[]>(

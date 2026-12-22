@@ -724,6 +724,16 @@ test("T1956: a derived path that is not a model path gets a note", async () => {
   assert.strictEqual(note(derived("elevator")), "`elevator` is not a model path of the model");
 });
 
+test("T1957: a derived path field suggests the model paths", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { paths: string[] };
+  const withModel = { ...full, paths: [...full.paths, "elevator", "Sref", "STAB.angle"] };
+  assert.deepStrictEqual(f.namesFor(withModel, "derived.0.path"), ["Mach", "Sref", "STAB.angle"]);
+  assert.deepStrictEqual(f.namesFor(withModel, "derived.3.path"), f.namesFor(withModel, "output.sensitivities"));
+  assert.deepStrictEqual(f.listCompletions("STAB.a", f.namesFor(withModel, "derived.0.path")), ["STAB.angle"]);
+  assert.deepStrictEqual(f.namesFor(withModel, "derived.0.expr"), []);
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries ravl sweep's note.
 test("T1913: the Levels for field", async () => {

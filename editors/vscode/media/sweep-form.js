@@ -159,12 +159,16 @@ export function listCompletions(text, names) {
   return names.filter((n) => n.startsWith(typed) && !listed.has(n)).map((n) => head + n);
 }
 
-/** T1753: the names each names field suggests: column names, model paths. */
+/**
+ * T1753: the names each names field suggests: column names, model paths
+ * (sensitivities and, T1957, derived paths).
+ */
 export function namesFor(answer, id) {
   if (id === "output.columns") {
     return Array.isArray(answer?.columns) ? answer.columns.filter((c) => typeof c === "string") : [];
   }
-  if (id === "output.sensitivities") {
+  // T1957: a derived path suggests the model paths too.
+  if (id === "output.sensitivities" || /^derived\.\d+\.path$/.test(id)) {
     // Model paths: header values and dotted paths (not run-case, control
     // or design names).
     const header = ["Mach", "Sref", "Cref", "Bref", "Xref", "Yref", "Zref", "Zsym", "CDp"];

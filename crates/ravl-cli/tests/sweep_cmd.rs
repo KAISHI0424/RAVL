@@ -1286,3 +1286,31 @@ fn run_notes_dropped_trims_once() {
     assert!(!String::from_utf8(out.stderr).unwrap().contains("note:"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T2369: `--rerun-failed` notes the dropped trim once as well.
+#[test]
+fn rerun_notes_dropped_trims_once() {
+    let note = "ravl sweep: note: Run case 2 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped.";
+    let text = sweep_text()
+        .replace("\r\n", "\n")
+        .replace("case = 1", "case = 2");
+    let dir = folder(&text);
+    let fresh = ravl(&dir, &["s.toml"]);
+    assert_eq!(fresh.status.code(), Some(0));
+    let csv = String::from_utf8(fresh.stdout).unwrap();
+    let mut lines: Vec<String> = csv.lines().map(str::to_string).collect();
+    let width = lines[0].split(',').count();
+    let cells: Vec<String> = lines[2].split(',').map(str::to_string).collect();
+    lines[2] = format!("{},{},{}bad", cells[0], cells[1], ",".repeat(width - 3));
+    std::fs::write(dir.join("f.csv"), lines.join("\n") + "\n").unwrap();
+    let out = ravl(&dir, &["s.toml", "--rerun-failed", "f.csv", "-o", "g.csv"]);
+    assert_eq!(out.status.code(), Some(0));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(stderr.lines().filter(|l| *l == note).count(), 1, "{stderr}");
+    let quiet = ravl(
+        &dir,
+        &["s.toml", "--rerun-failed", "f.csv", "-o", "h.csv", "-q"],
+    );
+    assert!(!String::from_utf8(quiet.stderr).unwrap().contains("note:"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

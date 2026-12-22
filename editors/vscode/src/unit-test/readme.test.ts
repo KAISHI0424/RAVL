@@ -392,3 +392,14 @@ test("T2312: README names the CSV completion", () => {
     ),
   );
 });
+
+// T2314: the README names the quick fix for misspelt file names (T2313).
+test("T2314: README names the file-name quick fix", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "A model, mass or run name whose file doesn't read gets a quick fix to the nearest names of that kind of file.",
+    ),
+  );
+});

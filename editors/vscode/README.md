@@ -64,7 +64,8 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   its units and items, and a run name its run cases. Hovering the `[output]`
   CSV name shows how many rows it holds, or that the sweep has not written it
   yet. Inside `csv = "`, completion offers the sweep file's own name with
-  `.csv`, then the CSV files beside it.
+  `.csv`, then the CSV files beside it. A model, mass or run name whose file
+  doesn't read gets a quick fix to the nearest names of that kind of file.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name

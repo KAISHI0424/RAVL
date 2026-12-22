@@ -335,4 +335,32 @@ suite("mass hover and hints", () => {
     assert.ok(!doc.getText().includes("! wing"));
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
+
+  // T2515: SI hints after plane.mass's ft and slug lines (T2513).
+  test("plane.mass's ft and slug lines get SI hints", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "plane.mass"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let labels: string[] = [];
+    while (labels.length < 2 && Date.now() < end) {
+      const hints =
+        (await vscode.commands.executeCommand<vscode.InlayHint[]>(
+          "vscode.executeInlayHintProvider",
+          uri,
+          new vscode.Range(14, 0, 17, 0),
+        )) ?? [];
+      labels = hints
+        .map((h) => `${h.position.line} ${typeof h.label === "string" ? h.label : ""}`)
+        .filter((l) => l.includes("= "))
+        .sort();
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.deepStrictEqual(labels, ["14 = 0.3048 m", "15 = 14.5939 kg"]);
+  });
 });

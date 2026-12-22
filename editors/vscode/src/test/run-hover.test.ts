@@ -605,4 +605,47 @@ suite(".run file hovers", () => {
     assert.strictEqual(doc.lineAt(row).text, " X_cg      =   3.40000     Lunit".padEnd(59));
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
+
+  // T2515: "Write all missing units" on a copy of bd.run (T2511).
+  test("writing all of bd.run's missing units", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-all-units-"));
+    for (const f of ["bd.avl", "bd.run", "bd.mass"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const lines = doc.getText().split(/\r?\n/);
+    const cases = lines.filter((l) => l.trimStart().startsWith("Run case")).length;
+    const end = Date.now() + 20000;
+    let action: vscode.CodeAction | undefined;
+    while (action === undefined && Date.now() < end) {
+      const actions =
+        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          uri,
+          new vscode.Range(0, 0, 0, 0),
+          vscode.CodeActionKind.Source.value,
+        )) ?? [];
+      action = actions.find((a) => a.title.startsWith("Write all missing units"));
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(action);
+    assert.strictEqual(action.title, `Write all missing units as AVL 3.52 does (${3 * cases} lines)`);
+    assert.ok(action.edit);
+    assert.ok(await vscode.workspace.applyEdit(action.edit));
+    const after = doc.getText().split(/\r?\n/);
+    const cg = after.filter((l) => /^ [XYZ]_cg /.test(l));
+    assert.strictEqual(cg.length, 3 * cases);
+    for (const l of cg) {
+      assert.strictEqual(l.slice(27).trimEnd(), "Lunit", l);
+    }
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
 });

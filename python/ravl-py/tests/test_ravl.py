@@ -1053,12 +1053,17 @@ def test_sweep_summary_stub_keys(tmp_path, monkeypatch):
 def test_modes_equal_the_cli(kwargs, flags):
     """`ravl.modes` is `ravl modes --json -q --case N`'s case, bit for bit
     (JSON numbers read back to the same floats)."""
-    for sample, case in [("plane", 1), ("bd", 2)]:
+    for sample, case in [("plane", 1), ("bd", 2), ("b737", 1)]:
         path = RUNS / f"{sample}.avl"
         cli = subprocess.run([RAVL, "modes", str(path), "--json", "-q", "--case", str(case), *flags],
                              check=True, capture_output=True, text=True)
         want = json.loads(cli.stdout)["cases"][0]
-        assert ravl.modes(path, case, **kwargs) == want, (sample, kwargs)
+        got = ravl.modes(path, case, **kwargs)
+        assert got == want, (sample, kwargs)
+        # T2259: the options' keys are there (so the equality covers them).
+        mode_keys = set().union(*(m.keys() for m in got["modes"]))
+        assert ("level" in mode_keys) == ("levels" in kwargs), (sample, mode_keys)
+        assert ("mass_sensitivities" in mode_keys) == ("mass_sensitivities" in kwargs), (sample, mode_keys)
 
 
 def test_modes_refusals():

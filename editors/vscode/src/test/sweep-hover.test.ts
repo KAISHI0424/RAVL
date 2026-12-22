@@ -41,7 +41,9 @@ suite("sweep file-name hover", () => {
       );
       hover = (hs ?? [])
         .flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : "value" in c ? c.value : "")))
-        .join("\n");
+        .join("\n")
+        // VS Code shows a plain-text hover as escaped Markdown (spaces as &nbsp;).
+        .replace(/&nbsp;/g, " ");
       await new Promise((r) => setTimeout(r, 100));
     }
     assert.ok(hover.includes(want), hover);

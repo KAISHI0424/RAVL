@@ -70,6 +70,8 @@ class _ModeState(TypedDict):
     velocity: float
     mass: float
 
+# The CLI's polar keys (`cdw`, `clamped`, ...) are left out on purpose:
+# ravl.modes has no polar options, so its case dicts never hold them.
 class _ModesCase(TypedDict):
     case: int
     state: _ModeState

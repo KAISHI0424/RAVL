@@ -1299,6 +1299,11 @@ def test_modes_stubs_follow_the_schema():
         req, opt, _ = dicts[stub]
         assert req <= set(value) <= req | opt, (stub, set(value))
 
+    every_option = {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "eispack": True}
+    for sample in ["bd", "b737"]:
+        for case in ravl.modes(RUNS / f"{sample}.avl", None, **every_option):
+            # T2266: never the CLI's polar keys.
+            assert set(case) == {"case", "state", "eigenvalues", "modes"}, (sample, set(case))
     for kwargs in [{}, {"levels": "A,I", "mass_sensitivities": True, "conditions": True}]:
         case = ravl.modes(RUNS / "plane.avl", 1, **kwargs)
         fits(case, "_ModesCase")

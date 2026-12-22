@@ -524,6 +524,10 @@ impl Server {
                     let path = diagnostics::uri_to_path(&tp.text_document.uri);
                     completion::avl_completion_at(doc.text(), path.as_deref(), tp.position)
                 }
+                // T2444: a .mass file's missing parameter lines.
+                Some((doc, language)) if language == MASS_LANGUAGE => {
+                    mass::mass_completion(doc.text(), tp.position)
+                }
                 // T2422: a .run constraint line's constraint names.
                 Some((doc, language)) if language == RUN_LANGUAGE => {
                     let path = diagnostics::uri_to_path(&tp.text_document.uri);

@@ -359,6 +359,51 @@ pub fn mass_total_hint(text: &str, range: Range) -> Option<InlayHint> {
     })
 }
 
+/// T2444: completion while a line holds only letters up to the cursor:
+/// the parameter lines AVL reads (`Lunit`, `Munit`, `Tunit`, `g`, `rho`,
+/// in its order) that no line of the file sets yet, each inserting
+/// `NAME = ` over the letters typed, with its hover words.
+pub fn mass_completion(text: &str, pos: Position) -> Vec<lsp_types::CompletionItem> {
+    let lines = lsp_lines(text);
+    let Some(line) = lines.get(pos.line as usize) else {
+        return Vec::new();
+    };
+    let units: Vec<u16> = line.encode_utf16().take(pos.character as usize).collect();
+    let typed = String::from_utf16_lossy(&units);
+    if !typed.chars().all(|c| c.is_ascii_alphabetic()) {
+        return Vec::new();
+    }
+    let set: Vec<&str> = lines
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| *k != pos.line as usize)
+        .filter_map(|(_, l)| match mass_role(l) {
+            MassRole::Parameter(name) => Some(name),
+            _ => None,
+        })
+        .collect();
+    let range = Range::new(Position::new(pos.line, 0), pos);
+    ["Lunit", "Munit", "Tunit", "g", "rho"]
+        .into_iter()
+        .filter(|n| !set.contains(n))
+        .enumerate()
+        .map(|(k, name)| lsp_types::CompletionItem {
+            label: name.to_string(),
+            kind: Some(lsp_types::CompletionItemKind::PROPERTY),
+            documentation: Some(lsp_types::Documentation::MarkupContent(markup(
+                parameter_doc(name).to_string(),
+            ))),
+            sort_text: Some(format!("{k}")),
+            filter_text: Some(name.to_string()),
+            text_edit: Some(lsp_types::CompletionTextEdit::Edit(lsp_types::TextEdit {
+                range,
+                new_text: format!("{name} = "),
+            })),
+            ..Default::default()
+        })
+        .collect()
+}
+
 /// T2439: the Outline of a `.mass` file: each parameter line AVL reads
 /// (`Lunit`, `Munit`, `Tunit`, `g`, `rho`; detail the text after its `=`)
 /// and each table row AVL keeps ([`ravl_io::mass::parse_mass`], after the

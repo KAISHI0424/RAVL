@@ -423,3 +423,48 @@ fn row_labels_give_the_item() {
     assert!(m.value.starts_with("**mass**"), "{}", m.value);
     assert!(mass_hover(t, lsp_types::Position::new(0, 40)).is_none());
 }
+
+/// T2444: completion on a line of letters offers the parameter lines the
+/// file does not set yet, in AVL's order, each `NAME = ` over the letters.
+#[test]
+fn missing_parameter_lines_complete() {
+    use ravl_lsp::mass::mass_completion;
+    let labels = |t: &str, line: u32, ch: u32| -> Vec<String> {
+        mass_completion(t, lsp_types::Position::new(line, ch))
+            .into_iter()
+            .map(|i| i.label)
+            .collect()
+    };
+    assert_eq!(labels("", 0, 0), ["Lunit", "Munit", "Tunit", "g", "rho"]);
+    let t = "Lunit = 1 m\nrho = 1.2\nMu\n 1 0 0 0\n";
+    assert_eq!(labels(t, 2, 2), ["Munit", "Tunit", "g"]);
+    let items = mass_completion(t, lsp_types::Position::new(2, 2));
+    let Some(lsp_types::CompletionTextEdit::Edit(e)) = &items[0].text_edit else {
+        panic!("a text edit")
+    };
+    assert_eq!(e.new_text, "Munit = ");
+    assert_eq!((e.range.start.character, e.range.end.character), (0, 2));
+    let Some(lsp_types::Documentation::MarkupContent(doc)) = &items[0].documentation else {
+        panic!("markdown")
+    };
+    assert!(
+        doc.value.starts_with("**Munit** - the mass unit"),
+        "{}",
+        doc.value
+    );
+    // The line being typed does not count as set; others do.
+    assert_eq!(
+        labels("Lunit\n", 0, 5),
+        ["Lunit", "Munit", "Tunit", "g", "rho"]
+    );
+    // Not after a digit, blank or `=`; not on a table row.
+    assert!(labels(t, 3, 2).is_empty());
+    assert!(labels(t, 0, 7).is_empty());
+    assert!(labels(" Lu\n", 0, 3).is_empty());
+    // A file setting all five: nothing.
+    let all = "Lunit = 1 m\nMunit = 1 kg\nTunit = 1 s\ng = 9.81\nrho = 1.2\n\n";
+    assert!(labels(all, 5, 0).is_empty());
+    // b737.mass sets all five too.
+    let b = read(&runs_dir().join("b737.mass"));
+    assert!(labels(&format!("{b}\n"), b.lines().count() as u32, 0).is_empty());
+}

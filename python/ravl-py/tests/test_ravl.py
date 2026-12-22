@@ -357,7 +357,8 @@ def test_sweep_points_dropped_trims_equal_the_dry_run(tmp_path):
     tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text())
     (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_DroppedTrim"]
     assert list(points["dropped_trims"][0]) == [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
-    (sweep_points_cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_SweepPoints"]
+    # Without hq_category/hq_class: the base keys (levels is optional).
+    (sweep_points_cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_SweepPointsBase"]
     assert list(points) == [n.target.id for n in sweep_points_cls.body if isinstance(n, ast.AnnAssign)]
 
 
@@ -840,6 +841,30 @@ def test_sp_level_is_an_ordered_categorical(tmp_path):
     assert not isinstance(ravl.sweep(f)["sp_level"], pd.Categorical)
 
 
+def test_sweep_points_levels_follow_the_dry_run(tmp_path):
+    """`sweep_points` gives the dry run's `levels` dict exactly when the
+    sweep file has hq_category and hq_class, with the CLI's values."""
+    model = (RUNS / "plane.avl").as_posix()
+    base = f'[sweep]\nmodel = "{model}"\n[[parameter]]\npath = "alpha"\nvalues = [0, 2]\n'
+    for cat, cls in [("A", "IIL"), ("C", "IV"), ("B", "I")]:
+        f = tmp_path / f"hq-{cat}-{cls}.toml"
+        f.write_text(
+            base + f'[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "{cat}"\nhq_class = "{cls}"\n',
+            encoding="utf-8",
+        )
+        cli = subprocess.run([RAVL, "sweep", str(f), "--dry-run", "--json"], capture_output=True, text=True)
+        assert cli.returncode == 0, cli.stderr
+        want = json.loads(cli.stdout)["levels"]
+        assert want == {"category": cat, "class": cls}
+        got = ravl.sweep_points(f)
+        assert got["levels"] == want
+    f = tmp_path / "plain.toml"
+    f.write_text(base, encoding="utf-8")
+    cli = json.loads(subprocess.run([RAVL, "sweep", str(f), "--dry-run", "--json"], capture_output=True, text=True).stdout)
+    assert "levels" not in cli
+    assert "levels" not in ravl.sweep_points(f)
+
+
 def test_readme_levels_example_runs(tmp_path, monkeypatch):
     """T2202: the README's levels example runs on a plane sweep with
     hq A,IIL and counts the levels the summary counts."""
@@ -1052,13 +1077,25 @@ def test_check_sweep_stub_keys(tmp_path):
 
 def test_sweep_points_stub_keys(tmp_path):
     """The stub's _SweepPoints TypedDict names exactly sweep_points' keys,
-    in order."""
+    in order: its base's, then (with hq_category and hq_class) `levels`."""
     import ast
 
     tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text())
-    (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_SweepPoints"]
-    keys = [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
-    assert list(ravl.sweep_points(sweep_folder(tmp_path)).keys()) == keys
+    fields = {
+        n.name: [f.target.id for f in n.body if isinstance(f, ast.AnnAssign)]
+        for n in tree.body
+        if isinstance(n, ast.ClassDef)
+    }
+    keys = fields["_SweepPointsBase"]
+    path = sweep_folder(tmp_path)
+    assert list(ravl.sweep_points(path).keys()) == keys
+    assert fields["_SweepPoints"] == ["levels"]
+    hq = path.parent / "hq.toml"
+    hq.write_text(
+        f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n'
+        '[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "A"\nhq_class = "I"\n'
+    )
+    assert list(ravl.sweep_points(hq).keys()) == keys + ["levels"]
 
 
 def test_sweep_summary_stub_keys(tmp_path, monkeypatch):
@@ -1395,8 +1432,9 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     assert lits["status"] == check["properties"]["status"]["enum"]
     dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
     req, opt, _ = dicts["_SweepPoints"]
-    assert req == set(dry["required"]) and not opt
-    assert set(dry["properties"]) - req == {"levels", "derived_error"}
+    assert req == set(dry["required"]) and opt == {"levels"}
+    # derived_error is a ValueError in Python (T1934), never a key.
+    assert set(dry["properties"]) - req - opt == {"derived_error"}
     for schema, key, stub in [
         (check, "error", "_CheckError"),
         (check, "mach_warnings", "_MachWarning"),

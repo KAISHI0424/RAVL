@@ -48,6 +48,7 @@ interface FormModule {
   nearestNames(name: string, known: string[]): string[];
   expressionCompletions(text: string, names: string[]): string[];
   refusedNote(id: string | null, message: string): string | null;
+  nextRefusedNotes(notes: Record<string, string>, event: Record<string, unknown>): Record<string, string>;
   maxPointsNote(a: unknown): string;
   maxPointsHint(a: unknown): string;
   sweepKey(a: unknown): string | null;
@@ -775,6 +776,22 @@ test("T1960: a refused parameter change's message is its field's note", async ()
   assert.strictEqual(f.refusedNote("parameter.3.kind", msg), msg);
   assert.strictEqual(f.refusedNote("parameter.x.values", msg), null);
   assert.strictEqual(f.refusedNote("parameters.0.values", msg), null);
+});
+
+test("T1961: a new input clears that field's refused note", async () => {
+  const f = await form();
+  const msg = "line 6: `values` is empty";
+  const after = f.nextRefusedNotes({}, { type: "refused", id: "parameter.0.values", message: msg });
+  assert.deepStrictEqual(after, { "parameter.0.values": msg });
+  const other = f.nextRefusedNotes(after, { type: "refused", id: "derived.0.expr", message: "line 20: x" });
+  assert.deepStrictEqual(other, { "parameter.0.values": msg, "derived.0.expr": "line 20: x" });
+  // Typing in one field clears only its note; the old state stays as it was.
+  assert.deepStrictEqual(f.nextRefusedNotes(other, { type: "input", id: "parameter.0.values" }), {
+    "derived.0.expr": "line 20: x",
+  });
+  assert.deepStrictEqual(other, { "parameter.0.values": msg, "derived.0.expr": "line 20: x" });
+  // A refusal of a field without notes changes nothing.
+  assert.deepStrictEqual(f.nextRefusedNotes(after, { type: "refused", id: "sweep.model", message: msg }), after);
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with

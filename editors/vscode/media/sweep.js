@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { LEVEL_CHOICES, addParameter, expressionCompletions, refusedNote, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { LEVEL_CHOICES, addParameter, expressionCompletions, nextRefusedNotes, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -38,6 +38,19 @@ function showError(message) {
 
 // T1959: the field whose change was sent last, for the server's refusal.
 let lastSent = null;
+// T1961: each field's refused note, cleared when the field is edited again.
+let refused = {};
+
+function showRefused(id) {
+  const r = id === null ? null : document.getElementById(id)?.closest(".row");
+  if (!r) {
+    return;
+  }
+  r.querySelector(".note.refused")?.remove();
+  if (typeof refused[id] === "string") {
+    r.append(el("div", { class: "note refused", role: "status" }, refused[id]));
+  }
+}
 
 function send(id, text) {
   lastSent = id;
@@ -121,6 +134,13 @@ function input(f) {
     i.placeholder = f.placeholder;
   }
   i.addEventListener("change", () => send(f.id, i.value));
+  // T1961: editing the field again clears its refused note.
+  i.addEventListener("input", () => {
+    if (refused[f.id] !== undefined) {
+      refused = nextRefusedNotes(refused, { type: "input", id: f.id });
+      showRefused(f.id);
+    }
+  });
   return i;
 }
 
@@ -374,13 +394,8 @@ window.addEventListener("message", (e) => {
   } else if (m.type === "error") {
     showError(m.message);
     // T1959: a refused derived value also says so under its field.
-    const note = refusedNote(lastSent, m.message);
-    const field = lastSent === null ? null : document.getElementById(lastSent);
-    const r = field?.closest(".row");
-    if (note !== null && r) {
-      r.querySelector(".note.refused")?.remove();
-      r.append(el("div", { class: "note refused", role: "status" }, note));
-    }
+    refused = nextRefusedNotes(refused, { type: "refused", id: lastSent, message: m.message });
+    showRefused(lastSent);
     vscode.postMessage({ type: "shownError", message: m.message });
   }
 });

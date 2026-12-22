@@ -175,6 +175,24 @@ export function refusedNote(id, message) {
 }
 
 /**
+ * T1961: the refused notes after `event`: `notes` maps a field id to its
+ * refused note; `{type: "refused", id, message}` sets that field's note
+ * (as [refusedNote] gives it), `{type: "input", id}` (the field is edited
+ * again) clears it before the server answers. A new object; `notes` is
+ * left as it was.
+ */
+export function nextRefusedNotes(notes, event) {
+  if (event?.type === "refused") {
+    const note = refusedNote(event.id, event.message);
+    return note === null ? { ...notes } : { ...notes, [event.id]: note };
+  }
+  if (event?.type === "input") {
+    return Object.fromEntries(Object.entries(notes).filter(([id]) => id !== event.id));
+  }
+  return { ...notes };
+}
+
+/**
  * T1958: the suggestions for a derived expression holding `text`: each of
  * the sweep's parameter `names` that starts with the last word being
  * typed (letters, digits, `_` and `.`), as the whole field's text; [] when

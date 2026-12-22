@@ -669,6 +669,48 @@ pub fn run_fix_unit(
     })
 }
 
+/// T2542: when some line names a unit AVL writes differently
+/// ([`run_fix_unit`]), a source action writing AVL's unit on every
+/// parameter line: those rewrites and the missing units
+/// ([`run_write_unit`]) in one edit.
+pub fn run_write_avl_units(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+) -> Option<lsp_types::CodeAction> {
+    let rows = crate::layout::lsp_lines(text).len() as u32;
+    let mut rewrites = 0;
+    let mut edits = Vec::new();
+    for row in 0..rows {
+        let action = match run_fix_unit(text, uri, path, row) {
+            Some(a) => {
+                rewrites += 1;
+                Some(a)
+            }
+            None => run_write_unit(text, uri, path, row),
+        };
+        if let Some(e) = action.and_then(|a| a.edit?.changes?.remove(uri)) {
+            edits.extend(e);
+        }
+    }
+    if rewrites == 0 {
+        return None;
+    }
+    Some(lsp_types::CodeAction {
+        title: format!(
+            "Write AVL 3.52's units everywhere ({} line{})",
+            edits.len(),
+            if edits.len() == 1 { "" } else { "s" }
+        ),
+        kind: Some(lsp_types::CodeActionKind::SOURCE),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), edits)).collect()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
 /// T2511: a source action writing every unit [`run_unit_hints`] shows
 /// ([`run_write_unit`] on each such line) in one edit.
 pub fn run_write_all_units(

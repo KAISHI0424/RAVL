@@ -2262,3 +2262,63 @@ fn rewriting_a_differing_unit() {
     assert!(run_fix_unit(&t, &uri, Some(&path), constraint).is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2542: one source action writes AVL's unit on every line, missing or
+/// differing; offered only when some unit differs.
+#[test]
+fn writing_avl_units_everywhere() {
+    use ravl_lsp::run::{run_fix_unit, run_unit_hints, run_write_avl_units, run_write_unit};
+    let uri: lsp_types::Uri = "file:///r.run".parse().unwrap();
+    let all = lsp_types::Range::new(Position::new(0, 0), Position::new(u32::MAX, 0));
+    // The samples: no differing unit, so no such action.
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) == Some("run") {
+            let t = read(&p);
+            let differing = (0..t.lines().count() as u32)
+                .any(|r| run_fix_unit(&t, &uri, Some(&p), r).is_some());
+            assert_eq!(
+                run_write_avl_units(&t, &uri, Some(&p)).is_some(),
+                differing,
+                "{}",
+                p.display()
+            );
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("ravl-t2542-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["bd.avl", "bd.mass"] {
+        std::fs::write(dir.join(f), read(&runs().join(f))).unwrap();
+    }
+    let path = dir.join("bd.run");
+    // Two density units changed in a file whose X/Y/Z_cg lack units.
+    let t = read(&runs().join("bd.run")).replace("kg/m^3   ", "slug/ft^3");
+    std::fs::write(&path, &t).unwrap();
+    let cases = t
+        .lines()
+        .filter(|l| l.trim_start().starts_with("Run case"))
+        .count();
+    let a = run_write_avl_units(&t, &uri, Some(&path)).unwrap();
+    assert_eq!(
+        a.title,
+        format!("Write AVL 3.52's units everywhere ({} lines)", 4 * cases)
+    );
+    let after = apply_edits(
+        &t,
+        &a.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri],
+    );
+    // Same as each line's fix in turn; then nothing left to write.
+    let mut each = t.clone();
+    for row in 0..t.lines().count() as u32 {
+        if let Some(f) = run_fix_unit(&each, &uri, Some(&path), row)
+            .or_else(|| run_write_unit(&each, &uri, Some(&path), row))
+        {
+            each = apply_edits(&each, &f.edit.unwrap().changes.unwrap()[&uri]);
+        }
+    }
+    assert_eq!(after, each);
+    assert!(!after.contains("slug/ft^3"));
+    assert!(run_unit_hints(&after, Some(&path), all).is_empty());
+    assert!(run_write_avl_units(&after, &uri, Some(&path)).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -3070,3 +3070,41 @@ fn sweep_inlay_hints() {
     // A file that doesn't parse: none.
     assert!(hints("[sweep]\nmodel = 3\n", all).is_empty());
 }
+
+/// T2327: the `[sweep]` count hint's tooltip.
+#[test]
+fn count_hint_tooltip() {
+    use lsp_types::{InlayHintTooltip, Position, Range};
+    let all = Range::new(Position::new(0, 0), Position::new(100, 0));
+    let tips = |text: &str| -> Vec<Option<String>> {
+        ravl_lsp::sweep::sweep_inlay_hints(text, all)
+            .into_iter()
+            .map(|h| {
+                h.tooltip.map(|t| match t {
+                    InlayHintTooltip::String(s) => s,
+                    other => panic!("{other:?}"),
+                })
+            })
+            .collect()
+    };
+    let factorial = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2, 4]\n\n[[parameter]]\npath = \"beta\"\nvalues = [0, 5]\n";
+    assert_eq!(
+        tips(factorial),
+        [
+            Some("factorial: 3 x 2 (alpha x beta)".to_string()),
+            None,
+            None
+        ]
+    );
+    let zip = "[sweep]\nmodel = \"m.avl\"\nsampling = \"zip\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n\n[[parameter]]\npath = \"beta\"\nvalues = [0, 5]\n";
+    assert_eq!(
+        tips(zip),
+        [
+            Some("zip: 2 values of each parameter together".to_string()),
+            None,
+            None
+        ]
+    );
+    let lhs = "[sweep]\nmodel = \"m.avl\"\nsampling = \"lhs\"\nsamples = 7\nseed = 3\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\n";
+    assert_eq!(tips(lhs), [Some("lhs: 7 samples, seed 3".to_string())]);
+}

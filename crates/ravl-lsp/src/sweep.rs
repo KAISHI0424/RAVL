@@ -281,37 +281,59 @@ pub fn sweep_inlay_hints(text: &str, range: lsp_types::Range) -> Vec<lsp_types::
             format!("{n} {one}s")
         }
     };
-    let mut wanted: Vec<(usize, String)> = Vec::new();
+    let mut wanted: Vec<(usize, String, Option<String>)> = Vec::new();
     if let Some(row) = lines.iter().position(|l| l.trim() == "[sweep]") {
         let label = s
             .point_count()
             .map_or_else(|| "too many points".to_string(), |n| plural(n, "point"));
-        wanted.push((row, label));
+        wanted.push((row, label, Some(count_tooltip(&s))));
     }
     for p in &s.parameters {
         let n = p.values.len();
         if n > 0 && p.line >= 1 {
-            wanted.push((p.line - 1, plural(n, "value")));
+            wanted.push((p.line - 1, plural(n, "value"), None));
         }
     }
     wanted.sort();
     wanted
         .into_iter()
-        .filter(|&(row, _)| row >= range.start.line as usize && row <= range.end.line as usize)
-        .filter_map(|(row, label)| {
+        .filter(|(row, _, _)| *row >= range.start.line as usize && *row <= range.end.line as usize)
+        .filter_map(|(row, label, tooltip)| {
             let line = lines.get(row)?;
             Some(InlayHint {
                 position: Position::new(row as u32, line.encode_utf16().count() as u32),
                 label: InlayHintLabel::String(label),
                 kind: None,
                 text_edits: None,
-                tooltip: None,
+                tooltip: tooltip.map(lsp_types::InlayHintTooltip::String),
                 padding_left: Some(true),
                 padding_right: None,
                 data: None,
             })
         })
         .collect()
+}
+
+/// T2327: the tooltip of the `[sweep]` count hint: the sampling and how
+/// the count comes about, "factorial: 3 x 2 (alpha x beta)", "zip: 5
+/// values of each parameter together" or "lhs: 7 samples, seed 1".
+fn count_tooltip(s: &SweepFile) -> String {
+    match s.sampling {
+        Sampling::Factorial => {
+            let counts: Vec<String> = s
+                .parameters
+                .iter()
+                .map(|p| p.values.len().to_string())
+                .collect();
+            let paths: Vec<&str> = s.parameters.iter().map(|p| p.path.as_str()).collect();
+            format!("factorial: {} ({})", counts.join(" x "), paths.join(" x "))
+        }
+        Sampling::Zip => {
+            let n = s.parameters.first().map_or(0, |p| p.values.len());
+            format!("zip: {n} values of each parameter together")
+        }
+        Sampling::Lhs { samples, seed } => format!("lhs: {samples} samples, seed {seed}"),
+    }
 }
 
 /// The samplings of `[sweep]` `sampling`, each with what it does

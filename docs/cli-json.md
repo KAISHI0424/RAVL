@@ -711,7 +711,8 @@ the model does not parse. `levels` (T1921) is there only when `[output]`
 has `hq_category` and `hq_class`: `{"category", "class"}`, as written.
 `derived_error` (T1932) is there only when a `[[derived]]` expression
 divides by zero at a point: `{"line", "message"}` of the first such
-expression, the refusal the run gives before its first solve. A
+expression, the refusal the run gives before its first solve (the text
+`--dry-run` refuses such a file with that message, T1933). A
 sweep the checks refuse (since T1921 also an `sp_level` column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.

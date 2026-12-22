@@ -548,7 +548,7 @@ fn dry_run_as_json() {
 
 /// T1932: `--dry-run --json` names the first derived expression that
 /// divides by zero at a point (`derived_error`), as the run refuses it;
-/// no key when none does.
+/// no key when none does. T1933: the text dry run refuses it.
 #[test]
 fn dry_run_json_names_a_division_by_zero() {
     let text = format!(
@@ -572,6 +572,14 @@ fn dry_run_json_names_a_division_by_zero() {
         stderr.contains(&format!("line {line}: `expr` of `Cref` divides by zero")),
         "{stderr}"
     );
+    // T1933: the text dry run refuses it as the run does.
+    let dry = ravl(&dir, &["s.toml", "--dry-run"]);
+    assert_eq!(dry.status.code(), Some(1));
+    assert!(dry.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(dry.stderr).unwrap(),
+        format!("ravl sweep: line {line}: `expr` of `Cref` divides by zero\n")
+    );
     std::fs::write(
         dir.join("s.toml"),
         text.replace("1 / alpha", "1 / (alpha + 10)"),
@@ -580,6 +588,13 @@ fn dry_run_json_names_a_division_by_zero() {
     let out = ravl(&dir, &["s.toml", "--dry-run", "--json"]);
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(v.get("derived_error").is_none(), "{v}");
+    let dry = ravl(&dir, &["s.toml", "--dry-run"]);
+    assert_eq!(dry.status.code(), Some(0));
+    assert!(
+        String::from_utf8(dry.stdout)
+            .unwrap()
+            .starts_with("alpha,rudder\n")
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

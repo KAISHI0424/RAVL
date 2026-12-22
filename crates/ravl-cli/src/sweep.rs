@@ -207,7 +207,8 @@ pub fn rerun_line(before: usize, after: usize) -> String {
 /// model that does not parse leaves the counts out (`null` in the JSON):
 /// the run itself reports it. T1932: the JSON's `derived_error`
 /// (`{line, message}`, only when one does) names the first `[[derived]]`
-/// expression that divides by zero at a point.
+/// expression that divides by zero at a point; without `json` (T1933)
+/// such a file is refused with that message and exit code 1.
 pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     let (sweep, model, mass, run) = match ravl_aero::sweep::checked_sweep_file(path) {
         Ok(c) => c,
@@ -245,6 +246,16 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         }
         println!("{v}");
         return ExitCode::SUCCESS;
+    }
+    // T1933: without --json a dividing derived expression is refused as the
+    // run refuses it (the JSON names it instead, T1932).
+    if let Some(e) = sweep
+        .points()
+        .iter()
+        .find_map(|row| sweep.derived_values(row).err())
+    {
+        eprintln!("ravl sweep: line {}: {}", e.line, e.message);
+        return ExitCode::FAILURE;
     }
     let mut out = String::new();
     let header: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();

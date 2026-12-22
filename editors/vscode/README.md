@@ -44,6 +44,8 @@ name and point count after it, and on its link's tooltip.
   and each such line ends with how many rows that is.
 - Each `*` line folds with the rows it applies to, and runs of comment
   lines fold too.
+- Go to Definition on a row jumps to the `*` and `+` lines that apply to
+  it.
 
 **Run files:**
 

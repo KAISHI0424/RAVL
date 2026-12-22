@@ -230,8 +230,13 @@ pub fn mass_hover(text: &str, pos: Position) -> Option<Hover> {
         if col < first || col > eq {
             return None;
         }
+        let mut doc = parameter_doc(name).to_string();
+        // T2411: on the unit lines, the units AVL derives from them.
+        if matches!(name, "Lunit" | "Munit" | "Tunit") {
+            doc.push_str(&derived_units_markdown(text));
+        }
         return Some(Hover {
-            contents: HoverContents::Markup(markup(parameter_doc(name).to_string())),
+            contents: HoverContents::Markup(markup(doc)),
             range: range(first, eq + 1),
         });
     }
@@ -319,6 +324,29 @@ pub fn mass_total_hint(text: &str, range: Range) -> Option<InlayHint> {
         padding_right: None,
         data: None,
     })
+}
+
+/// T2411: the units AVL's UNITSET derives from the file's `Lunit`,
+/// `Munit` and `Tunit` ([`ravl_io::mass::MassFile::derived_units`]), as a
+/// markdown list after a blank line.
+fn derived_units_markdown(text: &str) -> String {
+    let d = ravl_io::mass::parse_mass(text).derived_units();
+    let mut s = String::from("\n\nUnits AVL derives from this file's Lunit, Munit and Tunit:");
+    for (what, q) in [
+        ("force", &d.force),
+        ("area", &d.area),
+        ("velocity", &d.velocity),
+        ("acceleration", &d.acceleration),
+        ("inertia", &d.inertia),
+        ("density", &d.density),
+    ] {
+        s.push_str(&format!(
+            "\n- {what}: {} `{}`",
+            short_number(q.value),
+            q.unit
+        ));
+    }
+    s
 }
 
 /// A number to 6 significant digits, without trailing zeros ("1234.57",

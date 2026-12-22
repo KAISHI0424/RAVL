@@ -82,7 +82,7 @@ fn exact_hover_text_on_b737() {
     assert_eq!(
         got,
         [
-            "10:2 0-7 | **Lunit** - the length unit: its size and name (`Lunit = 0.0254 m` for inches). Scales the table and all lengths and areas of the .avl file; 1 Lunit if absent.",
+            "10:2 0-7 | **Lunit** - the length unit: its size and name (`Lunit = 0.0254 m` for inches). Scales the table and all lengths and areas of the .avl file; 1 Lunit if absent.\\n\\nUnits AVL derives from this file's Lunit, Munit and Tunit:\\n- force: 0.138227 `N`\\n- area: 0.092903 `m^2`\\n- velocity: 0.3048 `m/s`\\n- acceleration: 0.3048 `m/s^2`\\n- inertia: 0.0421315 `kg-m^2`\\n- density: 16.0152 `kg/m^3`",
             "11:8 none",
             "17:0 0-5 | **g** - gravitational acceleration, the default for trim, in the units above; 1.0 if absent. (AVL takes any line with a lowercase g before the = as this one.)",
             "18:1 0-5 | **rho** - air density, the default for trim, in the units above; 1.0 if absent.",
@@ -155,7 +155,7 @@ fn hints_stop_at_avls_column_limits_and_count_utf16() {
     assert_eq!(mass_inlay_hints(t, everything()).len(), 2);
     assert_eq!(
         show("Lunit😀 = 1 m\n", 0, 6),
-        "0:6 0-9 | **Lunit** - the length unit: its size and name (`Lunit = 0.0254 m` for inches). Scales the table and all lengths and areas of the .avl file; 1 Lunit if absent."
+        "0:6 0-9 | **Lunit** - the length unit: its size and name (`Lunit = 0.0254 m` for inches). Scales the table and all lengths and areas of the .avl file; 1 Lunit if absent.\\n\\nUnits AVL derives from this file's Lunit, Munit and Tunit:\\n- force: 1 `Munit-m/Tunit^2`\\n- area: 1 `m^2`\\n- velocity: 1 `m/Tunit`\\n- acceleration: 1 `m/Tunit^2`\\n- inertia: 1 `Munit-m^2`\\n- density: 1 `Munit/m^3`"
     );
 }
 
@@ -282,4 +282,35 @@ fn total_mass_hint_after_the_last_row() {
         }
         assert!(tip(&h).starts_with(&format!("{} mass item", file.items.len())));
     }
+}
+
+/// T2411: the Lunit, Munit and Tunit lines list the derived units (the
+/// same list on each, from the whole file); g and rho do not; the units
+/// follow the file's own names (slug-ft/s^2 is lb).
+#[test]
+fn unit_lines_list_the_derived_units() {
+    let hover = |t: &str, line: u32| -> String {
+        match mass_hover(t, lsp_types::Position::new(line, 1))
+            .unwrap()
+            .contents
+        {
+            lsp_types::HoverContents::Markup(m) => m.value,
+            other => panic!("{other:?}"),
+        }
+    };
+    let t = "Lunit = 1 ft\nMunit = 1 slug\nTunit = 1 s\ng = 32.2\nrho = 0.0023\n";
+    let list = "\n\nUnits AVL derives from this file's Lunit, Munit and Tunit:\n- force: 1 `lb`\n- area: 1 `ft^2`\n- velocity: 1 `ft/s`\n- acceleration: 1 `ft/s^2`\n- inertia: 1 `slug-ft^2`\n- density: 1 `slug/ft^3`";
+    for line in 0..3 {
+        let h = hover(t, line);
+        assert!(h.ends_with(list), "{line}: {h}");
+        assert_eq!(h.matches("Units AVL derives").count(), 1);
+    }
+    for line in 3..5 {
+        assert!(!hover(t, line).contains("Units AVL derives"), "{line}");
+    }
+    // Scaled units: 2 m, 3 kg, 0.5 s.
+    let t = "Lunit = 2 m\nMunit = 3 kg\nTunit = 0.5 s\n";
+    assert!(hover(t, 1).ends_with(
+        "\n- force: 24 `N`\n- area: 4 `m^2`\n- velocity: 4 `m/s`\n- acceleration: 8 `m/s^2`\n- inertia: 12 `kg-m^2`\n- density: 0.375 `kg/m^3`"
+    ));
 }

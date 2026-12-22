@@ -170,3 +170,32 @@ proptest! {
         prop_assert_eq!(e.eval(&[x]).unwrap(), a * x + b);
     }
 }
+
+/// T1935: `derived_error` is the first point's first dividing derived
+/// value, with `derived_values`' error; `None` when none divides and
+/// without derived values.
+#[test]
+fn derived_error_names_the_first_division_by_zero() {
+    // WING.section1.chord takes 1 then 2: `1 / (chord - 2)` divides at the
+    // second point only; `1 / (chord - 1)` at the first.
+    let two = format!(
+        "{}\n[[derived]]\npath = 'Bref'\nexpr = '1 / (WING.section1.chord - 1)'\n",
+        derived("Cref", "1 / (WING.section1.chord - 2)")
+    );
+    let f = parse_sweep(&two).unwrap();
+    let e = f.derived_error().unwrap();
+    // The first point divides in the second derived value (line 16).
+    assert_eq!(e, f.derived_values(&f.points()[0]).unwrap_err());
+    assert_eq!(e.line, 16);
+    assert_eq!(e.message, "`expr` of `Bref` divides by zero");
+    let one = parse_sweep(&derived("Cref", "1 / (WING.section1.chord - 2)")).unwrap();
+    let e = one.derived_error().unwrap();
+    assert_eq!(
+        (e.line, e.message.as_str()),
+        (12, "`expr` of `Cref` divides by zero")
+    );
+    let clean = parse_sweep(&derived("Cref", "1 / WING.section1.chord")).unwrap();
+    assert_eq!(clean.derived_error(), None);
+    let none = parse_sweep(HEAD).unwrap();
+    assert_eq!(none.derived_error(), None);
+}

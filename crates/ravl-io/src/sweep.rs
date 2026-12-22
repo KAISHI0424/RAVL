@@ -1029,6 +1029,21 @@ impl SweepFile {
             .collect()
     }
 
+    /// T1935: the first derived value (T1551) that divides by zero at a
+    /// point of [`SweepFile::points`], in point order then
+    /// [`SweepFile::derived`] order, with
+    /// [`SweepFile::derived_values`]' error; `None` when none does (and
+    /// without derived values, without building the points).
+    #[must_use]
+    pub fn derived_error(&self) -> Option<SweepError> {
+        if self.derived.is_empty() {
+            return None;
+        }
+        self.points()
+            .iter()
+            .find_map(|row| self.derived_values(row).err())
+    }
+
     /// The number of points [`SweepFile::points`] gives, without building
     /// them: the product of the parameters' counts for `factorial`, the
     /// first parameter's count for `zip` (the counts are equal in a file

@@ -557,7 +557,7 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
     let rows = sweep.points();
     // T1934: a derived expression that divides by zero, as `--dry-run`
     // refuses it (T1933).
-    if let Some(e) = rows.iter().find_map(|row| sweep.derived_values(row).err()) {
+    if let Some(e) = sweep.derived_error() {
         return Err(PyValueError::new_err(format!(
             "line {}: {}",
             e.line, e.message

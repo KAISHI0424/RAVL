@@ -50,10 +50,7 @@ fn derived_zero(s: &SweepFile) -> Option<(usize, String)> {
     if s.derived.is_empty() || s.point_count().is_none_or(|n| n > DERIVED_CHECK_POINTS) {
         return None;
     }
-    s.points()
-        .iter()
-        .find_map(|row| s.derived_values(row).err())
-        .map(|e| (e.line, e.message))
+    s.derived_error().map(|e| (e.line, e.message))
 }
 
 /// The model beside the sweep file at `path`, when it reads and parses.

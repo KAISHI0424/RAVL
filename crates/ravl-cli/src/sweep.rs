@@ -237,11 +237,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         }
         // T1932: the first derived expression that divides by zero at a
         // point, which the run refuses before its first solve.
-        if let Some(e) = sweep
-            .points()
-            .iter()
-            .find_map(|row| sweep.derived_values(row).err())
-        {
+        if let Some(e) = sweep.derived_error() {
             v["derived_error"] = serde_json::json!({"line": e.line, "message": e.message});
         }
         println!("{v}");
@@ -249,11 +245,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     }
     // T1933: without --json a dividing derived expression is refused as the
     // run refuses it (the JSON names it instead, T1932).
-    if let Some(e) = sweep
-        .points()
-        .iter()
-        .find_map(|row| sweep.derived_values(row).err())
-    {
+    if let Some(e) = sweep.derived_error() {
         eprintln!("ravl sweep: line {}: {}", e.line, e.message);
         return ExitCode::FAILURE;
     }

@@ -96,4 +96,37 @@ suite("column hints", () => {
     assert.deepStrictEqual(got, ["0:7 6 points", "3:13 3 values", "7:13 2 values"]);
     fs.rmSync(dir, { recursive: true, force: true });
   });
+  // T2375: the `case = N` line shows the run case's title (T2374).
+  test("a sweep file's case line shows the run case title", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const data = path.resolve(__dirname, "..", "..", "..", "..", "tests", "data", "sweepfile");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-case-hint-"));
+    for (const f of ["sub.avl", "sub.dat", "sub.run"]) {
+      fs.copyFileSync(path.join(data, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(
+      uri.fsPath,
+      '[sweep]\nmodel = "sub.avl"\ncase = 2\n\n[[parameter]]\npath = "rudder"\nvalues = [0, 3]\n',
+    );
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const end = Date.now() + 20000;
+    let got: string[] = [];
+    for (;;) {
+      const hs = await vscode.commands.executeCommand<vscode.InlayHint[]>(
+        "vscode.executeInlayHintProvider",
+        uri,
+        new vscode.Range(0, 0, 10, 0),
+      );
+      got = (hs ?? []).filter((h) => h.position.line === 2).map((h) => `${h.position.character} ${label(h)}`);
+      if (got.length > 0 || Date.now() > end) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepStrictEqual(got, ["8 trimmed"]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 });

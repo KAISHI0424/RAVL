@@ -29,6 +29,8 @@ name and point count after it, and on its link's tooltip.
   its tooltip.
 - Hovering a `Lunit`, `Munit` or `Tunit` line lists the units AVL derives
   from them (force, area, velocity, acceleration, inertia and density).
+- A unit line naming a common non-SI unit (`ft`, `in`, `slug`, `lb`,
+  `min`, ...) shows its value in SI units as a hint, such as `= 0.3048 m`.
 - The Outline view lists the unit lines and each mass item by its `!`
   label, and hovering that label gives the item's mass, location and
   inertia after the `*` and `+` lines.

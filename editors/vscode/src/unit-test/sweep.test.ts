@@ -1028,7 +1028,8 @@ test("T1977: the run case hint gives way to the case note", async () => {
     { number: 2, title: "Climb" },
   ];
   const missing = field({ ...full, cases, sweep: { ...full.sweep, case: 3 } });
-  assert.strictEqual(missing?.note, "run case 3 does not exist (2 read)");
+  // T2342: the words of `ravl sweep` and the text editor's diagnostic.
+  assert.strictEqual(missing?.note, "run case 3: does not exist (2 read)");
   assert.strictEqual(field({ ...full, cases, sweep: { ...full.sweep, case: 2 } })?.note, undefined);
   const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8");
   assert.ok(docs.includes("case = 1                # optional run case, from 1"));
@@ -1223,7 +1224,7 @@ test("T1758: a run case the run file does not have gets a note", async () => {
   assert.strictEqual(note({ ...full, cases }), undefined, "case 2 exists");
   assert.strictEqual(
     note({ ...full, cases, sweep: { ...full.sweep, case: 99 } }),
-    "run case 99 does not exist (2 read)",
+    "run case 99: does not exist (2 read)",
   );
   assert.strictEqual(note({ ...full, cases, sweep: { ...full.sweep, case: null } }), undefined, "case 1 by default");
   assert.deepStrictEqual(f.casesOf({ ...full, cases }), cases);

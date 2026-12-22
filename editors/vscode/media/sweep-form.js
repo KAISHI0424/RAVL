@@ -355,13 +355,17 @@ export function casesOf(answer) {
   return Array.isArray(answer?.cases) ? answer.cases : [];
 }
 
-/** T1758: `{note}` for a run case the run file does not have, else `{}`. */
+/**
+ * T1758: `{note}` for a run case the run file does not have, else `{}`;
+ * T2342: in the words `ravl sweep` refuses it with (and the text editor's
+ * diagnostic, T2340): "run case 9: does not exist (7 read)".
+ */
 export function caseNote(answer, n) {
   const cases = casesOf(answer);
   if (cases.length === 0 || cases.some((c) => c.number === n)) {
     return {};
   }
-  return { note: `run case ${n} does not exist (${cases.length} read)` };
+  return { note: `run case ${n}: does not exist (${cases.length} read)` };
 }
 
 /**

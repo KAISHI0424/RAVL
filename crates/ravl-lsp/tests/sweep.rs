@@ -3873,3 +3873,68 @@ fn model_line_shows_the_model_title() {
     assert_eq!(model_hint(&bad, Some(&here)), None);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T2378: `mass = "..."` and `run = "..."` get the file's item or case
+/// count, with the name hover's words as the tooltip; none for a file
+/// that does not read.
+#[test]
+fn mass_and_run_lines_show_their_counts() {
+    let runs = ravl_testdata::runs_dir();
+    let dir = std::env::temp_dir().join(format!("ravl-file-hints-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["b737.avl", "b737.mass", "b737.run"] {
+        std::fs::copy(runs.join(f), dir.join(f)).unwrap();
+    }
+    let here = dir.join("t.sweep.toml");
+    let text = "[sweep]\nmodel = \"b737.avl\"\nmass = \"b737.mass\"\nrun = \"b737.run\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n";
+    let all = lsp_types::Range::new(
+        lsp_types::Position::new(0, 0),
+        lsp_types::Position::new(1000, 0),
+    );
+    let hint = |text: &str, path: Option<&std::path::Path>, line: u32| {
+        ravl_lsp::sweep::sweep_inlay_hints_at(text, path, all)
+            .into_iter()
+            .find(|h| h.position.line == line)
+            .map(|h| {
+                let label = match h.label {
+                    lsp_types::InlayHintLabel::String(s) => s,
+                    _ => panic!("a plain label"),
+                };
+                let tip = match h.tooltip {
+                    Some(lsp_types::InlayHintTooltip::String(s)) => s,
+                    _ => panic!("a plain tooltip"),
+                };
+                (h.position.character, label, tip)
+            })
+    };
+    let hover = |line: u32, ch: u32| {
+        let h =
+            ravl_lsp::sweep::sweep_hover_at(text, Some(&here), lsp_types::Position::new(line, ch))
+                .unwrap();
+        let lsp_types::HoverContents::Markup(m) = h.contents else {
+            panic!("markup")
+        };
+        m.value
+    };
+    let mass = hint(text, Some(&here), 2).unwrap();
+    assert_eq!((mass.0, mass.1.as_str()), (18, "11 mass items"));
+    assert_eq!(mass.2, hover(2, 10));
+    assert!(
+        mass.2.starts_with("b737.mass: Lunit = 0.3048 m"),
+        "{}",
+        mass.2
+    );
+    let run = hint(text, Some(&here), 3).unwrap();
+    assert_eq!((run.0, run.1.as_str()), (16, "1 run case"));
+    assert_eq!(run.2, hover(3, 9));
+    assert!(run.2.starts_with("b737.run: 1 run case ("), "{}", run.2);
+    assert_eq!(hint(text, None, 2), None);
+    let gone = text.replace("\"b737.mass\"", "\"gone.mass\"");
+    assert_eq!(hint(&gone, Some(&here), 2), None);
+    // A run file AVL reads no case from gets no count.
+    std::fs::write(dir.join("bad.run"), "x\n").unwrap();
+    let bad = text.replace("\"b737.run\"", "\"bad.run\"");
+    assert_eq!(hint(&bad, Some(&here), 3), None);
+    std::fs::remove_dir_all(dir).unwrap();
+}

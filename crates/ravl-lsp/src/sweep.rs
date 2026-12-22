@@ -349,6 +349,8 @@ pub fn sweep_inlay_hints_at(
     if let Some(hint) = model_hint(&s, text, path) {
         wanted.push(hint);
     }
+    // T2378: the mass file's item count and the run file's case count.
+    wanted.extend(file_hints(text, path));
     wanted.sort();
     wanted
         .into_iter()
@@ -1553,6 +1555,65 @@ fn model_hint(
         n(avl.bodies.len(), "body", "bodies")
     );
     (!title.is_empty()).then_some((row, title, Some(tooltip)))
+}
+
+/// T2378: the rows (from 0) of `[sweep]` `mass` and `run` naming a file
+/// that reads, each with a short label ("11 mass items", "2 run cases")
+/// and the name hover's words as the tooltip; none for a file that does
+/// not read, or a run file AVL would read no case from.
+fn file_hints(text: &str, path: Option<&std::path::Path>) -> Vec<(usize, String, Option<String>)> {
+    let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))) else {
+        return Vec::new();
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let mut table = "";
+    let mut out = Vec::new();
+    for (k, l) in lines.iter().enumerate() {
+        let t = l.trim();
+        if t.starts_with('[') {
+            table = t;
+            continue;
+        }
+        let Some((key, value)) = l.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        if table != "[sweep]" || !matches!(key, "mass" | "run") {
+            continue;
+        }
+        let Some(open) = value.find('"') else {
+            continue;
+        };
+        let Some(len) = value[open + 1..].find('"') else {
+            continue;
+        };
+        let name = &value[open + 1..open + 1 + len];
+        let Ok(bytes) = std::fs::read(dir.join(name)) else {
+            continue;
+        };
+        let (meaning, unit) = if key == "mass" {
+            (mass_meaning(name, &bytes), "mass item")
+        } else {
+            (run_meaning(&lines[..k], dir, name, &bytes), "run case")
+        };
+        // The count right after "NAME: " (run) or after "; " (mass).
+        let rest = meaning.strip_prefix(&format!("{name}: ")).unwrap_or("");
+        let rest = if key == "mass" {
+            rest.split_once("; ").map_or("", |(_, r)| r)
+        } else {
+            rest
+        };
+        let count: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        let Ok(n) = count.parse::<usize>() else {
+            continue;
+        };
+        if !rest[count.len()..].starts_with(&format!(" {unit}")) {
+            continue;
+        }
+        let label = format!("{n} {unit}{}", if n == 1 { "" } else { "s" });
+        out.push((k, label, Some(meaning)));
+    }
+    out
 }
 
 /// T2341: for the run case diagnostic (T2340) on lines `first..=last`, a

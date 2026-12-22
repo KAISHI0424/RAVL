@@ -507,7 +507,14 @@ test("T2351: README names the trimmed path hover", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      "hovering a parameter path the base case trims says the sweep sets it directly at each point, dropping that trim.",
+      "hovering a parameter path the base case trims says the sweep sets it directly at each point, dropping that trim",
     ),
   );
+});
+
+// T2353: the README names the trim note in the Problems view (T2352).
+test("T2353: README names the trim note", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("dropping that trim, and the Problems view lists it as information."));
 });

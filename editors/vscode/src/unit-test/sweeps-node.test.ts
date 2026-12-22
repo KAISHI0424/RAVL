@@ -195,3 +195,27 @@ test("T1807: a sweep with failed rows is a sweepFileFailed item", () => {
     ["sweepFileFailed", undefined, undefined],
   );
 });
+
+test("T1939: a sweep whose derived expression divides by zero gets a warning", () => {
+  const ok = { schema: 1, error: null, sweep: { sampling: { kind: "zip" } }, points: 3 };
+  const message = "`expr` of `Cref` divides by zero";
+  const d = sweepDescription({ ...ok, derived_error: { line: 9, message } });
+  assert.deepStrictEqual(d, { text: "3 points, zip", error: false, refused: `line 9: ${message}` });
+  assert.deepStrictEqual(sweepDescription({ ...ok, derived_error: null }), { text: "3 points, zip", error: false });
+  // With a written CSV's counts as well.
+  assert.deepStrictEqual(
+    sweepDescription(
+      { ...ok, derived_error: { line: 9, message } },
+      { summary: { solved: 3, failed: 0, failed_rows: [] } },
+    ),
+    { text: "3 points, zip; 3 solved, 0 failed", error: false, refused: `line 9: ${message}` },
+  );
+  const f = "/w/a.sweep.toml";
+  const item = sweepsNode([f], new Map([[f, d as NonNullable<typeof d>]])).children[0];
+  assert.strictEqual(item.icon, "warning");
+  assert.strictEqual(item.tooltip, `${f}\nline 9: ${message}`);
+  assert.strictEqual(item.contextValue, undefined, "no failed rows to copy");
+  const clean = sweepsNode([f], new Map([[f, { text: "3 points, zip", error: false }]])).children[0];
+  assert.strictEqual(clean.icon, "list-tree");
+  assert.strictEqual(clean.tooltip, f);
+});

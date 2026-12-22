@@ -270,6 +270,27 @@ impl Server {
                     self.clear(p.text_document.uri);
                 }
             }
+            // T2383: a model, mass or run file changed on disk: the open
+            // sweep files' diagnostics and hints may read it.
+            lsp_types::notification::DidChangeWatchedFiles::METHOD => {
+                if let Some(p) = params::<lsp_types::DidChangeWatchedFilesParams>(&n)
+                    && p.changes.iter().any(|c| {
+                        let s = c.uri.as_str().to_ascii_lowercase();
+                        [".avl", ".mass", ".run"].iter().any(|e| s.ends_with(e))
+                    })
+                {
+                    let sweeps: Vec<Uri> = self
+                        .documents
+                        .iter()
+                        .filter(|(_, (_, l))| l == SWEEP_LANGUAGE)
+                        .map(|(u, _)| u.clone())
+                        .collect();
+                    for uri in &sweeps {
+                        self.publish(uri);
+                    }
+                    self.refresh_inlay_hints();
+                }
+            }
             _ => {}
         }
     }

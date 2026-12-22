@@ -42,3 +42,79 @@ fn refresh_goes_out_only_when_the_client_takes_it() {
     assert_eq!(got.len(), 2);
     assert_ne!(got[0].id, got[1].id);
 }
+
+/// T2383: a changed .run file re-publishes the open sweep files'
+/// diagnostics (here a case the old file did not have becomes valid) and
+/// queues one refresh; other files change nothing.
+#[test]
+fn watched_run_file_change_refreshes_sweeps() {
+    use lsp_server::Notification;
+    let data = ravl_testdata::workspace_root().join("tests/data/sweepfile");
+    let dir = std::env::temp_dir().join(format!("ravl-watch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["sub.avl", "sub.dat", "sub.run"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let run = std::fs::read_to_string(dir.join("sub.run")).unwrap();
+    // Only run case 1 at first.
+    let first = &run[..run.find("\n Run case  2").unwrap() + 1];
+    std::fs::write(dir.join("sub.run"), first).unwrap();
+    let text = std::fs::read_to_string(data.join("sweep.toml"))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace("case = 1", "case = 2");
+    let sweep = dir.join("t.sweep.toml");
+    std::fs::write(&sweep, &text).unwrap();
+    let uri: lsp_types::Uri = url_of(&sweep).parse().unwrap();
+    let mut s = Server::new();
+    s.set_client_capabilities(&caps(Some(true)));
+    s.handle_notification(Notification::new(
+        "textDocument/didOpen".to_string(),
+        serde_json::json!({"textDocument": {"uri": uri.as_str(), "languageId": "ravl-sweep", "version": 1, "text": text}}),
+    ));
+    let messages = |s: &mut Server| -> Vec<String> {
+        s.take_outbox()
+            .into_iter()
+            .filter(|n| n.method == "textDocument/publishDiagnostics")
+            .flat_map(|n| {
+                n.params["diagnostics"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|d| d["message"].as_str().unwrap().to_string())
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    };
+    assert!(messages(&mut s).contains(&"run case 2: does not exist (1 read)".to_string()));
+    let changed = |s: &mut Server, file: &str| {
+        let u = url_of(&dir.join(file));
+        s.handle_notification(Notification::new(
+            "workspace/didChangeWatchedFiles".to_string(),
+            serde_json::json!({"changes": [{"uri": u, "type": 2}]}),
+        ));
+    };
+    // A file of another kind: nothing.
+    changed(&mut s, "notes.txt");
+    assert!(s.take_outbox().is_empty());
+    assert!(s.take_requests().is_empty());
+    std::fs::write(dir.join("sub.run"), &run).unwrap();
+    changed(&mut s, "sub.run");
+    let now = messages(&mut s);
+    assert!(!now.iter().any(|m| m.contains("does not exist")), "{now:?}");
+    let reqs = s.take_requests();
+    assert_eq!(reqs.len(), 1);
+    assert_eq!(reqs[0].method, "workspace/inlayHint/refresh");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A `file://` URL of an absolute path, as clients send them.
+fn url_of(p: &std::path::Path) -> String {
+    let s = p.to_string_lossy().replace('\\', "/");
+    if s.starts_with('/') {
+        format!("file://{s}")
+    } else {
+        format!("file:///{s}")
+    }
+}

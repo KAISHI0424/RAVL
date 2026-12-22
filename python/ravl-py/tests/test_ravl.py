@@ -806,3 +806,24 @@ def test_error_column_of_a_clean_sweep(tmp_path):
     assert frame["error"].dtype == object
     assert frame["error"].isna().all()
     assert len(frame) == 3
+
+
+def test_failed_point_error_is_the_csv_message(tmp_path):
+    """A failed point's `error` is the CSV's message exactly, and its
+    outputs are NaN."""
+    import math
+
+    f = tmp_path / "m.sweep.toml"
+    f.write_text(
+        f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n'
+        '[[parameter]]\npath = "Mach"\nvalues = [0, 1.2]\n'
+        '[output]\ncolumns = ["CL"]\n'
+    )
+    rows = list(csv.DictReader(io.StringIO(ravl.sweep_csv(f))))
+    columns = ravl.sweep(f)
+    assert columns["error"][0] is None
+    assert columns["error"][1] == rows[1]["error"]
+    assert columns["error"][1] == (
+        "Mach 1.2 is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs"
+    )
+    assert math.isnan(columns["CL"][1]) and not math.isnan(columns["CL"][0])

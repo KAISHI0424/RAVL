@@ -336,6 +336,31 @@ def test_sweep_points_warn_of_supersonic_mach(tmp_path):
         assert clean["mach_warnings"] == []
 
 
+def test_sweep_points_dropped_trims_equal_the_dry_run(tmp_path):
+    """T2362: `dropped_trims` lists the swept paths whose base-case trim the
+    sweep drops, as `ravl sweep --dry-run --json` does, with the stub's
+    _DroppedTrim keys."""
+    import ast
+
+    path = sweep_folder(tmp_path)
+    assert ravl.sweep_points(path)["dropped_trims"] == []
+    path.write_text(path.read_text().replace("case = 1", "case = 2"))
+    points = ravl.sweep_points(path)
+    cli = json.loads(subprocess.run([RAVL, "sweep", str(path), "--dry-run", "--json"], check=True,
+                                    capture_output=True, text=True).stdout)
+    assert points["dropped_trims"] == cli["dropped_trims"]
+    assert points["dropped_trims"] == [{
+        "path": "alpha",
+        "message": "Run case 2 trims alpha; at each point the sweep sets alpha directly instead, "
+                   "so that trim is dropped.",
+    }]
+    tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text())
+    (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_DroppedTrim"]
+    assert list(points["dropped_trims"][0]) == [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
+    (sweep_points_cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_SweepPoints"]
+    assert list(points) == [n.target.id for n in sweep_points_cls.body if isinstance(n, ast.AnnAssign)]
+
+
 def test_sweep_warns_of_supersonic_mach(tmp_path):
     """A real sweep warns of the refused Mach points once each, before
     solving, and those rows fail with the same message."""

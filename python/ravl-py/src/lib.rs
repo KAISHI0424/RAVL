@@ -732,7 +732,8 @@ fn sweep<'py>(
     Ok(pair.into_any())
 }
 
-// T1768; T1891 added geometries and design_sets; T1934 the derived check.
+// T1768; T1891 added geometries and design_sets; T1934 the derived check;
+// T2362 dropped_trims.
 /// A sweep file's points and files, as `ravl sweep --dry-run`
 /// gives them, without solving: a dict with `parameters` (the paths),
 /// `points` (a float64 numpy array, one row per point, one column per
@@ -741,7 +742,9 @@ fn sweep<'py>(
 /// `design_sets` (how many geometries and design-variable settings the
 /// points make; None when the model does not parse) and `mach_warnings`
 /// (a dict with `point` and `message` for each point whose Mach value
-/// lies outside 0 <= Mach < 1, as the dry run's JSON lists them).
+/// lies outside 0 <= Mach < 1, as the dry run's JSON lists them) and
+/// `dropped_trims` (a dict with `path` and `message` for each swept path
+/// whose trim in the base run case the sweep drops).
 /// Raises ValueError with
 /// `ravl sweep`'s message for a sweep it would refuse before solving
 /// (also a `[[derived]]` expression that divides by zero at a point,
@@ -795,6 +798,16 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
         }
     }
     d.set_item("mach_warnings", warned)?;
+    // T2362: the base case's trims the sweep drops, as the dry run's JSON
+    // lists them (T2354).
+    let dropped = pyo3::types::PyList::empty(py);
+    for (p, m) in ravl_cli::sweep_trims::dropped_trims(&sweep, &model, &run) {
+        let w = PyDict::new(py);
+        w.set_item("path", p)?;
+        w.set_item("message", m)?;
+        dropped.append(w)?;
+    }
+    d.set_item("dropped_trims", dropped)?;
     Ok(d)
 }
 

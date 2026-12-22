@@ -106,6 +106,11 @@ class _SweepPoints(TypedDict):
     geometries: Optional[int]
     design_sets: Optional[int]
     mach_warnings: list[_MachWarning]
+    dropped_trims: list[_DroppedTrim]
+
+class _DroppedTrim(TypedDict):
+    path: str
+    message: str
 
 class _CheckError(TypedDict):
     line: Optional[int]

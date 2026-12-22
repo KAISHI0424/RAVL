@@ -17,4 +17,5 @@ pub mod modes_json;
 pub mod mrf_diff;
 #[cfg(feature = "parquet")]
 pub mod sweep_parquet;
+pub mod sweep_trims;
 pub mod trim_edit;

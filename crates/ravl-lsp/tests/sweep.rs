@@ -3126,3 +3126,41 @@ fn count_hint_tooltip() {
     let lhs = "[sweep]\nmodel = \"m.avl\"\nsampling = \"lhs\"\nsamples = 7\nseed = 3\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\n";
     assert_eq!(tips(lhs), [Some("lhs: 7 samples, seed 3".to_string())]);
 }
+
+/// T2330: a derived value's hint at the first point.
+#[test]
+fn derived_value_hint() {
+    use lsp_types::{InlayHintLabel, Position, Range};
+    let all = Range::new(Position::new(0, 0), Position::new(100, 0));
+    let hints = |text: &str| -> Vec<(u32, String)> {
+        ravl_lsp::sweep::sweep_inlay_hints(text, all)
+            .into_iter()
+            .map(|h| {
+                let InlayHintLabel::String(s) = h.label else {
+                    panic!()
+                };
+                (h.position.line, s)
+            })
+            .collect()
+    };
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nstart = 3\nstop = 5\ncount = 3\n\n[[parameter]]\npath = \"beta\"\nvalues = [2, 4]\n\n[[derived]]\npath = \"geometry.surfaces[0].sections[0].chord\"\nexpr = \"alpha / beta\"\n";
+    assert_eq!(
+        hints(text),
+        [
+            (0, "6 points".to_string()),
+            (3, "3 values".to_string()),
+            (9, "2 values".to_string()),
+            (13, "= 1.5 at the first point".to_string()),
+        ]
+    );
+    // Divides by zero at the first point: no value hint.
+    let zero = text.replace("values = [2, 4]", "values = [0, 4]");
+    assert!(
+        hints(&zero).iter().all(|(_, s)| !s.starts_with('=')),
+        "{:?}",
+        hints(&zero)
+    );
+    // lhs: no value hint.
+    let lhs = "[sweep]\nmodel = \"m.avl\"\nsampling = \"lhs\"\nsamples = 4\nseed = 1\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\n\n[[derived]]\npath = \"geometry.surfaces[0].sections[0].chord\"\nexpr = \"alpha + 1\"\n";
+    assert_eq!(hints(lhs), [(0, "4 points".to_string())]);
+}

@@ -268,6 +268,8 @@ pub fn sweep_levels_completion(
 /// and after each `[[parameter]]` header, how many values it gives ("3
 /// values"; none for a Latin-hypercube parameter, whose count is the
 /// sweep's). Tooltips: the sampling (T2327) and the first values (T2328).
+/// T2330: after each `[[derived]]` header, its value at the first point
+/// ("= 2.5 at the first point"), when it evaluates (not with `lhs`).
 pub fn sweep_inlay_hints(text: &str, range: lsp_types::Range) -> Vec<lsp_types::InlayHint> {
     use lsp_types::{InlayHint, InlayHintLabel, Position};
     let Ok(s) = parse_sweep(text) else {
@@ -297,6 +299,24 @@ pub fn sweep_inlay_hints(text: &str, range: lsp_types::Range) -> Vec<lsp_types::
                 plural(n, "value"),
                 Some(values_tooltip(&p.values)),
             ));
+        }
+    }
+    // T2330: each `[[derived]]` value at the sweep's first point (each
+    // parameter's first value; none with `lhs`, whose points are random).
+    let first: Option<Vec<f64>> = s
+        .parameters
+        .iter()
+        .map(|p| match &p.values {
+            Values::List(v) => v.first().copied(),
+            Values::Count { start, .. } | Values::Step { start, .. } => Some(*start),
+            Values::Bounds { .. } => None,
+        })
+        .collect();
+    if let Some(row) = first.filter(|_| !matches!(s.sampling, Sampling::Lhs { .. })) {
+        for d in s.derived.iter().filter(|d| d.line >= 1) {
+            if let Ok(x) = d.expr.eval(&row) {
+                wanted.push((d.line - 1, format!("= {x} at the first point"), None));
+            }
         }
     }
     wanted.sort();

@@ -345,4 +345,51 @@ suite("sweep editor", () => {
     assert.strictEqual(path.basename(second.fsPath), "vanilla-2.sweep.toml");
     assert.strictEqual(fs.readFileSync(first.fsPath, "utf8"), "# mine\n");
   });
+
+  // T2478: Rename Symbol from a sweep path (T2476), on copies.
+  test("renaming a sweep path's control edits the model, run and sweep copies", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-rename-"));
+    for (const f of ["bd.avl", "bd.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "r.sweep.toml"));
+    fs.writeFileSync(uri.fsPath, '[sweep]\nmodel = "bd.avl"\n\n[[parameter]]\npath = "rudder"\nvalues = [0, 2]\n');
+    const doc = await vscode.workspace.openTextDocument(uri);
+    assert.strictEqual(doc.languageId, "ravl-sweep");
+    const end = Date.now() + 20000;
+    let edit: vscode.WorkspaceEdit | undefined;
+    while (edit === undefined && Date.now() < end) {
+      try {
+        edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>(
+          "vscode.executeDocumentRenameProvider",
+          uri,
+          new vscode.Position(4, 10),
+          "yaw_flap",
+        );
+      } catch {
+        edit = undefined;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(edit);
+    const files = edit
+      .entries()
+      .map(([u, es]) => [path.basename(u.fsPath), es.length] as [string, number])
+      .sort();
+    assert.deepStrictEqual(
+      files.map(([f]) => f),
+      ["bd.avl", "bd.run", "r.sweep.toml"],
+    );
+    assert.deepStrictEqual(files[0], ["bd.avl", 3]);
+    assert.deepStrictEqual(files[2], ["r.sweep.toml", 1]);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    assert.strictEqual(doc.lineAt(4).text, 'path = "yaw_flap"');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 });

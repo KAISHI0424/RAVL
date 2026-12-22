@@ -640,7 +640,7 @@ def test_readme_example_runs(tmp_path, monkeypatch):
     comments say."""
     readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
     blocks = readme.replace("\r\n", "\n").split("```python\n")[1:]
-    assert len(blocks) == 1
+    assert len(blocks) == 2  # T2202 added the levels example
     code = blocks[0].split("```")[0]
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
@@ -746,3 +746,23 @@ def test_sp_level_is_an_ordered_categorical(tmp_path):
     assert list(counts) == level["level_counts"]
     # Without summary=True the column stays a float array.
     assert not isinstance(ravl.sweep(f)["sp_level"], pd.Categorical)
+
+
+def test_readme_levels_example_runs(tmp_path, monkeypatch):
+    """T2202: the README's levels example runs on a plane sweep with
+    hq A,IIL and counts the levels the summary counts."""
+    pytest.importorskip("pandas")
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    code = readme.replace("\r\n", "\n").split("```python\n")[2].split("```")[0]
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    (tmp_path / "hq.sweep.toml").write_text(
+        '[sweep]\nmodel = "plane.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4, 6]\n'
+        '[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    scope = {"ravl": ravl}
+    exec(compile(code, "README.md", "exec"), scope)
+    level = [c for c in scope["summary"]["columns"] if c["name"] == "sp_level"][0]
+    assert scope["named"] == dict(zip(ravl.LEVELS.values(), level["level_counts"]))
+    assert list(scope["named"])[0] == "satisfactory"

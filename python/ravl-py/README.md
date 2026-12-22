@@ -42,6 +42,17 @@ pair `(columns, summary)`. `ravl.sweep_csv(path, points=[[...], ...])`
 returns a CSV's text with its failed rows solved again, as `ravl sweep
 FILE --rerun-failed CSV` writes it.
 
+With pandas installed, `summary=True` also turns an `sp_level` column
+(T1905) into an ordered categorical of the levels 1 to 4 (T1920), and
+`ravl.LEVELS` (T1987) names them:
+
+```python
+import pandas as pd
+columns, summary = ravl.sweep("hq.sweep.toml", summary=True)  # columns: CL, sp_level
+counts = pd.DataFrame(columns)["sp_level"].value_counts(sort=False)
+named = {ravl.LEVELS[int(k)]: n for k, n in counts.items()}  # {"satisfactory": 0, ...}
+```
+
 `outputs`' moments are in geometry axes, as `ravl grid` writes them (AVL's
 listings and `ravl solve --json` print Cl and Cn with the opposite sign,
 in its standard axes). Angles are radians, `wrot` is the rotation rate in geometry axes per

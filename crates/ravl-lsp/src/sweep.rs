@@ -1335,11 +1335,26 @@ pub fn sweep_case_completion(
             Some(lsp_types::CompletionItem {
                 label: c["number"].as_u64()?.to_string(),
                 kind: Some(lsp_types::CompletionItemKind::VALUE),
-                detail: c["title"].as_str().map(str::to_string),
+                // T2348: and its trim.
+                detail: c["title"].as_str().map(|t| match trim_words(c) {
+                    Some(w) => format!("{t} ({w})"),
+                    None => t.to_string(),
+                }),
                 ..Default::default()
             })
         })
         .collect()
+}
+
+/// T2348: "trims alpha, elevator" for a run case (`used_cases` entry)
+/// whose trim drives variables, else `None`.
+fn trim_words(case: &Value) -> Option<String> {
+    let trim: Vec<&str> = case["trim"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    (!trim.is_empty()).then(|| format!("trims {}", trim.join(", ")))
 }
 
 /// T2340: the line (from 1) of `[sweep]` `case` and the message `ravl
@@ -1478,8 +1493,9 @@ fn case_value_hover(
                 .find(|c| c["number"].as_u64() == Some(case as u64))
             {
                 Some(c) => format!(
-                    "Run case {case}: {} (from {name}).",
-                    c["title"].as_str().unwrap_or("")
+                    "Run case {case}: {}{} (from {name}).",
+                    c["title"].as_str().unwrap_or(""),
+                    trim_words(c).map_or_else(String::new, |w| format!("; {w}"))
                 ),
                 None => format!(
                     "{name} has {} run case{}; there is no case {case}.",

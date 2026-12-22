@@ -3324,11 +3324,11 @@ fn case_value_hover() {
     // The model's companion bd.run.
     assert_eq!(
         value(&text(3, ""), Some(&sweep)).unwrap(),
-        "Run case 3: 20 deg. bank (from bd.run)."
+        "Run case 3: 20 deg. bank; trims alpha, beta, elevator, rudder (from bd.run)."
     );
     assert_eq!(
         value(&text(1, ""), Some(&sweep)).unwrap(),
-        "Run case 1: 0 deg. bank (from bd.run)."
+        "Run case 1: 0 deg. bank; trims alpha, beta, elevator, rudder (from bd.run)."
     );
     assert_eq!(
         value(&text(9, ""), Some(&sweep)).unwrap(),
@@ -3337,7 +3337,31 @@ fn case_value_hover() {
     // A named run file.
     assert_eq!(
         value(&text(2, "run = \"bd2.run\""), Some(&sweep)).unwrap(),
-        "Run case 2: 0 deg. bank (from bd2.run)."
+        "Run case 2: 0 deg. bank; trims alpha, beta, elevator, rudder (from bd2.run)."
+    );
+    // T2348: a case without trim names none; one with trim names it.
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/sweepfile");
+    let sub = std::fs::read_to_string(data.join("sweep.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let row = sub.lines().position(|l| l.starts_with("case =")).unwrap() as u32;
+    let at = |text: &str| -> String {
+        match ravl_lsp::sweep::sweep_hover_at(
+            text,
+            Some(&data.join("s.sweep.toml")),
+            Position::new(row, 7),
+        )
+        .unwrap()
+        .contents
+        {
+            HoverContents::Markup(m) => m.value,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(at(&sub), "Run case 1: direct (from sub.run).");
+    assert_eq!(
+        at(&sub.replace("case = 1", "case = 2")),
+        "Run case 2: trimmed; trims alpha, elevator (from sub.run)."
     );
     // No run file reads.
     let dir = std::env::temp_dir().join(format!("ravl-lsp-case-hover-{}", std::process::id()));
@@ -3366,9 +3390,27 @@ fn case_completion() {
         "[sweep]\nmodel = \"bd.avl\"\ncase = \n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
     let got = items(text, 2, 7);
     assert_eq!(got.len(), 7);
-    assert_eq!(got[0], ("1".to_string(), "0 deg. bank".to_string()));
-    assert_eq!(got[2], ("3".to_string(), "20 deg. bank".to_string()));
-    assert_eq!(got[6], ("7".to_string(), "60 deg. bank".to_string()));
+    assert_eq!(
+        got[0],
+        (
+            "1".to_string(),
+            "0 deg. bank (trims alpha, beta, elevator, rudder)".to_string()
+        )
+    );
+    assert_eq!(
+        got[2],
+        (
+            "3".to_string(),
+            "20 deg. bank (trims alpha, beta, elevator, rudder)".to_string()
+        )
+    );
+    assert_eq!(
+        got[6],
+        (
+            "7".to_string(),
+            "60 deg. bank (trims alpha, beta, elevator, rudder)".to_string()
+        )
+    );
     // While typing a number, too.
     assert_eq!(items(&text.replace("case = ", "case = 4"), 2, 8).len(), 7);
     // Not before the `=`, not in another table, not without a path.

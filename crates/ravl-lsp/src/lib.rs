@@ -323,6 +323,8 @@ impl Server {
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
                     sweep::sweep_symbols(doc.text())
                 }
+                // T2429: a .run file's run cases and their lines.
+                Some((doc, language)) if language == RUN_LANGUAGE => run::run_symbols(doc.text()),
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, lsp_types::DocumentSymbolResponse::Nested(symbols));

@@ -596,3 +596,81 @@ fn unknown_name_quick_fix() {
     assert!(ravl_lsp::run::run_name_fixes(&far, &uri, Some(&bd), all).is_empty());
     assert!(ravl_lsp::run::run_name_fixes(&bad, &uri, None, all).is_empty());
 }
+
+/// T2429: the Outline lists each run case with its lines as children.
+#[test]
+fn run_file_outline() {
+    let t = read(&runs().join("bd.run"));
+    let lines: Vec<&str> = t.lines().collect();
+    let symbols = ravl_lsp::run::run_symbols(&t);
+    let names: Vec<&str> = symbols.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "Run case 1: 0 deg. bank",
+            "Run case 2: 10 deg. bank",
+            "Run case 3: 20 deg. bank",
+            "Run case 4: 30 deg. bank",
+            "Run case 5: 40 deg. bank",
+            "Run case 6: 50 deg. bank",
+            "Run case 7: 60 deg. bank"
+        ]
+    );
+    let first = &symbols[0];
+    assert_eq!(first.kind, lsp_types::SymbolKind::NAMESPACE);
+    assert_eq!(first.range.start.line, 2);
+    // Each case ends at its last line with text, before the next header.
+    for w in symbols.windows(2) {
+        assert!(w[0].range.end.line < w[1].range.start.line);
+        assert!(!lines[w[0].range.end.line as usize].trim().is_empty());
+    }
+    let kids = first.children.as_ref().unwrap();
+    // bd.run's cases: the five flight variables and two controls, then 30
+    // parameters.
+    assert_eq!(kids.len(), 7 + 30);
+    let shown: Vec<(String, String)> = kids
+        .iter()
+        .map(|c| (c.name.clone(), c.detail.clone().unwrap()))
+        .collect();
+    assert_eq!(shown[0], ("alpha".into(), "-> CL = 0.700000".into()));
+    assert_eq!(
+        shown[6],
+        ("rudder".into(), "-> Cn yaw mom = 0.00000".into())
+    );
+    assert_eq!(kids[0].kind, lsp_types::SymbolKind::FIELD);
+    let velocity = kids.iter().find(|c| c.name == "velocity").unwrap();
+    assert_eq!(velocity.detail.as_deref(), Some("= 5.64806 m/s"));
+    assert_eq!(velocity.kind, lsp_types::SymbolKind::PROPERTY);
+    // The selection is the name on its own line.
+    let l = lines[velocity.range.start.line as usize];
+    let s = velocity.selection_range;
+    assert_eq!(
+        &l[s.start.character as usize..s.end.character as usize],
+        "velocity"
+    );
+    // Every sample: one symbol per header line, 30 parameters each.
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run") {
+            continue;
+        }
+        let t = read(&p);
+        let symbols = ravl_lsp::run::run_symbols(&t);
+        assert_eq!(
+            symbols.len(),
+            t.lines().filter(|l| l.contains("Run case")).count(),
+            "{p:?}"
+        );
+        for s in &symbols {
+            let params = s
+                .children
+                .as_ref()
+                .unwrap()
+                .iter()
+                .filter(|c| c.kind == lsp_types::SymbolKind::PROPERTY)
+                .count();
+            assert_eq!(params, 30, "{p:?} {}", s.name);
+        }
+    }
+    assert!(ravl_lsp::run::run_symbols("").is_empty());
+}

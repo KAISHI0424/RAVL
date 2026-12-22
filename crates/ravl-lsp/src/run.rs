@@ -919,6 +919,81 @@ pub fn run_name_fixes(
     out
 }
 
+/// T2429: the Outline of a `.run` file: each `Run case N: title` line,
+/// spanning to the line before the next one (or the end), with its
+/// constraint lines (`alpha`, detail `-> CL = 0.7`) and its parameter
+/// lines (`velocity`, detail `= 5.64806 m/s`) as children, in file order.
+#[allow(deprecated)] // DocumentSymbol::deprecated must still be given.
+pub fn run_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
+    use lsp_types::{DocumentSymbol, Position, Range, SymbolKind};
+    let lines = crate::layout::lsp_lines(text);
+    let width = |l: &str| l.encode_utf16().count() as u32;
+    let heads: Vec<usize> = (0..lines.len())
+        .filter(|&k| header_number(lines[k]).is_some())
+        .collect();
+    let mut out = Vec::new();
+    for (n, &k) in heads.iter().enumerate() {
+        let end = heads.get(n + 1).copied().unwrap_or(lines.len());
+        // The case ends at its last line with text.
+        let last = (k..end)
+            .rev()
+            .find(|&j| !lines[j].trim().is_empty())
+            .unwrap_or(k);
+        let mut children = Vec::new();
+        for (j, line) in lines.iter().enumerate().take(end).skip(k + 1) {
+            let (name, detail, kind) = if let Some((v, rest)) = line.split_once("->") {
+                let rest = rest.split_whitespace().collect::<Vec<_>>().join(" ");
+                (v.trim(), format!("-> {rest}"), SymbolKind::FIELD)
+            } else if let Some((p, rest)) = line.split_once('=') {
+                let rest = rest.split_whitespace().collect::<Vec<_>>().join(" ");
+                (p.trim(), format!("= {rest}"), SymbolKind::PROPERTY)
+            } else {
+                continue;
+            };
+            if name.is_empty() {
+                continue;
+            }
+            let first = (line.len() - line.trim_start().len()) as u32;
+            let whole = Range::new(
+                Position::new(j as u32, 0),
+                Position::new(j as u32, width(line)),
+            );
+            children.push(DocumentSymbol {
+                name: name.to_string(),
+                detail: Some(detail),
+                kind,
+                tags: None,
+                deprecated: None,
+                range: whole,
+                selection_range: Range::new(
+                    Position::new(j as u32, first),
+                    Position::new(j as u32, first + width(name)),
+                ),
+                children: None,
+            });
+        }
+        let head = lines[k].trim();
+        let first = (lines[k].len() - lines[k].trim_start().len()) as u32;
+        out.push(DocumentSymbol {
+            name: head.split_whitespace().collect::<Vec<_>>().join(" "),
+            detail: None,
+            kind: SymbolKind::NAMESPACE,
+            tags: None,
+            deprecated: None,
+            range: Range::new(
+                Position::new(k as u32, 0),
+                Position::new(last as u32, width(lines[last])),
+            ),
+            selection_range: Range::new(
+                Position::new(k as u32, first),
+                Position::new(k as u32, first + width(head)),
+            ),
+            children: Some(children),
+        });
+    }
+    out
+}
+
 /// The case number of a `Run case N:` line.
 fn header_number(line: &str) -> Option<u64> {
     let rest = line.trim_start().strip_prefix("Run case")?;

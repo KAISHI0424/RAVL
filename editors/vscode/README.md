@@ -73,6 +73,8 @@ name and point count after it, and on its link's tooltip.
   numbered after the last one, at the end of the file, and another
   removes the case, numbering the later cases down by one. Two more move
   the case up or down one place, keeping the numbers in order.
+- A code action on a constraint line resets it to AVL's default for a new
+  run case, the variable constrained to itself at 0.
 - Go to Definition on a control name in a constraint line jumps to its
   `CONTROL` lines in the `.avl` file, and Find All References on a
   `CONTROL` name in the `.avl` file lists those constraint lines too. Find

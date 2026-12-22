@@ -603,6 +603,17 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2500: the README names the .run reset-constraint action (T2499).
+test("T2500: README names the run reset-constraint action", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "- A code action on a constraint line resets it to AVL's default for a new run case, the variable constrained to itself at 0.",
+    ),
+  );
+});
+
 // T2498: the README names the .run move-case actions (T2497).
 test("T2498: README names the run move-case actions", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

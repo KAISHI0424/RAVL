@@ -54,13 +54,21 @@ pub fn avl_links(text: &str, dir: &Path) -> Vec<DocumentLink> {
         let line = r.line.number - 1;
         let raw_line = raw[line];
         let base = r.line.column - 1;
+        // T2405: the shape's name and point count, as the hover gives.
+        let tooltip = match crate::hover::shape_file_summary(&path) {
+            Some((first, points)) => format!(
+                "{name}: {first}, {points} point{}.",
+                if points == 1 { "" } else { "s" }
+            ),
+            None => name,
+        };
         out.push(DocumentLink {
             range: Range::new(
                 Position::new(line as u32, utf16_column(raw_line, base + s)),
                 Position::new(line as u32, utf16_column(raw_line, base + e)),
             ),
             target: Some(target),
-            tooltip: Some(name),
+            tooltip: Some(tooltip),
             data: None,
         });
     }

@@ -26,9 +26,26 @@ fn scratch(name: &str) -> PathBuf {
 
 fn links_dump(text: &str, dir: &Path) -> String {
     let mut out = String::new();
+    let lines = ravl_lsp::layout::lsp_lines(text);
     for l in avl_links(text, dir) {
         let target = uri_to_path(l.target.as_ref().unwrap()).unwrap();
-        let name = l.tooltip.clone().unwrap();
+        let line: Vec<u16> = lines[l.range.start.line as usize].encode_utf16().collect();
+        let name = String::from_utf16(
+            &line[l.range.start.character as usize..l.range.end.character as usize],
+        )
+        .unwrap();
+        // T2405: the tooltip starts with the name and holds the shape.
+        let tip = l.tooltip.clone().unwrap();
+        assert_eq!(
+            tip,
+            match ravl_lsp::hover::shape_file_summary(&target) {
+                Some((first, n)) => format!(
+                    "{name}: {first}, {n} point{}.",
+                    if n == 1 { "" } else { "s" }
+                ),
+                None => name.clone(),
+            }
+        );
         assert_eq!(
             target.components().collect::<Vec<_>>(),
             dir.join(&name).components().collect::<Vec<_>>()
@@ -97,6 +114,15 @@ fn quoted_names_with_blanks_and_bfile() {
     assert_eq!(
         links_dump(t, &d),
         "link 10:1-10:9 fuse.dat\nlink 17:3-17:14 my foil.dat\n"
+    );
+    // T2405: the tooltips name the shape and its points.
+    let tips: Vec<String> = avl_links(t, &d)
+        .into_iter()
+        .map(|l| l.tooltip.unwrap())
+        .collect();
+    assert_eq!(
+        tips,
+        ["fuse.dat: fuse, 4 points.", "my foil.dat: foil, 3 points."]
     );
     let link = &avl_links(t, &d)[1];
     assert!(
@@ -243,4 +269,17 @@ fn misspelt_afile_gets_a_quick_fix() {
     assert!(ravl_lsp::links::avl_file_fixes(&edited, &uri, &dir, (0, 27), &published).is_empty());
     assert!(ravl_lsp::links::avl_file_fixes(&text, &uri, &dir, (0, 1000), &[]).is_empty());
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T2405: vanilla.avl's two AFILE links carry the shape's words.
+#[test]
+fn vanilla_afile_link_tooltips() {
+    let t = String::from_utf8_lossy(&std::fs::read(runs_dir().join("vanilla.avl")).unwrap())
+        .into_owned();
+    let tips: Vec<(u32, String)> = avl_links(&t, &runs_dir())
+        .into_iter()
+        .map(|l| (l.range.start.line, l.tooltip.unwrap()))
+        .collect();
+    let tip = "sd7037.dat: SD7037, 160 points.".to_string();
+    assert_eq!(tips, [(28, tip.clone()), (45, tip)]);
 }

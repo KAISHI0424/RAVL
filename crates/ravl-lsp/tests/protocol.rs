@@ -442,7 +442,7 @@ fn document_link_and_folding_requests() {
             .unwrap()
             .ends_with("/runs/sd7037.dat")
     );
-    assert_eq!(links[0]["tooltip"], json!("sd7037.dat"));
+    assert_eq!(links[0]["tooltip"], json!("sd7037.dat: SD7037, 160 points."));
     let folds = ask(&mut s, 2, "textDocument/foldingRange", uri.as_str())
         .response_result
         .unwrap();

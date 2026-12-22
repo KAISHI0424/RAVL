@@ -1076,6 +1076,13 @@ test("T1982: a field's hint is its input's tooltip, note or not", async () => {
   assert.deepStrictEqual(f.inputAttributes({ id: "x", label: "X", kind: "text", value: "", line: 0 }), {});
 });
 
+test("T1983: the Levels for hint names the levels docs/sweep.md gives", async () => {
+  const f = await form();
+  assert.strictEqual(f.FIELD_HINTS.hq_category, HINT_T1983);
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8").replace(/\s+/g, " ");
+  assert.ok(docs.includes("written as 1, 2 or 3, and 4 for worse than Level 3"));
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries ravl sweep's note.
 test("T1913: the Levels for field", async () => {
@@ -1172,6 +1179,10 @@ const HINT_T1976 =
 const HINT_T1979 =
   "where ravl sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one";
 
+const HINT_T1983 =
+  "MIL-F-8785C category and class for the sp_level column, such as A,IIL; " +
+  "the column holds the short period's level 1, 2 or 3, and 4 for worse than Level 3";
+
 test("T1757: the explained fields carry their hints", async () => {
   const f = await form();
   const hints = f
@@ -1203,7 +1214,7 @@ test("T1757: the explained fields carry their hints", async () => {
     // T1973: the columns field names the mode columns' mass file.
     ["output.columns", "a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia)"],
     ["output.sensitivities", "model paths: adds a d(COLUMN)/d(PATH) column per path and output column"],
-    ["output.hq", "MIL-F-8785C category and class for the sp_level column, such as A,IIL"],
+    ["output.hq", HINT_T1983],
     // T1979: the CSV file.
     ["output.csv", HINT_T1979],
     // T1930: with the point count of the answer.

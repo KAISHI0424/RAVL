@@ -296,7 +296,7 @@ The line under each field while it has no note (T1981):
 | Expression | numbers, the sweep's parameter paths, + - * /, unary minus and parentheses |
 | Columns | a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia) |
 | Sensitivities | model paths: adds a d(COLUMN)/d(PATH) column per path and output column |
-| Levels for | MIL-F-8785C category and class for the sp_level column, such as A,IIL |
+| Levels for | MIL-F-8785C category and class for the sp_level column, such as A,IIL; the column holds the short period's level 1, 2 or 3, and 4 for worse than Level 3 |
 | CSV file | where ravl sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one |
 
 ## Running cases

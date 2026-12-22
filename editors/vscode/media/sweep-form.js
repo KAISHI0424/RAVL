@@ -515,7 +515,10 @@ export const FIELD_HINTS = {
   path: "a model path set at each point from the expression (no column in the CSV)",
   expr: "numbers, the sweep's parameter paths, + - * /, unary minus and parentheses",
   sensitivities: "model paths: adds a d(COLUMN)/d(PATH) column per path and output column",
-  hq_category: "MIL-F-8785C category and class for the sp_level column, such as A,IIL",
+  // T1983: with the levels the column holds.
+  hq_category:
+    "MIL-F-8785C category and class for the sp_level column, such as A,IIL; " +
+    "the column holds the short period's level 1, 2 or 3, and 4 for worse than Level 3",
 };
 
 /**

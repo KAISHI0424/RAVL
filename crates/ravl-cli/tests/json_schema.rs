@@ -3673,3 +3673,20 @@ fn check_sweep_output() {
     assert_eq!(parse["error"]["line"], 2);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T2250: docs/cli-json.md's `ravl modes --json` section names the Python
+/// `ravl.modes`, which returns the same case objects.
+#[test]
+fn cli_json_modes_section_names_python() {
+    let page = std::fs::read_to_string(workspace_root().join("docs/cli-json.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let start = page.find("## `ravl modes --json").expect("modes section");
+    let rest = &page[start + 3..];
+    let section = &rest[..rest.find("\n## ").unwrap_or(rest.len())];
+    let text = section.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        text.contains("Python module's `ravl.modes(path, case)` returns the same case objects"),
+        "{text}"
+    );
+}

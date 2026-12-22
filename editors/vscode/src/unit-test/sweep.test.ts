@@ -760,8 +760,7 @@ test("T1959: a refused derived value's message is its field's note", async () =>
   assert.strictEqual(f.refusedNote("derived.0.expr", msg), msg);
   assert.strictEqual(f.refusedNote("derived.2.path", msg), msg);
   // Other fields keep their refusals above the form only.
-  assert.strictEqual(f.refusedNote("sweep.model", msg), null);
-  assert.strictEqual(f.refusedNote("sweep.mass", msg), null);
+  assert.strictEqual(f.refusedNote("sweep.title", msg), null);
   assert.strictEqual(f.refusedNote("derived.0.exprs", msg), null);
   assert.strictEqual(f.refusedNote(null, msg), null);
   assert.strictEqual(f.refusedNote("derived.0.expr", ""), null);
@@ -791,7 +790,7 @@ test("T1961: a new input clears that field's refused note", async () => {
   });
   assert.deepStrictEqual(other, { "parameter.0.values": msg, "derived.0.expr": "line 20: x" });
   // A refusal of a field without notes changes nothing.
-  assert.deepStrictEqual(f.nextRefusedNotes(after, { type: "refused", id: "sweep.model", message: msg }), after);
+  assert.deepStrictEqual(f.nextRefusedNotes(after, { type: "refused", id: "sweep.title", message: msg }), after);
 });
 
 test("T1962: the docs say where a refused form change's message shows", async () => {
@@ -833,7 +832,6 @@ test("T1964: a refused sampling, samples or seed change is that field's note", a
   assert.strictEqual(f.refusedNote("sweep.samples", samples), samples);
   assert.strictEqual(f.refusedNote("sweep.seed", seed), seed);
   assert.strictEqual(f.refusedNote("sweep.sampling", samples), samples);
-  assert.strictEqual(f.refusedNote("sweep.model", samples), null);
 });
 
 test("T1965: a refused run case change is the case field's note", async () => {
@@ -863,6 +861,16 @@ test("T1967: a refused Levels for change is that field's note", async () => {
   const msg = "line 10: `hq_category` must be a MIL-F-8785C category: A, B, C, not `D`";
   assert.strictEqual(f.refusedNote("output.hq", msg), msg);
   assert.strictEqual(f.refusedNote("output.hqs", msg), null);
+});
+
+test("T1968: a refused model, mass or run change is that field's note", async () => {
+  const f = await form();
+  // `ravl sweep --dry-run` on a sweep file with `mass = ""`.
+  const msg = "line 3: `mass` must be a non-empty string";
+  for (const id of ["sweep.model", "sweep.mass", "sweep.run"]) {
+    assert.strictEqual(f.refusedNote(id, msg), msg, id);
+  }
+  assert.strictEqual(f.refusedNote("sweep.masses", msg), null);
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with

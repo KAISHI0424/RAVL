@@ -170,9 +170,9 @@ export function refusedNote(id, message) {
   // T1960: and a parameter's path, values kind or values; T1963: and the
   // output columns and sensitivities; T1964: and the sampling fields;
   // T1965: and the run case; T1966: and the CSV file; T1967: and the
-  // Levels for field.
+  // Levels for field; T1968: and the model, mass and run files.
   const fields =
-    /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities|csv|hq)|sweep\.(sampling|samples|seed|case))$/;
+    /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities|csv|hq)|sweep\.(sampling|samples|seed|case|model|mass|run))$/;
   if (typeof id !== "string" || !fields.test(id)) {
     return null;
   }

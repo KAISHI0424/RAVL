@@ -221,4 +221,43 @@ suite("mass hover and hints", () => {
     assert.strictEqual(doc.getText(), " 1 0 0 0\nLunit = 2 ft\n");
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  // T2461: on b737.mass: the * block folds (T2459) and the * and + lines
+  // end with their row counts (T2457).
+  test("b737.mass: * block folding and row-count hints", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "b737.mass"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let folds: vscode.FoldingRange[] = [];
+    while (!folds.some((f) => f.start === 30) && Date.now() < end) {
+      folds =
+        (await vscode.commands.executeCommand<vscode.FoldingRange[]>("vscode.executeFoldingRangeProvider", uri)) ?? [];
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const star = folds.find((f) => f.start === 30);
+    assert.ok(star, JSON.stringify(folds));
+    assert.strictEqual(star.end, 39);
+    const hints =
+      (await vscode.commands.executeCommand<vscode.InlayHint[]>(
+        "vscode.executeInlayHintProvider",
+        uri,
+        new vscode.Range(30, 0, 44, 0),
+      )) ?? [];
+    const counts = hints
+      .map((h) => [h.position.line, typeof h.label === "string" ? h.label : ""] as [number, string])
+      .filter(([, l]) => /^(\d+ rows?|no rows)$/.test(l));
+    assert.deepStrictEqual(counts, [
+      [30, "9 rows"],
+      [40, "1 row"],
+      [42, "1 row"],
+      [43, "1 row"],
+    ]);
+  });
 });

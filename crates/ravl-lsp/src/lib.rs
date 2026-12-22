@@ -407,6 +407,8 @@ impl Server {
                     h.extend(mass::mass_total_hint(doc.text(), p.range));
                     // T2457: the row count after each `*` and `+` line.
                     h.extend(mass::mass_factor_hints(doc.text(), p.range));
+                    // T2513: SI values of named non-SI units.
+                    h.extend(mass::mass_unit_si_hints(doc.text(), p.range));
                     h
                 }
                 // T2324: point and value counts.

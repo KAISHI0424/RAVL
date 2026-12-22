@@ -369,6 +369,74 @@ fn rows_after(text: &str, at: usize, role: MassRole) -> Vec<usize> {
         .collect()
 }
 
+/// T2513: the size in SI units of a unit name AVL does not know but
+/// people write in `.mass` files: (name, SI unit, factor). Exact by
+/// definition (the slug from the pound, g0 and the foot).
+const NON_SI_UNITS: [(&str, &str, f64); 10] = [
+    ("ft", "m", 0.3048),
+    ("in", "m", 0.0254),
+    ("cm", "m", 0.01),
+    ("mm", "m", 0.001),
+    ("km", "m", 1000.0),
+    ("slug", "kg", 0.45359237 * 9.80665 / 0.3048),
+    ("lb", "kg", 0.45359237),
+    ("lbm", "kg", 0.45359237),
+    ("g", "kg", 0.001),
+    ("min", "s", 60.0),
+];
+
+/// T2513: at the end of each `Lunit`, `Munit` or `Tunit` line inside
+/// `range` whose unit name is a common non-SI one (ft, in, slug, lb, min, ...), the value in SI
+/// units ("= 0.3048 m"). AVL itself uses the name only as a label.
+pub fn mass_unit_si_hints(text: &str, range: Range) -> Vec<InlayHint> {
+    let mut out = Vec::new();
+    for (row, line) in lsp_lines(text).into_iter().enumerate() {
+        let Some((name, _)) = line.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        if !["Lunit", "Munit", "Tunit"].contains(&name) {
+            continue;
+        }
+        let own = ravl_io::mass::parse_mass(line);
+        let q = match name {
+            "Lunit" => own.length_unit,
+            "Munit" => own.mass_unit,
+            _ => own.time_unit,
+        };
+        let Some(&(unit, si, factor)) = NON_SI_UNITS.iter().find(|(u, _, _)| *u == q.unit) else {
+            continue;
+        };
+        let wanted_si = match name {
+            "Lunit" => "m",
+            "Munit" => "kg",
+            _ => "s",
+        };
+        if si != wanted_si {
+            continue;
+        }
+        let pos = Position::new(row as u32, utf16_column(line, line.trim_end().len()));
+        if pos < range.start || pos >= range.end {
+            continue;
+        }
+        let value = short_number(q.value * factor);
+        out.push(InlayHint {
+            position: pos,
+            label: InlayHintLabel::String(format!("= {value} {si}")),
+            kind: None,
+            text_edits: None,
+            tooltip: Some(InlayHintTooltip::String(format!(
+                "1 {unit} = {} {si}. AVL 3.52 uses the unit name only as a label.",
+                short_number(factor)
+            ))),
+            padding_left: Some(true),
+            padding_right: None,
+            data: None,
+        });
+    }
+    out
+}
+
 /// Column hints before each number of the table rows and the `*` and `+`
 /// lines whose position lies in `range`.
 pub fn mass_inlay_hints(text: &str, range: Range) -> Vec<InlayHint> {

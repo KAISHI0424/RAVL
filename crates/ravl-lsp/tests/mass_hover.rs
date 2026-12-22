@@ -918,3 +918,80 @@ fn renaming_a_row_label() {
             .is_none()
     );
 }
+
+/// T2513: SI values after unit lines that name a non-SI unit.
+#[test]
+fn si_hints_after_non_si_unit_lines() {
+    use ravl_lsp::mass::mass_unit_si_hints;
+    let all = lsp_types::Range::new(
+        lsp_types::Position::new(0, 0),
+        lsp_types::Position::new(u32::MAX, 0),
+    );
+    let labels = |t: &str| -> Vec<(u32, u32, String)> {
+        mass_unit_si_hints(t, all)
+            .into_iter()
+            .map(|h| {
+                let lsp_types::InlayHintLabel::String(s) = h.label else {
+                    panic!("label parts")
+                };
+                (h.position.line, h.position.character, s)
+            })
+            .collect()
+    };
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&runs).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("mass") {
+            continue;
+        }
+        let t = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("\r\n", "\n");
+        let got = labels(&t);
+        if path.file_name().unwrap() == "plane.mass" {
+            assert_eq!(
+                got,
+                vec![
+                    (14, 14, "= 0.3048 m".to_string()),
+                    (15, 16, "= 14.5939 kg".to_string())
+                ]
+            );
+        } else {
+            // m, kg and s lines get none.
+            assert!(got.is_empty(), "{}: {got:?}", path.display());
+        }
+        seen += 1;
+    }
+    assert!(seen >= 5);
+    // AVL takes the whole rest of a unit line as the name, so "g ! grams"
+    // is no known unit.
+    let t = "Lunit = 2 in\nMunit = 3 g ! grams\nTunit = 2 min\nLunit = 1 slug\nMunit = 1 lbm\n  1 2 3 4 ft\n";
+    assert_eq!(
+        labels(t),
+        vec![
+            (0, 12, "= 0.0508 m".to_string()),
+            (2, 13, "= 120 s".to_string()),
+            (4, 13, "= 0.453592 kg".to_string()),
+        ]
+    );
+    let h = &mass_unit_si_hints(t, all)[0];
+    let Some(lsp_types::InlayHintTooltip::String(tip)) = &h.tooltip else {
+        panic!("no tooltip")
+    };
+    assert_eq!(
+        tip,
+        "1 in = 0.0254 m. AVL 3.52 uses the unit name only as a label."
+    );
+    // Only the hints inside the range.
+    let one = lsp_types::Range::new(
+        lsp_types::Position::new(2, 0),
+        lsp_types::Position::new(3, 0),
+    );
+    assert_eq!(mass_unit_si_hints(t, one).len(), 1);
+    assert_eq!(
+        labels("Munit = 3 g\n"),
+        vec![(0, 11, "= 0.003 kg".to_string())]
+    );
+}

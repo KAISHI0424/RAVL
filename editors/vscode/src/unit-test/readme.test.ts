@@ -523,7 +523,14 @@ test("T2353: README names the trim note", () => {
 test("T2375: README names the case title hint", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
-  assert.ok(text.includes("The `case = N` line shows that run case's title when the run file has it."));
+  assert.ok(text.includes("The `case = N` line shows that run case's title when the run file has it"));
+});
+
+// T2377: the README names the model title hint (T2376).
+test("T2377: README names the model title hint", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("and the `model` line the model's title when it reads."));
 });
 
 // T2366: the README names the other dropped-trim notes (T2354, T2363, T2365).

@@ -82,7 +82,8 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   tooltips show how the points come about and the first values. A
   `[[derived]]` header shows its value at the sweep's first point, and its
   tooltip the range over all points. The `case = N` line shows that run
-  case's title when the run file has it.
+  case's title when the run file has it, and the `model` line the model's
+  title when it reads.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name

@@ -603,6 +603,13 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2503: the README names the .run starting-value note (T2502).
+test("T2503: README names the run starting-value note", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("It also says when the value is the one AVL starts a new run case with."));
+});
+
 // T2500: the README names the .run reset-constraint action (T2499).
 test("T2500: README names the run reset-constraint action", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

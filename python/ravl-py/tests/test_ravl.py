@@ -788,3 +788,21 @@ def test_sp_level_stays_floats_without_pandas(tmp_path, monkeypatch):
     assert isinstance(col, np.ndarray) and col.dtype == np.float64
     assert list(col) == want
     assert "without pandas it stays a float64 array" in " ".join(ravl.sweep.__doc__.split())
+
+
+def test_error_column_of_a_clean_sweep(tmp_path):
+    """A sweep with no failed point gives `error` as a list of None, one
+    per point, which pandas keeps as an object column."""
+    pd = pytest.importorskip("pandas")
+    f = tmp_path / "s.sweep.toml"
+    f.write_text(
+        f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n'
+        '[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4]\n'
+        '[output]\ncolumns = ["CL"]\n'
+    )
+    columns = ravl.sweep(f)
+    assert columns["error"] == [None, None, None]
+    frame = pd.DataFrame(columns)
+    assert frame["error"].dtype == object
+    assert frame["error"].isna().all()
+    assert len(frame) == 3

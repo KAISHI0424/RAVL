@@ -952,6 +952,18 @@ test("T1972: numbered fields keep a short visible caption", async () => {
   }
 });
 
+test("T1973: the columns hint matches the lsp's mass file diagnostic", async () => {
+  const f = await form();
+  // crates/ravl-lsp/src/sweep.rs: "mode column `X` needs a mass file (the system's mass and inertia)".
+  const lsp = fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-lsp", "src", "sweep.rs"), "utf8");
+  const tail = "needs a mass file (the system's mass and inertia)";
+  assert.ok(lsp.includes(`"mode column \`{}\` ${tail}"`));
+  assert.ok(f.FIELD_HINTS.columns.endsWith(tail));
+  // Its example is a real mode column.
+  const aero = fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-aero", "src", "sweep.rs"), "utf8");
+  assert.ok(aero.includes('"short_period.zeta",'));
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries ravl sweep's note.
 test("T1913: the Levels for field", async () => {
@@ -1049,6 +1061,8 @@ test("T1757: the explained fields carry their hints", async () => {
       "sweep.sampling",
       "factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points",
     ],
+    // T1973: the columns field names the mode columns' mass file.
+    ["output.columns", "a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia)"],
     ["output.sensitivities", "model paths: adds a d(COLUMN)/d(PATH) column per path and output column"],
     ["output.hq", "MIL-F-8785C category and class for the sp_level column, such as A,IIL"],
     // T1930: with the point count of the answer.

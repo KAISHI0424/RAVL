@@ -466,6 +466,8 @@ export const FIELD_HINTS = {
   sampling: "factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points",
   max_points: "refuse the sweep when it has more points than this",
   fast: "reuse one setup for every state: totals equal a fresh solve to round-off, much faster",
+  // T1973: as the T1943 diagnostic says it.
+  columns: "a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia)",
   sensitivities: "model paths: adds a d(COLUMN)/d(PATH) column per path and output column",
   hq_category: "MIL-F-8785C category and class for the sp_level column, such as A,IIL",
 };
@@ -557,8 +559,10 @@ export function fieldsOf(answer) {
       ...(zero && zero.line === d.line ? { note: zero.message } : {}),
     });
   });
-  add("output.columns", "Columns", "names", listText(s.columns.map((c) => c.name)), s.columns[0]?.line ?? 0,
-    unknownNames(answer, "output.columns", s.columns.map((c) => c.name)));
+  add("output.columns", "Columns", "names", listText(s.columns.map((c) => c.name)), s.columns[0]?.line ?? 0, {
+    hint: FIELD_HINTS.columns,
+    ...unknownNames(answer, "output.columns", s.columns.map((c) => c.name)),
+  });
   add("output.sensitivities", "Sensitivities", "names", listText(s.sensitivities.map((c) => c.name)),
     s.sensitivities[0]?.line ?? 0, {
       hint: FIELD_HINTS.sensitivities,

@@ -310,3 +310,34 @@ proptest! {
         prop_assert_eq!(model_value(&back, paths[b]).unwrap().to_bits(), y.to_bits());
     }
 }
+
+/// T2278: every key of every path kind has a meaning, naming its AVL
+/// keyword or quantity; header keys their own; unknown keys none.
+#[test]
+fn every_key_has_a_meaning() {
+    use ravl_io::avl::bind::{BODY_KEYS, CONTROL_KEYS, HEADER_KEYS, SECTION_KEYS, SURFACE_KEYS};
+    use ravl_io::avl::key_meaning;
+    for k in HEADER_KEYS {
+        let m = key_meaning(k).unwrap_or_else(|| panic!("{k}"));
+        assert!(m.ends_with(&format!("({k})")), "{k}: {m}");
+    }
+    for (prefix, keys) in [
+        ("WING", &SURFACE_KEYS[..]),
+        ("WING.section1", &SECTION_KEYS[..]),
+        ("WING.section1.flap", &CONTROL_KEYS[..]),
+        ("Fuse", &BODY_KEYS[..]),
+    ] {
+        for k in keys {
+            let path = format!("{prefix}.{k}");
+            let m = key_meaning(&path).unwrap_or_else(|| panic!("{path}"));
+            assert!(m.starts_with("the "), "{path}: {m}");
+        }
+    }
+    // The angles say degrees.
+    for p in ["WING.angle", "WING.section3.ainc"] {
+        assert!(key_meaning(p).unwrap().contains("in degrees"), "{p}");
+    }
+    for p in ["WING.nope", "", "sref", "WING.section1.Chord"] {
+        assert_eq!(key_meaning(p), None, "{p}");
+    }
+}

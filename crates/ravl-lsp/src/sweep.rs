@@ -271,7 +271,11 @@ pub fn sweep_hover_at(
                     .as_ref()
                     .and_then(|avl| ravl_io::avl::model_value(avl, n).ok())
                     .unwrap_or(f64::NAN);
-                model_line = format!("a value of the model, {now} in the model file");
+                // T2278: what the key sets.
+                model_line = match ravl_io::avl::key_meaning(n) {
+                    Some(m) => format!("{m}, {now} in the model file"),
+                    None => format!("a value of the model, {now} in the model file"),
+                };
                 &model_line
             }
         };

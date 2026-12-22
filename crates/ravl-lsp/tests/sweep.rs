@@ -1995,7 +1995,7 @@ fn model_path_values_hover() {
     assert_eq!(
         m.value,
         format!(
-            "**Sref**: a value of the model, {sref} in the model file.\n\nThis list: 10 to 12 (2 values)."
+            "**Sref**: the reference area (Sref), {sref} in the model file.\n\nThis list: 10 to 12 (2 values)."
         )
     );
     assert!(ravl_lsp::sweep::sweep_hover_at(text, Some(&sweep), Position::new(9, 0)).is_none());

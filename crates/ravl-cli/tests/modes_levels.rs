@@ -128,6 +128,11 @@ fn levels_equal_the_library() {
                     level_json(mode_level(info, cat, class)),
                     "{name} {arg}"
                 );
+                // T1993: the requirement the level was judged by.
+                assert_eq!(
+                    m["requirement"].as_str(),
+                    Some(ravl_dyn::hq::requirement(info.name))
+                );
                 if info.name == ModeName::ShortPeriod {
                     let w = info.natural_frequency;
                     assert_eq!(m["cap"].as_f64().unwrap(), control_anticipation(w, n_alpha));

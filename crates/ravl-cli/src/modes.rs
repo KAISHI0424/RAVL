@@ -790,6 +790,8 @@ impl Hq {
     fn add_json(&self, m: &mut serde_json::Value, info: &ravl_dyn::names::ModeInfo) {
         let level = |l| serde_json::to_value(l).expect("a level serializes");
         m["level"] = level(self.level(info));
+        // T1993: the requirement the level was judged by.
+        m["requirement"] = serde_json::Value::String(ravl_dyn::hq::requirement(info.name).into());
         if info.name == ravl_dyn::ModeName::ShortPeriod {
             let (cap, pair) = self.short_period(info);
             m["cap"] = number(cap);

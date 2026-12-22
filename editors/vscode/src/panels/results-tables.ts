@@ -238,6 +238,17 @@ export function levelLabel(level: unknown): string {
 }
 
 /**
+ * T1989: what each level means, by `levelLabel`'s text, in the words of the
+ * sweep summary's LEVEL_WORDS (media/sweep-form.js; `ravl_aero::sweep::LEVEL_WORDS`).
+ */
+export const LEVEL_MEANINGS: Readonly<Record<string, string>> = {
+  "1": "satisfactory",
+  "2": "acceptable",
+  "3": "controllable",
+  worse: "worse than Level 3",
+};
+
+/**
  * T1917: the MIL-F-8785C requirement each named mode's level is judged by
  * (`ravl_dyn::hq::requirement`, whose test pins the same words).
  */
@@ -250,7 +261,7 @@ export const MODE_REQUIREMENTS: Readonly<Record<string, string>> = {
 };
 
 /**
- * T1917: a modes table row's hover with levels: "level 2 by MIL-F-8785C ...";
+ * T1917: a modes table row's hover with levels: "level 2 (acceptable) by MIL-F-8785C ...";
  * null for an unnamed mode. T1994: the mode's own `requirement` (the modes
  * JSON's, T1993) wins; the table serves an older ravl.
  */
@@ -261,7 +272,13 @@ export function levelNote(name: unknown, level: unknown, requirement?: unknown):
       : typeof name === "string"
         ? MODE_REQUIREMENTS[name]
         : undefined;
-  return req === undefined || typeof level !== "string" ? null : `level ${levelLabel(level)} by ${req}`;
+  if (req === undefined || typeof level !== "string") {
+    return null;
+  }
+  // T1989: and what the level means: "level 2 (acceptable) by ...".
+  const label = levelLabel(level);
+  const meaning = LEVEL_MEANINGS[label];
+  return `level ${label}${meaning === undefined ? "" : ` (${meaning})`} by ${req}`;
 }
 
 /**

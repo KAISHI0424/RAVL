@@ -22,6 +22,7 @@ import {
   formatNumber,
   levelLabel,
   levelNote,
+  LEVEL_MEANINGS,
   MODE_REQUIREMENTS,
   MODES_TABLE,
   STRIPS_TABLE,
@@ -1278,20 +1279,26 @@ test("modes table rows name their level's requirement on hover", () => {
   assert.ok(t?.notes);
   assert.deepStrictEqual(
     t.notes,
-    modes.map((m) => (MODE_REQUIREMENTS[m.name] === undefined ? null : `level 2 by ${MODE_REQUIREMENTS[m.name]}`)),
+    modes.map((m) => (MODE_REQUIREMENTS[m.name] === undefined ? null : `level 2 (acceptable) by ${MODE_REQUIREMENTS[m.name]}`)),
   );
   assert.ok(t.notes.some((n) => n?.includes("Table VI: Dutch roll")));
-  assert.strictEqual(levelNote("short_period", "worse"), `level worse by ${MODE_REQUIREMENTS.short_period}`);
+  assert.strictEqual(
+    levelNote("short_period", "worse"),
+    `level worse (worse than Level 3) by ${MODE_REQUIREMENTS.short_period}`,
+  );
+  // T1989: each level's meaning, in the sweep summary's words.
+  assert.strictEqual(levelNote("roll", "three"), `level 3 (controllable) by ${MODE_REQUIREMENTS.roll}`);
+  assert.strictEqual(levelNote("roll", "odd"), `level odd by ${MODE_REQUIREMENTS.roll}`);
   assert.strictEqual(levelNote("mode 3", "one"), null);
   assert.strictEqual(levelNote("roll", undefined), null);
   // T1994: the JSON's own requirement wins over the table.
-  assert.strictEqual(levelNote("roll", "one", "a newer requirement"), "level 1 by a newer requirement");
-  assert.strictEqual(levelNote("roll", "one", ""), `level 1 by ${MODE_REQUIREMENTS.roll}`);
+  assert.strictEqual(levelNote("roll", "one", "a newer requirement"), "level 1 (satisfactory) by a newer requirement");
+  assert.strictEqual(levelNote("roll", "one", ""), `level 1 (satisfactory) by ${MODE_REQUIREMENTS.roll}`);
   const withReq = plain.modes.cases[0].modes.map((m) => ({ ...m, level: "one", requirement: `R ${m.name}` }));
   const b = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes: withReq }] } } as unknown as RunAnswer;
   assert.deepStrictEqual(
     resultTables(b, 1).tables.find((x) => x.title === MODES_TABLE)?.notes,
-    withReq.map((m) => `level 1 by R ${m.name}`),
+    withReq.map((m) => `level 1 (satisfactory) by R ${m.name}`),
   );
   // Without levels, no hovers.
   const before = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
@@ -1314,7 +1321,7 @@ test("copies and the report list the levels' requirements", () => {
   assert.ok(t);
   const named = [...new Set(modes.map((m) => m.name))].filter((n) => MODE_REQUIREMENTS[n] !== undefined);
   const label = (n: string) => t.rows[modes.findIndex((m) => m.name === n)][0];
-  const want = ["Levels judged by:", ...named.map((n) => `${label(n)}: level 1 by ${MODE_REQUIREMENTS[n]}`)];
+  const want = ["Levels judged by:", ...named.map((n) => `${label(n)}: level 1 (satisfactory) by ${MODE_REQUIREMENTS[n]}`)];
   const text = tableText(t).trimEnd().split("\n");
   assert.deepStrictEqual(text.slice(text.length - want.length), want);
   // Each pair once: one line per name.
@@ -1347,4 +1354,17 @@ test("the panel's levels list equals the copies' lines", async () => {
   assert.deepStrictEqual(s.notedLines({ ...t, notesHeading: undefined }), []);
   assert.deepStrictEqual(s.notedLines({ title: "x", columns: [], rows: [] }), []);
   assert.deepStrictEqual(s.notedLines(null), []);
+});
+
+// T1989: LEVEL_MEANINGS are the sweep summary's LEVEL_WORDS, by level text.
+test("T1989: the level meanings are the sweep's level words", async () => {
+  const f = (await import(pathToFileURL(path.join(__dirname, "..", "..", "media", "sweep-form.js")).href)) as {
+    LEVEL_WORDS: Record<number, string>;
+  };
+  assert.deepStrictEqual(LEVEL_MEANINGS, {
+    [levelLabel("one")]: f.LEVEL_WORDS[1],
+    [levelLabel("two")]: f.LEVEL_WORDS[2],
+    [levelLabel("three")]: f.LEVEL_WORDS[3],
+    [levelLabel("worse")]: f.LEVEL_WORDS[4],
+  });
 });

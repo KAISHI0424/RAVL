@@ -412,6 +412,11 @@ impl Server {
                         items =
                             sweep::sweep_file_completion(doc.text(), path.as_deref(), tp.position);
                     }
+                    // T2338: or a run case.
+                    if items.is_empty() {
+                        items =
+                            sweep::sweep_case_completion(doc.text(), path.as_deref(), tp.position);
+                    }
                     items
                 }
                 _ => Vec::new(),

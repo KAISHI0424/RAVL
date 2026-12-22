@@ -3344,3 +3344,32 @@ fn case_value_hover() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2338: completion after `case =`: the run cases with their titles.
+#[test]
+fn case_completion() {
+    use lsp_types::Position;
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    let sweep = runs.join("s.sweep.toml");
+    let items = |text: &str, line: u32, ch: u32| -> Vec<(String, String)> {
+        ravl_lsp::sweep::sweep_case_completion(text, Some(&sweep), Position::new(line, ch))
+            .into_iter()
+            .map(|i| (i.label, i.detail.unwrap_or_default()))
+            .collect()
+    };
+    let text =
+        "[sweep]\nmodel = \"bd.avl\"\ncase = \n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    let got = items(text, 2, 7);
+    assert_eq!(got.len(), 7);
+    assert_eq!(got[0], ("1".to_string(), "0 deg. bank".to_string()));
+    assert_eq!(got[2], ("3".to_string(), "20 deg. bank".to_string()));
+    assert_eq!(got[6], ("7".to_string(), "60 deg. bank".to_string()));
+    // While typing a number, too.
+    assert_eq!(items(&text.replace("case = ", "case = 4"), 2, 8).len(), 7);
+    // Not before the `=`, not in another table, not without a path.
+    assert!(items(text, 2, 2).is_empty());
+    let other = "[output]\ncase = \n";
+    assert!(items(other, 1, 7).is_empty());
+    assert!(ravl_lsp::sweep::sweep_case_completion(text, None, Position::new(2, 7)).is_empty());
+}

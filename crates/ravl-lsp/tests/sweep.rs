@@ -3373,3 +3373,39 @@ fn case_completion() {
     assert!(items(other, 1, 7).is_empty());
     assert!(ravl_lsp::sweep::sweep_case_completion(text, None, Position::new(2, 7)).is_empty());
 }
+
+/// T2340: a run case the run file doesn't have: an error on the `case`
+/// line, in the words `ravl sweep` refuses it with.
+#[test]
+fn case_diagnostic() {
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-case-diag-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let model = runs.join("bd.avl").display().to_string().replace('\\', "/");
+    let text = |case: usize| {
+        format!(
+            "[sweep]\nmodel = \"{model}\"\ncase = {case}\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n"
+        )
+    };
+    let sweep = dir.join("s.sweep.toml");
+    let case_diagnostics = |text: &str| -> Vec<(u32, String)> {
+        ravl_lsp::sweep::sweep_diagnostics_at(text, Some(&sweep))
+            .into_iter()
+            .filter(|d| d.message.starts_with("run case"))
+            .map(|d| (d.range.start.line, d.message))
+            .collect()
+    };
+    assert_eq!(
+        case_diagnostics(&text(9)),
+        [(2, "run case 9: does not exist (7 read)".to_string())]
+    );
+    assert!(case_diagnostics(&text(7)).is_empty());
+    assert!(case_diagnostics(&text(1)).is_empty());
+    // The same words as `ravl sweep`'s refusal.
+    std::fs::write(&sweep, text(9)).unwrap();
+    let e = ravl_aero::sweep::run_sweep_file(&sweep, ravl_aero::exec::AxisOptions::default(), None)
+        .unwrap_err();
+    assert_eq!(e.to_string(), "run case 9: does not exist (7 read)");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -1340,6 +1340,37 @@ pub fn sweep_case_completion(
         .collect()
 }
 
+/// T2340: the line (from 1) of `[sweep]` `case` and the message `ravl
+/// sweep` refuses it with ("run case 9: does not exist (7 read)", as
+/// `ravl_aero::sweep::RunSweepError::Base` writes it), when a run file
+/// reads (named, or the model's companion) and has fewer cases.
+fn case_error(
+    s: &SweepFile,
+    text: &str,
+    path: Option<&std::path::Path>,
+) -> Option<(usize, String)> {
+    let case = s.case?;
+    let run = used_files(s, path)[1].clone()?;
+    let cases = used_cases(s, path, Some(&run));
+    if cases.is_empty() || case <= cases.len() {
+        return None;
+    }
+    let mut table = "";
+    let line = text.lines().enumerate().find_map(|(k, l)| {
+        let t = l.trim();
+        if t.starts_with('[') {
+            table = t;
+            return None;
+        }
+        let key = l.split_once('=')?.0.trim();
+        (table == "[sweep]" && key == "case").then_some(k + 1)
+    })?;
+    Some((
+        line,
+        format!("run case {case}: does not exist ({} read)", cases.len()),
+    ))
+}
+
 /// T2337: hover on the `[sweep]` `case` value of the sweep file at `path`:
 /// that run case's number and title in the run file `ravl sweep` reads
 /// (the named `run`, else the model's companion), or that the file has no
@@ -2573,6 +2604,15 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                 })
                 .collect();
             let mass = used_files(&s, path)[0].is_some();
+            // T2340: a run case the run file the sweep reads does not have.
+            if let Some((line, message)) = case_error(&s, text, path) {
+                d.push(diagnostics::line_diagnostic(
+                    text,
+                    line,
+                    DiagnosticSeverity::ERROR,
+                    &message,
+                ));
+            }
             // T1924: the first column `ravl sweep` does not know, with its message.
             // (ravl-lsp does not link ravl-aero: the names come from
             // `column_names`, and a test checks the text against

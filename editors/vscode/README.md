@@ -16,7 +16,9 @@ and when the model's airfoil or body files (`.dat`) change on disk.
 
 **Airfoil and body files:** hovering the file name under `AFILE` or
 `BFILE` in an `.avl` file shows the shape's name (the file's first line)
-and how many points it holds, or why the file can't be read.
+and how many points it holds, or why the file can't be read. On the line
+under `AFILE` or `BFILE`, completion lists the `.dat` files beside the
+`.avl` file and one folder down.
 
 **Sweep editor:**
 

@@ -587,6 +587,17 @@ test("T2396: README names the airfoil file hover", () => {
   );
 });
 
+// T2398: the README names the .dat completion (T2397).
+test("T2398: README names the .dat file completion", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "On the line under `AFILE` or `BFILE`, completion lists the `.dat` files beside the `.avl` file and one folder down.",
+    ),
+  );
+});
+
 // T2366: the README names the other dropped-trim notes (T2354, T2363, T2365).
 test("T2366: README names the dropped-trim notes", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

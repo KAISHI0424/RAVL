@@ -1543,11 +1543,18 @@ pub fn run_parameter_hover(
         .into_iter()
         .find(|p| String::from_utf8_lossy(&p.name()).trim_end() == name)?;
     let words = parameter_words(parameter);
-    let units = path
-        .and_then(|p| ravl_io::mass::read_mass_file(&ravl_io::case::companion_path(p, "mass")).ok())
-        .map_or_else(UnitNames::default, |m| UnitNames::from_mass(&m));
+    let mass_file = path.and_then(|p| {
+        ravl_io::mass::read_mass_file(&ravl_io::case::companion_path(p, "mass")).ok()
+    });
+    let units = mass_file
+        .as_ref()
+        .map_or_else(UnitNames::default, UnitNames::from_mass);
     let unit = parameter.unit(&units);
     let written = rest.split_whitespace().nth(1).unwrap_or("");
+    let si_words = mass_file
+        .as_ref()
+        .and_then(|m| si_value_words(parameter, m, rest))
+        .unwrap_or_default();
     let mut body = if unit.is_empty() {
         format!("{name}: {words}.")
     } else {
@@ -1568,6 +1575,7 @@ pub fn run_parameter_hover(
             }
         ));
     }
+    body.push_str(&si_words);
     // T2502: when the value is the one AVL starts a new run case with.
     if let (Some(p), Some(value)) = (
         path,
@@ -1592,6 +1600,34 @@ pub fn run_parameter_hover(
             lsp_types::Position::new(pos.line, col(first + name.len())),
         )),
     })
+}
+
+/// T2525: " In SI units: 76.2 m/s." for a parameter whose unit the
+/// `.mass` file names in known non-SI units (ft, slug, ...): the value
+/// times [`crate::mass::named_si_scale`]; X_cg, Y_cg and Z_cg (in Lunit)
+/// also times the Lunit value.
+fn si_value_words(
+    parameter: ravl_io::run::tables::Parameter,
+    mass: &ravl_io::mass::MassFile,
+    rest: &str,
+) -> Option<String> {
+    use ravl_io::run::tables::Parameter::*;
+    let value: f64 = rest.split_whitespace().next()?.parse().ok()?;
+    let (l, m, t, si, lunit) = match parameter {
+        Velocity => (1, 0, -1, "m/s", 1.0),
+        Density => (-3, 1, 0, "kg/m^3", 1.0),
+        Gravity => (1, 0, -2, "m/s^2", 1.0),
+        TurnRadius => (1, 0, 0, "m", 1.0),
+        XCg | YCg | ZCg => (1, 0, 0, "m", mass.length_unit.value),
+        Mass => (0, 1, 0, "kg", 1.0),
+        Ixx | Iyy | Izz | Ixy | Iyz | Izx => (2, 1, 0, "kg-m^2", 1.0),
+        _ => return None,
+    };
+    let scale = crate::mass::named_si_scale(mass, l, m, t)?;
+    Some(format!(
+        " In SI units: {} {si}.",
+        crate::mass::short_number(value * lunit * scale)
+    ))
 }
 
 /// T2504: a code action on a parameter line whose value is not AVL's

@@ -437,6 +437,28 @@ fn si_factor(unit: &str, si: &str) -> Option<f64> {
         .map(|&(_, _, f)| f)
 }
 
+/// T2525: the size in SI units of one `length^l mass^m time^t` in the
+/// file's named units (the Lunit, Munit and Tunit names, not their
+/// values), when every name it needs is known (ft, in, slug, lb, min, ...) and at
+/// least one of them is not SI already; `None` otherwise.
+pub fn named_si_scale(file: &ravl_io::mass::MassFile, l: i32, m: i32, t: i32) -> Option<f64> {
+    let parts = [
+        (&file.length_unit.unit, "m", l),
+        (&file.mass_unit.unit, "kg", m),
+        (&file.time_unit.unit, "s", t),
+    ];
+    let mut scale = 1.0;
+    let mut non_si = false;
+    for (name, si, e) in parts {
+        if e == 0 {
+            continue;
+        }
+        scale *= si_factor(name, si)?.powi(e);
+        non_si |= name.as_str() != si;
+    }
+    non_si.then_some(scale)
+}
+
 /// T2516: for column `i` of the row on 1-based line `line`, when its unit
 /// names are not all SI but all known: "In SI units, after the `*` and
 /// `+` lines: 0.36576 m" (the value MASGET keeps, times the factors).
@@ -1115,7 +1137,7 @@ fn derived_units_markdown(text: &str) -> String {
 
 /// A number to 6 significant digits, without trailing zeros ("1234.57",
 /// "0.3", "0", "1.5e-7"); exponent form below 1e-4 or from 1e9.
-fn short_number(x: f64) -> String {
+pub fn short_number(x: f64) -> String {
     if x == 0.0 || !x.is_finite() {
         return if x == 0.0 { "0".into() } else { x.to_string() };
     }

@@ -2033,3 +2033,73 @@ fn writing_all_missing_units_on_every_sample() {
         )
     );
 }
+
+/// T2525: with a .mass file naming ft and slug, the parameter hover adds
+/// the value in SI units.
+#[test]
+fn parameter_hover_in_si_units() {
+    use ravl_lsp::run::run_parameter_hover;
+    let say = |t: &str, path: &std::path::Path, name: &str| -> String {
+        let row = t
+            .lines()
+            .position(|l| !l.contains("->") && l.trim_start().starts_with(&format!("{name} ")))
+            .unwrap() as u32;
+        let h = run_parameter_hover(t, Some(path), Position::new(row, 2)).unwrap();
+        let lsp_types::HoverContents::Markup(m) = h.contents else {
+            panic!("plain text")
+        };
+        m.value
+    };
+    let si = |s: &str| -> String {
+        s.split_once(" In SI units: ")
+            .map_or(String::new(), |(_, v)| {
+                v.split(". ")
+                    .next()
+                    .unwrap()
+                    .trim_end_matches('.')
+                    .to_string()
+            })
+    };
+    let path = runs().join("plane.run");
+    let t = read(&path);
+    let (ft, slug): (f64, f64) = (0.3048, 0.45359237 * 9.80665 / 0.3048);
+    assert_eq!(si(&say(&t, &path, "velocity")), "19.6717 m/s");
+    assert!((64.5396 * ft - 19.6717).abs() < 5e-5);
+    // slug/ft^3 = 515.379 kg/m^3.
+    assert_eq!(si(&say(&t, &path, "density")), "0.30129 kg/m^3");
+    assert!((0.5846e-3 * slug / ft.powi(3) - 0.30129).abs() < 5e-7);
+    assert_eq!(
+        si(&say(&t, &path, "grav.acc.")),
+        format!("{} m/s^2", "9.80846")
+    );
+    // X_cg is in Lunit (1 ft here).
+    assert_eq!(si(&say(&t, &path, "X_cg")), "0.00750722 m");
+    assert_eq!(si(&say(&t, &path, "mass")), "2.5875 kg");
+    assert_eq!(si(&say(&t, &path, "Ixx")), "1.83035 kg-m^2");
+    // Unitless and angle parameters: nothing.
+    assert_eq!(si(&say(&t, &path, "alpha")), "");
+    assert_eq!(si(&say(&t, &path, "CDo")), "");
+    // Every other sample names m, kg and s (or has no .mass): nothing.
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run")
+            || p.file_name().unwrap() == "plane.run"
+        {
+            continue;
+        }
+        let t = read(&p);
+        for row in 0..t.lines().count() as u32 {
+            if let Some(h) = run_parameter_hover(&t, Some(&p), Position::new(row, 2)) {
+                let lsp_types::HoverContents::Markup(m) = h.contents else {
+                    panic!("plain text")
+                };
+                assert!(
+                    !m.value.contains("In SI units"),
+                    "{}: {}",
+                    p.display(),
+                    m.value
+                );
+            }
+        }
+    }
+}

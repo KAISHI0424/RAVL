@@ -603,6 +603,17 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2486: the README names the .mass highlights (T2485).
+test("T2486: README names the mass highlights", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "- The cursor on a row's `!` label highlights the rows with the same label, and on a `*` or `+` line it highlights the rows that line applies to.",
+    ),
+  );
+});
+
 // T2484: the README names the .avl CONTROL/DESIGN highlights (T2483).
 test("T2484: README names the avl variable highlights", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

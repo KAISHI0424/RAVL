@@ -46,6 +46,8 @@ name and point count after it, and on its link's tooltip.
   lines fold too.
 - Go to Definition on a row jumps to the `*` and `+` lines that apply to
   it, and Find All References on a `*` or `+` line lists its rows.
+- The cursor on a row's `!` label highlights the rows with the same label,
+  and on a `*` or `+` line it highlights the rows that line applies to.
 
 **Run files:**
 

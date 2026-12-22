@@ -1475,3 +1475,77 @@ fn copying_a_run_case() {
         e.new_text
     );
 }
+
+/// Apply LSP edits (UTF-16 positions; ASCII text here) to `text`.
+fn apply_edits(text: &str, edits: &[lsp_types::TextEdit]) -> String {
+    let starts: Vec<usize> = std::iter::once(0)
+        .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+        .collect();
+    let off = |p: Position| starts[p.line as usize] + p.character as usize;
+    let mut sorted = edits.to_vec();
+    sorted.sort_by_key(|e| std::cmp::Reverse(off(e.range.start)));
+    let mut out = text.to_string();
+    for e in sorted {
+        out.replace_range(off(e.range.start)..off(e.range.end), &e.new_text);
+    }
+    out
+}
+
+/// T2494: a code action removes the run case under the cursor.
+#[test]
+fn removing_a_run_case() {
+    use ravl_lsp::run::{run_cases, run_remove_case};
+    let uri: lsp_types::Uri = "file:///r.run".parse().unwrap();
+    let avl_path = runs().join("bd.avl");
+    let avl = read(&avl_path);
+    let run = read(&runs().join("bd.run"));
+    let headers: Vec<u32> = run
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.trim_start().starts_with("Run case"))
+        .map(|(k, _)| k as u32)
+        .collect();
+    let strip = |v: &serde_json::Value| {
+        let mut v = v.clone();
+        for k in ["number", "index", "line"] {
+            v.as_object_mut().unwrap().remove(k);
+        }
+        v
+    };
+    let cases = run_cases(&avl_path, &avl, Some(&run))["cases"]
+        .as_array()
+        .unwrap()
+        .clone();
+    for (k, &h) in headers.iter().enumerate() {
+        let a = run_remove_case(&run, &uri, h).unwrap();
+        assert_eq!(
+            a.title,
+            format!("Remove run case {} (later cases move up one)", k + 1)
+        );
+        let edits = &a.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri];
+        let removed = apply_edits(&run, edits);
+        let after = run_cases(&avl_path, &avl, Some(&removed));
+        let all = after["cases"].as_array().unwrap();
+        assert_eq!(all.len(), 6, "{after}");
+        let want: Vec<serde_json::Value> = cases
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != k)
+            .map(|(_, c)| strip(c))
+            .collect();
+        let got: Vec<serde_json::Value> = all.iter().map(strip).collect();
+        assert_eq!(got, want, "removing case {}", k + 1);
+        // Headers say 1 to 6, each line as wide as before.
+        let numbers: Vec<String> = removed
+            .lines()
+            .filter(|l| l.trim_start().starts_with("Run case"))
+            .map(|l| l[..l.find(':').unwrap()].to_string())
+            .collect();
+        let want_numbers: Vec<String> = (1..=6).map(|n| format!(" Run case {n:>2}")).collect();
+        assert_eq!(numbers, want_numbers);
+    }
+    // Off a header, or the only case: none.
+    assert!(run_remove_case(&run, &uri, headers[0] + 2).is_none());
+    let one = " ---------------------------------------------\n Run case  1:  a\n\n alpha        ->  alpha       =   1.00000\n";
+    assert!(run_remove_case(one, &uri, 1).is_none());
+}

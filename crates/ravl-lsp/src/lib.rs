@@ -511,6 +511,8 @@ impl Server {
                     .into_iter()
                     // T2491: and copying the case under the cursor.
                     .chain(run::run_copy_case(doc.text(), uri, p.range.start.line))
+                    // T2494: and removing it.
+                    .chain(run::run_remove_case(doc.text(), uri, p.range.start.line))
                     .map(lsp_types::CodeActionOrCommand::CodeAction)
                     .collect()
                 }

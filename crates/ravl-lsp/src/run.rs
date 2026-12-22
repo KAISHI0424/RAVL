@@ -514,6 +514,105 @@ pub fn run_case_hints(
     out
 }
 
+/// T2494: a code action on a `Run case N:` header line: remove that
+/// case's block (from its dashes line to the next case's dashes line, or
+/// the end) and number each later case down by one, so the cases stay
+/// 1, 2, 3, ... as AVL reads them. None off a header or for the only case.
+pub fn run_remove_case(
+    text: &str,
+    uri: &lsp_types::Uri,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    let lines = crate::layout::lsp_lines(text);
+    let at = line as usize;
+    let number = header_number(lines.get(at)?)?;
+    let headers: Vec<usize> = (0..lines.len())
+        .filter(|&k| header_number(lines[k]).is_some())
+        .collect();
+    if headers.len() < 2 {
+        return None;
+    }
+    let (start, end) = case_block(&lines, at);
+    let end_pos = if end < lines.len() {
+        lsp_types::Position::new(end as u32, 0)
+    } else {
+        let last = lines.len() - 1;
+        lsp_types::Position::new(last as u32, lines[last].encode_utf16().count() as u32)
+    };
+    let mut edits = vec![lsp_types::TextEdit::new(
+        lsp_types::Range::new(lsp_types::Position::new(start as u32, 0), end_pos),
+        String::new(),
+    )];
+    for &k in headers.iter().filter(|&&k| k > at) {
+        let n = header_number(lines[k])?;
+        if n <= number {
+            continue;
+        }
+        let renumbered = renumber_header(lines[k], n, n - 1)?;
+        let width = lines[k].encode_utf16().count() as u32;
+        edits.push(lsp_types::TextEdit::new(
+            lsp_types::Range::new(
+                lsp_types::Position::new(k as u32, 0),
+                lsp_types::Position::new(k as u32, width),
+            ),
+            renumbered,
+        ));
+    }
+    Some(lsp_types::CodeAction {
+        title: format!("Remove run case {number} (later cases move up one)"),
+        kind: Some(lsp_types::CodeActionKind::REFACTOR),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), edits)).collect()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
+/// The lines `[start, end)` of the case whose header is line `at`: from
+/// the dashes line above it (when there is one) to the dashes line of the
+/// next case (or the end).
+fn case_block(lines: &[&str], at: usize) -> (usize, usize) {
+    let is_dashes = |l: &str| {
+        let t = l.trim();
+        t.len() >= 10 && t.chars().all(|c| c == '-')
+    };
+    let start = (0..at)
+        .rev()
+        .take_while(|&k| header_number(lines[k]).is_none())
+        .find(|&k| is_dashes(lines[k]))
+        .unwrap_or(at);
+    let next = (at + 1..lines.len()).find(|&k| header_number(lines[k]).is_some());
+    let end = match next {
+        Some(n) => (at + 1..n)
+            .rev()
+            .find(|&k| is_dashes(lines[k]))
+            .unwrap_or(n),
+        None => lines.len(),
+    };
+    (start, end)
+}
+
+/// A header with its number `from` written as `to`, keeping the width
+/// where the blanks before the number allow.
+fn renumber_header(header: &str, from: u64, to: u64) -> Option<String> {
+    let colon = header.find(':')?;
+    let digits = format!("{from}");
+    let pos = header[..colon].rfind(&digits)?;
+    let new_digits = format!("{to}");
+    let mut out = header[..pos].to_string();
+    if new_digits.len() > digits.len() {
+        let pad = new_digits.len() - digits.len();
+        let spaces = out.len() - out.trim_end_matches(' ').len();
+        out.truncate(out.len() - spaces.min(pad));
+    } else {
+        out.push_str(&" ".repeat(digits.len() - new_digits.len()));
+    }
+    out.push_str(&new_digits);
+    out.push_str(&header[pos + digits.len()..]);
+    Some(out)
+}
+
 /// T2491: a code action on a `Run case N:` header line: copy that case's
 /// block (its dashes line through the line before the next case's dashes
 /// line, or the end) to the end of the file, numbered one past the

@@ -2385,11 +2385,15 @@ fn key_hover() {
         ))
     );
     // On a values line the values hover wins, also over its key.
+    let parsed = text.split("[nope]").next().unwrap();
+    let on_values = ravl_lsp::sweep::sweep_hover(parsed, Position::new(5, 1)).unwrap();
+    let HoverContents::Markup(m) = on_values.contents else {
+        panic!()
+    };
     assert!(
-        hover(5, 1)
-            .unwrap()
-            .0
-            .starts_with("**alpha**: the angle of attack")
+        m.value.starts_with("**alpha**: the angle of attack"),
+        "{}",
+        m.value
     );
     // Past the key, an unknown table, the header line: no key hover.
     assert!(hover(12, 6).is_none());

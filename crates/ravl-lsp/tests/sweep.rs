@@ -3298,3 +3298,49 @@ fn number_value_hover() {
         "`ravl sweep` refuses more than 1 points; this sweep has 2."
     );
 }
+
+/// T2337: hover on the `case` value: the run case's title.
+#[test]
+fn case_value_hover() {
+    use lsp_types::{HoverContents, Position};
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    let sweep = runs.join("s.sweep.toml");
+    let value = |text: &str, path: Option<&std::path::Path>| -> Option<String> {
+        ravl_lsp::sweep::sweep_hover_at(text, path, Position::new(2, 8)).map(|h| match h.contents {
+            HoverContents::Markup(m) => m.value,
+            other => panic!("{other:?}"),
+        })
+    };
+    let text = |case: usize, run: &str| {
+        format!(
+            "[sweep]\nmodel = \"bd.avl\"\ncase = {case}\n{run}\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n"
+        )
+    };
+    // The model's companion bd.run.
+    assert_eq!(
+        value(&text(3, ""), Some(&sweep)).unwrap(),
+        "Run case 3: 20 deg. bank (from bd.run)."
+    );
+    assert_eq!(
+        value(&text(1, ""), Some(&sweep)).unwrap(),
+        "Run case 1: 0 deg. bank (from bd.run)."
+    );
+    assert_eq!(
+        value(&text(9, ""), Some(&sweep)).unwrap(),
+        "bd.run has 7 run cases; there is no case 9."
+    );
+    // A named run file.
+    assert_eq!(
+        value(&text(2, "run = \"bd2.run\""), Some(&sweep)).unwrap(),
+        "Run case 2: 0 deg. bank (from bd2.run)."
+    );
+    // No run file reads.
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-case-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    assert_eq!(
+        value(&text(3, ""), Some(&dir.join("s.sweep.toml"))).unwrap(),
+        "No run file reads (the named one, or the model's companion)."
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

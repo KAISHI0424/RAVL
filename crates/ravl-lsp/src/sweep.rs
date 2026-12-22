@@ -787,6 +787,7 @@ pub fn sweep_hover_at(
         .or_else(|| model_file_hover(text, path, pos))
         .or_else(|| hq_value_hover(text, pos))
         .or_else(|| number_value_hover(text, pos))
+        .or_else(|| case_value_hover(text, path, pos))
         .or_else(|| key_hover(text, pos))
         .or_else(|| header_hover(text, pos))
 }
@@ -1272,6 +1273,77 @@ fn number_value_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types:
             true => "The sweep solves on the fast path unless `--exact` is given.".to_string(),
             false => "The sweep solves on the exact path unless `--fast` is given.".to_string(),
         },
+    };
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::PlainText,
+            value: body,
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(at as u32, from),
+            lsp_types::Position::new(at as u32, to),
+        )),
+    })
+}
+
+/// T2337: hover on the `[sweep]` `case` value of the sweep file at `path`:
+/// that run case's number and title in the run file `ravl sweep` reads
+/// (the named `run`, else the model's companion), or that the file has no
+/// such case, or that no run file reads.
+fn case_value_hover(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let line = *lines.get(at)?;
+    let (key, value) = line.split_once('=')?;
+    if key.trim() != "case" {
+        return None;
+    }
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))?;
+    if table.trim() != "[sweep]" {
+        return None;
+    }
+    let token = value.split('#').next()?.trim();
+    if token.is_empty() {
+        return None;
+    }
+    let start = line.len() - value.len() + value.find(token)?;
+    let to16 = |b: usize| line[..b].encode_utf16().count() as u32;
+    let (from, to) = (to16(start), to16(start + token.len()));
+    if pos.character < from || pos.character > to {
+        return None;
+    }
+    let s = parse_sweep(text).ok()?;
+    let case = s.case?;
+    let uses = used_files(&s, path);
+    let body = match uses[1].as_deref() {
+        None => "No run file reads (the named one, or the model's companion).".to_string(),
+        Some(run) => {
+            let name = run
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            let cases = used_cases(&s, path, Some(run));
+            match cases
+                .iter()
+                .find(|c| c["number"].as_u64() == Some(case as u64))
+            {
+                Some(c) => format!(
+                    "Run case {case}: {} (from {name}).",
+                    c["title"].as_str().unwrap_or("")
+                ),
+                None => format!(
+                    "{name} has {} run case{}; there is no case {case}.",
+                    cases.len(),
+                    if cases.len() == 1 { "" } else { "s" }
+                ),
+            }
+        }
     };
     Some(lsp_types::Hover {
         contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {

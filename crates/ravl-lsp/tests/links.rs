@@ -195,3 +195,52 @@ fn windows_paths_get_a_leading_slash() {
         PathBuf::from("C:/dev/RAVL/a b.dat")
     );
 }
+
+/// T2399: a misspelt AFILE name gets "Change to `sd7037.dat`" (preferred,
+/// the only near .dat file), naming the line's diagnostics; a name whose
+/// file exists, or lines outside the range, get none.
+#[test]
+fn misspelt_afile_gets_a_quick_fix() {
+    let runs = ravl_testdata::runs_dir();
+    let dir = std::env::temp_dir().join(format!("ravl-afile-fix-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs.join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    std::fs::write(dir.join("far.dat"), "FAR\n").unwrap();
+    let text = String::from_utf8_lossy(&std::fs::read(runs.join("vanilla.avl")).unwrap())
+        .into_owned()
+        .replace("\r\n", "\n");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[28], "sd7037.dat");
+    let mut edited: Vec<String> = lines.iter().map(|l| (*l).to_string()).collect();
+    edited[28] = "sd7073.dat".to_string();
+    let edited = edited.join("\n") + "\n";
+    let avl = dir.join("vanilla.avl");
+    let uri: lsp_types::Uri = "file:///x/vanilla.avl".parse().unwrap();
+    let published = ravl_lsp::diagnostics::avl_diagnostics(&edited, Some(&avl));
+    let fixes = ravl_lsp::links::avl_file_fixes(&edited, &uri, &dir, (0, 1000), &published);
+    assert_eq!(fixes.len(), 1, "{fixes:?}");
+    let f = &fixes[0];
+    assert_eq!(f.title, "Change to `sd7037.dat`");
+    assert_eq!(f.is_preferred, Some(true));
+    let edit = &f.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+    assert_eq!(edit.new_text, "sd7037.dat");
+    assert_eq!(
+        edit.range,
+        lsp_types::Range::new(
+            lsp_types::Position::new(28, 0),
+            lsp_types::Position::new(28, 10)
+        )
+    );
+    let named: Vec<u32> = f
+        .diagnostics
+        .iter()
+        .flatten()
+        .map(|d| d.range.start.line)
+        .collect();
+    assert!(named.iter().all(|&l| l == 28));
+    // Outside the asked range, or with the right name: none.
+    assert!(ravl_lsp::links::avl_file_fixes(&edited, &uri, &dir, (0, 27), &published).is_empty());
+    assert!(ravl_lsp::links::avl_file_fixes(&text, &uri, &dir, (0, 1000), &[]).is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}

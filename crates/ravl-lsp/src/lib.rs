@@ -438,6 +438,26 @@ impl Server {
                     .map(lsp_types::CodeActionOrCommand::CodeAction)
                     .collect()
                 }
+                // T2399: a missing AFILE/BFILE name to the nearest .dat file.
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    match diagnostics::uri_to_path(uri) {
+                        Some(path) => {
+                            let dir = path.parent().unwrap_or(std::path::Path::new(""));
+                            let published = diagnostics::avl_diagnostics(doc.text(), Some(&path));
+                            links::avl_file_fixes(
+                                doc.text(),
+                                uri,
+                                dir,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            )
+                            .into_iter()
+                            .map(lsp_types::CodeActionOrCommand::CodeAction)
+                            .collect()
+                        }
+                        None => Vec::new(),
+                    }
+                }
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, actions);

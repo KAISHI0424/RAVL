@@ -16,7 +16,7 @@ suite("commands", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
-  test("all registered; Show Modes and Trim run; Export STL and Run Sweep start a terminal", async () => {
+  test("all registered; Show Modes and Trim run; Export STL, Run Sweep and Check Sweep File start a terminal", async () => {
     const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
     assert.ok(ext);
     const a = await ext.activate();
@@ -99,10 +99,20 @@ suite("commands", () => {
       await vscode.commands.executeCommand(COMMANDS.runSweep, vscode.Uri.file(path.join(dir, "v.sweep.toml"))),
       trusted,
     );
+    // T2227: Check Sweep File starts its own terminal.
+    assert.strictEqual(
+      await vscode.commands.executeCommand(COMMANDS.checkSweep, vscode.Uri.file(path.join(dir, "v.sweep.toml"))),
+      trusted,
+    );
     if (trusted) {
       const names = vscode.window.terminals.slice(before).map((t) => t.name);
-      assert.deepStrictEqual(names, ["RAVL STL", "RAVL sweep"]);
+      assert.deepStrictEqual(names, ["RAVL STL", "RAVL sweep", "RAVL check"]);
     }
+    // Without a sweep file (no argument, no sweep editor) it warns and starts nothing.
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    const count = vscode.window.terminals.length;
+    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.checkSweep), false);
+    assert.strictEqual(vscode.window.terminals.length, count);
     vscode.window.terminals.slice(before).forEach((t) => t.dispose());
     // Run Case with a case number runs it (the results panel shows it).
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl"));

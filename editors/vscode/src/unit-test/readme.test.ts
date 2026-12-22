@@ -603,6 +603,13 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2537: the README names the mass unit mix-up note (T2536).
+test("T2537: README names the mass unit mix-up note", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("(`Lunit = 0.3048 ft`) gets a note, with quick fixes that write `1 ft` or `0.3048 m`."));
+});
+
 // T2535: the README names the mass unit-name completion (T2534).
 test("T2535: README names the mass unit-name completion", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

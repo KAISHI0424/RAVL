@@ -603,13 +603,22 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2470: the README names the .avl CONTROL references into the .run file (T2469).
+test("T2470: README names the control references into the run file", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes("and Find All References on a `CONTROL` name in the `.avl` file lists those constraint lines too."),
+  );
+});
+
 // T2467: the README names Go to Definition from a .run control name (T2466).
 test("T2467: README names the run control definition", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      "- Go to Definition on a control name in a constraint line jumps to its `CONTROL` lines in the `.avl` file.",
+      "- Go to Definition on a control name in a constraint line jumps to its `CONTROL` lines in the `.avl` file",
     ),
   );
 });

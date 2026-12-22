@@ -67,7 +67,8 @@ name and point count after it, and on its link's tooltip.
 - The Outline view lists each run case with its constraint and parameter
   lines, and each run case folds.
 - Go to Definition on a control name in a constraint line jumps to its
-  `CONTROL` lines in the `.avl` file.
+  `CONTROL` lines in the `.avl` file, and Find All References on a
+  `CONTROL` name in the `.avl` file lists those constraint lines too.
 
 **Sweep editor:**
 

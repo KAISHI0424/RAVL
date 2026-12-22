@@ -402,10 +402,29 @@ fn warn_mach(py: Python<'_>, sweep: &ravl_io::sweep::SweepFile, rows: &[Vec<f64>
 }
 
 /// `ravl.modes`'s `case`: one run case or a list of them.
-#[derive(FromPyObject)]
 enum Cases {
     One(usize),
     Many(Vec<usize>),
+}
+
+impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
+    type Error = PyErr;
+
+    fn extract(ob: pyo3::Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        // A string is a sequence too; refuse it before trying a list.
+        if !ob.is_instance_of::<pyo3::types::PyString>() {
+            if let Ok(c) = ob.extract::<usize>() {
+                return Ok(Cases::One(c));
+            }
+            if let Ok(cs) = ob.extract::<Vec<usize>>() {
+                return Ok(Cases::Many(cs));
+            }
+        }
+        let kind = ob.get_type().name()?;
+        Err(pyo3::exceptions::PyTypeError::new_err(format!(
+            "argument 'case': expected a run case number (an int from 1 up), a list of them or None, not {kind}"
+        )))
+    }
 }
 
 /// The modes of run case `case` (from 1) of the configuration at `path`,

@@ -1112,3 +1112,15 @@ def test_modes_of_a_case_list():
     assert len(got) == 2
     with pytest.raises(ValueError, match="^the list of run cases is empty$"):
         ravl.modes(path, [])
+
+
+def test_modes_refuses_other_case_types():
+    """A `case` that is not an int, a list of ints or None is a TypeError
+    naming `case`."""
+    path = RUNS / "bd.avl"
+    for bad, kind in [("1", "str"), (1.0, "float"), (["1"], "list"), (-1, "int")]:
+        with pytest.raises(TypeError) as e:
+            ravl.modes(path, bad)
+        assert str(e.value) == (
+            "argument 'case': expected a run case number (an int from 1 up), a list of them or None, not " + kind
+        )

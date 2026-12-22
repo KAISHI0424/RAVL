@@ -32,7 +32,8 @@ the item's mass, location and inertia after the `*` and `+` lines.
 Completion at the start of a line offers the unit and parameter lines
 (`Lunit`, `Munit`, `Tunit`, `g`, `rho`) the file does not set yet. A row
 that gives only some of mass, x, y and z gets a quick fix that writes the
-zeros AVL reads for the rest, before the `!` label.
+zeros AVL reads for the rest, before the `!` label. Hovering a parameter
+line's value says it as AVL reads it, such as `1 Lunit = 0.3048 m`.
 
 **Run files:**
 

@@ -603,6 +603,13 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2450: the README names the .mass parameter-value hover (T2449).
+test("T2450: README names the mass parameter-value hover", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("Hovering a parameter line's value says it as AVL reads it, such as `1 Lunit = 0.3048 m`."));
+});
+
 // T2447: the README names the .mass short-row quick fix (T2446).
 test("T2447: README names the mass short-row quick fix", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

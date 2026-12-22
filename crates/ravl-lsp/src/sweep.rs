@@ -157,6 +157,106 @@ pub fn sweep_fixes(
     out
 }
 
+/// What a run-case (but `Mach`), control or design name sets, in the words
+/// of the sweep file hover (T2270-T2275) and the path completion (T2280).
+fn name_meaning(name: &str, controls: &[String], designs: &[String]) -> Option<&'static str> {
+    Some(match name {
+        "alpha" => "the angle of attack, in degrees",
+        "beta" => "the sideslip angle, in degrees",
+        "pb2V" => "the nondimensional roll rate p b/2V",
+        "qc2V" => "the nondimensional pitch rate q c/2V",
+        "rb2V" => "the nondimensional yaw rate r b/2V",
+        // T2273.
+        "CDo" => "the baseline drag coefficient added to CD, as the run case's CDo",
+        // T2274: the model's controls (T2275: then its design variables).
+        n if controls.iter().any(|c| c == n) => "a control deflection of the model, in degrees",
+        n if designs.iter().any(|d| d == n) => {
+            "a design variable of the model: its sections' incidence change (times each DESIGN line's weight), in degrees"
+        }
+        _ => return None,
+    })
+}
+
+/// T2280: completion inside a `path = "..."` value of the sweep file at
+/// `path`: every name a parameter may set (as `ravl sweep` binds them, from the
+/// model beside the file when it reads; the file need not parse: its
+/// `model = "..."` line is enough), each with what it sets as its detail
+/// (`Mach`: the run case's Mach number; model paths:
+/// `ravl_io::avl::key_meaning`). Empty elsewhere.
+pub fn sweep_path_completion(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Vec<lsp_types::CompletionItem> {
+    let Some(line) = text.lines().nth(pos.line as usize) else {
+        return Vec::new();
+    };
+    let units: Vec<u16> = line.encode_utf16().take(pos.character as usize).collect();
+    let upto = String::from_utf16_lossy(&units);
+    let inside = upto
+        .trim_start()
+        .strip_prefix("path")
+        .map(str::trim_start)
+        .and_then(|r| r.strip_prefix('='))
+        .map(str::trim_start)
+        .and_then(|r| r.strip_prefix('"'))
+        .is_some_and(|r| !r.contains('"'));
+    if !inside {
+        return Vec::new();
+    }
+    // The model name: from the parsed file, else its `model = "..."` line.
+    let model_name = ravl_io::sweep::parse_sweep(text)
+        .map(|s| s.model)
+        .ok()
+        .or_else(|| {
+            text.lines().find_map(|l| {
+                let r = l.trim_start().strip_prefix("model")?.trim_start();
+                let r = r.strip_prefix('=')?.trim_start().strip_prefix('"')?;
+                Some(r[..r.find('"')?].to_string())
+            })
+        });
+    let model = model_name.and_then(|m| read_model_named(std::path::Path::new(&m), path));
+    let (controls, designs): (Vec<String>, Vec<String>) = model
+        .as_ref()
+        .map(|avl| {
+            let names = |v: Vec<&str>| v.iter().map(|n| (*n).to_string()).collect();
+            (names(avl.control_names()), names(avl.design_names()))
+        })
+        .unwrap_or_default();
+    let mut names: Vec<String> = RUN_CASE_NAMES.iter().map(|n| (*n).to_string()).collect();
+    if let Some(avl) = &model {
+        for n in controls.iter().chain(&designs) {
+            if !names.contains(n) {
+                names.push(n.clone());
+            }
+        }
+        for p in ravl_io::avl::model_paths(avl) {
+            if !names.contains(&p) {
+                names.push(p);
+            }
+        }
+    }
+    names
+        .into_iter()
+        .map(|n| {
+            let detail = if n == "Mach" {
+                "the run case's Mach number (0 <= Mach < 1)".to_string()
+            } else {
+                name_meaning(&n, &controls, &designs)
+                    .or_else(|| ravl_io::avl::key_meaning(&n))
+                    .unwrap_or("a value of the model")
+                    .to_string()
+            };
+            lsp_types::CompletionItem {
+                label: n,
+                kind: Some(lsp_types::CompletionItemKind::VARIABLE),
+                detail: Some(detail),
+                ..Default::default()
+            }
+        })
+        .collect()
+}
+
 /// T2235: hover help on a `Mach` parameter's one-line `values = [...]`
 /// line (T2269: or the `start` line of a `start`/`stop` range): the
 /// subsonic range the Prandtl-Glauert correction takes and the values
@@ -252,21 +352,11 @@ pub fn sweep_hover_at(
     } else {
         // T2271: the rates are nondimensional.
         let model_line;
-        let name = match p.path.as_str() {
-            "alpha" => "the angle of attack, in degrees",
-            "beta" => "the sideslip angle, in degrees",
-            "pb2V" => "the nondimensional roll rate p b/2V",
-            "qc2V" => "the nondimensional pitch rate q c/2V",
-            "rb2V" => "the nondimensional yaw rate r b/2V",
-            // T2273.
-            "CDo" => "the baseline drag coefficient added to CD, as the run case's CDo",
-            // T2274: the model's controls (T2275: then its design variables).
-            n if controls.iter().any(|c| c == n) => "a control deflection of the model, in degrees",
-            n if designs.iter().any(|d| d == n) => {
-                "a design variable of the model: its sections' incidence change (times each DESIGN line's weight), in degrees"
-            }
+        let name = match name_meaning(&p.path, &controls, &designs) {
+            Some(m) => m,
             // T2277: a model path, with the model's own value.
-            n => {
+            None => {
+                let n = p.path.as_str();
                 let now = model
                     .as_ref()
                     .and_then(|avl| ravl_io::avl::model_value(avl, n).ok())
@@ -581,8 +671,16 @@ fn derived_zero(s: &SweepFile) -> Option<(usize, String)> {
 
 /// The model beside the sweep file at `path`, when it reads and parses.
 fn read_model(s: &SweepFile, path: Option<&std::path::Path>) -> Option<ravl_io::avl::AvlFile> {
+    read_model_named(std::path::Path::new(&s.model), path)
+}
+
+/// [`read_model`] for the model file name `name` (T2280).
+fn read_model_named(
+    name: &std::path::Path,
+    path: Option<&std::path::Path>,
+) -> Option<ravl_io::avl::AvlFile> {
     let dir = path.map(|p| p.parent().unwrap_or(std::path::Path::new("")))?;
-    let model = dir.join(&s.model);
+    let model = dir.join(name);
     let bytes = std::fs::read(&model).ok()?;
     let folder = model.parent().unwrap_or(std::path::Path::new(""));
     ravl_io::avl::parse_avl_bytes_in_checking(&bytes, folder, |_| Ok(())).ok()

@@ -373,6 +373,11 @@ impl Server {
                 Some((doc, language)) if language == AVL_LANGUAGE => {
                     completion::avl_completion(doc.text(), tp.position)
                 }
+                // T2280: the names a sweep parameter's path may take.
+                Some((doc, language)) if language == SWEEP_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(&tp.text_document.uri);
+                    sweep::sweep_path_completion(doc.text(), path.as_deref(), tp.position)
+                }
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, items);

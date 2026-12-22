@@ -2002,3 +2002,66 @@ fn model_path_values_hover() {
     assert!(ravl_lsp::sweep::sweep_hover_at(text, None, Position::new(5, 0)).is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2280: completion inside a `path = "..."` value lists every name a
+/// parameter may set, with what it sets; nothing outside the quotes.
+#[test]
+fn path_completion() {
+    use lsp_types::Position;
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-path-completion-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let avl_path = ravl_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
+    std::fs::copy(&avl_path, dir.join("plane.avl")).unwrap();
+    let avl = ravl_io::avl::parse_avl(&std::fs::read_to_string(&avl_path).unwrap()).unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    // Half typed: the file doesn't parse, the model line is enough.
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"al\n";
+    let items = ravl_lsp::sweep::sweep_path_completion(text, Some(&sweep), Position::new(4, 10));
+    let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+    let mut want: Vec<String> = ravl_lsp::sweep::RUN_CASE_NAMES
+        .iter()
+        .map(|n| (*n).to_string())
+        .collect();
+    want.extend(["aileron", "elevator", "rudder"].map(String::from));
+    for p in ravl_io::avl::model_paths(&avl) {
+        if !want.contains(&p) {
+            want.push(p);
+        }
+    }
+    assert_eq!(labels, want);
+    let detail = |label: &str| {
+        items
+            .iter()
+            .find(|i| i.label == label)
+            .unwrap()
+            .detail
+            .clone()
+            .unwrap()
+    };
+    assert_eq!(detail("alpha"), "the angle of attack, in degrees");
+    assert_eq!(detail("Mach"), "the run case's Mach number (0 <= Mach < 1)");
+    assert_eq!(
+        detail("elevator"),
+        "a control deflection of the model, in degrees"
+    );
+    assert_eq!(detail("Sref"), "the reference area (Sref)");
+    let ainc = want.iter().find(|p| p.ends_with(".section1.ainc")).unwrap();
+    assert_eq!(
+        detail(ainc),
+        "the section's incidence angle, in degrees (Ainc)"
+    );
+    // Without the model: the run-case names only.
+    let alone = ravl_lsp::sweep::sweep_path_completion(text, None, Position::new(4, 10));
+    assert_eq!(alone.len(), ravl_lsp::sweep::RUN_CASE_NAMES.len());
+    // Outside the quotes or on another key: nothing.
+    for (line, ch) in [(4, 6), (1, 10), (3, 5)] {
+        assert!(
+            ravl_lsp::sweep::sweep_path_completion(text, Some(&sweep), Position::new(line, ch))
+                .is_empty(),
+            "{line}:{ch}"
+        );
+    }
+    let closed = "[[parameter]]\npath = \"alpha\" \n";
+    assert!(ravl_lsp::sweep::sweep_path_completion(closed, None, Position::new(1, 15)).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

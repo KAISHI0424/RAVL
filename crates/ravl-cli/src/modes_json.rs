@@ -371,7 +371,8 @@ pub fn wanted_cases(
 /// run cases (from 1; T2241: every case when empty) of the configuration
 /// at `path` (T2201), trimmed as
 /// the session trims them: each `Ok` with [`case_json`]'s object, or `Err`
-/// with why the case has no modes.
+/// with why the case has no modes. Each wanted case comes back once, in
+/// run-file order (T2253), as `ravl modes --case 2,1,2` lists them.
 ///
 /// # Errors
 /// The configuration can't be loaded, or a case number is out of range.
@@ -388,6 +389,12 @@ pub fn wanted_cases(
 /// let modes = case["modes"].as_array().unwrap();
 /// assert!(!modes.is_empty());
 /// assert!(modes.iter().any(|m| m["name"] == "short_period"));
+///
+/// // Repeats and order don't matter: each case once, in run-file order.
+/// let bd = ravl_testdata::workspace_root().join("reference/avl-3.52/runs/bd.avl");
+/// let cases = file_cases_json(&bd, &[2, 1, 2], &CaseOptions::default()).unwrap();
+/// let numbers: Vec<_> = cases.iter().map(|c| c.as_ref().unwrap()["case"].clone()).collect();
+/// assert_eq!(numbers, [1, 2]);
 /// ```
 pub fn file_cases_json(
     path: &std::path::Path,

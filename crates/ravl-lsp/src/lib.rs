@@ -757,6 +757,18 @@ impl Server {
                     }
                     found
                 }
+                // T2479: a .run control name: its CONTROL lines and .run lines.
+                Some((doc, language)) if language == RUN_LANGUAGE => {
+                    match diagnostics::uri_to_path(&tp.text_document.uri) {
+                        Some(path) => run::run_control_references(
+                            doc.text(),
+                            &path,
+                            tp.position,
+                            p.context.include_declaration,
+                        ),
+                        None => Vec::new(),
+                    }
+                }
                 // T2464: a .mass `*` or `+` line's rows.
                 Some((doc, language)) if language == MASS_LANGUAGE => mass::mass_references(
                     doc.text(),

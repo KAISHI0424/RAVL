@@ -1216,3 +1216,50 @@ fn renaming_from_a_sweep_path() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2479: Find All References on a `.run` control name.
+#[test]
+fn run_control_names_find_their_references() {
+    use ravl_lsp::run::run_control_references;
+    let path = runs().join("bd.run");
+    let run = read(&path);
+    let avl_uri = ravl_lsp::diagnostics::path_to_uri(&runs().join("bd.avl")).unwrap();
+    let run_uri = ravl_lsp::diagnostics::path_to_uri(&path).unwrap();
+    let rudder: Vec<u32> = run
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| {
+            l.split_once("->")
+                .is_some_and(|(v, _)| v.trim() == "rudder")
+        })
+        .map(|(k, _)| k as u32)
+        .collect();
+    let refs = |line: u32, ch: u32, decl: bool| -> Vec<(bool, u32)> {
+        run_control_references(&run, &path, Position::new(line, ch), decl)
+            .into_iter()
+            .map(|l| {
+                assert!(l.uri == avl_uri || l.uri == run_uri);
+                (l.uri == avl_uri, l.range.start.line)
+            })
+            .collect()
+    };
+    let mut want: Vec<(bool, u32)> = vec![(true, 103), (true, 109), (true, 115)];
+    want.extend(rudder.iter().map(|&k| (false, k)));
+    assert_eq!(refs(rudder[0], 3, true), want);
+    assert_eq!(refs(rudder[1], 3, false), want[3..]);
+    // Not a control, or past the name: none.
+    let alpha = run
+        .lines()
+        .position(|l| l.trim_start().starts_with("alpha "))
+        .unwrap() as u32;
+    assert!(refs(alpha, 2, true).is_empty());
+    assert!(refs(rudder[0], 40, true).is_empty());
+    // They agree with the .avl side's references into the .run file.
+    let avl = read(&runs().join("bd.avl"));
+    let from_avl: Vec<u32> =
+        ravl_lsp::run::control_uses_in_run(&avl, &runs().join("bd.avl"), Position::new(103, 2))
+            .into_iter()
+            .map(|l| l.range.start.line)
+            .collect();
+    assert_eq!(from_avl, rudder);
+}

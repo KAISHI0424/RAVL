@@ -696,6 +696,78 @@ fn constraint_word_at(line: &str, ch: u32) -> Option<(&str, usize)> {
     None
 }
 
+/// T2479: Find All References on a control name of a `.run` constraint
+/// line: its CONTROL lines in the `.avl` file beside it (when
+/// `include_declaration`), then every constraint line of this `.run` text
+/// naming it. Empty when the word is not a control of the `.avl` file.
+pub fn run_control_references(
+    run_text: &str,
+    run_path: &Path,
+    pos: lsp_types::Position,
+    include_declaration: bool,
+) -> Vec<lsp_types::Location> {
+    use crate::variables::{Kind, occurrences};
+    let lines = crate::layout::lsp_lines(run_text);
+    let Some(line) = lines.get(pos.line as usize) else {
+        return Vec::new();
+    };
+    let Some((name, _)) = constraint_word_at(line, pos.character) else {
+        return Vec::new();
+    };
+    let avl_path = ravl_io::case::companion_path(run_path, "avl");
+    let Some(avl_text) = std::fs::read(&avl_path)
+        .ok()
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+    else {
+        return Vec::new();
+    };
+    let (Some(avl_uri), Some(run_uri)) = (
+        crate::diagnostics::path_to_uri(&avl_path),
+        crate::diagnostics::path_to_uri(run_path),
+    ) else {
+        return Vec::new();
+    };
+    let controls: Vec<_> = occurrences(&avl_text)
+        .into_iter()
+        .filter(|o| o.kind == Kind::Control && o.name == name)
+        .collect();
+    if controls.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<lsp_types::Location> = if include_declaration {
+        controls
+            .iter()
+            .map(|o| lsp_types::Location::new(avl_uri.clone(), o.range))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    for (k, l) in lines.iter().enumerate() {
+        let Some(arrow) = l.find("->") else {
+            continue;
+        };
+        let Some(eq) = l[arrow..].find('=').map(|e| arrow + e) else {
+            continue;
+        };
+        for (from, to) in [(0, arrow), (arrow + 2, eq)] {
+            let part = &l[from..to];
+            if part.trim() != name {
+                continue;
+            }
+            let s = from + (part.len() - part.trim_start().len());
+            let col = |b: usize| l[..b].encode_utf16().count() as u32;
+            out.push(lsp_types::Location::new(
+                run_uri.clone(),
+                lsp_types::Range::new(
+                    lsp_types::Position::new(k as u32, col(s)),
+                    lsp_types::Position::new(k as u32, col(s + name.len())),
+                ),
+            ));
+        }
+    }
+    out
+}
+
 /// T2469: for the CONTROL name at `pos` of the `.avl` file at `avl_path`,
 /// each constraint line of the `.run` file of the same name beside it that
 /// names that control (on either side of the `->`), as the name's range.

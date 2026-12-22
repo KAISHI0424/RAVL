@@ -514,6 +514,62 @@ pub fn run_case_hints(
     out
 }
 
+/// T2417: hover before the `=` of a `.run` constraint line (`alpha ->
+/// CL = 0.5`): what the variable is and how the case fixes it, set
+/// directly or driven until the constraint reaches the value, in words
+/// for AVL's five flight variables and ten constraints; any other name is
+/// a control of the model.
+pub fn run_line_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    let lines = crate::layout::lsp_lines(text);
+    let line = *lines.get(pos.line as usize)?;
+    let (variable, rest) = line.split_once("->")?;
+    let (constraint, value) = rest.split_once('=')?;
+    let (variable, constraint, value) = (variable.trim(), constraint.trim(), value.trim());
+    let eq_byte = line.find("->")? + 2 + rest.find('=')?;
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    if variable.is_empty() || pos.character > col(eq_byte) {
+        return None;
+    }
+    let value_word = value.split_whitespace().next().unwrap_or("");
+    let first = line.len() - line.trim_start().len();
+    let end =
+        eq_byte + 1 + rest[rest.find('=')? + 1..].find(value_word).unwrap_or(0) + value_word.len();
+    let what = match variable {
+        "alpha" => "the angle of attack, in degrees",
+        "beta" => "the sideslip angle, in degrees",
+        "pb/2V" => "the nondimensional roll rate p b/2V",
+        "qc/2V" => "the nondimensional pitch rate q c/2V",
+        "rb/2V" => "the nondimensional yaw rate r b/2V",
+        _ => "a control deflection of the model, in degrees",
+    };
+    let target = match constraint {
+        "CL" => Some("the lift coefficient CL"),
+        "CY" => Some("the side-force coefficient CY"),
+        "Cl roll mom" => Some("the rolling moment coefficient Cl"),
+        "Cm pitchmom" => Some("the pitching moment coefficient Cm"),
+        "Cn yaw  mom" => Some("the yawing moment coefficient Cn"),
+        _ => None,
+    };
+    let how = if constraint == variable {
+        format!("Set directly to {value_word}.")
+    } else {
+        match target {
+            Some(t) => format!("Driven until {t} is {value_word} (a trim)."),
+            None => format!("Driven until {constraint} is {value_word} (a trim)."),
+        }
+    };
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::PlainText,
+            value: format!("{variable}: {what}. {how}"),
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(pos.line, col(first)),
+            lsp_types::Position::new(pos.line, col(end.min(line.len()))),
+        )),
+    })
+}
+
 /// The case number of a `Run case N:` line.
 fn header_number(line: &str) -> Option<u64> {
     let rest = line.trim_start().strip_prefix("Run case")?;

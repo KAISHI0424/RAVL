@@ -349,6 +349,8 @@ impl Server {
                 Some((doc, language)) if language == RUN_LANGUAGE => {
                     let path = diagnostics::uri_to_path(&tp.text_document.uri);
                     run::run_case_hover_at(doc.text(), path.as_deref(), tp.position)
+                        // T2417: or a constraint line's words.
+                        .or_else(|| run::run_line_hover(doc.text(), tp.position))
                 }
                 _ => None,
             };

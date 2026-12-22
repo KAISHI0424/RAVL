@@ -218,3 +218,86 @@ fn header_lines_count_their_trims() {
         );
     }
 }
+
+/// T2417: a constraint line's words, before its `=`.
+#[test]
+fn constraint_lines_in_words() {
+    let line_hover = |t: &str, line: u32, ch: u32| {
+        ravl_lsp::run::run_line_hover(t, Position::new(line, ch)).map(|h| {
+            let r = h.range.unwrap();
+            let HoverContents::Markup(m) = h.contents else {
+                panic!("plain text")
+            };
+            (r.start.character, r.end.character, m.value)
+        })
+    };
+    let t = read(&runs().join("bd.run"));
+    let lines: Vec<&str> = t.lines().collect();
+    let at = |needle: &str| lines.iter().position(|l| l.starts_with(needle)).unwrap() as u32;
+    let alpha = at(" alpha ");
+    let got = line_hover(&t, alpha, 3).unwrap();
+    assert_eq!(
+        got.2,
+        "alpha: the angle of attack, in degrees. Driven until the lift coefficient CL is 0.700000 (a trim)."
+    );
+    let line = lines[alpha as usize];
+    assert_eq!(got.0, 1);
+    assert_eq!(
+        &line[..got.1 as usize].trim_end()[line.find('=').unwrap() + 1..].trim(),
+        &"0.700000"
+    );
+    // On the constraint's name too; not after the `=`.
+    assert!(line_hover(&t, alpha, 20).is_some());
+    let eq = line.find('=').unwrap() as u32;
+    assert!(line_hover(&t, alpha, eq).is_some());
+    assert!(line_hover(&t, alpha, eq + 3).is_none());
+    assert_eq!(
+        line_hover(&t, at(" beta "), 2).unwrap().2,
+        "beta: the sideslip angle, in degrees. Driven until the rolling moment coefficient Cl is 0.00000 (a trim)."
+    );
+    assert_eq!(
+        line_hover(&t, at(" pb/2V "), 2).unwrap().2,
+        "pb/2V: the nondimensional roll rate p b/2V. Set directly to 0.00000."
+    );
+    assert_eq!(
+        line_hover(&t, at(" elevator "), 2).unwrap().2,
+        "elevator: a control deflection of the model, in degrees. Driven until the pitching moment coefficient Cm is 0.00000 (a trim)."
+    );
+    assert_eq!(
+        line_hover(&t, at(" rudder "), 2).unwrap().2,
+        "rudder: a control deflection of the model, in degrees. Driven until the yawing moment coefficient Cn is 0.00000 (a trim)."
+    );
+    // Header, parameter and blank lines are not constraint lines.
+    assert!(line_hover(&t, 2, 3).is_none());
+    assert!(line_hover(&t, at(" alpha     "), 200).is_none());
+    let param = lines
+        .iter()
+        .position(|l| l.trim_start().starts_with("CDo"))
+        .unwrap() as u32;
+    assert!(line_hover(&t, param, 3).is_none());
+    assert!(line_hover("", 0, 0).is_none());
+    // Every constraint line of every sample has words, each naming the
+    // line's own variable and value.
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run") {
+            continue;
+        }
+        let t = read(&p);
+        for (k, l) in t.lines().enumerate() {
+            let Some((v, rest)) = l.split_once("->") else {
+                continue;
+            };
+            let value = rest
+                .split_once('=')
+                .unwrap()
+                .1
+                .split_whitespace()
+                .next()
+                .unwrap();
+            let h = line_hover(&t, k as u32, 2).unwrap().2;
+            assert!(h.starts_with(&format!("{}: ", v.trim())), "{p:?}:{k} {h}");
+            assert!(h.contains(&format!(" {value}")), "{p:?}:{k} {h}");
+        }
+    }
+}

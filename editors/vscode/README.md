@@ -59,7 +59,9 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   each parameter and derived value by its path; each table folds, and the
   model, mass, run and CSV names open their files with Ctrl+click. Inside
   `model = "`, `mass = "` and `run = "`, completion offers the files of that
-  kind in the sweep file's folder and the folders just below it.
+  kind in the sweep file's folder and the folders just below it. Hovering a
+  model name shows the model's title and its surfaces and bodies, a mass name
+  its units and items, and a run name its run cases.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name

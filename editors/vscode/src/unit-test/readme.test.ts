@@ -359,3 +359,14 @@ test("T2304: README names the file-name completion", () => {
     ),
   );
 });
+
+// T2307: the README names the hovers on the model, mass and run names (T2305, T2306).
+test("T2307: README names the file-name hovers", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "Hovering a model name shows the model's title and its surfaces and bodies, a mass name its units and items, and a run name its run cases.",
+    ),
+  );
+});

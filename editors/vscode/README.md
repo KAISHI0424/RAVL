@@ -62,7 +62,7 @@ name and point count after it, and on its link's tooltip.
 - Hovering a parameter's name (`velocity`, `CDo`, `X_cg`, ...) says what
   it is and its unit with the `.mass` file beside it, and when the line
   says another unit. It also says when the value is the one AVL starts a
-  new run case with.
+  new run case with, and a code action sets the value back to it.
 - Between a constraint line's `->` and `=`, completion offers AVL's
   constraint names and the model's controls.
 - Lines AVL would skip or stop on are marked in `ravl check`'s words, and

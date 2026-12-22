@@ -436,7 +436,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// eigenvalue change per unit of each mass property, `conditions=True`
 /// each eigenvalue's condition number and `eispack=True` EISPACK RG's
 /// order. `case=None` gives every run case's dict, in a list, and a list
-/// of cases (`case=[1, 3]`) their dicts in that order. Raises
+/// of cases (`case=[1, 3]`, or a tuple or range) their dicts in that order. Raises
 /// ValueError when the file can't be loaded, a case is not in the run file
 /// or has no modes (the message `ravl modes` prints).
 #[pyfunction]

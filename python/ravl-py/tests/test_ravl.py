@@ -1132,3 +1132,16 @@ def test_readme_names_the_case_forms():
     text = " ".join(readme.split())
     assert "`case=[1, 3]` returns a list" in text
     assert "`case=None` one for every run case" in text
+
+
+def test_modes_of_a_case_range_or_tuple():
+    """A range or tuple of cases works like a list."""
+    path = RUNS / "bd.avl"
+    cli = subprocess.run(
+        [RAVL, "modes", str(path), "--json", "-q", "--case", "1,2"], check=True, capture_output=True, text=True
+    )
+    want = json.loads(cli.stdout)["cases"]
+    assert len(want) == 2
+    assert ravl.modes(path, range(1, 3)) == want
+    assert ravl.modes(path, (1, 2)) == want
+    assert ravl.modes(path, (2, 1)) == ravl.modes(path, [2, 1])

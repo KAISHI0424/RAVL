@@ -1701,3 +1701,52 @@ fn long_mach_warnings_are_capped() {
         )]
     );
 }
+
+/// T2220: a list with refused Mach values offers to remove them; bounds,
+/// a list of only refused values and a clean list offer nothing.
+#[test]
+fn refused_mach_values_have_a_quick_fix() {
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    let text =
+        "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0.5, 1.2, -0.1]\n";
+    let fixes = ravl_lsp::sweep::sweep_fixes(text, &uri, None, 0, 20);
+    assert_eq!(fixes.len(), 1, "{fixes:?}");
+    let a = &fixes[0];
+    assert_eq!(a.title, "Remove the Mach values outside 0 <= Mach < 1");
+    assert_eq!(a.kind, Some(lsp_types::CodeActionKind::QUICKFIX));
+    let edits = &a.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri];
+    assert_eq!(edits.len(), 1);
+    let e = &edits[0];
+    assert_eq!(
+        (
+            e.range.start.line,
+            e.range.start.character,
+            e.range.end.line,
+            e.range.end.character
+        ),
+        (5, 10, 5, 24)
+    );
+    assert_eq!(e.new_text, "0.5");
+    // Applied, the file has no Mach warning left.
+    let fixed = text.replace("0.5, 1.2, -0.1", &e.new_text);
+    assert!(
+        ravl_lsp::sweep::mach_warnings(&ravl_io::sweep::parse_sweep(&fixed).unwrap()).is_empty()
+    );
+    // It names the published warnings on the parameter's line.
+    let named = a.diagnostics.as_ref().unwrap();
+    assert_eq!(named.len(), 2);
+    assert!(named.iter().all(|d| d.range.start.line == 3));
+    // Out of range: nothing.
+    assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, None, 0, 4).is_empty());
+    for other in [
+        "values = [1.2, 2]",
+        "values = [0, 0.5]",
+        "start = 0.5\nstop = 1.5\ncount = 3",
+    ] {
+        let t = text.replace("values = [0.5, 1.2, -0.1]", other);
+        assert!(
+            ravl_lsp::sweep::sweep_fixes(&t, &uri, None, 0, 20).is_empty(),
+            "{other}"
+        );
+    }
+}

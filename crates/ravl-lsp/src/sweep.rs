@@ -114,6 +114,8 @@ pub fn sweep_fixes(
     out.extend(mass_fixes(&s, path, uri, &published, &in_range));
     // T1951: `sp_level` without the levels: add a common category and class.
     out.extend(levels_fixes(&s, &lines, uri, &published, &in_range));
+    // T2220: refused Mach values in a list: remove them.
+    out.extend(mach_fixes(&s, &lines, uri, &published, &in_range));
     // T1948: sensitivity and derived paths that name no value of the model,
     // against its model paths.
     if let Some(avl) = read_model(&s, path) {
@@ -153,6 +155,69 @@ pub fn sweep_fixes(
         }
     }
     out
+}
+
+/// T2220: for a `Mach` parameter whose one-line `values = [...]` list (on a
+/// line in range) holds values outside 0 <= Mach < 1 and at least one
+/// inside, a quick fix that rewrites the list with only the values inside
+/// (as Rust prints them); it names the published Mach warnings. Nothing for
+/// `start`/`stop` values, or when every value is refused.
+fn mach_fixes(
+    s: &SweepFile,
+    lines: &[&str],
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    in_range: &dyn Fn(usize) -> bool,
+) -> Vec<lsp_types::CodeAction> {
+    let Some(p) = s.parameters.iter().find(|p| p.path == "Mach") else {
+        return Vec::new();
+    };
+    let ravl_io::sweep::Values::List(values) = &p.values else {
+        return Vec::new();
+    };
+    // As `mach_warnings` (ravl_aero::mach::prandtl_glauert's range).
+    let ok = |m: f64| (0.0..1.0).contains(&m);
+    let kept: Vec<String> = values
+        .iter()
+        .filter(|&&m| ok(m))
+        .map(|m| m.to_string())
+        .collect();
+    if kept.is_empty() || kept.len() == values.len() {
+        return Vec::new();
+    }
+    // The `values = [...]` line of this table (before the next table).
+    let row = (p.line..lines.len())
+        .take_while(|&r| r == p.line || !lines[r].trim_start().starts_with('['))
+        .find(|&r| lines[r].trim_start().starts_with("values"));
+    let Some(row) = row.filter(|&r| in_range(r)) else {
+        return Vec::new();
+    };
+    let l = lines[row];
+    let (Some(open), Some(close)) = (l.find('['), l.rfind(']')) else {
+        return Vec::new();
+    };
+    let at = |c: usize| lsp_types::Position::new(row as u32, l[..c].encode_utf16().count() as u32);
+    let edit = lsp_types::TextEdit::new(
+        lsp_types::Range::new(at(open + 1), at(close)),
+        kept.join(", "),
+    );
+    let fixes: Vec<Diagnostic> = published
+        .iter()
+        .filter(|d| {
+            d.range.start.line as usize == p.line - 1 && d.message.contains("subsonic range")
+        })
+        .cloned()
+        .collect();
+    vec![lsp_types::CodeAction {
+        title: "Remove the Mach values outside 0 <= Mach < 1".to_string(),
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..lsp_types::WorkspaceEdit::default()
+        }),
+        diagnostics: (!fixes.is_empty()).then_some(fixes),
+        ..lsp_types::CodeAction::default()
+    }]
 }
 
 /// T1951: the category and class pairs the `sp_level` quick fix offers:

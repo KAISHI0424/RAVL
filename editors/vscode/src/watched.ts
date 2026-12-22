@@ -46,9 +46,11 @@ export class FolderWatches {
 /**
  * T1765, T1782, T2387: the files beside the shown model whose changes on
  * disk rebuild the model tree: sweep files, their CSVs, and (T2387) the
- * model, mass and run files the sweeps' descriptions read.
+ * model, mass and run files the sweeps' descriptions read; T2393: and
+ * airfoil and body files (.dat), so the 3D view (which redraws with the
+ * tree) follows them.
  */
-export const TREE_WATCH_EXTENSIONS = [".sweep.toml", ".csv", ".avl", ".mass", ".run"];
+export const TREE_WATCH_EXTENSIONS = [".sweep.toml", ".csv", ".avl", ".mass", ".run", ".dat"];
 
 /** The tree watcher's glob, made of [`TREE_WATCH_EXTENSIONS`]. */
 export const TREE_WATCH_GLOB = `{${TREE_WATCH_EXTENSIONS.map((e) => `*${e}`).join(",")}}`;

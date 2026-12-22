@@ -32,11 +32,11 @@ test("T2385: one folder watcher while any sweep file of the folder is open", () 
 });
 
 test("T2387: the model tree rebuilds on model, mass and run changes too", () => {
-  assert.strictEqual(TREE_WATCH_GLOB, "{*.sweep.toml,*.csv,*.avl,*.mass,*.run}");
+  assert.strictEqual(TREE_WATCH_GLOB, "{*.sweep.toml,*.csv,*.avl,*.mass,*.run,*.dat}"); // T2393: .dat too
   for (const name of ["b.sweep.toml", "out.csv", "plane.avl", "plane.MASS", "plane.run"]) {
     assert.strictEqual(treeWatches(name), true, name);
   }
-  for (const name of ["notes.txt", "sweep.toml.bak", "plane.dat", "run"]) {
+  for (const name of ["notes.txt", "sweep.toml.bak", "plane.dat.bak", "run"]) {
     assert.strictEqual(treeWatches(name), false, name);
   }
   const src = fs
@@ -75,4 +75,15 @@ test("T2390: docs/vscode-model.md names the watched files and the refresh", () =
   ]) {
     assert.ok(section.includes(words), words);
   }
+});
+
+test("T2393: the 3D view follows airfoil and body files through the tree", () => {
+  for (const name of ["sd7037.dat", "FUSE.DAT"]) {
+    assert.strictEqual(treeWatches(name), true, name);
+  }
+  // The geometry panel redraws on every tree refresh.
+  const src = fs
+    .readFileSync(path.join(__dirname, "..", "..", "src", "panels", "geometry.ts"), "utf8")
+    .replace(/\r\n/g, "\n");
+  assert.ok(src.includes("tree.onDidRefresh(() => void this.update())"));
 });

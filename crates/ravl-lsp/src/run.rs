@@ -514,6 +514,77 @@ pub fn run_case_hints(
     out
 }
 
+/// T2489: the range of the title of a `Run case N:` header at `pos`:
+/// from the first non-blank after the colon to the last one, or the empty
+/// range after the colon's blanks for an untitled case. None when `pos` is
+/// not after the colon of a header.
+pub fn run_title_range(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Range> {
+    let lines = crate::layout::lsp_lines(text);
+    let line = *lines.get(pos.line as usize)?;
+    header_number(line)?;
+    let colon = line.find(':')?;
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    if pos.character <= col(colon) {
+        return None;
+    }
+    let (s, e) = title_span(line, colon);
+    Some(lsp_types::Range::new(
+        lsp_types::Position::new(pos.line, col(s)),
+        lsp_types::Position::new(pos.line, col(e)),
+    ))
+}
+
+/// T2489: rename the title of the `Run case N:` header at `pos`. The title
+/// and the blanks after it are replaced by the new title padded to the
+/// same width (when it fits). Refused (Err) when the new title would pass
+/// the 40 bytes after the colon that AVL reads. `Ok(None)` off a title.
+pub fn run_title_rename(
+    text: &str,
+    uri: &lsp_types::Uri,
+    pos: lsp_types::Position,
+    new_title: &str,
+) -> Result<Option<lsp_types::WorkspaceEdit>, String> {
+    use ravl_io::run::lines::TITLE_LEN;
+    if run_title_range(text, pos).is_none() {
+        return Ok(None);
+    }
+    let lines = crate::layout::lsp_lines(text);
+    let line = lines[pos.line as usize];
+    let colon = line.find(':').unwrap_or(0);
+    let (s, _) = title_span(line, colon);
+    let new_title = new_title.trim();
+    if s - (colon + 1) + new_title.len() > TITLE_LEN {
+        return Err(format!(
+            "AVL reads only the {TITLE_LEN} bytes after the colon: `{new_title}` would be cut"
+        ));
+    }
+    let width = line.len() - s;
+    let new = if new_title.len() < width {
+        format!("{new_title:<width$}")
+    } else {
+        new_title.to_string()
+    };
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new(pos.line, col(s)),
+        lsp_types::Position::new(pos.line, col(line.len())),
+    );
+    Ok(Some(lsp_types::WorkspaceEdit {
+        changes: Some(
+            std::iter::once((uri.clone(), vec![lsp_types::TextEdit::new(range, new)])).collect(),
+        ),
+        ..Default::default()
+    }))
+}
+
+/// The byte span of a header's title after the colon at byte `colon`.
+fn title_span(line: &str, colon: usize) -> (usize, usize) {
+    let rest = &line[colon + 1..];
+    let s = colon + 1 + (rest.len() - rest.trim_start().len());
+    let e = colon + 1 + rest.trim_end().len();
+    (s, e.max(s))
+}
+
 /// T2473: the range of the CONTROL name at `pos` of an `.avl` file, for
 /// prepareRename; None off a control name.
 pub fn control_name_range_in_avl(

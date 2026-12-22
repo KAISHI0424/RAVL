@@ -661,6 +661,12 @@ impl Server {
                     run::control_name_range_in_avl(doc.text(), tp.position)
                         .or_else(|| variables::design_name_range(doc.text(), tp.position))
                 }
+                (Some((doc, language)), _)
+                    if language == RUN_LANGUAGE
+                        && run::run_title_range(doc.text(), tp.position).is_some() =>
+                {
+                    run::run_title_range(doc.text(), tp.position)
+                }
                 (Some((doc, language)), Some(path)) if language == RUN_LANGUAGE => {
                     let avl = ravl_io::case::companion_path(&path, "avl");
                     let avl_text = diagnostics::path_to_uri(&avl)
@@ -718,7 +724,20 @@ impl Server {
                         .map(|b| String::from_utf8_lossy(&b).into_owned()),
                 }
             };
-            let found = if language == RUN_LANGUAGE {
+            // T2489: a run case title first.
+            let title = (language == RUN_LANGUAGE)
+                .then(|| {
+                    run::run_title_rename(
+                        doc.text(),
+                        &tp.text_document.uri,
+                        tp.position,
+                        &p.new_name,
+                    )
+                })
+                .and_then(Result::transpose);
+            let found = if let Some(t) = title {
+                Some(t.map(Some))
+            } else if language == RUN_LANGUAGE {
                 let avl = ravl_io::case::companion_path(&path, "avl");
                 text_of(&avl).map(|a| {
                     run::control_rename_from_run(

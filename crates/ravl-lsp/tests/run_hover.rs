@@ -1355,3 +1355,57 @@ fn avl_variable_names_are_highlighted() {
         }
     }
 }
+
+/// T2489: Rename Symbol on a run case title.
+#[test]
+fn renaming_a_run_case_title() {
+    use ravl_lsp::run::{run_title_range, run_title_rename};
+    let uri: lsp_types::Uri = "file:///r.run".parse().unwrap();
+    let run = read(&runs().join("bd.run"));
+    let row = run
+        .lines()
+        .position(|l| l.contains("Run case  1:"))
+        .unwrap() as u32;
+    let line = run.lines().nth(row as usize).unwrap();
+    let s = line.find("0 deg").unwrap() as u32;
+    assert_eq!(
+        run_title_range(&run, Position::new(row, s + 2)),
+        Some(lsp_types::Range::new(
+            Position::new(row, s),
+            Position::new(row, s + 11)
+        ))
+    );
+    assert_eq!(run_title_range(&run, Position::new(row, 3)), None);
+    assert_eq!(run_title_range(&run, Position::new(row + 2, 3)), None);
+    let edit = run_title_rename(&run, &uri, Position::new(row, s + 2), "cruise")
+        .unwrap()
+        .unwrap();
+    let e = &edit.changes.unwrap()[&uri][0];
+    let mut renamed = line.to_string();
+    renamed.replace_range(
+        e.range.start.character as usize..e.range.end.character as usize,
+        &e.new_text,
+    );
+    assert_eq!(renamed.len(), line.len());
+    assert_eq!(renamed.trim_end(), " Run case  1:  cruise");
+    // AVL reads the new title, as case 1.
+    let ravl_io::run::lines::RunLine::Case { index, title } =
+        ravl_io::run::lines::RunLines::new().next_line_bytes(renamed.as_bytes(), true)
+    else {
+        panic!("not a header: {renamed:?}")
+    };
+    assert_eq!((index, title.as_str()), (1, "cruise"));
+    // 40 bytes after the colon at most: the two blanks count.
+    let fits = "x".repeat(38);
+    assert!(run_title_rename(&run, &uri, Position::new(row, s + 2), &fits).is_ok());
+    let long = "x".repeat(39);
+    assert_eq!(
+        run_title_rename(&run, &uri, Position::new(row, s + 2), &long).unwrap_err(),
+        format!("AVL reads only the 40 bytes after the colon: `{long}` would be cut")
+    );
+    assert!(
+        run_title_rename(&run, &uri, Position::new(row, 3), "x")
+            .unwrap()
+            .is_none()
+    );
+}

@@ -192,13 +192,33 @@ fn failed_rows_are_counted() {
     let out = ravl(&dir, &["s.toml"]);
     assert_eq!(out.status.code(), Some(0));
     let err = String::from_utf8(out.stderr).unwrap();
+    // T2213: the six Mach 1.5 points are warned of first.
+    let (warned, rest): (Vec<&str>, Vec<&str>) = err
+        .lines()
+        .partition(|l| l.starts_with("ravl sweep: warning: point "));
+    let rows: Vec<String> = [3, 4, 7, 8, 11, 12]
+        .iter()
+        .map(|n| format!("ravl sweep: warning: point {n}: Mach 1.5 is outside"))
+        .collect();
+    assert_eq!(warned.len(), 6, "{err}");
+    assert!(
+        warned
+            .iter()
+            .zip(&rows)
+            .all(|(l, w)| l.starts_with(w.as_str())),
+        "{err}"
+    );
+    assert!(
+        warned.iter().all(|l| l.contains(": Mach 1.5 is outside")),
+        "{err}"
+    );
     assert_eq!(
-        err.lines().next(),
+        rest.first().copied(),
         Some("ravl sweep: 12 points: 6 solved, 6 failed")
     );
     // T1784: the failed rows (Mach 1.5), rows from 1.
     assert_eq!(
-        err.lines().nth(1),
+        rest.get(1).copied(),
         Some("  failed rows: 3, 4, 7, 8, 11, 12")
     );
     let text = String::from_utf8(out.stdout).unwrap();

@@ -1189,3 +1189,57 @@ fn g_and_rho_in_si_units() {
     // An unknown name: none.
     assert!(labels("Lunit = 1 furlong\ng = 1\n").is_empty());
 }
+
+/// T2534: completion after a unit line's number offers the unit names.
+#[test]
+fn unit_names_complete_after_the_number() {
+    use ravl_lsp::mass::mass_completion;
+    let items = |line: &str| -> Vec<(String, String, u32)> {
+        let pos = Position::new(0, line.encode_utf16().count() as u32);
+        mass_completion(line, pos)
+            .into_iter()
+            .map(|i| {
+                let Some(lsp_types::CompletionTextEdit::Edit(e)) = i.text_edit else {
+                    panic!("no edit")
+                };
+                assert_eq!(e.new_text, i.label);
+                assert_eq!(e.range.end, pos);
+                (i.label, i.detail.unwrap(), e.range.start.character)
+            })
+            .collect()
+    };
+    let s = |v: &[(&str, &str, u32)]| -> Vec<(String, String, u32)> {
+        v.iter().map(|&(a, b, c)| (a.into(), b.into(), c)).collect()
+    };
+    assert_eq!(
+        items("Lunit = 0.0254 "),
+        s(&[
+            ("m", "SI (m)", 15),
+            ("ft", "1 ft = 0.3048 m", 15),
+            ("in", "1 in = 0.0254 m", 15),
+            ("cm", "1 cm = 0.01 m", 15),
+            ("mm", "1 mm = 0.001 m", 15),
+            ("km", "1 km = 1000 m", 15),
+        ])
+    );
+    // Over the letters typed so far.
+    let partial = items("Munit = 1  sl");
+    assert_eq!(partial.len(), 4);
+    assert!(partial.iter().all(|(_, _, start)| *start == 11));
+    assert_eq!(
+        partial[1],
+        ("slug".into(), "1 slug = 14.5939 kg".into(), 11)
+    );
+    assert_eq!(
+        items("Tunit = 1 "),
+        s(&[("s", "SI (s)", 10), ("min", "1 min = 60 s", 10)])
+    );
+    // Not before the number ends, not after a non-number, not on g or
+    // a row; then the parameter-name completion applies as before.
+    assert!(items("Lunit = 1").is_empty());
+    assert!(items("Lunit = x ").is_empty());
+    assert!(items("g = 9.81 ").is_empty());
+    assert!(items(" 1 2 3 ").is_empty());
+    assert!(items("Lunit = 1 ft/").is_empty());
+    assert_eq!(mass_completion("Lu", Position::new(0, 2)).len(), 5);
+}

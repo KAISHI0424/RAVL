@@ -820,6 +820,10 @@ pub fn mass_completion(text: &str, pos: Position) -> Vec<lsp_types::CompletionIt
     };
     let units: Vec<u16> = line.encode_utf16().take(pos.character as usize).collect();
     let typed = String::from_utf16_lossy(&units);
+    // T2534: after a unit line's number, the unit names.
+    if let Some(items) = unit_name_completion(&typed, pos) {
+        return items;
+    }
     if !typed.chars().all(|c| c.is_ascii_alphabetic()) {
         return Vec::new();
     }
@@ -852,6 +856,56 @@ pub fn mass_completion(text: &str, pos: Position) -> Vec<lsp_types::CompletionIt
             ..Default::default()
         })
         .collect()
+}
+
+/// T2534: on an `Lunit`, `Munit` or `Tunit` line whose text up to the
+/// cursor (`typed`) is `NAME = number ` and then only letters, the unit
+/// names of that kind with a known SI size (the SI name first), each
+/// replacing those letters, with its size as detail.
+fn unit_name_completion(typed: &str, pos: Position) -> Option<Vec<lsp_types::CompletionItem>> {
+    let (name, rest) = typed.split_once('=')?;
+    let si = match name.trim() {
+        "Lunit" => "m",
+        "Munit" => "kg",
+        "Tunit" => "s",
+        _ => return None,
+    };
+    let rest = rest.trim_start();
+    let number_end = rest.find(char::is_whitespace)?;
+    rest[..number_end].parse::<f64>().ok()?;
+    let letters = rest[number_end..].trim_start();
+    if !letters.chars().all(|c| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    let start = pos.character - letters.encode_utf16().count() as u32;
+    let range = Range::new(Position::new(pos.line, start), pos);
+    let names = std::iter::once((si, 1.0)).chain(
+        NON_SI_UNITS
+            .iter()
+            .filter(|(u, s, _)| *s == si && *u != "lbm")
+            .map(|&(u, _, f)| (u, f)),
+    );
+    Some(
+        names
+            .enumerate()
+            .map(|(k, (unit, factor))| lsp_types::CompletionItem {
+                label: unit.to_string(),
+                kind: Some(lsp_types::CompletionItemKind::UNIT),
+                detail: Some(if unit == si {
+                    format!("SI ({si})")
+                } else {
+                    format!("1 {unit} = {} {si}", short_number(factor))
+                }),
+                sort_text: Some(format!("{k:02}")),
+                filter_text: Some(unit.to_string()),
+                text_edit: Some(lsp_types::CompletionTextEdit::Edit(lsp_types::TextEdit {
+                    range,
+                    new_text: unit.to_string(),
+                })),
+                ..Default::default()
+            })
+            .collect(),
+    )
 }
 
 /// T2487: the range of the label (trimmed, after the `!`) of the row at

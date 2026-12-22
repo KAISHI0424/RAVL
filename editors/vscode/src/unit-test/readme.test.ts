@@ -453,5 +453,12 @@ test("T2329: README names the count hint tooltips", () => {
 test("T2331: README names the derived value hint", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
-  assert.ok(text.includes("A `[[derived]]` header shows its value at the sweep's first point."));
+  assert.ok(text.includes("A `[[derived]]` header shows its value at the sweep's first point"));
+});
+
+// T2333: the README names the derived range tooltip (T2332).
+test("T2333: README names the derived range tooltip", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("its value at the sweep's first point, and its tooltip the range over all points."));
 });

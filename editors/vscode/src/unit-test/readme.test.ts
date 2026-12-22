@@ -381,3 +381,14 @@ test("T2310: README names the CSV hover", () => {
     ),
   );
 });
+
+// T2312: the README names the CSV name completion (T2311).
+test("T2312: README names the CSV completion", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "Inside `csv = \"`, completion offers the sweep file's own name with `.csv`, then the CSV files beside it.",
+    ),
+  );
+});

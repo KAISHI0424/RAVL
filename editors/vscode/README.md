@@ -28,19 +28,23 @@ about the CG on its tooltip. Hovering a `Lunit`, `Munit` or `Tunit` line
 lists the units AVL derives from them (force, area, velocity,
 acceleration, inertia and density).
 
-**Run files:** hovering a `Run case N:` line of a `.run` file lists the
-variables that case trims, each with its constraint and target, read
-with the `.avl` file of the same name beside it, and each such line ends
-with how many variables the case trims. Hovering a constraint line
-(`alpha -> CL = 0.5`) says what the variable is and whether the case sets
-it directly or drives it until the constraint reaches the value.
-Hovering a parameter's name (`velocity`, `CDo`, `X_cg`, ...) says what it
-is and its unit with the `.mass` file beside it, and when the line says
-another unit. Between a constraint line's `->` and `=`, completion offers
-AVL's constraint names and the model's controls. Lines AVL would skip or
-stop on are marked in `ravl check`'s words, and an unknown variable or
-constraint name gets a quick fix to the nearest one; the marks follow
-changes to the `.avl` file on disk.
+**Run files:**
+
+- Hovering a `Run case N:` line of a `.run` file lists the variables that
+  case trims, each with its constraint and target, read with the `.avl`
+  file of the same name beside it, and each such line ends with how many
+  variables the case trims.
+- Hovering a constraint line (`alpha -> CL = 0.5`) says what the variable
+  is and whether the case sets it directly or drives it until the
+  constraint reaches the value.
+- Hovering a parameter's name (`velocity`, `CDo`, `X_cg`, ...) says what
+  it is and its unit with the `.mass` file beside it, and when the line
+  says another unit.
+- Between a constraint line's `->` and `=`, completion offers AVL's
+  constraint names and the model's controls.
+- Lines AVL would skip or stop on are marked in `ravl check`'s words, and
+  an unknown variable or constraint name gets a quick fix to the nearest
+  one; the marks follow changes to the `.avl` file on disk.
 
 **Sweep editor:**
 

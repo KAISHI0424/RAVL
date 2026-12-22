@@ -660,7 +660,7 @@ test("T2414: README names the run case header hover", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      "**Run files:** hovering a `Run case N:` line of a `.run` file lists the variables that case trims, each with its constraint and target, read with the `.avl` file of the same name beside it",
+      "**Run files:** - Hovering a `Run case N:` line of a `.run` file lists the variables that case trims, each with its constraint and target, read with the `.avl` file of the same name beside it",
     ),
   );
 });

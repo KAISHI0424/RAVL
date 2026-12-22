@@ -3586,3 +3586,40 @@ fn trimmed_path_diagnostic() {
             .all(|d| d.severity != Some(DiagnosticSeverity::INFORMATION))
     );
 }
+
+/// T2357: the extension's copies of the level words (results-tables.ts
+/// LEVEL_MEANINGS, media/sweep-form.js LEVEL_WORDS) are
+/// `ravl_aero::sweep::LEVEL_WORDS`, in order.
+#[test]
+fn extension_level_words_match_the_library() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read = |p: &str| {
+        std::fs::read_to_string(root.join(p))
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    // The quoted strings after `name` up to the closing brace.
+    let quoted_after = |src: &str, name: &str| -> Vec<String> {
+        let start = src.find(name).unwrap_or_else(|| panic!("{name}"));
+        let body = &src[start..start + src[start..].find('}').unwrap()];
+        let body = &body[body.find('{').unwrap() + 1..];
+        // Each `key: "value"` pair's value.
+        body.split(',')
+            .filter_map(|pair| pair.split_once(':'))
+            .filter_map(|(_, v)| {
+                v.trim()
+                    .strip_prefix('"')?
+                    .strip_suffix('"')
+                    .map(str::to_string)
+            })
+            .collect()
+    };
+    let want: Vec<String> = ravl_aero::sweep::LEVEL_WORDS
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
+    let tables = read("editors/vscode/src/panels/results-tables.ts");
+    assert_eq!(quoted_after(&tables, "export const LEVEL_MEANINGS"), want);
+    let form = read("editors/vscode/media/sweep-form.js");
+    assert_eq!(quoted_after(&form, "export const LEVEL_WORDS"), want);
+}

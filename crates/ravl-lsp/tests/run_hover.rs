@@ -470,7 +470,12 @@ fn run_file_marks() {
             continue;
         }
         let t = read(&p);
-        for m in marks(&t, Some(&p)) {
+        // T2544's information marks on differing units are checked in
+        // differing_units_are_listed.
+        for m in marks(&t, Some(&p))
+            .into_iter()
+            .filter(|m| m.2 != "Information")
+        {
             assert_eq!(m.2, "Warning", "{p:?}: {m:?}");
         }
     }
@@ -2320,5 +2325,59 @@ fn writing_avl_units_everywhere() {
     assert!(!after.contains("slug/ft^3"));
     assert!(run_unit_hints(&after, Some(&path), all).is_empty());
     assert!(run_write_avl_units(&after, &uri, Some(&path)).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2544: an information diagnostic on each differing unit, where the
+/// T2539 quick fix applies; none on the samples.
+#[test]
+fn differing_units_are_listed() {
+    use ravl_lsp::run::{run_diagnostics, run_fix_unit};
+    let uri: lsp_types::Uri = "file:///r.run".parse().unwrap();
+    let info = |t: &str, p: &std::path::Path| -> Vec<lsp_types::Diagnostic> {
+        run_diagnostics(t, Some(p))
+            .into_iter()
+            .filter(|d| d.severity == Some(lsp_types::DiagnosticSeverity::INFORMATION))
+            .collect()
+    };
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) == Some("run") {
+            let t = read(&p);
+            let rows: Vec<u32> = info(&t, &p).iter().map(|d| d.range.start.line).collect();
+            // Without a .mass file beside it: none (AVL's default names
+            // would mark every unit).
+            let fixable: Vec<u32> = if p.with_extension("mass").exists() {
+                (0..t.lines().count() as u32)
+                    .filter(|&r| run_fix_unit(&t, &uri, Some(&p), r).is_some())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            assert_eq!(rows, fixable, "{}", p.display());
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("ravl-t2544-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["bd.avl", "bd.mass"] {
+        std::fs::write(dir.join(f), read(&runs().join(f))).unwrap();
+    }
+    let path = dir.join("bd.run");
+    let t = read(&runs().join("bd.run")).replacen("kg/m^3   ", "slug/ft^3", 1);
+    std::fs::write(&path, &t).unwrap();
+    let d = info(&t, &path);
+    assert_eq!(d.len(), 1);
+    let row = t.lines().position(|l| l.contains("slug/ft^3")).unwrap() as u32;
+    assert_eq!(
+        d[0].range,
+        lsp_types::Range::new(Position::new(row, 27), Position::new(row, 36))
+    );
+    assert_eq!(
+        d[0].message,
+        "density is in kg/m^3 with the .mass file beside it; the line says slug/ft^3"
+    );
+    assert_eq!(d[0].source.as_deref(), Some("ravl"));
+    std::fs::remove_file(dir.join("bd.mass")).unwrap();
+    assert!(info(&t, &path).is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
 }

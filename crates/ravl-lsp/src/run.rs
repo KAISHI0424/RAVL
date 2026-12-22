@@ -642,14 +642,7 @@ pub fn run_fix_unit(
         .and_then(|p| ravl_io::mass::read_mass_file(&ravl_io::case::companion_path(p, "mass")).ok())
         .map_or_else(UnitNames::default, |m| UnitNames::from_mass(&m));
     let unit = parameter.unit(&units);
-    let mut words = rest.split_whitespace();
-    let value = words.next()?;
-    let written = words.next()?;
-    if unit.is_empty() || written == unit || words.next().is_some() {
-        return None;
-    }
-    let after = name_end(l, rest, value);
-    let start = after + l[after..].find(written)?;
+    let (start, written) = differing_unit(l, rest, &unit)?;
     let col = |b: usize| l[..b].encode_utf16().count() as u32;
     let edit = lsp_types::TextEdit::new(
         lsp_types::Range::new(
@@ -709,6 +702,20 @@ pub fn run_write_avl_units(
         }),
         ..Default::default()
     })
+}
+
+/// T2539: the byte where a parameter line `l` (`rest` after its `=`)
+/// names a unit other than AVL's `unit`, and that word; `None` when it
+/// names none, the same, or more than one word.
+fn differing_unit<'a>(l: &str, rest: &'a str, unit: &str) -> Option<(usize, &'a str)> {
+    let mut words = rest.split_whitespace();
+    let value = words.next()?;
+    let written = words.next()?;
+    if unit.is_empty() || written == unit || words.next().is_some() {
+        return None;
+    }
+    let after = name_end(l, rest, value);
+    Some((after + l[after..].find(written)?, written))
 }
 
 /// T2511: a source action writing every unit [`run_unit_hints`] shows
@@ -2053,6 +2060,55 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
             "a blank value or run-case index; AVL 3.52 stops with \"Fortran runtime error: End of file\"",
         )),
         None => {}
+    }
+    // T2544: a unit AVL writes differently, as information.
+    out.extend(differing_unit_diagnostics(text, path));
+    out
+}
+
+/// T2544: an information diagnostic on each parameter line naming a unit
+/// other than the one AVL 3.52 writes there with the `.mass` file beside
+/// `path` (the lines [`run_fix_unit`] fixes). None without a `.mass` file:
+/// AVL's default unit names would mark every unit.
+fn differing_unit_diagnostics(text: &str, path: &Path) -> Vec<lsp_types::Diagnostic> {
+    use ravl_io::run::tables::{Parameter, UnitNames};
+    let Ok(mass) = ravl_io::mass::read_mass_file(&ravl_io::case::companion_path(path, "mass"))
+    else {
+        return Vec::new();
+    };
+    let units = UnitNames::from_mass(&mass);
+    let mut out = Vec::new();
+    for (row, l) in crate::layout::lsp_lines(text).into_iter().enumerate() {
+        if l.contains("->") {
+            continue;
+        }
+        let Some((name, rest)) = l.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        let Some(parameter) = Parameter::ALL
+            .into_iter()
+            .find(|p| String::from_utf8_lossy(&p.name()).trim_end() == name)
+        else {
+            continue;
+        };
+        let unit = parameter.unit(&units);
+        let Some((start, written)) = differing_unit(l, rest, &unit) else {
+            continue;
+        };
+        let col = |b: usize| l[..b].encode_utf16().count() as u32;
+        out.push(lsp_types::Diagnostic {
+            range: lsp_types::Range::new(
+                lsp_types::Position::new(row as u32, col(start)),
+                lsp_types::Position::new(row as u32, col(start + written.len())),
+            ),
+            severity: Some(lsp_types::DiagnosticSeverity::INFORMATION),
+            source: Some(crate::diagnostics::SOURCE.to_string()),
+            message: format!(
+                "{name} is in {unit} with the .mass file beside it; the line says {written}"
+            ),
+            ..Default::default()
+        });
     }
     out
 }

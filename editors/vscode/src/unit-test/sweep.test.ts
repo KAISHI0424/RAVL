@@ -759,10 +759,22 @@ test("T1959: a refused derived value's message is its field's note", async () =>
   assert.strictEqual(f.refusedNote("derived.0.expr", msg), msg);
   assert.strictEqual(f.refusedNote("derived.2.path", msg), msg);
   // Other fields keep their refusals above the form only.
-  assert.strictEqual(f.refusedNote("parameter.0.path", msg), null);
+  assert.strictEqual(f.refusedNote("sweep.model", msg), null);
+  assert.strictEqual(f.refusedNote("output.columns", msg), null);
   assert.strictEqual(f.refusedNote("derived.0.exprs", msg), null);
   assert.strictEqual(f.refusedNote(null, msg), null);
   assert.strictEqual(f.refusedNote("derived.0.expr", ""), null);
+});
+
+test("T1960: a refused parameter change's message is its field's note", async () => {
+  const f = await form();
+  // `ravl sweep --dry-run` on a sweep file whose parameter has `values = []`.
+  const msg = "line 6: `values` is empty";
+  assert.strictEqual(f.refusedNote("parameter.0.values", msg), msg);
+  assert.strictEqual(f.refusedNote("parameter.1.path", msg), msg);
+  assert.strictEqual(f.refusedNote("parameter.3.kind", msg), msg);
+  assert.strictEqual(f.refusedNote("parameter.x.values", msg), null);
+  assert.strictEqual(f.refusedNote("parameters.0.values", msg), null);
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with

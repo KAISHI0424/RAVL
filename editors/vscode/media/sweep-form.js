@@ -161,12 +161,14 @@ export function listCompletions(text, names) {
 
 /**
  * T1959: the note a refused change leaves under the derived field `id`
- * it came from (`derived.N.path` or `derived.N.expr`): the server's
+ * it came from (`derived.N.path` or `derived.N.expr`; T1960: or a
+ * parameter's field, `parameter.N.KEY`): the server's
  * message as `ravl sweep` prints it ("line N: ..."); null for any other
  * field (their refusals show above the form only).
  */
 export function refusedNote(id, message) {
-  if (typeof id !== "string" || !/^derived\.\d+\.(path|expr)$/.test(id)) {
+  // T1960: and a parameter's path, values kind or values.
+  if (typeof id !== "string" || !/^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+)$/.test(id)) {
     return null;
   }
   return typeof message === "string" && message !== "" ? message : null;

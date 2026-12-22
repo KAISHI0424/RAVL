@@ -295,4 +295,44 @@ suite("mass hover and hints", () => {
     const rows = refs.map((l) => l.range.start.line).filter((l) => l !== 30);
     assert.deepStrictEqual(rows, [31, 32, 33, 34, 35, 36, 37, 38, 39]);
   });
+
+  // T2488: Rename Symbol on a label of a copy of b737.mass (T2487).
+  test("renaming a .mass label edits every row with it", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-mass-rename-"));
+    const uri = vscode.Uri.file(path.join(dir, "b737.mass"));
+    fs.copyFileSync(path.join(folder.uri.fsPath, "b737.mass"), uri.fsPath);
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const wing = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.includes("! wing"));
+    const col = doc.lineAt(wing).text.indexOf("! wing") + 3;
+    const end = Date.now() + 20000;
+    let edit: vscode.WorkspaceEdit | undefined;
+    while (edit === undefined && Date.now() < end) {
+      try {
+        edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>(
+          "vscode.executeDocumentRenameProvider",
+          uri,
+          new vscode.Position(wing, col),
+          "main wing",
+        );
+      } catch {
+        edit = undefined;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(edit);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    assert.ok(doc.lineAt(wing).text.endsWith("! main wing"), doc.lineAt(wing).text);
+    assert.ok(!doc.getText().includes("! wing"));
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
 });

@@ -48,6 +48,7 @@ name and point count after it, and on its link's tooltip.
   it, and Find All References on a `*` or `+` line lists its rows.
 - The cursor on a row's `!` label highlights the rows with the same label,
   and on a `*` or `+` line it highlights the rows that line applies to.
+  Rename Symbol on a label renames it on every row with that label.
 
 **Run files:**
 

@@ -77,7 +77,8 @@ name and point count after it, and on its link's tooltip.
   the `.mass` file names `ft`, `slug`, ..., it gives the value in SI units,
   and so does a hint at the end of the line (`= 19.6717 m/s`).
 - A parameter value with no unit after it, where AVL writes one, shows
-  that unit as a hint (`Lunit` after `X_cg`, `Y_cg` and `Z_cg`). A quick
+  that unit as a hint (`Lunit` after `X_cg`, `Y_cg` and `Z_cg`), as does
+  a value followed by unprintable bytes where the unit goes. A quick
   fix writes it in AVL's unit column, and the source action "Write all
   missing units" writes every one in the file. A line naming a different
   unit than AVL writes gets a quick fix that rewrites the unit, and then

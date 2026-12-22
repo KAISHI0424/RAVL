@@ -603,6 +603,13 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2549: the README names unprintable unit bytes (T2548).
+test("T2549: README names unprintable unit bytes", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("as does a value followed by unprintable bytes where the unit goes."));
+});
+
 // T2545: the README names the .run differing-unit marks (T2544).
 test("T2545: README names the run differing-unit marks", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
@@ -706,14 +713,14 @@ test("T2512: README names writing all missing units", () => {
 test("T2510: README names the run unit quick fix", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
-  assert.ok(text.includes("`Z_cg`). A quick fix writes it in AVL's unit column"));
+  assert.ok(text.includes("A quick fix writes it in AVL's unit column"));
 });
 
 // T2508: the README names the .run unit hints (T2432).
 test("T2508: README names the run unit hints", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
-  assert.ok(text.includes("shows that unit as a hint (`Lunit` after `X_cg`, `Y_cg` and `Z_cg`)."));
+  assert.ok(text.includes("shows that unit as a hint (`Lunit` after `X_cg`, `Y_cg` and `Z_cg`)"));
 });
 
 // T2505: the README names the .run parameter reset action (T2504).

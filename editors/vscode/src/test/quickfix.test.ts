@@ -52,4 +52,36 @@ suite("sweep quick fixes", () => {
     assert.deepStrictEqual(titles, ["Change to `Cm`", "Change to `Cmq`", "Change to `Cma`"]);
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  // T2315: a misspelt model name offers the file beside the sweep file (T2313).
+  test("a misspelt model name offers vanilla.avl", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-fix-file-"));
+    fs.writeFileSync(path.join(dir, "vanilla.avl"), "x\n");
+    const uri = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(uri.fsPath, TEXT.replace('"vanilla.avl"', '"vanila.avl"'));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    assert.strictEqual(doc.languageId, "ravl-sweep");
+    const line = new vscode.Range(1, 0, 1, 0);
+    const end = Date.now() + 20000;
+    let titles: string[] = [];
+    while (Date.now() < end) {
+      const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+        "vscode.executeCodeActionProvider",
+        uri,
+        line,
+        vscode.CodeActionKind.QuickFix.value,
+      );
+      titles = (actions ?? []).filter((a) => a.edit !== undefined).map((a) => a.title);
+      if (titles.length > 0) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.deepStrictEqual(titles, ["Change to `vanilla.avl`"]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 });

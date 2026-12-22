@@ -621,6 +621,56 @@ pub fn sweep_hover_at(
         .or_else(|| header_hover(text, pos))
 }
 
+/// T2297: the outline of a sweep file: one symbol per table header (the
+/// file need not parse), over its lines up to the last non-blank one before
+/// the next header; a `[[parameter]]` or `[[derived]]` table is named by its
+/// `path` (the header when it has none), with the header as its detail.
+#[allow(deprecated)] // `DocumentSymbol::deprecated` must still be filled in.
+pub fn sweep_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
+    use lsp_types::{DocumentSymbol, Position, Range, SymbolKind};
+    let lines: Vec<&str> = text.lines().collect();
+    let headers: Vec<usize> = (0..lines.len())
+        .filter(|&r| lines[r].trim_start().starts_with('['))
+        .collect();
+    let utf16 = |s: &str| s.encode_utf16().count() as u32;
+    headers
+        .iter()
+        .enumerate()
+        .map(|(k, &row)| {
+            let next = headers.get(k + 1).copied().unwrap_or(lines.len());
+            let last = (row..next)
+                .rev()
+                .find(|&r| !lines[r].trim().is_empty())
+                .unwrap_or(row);
+            let header = lines[row].trim();
+            let path = lines[row + 1..next].iter().find_map(|l| {
+                let r = l.trim_start().strip_prefix("path")?.trim_start();
+                let r = r.strip_prefix('=')?.trim_start().strip_prefix('"')?;
+                Some(r[..r.find('"')?].to_string())
+            });
+            let (name, kind) = match header {
+                "[[parameter]]" | "[[derived]]" => (
+                    path.filter(|p| !p.is_empty())
+                        .unwrap_or_else(|| header.to_string()),
+                    SymbolKind::VARIABLE,
+                ),
+                _ => (header.to_string(), SymbolKind::NAMESPACE),
+            };
+            let start = Position::new(row as u32, 0);
+            DocumentSymbol {
+                name,
+                detail: Some(header.to_string()),
+                kind,
+                tags: None,
+                deprecated: None,
+                range: Range::new(start, Position::new(last as u32, utf16(lines[last]))),
+                selection_range: Range::new(start, Position::new(row as u32, utf16(lines[row]))),
+                children: None,
+            }
+        })
+        .collect()
+}
+
 /// What a sweep file's table does (T2292), for the hover on its header.
 #[must_use]
 pub fn table_meaning(header: &str) -> Option<&'static str> {

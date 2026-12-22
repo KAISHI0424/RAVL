@@ -2500,3 +2500,52 @@ fn unknown_table_fixes() {
         assert_eq!(edit.new_text, want);
     }
 }
+
+/// T2297: a sweep file's outline: each table, parameters and derived
+/// values named by their paths, ranges to the table's last line.
+#[test]
+fn sweep_outline() {
+    use lsp_types::SymbolKind;
+    let text = "# a sweep\n[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n\n\
+                [[parameter]]\nvalues = [1]\n\n[[derived]]\npath = \"WING.angle\"\nexpr = \"alpha\"\n\n[output]\ncsv = \"o.csv\"\n";
+    let got: Vec<(String, String, SymbolKind, u32, u32, u32)> =
+        ravl_lsp::sweep::sweep_symbols(text)
+            .into_iter()
+            .map(|s| {
+                (
+                    s.name,
+                    s.detail.unwrap(),
+                    s.kind,
+                    s.range.start.line,
+                    s.range.end.line,
+                    s.range.end.character,
+                )
+            })
+            .collect();
+    let row = |n: &str, d: &str, k, a, b, c| (n.to_string(), d.to_string(), k, a, b, c);
+    assert_eq!(
+        got,
+        [
+            row("[sweep]", "[sweep]", SymbolKind::NAMESPACE, 1, 2, 15),
+            row("alpha", "[[parameter]]", SymbolKind::VARIABLE, 4, 6, 15),
+            row(
+                "[[parameter]]",
+                "[[parameter]]",
+                SymbolKind::VARIABLE,
+                8,
+                9,
+                12
+            ),
+            row(
+                "WING.angle",
+                "[[derived]]",
+                SymbolKind::VARIABLE,
+                11,
+                13,
+                14
+            ),
+            row("[output]", "[output]", SymbolKind::NAMESPACE, 15, 16, 13),
+        ]
+    );
+    assert!(ravl_lsp::sweep::sweep_symbols("model = 1\n").is_empty());
+}

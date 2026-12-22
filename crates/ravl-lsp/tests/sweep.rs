@@ -2549,3 +2549,19 @@ fn sweep_outline() {
     );
     assert!(ravl_lsp::sweep::sweep_symbols("model = 1\n").is_empty());
 }
+
+/// T2299: each table that spans more than its header folds, header to its
+/// last non-blank line.
+#[test]
+fn sweep_folding() {
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n\n\
+                [output]\n\n[[derived]]\npath = \"Sref\"\nexpr = \"2\"\n";
+    let got: Vec<(u32, u32)> = ravl_lsp::sweep::sweep_folding(text)
+        .into_iter()
+        .map(|f| {
+            assert_eq!(f.kind, Some(lsp_types::FoldingRangeKind::Region));
+            (f.start_line, f.end_line)
+        })
+        .collect();
+    assert_eq!(got, [(0, 1), (3, 5), (9, 11)]);
+}

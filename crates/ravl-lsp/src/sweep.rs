@@ -671,6 +671,22 @@ pub fn sweep_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
         .collect()
 }
 
+/// T2299: folding ranges of a sweep file: each table of [`sweep_symbols`]
+/// that spans more than its header line, from the header to its last
+/// non-blank line.
+pub fn sweep_folding(text: &str) -> Vec<lsp_types::FoldingRange> {
+    sweep_symbols(text)
+        .into_iter()
+        .filter(|s| s.range.end.line > s.range.start.line)
+        .map(|s| lsp_types::FoldingRange {
+            start_line: s.range.start.line,
+            end_line: s.range.end.line,
+            kind: Some(lsp_types::FoldingRangeKind::Region),
+            ..Default::default()
+        })
+        .collect()
+}
+
 /// What a sweep file's table does (T2292), for the hover on its header.
 #[must_use]
 pub fn table_meaning(header: &str) -> Option<&'static str> {

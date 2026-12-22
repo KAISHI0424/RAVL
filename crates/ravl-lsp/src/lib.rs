@@ -333,6 +333,10 @@ impl Server {
             };
             let folds = match self.documents.get(&p.text_document.uri) {
                 Some((doc, language)) if language == AVL_LANGUAGE => links::avl_folding(doc.text()),
+                // T2299: a sweep file's tables.
+                Some((doc, language)) if language == SWEEP_LANGUAGE => {
+                    sweep::sweep_folding(doc.text())
+                }
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, folds);

@@ -27,7 +27,8 @@ mass and the CG in the file's units, as AVL sums them, with the inertia
 about the CG on its tooltip. Hovering a `Lunit`, `Munit` or `Tunit` line
 lists the units AVL derives from them (force, area, velocity,
 acceleration, inertia and density). The Outline view lists the unit
-lines and each mass item by its `!` label.
+lines and each mass item by its `!` label, and hovering that label gives
+the item's mass, location and inertia after the `*` and `+` lines.
 
 **Run files:**
 

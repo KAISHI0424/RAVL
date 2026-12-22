@@ -534,10 +534,11 @@ export function fieldsOf(answer) {
   }
   s.parameters.forEach((p, k) => {
     add(`parameter.${k}.path`, `Parameter ${k + 1}`, "text", p.path, p.line, unknownPath(answer, p.path));
-    add(`parameter.${k}.kind`, "Values", "choice", p.values.kind, p.line, { choices: KINDS });
+    // T1971: each field labelled with its parameter's number.
+    add(`parameter.${k}.kind`, `Parameter ${k + 1} kind`, "choice", p.values.kind, p.line, { choices: KINDS });
     for (const key of KIND_KEYS[p.values.kind]) {
       const v = p.values[key];
-      add(`parameter.${k}.${key}`, key, key === "values" ? "list" : key === "count" ? "integer" : "number",
+      add(`parameter.${k}.${key}`, `Parameter ${k + 1} ${key}`, key === "values" ? "list" : key === "count" ? "integer" : "number",
         key === "values" ? listText(v) : numberText(v), p.line);
     }
   });

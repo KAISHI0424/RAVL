@@ -906,6 +906,23 @@ test("T1970: each derived value's expression field carries its number", async ()
   ]);
 });
 
+test("T1971: each parameter's fields carry its number", async () => {
+  const f = await form();
+  const full = answer("full");
+  const labels = f
+    .fieldsOf(full)
+    .fields.filter((g) => g.id.startsWith("parameter."))
+    .map((g) => [g.id, g.label]);
+  const ids = labels.map(([id]) => id);
+  assert.ok(ids.includes("parameter.1.path"), "full.json has two parameters");
+  for (const [id, label] of labels) {
+    const [, k, key] = id.split(".");
+    const n = Number(k) + 1;
+    const want = key === "path" ? `Parameter ${n}` : `Parameter ${n} ${key}`;
+    assert.strictEqual(label, want, id);
+  }
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries ravl sweep's note.
 test("T1913: the Levels for field", async () => {

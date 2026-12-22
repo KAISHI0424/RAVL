@@ -634,6 +634,10 @@ impl Server {
                 Some((doc, language)) if language == RUN_LANGUAGE => {
                     run::run_highlights(doc.text(), tp.position)
                 }
+                // T2485: a .mass label's rows, or a `*`/`+` line's rows.
+                Some((doc, language)) if language == MASS_LANGUAGE => {
+                    mass::mass_highlights(doc.text(), tp.position)
+                }
                 // T2483: an .avl CONTROL or DESIGN name's lines.
                 Some((doc, language)) if language == AVL_LANGUAGE => {
                     variables::highlights(doc.text(), tp.position)

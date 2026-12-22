@@ -628,6 +628,64 @@ pub fn mass_completion(text: &str, pos: Position) -> Vec<lsp_types::CompletionIt
         .collect()
 }
 
+/// T2485: document highlights. On a row's `!` label: the labels of every
+/// row with the same label (trimmed). On a `*` or `+` line: the line
+/// itself (as a write) and the rows it applies to (as reads).
+pub fn mass_highlights(text: &str, pos: Position) -> Vec<lsp_types::DocumentHighlight> {
+    use lsp_types::{DocumentHighlight, DocumentHighlightKind};
+    let lines = lsp_lines(text);
+    let at = pos.line as usize;
+    let Some(line) = lines.get(at) else {
+        return Vec::new();
+    };
+    let whole = |k: usize, kind| DocumentHighlight {
+        range: Range::new(
+            Position::new(k as u32, 0),
+            Position::new(k as u32, lines[k].encode_utf16().count() as u32),
+        ),
+        kind: Some(kind),
+    };
+    let role = mass_role(line);
+    if matches!(role, MassRole::Multipliers | MassRole::Adders) {
+        return std::iter::once(whole(at, DocumentHighlightKind::WRITE))
+            .chain(
+                rows_after(text, at, role)
+                    .into_iter()
+                    .map(|l| whole(l - 1, DocumentHighlightKind::READ)),
+            )
+            .collect();
+    }
+    if role != MassRole::Row {
+        return Vec::new();
+    }
+    let Some(bang) = line.find('!') else {
+        return Vec::new();
+    };
+    if pos.character < line[..bang].encode_utf16().count() as u32 {
+        return Vec::new();
+    }
+    let label = line[bang + 1..].trim();
+    if label.is_empty() {
+        return Vec::new();
+    }
+    ravl_io::mass::parse_mass(text)
+        .items
+        .iter()
+        .filter(|i| i.label.as_deref().map(str::trim) == Some(label))
+        .filter_map(|i| {
+            let l = lines.get(i.line - 1)?;
+            let b = l.find('!')?;
+            Some(DocumentHighlight {
+                range: Range::new(
+                    Position::new(i.line as u32 - 1, l[..b].encode_utf16().count() as u32),
+                    Position::new(i.line as u32 - 1, l.encode_utf16().count() as u32),
+                ),
+                kind: Some(DocumentHighlightKind::TEXT),
+            })
+        })
+        .collect()
+}
+
 /// T2464: Find All References on a `*` or `+` line: the rows it applies
 /// to (whole lines), after the line itself when `include_declaration`.
 pub fn mass_references(

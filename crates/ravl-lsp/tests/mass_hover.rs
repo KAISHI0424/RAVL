@@ -777,3 +777,71 @@ fn factor_lines_reference_their_rows() {
         }
     }
 }
+
+/// T2485: document highlights in a `.mass` file.
+#[test]
+fn mass_highlights_marks_labels_and_factor_rows() {
+    use lsp_types::DocumentHighlightKind as K;
+    use ravl_lsp::mass::mass_highlights;
+    let hl = |t: &str, line: u32, ch: u32| -> Vec<(u32, u32, Option<K>)> {
+        mass_highlights(t, lsp_types::Position::new(line, ch))
+            .into_iter()
+            .map(|h| (h.range.start.line, h.range.start.character, h.kind))
+            .collect()
+    };
+    let t = "* 2 1 1 1\n 1 0 0 0 ! tank\n 2 0 0 0 ! wing\n+ 0 1\n 3 0 0 0 !  tank \n 4 0 0 0\n";
+    assert_eq!(hl(t, 1, 11), [(1, 9, Some(K::TEXT)), (4, 9, Some(K::TEXT))]);
+    assert_eq!(hl(t, 2, 12), [(2, 9, Some(K::TEXT))]);
+    // Before the label, on a row without one, or on a parameter line: none.
+    assert!(hl(t, 1, 2).is_empty());
+    assert!(hl(t, 5, 2).is_empty());
+    assert!(hl("Lunit = 1 m\n", 0, 2).is_empty());
+    // A `*` line: itself, then its rows; a `+` line likewise.
+    assert_eq!(
+        hl(t, 0, 2),
+        [
+            (0, 0, Some(K::WRITE)),
+            (1, 0, Some(K::READ)),
+            (2, 0, Some(K::READ)),
+            (4, 0, Some(K::READ)),
+            (5, 0, Some(K::READ))
+        ]
+    );
+    assert_eq!(
+        hl(t, 3, 2),
+        [
+            (3, 0, Some(K::WRITE)),
+            (4, 0, Some(K::READ)),
+            (5, 0, Some(K::READ))
+        ]
+    );
+    // b737.mass: the `*` line 31 (1-based) and its 9 rows; the factor
+    // lines' reads equal their references.
+    let b = read(&runs_dir().join("b737.mass"));
+    let reads: Vec<u32> = hl(&b, 30, 2)
+        .into_iter()
+        .skip(1)
+        .map(|(l, _, _)| l + 1)
+        .collect();
+    assert_eq!(reads, (32..=40).collect::<Vec<u32>>());
+    let uri: lsp_types::Uri = "file:///m.mass".parse().unwrap();
+    for p in mass_files(&runs_dir()) {
+        let t = read(&p);
+        for (k, line) in t.lines().enumerate() {
+            if !matches!(mass_role(line), MassRole::Multipliers | MassRole::Adders) {
+                continue;
+            }
+            let refs: Vec<u32> = ravl_lsp::mass::mass_references(
+                &t,
+                &uri,
+                lsp_types::Position::new(k as u32, 1),
+                true,
+            )
+            .into_iter()
+            .map(|l| l.range.start.line)
+            .collect();
+            let lines: Vec<u32> = hl(&t, k as u32, 1).into_iter().map(|(l, _, _)| l).collect();
+            assert_eq!(lines, refs, "{p:?}:{k}");
+        }
+    }
+}

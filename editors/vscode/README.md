@@ -66,6 +66,8 @@ name and point count after it, and on its link's tooltip.
   one; the marks follow changes to the `.avl` file on disk.
 - The Outline view lists each run case with its constraint and parameter
   lines, and each run case folds.
+- Go to Definition on a control name in a constraint line jumps to its
+  `CONTROL` lines in the `.avl` file.
 
 **Sweep editor:**
 

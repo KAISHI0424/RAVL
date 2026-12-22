@@ -250,6 +250,23 @@ pub fn modes_value(
 /// # Errors
 /// Why the case has no modes (the eigenvalue solver's, the condition
 /// numbers' or the mass sensitivities' message).
+///
+/// # Example
+/// The plane sample's run case 1, solved as `ravl modes` solves it (T2249):
+/// ```
+/// use ravl_cli::dynamics::{Outcome, session_systems};
+/// use ravl_cli::modes_json::{CaseOptions, case_json, load_quiet};
+/// let path = ravl_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
+/// let loaded = load_quiet(&path).unwrap();
+/// let bref = ravl_aero::references(&loaded.file.header).bref;
+/// let (k, outcome) = session_systems(&loaded, &[1]).unwrap().remove(0);
+/// assert_eq!(k, 1);
+/// let Outcome::System(cs) = outcome else { panic!("case 1 has modes") };
+/// let case = case_json(&cs, bref, loaded.unitl, &CaseOptions::default()).unwrap();
+/// let values = case["eigenvalues"].as_array().unwrap();
+/// assert!(!values.is_empty());
+/// assert_eq!(values.len(), case["modes"].as_array().unwrap().len());
+/// ```
 pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Result<Value, String> {
     let vee = cs.parval[ip::VEE];
     let mut values = eigenvalues(&cs.system.a, vee, bref, unitl).map_err(|e| e.0)?;

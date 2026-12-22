@@ -845,3 +845,76 @@ fn mass_highlights_marks_labels_and_factor_rows() {
         }
     }
 }
+
+/// T2487: Rename Symbol on a `.mass` row label.
+#[test]
+fn renaming_a_row_label() {
+    use ravl_lsp::mass::{mass_label_range, mass_label_rename};
+    let uri: lsp_types::Uri = "file:///m.mass".parse().unwrap();
+    let t = "Lunit = 1 m\n 1 0 0 0 ! tank\n 2 0 0 0 ! wing\n 3 0 0 0 !  tank \n 4 0 0 0\n";
+    let pos = |l: u32, c: u32| lsp_types::Position::new(l, c);
+    assert_eq!(
+        mass_label_range(t, pos(1, 12)),
+        Some(lsp_types::Range::new(pos(1, 11), pos(1, 15)))
+    );
+    assert_eq!(mass_label_range(t, pos(1, 3)), None);
+    assert_eq!(mass_label_range(t, pos(4, 3)), None);
+    assert_eq!(mass_label_range(t, pos(0, 3)), None);
+    let edit = mass_label_rename(t, &uri, pos(3, 13), "fuel tank")
+        .unwrap()
+        .unwrap();
+    let edits = edit.changes.unwrap().remove(&uri).unwrap();
+    let got: Vec<(u32, u32, u32, &str)> = edits
+        .iter()
+        .map(|e| {
+            (
+                e.range.start.line,
+                e.range.start.character,
+                e.range.end.character,
+                e.new_text.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(got, [(1, 11, 15, "fuel tank"), (3, 12, 16, "fuel tank")]);
+    // The renamed file reads the same items, with the new labels.
+    let mut lines: Vec<String> = t.lines().map(str::to_string).collect();
+    for e in edits.iter().rev() {
+        let l = &mut lines[e.range.start.line as usize];
+        l.replace_range(
+            e.range.start.character as usize..e.range.end.character as usize,
+            &e.new_text,
+        );
+    }
+    let renamed = lines.join("\n") + "\n";
+    let (a, b) = (
+        ravl_io::mass::parse_mass(t),
+        ravl_io::mass::parse_mass(&renamed),
+    );
+    assert_eq!(a.items.len(), b.items.len());
+    for (x, y) in a.items.iter().zip(&b.items) {
+        assert_eq!((x.mass, x.xyz, x.inertia), (y.mass, y.xyz, y.inertia));
+    }
+    let labels: Vec<Option<String>> = b
+        .items
+        .iter()
+        .map(|i| i.label.as_deref().map(|s| s.trim().to_string()))
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            Some("fuel tank".into()),
+            Some("wing".into()),
+            Some("fuel tank".into()),
+            None
+        ]
+    );
+    assert_eq!(
+        mass_label_rename(t, &uri, pos(1, 12), "  ").unwrap_err(),
+        "a label needs some text after the `!`"
+    );
+    assert!(
+        mass_label_rename(t, &uri, pos(1, 2), "x")
+            .unwrap()
+            .is_none()
+    );
+}

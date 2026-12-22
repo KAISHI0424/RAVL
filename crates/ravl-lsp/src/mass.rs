@@ -628,6 +628,76 @@ pub fn mass_completion(text: &str, pos: Position) -> Vec<lsp_types::CompletionIt
         .collect()
 }
 
+/// T2487: the range of the label (trimmed, after the `!`) of the row at
+/// `pos` when the cursor is on it, for prepareRename.
+pub fn mass_label_range(text: &str, pos: Position) -> Option<Range> {
+    let lines = lsp_lines(text);
+    let line = *lines.get(pos.line as usize)?;
+    let (s, e) = label_span(line)?;
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    (mass_role(line) == MassRole::Row && col(s) <= pos.character && pos.character <= col(e)).then(
+        || {
+            Range::new(
+                Position::new(pos.line, col(s)),
+                Position::new(pos.line, col(e)),
+            )
+        },
+    )
+}
+
+/// T2487: rename the row label at `pos` on every row with the same label.
+/// Refused (Err) for an empty name. `Ok(None)` off a label.
+pub fn mass_label_rename(
+    text: &str,
+    uri: &lsp_types::Uri,
+    pos: Position,
+    new_name: &str,
+) -> Result<Option<lsp_types::WorkspaceEdit>, String> {
+    let Some(at) = mass_label_range(text, pos) else {
+        return Ok(None);
+    };
+    if new_name.trim().is_empty() {
+        return Err("a label needs some text after the `!`".to_string());
+    }
+    let lines = lsp_lines(text);
+    let label = {
+        let l = lines[at.start.line as usize];
+        let (s, e) = label_span(l).unwrap_or((0, 0));
+        &l[s..e]
+    };
+    let edits: Vec<lsp_types::TextEdit> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| mass_role(l) == MassRole::Row)
+        .filter_map(|(k, l)| {
+            let (s, e) = label_span(l)?;
+            (&l[s..e] == label).then(|| {
+                let col = |b: usize| l[..b].encode_utf16().count() as u32;
+                lsp_types::TextEdit::new(
+                    Range::new(
+                        Position::new(k as u32, col(s)),
+                        Position::new(k as u32, col(e)),
+                    ),
+                    new_name.trim().to_string(),
+                )
+            })
+        })
+        .collect();
+    Ok(Some(lsp_types::WorkspaceEdit {
+        changes: Some(std::iter::once((uri.clone(), edits)).collect()),
+        ..Default::default()
+    }))
+}
+
+/// The byte span of a row's label: the text after its `!`, trimmed.
+fn label_span(line: &str) -> Option<(usize, usize)> {
+    let bang = line.find('!')?;
+    let rest = &line[bang + 1..];
+    let s = bang + 1 + (rest.len() - rest.trim_start().len());
+    let e = bang + 1 + rest.trim_end().len();
+    (s < e).then_some((s, e))
+}
+
 /// T2485: document highlights. On a row's `!` label: the labels of every
 /// row with the same label (trimmed). On a `*` or `+` line: the line
 /// itself (as a write) and the rows it applies to (as reads).

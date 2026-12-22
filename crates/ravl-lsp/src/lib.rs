@@ -673,6 +673,10 @@ impl Server {
                     avl_text
                         .and_then(|a| run::control_name_range_in_run(&a, doc.text(), tp.position))
                 }
+                // T2487: a .mass row label.
+                (Some((doc, language)), _) if language == MASS_LANGUAGE => {
+                    mass::mass_label_range(doc.text(), tp.position)
+                }
                 // T2476: a sweep path naming a control or design.
                 (Some((doc, language)), Some(path)) if language == SWEEP_LANGUAGE => {
                     sweep::sweep_rename_range(doc.text(), &path, tp.position, |p| {
@@ -724,6 +728,14 @@ impl Server {
                         &p.new_name,
                     )
                 })
+            } else if language == MASS_LANGUAGE {
+                // T2487: a row label, on every row with it.
+                Some(mass::mass_label_rename(
+                    doc.text(),
+                    &tp.text_document.uri,
+                    tp.position,
+                    &p.new_name,
+                ))
             } else if language == SWEEP_LANGUAGE {
                 // T2476: a sweep path naming a control or design.
                 Some(sweep::sweep_rename(

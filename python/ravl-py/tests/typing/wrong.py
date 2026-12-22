@@ -5,7 +5,7 @@ loosened to `object` or `Any` is caught; never run."""
 
 import ravl
 
-case = ravl.modes("plane.avl")
+case = ravl.modes("plane.avl")  # setup, not wrong
 damping: str = case["modes"][0]["damping_ratio"]
 level: int = case["modes"][0]["level"]
 mass: str = case["state"]["mass"]

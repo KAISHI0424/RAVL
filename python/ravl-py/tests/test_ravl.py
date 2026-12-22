@@ -1313,3 +1313,21 @@ def test_modes_stubs_follow_the_schema():
                 fits(m["mass_sensitivities"], "_MassSensitivities")
         names = set().union(*(m.keys() for m in case["modes"]))
         assert ("level" in names) == bool(kwargs), names
+
+
+def test_typing_wrong_lines_are_all_expected():
+    """Every statement after the imports in tests/typing/wrong.py (but the
+    `# setup, not wrong` ones) has its line in wrong.expected (one mypy
+    error each), and nothing else does."""
+    folder = ROOT / "python" / "ravl-py" / "tests" / "typing"
+    lines = (folder / "wrong.py").read_text(encoding="utf-8").splitlines()
+    start = next(i for i, l in enumerate(lines) if l.startswith("import ravl")) + 1
+    wrong = [
+        i + 1
+        for i in range(start, len(lines))
+        if lines[i].strip() and not lines[i].startswith("#") and not lines[i].endswith("# setup, not wrong")
+    ]
+    expected = (folder / "wrong.expected").read_text(encoding="utf-8").split("\n")
+    rows = [r.split() for r in expected if r.strip()]
+    assert all(len(r) == 2 and r[0].isdigit() for r in rows), rows
+    assert [int(r[0]) for r in rows] == wrong

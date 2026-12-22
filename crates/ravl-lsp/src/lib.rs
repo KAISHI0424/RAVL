@@ -464,6 +464,19 @@ impl Server {
                     .map(lsp_types::CodeActionOrCommand::CodeAction)
                     .collect()
                 }
+                // T2425: an unknown .run name to the nearest one AVL knows.
+                Some((doc, language)) if language == RUN_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(uri);
+                    run::run_name_fixes(
+                        doc.text(),
+                        uri,
+                        path.as_deref(),
+                        (p.range.start.line, p.range.end.line),
+                    )
+                    .into_iter()
+                    .map(lsp_types::CodeActionOrCommand::CodeAction)
+                    .collect()
+                }
                 // T2399: a missing AFILE/BFILE name to the nearest .dat file.
                 Some((doc, language)) if language == AVL_LANGUAGE => {
                     match diagnostics::uri_to_path(uri) {

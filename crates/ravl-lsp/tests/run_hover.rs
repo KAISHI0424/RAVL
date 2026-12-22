@@ -518,3 +518,81 @@ fn run_file_marks() {
     assert!(marks(&bad, Some(&lone.join("bd.run"))).is_empty());
     std::fs::remove_dir_all(&lone).unwrap();
 }
+
+/// Apply one text edit to `text` (one line, ASCII), as the client would.
+fn apply(text: &str, e: &lsp_types::TextEdit) -> String {
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let l = &mut lines[e.range.start.line as usize];
+    let (s, t) = (
+        e.range.start.character as usize,
+        e.range.end.character as usize,
+    );
+    l.replace_range(s..t, &e.new_text);
+    lines.join("\n") + "\n"
+}
+
+/// T2425: a quick fix changes an unknown name to the nearest one AVL
+/// knows, keeping the `->` and `=` columns, and the mark goes away.
+#[test]
+fn unknown_name_quick_fix() {
+    let bd = runs().join("bd.run");
+    let uri: lsp_types::Uri = "file:///runs/bd.run".parse().unwrap();
+    let t = read(&bd).replace("\r\n", "\n");
+    let lines: Vec<&str> = t.lines().collect();
+    let rud = lines
+        .iter()
+        .position(|l| l.starts_with(" rudder "))
+        .unwrap();
+    let elev = lines
+        .iter()
+        .position(|l| l.starts_with(" elevator "))
+        .unwrap();
+    let edit_of = |a: &lsp_types::CodeAction| {
+        a.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0].clone()
+    };
+    let all = (0, 10000);
+    // A variable: "rudderr" -> "rudder", the only near one, preferred.
+    let bad = t.replacen(" rudder       ->", " rudderr      ->", 1);
+    let fixes = ravl_lsp::run::run_name_fixes(&bad, &uri, Some(&bd), all);
+    assert_eq!(fixes.len(), 1);
+    assert_eq!(fixes[0].title, "Change to `rudder`");
+    assert_eq!(fixes[0].is_preferred, Some(true));
+    assert_eq!(fixes[0].kind, Some(lsp_types::CodeActionKind::QUICKFIX));
+    assert_eq!(
+        fixes[0].diagnostics.as_ref().unwrap()[0].message,
+        "Ignoring unrecognized variable: rudderr"
+    );
+    let fixed = apply(&bad, &edit_of(&fixes[0]));
+    assert_eq!(fixed, t, "back to the file as AVL wrote it");
+    assert!(ravl_lsp::run::run_diagnostics(&fixed, Some(&bd)).is_empty());
+    // A constraint: "Cn yaw mox" (one off "Cn yaw  mom" by two edits).
+    let bad = t.replacen("Cn yaw  mom", "Cn yawx mom", 1);
+    assert!(!ravl_lsp::run::run_diagnostics(&bad, Some(&bd)).is_empty());
+    let fixes = ravl_lsp::run::run_name_fixes(&bad, &uri, Some(&bd), all);
+    let titles: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(titles[0], "Change to `Cn yaw  mom`", "{titles:?}");
+    let fixed = apply(&bad, &edit_of(&fixes[0]));
+    assert_eq!(fixed, t);
+    // A shorter name keeps the columns: padded with blanks.
+    let bad = t.replacen("Cm pitchmom", "Zm pitchmom", 1);
+    let fixes = ravl_lsp::run::run_name_fixes(&bad, &uri, Some(&bd), all);
+    assert_eq!(fixes[0].title, "Change to `Cm pitchmom`");
+    assert_eq!(apply(&bad, &edit_of(&fixes[0])), t);
+    let bad = t.replacen(" rudder       ->", " ruder        ->", 1);
+    let fixed = apply(
+        &bad,
+        &edit_of(&ravl_lsp::run::run_name_fixes(&bad, &uri, Some(&bd), all)[0]),
+    );
+    assert_eq!(fixed, t);
+    assert_eq!(
+        fixed.lines().nth(rud).unwrap().find("->"),
+        lines[rud].find("->")
+    );
+    // Only on the asked lines; nothing far from every name; no path.
+    let bad = t.replacen(" rudder       ->", " rudderr      ->", 1);
+    assert!(ravl_lsp::run::run_name_fixes(&bad, &uri, Some(&bd), (0, elev as u32)).is_empty());
+    let far = t.replacen(" rudder       ->", " qqqqqqqq     ->", 1);
+    assert!(!ravl_lsp::run::run_diagnostics(&far, Some(&bd)).is_empty());
+    assert!(ravl_lsp::run::run_name_fixes(&far, &uri, Some(&bd), all).is_empty());
+    assert!(ravl_lsp::run::run_name_fixes(&bad, &uri, None, all).is_empty());
+}

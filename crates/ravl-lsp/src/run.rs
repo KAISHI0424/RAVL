@@ -800,6 +800,125 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
     out
 }
 
+/// T2425: quick fixes on lines `first..=last` of a `.run` editor `text`
+/// at `path` that [`run_diagnostics`] marks "Ignoring unrecognized
+/// variable" or "constraint": change the name to the nearest (edit
+/// distance at most 2, up to 3 of them) of AVL's variables or constraints
+/// and the controls of the `.avl` beside it, padded to the old name's
+/// width so the `->` and `=` stay in their columns. Preferred when only
+/// one is that near.
+pub fn run_name_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+    (first, last): (u32, u32),
+) -> Vec<lsp_types::CodeAction> {
+    use ravl_io::run::tables::{Constraint, Variable};
+    let Some(path) = path else {
+        return Vec::new();
+    };
+    let marks = run_diagnostics(text, Some(path));
+    let controls: Vec<String> = {
+        let avl = ravl_io::case::companion_path(path, "avl");
+        let dir = avl.parent().unwrap_or(Path::new("")).to_path_buf();
+        std::fs::read(&avl)
+            .ok()
+            .and_then(|b| ravl_geom::input::load_avl_bytes(&b, &dir).ok())
+            .map(|f| {
+                f.control_name_bytes()
+                    .iter()
+                    .map(|c| {
+                        String::from_utf8_lossy(&c[..c.len().min(12)])
+                            .trim_end()
+                            .to_string()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let lines = crate::layout::lsp_lines(text);
+    let mut out = Vec::new();
+    for mark in &marks {
+        let row = mark.range.start.line;
+        if row < first || row > last {
+            continue;
+        }
+        let constraint = mark.message.starts_with("Ignoring unrecognized constraint");
+        if !constraint && !mark.message.starts_with("Ignoring unrecognized variable") {
+            continue;
+        }
+        let Some(line) = lines.get(row as usize) else {
+            continue;
+        };
+        let Some(arrow) = line.find("->") else {
+            continue;
+        };
+        let (from, to) = if constraint {
+            let from = arrow + 2;
+            (
+                from,
+                line[from..].find('=').map_or(line.len(), |e| from + e),
+            )
+        } else {
+            (0, arrow)
+        };
+        let segment = &line[from..to];
+        let name = segment.trim();
+        if name.is_empty() {
+            continue;
+        }
+        let start = from + (segment.len() - segment.trim_start().len());
+        // The name and its blanks up to the `->` or `=`, less one blank.
+        let end = if segment.ends_with(' ') { to - 1 } else { to };
+        let width = (end - start).max(name.len());
+        let known: Vec<String> = if constraint {
+            Constraint::ALL
+                .iter()
+                .map(|c| String::from_utf8_lossy(&c.name()).trim_end().to_string())
+                .chain(controls.iter().cloned())
+                .collect()
+        } else {
+            Variable::ALL
+                .iter()
+                .map(|v| String::from_utf8_lossy(&v.name()).trim_end().to_string())
+                .chain(controls.iter().cloned())
+                .collect()
+        };
+        let mut near: Vec<(usize, usize)> = known
+            .iter()
+            .enumerate()
+            .map(|(k, n)| (crate::sweep::edit_distance(name, n), k))
+            .filter(|&(d, _)| d <= 2)
+            .collect();
+        near.sort_unstable();
+        near.dedup_by_key(|&mut (_, k)| known[k].clone());
+        let col = |b: usize| line[..b].encode_utf16().count() as u32;
+        let range = lsp_types::Range::new(
+            lsp_types::Position::new(row, col(start)),
+            lsp_types::Position::new(row, col(end.max(start + name.len()))),
+        );
+        let preferred = near.len() == 1;
+        for (_, k) in near.into_iter().take(3) {
+            let new = format!("{:<width$}", known[k]);
+            out.push(lsp_types::CodeAction {
+                title: format!("Change to `{}`", known[k]),
+                kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+                edit: Some(lsp_types::WorkspaceEdit {
+                    changes: Some(
+                        std::iter::once((uri.clone(), vec![lsp_types::TextEdit::new(range, new)]))
+                            .collect(),
+                    ),
+                    ..lsp_types::WorkspaceEdit::default()
+                }),
+                diagnostics: Some(vec![mark.clone()]),
+                is_preferred: preferred.then_some(true),
+                ..lsp_types::CodeAction::default()
+            });
+        }
+    }
+    out
+}
+
 /// The case number of a `Run case N:` line.
 fn header_number(line: &str) -> Option<u64> {
     let rest = line.trim_start().strip_prefix("Run case")?;

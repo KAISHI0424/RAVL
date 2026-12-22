@@ -865,6 +865,13 @@ def test_sweep_points_levels_follow_the_dry_run(tmp_path):
     assert "levels" not in ravl.sweep_points(f)
 
 
+def test_readme_names_the_sweep_points_levels():
+    """The README's `sweep_points` sentence names the `levels` key."""
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    text = " ".join(readme.split())
+    assert "and (T2435) the `levels` dict when `[output]` has `hq_category` and `hq_class`, solving nothing;" in text
+
+
 def test_readme_levels_example_runs(tmp_path, monkeypatch):
     """T2202: the README's levels example runs on a plane sweep with
     hq A,IIL and counts the levels the summary counts."""

@@ -273,6 +273,10 @@ impl Server {
                 Some((doc, language)) if language == MASS_LANGUAGE => {
                     mass::mass_hover(doc.text(), tp.position)
                 }
+                // T2235: a Mach parameter's values line.
+                Some((doc, language)) if language == SWEEP_LANGUAGE => {
+                    sweep::sweep_hover(doc.text(), tp.position)
+                }
                 _ => None,
             };
             return Response::new_ok(r.id, hover);

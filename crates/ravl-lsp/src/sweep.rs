@@ -157,6 +157,55 @@ pub fn sweep_fixes(
     out
 }
 
+/// T2235: hover help on a `Mach` parameter's one-line `values = [...]`
+/// line: the subsonic range the Prandtl-Glauert correction takes and the
+/// list's values outside it (as Rust prints them), which the solve
+/// refuses. Nothing elsewhere, for `start`/`stop` values, or when the file
+/// doesn't parse.
+pub fn sweep_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    let s = ravl_io::sweep::parse_sweep(text).ok()?;
+    let p = s.parameters.iter().find(|p| p.path == "Mach")?;
+    let ravl_io::sweep::Values::List(values) = &p.values else {
+        return None;
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    // The `values = [...]` line of this table (before the next table).
+    let row = (p.line..lines.len())
+        .take_while(|&r| r == p.line || !lines[r].trim_start().starts_with('['))
+        .find(|&r| lines[r].trim_start().starts_with("values"))?;
+    if row != pos.line as usize || !lines[row].contains(']') {
+        return None;
+    }
+    // As `mach_warnings` (ravl_aero::mach::prandtl_glauert's range).
+    let outside: Vec<String> = values
+        .iter()
+        .filter(|&&m| !(0.0..1.0).contains(&m))
+        .map(ToString::to_string)
+        .collect();
+    let tail = if outside.is_empty() {
+        "Every value of this list is inside it.".to_string()
+    } else {
+        format!(
+            "Outside it (the solve refuses these points): {}.",
+            outside.join(", ")
+        )
+    };
+    let l = lines[row];
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new(row as u32, 0),
+        lsp_types::Position::new(row as u32, l.encode_utf16().count() as u32),
+    );
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::Markdown,
+            value: format!(
+                "**Mach**: the Prandtl-Glauert correction takes the subsonic range 0 <= Mach < 1.\n\n{tail}"
+            ),
+        }),
+        range: Some(range),
+    })
+}
+
 /// T2220: for a `Mach` parameter whose one-line `values = [...]` list (on a
 /// line in range) holds values outside 0 <= Mach < 1 and at least one
 /// inside, a quick fix that rewrites the list with only the values inside

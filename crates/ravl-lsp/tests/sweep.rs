@@ -1750,3 +1750,58 @@ fn refused_mach_values_have_a_quick_fix() {
         );
     }
 }
+
+/// T2235: hover on a Mach parameter's values line names the subsonic range
+/// and the list's values outside it; nothing on other lines, for start/stop
+/// values or another parameter.
+#[test]
+fn mach_values_hover() {
+    use lsp_types::{HoverContents, Position};
+    let text_of = |h: lsp_types::Hover| match h.contents {
+        HoverContents::Markup(m) => (m.value, h.range.unwrap()),
+        other => panic!("{other:?}"),
+    };
+    let head =
+        "**Mach**: the Prandtl-Glauert correction takes the subsonic range 0 <= Mach < 1.\n\n";
+    let file = |values: &str| {
+        format!(
+            "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n\n\
+             [[parameter]]\npath = \"Mach\"\n{values}\n"
+        )
+    };
+    let text = file("values = [0.5, 1.2]");
+    let (value, range) = text_of(ravl_lsp::sweep::sweep_hover(&text, Position::new(9, 3)).unwrap());
+    assert_eq!(
+        value,
+        format!("{head}Outside it (the solve refuses these points): 1.2.")
+    );
+    assert_eq!(
+        (range.start, range.end),
+        (Position::new(9, 0), Position::new(9, 19))
+    );
+    let text = file("values = [0.5, 1.2, -0.1, 1, 0]");
+    let (value, _) = text_of(ravl_lsp::sweep::sweep_hover(&text, Position::new(9, 0)).unwrap());
+    assert_eq!(
+        value,
+        format!("{head}Outside it (the solve refuses these points): 1.2, -0.1, 1.")
+    );
+    let text = file("values = [0, 0.3, 0.95]");
+    let (value, _) = text_of(ravl_lsp::sweep::sweep_hover(&text, Position::new(9, 5)).unwrap());
+    assert_eq!(
+        value,
+        format!("{head}Every value of this list is inside it.")
+    );
+    // Other lines: the path line, the alpha values line, the header.
+    for line in [8, 5, 7, 0] {
+        assert!(
+            ravl_lsp::sweep::sweep_hover(&text, Position::new(line, 0)).is_none(),
+            "{line}"
+        );
+    }
+    // start/stop values and a file that doesn't parse: none.
+    let text = file("start = 0.2\nstop = 1.4\nstep = 0.4");
+    for line in 9..12 {
+        assert!(ravl_lsp::sweep::sweep_hover(&text, Position::new(line, 0)).is_none());
+    }
+    assert!(ravl_lsp::sweep::sweep_hover("[sweep\nvalues = [2]", Position::new(1, 0)).is_none());
+}

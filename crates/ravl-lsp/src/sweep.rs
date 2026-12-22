@@ -54,7 +54,9 @@ fn read_model(s: &SweepFile, path: Option<&std::path::Path>) -> Option<ravl_io::
 /// (`ravl_io::avl::is_model_path`, not a run-case, control or design name)
 /// that names no value of the model comes first, with
 /// `ravl_io::avl::model_value`'s message (T1926: after an `[output]`
-/// sensitivity path that names none); then any other name that is none
+/// sensitivity path that names none); then (T1927) a `[[derived]]`
+/// path that is a run-case, control or design name or names no value;
+/// then any other name that is none
 /// of the run-case, control and design names.
 fn parameter_error(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usize, String)> {
     let avl = read_model(s, path)?;
@@ -79,7 +81,26 @@ fn parameter_error(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usi
             .zip(&s.sensitivity_lines)
             .find_map(|(p, &line)| ravl_io::avl::model_value(&avl, p).err().map(|m| (line, m)))
     };
-    sensitivity().or(model).or_else(|| {
+    // T1927: then a `[[derived]]` path that is a run-case, control or
+    // design name, or names no value of the model.
+    let derived = || {
+        s.derived.iter().find_map(|d| {
+            if named(&d.path) {
+                Some((
+                    d.line,
+                    format!(
+                        "derived path `{}` must be a model value, not a run-case, control or design variable",
+                        d.path
+                    ),
+                ))
+            } else {
+                ravl_io::avl::model_value(&avl, &d.path)
+                    .err()
+                    .map(|m| (d.line, m))
+            }
+        })
+    };
+    sensitivity().or(model).or_else(derived).or_else(|| {
         s.parameters
             .iter()
             .find(|p| !named(&p.path) && !ravl_io::avl::is_model_path(&p.path))

@@ -555,6 +555,45 @@ fn an_unknown_sensitivity_gets_its_line() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T1927: a `[[derived]]` path that is not a model value gets
+/// `ravl sweep`'s message on its header line, after the parameters' model
+/// paths and before their other names, as `ravl sweep` checks them.
+#[test]
+fn an_unknown_derived_path_gets_its_line() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-derived-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let text = |derived: &str, name: &str| {
+        format!(
+            "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"{name}\"\nvalues = [1]\n\n\
+             [[derived]]\npath = \"{derived}\"\nexpr = \"2\"\n"
+        )
+    };
+    let avl =
+        ravl_io::avl::parse_avl(&std::fs::read_to_string(dir.join("plane.avl")).unwrap()).unwrap();
+    let d = sweep_diagnostics_at(&text("STAB.nope", "nope"), Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 7);
+    assert_eq!(
+        d[0].message,
+        ravl_io::avl::model_value(&avl, "STAB.nope").unwrap_err()
+    );
+    let d = sweep_diagnostics_at(&text("elevator", "alpha"), Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 7);
+    assert_eq!(
+        d[0].message,
+        "derived path `elevator` must be a model value, not a run-case, control or design variable"
+    );
+    assert!(sweep_diagnostics_at(&text("Cref", "alpha"), Some(&here)).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1746: `points` is the point count `ravl sweep` checks, for each
 /// sampling, and null when it does not fit.
 #[test]

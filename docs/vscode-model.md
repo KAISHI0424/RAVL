@@ -95,7 +95,7 @@ mode column when no mass file reads, T1924 the first column
 `ravl sweep` does not know, with its "is none of" message, T1925 the
 parameter `ravl sweep` can't bind, with its message, when the model
 reads, T1926 first an `[output]` sensitivity path the model does not
-have), `"points"` (T1746: the
+have, T1927 a `[[derived]]` path that is not a model value), `"points"` (T1746: the
 number of points the sweep runs, the count `ravl sweep` checks against
 `max_points`; `null` when it is too large to count), `"paths"` (T1751:
 the names a parameter may set, in the order `ravl sweep` binds them: the

@@ -79,7 +79,8 @@ name and point count after it, and on its link's tooltip.
 - A parameter value with no unit after it, where AVL writes one, shows
   that unit as a hint (`Lunit` after `X_cg`, `Y_cg` and `Z_cg`). A quick
   fix writes it in AVL's unit column, and the source action "Write all
-  missing units" writes every one in the file.
+  missing units" writes every one in the file. A line naming a different
+  unit than AVL writes gets a quick fix that rewrites the unit.
 - Between a constraint line's `->` and `=`, completion offers AVL's
   constraint names and the model's controls.
 - Lines AVL would skip or stop on are marked in `ravl check`'s words, and

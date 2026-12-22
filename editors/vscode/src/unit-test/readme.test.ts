@@ -603,6 +603,13 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2540: the README names the .run unit rewrite quick fix (T2539).
+test("T2540: README names the run unit rewrite fix", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("A line naming a different unit than AVL writes gets a quick fix that rewrites the unit."));
+});
+
 // T2537: the README names the mass unit mix-up note (T2536).
 test("T2537: README names the mass unit mix-up note", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

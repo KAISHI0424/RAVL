@@ -1172,3 +1172,13 @@ def test_modes_refuses_list_cases_as_the_cli_does():
         with pytest.raises(ValueError) as e:
             ravl.modes(path, given)
         assert str(e.value) == want
+
+
+def test_modes_refuses_case_zero_alone():
+    """Case 0 on its own is refused as it is inside a list."""
+    path = RUNS / "bd.avl"
+    with pytest.raises(ValueError) as one:
+        ravl.modes(path, 0)
+    with pytest.raises(ValueError) as listed:
+        ravl.modes(path, [0])
+    assert str(one.value) == str(listed.value) == '"0" is not a run case number: must be a whole number from 1 up'

@@ -204,7 +204,47 @@ export function unknownNames(answer, id, names) {
     id === "output.columns"
       ? one ? "is not a column ravl sweep knows" : "are not columns ravl sweep knows"
       : one ? "is not a model path of the model" : "are not model paths of the model";
-  return { note: `${list} ${what}` };
+  // T1953: the nearest known names of each unknown column, as the editor's
+  // quick fix offers them (ravl-lsp's sweep_fixes rule).
+  const hints =
+    id === "output.columns"
+      ? unknown
+          .map((n) => [n, nearestNames(n, known)])
+          .filter(([, near]) => near.length > 0)
+          .map(([n, near]) => `; for \`${n}\` did you mean ${orList(near.map((x) => `\`${x}\``))}?`)
+          .join("")
+      : "";
+  return { note: `${list} ${what}${hints}` };
+}
+
+/**
+ * T1953: the entries of `known` at most 2 edits from `name` (Levenshtein),
+ * nearest first, then in `known` order, at most 3: the rule of ravl-lsp's
+ * quick fixes (T1946).
+ */
+export function nearestNames(name, known) {
+  const distance = (a, b) => {
+    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 0; i < a.length; i++) {
+      const cur = [i + 1];
+      for (let j = 0; j < b.length; j++) {
+        cur.push(Math.min(prev[j] + (a[i] === b[j] ? 0 : 1), prev[j + 1] + 1, cur[j] + 1));
+      }
+      prev = cur;
+    }
+    return prev[b.length];
+  };
+  return known
+    .map((k, i) => [distance([...name], [...k]), i])
+    .filter(([d]) => d <= 2)
+    .sort((x, y) => x[0] - y[0] || x[1] - y[1])
+    .slice(0, 3)
+    .map(([, i]) => known[i]);
+}
+
+/** "a", "a or b", "a, b or c". */
+function orList(items) {
+  return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
 }
 
 /**

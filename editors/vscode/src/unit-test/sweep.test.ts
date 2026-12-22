@@ -45,6 +45,7 @@ interface FormModule {
   outsideFolder(name: unknown): boolean;
   runState(a: unknown, trusted: boolean): { disabled: boolean; title: string };
   pointsText(a: unknown): string;
+  nearestNames(name: string, known: string[]): string[];
   maxPointsNote(a: unknown): string;
   maxPointsHint(a: unknown): string;
   sweepKey(a: unknown): string | null;
@@ -635,6 +636,28 @@ test("T1754: unknown columns and sensitivities get a note", async () => {
     ["output.columns", "`CLtot` is not a column ravl sweep knows"],
     ["output.sensitivities", "`flap`, `Bref` are not model paths of the model"],
   ]);
+});
+
+test("T1953: an unknown column's note names the nearest known columns", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; columns: string[] };
+  // The rule of ravl-lsp's quick fixes (crates/ravl-lsp/tests/sweep.rs).
+  assert.deepStrictEqual(f.nearestNames("Cmm", full.columns), ["Cm", "Cmq", "Cma"]);
+  assert.deepStrictEqual(f.nearestNames("CLtot", full.columns), []);
+  assert.deepStrictEqual(f.nearestNames("rol.re", full.columns), ["roll.re"]);
+  const cols = (names: string[]) => ({
+    ...full,
+    sweep: { ...full.sweep, columns: names.map((name) => ({ name, line: 28 })) },
+  });
+  const note = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "output.columns")?.note;
+  assert.strictEqual(
+    note(cols(["CL", "Cmm"])),
+    "`Cmm` is not a column ravl sweep knows; for `Cmm` did you mean `Cm`, `Cmq` or `Cma`?",
+  );
+  assert.strictEqual(
+    note(cols(["rol.re", "CLtot"])),
+    "`rol.re`, `CLtot` are not columns ravl sweep knows; for `rol.re` did you mean `roll.re`?",
+  );
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with

@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { addParameter, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -36,7 +36,29 @@ function showError(message) {
   banner.hidden = !message;
 }
 
+// T1959: the field whose change was sent last, for the server's refusal.
+let lastSent = null;
+// T1961: each field's refused note, cleared when the field is edited again.
+let refused = {};
+
+function showRefused(id) {
+  const r = id === null ? null : document.getElementById(id)?.closest(".row");
+  if (!r) {
+    return;
+  }
+  r.querySelector(".note.refused")?.remove();
+  const own = r.querySelector(".note:not(.refused)");
+  if (typeof refused[id] === "string") {
+    r.append(el("div", { class: "note refused", role: "status" }, refused[id]));
+  }
+  // T1965: the field's own note gives way to the refusal.
+  if (own !== null) {
+    own.hidden = typeof refused[id] === "string";
+  }
+}
+
 function send(id, text) {
+  lastSent = id;
   const r = changeOf(answer, id, text);
   if (r.error !== undefined) {
     showError(r.error);
@@ -89,6 +111,24 @@ function input(f) {
       fill();
     });
   }
+  // T1958: a derived expression suggests the sweep's parameter names.
+  if (/^derived\.\d+\.expr$/.test(f.id)) {
+    const params = (answer?.sweep?.parameters ?? []).map((p) => p.path);
+    const list = el("datalist", { id: `${f.id}.names` });
+    const fill = () => list.replaceChildren(...expressionCompletions(i.value, params).map((v) => el("option", { value: v })));
+    i.setAttribute("list", list.id);
+    i.addEventListener("input", fill);
+    queueMicrotask(() => {
+      i.after(list);
+      fill();
+    });
+  }
+  // T1918: the Levels for field suggests every category and class.
+  if (f.id === "output.hq") {
+    const list = el("datalist", { id: "output.hq.names" }, ...LEVEL_CHOICES.map((v) => el("option", { value: v })));
+    i.setAttribute("list", list.id);
+    queueMicrotask(() => i.after(list));
+  }
   // T1751: a parameter's path suggests the names it may take.
   if (/^parameter\.\d+\.path$/.test(f.id)) {
     i.setAttribute("list", "ravl-paths");
@@ -99,6 +139,13 @@ function input(f) {
     i.placeholder = f.placeholder;
   }
   i.addEventListener("change", () => send(f.id, i.value));
+  // T1961: editing the field again clears its refused note.
+  i.addEventListener("input", () => {
+    if (refused[f.id] !== undefined) {
+      refused = nextRefusedNotes(refused, { type: "input", id: f.id });
+      showRefused(f.id);
+    }
+  });
   return i;
 }
 
@@ -139,7 +186,13 @@ function control(f) {
 }
 
 function row(f) {
-  const r = el("div", { class: "row" }, el("label", { for: f.id }, f.label), control(f));
+  const r = el("div", { class: "row" }, el("label", { for: f.id }, f.caption ?? f.label), control(f));
+  // T1972: a short caption shows; the numbered label is the input's name.
+  // T1982: the hint is also its tooltip.
+  const i = r.querySelector(`[id="${f.id}"]`);
+  for (const [k, v] of Object.entries(inputAttributes(f))) {
+    i?.setAttribute(k, v);
+  }
   // T1740: why ravl sweep would stop at this file.
   if (typeof f.note === "string") {
     r.append(el("div", { class: "note", role: "status" }, f.note));
@@ -255,7 +308,8 @@ function showSummary(reply) {
     }, "Copy"));
     const table = el("table", { class: "summary" });
     table.append(el("tr", {}, ...t.header.map((h) => el("th", {}, h))));
-    for (const r of t.rows) {
+    // T1984: sp_level values with their meaning; Copy keeps the numbers.
+    for (const r of summaryCells(t)) {
       table.append(el("tr", {}, ...r.map((v) => el("td", {}, v))));
     }
     box.append(table);
@@ -350,7 +404,11 @@ window.addEventListener("message", (e) => {
   } else if (m.type === "points") {
     showPreview(m.points);
   } else if (m.type === "error") {
-    showError(m.message);
+    // T1969: the banner names the field the refused change came from.
+    showError(lastSent === null ? m.message : refusedBanner(answer, lastSent, m.message));
+    // T1959: a refused derived value also says so under its field.
+    refused = nextRefusedNotes(refused, { type: "refused", id: lastSent, message: m.message });
+    showRefused(lastSent);
     vscode.postMessage({ type: "shownError", message: m.message });
   }
 });

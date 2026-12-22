@@ -73,6 +73,16 @@
           "type": "integer",
           "minimum": 1,
           "description": "T1898: how many solved rows hold NaN in this column (a mode column whose mode the point does not have); left out when none."
+        },
+        "level_counts": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "T1915: only for the sp_level column: how many solved rows are at MIL-F-8785C level 1, 2 and 3 and worse (the values 1 to 4)."
         }
       },
       "required": [

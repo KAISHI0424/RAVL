@@ -27,6 +27,7 @@ import {
 interface Field {
   id: string;
   label: string;
+  caption?: string;
   kind: string;
   value: string;
   line: number;
@@ -45,10 +46,24 @@ interface FormModule {
   outsideFolder(name: unknown): boolean;
   runState(a: unknown, trusted: boolean): { disabled: boolean; title: string };
   pointsText(a: unknown): string;
+  nearestNames(name: string, known: string[]): string[];
+  expressionCompletions(text: string, names: string[]): string[];
+  refusedNote(id: string | null, message: string): string | null;
+  refusedBanner(answer: unknown, id: string, message: string): string;
+  nextRefusedNotes(notes: Record<string, string>, event: Record<string, unknown>): Record<string, string>;
+  maxPointsNote(a: unknown): string;
+  maxPointsHint(a: unknown): string;
   sweepKey(a: unknown): string | null;
   pathOptions(a: unknown): string[];
   RUN_CASE_NAMES: string[];
   FIELD_HINTS: Record<string, string>;
+  PARAMETER_PATH_HINT: string;
+  KIND_HINT: string;
+  inputAttributes(f: unknown): Record<string, string>;
+  summaryCells(t: { rows: string[][] }): string[][];
+  LEVEL_WORDS: Record<string, string>;
+  KINDS: string[];
+  KIND_KEYS: Record<string, string[]>;
   casesOf(a: unknown): { number: number; title: string }[];
   openTarget(a: unknown, key: string, value: string): string | null;
   titleOf(name: string, a: unknown): string;
@@ -60,6 +75,8 @@ interface FormModule {
   previewOf(p: unknown): { caption: string; header: string[]; rows: string[][] };
   OUTSIDE_HINT: string;
   summaryOf(r: unknown): { caption: string; header: string[]; rows: string[][] };
+  levelCounts(counts: unknown): string;
+  LEVEL_CHOICES: string[];
   summaryState(a: unknown): { disabled: boolean; title: string };
   summaryCsv(r: unknown): string | null;
   captionLinks(r: unknown): { before: string; rows: number[]; after: string } | null;
@@ -104,6 +121,7 @@ test("full.json: every field, in order, with its value", async () => {
       ["derived.0.expr", "2 * WING.section2.chord"],
       ["output.columns", "CL, Cm"],
       ["output.sensitivities", "Sref"],
+      ["output.hq", "A,IIL"],
       ["output.csv", "out.csv"],
       ["sweep.max_points", "100"],
       ["sweep.fast", "true"],
@@ -310,7 +328,12 @@ test("T1743: a name that leaves the sweep file's folder gets a hint, a missing f
       .fieldsOf(outside)
       .fields.filter((x) => FILE_IDS.includes(x.id) && (x.hint !== undefined || x.note !== undefined))
       .map((x) => [x.id, x.hint, x.note]),
-    [["sweep.model", f.OUTSIDE_HINT, undefined]],
+    // T1980: the other files keep their own hints.
+    [
+      ["sweep.model", f.OUTSIDE_HINT, undefined],
+      ["sweep.mass", f.FIELD_HINTS.mass, undefined],
+      ["sweep.run", f.FIELD_HINTS.run, undefined],
+    ],
   );
   const missing = "model file ../plane.avl: No such file or directory (os error 2)";
   const both = { ...outside, files: { model: missing, mass: null, run: null } };
@@ -319,7 +342,11 @@ test("T1743: a name that leaves the sweep file's folder gets a hint, a missing f
       .fieldsOf(both)
       .fields.filter((x) => FILE_IDS.includes(x.id) && (x.hint !== undefined || x.note !== undefined))
       .map((x) => [x.id, x.hint, x.note]),
-    [["sweep.model", undefined, missing]],
+    [
+      ["sweep.model", undefined, missing],
+      ["sweep.mass", f.FIELD_HINTS.mass, undefined],
+      ["sweep.run", f.FIELD_HINTS.run, undefined],
+    ],
   );
 });
 
@@ -364,6 +391,61 @@ test("T1746: the point count beside Run sweep", async () => {
   const old: Record<string, unknown> = { ...full };
   delete old.points;
   assert.strictEqual(f.pointsText(old), "");
+});
+
+test("T1930: the max_points field names the point count and the refusal", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { points: number | null; sweep: Record<string, unknown> };
+  const field = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "sweep.max_points");
+  const hint = f.FIELD_HINTS.max_points;
+  assert.strictEqual(field(full)?.hint, `${hint} (the sweep has 5 points)`);
+  assert.strictEqual(field(full)?.note, undefined);
+  assert.strictEqual(f.maxPointsHint({ ...full, points: 1 }), `${hint} (the sweep has 1 point)`);
+  assert.strictEqual(f.maxPointsHint({ ...full, points: null }), hint);
+  assert.strictEqual(f.maxPointsNote({ ...full, points: 100 }), "");
+  assert.strictEqual(field({ ...full, points: 100 })?.note, undefined);
+  const over = "the sweep has 101 points, more than max_points = 100";
+  assert.strictEqual(f.maxPointsNote({ ...full, points: 101 }), over);
+  assert.strictEqual(field({ ...full, points: 101 })?.note, over);
+  assert.strictEqual(
+    f.maxPointsNote({ ...full, points: null }),
+    "the sweep has too many points to count, more than max_points = 100",
+  );
+  const unlimited = { ...full, sweep: { ...full.sweep, max_points: null } };
+  assert.strictEqual(f.maxPointsNote({ ...unlimited, points: 10 ** 6 }), "");
+  const old: Record<string, unknown> = { ...full };
+  delete old.points;
+  assert.strictEqual(f.maxPointsNote(old), "");
+  assert.strictEqual(f.maxPointsHint(old), hint);
+});
+
+test("T1931: a derived expression that divides by zero gets the refusal as its note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { derived_error: unknown; sweep: Record<string, unknown> };
+  assert.strictEqual(full.derived_error, null);
+  const expr = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "derived.0.expr");
+  assert.strictEqual(expr(full)?.note, undefined);
+  const message = "`expr` of `Sref` divides by zero";
+  assert.strictEqual(expr({ ...full, derived_error: { line: 23, message } })?.note, message);
+  // Another line's error is not this field's.
+  assert.strictEqual(expr({ ...full, derived_error: { line: 24, message } })?.note, undefined);
+  const old: Record<string, unknown> = { ...full };
+  delete old.derived_error;
+  assert.strictEqual(expr(old)?.note, undefined);
+});
+
+test("T1938: Run sweep is off while a derived expression divides by zero", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { derived_error: unknown };
+  const on = { disabled: false, title: "Run ravl sweep on this file" };
+  assert.deepStrictEqual(f.runState(full, true), on);
+  const zero = { ...full, derived_error: { line: 23, message: "`expr` of `Sref` divides by zero" } };
+  assert.deepStrictEqual(f.runState(zero, true), {
+    disabled: true,
+    title: "line 23: `expr` of `Sref` divides by zero",
+  });
+  // An untrusted folder still says so first.
+  assert.deepStrictEqual(f.runState(zero, false), { disabled: true, title: "Trust this folder to run sweeps" });
 });
 
 test("T1747: Run sweep is off over max_points", async () => {
@@ -516,7 +598,7 @@ test("T1753: the names fields complete the name after the last comma", async () 
   const f = await form();
   const full = answer("full");
   const columns = f.namesFor(full, "output.columns");
-  assert.strictEqual(columns.length, 43); // 16 outputs, 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283)
+  assert.strictEqual(columns.length, 44); // 16 outputs, 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905)
   assert.deepStrictEqual(columns.slice(0, 3), ["CL", "CD", "CY"]);
   assert.deepStrictEqual(f.listCompletions("CL, C", columns), [
     "CL, CD",
@@ -573,8 +655,535 @@ test("T1754: unknown columns and sensitivities get a note", async () => {
   };
   assert.deepStrictEqual(notes(bad), [
     ["output.columns", "`CLtot` is not a column ravl sweep knows"],
-    ["output.sensitivities", "`flap`, `Bref` are not model paths of the model"],
+    // T1955: with the nearest model path of each.
+    ["output.sensitivities", "`flap`, `Bref` are not model paths of the model; for `Bref` did you mean `Sref`?"],
   ]);
+});
+
+test("T1953: an unknown column's note names the nearest known columns", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; columns: string[] };
+  // The rule of ravl-lsp's quick fixes (crates/ravl-lsp/tests/sweep.rs).
+  assert.deepStrictEqual(f.nearestNames("Cmm", full.columns), ["Cm", "Cmq", "Cma"]);
+  assert.deepStrictEqual(f.nearestNames("CLtot", full.columns), []);
+  assert.deepStrictEqual(f.nearestNames("rol.re", full.columns), ["roll.re"]);
+  const cols = (names: string[]) => ({
+    ...full,
+    sweep: { ...full.sweep, columns: names.map((name) => ({ name, line: 28 })) },
+  });
+  const note = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "output.columns")?.note;
+  assert.strictEqual(
+    note(cols(["CL", "Cmm"])),
+    "`Cmm` is not a column ravl sweep knows; for `Cmm` did you mean `Cm`, `Cmq` or `Cma`?",
+  );
+  assert.strictEqual(
+    note(cols(["rol.re", "CLtot"])),
+    "`rol.re`, `CLtot` are not columns ravl sweep knows; for `rol.re` did you mean `roll.re`?",
+  );
+});
+
+test("T1954: an unknown parameter path's note names the nearest paths", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; paths: string[] };
+  const withModel = { ...full, paths: [...full.paths, "elevator", "Sref", "WING.angle"] };
+  const params = (path: string) => ({
+    ...withModel,
+    sweep: {
+      ...full.sweep,
+      parameters: [{ path, line: 13, values: { kind: "list", values: [0] } }],
+    },
+  });
+  const note = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "parameter.0.path")?.note;
+  assert.strictEqual(
+    note(params("alpah")),
+    "`alpah` is not a run-case variable, control, design variable or model path; did you mean `alpha`?",
+  );
+  assert.strictEqual(
+    note(params("WING.angel")),
+    "`WING.angel` is not a run-case variable, control, design variable or model path; did you mean `WING.angle`?",
+  );
+  assert.strictEqual(
+    note(params("nothing.like.it")),
+    "`nothing.like.it` is not a run-case variable, control, design variable or model path",
+  );
+  assert.strictEqual(note(params("alpha")), undefined);
+});
+
+test("T1955: an unknown sensitivity's note names the nearest model paths", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; paths: string[] };
+  const withModel = { ...full, paths: [...full.paths, "elevator", "Sref", "STAB.angle"] };
+  const sens = (names: string[]) => ({
+    ...withModel,
+    sweep: { ...full.sweep, sensitivities: names.map((name) => ({ name, line: 29 })) },
+  });
+  const note = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "output.sensitivities")?.note;
+  assert.strictEqual(
+    note(sens(["Sref", "STAB.angel"])),
+    "`STAB.angel` is not a model path of the model; for `STAB.angel` did you mean `STAB.angle`?",
+  );
+  // `elevator` is a control, not a model path: no suggestion of it.
+  assert.strictEqual(note(sens(["elevatr"])), "`elevatr` is not a model path of the model");
+});
+
+test("T1956: a derived path that is not a model path gets a note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; paths: string[] };
+  const note = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "derived.0.path")?.note;
+  // The fixture's derived path is Sref; without the model nothing is checked.
+  assert.strictEqual(note(full), undefined);
+  const withModel = { ...full, paths: [...full.paths, "elevator", "Sref", "STAB.angle"] };
+  assert.strictEqual(note(withModel), undefined);
+  const derived = (path: string) => ({
+    ...withModel,
+    sweep: { ...full.sweep, derived: [{ path, expr: "2", line: 23 }] },
+  });
+  assert.strictEqual(
+    note(derived("STAB.angel")),
+    "`STAB.angel` is not a model path of the model; did you mean `STAB.angle`?",
+  );
+  assert.strictEqual(note(derived("elevator")), "`elevator` is not a model path of the model");
+});
+
+test("T1957: a derived path field suggests the model paths", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { paths: string[] };
+  const withModel = { ...full, paths: [...full.paths, "elevator", "Sref", "STAB.angle"] };
+  assert.deepStrictEqual(f.namesFor(withModel, "derived.0.path"), ["Mach", "Sref", "STAB.angle"]);
+  assert.deepStrictEqual(f.namesFor(withModel, "derived.3.path"), f.namesFor(withModel, "output.sensitivities"));
+  assert.deepStrictEqual(f.listCompletions("STAB.a", f.namesFor(withModel, "derived.0.path")), ["STAB.angle"]);
+  assert.deepStrictEqual(f.namesFor(withModel, "derived.0.expr"), []);
+});
+
+test("T1958: a derived expression suggests the parameter names", async () => {
+  const f = await form();
+  const names = ["alpha", "WING.section1.chord", "WING.section2.chord"];
+  assert.deepStrictEqual(f.expressionCompletions("2 * WI", names), [
+    "2 * WING.section1.chord",
+    "2 * WING.section2.chord",
+  ]);
+  assert.deepStrictEqual(f.expressionCompletions("0.5*(al", names), ["0.5*(alpha"]);
+  assert.deepStrictEqual(f.expressionCompletions("WING.section1.", names), ["WING.section1.chord"]);
+  // A finished name, a number or an operator at the end: nothing.
+  assert.deepStrictEqual(f.expressionCompletions("2 * alpha", names), []);
+  assert.deepStrictEqual(f.expressionCompletions("2 * ", names), []);
+  assert.deepStrictEqual(f.expressionCompletions("2.5", names), []);
+});
+
+test("T1959: a refused derived value's message is its field's note", async () => {
+  const f = await form();
+  // `ravl sweep --dry-run` on tests/data/sweepfile/sweep.toml with
+  // [[derived]] path = "Bref", expr = "2 * chord" appended.
+  const msg = "line 20: `expr`: `c` at column 5 starts no number, parameter path or `(`";
+  assert.strictEqual(f.refusedNote("derived.0.expr", msg), msg);
+  assert.strictEqual(f.refusedNote("derived.2.path", msg), msg);
+  // Other fields keep their refusals above the form only.
+  assert.strictEqual(f.refusedNote("sweep.title", msg), null);
+  assert.strictEqual(f.refusedNote("derived.0.exprs", msg), null);
+  assert.strictEqual(f.refusedNote(null, msg), null);
+  assert.strictEqual(f.refusedNote("derived.0.expr", ""), null);
+});
+
+test("T1960: a refused parameter change's message is its field's note", async () => {
+  const f = await form();
+  // `ravl sweep --dry-run` on a sweep file whose parameter has `values = []`.
+  const msg = "line 6: `values` is empty";
+  assert.strictEqual(f.refusedNote("parameter.0.values", msg), msg);
+  assert.strictEqual(f.refusedNote("parameter.1.path", msg), msg);
+  assert.strictEqual(f.refusedNote("parameter.3.kind", msg), msg);
+  assert.strictEqual(f.refusedNote("parameter.x.values", msg), null);
+  assert.strictEqual(f.refusedNote("parameters.0.values", msg), null);
+});
+
+test("T1961: a new input clears that field's refused note", async () => {
+  const f = await form();
+  const msg = "line 6: `values` is empty";
+  const after = f.nextRefusedNotes({}, { type: "refused", id: "parameter.0.values", message: msg });
+  assert.deepStrictEqual(after, { "parameter.0.values": msg });
+  const other = f.nextRefusedNotes(after, { type: "refused", id: "derived.0.expr", message: "line 20: x" });
+  assert.deepStrictEqual(other, { "parameter.0.values": msg, "derived.0.expr": "line 20: x" });
+  // Typing in one field clears only its note; the old state stays as it was.
+  assert.deepStrictEqual(f.nextRefusedNotes(other, { type: "input", id: "parameter.0.values" }), {
+    "derived.0.expr": "line 20: x",
+  });
+  assert.deepStrictEqual(other, { "parameter.0.values": msg, "derived.0.expr": "line 20: x" });
+  // A refusal of a field without notes changes nothing.
+  assert.deepStrictEqual(f.nextRefusedNotes(after, { type: "refused", id: "sweep.title", message: msg }), after);
+});
+
+test("T1962: the docs say where a refused form change's message shows", async () => {
+  const f = await form();
+  const docs = fs.readFileSync(path.resolve(ROOT, "..", "..", "docs", "vscode-model.md"), "utf8");
+  const section = docs.slice(docs.indexOf("# `ravl/sweepEdit`"), docs.indexOf("# `ravl/run`"));
+  const flat = section.replace(/\s+/g, " ");
+  assert.ok(flat.includes("The sweep editor shows that message above the form"), flat);
+  // Every field kind the docs name gets the note, and only those.
+  for (const id of ["parameter.0.path", "parameter.0.kind", "parameter.0.values", "derived.0.path", "derived.0.expr"]) {
+    assert.ok(f.refusedNote(id, "line 1: x") !== null, id);
+  }
+  for (const name of [
+    "`parameter.N.path`",
+    "`derived.N.path`",
+    "`derived.N.expr`",
+    "until the field is edited again",
+  ]) {
+    assert.ok(flat.includes(name), name);
+  }
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\s+/g, " ");
+  assert.ok(readme.includes("under its field until you edit the field again"));
+});
+
+test("T1963: a refused columns or sensitivities change is that field's note", async () => {
+  const f = await form();
+  // `ravl sweep --dry-run` on a sweep file with `columns = ["CL", "CL"]`.
+  const msg = "line 9: column `CL` is listed twice";
+  assert.strictEqual(f.refusedNote("output.columns", msg), msg);
+  assert.strictEqual(f.refusedNote("output.sensitivities", msg), msg);
+  assert.strictEqual(f.refusedNote("output.columnsx", msg), null);
+});
+
+test("T1964: a refused sampling, samples or seed change is that field's note", async () => {
+  const f = await form();
+  // `ravl sweep --dry-run` on lhs sweep files with `samples = 0` and `seed = -1`.
+  const samples = "line 5: `samples` must be a positive integer";
+  const seed = "line 6: `seed` must be an integer of at least 0";
+  assert.strictEqual(f.refusedNote("sweep.samples", samples), samples);
+  assert.strictEqual(f.refusedNote("sweep.seed", seed), seed);
+  assert.strictEqual(f.refusedNote("sweep.sampling", samples), samples);
+});
+
+test("T1965: a refused run case change is the case field's note", async () => {
+  const f = await form();
+  // `ravl sweep --dry-run` on a sweep file with `case = 0`.
+  const msg = "line 4: `case` must be a positive integer";
+  assert.strictEqual(f.refusedNote("sweep.case", msg), msg);
+  assert.deepStrictEqual(f.nextRefusedNotes({}, { type: "refused", id: "sweep.case", message: msg }), {
+    "sweep.case": msg,
+  });
+  // The webview hides the field's own note while the refused one shows.
+  const js = fs.readFileSync(path.join(ROOT, "media", "sweep.js"), "utf8");
+  assert.ok(js.includes('own.hidden = typeof refused[id] === "string";'));
+});
+
+test("T1966: a refused CSV file change is the CSV field's note", async () => {
+  const f = await form();
+  // `ravl sweep --dry-run` on a sweep file with [output] `csv = ""`.
+  const msg = "line 10: `csv` must be a non-empty string";
+  assert.strictEqual(f.refusedNote("output.csv", msg), msg);
+  assert.strictEqual(f.refusedNote("output.csvs", msg), null);
+});
+
+test("T1967: a refused Levels for change is that field's note", async () => {
+  const f = await form();
+  // `ravl sweep --dry-run` on a sweep file with `hq_category = "D"`.
+  const msg = "line 10: `hq_category` must be a MIL-F-8785C category: A, B, C, not `D`";
+  assert.strictEqual(f.refusedNote("output.hq", msg), msg);
+  assert.strictEqual(f.refusedNote("output.hqs", msg), null);
+});
+
+test("T1968: a refused model, mass or run change is that field's note", async () => {
+  const f = await form();
+  // `ravl sweep --dry-run` on a sweep file with `mass = ""`.
+  const msg = "line 3: `mass` must be a non-empty string";
+  for (const id of ["sweep.model", "sweep.mass", "sweep.run"]) {
+    assert.strictEqual(f.refusedNote(id, msg), msg, id);
+  }
+  assert.strictEqual(f.refusedNote("sweep.masses", msg), null);
+});
+
+test("T1969: the banner names the field of a refused change", async () => {
+  const f = await form();
+  const full = answer("full");
+  const msg = "line 4: `case` must be a positive integer";
+  assert.strictEqual(f.refusedBanner(full, "sweep.case", msg), `Run case: ${msg}`);
+  const expr = f.fieldsOf(full).fields.find((g) => g.id === "derived.0.expr");
+  assert.ok(expr !== undefined, "full.json has a derived value");
+  const e = "line 20: `expr`: `c` at column 5 starts no number, parameter path or `(`";
+  assert.strictEqual(f.refusedBanner(full, "derived.0.expr", e), `Derived 1 expression: ${e}`);
+  // A field the form does not show: the message alone.
+  assert.strictEqual(f.refusedBanner(full, "sweep.title", msg), msg);
+});
+
+test("T1970: each derived value's expression field carries its number", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: { derived: { path: string; expr: string; line: number }[] } };
+  const two = {
+    ...full,
+    sweep: { ...full.sweep, derived: [...full.sweep.derived, { path: "Bref", expr: "alpha", line: 27 }] },
+  };
+  const labels = f
+    .fieldsOf(two)
+    .fields.filter((g) => g.id.startsWith("derived."))
+    .map((g) => [g.id, g.label]);
+  assert.deepStrictEqual(labels, [
+    ["derived.0.path", "Derived 1"],
+    ["derived.0.expr", "Derived 1 expression"],
+    ["derived.1.path", "Derived 2"],
+    ["derived.1.expr", "Derived 2 expression"],
+  ]);
+});
+
+test("T1971: each parameter's fields carry its number", async () => {
+  const f = await form();
+  const full = answer("full");
+  const labels = f
+    .fieldsOf(full)
+    .fields.filter((g) => g.id.startsWith("parameter."))
+    .map((g) => [g.id, g.label]);
+  const ids = labels.map(([id]) => id);
+  assert.ok(ids.includes("parameter.1.path"), "full.json has two parameters");
+  for (const [id, label] of labels) {
+    const [, k, key] = id.split(".");
+    const n = Number(k) + 1;
+    const want = key === "path" ? `Parameter ${n}` : `Parameter ${n} ${key}`;
+    assert.strictEqual(label, want, id);
+  }
+});
+
+test("T1972: numbered fields keep a short visible caption", async () => {
+  const f = await form();
+  const shown = f
+    .fieldsOf(answer("full"))
+    .fields.filter((g) => /^(parameter\.0|derived\.0)\./.test(g.id))
+    .map((g) => [g.id, g.caption ?? null, g.label]);
+  const kind = shown.find(([id]) => id === "parameter.0.kind");
+  assert.deepStrictEqual(kind, ["parameter.0.kind", "Values", "Parameter 1 kind"]);
+  assert.deepStrictEqual(
+    shown.find(([id]) => id === "parameter.0.path"),
+    ["parameter.0.path", null, "Parameter 1"],
+  );
+  assert.deepStrictEqual(
+    shown.find(([id]) => id === "derived.0.path"),
+    ["derived.0.path", null, "Derived 1"],
+  );
+  assert.deepStrictEqual(
+    shown.find(([id]) => id === "derived.0.expr"),
+    ["derived.0.expr", "Expression", "Derived 1 expression"],
+  );
+  const keys = shown.filter(([id]) => /^parameter\.0\.(values|start|stop|count|step|bounds)$/.test(id as string));
+  assert.ok(keys.length > 0);
+  for (const [id, caption, label] of keys) {
+    const key = (id as string).split(".")[2];
+    assert.deepStrictEqual([caption, label], [key, `Parameter 1 ${key}`], id as string);
+  }
+});
+
+test("T1973: the columns hint matches the lsp's mass file diagnostic", async () => {
+  const f = await form();
+  // crates/ravl-lsp/src/sweep.rs: "mode column `X` needs a mass file (the system's mass and inertia)".
+  const lsp = fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-lsp", "src", "sweep.rs"), "utf8");
+  const tail = "needs a mass file (the system's mass and inertia)";
+  assert.ok(lsp.includes(`"mode column \`{}\` ${tail}"`));
+  assert.ok(f.FIELD_HINTS.columns.endsWith(tail));
+  // Its example is a real mode column.
+  const aero = fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-aero", "src", "sweep.rs"), "utf8");
+  assert.ok(aero.includes('"short_period.zeta",'));
+});
+
+test("T1974: the derived fields' hints say what docs/sweep.md says", async () => {
+  const f = await form();
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8").replace(/\s+/g, " ");
+  assert.ok(docs.includes("`expr` holds numbers, the sweep's parameter paths"));
+  assert.ok(docs.includes("`+ - * /`, unary minus and parentheses"));
+  assert.ok(docs.includes("the CSV has no column for it"));
+  assert.strictEqual(
+    f.fieldsOf(answer("full")).fields.find((g) => g.id === "derived.0.expr")?.hint,
+    f.FIELD_HINTS.expr,
+  );
+});
+
+test("T1975: the parameter path hint names what docs/sweep.md allows", async () => {
+  const f = await form();
+  assert.strictEqual(f.PARAMETER_PATH_HINT, HINT_T1975);
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8").replace(/\s+/g, " ");
+  // The run-case names, in the order docs/sweep.md (RUN_CASE_NAMES) lists them.
+  assert.ok(docs.includes("the names `alpha`, `beta` (degrees), `pb2V`, `qc2V`, `rb2V`, `Mach` and `CDo`"));
+  assert.ok(docs.includes("a parameter that is not a run-case, control or design name but a model path"));
+});
+
+test("T1976: the values kind hint names each kind's keys", async () => {
+  const f = await form();
+  assert.strictEqual(f.KIND_HINT, HINT_T1976);
+  const parts = f.KIND_HINT.split("; ");
+  assert.strictEqual(parts.length, f.KINDS.length);
+  parts.forEach((p, k) => {
+    const kind = f.KINDS[k];
+    assert.ok(p.startsWith(`${kind} (${f.KIND_KEYS[kind].join(", ")}): `), p);
+  });
+  // The meanings are docs/sweep.md's.
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8");
+  assert.ok(docs.includes("# evenly spaced, both ends included"));
+  assert.ok(docs.includes("# from start while not past stop"));
+});
+
+test("T1977: the run case hint gives way to the case note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: { case: number | null } };
+  const field = (a: unknown) => f.fieldsOf(a).fields.find((g) => g.id === "sweep.case");
+  assert.strictEqual(field(full)?.hint, f.FIELD_HINTS.case);
+  assert.strictEqual(field(full)?.note, undefined);
+  // A case the run file lacks: the note, which the row shows in the hint's place.
+  const cases = [
+    { number: 1, title: "Cruise" },
+    { number: 2, title: "Climb" },
+  ];
+  const missing = field({ ...full, cases, sweep: { ...full.sweep, case: 3 } });
+  assert.strictEqual(missing?.note, "run case 3 does not exist (2 read)");
+  assert.strictEqual(field({ ...full, cases, sweep: { ...full.sweep, case: 2 } })?.note, undefined);
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8");
+  assert.ok(docs.includes("case = 1                # optional run case, from 1"));
+});
+
+test("T1978: an lhs sweep's samples and seed fields carry hints", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const lhs = { ...full, sweep: { ...full.sweep, sampling: { kind: "lhs", samples: 4, seed: "7" } } };
+  const hints = f
+    .fieldsOf(lhs)
+    .fields.filter((g) => g.id === "sweep.samples" || g.id === "sweep.seed")
+    .map((g) => [g.id, g.hint]);
+  assert.deepStrictEqual(hints, [
+    ["sweep.samples", "points of the Latin hypercube, at least 1"],
+    ["sweep.seed", "the random seed: the same seed gives the same points on every system"],
+  ]);
+  // docs/sweep.md says the same.
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8").replace(/\s+/g, " ");
+  assert.ok(docs.includes('samples = 20 # "lhs" only, at least 1'));
+  assert.ok(docs.includes("so a seed gives the same points on every system"));
+});
+
+test("T1979: the CSV hint says what docs/sweep.md says", async () => {
+  const f = await form();
+  assert.strictEqual(f.FIELD_HINTS.csv, HINT_T1979);
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8").replace(/\s+/g, " ");
+  assert.ok(
+    docs.includes(
+      "the CSV goes to `--output FILE`, else to the file's `csv` key (beside the sweep file), else to standard output",
+    ),
+  );
+});
+
+test("T1982: a field's hint is its input's tooltip, note or not", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { cases?: unknown; sweep: Record<string, unknown> };
+  const cases = [{ number: 1, title: "Cruise" }];
+  const fields = f.fieldsOf({ ...full, cases, sweep: { ...full.sweep, case: 4 } }).fields;
+  const at = (id: string) => f.inputAttributes(fields.find((g) => g.id === id));
+  // The run case has a note (case 4 is missing) and keeps its hint as the title.
+  assert.ok(fields.find((g) => g.id === "sweep.case")?.note !== undefined);
+  assert.deepStrictEqual(at("sweep.case"), { title: f.FIELD_HINTS.case });
+  assert.deepStrictEqual(at("parameter.0.kind"), { "aria-label": "Parameter 1 kind", title: f.KIND_HINT });
+  assert.deepStrictEqual(at("parameter.0.path"), { title: f.PARAMETER_PATH_HINT });
+  // A field without a hint or caption: nothing.
+  assert.deepStrictEqual(f.inputAttributes({ id: "x", label: "X", kind: "text", value: "", line: 0 }), {});
+});
+
+test("T1983: the Levels for hint names the levels docs/sweep.md gives", async () => {
+  const f = await form();
+  assert.strictEqual(f.FIELD_HINTS.hq_category, HINT_T1983);
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8").replace(/\s+/g, " ");
+  assert.ok(docs.includes("written as 1, 2 or 3, and 4 for worse than Level 3"));
+});
+
+test("T1984: the summary shows sp_level values with their meaning, Copy the numbers", async () => {
+  const f = await form();
+  const column = (name: string, least: number, greatest: number) => ({
+    name,
+    least: [least, 2],
+    greatest: [greatest, 5],
+    ...(name === "sp_level" ? { level_counts: [1, 1, 1, 1] } : {}),
+  });
+  const reply = (least: number, greatest: number) => ({
+    csv: "/w/out.csv",
+    error: null,
+    summary: { solved: 4, failed: 0, columns: [column("CL", 1, 4), column("sp_level", least, greatest)] },
+  });
+  const t = f.summaryOf(reply(1, 4));
+  assert.deepStrictEqual(f.summaryCells(t), [
+    ["CL", "1", "2", "4", "5", ""],
+    [
+      "sp_level",
+      "1 (satisfactory)",
+      "2",
+      "4 (worse than Level 3)",
+      "5",
+      "1 at level 1, 1 at level 2, 1 at level 3, 1 worse",
+    ],
+  ]);
+  assert.deepStrictEqual(f.summaryCells(f.summaryOf(reply(2, 3)))[1].slice(1, 4), [
+    "2 (acceptable)",
+    "2",
+    "3 (controllable)",
+  ]);
+  // Copy (previewText of summaryOf) keeps the numbers.
+  assert.ok(f.previewText(t).includes("sp_level\t1\t2\t4\t5"));
+});
+
+test("T1988: the form's level words are ravl_aero::sweep::LEVEL_WORDS", async () => {
+  const f = await form();
+  const rust = fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-aero", "src", "sweep.rs"), "utf8");
+  const m = /pub const LEVEL_WORDS: \[&str; 4\] = \[([^\]]*)\];/.exec(rust);
+  assert.ok(m !== null, "sweep.rs defines LEVEL_WORDS");
+  const words = [...m[1].matchAll(/"([^"]*)"/g)].map((x) => x[1]);
+  assert.deepStrictEqual(
+    words,
+    [1, 2, 3, 4].map((k) => f.LEVEL_WORDS[k]),
+  );
+});
+
+test("T2209: a refused Mach value is the parameter's values note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: { parameters: { line: number }[] } };
+  assert.deepStrictEqual((full as unknown as { mach_warnings: unknown }).mach_warnings, []);
+  const line = full.sweep.parameters[1].line;
+  const msg =
+    "Mach 1.2 is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs (point 2)";
+  const fields = f.fieldsOf({ ...full, mach_warnings: [{ line, message: msg }] }).fields;
+  assert.strictEqual(fields.find((g) => g.id === "parameter.1.kind")?.note, msg);
+  assert.strictEqual(fields.find((g) => g.id === "parameter.0.kind")?.note, undefined);
+  assert.strictEqual(f.fieldsOf(full).fields.find((g) => g.id === "parameter.1.kind")?.note, undefined);
+});
+
+// T1913: the Levels for field sets hq_category and hq_class together; with
+// sp_level as a column and no levels, the field carries ravl sweep's note.
+test("T1913: the Levels for field", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  assert.deepStrictEqual(f.changeOf(full, "output.hq", "C,IV"), {
+    change: { op: "setLevels", levels: ["C", "IV"] },
+  });
+  assert.deepStrictEqual(f.changeOf(full, "output.hq", " B , IIC "), {
+    change: { op: "setLevels", levels: ["B", "IIC"] },
+  });
+  assert.deepStrictEqual(f.changeOf(full, "output.hq", ""), { change: { op: "setLevels", levels: null } });
+  // T1918: the field suggests all 15 pairs, each one the field takes.
+  assert.strictEqual(f.LEVEL_CHOICES.length, 15);
+  assert.deepStrictEqual(f.LEVEL_CHOICES.slice(0, 6), ["A,I", "A,IIL", "A,IIC", "A,III", "A,IV", "B,I"]);
+  for (const c of f.LEVEL_CHOICES) {
+    assert.ok("change" in f.changeOf(full, "output.hq", c), c);
+  }
+  for (const bad of ["a,iil", "D,I", "A", "A,II-L"]) {
+    assert.deepStrictEqual(f.changeOf(full, "output.hq", bad), {
+      error: `Levels for: "${bad}" is not CAT,CLASS such as A,IIL (A, B or C; I, IIL, IIC, III or IV)`,
+    });
+  }
+  const field = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "output.hq");
+  assert.strictEqual(field(full)?.value, "A,IIL");
+  assert.strictEqual(field(full)?.note, undefined);
+  const columns = [
+    { name: "CL", line: 28 },
+    { name: "sp_level", line: 28 },
+  ];
+  // With the levels, sp_level needs no note.
+  assert.strictEqual(field({ ...full, sweep: { ...full.sweep, columns } })?.note, undefined);
+  const none = field({ ...full, sweep: { ...full.sweep, columns, hq: null } });
+  assert.strictEqual(none?.value, "");
+  assert.strictEqual(
+    none?.note,
+    'mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")',
+  );
+  // Without sp_level, no levels is fine.
+  assert.strictEqual(field({ ...full, sweep: { ...full.sweep, hq: null } })?.note, undefined);
 });
 
 test("T1756: a mode column without a mass file gets ravl sweep's note", async () => {
@@ -621,6 +1230,20 @@ test("T1758: a run case the run file does not have gets a note", async () => {
   assert.deepStrictEqual(f.casesOf(null), []);
 });
 
+const HINT_T1975 =
+  "a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable or a model path";
+
+const HINT_T1976 =
+  "list (values): the values as listed; count (start, stop, count): evenly spaced, both ends included; " +
+  "step (start, stop, step): from start while not past stop; bounds (start, stop): a range for lhs sampling";
+
+const HINT_T1979 =
+  "where ravl sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one";
+
+const HINT_T1983 =
+  "MIL-F-8785C category and class for the sp_level column, such as A,IIL; " +
+  "the column holds the short period's level 1, 2 or 3, and 4 for worse than Level 3";
+
 test("T1757: the explained fields carry their hints", async () => {
   const f = await form();
   const hints = f
@@ -628,12 +1251,35 @@ test("T1757: the explained fields carry their hints", async () => {
     .fields.filter((x) => x.hint !== undefined)
     .map((x) => [x.id, x.hint]);
   assert.deepStrictEqual(hints, [
+    // T1980: the files.
+    ["sweep.model", "the .avl file, a name relative to the sweep file's folder"],
+    ["sweep.mass", "the mass file, relative to the sweep file's folder; empty: the model's companion .mass file"],
+    ["sweep.run", "the run file, relative to the sweep file's folder; empty: the model's companion .run file"],
+    // T1977: the run case.
+    ["sweep.case", "the base run case of the run file, from 1 (default 1)"],
     [
       "sweep.sampling",
       "factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points",
     ],
+    // T1978: full.json is an lhs sweep.
+    ["sweep.samples", "points of the Latin hypercube, at least 1"],
+    ["sweep.seed", "the random seed: the same seed gives the same points on every system"],
+    // T1975: each parameter's path.
+    ["parameter.0.path", HINT_T1975],
+    ["parameter.0.kind", HINT_T1976],
+    ["parameter.1.path", HINT_T1975],
+    ["parameter.1.kind", HINT_T1976],
+    // T1974: the derived value's fields.
+    ["derived.0.path", "a model path set at each point from the expression (no column in the CSV)"],
+    ["derived.0.expr", "numbers, the sweep's parameter paths, + - * /, unary minus and parentheses"],
+    // T1973: the columns field names the mode columns' mass file.
+    ["output.columns", "a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia)"],
     ["output.sensitivities", "model paths: adds a d(COLUMN)/d(PATH) column per path and output column"],
-    ["sweep.max_points", "refuse the sweep when it has more points than this"],
+    ["output.hq", HINT_T1983],
+    // T1979: the CSV file.
+    ["output.csv", HINT_T1979],
+    // T1930: with the point count of the answer.
+    ["sweep.max_points", "refuse the sweep when it has more points than this (the sweep has 5 points)"],
     ["sweep.fast", "reuse one setup for every state: totals equal a fresh solve to round-off, much faster"],
   ]);
   // Every hint's key is a documented sweep file key.
@@ -762,6 +1408,26 @@ test("T1771: the summary table of the CSV the sweep wrote", async () => {
       ["spiral.re", "-0.1", "2", "-0.1", "2", "2"],
     ],
   });
+  // T1919: a "Levels" column once an sp_level column has level counts, as
+  // the CLI's text summary writes them (crates/ravl-cli/tests/sweep_cmd.rs).
+  const withLevels = {
+    ...summary,
+    columns: [
+      summary.columns[0],
+      { name: "sp_level", least: [1, 1], greatest: [4, 4], missing: 1, level_counts: [2, 0, 0, 1] },
+    ],
+  };
+  assert.deepStrictEqual(f.summaryOf({ csv: "/w/out.csv", summary: withLevels, error: null }), {
+    caption: "out.csv: 6 solved, 0 failed",
+    header: ["Column", "Least", "Row", "Greatest", "Row", "NaN rows", "Levels"],
+    rows: [
+      ["CL", "-0.01666664145605879", "1", "0.15104171188076249", "5", "", ""],
+      ["sp_level", "1", "1", "4", "4", "1", "2 at level 1, 1 worse"],
+    ],
+  });
+  assert.strictEqual(f.levelCounts([0, 3, 1, 0]), "3 at level 2, 1 at level 3");
+  assert.strictEqual(f.levelCounts([0, 0, 0, 0]), "");
+  assert.strictEqual(f.levelCounts(undefined), "");
   assert.deepStrictEqual(
     f.summaryOf({ csv: "/w/out.csv", summary: null, error: "out.csv is not written yet: run the sweep" }),
     {

@@ -58,6 +58,72 @@
       ],
       "minimum": 1,
       "description": "T1556: how many distinct design-variable settings the points hold (1 without design parameters), or null when the model does not parse."
+    },
+    "levels": {
+      "type": "object",
+      "description": "T1921: only when [output] has hq_category and hq_class: the sp_level column's MIL-F-8785C category and class.",
+      "properties": {
+        "category": {
+          "enum": [
+            "A",
+            "B",
+            "C"
+          ]
+        },
+        "class": {
+          "enum": [
+            "I",
+            "IIL",
+            "IIC",
+            "III",
+            "IV"
+          ]
+        }
+      },
+      "required": [
+        "category",
+        "class"
+      ],
+      "additionalProperties": false
+    },
+    "derived_error": {
+      "type": "object",
+      "description": "T1932: only when a [[derived]] expression divides by zero at a point: the first such expression's line and the message the run refuses it with.",
+      "properties": {
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "line",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "mach_warnings": {
+      "type": "array",
+      "description": "T2207: each point (from 1) whose Mach parameter value is outside 0 <= Mach < 1 and the message its solve fails with; T2231: always there, empty when none is.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "point": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "point",
+          "message"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
@@ -67,7 +133,8 @@
     "mass",
     "run",
     "geometries",
-    "design_sets"
+    "design_sets",
+    "mach_warnings"
   ],
   "additionalProperties": false
 }

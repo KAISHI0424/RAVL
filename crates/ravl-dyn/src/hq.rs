@@ -226,6 +226,23 @@ pub fn spiral_level(time_to_double: Option<f64>, cat: Category) -> Level {
     first([t >= l1, t >= 8.0, t >= 4.0])
 }
 
+/// The MIL-F-8785C requirement [`mode_level`] judges a named mode by
+/// (T1917), as the VS Code Modes table's hover names it.
+#[must_use]
+pub fn requirement(name: ModeName) -> &'static str {
+    match name {
+        ModeName::ShortPeriod => "MIL-F-8785C 3.2.2.1.2, Table IV: short-period damping ratio",
+        ModeName::Phugoid => {
+            "MIL-F-8785C 3.2.1.2: phugoid damping ratio (unstable: time to double)"
+        }
+        ModeName::DutchRoll => {
+            "MIL-F-8785C 3.3.1.1, Table VI: Dutch roll damping ratio, damping times frequency and frequency"
+        }
+        ModeName::Roll => "MIL-F-8785C 3.3.1.2, Table VII: roll mode time constant",
+        ModeName::Spiral => "MIL-F-8785C 3.3.1.3, Table VIII: spiral time to double amplitude",
+    }
+}
+
 /// The level of one named mode (see [`crate::names::mode_infos`]).
 #[must_use]
 pub fn mode_level(info: &ModeInfo, cat: Category, class: AircraftClass) -> Level {

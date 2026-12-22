@@ -46,7 +46,11 @@ else to standard output; an existing file needs `--force`. `--fast` or
 sweep: N of M points` on stderr as it runs, and a summary follows on
 stderr (points solved and failed, the failed rows when any failed (the
 first ten, T1784), then each output column's least and greatest value with
-its row; `--no-summary` leaves it out). The model's `.avl` and `.run`
+its row, and for an `sp_level` column how many rows are at each level,
+such as `2 at level 1, 1 worse` (T1915; `level_counts` in the JSON),
+its least and greatest level with their meaning, such as `1 (satisfactory)`
+(T1985; numbers in the JSON);
+`--no-summary` leaves it out). The model's `.avl` and `.run`
 warnings come first on stderr, as `ravl solve` prints them; `-q`
 (`--quiet`) leaves them out (T1555). Exit code 1
 for a sweep the library refuses or a file that can't be written; rows
@@ -57,7 +61,13 @@ point) on stdout and `ravl sweep: N points; model M, mass X, run R` on
 stderr (`none` for a companion file that does not exist), then (T1556)
 `ravl sweep: G geometries from P` when model paths are swept and `ravl
 sweep: D design sets from X` when design variables are, solving
-nothing; with `--json` (T1769) one JSON object instead
+nothing (T2206: a `Mach` parameter value outside 0 <= Mach < 1 gets
+`ravl sweep: warning: point N: Mach ...` on stderr, as the run would
+fail that point; T2213: a real run prints the same warnings before solving,
+unless `--quiet`, and writes those points as failed rows; T2218: past ten
+such points both print the first ten and `ravl sweep: warning: N of M
+points are outside the subsonic range 0 <= Mach < 1 (the first 10
+shown)`); with `--json` (T1769) one JSON object instead
 (`docs/schema/sweep-dry-run.schema.json`). `ravl sweep --summary CSV`
 (T1307) prints the summary of a CSV a sweep wrote without solving again,
 on standard output; with `--json` as one object
@@ -110,6 +120,42 @@ message; values equal the CSV's bit for bit, pages are plain and
 uncompressed. An existing file needs `--force`. Tests:
 `crates/ravl-cli/tests/sweep_parquet.rs`.
 
+### Checks before the first solve
+
+`ravl sweep`, `ravl sweep --dry-run` and `ravl check FILE.toml` (T2223,
+which prints `FILE: sweep file OK, N points` instead of the points) refuse
+a sweep file, before the model is built, at the first of these checks that
+fails, in this order (T1941). Each message below is what a dry run prints after `ravl sweep: `
+for the sweep over `tests/data/sweepfile` (one parameter, `alpha` over
+-2, 0 and 4, and one column) with one thing changed; `...` stands for
+the system's own message, which differs between systems.
+
+1. The file must parse: an unknown key gives ``line 5: unknown key `nope` in [sweep]``.
+2. The points must fit `max_points`: ``line 5: the sweep has 3 points, more than max_points = 2``.
+3. The model must read: ``line 2: model file gone.avl: ...``.
+4. A named mass file must read: ``line 5: mass file gone.mass: ...``.
+5. A named run file must read: ``line 3: run file gone.run: ...``.
+6. An `sp_level` column needs the levels when the mass file reads: ``line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")``.
+7. No derived expression may divide by zero at a point (T1936): ``line 13: `expr` of `Cref` divides by zero``.
+
+After these the run loads the model and refuses, with their lines, an
+output column it does not know, a mode column without a mass file, a
+sensitivity path, parameter path or derived path the model does not
+have, and a name that is no run-case, control or design variable. The
+VS Code editor marks the same problems on their lines while you type
+(`docs/vscode-model.md`).
+
+One check warns instead of refusing (T2206, T2213): a `Mach` parameter
+value outside 0 <= Mach < 1, which the Prandtl-Glauert correction can't
+take, so its points fail and the run goes on. The dry run and the run
+print, for the sweep above with a `Mach` parameter over 0.5 and 1.2,
+``warning: point 2: Mach 1.2 is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs``
+(the first ten such points, then a count), the dry run's JSON lists them
+as `mach_warnings`, the VS Code editor marks the parameter's line and
+offers to remove the values, the Sweeps tree shows a warning, and Python's
+`sweep`, `sweep_csv` and `sweep_points` give a `UserWarning`. Test:
+`crates/ravl-cli/tests/sweep_checks_doc.rs`.
+
 ## Rules
 
 - The file holds only the tables `[sweep]`, `[[parameter]]` and
@@ -129,6 +175,8 @@ uncompressed. An existing file needs `--force`. Tests:
 - `fast`, when given, is `true` or `false`: the solve path
   `run_sweep_file` takes when its caller leaves it open (default `false`).
 - A parameter's `path` is swept once; an output column is listed once.
+- `hq_category` and `hq_class` (T1905) come together, with the names
+  `ravl modes --levels` takes (upper case).
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
   keep the TOML parser's message.
 
@@ -302,11 +350,27 @@ handling-qualities columns come from the same system (T1283): `n_alpha`,
 the load factor per angle of attack in level flight (`CL_alpha / CL`, g
 per radian), and `cap`, the control anticipation parameter
 `short_period.wn^2 / n_alpha` (rad/s^2 per g; `NaN` without a short
-period) behind MIL-F-8785C's short-period frequency limits:
+period) behind MIL-F-8785C's short-period frequency limits. A third,
+`sp_level` (T1905), is the short period's MIL-F-8785C level for the
+flight phase category and aircraft class `[output]` names as
+`hq_category` (`"A"`, `"B"` or `"C"`) and `hq_class` (`"I"`, `"IIL"`,
+`"IIC"`, `"III"` or `"IV"`), both or neither, as `ravl modes --levels
+CAT,CLASS` takes them: the worse of its damping level and its CAP
+frequency level (`ravl modes --json --levels`'s `pair_level`), written
+as 1, 2 or 3, and 4 for worse than Level 3 (`NaN` without a short
+period). The column without the two keys is refused before any point
+runs:
 
 ```toml
 [output]
 columns = ["CL", "short_period.zeta", "short_period.wn", "dutch_roll.zeta"]
+```
+
+```toml
+[output]
+columns = ["CL", "cap", "sp_level"]
+hq_category = "A"
+hq_class = "IIL"
 ```
 
 Every point then goes through EXEC as `ravl modes` takes a run file
@@ -433,7 +497,8 @@ path: a run-case, control or design name is refused, so is a path the
 file has no value for, a path that is also a parameter or is derived
 twice, and an expression that does not parse (with its column). A point
 whose expression divides by zero stops the sweep with the
-`[[derived]]` line. Each derived value is set with `set_model_value`
+`[[derived]]` line, before the model is built (T1936,
+`SweepFile::derived_error`; `--dry-run` refuses it too). Each derived value is set with `set_model_value`
 exactly as a parameter would be, so a derived chord gives the rows a
 zip sweep over the same values by hand gives, bit for bit; the CSV has
 no column for it. Derived values work in plain and trimmed sweeps.

@@ -71,6 +71,10 @@ export interface SweepDescription {
   readonly error: boolean;
   /** T1783: the failed rows of its written CSV, when any failed. */
   readonly failed?: string;
+  /** T1939: the run's refusal of a derived expression dividing by zero. */
+  readonly refused?: string;
+  /** T2212: the first Mach value the solve refuses (and how many more). */
+  readonly mach?: string;
 }
 
 /**
@@ -82,20 +86,51 @@ export function sweepDescription(answer: unknown, summary?: unknown): SweepDescr
   if (typeof answer !== "object" || answer === null) {
     return undefined;
   }
-  const a = answer as { error?: unknown; sweep?: { sampling?: { kind?: unknown } }; points?: unknown };
+  const a = answer as {
+    error?: unknown;
+    sweep?: {
+      sampling?: { kind?: unknown };
+      hq?: { category?: unknown; class?: unknown } | null;
+      columns?: readonly { name?: unknown }[];
+    };
+    points?: unknown;
+    derived_error?: { line?: unknown; message?: unknown } | null;
+    mach_warnings?: unknown;
+  };
   if (a.error !== null) {
     return { text: "does not parse", error: true };
   }
   const n = a.points;
   const count = typeof n === "number" ? (n === 1 ? "1 point" : `${n} points`) : "too many points";
   const kind = a.sweep?.sampling?.kind;
-  const text = typeof kind === "string" ? `${count}, ${kind}` : count;
+  const sampled = typeof kind === "string" ? `${count}, ${kind}` : count;
+  // T1918: a sweep with the sp_level column names the levels' category and class.
+  const hq = a.sweep?.hq;
+  const levels =
+    typeof hq?.category === "string" &&
+    typeof hq.class === "string" &&
+    (a.sweep?.columns ?? []).some((c) => c.name === "sp_level")
+      ? `, levels ${hq.category},${hq.class}`
+      : "";
+  const text = `${sampled}${levels}`;
+  // T1939: a derived expression that divides by zero: the run refuses it.
+  const z = a.derived_error;
+  const refused =
+    typeof z?.line === "number" && typeof z.message === "string" ? { refused: `line ${z.line}: ${z.message}` } : {};
+  // T2212: a Mach value the solve refuses (T2209): those points fail.
+  const m = (Array.isArray(a.mach_warnings) ? a.mach_warnings : []) as { line?: unknown; message?: unknown }[];
+  const first = m[0];
+  const more = m.length > 1 ? ` (and ${m.length - 1} more)` : "";
+  const mach =
+    typeof first?.line === "number" && typeof first.message === "string"
+      ? { mach: `line ${first.line}: ${first.message}${more}` }
+      : {};
   // T1782: the written CSV's counts (`ravl/sweepSummary`), when there is one.
   const s = (
     summary as { summary?: { solved?: unknown; failed?: unknown; failed_rows?: unknown } | null } | null | undefined
   )?.summary;
   if (typeof s?.solved === "number" && typeof s.failed === "number") {
-    const d = { text: `${text}; ${s.solved} solved, ${s.failed} failed`, error: false };
+    const d = { text: `${text}; ${s.solved} solved, ${s.failed} failed`, error: false, ...refused, ...mach };
     // T1783: which rows failed (the first ten), for the warning's tooltip.
     const rows = Array.isArray(s.failed_rows) ? s.failed_rows : [];
     if (rows.length === 0) {
@@ -105,5 +140,5 @@ export function sweepDescription(answer: unknown, summary?: unknown): SweepDescr
     const failed = `Failed row${rows.length === 1 ? "" : "s"} of the CSV: ${rows.slice(0, 10).join(", ")}${more}`;
     return { ...d, failed };
   }
-  return { text, error: false };
+  return { text, error: false, ...refused, ...mach };
 }

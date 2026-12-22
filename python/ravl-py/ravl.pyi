@@ -16,8 +16,16 @@ _Floats = npt.NDArray[np.float64]
 OUTPUTS: list[str]
 RUN_CASE_NAMES: list[str]
 MODE_COLUMNS: list[str]
+LEVELS: dict[int, str]
+REQUIREMENTS: dict[str, str]
 
-class _SweepColumnRange(TypedDict):
+class _SweepColumnCounts(TypedDict, total=False):
+    missing: int
+    # sp_level only: rows at levels 1 (satisfactory), 2 (acceptable),
+    # 3 (controllable) and 4 (worse than Level 3).
+    level_counts: list[int]
+
+class _SweepColumnRange(_SweepColumnCounts):
     name: str
     least: Optional[tuple[float, int]]
     greatest: Optional[tuple[float, int]]
@@ -36,6 +44,22 @@ class _SweepPoints(TypedDict):
     run: Optional[Path]
     geometries: Optional[int]
     design_sets: Optional[int]
+    mach_warnings: list[_MachWarning]
+
+class _CheckError(TypedDict):
+    line: Optional[int]
+    message: str
+
+class _MachWarning(TypedDict):
+    point: int
+    message: str
+
+class _CheckSweep(TypedDict):
+    file: str
+    status: Literal["ok", "error"]
+    points: Optional[int]
+    error: Optional[_CheckError]
+    mach_warnings: list[_MachWarning]
 
 class _Arrays(TypedDict):
     le: _Floats
@@ -118,6 +142,7 @@ def sweep(
     path: _Path, *, fast: Optional[bool] = None, summary: Literal[True]
 ) -> tuple[dict[str, object], _SweepSummary]: ...
 def sweep_points(path: _Path) -> _SweepPoints: ...
+def check_sweep(path: _Path) -> _CheckSweep: ...
 @overload
 def sweep_summary(path: _Path) -> _SweepSummary: ...
 @overload

@@ -192,13 +192,33 @@ fn failed_rows_are_counted() {
     let out = ravl(&dir, &["s.toml"]);
     assert_eq!(out.status.code(), Some(0));
     let err = String::from_utf8(out.stderr).unwrap();
+    // T2213: the six Mach 1.5 points are warned of first.
+    let (warned, rest): (Vec<&str>, Vec<&str>) = err
+        .lines()
+        .partition(|l| l.starts_with("ravl sweep: warning: point "));
+    let rows: Vec<String> = [3, 4, 7, 8, 11, 12]
+        .iter()
+        .map(|n| format!("ravl sweep: warning: point {n}: Mach 1.5 is outside"))
+        .collect();
+    assert_eq!(warned.len(), 6, "{err}");
+    assert!(
+        warned
+            .iter()
+            .zip(&rows)
+            .all(|(l, w)| l.starts_with(w.as_str())),
+        "{err}"
+    );
+    assert!(
+        warned.iter().all(|l| l.contains(": Mach 1.5 is outside")),
+        "{err}"
+    );
     assert_eq!(
-        err.lines().next(),
+        rest.first().copied(),
         Some("ravl sweep: 12 points: 6 solved, 6 failed")
     );
     // T1784: the failed rows (Mach 1.5), rows from 1.
     assert_eq!(
-        err.lines().nth(1),
+        rest.get(1).copied(),
         Some("  failed rows: 3, 4, 7, 8, 11, 12")
     );
     let text = String::from_utf8(out.stdout).unwrap();
@@ -416,7 +436,7 @@ fn an_unknown_column_is_refused_with_every_known_name() {
              short_period.cond, phugoid.re, phugoid.im, phugoid.zeta, phugoid.wn, \
              phugoid.cond, dutch_roll.re, dutch_roll.im, dutch_roll.zeta, dutch_roll.wn, \
              dutch_roll.cond, roll.re, roll.im, roll.zeta, roll.wn, roll.cond, spiral.re, \
-             spiral.im, spiral.zeta, spiral.wn, spiral.cond, n_alpha, cap\n"
+             spiral.im, spiral.zeta, spiral.wn, spiral.cond, n_alpha, cap, sp_level\n"
         )
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -539,10 +559,85 @@ fn dry_run_as_json() {
             "run": Path::new("sub.run").display().to_string(),
             "geometries": 1,
             "design_sets": 1,
+            // T2231: always there.
+            "mach_warnings": [],
         })
     );
     // --json goes with --summary or --dry-run only.
     assert_eq!(ravl(&dir, &["s.toml", "--json"]).status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1932: `--dry-run --json` names the first derived expression that
+/// divides by zero at a point (`derived_error`), as the run refuses it;
+/// no key when none does. T1933: the text dry run refuses it.
+#[test]
+fn dry_run_json_names_a_division_by_zero() {
+    let text = format!(
+        "{}\n[[derived]]\npath = \"Cref\"\nexpr = \"1 / alpha\"\n",
+        sweep_text()
+    );
+    let line = text.lines().count() - 2;
+    let dir = folder(&text);
+    let out = ravl(&dir, &["s.toml", "--dry-run", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        v["derived_error"],
+        serde_json::json!({"line": line, "message": "`expr` of `Cref` divides by zero"})
+    );
+    // The run refuses it with that line and message.
+    let run = ravl(&dir, &["s.toml"]);
+    assert_eq!(run.status.code(), Some(1));
+    let stderr = String::from_utf8(run.stderr).unwrap();
+    assert!(
+        stderr.contains(&format!("line {line}: `expr` of `Cref` divides by zero")),
+        "{stderr}"
+    );
+    // T1933: the text dry run refuses it as the run does.
+    let dry = ravl(&dir, &["s.toml", "--dry-run"]);
+    assert_eq!(dry.status.code(), Some(1));
+    assert!(dry.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(dry.stderr).unwrap(),
+        format!("ravl sweep: line {line}: `expr` of `Cref` divides by zero\n")
+    );
+    std::fs::write(
+        dir.join("s.toml"),
+        text.replace("1 / alpha", "1 / (alpha + 10)"),
+    )
+    .unwrap();
+    let out = ravl(&dir, &["s.toml", "--dry-run", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v.get("derived_error").is_none(), "{v}");
+    let dry = ravl(&dir, &["s.toml", "--dry-run"]);
+    assert_eq!(dry.status.code(), Some(0));
+    assert!(
+        String::from_utf8(dry.stdout)
+            .unwrap()
+            .starts_with("alpha,rudder\n")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1936: the run refuses a dividing derived expression before the model
+/// is used: a wrong model-path parameter in the same file does not come
+/// first, the same message as `--dry-run` gives.
+#[test]
+fn the_run_refuses_a_division_by_zero_first() {
+    let text = format!(
+        "{}\n[[parameter]]\npath = \"WING.nope\"\nvalues = [1]\n\n[[derived]]\npath = \"Cref\"\nexpr = \"1 / alpha\"\n",
+        sweep_text()
+    );
+    let line = text.lines().count() - 2;
+    let dir = folder(&text);
+    let want = format!("ravl sweep: line {line}: `expr` of `Cref` divides by zero\n");
+    for args in [&["s.toml"][..], &["s.toml", "--dry-run"]] {
+        let out = ravl(&dir, args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        assert_eq!(String::from_utf8(out.stderr).unwrap(), want, "{args:?}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -570,6 +665,39 @@ fn summary_counts_nan_cells() {
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(v["columns"][0].get("missing").is_none());
     assert_eq!(v["columns"][1]["missing"], 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1915: `--summary` names how many rows of an `sp_level` column are at
+/// each level (levels with no rows left out), and `--json` gives
+/// `level_counts` on that column only. T1985: the least and greatest
+/// level say their meaning; the JSON keeps the numbers.
+#[test]
+fn summary_counts_sp_levels() {
+    let dir = folder(&sweep_text());
+    std::fs::write(
+        dir.join("f.csv"),
+        "alpha,CL,sp_level,error\n0,0.5,1,\n2,0.7,1,\n4,,,singular\n6,0.9,4,\n8,1.1,NaN,\n",
+    )
+    .unwrap();
+    let out = ravl(&dir, &["--summary", "f.csv"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "ravl sweep: 5 points: 4 solved, 1 failed\n\
+         \x20 failed rows: 3\n\
+         \x20 CL        0.5 (row 1) to 1.1 (row 5)\n\
+         \x20 sp_level  1 (satisfactory) (row 1) to 4 (worse than Level 3) (row 4); 1 row NaN; 2 at level 1, 1 worse\n"
+    );
+    let out = ravl(&dir, &["--summary", "f.csv", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v["columns"][0].get("level_counts").is_none());
+    assert_eq!(v["columns"][1]["least"], serde_json::json!([1.0, 1]));
+    assert_eq!(v["columns"][1]["greatest"], serde_json::json!([4.0, 4]));
+    assert_eq!(
+        v["columns"][1]["level_counts"],
+        serde_json::json!([2, 0, 0, 1])
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -984,4 +1112,120 @@ fn sweep_prints_the_models_warnings_unless_quiet() {
     let refused = ravl(&d, &["--summary", "x.csv", "-q"]);
     assert_eq!(refused.status.code(), Some(2));
     std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// T2206: `--dry-run` warns of each point whose Mach the solve refuses,
+/// still listing every point (exit 0).
+#[test]
+fn dry_run_warns_of_supersonic_mach_points() {
+    let text = sweep_text().replace(
+        "path = \"rudder\"\nvalues = [0, 3]",
+        "path = \"Mach\"\nvalues = [0, 1.2, -0.1]",
+    );
+    assert!(text.contains("\"Mach\""), "{text}");
+    let dir = folder(&text);
+    let out = ravl(&dir, &["s.toml", "--dry-run"]);
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(stdout.lines().count(), 1 + 9, "{stdout}");
+    let err = String::from_utf8(out.stderr).unwrap();
+    let warnings: Vec<&str> = err.lines().filter(|l| l.contains("warning")).collect();
+    let tail =
+        "is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs";
+    let want: Vec<String> = (0..3)
+        .flat_map(|a| [(3 * a + 2, "1.2"), (3 * a + 3, "-0.1")])
+        .map(|(n, m)| format!("ravl sweep: warning: point {n}: Mach {m} {tail}"))
+        .collect();
+    assert_eq!(warnings, want);
+    // Without a Mach parameter: no warning.
+    let plain = folder(&sweep_text());
+    let out = ravl(&plain, &["s.toml", "--dry-run"]);
+    assert!(!String::from_utf8(out.stderr).unwrap().contains("warning"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&plain);
+}
+
+/// T2213: a real run warns of the refused Mach points once each, as the
+/// dry run does, and still writes them as failed rows; `--quiet` hides it.
+#[test]
+fn run_warns_of_supersonic_mach_points() {
+    let text = sweep_text().replace(
+        "path = \"rudder\"\nvalues = [0, 3]",
+        "path = \"Mach\"\nvalues = [0.5, 1.2]",
+    );
+    assert!(text.contains("\"Mach\""), "{text}");
+    let dir = folder(&text);
+    let out = ravl(&dir, &["s.toml"]);
+    assert_eq!(out.status.code(), Some(0));
+    let err = String::from_utf8(out.stderr).unwrap();
+    let warnings: Vec<&str> = err.lines().filter(|l| l.contains("warning")).collect();
+    let tail =
+        "is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs";
+    let want: Vec<String> = [2, 4, 6]
+        .iter()
+        .map(|n| format!("ravl sweep: warning: point {n}: Mach 1.2 {tail}"))
+        .collect();
+    assert_eq!(warnings, want, "{err}");
+    let csv = String::from_utf8(out.stdout).unwrap();
+    let rows: Vec<&str> = csv.lines().skip(1).collect();
+    assert_eq!(rows.len(), 6, "{csv}");
+    for (k, row) in rows.iter().enumerate() {
+        assert_eq!(row.contains(tail), k % 2 == 1, "row {}: {row}", k + 1);
+    }
+    let quiet = ravl(&dir, &["s.toml", "--quiet"]);
+    assert!(!String::from_utf8(quiet.stderr).unwrap().contains("warning"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T2218: past ten refused points the text outputs print the first ten
+/// and a count line, in the dry run and the real run alike.
+#[test]
+fn many_mach_warnings_are_capped() {
+    // 15 Mach values (5 refused) x 3 alpha values: 15 refused points.
+    let values = "[0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4]";
+    let text = sweep_text().replace(
+        "path = \"rudder\"\nvalues = [0, 3]",
+        &format!("path = \"Mach\"\nvalues = {values}"),
+    );
+    assert!(text.contains("\"Mach\""), "{text}");
+    let dir = folder(&text);
+    let points: Vec<usize> = (0..3)
+        .flat_map(|a| (11..=15).map(move |m| 15 * a + m))
+        .collect();
+    assert_eq!(points.len(), 15);
+    let tail =
+        "is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs";
+    let mut want: Vec<String> = points[..10]
+        .iter()
+        .map(|&n| {
+            let m = ["1", "1.1", "1.2", "1.3", "1.4"][(n - 1) % 15 - 10];
+            format!("ravl sweep: warning: point {n}: Mach {m} {tail}")
+        })
+        .collect();
+    want.push(
+        "ravl sweep: warning: 15 of 45 points are outside the subsonic range 0 <= Mach < 1 \
+         (the first 10 shown)"
+            .to_string(),
+    );
+    for args in [
+        &["s.toml", "--dry-run"][..],
+        &["s.toml", "--no-summary"][..],
+    ] {
+        let out = ravl(&dir, args);
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        let err = String::from_utf8(out.stderr).unwrap();
+        let warnings: Vec<&str> = err.lines().filter(|l| l.contains("warning")).collect();
+        assert_eq!(warnings, want, "{args:?}");
+    }
+    // The JSON still lists every point.
+    let out = ravl(&dir, &["s.toml", "--dry-run", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let listed: Vec<u64> = v["mach_warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["point"].as_u64().unwrap())
+        .collect();
+    assert_eq!(listed, points.iter().map(|&n| n as u64).collect::<Vec<_>>());
+    let _ = std::fs::remove_dir_all(&dir);
 }

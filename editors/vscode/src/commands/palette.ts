@@ -18,6 +18,7 @@ import {
   stlCommand,
   stopNote,
   sweepCommand,
+  checkSweepCommand,
 } from "./messages";
 import { allCasesTables, failedCases, mergedRuns, MODES_TABLE } from "../panels/results-tables";
 import { ALL_CASES_QUANTITIES, DEFAULTS } from "../settings";
@@ -610,6 +611,23 @@ export function registerCommands(
         return false;
       }
       return runInTerminal("RAVL sweep", sweepCommand(uri.fsPath), folderOf(uri));
+    }),
+    // T2226: the same targets, checked with `ravl check` (T2223).
+    vscode.commands.registerCommand(COMMANDS.checkSweep, (arg?: unknown) => {
+      const item = sweepItemFile(arg);
+      const uri =
+        arg instanceof vscode.Uri
+          ? arg
+          : item !== undefined
+            ? vscode.Uri.file(item)
+            : vscode.window.activeTextEditor?.document.languageId === "ravl-sweep"
+              ? vscode.window.activeTextEditor.document.uri
+              : undefined;
+      if (uri === undefined) {
+        void vscode.window.showWarningMessage(MESSAGES.noSweep);
+        return false;
+      }
+      return runInTerminal("RAVL check", checkSweepCommand(uri.fsPath), folderOf(uri));
     }),
     vscode.commands.registerCommand(COMMANDS.exportStl, (arg?: unknown) => {
       const uri = avlTarget(arg, tree);

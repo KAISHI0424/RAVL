@@ -3512,6 +3512,51 @@ fn sweep_dry_run_output() {
     assert_mutations_fail(&v, &s, "sweep dry run");
     assert_eq!(v["points"].as_array().unwrap().len(), 6);
     assert_eq!(v["mass"], Value::Null);
+    // T2231: always there, empty without a refused Mach value.
+    assert_eq!(v["mach_warnings"], serde_json::json!([]));
+    let mut bad = v.clone();
+    bad.as_object_mut().unwrap().remove("mach_warnings");
+    assert!(check_against(&bad, &s).is_some(), "a missing key refused");
+    // T2207: a Mach parameter past 1 fills `mach_warnings`.
+    let dir = std::env::temp_dir().join(format!("ravl-json-dry-mach-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["sub.avl", "sub.dat", "sub.run"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let text = std::fs::read_to_string(data.join("sweep.toml"))
+        .unwrap()
+        .replace(
+            "path = \"rudder\"\nvalues = [0, 3]",
+            "path = \"Mach\"\nvalues = [0, 1.2]",
+        );
+    std::fs::write(dir.join("sweep.toml"), text).unwrap();
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["sweep", "sweep.toml", "--dry-run", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&v, &s), None, "{v}");
+    // Its items are checked.
+    let mut bad = v.clone();
+    bad["mach_warnings"][0]["point"] = serde_json::json!(0);
+    assert!(check_against(&bad, &s).is_some(), "point 0 refused");
+    let mut bad = v.clone();
+    bad["mach_warnings"][0]["extra"] = serde_json::json!(1);
+    assert!(check_against(&bad, &s).is_some(), "an unknown key refused");
+    let tail =
+        "is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs";
+    assert_eq!(
+        v["mach_warnings"],
+        serde_json::json!(
+            [2, 4, 6]
+                .map(|n| serde_json::json!({"point": n, "message": format!("Mach 1.2 {tail}")}))
+        )
+    );
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// T1792: `ravl sweep FILE --rerun-failed CSV --json` against its schema.
@@ -3556,4 +3601,75 @@ fn sweep_rerun_output() {
     assert_eq!(v["rerun"], serde_json::json!({"before": 1, "after": 0}));
     assert_eq!(v["summary"]["solved"], 6);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T2225: `ravl check --json FILE.toml` against its schema: a clean sweep,
+/// one with refused Mach values, and refused ones.
+#[test]
+fn check_sweep_output() {
+    let s = schema("check-sweep.schema.json");
+    let data = workspace_root().join("tests/data/sweepfile");
+    let dir = std::env::temp_dir().join(format!("ravl-json-check-sweep-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["sub.avl", "sub.dat", "sub.run", "sweep.toml"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let base = std::fs::read_to_string(data.join("sweep.toml")).unwrap();
+    let run = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).unwrap();
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["check", "--json", name])
+            .output()
+            .unwrap();
+        assert!(out.stderr.is_empty(), "{name}");
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{v}");
+        (out.status.code(), v)
+    };
+    let (code, ok) = run("sweep.toml", &base);
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        ok,
+        serde_json::json!({"file": "sweep.toml", "status": "ok", "points": 6, "error": null, "mach_warnings": []})
+    );
+    assert_mutations_fail(&ok, &s, "check sweep");
+    let (code, mach) = run(
+        "m.toml",
+        &base.replace(
+            "path = \"rudder\"\nvalues = [0, 3]",
+            "path = \"Mach\"\nvalues = [0, 1.2]",
+        ),
+    );
+    assert_eq!(code, Some(0));
+    let points: Vec<u64> = mach["mach_warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["point"].as_u64().unwrap())
+        .collect();
+    assert_eq!(points, [2, 4, 6]);
+    let mut bad = mach.clone();
+    bad["mach_warnings"][0]["point"] = serde_json::json!(0);
+    assert!(check_against(&bad, &s).is_some(), "point 0 refused");
+    let (code, gone) = run("g.toml", &base.replace("sub.avl", "gone.avl"));
+    assert_eq!(code, Some(1));
+    assert_eq!(gone["status"], "error");
+    assert_eq!(gone["points"], Value::Null);
+    assert_eq!(gone["error"]["line"], 3); // sweep.toml's model line
+    assert!(
+        gone["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("model file gone.avl: ")
+    );
+    let mut bad = gone.clone();
+    bad["error"]["line"] = serde_json::json!(0);
+    assert!(check_against(&bad, &s).is_some(), "line 0 refused");
+    let (code, parse) = run("p.toml", "[sweep]\nnope = 1\n");
+    assert_eq!(code, Some(1));
+    assert_eq!(parse["error"]["line"], 2);
+    std::fs::remove_dir_all(dir).unwrap();
 }

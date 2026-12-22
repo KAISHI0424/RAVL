@@ -142,6 +142,8 @@ export interface SweepForm {
   readonly columns: readonly { readonly name: string }[];
   readonly sensitivities: readonly { readonly name: string }[];
   readonly csv: string | null;
+  /** T1913: the `sp_level` column's category and class (absent from an older server). */
+  readonly hq?: { readonly category: string; readonly class: string } | null;
 }
 
 /**
@@ -194,13 +196,18 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
     out.push("", "[[derived]]", `path = ${str(d.path)}`, `expr = ${str(d.expr)}`);
   }
   const list = (xs: readonly { readonly name: string }[]) => `[${xs.map((x) => str(x.name)).join(", ")}]`;
-  if (sweep.columns.length > 0 || sweep.sensitivities.length > 0 || sweep.csv !== null) {
+  const hq = sweep.hq ?? null;
+  if (sweep.columns.length > 0 || sweep.sensitivities.length > 0 || sweep.csv !== null || hq !== null) {
     out.push("", "[output]");
     if (sweep.columns.length > 0) {
       out.push(`columns = ${list(sweep.columns)}`);
     }
     if (sweep.sensitivities.length > 0) {
       out.push(`sensitivities = ${list(sweep.sensitivities)}`);
+    }
+    // T1913: the levels' category and class go with the sp_level column.
+    if (hq !== null) {
+      out.push(`hq_category = ${str(hq.category)}`, `hq_class = ${str(hq.class)}`);
     }
     if (sweep.csv !== null) {
       const csv = sweep.csv.toLowerCase().endsWith(".csv") ? sweep.csv.slice(0, -4) : sweep.csv;

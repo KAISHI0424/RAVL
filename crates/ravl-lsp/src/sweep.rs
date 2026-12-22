@@ -22,15 +22,7 @@ pub use ravl_io::sweep::RUN_CASE_NAMES;
 /// and its model paths (`ravl_io::avl::model_paths`).
 fn parameter_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String> {
     let mut out: Vec<String> = RUN_CASE_NAMES.iter().map(|n| (*n).to_string()).collect();
-    let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))) else {
-        return out;
-    };
-    let model = dir.join(&s.model);
-    let Ok(bytes) = std::fs::read(&model) else {
-        return out;
-    };
-    let folder = model.parent().unwrap_or(std::path::Path::new(""));
-    let Ok(avl) = ravl_io::avl::parse_avl_bytes_in_checking(&bytes, folder, |_| Ok(())) else {
+    let Some(avl) = read_model(s, path) else {
         return out;
     };
     for n in avl.control_names().into_iter().chain(avl.design_names()) {
@@ -45,6 +37,474 @@ fn parameter_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String>
         }
     }
     out
+}
+
+/// T1946: the quick fixes for unknown `[output]` columns on lines
+/// `first..=last` (0-based) of the sweep file `text` at `uri`: for each, the
+/// known column names ([`column_names`]) at most 2 edits away (Levenshtein,
+/// nearest first, then in [`column_names`] order), at most 3, each a
+/// `quickfix` that replaces the name inside its quotes.
+pub fn column_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    first: u32,
+    last: u32,
+) -> Vec<lsp_types::CodeAction> {
+    sweep_fixes(text, uri, None, first, last)
+}
+
+/// T1947: [`column_fixes`], and for the sweep file at `path` also each
+/// `[[parameter]]` `path` on lines `first..=last` that is none of
+/// `ravl/sweep`'s `paths` (the run-case names, and with the model its
+/// control, design and model paths): the nearest of those paths, by the
+/// same rule, replacing the name inside the quotes of its `path = ` line;
+/// T1948: with the model, also each `[output]` sensitivity path and
+/// `[[derived]]` path that names no value of it, against its model paths.
+pub fn sweep_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&std::path::Path>,
+    first: u32,
+    last: u32,
+) -> Vec<lsp_types::CodeAction> {
+    let Ok(s) = parse_sweep(text) else {
+        return Vec::new();
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let in_range = |row: usize| row >= first as usize && row <= last as usize;
+    let published = sweep_diagnostics_at(text, path);
+    let mut out = Vec::new();
+    let names = column_names();
+    for (name, &line) in s.columns.iter().zip(&s.column_lines) {
+        if !names.contains(name) && in_range(line - 1) {
+            out.extend(fixes_at(
+                &lines,
+                (line - 1, line - 1),
+                name,
+                &names,
+                uri,
+                &published,
+            ));
+        }
+    }
+    let paths = parameter_paths(&s, path);
+    for p in &s.parameters {
+        if paths.contains(&p.path) {
+            continue;
+        }
+        // The `path = "..."` line of this `[[parameter]]` table.
+        let quoted = format!("\"{}\"", p.path);
+        let row = (p.line..lines.len()).find(|&r| {
+            let l = lines[r].trim_start();
+            l.starts_with("path") && l.contains(&quoted)
+        });
+        if let Some(row) = row.filter(|&r| in_range(r)) {
+            out.extend(fixes_at(
+                &lines,
+                (row, p.line - 1),
+                &p.path,
+                &paths,
+                uri,
+                &published,
+            ));
+        }
+    }
+    // T1950: mode columns without a mass file: add a `mass` key naming one
+    // of the `.mass` files beside the sweep file.
+    out.extend(mass_fixes(&s, path, uri, &published, &in_range));
+    // T1951: `sp_level` without the levels: add a common category and class.
+    out.extend(levels_fixes(&s, &lines, uri, &published, &in_range));
+    // T2220: refused Mach values in a list: remove them.
+    out.extend(mach_fixes(&s, &lines, uri, &published, &in_range));
+    // T1948: sensitivity and derived paths that name no value of the model,
+    // against its model paths.
+    if let Some(avl) = read_model(&s, path) {
+        let model_paths = ravl_io::avl::model_paths(&avl);
+        let unknown = |p: &str| ravl_io::avl::model_value(&avl, p).is_err();
+        for (p, &line) in s.sensitivities.iter().zip(&s.sensitivity_lines) {
+            if unknown(p) && in_range(line - 1) {
+                out.extend(fixes_at(
+                    &lines,
+                    (line - 1, line - 1),
+                    p,
+                    &model_paths,
+                    uri,
+                    &published,
+                ));
+            }
+        }
+        for d in &s.derived {
+            if !unknown(&d.path) {
+                continue;
+            }
+            let quoted = format!("\"{}\"", d.path);
+            let row = (d.line..lines.len()).find(|&r| {
+                let l = lines[r].trim_start();
+                l.starts_with("path") && l.contains(&quoted)
+            });
+            if let Some(row) = row.filter(|&r| in_range(r)) {
+                out.extend(fixes_at(
+                    &lines,
+                    (row, d.line - 1),
+                    &d.path,
+                    &model_paths,
+                    uri,
+                    &published,
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// T2220: for a `Mach` parameter whose one-line `values = [...]` list (on a
+/// line in range) holds values outside 0 <= Mach < 1 and at least one
+/// inside, a quick fix that rewrites the list with only the values inside
+/// (as Rust prints them); it names the published Mach warnings. Nothing for
+/// `start`/`stop` values, or when every value is refused.
+fn mach_fixes(
+    s: &SweepFile,
+    lines: &[&str],
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    in_range: &dyn Fn(usize) -> bool,
+) -> Vec<lsp_types::CodeAction> {
+    let Some(p) = s.parameters.iter().find(|p| p.path == "Mach") else {
+        return Vec::new();
+    };
+    let ravl_io::sweep::Values::List(values) = &p.values else {
+        return Vec::new();
+    };
+    // As `mach_warnings` (ravl_aero::mach::prandtl_glauert's range).
+    let ok = |m: f64| (0.0..1.0).contains(&m);
+    let kept: Vec<String> = values
+        .iter()
+        .filter(|&&m| ok(m))
+        .map(|m| m.to_string())
+        .collect();
+    if kept.is_empty() || kept.len() == values.len() {
+        return Vec::new();
+    }
+    // The `values = [...]` line of this table (before the next table).
+    let row = (p.line..lines.len())
+        .take_while(|&r| r == p.line || !lines[r].trim_start().starts_with('['))
+        .find(|&r| lines[r].trim_start().starts_with("values"));
+    let Some(row) = row.filter(|&r| in_range(r)) else {
+        return Vec::new();
+    };
+    let l = lines[row];
+    let (Some(open), Some(close)) = (l.find('['), l.rfind(']')) else {
+        return Vec::new();
+    };
+    let at = |c: usize| lsp_types::Position::new(row as u32, l[..c].encode_utf16().count() as u32);
+    let edit = lsp_types::TextEdit::new(
+        lsp_types::Range::new(at(open + 1), at(close)),
+        kept.join(", "),
+    );
+    let fixes: Vec<Diagnostic> = published
+        .iter()
+        .filter(|d| {
+            d.range.start.line as usize == p.line - 1 && d.message.contains("subsonic range")
+        })
+        .cloned()
+        .collect();
+    vec![lsp_types::CodeAction {
+        title: "Remove the Mach values outside 0 <= Mach < 1".to_string(),
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..lsp_types::WorkspaceEdit::default()
+        }),
+        diagnostics: (!fixes.is_empty()).then_some(fixes),
+        ..lsp_types::CodeAction::default()
+    }]
+}
+
+/// T1951: the category and class pairs the `sp_level` quick fix offers:
+/// flight phase category A, B and C for class II-L.
+const LEVEL_FIXES: [(&str, &str); 3] = [("A", "IIL"), ("B", "IIL"), ("C", "IIL")];
+
+/// T1951: for an `sp_level` column on a line in range without
+/// `hq_category`/`hq_class`, one quick fix per [`LEVEL_FIXES`] pair adding
+/// both keys right after the `[output]` header; each names the published
+/// diagnostics on that column's line that name `sp_level`.
+fn levels_fixes(
+    s: &SweepFile,
+    lines: &[&str],
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    in_range: &dyn Fn(usize) -> bool,
+) -> Vec<lsp_types::CodeAction> {
+    let Some(&line) = s
+        .columns
+        .iter()
+        .zip(&s.column_lines)
+        .find(|(c, _)| c.as_str() == "sp_level")
+        .map(|(_, l)| l)
+    else {
+        return Vec::new();
+    };
+    if s.hq.is_some() || !in_range(line - 1) {
+        return Vec::new();
+    }
+    let Some(header) = lines.iter().position(|l| l.trim() == "[output]") else {
+        return Vec::new();
+    };
+    let fixes: Vec<Diagnostic> = published
+        .iter()
+        .filter(|d| d.range.start.line as usize == line - 1 && d.message.contains("`sp_level`"))
+        .cloned()
+        .collect();
+    let at = lsp_types::Position::new(header as u32 + 1, 0);
+    LEVEL_FIXES
+        .iter()
+        .map(|(cat, class)| {
+            let text = format!("hq_category = \"{cat}\"\nhq_class = \"{class}\"\n");
+            let edit = lsp_types::TextEdit::new(lsp_types::Range::new(at, at), text);
+            lsp_types::CodeAction {
+                title: format!("Add levels for category {cat}, class {class}"),
+                kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+                edit: Some(lsp_types::WorkspaceEdit {
+                    changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+                    ..lsp_types::WorkspaceEdit::default()
+                }),
+                diagnostics: (!fixes.is_empty()).then(|| fixes.clone()),
+                ..lsp_types::CodeAction::default()
+            }
+        })
+        .collect()
+}
+
+/// T1950: when a mode column needs a mass file, no mass file reads and the
+/// sweep names none, one quick fix per `.mass` file beside the sweep file
+/// (by name, at most 3) adding `mass = "NAME"` after the `model` line; each
+/// names the published "needs a mass file" diagnostics on lines in range.
+fn mass_fixes(
+    s: &SweepFile,
+    path: Option<&std::path::Path>,
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    in_range: &dyn Fn(usize) -> bool,
+) -> Vec<lsp_types::CodeAction> {
+    let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))) else {
+        return Vec::new();
+    };
+    let modes = &column_names()[16..];
+    let wanted = s
+        .columns
+        .iter()
+        .zip(&s.column_lines)
+        .any(|(c, &l)| modes.contains(c) && in_range(l - 1));
+    if !wanted || s.mass.is_some() || used_files(s, path)[0].is_some() {
+        return Vec::new();
+    }
+    let mut files: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| e.file_name().to_str().map(str::to_string))
+        .filter(|n| n.ends_with(".mass"))
+        .collect();
+    files.sort();
+    let fixes: Vec<Diagnostic> = published
+        .iter()
+        .filter(|d| {
+            d.message.contains("needs a mass file") && in_range(d.range.start.line as usize)
+        })
+        .cloned()
+        .collect();
+    let at = lsp_types::Position::new(s.model_line as u32, 0);
+    files
+        .into_iter()
+        .take(3)
+        .map(|name| {
+            let line = format!("mass = \"{name}\"\n");
+            let edit = lsp_types::TextEdit::new(lsp_types::Range::new(at, at), line);
+            lsp_types::CodeAction {
+                title: format!("Add `mass = \"{name}\"`"),
+                kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+                edit: Some(lsp_types::WorkspaceEdit {
+                    changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+                    ..lsp_types::WorkspaceEdit::default()
+                }),
+                diagnostics: (!fixes.is_empty()).then(|| fixes.clone()),
+                ..lsp_types::CodeAction::default()
+            }
+        })
+        .collect()
+}
+
+/// The quick fixes replacing `name` (quoted on line `row`) by the entries of
+/// `known` at most 2 edits away: nearest first, then in `known` order, at
+/// most 3; each names the `published` diagnostics on line `diagnosed` that
+/// name it (T1949), and a lone candidate is preferred.
+fn fixes_at(
+    lines: &[&str],
+    (row, diagnosed): (usize, usize),
+    name: &str,
+    known: &[String],
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+) -> Vec<lsp_types::CodeAction> {
+    let Some(at) = lines.get(row).and_then(|l| l.find(&format!("\"{name}\""))) else {
+        return Vec::new();
+    };
+    let utf16 = |s: &str| s.encode_utf16().count() as u32;
+    let start = utf16(&lines[row][..=at]);
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new(row as u32, start),
+        lsp_types::Position::new(row as u32, start + utf16(name)),
+    );
+    let mut near: Vec<(usize, usize)> = known
+        .iter()
+        .enumerate()
+        .map(|(k, n)| (edit_distance(name, n), k))
+        .filter(|&(d, _)| d <= 2)
+        .collect();
+    near.sort_unstable();
+    // T1949: the diagnostics this fixes (on its line, naming it), and a
+    // lone candidate is the preferred fix.
+    let fixes: Vec<Diagnostic> = published
+        .iter()
+        .filter(|d| {
+            d.range.start.line == diagnosed as u32 && d.message.contains(&format!("`{name}`"))
+        })
+        .cloned()
+        .collect();
+    let preferred = near.len() == 1;
+    near.into_iter()
+        .take(3)
+        .map(|(_, k)| {
+            let edit = lsp_types::TextEdit::new(range, known[k].clone());
+            lsp_types::CodeAction {
+                title: format!("Change to `{}`", known[k]),
+                kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+                edit: Some(lsp_types::WorkspaceEdit {
+                    changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+                    ..lsp_types::WorkspaceEdit::default()
+                }),
+                diagnostics: (!fixes.is_empty()).then(|| fixes.clone()),
+                is_preferred: preferred.then_some(true),
+                ..lsp_types::CodeAction::default()
+            }
+        })
+        .collect()
+}
+
+/// The Levenshtein distance between `a` and `b`, by characters.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, &cb) in b.iter().enumerate() {
+            cur.push(
+                (prev[j] + usize::from(ca != cb))
+                    .min(prev[j + 1] + 1)
+                    .min(cur[j] + 1),
+            );
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// T1928: the most points whose derived values the diagnostics evaluate
+/// (a larger sweep is left to `ravl sweep`).
+pub const DERIVED_CHECK_POINTS: usize = 100_000;
+
+/// T1928/T1931: the first derived expression that divides by zero at a
+/// point of `s` (its line and `ravl sweep`'s message), checked only up to
+/// [`DERIVED_CHECK_POINTS`] points.
+fn derived_zero(s: &SweepFile) -> Option<(usize, String)> {
+    if s.derived.is_empty() || s.point_count().is_none_or(|n| n > DERIVED_CHECK_POINTS) {
+        return None;
+    }
+    s.derived_error().map(|e| (e.line, e.message))
+}
+
+/// The model beside the sweep file at `path`, when it reads and parses.
+fn read_model(s: &SweepFile, path: Option<&std::path::Path>) -> Option<ravl_io::avl::AvlFile> {
+    let dir = path.map(|p| p.parent().unwrap_or(std::path::Path::new("")))?;
+    let model = dir.join(&s.model);
+    let bytes = std::fs::read(&model).ok()?;
+    let folder = model.parent().unwrap_or(std::path::Path::new(""));
+    ravl_io::avl::parse_avl_bytes_in_checking(&bytes, folder, |_| Ok(())).ok()
+}
+
+/// T1926/T1944: every `[output]` sensitivity path that names no value of
+/// the model beside the sweep file (when it reads), each with its line and
+/// `ravl_io::avl::model_value`'s message, as `ravl sweep` refuses the first.
+fn sensitivity_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, String)> {
+    if s.sensitivities.is_empty() {
+        return Vec::new();
+    }
+    let Some(avl) = read_model(s, path) else {
+        return Vec::new();
+    };
+    s.sensitivities
+        .iter()
+        .zip(&s.sensitivity_lines)
+        .filter_map(|(p, &line)| ravl_io::avl::model_value(&avl, p).err().map(|m| (line, m)))
+        .collect()
+}
+
+/// T1925: the parameters and derived paths `ravl sweep` refuses to bind,
+/// when the model beside the sweep file reads: each one's line and
+/// `ravl sweep`'s message (T1945: every one, not only the first), in the
+/// order `ravl_aero::sweep::sweep_file_csv_models_with` checks them: model
+/// paths (`ravl_io::avl::is_model_path`, not a run-case, control or design
+/// name) that name no value of the model, with
+/// `ravl_io::avl::model_value`'s message; then (T1927) `[[derived]]` paths
+/// that are run-case, control or design names or name no value; then the
+/// other names that are none of the run-case, control and design names.
+fn binding_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, String)> {
+    let Some(avl) = read_model(s, path) else {
+        return Vec::new();
+    };
+    let controls = avl.control_names();
+    let designs = avl.design_names();
+    let named =
+        |p: &str| RUN_CASE_NAMES.contains(&p) || controls.contains(&p) || designs.contains(&p);
+    let model = s
+        .parameters
+        .iter()
+        .filter(|p| !named(&p.path) && ravl_io::avl::is_model_path(&p.path))
+        .filter_map(|p| {
+            ravl_io::avl::model_value(&avl, &p.path)
+                .err()
+                .map(|m| (p.line, m))
+        });
+    let derived = s.derived.iter().filter_map(|d| {
+        if named(&d.path) {
+            Some((
+                d.line,
+                format!(
+                    "derived path `{}` must be a model value, not a run-case, control or design variable",
+                    d.path
+                ),
+            ))
+        } else {
+            ravl_io::avl::model_value(&avl, &d.path)
+                .err()
+                .map(|m| (d.line, m))
+        }
+    });
+    let plain = s
+        .parameters
+        .iter()
+        .filter(|p| !named(&p.path) && !ravl_io::avl::is_model_path(&p.path))
+        .map(|p| {
+            (
+                p.line,
+                format!(
+                    "`{}` is not a run-case variable, control or design variable",
+                    p.path
+                ),
+            )
+        });
+    model.chain(derived).chain(plain).collect()
 }
 
 /// The mass and run files `ravl sweep` reads for the sweep at `path`
@@ -102,7 +562,7 @@ fn used_cases(
 
 /// The `[output]` column names `ravl sweep` knows (T1753): its outputs and
 /// derivatives (`ravl_aero::sweep::OUTPUTS`, `DERIVATIVES`), then the mode
-/// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha` and `cap`); a test
+/// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha`, `cap` and `sp_level`); a test
 /// checks they are the CLI's.
 pub fn column_names() -> Vec<String> {
     const OUTPUTS: [&str; 16] = [
@@ -115,8 +575,8 @@ pub fn column_names() -> Vec<String> {
     for m in MODES {
         out.extend(QUANTITIES.iter().map(|q| format!("{m}.{q}")));
     }
-    // T1283: the handling-qualities columns.
-    out.extend(["n_alpha".to_string(), "cap".to_string()]);
+    // T1283: the handling-qualities columns (T1905: and the short period's level).
+    out.extend(["n_alpha", "cap", "sp_level"].map(str::to_string));
     out
 }
 
@@ -390,29 +850,190 @@ pub fn sweep_points_at(text: &str, path: Option<&std::path::Path>) -> Value {
     out
 }
 
+/// T2208: `ravl_aero::mach::MachError`'s message for a Mach number the
+/// Prandtl-Glauert correction can't use (ravl-lsp does not link
+/// ravl-aero; a test compares the two).
+pub fn mach_message(mach: f64) -> String {
+    format!(
+        "Mach {mach} is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs"
+    )
+}
+
+/// T2208: for a `Mach` parameter, each value outside 0 <= Mach < 1 (in
+/// the order the points first take it) with the points (from 1) that
+/// take it, as `(line, message)` on the parameter's line; none for a
+/// sweep of more than [`DERIVED_CHECK_POINTS`] points.
+pub fn mach_warnings(s: &ravl_io::sweep::SweepFile) -> Vec<(usize, String)> {
+    let Some(k) = s.parameters.iter().position(|p| p.path == "Mach") else {
+        return Vec::new();
+    };
+    if s.point_count().is_none_or(|n| n > DERIVED_CHECK_POINTS) {
+        return Vec::new();
+    }
+    let mut bad: Vec<(f64, Vec<usize>)> = Vec::new();
+    for (i, p) in s.points().iter().enumerate() {
+        let m = p[k];
+        if (0.0..1.0).contains(&m) {
+            continue;
+        }
+        match bad.iter_mut().find(|(v, _)| v.to_bits() == m.to_bits()) {
+            Some((_, pts)) => pts.push(i + 1),
+            None => bad.push((m, vec![i + 1])),
+        }
+    }
+    let line = s.parameters[k].line;
+    bad.into_iter()
+        .map(|(m, pts)| {
+            // T2219: the first ten points, then how many more.
+            let list: Vec<String> = pts.iter().take(10).map(ToString::to_string).collect();
+            let more = if pts.len() > 10 {
+                format!(" and {} more", pts.len() - 10)
+            } else {
+                String::new()
+            };
+            let what = if pts.len() == 1 { "point" } else { "points" };
+            (
+                line,
+                format!("{} ({what} {}{more})", mach_message(m), list.join(", ")),
+            )
+        })
+        .collect()
+}
+
 /// The diagnostics of a sweep file's text: [`parse_sweep`]'s error, from
 /// the start of its line to the line's end (none when the file parses).
 pub fn sweep_diagnostics(text: &str) -> Vec<Diagnostic> {
     sweep_diagnostics_at(text, None)
 }
 
+/// The message `ravl sweep` gives for an `sp_level` column without
+/// `hq_category` and `hq_class` (T1905, T1921).
+pub const SP_LEVEL_NEEDS_HQ: &str = "mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")";
+
 /// [`sweep_diagnostics`] of the sweep file at `path` (T1739): when it
 /// parses, also each model, mass or run key whose file (beside the sweep
 /// file) does not read, on that key's line, with the message `ravl sweep`
-/// gives ("mass file DIR/x.mass: No such file or directory (os error 2)").
+/// gives ("mass file DIR/x.mass: No such file or directory (os error 2)"),
+/// and (T1922) an `sp_level` column without the levels' category and
+/// class, on its line, when the mass file reads, or (T1923) the first mode
+/// column, on its line, when no mass file reads; (T1924) the first
+/// `[output]` column `ravl sweep` does not know, with its message, with or
+/// without a path.
 pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<Diagnostic> {
     match parse_sweep(text) {
-        Ok(s) => file_errors(&s, path)
-            .into_iter()
-            .filter_map(|(_, line, message)| {
-                Some(diagnostics::line_diagnostic(
+        Ok(s) => {
+            let mut d: Vec<Diagnostic> = file_errors(&s, path)
+                .into_iter()
+                .filter_map(|(_, line, message)| {
+                    Some(diagnostics::line_diagnostic(
+                        text,
+                        line,
+                        DiagnosticSeverity::ERROR,
+                        &message?,
+                    ))
+                })
+                .collect();
+            let mass = used_files(&s, path)[0].is_some();
+            // T1924: the first column `ravl sweep` does not know, with its message.
+            // (ravl-lsp does not link ravl-aero: the names come from
+            // `column_names`, and a test checks the text against
+            // `ravl_aero::sweep::SweepFileError::Column`.)
+            let names = column_names();
+            // T1943: every such column, each on its line.
+            for k in (0..s.columns.len()).filter(|&k| !names.contains(&s.columns[k])) {
+                d.push(diagnostics::line_diagnostic(
+                    text,
+                    s.column_lines[k],
+                    DiagnosticSeverity::ERROR,
+                    &format!(
+                        "[output] column `{}` is none of {} and the mode columns {}",
+                        s.columns[k],
+                        names[..16].join(", "),
+                        names[16..].join(", ")
+                    ),
+                ));
+            }
+            // T1929: more points than `max_points`, as `ravl sweep` refuses
+            // it before reading any file.
+            if let Some(max) = s.max_points {
+                let count = s.point_count();
+                if count.is_none_or(|n| n > max) {
+                    let message = match count {
+                        Some(n) => {
+                            format!("the sweep has {n} points, more than max_points = {max}")
+                        }
+                        None => format!(
+                            "the sweep has more than {} points, more than max_points = {max}",
+                            usize::MAX
+                        ),
+                    };
+                    d.push(diagnostics::line_diagnostic(
+                        text,
+                        s.max_points_line,
+                        DiagnosticSeverity::ERROR,
+                        &message,
+                    ));
+                }
+            }
+            // T2208: a Mach parameter value the solve refuses, a warning on
+            // the parameter's line naming its points.
+            d.extend(mach_warnings(&s).into_iter().map(|(line, message)| {
+                diagnostics::line_diagnostic(text, line, DiagnosticSeverity::WARNING, &message)
+            }));
+            // T1944: each unknown sensitivity path.
+            for (line, message) in sensitivity_errors(&s, path) {
+                d.push(diagnostics::line_diagnostic(
                     text,
                     line,
                     DiagnosticSeverity::ERROR,
-                    &message?,
-                ))
-            })
-            .collect(),
+                    &message,
+                ));
+            }
+            // T1925: the parameter `ravl sweep` can't bind; T1942: after a
+            // derived expression that divides by zero, which `ravl sweep`
+            // refuses before loading the model (T1936), so it needs none.
+            let binding = match derived_zero(&s) {
+                Some(zero) => vec![zero],
+                None => binding_errors(&s, path),
+            };
+            for (line, message) in binding {
+                d.push(diagnostics::line_diagnostic(
+                    text,
+                    line,
+                    DiagnosticSeverity::ERROR,
+                    &message,
+                ));
+            }
+            // T1923: a mode column when no mass file reads (with a path),
+            // as `ravl sweep` refuses it; T1943: every one, each on its line.
+            let modes = &column_names()[16..];
+            let no_mass = path.is_some() && !mass;
+            for k in (0..s.columns.len()).filter(|&k| no_mass && modes.contains(&s.columns[k])) {
+                d.push(diagnostics::line_diagnostic(
+                    text,
+                    s.column_lines[k],
+                    DiagnosticSeverity::ERROR,
+                    &format!(
+                        "mode column `{}` needs a mass file (the system's mass and inertia)",
+                        s.columns[k]
+                    ),
+                ));
+            }
+            // T1922: `sp_level` without the levels, which `ravl sweep`
+            // refuses before any point runs (when the mass file reads).
+            if s.hq.is_none()
+                && mass
+                && let Some(k) = s.columns.iter().position(|c| c == "sp_level")
+            {
+                d.push(diagnostics::line_diagnostic(
+                    text,
+                    s.column_lines[k],
+                    DiagnosticSeverity::ERROR,
+                    SP_LEVEL_NEEDS_HQ,
+                ));
+            }
+            d
+        }
         Err(e) => vec![diagnostics::line_diagnostic(
             text,
             e.line,
@@ -469,7 +1090,11 @@ pub fn sweep_form(text: &str) -> Value {
 /// (T1758) names the mass and run files `ravl sweep` reads (named, or the
 /// model's companions; `null` when none reads; `uses` itself is `null`
 /// without a path) and `cases` the run cases
-/// of that run file (`{number, title}`; empty without one).
+/// of that run file (`{number, title}`; empty without one); `derived_error`
+/// (T1931) is `{line, message}` of the first `[[derived]]` expression that
+/// divides by zero at a point (up to [`DERIVED_CHECK_POINTS`] points), else
+/// `null`; `mach_warnings` (T2209) lists [`mach_warnings`] as `{line,
+/// message}` (empty without a refused Mach value).
 pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
     match parse_sweep(text) {
         Ok(s) => {
@@ -490,6 +1115,12 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                 "uses": path.map(|_| json!({"mass": uses[0].as_ref().map(|p| p.display().to_string()),
                          "run": uses[1].as_ref().map(|p| p.display().to_string())})),
                 "cases": used_cases(&s, path, uses[1].as_deref()),
+                "derived_error": derived_zero(&s).map(|(line, message)| json!({"line": line, "message": message})),
+                // T2209: the Mach values the solve refuses (T2208).
+                "mach_warnings": mach_warnings(&s)
+                    .into_iter()
+                    .map(|(line, message)| json!({"line": line, "message": message}))
+                    .collect::<Vec<_>>(),
             })
         }
         Err(e) => json!({
@@ -552,6 +1183,8 @@ fn form(s: &SweepFile) -> Value {
         "sensitivities": lines(&s.sensitivities, &s.sensitivity_lines),
         "csv": s.csv,
         "max_points": s.max_points,
+        // T1913: the `sp_level` column's category and class, or null.
+        "hq": s.hq.as_ref().map(|(a, b)| json!({"category": a, "class": b})),
         "fast": s.fast,
     })
 }

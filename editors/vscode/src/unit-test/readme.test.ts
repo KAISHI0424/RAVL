@@ -6,6 +6,8 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
+import type { RunAnswer } from "../commands/report";
+import { MODES_TABLE, resultTables } from "../panels/results-tables";
 
 const ROOT = path.resolve(__dirname, "..", "..");
 
@@ -163,4 +165,95 @@ test("T1831: no long bold-lead paragraph (long ones are bullet lists)", () => {
       assert.ok(lines <= 12, `${lines} lines: ${block.slice(0, 60)}`);
     }
   }
+});
+
+// T1981: README's field hints table equals the hints the sweep editor's
+// form shows (media/sweep-form.js), row for row.
+test("T1981: README's field hints table equals the form's hints", async () => {
+  const f = await import(pathToFileURL(path.join(ROOT, "media", "sweep-form.js")).href);
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const start = readme.indexOf("\n### Field hints\n");
+  assert.ok(start >= 0, "README has a Field hints section");
+  const rows = readme
+    .slice(start, readme.indexOf("\n## ", start))
+    .split("\n")
+    .filter((l) => l.startsWith("| ") && !l.startsWith("| Field |"))
+    .map((l) => l.slice(2, -2).split(" | "));
+  const answer = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "sweep", "full.json"), "utf8"),
+  );
+  const seen = new Map<string, string>();
+  for (const g of f.fieldsOf(answer).fields as { id: string; label: string; caption?: string; hint?: string }[]) {
+    if (g.hint === undefined) {
+      continue;
+    }
+    const name = (g.caption ?? g.label).replace(/ \d+$/, " N");
+    // The point count the max_points hint adds is the answer's, not the table's.
+    const hint = g.id === "sweep.max_points" ? f.FIELD_HINTS.max_points : g.hint;
+    if (!seen.has(name)) {
+      seen.set(name, hint);
+    }
+  }
+  // full.json (an lhs sweep with a derived value) shows every hinted field:
+  // no README row is left over, and no row is missing or differs.
+  assert.deepStrictEqual(
+    rows.filter(([name]) => !seen.has(name)).map(([name]) => name),
+    [],
+  );
+  assert.deepStrictEqual(new Map(rows.map(([a, b]) => [a, b])), seen);
+});
+
+// T1997: the Results panel section names the modes table's levels.
+test("T1997: README's Results panel section names the levels", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const start = readme.indexOf("\n## Results panel\n");
+  const section = readme.slice(start, readme.indexOf("\n## ", start + 1)).replace(/\s+/g, " ");
+  for (const words of ["`ravl.levels`", "**level** column", "A hover on a mode's row names the requirement"]) {
+    assert.ok(section.includes(words), words);
+  }
+  // The list's name is the modes table's notesHeading.
+  const plain = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "run", "bd-modes.json"), "utf8"),
+  );
+  const bd = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "run", "bd.json"), "utf8"),
+  );
+  const modes = plain.modes.cases[0].modes.map((m: object) => ({ ...m, level: "one" }));
+  const a = { ...bd, modes: { cases: [{ ...plain.modes.cases[0], modes }] } };
+  const t = resultTables(a as RunAnswer, 1).tables.find((x) => x.title === MODES_TABLE);
+  assert.ok(t?.notesHeading !== undefined);
+  assert.ok(section.includes(`**${t.notesHeading}**`), t.notesHeading);
+});
+
+// T1998: docs/vscode-model.md's ravl/run section names each mode's requirement.
+test("T1998: the ravl/run docs name the modes' requirement", () => {
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "vscode-model.md"), "utf8").replace(/\r\n/g, "\n");
+  const start = docs.indexOf("# `ravl/run`");
+  assert.ok(start >= 0);
+  const section = docs.slice(start, docs.indexOf("\n# ", start + 1)).replace(/\s+/g, " ");
+  assert.ok(section.includes("each mode has its `level` and `requirement`"), section.slice(0, 200));
+  assert.ok(section.includes('"Levels judged by" list'));
+});
+
+// T2210: the ravl/sweep docs and the README's pre-run checks name the Mach warning.
+test("T2210: the docs name the sweep's Mach warnings", () => {
+  const unix = (p: string) => fs.readFileSync(p, "utf8").replace(/\r\n/g, "\n");
+  const docs = unix(path.join(ROOT, "..", "..", "docs", "vscode-model.md"));
+  const sweep = docs.slice(docs.indexOf("`ravl/sweep`"));
+  assert.match(
+    sweep,
+    /`"mach_warnings"` \(T2209:\n`\{"line", "message"\}` for each `Mach` parameter value outside\n0 <= Mach < 1/,
+  );
+  const full = JSON.parse(
+    unix(path.join(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "sweep", "full.json")),
+  ) as Record<string, unknown>;
+  assert.ok("mach_warnings" in full, "the documented key is in the answer");
+  const readme = unix(path.join(ROOT, "README.md"));
+  assert.match(readme, /a Mach\n {2}value outside 0 <= Mach < 1 with the points that take it/);
+});
+
+// T2221: the README names the Mach warning's quick fix.
+test("T2221: README names the Mach quick fix", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  assert.match(readme, /and the Mach\n {2}warning's removes those values from a `values` list\./);
 });

@@ -85,6 +85,23 @@ test("T1766: a Sweeps item's description", () => {
     error: true,
   });
   assert.strictEqual(sweepDescription(null), undefined);
+  // T1918: with the sp_level column, the levels' category and class.
+  const hq = { category: "A", class: "IIL" };
+  const sp = { sampling: { kind: "zip" }, hq, columns: [{ name: "CL" }, { name: "sp_level" }] };
+  assert.deepStrictEqual(sweepDescription({ ...ok, sweep: sp }), { text: "8 points, zip, levels A,IIL", error: false });
+  assert.deepStrictEqual(
+    sweepDescription({ ...ok, sweep: sp }, { summary: { solved: 7, failed: 1, failed_rows: [] } }),
+    { text: "8 points, zip, levels A,IIL; 7 solved, 1 failed", error: false },
+  );
+  // Levels without the column, or the column without levels: not named.
+  assert.deepStrictEqual(sweepDescription({ ...ok, sweep: { ...sp, columns: [{ name: "CL" }] } }), {
+    text: "8 points, zip",
+    error: false,
+  });
+  assert.deepStrictEqual(sweepDescription({ ...ok, sweep: { ...sp, hq: null } }), {
+    text: "8 points, zip",
+    error: false,
+  });
   const node = sweepsNode(
     ["/w/a.sweep.toml", "/w/b.sweep.toml", "/w/c.sweep.toml"],
     new Map([
@@ -177,4 +194,57 @@ test("T1807: a sweep with failed rows is a sweepFileFailed item", () => {
     node.children.map((n) => n.contextValue),
     ["sweepFileFailed", undefined, undefined],
   );
+});
+
+test("T1939: a sweep whose derived expression divides by zero gets a warning", () => {
+  const ok = { schema: 1, error: null, sweep: { sampling: { kind: "zip" } }, points: 3 };
+  const message = "`expr` of `Cref` divides by zero";
+  const d = sweepDescription({ ...ok, derived_error: { line: 9, message } });
+  assert.deepStrictEqual(d, { text: "3 points, zip", error: false, refused: `line 9: ${message}` });
+  assert.deepStrictEqual(sweepDescription({ ...ok, derived_error: null }), { text: "3 points, zip", error: false });
+  // With a written CSV's counts as well.
+  assert.deepStrictEqual(
+    sweepDescription(
+      { ...ok, derived_error: { line: 9, message } },
+      { summary: { solved: 3, failed: 0, failed_rows: [] } },
+    ),
+    { text: "3 points, zip; 3 solved, 0 failed", error: false, refused: `line 9: ${message}` },
+  );
+  const f = "/w/a.sweep.toml";
+  const item = sweepsNode([f], new Map([[f, d as NonNullable<typeof d>]])).children[0];
+  assert.strictEqual(item.icon, "warning");
+  assert.strictEqual(item.tooltip, `${f}\nline 9: ${message}`);
+  assert.strictEqual(item.contextValue, undefined, "no failed rows to copy");
+  const clean = sweepsNode([f], new Map([[f, { text: "3 points, zip", error: false }]])).children[0];
+  assert.strictEqual(clean.icon, "list-tree");
+  assert.strictEqual(clean.tooltip, f);
+});
+
+test("T2212: a sweep with a refused Mach value gets a warning", () => {
+  const ok = { schema: 1, error: null, sweep: { sampling: { kind: "factorial" } }, points: 3 };
+  const message = (m: number, p: string) =>
+    `Mach ${m} is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs (point ${p})`;
+  const one = sweepDescription({ ...ok, mach_warnings: [{ line: 4, message: message(1.2, "2") }] });
+  assert.deepStrictEqual(one, { text: "3 points, factorial", error: false, mach: `line 4: ${message(1.2, "2")}` });
+  const two = sweepDescription({
+    ...ok,
+    mach_warnings: [
+      { line: 4, message: message(1.2, "2") },
+      { line: 4, message: message(-0.1, "3") },
+    ],
+  });
+  assert.strictEqual(two?.mach, `line 4: ${message(1.2, "2")} (and 1 more)`);
+  assert.deepStrictEqual(sweepDescription({ ...ok, mach_warnings: [] }), { text: "3 points, factorial", error: false });
+  // With a written CSV's counts as well.
+  assert.strictEqual(
+    sweepDescription(
+      { ...ok, mach_warnings: [{ line: 4, message: message(1.2, "2") }] },
+      { summary: { solved: 2, failed: 0, failed_rows: [] } },
+    )?.mach,
+    `line 4: ${message(1.2, "2")}`,
+  );
+  const f = "/w/m.sweep.toml";
+  const item = sweepsNode([f], new Map([[f, one as NonNullable<typeof one>]])).children[0];
+  assert.strictEqual(item.icon, "warning");
+  assert.strictEqual(item.tooltip, `${f}\nline 4: ${message(1.2, "2")}`);
 });

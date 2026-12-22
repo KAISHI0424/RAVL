@@ -88,7 +88,19 @@ file; otherwise `{"schema": 1, "error": E, "sweep": S}`. When
 line) and `S` is `null`; otherwise `E` is `null`, the answer also has
 `"files": {"model", "mass", "run"}` (T1740: each key's error when the file
 it names, beside the sweep file, does not read, as the editor's
-diagnostic on that line says; else `null`), `"points"` (T1746: the
+diagnostic on that line says; else `null`; T1922: the editor also marks an
+`sp_level` column without `hq_category` and `hq_class` on its line, with
+`ravl sweep`'s message, when the mass file reads, T1923 each
+mode column when no mass file reads, T1924 each column
+`ravl sweep` does not know (T1943: every one, not only the first), with its "is none of" message, T1925 each
+parameter `ravl sweep` can't bind (T1945: every one, and every bad
+derived path), with its message, when the model
+reads, T1926 an `[output]` sensitivity path the model does not
+have (T1944: each one), T1927 a `[[derived]]` path that is not a model value, T1928 a
+derived expression that divides by zero at a point, up to
+`DERIVED_CHECK_POINTS` points, which T1942 reports first and without the
+model, as `ravl sweep` refuses it first; T1929: more points than
+`max_points` is marked on that line, with or without the files), `"points"` (T1746: the
 number of points the sweep runs, the count `ravl sweep` checks against
 `max_points`; `null` when it is too large to count), `"paths"` (T1751:
 the names a parameter may set, in the order `ravl sweep` binds them: the
@@ -100,13 +112,19 @@ columns), `"uses"` (T1758: `{"mass", "run"}`, the files `ravl sweep`
 reads: the named file beside the sweep file, or else the model's
 companion, when it reads; `null` when none does; `uses` itself is `null`
 for a document without a file path), `"cases"` (T1758: the run cases of
-that run file, `{"number", "title"}` each; empty without one), and `S`
-is:
+that run file, `{"number", "title"}` each; empty without one),
+`"derived_error"` (T1931: `{"line", "message"}` of the first
+`[[derived]]` expression that divides by zero at a point, which the form
+shows under that expression; `null` otherwise), `"mach_warnings"` (T2209:
+`{"line", "message"}` for each `Mach` parameter value outside
+0 <= Mach < 1, naming the points that take it, which the form shows under
+that parameter's values; empty otherwise), and `S` is:
 
 | Key | Type | Meaning |
 |---|---|---|
 | `model`, `mass`, `run`, `csv` | string (`mass`, `run`, `csv` or `null`) | The file names as written |
 | `case`, `max_points` | number or `null` | `[sweep]` `case` and `max_points` |
+| `hq` | object or `null` | T1913: `[output]` `hq_category` and `hq_class` as `{"category", "class"}` (the `sp_level` column's MIL-F-8785C category and class) |
 | `fast` | boolean or `null` | `[sweep]` `fast` |
 | `sampling` | object | `{"kind": "factorial"}`, `{"kind": "zip"}` or `{"kind": "lhs", "samples", "seed"}`; `seed` is a string (a u64 does not fit a JavaScript number) |
 | `parameters` | array | In file order: `path`, `line` (of its `[[parameter]]` header, from 1) and `values`: `{"kind": "list", "values"}`, `{"kind": "count", "start", "stop", "count"}`, `{"kind": "step", "start", "stop", "step"}` or `{"kind": "bounds", "start", "stop"}` (Latin hypercube) |
@@ -159,6 +177,22 @@ them, read by the extension (no program needed). "Copy as parameters" (T1800)
 copies the failed points as the `[[parameter]]` tables Rerun failed
 writes.
 
+T1946: on a sweep file the server also answers `textDocument/codeAction`
+with quick fixes for each unknown `[output]` column in the range: the
+known column names at most 2 edits away (nearest first, then in the
+`columns` order above, at most 3), each replacing the name inside its
+quotes (`ravl_lsp::sweep::column_fixes`). T1947: also for each
+`[[parameter]]` `path` that is none of `paths`, the nearest of `paths`
+by the same rule, on its `path = ` line (`ravl_lsp::sweep::sweep_fixes`);
+T1948: with the model, each sensitivity or `[[derived]]` path that names
+no value of it gets the nearest of its model paths. T1949: each fix
+names the published diagnostic it fixes (`diagnostics`), and a lone
+candidate is `isPreferred`. T1950: a mode column without a mass file
+(none named, no companion) offers `mass = "NAME"` after the `model`
+line for each `.mass` file beside the sweep file (at most 3, by name).
+T1951: `sp_level` without `hq_category`/`hq_class` offers both keys
+after `[output]` for category A, B or C with class IIL.
+
 # `ravl/sweepEdit`: form changes as text edits (T1615)
 
 Applies one change of the sweep editor's form to an open sweep file.
@@ -169,6 +203,16 @@ stay byte for byte, and the answer is a `WorkspaceEdit` with one
 client applies it like a hand edit (one undo step). `null` for a document
 that is not a sweep file. When the result would not parse, the request
 fails with the parser's message (`line N: ...`) and nothing changes.
+The sweep editor shows that message above the form, after the label of
+the field it came from (T1969, "Run case: line 4: ..."); a refused change of a
+parameter's field (`parameter.N.path`, its values kind or values) or a
+derived value's path or expression (`derived.N.path`, `derived.N.expr`)
+also shows it under that field (T1959, T1960), as does a refused change of
+the `[output]` columns or sensitivities (T1963) or of the sampling,
+samples or seed (T1964) or of the run case (T1965, in place of the case
+field's own note) or of the CSV file (T1966) or "Levels for" (T1967) or of the model, mass or run file (T1968, in
+place of the field's file note), until the field is edited
+again (T1961).
 
 | `C.op` | Other keys | Change |
 |---|---|---|
@@ -179,6 +223,7 @@ fails with the parser's message (`line N: ...`) and nothing changes.
 | `setParameterPath` | `index`, `path` | |
 | `setParameterValues` | `index`, `values` | Replaces `values`/`start`/`stop`/`count`/`step` (the kind may change) |
 | `addDerived`, `removeDerived`, `setDerived` | `path`, `expr`; `index`; `index`, `path`?, `expr`? | The same for `[[derived]]` |
+| `setLevels` (T1913) | `levels` (`[category, class]` or `null`) | Sets `[output]` `hq_category` and `hq_class` together (the parser takes them only together), or removes both; the editor's "Levels for" field sends it |
 | `replaceParameters` (T1801) | `parameters` (`[{path, values}]`, at least one) | Every `[[parameter]]` replaced where the first stood (its comment kept); `[sweep]` gets `sampling = "zip"` and loses `samples` and `seed`. The editor's "Paste parameters" sends it with the clipboard's `[[parameter]]` tables |
 
 `values` is the `values` object of `ravl/sweep` (`list`, `count`, `step`
@@ -206,7 +251,15 @@ those controls to zero Cm, Cl or Cn (`--cm-zero`, `--roll-zero`,
 (T1663). Empty lists ask for nothing. T1691: `"elements": true` (default
 `false`) adds `--elements` to the solve or trim, so each strip of `result`
 also has `dcp`, its vortices' Delta Cp front to back (docs/cli-json.md);
-the 3D panel colours each panel by it.
+the 3D panel colours each panel by it. T1907: `"levels"`, a MIL-F-8785C
+category and class such as `"A,IIL"` (`A`, `B` or `C`, a comma, then `I`,
+`IIL`, `IIC`, `III` or `IV`; the `ravl.levels` setting), adds `--levels` to
+`ravl modes`, so each mode has its `level` and `requirement` (T1993, the
+MIL-F-8785C requirement it was judged by; the Modes table's row hover and
+its "Levels judged by" list show it, T1994-T1996) and the short period its
+`cap`.
+T1890: `"conditions": true` (default `false`) adds `--conditions` to `ravl
+modes`, so each mode has its eigenvalue's `condition` number.
 Bad parameters get the InvalidParams error `bad ravl/run parameters (...)`.
 The server runs the `ravl`
 program, `ravl solve FILE --case N --json --quiet` in the file's folder,

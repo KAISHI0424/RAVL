@@ -18,6 +18,7 @@ import {
   runAllSummary,
   stlCommand,
   sweepCommand,
+  checkSweepCommand,
 } from "../commands/messages";
 import { ALL_CASES_QUANTITIES } from "../settings";
 
@@ -41,6 +42,8 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "ravl.compareCase", title: "RAVL: Compare with Case...", icon: "$(diff)" },
     { command: "ravl.allCasesColumns", title: "RAVL: All Cases Columns...", icon: "$(list-selection)" },
     { command: "ravl.runSweep", title: "RAVL: Run Sweep", icon: "$(run-all)" },
+    // T2226: `ravl check FILE.toml` in a terminal.
+    { command: "ravl.checkSweep", title: "RAVL: Check Sweep File", icon: "$(checklist)" },
     // T1805: the failed points of a sweep's CSV as [[parameter]] tables.
     { command: "ravl.copyFailedParameters", title: "RAVL: Copy Failed Points as Parameters", icon: "$(clippy)" },
     // T1808: the sweep editor's Rerun failed, from the tree or the palette.
@@ -59,6 +62,7 @@ test("the commands, their titles and codicons, exact", () => {
     "ravl.compareCase",
     "ravl.allCasesColumns",
     "ravl.runSweep",
+    "ravl.checkSweep",
     "ravl.exportStl",
     "ravl.openSettings",
   ]);
@@ -78,6 +82,7 @@ test("menus and when clauses, exact", () => {
     { command: "ravl.trim", when: "resourceLangId == avl", group: "1_ravl" },
     { command: "ravl.showModes", when: "resourceLangId == avl", group: "1_ravl" },
     { command: "ravl.newSweepFile", when: "resourceLangId == avl", group: "1_ravl" },
+    { command: "ravl.checkSweep", when: "resourceLangId == ravl-sweep", group: "1_ravl" },
   ]);
   const runCase = "view == ravl.model && viewItem == runCase";
   const config = "view == ravl.model && viewItem == configuration";
@@ -106,6 +111,7 @@ test("menus and when clauses, exact", () => {
       group: "inline",
     },
     { command: "ravl.rerunFailedSweep", when: "view == ravl.model && viewItem == sweepFileFailed", group: "1_run@3" },
+    { command: "ravl.checkSweep", when: "view == ravl.model && viewItem =~ /^sweepFile/", group: "1_run@4" },
     { command: "ravl.exportStl", when: config, group: "1_export" },
     { command: "ravl.showGeometry", when: config, group: "1_export" },
   ]);
@@ -128,6 +134,7 @@ test("menus and when clauses, exact", () => {
     { command: "ravl.compareCase", when: "activeWebviewPanelId == ravl.results" },
     { command: "ravl.allCasesColumns", when: "activeWebviewPanelId == ravl.results" },
     { command: "ravl.runSweep", when: "editorLangId == ravl-sweep" },
+    { command: "ravl.checkSweep", when: "editorLangId == ravl-sweep" },
     { command: "ravl.copyFailedParameters", when: "editorLangId == ravl-sweep" },
     { command: "ravl.rerunFailedSweep", when: "editorLangId == ravl-sweep" },
     { command: "ravl.exportStl", when: avl },
@@ -141,6 +148,9 @@ test("terminal command lines and messages, exact", () => {
     'ravl stl "C:\\\\dev\\\\My Planes\\\\w.AVL" -o "C:\\\\dev\\\\My Planes\\\\w.stl"',
   );
   assert.strictEqual(sweepCommand("/r/fin.sweep.toml"), 'ravl sweep "/r/fin.sweep.toml"');
+  // T2226: the check's line, quoted the same way.
+  assert.strictEqual(checkSweepCommand("/r/fin.sweep.toml"), 'ravl check "/r/fin.sweep.toml"');
+  assert.strictEqual(checkSweepCommand("C:\\My Planes\\f.toml"), 'ravl check "C:\\\\My Planes\\\\f.toml"');
   assert.strictEqual(quoted('a "b"'), '"a \\"b\\""');
   assert.strictEqual(MESSAGES.noCases, "RAVL: this file has no run cases.");
   assert.strictEqual(MESSAGES.busy, "RAVL: cases are running already; stop them first (RAVL: Stop Running Cases).");

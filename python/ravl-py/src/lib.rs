@@ -380,12 +380,99 @@ fn arrays<'py>(
     Ok(d)
 }
 
+/// T2211: a UserWarning `point N: ...` for each point whose `Mach`
+/// value the solve refuses, as `ravl sweep` prints it (T2206, T2213).
+fn warn_mach(py: Python<'_>, sweep: &ravl_io::sweep::SweepFile, rows: &[Vec<f64>]) -> PyResult<()> {
+    let Some(k) = sweep.parameters.iter().position(|p| p.path == "Mach") else {
+        return Ok(());
+    };
+    for (i, p) in rows.iter().enumerate() {
+        if let Err(e) = ravl_aero::mach::prandtl_glauert(p[k]) {
+            let text = std::ffi::CString::new(format!("point {}: {e}", i + 1))
+                .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            PyErr::warn(
+                py,
+                &py.get_type::<pyo3::exceptions::PyUserWarning>(),
+                &text,
+                1,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// A sweep file's checks before solving, as `ravl check --json FILE.toml`
+/// prints them: a dict with `file` (the path as given), `status` ("ok" or
+/// "error"), `points` (the point count; None when refused), `error`
+/// (None, or a dict with `line`, from the message's "line N: " or None,
+/// and `message`, the rest) and `mach_warnings` (a dict with `point` and
+/// `message` for each point whose Mach value lies outside 0 <= Mach < 1).
+/// Never raises for a refused file; the dict says why.
+#[pyfunction]
+fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("file", path.display().to_string())?;
+    let refused = |message: String| -> PyResult<Bound<'_, PyDict>> {
+        let e = PyDict::new(py);
+        match message
+            .strip_prefix("line ")
+            .and_then(|r| r.split_once(": "))
+        {
+            Some((n, rest)) if n.parse::<usize>().is_ok() => {
+                e.set_item("line", n.parse::<usize>().unwrap_or(0))?;
+                e.set_item("message", rest)?;
+            }
+            _ => {
+                e.set_item("line", py.None())?;
+                e.set_item("message", &message)?;
+            }
+        }
+        Ok(e)
+    };
+    let checked = ravl_aero::sweep::checked_sweep_file(&path)
+        .map_err(|e| e.to_string())
+        .and_then(|(s, ..)| match s.derived_error() {
+            Some(e) => Err(format!("line {}: {}", e.line, e.message)),
+            None => Ok(s),
+        });
+    match checked {
+        Ok(s) => {
+            let rows = s.points();
+            d.set_item("status", "ok")?;
+            d.set_item("points", rows.len())?;
+            d.set_item("error", py.None())?;
+            let warned = pyo3::types::PyList::empty(py);
+            if let Some(k) = s.parameters.iter().position(|p| p.path == "Mach") {
+                for (i, p) in rows.iter().enumerate() {
+                    if let Err(e) = ravl_aero::mach::prandtl_glauert(p[k]) {
+                        let w = PyDict::new(py);
+                        w.set_item("point", i + 1)?;
+                        w.set_item("message", e.to_string())?;
+                        warned.append(w)?;
+                    }
+                }
+            }
+            d.set_item("mach_warnings", warned)?;
+        }
+        Err(message) => {
+            d.set_item("status", "error")?;
+            d.set_item("points", py.None())?;
+            d.set_item("error", refused(message)?)?;
+            d.set_item("mach_warnings", pyo3::types::PyList::empty(py))?;
+        }
+    }
+    Ok(d)
+}
+
 // T807.
 /// A sweep file's CSV, what `ravl sweep FILE` writes, byte for byte
 /// (`ravl_aero::sweep::run_sweep_file`). `fast` overrides the file's
 /// `fast` key when given.
 /// With `points` (a list of points, one value per parameter in the file's
 /// order) only those points run, in order, as a zip sweep over them.
+/// Without `points`, each point whose `Mach` value lies outside
+/// 0 <= Mach < 1 gives a UserWarning `point N: ...` first, as `ravl sweep`
+/// prints it; that point's row fails.
 #[pyfunction]
 #[pyo3(signature = (path, *, fast = None, points = None))]
 fn sweep_csv(
@@ -410,6 +497,13 @@ fn sweep_csv(
                 p[k].len()
             )));
         }
+    }
+    // T2214: the refused Mach points warn before solving, as `ravl sweep`
+    // does (T2213); they still run and fail in the CSV.
+    if points.is_none()
+        && let Ok((sweep, ..)) = ravl_aero::sweep::checked_sweep_file(&path)
+    {
+        warn_mach(py, &sweep, &sweep.points())?;
     }
     py.detach(|| match &points {
         Some(p) => ravl_aero::sweep::run_sweep_file_points(&path, axes, fast, p, &mut |_, _| {}),
@@ -496,7 +590,9 @@ fn failed_parameters(
 /// failed point's message and None for a solved one. The numbers equal
 /// the CSV's bit for bit. With `summary=True` it returns the pair
 /// `(columns, summary)`, `summary` being `sweep_summary`'s dict of the
-/// same points (the columns dict stays ready for pandas).
+/// same points (the columns dict stays ready for pandas; with pandas
+/// installed an `sp_level` column is then an ordered `pandas.Categorical`
+/// of the levels 1 to 4; without pandas it stays a float64 array).
 #[pyfunction]
 #[pyo3(signature = (path, *, fast = None, summary = false))]
 fn sweep<'py>(
@@ -533,29 +629,58 @@ fn sweep<'py>(
     }
     let s =
         ravl_aero::sweep::sweep_summary(&text).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    // T1920: with pandas, an sp_level column becomes an ordered categorical
+    // of the levels 1 to 4 (NaN: no level), so value_counts gives the
+    // summary's level_counts.
+    if let (Ok(pd), Some(col)) = (py.import("pandas"), d.get_item("sp_level")?) {
+        let kw = PyDict::new(py);
+        kw.set_item("categories", vec![1.0_f64, 2.0, 3.0, 4.0])?;
+        kw.set_item("ordered", true)?;
+        d.set_item(
+            "sp_level",
+            pd.getattr("Categorical")?.call((col,), Some(&kw))?,
+        )?;
+    }
     let pair = pyo3::types::PyTuple::new(py, [d.into_any(), summary_dict(py, s)?.into_any()])?;
     Ok(pair.into_any())
 }
 
-// T1768; T1891 added geometries and design_sets.
+// T1768; T1891 added geometries and design_sets; T1934 the derived check.
 /// A sweep file's points and files, as `ravl sweep --dry-run`
 /// gives them, without solving: a dict with `parameters` (the paths),
 /// `points` (a float64 numpy array, one row per point, one column per
 /// parameter), `model`, `mass` and `run` (the paths `ravl sweep` reads;
 /// None for a companion file that does not exist), and `geometries` and
 /// `design_sets` (how many geometries and design-variable settings the
-/// points make; None when the model does not parse).
+/// points make; None when the model does not parse) and `mach_warnings`
+/// (a dict with `point` and `message` for each point whose Mach value
+/// lies outside 0 <= Mach < 1, as the dry run's JSON lists them).
 /// Raises ValueError with
-/// `ravl sweep`'s message for a sweep it would refuse before solving.
+/// `ravl sweep`'s message for a sweep it would refuse before solving
+/// (also a `[[derived]]` expression that divides by zero at a point,
+/// `line N: ...`). Each point whose `Mach` value lies outside
+/// 0 <= Mach < 1 gives a UserWarning `point N: ...` with the message the
+/// dry run prints.
 #[pyfunction]
 fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArrayMethods;
     let (sweep, model, mass, run) = ravl_aero::sweep::checked_sweep_file(&path)
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let rows = sweep.points();
+    // T1934: a derived expression that divides by zero, as `--dry-run`
+    // refuses it (T1933).
+    if let Some(e) = sweep.derived_error() {
+        return Err(PyValueError::new_err(format!(
+            "line {}: {}",
+            e.line, e.message
+        )));
+    }
+    // T2211: each point whose Mach value the solve refuses is a warning,
+    // as `ravl sweep --dry-run` prints it (T2206).
+    warn_mach(py, &sweep, &rows)?;
     let d = PyDict::new(py);
     let names: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();
     d.set_item("parameters", names)?;
-    let rows = sweep.points();
     let width = sweep.parameters.len();
     let flat: Vec<f64> = rows.iter().flatten().copied().collect();
     let array = numpy::PyArray1::from_vec(py, flat)
@@ -570,6 +695,19 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
     let groups = ravl_aero::sweep::dry_run_groups(&sweep, &model);
     d.set_item("geometries", groups.as_ref().map(|g| g.geometries))?;
     d.set_item("design_sets", groups.as_ref().map(|g| g.design_sets))?;
+    // The refused Mach points, as the dry run's JSON lists them.
+    let warned = pyo3::types::PyList::empty(py);
+    if let Some(k) = sweep.parameters.iter().position(|p| p.path == "Mach") {
+        for (i, p) in rows.iter().enumerate() {
+            if let Err(e) = ravl_aero::mach::prandtl_glauert(p[k]) {
+                let w = PyDict::new(py);
+                w.set_item("point", i + 1)?;
+                w.set_item("message", e.to_string())?;
+                warned.append(w)?;
+            }
+        }
+    }
+    d.set_item("mach_warnings", warned)?;
     Ok(d)
 }
 
@@ -578,7 +716,11 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
 /// --summary CSV --json` prints it: a dict with `solved`, `failed`,
 /// `failed_rows` (rows from 1) and `columns`, a list of dicts with `name`,
 /// `least` and `greatest`, each a `(value, row)` tuple or None for a
-/// column without values. Raises OSError when the file can't be read and
+/// column without values; a column with `missing` counts its solved rows
+/// without a value, and an `sp_level` column has `level_counts`, its rows
+/// at levels 1 to 4 (MIL-F-8785C: 1 satisfactory, 2 acceptable, 3
+/// controllable, 4 worse than Level 3), its `least` and `greatest` being
+/// those level numbers. Raises OSError when the file can't be read and
 /// ValueError with `ravl sweep`'s message for a file that is not a sweep
 /// CSV. `text=` summarises the CSV text itself (what `sweep_csv`
 /// returns) instead of a file; give one of the two (TypeError otherwise).
@@ -626,6 +768,10 @@ fn summary_dict(py: Python<'_>, s: ravl_aero::sweep::SweepSummary) -> PyResult<B
             if c.missing > 0 {
                 col.set_item("missing", c.missing)?;
             }
+            // T1915: the sp_level column's rows at each level.
+            if let Some(n) = c.level_counts {
+                col.set_item("level_counts", n.to_vec())?;
+            }
             Ok(col)
         })
         .collect::<PyResult<Vec<_>>>()?;
@@ -639,6 +785,7 @@ fn ravl(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sweep_csv, m)?)?;
     m.add_function(wrap_pyfunction!(sweep, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_points, m)?)?;
+    m.add_function(wrap_pyfunction!(check_sweep, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;
     m.add_function(wrap_pyfunction!(rerun_failed, m)?)?;
     m.add_function(wrap_pyfunction!(failed_parameters, m)?)?;
@@ -650,5 +797,23 @@ fn ravl(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("RUN_CASE_NAMES", ravl_aero::sweep::RUN_CASE_NAMES.to_vec())?;
     // T1895: the sweep's mode columns (`MODE.QUANTITY`).
     m.add("MODE_COLUMNS", ravl_aero::sweep::MODE_COLUMNS.to_vec())?;
+    // T1987: what each sp_level number means.
+    let levels = PyDict::new(m.py());
+    for (k, w) in ravl_aero::sweep::LEVEL_WORDS.iter().enumerate() {
+        levels.set_item(k + 1, *w)?;
+    }
+    m.add("LEVELS", levels)?;
+    // T1992: the MIL-F-8785C requirement each named mode's level is judged by.
+    let reqs = PyDict::new(m.py());
+    for (key, name) in [
+        ("short_period", ravl_dyn::ModeName::ShortPeriod),
+        ("phugoid", ravl_dyn::ModeName::Phugoid),
+        ("dutch_roll", ravl_dyn::ModeName::DutchRoll),
+        ("roll", ravl_dyn::ModeName::Roll),
+        ("spiral", ravl_dyn::ModeName::Spiral),
+    ] {
+        reqs.set_item(key, ravl_dyn::hq::requirement(name))?;
+    }
+    m.add("REQUIREMENTS", reqs)?;
     Ok(())
 }

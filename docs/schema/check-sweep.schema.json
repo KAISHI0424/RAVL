@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/check-sweep.schema.json",
+  "title": "ravl check FILE.toml --json",
+  "description": "A sweep file's checks before solving (T2225), as ravl sweep --dry-run makes them. See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The sweep file, as given."
+    },
+    "status": {
+      "enum": [
+        "ok",
+        "error"
+      ],
+      "description": "ok when every check passes (exit code 0), error at the first refusal (exit code 1)."
+    },
+    "points": {
+      "description": "The sweep's point count, or null when it is refused.",
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "error": {
+      "description": "The refusal, or null when every check passes.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "line": {
+              "description": "The line the message names (from 1), or null.",
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "description": "ravl sweep's message, without its line prefix."
+            }
+          },
+          "required": [
+            "line",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "mach_warnings": {
+      "type": "array",
+      "description": "Each point whose Mach parameter value is outside 0 <= Mach < 1 (its row would fail); empty when none is or the file is refused.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "point": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The point, from 1."
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The solve's refusal."
+          }
+        },
+        "required": [
+          "point",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "file",
+    "status",
+    "points",
+    "error",
+    "mach_warnings"
+  ],
+  "additionalProperties": false
+}

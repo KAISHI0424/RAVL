@@ -17,6 +17,21 @@ export const KIND_KEYS = {
   bounds: ["start", "stop"],
 };
 
+/** T1976: what each value kind means, after its keys in the kind hint. */
+const KIND_NOTES = {
+  list: "the values as listed",
+  count: "evenly spaced, both ends included",
+  step: "from start while not past stop",
+  bounds: "a range for lhs sampling",
+};
+
+/**
+ * T1976: the hint under a parameter's values kind: each kind with its
+ * keys (`KIND_KEYS`) and what it means, such as
+ * "count (start, stop, count): evenly spaced, both ends included".
+ */
+export const KIND_HINT = KINDS.map((k) => `${k} (${KIND_KEYS[k].join(", ")}): ${KIND_NOTES[k]}`).join("; ");
+
 /** A number as the form shows it: JavaScript's shortest round trip. */
 export function numberText(x) {
   return x === null || x === undefined ? "" : String(x);
@@ -30,8 +45,9 @@ export function listText(xs) {
 /**
  * T1745: the "Run sweep" button's state for an answer: `{disabled, title}`.
  * It is off in an untrusted folder, while the model, mass or run file
- * does not read (the first such message is its tooltip), and (T1747) when
- * the sweep has more points than `max_points`.
+ * does not read (the first such message is its tooltip), (T1938) while a
+ * derived expression divides by zero, and (T1747) when the sweep has more
+ * points than `max_points`.
  */
 export function runState(answer, trusted) {
   if (!trusted) {
@@ -43,12 +59,46 @@ export function runState(answer, trusted) {
       return { disabled: true, title: message };
     }
   }
+  // T1938: nor a derived expression that divides by zero at a point.
+  const zero = answer?.derived_error;
+  if (zero && typeof zero.message === "string") {
+    return { disabled: true, title: `line ${zero.line}: ${zero.message}` };
+  }
   // T1747: ravl sweep refuses more points than max_points at once.
   const max = answer?.sweep?.max_points;
   if (typeof max === "number" && answer !== null && "points" in answer && (answer.points === null || answer.points > max)) {
     return { disabled: true, title: pointsText(answer) };
   }
   return { disabled: false, title: "Run ravl sweep on this file" };
+}
+
+/**
+ * T1930: the `max_points` field's note when the sweep has more points
+ * than `max_points`, with `ravl sweep`'s refusal (as the editor's
+ * diagnostic on that line says, T1929); "" otherwise, and without a count.
+ */
+export function maxPointsNote(answer) {
+  const max = answer?.sweep?.max_points;
+  if (typeof max !== "number" || answer?.error !== null || !("points" in answer)) {
+    return "";
+  }
+  const n = answer.points;
+  if (n === null) {
+    return `the sweep has too many points to count, more than max_points = ${max}`;
+  }
+  return n > max ? `the sweep has ${n} points, more than max_points = ${max}` : "";
+}
+
+/**
+ * T1930: the `max_points` field's hint, with the sweep's point count when
+ * the server gives one.
+ */
+export function maxPointsHint(answer) {
+  const n = answer?.error === null && answer !== null && "points" in answer ? answer.points : undefined;
+  if (typeof n !== "number") {
+    return FIELD_HINTS.max_points;
+  }
+  return `${FIELD_HINTS.max_points} (the sweep has ${n === 1 ? "1 point" : `${n} points`})`;
 }
 
 /**
@@ -124,12 +174,96 @@ export function listCompletions(text, names) {
   return names.filter((n) => n.startsWith(typed) && !listed.has(n)).map((n) => head + n);
 }
 
-/** T1753: the names each names field suggests: column names, model paths. */
+/**
+ * T1959: the note a refused change leaves under the derived field `id`
+ * it came from (`derived.N.path` or `derived.N.expr`; T1960: or a
+ * parameter's field, `parameter.N.KEY`): the server's
+ * message as `ravl sweep` prints it ("line N: ..."); null for any other
+ * field (their refusals show above the form only).
+ */
+export function refusedNote(id, message) {
+  // T1960: and a parameter's path, values kind or values; T1963: and the
+  // output columns and sensitivities; T1964: and the sampling fields;
+  // T1965: and the run case; T1966: and the CSV file; T1967: and the
+  // Levels for field; T1968: and the model, mass and run files.
+  const fields =
+    /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities|csv|hq)|sweep\.(sampling|samples|seed|case|model|mass|run))$/;
+  if (typeof id !== "string" || !fields.test(id)) {
+    return null;
+  }
+  return typeof message === "string" && message !== "" ? message : null;
+}
+
+/**
+ * T1969: the banner text for a refused change of field `id`: the field's
+ * label from `fieldsOf(answer)` before the server's message ("Run case:
+ * line 4: ..."), or the message alone for a field the form does not show.
+ */
+export function refusedBanner(answer, id, message) {
+  const f = fieldsOf(answer).fields.find((g) => g.id === id);
+  return f === undefined ? message : `${f.label}: ${message}`;
+}
+
+/**
+ * T1982: the attributes the form puts on a field's input: `aria-label`
+ * (the numbered label, T1972) when a short caption shows, and `title` (the
+ * hover tooltip) holding the field's hint, so it shows even while a note
+ * takes its place under the field.
+ */
+export function inputAttributes(f) {
+  const a = {};
+  if (typeof f.caption === "string") {
+    a["aria-label"] = f.label;
+  }
+  if (typeof f.hint === "string") {
+    a.title = f.hint;
+  }
+  return a;
+}
+
+/**
+ * T1961: the refused notes after `event`: `notes` maps a field id to its
+ * refused note; `{type: "refused", id, message}` sets that field's note
+ * (as [refusedNote] gives it), `{type: "input", id}` (the field is edited
+ * again) clears it before the server answers. A new object; `notes` is
+ * left as it was.
+ */
+export function nextRefusedNotes(notes, event) {
+  if (event?.type === "refused") {
+    const note = refusedNote(event.id, event.message);
+    return note === null ? { ...notes } : { ...notes, [event.id]: note };
+  }
+  if (event?.type === "input") {
+    return Object.fromEntries(Object.entries(notes).filter(([id]) => id !== event.id));
+  }
+  return { ...notes };
+}
+
+/**
+ * T1958: the suggestions for a derived expression holding `text`: each of
+ * the sweep's parameter `names` that starts with the last word being
+ * typed (letters, digits, `_` and `.`), as the whole field's text; [] when
+ * the text does not end in a word.
+ */
+export function expressionCompletions(text, names) {
+  const m = /[A-Za-z_][A-Za-z0-9_.]*$/.exec(text);
+  if (m === null) {
+    return [];
+  }
+  const head = text.slice(0, m.index);
+  return names.filter((n) => n.startsWith(m[0]) && n !== m[0]).map((n) => head + n);
+}
+
+/**
+ * T1753: the names each names field suggests: column names, model paths
+ * (sensitivities and, T1957, derived paths).
+ */
 export function namesFor(answer, id) {
   if (id === "output.columns") {
     return Array.isArray(answer?.columns) ? answer.columns.filter((c) => typeof c === "string") : [];
   }
-  if (id === "output.sensitivities") {
+  // T1957: a derived path suggests the model paths too.
+  if (id === "output.sensitivities" || /^derived\.\d+\.path$/.test(id)) {
     // Model paths: header values and dotted paths (not run-case, control
     // or design names).
     const header = ["Mach", "Sref", "Cref", "Bref", "Xref", "Yref", "Zref", "Zsym", "CDp"];
@@ -169,7 +303,48 @@ export function unknownNames(answer, id, names) {
     id === "output.columns"
       ? one ? "is not a column ravl sweep knows" : "are not columns ravl sweep knows"
       : one ? "is not a model path of the model" : "are not model paths of the model";
-  return { note: `${list} ${what}` };
+  // T1953: the nearest known names of each unknown column, as the editor's
+  // quick fix offers them (ravl-lsp's sweep_fixes rule).
+  // T1955: and of each unknown sensitivity path, among the model paths.
+  const hints =
+    id === "output.columns" || id === "output.sensitivities"
+      ? unknown
+          .map((n) => [n, nearestNames(n, known)])
+          .filter(([, near]) => near.length > 0)
+          .map(([n, near]) => `; for \`${n}\` did you mean ${orList(near.map((x) => `\`${x}\``))}?`)
+          .join("")
+      : "";
+  return { note: `${list} ${what}${hints}` };
+}
+
+/**
+ * T1953: the entries of `known` at most 2 edits from `name` (Levenshtein),
+ * nearest first, then in `known` order, at most 3: the rule of ravl-lsp's
+ * quick fixes (T1946).
+ */
+export function nearestNames(name, known) {
+  const distance = (a, b) => {
+    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 0; i < a.length; i++) {
+      const cur = [i + 1];
+      for (let j = 0; j < b.length; j++) {
+        cur.push(Math.min(prev[j] + (a[i] === b[j] ? 0 : 1), prev[j + 1] + 1, cur[j] + 1));
+      }
+      prev = cur;
+    }
+    return prev[b.length];
+  };
+  return known
+    .map((k, i) => [distance([...name], [...k]), i])
+    .filter(([d]) => d <= 2)
+    .sort((x, y) => x[0] - y[0] || x[1] - y[1])
+    .slice(0, 3)
+    .map(([, i]) => known[i]);
+}
+
+/** "a", "a or b", "a, b or c". */
+function orList(items) {
+  return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
 }
 
 /**
@@ -246,7 +421,26 @@ export function unknownPath(answer, path) {
   if (known.length <= RUN_CASE_NAMES.length || known.includes(path)) {
     return {};
   }
-  return { note: `\`${path}\` is not a run-case variable, control, design variable or model path` };
+  // T1954: the nearest known paths, as the quick fix offers them.
+  const near = nearestNames(path, known);
+  const hint = near.length === 0 ? "" : `; did you mean ${orList(near.map((x) => `\`${x}\``))}?`;
+  return { note: `\`${path}\` is not a run-case variable, control, design variable or model path${hint}` };
+}
+
+/**
+ * T1956: `{note}` for a `[[derived]]` path that is none of the model's
+ * paths (known only when the model read), with the nearest model paths;
+ * `{}` otherwise. Run-case, control and design names are not model values
+ * (`ravl sweep` refuses them as derived paths).
+ */
+export function unknownDerived(answer, path) {
+  const model = namesFor(answer, "output.sensitivities");
+  if (pathOptions(answer).length <= RUN_CASE_NAMES.length || model.includes(path)) {
+    return {};
+  }
+  const near = nearestNames(path, model);
+  const hint = near.length === 0 ? "" : `; did you mean ${orList(near.map((x) => `\`${x}\``))}?`;
+  return { note: `\`${path}\` is not a model path of the model${hint}` };
 }
 
 /**
@@ -304,8 +498,41 @@ export const FIELD_HINTS = {
   sampling: "factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points",
   max_points: "refuse the sweep when it has more points than this",
   fast: "reuse one setup for every state: totals equal a fresh solve to round-off, much faster",
+  // T1973: as the T1943 diagnostic says it.
+  columns: "a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia)",
+  // T1980: the model, mass and run files.
+  model: "the .avl file, a name relative to the sweep file's folder",
+  mass: "the mass file, relative to the sweep file's folder; empty: the model's companion .mass file",
+  run: "the run file, relative to the sweep file's folder; empty: the model's companion .run file",
+  // T1979: the CSV file.
+  csv: "where ravl sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one",
+  // T1978: an lhs sweep's samples and seed.
+  samples: "points of the Latin hypercube, at least 1",
+  seed: "the random seed: the same seed gives the same points on every system",
+  // T1977: the base run case.
+  case: "the base run case of the run file, from 1 (default 1)",
+  // T1974: the derived value's path and expression.
+  path: "a model path set at each point from the expression (no column in the CSV)",
+  expr: "numbers, the sweep's parameter paths, + - * /, unary minus and parentheses",
   sensitivities: "model paths: adds a d(COLUMN)/d(PATH) column per path and output column",
+  // T1983: with the levels the column holds.
+  hq_category:
+    "MIL-F-8785C category and class for the sp_level column, such as A,IIL; " +
+    "the column holds the short period's level 1, 2 or 3, and 4 for worse than Level 3",
 };
+
+/**
+ * T1975: the hint under a parameter's path: what it may name (docs/sweep.md,
+ * "Run-case parameters" and the model paths).
+ */
+export const PARAMETER_PATH_HINT =
+  "a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable or a model path";
+
+/** T1913: a category and class the Levels for field takes ("A,IIL"), as `ravl modes --levels` names them. */
+export const LEVELS_TEXT = /^([ABC]),(I|IIL|IIC|III|IV)$/;
+
+/** T1918: every category and class the Levels for field suggests, in order. */
+export const LEVEL_CHOICES = ["A", "B", "C"].flatMap((c) => ["I", "IIL", "IIC", "III", "IV"].map((k) => `${c},${k}`));
 
 /** T1743: the hint under a file name that leaves the sweep file's folder. */
 export const OUTSIDE_HINT = "outside the sweep file's folder: moving the folder breaks this name";
@@ -327,7 +554,8 @@ export function outsideFolder(name) {
 /**
  * The form's fields of a `ravl/sweep` answer: `{error, fields}`. `error`
  * is `{line, message}` when the file does not parse (the form then shows
- * only that). Each field is `{id, label, kind, value, line}` with `kind`
+ * only that). Each field is `{id, label, kind, value, line}` (T1972: and
+ * a short visible `caption` where `label` is numbered) with `kind`
  * one of `text`, `number`, `integer`, `list`, `names`, `bool`, `choice`;
  * T1740: the model, mass and run fields have a `note` when their file
  * does not read; T1743: else a `hint` when their name leaves the sweep
@@ -345,46 +573,88 @@ export function fieldsOf(answer) {
   const add = (id, label, kind, value, line = 0, extra = {}) =>
     f.push({ id, label, kind, value, line, ...extra });
   // T1740: a named file that does not read says so under its field.
+  // T1980: else the file's own hint.
   const note = (key, name) =>
     typeof answer.files?.[key] === "string"
       ? { note: answer.files[key] }
       : outsideFolder(name)
         ? { hint: OUTSIDE_HINT }
-        : {};
+        : { hint: FIELD_HINTS[key] };
   add("sweep.model", "Model (.avl)", "text", s.model, 0, note("model", s.model));
   add("sweep.mass", "Mass file", "text", s.mass ?? "", 0, { ...note("mass", s.mass), ...companion(answer, "mass") });
   add("sweep.run", "Run file", "text", s.run ?? "", 0, { ...note("run", s.run), ...companion(answer, "run") });
-  add("sweep.case", "Run case", "integer", numberText(s.case), 0, caseNote(answer, s.case ?? 1));
+  add("sweep.case", "Run case", "integer", numberText(s.case), 0, {
+    hint: FIELD_HINTS.case,
+    ...caseNote(answer, s.case ?? 1),
+  });
   add("sweep.sampling", "Sampling", "choice", s.sampling.kind, 0, {
     choices: ["factorial", "zip", "lhs"],
     hint: FIELD_HINTS.sampling,
   });
   if (s.sampling.kind === "lhs") {
-    add("sweep.samples", "Samples", "integer", numberText(s.sampling.samples));
-    add("sweep.seed", "Seed", "integer", s.sampling.seed);
+    add("sweep.samples", "Samples", "integer", numberText(s.sampling.samples), 0, { hint: FIELD_HINTS.samples });
+    add("sweep.seed", "Seed", "integer", s.sampling.seed, 0, { hint: FIELD_HINTS.seed });
   }
   s.parameters.forEach((p, k) => {
-    add(`parameter.${k}.path`, `Parameter ${k + 1}`, "text", p.path, p.line, unknownPath(answer, p.path));
-    add(`parameter.${k}.kind`, "Values", "choice", p.values.kind, p.line, { choices: KINDS });
+    add(`parameter.${k}.path`, `Parameter ${k + 1}`, "text", p.path, p.line, {
+      hint: PARAMETER_PATH_HINT,
+      ...unknownPath(answer, p.path),
+    });
+    // T1971: each field labelled with its parameter's number.
+    // T1972: the visible captions stay short ("Values", "start").
+    // T2209: the Mach values the solve refuses, from the server (T2208).
+    const mach = (Array.isArray(answer.mach_warnings) ? answer.mach_warnings : [])
+      .filter((w) => w.line === p.line)
+      .map((w) => w.message);
+    add(`parameter.${k}.kind`, `Parameter ${k + 1} kind`, "choice", p.values.kind, p.line, {
+      choices: KINDS,
+      caption: "Values",
+      hint: KIND_HINT,
+      ...(mach.length > 0 ? { note: mach.join("; ") } : {}),
+    });
     for (const key of KIND_KEYS[p.values.kind]) {
       const v = p.values[key];
-      add(`parameter.${k}.${key}`, key, key === "values" ? "list" : key === "count" ? "integer" : "number",
-        key === "values" ? listText(v) : numberText(v), p.line);
+      add(`parameter.${k}.${key}`, `Parameter ${k + 1} ${key}`, key === "values" ? "list" : key === "count" ? "integer" : "number",
+        key === "values" ? listText(v) : numberText(v), p.line, { caption: key });
     }
   });
   s.derived.forEach((d, k) => {
-    add(`derived.${k}.path`, `Derived ${k + 1}`, "text", d.path, d.line);
-    add(`derived.${k}.expr`, "Expression", "text", d.expr, d.line);
+    add(`derived.${k}.path`, `Derived ${k + 1}`, "text", d.path, d.line, {
+      hint: FIELD_HINTS.path,
+      ...unknownDerived(answer, d.path),
+    });
+    // T1931: the server's "divides by zero" refusal on its expression.
+    const zero = answer.derived_error;
+    // T1970: labelled with its derived value's number.
+    add(`derived.${k}.expr`, `Derived ${k + 1} expression`, "text", d.expr, d.line, {
+      caption: "Expression",
+      hint: FIELD_HINTS.expr,
+      ...(zero && zero.line === d.line ? { note: zero.message } : {}),
+    });
   });
-  add("output.columns", "Columns", "names", listText(s.columns.map((c) => c.name)), s.columns[0]?.line ?? 0,
-    unknownNames(answer, "output.columns", s.columns.map((c) => c.name)));
+  add("output.columns", "Columns", "names", listText(s.columns.map((c) => c.name)), s.columns[0]?.line ?? 0, {
+    hint: FIELD_HINTS.columns,
+    ...unknownNames(answer, "output.columns", s.columns.map((c) => c.name)),
+  });
   add("output.sensitivities", "Sensitivities", "names", listText(s.sensitivities.map((c) => c.name)),
     s.sensitivities[0]?.line ?? 0, {
       hint: FIELD_HINTS.sensitivities,
       ...unknownNames(answer, "output.sensitivities", s.sensitivities.map((c) => c.name)),
     });
-  add("output.csv", "CSV file", "text", s.csv ?? "");
-  add("sweep.max_points", "Most points", "integer", numberText(s.max_points), 0, { hint: FIELD_HINTS.max_points });
+  // T1913: the sp_level column's category and class; a note while the column has none.
+  const hq = s.hq === null || s.hq === undefined ? "" : `${s.hq.category},${s.hq.class}`;
+  add("output.hq", "Levels for", "text", hq, 0, {
+    hint: FIELD_HINTS.hq_category,
+    ...(hq === "" && s.columns.some((c) => c.name === "sp_level")
+      ? { note: 'mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")' }
+      : {}),
+  });
+  add("output.csv", "CSV file", "text", s.csv ?? "", 0, { hint: FIELD_HINTS.csv });
+  const over = maxPointsNote(answer);
+  add("sweep.max_points", "Most points", "integer", numberText(s.max_points), 0, {
+    hint: maxPointsHint(answer),
+    ...(over === "" ? {} : { note: over }),
+  });
   add("sweep.fast", "Fast path", "bool", s.fast === null ? "" : String(s.fast), 0, { hint: FIELD_HINTS.fast });
   return { error: null, fields: f };
 }
@@ -514,6 +784,16 @@ export function changeOf(answer, id, text) {
       return set("sweep", key, t === "factorial" ? null : t);
     case "sweep.fast":
       return set("sweep", key, t === "" ? null : t === "true");
+    case "output.hq": {
+      // T1913: both keys at once (the parser takes them only together).
+      if (t === "") {
+        return { change: { op: "setLevels", levels: null } };
+      }
+      const m = LEVELS_TEXT.exec(t.replace(/\s+/g, ""));
+      return m === null
+        ? { error: `Levels for: "${text}" is not CAT,CLASS such as A,IIL (A, B or C; I, IIL, IIC, III or IV)` }
+        : { change: { op: "setLevels", levels: [m[1], m[2]] } };
+    }
     case "output.columns":
     case "output.sensitivities": {
       const names = parseNames(t);
@@ -555,16 +835,52 @@ export function summaryOf(reply) {
   // T1899: a "NaN rows" column (solved rows without a value: a mode the
   // point does not have) only when some column has any.
   const nan = s.columns.some((c) => typeof c.missing === "number" && c.missing > 0);
+  // T1919: a "Levels" column when an sp_level column counts its levels (T1915).
+  const lv = s.columns.some((c) => Array.isArray(c.level_counts));
   return {
     caption: `${name}: ${s.solved} solved, ${s.failed} failed${rows}`,
-    header: ["Column", "Least", "Row", "Greatest", "Row", ...(nan ? ["NaN rows"] : [])],
+    header: ["Column", "Least", "Row", "Greatest", "Row", ...(nan ? ["NaN rows"] : []), ...(lv ? ["Levels"] : [])],
     rows: s.columns.map((c) => [
       c.name,
       ...end(c.least),
       ...end(c.greatest),
       ...(nan ? [typeof c.missing === "number" && c.missing > 0 ? String(c.missing) : ""] : []),
+      ...(lv ? [levelCounts(c.level_counts)] : []),
     ]),
   };
+}
+
+/** T1984: what each sp_level value means (MIL-F-8785C, `ravl_dyn::hq::Level`). */
+export const LEVEL_WORDS = { 1: "satisfactory", 2: "acceptable", 3: "controllable", 4: "worse than Level 3" };
+
+/**
+ * T1984: the summary table's cells as the form shows them: the `sp_level`
+ * row's least and greatest values with their meaning ("1 (satisfactory)",
+ * "4 (worse than Level 3)"); every other cell as `summaryOf` gives it, which
+ * Copy keeps (numbers only).
+ */
+export function summaryCells(t) {
+  return t.rows.map((r) =>
+    r[0] !== "sp_level"
+      ? r
+      : r.map((v, k) => ((k === 1 || k === 3) && LEVEL_WORDS[v] !== undefined ? `${v} (${LEVEL_WORDS[v]})` : v)),
+  );
+}
+
+/**
+ * T1919: an sp_level column's `level_counts` as `ravl sweep`'s summary
+ * writes them ("2 at level 1, 1 worse"; levels without rows left out), or
+ * "" for a column without counts.
+ */
+export function levelCounts(counts) {
+  if (!Array.isArray(counts)) {
+    return "";
+  }
+  const what = ["at level 1", "at level 2", "at level 3", "worse"];
+  return counts
+    .map((n, k) => (n > 0 ? `${n} ${what[k]}` : null))
+    .filter((p) => p !== null)
+    .join(", ");
 }
 
 /**

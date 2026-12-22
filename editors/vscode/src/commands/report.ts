@@ -68,8 +68,23 @@ export function zeroMomentsParam(z: ZeroMoments | undefined): ZeroMoments | unde
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
-/** The `ravl/run` parameters for case `n` of the document `uri` (docs/vscode-model.md). */
-export function runParams(uri: string, n: number, opts: RunOptions = {}): Record<string, unknown> {
+/** What the settings add to a run with modes: T1907's `ravl.levels`, T1890's `ravl.conditionNumbers`. */
+export interface ModesSettings {
+  readonly levels?: string;
+  readonly conditionNumbers?: boolean;
+}
+
+/**
+ * The `ravl/run` parameters for case `n` of the document `uri` (docs/vscode-model.md);
+ * with the modes, `levels` when not empty (T1907) and `conditions` when asked (T1890).
+ */
+export function runParams(
+  uri: string,
+  n: number,
+  opts: RunOptions = {},
+  settings: ModesSettings = {},
+): Record<string, unknown> {
+  const levels = settings.levels ?? "";
   return {
     textDocument: { uri },
     case: n,
@@ -77,6 +92,8 @@ export function runParams(uri: string, n: number, opts: RunOptions = {}): Record
     // T1691: each strip's Delta Cp, for the 3D panel.
     elements: true,
     ...(opts.modes === true ? { modes: true } : {}),
+    ...(opts.modes === true && levels !== "" ? { levels } : {}),
+    ...(opts.modes === true && settings.conditionNumbers === true ? { conditions: true } : {}),
     ...(opts.trimCl !== undefined ? { trimCl: opts.trimCl } : {}),
     ...(opts.trimVelocity !== undefined ? { trimVelocity: opts.trimVelocity } : {}),
     ...(zeroMomentsParam(opts.zeroMoments) !== undefined ? { zeroMoments: zeroMomentsParam(opts.zeroMoments) } : {}),

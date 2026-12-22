@@ -50,6 +50,14 @@ export interface Table {
    * error in the All cases table), or null; only when some row has one.
    */
   readonly notes?: readonly (string | null)[];
+  /**
+   * T1995: when set, the copies and the report list the rows' notes after
+   * the caption under this heading, one "first cell: note" line per noted
+   * row (the modes table's "Levels judged by").
+   */
+  readonly notesHeading?: string;
+  /** T1904: lines the panel shows under the table (the modes table's missing names; T1910: the short period's pair level). */
+  readonly caption?: string;
 }
 
 /** What the panel shows for one answer. */
@@ -222,6 +230,65 @@ const STRIP_COLUMNS = [
 
 /** T1632: the title of the table with a row per surface, above the folded strip tables. */
 export const STRIPS_TABLE = "Strips";
+
+/** T1907: a mode's MIL-F-8785C level as `ravl modes --table` writes it ("1", "2", "3", "worse"; "-" for none). */
+export function levelLabel(level: unknown): string {
+  const n: Record<string, string> = { one: "1", two: "2", three: "3", worse: "worse" };
+  return typeof level === "string" ? (n[level] ?? level) : "-";
+}
+
+/**
+ * T1989: what each level means, by `levelLabel`'s text, in the words of the
+ * sweep summary's LEVEL_WORDS (media/sweep-form.js; `ravl_aero::sweep::LEVEL_WORDS`).
+ */
+export const LEVEL_MEANINGS: Readonly<Record<string, string>> = {
+  "1": "satisfactory",
+  "2": "acceptable",
+  "3": "controllable",
+  worse: "worse than Level 3",
+};
+
+/**
+ * T1917: the MIL-F-8785C requirement each named mode's level is judged by
+ * (`ravl_dyn::hq::requirement`, whose test pins the same words).
+ */
+export const MODE_REQUIREMENTS: Readonly<Record<string, string>> = {
+  short_period: "MIL-F-8785C 3.2.2.1.2, Table IV: short-period damping ratio",
+  phugoid: "MIL-F-8785C 3.2.1.2: phugoid damping ratio (unstable: time to double)",
+  dutch_roll: "MIL-F-8785C 3.3.1.1, Table VI: Dutch roll damping ratio, damping times frequency and frequency",
+  roll: "MIL-F-8785C 3.3.1.2, Table VII: roll mode time constant",
+  spiral: "MIL-F-8785C 3.3.1.3, Table VIII: spiral time to double amplitude",
+};
+
+/**
+ * T1917: a modes table row's hover with levels: "level 2 (acceptable) by MIL-F-8785C ...";
+ * null for an unnamed mode. T1994: the mode's own `requirement` (the modes
+ * JSON's, T1993) wins; the table serves an older ravl.
+ */
+export function levelNote(name: unknown, level: unknown, requirement?: unknown): string | null {
+  const req =
+    typeof requirement === "string" && requirement !== ""
+      ? requirement
+      : typeof name === "string"
+        ? MODE_REQUIREMENTS[name]
+        : undefined;
+  if (req === undefined || typeof level !== "string") {
+    return null;
+  }
+  // T1989: and what the level means: "level 2 (acceptable) by ...".
+  const label = levelLabel(level);
+  const meaning = LEVEL_MEANINGS[label];
+  return `level ${label}${meaning === undefined ? "" : ` (${meaning})`} by ${req}`;
+}
+
+/**
+ * T1904: the note `ravl modes --table` prints when no mode is named
+ * phugoid or spiral (the motions couple, as in a banked turn), or null.
+ */
+export function missingModesNote(modes: readonly { name?: unknown }[]): string | null {
+  const missing = ["phugoid", "spiral"].filter((n) => modes.every((k) => k.name !== n));
+  return missing.length === 0 ? null : `no mode named ${missing.join(" or ")} (see docs/dynamics.md, "Names in a banked turn")`;
+}
 
 /** T1629: the title of the modes table (the tree's Modes node scrolls to it). */
 export const MODES_TABLE = "Modes (eigenvalues)";
@@ -500,9 +567,40 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     // A missing value (no period for a real eigenvalue, no time to double
     // for a stable mode) prints as "-", as `ravl modes --table` does.
     const v = (x: unknown, d: number) => (x === null || x === undefined ? "-" : num(x, d));
+    // T1907: with `ravl modes --levels` (the ravl.levels setting), each
+    // mode's MIL-F-8785C level and the short period's CAP.
+    const levels = (m.modes as Json[]).some((k) => typeof k.level === "string");
+    // T1890: with `ravl modes --conditions` (ravl.conditionNumbers), each eigenvalue's condition number.
+    const conditions = (m.modes as Json[]).some((k) => typeof k.condition === "number");
+    // T1910: with levels, the short period's n/alpha and pair level under the table.
+    const sp = (m.modes as Json[]).find((k) => k.name === "short_period" && typeof k.pair_level === "string");
+    // T1914: the category and class the levels are for, as `ravl modes --table` heads its levels block.
+    const lv = obj(obj((a as unknown as Json).modes).levels);
+    const named = (c: unknown) => (c === "IIL" ? "II-L" : c === "IIC" ? "II-C" : String(c));
+    const notes = [
+      missingModesNote(m.modes as Json[]),
+      typeof lv.category === "string" && typeof lv.class === "string"
+        ? `MIL-F-8785C levels, category ${lv.category}, class ${named(lv.class)}`
+        : null,
+      sp === undefined
+        ? null
+        : `short period: n/alpha ${v(sp.n_alpha, 4)} g/rad, pair level ${levelLabel(sp.pair_level)} (the worse of its damping level and its CAP frequency level)`,
+    ].filter((n): n is string => n !== null);
+    const caption = notes.length === 0 ? null : notes.join("\n");
     tables.push({
       title: MODES_TABLE,
-      columns: ["mode", "real", "imag", "freq rad/s", "damping", "period s", "t half s", "t double s"],
+      columns: [
+        "mode",
+        "real",
+        "imag",
+        "freq rad/s",
+        "damping",
+        "period s",
+        "t half s",
+        "t double s",
+        ...(conditions ? ["condition"] : []),
+        ...(levels ? ["level", "CAP (rad/s)^2/g"] : []),
+      ],
       rows: (m.modes as Json[]).map((k) => [
         modeLabel(k.name),
         v(k.re, 5),
@@ -512,7 +610,18 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         v(k.period, 4),
         v(k.time_to_half, 4),
         v(k.time_to_double, 4),
+        ...(conditions ? [v(k.condition, 4)] : []),
+        ...(levels ? [levelLabel(k.level), v(k.cap, 4)] : []),
       ]),
+      ...(caption !== null ? { caption } : {}),
+      // T1917: with levels, each named mode's row names the requirement on hover.
+      ...(levels
+        ? {
+            notes: (m.modes as Json[]).map((k) => levelNote(k.name, k.level, k.requirement)),
+            // T1995: the copies and the report list them.
+            notesHeading: "Levels judged by",
+          }
+        : {}),
       // T1637: a mode's name opens its shape.
       ...((m.modes as Json[]).some((k) => Array.isArray(k.vector))
         ? { links: (m.modes as Json[]).map((k, i) => (Array.isArray(k.vector) ? modeShapeTitle(i, k.name) : null)) }
@@ -608,20 +717,35 @@ export function errorsText(t: Table): string {
   return blocks.length === 0 ? "" : blocks.join("\n") + "\n";
 }
 
+/** T1911: the lines of `t`'s caption (none without one). */
+function captionLines(t: Table): string[] {
+  const caption = typeof t.caption === "string" && t.caption !== "" ? t.caption.split("\n") : [];
+  // T1995: the rows' notes under their heading.
+  const noted = (t.notes ?? []).flatMap((n, i) => (typeof n === "string" && n !== "" ? [`${t.rows[i]?.[0]}: ${n}`] : []));
+  // A conjugate pair's two rows give one line.
+  const lines = [...new Set(noted)];
+  return typeof t.notesHeading === "string" && lines.length > 0 ? [...caption, `${t.notesHeading}:`, ...lines] : caption;
+}
+
+/** Table `t` as tab-separated text: its title, headings and rows, then (T1911) its caption's lines. */
 export function tableText(t: Table): string {
-  return [t.title, t.columns.join("\t"), ...t.rows.map((r) => r.join("\t"))].map((l) => `${l}\n`).join("");
+  return [t.title, t.columns.join("\t"), ...t.rows.map((r) => r.join("\t")), ...captionLines(t)]
+    .map((l) => `${l}\n`)
+    .join("");
 }
 
 /**
  * T1635: table `t` as Markdown: its title as a heading, then a pipe table
  * (the first column left-aligned, the others right-aligned as the panel
- * shows numbers); a `|` in a cell is escaped, lines end in "\n".
+ * shows numbers); a `|` in a cell is escaped, lines end in "\n". T1911: the
+ * caption's lines follow as paragraphs of their own.
  */
 export function tableMarkdown(t: Table): string {
   const cell = (s: string) => s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
   const line = (cells: readonly string[]) => `| ${cells.map(cell).join(" | ")} |\n`;
   const rule = `|${t.columns.map((_, j) => (j === 0 ? " --- " : " ---: ")).join("|")}|\n`;
-  return [`### ${t.title}\n\n`, line(t.columns), rule, ...t.rows.map(line)].join("");
+  const notes = captionLines(t).map((l) => `\n${l}\n`);
+  return [`### ${t.title}\n\n`, line(t.columns), rule, ...t.rows.map(line), ...notes].join("");
 }
 
 /**
@@ -711,7 +835,12 @@ export function resultsCsv(r: Results): string {
     ...(compared === null ? [] : [line([compared])]),
     ...r.tables
       .map(withDifferenceColumns)
-      .map((t) => ["\r\n", line([t.title]), line(t.columns), ...t.rows.map(line)].join("")),
+      // T1916: and each caption line after the rows, one cell each.
+      .map((t) =>
+        ["\r\n", line([t.title]), line(t.columns), ...t.rows.map(line), ...captionLines(t).map((l) => line([l]))].join(
+          "",
+        ),
+      ),
   ].join("");
 }
 

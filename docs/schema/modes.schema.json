@@ -29,6 +29,33 @@
         "approximate"
       ]
     },
+    "levels": {
+      "type": "object",
+      "description": "ravl modes --levels CAT,CLASS: the MIL-F-8785C category and class of each mode's level (T1914).",
+      "properties": {
+        "category": {
+          "enum": [
+            "A",
+            "B",
+            "C"
+          ]
+        },
+        "class": {
+          "enum": [
+            "I",
+            "IIL",
+            "IIC",
+            "III",
+            "IV"
+          ]
+        }
+      },
+      "required": [
+        "category",
+        "class"
+      ],
+      "additionalProperties": false
+    },
     "rate_terms": {
       "const": true,
       "description": "ravl modes --rate-terms: the systems hold the alpha-dot and beta-dot terms (T1107)."
@@ -298,6 +325,10 @@
         "level": {
           "description": "Only with --levels (T1613): the mode's MIL-F-8785C level for the category and class (ravl_dyn::hq::mode_level)",
           "enum": ["one", "two", "three", "worse"]
+        },
+        "requirement": {
+          "description": "Only with --levels (T1993): the MIL-F-8785C requirement the level was judged by (ravl_dyn::hq::requirement)",
+          "type": "string"
         },
         "cap": {
           "description": "Only with --levels, on the short period (T1613): the control anticipation parameter, (rad/s)^2 per g",

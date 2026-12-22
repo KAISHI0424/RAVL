@@ -130,6 +130,13 @@ pub enum Change {
         /// The derived value.
         index: usize,
     },
+    /// T1913: set `[output]`'s `hq_category` and `hq_class` together (the
+    /// `sp_level` column's MIL-F-8785C category and class, which the parser
+    /// takes only together), or remove both when `levels` is null.
+    SetLevels {
+        /// `[category, class]` such as `["A", "IIL"]`, or null.
+        levels: Option<[String; 2]>,
+    },
     /// Change derived value `index`'s `path` and `expr` (when given).
     SetDerived {
         /// The derived value.
@@ -181,6 +188,24 @@ pub fn apply(text: &str, change: &Change) -> Result<String, String> {
                 }
             }
         }
+        Change::SetLevels { levels } => match levels {
+            None => {
+                if let Some(t) = doc.get_mut("output").and_then(Item::as_table_mut) {
+                    t.remove("hq_category");
+                    t.remove("hq_class");
+                }
+            }
+            Some([category, class]) => {
+                if doc.get("output").is_none() {
+                    doc.insert("output", Item::Table(Table::new()));
+                }
+                let t = doc["output"]
+                    .as_table_mut()
+                    .ok_or_else(|| "`output` is not a table".to_string())?;
+                set_string(t, "hq_category", category);
+                set_string(t, "hq_class", class);
+            }
+        },
         Change::AddParameter { path, values } => {
             add_table(&mut doc, "parameter", |t| {
                 t.insert("path", toml_edit::value(path.as_str()));

@@ -14,7 +14,7 @@
 //! edits (`ravl/sweepEdit`, T1615).
 
 /// The error for bad `ravl/run` parameters.
-const RUN_PARAMS: &str = "bad ravl/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw)";
+const RUN_PARAMS: &str = "bad ravl/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions is true or false)";
 
 pub mod completion;
 pub mod diagnostics;
@@ -68,6 +68,8 @@ pub fn capabilities() -> ServerCapabilities {
             work_done_progress_options: Default::default(),
         }),
         folding_range_provider: Some(lsp_types::FoldingRangeProviderCapability::Simple(true)),
+        // T1946: quick fixes for unknown sweep columns.
+        code_action_provider: Some(lsp_types::CodeActionProviderCapability::Simple(true)),
         ..ServerCapabilities::default()
     }
 }
@@ -326,6 +328,33 @@ impl Server {
             };
             return Response::new_ok(r.id, folds);
         }
+        if r.method == lsp_types::request::CodeActionRequest::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::CodeActionParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad codeAction parameters".to_string(),
+                );
+            };
+            let uri = &p.text_document.uri;
+            let actions: Vec<lsp_types::CodeActionOrCommand> = match self.documents.get(uri) {
+                Some((doc, language)) if language == SWEEP_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(uri);
+                    sweep::sweep_fixes(
+                        doc.text(),
+                        uri,
+                        path.as_deref(),
+                        p.range.start.line,
+                        p.range.end.line,
+                    )
+                    .into_iter()
+                    .map(lsp_types::CodeActionOrCommand::CodeAction)
+                    .collect()
+                }
+                _ => Vec::new(),
+            };
+            return Response::new_ok(r.id, actions);
+        }
         if r.method == lsp_types::request::Completion::METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::CompletionParams>(r.params) else {
                 return Response::new_err(
@@ -451,6 +480,20 @@ impl Server {
                 None => Some(run::ZeroMoments::default()),
                 Some(v) => zero_moments(v),
             };
+            // T1890: `conditions`, optional, adds `--conditions` to `ravl modes`.
+            let conditions = r
+                .params
+                .get("conditions")
+                .map_or(Some(false), serde_json::Value::as_bool);
+            // T1907: `levels`, a MIL-F-8785C category and class such as
+            // "A,IIL", passes `--levels` to `ravl modes`.
+            let levels = match r.params.get("levels") {
+                None => Some(None),
+                Some(v) => v
+                    .as_str()
+                    .filter(|s| run::levels_ok(s))
+                    .map(|s| Some(s.to_string())),
+            };
             let (
                 Ok(p),
                 Some(case @ 1..),
@@ -460,6 +503,8 @@ impl Server {
                 Some(trim_cl),
                 Some(trim_velocity),
                 Some(zero_moments),
+                Some(levels),
+                Some(conditions),
             ) = (
                 doc_id,
                 case,
@@ -469,6 +514,8 @@ impl Server {
                 trim_cl,
                 trim_velocity,
                 zero_moments,
+                levels,
+                conditions,
             )
             else {
                 return Response::new_err(
@@ -484,6 +531,8 @@ impl Server {
                 trim_cl,
                 trim_velocity,
                 zero_moments,
+                levels,
+                conditions,
                 run_text: None,
                 mass_text: None,
             };

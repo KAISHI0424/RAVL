@@ -66,7 +66,17 @@ pub struct SweepFile {
     pub fast: Option<bool>,
     /// Derived model values (`[[derived]]`, T1551), in file order.
     pub derived: Vec<Derived>,
+    /// T1905: the MIL-F-8785C flight phase category (`A`, `B` or `C`) and
+    /// aircraft class (`I`, `IIL`, `IIC`, `III` or `IV`) for the
+    /// `sp_level` column (`[output]` `hq_category` and `hq_class`, given
+    /// together), if given.
+    pub hq: Option<(String, String)>,
 }
+
+/// T1905: the categories `[output]` `hq_category` takes, as `ravl modes --levels` names them.
+pub const HQ_CATEGORIES: [&str; 3] = ["A", "B", "C"];
+/// T1905: the classes `[output]` `hq_class` takes, as `ravl modes --levels` names them.
+pub const HQ_CLASSES: [&str; 5] = ["I", "IIL", "IIC", "III", "IV"];
 
 /// A derived model value (T1551, plan B4c): a model path set at each
 /// point from an expression of the sweep's parameters, after the
@@ -462,6 +472,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         max_points_line: 0,
         fast: None,
         derived: Vec::new(),
+        hq: None,
     };
     let (mut sampling, mut samples, mut seed) = (None, None, None);
     let mut model = None;
@@ -724,10 +735,35 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         let DeValue::Table(t) = ov.get_ref() else {
             return cx.err(ok.span().start, "`output` must be a table");
         };
-        for (k, v) in cx.items(t, "[output]", &["columns", "csv", "sensitivities"])? {
+        let (mut category, mut class) = (None, None);
+        for (k, v) in cx.items(
+            t,
+            "[output]",
+            &["columns", "csv", "sensitivities", "hq_category", "hq_class"],
+        )? {
             let key = k.get_ref().as_ref();
             if key == "csv" {
                 file.csv = Some(cx.string(key, v)?);
+                continue;
+            }
+            // T1905: the category and class of the `sp_level` column.
+            if key == "hq_category" || key == "hq_class" {
+                let (known, slot, what): (&[&str], _, _) = if key == "hq_category" {
+                    (&HQ_CATEGORIES, &mut category, "category")
+                } else {
+                    (&HQ_CLASSES, &mut class, "class")
+                };
+                let s = cx.string(key, v)?;
+                if !known.contains(&s.as_str()) {
+                    return cx.err(
+                        v.span().start,
+                        format!(
+                            "`{key}` must be a MIL-F-8785C {what}: {}, not `{s}`",
+                            known.join(", ")
+                        ),
+                    );
+                }
+                *slot = Some((s, v.span().start));
                 continue;
             }
             let DeValue::Array(a) = v.get_ref() else {
@@ -755,6 +791,12 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
                 lines.push(line);
             }
         }
+        file.hq = match (category, class) {
+            (Some((a, _)), Some((b, _))) => Some((a, b)),
+            (Some((_, at)), None) => return cx.err(at, "`hq_category` needs `hq_class`"),
+            (None, Some((_, at))) => return cx.err(at, "`hq_class` needs `hq_category`"),
+            (None, None) => None,
+        };
     }
     Ok(file)
 }
@@ -764,8 +806,8 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
 /// and `seed` for `lhs`, `max_points` and `fast` when given), one
 /// `[[parameter]]` table per parameter (`path` then `values`, or
 /// `start`/`stop` with `count` or `step`, or the bounds alone), each
-/// table after a blank line, and `[output]` when there are columns or a `csv` (all columns on
-/// one line). Numbers in Rust's shortest round-trip form, so
+/// table after a blank line, and `[output]` when there are columns, sensitivities, a
+/// `csv` or (T1905) `hq_category` and `hq_class` (all columns on one line). Numbers in Rust's shortest round-trip form, so
 /// [`parse_sweep`] reads every value back bit for bit; strings as TOML
 /// basic strings with escapes.
 ///
@@ -840,7 +882,11 @@ pub fn write_sweep(file: &SweepFile) -> String {
             toml_string(&d.text)
         );
     }
-    if !file.columns.is_empty() || file.csv.is_some() || !file.sensitivities.is_empty() {
+    if !file.columns.is_empty()
+        || file.csv.is_some()
+        || !file.sensitivities.is_empty()
+        || file.hq.is_some()
+    {
         out.push_str("\n[output]\n");
         if !file.columns.is_empty() {
             let list: Vec<String> = file.columns.iter().map(|c| toml_string(c)).collect();
@@ -849,6 +895,14 @@ pub fn write_sweep(file: &SweepFile) -> String {
         if !file.sensitivities.is_empty() {
             let list: Vec<String> = file.sensitivities.iter().map(|c| toml_string(c)).collect();
             let _ = writeln!(out, "sensitivities = [{}]", list.join(", "));
+        }
+        if let Some((a, b)) = &file.hq {
+            let _ = writeln!(
+                out,
+                "hq_category = {}\nhq_class = {}",
+                toml_string(a),
+                toml_string(b)
+            );
         }
         if let Some(c) = &file.csv {
             let _ = writeln!(out, "csv = {}", toml_string(c));
@@ -973,6 +1027,21 @@ impl SweepFile {
                 })
             })
             .collect()
+    }
+
+    /// T1935: the first derived value (T1551) that divides by zero at a
+    /// point of [`SweepFile::points`], in point order then
+    /// [`SweepFile::derived`] order, with
+    /// [`SweepFile::derived_values`]' error; `None` when none does (and
+    /// without derived values, without building the points).
+    #[must_use]
+    pub fn derived_error(&self) -> Option<SweepError> {
+        if self.derived.is_empty() {
+            return None;
+        }
+        self.points()
+            .iter()
+            .find_map(|row| self.derived_values(row).err())
     }
 
     /// The number of points [`SweepFile::points`] gives, without building

@@ -53,7 +53,7 @@ jobs:
         run: |
           exe=target/release/ravl
           if [ "$RUNNER_OS" = "Windows" ]; then exe="$exe.exe"; fi
-          RAVL_BIN="$PWD/$exe" python -m pytest -q python/ravl-py/tests
+          RAVL_BIN="$PWD/$exe" python -m pytest -q -W error::UserWarning python/ravl-py/tests
       - name: Type stubs (T1779)
         run: python -m mypy --strict python/ravl-py/tests/typing/sample.py
       - uses: actions/upload-artifact@v4

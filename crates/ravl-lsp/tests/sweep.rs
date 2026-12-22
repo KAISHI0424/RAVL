@@ -79,6 +79,8 @@ expr = "2 * WING.section2.chord"
 [output]
 columns = ["CL", "Cm"]
 sensitivities = ["Sref"]
+hq_category = "A"
+hq_class = "IIL"
 csv = "out.csv"
 "#;
 
@@ -130,6 +132,7 @@ fn the_form_of_a_file_with_every_key_is_exact() {
             "csv": "out.csv",
             "max_points": 100,
             "fast": true,
+            "hq": {"category": "A", "class": "IIL"},
         },
         // T1740: each named file's error, as the diagnostics give it.
         "files": {"model": d[0].message, "mass": d[1].message, "run": d[2].message},
@@ -142,6 +145,10 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         // T1758: no mass or run file reads, so no run cases.
         "uses": {"mass": null, "run": null},
         "cases": [],
+        // T1931: no derived expression divides by zero.
+        "derived_error": null,
+        // T2209: no Mach parameter.
+        "mach_warnings": [],
     });
     assert_eq!(request(&mut s), want);
 }
@@ -385,6 +392,681 @@ fn keys_naming_missing_files_get_their_line() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T1922: an `sp_level` column without the levels gets `ravl sweep`'s
+/// message on its line when the mass file reads; none with the levels,
+/// without the column, without a mass file or without a path.
+#[test]
+fn sp_level_without_levels_gets_its_line() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-sp-level-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["plane.avl", "plane.mass", "plane.run"] {
+        std::fs::copy(ravl_testdata::runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let here = dir.join("s.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\ncase = 1\n\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"CL\",\n  \"sp_level\"]\n";
+    let d = sweep_diagnostics_at(text, Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 10);
+    assert_eq!(d[0].severity, Some(DiagnosticSeverity::ERROR));
+    assert_eq!(
+        d[0].message,
+        "mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")"
+    );
+    assert_eq!(d[0].message, ravl_lsp::sweep::SP_LEVEL_NEEDS_HQ);
+    let with = format!("{text}hq_category = \"A\"\nhq_class = \"IIL\"\n");
+    assert!(sweep_diagnostics_at(&with, Some(&here)).is_empty());
+    let without = text.replace(",\n  \"sp_level\"", "");
+    assert!(sweep_diagnostics_at(&without, Some(&here)).is_empty());
+    assert!(sweep_diagnostics(text).is_empty());
+    std::fs::remove_file(dir.join("plane.mass")).unwrap();
+    // T1923: without a mass file the first mode column is marked instead,
+    // with ravl sweep's message (crates/ravl-cli/tests/sweep_modes.rs).
+    let d = sweep_diagnostics_at(text, Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 10);
+    assert_eq!(
+        d[0].message,
+        "mode column `sp_level` needs a mass file (the system's mass and inertia)"
+    );
+    let roll = text.replace("\"sp_level\"", "\"roll.re\", \"cap\"");
+    // T1943: each mode column gets its own diagnostic.
+    let d = sweep_diagnostics_at(&roll, Some(&here));
+    assert_eq!(d.len(), 2, "{d:?}");
+    assert_eq!(
+        d[0].message,
+        "mode column `roll.re` needs a mass file (the system's mass and inertia)"
+    );
+    assert_eq!(
+        d[1].message,
+        "mode column `cap` needs a mass file (the system's mass and inertia)"
+    );
+    assert_eq!(d[1].range.start.line, 10);
+    assert!(sweep_diagnostics_at(&without, Some(&here)).is_empty());
+    assert!(sweep_diagnostics(&roll).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1924: an unknown `[output]` column gets `ravl sweep`'s refusal
+/// (without its "line N: ") on its line, with or without a path (T1943:
+/// every one); known columns get none.
+#[test]
+fn an_unknown_column_gets_ravl_sweeps_message() {
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"CL\",\n  \"CLtot\", \"nope\"]\n";
+    // T1943: every unknown column gets its own diagnostic.
+    let d = sweep_diagnostics(text);
+    assert_eq!(d.len(), 2, "{d:?}");
+    for (k, name) in ["CLtot", "nope"].into_iter().enumerate() {
+        assert_eq!(d[k].range.start.line, 9);
+        let want = ravl_aero::sweep::SweepFileError::Column {
+            name: name.into(),
+            line: 10,
+        }
+        .to_string();
+        assert_eq!(format!("line 10: {}", d[k].message), want);
+    }
+    assert!(
+        d[0].message
+            .starts_with("[output] column `CLtot` is none of CL, CD, ")
+    );
+    assert!(
+        sweep_diagnostics(&text.replace(",\n  \"CLtot\", \"nope\"", ", \"spiral.cond\", \"Cnr\""))
+            .is_empty()
+    );
+}
+
+/// T1925: with the model beside the sweep file, a parameter `ravl sweep`
+/// can't bind gets its message on its `[[parameter]]` line: a model path
+/// naming no value first (`ravl_io::avl::model_value`'s message), then a
+/// name that is none of the run-case, control and design names.
+#[test]
+fn an_unknown_parameter_gets_ravl_sweeps_message() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-bind-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let head = "[sweep]\nmodel = \"plane.avl\"\n\n";
+    let param = |p: &str| format!("[[parameter]]\npath = \"{p}\"\nvalues = [0]\n");
+    let ok = format!(
+        "{head}{}{}{}",
+        param("alpha"),
+        param("elevator"),
+        param("WING.angle")
+    );
+    assert!(
+        sweep_diagnostics_at(&ok, Some(&here)).is_empty(),
+        "{:?}",
+        sweep_diagnostics_at(&ok, Some(&here))
+    );
+    // The `[[parameter]]` of `nope` is line 7, of `WING.nope` line 10: the
+    // model path comes first, as `ravl sweep` checks model paths first
+    // (T1945: and `nope` is marked too).
+    let both = format!(
+        "{head}{}{}{}",
+        param("alpha"),
+        param("nope"),
+        param("WING.nope")
+    );
+    let d = sweep_diagnostics_at(&both, Some(&here));
+    assert_eq!(d.len(), 2, "{d:?}");
+    assert_eq!(d[0].range.start.line, 9);
+    assert_eq!(d[1].range.start.line, 6);
+    assert_eq!(
+        d[1].message,
+        "`nope` is not a run-case variable, control or design variable"
+    );
+    assert_eq!(d[0].severity, Some(DiagnosticSeverity::ERROR));
+    let avl =
+        ravl_io::avl::parse_avl(&std::fs::read_to_string(dir.join("plane.avl")).unwrap()).unwrap();
+    assert_eq!(
+        d[0].message,
+        ravl_io::avl::model_value(&avl, "WING.nope").unwrap_err()
+    );
+    let plain = format!("{head}{}{}", param("alpha"), param("nope"));
+    let d = sweep_diagnostics_at(&plain, Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 6);
+    assert_eq!(
+        d[0].message,
+        "`nope` is not a run-case variable, control or design variable"
+    );
+    // Without a path, or without the model, nothing is checked.
+    assert!(sweep_diagnostics(&both).is_empty());
+    std::fs::remove_file(dir.join("plane.avl")).unwrap();
+    let d = sweep_diagnostics_at(&both, Some(&here));
+    assert!(d.iter().all(|d| !d.message.contains("nope")), "{d:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1926: a sensitivity path that names no value of the model gets
+/// `ravl_io::avl::model_value`'s message on its line (T1944: each one, and
+/// beside a parameter's error, not instead of it).
+#[test]
+fn an_unknown_sensitivity_gets_its_line() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-sens-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"WING.nope\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"CL\"]\nsensitivities = [\"Sref\",\n  \"STAB.nope\"]\n";
+    // T1944: the sensitivity and the parameter each get their diagnostic.
+    let d = sweep_diagnostics_at(text, Some(&here));
+    assert_eq!(d.len(), 2, "{d:?}");
+    assert_eq!(d[0].range.start.line, 10);
+    let avl =
+        ravl_io::avl::parse_avl(&std::fs::read_to_string(dir.join("plane.avl")).unwrap()).unwrap();
+    assert_eq!(
+        d[0].message,
+        ravl_io::avl::model_value(&avl, "STAB.nope").unwrap_err()
+    );
+    assert_eq!(d[1].range.start.line, 3);
+    assert_eq!(
+        d[1].message,
+        ravl_io::avl::model_value(&avl, "WING.nope").unwrap_err()
+    );
+    // T1944: every unknown sensitivity path, each on its line.
+    let two = text
+        .replace("WING.nope", "alpha")
+        .replace("\"Sref\",", "\"FIN.nope\",");
+    let d = sweep_diagnostics_at(&two, Some(&here));
+    assert_eq!(d.len(), 2, "{d:?}");
+    assert_eq!((d[0].range.start.line, d[1].range.start.line), (9, 10));
+    assert_eq!(
+        d[0].message,
+        ravl_io::avl::model_value(&avl, "FIN.nope").unwrap_err()
+    );
+    let known = text
+        .replace("\"STAB.nope\"", "\"Cref\"")
+        .replace("WING.nope", "alpha");
+    assert!(sweep_diagnostics_at(&known, Some(&here)).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1927: a `[[derived]]` path that is not a model value gets
+/// `ravl sweep`'s message on its header line, after the parameters' model
+/// paths and before their other names, as `ravl sweep` checks them.
+#[test]
+fn an_unknown_derived_path_gets_its_line() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-derived-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let text = |derived: &str, name: &str| {
+        format!(
+            "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"{name}\"\nvalues = [1]\n\n\
+             [[derived]]\npath = \"{derived}\"\nexpr = \"2\"\n"
+        )
+    };
+    let avl =
+        ravl_io::avl::parse_avl(&std::fs::read_to_string(dir.join("plane.avl")).unwrap()).unwrap();
+    // T1945: the derived path first, then the parameter's name, each marked.
+    let d = sweep_diagnostics_at(&text("STAB.nope", "nope"), Some(&here));
+    assert_eq!(d.len(), 2, "{d:?}");
+    assert_eq!(d[0].range.start.line, 7);
+    assert_eq!(d[1].range.start.line, 3);
+    assert_eq!(
+        d[0].message,
+        ravl_io::avl::model_value(&avl, "STAB.nope").unwrap_err()
+    );
+    let d = sweep_diagnostics_at(&text("elevator", "alpha"), Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 7);
+    assert_eq!(
+        d[0].message,
+        "derived path `elevator` must be a model value, not a run-case, control or design variable"
+    );
+    assert!(sweep_diagnostics_at(&text("Cref", "alpha"), Some(&here)).is_empty());
+    // T1945: two bad derived paths give two diagnostics.
+    let two = format!(
+        "{}\n[[derived]]\npath = \"FIN.nope\"\nexpr = \"3\"\n",
+        text("STAB.nope", "alpha")
+    );
+    let d = sweep_diagnostics_at(&two, Some(&here));
+    assert_eq!(d.len(), 2, "{d:?}");
+    assert_eq!((d[0].range.start.line, d[1].range.start.line), (7, 11));
+    assert_eq!(
+        d[1].message,
+        ravl_io::avl::model_value(&avl, "FIN.nope").unwrap_err()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1928: a derived expression that divides by zero at some point gets
+/// `SweepFile::derived_values`' message on its line, as `ravl sweep`
+/// refuses it.
+#[test]
+fn a_derived_division_by_zero_gets_its_line() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-zero-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let text = |values: &str| {
+        format!(
+            "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"Bref\"\nvalues = {values}\n\n\
+             [[derived]]\npath = \"Cref\"\nexpr = \"1 / Bref\"\n"
+        )
+    };
+    let bad = text("[2, 0, 1]");
+    let d = sweep_diagnostics_at(&bad, Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 7);
+    let s = ravl_io::sweep::parse_sweep(&bad).unwrap();
+    let want = s.derived_values(&[0.0]).unwrap_err();
+    assert_eq!(d[0].message, want.message);
+    assert_eq!(d[0].message, "`expr` of `Cref` divides by zero");
+    assert!(sweep_diagnostics_at(&text("[2, 1]"), Some(&here)).is_empty());
+    // T1931: the form's answer names it too, without a path as well.
+    assert_eq!(
+        sweep_form(&bad)["derived_error"],
+        json!({"line": 8, "message": "`expr` of `Cref` divides by zero"})
+    );
+    assert_eq!(sweep_form(&text("[2, 1]"))["derived_error"], json!(null));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1929: a sweep with more points than `max_points` gets `ravl sweep`'s
+/// refusal on the `max_points` line, with or without a path.
+#[test]
+fn too_many_points_get_the_max_points_line() {
+    let text = |max: usize| {
+        format!(
+            "[sweep]\nmodel = \"m.avl\"\nmax_points = {max}\n\n[[parameter]]\npath = \"alpha\"\n\
+             values = [0, 1, 2]\n[[parameter]]\npath = \"beta\"\nvalues = [0, 1]\n"
+        )
+    };
+    let d = sweep_diagnostics(&text(5));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 2);
+    assert_eq!(d[0].severity, Some(DiagnosticSeverity::ERROR));
+    let want = ravl_aero::sweep::RunSweepError::TooLarge {
+        count: Some(6),
+        max: 5,
+        line: 3,
+    }
+    .to_string();
+    assert_eq!(format!("line 3: {}", d[0].message), want);
+    assert!(sweep_diagnostics(&text(6)).is_empty());
+    let huge = "[sweep]\nmodel = \"m.avl\"\nmax_points = 10\n\n[[parameter]]\npath = \"alpha\"\n\
+                start = 0\nstop = 1e300\nstep = 1e-300\n";
+    let d = sweep_diagnostics(huge);
+    assert_eq!(d.len(), 1, "{d:?}");
+    let want = ravl_aero::sweep::RunSweepError::TooLarge {
+        count: None,
+        max: 10,
+        line: 3,
+    }
+    .to_string();
+    assert_eq!(format!("line 3: {}", d[0].message), want);
+}
+
+/// T1942: a dividing derived expression comes before a parameter's path
+/// error, as `ravl sweep` refuses it first (T1936), and is marked without
+/// the model (or a path).
+#[test]
+fn a_derived_division_by_zero_comes_first() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-zero-first-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"Bref\"\nvalues = [0, 1]\n\n\
+                [[parameter]]\npath = \"WING.nope\"\nvalues = [1]\n\n\
+                [[derived]]\npath = \"Cref\"\nexpr = \"1 / Bref\"\n";
+    let want = "`expr` of `Cref` divides by zero";
+    let d = sweep_diagnostics_at(text, Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 11);
+    assert_eq!(d[0].message, want);
+    let d = sweep_diagnostics(text);
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].message, want);
+    // Without the division the path error shows.
+    let d = sweep_diagnostics_at(&text.replace("1 / Bref", "1 / (Bref + 1)"), Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 7);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1946: an unknown column's quick fixes are the known names at most 2
+/// edits away, nearest first then in `column_names` order, at most 3, each
+/// replacing the name inside its quotes; a far-off name, a known name or a
+/// line outside the range gets none.
+#[test]
+fn an_unknown_column_offers_the_nearest_names() {
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"CL\",\n  \"Cmm\", \"nope\"]\n";
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    let fixes = ravl_lsp::sweep::column_fixes(text, &uri, 0, 20);
+    let got: Vec<(String, String, lsp_types::Range)> = fixes
+        .iter()
+        .map(|a| {
+            assert_eq!(a.kind, Some(lsp_types::CodeActionKind::QUICKFIX));
+            // Read the edit as JSON: a map keyed by Uri is a mutable key type.
+            let v = serde_json::to_value(a).unwrap();
+            let edits = v["edit"]["changes"]["file:///w/s.toml"]
+                .as_array()
+                .unwrap()
+                .clone();
+            assert_eq!(edits.len(), 1);
+            let range: lsp_types::Range =
+                serde_json::from_value(edits[0]["range"].clone()).unwrap();
+            (
+                a.title.clone(),
+                edits[0]["newText"].as_str().unwrap().to_string(),
+                range,
+            )
+        })
+        .collect();
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new(9, 3),
+        lsp_types::Position::new(9, 6),
+    );
+    assert_eq!(
+        got,
+        [
+            ("Change to `Cm`".to_string(), "Cm".to_string(), range),
+            ("Change to `Cmq`".to_string(), "Cmq".to_string(), range),
+            ("Change to `Cma`".to_string(), "Cma".to_string(), range),
+        ]
+    );
+    // The edited text is the known name, and its diagnostic is gone.
+    let fixed = text.replace("\"Cmm\"", "\"Cm\"");
+    assert_eq!(sweep_diagnostics(&fixed).len(), 1, "only `nope` is left");
+    // Outside the range, nothing.
+    assert!(ravl_lsp::sweep::column_fixes(text, &uri, 0, 8).is_empty());
+    assert!(ravl_lsp::sweep::column_fixes("not toml [", &uri, 0, 20).is_empty());
+    // Through the server: textDocument/codeAction on the column's line.
+    let mut s = Server::new();
+    open(&mut s, SWEEP_LANGUAGE, text);
+    let answer = s.handle_request(Request::new(
+        RequestId::from(7),
+        "textDocument/codeAction".to_string(),
+        json!({
+            "textDocument": {"uri": URI},
+            "range": {"start": {"line": 9, "character": 0}, "end": {"line": 9, "character": 0}},
+            "context": {"diagnostics": []}
+        }),
+    ));
+    let actions = answer.response_result.unwrap();
+    let titles: Vec<&str> = actions
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        titles,
+        ["Change to `Cm`", "Change to `Cmq`", "Change to `Cma`"]
+    );
+    assert_eq!(
+        actions[0]["edit"]["changes"][URI][0]["newText"],
+        json!("Cm")
+    );
+}
+
+/// T1947: a parameter path that is none of `ravl/sweep`'s `paths` gets the
+/// nearest paths as quick fixes on its `path = ` line; a known path none.
+#[test]
+fn an_unknown_parameter_offers_the_nearest_paths() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-fix-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpah\"\nvalues = [0]\n\n\
+                [[parameter]]\npath = \"WING.angel\"\nvalues = [1]\n\n\
+                [[parameter]]\npath = \"beta\"\nvalues = [0]\n";
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    let fixes = ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20);
+    let got: Vec<(String, u32, u32, u32)> = fixes
+        .iter()
+        .map(|a| {
+            let v = serde_json::to_value(a).unwrap();
+            let e = &v["edit"]["changes"]["file:///w/s.toml"][0];
+            (
+                e["newText"].as_str().unwrap().to_string(),
+                e["range"]["start"]["line"].as_u64().unwrap() as u32,
+                e["range"]["start"]["character"].as_u64().unwrap() as u32,
+                e["range"]["end"]["character"].as_u64().unwrap() as u32,
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("alpha".to_string(), 4, 8, 13),
+            ("WING.angle".to_string(), 8, 8, 18),
+        ]
+    );
+    // Without the model only the run-case names are known: `alpah` still
+    // gets `alpha`, and the model path is left alone (nothing to compare).
+    let bare = ravl_lsp::sweep::sweep_fixes(text, &uri, None, 0, 20);
+    let titles: Vec<&str> = bare.iter().map(|a| a.title.as_str()).collect();
+    assert_eq!(titles, ["Change to `alpha`"]);
+    // Only lines in the range.
+    assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 5, 7).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1948: an unknown sensitivity path and an unknown derived path each get
+/// the nearest model paths as quick fixes.
+#[test]
+fn unknown_sensitivity_and_derived_paths_offer_the_nearest() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-fix-paths-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                [[derived]]\npath = \"STAB.angel\"\nexpr = \"2\"\n\n\
+                [output]\ncolumns = [\"CL\"]\nsensitivities = [\"Sref\", \"STAB.angel\"]\n";
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    let got: Vec<(String, u64, u64)> = ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20)
+        .iter()
+        .map(|a| {
+            let v = serde_json::to_value(a).unwrap();
+            let e = &v["edit"]["changes"]["file:///w/s.toml"][0];
+            (
+                e["newText"].as_str().unwrap().to_string(),
+                e["range"]["start"]["line"].as_u64().unwrap(),
+                e["range"]["start"]["character"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("STAB.angle".to_string(), 13, 26),
+            ("STAB.angle".to_string(), 8, 8),
+        ]
+    );
+    // Without the model, nothing for them.
+    assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, None, 0, 20).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1949: a quick fix names the published diagnostic it fixes, and is
+/// preferred only when it is the one candidate.
+#[test]
+fn quick_fixes_name_their_diagnostics() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-fix-diag-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpah\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"Cmm\"]\n";
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    let published = sweep_diagnostics_at(text, Some(&here));
+    assert_eq!(published.len(), 2, "{published:?}");
+    let fixes = ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20);
+    let summary: Vec<(&str, Option<bool>, Vec<String>)> = fixes
+        .iter()
+        .map(|a| {
+            let names = a
+                .diagnostics
+                .iter()
+                .flatten()
+                .map(|d| d.message.clone())
+                .collect();
+            (a.title.as_str(), a.is_preferred, names)
+        })
+        .collect();
+    let column = published
+        .iter()
+        .find(|d| d.message.contains("`Cmm`"))
+        .unwrap();
+    let param = published
+        .iter()
+        .find(|d| d.message.contains("`alpah`"))
+        .unwrap();
+    assert_eq!(
+        summary,
+        [
+            ("Change to `Cm`", None, vec![column.message.clone()]),
+            ("Change to `Cmq`", None, vec![column.message.clone()]),
+            ("Change to `Cma`", None, vec![column.message.clone()]),
+            ("Change to `alpha`", Some(true), vec![param.message.clone()]),
+        ]
+    );
+    assert_eq!(fixes[3].diagnostics.as_ref().unwrap()[0], *param);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1950: a mode column without a mass file offers adding `mass = ` for
+/// each `.mass` file beside the sweep file, after the `model` line.
+#[test]
+fn a_missing_mass_file_offers_the_mass_files_beside() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-fix-mass-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"CL\", \"roll.re\"]\n";
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    // No .mass file at all: nothing to offer.
+    assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20).is_empty());
+    for f in ["light.mass", "heavy.mass"] {
+        std::fs::copy(ravl_testdata::runs_dir().join("plane.mass"), dir.join(f)).unwrap();
+    }
+    let fixes = ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20);
+    let got: Vec<(String, Value)> = fixes
+        .iter()
+        .map(|a| {
+            let v = serde_json::to_value(a).unwrap();
+            (
+                a.title.clone(),
+                v["edit"]["changes"]["file:///w/s.toml"][0].clone(),
+            )
+        })
+        .collect();
+    let edit = |name: &str| {
+        json!({"range": {"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": 0}},
+               "newText": format!("mass = \"{name}\"\n")})
+    };
+    assert_eq!(
+        got,
+        [
+            (
+                "Add `mass = \"heavy.mass\"`".to_string(),
+                edit("heavy.mass")
+            ),
+            (
+                "Add `mass = \"light.mass\"`".to_string(),
+                edit("light.mass")
+            ),
+        ]
+    );
+    let published = sweep_diagnostics_at(text, Some(&here));
+    assert_eq!(fixes[0].diagnostics.as_ref().unwrap(), &published);
+    // The fixed file has no diagnostic left.
+    let fixed = text.replace("plane.avl\"\n", "plane.avl\"\nmass = \"heavy.mass\"\n");
+    assert!(sweep_diagnostics_at(&fixed, Some(&here)).is_empty());
+    // A companion plane.mass reads: nothing to offer.
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.mass"),
+        dir.join("plane.mass"),
+    )
+    .unwrap();
+    assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1951: `sp_level` without the levels offers three category/class pairs,
+/// each adding both keys after `[output]`; the fixed file is clean.
+#[test]
+fn sp_level_without_levels_offers_three_pairs() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-fix-levels-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["plane.avl", "plane.mass", "plane.run"] {
+        std::fs::copy(ravl_testdata::runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let here = dir.join("s.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\ncase = 1\n\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"CL\",\n  \"sp_level\"]\n";
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    let published = sweep_diagnostics_at(text, Some(&here));
+    assert_eq!(published.len(), 1);
+    let fixes = ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20);
+    let titles: Vec<&str> = fixes.iter().map(|a| a.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "Add levels for category A, class IIL",
+            "Add levels for category B, class IIL",
+            "Add levels for category C, class IIL",
+        ]
+    );
+    let v = serde_json::to_value(&fixes[1]).unwrap();
+    assert_eq!(
+        v["edit"]["changes"]["file:///w/s.toml"][0],
+        json!({"range": {"start": {"line": 9, "character": 0}, "end": {"line": 9, "character": 0}},
+               "newText": "hq_category = \"B\"\nhq_class = \"IIL\"\n"})
+    );
+    assert_eq!(fixes[0].diagnostics.as_ref().unwrap(), &published);
+    let fixed = text.replace(
+        "[output]\n",
+        "[output]\nhq_category = \"B\"\nhq_class = \"IIL\"\n",
+    );
+    assert!(sweep_diagnostics_at(&fixed, Some(&here)).is_empty());
+    assert!(ravl_lsp::sweep::sweep_fixes(&fixed, &uri, Some(&here), 0, 20).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1746: `points` is the point count `ravl sweep` checks, for each
 /// sampling, and null when it does not fit.
 #[test]
@@ -620,6 +1302,9 @@ fn the_extensions_rerun_sweep_parses() {
     );
     assert_eq!(s.columns, full.columns);
     assert_eq!(s.sensitivities, full.sensitivities);
+    // T1913: the levels' category and class too.
+    assert_eq!(s.hq, full.hq);
+    assert!(s.hq.is_some());
     assert_eq!(s.derived.len(), 1);
     assert_eq!(s.csv.as_deref(), Some("out-failed.csv"));
 }
@@ -916,4 +1601,152 @@ fn file_uri(path: &std::path::Path) -> String {
     }
     let lead = if enc.starts_with('/') { "" } else { "/" };
     format!("file://{lead}{enc}")
+}
+
+/// T2208: a Mach parameter value the solve refuses is a warning on the
+/// parameter's line, naming its points; the message is ravl_aero's.
+#[test]
+fn supersonic_mach_values_are_warned() {
+    use lsp_types::DiagnosticSeverity;
+    use ravl_lsp::sweep::{mach_message, mach_warnings};
+    for m in [1.2, -0.1, 1.0, f64::NAN] {
+        assert_eq!(
+            mach_message(m),
+            ravl_aero::mach::prandtl_glauert(m).unwrap_err().to_string()
+        );
+    }
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n\n\
+                [[parameter]]\npath = \"Mach\"\nvalues = [0.5, 1.2, -0.1]\n";
+    let s = ravl_io::sweep::parse_sweep(text).unwrap();
+    // Factorial: alpha 0 then 2, Mach fastest; the parameter's line is 8.
+    assert_eq!(
+        mach_warnings(&s),
+        vec![
+            (8, format!("{} (points 2, 5)", mach_message(1.2))),
+            (8, format!("{} (points 3, 6)", mach_message(-0.1))),
+        ]
+    );
+    let d = sweep_diagnostics(text);
+    let warned: Vec<_> = d
+        .iter()
+        .filter(|x| x.severity == Some(DiagnosticSeverity::WARNING))
+        .map(|x| (x.range.start.line, x.message.clone()))
+        .collect();
+    assert_eq!(
+        warned,
+        vec![
+            (7, format!("{} (points 2, 5)", mach_message(1.2))),
+            (7, format!("{} (points 3, 6)", mach_message(-0.1))),
+        ]
+    );
+    // One point: "point".
+    let one = text
+        .replace("[0.5, 1.2, -0.1]", "[1.5]")
+        .replace("[0, 2]", "[0]");
+    let s = ravl_io::sweep::parse_sweep(&one).unwrap();
+    assert_eq!(
+        mach_warnings(&s),
+        vec![(8, format!("{} (point 1)", mach_message(1.5)))]
+    );
+    // Subsonic values: none.
+    let fine = text.replace("[0.5, 1.2, -0.1]", "[0, 0.5, 0.99]");
+    assert!(mach_warnings(&ravl_io::sweep::parse_sweep(&fine).unwrap()).is_empty());
+}
+
+/// T2209: the form's answer lists the Mach warnings of T2208.
+#[test]
+fn the_form_lists_mach_warnings() {
+    let text =
+        "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0.5, 1.2]\n";
+    let v = ravl_lsp::sweep::sweep_form(text);
+    assert_eq!(
+        v["mach_warnings"],
+        json!([{"line": 4, "message": format!("{} (point 2)", ravl_lsp::sweep::mach_message(1.2))}])
+    );
+}
+
+/// T2219: past ten points a Mach warning lists the first ten and how many
+/// more.
+#[test]
+fn long_mach_warnings_are_capped() {
+    use ravl_lsp::sweep::{mach_message, mach_warnings};
+    let alphas: Vec<String> = (0..12).map(|a| a.to_string()).collect();
+    let text = format!(
+        "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [1.2, 0.5]\n\n\
+         [[parameter]]\npath = \"alpha\"\nvalues = [{}]\n",
+        alphas.join(", ")
+    );
+    let s = ravl_io::sweep::parse_sweep(&text).unwrap();
+    assert_eq!(
+        mach_warnings(&s),
+        vec![(
+            4,
+            format!(
+                "{} (points 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more)",
+                mach_message(1.2)
+            )
+        )]
+    );
+    // Exactly ten: no "more".
+    let ten = text.replace(&alphas.join(", "), &alphas[..10].join(", "));
+    let s = ravl_io::sweep::parse_sweep(&ten).unwrap();
+    assert_eq!(
+        mach_warnings(&s),
+        vec![(
+            4,
+            format!(
+                "{} (points 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)",
+                mach_message(1.2)
+            )
+        )]
+    );
+}
+
+/// T2220: a list with refused Mach values offers to remove them; bounds,
+/// a list of only refused values and a clean list offer nothing.
+#[test]
+fn refused_mach_values_have_a_quick_fix() {
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    let text =
+        "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0.5, 1.2, -0.1]\n";
+    let fixes = ravl_lsp::sweep::sweep_fixes(text, &uri, None, 0, 20);
+    assert_eq!(fixes.len(), 1, "{fixes:?}");
+    let a = &fixes[0];
+    assert_eq!(a.title, "Remove the Mach values outside 0 <= Mach < 1");
+    assert_eq!(a.kind, Some(lsp_types::CodeActionKind::QUICKFIX));
+    let edits = &a.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri];
+    assert_eq!(edits.len(), 1);
+    let e = &edits[0];
+    assert_eq!(
+        (
+            e.range.start.line,
+            e.range.start.character,
+            e.range.end.line,
+            e.range.end.character
+        ),
+        (5, 10, 5, 24)
+    );
+    assert_eq!(e.new_text, "0.5");
+    // Applied, the file has no Mach warning left.
+    let fixed = text.replace("0.5, 1.2, -0.1", &e.new_text);
+    assert!(
+        ravl_lsp::sweep::mach_warnings(&ravl_io::sweep::parse_sweep(&fixed).unwrap()).is_empty()
+    );
+    // It names the published warnings on the parameter's line.
+    let named = a.diagnostics.as_ref().unwrap();
+    assert_eq!(named.len(), 2);
+    assert!(named.iter().all(|d| d.range.start.line == 3));
+    // Out of range: nothing.
+    assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, None, 0, 4).is_empty());
+    for other in [
+        "values = [1.2, 2]",
+        "values = [0, 0.5]",
+        "start = 0.5\nstop = 1.5\ncount = 3",
+    ] {
+        let t = text.replace("values = [0.5, 1.2, -0.1]", other);
+        assert!(
+            ravl_lsp::sweep::sweep_fixes(&t, &uri, None, 0, 20).is_empty(),
+            "{other}"
+        );
+    }
 }

@@ -6,7 +6,15 @@
 
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
-import { runDescription, runParams, runReport, type RunAnswer, type RunEvent, type RunOptions } from "./report";
+import {
+  runDescription,
+  runParams,
+  runReport,
+  type ModesSettings,
+  type RunAnswer,
+  type RunEvent,
+  type RunOptions,
+} from "./report";
 
 export type { RunAnswer, RunEvent } from "./report";
 
@@ -20,7 +28,11 @@ export class CaseRunner implements vscode.Disposable {
   /** T1680: each case's last answer, by "uri#n". */
   private readonly answers = new Map<string, RunAnswer | null>();
 
-  constructor(private readonly client: LanguageClient) {}
+  /** `modesSettings`: the settings a run with modes takes (T1907, T1890), read at each run. */
+  constructor(
+    private readonly client: LanguageClient,
+    private readonly modesSettings: () => ModesSettings = () => ({}),
+  ) {}
 
   /**
    * T1642: case `n`'s answer without showing it (no output channel, no
@@ -30,7 +42,7 @@ export class CaseRunner implements vscode.Disposable {
     const name = uri.path.split("/").pop() ?? uri.toString();
     return vscode.window.withProgress(
       { location: vscode.ProgressLocation.Window, title: `RAVL: ${runDescription(opts)} ${name} case ${n} to compare` },
-      () => this.client.sendRequest<RunAnswer | null>("ravl/run", runParams(uri.toString(), n, opts)),
+      () => this.client.sendRequest<RunAnswer | null>("ravl/run", runParams(uri.toString(), n, opts, this.modesSettings())),
     );
   }
 
@@ -45,7 +57,7 @@ export class CaseRunner implements vscode.Disposable {
         location: vscode.ProgressLocation.Window,
         title: `RAVL: ${runDescription(opts)} ${name} case ${n}`,
       },
-      () => this.client.sendRequest<RunAnswer | null>("ravl/run", runParams(uri.toString(), n, opts)),
+      () => this.client.sendRequest<RunAnswer | null>("ravl/run", runParams(uri.toString(), n, opts, this.modesSettings())),
     );
     this.channel ??= vscode.window.createOutputChannel("RAVL Results");
     this.channel.clear();

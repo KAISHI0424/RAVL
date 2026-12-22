@@ -307,6 +307,58 @@ def test_sweep_points_groups_equal_the_dry_run(tmp_path):
         assert (cli["geometries"], cli["design_sets"]) == want, p
 
 
+def test_sweep_points_warn_of_supersonic_mach(tmp_path):
+    """Each point whose Mach value the solve refuses is a UserWarning with
+    the dry run's message; subsonic values warn of nothing."""
+    import warnings
+
+    path = sweep_folder(tmp_path)
+    mach = path.parent / "m.toml"
+    mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [0.5, 1.2, -0.1]\n')
+    with pytest.warns(UserWarning) as got:
+        points = ravl.sweep_points(mach)
+    cli = json.loads(subprocess.run([RAVL, "sweep", str(mach), "--dry-run", "--json"], check=True,
+                                    capture_output=True, text=True).stdout)
+    # The dict lists them as the dry run's JSON does.
+    assert points["mach_warnings"] == cli["mach_warnings"]
+    assert [w["point"] for w in points["mach_warnings"]] == [2, 3]
+    want = [f"point {w['point']}: {w['message']}" for w in cli["mach_warnings"]]
+    assert [str(w.message) for w in got] == want
+    assert want == [
+        "point 2: Mach 1.2 is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs",
+        "point 3: Mach -0.1 is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs",
+    ]
+    mach.write_text(mach.read_text().replace("[0.5, 1.2, -0.1]", "[0, 0.5, 0.99]"))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        clean = ravl.sweep_points(mach)
+        assert clean["points"].tolist() == [[0], [0.5], [0.99]]
+        assert clean["mach_warnings"] == []
+
+
+def test_sweep_warns_of_supersonic_mach(tmp_path):
+    """A real sweep warns of the refused Mach points once each, before
+    solving, and those rows fail with the same message."""
+    path = sweep_folder(tmp_path)
+    mach = path.parent / "m.toml"
+    mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [0.5, 1.2]\n')
+    tail = "is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs"
+    with pytest.warns(UserWarning) as got:
+        cols = ravl.sweep(mach)
+    assert [str(w.message) for w in got] == [f"point 2: Mach 1.2 {tail}"]
+    assert cols["error"][0] is None
+    assert cols["error"][1] == f"Mach 1.2 {tail}"
+    with pytest.warns(UserWarning) as got:
+        ravl.sweep_csv(mach)
+    assert len(got) == 1
+    # Chosen points run without the warning: the caller picked them.
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        ravl.sweep_csv(mach, points=[[1.2]])
+
+
 def test_run_case_names(tmp_path):
     """T1894: `ravl.RUN_CASE_NAMES` are the names a sweep parameter may set
     without the model's controls or design variables: a sweep of each alone
@@ -335,7 +387,7 @@ def test_mode_columns(tmp_path):
     assert run.returncode == 1
     listed = run.stderr.split("and the mode columns ", 1)[1].strip().split(", ")
     assert ravl.MODE_COLUMNS == listed
-    assert len(ravl.MODE_COLUMNS) == 27  # T1283 added n_alpha and cap
+    assert len(ravl.MODE_COLUMNS) == 28  # T1283 added n_alpha and cap, T1905 sp_level
     assert "short_period.cond" in ravl.MODE_COLUMNS
 
 
@@ -375,6 +427,35 @@ def test_sweep_points_refusal(tmp_path):
         ravl.sweep_points(path)
 
 
+def test_sweep_points_refuse_a_division_by_zero(tmp_path):
+    """T1934: a derived expression dividing by zero raises the message the text `--dry-run` gives."""
+    path = sweep_folder(tmp_path)
+    text = path.read_text() + '\n[[derived]]\npath = "Cref"\nexpr = "1 / alpha"\n'
+    path.write_text(text, newline="\n")
+    line = len(text.splitlines()) - 2
+    with pytest.raises(ValueError) as e:
+        ravl.sweep_points(path)
+    assert str(e.value) == f"line {line}: `expr` of `Cref` divides by zero"
+    dry = subprocess.run([RAVL, "sweep", str(path), "--dry-run"], capture_output=True, text=True)
+    assert dry.returncode == 1
+    assert dry.stderr == f"ravl sweep: {e.value}\n"
+    path.write_text(text.replace("1 / alpha", "1 / (alpha + 10)"), newline="\n")
+    assert ravl.sweep_points(path)["points"].shape == (6, 2)
+
+
+def test_sweep_refuses_a_division_by_zero_as_the_cli(tmp_path):
+    """T1937: ravl.sweep raises the run's message for a dividing derived expression."""
+    path = sweep_folder(tmp_path)
+    text = path.read_text() + '\n[[derived]]\npath = "Cref"\nexpr = "1 / alpha"\n'
+    path.write_text(text, newline="\n")
+    with pytest.raises(ValueError) as e:
+        ravl.sweep(path)
+    run = subprocess.run([RAVL, "sweep", str(path)], capture_output=True, text=True)
+    assert run.returncode == 1
+    assert run.stderr == f"ravl sweep: {e.value}\n"
+    assert str(e.value) == f"line {len(text.splitlines()) - 2}: `expr` of `Cref` divides by zero"
+
+
 def cli_summary(csv_path):
     out = subprocess.run([RAVL, "sweep", "--summary", str(csv_path), "--json"], check=True, capture_output=True, text=True)
     s = json.loads(out.stdout)
@@ -403,6 +484,12 @@ def test_sweep_summary_equals_the_cli(tmp_path):
         # T1898: the solved rows' NaN cells counted, as the CLI counts them.
         {"name": "CD", "least": None, "greatest": None, "missing": 2},
     ]
+    # T1915: an sp_level column counts its rows at each level, as the CLI does.
+    levels = tmp_path / "levels.csv"
+    levels.write_text("alpha,sp_level,error\n0,1,\n2,3,\n4,1,\n6,,singular\n")
+    got = ravl.sweep_summary(levels)
+    assert got == cli_summary(levels)
+    assert got["columns"] == [{"name": "sp_level", "least": (1.0, 1), "greatest": (3.0, 2), "level_counts": [2, 0, 1, 0]}]
 
 
 def test_sweep_summary_errors(tmp_path):
@@ -444,10 +531,25 @@ def test_sweep_summary_of_text(tmp_path):
 def test_sweep_with_summary(tmp_path, extra):
     import numpy as np
 
+    import contextlib
+
     path = sweep_folder(tmp_path, extra)
-    columns, summary = ravl.sweep(path, summary=True)
-    assert summary == ravl.sweep_summary(text=ravl.sweep_csv(path))
-    plain = ravl.sweep(path)
+
+    def warned():
+        # The Mach 1 points warn on each run (rows 2, 4, ..., 12).
+        if not extra:
+            return contextlib.nullcontext([])
+        return pytest.warns(UserWarning, match=r"^point \d+: Mach 1 is outside the subsonic range")
+
+    with warned() as w:
+        columns, summary = ravl.sweep(path, summary=True)
+    want = [f"point {n}" for n in range(2, 13, 2)] if extra else []
+    assert [str(x.message).split(":")[0] for x in w] == want
+    with warned():
+        text = ravl.sweep_csv(path)
+    assert summary == ravl.sweep_summary(text=text)
+    with warned():
+        plain = ravl.sweep(path)
     assert columns.keys() == plain.keys()
     for k, v in plain.items():
         if k == "error":
@@ -497,7 +599,7 @@ def test_docstrings():
     seen = 0
     for name in dir(ravl):
         obj = getattr(ravl, name)
-        if name.startswith("_") or inspect.ismodule(obj) or name in ("OUTPUTS", "RUN_CASE_NAMES", "MODE_COLUMNS"):
+        if name.startswith("_") or inspect.ismodule(obj) or name in ("OUTPUTS", "RUN_CASE_NAMES", "MODE_COLUMNS", "LEVELS", "REQUIREMENTS"):
             continue
         members = [(name, obj)]
         if inspect.isclass(obj):
@@ -507,7 +609,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 19
+    assert seen == 20  # check_sweep added
 
 
 def test_arrays_stub_keys():
@@ -605,7 +707,7 @@ def test_readme_example_runs(tmp_path, monkeypatch):
     comments say."""
     readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
     blocks = readme.replace("\r\n", "\n").split("```python\n")[1:]
-    assert len(blocks) == 1
+    assert len(blocks) == 3  # T2202 added the levels example, T2215 the Mach one
     code = blocks[0].split("```")[0]
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
@@ -647,3 +749,293 @@ def test_sweep_mode_condition_columns(tmp_path):
         assert got == [float(r[k]) for r in body], name
         # |l| |r| / |l . r| >= 1 for every eigenvalue.
         assert all(math.isfinite(x) and x >= 1.0 for x in got), (name, got)
+
+
+def test_summary_docs_name_the_levels():
+    """sweep_summary's docstring and the stub name the four level meanings."""
+    import pathlib
+
+    doc = " ".join(ravl.sweep_summary.__doc__.split())
+    stub = (pathlib.Path(__file__).parent.parent / "ravl.pyi").read_text()
+    for words in ("1 satisfactory", "2 acceptable", "3 controllable", "4 worse than Level 3"):
+        assert words in doc, words
+    for words in ("1 (satisfactory)", "2 (acceptable)", "3 (controllable)", "4 (worse than Level 3)"):
+        assert words in stub, words
+
+
+def test_levels_are_the_cli_words(tmp_path):
+    """ravl.LEVELS gives each sp_level number the words `ravl sweep
+    --summary` prints after it."""
+    assert sorted(ravl.LEVELS) == [1, 2, 3, 4]
+    for lo, hi in ((1, 2), (3, 4)):
+        f = tmp_path / f"l{lo}.csv"
+        f.write_text(f"alpha,sp_level,error\n0,{lo},\n2,{hi},\n", newline="\n")
+        out = subprocess.run([RAVL, "sweep", "--summary", str(f)], check=True, capture_output=True, text=True).stdout
+        line = [x for x in out.splitlines() if x.strip().startswith("sp_level")][0]
+        assert f"{lo} ({ravl.LEVELS[lo]}) (row 1) to {hi} ({ravl.LEVELS[hi]}) (row 2)" in line, line
+    assert ravl.LEVELS[4] == "worse than Level 3"
+
+
+def test_requirements_are_the_cli_words():
+    """ravl.REQUIREMENTS gives each mode the requirement `ravl modes
+    --table --levels` ends its level line with."""
+    assert sorted(ravl.REQUIREMENTS) == ["dutch_roll", "phugoid", "roll", "short_period", "spiral"]
+    out = subprocess.run(
+        [RAVL, "modes", str(RUNS / "plane.avl"), "--table", "--levels", "A,IIL", "--case", "1", "-q"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    labels = {"short_period": "short period", "dutch_roll": "Dutch roll", "phugoid": "phugoid", "roll": "roll", "spiral": "spiral"}
+    block = out[out.index("MIL-F-8785C levels, category") :].splitlines()[1:]
+    for key, req in ravl.REQUIREMENTS.items():
+        line = [x for x in block if x.strip().lower().startswith(labels[key].lower() + " ")]
+        assert line, key
+        assert line[0].endswith(f"by {req})"), line[0]
+
+
+def test_sp_level_is_an_ordered_categorical(tmp_path):
+    """With summary=True and pandas, the sp_level column is an ordered
+    categorical of the levels 1 to 4 whose counts are the summary's."""
+    pd = pytest.importorskip("pandas")
+    f = tmp_path / "hq.sweep.toml"
+    f.write_text(
+        f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n'
+        '[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4, 6]\n'
+        '[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
+    )
+    columns, summary = ravl.sweep(f, summary=True)
+    col = columns["sp_level"]
+    assert isinstance(col, pd.Categorical)
+    assert col.ordered and list(col.categories) == [1.0, 2.0, 3.0, 4.0]
+    counts = pd.DataFrame(columns)["sp_level"].value_counts(sort=False)
+    level = [c for c in summary["columns"] if c["name"] == "sp_level"][0]
+    assert list(counts) == level["level_counts"]
+    # Without summary=True the column stays a float array.
+    assert not isinstance(ravl.sweep(f)["sp_level"], pd.Categorical)
+
+
+def test_readme_levels_example_runs(tmp_path, monkeypatch):
+    """T2202: the README's levels example runs on a plane sweep with
+    hq A,IIL and counts the levels the summary counts."""
+    pytest.importorskip("pandas")
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    code = readme.replace("\r\n", "\n").split("```python\n")[2].split("```")[0]
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    (tmp_path / "hq.sweep.toml").write_text(
+        '[sweep]\nmodel = "plane.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4, 6]\n'
+        '[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    scope = {"ravl": ravl}
+    exec(compile(code, "README.md", "exec"), scope)
+    level = [c for c in scope["summary"]["columns"] if c["name"] == "sp_level"][0]
+    assert scope["named"] == dict(zip(ravl.LEVELS.values(), level["level_counts"]))
+    assert list(scope["named"])[0] == "satisfactory"
+
+
+def test_readme_mach_example_runs(tmp_path, monkeypatch):
+    """The README's Mach example runs without a warning escaping, and its
+    comment's failed row is the one that fails."""
+    import warnings
+
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    code = readme.replace("\r\n", "\n").split("```python\n")[3].split("```")[0]
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    (tmp_path / "mach.sweep.toml").write_text(
+        '[sweep]\nmodel = "plane.avl"\n[[parameter]]\npath = "Mach"\nvalues = [0.5, 1.2]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    # Without the README's filter the sweep warns.
+    with pytest.warns(UserWarning, match=r"^point 2: Mach 1\.2 is outside the subsonic range"):
+        ravl.sweep("mach.sweep.toml")
+    scope = {"ravl": ravl}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        exec(compile(code, "README.md", "exec"), scope)
+    errors = scope["columns"]["error"]
+    assert errors[0] is None and errors[1].startswith("Mach 1.2 is outside")
+    assert "row 2 fails" in code
+
+
+def test_sp_level_stays_floats_without_pandas(tmp_path, monkeypatch):
+    """Without pandas, summary=True leaves the sp_level column a float64
+    array equal to the CSV's numbers."""
+    import sys
+
+    import numpy as np
+
+    f = tmp_path / "hq.sweep.toml"
+    f.write_text(
+        f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n'
+        '[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4, 6]\n'
+        '[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
+    )
+    want = [float(r["sp_level"]) for r in csv.DictReader(io.StringIO(ravl.sweep_csv(f)))]
+    monkeypatch.setitem(sys.modules, "pandas", None)
+    columns, _ = ravl.sweep(f, summary=True)
+    col = columns["sp_level"]
+    assert isinstance(col, np.ndarray) and col.dtype == np.float64
+    assert list(col) == want
+    assert "without pandas it stays a float64 array" in " ".join(ravl.sweep.__doc__.split())
+
+
+def test_error_column_of_a_clean_sweep(tmp_path):
+    """A sweep with no failed point gives `error` as a list of None, one
+    per point, which pandas keeps as an object column."""
+    pd = pytest.importorskip("pandas")
+    f = tmp_path / "s.sweep.toml"
+    f.write_text(
+        f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n'
+        '[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4]\n'
+        '[output]\ncolumns = ["CL"]\n'
+    )
+    columns = ravl.sweep(f)
+    assert columns["error"] == [None, None, None]
+    frame = pd.DataFrame(columns)
+    assert frame["error"].dtype == object
+    assert frame["error"].isna().all()
+    assert len(frame) == 3
+
+
+def test_failed_point_error_is_the_csv_message(tmp_path):
+    """A failed point's `error` is the CSV's message exactly, and its
+    outputs are NaN."""
+    import math
+
+    f = tmp_path / "m.sweep.toml"
+    f.write_text(
+        f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n'
+        '[[parameter]]\npath = "Mach"\nvalues = [0, 1.2]\n'
+        '[output]\ncolumns = ["CL"]\n'
+    )
+    with pytest.warns(UserWarning, match=r"^point 2: Mach 1\.2 is outside"):
+        rows = list(csv.DictReader(io.StringIO(ravl.sweep_csv(f))))
+    with pytest.warns(UserWarning, match=r"^point 2: Mach 1\.2 is outside"):
+        columns = ravl.sweep(f)
+    assert columns["error"][0] is None
+    assert columns["error"][1] == rows[1]["error"]
+    assert columns["error"][1] == (
+        "Mach 1.2 is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs"
+    )
+    assert math.isnan(columns["CL"][1]) and not math.isnan(columns["CL"][0])
+
+
+def test_ci_fails_on_unasserted_warnings():
+    """CI's pytest step turns a UserWarning no test asserts into a failure."""
+    workflow = (ROOT / ".github" / "workflows" / "python.yml").read_text(encoding="utf-8")
+    steps = [line for line in workflow.splitlines() if "python -m pytest" in line]
+    assert steps and all("-W error::UserWarning" in s for s in steps), steps
+
+
+def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
+    """`ravl.check_sweep` is `ravl check --json FILE.toml`'s object, for a
+    clean sweep, one with refused Mach values and refused ones."""
+    path = sweep_folder(tmp_path)
+    base = path.read_text()
+    cases = {
+        "ok.toml": base,
+        "mach.toml": '[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [0.5, 1.2]\n',
+        "gone.toml": base.replace("sub.avl", "gone.avl"),
+        "parse.toml": "[sweep]\nnope = 1\n",
+        "derived.toml": base + '\n[[derived]]\npath = "Cref"\nexpr = "1 / 0"\n',
+    }
+    seen = set()
+    for name, text in cases.items():
+        f = path.parent / name
+        f.write_text(text)
+        cli = subprocess.run([RAVL, "check", "--json", name], cwd=path.parent, capture_output=True, text=True)
+        want = json.loads(cli.stdout)
+        monkeypatch.chdir(path.parent)
+        got = ravl.check_sweep(name)
+        assert got == want, name
+        assert (cli.returncode == 0) == (got["status"] == "ok"), name
+        seen.add(got["status"])
+    assert seen == {"ok", "error"}
+    mach = ravl.check_sweep(path.parent / "mach.toml")
+    assert [w["point"] for w in mach["mach_warnings"]] == [2]
+
+
+def test_readme_names_every_public_name():
+    """Each public name of the module is named in the README as
+    ravl.NAME, so a new function can't go undocumented."""
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    import inspect
+    import re
+
+    # The compiled extension module shows up as an attribute too.
+    public = [n for n in dir(ravl) if not n.startswith("_") and not inspect.ismodule(getattr(ravl, n))]
+    assert len(public) >= 15
+    missing = [n for n in public if not re.search(rf"\bravl\.{n}\b", readme)]
+    assert missing == []
+
+
+def test_check_sweep_stub_keys(tmp_path):
+    """The stub's _CheckSweep, _CheckError and _MachWarning TypedDicts
+    name exactly check_sweep's keys, for a passing sweep with a Mach
+    warning and a refused one."""
+    import ast
+
+    tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text())
+
+    def keys(name):
+        (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == name]
+        return {n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)}
+
+    path = sweep_folder(tmp_path)
+    mach = path.parent / "m.toml"
+    mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [1.2]\n')
+    ok = ravl.check_sweep(mach)
+    assert set(ok) == keys("_CheckSweep")
+    assert ok["status"] == "ok"
+    assert set(ok["mach_warnings"][0]) == keys("_MachWarning")
+    bad = path.parent / "b.toml"
+    bad.write_text("[sweep]\nnope = 1\n")
+    refused = ravl.check_sweep(bad)
+    assert set(refused) == keys("_CheckSweep")
+    assert set(refused["error"]) == keys("_CheckError")
+
+
+def test_sweep_points_stub_keys(tmp_path):
+    """The stub's _SweepPoints TypedDict names exactly sweep_points' keys,
+    in order."""
+    import ast
+
+    tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text())
+    (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_SweepPoints"]
+    keys = [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
+    assert list(ravl.sweep_points(sweep_folder(tmp_path)).keys()) == keys
+
+
+def test_sweep_summary_stub_keys(tmp_path, monkeypatch):
+    """The stub's _SweepSummary names exactly sweep_summary's keys, and
+    each column holds _SweepColumnRange's required keys plus only the
+    optional ones of _SweepColumnCounts (`level_counts` for sp_level)."""
+    import ast
+
+    tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text())
+
+    def keys(name):
+        (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == name]
+        return [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
+
+    summary = ravl.sweep_summary(text=ravl.sweep_csv(sweep_folder(tmp_path)))
+    assert list(summary.keys()) == keys("_SweepSummary")
+    required, optional = keys("_SweepColumnRange"), set(keys("_SweepColumnCounts"))
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    (tmp_path / "hq.sweep.toml").write_text(
+        '[sweep]\nmodel = "plane.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0, 2]\n'
+        '[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    levels = ravl.sweep_summary(text=ravl.sweep_csv("hq.sweep.toml"))
+    seen = set()
+    for c in summary["columns"] + levels["columns"]:
+        assert list(c.keys())[: len(required)] == required, c
+        extra = set(c) - set(required)
+        assert extra <= optional, c
+        seen |= extra
+    assert "level_counts" in seen

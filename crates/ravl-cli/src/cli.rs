@@ -66,7 +66,9 @@ pub enum Command {
     /// Load a configuration (.avl) as AVL does and report its problems
     Check {
         /// The .avl file, or - to read it from standard input (AFILE and
-        /// BFILE files are then found from the current folder)
+        /// BFILE files are then found from the current folder); a .toml
+        /// sweep file gets the checks `ravl sweep` makes before solving,
+        /// and takes no other option but --json
         file: PathBuf,
         /// Print the result as one JSON object (see docs/cli-json.md)
         #[arg(long)]

@@ -128,6 +128,11 @@ fn levels_equal_the_library() {
                     level_json(mode_level(info, cat, class)),
                     "{name} {arg}"
                 );
+                // T1993: the requirement the level was judged by.
+                assert_eq!(
+                    m["requirement"].as_str(),
+                    Some(ravl_dyn::hq::requirement(info.name))
+                );
                 if info.name == ModeName::ShortPeriod {
                     let w = info.natural_frequency;
                     assert_eq!(m["cap"].as_f64().unwrap(), control_anticipation(w, n_alpha));
@@ -177,8 +182,20 @@ fn levels_equal_the_library() {
                 })
                 .collect();
             assert_eq!(block.len(), want.len() + 1, "{text}");
-            for (line, w) in block[1..].iter().zip(&want) {
+            for ((line, w), info) in block[1..]
+                .iter()
+                .zip(&want)
+                .zip(infos.iter().zip(&modes).filter(|(_, m)| m.value.im >= 0.0))
+            {
                 assert!(line.starts_with(w.as_str()), "{line} vs {w}");
+                // T1990: each line ends with the requirement it was judged by.
+                let req = ravl_dyn::hq::requirement(info.0.name);
+                let tail = if info.0.name == ModeName::ShortPeriod {
+                    format!(" (level by {req})")
+                } else {
+                    format!(" (by {req})")
+                };
+                assert!(line.ends_with(&tail), "{line}");
             }
         }
     }
@@ -206,4 +223,35 @@ fn bad_levels_are_refused() {
     // II-L and II-C as the JSON writes them are accepted too.
     let out = ravl(&["modes", p, "--json", "--levels", "C,II-C", "-q"]);
     assert_eq!(out.status.code(), Some(0));
+}
+
+/// T1914: `--json --levels` names the category and class at the top, as
+/// the option names them (`II-L` given reads as `IIL`); without the option
+/// the key is absent.
+#[test]
+fn json_names_the_levels() {
+    let path = sample("plane.avl");
+    let p = path.to_str().unwrap();
+    let json = |extra: &[&str]| {
+        let mut args = vec!["modes", p, "--json", "--case", "1", "-q"];
+        args.extend(extra);
+        let out = ravl(&args);
+        assert_eq!(out.status.code(), Some(0), "{extra:?}");
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    for cat in ["A", "B", "C"] {
+        for class in ["I", "IIL", "IIC", "III", "IV"] {
+            let v = json(&["--levels", &format!("{cat},{class}")]);
+            assert_eq!(
+                v["levels"],
+                serde_json::json!({"category": cat, "class": class}),
+                "{cat},{class}"
+            );
+        }
+    }
+    assert_eq!(
+        json(&["--levels", "C,II-C"])["levels"],
+        serde_json::json!({"category": "C", "class": "IIC"})
+    );
+    assert!(json(&[]).get("levels").is_none());
 }

@@ -42,6 +42,10 @@
         "url": "./out/schemas/check.schema.json"
       },
       {
+        "fileMatch": "*.ravl-check-sweep.json",
+        "url": "./out/schemas/check-sweep.schema.json"
+      },
+      {
         "fileMatch": "*.ravl-derivs.json",
         "url": "./out/schemas/derivs.schema.json"
       },
@@ -223,6 +227,11 @@
         "icon": "$(run-all)"
       },
       {
+        "command": "ravl.checkSweep",
+        "title": "RAVL: Check Sweep File",
+        "icon": "$(checklist)"
+      },
+      {
         "command": "ravl.copyFailedParameters",
         "title": "RAVL: Copy Failed Points as Parameters",
         "icon": "$(clippy)"
@@ -391,6 +400,18 @@
           },
           "uniqueItems": true,
           "markdownDescription": "The numbers the **All cases** table shows for each run case, in order: flight state (`alpha`, `beta`, `Mach`, rates), totals (`CL`, `CD`, `CDind`, `CDvis`, `Cl`, `Cm`, `Cn`, `e`, ...), the neutral point `Xnp` and the `spiral` stability parameter. Unknown names are ignored; none left gives the default."
+        },
+        "ravl.levels": {
+          "type": "string",
+          "default": "",
+          "pattern": "^$|^[ABC],(I|IIL|IIC|III|IV)$",
+          "patternErrorMessage": "A category and class such as A,IIL: A, B or C, a comma, then I, IIL, IIC, III or IV.",
+          "markdownDescription": "The MIL-F-8785C flight phase category and airplane class for the modes' flying-quality levels, such as `A,IIL` (`ravl modes --levels`). With it the RAVL Results panel's Modes table shows each mode's level and the short period's CAP. Empty: no levels."
+        },
+        "ravl.conditionNumbers": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Add each eigenvalue's condition number to the RAVL Results panel's Modes table (`ravl modes --conditions`): near 1 the eigenvalue is well defined; a large one means a small change of the model can move it a lot."
         }
       }
     },
@@ -447,6 +468,11 @@
           "command": "ravl.newSweepFile",
           "when": "resourceLangId == avl",
           "group": "1_ravl"
+        },
+        {
+          "command": "ravl.checkSweep",
+          "when": "resourceLangId == ravl-sweep",
+          "group": "1_ravl"
         }
       ],
       "commandPalette": [
@@ -500,6 +526,10 @@
         },
         {
           "command": "ravl.runSweep",
+          "when": "editorLangId == ravl-sweep"
+        },
+        {
+          "command": "ravl.checkSweep",
           "when": "editorLangId == ravl-sweep"
         },
         {
@@ -580,6 +610,11 @@
           "command": "ravl.rerunFailedSweep",
           "when": "view == ravl.model && viewItem == sweepFileFailed",
           "group": "1_run@3"
+        },
+        {
+          "command": "ravl.checkSweep",
+          "when": "view == ravl.model && viewItem =~ /^sweepFile/",
+          "group": "1_run@4"
         },
         {
           "command": "ravl.exportStl",

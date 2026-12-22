@@ -6,6 +6,7 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
+import { pathToFileURL } from "url";
 import type { RunAnswer } from "../commands/report";
 import { comparedCases, withPinned } from "../panels/history";
 import {
@@ -18,6 +19,11 @@ import {
   caseOfRow,
   trimmedAs,
   withTargets,
+  formatNumber,
+  levelLabel,
+  levelNote,
+  LEVEL_MEANINGS,
+  MODE_REQUIREMENTS,
   MODES_TABLE,
   STRIPS_TABLE,
   avlNumber,
@@ -111,6 +117,163 @@ test("bd modes table, exact", () => {
   assert.strictEqual(dumpResults(r) + "\n", want("bd") + want("bd-modes"));
   const only = resultTables({ schema: 1, ok: true, result: null, error: null, stale: false, modes: { cases: [] } }, 1);
   assert.deepStrictEqual(only.tables, []);
+});
+
+// T1890: with `ravl modes --conditions`, a condition column after the
+// times (before T1907's level columns); bd-modes.json has none.
+test("modes table with condition numbers", () => {
+  const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
+  const conds = [1.0832299549056827, 1.1034185972716541, 1.1034185972716541, 2.1731561081865123, 2.1731561081865123, 168.75947056695864, 6.667517987476048, 6.667517987476048];
+  const with_ = (extra: (i: number) => object) => {
+    const modes = plain.modes.cases[0].modes.map((m, i) => ({ ...m, ...extra(i) }));
+    const a = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes }] } } as unknown as RunAnswer;
+    const t = resultTables(a, 1).tables.find((x) => x.title === MODES_TABLE);
+    assert.ok(t);
+    return t;
+  };
+  const t = with_((i) => ({ condition: conds[i] }));
+  assert.deepStrictEqual(t.columns.slice(7), ["t double s", "condition"]);
+  assert.deepStrictEqual(
+    t.rows.map((r) => r[8]),
+    conds.map((c) => formatNumber(c, 4, "avl")),
+  );
+  const both = with_((i) => ({ condition: conds[i], level: "one" }));
+  assert.deepStrictEqual(both.columns.slice(8), ["condition", "level", "CAP (rad/s)^2/g"]);
+  const plainTable = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
+  assert.ok(!plainTable.tables.find((x) => x.title === MODES_TABLE)?.columns.includes("condition"));
+});
+
+// T1904: the modes table's note when no mode is named spiral or phugoid, as
+// `ravl modes --table` prints it (crates/ravl-cli/tests/modes_coupled_names.rs);
+// bd case 1 names both, so its table has none.
+// T1911: a table's caption goes with Copy, MD and the report, after the rows;
+// bd case 1's modes table has none, so its copies end with the last row.
+test("a caption goes with the copies and the report", () => {
+  const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
+  const note = 'no mode named spiral (see docs/dynamics.md, "Names in a banked turn")';
+  const answer = (drop: string) =>
+    ({
+      ...load("bd"),
+      modes: {
+        cases: [{ ...plain.modes.cases[0], modes: plain.modes.cases[0].modes.filter((m) => m.name !== drop) }],
+      },
+    }) as unknown as RunAnswer;
+  const r = resultTables(answer("spiral"), 1);
+  const t = r.tables.find((x) => x.title === MODES_TABLE);
+  assert.ok(t);
+  assert.ok(tableText(t).endsWith(`\n${note}\n`));
+  assert.strictEqual(tableText(t), tableText({ ...t, caption: undefined }) + `${note}\n`);
+  assert.strictEqual(tableMarkdown(t), tableMarkdown({ ...t, caption: undefined }) + `\n${note}\n`);
+  assert.strictEqual(copiedTable(r, t, "text"), tableText(t));
+  assert.strictEqual(copiedTable(r, t, "markdown"), tableMarkdown(t));
+  assert.ok(resultsMarkdown(r).includes(`\n${note}\n`));
+  // Two caption lines, each its own line (text) or paragraph (Markdown).
+  const two = { ...t, caption: "first\nsecond" };
+  assert.ok(tableText(two).endsWith("\nfirst\nsecond\n"));
+  assert.ok(tableMarkdown(two).endsWith("|\n\nfirst\n\nsecond\n"));
+  // bd case 1 names every mode: no caption, no extra lines.
+  const full = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
+  const ft = full.tables.find((x) => x.title === MODES_TABLE);
+  assert.ok(ft && ft.caption === undefined);
+  assert.ok(tableText(ft).endsWith(`${ft.rows[ft.rows.length - 1].join("\t")}\n`));
+  assert.ok(!resultsMarkdown(full).includes("no mode named"));
+  // T1916: Export CSV writes the note after the modes rows, one quoted cell.
+  const csv = resultsCsv(r);
+  const lastRow = t.rows[t.rows.length - 1].map(csvCell).join(",");
+  assert.ok(csv.includes(`${lastRow}\r\n${csvCell(note)}\r\n`), csv);
+  assert.strictEqual(csvCell(note), `"${note.replace(/"/g, '""')}"`);
+  // The modes table is the last: the export is the plain one plus that line.
+  assert.strictEqual(r.tables[r.tables.length - 1], t);
+  const bare = resultsCsv({ ...r, tables: r.tables.map((x) => ({ ...x, caption: undefined })) });
+  assert.strictEqual(csv, `${bare}${csvCell(note)}\r\n`);
+  assert.ok(!resultsCsv(full).includes("no mode named"));
+});
+
+test("modes table notes a missing spiral or phugoid", () => {
+  const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
+  const table = (drop: string[]) => {
+    const modes = plain.modes.cases[0].modes.filter((m) => !drop.includes(m.name));
+    const a = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes }] } } as unknown as RunAnswer;
+    return resultTables(a, 1).tables.find((x) => x.title === MODES_TABLE);
+  };
+  assert.strictEqual(table([])?.caption, undefined);
+  assert.strictEqual(
+    table(["spiral"])?.caption,
+    'no mode named spiral (see docs/dynamics.md, "Names in a banked turn")',
+  );
+  assert.strictEqual(
+    table(["phugoid"])?.caption,
+    'no mode named phugoid (see docs/dynamics.md, "Names in a banked turn")',
+  );
+  assert.strictEqual(
+    table(["spiral", "phugoid"])?.caption,
+    'no mode named phugoid or spiral (see docs/dynamics.md, "Names in a banked turn")',
+  );
+  // The rows are the plain table's without the dropped modes.
+  assert.strictEqual(table(["spiral"])?.rows.length, (table([])?.rows.length ?? 0) - 1);
+});
+
+// T1907: with `ravl modes --levels`, the modes table adds each mode's level
+// and the short period's CAP; without levels it keeps its 8 columns.
+test("modes table with levels", () => {
+  const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
+  const names = ["one", "two", "three", "worse"];
+  const modes = plain.modes.cases[0].modes.map((m, i) => ({
+    ...m,
+    level: names[i % 4],
+    ...(m.name === "short_period" ? { cap: 16.86711063593468, n_alpha: 8.1, pair_level: "three" } : {}),
+  }));
+  const a = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes }] } } as unknown as RunAnswer;
+  const t = resultTables(a, 1).tables.find((x) => x.title === MODES_TABLE);
+  assert.ok(t);
+  assert.deepStrictEqual(t.columns.slice(8), ["level", "CAP (rad/s)^2/g"]);
+  assert.deepStrictEqual(
+    t.rows.map((r) => [r[0], ...r.slice(8)]),
+    modes.map((m, i) => [
+      t.rows[i][0],
+      ["1", "2", "3", "worse"][i % 4],
+      m.name === "short_period" ? "16.8671" : "-",
+    ]),
+  );
+  assert.ok(modes.some((m) => m.name === "short_period"));
+  const before = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
+  assert.strictEqual(before.tables.find((x) => x.title === MODES_TABLE)?.columns.length, 8);
+  // The plain table's 8 columns are unchanged.
+  assert.deepStrictEqual(
+    t.rows.map((r) => r.slice(0, 8)),
+    before.tables.find((x) => x.title === MODES_TABLE)?.rows,
+  );
+  // T1914: the answer's levels name their category and class first.
+  const named = {
+    ...a,
+    modes: { ...(a.modes as object), levels: { category: "A", class: "IIL" } },
+  } as unknown as RunAnswer;
+  assert.deepStrictEqual(
+    resultTables(named, 1)
+      .tables.find((x) => x.title === MODES_TABLE)
+      ?.caption?.split("\n"),
+    [
+      "MIL-F-8785C levels, category A, class II-L",
+      "short period: n/alpha 8.1000 g/rad, pair level 3 (the worse of its damping level and its CAP frequency level)",
+    ],
+  );
+  // T1910: the short period's n/alpha and pair level under the table.
+  assert.strictEqual(
+    t.caption,
+    "short period: n/alpha 8.1000 g/rad, pair level 3 (the worse of its damping level and its CAP frequency level)",
+  );
+  // With a missing spiral too, both notes, the missing name first.
+  const noSpiral = modes.filter((m) => m.name !== "spiral");
+  const both = resultTables(
+    { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes: noSpiral }] } } as unknown as RunAnswer,
+    1,
+  ).tables.find((x) => x.title === MODES_TABLE);
+  assert.deepStrictEqual(both?.caption?.split("\n"), [
+    'no mode named spiral (see docs/dynamics.md, "Names in a banked turn")',
+    "short period: n/alpha 8.1000 g/rad, pair level 3 (the worse of its damping level and its CAP frequency level)",
+  ]);
+  assert.strictEqual(levelLabel(undefined), "-");
+  assert.strictEqual(levelLabel("two"), "2");
 });
 
 test("mode names", () => {
@@ -1104,4 +1267,104 @@ test("T1832: the All cases table's Save JSON is one solve document of its runs",
   // No run gave JSON: nothing to save.
   assert.strictEqual(allCasesSolveJson([{ n: 1, answer: failed }]), undefined);
   assert.strictEqual(allCasesSolveJson([]), undefined);
+});
+
+// T1917: with levels, a hover on a named mode's row names the MIL-F-8785C
+// requirement its level was judged by, the words of ravl_dyn::hq::requirement.
+test("modes table rows name their level's requirement on hover", () => {
+  const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
+  const modes = plain.modes.cases[0].modes.map((m) => ({ ...m, level: "two" }));
+  const a = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes }] } } as unknown as RunAnswer;
+  const t = resultTables(a, 1).tables.find((x) => x.title === MODES_TABLE);
+  assert.ok(t?.notes);
+  assert.deepStrictEqual(
+    t.notes,
+    modes.map((m) => (MODE_REQUIREMENTS[m.name] === undefined ? null : `level 2 (acceptable) by ${MODE_REQUIREMENTS[m.name]}`)),
+  );
+  assert.ok(t.notes.some((n) => n?.includes("Table VI: Dutch roll")));
+  assert.strictEqual(
+    levelNote("short_period", "worse"),
+    `level worse (worse than Level 3) by ${MODE_REQUIREMENTS.short_period}`,
+  );
+  // T1989: each level's meaning, in the sweep summary's words.
+  assert.strictEqual(levelNote("roll", "three"), `level 3 (controllable) by ${MODE_REQUIREMENTS.roll}`);
+  assert.strictEqual(levelNote("roll", "odd"), `level odd by ${MODE_REQUIREMENTS.roll}`);
+  assert.strictEqual(levelNote("mode 3", "one"), null);
+  assert.strictEqual(levelNote("roll", undefined), null);
+  // T1994: the JSON's own requirement wins over the table.
+  assert.strictEqual(levelNote("roll", "one", "a newer requirement"), "level 1 (satisfactory) by a newer requirement");
+  assert.strictEqual(levelNote("roll", "one", ""), `level 1 (satisfactory) by ${MODE_REQUIREMENTS.roll}`);
+  const withReq = plain.modes.cases[0].modes.map((m) => ({ ...m, level: "one", requirement: `R ${m.name}` }));
+  const b = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes: withReq }] } } as unknown as RunAnswer;
+  assert.deepStrictEqual(
+    resultTables(b, 1).tables.find((x) => x.title === MODES_TABLE)?.notes,
+    withReq.map((m) => `level 1 (satisfactory) by R ${m.name}`),
+  );
+  // Without levels, no hovers.
+  const before = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
+  assert.strictEqual(before.tables.find((x) => x.title === MODES_TABLE)?.notes, undefined);
+  // The same words as the Rust function (crates/ravl-dyn/src/hq.rs, pinned by handling_levels.rs).
+  const rust = fs.readFileSync(path.join(__dirname, "..", "..", "..", "..", "crates", "ravl-dyn", "src", "hq.rs"), "utf8");
+  for (const req of Object.values(MODE_REQUIREMENTS)) {
+    assert.ok(rust.replace(/"\s*\n\s*"/g, "").includes(`"${req}"`), req);
+  }
+});
+
+// T1995: with levels, Copy and the report list each named mode's
+// requirement once (a pair once) under "Levels judged by", after the rows.
+test("copies and the report list the levels' requirements", () => {
+  const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
+  const modes = plain.modes.cases[0].modes.map((m) => ({ ...m, level: "one" }));
+  const a = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes }] } } as unknown as RunAnswer;
+  const r = resultTables(a, 1);
+  const t = r.tables.find((x) => x.title === MODES_TABLE);
+  assert.ok(t);
+  const named = [...new Set(modes.map((m) => m.name))].filter((n) => MODE_REQUIREMENTS[n] !== undefined);
+  const label = (n: string) => t.rows[modes.findIndex((m) => m.name === n)][0];
+  const want = ["Levels judged by:", ...named.map((n) => `${label(n)}: level 1 (satisfactory) by ${MODE_REQUIREMENTS[n]}`)];
+  const text = tableText(t).trimEnd().split("\n");
+  assert.deepStrictEqual(text.slice(text.length - want.length), want);
+  // Each pair once: one line per name.
+  assert.strictEqual(want.length - 1, named.length);
+  const md = resultsMarkdown(r);
+  for (const w of want) {
+    assert.ok(md.includes(w), w);
+  }
+  // Without levels the copies end with the last row, as before.
+  const before = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
+  const bt = before.tables.find((x) => x.title === MODES_TABLE);
+  assert.ok(bt);
+  assert.strictEqual(tableText(bt).trimEnd().split("\n").pop(), bt.rows[bt.rows.length - 1].join("\t"));
+});
+
+// T1996: the panel's folded list holds the same lines the copies list.
+test("the panel's levels list equals the copies' lines", async () => {
+  const s = (await import(pathToFileURL(path.join(__dirname, "..", "..", "media", "results-state.js")).href)) as {
+    notedLines(t: unknown): string[];
+  };
+  const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
+  const modes = plain.modes.cases[0].modes.map((m) => ({ ...m, level: "two" }));
+  const a = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes }] } } as unknown as RunAnswer;
+  const t = resultTables(a, 1).tables.find((x) => x.title === MODES_TABLE);
+  assert.ok(t);
+  const lines = s.notedLines(JSON.parse(JSON.stringify(t)));
+  assert.ok(lines.length >= 4);
+  const text = tableText(t).trimEnd().split("\n");
+  assert.deepStrictEqual(text.slice(text.length - lines.length - 1), [`${t.notesHeading}:`, ...lines]);
+  assert.deepStrictEqual(s.notedLines({ ...t, notesHeading: undefined }), []);
+  assert.deepStrictEqual(s.notedLines({ title: "x", columns: [], rows: [] }), []);
+  assert.deepStrictEqual(s.notedLines(null), []);
+});
+
+// T1989: LEVEL_MEANINGS are the sweep summary's LEVEL_WORDS, by level text.
+test("T1989: the level meanings are the sweep's level words", async () => {
+  const f = (await import(pathToFileURL(path.join(__dirname, "..", "..", "media", "sweep-form.js")).href)) as {
+    LEVEL_WORDS: Record<number, string>;
+  };
+  assert.deepStrictEqual(LEVEL_MEANINGS, {
+    [levelLabel("one")]: f.LEVEL_WORDS[1],
+    [levelLabel("two")]: f.LEVEL_WORDS[2],
+    [levelLabel("three")]: f.LEVEL_WORDS[3],
+    [levelLabel("worse")]: f.LEVEL_WORDS[4],
+  });
 });

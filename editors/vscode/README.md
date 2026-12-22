@@ -28,9 +28,19 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   names as you type, and the run case field the run file's cases).
 - Each change is written to the file as the edit you would make by hand, so
   comments stay and Undo works; a value the sweep parser refuses shows its
-  message above the form, and a model, mass or run key whose file is missing
+  message above the form (and, for a parameter or derived value, under its
+  field until you edit the field again), and a model, mass or run key whose file is missing
   gets an error on its line in the text editor and a note under its field in
   the form.
+- The text editor also marks, each on its line, what `ravl sweep` would
+  refuse: an output column or sensitivity it does not know, a parameter
+  path the model does not have, more points than max_points, and a derived
+  expression that divides by zero at a point (Run sweep stays off and the
+  Sweeps tree shows a warning for that one), and, as a warning, a Mach
+  value outside 0 <= Mach < 1 with the points that take it (also shown
+  under that parameter in the form); an unknown column's or
+  parameter's quick fix offers the nearest known names, and the Mach
+  warning's removes those values from a `values` list.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name
@@ -180,6 +190,8 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
 | `ravl.numberFormat` | `"avl"` | the results panel's numbers (AVL's decimals or 6 significant digits) |
 | `ravl.differences` | `"absolute"` | a change from another run as a difference or in percent |
 | `ravl.allCasesColumns` | `["alpha", "CL", "CD", "Cm", "e"]` | the All cases table's numbers, in order |
+| `ravl.conditionNumbers` | `false` | the Modes table adds each eigenvalue's condition number |
+| `ravl.levels` | `""` | a MIL-F-8785C category and class such as `A,IIL`: the Modes table adds each mode's level and the short period's CAP |
 
 The results and 3D panels come back after a reload, with their tables,
 camera and selection. The gear button on the RAVL Model tree (or **RAVL:
@@ -218,6 +230,7 @@ RAVL Model tree's title bar, and the right-click menu of a tree item.
 | **RAVL: Compare with Case...** | yes |  |  |  |
 | **RAVL: All Cases Columns...** | yes |  |  |  |
 | **RAVL: Run Sweep** | yes | yes |  | yes |
+| **RAVL: Check Sweep File** | yes | yes |  | yes |
 | **RAVL: Copy Failed Points as Parameters** | yes |  |  | yes |
 | **RAVL: Rerun Failed Sweep Points** | yes |  |  | yes |
 | **RAVL: Export STL** | yes | yes |  | yes |
@@ -244,6 +257,12 @@ applies):
   (`>0.5`, `alpha>0.5`); recent filters are in the list beside it.
 - **?**: the keyboard shortcuts.
 
+With the `ravl.levels` setting (such as `A,IIL`), the Modes table adds a
+**level** column (MIL-F-8785C, 1 to 3 or worse) and the short period's CAP.
+A hover on a mode's row names the requirement its level was judged by, and
+the **Levels judged by** list under the table (click to open) holds them
+all; the copies and reports end with the same list.
+
 ## Sweep editor
 
 The form a `*.sweep.toml` file opens in (see **Sweep editor** above), by
@@ -265,6 +284,30 @@ its buttons:
   **Copy as parameters** copies the failed points as `[[parameter]]` tables.
   The caption's row numbers open those rows of the CSV, and a rerun's notice
   has a **Show rows** button for the rows still failing.
+
+### Field hints
+
+The line under each field while it has no note (T1981):
+
+| Field | Hint |
+|---|---|
+| Model (.avl) | the .avl file, a name relative to the sweep file's folder |
+| Mass file | the mass file, relative to the sweep file's folder; empty: the model's companion .mass file |
+| Run file | the run file, relative to the sweep file's folder; empty: the model's companion .run file |
+| Run case | the base run case of the run file, from 1 (default 1) |
+| Sampling | factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points |
+| Samples | points of the Latin hypercube, at least 1 |
+| Seed | the random seed: the same seed gives the same points on every system |
+| Most points | refuse the sweep when it has more points than this |
+| Fast path | reuse one setup for every state: totals equal a fresh solve to round-off, much faster |
+| Parameter N | a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable or a model path |
+| Values | list (values): the values as listed; count (start, stop, count): evenly spaced, both ends included; step (start, stop, step): from start while not past stop; bounds (start, stop): a range for lhs sampling |
+| Derived N | a model path set at each point from the expression (no column in the CSV) |
+| Expression | numbers, the sweep's parameter paths, + - * /, unary minus and parentheses |
+| Columns | a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia) |
+| Sensitivities | model paths: adds a d(COLUMN)/d(PATH) column per path and output column |
+| Levels for | MIL-F-8785C category and class for the sp_level column, such as A,IIL; the column holds the short period's level 1, 2 or 3, and 4 for worse than Level 3 |
+| CSV file | where ravl sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one |
 
 ## Running cases
 

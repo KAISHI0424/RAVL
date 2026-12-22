@@ -82,6 +82,7 @@ fn full_file() {
             run_line: 5,
             fast: None,
             derived: Vec::new(),
+            hq: None,
         }
     );
     let v: Vec<Vec<f64>> = f.parameters.iter().map(|p| p.values.values()).collect();
@@ -442,6 +443,70 @@ fn fast_key() {
             parse_sweep(&text(v)).unwrap_err().to_string(),
             "line 3: `fast` must be true or false",
             "{v}"
+        );
+    }
+}
+
+/// T1905: `[output]` `hq_category` and `hq_class` give the `sp_level`
+/// column's MIL-F-8785C category and class, together, with the names
+/// `ravl modes --levels` takes; a round trip keeps them.
+#[test]
+fn hq_keys() {
+    let text = |extra: &str| {
+        format!(
+            "[sweep]\nmodel = 'a.avl'\n[[parameter]]\npath = 'alpha'\nvalues = [1]\n[output]\ncolumns = ['sp_level']\n{extra}"
+        )
+    };
+    assert_eq!(parse_sweep(&text("")).unwrap().hq, None);
+    for a in ravl_io::sweep::HQ_CATEGORIES {
+        for b in ravl_io::sweep::HQ_CLASSES {
+            let f =
+                parse_sweep(&text(&format!("hq_class = '{b}'\nhq_category = '{a}'\n"))).unwrap();
+            assert_eq!(f.hq, Some((a.to_string(), b.to_string())));
+            let back = parse_sweep(&ravl_io::sweep::write_sweep(&f)).unwrap();
+            assert_eq!(back.hq, f.hq);
+        }
+    }
+    assert_eq!(ravl_io::sweep::HQ_CATEGORIES, ["A", "B", "C"]);
+    assert_eq!(ravl_io::sweep::HQ_CLASSES, ["I", "IIL", "IIC", "III", "IV"]);
+    for (extra, msg) in [
+        (
+            "hq_category = 'A'\n",
+            "line 8: `hq_category` needs `hq_class`",
+        ),
+        (
+            "hq_class = 'IIL'\n",
+            "line 8: `hq_class` needs `hq_category`",
+        ),
+        (
+            "hq_category = 'a'\nhq_class = 'IIL'\n",
+            "line 8: `hq_category` must be a MIL-F-8785C category: A, B, C, not `a`",
+        ),
+        (
+            "hq_category = 'D'\nhq_class = 'IIL'\n",
+            "line 8: `hq_category` must be a MIL-F-8785C category: A, B, C, not `D`",
+        ),
+        (
+            "hq_category = 'A'\nhq_class = 'II'\n",
+            "line 9: `hq_class` must be a MIL-F-8785C class: I, IIL, IIC, III, IV, not `II`",
+        ),
+        (
+            "hq_category = 'A'\nhq_class = 'II-L'\n",
+            "line 9: `hq_class` must be a MIL-F-8785C class: I, IIL, IIC, III, IV, not `II-L`",
+        ),
+        (
+            "hq_category = 1\nhq_class = 'IIL'\n",
+            "line 8: `hq_category` must be a non-empty string",
+        ),
+        (
+            "hq_category = 'A'\nhq_class = ''\n",
+            "line 9: `hq_class` must be a non-empty string",
+        ),
+    ] {
+        assert_eq!(
+            parse_sweep(&text(extra)).unwrap_err().to_string(),
+            msg,
+            "{extra}"
         );
     }
 }

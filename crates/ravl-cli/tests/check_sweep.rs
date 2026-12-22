@@ -1,0 +1,140 @@
+//! T2223: `ravl check FILE.toml` makes a sweep file's checks, as `ravl
+//! sweep --dry-run` does, without printing the points.
+
+use assert_cmd::Command;
+use ravl_testdata::workspace_root;
+use std::path::{Path, PathBuf};
+
+const BASE: &str = "[sweep]\nmodel = \"sub.avl\"\nrun = \"sub.run\"\ncase = 1\n\n\
+                    [[parameter]]\npath = \"alpha\"\nvalues = [-2, 0, 4]\n\n\
+                    [output]\ncolumns = [\"CL\"]\n";
+
+fn folder(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ravl-check-sweep-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["sub.avl", "sub.dat", "sub.run"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/sweepfile").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
+    dir
+}
+
+fn ravl(dir: &Path, args: &[&str]) -> (Option<i32>, String, String) {
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    (
+        out.status.code(),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
+/// The dry run's refusal message for the same file, after `ravl sweep: `.
+fn dry_run_refusal(dir: &Path) -> String {
+    let (code, _, err) = ravl(dir, &["sweep", "s.toml", "--dry-run"]);
+    assert_eq!(code, Some(1), "{err}");
+    err.strip_prefix("ravl sweep: ").unwrap().to_string()
+}
+
+#[test]
+fn a_clean_sweep_file_passes() {
+    let dir = folder("clean");
+    std::fs::write(dir.join("s.toml"), BASE).unwrap();
+    assert_eq!(
+        ravl(&dir, &["check", "s.toml"]),
+        (
+            Some(0),
+            "s.toml: sweep file OK, 3 points\n".into(),
+            String::new()
+        )
+    );
+    let one = BASE.replace("[-2, 0, 4]", "[0]");
+    std::fs::write(dir.join("s.toml"), one).unwrap();
+    assert_eq!(
+        ravl(&dir, &["check", "s.toml"]).1,
+        "s.toml: sweep file OK, 1 point\n"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn refusals_are_the_dry_runs() {
+    let case = "case = 1\n";
+    let cases = [
+        ("parse", BASE.replace(case, "case = 1\nnope = 2\n")),
+        ("max", BASE.replace(case, "case = 1\nmax_points = 2\n")),
+        ("model", BASE.replace("sub.avl", "gone.avl")),
+        (
+            "mass",
+            BASE.replace(case, "case = 1\nmass = \"gone.mass\"\n"),
+        ),
+        ("run", BASE.replace("sub.run", "gone.run")),
+        (
+            "derived",
+            format!("{BASE}\n[[derived]]\npath = \"Cref\"\nexpr = \"1 / alpha\"\n"),
+        ),
+    ];
+    for (tag, text) in cases {
+        let dir = folder(tag);
+        std::fs::write(dir.join("s.toml"), &text).unwrap();
+        let want = dry_run_refusal(&dir);
+        let (code, out, err) = ravl(&dir, &["check", "s.toml"]);
+        assert_eq!(code, Some(1), "{tag}");
+        assert!(out.is_empty(), "{tag}: {out}");
+        assert_eq!(err, format!("ravl check: {want}"), "{tag}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn mach_values_warn_but_pass() {
+    let dir = folder("mach");
+    let text = BASE.replace(
+        "[output]",
+        "[[parameter]]\npath = \"Mach\"\nvalues = [0.5, 1.2]\n\n[output]",
+    );
+    std::fs::write(dir.join("s.toml"), text).unwrap();
+    let (code, out, err) = ravl(&dir, &["check", "s.toml"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(out, "s.toml: sweep file OK, 6 points\n");
+    let tail =
+        "is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs";
+    let want: String = [2, 4, 6]
+        .iter()
+        .map(|n| format!("ravl check: warning: point {n}: Mach 1.2 {tail}\n"))
+        .collect();
+    assert_eq!(err, want);
+    // The same lines as the dry run's, but for the prefix.
+    let (_, _, dry) = ravl(&dir, &["sweep", "s.toml", "--dry-run"]);
+    let dry: String = dry
+        .lines()
+        .filter(|l| l.contains("warning"))
+        .map(|l| format!("{}\n", l.replace("ravl sweep:", "ravl check:")))
+        .collect();
+    assert_eq!(err, dry);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_sweep_file_takes_only_json() {
+    let dir = folder("options");
+    std::fs::write(dir.join("s.toml"), BASE).unwrap();
+    for opt in ["--controls", "--designs", "--limits", "--names", "--solve"] {
+        let (code, out, err) = ravl(&dir, &["check", "s.toml", opt]);
+        assert_eq!(code, Some(1), "{opt}");
+        assert!(out.is_empty(), "{opt}");
+        assert_eq!(
+            err, "ravl check: s.toml is a sweep file: its check takes only --json\n",
+            "{opt}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

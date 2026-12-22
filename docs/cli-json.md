@@ -156,6 +156,26 @@ limits, in this order: surfaces (`NFMAX`), strips (`NSMAX`), vortices
 | `used` | number | The file's count, as AVL counts it (images, and each image body's stray node, included) |
 | `limit` | number | The limit. `used` can be larger where AVL 3.52 does not check it; AVL then writes past its arrays, and `warnings` says so |
 
+## `ravl check --json <file.toml>` (T2225)
+
+A sweep file (`.toml`) gets the checks `ravl sweep` makes before solving
+(T2223; docs/sweep.md, "Checks before the first solve") and, with
+`--json`, one JSON object instead of the text (schema
+`docs/schema/check-sweep.schema.json`); `--json` is the only option it
+takes. For the `tests/data/sweepfile` sweep:
+
+```json
+{"error":null,"file":"sweep.toml","mach_warnings":[],"points":6,"status":"ok"}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The sweep file, as given |
+| `status` | string | `ok` (exit code 0) or `error` (exit code 1) |
+| `points` | number or null | The point count; null when refused |
+| `error` | object or null | The first refusal: `line` (from the message's `line N: `, or null) and `message` (the rest); null when it passes |
+| `mach_warnings` | array | `{point, message}` for each point whose `Mach` value is outside 0 <= Mach < 1 (its row would fail); a warning, not a refusal |
+
 ## `ravl mass --json <file.mass>` (T296)
 
 Schema: [`schema/mass.schema.json`](schema/mass.schema.json).
@@ -467,6 +487,7 @@ shortened (`...`):
 | `file` | string | The `.avl` file's name as given |
 | `run` | string | The `.run` file read (`ravl modes` needs one) |
 | `system` | string | T946: `full` (SYSMAT's system, the MODE menu's `N`) or `approximate` (APPMAT's, `C`, with `--approximate`) |
+| `levels` | object | Only with `--levels CAT,CLASS` (T1914): `category` (`"A"`, `"B"` or `"C"`) and `class` (`"I"`, `"IIL"`, `"IIC"`, `"III"` or `"IV"`; `II-L` given reads as `IIL`), the MIL-F-8785C category and class of each mode's `level` |
 | `rate_terms` | `true` | Only with `--rate-terms` (T1107): each system holds RAVL's alpha-dot and beta-dot terms |
 | `lag` | `"along"` or `"pairs"` | Only with `--rate-terms --lag along` (T1316): the rate terms' wake lags are measured along the freestream instead of x; or with `--rate-terms --lag-pairs` (T1332): they come from the named surface pairs |
 | `lag_pairs` | array of `[upstream, downstream]` names | Only with `--rate-terms --lag-pairs` (T1332): the pairs as given |
@@ -491,7 +512,9 @@ has none), as `ravl modes --table` prints them; with `--conditions`
 (T1191) also `condition`, the eigenvalue's condition number from
 `ravl_dyn::eigen::condition_numbers`; with `--levels CAT,CLASS` (T1613)
 also `level`, the mode's MIL-F-8785C level (`"one"`, `"two"`,
-`"three"` or `"worse"`), and on the short period `cap`, `n_alpha` and
+`"three"` or `"worse"`) and `requirement`, the MIL-F-8785C requirement
+it was judged by (T1993, `ravl_dyn::hq::requirement`), and on the short
+period `cap`, `n_alpha` and
 `pair_level`; with `--mass-sensitivities` (T1906) also
 `mass_sensitivities`, the eigenvalue's change per unit of `mass`, `ixx`,
 `iyy`, `izz`, `ixy`, `iyz` and `izx`, each `{"re", "im"}`)
@@ -698,7 +721,7 @@ prints them as one JSON object (the schema is
 For the `tests/data/sweepfile` sweep, run in its folder:
 
 ```json
-{"design_sets":1,"geometries":1,"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run"}
+{"design_sets":1,"geometries":1,"mach_warnings":[],"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run"}
 ```
 
 `mass` and `run` are `null` when the sweep names no such file and the
@@ -706,7 +729,19 @@ model's companion does not exist. `geometries` (T1556) is how many
 geometries the points build (their distinct model-path values, 1 without
 model paths) and `design_sets` how many distinct design-variable
 settings they hold (1 without design parameters); both are `null` when
-the model does not parse. A sweep the checks refuse prints its
+the model does not parse. `levels` (T1921) is there only when `[output]`
+has `hq_category` and `hq_class`: `{"category", "class"}`, as written.
+`derived_error` (T1932) is there only when a `[[derived]]` expression
+divides by zero at a point: `{"line", "message"}` of the first such
+expression, the refusal the run gives before its first solve (the text
+`--dry-run` refuses such a file with that message, T1933).
+`mach_warnings` (T2207) holds one `{"point", "message"}` per point (from
+1) whose `Mach` parameter value is outside 0 <= Mach < 1, the failure the
+run will give it (the text `--dry-run` warns of them on stderr, T2206);
+since T2231 it is always there, empty when no point is, as in `ravl check
+--json`. A
+sweep the checks refuse (since T1921 also an `sp_level` column without
+the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.
 
 ## `ravl sweep FILE --rerun-failed <file.csv> --json` (T1792)

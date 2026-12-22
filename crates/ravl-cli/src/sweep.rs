@@ -36,6 +36,16 @@ pub fn run(
     if !quiet {
         model_warnings(path);
     }
+    // T2213: the points whose Mach value the solve refuses, as the dry run
+    // warns of them (T2206); they still run and fail in the outputs.
+    if !quiet && rerun.is_none() {
+        let parsed = std::fs::read(path)
+            .ok()
+            .and_then(|b| ravl_io::sweep::parse_sweep(&String::from_utf8_lossy(&b)).ok());
+        if let Some(s) = parsed {
+            print_mach_warnings("ravl sweep", &s, &s.points());
+        }
+    }
     // The csv key (beside the sweep file) when no --output is given.
     let target: Option<PathBuf> = match output {
         Some(o) => Some(o.to_path_buf()),
@@ -188,6 +198,109 @@ pub fn rerun_line(before: usize, after: usize) -> String {
     )
 }
 
+/// T2206: each point (from 1) whose `Mach` parameter value the solve
+/// refuses, with the refusal (`ravl_aero::mach::prandtl_glauert`).
+fn mach_warnings(sweep: &ravl_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec<(usize, String)> {
+    let Some(k) = sweep.parameters.iter().position(|p| p.path == "Mach") else {
+        return Vec::new();
+    };
+    points
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| {
+            ravl_aero::mach::prandtl_glauert(p[k])
+                .err()
+                .map(|e| (i + 1, e.to_string()))
+        })
+        .collect()
+}
+
+/// `ravl check FILE.toml` (T2223): the checks `ravl sweep` makes before
+/// solving ([`ravl_aero::sweep::checked_sweep_file`], then the derived
+/// expressions), each refusal as `ravl check: MESSAGE` with exit code 1;
+/// a sweep that passes prints `FILE: sweep file OK, N point(s)` on stdout,
+/// then the Mach warnings on stderr (`ravl check: warning: point N: ...`),
+/// which leave the exit code 0. With `json` (T2225) stdout holds one
+/// object instead (`docs/schema/check-sweep.schema.json`): `file`,
+/// `status` (`ok` or `error`), `points` (null when refused), `error`
+/// (`{line, message}`, `line` from the message's `line N: ` or null; null
+/// when it passes) and `mach_warnings` (`{point, message}` each), and
+/// stderr nothing.
+pub fn check(path: &Path, json: bool) -> ExitCode {
+    let name = path.display().to_string();
+    let refuse = |message: String| {
+        if json {
+            let (line, message) = match message
+                .strip_prefix("line ")
+                .and_then(|r| r.split_once(": "))
+            {
+                Some((n, rest)) if n.parse::<usize>().is_ok() => (
+                    serde_json::json!(n.parse::<usize>().unwrap()),
+                    rest.to_string(),
+                ),
+                _ => (serde_json::Value::Null, message),
+            };
+            let v = serde_json::json!({
+                "file": name, "status": "error", "points": null,
+                "error": {"line": line, "message": message}, "mach_warnings": [],
+            });
+            println!("{v}");
+        } else {
+            eprintln!("ravl check: {message}");
+        }
+        ExitCode::FAILURE
+    };
+    let (sweep, ..) = match ravl_aero::sweep::checked_sweep_file(path) {
+        Ok(c) => c,
+        Err(e) => return refuse(e.to_string()),
+    };
+    if let Some(e) = sweep.derived_error() {
+        return refuse(format!("line {}: {}", e.line, e.message));
+    }
+    let points = sweep.points();
+    if json {
+        let v = serde_json::json!({
+            "file": name, "status": "ok", "points": points.len(), "error": null,
+            "mach_warnings": mach_warnings(&sweep, &points)
+                .iter()
+                .map(|(n, m)| serde_json::json!({"point": n, "message": m}))
+                .collect::<Vec<_>>(),
+        });
+        println!("{v}");
+        return ExitCode::SUCCESS;
+    }
+    let n = points.len();
+    println!(
+        "{}: sweep file OK, {n} point{}",
+        path.display(),
+        if n == 1 { "" } else { "s" }
+    );
+    print_mach_warnings("ravl check", &sweep, &points);
+    ExitCode::SUCCESS
+}
+
+/// How many Mach warning lines the text outputs print (T2218).
+const MACH_WARNING_LINES: usize = 10;
+
+/// T2218: the first [`MACH_WARNING_LINES`] of [`mach_warnings`] on
+/// stderr, then, when there are more, `ravl sweep: warning: N of M points
+/// are outside the subsonic range 0 <= Mach < 1 (the first 10 shown)`.
+/// `who` (T2223) is `ravl sweep` or `ravl check`.
+fn print_mach_warnings(who: &str, sweep: &ravl_io::sweep::SweepFile, points: &[Vec<f64>]) {
+    let all = mach_warnings(sweep, points);
+    for (n, e) in all.iter().take(MACH_WARNING_LINES) {
+        eprintln!("{who}: warning: point {n}: {e}");
+    }
+    if all.len() > MACH_WARNING_LINES {
+        eprintln!(
+            "{who}: warning: {} of {} points are outside the subsonic range 0 <= Mach < 1 \
+             (the first {MACH_WARNING_LINES} shown)",
+            all.len(),
+            points.len()
+        );
+    }
+}
+
 /// `ravl sweep --dry-run FILE` (T1767): the checks `ravl sweep` makes
 /// before solving ([`ravl_aero::sweep::checked_sweep_file`]), then the
 /// points on stdout as CSV (a header of the parameter paths, one row per
@@ -205,7 +318,12 @@ pub fn rerun_line(before: usize, after: usize) -> String {
 /// ([`ravl_aero::sweep::point_groups`]); the JSON always holds
 /// `geometries` and `design_sets` (each 1 without such parameters). A
 /// model that does not parse leaves the counts out (`null` in the JSON):
-/// the run itself reports it.
+/// the run itself reports it. T1932: the JSON's `derived_error`
+/// (`{line, message}`, only when one does) names the first `[[derived]]`
+/// expression that divides by zero at a point; without `json` (T1933)
+/// such a file is refused with that message and exit code 1. T2206: the
+/// text output warns on stderr of each point whose `Mach` parameter value
+/// is outside 0 <= Mach < 1 (`ravl sweep: warning: point N: Mach ...`).
 pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     let (sweep, model, mass, run) = match ravl_aero::sweep::checked_sweep_file(path) {
         Ok(c) => c,
@@ -227,8 +345,30 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
             "geometries": groups.as_ref().map(|g| g.geometries),
             "design_sets": groups.as_ref().map(|g| g.design_sets),
         });
+        // T1921: the sp_level column's category and class, when given.
+        let mut v = v;
+        if let Some((a, b)) = &sweep.hq {
+            v["levels"] = serde_json::json!({"category": a, "class": b});
+        }
+        // T1932: the first derived expression that divides by zero at a
+        // point, which the run refuses before its first solve.
+        if let Some(e) = sweep.derived_error() {
+            v["derived_error"] = serde_json::json!({"line": e.line, "message": e.message});
+        }
+        // T2207: the points whose Mach the solve refuses; T2231: always
+        // there, empty when none is.
+        v["mach_warnings"] = mach_warnings(&sweep, &sweep.points())
+            .iter()
+            .map(|(n, m)| serde_json::json!({"point": n, "message": m}))
+            .collect();
         println!("{v}");
         return ExitCode::SUCCESS;
+    }
+    // T1933: without --json a dividing derived expression is refused as the
+    // run refuses it (the JSON names it instead, T1932).
+    if let Some(e) = sweep.derived_error() {
+        eprintln!("ravl sweep: line {}: {}", e.line, e.message);
+        return ExitCode::FAILURE;
     }
     let mut out = String::new();
     let header: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();
@@ -259,6 +399,9 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         shown(&mass),
         shown(&run)
     );
+    // T2206: a Mach parameter value the solve will refuse, named per point
+    // (the run lists such points as failed rows).
+    print_mach_warnings("ravl sweep", &sweep, &points);
     if let Some(g) = groups {
         let plural =
             |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
@@ -398,10 +541,20 @@ pub fn summary_text(s: &SweepSummary, written: Option<&Path>) -> String {
         out.push('\n');
     }
     let width = s.columns.iter().map(|c| c.name.len()).max().unwrap_or(0);
+    // T1984/T1985: an sp_level value with its meaning (MIL-F-8785C).
+    // T1987: the words are ravl_aero::sweep::LEVEL_WORDS.
+    let level = |v: f64, sp: bool| {
+        let k = [1.0, 2.0, 3.0, 4.0].iter().position(|&n| n == v);
+        match k {
+            Some(k) if sp => format!("{v} ({})", ravl_aero::sweep::LEVEL_WORDS[k]),
+            _ => v.to_string(),
+        }
+    };
     for c in &s.columns {
+        let sp = c.level_counts.is_some();
         let line = match (c.least, c.greatest) {
             (Some((lo, i)), Some((hi, j))) => {
-                format!("{lo} (row {i}) to {hi} (row {j})")
+                format!("{} (row {i}) to {} (row {j})", level(lo, sp), level(hi, sp))
             }
             _ => "no values".to_string(),
         };
@@ -411,7 +564,21 @@ pub fn summary_text(s: &SweepSummary, written: Option<&Path>) -> String {
             1 => "; 1 row NaN".to_string(),
             n => format!("; {n} rows NaN"),
         };
-        out.push_str(&format!("  {:width$}  {line}{missing}\n", c.name));
+        // T1915: the sp_level column's rows at each level.
+        let levels = c.level_counts.map_or_else(String::new, |n| {
+            let parts: Vec<String> = n
+                .iter()
+                .zip(["at level 1", "at level 2", "at level 3", "worse"])
+                .filter(|(k, _)| **k > 0)
+                .map(|(k, what)| format!("{k} {what}"))
+                .collect();
+            if parts.is_empty() {
+                String::new()
+            } else {
+                format!("; {}", parts.join(", "))
+            }
+        });
+        out.push_str(&format!("  {:width$}  {line}{missing}{levels}\n", c.name));
     }
     out
 }

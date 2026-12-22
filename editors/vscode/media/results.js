@@ -34,6 +34,7 @@ import {
   restoredTop,
   restoredResults,
   stateOf,
+  notedLines,
 } from "./results-state.js";
 import { addedLine, chartText, chartTitle, dotTarget, linesSvg } from "./chart.js";
 
@@ -266,6 +267,25 @@ function draw(r) {
       table.append(tr);
     });
     root.append(table);
+    // T1904: a line under the table (the modes table's missing names).
+    if (typeof t.caption === "string" && t.caption !== "") {
+      const p = el("p", t.caption);
+      p.className = "caption";
+      root.append(p);
+    }
+    // T1996: the rows' notes (the modes' requirements), folded under the caption.
+    const noted = notedLines(t);
+    if (noted.length > 0) {
+      const d = el("details");
+      d.className = "noted-list";
+      d.append(el("summary", t.notesHeading));
+      const ul = el("ul");
+      for (const line of noted) {
+        ul.append(el("li", line));
+      }
+      d.append(ul);
+      root.append(d);
+    }
     // T1728: a table sorted before is sorted again (its column, if it still has it).
     const sorted = t.sortable === true ? sorts.get(t.title) : undefined;
     if (sorted !== undefined && t.columns.includes(sorted.column)) {

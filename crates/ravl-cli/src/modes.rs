@@ -571,6 +571,23 @@ pub fn run(
         if rate_terms {
             v["rate_terms"] = serde_json::Value::Bool(true);
         }
+        // T1914: the category and class the levels are for, as the option names them.
+        if let Some((cat, class)) = levels {
+            use ravl_dyn::hq::{AircraftClass as K, Category as C};
+            let cat = match cat {
+                C::A => "A",
+                C::B => "B",
+                C::C => "C",
+            };
+            let class = match class {
+                K::I => "I",
+                K::IIL => "IIL",
+                K::IIC => "IIC",
+                K::III => "III",
+                K::IV => "IV",
+            };
+            v["levels"] = serde_json::json!({"category": cat, "class": class});
+        }
         match lag {
             LagModel::X => {}
             LagModel::Along => v["lag"] = serde_json::Value::String("along".into()),
@@ -773,6 +790,8 @@ impl Hq {
     fn add_json(&self, m: &mut serde_json::Value, info: &ravl_dyn::names::ModeInfo) {
         let level = |l| serde_json::to_value(l).expect("a level serializes");
         m["level"] = level(self.level(info));
+        // T1993: the requirement the level was judged by.
+        m["requirement"] = serde_json::Value::String(ravl_dyn::hq::requirement(info.name).into());
         if info.name == ravl_dyn::ModeName::ShortPeriod {
             let (cap, pair) = self.short_period(info);
             m["cap"] = number(cap);
@@ -805,15 +824,17 @@ fn levels_text(
         }
         let name = info.name.label();
         let level = level_text(hq.level(info));
+        // T1990: the requirement the level was judged by, at the end.
+        let req = ravl_dyn::hq::requirement(info.name);
         if info.name == ravl_dyn::ModeName::ShortPeriod {
             let (cap, pair) = hq.short_period(info);
             out.push_str(&format!(
-                "   {name:<14}  level {level}; CAP {cap:.4e} (rad/s)^2/g, n/alpha {:.4e} g/rad, pair level {}\n",
+                "   {name:<14}  level {level}; CAP {cap:.4e} (rad/s)^2/g, n/alpha {:.4e} g/rad, pair level {} (level by {req})\n",
                 hq.n_alpha,
                 level_text(pair)
             ));
         } else {
-            out.push_str(&format!("   {name:<14}  level {level}\n"));
+            out.push_str(&format!("   {name:<14}  level {level} (by {req})\n"));
         }
     }
     out

@@ -380,3 +380,151 @@ fn cap_and_n_alpha_columns() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// T1905: `sp_level` is the short period's MIL-F-8785C level
+/// (`short_period_pair_level` of each row's own `short_period.zeta`,
+/// `short_period.wn` and `n_alpha`) for `[output]`'s category and class,
+/// as 1, 2, 3 or 4 (worse); on plane case 1 it equals `ravl modes --json
+/// --levels`'s `pair_level`. Without the category and class the column is
+/// refused before any point runs.
+#[test]
+fn sp_level_column() {
+    use ravl_dyn::hq::{AircraftClass as K, Category as C, Level};
+    let dir = folder("sp-level", "plane", &[], &[]);
+    for (cat, class, c, k) in [
+        ("A", "IIL", C::A, K::IIL),
+        ("B", "I", C::B, K::I),
+        ("C", "IV", C::C, K::IV),
+        ("C", "IIC", C::C, K::IIC),
+    ] {
+        std::fs::write(
+            dir.join("s.toml"),
+            format!(
+                "[sweep]\nmodel = \"plane.avl\"\ncase = 1\n\n[[parameter]]\npath = \"Mach\"\n\
+                 values = [0, 0.1, 0.2]\n\n[output]\ncolumns = [\"short_period.zeta\", \
+                 \"short_period.wn\", \"n_alpha\", \"sp_level\"]\nhq_category = \"{cat}\"\n\
+                 hq_class = \"{class}\"\n"
+            ),
+        )
+        .unwrap();
+        let out = ravl(&dir, &["sweep", "s.toml", "-q", "--no-summary"]);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = String::from_utf8(out.stdout).unwrap();
+        let mut lines = text.lines();
+        let header: Vec<&str> = lines.next().unwrap().split(',').collect();
+        let at = |c: &str| header.iter().position(|h| *h == c).unwrap();
+        let mut rows = Vec::new();
+        for line in lines {
+            let cells: Vec<&str> = line.split(',').collect();
+            assert_eq!(cells[at("error")], "", "{line}");
+            let v = |c: &str| cells[at(c)].parse::<f64>().unwrap();
+            let want = match ravl_dyn::hq::short_period_pair_level(
+                v("short_period.zeta"),
+                v("short_period.wn"),
+                v("n_alpha"),
+                c,
+                k,
+            ) {
+                Level::One => "1",
+                Level::Two => "2",
+                Level::Three => "3",
+                Level::Worse => "4",
+            };
+            assert_eq!(cells[at("sp_level")], want, "{cat},{class}: {line}");
+            rows.push(want.to_string());
+        }
+        assert_eq!(rows.len(), 3);
+        // The first point is case 1 as it is (Mach 0): ravl modes' pair level.
+        let out = ravl(
+            &dir,
+            &[
+                "modes",
+                "plane.avl",
+                "--case",
+                "1",
+                "--json",
+                "--quiet",
+                "--levels",
+                &format!("{cat},{class}"),
+            ],
+        );
+        assert_eq!(out.status.code(), Some(0));
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let sp = v["cases"][0]["modes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["name"] == "short_period")
+            .unwrap()
+            .clone();
+        let named = ["one", "two", "three", "worse"][rows[0].parse::<usize>().unwrap() - 1];
+        assert_eq!(sp["pair_level"], named, "{cat},{class}");
+    }
+    std::fs::write(
+        dir.join("s.toml"),
+        "[sweep]\nmodel = \"plane.avl\"\ncase = 1\n\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n\n\
+         [output]\ncolumns = [\"CL\",\n  \"sp_level\"]\n",
+    )
+    .unwrap();
+    let out = ravl(&dir, &["sweep", "s.toml"]);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "ravl sweep: line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")\n"
+    );
+}
+
+/// T1921: a dry run refuses `sp_level` without the levels exactly as a
+/// run does (message, line, exit 1, nothing on stdout), and its JSON names
+/// the levels when given; without a mass file the run names that first.
+#[test]
+fn dry_run_checks_sp_level() {
+    let dir = folder("sp-level-dry", "plane", &[], &[]);
+    let text = "[sweep]\nmodel = \"plane.avl\"\ncase = 1\n\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"CL\",\n  \"sp_level\"]\n";
+    std::fs::write(dir.join("s.toml"), text).unwrap();
+    let want = "ravl sweep: line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")\n";
+    for args in [
+        &["sweep", "s.toml"][..],
+        &["sweep", "s.toml", "--dry-run"],
+        &["sweep", "s.toml", "--dry-run", "--json"],
+    ] {
+        let out = ravl(&dir, args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        assert_eq!(String::from_utf8(out.stderr).unwrap(), want, "{args:?}");
+    }
+    std::fs::write(
+        dir.join("s.toml"),
+        format!("{text}hq_category = \"B\"\nhq_class = \"IV\"\n"),
+    )
+    .unwrap();
+    let out = ravl(&dir, &["sweep", "s.toml", "--dry-run", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        v["levels"],
+        serde_json::json!({"category": "B", "class": "IV"})
+    );
+    // Without levels in the file, no key.
+    std::fs::write(dir.join("s.toml"), text.replace(",\n  \"sp_level\"", "")).unwrap();
+    let out = ravl(&dir, &["sweep", "s.toml", "--dry-run", "--json"]);
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v.get("levels").is_none());
+    // No mass file: the mass message comes first, as before.
+    std::fs::write(dir.join("s.toml"), text).unwrap();
+    std::fs::remove_file(dir.join("plane.mass")).unwrap();
+    let out = ravl(&dir, &["sweep", "s.toml"]);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "ravl sweep: line 11: mode column `sp_level` needs a mass file (the system's mass and inertia)\n"
+    );
+}

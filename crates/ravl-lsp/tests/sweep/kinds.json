@@ -43,14 +43,17 @@
     "spiral.wn",
     "spiral.cond",
     "n_alpha",
-    "cap"
+    "cap",
+    "sp_level"
   ],
+  "derived_error": null,
   "error": null,
   "files": {
     "mass": null,
     "model": null,
     "run": null
   },
+  "mach_warnings": [],
   "paths": [
     "alpha",
     "beta",
@@ -68,6 +71,7 @@
     "csv": null,
     "derived": [],
     "fast": null,
+    "hq": null,
     "mass": null,
     "max_points": null,
     "model": "m.avl",

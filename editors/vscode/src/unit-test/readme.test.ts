@@ -605,6 +605,13 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2402: the README names the shape hint (T2401).
+test("T2402: README names the airfoil shape hint", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("A file name that reads shows the shape's name and point count after it."));
+});
+
 // T2366: the README names the other dropped-trim notes (T2354, T2363, T2365).
 test("T2366: README names the dropped-trim notes", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

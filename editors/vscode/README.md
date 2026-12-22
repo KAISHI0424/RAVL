@@ -19,7 +19,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
 and how many points it holds, or why the file can't be read. On the line
 under `AFILE` or `BFILE`, completion lists the `.dat` files beside the
 `.avl` file and one folder down, and a name whose file is missing gets a
-quick fix to the nearest one.
+quick fix to the nearest one. A file name that reads shows the shape's
+name and point count after it.
 
 **Sweep editor:**
 

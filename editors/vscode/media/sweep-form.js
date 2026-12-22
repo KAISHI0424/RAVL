@@ -483,6 +483,9 @@ export const FIELD_HINTS = {
   fast: "reuse one setup for every state: totals equal a fresh solve to round-off, much faster",
   // T1973: as the T1943 diagnostic says it.
   columns: "a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia)",
+  // T1978: an lhs sweep's samples and seed.
+  samples: "points of the Latin hypercube, at least 1",
+  seed: "the random seed: the same seed gives the same points on every system",
   // T1977: the base run case.
   case: "the base run case of the run file, from 1 (default 1)",
   // T1974: the derived value's path and expression.
@@ -562,8 +565,8 @@ export function fieldsOf(answer) {
     hint: FIELD_HINTS.sampling,
   });
   if (s.sampling.kind === "lhs") {
-    add("sweep.samples", "Samples", "integer", numberText(s.sampling.samples));
-    add("sweep.seed", "Seed", "integer", s.sampling.seed);
+    add("sweep.samples", "Samples", "integer", numberText(s.sampling.samples), 0, { hint: FIELD_HINTS.samples });
+    add("sweep.seed", "Seed", "integer", s.sampling.seed, 0, { hint: FIELD_HINTS.seed });
   }
   s.parameters.forEach((p, k) => {
     add(`parameter.${k}.path`, `Parameter ${k + 1}`, "text", p.path, p.line, {

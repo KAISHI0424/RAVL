@@ -1022,6 +1022,24 @@ test("T1977: the run case hint gives way to the case note", async () => {
   assert.ok(docs.includes("case = 1                # optional run case, from 1"));
 });
 
+test("T1978: an lhs sweep's samples and seed fields carry hints", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const lhs = { ...full, sweep: { ...full.sweep, sampling: { kind: "lhs", samples: 4, seed: "7" } } };
+  const hints = f
+    .fieldsOf(lhs)
+    .fields.filter((g) => g.id === "sweep.samples" || g.id === "sweep.seed")
+    .map((g) => [g.id, g.hint]);
+  assert.deepStrictEqual(hints, [
+    ["sweep.samples", "points of the Latin hypercube, at least 1"],
+    ["sweep.seed", "the random seed: the same seed gives the same points on every system"],
+  ]);
+  // docs/sweep.md says the same.
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8").replace(/\s+/g, " ");
+  assert.ok(docs.includes('samples = 20 # "lhs" only, at least 1'));
+  assert.ok(docs.includes("so a seed gives the same points on every system"));
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries ravl sweep's note.
 test("T1913: the Levels for field", async () => {
@@ -1128,6 +1146,9 @@ test("T1757: the explained fields carry their hints", async () => {
       "sweep.sampling",
       "factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points",
     ],
+    // T1978: full.json is an lhs sweep.
+    ["sweep.samples", "points of the Latin hypercube, at least 1"],
+    ["sweep.seed", "the random seed: the same seed gives the same points on every system"],
     // T1975: each parameter's path.
     ["parameter.0.path", HINT_T1975],
     ["parameter.0.kind", HINT_T1976],

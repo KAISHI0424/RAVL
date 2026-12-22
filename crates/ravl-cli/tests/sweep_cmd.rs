@@ -598,6 +598,27 @@ fn dry_run_json_names_a_division_by_zero() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T1936: the run refuses a dividing derived expression before the model
+/// is used: a wrong model-path parameter in the same file does not come
+/// first, the same message as `--dry-run` gives.
+#[test]
+fn the_run_refuses_a_division_by_zero_first() {
+    let text = format!(
+        "{}\n[[parameter]]\npath = \"WING.nope\"\nvalues = [1]\n\n[[derived]]\npath = \"Cref\"\nexpr = \"1 / alpha\"\n",
+        sweep_text()
+    );
+    let line = text.lines().count() - 2;
+    let dir = folder(&text);
+    let want = format!("ravl sweep: line {line}: `expr` of `Cref` divides by zero\n");
+    for args in [&["s.toml"][..], &["s.toml", "--dry-run"]] {
+        let out = ravl(&dir, args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        assert_eq!(String::from_utf8(out.stderr).unwrap(), want, "{args:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1898: a column's `NaN` cells on solved rows (a mode not found) are
 /// counted: `missing` in the JSON (left out when 0) and `; N rows NaN` on
 /// the text line; failed rows are not counted there.

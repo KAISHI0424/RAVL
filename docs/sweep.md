@@ -453,7 +453,8 @@ path: a run-case, control or design name is refused, so is a path the
 file has no value for, a path that is also a parameter or is derived
 twice, and an expression that does not parse (with its column). A point
 whose expression divides by zero stops the sweep with the
-`[[derived]]` line. Each derived value is set with `set_model_value`
+`[[derived]]` line, before the model is built (T1936,
+`SweepFile::derived_error`; `--dry-run` refuses it too). Each derived value is set with `set_model_value`
 exactly as a parameter would be, so a derived chord gives the rows a
 zip sweep over the same values by hand gives, bit for bit; the CSV has
 no column for it. Derived values work in plain and trimmed sweeps.

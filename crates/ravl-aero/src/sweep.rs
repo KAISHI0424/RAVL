@@ -2529,6 +2529,14 @@ fn run_parsed(
         }
         sweep.sampling = ravl_io::sweep::Sampling::Zip;
     }
+    // T1936: a derived expression that divides by zero at a point is
+    // refused before the model is loaded or built, as `--dry-run` does.
+    if let Some(e) = sweep.derived_error() {
+        return Err(RunSweepError::Sweep(SweepFileError::Bind(BindError {
+            line: e.line,
+            message: e.message,
+        })));
+    }
     let case = ravl_io::case::load_with(&model, &mass, &run).map_err(RunSweepError::Load)?;
     let model_dir = model.parent().unwrap_or(std::path::Path::new(""));
     let latin1 =

@@ -745,6 +745,83 @@ fn a_derived_division_by_zero_comes_first() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T1946: an unknown column's quick fixes are the known names at most 2
+/// edits away, nearest first then in `column_names` order, at most 3, each
+/// replacing the name inside its quotes; a far-off name, a known name or a
+/// line outside the range gets none.
+#[test]
+fn an_unknown_column_offers_the_nearest_names() {
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"CL\",\n  \"Cmm\", \"nope\"]\n";
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    let fixes = ravl_lsp::sweep::column_fixes(text, &uri, 0, 20);
+    let got: Vec<(String, String, lsp_types::Range)> = fixes
+        .iter()
+        .map(|a| {
+            assert_eq!(a.kind, Some(lsp_types::CodeActionKind::QUICKFIX));
+            // Read the edit as JSON: a map keyed by Uri is a mutable key type.
+            let v = serde_json::to_value(a).unwrap();
+            let edits = v["edit"]["changes"]["file:///w/s.toml"]
+                .as_array()
+                .unwrap()
+                .clone();
+            assert_eq!(edits.len(), 1);
+            let range: lsp_types::Range =
+                serde_json::from_value(edits[0]["range"].clone()).unwrap();
+            (
+                a.title.clone(),
+                edits[0]["newText"].as_str().unwrap().to_string(),
+                range,
+            )
+        })
+        .collect();
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new(9, 3),
+        lsp_types::Position::new(9, 6),
+    );
+    assert_eq!(
+        got,
+        [
+            ("Change to `Cm`".to_string(), "Cm".to_string(), range),
+            ("Change to `Cmq`".to_string(), "Cmq".to_string(), range),
+            ("Change to `Cma`".to_string(), "Cma".to_string(), range),
+        ]
+    );
+    // The edited text is the known name, and its diagnostic is gone.
+    let fixed = text.replace("\"Cmm\"", "\"Cm\"");
+    assert_eq!(sweep_diagnostics(&fixed).len(), 1, "only `nope` is left");
+    // Outside the range, nothing.
+    assert!(ravl_lsp::sweep::column_fixes(text, &uri, 0, 8).is_empty());
+    assert!(ravl_lsp::sweep::column_fixes("not toml [", &uri, 0, 20).is_empty());
+    // Through the server: textDocument/codeAction on the column's line.
+    let mut s = Server::new();
+    open(&mut s, SWEEP_LANGUAGE, text);
+    let answer = s.handle_request(Request::new(
+        RequestId::from(7),
+        "textDocument/codeAction".to_string(),
+        json!({
+            "textDocument": {"uri": URI},
+            "range": {"start": {"line": 9, "character": 0}, "end": {"line": 9, "character": 0}},
+            "context": {"diagnostics": []}
+        }),
+    ));
+    let actions = answer.response_result.unwrap();
+    let titles: Vec<&str> = actions
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        titles,
+        ["Change to `Cm`", "Change to `Cmq`", "Change to `Cma`"]
+    );
+    assert_eq!(
+        actions[0]["edit"]["changes"][URI][0]["newText"],
+        json!("Cm")
+    );
+}
+
 /// T1746: `points` is the point count `ravl sweep` checks, for each
 /// sampling, and null when it does not fit.
 #[test]

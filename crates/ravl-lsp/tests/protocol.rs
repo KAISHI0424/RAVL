@@ -54,6 +54,8 @@ fn initialize_answers_exact_capabilities_and_shutdown_ends_cleanly() {
                 "documentSymbolProvider": true,
                 "hoverProvider": true,
                 "inlayHintProvider": true,
+                // T1946: quick fixes for unknown sweep columns.
+                "codeActionProvider": true,
                 "completionProvider": {},
                 "definitionProvider": true,
                 "referencesProvider": true,

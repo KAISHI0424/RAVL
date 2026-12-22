@@ -68,6 +68,8 @@ pub fn capabilities() -> ServerCapabilities {
             work_done_progress_options: Default::default(),
         }),
         folding_range_provider: Some(lsp_types::FoldingRangeProviderCapability::Simple(true)),
+        // T1946: quick fixes for unknown sweep columns.
+        code_action_provider: Some(lsp_types::CodeActionProviderCapability::Simple(true)),
         ..ServerCapabilities::default()
     }
 }
@@ -325,6 +327,26 @@ impl Server {
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, folds);
+        }
+        if r.method == lsp_types::request::CodeActionRequest::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::CodeActionParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad codeAction parameters".to_string(),
+                );
+            };
+            let uri = &p.text_document.uri;
+            let actions: Vec<lsp_types::CodeActionOrCommand> = match self.documents.get(uri) {
+                Some((doc, language)) if language == SWEEP_LANGUAGE => {
+                    sweep::column_fixes(doc.text(), uri, p.range.start.line, p.range.end.line)
+                        .into_iter()
+                        .map(lsp_types::CodeActionOrCommand::CodeAction)
+                        .collect()
+                }
+                _ => Vec::new(),
+            };
+            return Response::new_ok(r.id, actions);
         }
         if r.method == lsp_types::request::Completion::METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::CompletionParams>(r.params) else {

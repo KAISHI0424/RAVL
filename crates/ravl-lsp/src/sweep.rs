@@ -39,6 +39,78 @@ fn parameter_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String>
     out
 }
 
+/// T1946: the quick fixes for unknown `[output]` columns on lines
+/// `first..=last` (0-based) of the sweep file `text` at `uri`: for each, the
+/// known column names ([`column_names`]) at most 2 edits away (Levenshtein,
+/// nearest first, then in [`column_names`] order), at most 3, each a
+/// `quickfix` that replaces the name inside its quotes.
+pub fn column_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    first: u32,
+    last: u32,
+) -> Vec<lsp_types::CodeAction> {
+    let Ok(s) = parse_sweep(text) else {
+        return Vec::new();
+    };
+    let names = column_names();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::new();
+    for (name, &line) in s.columns.iter().zip(&s.column_lines) {
+        let row = line - 1;
+        if names.contains(name) || row < first as usize || row > last as usize {
+            continue;
+        }
+        let Some(at) = lines.get(row).and_then(|l| l.find(&format!("\"{name}\""))) else {
+            continue;
+        };
+        let utf16 = |s: &str| s.encode_utf16().count() as u32;
+        let start = utf16(&lines[row][..=at]);
+        let range = lsp_types::Range::new(
+            lsp_types::Position::new(row as u32, start),
+            lsp_types::Position::new(row as u32, start + utf16(name)),
+        );
+        let mut near: Vec<(usize, usize)> = names
+            .iter()
+            .enumerate()
+            .map(|(k, n)| (edit_distance(name, n), k))
+            .filter(|&(d, _)| d <= 2)
+            .collect();
+        near.sort_unstable();
+        for (_, k) in near.into_iter().take(3) {
+            let edit = lsp_types::TextEdit::new(range, names[k].clone());
+            out.push(lsp_types::CodeAction {
+                title: format!("Change to `{}`", names[k]),
+                kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+                edit: Some(lsp_types::WorkspaceEdit {
+                    changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+                    ..lsp_types::WorkspaceEdit::default()
+                }),
+                ..lsp_types::CodeAction::default()
+            });
+        }
+    }
+    out
+}
+
+/// The Levenshtein distance between `a` and `b`, by characters.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, &cb) in b.iter().enumerate() {
+            cur.push(
+                (prev[j] + usize::from(ca != cb))
+                    .min(prev[j + 1] + 1)
+                    .min(cur[j] + 1),
+            );
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
 /// T1928: the most points whose derived values the diagnostics evaluate
 /// (a larger sweep is left to `ravl sweep`).
 pub const DERIVED_CHECK_POINTS: usize = 100_000;

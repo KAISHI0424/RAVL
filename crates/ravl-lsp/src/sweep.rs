@@ -158,36 +158,52 @@ pub fn sweep_fixes(
 }
 
 /// T2235: hover help on a `Mach` parameter's one-line `values = [...]`
-/// line: the subsonic range the Prandtl-Glauert correction takes and the
-/// list's values outside it (as Rust prints them), which the solve
-/// refuses. Nothing elsewhere, for `start`/`stop` values, or when the file
-/// doesn't parse.
+/// line (T2269: or the `start` line of a `start`/`stop` range): the
+/// subsonic range the Prandtl-Glauert correction takes and the values
+/// outside it (as Rust prints them, the first ten and how many more),
+/// which the solve refuses. Nothing elsewhere, for Latin-hypercube bounds,
+/// or when the file doesn't parse.
 pub fn sweep_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    use ravl_io::sweep::Values;
     let s = ravl_io::sweep::parse_sweep(text).ok()?;
     let p = s.parameters.iter().find(|p| p.path == "Mach")?;
-    let ravl_io::sweep::Values::List(values) = &p.values else {
-        return None;
+    let (key, what) = match &p.values {
+        Values::List(_) => ("values", "list"),
+        Values::Count { .. } | Values::Step { .. } => ("start", "range"),
+        Values::Bounds { .. } => return None,
     };
     let lines: Vec<&str> = text.lines().collect();
-    // The `values = [...]` line of this table (before the next table).
+    // The `values = [...]` (or `start = ...`) line of this table (before
+    // the next table).
     let row = (p.line..lines.len())
         .take_while(|&r| r == p.line || !lines[r].trim_start().starts_with('['))
-        .find(|&r| lines[r].trim_start().starts_with("values"))?;
-    if row != pos.line as usize || !lines[row].contains(']') {
+        .find(|&r| {
+            let l = lines[r].trim_start();
+            l.strip_prefix(key)
+                .is_some_and(|rest| rest.trim_start().starts_with('='))
+        })?;
+    if row != pos.line as usize || (key == "values" && !lines[row].contains(']')) {
         return None;
     }
     // As `mach_warnings` (ravl_aero::mach::prandtl_glauert's range).
-    let outside: Vec<String> = values
+    let outside: Vec<String> = p
+        .values
+        .values()
         .iter()
         .filter(|&&m| !(0.0..1.0).contains(&m))
         .map(ToString::to_string)
         .collect();
     let tail = if outside.is_empty() {
-        "Every value of this list is inside it.".to_string()
+        format!("Every value of this {what} is inside it.")
     } else {
+        let more = if outside.len() > 10 {
+            format!(" and {} more", outside.len() - 10)
+        } else {
+            String::new()
+        };
         format!(
-            "Outside it (the solve refuses these points): {}.",
-            outside.join(", ")
+            "Outside it (the solve refuses these points): {}{more}.",
+            outside[..outside.len().min(10)].join(", ")
         )
     };
     let l = lines[row];

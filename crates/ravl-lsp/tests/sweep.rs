@@ -1798,10 +1798,39 @@ fn mach_values_hover() {
             "{line}"
         );
     }
-    // start/stop values and a file that doesn't parse: none.
+    // T2269: a start/stop range, on its start line only.
     let text = file("start = 0.2\nstop = 1.4\nstep = 0.4");
-    for line in 9..12 {
+    let (value, range) = text_of(ravl_lsp::sweep::sweep_hover(&text, Position::new(9, 0)).unwrap());
+    assert_eq!(
+        value,
+        format!("{head}Outside it (the solve refuses these points): 1, 1.4000000000000001.")
+    );
+    assert_eq!(
+        (range.start, range.end),
+        (Position::new(9, 0), Position::new(9, 11))
+    );
+    for line in [10, 11] {
         assert!(ravl_lsp::sweep::sweep_hover(&text, Position::new(line, 0)).is_none());
     }
+    let text = file("start = 0\nstop = 0.9\ncount = 4");
+    let (value, _) = text_of(ravl_lsp::sweep::sweep_hover(&text, Position::new(9, 3)).unwrap());
+    assert_eq!(
+        value,
+        format!("{head}Every value of this range is inside it.")
+    );
+    // More than ten outside: the first ten and how many more.
+    let text = file("start = 1\nstop = 2.4\ncount = 15");
+    let (value, _) = text_of(ravl_lsp::sweep::sweep_hover(&text, Position::new(9, 0)).unwrap());
+    let ten: Vec<String> = (0..10)
+        .map(|i| (1.0 + 1.4 * f64::from(i) / 14.0).to_string())
+        .collect();
+    assert_eq!(
+        value,
+        format!(
+            "{head}Outside it (the solve refuses these points): {} and 5 more.",
+            ten.join(", ")
+        )
+    );
+    // A file that doesn't parse: none.
     assert!(ravl_lsp::sweep::sweep_hover("[sweep\nvalues = [2]", Position::new(1, 0)).is_none());
 }

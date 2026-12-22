@@ -70,7 +70,8 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   Hovering an `hq_category` or `hq_class` value shows what that MIL-F-8785C
   category or class covers, and hovering a `sampling` value what that
   sampling does. Hints after the `[sweep]` header and each `[[parameter]]`
-  header count the sweep's points and the parameter's values.
+  header count the sweep's points and the parameter's values; their
+  tooltips show how the points come about and the first values.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name

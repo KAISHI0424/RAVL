@@ -437,7 +437,14 @@ test("T2325: README names the count hints", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      "Hints after the `[sweep]` header and each `[[parameter]]` header count the sweep's points and the parameter's values.",
+      "Hints after the `[sweep]` header and each `[[parameter]]` header count the sweep's points and the parameter's values",
     ),
   );
+});
+
+// T2329: the README names the count hints' tooltips (T2327, T2328).
+test("T2329: README names the count hint tooltips", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("their tooltips show how the points come about and the first values."));
 });

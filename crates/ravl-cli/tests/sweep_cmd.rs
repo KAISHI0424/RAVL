@@ -648,7 +648,8 @@ fn summary_counts_nan_cells() {
 
 /// T1915: `--summary` names how many rows of an `sp_level` column are at
 /// each level (levels with no rows left out), and `--json` gives
-/// `level_counts` on that column only.
+/// `level_counts` on that column only. T1985: the least and greatest
+/// level say their meaning; the JSON keeps the numbers.
 #[test]
 fn summary_counts_sp_levels() {
     let dir = folder(&sweep_text());
@@ -664,11 +665,13 @@ fn summary_counts_sp_levels() {
         "ravl sweep: 5 points: 4 solved, 1 failed\n\
          \x20 failed rows: 3\n\
          \x20 CL        0.5 (row 1) to 1.1 (row 5)\n\
-         \x20 sp_level  1 (row 1) to 4 (row 4); 1 row NaN; 2 at level 1, 1 worse\n"
+         \x20 sp_level  1 (satisfactory) (row 1) to 4 (worse than Level 3) (row 4); 1 row NaN; 2 at level 1, 1 worse\n"
     );
     let out = ravl(&dir, &["--summary", "f.csv", "--json"]);
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(v["columns"][0].get("level_counts").is_none());
+    assert_eq!(v["columns"][1]["least"], serde_json::json!([1.0, 1]));
+    assert_eq!(v["columns"][1]["greatest"], serde_json::json!([4.0, 4]));
     assert_eq!(
         v["columns"][1]["level_counts"],
         serde_json::json!([2, 0, 0, 1])

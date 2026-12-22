@@ -47,7 +47,9 @@ sweep: N of M points` on stderr as it runs, and a summary follows on
 stderr (points solved and failed, the failed rows when any failed (the
 first ten, T1784), then each output column's least and greatest value with
 its row, and for an `sp_level` column how many rows are at each level,
-such as `2 at level 1, 1 worse` (T1915; `level_counts` in the JSON);
+such as `2 at level 1, 1 worse` (T1915; `level_counts` in the JSON),
+its least and greatest level with their meaning, such as `1 (satisfactory)`
+(T1985; numbers in the JSON);
 `--no-summary` leaves it out). The model's `.avl` and `.run`
 warnings come first on stderr, as `ravl solve` prints them; `-q`
 (`--quiet`) leaves them out (T1555). Exit code 1

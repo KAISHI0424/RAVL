@@ -417,10 +417,26 @@ pub fn summary_text(s: &SweepSummary, written: Option<&Path>) -> String {
         out.push('\n');
     }
     let width = s.columns.iter().map(|c| c.name.len()).max().unwrap_or(0);
+    // T1984/T1985: an sp_level value with its meaning (MIL-F-8785C).
+    let level = |v: f64, sp: bool| {
+        let word = match v {
+            1.0 => "satisfactory",
+            2.0 => "acceptable",
+            3.0 => "controllable",
+            4.0 => "worse than Level 3",
+            _ => return v.to_string(),
+        };
+        if sp {
+            format!("{v} ({word})")
+        } else {
+            v.to_string()
+        }
+    };
     for c in &s.columns {
+        let sp = c.level_counts.is_some();
         let line = match (c.least, c.greatest) {
             (Some((lo, i)), Some((hi, j))) => {
-                format!("{lo} (row {i}) to {hi} (row {j})")
+                format!("{} (row {i}) to {} (row {j})", level(lo, sp), level(hi, sp))
             }
             _ => "no values".to_string(),
         };

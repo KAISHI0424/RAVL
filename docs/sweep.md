@@ -64,7 +64,10 @@ sweep: D design sets from X` when design variables are, solving
 nothing (T2206: a `Mach` parameter value outside 0 <= Mach < 1 gets
 `ravl sweep: warning: point N: Mach ...` on stderr, as the run would
 fail that point; T2213: a real run prints the same warnings before solving,
-unless `--quiet`, and writes those points as failed rows); with `--json` (T1769) one JSON object instead
+unless `--quiet`, and writes those points as failed rows; T2218: past ten
+such points both print the first ten and `ravl sweep: warning: N of M
+points are outside the subsonic range 0 <= Mach < 1 (the first 10
+shown)`); with `--json` (T1769) one JSON object instead
 (`docs/schema/sweep-dry-run.schema.json`). `ravl sweep --summary CSV`
 (T1307) prints the summary of a CSV a sweep wrote without solving again,
 on standard output; with `--json` as one object

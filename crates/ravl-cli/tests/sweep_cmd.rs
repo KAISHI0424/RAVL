@@ -1174,3 +1174,56 @@ fn run_warns_of_supersonic_mach_points() {
     assert!(!String::from_utf8(quiet.stderr).unwrap().contains("warning"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T2218: past ten refused points the text outputs print the first ten
+/// and a count line, in the dry run and the real run alike.
+#[test]
+fn many_mach_warnings_are_capped() {
+    // 15 Mach values (5 refused) x 3 alpha values: 15 refused points.
+    let values = "[0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4]";
+    let text = sweep_text().replace(
+        "path = \"rudder\"\nvalues = [0, 3]",
+        &format!("path = \"Mach\"\nvalues = {values}"),
+    );
+    assert!(text.contains("\"Mach\""), "{text}");
+    let dir = folder(&text);
+    let points: Vec<usize> = (0..3)
+        .flat_map(|a| (11..=15).map(move |m| 15 * a + m))
+        .collect();
+    assert_eq!(points.len(), 15);
+    let tail =
+        "is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs";
+    let mut want: Vec<String> = points[..10]
+        .iter()
+        .map(|&n| {
+            let m = ["1", "1.1", "1.2", "1.3", "1.4"][(n - 1) % 15 - 10];
+            format!("ravl sweep: warning: point {n}: Mach {m} {tail}")
+        })
+        .collect();
+    want.push(
+        "ravl sweep: warning: 15 of 45 points are outside the subsonic range 0 <= Mach < 1 \
+         (the first 10 shown)"
+            .to_string(),
+    );
+    for args in [
+        &["s.toml", "--dry-run"][..],
+        &["s.toml", "--no-summary"][..],
+    ] {
+        let out = ravl(&dir, args);
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        let err = String::from_utf8(out.stderr).unwrap();
+        let warnings: Vec<&str> = err.lines().filter(|l| l.contains("warning")).collect();
+        assert_eq!(warnings, want, "{args:?}");
+    }
+    // The JSON still lists every point.
+    let out = ravl(&dir, &["s.toml", "--dry-run", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let listed: Vec<u64> = v["mach_warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["point"].as_u64().unwrap())
+        .collect();
+    assert_eq!(listed, points.iter().map(|&n| n as u64).collect::<Vec<_>>());
+    let _ = std::fs::remove_dir_all(&dir);
+}

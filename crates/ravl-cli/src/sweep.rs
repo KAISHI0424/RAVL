@@ -43,9 +43,7 @@ pub fn run(
             .ok()
             .and_then(|b| ravl_io::sweep::parse_sweep(&String::from_utf8_lossy(&b)).ok());
         if let Some(s) = parsed {
-            for (n, e) in mach_warnings(&s, &s.points()) {
-                eprintln!("ravl sweep: warning: point {n}: {e}");
-            }
+            print_mach_warnings(&s, &s.points());
         }
     }
     // The csv key (beside the sweep file) when no --output is given.
@@ -217,6 +215,27 @@ fn mach_warnings(sweep: &ravl_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec<
         .collect()
 }
 
+/// How many Mach warning lines the text outputs print (T2218).
+const MACH_WARNING_LINES: usize = 10;
+
+/// T2218: the first [`MACH_WARNING_LINES`] of [`mach_warnings`] on
+/// stderr, then, when there are more, `ravl sweep: warning: N of M points
+/// are outside the subsonic range 0 <= Mach < 1 (the first 10 shown)`.
+fn print_mach_warnings(sweep: &ravl_io::sweep::SweepFile, points: &[Vec<f64>]) {
+    let all = mach_warnings(sweep, points);
+    for (n, e) in all.iter().take(MACH_WARNING_LINES) {
+        eprintln!("ravl sweep: warning: point {n}: {e}");
+    }
+    if all.len() > MACH_WARNING_LINES {
+        eprintln!(
+            "ravl sweep: warning: {} of {} points are outside the subsonic range 0 <= Mach < 1 \
+             (the first {MACH_WARNING_LINES} shown)",
+            all.len(),
+            points.len()
+        );
+    }
+}
+
 /// `ravl sweep --dry-run FILE` (T1767): the checks `ravl sweep` makes
 /// before solving ([`ravl_aero::sweep::checked_sweep_file`]), then the
 /// points on stdout as CSV (a header of the parameter paths, one row per
@@ -319,9 +338,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     );
     // T2206: a Mach parameter value the solve will refuse, named per point
     // (the run lists such points as failed rows).
-    for (n, e) in mach_warnings(&sweep, &points) {
-        eprintln!("ravl sweep: warning: point {n}: {e}");
-    }
+    print_mach_warnings(&sweep, &points);
     if let Some(g) = groups {
         let plural =
             |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });

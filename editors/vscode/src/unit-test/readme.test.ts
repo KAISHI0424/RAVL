@@ -603,10 +603,18 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2458: the README names the * and + row-count hint (T2457).
+test("T2458: README names the mass factor-line row count", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("rows it applies to, and each such line ends with how many rows that is."));
+});
+
 // T2456: the README names the rows a * or + line's hover lists (T2455).
 test("T2456: README names the mass factor-line rows", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
-  assert.ok(readme.includes("- Hovering a number on a `*` or `+` line names the rows it applies to.\n"));
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("- Hovering a number on a `*` or `+` line names the rows it applies to"));
 });
 
 // T2453: the README names the .mass repeated-parameter link and fix (T2451, T2452).

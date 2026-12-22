@@ -40,7 +40,8 @@ name and point count after it, and on its link's tooltip.
   `1 Lunit = 0.3048 m`.
 - A parameter set twice is marked on the later line, with a link to the
   earlier one and a quick fix that removes the line AVL drops.
-- Hovering a number on a `*` or `+` line names the rows it applies to.
+- Hovering a number on a `*` or `+` line names the rows it applies to,
+  and each such line ends with how many rows that is.
 
 **Run files:**
 

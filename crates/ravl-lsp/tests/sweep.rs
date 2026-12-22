@@ -3750,3 +3750,68 @@ fn form_lists_dropped_trims() {
     let form = ravl_lsp::sweep::sweep_form_at(&two, None);
     assert_eq!(form["dropped_trims"], serde_json::json!([]));
 }
+
+/// T2374: `case = N` gets the run case's title (tests/data/sweepfile's
+/// sub.run: 1 "direct", 2 "trimmed"), with the `case` hover's words as
+/// its tooltip; none for case 9, or without a path.
+#[test]
+fn case_line_shows_the_run_case_title() {
+    let data = ravl_testdata::workspace_root().join("tests/data/sweepfile");
+    let here = data.join("sweep.toml");
+    let base = std::fs::read_to_string(&here)
+        .unwrap()
+        .replace("\r\n", "\n");
+    let row = base.lines().position(|l| l.starts_with("case =")).unwrap();
+    let all = lsp_types::Range::new(
+        lsp_types::Position::new(0, 0),
+        lsp_types::Position::new(1000, 0),
+    );
+    let case_hint = |text: &str, path: Option<&std::path::Path>| {
+        ravl_lsp::sweep::sweep_inlay_hints_at(text, path, all)
+            .into_iter()
+            .find(|h| h.position.line as usize == row)
+            .map(|h| {
+                let label = match h.label {
+                    lsp_types::InlayHintLabel::String(s) => s,
+                    _ => panic!("a plain label"),
+                };
+                let tip = match h.tooltip {
+                    Some(lsp_types::InlayHintTooltip::String(s)) => s,
+                    _ => panic!("a plain tooltip"),
+                };
+                (h.position.character, label, tip)
+            })
+    };
+    let width = base.lines().nth(row).unwrap().len() as u32;
+    assert_eq!(
+        case_hint(&base, Some(&here)),
+        Some((
+            width,
+            "direct".to_string(),
+            "Run case 1: direct (from sub.run).".to_string()
+        ))
+    );
+    let two = base.replace("case = 1", "case = 2");
+    assert_eq!(
+        case_hint(&two, Some(&here)),
+        Some((
+            width,
+            "trimmed".to_string(),
+            "Run case 2: trimmed; trims alpha, elevator (from sub.run).".to_string()
+        ))
+    );
+    let nine = base.replace("case = 1", "case = 9");
+    assert_eq!(case_hint(&nine, Some(&here)), None);
+    assert_eq!(case_hint(&base, None), None);
+    // The hint repeats the hover's words.
+    let hover = ravl_lsp::sweep::sweep_hover_at(
+        &two,
+        Some(&here),
+        lsp_types::Position::new(row as u32, width - 1),
+    )
+    .unwrap();
+    let lsp_types::HoverContents::Markup(m) = hover.contents else {
+        panic!("markup")
+    };
+    assert_eq!(m.value, case_hint(&two, Some(&here)).unwrap().2);
+}

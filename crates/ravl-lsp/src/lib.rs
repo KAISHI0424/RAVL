@@ -302,8 +302,10 @@ impl Server {
                     mass::mass_inlay_hints(doc.text(), p.range)
                 }
                 // T2324: point and value counts.
+                // T2374: and the base run case's title.
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
-                    sweep::sweep_inlay_hints(doc.text(), p.range)
+                    let path = diagnostics::uri_to_path(&p.text_document.uri);
+                    sweep::sweep_inlay_hints_at(doc.text(), path.as_deref(), p.range)
                 }
                 _ => Vec::new(),
             };

@@ -273,6 +273,19 @@ pub fn sweep_levels_completion(
 /// T2330: after each `[[derived]]` header, its value at the first point
 /// ("= 2.5 at the first point"), when it evaluates (not with `lhs`).
 pub fn sweep_inlay_hints(text: &str, range: lsp_types::Range) -> Vec<lsp_types::InlayHint> {
+    sweep_inlay_hints_at(text, None, range)
+}
+
+/// [`sweep_inlay_hints`] of the sweep file at `path` (T2374): with a path
+/// whose run file reads (named, or the model's companion), `case = N` in
+/// `[sweep]` also gets the run case's title, its tooltip as the `case`
+/// hover says it (`Run case 2: trimmed; trims alpha, elevator (from
+/// sub.run).`); none for a case the file does not have.
+pub fn sweep_inlay_hints_at(
+    text: &str,
+    path: Option<&std::path::Path>,
+    range: lsp_types::Range,
+) -> Vec<lsp_types::InlayHint> {
     use lsp_types::{InlayHint, InlayHintLabel, Position};
     let Ok(s) = parse_sweep(text) else {
         return Vec::new();
@@ -326,6 +339,10 @@ pub fn sweep_inlay_hints(text: &str, range: lsp_types::Range) -> Vec<lsp_types::
                 wanted.push((d.line - 1, format!("= {x} at the first point"), tooltip));
             }
         }
+    }
+    // T2374: the base run case's title after `case = N`.
+    if let Some(hint) = case_hint(&s, text, path) {
+        wanted.push(hint);
     }
     wanted.sort();
     wanted
@@ -1464,6 +1481,40 @@ fn case_error(
         line,
         format!("run case {case}: does not exist ({} read)", cases.len()),
     ))
+}
+
+/// T2374: the row (from 0) of `[sweep]` `case`, the run case's title and
+/// the `case` hover's words, when a run file reads and has that case.
+fn case_hint(
+    s: &SweepFile,
+    text: &str,
+    path: Option<&std::path::Path>,
+) -> Option<(usize, String, Option<String>)> {
+    let case = s.case?;
+    let run = used_files(s, path)[1].clone()?;
+    let cases = used_cases(s, path, Some(&run));
+    let c = cases
+        .iter()
+        .find(|c| c["number"].as_u64() == Some(case as u64))?;
+    let title = c["title"].as_str().unwrap_or("").trim().to_string();
+    let mut table = "";
+    let row = text.lines().enumerate().find_map(|(k, l)| {
+        let t = l.trim();
+        if t.starts_with('[') {
+            table = t;
+            return None;
+        }
+        let key = l.split_once('=')?.0.trim();
+        (table == "[sweep]" && key == "case").then_some(k)
+    })?;
+    let name = run
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let tooltip = format!(
+        "Run case {case}: {title}{} (from {name}).",
+        trim_words(c).map_or_else(String::new, |w| format!("; {w}"))
+    );
+    (!title.is_empty()).then_some((row, title, Some(tooltip)))
 }
 
 /// T2341: for the run case diagnostic (T2340) on lines `first..=last`, a

@@ -2893,3 +2893,49 @@ fn file_name_fixes() {
     assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, None, 0, 20).is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2318: the model's companion mass and run files come first.
+#[test]
+fn companion_files_first() {
+    use lsp_types::Position;
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-companion-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    for f in [
+        "a.mass",
+        "plane.mass",
+        "z.run",
+        "plane.run",
+        "sub/wing.mass",
+        "a.run",
+    ] {
+        std::fs::write(dir.join(f), "x").unwrap();
+    }
+    let sweep = dir.join("s.sweep.toml");
+    let labels = |text: &str, line: u32, ch: u32| -> Vec<String> {
+        ravl_lsp::sweep::sweep_file_completion(text, Some(&sweep), Position::new(line, ch))
+            .into_iter()
+            .map(|i| i.label)
+            .collect()
+    };
+    let text = "[sweep]\nmodel = \"plane.avl\"\nmass = \"\nrun = \"\n";
+    assert_eq!(
+        labels(text, 2, 8),
+        ["plane.mass", "a.mass", "sub/wing.mass"]
+    );
+    assert_eq!(labels(text, 3, 7), ["plane.run", "a.run", "z.run"]);
+    // A model in a sub folder: its companion there comes first.
+    let sub = "[sweep]\nmodel = \"sub/wing.avl\"\nmass = \"\n";
+    assert_eq!(labels(sub, 2, 8), ["sub/wing.mass", "a.mass", "plane.mass"]);
+    // No companion, or no model line: the plain order.
+    let none = "[sweep]\nmodel = \"other.avl\"\nmass = \"\n";
+    assert_eq!(
+        labels(none, 2, 8),
+        ["a.mass", "plane.mass", "sub/wing.mass"]
+    );
+    let bare = "[sweep]\nmass = \"\n";
+    assert_eq!(
+        labels(bare, 1, 8),
+        ["a.mass", "plane.mass", "sub/wing.mass"]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

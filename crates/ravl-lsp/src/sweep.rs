@@ -681,7 +681,9 @@ pub fn sweep_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
 /// `.run` files in its folder, sorted by name (T2303: then those of its sub
 /// folders, one level down, as `sub/x.avl`). T2311: inside `csv = "` of
 /// `[output]`, the sweep file's own name with `.csv` (for `.sweep.toml`
-/// or `.toml`) first, then the `.csv` files the same way.
+/// or `.toml`) first, then the `.csv` files the same way. T2318: for
+/// `mass` and `run`, the `model` file's companion (same name, that
+/// extension) comes first when it is there.
 pub fn sweep_file_completion(
     text: &str,
     path: Option<&std::path::Path>,
@@ -720,6 +722,24 @@ pub fn sweep_file_completion(
     }
     let dir = path.parent().unwrap_or(std::path::Path::new(""));
     let mut names = files_of_kind(dir, ext);
+    // T2318: for `mass` and `run`, the model's companion first (named like
+    // the `model` line's file), when it is there.
+    if ext == "mass" || ext == "run" {
+        let model = lines.iter().find_map(|l| {
+            let (k, v) = l.split_once('=')?;
+            let v = v.trim();
+            (k.trim() == "model" && v.len() > 1 && v.starts_with('"') && v.ends_with('"'))
+                .then(|| v[1..v.len() - 1].to_string())
+        });
+        if let Some(model) = model {
+            let p = std::path::Path::new(&model);
+            let companion = p.with_extension(ext).to_string_lossy().replace('\\', "/");
+            if let Some(k) = names.iter().position(|n| *n == companion) {
+                let c = names.remove(k);
+                names.insert(0, c);
+            }
+        }
+    }
     // T2311: for `csv`, first the sweep file's own name with `.csv`.
     if ext == "csv" {
         let own = path.file_name().and_then(|n| n.to_str()).map(|n| {

@@ -260,4 +260,39 @@ suite("mass hover and hints", () => {
       [43, "1 row"],
     ]);
   });
+
+  // T2465: on b737.mass: a row's Go to Definition (T2462) and a * line's
+  // references (T2464).
+  test("b737.mass: row definition and * line references", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "b737.mass"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let defs: (vscode.Location | vscode.LocationLink)[] = [];
+    while (defs.length === 0 && Date.now() < end) {
+      defs =
+        (await vscode.commands.executeCommand<(vscode.Location | vscode.LocationLink)[]>(
+          "vscode.executeDefinitionProvider",
+          uri,
+          new vscode.Position(44, 2),
+        )) ?? [];
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const lines = defs.map((d) => ("range" in d ? d.range : d.targetRange).start.line);
+    assert.deepStrictEqual(lines, [42, 43]);
+    const refs =
+      (await vscode.commands.executeCommand<vscode.Location[]>(
+        "vscode.executeReferenceProvider",
+        uri,
+        new vscode.Position(30, 2),
+      )) ?? [];
+    const rows = refs.map((l) => l.range.start.line).filter((l) => l !== 30);
+    assert.deepStrictEqual(rows, [31, 32, 33, 34, 35, 36, 37, 38, 39]);
+  });
 });

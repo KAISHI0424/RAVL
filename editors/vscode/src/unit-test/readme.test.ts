@@ -603,11 +603,18 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2465: the README names Find All References from a * or + line (T2464).
+test("T2465: README names the mass factor-line references", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("apply to it, and Find All References on a `*` or `+` line lists its rows."));
+});
+
 // T2463: the README names Go to Definition from a .mass row (T2462).
 test("T2463: README names the mass row definition", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
-  assert.ok(text.includes("- Go to Definition on a row jumps to the `*` and `+` lines that apply to it."));
+  assert.ok(text.includes("- Go to Definition on a row jumps to the `*` and `+` lines that apply to it"));
 });
 
 // T2460: the README names the .mass folding (T2459).

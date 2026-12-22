@@ -603,13 +603,20 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2495: the README names the .run remove-case action (T2494).
+test("T2495: README names the run remove-case action", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("and another removes the case, numbering the later cases down by one."));
+});
+
 // T2492: the README names the .run copy-case action (T2491).
 test("T2492: README names the run copy-case action", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      "- A code action on a `Run case N:` line copies that case to a new case, numbered after the last one, at the end of the file.",
+      "- A code action on a `Run case N:` line copies that case to a new case, numbered after the last one, at the end of the file",
     ),
   );
 });

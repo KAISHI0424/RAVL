@@ -621,27 +621,9 @@ pub fn run_copy_case(text: &str, uri: &lsp_types::Uri, line: u32) -> Option<lsp_
     let lines = crate::layout::lsp_lines(text);
     let at = line as usize;
     let number = header_number(lines.get(at)?)?;
-    let is_dashes = |l: &str| {
-        let t = l.trim();
-        t.len() >= 10 && t.chars().all(|c| c == '-')
-    };
-    let headers: Vec<usize> = (0..lines.len())
-        .filter(|&k| header_number(lines[k]).is_some())
-        .collect();
-    let next = headers.iter().copied().find(|&k| k > at);
-    // The block starts at the dashes line above the header (when there is one).
-    let start = (0..at)
-        .rev()
-        .take_while(|&k| header_number(lines[k]).is_none())
-        .find(|&k| is_dashes(lines[k]))
-        .unwrap_or(at);
-    let end = match next {
-        Some(n) => (start..n).rev().find(|&k| is_dashes(lines[k])).unwrap_or(n),
-        None => lines.len(),
-    };
-    let highest = headers
-        .iter()
-        .filter_map(|&k| header_number(lines[k]))
+    let (start, end) = case_block(&lines, at);
+    let highest = (0..lines.len())
+        .filter_map(|k| header_number(lines[k]))
         .max()
         .unwrap_or(number);
     let new_number = highest + 1;
@@ -650,23 +632,7 @@ pub fn run_copy_case(text: &str, uri: &lsp_types::Uri, line: u32) -> Option<lsp_
         block.pop();
     }
     let h = at - start;
-    let header = &block[h];
-    let colon = header.find(':')?;
-    let old_field = &header[..colon];
-    let digits = format!("{number}");
-    let pos = old_field.rfind(&digits)?;
-    // Keep the header's width: "Run case  1:" becomes "Run case  8:".
-    let new_digits = format!("{new_number}");
-    let mut new_header = header[..pos].to_string();
-    if new_digits.len() > digits.len() {
-        let pad = new_digits.len() - digits.len();
-        let trimmed = new_header.trim_end_matches(' ');
-        let spaces = new_header.len() - trimmed.len();
-        new_header.truncate(new_header.len() - spaces.min(pad));
-    }
-    new_header.push_str(&new_digits);
-    new_header.push_str(&header[pos + digits.len()..]);
-    block[h] = new_header;
+    block[h] = renumber_header(&block[h], number, new_number)?;
     let last = lines.len() - 1;
     let tail_empty = lines[last].is_empty();
     let insert_at =

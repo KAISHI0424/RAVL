@@ -70,7 +70,8 @@ name and point count after it, and on its link's tooltip.
 - The Outline view lists each run case with its constraint and parameter
   lines, and each run case folds.
 - A code action on a `Run case N:` line copies that case to a new case,
-  numbered after the last one, at the end of the file.
+  numbered after the last one, at the end of the file, and another
+  removes the case, numbering the later cases down by one.
 - Go to Definition on a control name in a constraint line jumps to its
   `CONTROL` lines in the `.avl` file, and Find All References on a
   `CONTROL` name in the `.avl` file lists those constraint lines too. Find

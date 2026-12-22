@@ -257,3 +257,12 @@ test("T2221: README names the Mach quick fix", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   assert.match(readme, /and the Mach\n {2}warning's removes those values from a `values` list\./);
 });
+
+// T2268: the README names the Mach values hover (T2235).
+test("T2268: README names the Mach values hover", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  assert.match(
+    readme,
+    /Hovering a Mach\n {2}parameter's `values` line names the subsonic range and the values\n {2}outside it\./,
+  );
+});

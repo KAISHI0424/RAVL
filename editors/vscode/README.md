@@ -33,6 +33,7 @@ name and point count after it, and on its link's tooltip.
   `min`, ...) shows its value in SI units as a hint, such as `= 0.3048 m`.
   In such a file, hovering a table number also gives it in SI units, and
   the total's tooltip gives the total, CG and inertia in SI units too.
+  The `g` and `rho` lines end with their values in SI units.
 - The Outline view lists the unit lines and each mass item by its `!`
   label, with its mass and location in the file's units, and hovering that label gives the item's mass, location and
   inertia after the `*` and `+` lines, scaled by `Munit` and `Lunit`.

@@ -603,6 +603,13 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2532: the README names the mass g and rho SI hints (T2531).
+test("T2532: README names the mass g and rho SI hints", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("The `g` and `rho` lines end with their values in SI units."));
+});
+
 // T2529: the README names the .run SI-value hints (T2528).
 test("T2529: README names the run SI hints", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

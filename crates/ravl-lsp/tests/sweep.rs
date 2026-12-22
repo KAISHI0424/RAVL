@@ -151,6 +151,7 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         "mach_warnings": [],
         // T2363: always there.
         "dropped_trims": [],
+        "companion_notes": {"mass": null, "run": null},
     });
     assert_eq!(request(&mut s), want);
 }
@@ -4065,11 +4066,24 @@ fn named_files_beside_a_companion_get_a_note() {
             ),
         ]
     );
+    // T2434: the form carries the same words for its mass and run fields.
+    let form = ravl_lsp::sweep::sweep_form_at(text, Some(&here));
+    assert_eq!(
+        form["companion_notes"],
+        serde_json::json!({
+            "mass": "`ravl sweep` reads heavy.mass here, not the model's own b737.mass beside it",
+            "run": "`ravl sweep` reads sub/cruise.run here, not the model's own b737.run beside it",
+        })
+    );
     // Naming the companion itself (also as ./b737.mass): no note.
     let own = text
         .replace("\"heavy.mass\"", "\"./b737.mass\"")
         .replace("\"sub/cruise.run\"", "\"b737.run\"");
     assert!(notes(&own, Some(&here)).is_empty());
+    assert_eq!(
+        ravl_lsp::sweep::sweep_form_at(&own, Some(&here))["companion_notes"],
+        serde_json::json!({"mass": null, "run": null})
+    );
     // No companion beside the model: no note.
     std::fs::remove_file(dir.join("b737.mass")).unwrap();
     assert_eq!(notes(text, Some(&here)).len(), 1);

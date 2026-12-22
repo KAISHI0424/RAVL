@@ -3188,11 +3188,22 @@ pub fn sweep_form(text: &str) -> Value {
 /// `null`; `mach_warnings` (T2209) lists [`mach_warnings`] as `{line,
 /// message}` (empty without a refused Mach value); `dropped_trims` (T2363)
 /// lists each swept path whose trim in the base run case the sweep drops
-/// as `{path, message}` (empty without one, or without a path).
+/// as `{path, message}` (empty without one, or without a path);
+/// `companion_notes` (T2434) has a `mass` and `run` key each: the
+/// information note the text editor gives a named file that is not the
+/// model's own while that one exists (T2320), else `null`.
 pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
     match parse_sweep(text) {
         Ok(s) => {
             let uses = used_files(&s, path);
+            let notes = companion_notes(&s, path);
+            let note_on = |line: usize| {
+                notes
+                    .iter()
+                    .find(|(l, _)| *l == line && line > 0)
+                    .map(|(_, m)| m.clone())
+            };
+            let companion = json!({"mass": note_on(s.mass_line), "run": note_on(s.run_line)});
             let files: serde_json::Map<String, Value> = file_errors(&s, path)
                 .into_iter()
                 .map(|(what, _, m)| (what.to_string(), json!(m)))
@@ -3220,6 +3231,8 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                     .into_iter()
                     .map(|(name, message)| json!({"path": name, "message": message}))
                     .collect::<Vec<_>>(),
+                // T2434: the T2320 notes, for the mass and run fields.
+                "companion_notes": companion,
             })
         }
         Err(e) => json!({

@@ -565,7 +565,9 @@ export function outsideFolder(name) {
  * one of `text`, `number`, `integer`, `list`, `names`, `bool`, `choice`;
  * T1740: the model, mass and run fields have a `note` when their file
  * does not read; T1743: else a `hint` when their name leaves the sweep
- * file's folder (an absolute name or one through "..").
+ * file's folder (an absolute name or one through ".."); T2434: else for
+ * mass and run, a `hint` with the server's `companion_notes` when the
+ * named file is not the model's own while that one exists.
  */
 export function fieldsOf(answer) {
   if (answer === null || answer === undefined || answer.schema !== SCHEMA) {
@@ -585,7 +587,9 @@ export function fieldsOf(answer) {
       ? { note: answer.files[key] }
       : outsideFolder(name)
         ? { hint: OUTSIDE_HINT }
-        : { hint: FIELD_HINTS[key] };
+        : typeof answer.companion_notes?.[key] === "string"
+          ? { hint: answer.companion_notes[key] }
+          : { hint: FIELD_HINTS[key] };
   add("sweep.model", "Model (.avl)", "text", s.model, 0, note("model", s.model));
   add("sweep.mass", "Mass file", "text", s.mass ?? "", 0, { ...note("mass", s.mass), ...companion(answer, "mass") });
   add("sweep.run", "Run file", "text", s.run ?? "", 0, { ...note("run", s.run), ...companion(answer, "run") });

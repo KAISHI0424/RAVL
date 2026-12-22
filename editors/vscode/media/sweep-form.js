@@ -17,6 +17,21 @@ export const KIND_KEYS = {
   bounds: ["start", "stop"],
 };
 
+/** T1976: what each value kind means, after its keys in the kind hint. */
+const KIND_NOTES = {
+  list: "the values as listed",
+  count: "evenly spaced, both ends included",
+  step: "from start while not past stop",
+  bounds: "a range for lhs sampling",
+};
+
+/**
+ * T1976: the hint under a parameter's values kind: each kind with its
+ * keys (`KIND_KEYS`) and what it means, such as
+ * "count (start, stop, count): evenly spaced, both ends included".
+ */
+export const KIND_HINT = KINDS.map((k) => `${k} (${KIND_KEYS[k].join(", ")}): ${KIND_NOTES[k]}`).join("; ");
+
 /** A number as the form shows it: JavaScript's shortest round trip. */
 export function numberText(x) {
   return x === null || x === undefined ? "" : String(x);
@@ -555,6 +570,7 @@ export function fieldsOf(answer) {
     add(`parameter.${k}.kind`, `Parameter ${k + 1} kind`, "choice", p.values.kind, p.line, {
       choices: KINDS,
       caption: "Values",
+      hint: KIND_HINT,
     });
     for (const key of KIND_KEYS[p.values.kind]) {
       const v = p.values[key];

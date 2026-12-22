@@ -58,6 +58,9 @@ interface FormModule {
   RUN_CASE_NAMES: string[];
   FIELD_HINTS: Record<string, string>;
   PARAMETER_PATH_HINT: string;
+  KIND_HINT: string;
+  KINDS: string[];
+  KIND_KEYS: Record<string, string[]>;
   casesOf(a: unknown): { number: number; title: string }[];
   openTarget(a: unknown, key: string, value: string): string | null;
   titleOf(name: string, a: unknown): string;
@@ -986,6 +989,21 @@ test("T1975: the parameter path hint names what docs/sweep.md allows", async () 
   assert.ok(docs.includes("a parameter that is not a run-case, control or design name but a model path"));
 });
 
+test("T1976: the values kind hint names each kind's keys", async () => {
+  const f = await form();
+  assert.strictEqual(f.KIND_HINT, HINT_T1976);
+  const parts = f.KIND_HINT.split("; ");
+  assert.strictEqual(parts.length, f.KINDS.length);
+  parts.forEach((p, k) => {
+    const kind = f.KINDS[k];
+    assert.ok(p.startsWith(`${kind} (${f.KIND_KEYS[kind].join(", ")}): `), p);
+  });
+  // The meanings are docs/sweep.md's.
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8");
+  assert.ok(docs.includes("# evenly spaced, both ends included"));
+  assert.ok(docs.includes("# from start while not past stop"));
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries ravl sweep's note.
 test("T1913: the Levels for field", async () => {
@@ -1075,6 +1093,10 @@ test("T1758: a run case the run file does not have gets a note", async () => {
 const HINT_T1975 =
   "a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable or a model path";
 
+const HINT_T1976 =
+  "list (values): the values as listed; count (start, stop, count): evenly spaced, both ends included; " +
+  "step (start, stop, step): from start while not past stop; bounds (start, stop): a range for lhs sampling";
+
 test("T1757: the explained fields carry their hints", async () => {
   const f = await form();
   const hints = f
@@ -1088,7 +1110,9 @@ test("T1757: the explained fields carry their hints", async () => {
     ],
     // T1975: each parameter's path.
     ["parameter.0.path", HINT_T1975],
+    ["parameter.0.kind", HINT_T1976],
     ["parameter.1.path", HINT_T1975],
+    ["parameter.1.kind", HINT_T1976],
     // T1974: the derived value's fields.
     ["derived.0.path", "a model path set at each point from the expression (no column in the CSV)"],
     ["derived.0.expr", "numbers, the sweep's parameter paths, + - * /, unary minus and parentheses"],

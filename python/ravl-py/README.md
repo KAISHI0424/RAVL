@@ -87,6 +87,20 @@ with warnings.catch_warnings():
     columns = ravl.sweep("mach.sweep.toml")  # Mach = [0.5, 1.2]: row 2 fails
 ```
 
+Sweeping a variable that the base run case trims drops that trim: the
+sweep sets it directly at each point. `ravl.sweep_points` and
+`ravl.check_sweep` list such variables in `dropped_trims`, with the note
+`ravl sweep` prints. plane.run's case 1 trims alpha to a lift
+coefficient, so an alpha sweep over it drops that trim:
+
+```python
+import ravl
+points = ravl.sweep_points("alpha.sweep.toml")  # alpha = [0, 2, 4], case 1
+for d in points["dropped_trims"]:
+    print(d["path"], "-", d["message"])
+# alpha - Run case 1 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped.
+```
+
 `outputs`' moments are in geometry axes, as `ravl grid` writes them (AVL's
 listings and `ravl solve --json` print Cl and Cn with the opposite sign,
 in its standard axes). Angles are radians, `wrot` is the rotation rate in geometry axes per

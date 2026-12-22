@@ -732,7 +732,7 @@ def test_readme_example_runs(tmp_path, monkeypatch):
     comments say."""
     readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
     blocks = readme.replace("\r\n", "\n").split("```python\n")[1:]
-    assert len(blocks) == 4  # T2202 added the levels example, T2215 the Mach one, T2243 the modes one
+    assert len(blocks) == 5  # T2202 added the levels example, T2215 the Mach one, T2243 the modes one, T2373 dropped trims
     code = blocks[0].split("```")[0]
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
@@ -883,6 +883,26 @@ def test_readme_mach_example_runs(tmp_path, monkeypatch):
     errors = scope["columns"]["error"]
     assert errors[0] is None and errors[1].startswith("Mach 1.2 is outside")
     assert "row 2 fails" in code
+
+
+def test_readme_dropped_trims_example_runs(tmp_path, monkeypatch, capsys):
+    """T2373: the README's dropped-trim example prints what its comment
+    says, for the sweep its comment describes."""
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    code = readme.replace("\r\n", "\n").split("```python\n")[5].split("```")[0]
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    (tmp_path / "alpha.sweep.toml").write_text(
+        '[sweep]\nmodel = "plane.avl"\ncase = 1\n[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    exec(compile(code, "README.md", "exec"), {})
+    printed = capsys.readouterr().out.splitlines()
+    comment = [line[2:] for line in code.splitlines() if line.startswith("# ")]
+    assert printed == comment
+    cli = json.loads(subprocess.run([RAVL, "sweep", "alpha.sweep.toml", "--dry-run", "--json"], check=True,
+                                    capture_output=True, text=True).stdout)
+    assert [f"{d['path']} - {d['message']}" for d in cli["dropped_trims"]] == printed
 
 
 def test_sp_level_stays_floats_without_pandas(tmp_path, monkeypatch):

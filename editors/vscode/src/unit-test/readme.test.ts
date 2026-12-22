@@ -603,6 +603,17 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2420: the README names the .run parameter-line hover (T2419).
+test("T2420: README names the run parameter-line hover", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "Hovering a parameter's name (`velocity`, `CDo`, `X_cg`, ...) says what it is and its unit with the `.mass` file beside it, and when the line says another unit.",
+    ),
+  );
+});
+
 // T2418: the README names the .run constraint-line hover (T2417).
 test("T2418: README names the run constraint-line hover", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

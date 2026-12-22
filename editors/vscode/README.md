@@ -34,6 +34,9 @@ with the `.avl` file of the same name beside it, and each such line ends
 with how many variables the case trims. Hovering a constraint line
 (`alpha -> CL = 0.5`) says what the variable is and whether the case sets
 it directly or drives it until the constraint reaches the value.
+Hovering a parameter's name (`velocity`, `CDo`, `X_cg`, ...) says what it
+is and its unit with the `.mass` file beside it, and when the line says
+another unit.
 
 **Sweep editor:**
 

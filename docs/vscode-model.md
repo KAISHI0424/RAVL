@@ -307,3 +307,14 @@ that is not an open `.avl` file. Clicking a case in the tree sends
 | `run` | string or `null` | The `.run` file read, or `null` when it can't be opened |
 | `cases` | array | One `{"number", "title", "trim", "constraints", "level"}` per case: number from 1, title (`-unnamed-` when the file gives none), the variables a constraint other than their own value drives (the case needs trim), and (T1676) for each of them `{"variable", "constraint", "value"}`: the constraint's name as the `.run` file writes it (`CL`, `Cm pitchmom`, a control's name) and its target; and (T1717) `"level": {"CL", "velocity", "velocityUnit"}`, the case's `CL =` and `velocity =` values (AVL's level-flight pair; absent for AVL's default case) and (T1718) the velocity's unit as `ravl runcases` names it from the `.mass` file (`Lunit/Tunit` without one) |
 | `error` | string or `null` | Why there are no cases: `the .avl file doesn't load: ...`, or `RUN:LINE: a blank value or run-case index; AVL 3.52 stops with ...` |
+
+# Files changed on disk (T2383)
+
+The client watches the `.avl`, `.mass` and `.run` files of the workspace
+(`**/*.{avl,mass,run}`, T2384) and, for an open sweep file outside it,
+that file's folder (`*.{avl,mass,run}`, T2385), and sends their changes
+as `workspace/didChangeWatchedFiles`. The server then publishes every
+open sweep file's diagnostics again and, when the client takes it,
+sends `workspace/inlayHint/refresh` once (T2382), so the title, count and
+case hints and the error marks follow those files. Changes to other
+files do nothing.

@@ -59,3 +59,20 @@ test("T2388: the sweep editor form refetches on model, mass and run changes", ()
   // Disposed with the panel.
   assert.ok(src.includes("{ dispose: () => files?.dispose() },"));
 });
+
+test("T2390: docs/vscode-model.md names the watched files and the refresh", () => {
+  const doc = fs
+    .readFileSync(path.join(__dirname, "..", "..", "..", "..", "docs", "vscode-model.md"), "utf8")
+    .replace(/\r\n/g, "\n");
+  const at = doc.indexOf("\n# Files changed on disk (T2383)\n");
+  assert.ok(at >= 0, "the section is there");
+  const section = doc.slice(at).replace(/\s+/g, " ");
+  for (const words of [
+    `\`${WATCHED_FILES}\``,
+    `\`${FOLDER_FILES}\``,
+    "`workspace/didChangeWatchedFiles`",
+    "`workspace/inlayHint/refresh`",
+  ]) {
+    assert.ok(section.includes(words), words);
+  }
+});

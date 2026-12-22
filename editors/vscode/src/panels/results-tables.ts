@@ -50,6 +50,12 @@ export interface Table {
    * error in the All cases table), or null; only when some row has one.
    */
   readonly notes?: readonly (string | null)[];
+  /**
+   * T1995: when set, the copies and the report list the rows' notes after
+   * the caption under this heading, one "first cell: note" line per noted
+   * row (the modes table's "Levels judged by").
+   */
+  readonly notesHeading?: string;
   /** T1904: lines the panel shows under the table (the modes table's missing names; T1910: the short period's pair level). */
   readonly caption?: string;
 }
@@ -592,7 +598,13 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       ]),
       ...(caption !== null ? { caption } : {}),
       // T1917: with levels, each named mode's row names the requirement on hover.
-      ...(levels ? { notes: (m.modes as Json[]).map((k) => levelNote(k.name, k.level, k.requirement)) } : {}),
+      ...(levels
+        ? {
+            notes: (m.modes as Json[]).map((k) => levelNote(k.name, k.level, k.requirement)),
+            // T1995: the copies and the report list them.
+            notesHeading: "Levels judged by",
+          }
+        : {}),
       // T1637: a mode's name opens its shape.
       ...((m.modes as Json[]).some((k) => Array.isArray(k.vector))
         ? { links: (m.modes as Json[]).map((k, i) => (Array.isArray(k.vector) ? modeShapeTitle(i, k.name) : null)) }
@@ -690,7 +702,12 @@ export function errorsText(t: Table): string {
 
 /** T1911: the lines of `t`'s caption (none without one). */
 function captionLines(t: Table): string[] {
-  return typeof t.caption === "string" && t.caption !== "" ? t.caption.split("\n") : [];
+  const caption = typeof t.caption === "string" && t.caption !== "" ? t.caption.split("\n") : [];
+  // T1995: the rows' notes under their heading.
+  const noted = (t.notes ?? []).flatMap((n, i) => (typeof n === "string" && n !== "" ? [`${t.rows[i]?.[0]}: ${n}`] : []));
+  // A conjugate pair's two rows give one line.
+  const lines = [...new Set(noted)];
+  return typeof t.notesHeading === "string" && lines.length > 0 ? [...caption, `${t.notesHeading}:`, ...lines] : caption;
 }
 
 /** Table `t` as tab-separated text: its title, headings and rows, then (T1911) its caption's lines. */

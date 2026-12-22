@@ -1301,3 +1301,30 @@ test("modes table rows name their level's requirement on hover", () => {
     assert.ok(rust.replace(/"\s*\n\s*"/g, "").includes(`"${req}"`), req);
   }
 });
+
+// T1995: with levels, Copy and the report list each named mode's
+// requirement once (a pair once) under "Levels judged by", after the rows.
+test("copies and the report list the levels' requirements", () => {
+  const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
+  const modes = plain.modes.cases[0].modes.map((m) => ({ ...m, level: "one" }));
+  const a = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes }] } } as unknown as RunAnswer;
+  const r = resultTables(a, 1);
+  const t = r.tables.find((x) => x.title === MODES_TABLE);
+  assert.ok(t);
+  const named = [...new Set(modes.map((m) => m.name))].filter((n) => MODE_REQUIREMENTS[n] !== undefined);
+  const label = (n: string) => t.rows[modes.findIndex((m) => m.name === n)][0];
+  const want = ["Levels judged by:", ...named.map((n) => `${label(n)}: level 1 by ${MODE_REQUIREMENTS[n]}`)];
+  const text = tableText(t).trimEnd().split("\n");
+  assert.deepStrictEqual(text.slice(text.length - want.length), want);
+  // Each pair once: one line per name.
+  assert.strictEqual(want.length - 1, named.length);
+  const md = resultsMarkdown(r);
+  for (const w of want) {
+    assert.ok(md.includes(w), w);
+  }
+  // Without levels the copies end with the last row, as before.
+  const before = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
+  const bt = before.tables.find((x) => x.title === MODES_TABLE);
+  assert.ok(bt);
+  assert.strictEqual(tableText(bt).trimEnd().split("\n").pop(), bt.rows[bt.rows.length - 1].join("\t"));
+});

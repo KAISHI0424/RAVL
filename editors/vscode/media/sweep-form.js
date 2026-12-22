@@ -401,7 +401,8 @@ export function openTarget(answer, key, value) {
 /**
  * T1761: the form's title line: "NAME: sweeps MODEL, run case N (TITLE)",
  * the title when the run file's cases are known; NAME alone when the file
- * does not parse.
+ * does not parse. T2347: a case that trims adds "; trims VAR, VAR" after
+ * its title (`cases[].trim`, T2346).
  */
 export function titleOf(name, answer) {
   if (answer?.error !== null || !answer?.sweep) {
@@ -409,7 +410,8 @@ export function titleOf(name, answer) {
   }
   const n = answer.sweep.case ?? 1;
   const c = casesOf(answer).find((x) => x.number === n);
-  return `${name}: sweeps ${answer.sweep.model}, run case ${n}${c ? ` (${c.title})` : ""}`;
+  const trim = Array.isArray(c?.trim) && c.trim.length > 0 ? `; trims ${c.trim.join(", ")}` : "";
+  return `${name}: sweeps ${answer.sweep.model}, run case ${n}${c ? ` (${c.title}${trim})` : ""}`;
 }
 
 /** T1752: the run-case names (the start of every answer's `paths`). */

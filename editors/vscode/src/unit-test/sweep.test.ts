@@ -1336,6 +1336,23 @@ test("T1761: the form's title line", async () => {
     f.titleOf("t.sweep.toml", { ...full, cases }),
     "t.sweep.toml: sweeps plane.avl, run case 2 (trimmed)",
   );
+  // T2347: a case that trims names what it drives; one that doesn't, nothing.
+  const trims = [
+    { number: 1, title: "direct", trim: [] },
+    { number: 2, title: "trimmed", trim: ["alpha", "elevator"] },
+  ];
+  assert.strictEqual(
+    f.titleOf("t.sweep.toml", { ...full, cases: trims }),
+    "t.sweep.toml: sweeps plane.avl, run case 2 (trimmed; trims alpha, elevator)",
+  );
+  assert.strictEqual(
+    f.titleOf("t.sweep.toml", {
+      ...full,
+      cases: trims,
+      sweep: { ...(full as { sweep: Record<string, unknown> }).sweep, case: 1 },
+    }),
+    "t.sweep.toml: sweeps plane.avl, run case 1 (direct)",
+  );
   assert.strictEqual(f.titleOf("k.sweep.toml", answer("kinds")), "k.sweep.toml: sweeps m.avl, run case 1");
   assert.strictEqual(f.titleOf("e.sweep.toml", answer("error")), "e.sweep.toml");
 });

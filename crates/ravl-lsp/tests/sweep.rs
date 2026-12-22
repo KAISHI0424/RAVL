@@ -1972,3 +1972,33 @@ fn design_values_hover() {
     assert!(ravl_lsp::sweep::sweep_hover_at(text, None, Position::new(5, 0)).is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2277: hover on a model-path parameter's values line gives the model's
+/// own value; a path the model lacks gets none.
+#[test]
+fn model_path_values_hover() {
+    use lsp_types::{HoverContents, Position};
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-path-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let avl = ravl_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
+    std::fs::copy(&avl, dir.join("plane.avl")).unwrap();
+    let file = ravl_io::avl::parse_avl(&std::fs::read_to_string(&avl).unwrap()).unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"Sref\"\nvalues = [10, 12]\n\n\
+                [[parameter]]\npath = \"Wing.angel\"\nvalues = [1]\n";
+    let h = ravl_lsp::sweep::sweep_hover_at(text, Some(&sweep), Position::new(5, 0)).unwrap();
+    let HoverContents::Markup(m) = h.contents else {
+        panic!()
+    };
+    let sref = ravl_io::avl::model_value(&file, "Sref").unwrap();
+    assert_eq!(sref, 12.0, "plane.avl's Sref line");
+    assert_eq!(
+        m.value,
+        format!(
+            "**Sref**: a value of the model, {sref} in the model file.\n\nThis list: 10 to 12 (2 values)."
+        )
+    );
+    assert!(ravl_lsp::sweep::sweep_hover_at(text, Some(&sweep), Position::new(9, 0)).is_none());
+    assert!(ravl_lsp::sweep::sweep_hover_at(text, None, Position::new(5, 0)).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -171,8 +171,9 @@ pub fn sweep_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Ho
 }
 
 /// [`sweep_hover`] for the sweep file at `path` (T2274): also on a control
-/// (T2275: or design variable) parameter's line, when the model beside the
-/// sweep file reads and names it.
+/// (T2275: or design variable; T2277: or model path, with the model's own
+/// value) parameter's line, when the model beside the sweep file reads and
+/// names it.
 pub fn sweep_hover_at(
     text: &str,
     path: Option<&std::path::Path>,
@@ -183,7 +184,9 @@ pub fn sweep_hover_at(
     let lines: Vec<&str> = text.lines().collect();
     let at = pos.line as usize;
     // T2275: and its design variables.
-    let (controls, designs): (Vec<String>, Vec<String>) = read_model(&s, path)
+    let model = read_model(&s, path);
+    let (controls, designs): (Vec<String>, Vec<String>) = model
+        .as_ref()
         .map(|avl| {
             let names = |v: Vec<&str>| v.iter().map(|n| (*n).to_string()).collect();
             (names(avl.control_names()), names(avl.design_names()))
@@ -193,9 +196,17 @@ pub fn sweep_hover_at(
     // the next table, is the hovered one.
     let (p, what) = s.parameters.iter().find_map(|p| {
         let known = ["Mach", "alpha", "beta", "pb2V", "qc2V", "rb2V", "CDo"];
+        // T2277: a model path the model has.
+        let in_model = || {
+            ravl_io::avl::is_model_path(&p.path)
+                && model
+                    .as_ref()
+                    .is_some_and(|avl| ravl_io::avl::model_value(avl, &p.path).is_ok())
+        };
         if !known.contains(&p.path.as_str())
             && !controls.contains(&p.path)
             && !designs.contains(&p.path)
+            && !in_model()
         {
             return None;
         }
@@ -240,6 +251,7 @@ pub fn sweep_hover_at(
         )
     } else {
         // T2271: the rates are nondimensional.
+        let model_line;
         let name = match p.path.as_str() {
             "alpha" => "the angle of attack, in degrees",
             "beta" => "the sideslip angle, in degrees",
@@ -250,8 +262,17 @@ pub fn sweep_hover_at(
             "CDo" => "the baseline drag coefficient added to CD, as the run case's CDo",
             // T2274: the model's controls (T2275: then its design variables).
             n if controls.iter().any(|c| c == n) => "a control deflection of the model, in degrees",
-            _ => {
+            n if designs.iter().any(|d| d == n) => {
                 "a design variable of the model: its sections' incidence change (times each DESIGN line's weight), in degrees"
+            }
+            // T2277: a model path, with the model's own value.
+            n => {
+                let now = model
+                    .as_ref()
+                    .and_then(|avl| ravl_io::avl::model_value(avl, n).ok())
+                    .unwrap_or(f64::NAN);
+                model_line = format!("a value of the model, {now} in the model file");
+                &model_line
             }
         };
         let least = values.iter().copied().fold(f64::INFINITY, f64::min);

@@ -304,20 +304,7 @@ pub fn mass_hover(text: &str, pos: Position) -> Option<Hover> {
 /// T2455: the words naming the rows a `*` or `+` line on 0-based line
 /// `at` applies to: the items after it, up to the next line of its kind.
 fn rows_applied(text: &str, at: usize, role: MassRole) -> String {
-    let lines = lsp_lines(text);
-    let next = lines
-        .iter()
-        .enumerate()
-        .skip(at + 1)
-        .find(|(_, l)| mass_role(l) == role)
-        .map_or(usize::MAX, |(k, _)| k);
-    let file = ravl_io::mass::parse_mass(text);
-    let rows: Vec<usize> = file
-        .items
-        .iter()
-        .map(|i| i.line)
-        .filter(|&l| l > at + 1 && l <= next)
-        .collect();
+    let rows = rows_after(text, at, role);
     let kind = if role == MassRole::Multipliers {
         '*'
     } else {
@@ -331,6 +318,55 @@ fn rows_applied(text: &str, at: usize, role: MassRole) -> String {
             rows.len()
         ),
     }
+}
+
+/// T2457: at the end of each `*` and `+` line in `range`, how many rows it
+/// applies to ("9 rows", "1 row", "no rows"), as on the hover.
+pub fn mass_factor_hints(text: &str, range: Range) -> Vec<InlayHint> {
+    lsp_lines(text)
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| (range.start.line..=range.end.line).contains(&(*k as u32)))
+        .filter_map(|(k, line)| {
+            let role = mass_role(line);
+            if !matches!(role, MassRole::Multipliers | MassRole::Adders) {
+                return None;
+            }
+            let label = match rows_after(text, k, role).len() {
+                0 => "no rows".to_string(),
+                1 => "1 row".to_string(),
+                n => format!("{n} rows"),
+            };
+            Some(InlayHint {
+                position: Position::new(k as u32, line.encode_utf16().count() as u32),
+                label: InlayHintLabel::String(label),
+                kind: None,
+                text_edits: None,
+                tooltip: None,
+                padding_left: Some(true),
+                padding_right: None,
+                data: None,
+            })
+        })
+        .collect()
+}
+
+/// The 1-based lines of the rows a `*` or `+` line on 0-based line `at`
+/// applies to: the items after it, up to the next line of its kind.
+fn rows_after(text: &str, at: usize, role: MassRole) -> Vec<usize> {
+    let lines = lsp_lines(text);
+    let next = lines
+        .iter()
+        .enumerate()
+        .skip(at + 1)
+        .find(|(_, l)| mass_role(l) == role)
+        .map_or(usize::MAX, |(k, _)| k);
+    let file = ravl_io::mass::parse_mass(text);
+    file.items
+        .iter()
+        .map(|i| i.line)
+        .filter(|&l| l > at + 1 && l <= next)
+        .collect()
 }
 
 /// Column hints before each number of the table rows and the `*` and `+`

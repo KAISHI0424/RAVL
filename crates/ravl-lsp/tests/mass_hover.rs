@@ -554,3 +554,75 @@ fn factor_lines_name_their_rows() {
         "No row follows before the next * line."
     );
 }
+
+/// T2457: the row count at the end of each `*` and `+` line, in range.
+#[test]
+fn factor_lines_end_with_their_row_count() {
+    use ravl_lsp::mass::mass_factor_hints;
+    let all = lsp_types::Range::new(
+        lsp_types::Position::new(0, 0),
+        lsp_types::Position::new(999, 0),
+    );
+    let hints = |t: &str, r: lsp_types::Range| -> Vec<(u32, u32, String)> {
+        mass_factor_hints(t, r)
+            .into_iter()
+            .map(|h| {
+                assert_eq!(h.padding_left, Some(true));
+                let lsp_types::InlayHintLabel::String(s) = h.label else {
+                    panic!("string label")
+                };
+                (h.position.line, h.position.character, s)
+            })
+            .collect()
+    };
+    let t = "* 2 1 1 1\n 1 0 0 0\n# note\n 2 0 0 0\n+ 0 1\n* 1\n 3 0 0 0\n+ 0 2\n";
+    assert_eq!(
+        hints(t, all),
+        [
+            (0, 9, "2 rows".to_string()),
+            (4, 5, "1 row".to_string()),
+            (5, 3, "1 row".to_string()),
+            (7, 5, "no rows".to_string())
+        ]
+    );
+    let some = lsp_types::Range::new(
+        lsp_types::Position::new(4, 0),
+        lsp_types::Position::new(5, 0),
+    );
+    assert_eq!(hints(t, some).len(), 2);
+    // b737.mass: lines 31, 41, 43 (`*`) and 44 (`+`), 1-based.
+    let b = read(&runs_dir().join("b737.mass"));
+    let got: Vec<(u32, String)> = hints(&b, all)
+        .into_iter()
+        .map(|(l, _, s)| (l + 1, s))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (31, "9 rows".to_string()),
+            (41, "1 row".to_string()),
+            (43, "1 row".to_string()),
+            (44, "1 row".to_string())
+        ]
+    );
+    // The count matches the hover's words on every sample.
+    for p in mass_files(&runs_dir()) {
+        let t = read(&p);
+        for (l, c, s) in hints(&t, all) {
+            let line = t.lines().nth(l as usize).unwrap();
+            let at = line.find(|ch: char| ch.is_ascii_digit()).unwrap() as u32;
+            let h = mass_hover(&t, lsp_types::Position::new(l, at)).unwrap();
+            let lsp_types::HoverContents::Markup(m) = h.contents else {
+                panic!("markup")
+            };
+            let n: usize = s.split(' ').next().unwrap().parse().unwrap_or(0);
+            let words = m.value.split("\n\n").last().unwrap();
+            let ok = match n {
+                0 => words.starts_with("No row follows"),
+                1 => words.starts_with("Applies to the row on line"),
+                _ => words.starts_with(&format!("Applies to {n} rows")),
+            };
+            assert!(ok, "{p:?} {l}:{c}: {s} vs {words}");
+        }
+    }
+}

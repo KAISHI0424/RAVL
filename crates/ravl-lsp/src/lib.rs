@@ -394,6 +394,8 @@ impl Server {
                 Some((doc, language)) if language == MASS_LANGUAGE => {
                     let mut h = mass::mass_inlay_hints(doc.text(), p.range);
                     h.extend(mass::mass_total_hint(doc.text(), p.range));
+                    // T2457: the row count after each `*` and `+` line.
+                    h.extend(mass::mass_factor_hints(doc.text(), p.range));
                     h
                 }
                 // T2324: point and value counts.

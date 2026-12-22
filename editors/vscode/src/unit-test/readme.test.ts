@@ -277,3 +277,14 @@ test("T2272: README names the angle and rate hovers", () => {
     ),
   );
 });
+
+// T2276: the README names the CDo, control and design-variable hovers.
+test("T2276: README names the CDo, control and design hovers", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "and so does hovering a CDo parameter's (naming a negative CDo) or a control's or design variable's of the model.",
+    ),
+  );
+});

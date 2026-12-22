@@ -1024,6 +1024,47 @@ fn a_missing_mass_file_offers_the_mass_files_beside() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T1951: `sp_level` without the levels offers three category/class pairs,
+/// each adding both keys after `[output]`; the fixed file is clean.
+#[test]
+fn sp_level_without_levels_offers_three_pairs() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-fix-levels-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["plane.avl", "plane.mass", "plane.run"] {
+        std::fs::copy(ravl_testdata::runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let here = dir.join("s.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\ncase = 1\n\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"CL\",\n  \"sp_level\"]\n";
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    let published = sweep_diagnostics_at(text, Some(&here));
+    assert_eq!(published.len(), 1);
+    let fixes = ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20);
+    let titles: Vec<&str> = fixes.iter().map(|a| a.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "Add levels for category A, class IIL",
+            "Add levels for category B, class IIL",
+            "Add levels for category C, class IIL",
+        ]
+    );
+    let v = serde_json::to_value(&fixes[1]).unwrap();
+    assert_eq!(
+        v["edit"]["changes"]["file:///w/s.toml"][0],
+        json!({"range": {"start": {"line": 9, "character": 0}, "end": {"line": 9, "character": 0}},
+               "newText": "hq_category = \"B\"\nhq_class = \"IIL\"\n"})
+    );
+    assert_eq!(fixes[0].diagnostics.as_ref().unwrap(), &published);
+    let fixed = text.replace(
+        "[output]\n",
+        "[output]\nhq_category = \"B\"\nhq_class = \"IIL\"\n",
+    );
+    assert!(sweep_diagnostics_at(&fixed, Some(&here)).is_empty());
+    assert!(ravl_lsp::sweep::sweep_fixes(&fixed, &uri, Some(&here), 0, 20).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1746: `points` is the point count `ravl sweep` checks, for each
 /// sampling, and null when it does not fit.
 #[test]

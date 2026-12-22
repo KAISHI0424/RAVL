@@ -187,6 +187,8 @@ names the published diagnostic it fixes (`diagnostics`), and a lone
 candidate is `isPreferred`. T1950: a mode column without a mass file
 (none named, no companion) offers `mass = "NAME"` after the `model`
 line for each `.mass` file beside the sweep file (at most 3, by name).
+T1951: `sp_level` without `hq_category`/`hq_class` offers both keys
+after `[output]` for category A, B or C with class IIL.
 
 # `ravl/sweepEdit`: form changes as text edits (T1615)
 

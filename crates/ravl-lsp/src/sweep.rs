@@ -112,6 +112,8 @@ pub fn sweep_fixes(
     // T1950: mode columns without a mass file: add a `mass` key naming one
     // of the `.mass` files beside the sweep file.
     out.extend(mass_fixes(&s, path, uri, &published, &in_range));
+    // T1951: `sp_level` without the levels: add a common category and class.
+    out.extend(levels_fixes(&s, &lines, uri, &published, &in_range));
     // T1948: sensitivity and derived paths that name no value of the model,
     // against its model paths.
     if let Some(avl) = read_model(&s, path) {
@@ -151,6 +153,61 @@ pub fn sweep_fixes(
         }
     }
     out
+}
+
+/// T1951: the category and class pairs the `sp_level` quick fix offers:
+/// flight phase category A, B and C for class II-L.
+const LEVEL_FIXES: [(&str, &str); 3] = [("A", "IIL"), ("B", "IIL"), ("C", "IIL")];
+
+/// T1951: for an `sp_level` column on a line in range without
+/// `hq_category`/`hq_class`, one quick fix per [`LEVEL_FIXES`] pair adding
+/// both keys right after the `[output]` header; each names the published
+/// diagnostics on that column's line that name `sp_level`.
+fn levels_fixes(
+    s: &SweepFile,
+    lines: &[&str],
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    in_range: &dyn Fn(usize) -> bool,
+) -> Vec<lsp_types::CodeAction> {
+    let Some(&line) = s
+        .columns
+        .iter()
+        .zip(&s.column_lines)
+        .find(|(c, _)| c.as_str() == "sp_level")
+        .map(|(_, l)| l)
+    else {
+        return Vec::new();
+    };
+    if s.hq.is_some() || !in_range(line - 1) {
+        return Vec::new();
+    }
+    let Some(header) = lines.iter().position(|l| l.trim() == "[output]") else {
+        return Vec::new();
+    };
+    let fixes: Vec<Diagnostic> = published
+        .iter()
+        .filter(|d| d.range.start.line as usize == line - 1 && d.message.contains("`sp_level`"))
+        .cloned()
+        .collect();
+    let at = lsp_types::Position::new(header as u32 + 1, 0);
+    LEVEL_FIXES
+        .iter()
+        .map(|(cat, class)| {
+            let text = format!("hq_category = \"{cat}\"\nhq_class = \"{class}\"\n");
+            let edit = lsp_types::TextEdit::new(lsp_types::Range::new(at, at), text);
+            lsp_types::CodeAction {
+                title: format!("Add levels for category {cat}, class {class}"),
+                kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+                edit: Some(lsp_types::WorkspaceEdit {
+                    changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+                    ..lsp_types::WorkspaceEdit::default()
+                }),
+                diagnostics: (!fixes.is_empty()).then(|| fixes.clone()),
+                ..lsp_types::CodeAction::default()
+            }
+        })
+        .collect()
 }
 
 /// T1950: when a mode column needs a mass file, no mass file reads and the

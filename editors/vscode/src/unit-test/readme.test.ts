@@ -593,9 +593,16 @@ test("T2398: README names the .dat file completion", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      "On the line under `AFILE` or `BFILE`, completion lists the `.dat` files beside the `.avl` file and one folder down.",
+      "On the line under `AFILE` or `BFILE`, completion lists the `.dat` files beside the `.avl` file and one folder down",
     ),
   );
+});
+
+// T2400: the README names the AFILE/BFILE quick fix (T2399).
+test("T2400: README names the airfoil file quick fix", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
 // T2366: the README names the other dropped-trim notes (T2354, T2363, T2365).

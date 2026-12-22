@@ -1857,7 +1857,11 @@ fn angle_values_hover() {
         value_at(text, 9).unwrap(),
         "**beta**: the sideslip angle, in degrees.\n\nThis range: -5 to 5 (3 values)."
     );
-    for line in [4, 8, 10, 11, 15] {
+    assert_eq!(
+        value_at(text, 15).unwrap(),
+        "**CDo**: the baseline drag coefficient added to CD, as the run case's CDo.\n\nThis list: 0.01 to 0.01 (1 value)."
+    );
+    for line in [4, 8, 10, 11, 14] {
         assert!(value_at(text, line).is_none(), "{line}");
     }
     let one = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n";
@@ -1890,4 +1894,21 @@ fn rate_values_hover() {
         );
         assert!(ravl_lsp::sweep::sweep_hover(&text, Position::new(4, 0)).is_none());
     }
+}
+
+/// T2273: a negative CDo is named.
+#[test]
+fn negative_cdo_hover() {
+    use lsp_types::{HoverContents, Position};
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"CDo\"\nvalues = [0.02, -0.005]\n\n\
+                [[parameter]]\npath = \"Mach\"\nvalues = [0.1]\n";
+    let h = ravl_lsp::sweep::sweep_hover(text, Position::new(5, 0)).unwrap();
+    let HoverContents::Markup(m) = h.contents else {
+        panic!()
+    };
+    assert_eq!(
+        m.value,
+        "**CDo**: the baseline drag coefficient added to CD, as the run case's CDo.\n\n\
+         This list: -0.005 to 0.02 (2 values). A negative CDo lowers CD."
+    );
 }

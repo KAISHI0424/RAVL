@@ -603,6 +603,13 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2460: the README names the .mass folding (T2459).
+test("T2460: README names the mass folding", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("- Each `*` line folds with the rows it applies to, and runs of comment lines fold too."));
+});
+
 // T2458: the README names the * and + row-count hint (T2457).
 test("T2458: README names the mass factor-line row count", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

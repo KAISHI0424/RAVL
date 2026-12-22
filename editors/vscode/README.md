@@ -42,6 +42,8 @@ name and point count after it, and on its link's tooltip.
   earlier one and a quick fix that removes the line AVL drops.
 - Hovering a number on a `*` or `+` line names the rows it applies to,
   and each such line ends with how many rows that is.
+- Each `*` line folds with the rows it applies to, and runs of comment
+  lines fold too.
 
 **Run files:**
 

@@ -376,7 +376,13 @@ impl Server {
                 // T2280: the names a sweep parameter's path may take.
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
                     let path = diagnostics::uri_to_path(&tp.text_document.uri);
-                    sweep::sweep_path_completion(doc.text(), path.as_deref(), tp.position)
+                    let mut items =
+                        sweep::sweep_path_completion(doc.text(), path.as_deref(), tp.position);
+                    // T2287: or a key at the start of the line.
+                    if items.is_empty() {
+                        items = sweep::sweep_key_completion(doc.text(), tp.position);
+                    }
+                    items
                 }
                 _ => Vec::new(),
             };

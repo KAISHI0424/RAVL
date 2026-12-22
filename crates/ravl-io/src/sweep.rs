@@ -281,6 +281,28 @@ pub struct Parameter {
     pub line: usize,
 }
 
+/// The keys a `[sweep]` table may hold (T2287), in the parser's order.
+pub const SWEEP_KEYS: [&str; 9] = [
+    "model",
+    "mass",
+    "run",
+    "case",
+    "sampling",
+    "samples",
+    "seed",
+    "max_points",
+    "fast",
+];
+
+/// The keys a `[[parameter]]` table may hold (T2287).
+pub const PARAMETER_KEYS: [&str; 6] = ["path", "values", "start", "stop", "count", "step"];
+
+/// The keys a `[[derived]]` table may hold (T2287).
+pub const DERIVED_KEYS: [&str; 2] = ["path", "expr"];
+
+/// The keys the `[output]` table may hold (T2287).
+pub const OUTPUT_KEYS: [&str; 5] = ["columns", "csv", "sensitivities", "hq_category", "hq_class"];
+
 /// A parameter's values.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Values {
@@ -476,21 +498,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
     };
     let (mut sampling, mut samples, mut seed) = (None, None, None);
     let mut model = None;
-    for (k, v) in cx.items(
-        st,
-        "[sweep]",
-        &[
-            "model",
-            "mass",
-            "run",
-            "case",
-            "sampling",
-            "samples",
-            "seed",
-            "max_points",
-            "fast",
-        ],
-    )? {
+    for (k, v) in cx.items(st, "[sweep]", &SWEEP_KEYS)? {
         let key = k.get_ref().as_ref();
         match key {
             "model" => {
@@ -573,11 +581,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         let at = item.span().start;
         let (mut path, mut values, mut start, mut stop, mut count, mut step) =
             (None, None, None, None, None, None);
-        for (k, v) in cx.items(
-            t,
-            "[[parameter]]",
-            &["path", "values", "start", "stop", "count", "step"],
-        )? {
+        for (k, v) in cx.items(t, "[[parameter]]", &PARAMETER_KEYS)? {
             let key = k.get_ref().as_ref();
             match key {
                 "path" => path = Some(cx.string(key, v)?),
@@ -698,7 +702,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
             };
             let at = item.span().start;
             let (mut path, mut expr) = (None, None);
-            for (k, v) in cx.items(t, "[[derived]]", &["path", "expr"])? {
+            for (k, v) in cx.items(t, "[[derived]]", &DERIVED_KEYS)? {
                 let key = k.get_ref().as_ref();
                 let text = cx.string(key, v)?;
                 if key == "path" {
@@ -736,11 +740,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
             return cx.err(ok.span().start, "`output` must be a table");
         };
         let (mut category, mut class) = (None, None);
-        for (k, v) in cx.items(
-            t,
-            "[output]",
-            &["columns", "csv", "sensitivities", "hq_category", "hq_class"],
-        )? {
+        for (k, v) in cx.items(t, "[output]", &OUTPUT_KEYS)? {
             let key = k.get_ref().as_ref();
             if key == "csv" {
                 file.csv = Some(cx.string(key, v)?);

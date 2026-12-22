@@ -2164,7 +2164,7 @@ fn column_completion() {
     );
     assert_eq!(
         detail("sp_level"),
-        "the short period's MIL-F-8785C level (needs `levels`)"
+        "the short period's MIL-F-8785C level (needs `hq_category` and `hq_class`)"
     );
     // Every column has a meaning.
     for c in ravl_lsp::sweep::column_names() {
@@ -2212,4 +2212,55 @@ fn column_item_hover() {
     // The same line outside [output]: nothing.
     let other = text.replace("[output]", "[other]");
     assert!(ravl_lsp::sweep::sweep_hover(&other, Position::new(8, cl as u32)).is_none());
+}
+
+/// T2287: key completion at the start of a line: the table's keys the
+/// parser accepts and the table doesn't hold yet, each with a detail.
+#[test]
+fn key_completion() {
+    use lsp_types::Position;
+    use ravl_io::sweep::{DERIVED_KEYS, OUTPUT_KEYS, PARAMETER_KEYS, SWEEP_KEYS};
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nst\n\n[[derived]]\n\n[output]\n\n[nope]\n\n";
+    let labels = |line: u32, ch: u32| -> Vec<String> {
+        ravl_lsp::sweep::sweep_key_completion(text, Position::new(line, ch))
+            .into_iter()
+            .map(|i| i.label)
+            .collect()
+    };
+    let without = |keys: &[&str], held: &[&str]| -> Vec<String> {
+        keys.iter()
+            .filter(|k| !held.contains(k))
+            .map(|k| (*k).to_string())
+            .collect()
+    };
+    assert_eq!(labels(2, 0), without(&SWEEP_KEYS, &["model"]));
+    assert_eq!(labels(5, 2), without(&PARAMETER_KEYS, &["path"]));
+    assert_eq!(labels(8, 0), without(&DERIVED_KEYS, &[]));
+    assert_eq!(labels(10, 0), without(&OUTPUT_KEYS, &[]));
+    // An unknown table, a header line, a line with `=`, before any table.
+    assert!(labels(12, 0).is_empty());
+    assert!(labels(3, 3).is_empty());
+    assert!(labels(4, 9).is_empty());
+    assert!(ravl_lsp::sweep::sweep_key_completion("\nmo", Position::new(1, 2)).is_empty());
+    // Every accepted key has a detail, and the insert text adds ` = `.
+    for (table, keys) in [
+        ("[sweep]", &SWEEP_KEYS[..]),
+        ("[[parameter]]", &PARAMETER_KEYS[..]),
+        ("[[derived]]", &DERIVED_KEYS[..]),
+        ("[output]", &OUTPUT_KEYS[..]),
+    ] {
+        for k in keys {
+            assert!(
+                !ravl_lsp::sweep::key_detail(table, k).is_empty(),
+                "{table} {k}"
+            );
+        }
+    }
+    let item = ravl_lsp::sweep::sweep_key_completion(text, Position::new(5, 2)).remove(0);
+    assert_eq!(item.insert_text.as_deref(), Some("values = "));
+    assert_eq!(item.detail.as_deref(), Some("an explicit list of values"));
+    assert_eq!(
+        ravl_lsp::sweep::key_detail("[[derived]]", "path"),
+        "the model path the expression sets"
+    );
 }

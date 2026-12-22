@@ -177,6 +177,89 @@ fn name_meaning(name: &str, controls: &[String], designs: &[String]) -> Option<&
     })
 }
 
+/// What a sweep-file key sets (T2287), for the key completion's detail.
+#[must_use]
+pub fn key_detail(table: &str, key: &str) -> &'static str {
+    match (table, key) {
+        (_, "path") if table == "[[derived]]" => "the model path the expression sets",
+        (_, "path") => "the run-case value, control, design variable or model path to sweep",
+        ("[sweep]", "model") => "the .avl file, relative to the sweep file",
+        ("[sweep]", "mass") => "the .mass file (mode columns need it)",
+        ("[sweep]", "run") => "the .run file whose run case is swept",
+        ("[sweep]", "case") => "the run case to sweep, from 1",
+        ("[sweep]", "sampling") => "\"factorial\" (default), \"zip\" or \"lhs\"",
+        ("[sweep]", "samples") => "the Latin-hypercube sample count (\"lhs\" only)",
+        ("[sweep]", "seed") => "the Latin-hypercube seed (\"lhs\" only)",
+        ("[sweep]", "max_points") => "the most points the sweep may have",
+        ("[sweep]", "fast") => "true or false: the fast solve path",
+        (_, "values") => "an explicit list of values",
+        (_, "start") => "the first value of a range",
+        (_, "stop") => "the last value of a range",
+        (_, "count") => "how many evenly spaced values, start and stop included",
+        (_, "step") => "the step from start while not past stop",
+        (_, "expr") => "an arithmetic expression of the sweep's values",
+        (_, "columns") => "the CSV's output columns",
+        (_, "csv") => "the CSV file to write",
+        (_, "sensitivities") => "the model paths to differentiate by central differences",
+        (_, "hq_category") => "the MIL-F-8785C flight phase category: \"A\", \"B\" or \"C\"",
+        (_, "hq_class") => "the MIL-F-8785C class: \"I\", \"IIL\", \"IIC\", \"III\" or \"IV\"",
+        _ => "",
+    }
+}
+
+/// T2287: completion of a key at the start of a line of the sweep file
+/// `text`: the keys of the table the line is in (`ravl_io::sweep`'s
+/// accepted keys, in the parser's order) that the table doesn't hold yet,
+/// each with [`key_detail`]. Empty on a line with `=`, a table header, or
+/// before any table.
+pub fn sweep_key_completion(
+    text: &str,
+    pos: lsp_types::Position,
+) -> Vec<lsp_types::CompletionItem> {
+    use ravl_io::sweep::{DERIVED_KEYS, OUTPUT_KEYS, PARAMETER_KEYS, SWEEP_KEYS};
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let line = lines.get(at).copied().unwrap_or("");
+    let units: Vec<u16> = line.encode_utf16().take(pos.character as usize).collect();
+    let upto = String::from_utf16_lossy(&units);
+    let word = upto.trim_start();
+    if !word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Vec::new();
+    }
+    let Some(header) = lines[..at.min(lines.len())]
+        .iter()
+        .rposition(|l| l.trim_start().starts_with('['))
+    else {
+        return Vec::new();
+    };
+    let table = lines[header].trim();
+    let keys: &[&str] = match table {
+        "[sweep]" => &SWEEP_KEYS,
+        "[[parameter]]" => &PARAMETER_KEYS,
+        "[[derived]]" => &DERIVED_KEYS,
+        "[output]" => &OUTPUT_KEYS,
+        _ => return Vec::new(),
+    };
+    // The keys this table already holds (up to the next header).
+    let held: Vec<&str> = lines[header + 1..]
+        .iter()
+        .enumerate()
+        .take_while(|(_, l)| !l.trim_start().starts_with('['))
+        .filter(|&(i, _)| header + 1 + i != at)
+        .filter_map(|(_, l)| l.split_once('=').map(|(k, _)| k.trim()))
+        .collect();
+    keys.iter()
+        .filter(|k| !held.contains(k))
+        .map(|k| lsp_types::CompletionItem {
+            label: (*k).to_string(),
+            kind: Some(lsp_types::CompletionItemKind::PROPERTY),
+            detail: Some(key_detail(table, k).to_string()),
+            insert_text: Some(format!("{k} = ")),
+            ..Default::default()
+        })
+        .collect()
+}
+
 /// T2280: completion inside a `path = "..."` value of the sweep file at
 /// `path`: every name a parameter may set (as `ravl sweep` binds them, from the
 /// model beside the file when it reads; the file need not parse: its
@@ -949,7 +1032,7 @@ pub fn column_meaning(column: &str) -> String {
         "Cma" => "dCm/dalpha, per radian",
         "n_alpha" => "the short period's load factor per angle of attack, g per radian",
         "cap" => "the short period's control anticipation parameter, (rad/s)^2 per g",
-        "sp_level" => "the short period's MIL-F-8785C level (needs `levels`)",
+        "sp_level" => "the short period's MIL-F-8785C level (needs `hq_category` and `hq_class`)",
         _ => "",
     };
     if !fixed.is_empty() {

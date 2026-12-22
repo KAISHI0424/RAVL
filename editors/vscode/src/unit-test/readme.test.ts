@@ -603,6 +603,17 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2433: the README names the note on a mass or run file that is not the model's own (T2320).
+test("T2433: README names the sweep companion note", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "A `mass` or `run` name that is not the model's own file, while that one exists beside it, gets a note saying which one `ravl sweep` reads.",
+    ),
+  );
+});
+
 // T2431: the README names the .run Outline and folding (T2429, T2430).
 test("T2431: README names the run file Outline and folding", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

@@ -121,7 +121,9 @@ acceleration, inertia and density).
   case's title when the run file has it, and the `model` line the model's
   title when it reads. The `mass` and `run` lines count the mass items and
   run cases of the file they name, and the `[output]` `csv` line the rows
-  of a written file. Hints and error marks follow changes
+  of a written file. A `mass` or `run` name that is not the model's own
+  file, while that one exists beside it, gets a note saying which one
+  `ravl sweep` reads. Hints and error marks follow changes
   to the model, mass and run files on disk, also for a sweep file outside
   the workspace; so do the sweep editor form and the RAVL Model tree's
   Sweeps node. Error marks in `.avl` files follow their airfoil and body

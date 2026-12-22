@@ -39,6 +39,8 @@ name and point count after it, and on its link's tooltip.
   inertia after the `*` and `+` lines, scaled by `Munit` and `Lunit`.
 - Completion at the start of a line offers the unit and parameter lines
   (`Lunit`, `Munit`, `Tunit`, `g`, `rho`) the file does not set yet.
+  After a unit line's number it offers unit names (`m`, `ft`, `slug`,
+  ...), each with its size in SI units.
 - A row that gives only some of mass, x, y and z gets a quick fix that
   writes the zeros AVL reads for the rest, before the `!` label.
 - Hovering a parameter line's value says it as AVL reads it, such as

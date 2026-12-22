@@ -448,4 +448,29 @@ suite("mass hover and hints", () => {
     }
     assert.deepStrictEqual(labels, ["18 = 9.80846 m/s^2", "19 = 1.22557 kg/m^3"]);
   });
+
+  // T2535: unit names after a unit line's number (T2534).
+  test("unit names complete after Lunit's number", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const doc = await vscode.workspace.openTextDocument({ language: "avl-mass", content: "Lunit = 0.3048 \n" });
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let items: vscode.CompletionItem[] = [];
+    while (!items.some((i) => i.label === "ft") && Date.now() < end) {
+      const list = await vscode.commands.executeCommand<vscode.CompletionList>(
+        "vscode.executeCompletionItemProvider",
+        doc.uri,
+        new vscode.Position(0, 15),
+      );
+      items = list?.items ?? [];
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    const ft = items.find((i) => i.label === "ft");
+    assert.ok(ft);
+    assert.strictEqual(ft.detail, "1 ft = 0.3048 m");
+    assert.ok(items.some((i) => i.label === "m" && i.detail === "SI (m)"));
+    assert.ok(!items.some((i) => i.label === "slug"));
+  });
 });

@@ -375,6 +375,22 @@ def test_sweep_points_refusal(tmp_path):
         ravl.sweep_points(path)
 
 
+def test_sweep_points_refuse_a_division_by_zero(tmp_path):
+    """T1934: a derived expression dividing by zero raises the message the text `--dry-run` gives."""
+    path = sweep_folder(tmp_path)
+    text = path.read_text() + '\n[[derived]]\npath = "Cref"\nexpr = "1 / alpha"\n'
+    path.write_text(text, newline="\n")
+    line = len(text.splitlines()) - 2
+    with pytest.raises(ValueError) as e:
+        ravl.sweep_points(path)
+    assert str(e.value) == f"line {line}: `expr` of `Cref` divides by zero"
+    dry = subprocess.run([RAVL, "sweep", str(path), "--dry-run"], capture_output=True, text=True)
+    assert dry.returncode == 1
+    assert dry.stderr == f"ravl sweep: {e.value}\n"
+    path.write_text(text.replace("1 / alpha", "1 / (alpha + 10)"), newline="\n")
+    assert ravl.sweep_points(path)["points"].shape == (6, 2)
+
+
 def cli_summary(csv_path):
     out = subprocess.run([RAVL, "sweep", "--summary", str(csv_path), "--json"], check=True, capture_output=True, text=True)
     s = json.loads(out.stdout)

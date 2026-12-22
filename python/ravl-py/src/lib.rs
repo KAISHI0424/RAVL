@@ -537,7 +537,7 @@ fn sweep<'py>(
     Ok(pair.into_any())
 }
 
-// T1768; T1891 added geometries and design_sets.
+// T1768; T1891 added geometries and design_sets; T1934 the derived check.
 /// A sweep file's points and files, as `ravl sweep --dry-run`
 /// gives them, without solving: a dict with `parameters` (the paths),
 /// `points` (a float64 numpy array, one row per point, one column per
@@ -546,16 +546,26 @@ fn sweep<'py>(
 /// `design_sets` (how many geometries and design-variable settings the
 /// points make; None when the model does not parse).
 /// Raises ValueError with
-/// `ravl sweep`'s message for a sweep it would refuse before solving.
+/// `ravl sweep`'s message for a sweep it would refuse before solving
+/// (also a `[[derived]]` expression that divides by zero at a point,
+/// `line N: ...`).
 #[pyfunction]
 fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArrayMethods;
     let (sweep, model, mass, run) = ravl_aero::sweep::checked_sweep_file(&path)
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let rows = sweep.points();
+    // T1934: a derived expression that divides by zero, as `--dry-run`
+    // refuses it (T1933).
+    if let Some(e) = rows.iter().find_map(|row| sweep.derived_values(row).err()) {
+        return Err(PyValueError::new_err(format!(
+            "line {}: {}",
+            e.line, e.message
+        )));
+    }
     let d = PyDict::new(py);
     let names: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();
     d.set_item("parameters", names)?;
-    let rows = sweep.points();
     let width = sweep.parameters.len();
     let flat: Vec<f64> = rows.iter().flatten().copied().collect();
     let array = numpy::PyArray1::from_vec(py, flat)

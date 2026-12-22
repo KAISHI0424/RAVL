@@ -164,3 +164,39 @@ test("T1831: no long bold-lead paragraph (long ones are bullet lists)", () => {
     }
   }
 });
+
+// T1981: README's field hints table equals the hints the sweep editor's
+// form shows (media/sweep-form.js), row for row.
+test("T1981: README's field hints table equals the form's hints", async () => {
+  const f = await import(pathToFileURL(path.join(ROOT, "media", "sweep-form.js")).href);
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const start = readme.indexOf("\n### Field hints\n");
+  assert.ok(start >= 0, "README has a Field hints section");
+  const rows = readme
+    .slice(start, readme.indexOf("\n## ", start))
+    .split("\n")
+    .filter((l) => l.startsWith("| ") && !l.startsWith("| Field |"))
+    .map((l) => l.slice(2, -2).split(" | "));
+  const answer = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "sweep", "full.json"), "utf8"),
+  );
+  const seen = new Map<string, string>();
+  for (const g of f.fieldsOf(answer).fields as { id: string; label: string; caption?: string; hint?: string }[]) {
+    if (g.hint === undefined) {
+      continue;
+    }
+    const name = (g.caption ?? g.label).replace(/ \d+$/, " N");
+    // The point count the max_points hint adds is the answer's, not the table's.
+    const hint = g.id === "sweep.max_points" ? f.FIELD_HINTS.max_points : g.hint;
+    if (!seen.has(name)) {
+      seen.set(name, hint);
+    }
+  }
+  // full.json (an lhs sweep with a derived value) shows every hinted field:
+  // no README row is left over, and no row is missing or differs.
+  assert.deepStrictEqual(
+    rows.filter(([name]) => !seen.has(name)).map(([name]) => name),
+    [],
+  );
+  assert.deepStrictEqual(new Map(rows.map(([a, b]) => [a, b])), seen);
+});

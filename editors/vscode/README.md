@@ -275,6 +275,30 @@ its buttons:
   The caption's row numbers open those rows of the CSV, and a rerun's notice
   has a **Show rows** button for the rows still failing.
 
+### Field hints
+
+The line under each field while it has no note (T1981):
+
+| Field | Hint |
+|---|---|
+| Model (.avl) | the .avl file, a name relative to the sweep file's folder |
+| Mass file | the mass file, relative to the sweep file's folder; empty: the model's companion .mass file |
+| Run file | the run file, relative to the sweep file's folder; empty: the model's companion .run file |
+| Run case | the base run case of the run file, from 1 (default 1) |
+| Sampling | factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points |
+| Samples | points of the Latin hypercube, at least 1 |
+| Seed | the random seed: the same seed gives the same points on every system |
+| Most points | refuse the sweep when it has more points than this |
+| Fast path | reuse one setup for every state: totals equal a fresh solve to round-off, much faster |
+| Parameter N | a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable or a model path |
+| Values | list (values): the values as listed; count (start, stop, count): evenly spaced, both ends included; step (start, stop, step): from start while not past stop; bounds (start, stop): a range for lhs sampling |
+| Derived N | a model path set at each point from the expression (no column in the CSV) |
+| Expression | numbers, the sweep's parameter paths, + - * /, unary minus and parentheses |
+| Columns | a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia) |
+| Sensitivities | model paths: adds a d(COLUMN)/d(PATH) column per path and output column |
+| Levels for | MIL-F-8785C category and class for the sp_level column, such as A,IIL |
+| CSV file | where ravl sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one |
+
 ## Running cases
 
 - **RAVL: Run Case** runs one run case of the `.avl` file (a click on a run

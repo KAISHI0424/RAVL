@@ -1663,6 +1663,9 @@ pub fn run_parameter_hover(
     if written != unit {
         let said = if written.is_empty() {
             "no unit".to_string()
+        } else if written.chars().any(char::is_control) {
+            // T2547: NUL bytes where AVL wrote no unit (vanilla.run).
+            "unprintable bytes where the unit goes".to_string()
         } else {
             format!("`{written}`")
         };

@@ -2209,6 +2209,12 @@ fn rewriting_a_differing_unit() {
         m.value
             .split_once(" The line says `")
             .map(|(_, r)| r.to_string())
+            .or_else(|| {
+                // T2547: NUL bytes where the unit goes, said in words.
+                m.value
+                    .split_once(" The line says unprintable bytes")
+                    .map(|(_, r)| r.to_string())
+            })
     };
     for entry in std::fs::read_dir(runs()).unwrap() {
         let path = entry.unwrap().path();
@@ -2380,4 +2386,30 @@ fn differing_units_are_listed() {
     std::fs::remove_file(dir.join("bd.mass")).unwrap();
     assert!(info(&t, &path).is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2547: vanilla.run holds NUL bytes where a unit goes; the hover says
+/// so in words.
+#[test]
+fn unprintable_units_in_words() {
+    use ravl_lsp::run::run_parameter_hover;
+    let path = runs().join("vanilla.run");
+    let t = read(&path);
+    let row = t
+        .lines()
+        .position(|l| !l.contains("->") && l.trim_start().starts_with("alpha "))
+        .unwrap() as u32;
+    assert!(t.lines().nth(row as usize).unwrap().contains('\0'));
+    let h = run_parameter_hover(&t, Some(&path), Position::new(row, 2)).unwrap();
+    let lsp_types::HoverContents::Markup(m) = h.contents else {
+        panic!("plain text")
+    };
+    assert!(
+        m.value.contains(
+            " The line says unprintable bytes where the unit goes; AVL 3.52 writes `deg`"
+        ),
+        "{}",
+        m.value
+    );
+    assert!(!m.value.contains('\0'));
 }

@@ -1038,3 +1038,64 @@ fn renaming_a_control_edits_both_files() {
         .unwrap();
     assert_eq!(only.changes.unwrap().len(), 1);
 }
+
+/// T2474: renaming a DESIGN name in an `.avl` file.
+#[test]
+fn renaming_a_design_keeps_avls_grouping() {
+    use ravl_lsp::variables::{design_name_range, design_rename};
+    let uri: lsp_types::Uri = "file:///d.avl".parse().unwrap();
+    let supra = read(&runs().join("supra.avl"));
+    let twist: Vec<u32> = supra
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.starts_with("twist "))
+        .map(|(k, _)| k as u32)
+        .collect();
+    assert!(twist.len() >= 4);
+    let edit = design_rename(&supra, &uri, Position::new(twist[1], 2), "washout")
+        .unwrap()
+        .unwrap();
+    let edits = edit.changes.unwrap().remove(&uri).unwrap();
+    let lines: Vec<u32> = edits.iter().map(|e| e.range.start.line).collect();
+    assert_eq!(lines, twist);
+    for e in &edits {
+        assert_eq!((e.range.start.character, e.range.end.character), (0, 5));
+        assert_eq!(e.new_text, "washout");
+    }
+    assert_eq!(
+        design_name_range(&supra, Position::new(twist[0], 3)).map(|r| r.end.character),
+        Some(5)
+    );
+    assert_eq!(
+        design_name_range(&supra, Position::new(twist[0] - 1, 3)),
+        None
+    );
+    // testdes.avl: Des1..Des5. AVL matches a stored name starting with the
+    // one read, so "Des" for Des2 would join Des1, and "Des3x" for Des1
+    // would take in Des3.
+    let des = read(&runs().join("testdes.avl"));
+    let line = |n: &str| des.lines().position(|l| l.starts_with(n)).unwrap() as u32;
+    let refuse =
+        |at: u32, new: &str| design_rename(&des, &uri, Position::new(at, 1), new).unwrap_err();
+    let msg = |n: &str| format!("`{n}` would change which DESIGN lines AVL reads as one variable");
+    assert_eq!(refuse(line("Des2"), "Des"), msg("Des"));
+    assert_eq!(refuse(line("Des1"), "Des3x"), msg("Des3x"));
+    assert_eq!(
+        refuse(line("Des1"), "a b"),
+        "`a b` is not a design name: AVL reads a name up to its first blank"
+    );
+    assert_eq!(
+        refuse(line("Des1"), ""),
+        "`` is not a design name: AVL reads a name up to its first blank"
+    );
+    let ok = design_rename(&des, &uri, Position::new(line("Des1"), 1), "Camber")
+        .unwrap()
+        .unwrap();
+    assert_eq!(ok.changes.unwrap().remove(&uri).unwrap().len(), 1);
+    // Off a design name: nothing.
+    assert!(
+        design_rename(&des, &uri, Position::new(0, 1), "x")
+            .unwrap()
+            .is_none()
+    );
+}

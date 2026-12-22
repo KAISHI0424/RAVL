@@ -631,6 +631,7 @@ impl Server {
             let found = match (self.documents.get(&tp.text_document.uri), path) {
                 (Some((doc, language)), _) if language == AVL_LANGUAGE => {
                     run::control_name_range_in_avl(doc.text(), tp.position)
+                        .or_else(|| variables::design_name_range(doc.text(), tp.position))
                 }
                 (Some((doc, language)), Some(path)) if language == RUN_LANGUAGE => {
                     let avl = ravl_io::case::companion_path(&path, "avl");
@@ -686,12 +687,21 @@ impl Server {
             } else if language == AVL_LANGUAGE {
                 let run_path = ravl_io::case::companion_path(&path, "run");
                 let run_text = text_of(&run_path);
-                Some(run::control_rename_from_avl(
+                match run::control_rename_from_avl(
                     (doc.text(), &path),
                     run_text.as_deref().map(|t| (t, run_path.as_path())),
                     tp.position,
                     &p.new_name,
-                ))
+                ) {
+                    // T2474: not a control: a DESIGN name, in this file.
+                    Ok(None) => Some(variables::design_rename(
+                        doc.text(),
+                        &tp.text_document.uri,
+                        tp.position,
+                        &p.new_name,
+                    )),
+                    other => Some(other),
+                }
             } else {
                 None
             };

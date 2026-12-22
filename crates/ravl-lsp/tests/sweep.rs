@@ -2131,3 +2131,46 @@ fn sensitivity_completion() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2284: inside an open quote of `[output]`'s `columns = [...]`, every
+/// known column with its meaning.
+#[test]
+fn column_completion() {
+    use lsp_types::Position;
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[output]\ncolumns = [\"CL\", \"dutch\n";
+    let line = "columns = [\"CL\", \"dutch";
+    let items =
+        ravl_lsp::sweep::sweep_path_completion(text, None, Position::new(4, line.len() as u32));
+    let labels: Vec<String> = items.iter().map(|i| i.label.clone()).collect();
+    assert_eq!(labels, ravl_lsp::sweep::column_names());
+    let detail = |l: &str| {
+        items
+            .iter()
+            .find(|i| i.label == l)
+            .unwrap()
+            .detail
+            .clone()
+            .unwrap()
+    };
+    assert_eq!(detail("CL"), "the lift coefficient");
+    assert_eq!(detail("Cma"), "dCm/dalpha, per radian");
+    assert_eq!(
+        detail("dutch_roll.wn"),
+        "the dutch roll natural frequency, rad/s"
+    );
+    assert_eq!(
+        detail("short_period.zeta"),
+        "the short period damping ratio"
+    );
+    assert_eq!(
+        detail("sp_level"),
+        "the short period's MIL-F-8785C level (needs `levels`)"
+    );
+    // Every column has a meaning.
+    for c in ravl_lsp::sweep::column_names() {
+        assert!(!ravl_lsp::sweep::column_meaning(&c).is_empty(), "{c}");
+    }
+    assert_eq!(ravl_lsp::sweep::column_meaning("nope"), "");
+    // After the item closes: nothing.
+    assert!(ravl_lsp::sweep::sweep_path_completion(text, None, Position::new(4, 16)).is_empty());
+}

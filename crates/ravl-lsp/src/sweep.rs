@@ -205,11 +205,16 @@ pub fn sweep_path_completion(
     let inside = value_of("path")
         .and_then(|r| r.strip_prefix('"'))
         .is_some_and(|r| !r.contains('"'));
-    // T2283: inside an open quote of a one-line `sensitivities = [...]`.
-    let sensitivity = value_of("sensitivities")
-        .and_then(|r| r.strip_prefix('['))
-        .is_some_and(|r| !r.contains(']') && r.matches('"').count() % 2 == 1);
-    if !inside && !sensitivity {
+    // T2283: inside an open quote of a one-line `sensitivities = [...]`
+    // (T2284: or `columns = [...]`).
+    let in_list = |key: &str| {
+        value_of(key)
+            .and_then(|r| r.strip_prefix('['))
+            .is_some_and(|r| !r.contains(']') && r.matches('"').count() % 2 == 1)
+    };
+    let sensitivity = in_list("sensitivities");
+    let columns = in_list("columns");
+    if !inside && !sensitivity && !columns {
         return Vec::new();
     }
     // The model name: from the parsed file, else its `model = "..."` line.
@@ -238,8 +243,19 @@ pub fn sweep_path_completion(
         .rev()
         .find(|l| l.trim_start().starts_with('['))
         .map(|l| l.trim());
-    if sensitivity && table != Some("[output]") {
+    if (sensitivity || columns) && table != Some("[output]") {
         return Vec::new();
+    }
+    if columns {
+        return column_names()
+            .into_iter()
+            .map(|c| lsp_types::CompletionItem {
+                detail: Some(column_meaning(&c)),
+                label: c,
+                kind: Some(lsp_types::CompletionItemKind::FIELD),
+                ..Default::default()
+            })
+            .collect();
     }
     let derived = sensitivity || table == Some("[[derived]]");
     let mut names: Vec<String> = if derived {
@@ -856,6 +872,49 @@ pub fn column_names() -> Vec<String> {
     // T1283: the handling-qualities columns (T1905: and the short period's level).
     out.extend(["n_alpha", "cap", "sp_level"].map(str::to_string));
     out
+}
+
+/// What an `[output]` column of [`column_names`] holds (T2284), in one
+/// line, as the completion's detail.
+#[must_use]
+pub fn column_meaning(column: &str) -> String {
+    let fixed = match column {
+        "CL" => "the lift coefficient",
+        "CD" => "the drag coefficient",
+        "CY" => "the side-force coefficient",
+        "Cl" => "the rolling-moment coefficient",
+        "Cm" => "the pitching-moment coefficient",
+        "Cn" => "the yawing-moment coefficient",
+        "CLff" => "the Trefftz-plane lift coefficient",
+        "CDff" => "the Trefftz-plane induced drag coefficient",
+        "CYff" => "the Trefftz-plane side-force coefficient",
+        "e" => "the span efficiency",
+        "CLa" => "dCL/dalpha, per radian",
+        "CYb" => "dCY/dbeta, per radian",
+        "Clp" => "dCl/d(pb/2V)",
+        "Cmq" => "dCm/d(qc/2V)",
+        "Cnr" => "dCn/d(rb/2V)",
+        "Cma" => "dCm/dalpha, per radian",
+        "n_alpha" => "the short period's load factor per angle of attack, g per radian",
+        "cap" => "the short period's control anticipation parameter, (rad/s)^2 per g",
+        "sp_level" => "the short period's MIL-F-8785C level (needs `levels`)",
+        _ => "",
+    };
+    if !fixed.is_empty() {
+        return fixed.to_string();
+    }
+    let Some((mode, q)) = column.split_once('.') else {
+        return String::new();
+    };
+    let mode = mode.replace('_', " ");
+    match q {
+        "re" => format!("the {mode} eigenvalue's real part, 1/s"),
+        "im" => format!("the {mode} eigenvalue's imaginary part, rad/s"),
+        "zeta" => format!("the {mode} damping ratio"),
+        "wn" => format!("the {mode} natural frequency, rad/s"),
+        "cond" => format!("the {mode} eigenvalue's condition number"),
+        _ => String::new(),
+    }
 }
 
 /// The request that answers the summary of the CSV a sweep wrote (T1771).

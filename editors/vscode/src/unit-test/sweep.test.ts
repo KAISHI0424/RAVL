@@ -61,6 +61,7 @@ interface FormModule {
   KIND_HINT: string;
   inputAttributes(f: unknown): Record<string, string>;
   summaryCells(t: { rows: string[][] }): string[][];
+  LEVEL_WORDS: Record<string, string>;
   KINDS: string[];
   KIND_KEYS: Record<string, string[]>;
   casesOf(a: unknown): { number: number; title: string }[];
@@ -1116,6 +1117,18 @@ test("T1984: the summary shows sp_level values with their meaning, Copy the numb
   ]);
   // Copy (previewText of summaryOf) keeps the numbers.
   assert.ok(f.previewText(t).includes("sp_level\t1\t2\t4\t5"));
+});
+
+test("T1988: the form's level words are ravl_aero::sweep::LEVEL_WORDS", async () => {
+  const f = await form();
+  const rust = fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-aero", "src", "sweep.rs"), "utf8");
+  const m = /pub const LEVEL_WORDS: \[&str; 4\] = \[([^\]]*)\];/.exec(rust);
+  assert.ok(m !== null, "sweep.rs defines LEVEL_WORDS");
+  const words = [...m[1].matchAll(/"([^"]*)"/g)].map((x) => x[1]);
+  assert.deepStrictEqual(
+    words,
+    [1, 2, 3, 4].map((k) => f.LEVEL_WORDS[k]),
+  );
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with

@@ -846,7 +846,7 @@ export function summaryOf(reply) {
 }
 
 /** T1984: what each sp_level value means (MIL-F-8785C, `ravl_dyn::hq::Level`). */
-const LEVEL_WORDS = { 1: "satisfactory", 2: "acceptable", 3: "controllable", 4: "worse than Level 3" };
+export const LEVEL_WORDS = { 1: "satisfactory", 2: "acceptable", 3: "controllable", 4: "worse than Level 3" };
 
 /**
  * T1984: the summary table's cells as the form shows them: the `sp_level`

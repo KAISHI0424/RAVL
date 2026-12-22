@@ -602,9 +602,15 @@ export function fieldsOf(answer) {
     add("sweep.seed", "Seed", "integer", s.sampling.seed, 0, { hint: FIELD_HINTS.seed });
   }
   s.parameters.forEach((p, k) => {
+    // T2365: the base run case's trim of this path that the sweep drops
+    // (the server's `dropped_trims`, T2363), unless the path is unknown.
+    const dropped = (Array.isArray(answer.dropped_trims) ? answer.dropped_trims : [])
+      .filter((t) => t.path === p.path)
+      .map((t) => t.message);
+    const unknown = unknownPath(answer, p.path);
     add(`parameter.${k}.path`, `Parameter ${k + 1}`, "text", p.path, p.line, {
       hint: PARAMETER_PATH_HINT,
-      ...unknownPath(answer, p.path),
+      ...(unknown.note === undefined && dropped.length > 0 ? { note: dropped.join("; ") } : unknown),
     });
     // T1971: each field labelled with its parameter's number.
     // T1972: the visible captions stay short ("Values", "start").

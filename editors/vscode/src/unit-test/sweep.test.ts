@@ -1145,6 +1145,19 @@ test("T2209: a refused Mach value is the parameter's values note", async () => {
   assert.strictEqual(f.fieldsOf(full).fields.find((g) => g.id === "parameter.1.kind")?.note, undefined);
 });
 
+test("T2365: a dropped trim is the parameter path's note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: { parameters: { path: string }[] } };
+  assert.deepStrictEqual((full as unknown as { dropped_trims: unknown }).dropped_trims, []);
+  const name = full.sweep.parameters[0].path;
+  const msg = `Run case 2 trims ${name}; at each point the sweep sets ${name} directly instead, so that trim is dropped.`;
+  const fields = f.fieldsOf({ ...full, dropped_trims: [{ path: name, message: msg }] }).fields;
+  assert.strictEqual(fields.find((g) => g.id === "parameter.0.path")?.note, msg);
+  assert.strictEqual(fields.find((g) => g.id === "parameter.1.path")?.note, undefined);
+  assert.strictEqual(fields.find((g) => g.id === "parameter.0.kind")?.note, undefined, "not on the values");
+  assert.strictEqual(f.fieldsOf(full).fields.find((g) => g.id === "parameter.0.path")?.note, undefined);
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries ravl sweep's note.
 test("T1913: the Levels for field", async () => {

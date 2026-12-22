@@ -341,3 +341,19 @@ fn every_key_has_a_meaning() {
         assert_eq!(key_meaning(p), None, "{p}");
     }
 }
+
+/// T2279: docs/sweep.md's model-path section names `key_meaning` and the
+/// editor's hover.
+#[test]
+fn sweep_doc_names_key_meaning() {
+    let doc = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweep.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let start = doc.find("## Model paths").unwrap();
+    let section = &doc[start..start + doc[start..].find("\n## Derived").unwrap()];
+    let text = section.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        text.contains("`ravl_io::avl::key_meaning(path)` (T2278) says what the path's key sets")
+    );
+    assert!(text.contains("the editor's hover on a model path's `values` line shows it"));
+}

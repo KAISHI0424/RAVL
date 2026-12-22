@@ -454,9 +454,12 @@ For example `WING.section2.chord`, `STAB.translate_x` or
 `Fuse pod.translate_x` (names may hold blanks and dots). A path two
 blocks' names can start is refused as ambiguous; every refusal names the
 path and what is wrong. `is_model_path` tells a model path (a header key
-or anything with a dot) from a run-case, control or design name. Tests:
-`crates/ravl-io/tests/avl_bind.rs` (tests/data/sweepbind holds the
-hand-edited files).
+or anything with a dot) from a run-case, control or design name, and
+`ravl_io::avl::key_meaning(path)` (T2278) says what the path's key sets
+(`ainc`: the section's incidence angle, in degrees, and so on); the
+editor's hover on a model path's `values` line shows it with the model
+file's own value (T2277). Tests: `crates/ravl-io/tests/avl_bind.rs`
+(tests/data/sweepbind holds the hand-edited files).
 
 `ravl_aero::sweep::run_sweep_file` (through
 `sweep_file_csv_models_with`, T798) sweeps the geometry with them: a

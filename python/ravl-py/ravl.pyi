@@ -44,6 +44,7 @@ class _SweepPoints(TypedDict):
     run: Optional[Path]
     geometries: Optional[int]
     design_sets: Optional[int]
+    mach_warnings: list[_MachWarning]
 
 class _CheckError(TypedDict):
     line: Optional[int]

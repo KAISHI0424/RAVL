@@ -652,7 +652,9 @@ fn sweep<'py>(
 /// parameter), `model`, `mass` and `run` (the paths `ravl sweep` reads;
 /// None for a companion file that does not exist), and `geometries` and
 /// `design_sets` (how many geometries and design-variable settings the
-/// points make; None when the model does not parse).
+/// points make; None when the model does not parse) and `mach_warnings`
+/// (a dict with `point` and `message` for each point whose Mach value
+/// lies outside 0 <= Mach < 1, as the dry run's JSON lists them).
 /// Raises ValueError with
 /// `ravl sweep`'s message for a sweep it would refuse before solving
 /// (also a `[[derived]]` expression that divides by zero at a point,
@@ -693,6 +695,19 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
     let groups = ravl_aero::sweep::dry_run_groups(&sweep, &model);
     d.set_item("geometries", groups.as_ref().map(|g| g.geometries))?;
     d.set_item("design_sets", groups.as_ref().map(|g| g.design_sets))?;
+    // The refused Mach points, as the dry run's JSON lists them.
+    let warned = pyo3::types::PyList::empty(py);
+    if let Some(k) = sweep.parameters.iter().position(|p| p.path == "Mach") {
+        for (i, p) in rows.iter().enumerate() {
+            if let Err(e) = ravl_aero::mach::prandtl_glauert(p[k]) {
+                let w = PyDict::new(py);
+                w.set_item("point", i + 1)?;
+                w.set_item("message", e.to_string())?;
+                warned.append(w)?;
+            }
+        }
+    }
+    d.set_item("mach_warnings", warned)?;
     Ok(d)
 }
 

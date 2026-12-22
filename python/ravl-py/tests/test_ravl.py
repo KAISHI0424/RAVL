@@ -316,9 +316,12 @@ def test_sweep_points_warn_of_supersonic_mach(tmp_path):
     mach = path.parent / "m.toml"
     mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [0.5, 1.2, -0.1]\n')
     with pytest.warns(UserWarning) as got:
-        ravl.sweep_points(mach)
+        points = ravl.sweep_points(mach)
     cli = json.loads(subprocess.run([RAVL, "sweep", str(mach), "--dry-run", "--json"], check=True,
                                     capture_output=True, text=True).stdout)
+    # The dict lists them as the dry run's JSON does.
+    assert points["mach_warnings"] == cli["mach_warnings"]
+    assert [w["point"] for w in points["mach_warnings"]] == [2, 3]
     want = [f"point {w['point']}: {w['message']}" for w in cli["mach_warnings"]]
     assert [str(w.message) for w in got] == want
     assert want == [
@@ -328,7 +331,9 @@ def test_sweep_points_warn_of_supersonic_mach(tmp_path):
     mach.write_text(mach.read_text().replace("[0.5, 1.2, -0.1]", "[0, 0.5, 0.99]"))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        assert ravl.sweep_points(mach)["points"].tolist() == [[0], [0.5], [0.99]]
+        clean = ravl.sweep_points(mach)
+        assert clean["points"].tolist() == [[0], [0.5], [0.99]]
+        assert clean["mach_warnings"] == []
 
 
 def test_sweep_warns_of_supersonic_mach(tmp_path):

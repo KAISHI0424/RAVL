@@ -229,7 +229,6 @@ suite(".run file hovers", () => {
         .filter((l) => l.startsWith("yaw_flap ")).length,
       3,
     );
-    await vscode.commands.executeCommand("workbench.action.files.saveAll");
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });

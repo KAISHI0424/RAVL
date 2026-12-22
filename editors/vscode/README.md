@@ -71,7 +71,8 @@ name and point count after it, and on its link's tooltip.
   `CONTROL` name in the `.avl` file lists those constraint lines too.
 - Rename Symbol on a control name, in either file, renames it in the
   `.avl` file's `CONTROL` lines and the `.run` file's constraint lines,
-  keeping the `.run` columns.
+  keeping the `.run` columns. On a `DESIGN` name it renames that design's
+  lines, unless the new name would change how AVL groups them.
 
 **Sweep editor:**
 

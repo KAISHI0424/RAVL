@@ -567,6 +567,15 @@ test("T2392: README names the watched .dat files", () => {
   );
 });
 
+// T2394: the README says the 3D view follows the .dat files (T2393).
+test("T2394: README says the 3D view follows airfoil and body files", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes("The view redraws as you edit, and when the model's airfoil or body files (`.dat`) change on disk."),
+  );
+});
+
 // T2366: the README names the other dropped-trim notes (T2354, T2363, T2365).
 test("T2366: README names the dropped-trim notes", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

@@ -348,3 +348,14 @@ test("T2301: README names the sweep folding and links", () => {
     text.includes("each table folds, and the model, mass, run and CSV names open their files with Ctrl+click."),
   );
 });
+
+// T2304: the README names the file-name completion (T2302, T2303).
+test("T2304: README names the file-name completion", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      'Inside `model = "`, `mass = "` and `run = "`, completion offers the files of that kind in the sweep file\'s folder and the folders just below it.',
+    ),
+  );
+});

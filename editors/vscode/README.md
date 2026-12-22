@@ -57,7 +57,9 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   sets or holds, and a misspelt key or table name gets a quick fix to the
   nearest one the file accepts. The Outline view lists the file's tables,
   each parameter and derived value by its path; each table folds, and the
-  model, mass, run and CSV names open their files with Ctrl+click.
+  model, mass, run and CSV names open their files with Ctrl+click. Inside
+  `model = "`, `mass = "` and `run = "`, completion offers the files of that
+  kind in the sweep file's folder and the folders just below it.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name

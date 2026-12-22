@@ -2469,3 +2469,34 @@ fn unknown_key_fixes() {
     assert!(titles.len() > 1, "{titles:?}");
     assert!(fixes.iter().all(|f| f.is_preferred.is_none()));
 }
+
+/// T2295: an unknown table header gets the nearest table name.
+#[test]
+fn unknown_table_fixes() {
+    let uri: lsp_types::Uri = "file:///s.sweep.toml".parse().unwrap();
+    for (header, row_text, want, (from, to)) in [
+        ("[outptu]", "outptu", "output", (1, 7)),
+        ("[[paramter]]", "paramter", "parameter", (2, 10)),
+    ] {
+        let text = format!("[sweep]\nmodel = \"m.avl\"\n{header}\n");
+        let d = ravl_lsp::sweep::sweep_diagnostics(&text);
+        assert_eq!(d.len(), 1);
+        assert_eq!(
+            d[0].message,
+            format!("unknown key `{row_text}` in the file")
+        );
+        let fixes = ravl_lsp::sweep::column_fixes(&text, &uri, 0, 5);
+        assert_eq!(fixes.len(), 1, "{header}");
+        assert_eq!(fixes[0].title, format!("Change to `{want}`"));
+        let edit = &fixes[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+        assert_eq!(
+            (
+                edit.range.start.line,
+                edit.range.start.character,
+                edit.range.end.character
+            ),
+            (2, from, to)
+        );
+        assert_eq!(edit.new_text, want);
+    }
+}

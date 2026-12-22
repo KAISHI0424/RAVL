@@ -1039,6 +1039,8 @@ fn fixes_at(
 /// `first..=last`, the table's accepted keys at most 2 edits from `K`
 /// (nearest first, then in the parser's order), at most 3, each replacing
 /// the key; a lone one is preferred. They fix the published diagnostic.
+/// T2295: also an unknown table header ("in the file"), against the four
+/// table names, inside its brackets.
 fn key_fixes(
     text: &str,
     uri: &lsp_types::Uri,
@@ -1046,7 +1048,7 @@ fn key_fixes(
     first: u32,
     last: u32,
 ) -> Vec<lsp_types::CodeAction> {
-    use ravl_io::sweep::{DERIVED_KEYS, OUTPUT_KEYS, PARAMETER_KEYS, SWEEP_KEYS};
+    use ravl_io::sweep::{DERIVED_KEYS, OUTPUT_KEYS, PARAMETER_KEYS, SWEEP_KEYS, TABLES};
     let Some(rest) = e.message.strip_prefix("unknown key `") else {
         return Vec::new();
     };
@@ -1058,6 +1060,8 @@ fn key_fixes(
         "[[parameter]]" => &PARAMETER_KEYS,
         "[[derived]]" => &DERIVED_KEYS,
         "[output]" => &OUTPUT_KEYS,
+        // T2295: an unknown table header.
+        "the file" => &TABLES,
         _ => return Vec::new(),
     };
     let row = e.line.saturating_sub(1);

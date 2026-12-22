@@ -281,6 +281,9 @@ pub struct Parameter {
     pub line: usize,
 }
 
+/// The tables a sweep file may hold (T2295), as the parser lists them.
+pub const TABLES: [&str; 4] = ["sweep", "parameter", "output", "derived"];
+
 /// The keys a `[sweep]` table may hold (T2287), in the parser's order.
 pub const SWEEP_KEYS: [&str; 9] = [
     "model",
@@ -452,11 +455,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         line: cx.line(e.span().map_or(0, |s| s.start)),
         message: e.message().to_string(),
     })?;
-    let top = cx.items(
-        doc.get_ref(),
-        "the file",
-        &["sweep", "parameter", "output", "derived"],
-    )?;
+    let top = cx.items(doc.get_ref(), "the file", &TABLES)?;
     let mut sweep = None;
     let mut params = None;
     let mut output = None;

@@ -235,6 +235,20 @@ fn requirement_names() {
         requirement(M::Spiral),
         "MIL-F-8785C 3.3.1.3, Table VIII: spiral time to double amplitude"
     );
+    // T1991: docs/dynamics.md's levels table quotes the same words.
+    let doc = std::fs::read_to_string(workspace_root().join("docs/dynamics.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    for (label, m) in [
+        ("Short period", M::ShortPeriod),
+        ("Phugoid", M::Phugoid),
+        ("Dutch roll", M::DutchRoll),
+        ("Roll", M::Roll),
+        ("Spiral", M::Spiral),
+    ] {
+        let row = format!("| {label} | {} |", requirement(m));
+        assert!(doc.contains(&row), "{row}");
+    }
     // Each names the section its level function's docs cite.
     let src = std::fs::read_to_string(workspace_root().join("crates/ravl-dyn/src/hq.rs")).unwrap();
     for (sect, func) in [

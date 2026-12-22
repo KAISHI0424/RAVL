@@ -43,7 +43,7 @@ pub fn run(
             .ok()
             .and_then(|b| ravl_io::sweep::parse_sweep(&String::from_utf8_lossy(&b)).ok());
         if let Some(s) = parsed {
-            print_mach_warnings(&s, &s.points());
+            print_mach_warnings("ravl sweep", &s, &s.points());
         }
     }
     // The csv key (beside the sweep file) when no --output is given.
@@ -215,20 +215,50 @@ fn mach_warnings(sweep: &ravl_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec<
         .collect()
 }
 
+/// `ravl check FILE.toml` (T2223): the checks `ravl sweep` makes before
+/// solving ([`ravl_aero::sweep::checked_sweep_file`], then the derived
+/// expressions), each refusal as `ravl check: MESSAGE` with exit code 1;
+/// a sweep that passes prints `FILE: sweep file OK, N point(s)` on stdout,
+/// then the Mach warnings on stderr (`ravl check: warning: point N: ...`),
+/// which leave the exit code 0.
+pub fn check(path: &Path) -> ExitCode {
+    let (sweep, ..) = match ravl_aero::sweep::checked_sweep_file(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("ravl check: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Some(e) = sweep.derived_error() {
+        eprintln!("ravl check: line {}: {}", e.line, e.message);
+        return ExitCode::FAILURE;
+    }
+    let points = sweep.points();
+    let n = points.len();
+    println!(
+        "{}: sweep file OK, {n} point{}",
+        path.display(),
+        if n == 1 { "" } else { "s" }
+    );
+    print_mach_warnings("ravl check", &sweep, &points);
+    ExitCode::SUCCESS
+}
+
 /// How many Mach warning lines the text outputs print (T2218).
 const MACH_WARNING_LINES: usize = 10;
 
 /// T2218: the first [`MACH_WARNING_LINES`] of [`mach_warnings`] on
 /// stderr, then, when there are more, `ravl sweep: warning: N of M points
 /// are outside the subsonic range 0 <= Mach < 1 (the first 10 shown)`.
-fn print_mach_warnings(sweep: &ravl_io::sweep::SweepFile, points: &[Vec<f64>]) {
+/// `who` (T2223) is `ravl sweep` or `ravl check`.
+fn print_mach_warnings(who: &str, sweep: &ravl_io::sweep::SweepFile, points: &[Vec<f64>]) {
     let all = mach_warnings(sweep, points);
     for (n, e) in all.iter().take(MACH_WARNING_LINES) {
-        eprintln!("ravl sweep: warning: point {n}: {e}");
+        eprintln!("{who}: warning: point {n}: {e}");
     }
     if all.len() > MACH_WARNING_LINES {
         eprintln!(
-            "ravl sweep: warning: {} of {} points are outside the subsonic range 0 <= Mach < 1 \
+            "{who}: warning: {} of {} points are outside the subsonic range 0 <= Mach < 1 \
              (the first {MACH_WARNING_LINES} shown)",
             all.len(),
             points.len()
@@ -338,7 +368,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     );
     // T2206: a Mach parameter value the solve will refuse, named per point
     // (the run lists such points as failed rows).
-    print_mach_warnings(&sweep, &points);
+    print_mach_warnings("ravl sweep", &sweep, &points);
     if let Some(g) = groups {
         let plural =
             |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });

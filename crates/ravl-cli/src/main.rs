@@ -50,6 +50,17 @@ fn run(cli: Cli) -> ExitCode {
             solve,
             polars,
         } => {
+            // T2223: a sweep file gets the sweep's own checks.
+            if file.extension().is_some_and(|e| e == "toml") {
+                if json || controls || designs || limits || names || solve || polars.is_some() {
+                    eprintln!(
+                        "ravl check: {} is a sweep file: its check takes no options",
+                        file.display()
+                    );
+                    return ExitCode::FAILURE;
+                }
+                return sweep::check(&file);
+            }
             let code = check::run(
                 &file,
                 json,

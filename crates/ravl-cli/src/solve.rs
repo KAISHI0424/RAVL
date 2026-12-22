@@ -1336,12 +1336,7 @@ pub enum Derivs {
 /// shortest form that reads back to the same bits), else `"NaN"`,
 /// `"Infinity"` or `"-Infinity"`.
 pub(crate) fn number(v: f64) -> Value {
-    match serde_json::Number::from_f64(v) {
-        Some(n) => Value::Number(n),
-        None if v.is_nan() => "NaN".into(),
-        None if v > 0.0 => "Infinity".into(),
-        None => "-Infinity".into(),
-    }
+    ravl_cli::modes_json::number(v)
 }
 
 /// `(name, value)` pairs as a JSON object of numbers, in order.

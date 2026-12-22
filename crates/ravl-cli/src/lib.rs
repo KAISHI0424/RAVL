@@ -12,6 +12,7 @@ pub mod cli;
 pub mod dynamics;
 pub mod logcheck;
 pub mod mass_file;
+pub mod modes_json;
 pub mod mrf_diff;
 pub mod sweep_parquet;
 pub mod trim_edit;

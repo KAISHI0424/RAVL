@@ -1,0 +1,63 @@
+//! T2200: `ravl_cli::modes_json` gives `ravl modes --json`'s case objects
+//! bit for bit, so a library caller (the Python module) gets the CLI's
+//! JSON.
+
+use assert_cmd::Command;
+use ravl_cli::modes_json::{CaseOptions, file_cases_json};
+use ravl_dyn::hq::{AircraftClass, Category};
+use ravl_testdata::runs_dir;
+
+fn cli_case(path: &str, case: usize, extra: &[&str]) -> serde_json::Value {
+    let k = case.to_string();
+    let mut args = vec!["modes", path, "--json", "-q", "--case", &k];
+    args.extend_from_slice(extra);
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .args(&args)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{args:?}");
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    v["cases"][0].clone()
+}
+
+#[test]
+fn cases_equal_the_cli() {
+    let plain = CaseOptions::default();
+    let all = CaseOptions {
+        eispack: false,
+        conditions: true,
+        levels: Some((Category::A, AircraftClass::I)),
+        mass_sensitivities: true,
+    };
+    let rg = CaseOptions {
+        eispack: true,
+        ..CaseOptions::default()
+    };
+    for (sample, cases) in [("plane", vec![1]), ("bd", vec![1, 2]), ("b737", vec![1])] {
+        let path = runs_dir().join(format!("{sample}.avl"));
+        let p = path.to_str().unwrap();
+        for (o, extra) in [
+            (plain, &[][..]),
+            (
+                all,
+                &["--conditions", "--levels", "A,I", "--mass-sensitivities"][..],
+            ),
+            (rg, &["--order", "eispack"][..]),
+        ] {
+            let got = file_cases_json(&path, &cases, &o).unwrap();
+            assert_eq!(got.len(), cases.len());
+            for (g, &k) in got.iter().zip(&cases) {
+                let want = cli_case(p, k, extra);
+                assert_eq!(g.as_ref().unwrap(), &want, "{sample} case {k} {extra:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_missing_file_is_refused() {
+    let e =
+        file_cases_json(&runs_dir().join("gone.avl"), &[1], &CaseOptions::default()).unwrap_err();
+    assert!(e.starts_with("can't read "), "{e}");
+}

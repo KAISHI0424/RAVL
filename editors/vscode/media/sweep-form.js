@@ -496,7 +496,8 @@ export function outsideFolder(name) {
 /**
  * The form's fields of a `ravl/sweep` answer: `{error, fields}`. `error`
  * is `{line, message}` when the file does not parse (the form then shows
- * only that). Each field is `{id, label, kind, value, line}` with `kind`
+ * only that). Each field is `{id, label, kind, value, line}` (T1972: and
+ * a short visible `caption` where `label` is numbered) with `kind`
  * one of `text`, `number`, `integer`, `list`, `names`, `bool`, `choice`;
  * T1740: the model, mass and run fields have a `note` when their file
  * does not read; T1743: else a `hint` when their name leaves the sweep
@@ -535,11 +536,15 @@ export function fieldsOf(answer) {
   s.parameters.forEach((p, k) => {
     add(`parameter.${k}.path`, `Parameter ${k + 1}`, "text", p.path, p.line, unknownPath(answer, p.path));
     // T1971: each field labelled with its parameter's number.
-    add(`parameter.${k}.kind`, `Parameter ${k + 1} kind`, "choice", p.values.kind, p.line, { choices: KINDS });
+    // T1972: the visible captions stay short ("Values", "start").
+    add(`parameter.${k}.kind`, `Parameter ${k + 1} kind`, "choice", p.values.kind, p.line, {
+      choices: KINDS,
+      caption: "Values",
+    });
     for (const key of KIND_KEYS[p.values.kind]) {
       const v = p.values[key];
       add(`parameter.${k}.${key}`, `Parameter ${k + 1} ${key}`, key === "values" ? "list" : key === "count" ? "integer" : "number",
-        key === "values" ? listText(v) : numberText(v), p.line);
+        key === "values" ? listText(v) : numberText(v), p.line, { caption: key });
     }
   });
   s.derived.forEach((d, k) => {
@@ -548,6 +553,7 @@ export function fieldsOf(answer) {
     const zero = answer.derived_error;
     // T1970: labelled with its derived value's number.
     add(`derived.${k}.expr`, `Derived ${k + 1} expression`, "text", d.expr, d.line, {
+      caption: "Expression",
       ...(zero && zero.line === d.line ? { note: zero.message } : {}),
     });
   });

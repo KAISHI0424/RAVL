@@ -27,6 +27,7 @@ import {
 interface Field {
   id: string;
   label: string;
+  caption?: string;
   kind: string;
   value: string;
   line: number;
@@ -920,6 +921,34 @@ test("T1971: each parameter's fields carry its number", async () => {
     const n = Number(k) + 1;
     const want = key === "path" ? `Parameter ${n}` : `Parameter ${n} ${key}`;
     assert.strictEqual(label, want, id);
+  }
+});
+
+test("T1972: numbered fields keep a short visible caption", async () => {
+  const f = await form();
+  const shown = f
+    .fieldsOf(answer("full"))
+    .fields.filter((g) => /^(parameter\.0|derived\.0)\./.test(g.id))
+    .map((g) => [g.id, g.caption ?? null, g.label]);
+  const kind = shown.find(([id]) => id === "parameter.0.kind");
+  assert.deepStrictEqual(kind, ["parameter.0.kind", "Values", "Parameter 1 kind"]);
+  assert.deepStrictEqual(
+    shown.find(([id]) => id === "parameter.0.path"),
+    ["parameter.0.path", null, "Parameter 1"],
+  );
+  assert.deepStrictEqual(
+    shown.find(([id]) => id === "derived.0.path"),
+    ["derived.0.path", null, "Derived 1"],
+  );
+  assert.deepStrictEqual(
+    shown.find(([id]) => id === "derived.0.expr"),
+    ["derived.0.expr", "Expression", "Derived 1 expression"],
+  );
+  const keys = shown.filter(([id]) => /^parameter\.0\.(values|start|stop|count|step|bounds)$/.test(id as string));
+  assert.ok(keys.length > 0);
+  for (const [id, caption, label] of keys) {
+    const key = (id as string).split(".")[2];
+    assert.deepStrictEqual([caption, label], [key, `Parameter 1 ${key}`], id as string);
   }
 });
 

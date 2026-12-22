@@ -186,7 +186,11 @@ function control(f) {
 }
 
 function row(f) {
-  const r = el("div", { class: "row" }, el("label", { for: f.id }, f.label), control(f));
+  const r = el("div", { class: "row" }, el("label", { for: f.id }, f.caption ?? f.label), control(f));
+  // T1972: a short caption shows; the numbered label is the input's name.
+  if (typeof f.caption === "string") {
+    r.querySelector(`[id="${f.id}"]`)?.setAttribute("aria-label", f.label);
+  }
   // T1740: why ravl sweep would stop at this file.
   if (typeof f.note === "string") {
     r.append(el("div", { class: "note", role: "status" }, f.note));

@@ -603,6 +603,17 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2484: the README names the .avl CONTROL/DESIGN highlights (T2483).
+test("T2484: README names the avl variable highlights", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "In the `.avl` file the cursor on a `CONTROL` or `DESIGN` name highlights that variable's other lines.",
+    ),
+  );
+});
+
 // T2482: the README names the .run control-name highlights (T2481).
 test("T2482: README names the run control highlights", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

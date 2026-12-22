@@ -263,4 +263,48 @@ suite(".run file hovers", () => {
     const got = refs.map((l) => `${path.basename(l.uri.fsPath)} ${l.range.start.line}`);
     assert.deepStrictEqual(got, ["bd.avl 103", "bd.avl 109", "bd.avl 115", ...rows.map((k) => `bd.run ${k}`)]);
   });
+
+  // T2484: highlights on bd.run's rudder (T2481) and bd.avl's rudder (T2483).
+  test("rudder highlights in bd.run and bd.avl", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const highlights = async (uri: vscode.Uri, pos: vscode.Position) => {
+      const end = Date.now() + 20000;
+      let hs: vscode.DocumentHighlight[] = [];
+      while (hs.length === 0 && Date.now() < end) {
+        hs =
+          (await vscode.commands.executeCommand<vscode.DocumentHighlight[]>(
+            "vscode.executeDocumentHighlights",
+            uri,
+            pos,
+          )) ?? [];
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return hs.map((h) => [h.range.start.line, h.kind] as [number, vscode.DocumentHighlightKind | undefined]);
+    };
+    const runUri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.run"));
+    const run = await vscode.workspace.openTextDocument(runUri);
+    await vscode.window.showTextDocument(run);
+    const rows = run
+      .getText()
+      .split(/\r?\n/)
+      .map((l, k) => [l, k] as [string, number])
+      .filter(([l]) => l.includes("->") && l.split("->")[0].trim() === "rudder")
+      .map(([, k]) => k);
+    assert.deepStrictEqual(
+      await highlights(runUri, new vscode.Position(rows[0], 3)),
+      rows.map((k) => [k, vscode.DocumentHighlightKind.Write]),
+    );
+    const avlUri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(avlUri));
+    assert.deepStrictEqual(await highlights(avlUri, new vscode.Position(103, 2)), [
+      [103, vscode.DocumentHighlightKind.Text],
+      [109, vscode.DocumentHighlightKind.Text],
+      [115, vscode.DocumentHighlightKind.Text],
+    ]);
+  });
 });

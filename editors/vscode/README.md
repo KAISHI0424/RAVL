@@ -50,7 +50,10 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   (run-case values, the model's controls, design variables and model
   paths), each with what it sets; a `[[derived]]` path and an `[output]`
   sensitivities item offer the model paths, and a columns item the known
-  columns, whose meaning hovering an item also shows.
+  columns, whose meaning hovering an item also shows. At the start of a
+  line, completion offers the table's keys it doesn't hold yet, and inside
+  `sampling = "`, `hq_category = "` and `hq_class = "` the names they take,
+  each with its meaning.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name

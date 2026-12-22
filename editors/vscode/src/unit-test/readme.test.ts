@@ -307,3 +307,14 @@ test("T2286: README names the other sweep completions", () => {
     ),
   );
 });
+
+// T2290: the README names the key, sampling and category/class completions.
+test("T2290: README names the key and value completions", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      'At the start of a line, completion offers the table\'s keys it doesn\'t hold yet, and inside `sampling = "`, `hq_category = "` and `hq_class = "` the names they take, each with its meaning.',
+    ),
+  );
+});

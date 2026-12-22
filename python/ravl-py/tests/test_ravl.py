@@ -1233,3 +1233,83 @@ def test_modes_refuses_bad_levels_as_the_cli_does():
         with pytest.raises(ValueError) as e:
             ravl.modes(path, levels=bad)
         assert str(e.value) == want, bad
+
+
+def _stub_dicts():
+    """ravl.pyi's TypedDicts: name -> (required keys, optional keys, the
+    Literal values of each key typed with one)."""
+    import ast
+
+    tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text(encoding="utf-8"))
+    aliases = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Subscript):
+            aliases[node.targets[0].id] = node.value
+    dicts = {}
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        total = all(not (k.arg == "total" and k.value.value is False) for k in node.keywords)
+        req, opt, lits = set(), set(), {}
+        for base in node.bases:
+            if isinstance(base, ast.Name) and base.id in dicts:
+                r, o, b_lits = dicts[base.id]
+                req |= r
+                opt |= o
+                lits.update(b_lits)
+        for item in node.body:
+            if isinstance(item, ast.AnnAssign):
+                key = item.target.id
+                (req if total else opt).add(key)
+                ann = item.annotation
+                if isinstance(ann, ast.Name) and ann.id in aliases:
+                    ann = aliases[ann.id]
+                if isinstance(ann, ast.Subscript) and getattr(ann.value, "id", "") == "Literal":
+                    elts = ann.slice.elts if isinstance(ann.slice, ast.Tuple) else [ann.slice]
+                    lits[key] = [e.value for e in elts]
+        dicts[node.name] = (req, opt, lits)
+    return dicts
+
+
+def test_modes_stubs_follow_the_schema():
+    """`ravl.modes`'s TypedDicts have the schema's required and optional
+    keys and enum values, and the returned dicts fit them."""
+    schema = json.loads((ROOT / "docs" / "schema" / "modes.schema.json").read_text(encoding="utf-8"))
+    defs = schema["$defs"]
+    dicts = _stub_dicts()
+    for stub, name in [
+        ("_Mode", "mode"),
+        ("_Component", "component"),
+        ("_ModeState", "state"),
+        ("_Complex", "eigenvalue"),
+        ("_MassSensitivities", None),
+    ]:
+        d = defs["mode"]["properties"]["mass_sensitivities"] if name is None else defs[name]
+        req, opt, lits = dicts[stub]
+        assert req == set(d["required"]), stub
+        assert req | opt == set(d["properties"]), stub
+        for key, values in lits.items():
+            assert values == d["properties"][key]["enum"], (stub, key)
+    # The library's case objects: the schema's required keys only (the
+    # polar keys come from the CLI's polar options, which ravl.modes lacks).
+    req, opt, _ = dicts["_ModesCase"]
+    assert req == set(defs["case"]["required"]) and not opt
+
+    def fits(value, stub):
+        req, opt, _ = dicts[stub]
+        assert req <= set(value) <= req | opt, (stub, set(value))
+
+    for kwargs in [{}, {"levels": "A,I", "mass_sensitivities": True, "conditions": True}]:
+        case = ravl.modes(RUNS / "plane.avl", 1, **kwargs)
+        fits(case, "_ModesCase")
+        fits(case["state"], "_ModeState")
+        for v in case["eigenvalues"]:
+            fits(v, "_Complex")
+        for m in case["modes"]:
+            fits(m, "_Mode")
+            for c in m["vector"]:
+                fits(c, "_Component")
+            if "mass_sensitivities" in m:
+                fits(m["mass_sensitivities"], "_MassSensitivities")
+        names = set().union(*(m.keys() for m in case["modes"]))
+        assert ("level" in names) == bool(kwargs), names

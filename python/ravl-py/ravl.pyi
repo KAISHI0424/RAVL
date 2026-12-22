@@ -19,6 +19,63 @@ MODE_COLUMNS: list[str]
 LEVELS: dict[int, str]
 REQUIREMENTS: dict[str, str]
 
+# `ravl.modes`'s dicts (T2242): `ravl modes --json`'s case objects, as
+# docs/schema/modes.schema.json describes them.
+class _Complex(TypedDict):
+    re: float
+    im: float
+
+class _Component(TypedDict):
+    state: Literal["u", "w", "q", "the", "v", "p", "r", "phi", "x", "y", "z", "psi"]
+    re: float
+    im: float
+
+class _MassSensitivities(TypedDict):
+    mass: _Complex
+    ixx: _Complex
+    iyy: _Complex
+    izz: _Complex
+    ixy: _Complex
+    iyz: _Complex
+    izx: _Complex
+
+_Level = Literal["one", "two", "three", "worse"]
+
+class _ModeBase(TypedDict):
+    re: float
+    im: float
+    vector: list[_Component]
+    name: Literal["short_period", "phugoid", "dutch_roll", "roll", "spiral"]
+    natural_frequency: float
+    damping_ratio: float
+    period: Optional[float]
+    time_to_half: Optional[float]
+    time_to_double: Optional[float]
+
+class _Mode(_ModeBase, total=False):
+    # Only with conditions=True.
+    condition: float
+    # Only with levels (cap, n_alpha and pair_level on the short period).
+    level: _Level
+    requirement: str
+    cap: float
+    n_alpha: float
+    pair_level: _Level
+    # Only with mass_sensitivities=True.
+    mass_sensitivities: _MassSensitivities
+
+class _ModeState(TypedDict):
+    alpha: float
+    beta: float
+    velocity: float
+    mass: float
+
+class _ModesCase(TypedDict):
+    case: int
+    state: _ModeState
+    eigenvalues: list[_Complex]
+    modes: list[_Mode]
+
 class _SweepColumnCounts(TypedDict, total=False):
     missing: int
     # sp_level only: rows at levels 1 (satisfactory), 2 (acceptable),
@@ -152,7 +209,7 @@ def modes(
     mass_sensitivities: bool = False,
     conditions: bool = False,
     eispack: bool = False,
-) -> dict[str, object]: ...
+) -> _ModesCase: ...
 @overload
 def modes(
     path: _Path,
@@ -162,7 +219,7 @@ def modes(
     mass_sensitivities: bool = False,
     conditions: bool = False,
     eispack: bool = False,
-) -> list[dict[str, object]]: ...
+) -> list[_ModesCase]: ...
 @overload
 def sweep_summary(path: _Path) -> _SweepSummary: ...
 @overload

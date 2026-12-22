@@ -785,6 +785,50 @@ pub fn sweep_points_at(text: &str, path: Option<&std::path::Path>) -> Value {
     out
 }
 
+/// T2208: `ravl_aero::mach::MachError`'s message for a Mach number the
+/// Prandtl-Glauert correction can't use (ravl-lsp does not link
+/// ravl-aero; a test compares the two).
+pub fn mach_message(mach: f64) -> String {
+    format!(
+        "Mach {mach} is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs"
+    )
+}
+
+/// T2208: for a `Mach` parameter, each value outside 0 <= Mach < 1 (in
+/// the order the points first take it) with the points (from 1) that
+/// take it, as `(line, message)` on the parameter's line; none for a
+/// sweep of more than [`DERIVED_CHECK_POINTS`] points.
+pub fn mach_warnings(s: &ravl_io::sweep::SweepFile) -> Vec<(usize, String)> {
+    let Some(k) = s.parameters.iter().position(|p| p.path == "Mach") else {
+        return Vec::new();
+    };
+    if s.point_count().is_none_or(|n| n > DERIVED_CHECK_POINTS) {
+        return Vec::new();
+    }
+    let mut bad: Vec<(f64, Vec<usize>)> = Vec::new();
+    for (i, p) in s.points().iter().enumerate() {
+        let m = p[k];
+        if (0.0..1.0).contains(&m) {
+            continue;
+        }
+        match bad.iter_mut().find(|(v, _)| v.to_bits() == m.to_bits()) {
+            Some((_, pts)) => pts.push(i + 1),
+            None => bad.push((m, vec![i + 1])),
+        }
+    }
+    let line = s.parameters[k].line;
+    bad.into_iter()
+        .map(|(m, pts)| {
+            let list: Vec<String> = pts.iter().map(ToString::to_string).collect();
+            let what = if pts.len() == 1 { "point" } else { "points" };
+            (
+                line,
+                format!("{} ({what} {})", mach_message(m), list.join(", ")),
+            )
+        })
+        .collect()
+}
+
 /// The diagnostics of a sweep file's text: [`parse_sweep`]'s error, from
 /// the start of its line to the line's end (none when the file parses).
 pub fn sweep_diagnostics(text: &str) -> Vec<Diagnostic> {
@@ -860,6 +904,11 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                     ));
                 }
             }
+            // T2208: a Mach parameter value the solve refuses, a warning on
+            // the parameter's line naming its points.
+            d.extend(mach_warnings(&s).into_iter().map(|(line, message)| {
+                diagnostics::line_diagnostic(text, line, DiagnosticSeverity::WARNING, &message)
+            }));
             // T1944: each unknown sensitivity path.
             for (line, message) in sensitivity_errors(&s, path) {
                 d.push(diagnostics::line_diagnostic(

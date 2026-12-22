@@ -1600,3 +1600,53 @@ fn file_uri(path: &std::path::Path) -> String {
     let lead = if enc.starts_with('/') { "" } else { "/" };
     format!("file://{lead}{enc}")
 }
+
+/// T2208: a Mach parameter value the solve refuses is a warning on the
+/// parameter's line, naming its points; the message is ravl_aero's.
+#[test]
+fn supersonic_mach_values_are_warned() {
+    use lsp_types::DiagnosticSeverity;
+    use ravl_lsp::sweep::{mach_message, mach_warnings};
+    for m in [1.2, -0.1, 1.0, f64::NAN] {
+        assert_eq!(
+            mach_message(m),
+            ravl_aero::mach::prandtl_glauert(m).unwrap_err().to_string()
+        );
+    }
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n\n\
+                [[parameter]]\npath = \"Mach\"\nvalues = [0.5, 1.2, -0.1]\n";
+    let s = ravl_io::sweep::parse_sweep(text).unwrap();
+    // Factorial: alpha 0 then 2, Mach fastest; the parameter's line is 8.
+    assert_eq!(
+        mach_warnings(&s),
+        vec![
+            (8, format!("{} (points 2, 5)", mach_message(1.2))),
+            (8, format!("{} (points 3, 6)", mach_message(-0.1))),
+        ]
+    );
+    let d = sweep_diagnostics(text);
+    let warned: Vec<_> = d
+        .iter()
+        .filter(|x| x.severity == Some(DiagnosticSeverity::WARNING))
+        .map(|x| (x.range.start.line, x.message.clone()))
+        .collect();
+    assert_eq!(
+        warned,
+        vec![
+            (7, format!("{} (points 2, 5)", mach_message(1.2))),
+            (7, format!("{} (points 3, 6)", mach_message(-0.1))),
+        ]
+    );
+    // One point: "point".
+    let one = text
+        .replace("[0.5, 1.2, -0.1]", "[1.5]")
+        .replace("[0, 2]", "[0]");
+    let s = ravl_io::sweep::parse_sweep(&one).unwrap();
+    assert_eq!(
+        mach_warnings(&s),
+        vec![(8, format!("{} (point 1)", mach_message(1.5)))]
+    );
+    // Subsonic values: none.
+    let fine = text.replace("[0.5, 1.2, -0.1]", "[0, 0.5, 0.99]");
+    assert!(mach_warnings(&ravl_io::sweep::parse_sweep(&fine).unwrap()).is_empty());
+}

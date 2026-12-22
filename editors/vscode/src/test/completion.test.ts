@@ -65,6 +65,36 @@ suite("completion", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  // T2317: a sweep file's model name offers the .avl files beside it (T2302).
+  test("a sweep file's model name offers the .avl files beside it", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-files-"));
+    for (const f of ["b.avl", "a.avl", "a.mass"]) {
+      fs.writeFileSync(path.join(dir, f), "x\n");
+    }
+    const uri = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(uri.fsPath, '[sweep]\nmodel = ""\n\n[[parameter]]\npath = "alpha"\nvalues = [0]\n');
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let labels: string[] = [];
+    while (labels.length === 0 && Date.now() < end) {
+      const list = await vscode.commands.executeCommand<vscode.CompletionList>(
+        "vscode.executeCompletionItemProvider",
+        doc.uri,
+        new vscode.Position(1, 9),
+      );
+      labels = (list?.items ?? [])
+        .filter((i) => i.kind === vscode.CompletionItemKind.File)
+        .map((i) => (typeof i.label === "string" ? i.label : i.label.label));
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepStrictEqual(labels, ["a.avl", "b.avl"]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
   // T2298: a sweep file's outline (T2297).
   test("a sweep file's outline lists its tables by path", async () => {
     const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");

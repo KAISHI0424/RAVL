@@ -597,6 +597,11 @@ impl Server {
             let found = match self.documents.get(&tp.text_document.uri) {
                 Some((doc, language)) if language == AVL_LANGUAGE => {
                     variables::definition(doc.text(), &tp.text_document.uri, tp.position)
+                        .map(lsp_types::GotoDefinitionResponse::Scalar)
+                }
+                // T2462: a .mass row to the `*` and `+` lines applied to it.
+                Some((doc, language)) if language == MASS_LANGUAGE => {
+                    mass::mass_definition(doc.text(), &tp.text_document.uri, tp.position)
                 }
                 _ => None,
             };

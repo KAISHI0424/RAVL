@@ -662,3 +662,67 @@ fn mass_folding_ranges() {
         }
     }
 }
+
+/// T2462: Go to Definition on a row: the `*` and `+` lines applied to it.
+#[test]
+fn rows_go_to_their_factor_lines() {
+    use ravl_lsp::mass::mass_definition;
+    let uri: lsp_types::Uri = "file:///m.mass".parse().unwrap();
+    let lines = |t: &str, line: u32| -> Option<Vec<(u32, u32, u32)>> {
+        match mass_definition(t, &uri, lsp_types::Position::new(line, 1))? {
+            lsp_types::GotoDefinitionResponse::Array(v) => Some(
+                v.into_iter()
+                    .map(|l| {
+                        assert_eq!(l.uri, uri);
+                        assert_eq!(l.range.start.character, 0);
+                        (l.range.start.line, l.range.end.line, l.range.end.character)
+                    })
+                    .collect(),
+            ),
+            other => panic!("{other:?}"),
+        }
+    };
+    let t = " 9 0 0 0\n* 2 1 1 1\n 1 0 0 0\n+ 0 1\n 2 0 0 0\n* 1\n 3 0 0 0\n";
+    assert_eq!(lines(t, 0), None);
+    assert_eq!(lines(t, 2), Some(vec![(1, 1, 9)]));
+    assert_eq!(lines(t, 4), Some(vec![(1, 1, 9), (3, 3, 5)]));
+    assert_eq!(lines(t, 6), Some(vec![(3, 3, 5), (5, 5, 3)]));
+    // Not on the `*` or `+` lines themselves, nor past the file.
+    assert_eq!(lines(t, 1), None);
+    assert_eq!(lines(t, 3), None);
+    assert_eq!(lines(t, 40), None);
+    // b737.mass: the row on line 45 (1-based) gets lines 43 (`*`) and 44 (`+`).
+    let b = read(&runs_dir().join("b737.mass"));
+    let got: Vec<u32> = lines(&b, 44)
+        .unwrap()
+        .into_iter()
+        .map(|(l, _, _)| l + 1)
+        .collect();
+    assert_eq!(got, [43, 44]);
+    // Every sample row agrees with the hover's row lists.
+    for p in mass_files(&runs_dir()) {
+        let t = read(&p);
+        for item in ravl_io::mass::parse_mass(&t).items {
+            let Some(found) = lines(&t, item.line as u32 - 1) else {
+                continue;
+            };
+            for (l, _, _) in found {
+                let line = t.lines().nth(l as usize).unwrap();
+                let at = line.find(|c: char| c.is_ascii_digit()).unwrap() as u32;
+                let h = mass_hover(&t, lsp_types::Position::new(l, at)).unwrap();
+                let lsp_types::HoverContents::Markup(m) = h.contents else {
+                    panic!("markup")
+                };
+                let words = m.value.split("\n\n").last().unwrap().to_string();
+                let n = item.line;
+                let inside = if let Some(r) = words.split_once(" rows, on lines ") {
+                    let (a, b) = r.1.trim_end_matches('.').split_once(" to ").unwrap();
+                    (a.parse::<usize>().unwrap()..=b.parse::<usize>().unwrap()).contains(&n)
+                } else {
+                    words == format!("Applies to the row on line {n}.")
+                };
+                assert!(inside, "{p:?} row {n}: {words}");
+            }
+        }
+    }
+}

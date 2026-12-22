@@ -628,6 +628,43 @@ pub fn mass_completion(text: &str, pos: Position) -> Vec<lsp_types::CompletionIt
         .collect()
 }
 
+/// T2462: Go to Definition on a table row: the `*` line and the `+`
+/// line that apply to it (the last of each kind above it), in file order.
+/// None on other lines and on rows nothing applies to.
+pub fn mass_definition(
+    text: &str,
+    uri: &lsp_types::Uri,
+    pos: Position,
+) -> Option<lsp_types::GotoDefinitionResponse> {
+    let lines = lsp_lines(text);
+    let at = pos.line as usize;
+    if mass_role(lines.get(at)?) != MassRole::Row {
+        return None;
+    }
+    let file = ravl_io::mass::parse_mass(text);
+    file.items.iter().find(|i| i.line == at + 1)?;
+    let mut found: Vec<usize> = [MassRole::Multipliers, MassRole::Adders]
+        .into_iter()
+        .filter_map(|role| (0..at).rev().find(|&k| mass_role(lines[k]) == role))
+        .collect();
+    if found.is_empty() {
+        return None;
+    }
+    found.sort_unstable();
+    Some(lsp_types::GotoDefinitionResponse::Array(
+        found
+            .into_iter()
+            .map(|k| {
+                let end = lines[k].encode_utf16().count() as u32;
+                lsp_types::Location::new(
+                    uri.clone(),
+                    Range::new(Position::new(k as u32, 0), Position::new(k as u32, end)),
+                )
+            })
+            .collect(),
+    ))
+}
+
 /// T2459: folding ranges of a `.mass` file: each run of two or more
 /// comment lines (`#` or `!` in column 1), and each `*` line with the
 /// rows it applies to, up to its last row. (`+` blocks can cross `*`

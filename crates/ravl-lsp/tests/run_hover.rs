@@ -1804,3 +1804,102 @@ fn resetting_a_parameter_line() {
     assert!(run_reset_parameter(&t, &uri, &path, constraint).is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2432: the unit AVL writes, after each parameter value that names none.
+#[test]
+fn unit_hints_on_every_sample() {
+    use ravl_lsp::run::{run_parameter_hover, run_unit_hints};
+    let all = lsp_types::Range::new(Position::new(0, 0), Position::new(u32::MAX, 0));
+    let mut total = 0;
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("run") {
+            continue;
+        }
+        let t = read(&path);
+        let lines: Vec<&str> = t.lines().collect();
+        for h in run_unit_hints(&t, Some(&path), all) {
+            let line = lines[h.position.line as usize];
+            let lsp_types::InlayHintLabel::String(unit) = &h.label else {
+                panic!("label parts")
+            };
+            // The hint sits right after the only word after '='.
+            let rest = line.split_once('=').unwrap().1;
+            assert_eq!(
+                rest.split_whitespace().count(),
+                1,
+                "{}: {line}",
+                path.display()
+            );
+            let value = rest.split_whitespace().next().unwrap();
+            assert!(
+                line[..h.position.character as usize].ends_with(value),
+                "{line}"
+            );
+            // The hover names the same unit as the one AVL writes.
+            let hover =
+                run_parameter_hover(&t, Some(&path), Position::new(h.position.line, 2)).unwrap();
+            let lsp_types::HoverContents::Markup(m) = hover.contents else {
+                panic!("plain text")
+            };
+            assert!(
+                m.value
+                    .contains(&format!("The line says no unit; AVL 3.52 writes `{unit}`")),
+                "{}",
+                m.value
+            );
+            total += 1;
+        }
+        // Every line the hover finds missing a unit gets a hint.
+        let hinted: Vec<u32> = run_unit_hints(&t, Some(&path), all)
+            .iter()
+            .map(|h| h.position.line)
+            .collect();
+        for (row, _) in lines.iter().enumerate() {
+            if let Some(h) = run_parameter_hover(&t, Some(&path), Position::new(row as u32, 2)) {
+                let lsp_types::HoverContents::Markup(m) = h.contents else {
+                    panic!("plain text")
+                };
+                let missing = m.value.contains("The line says no unit; AVL 3.52 writes `");
+                assert_eq!(
+                    missing,
+                    hinted.contains(&(row as u32)),
+                    "{} line {row}",
+                    path.display()
+                );
+            }
+        }
+    }
+    assert!(total > 0);
+    // bd.run: X_cg, Y_cg and Z_cg in each of its cases get Lunit.
+    let path = runs().join("bd.run");
+    let t = read(&path);
+    let hints = run_unit_hints(&t, Some(&path), all);
+    let cases = t
+        .lines()
+        .filter(|l| l.trim_start().starts_with("Run case"))
+        .count();
+    assert_eq!(hints.len(), 3 * cases);
+    for h in &hints {
+        let line = t.lines().nth(h.position.line as usize).unwrap();
+        assert!(
+            ["X_cg", "Y_cg", "Z_cg"]
+                .iter()
+                .any(|n| line.trim_start().starts_with(n)),
+            "{line}"
+        );
+        assert!(matches!(&h.label, lsp_types::InlayHintLabel::String(s) if s == "Lunit"));
+    }
+    // Only the hints inside the range.
+    let first = hints[0].position;
+    let one = lsp_types::Range::new(first, Position::new(first.line, first.character + 1));
+    assert_eq!(run_unit_hints(&t, Some(&path), one).len(), 1);
+    assert!(
+        run_unit_hints(
+            &t,
+            Some(&path),
+            lsp_types::Range::new(Position::new(0, 0), Position::new(1, 0))
+        )
+        .is_empty()
+    );
+}

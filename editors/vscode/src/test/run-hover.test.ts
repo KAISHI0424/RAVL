@@ -57,8 +57,9 @@ suite(".run file hovers", () => {
       new vscode.Range(0, 0, 44, 0),
     );
     assert.deepStrictEqual(
-      (hints ?? []).map((h) => `${h.position.line} ${typeof h.label === "string" ? h.label : ""}`),
-      ["2 4 trims"],
+      (hints ?? []).map((h) => `${h.position.line} ${typeof h.label === "string" ? h.label : ""}`).sort(),
+      // T2432: and Lunit after X_cg, Y_cg and Z_cg, which name no unit.
+      ["2 4 trims", "28 Lunit", "29 Lunit", "30 Lunit"],
     );
 
     const alpha = await hoverText(uri, new vscode.Position(at(" alpha "), 3));

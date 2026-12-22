@@ -514,6 +514,70 @@ pub fn run_case_hints(
     out
 }
 
+/// T2432: after the value of each parameter line inside `range` that
+/// names no unit where AVL 3.52's run file writer would write one (with
+/// the `.mass` file beside it, or `Lunit` for X_cg, Y_cg and Z_cg), that
+/// unit.
+pub fn run_unit_hints(
+    text: &str,
+    path: Option<&Path>,
+    range: lsp_types::Range,
+) -> Vec<lsp_types::InlayHint> {
+    use ravl_io::run::tables::{Parameter, UnitNames};
+    let units = path
+        .and_then(|p| ravl_io::mass::read_mass_file(&ravl_io::case::companion_path(p, "mass")).ok())
+        .map_or_else(UnitNames::default, |m| UnitNames::from_mass(&m));
+    let mut out = Vec::new();
+    for (row, line) in crate::layout::lsp_lines(text).into_iter().enumerate() {
+        if line.contains("->") {
+            continue;
+        }
+        let Some((name, rest)) = line.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        let Some(parameter) = Parameter::ALL
+            .into_iter()
+            .find(|p| String::from_utf8_lossy(&p.name()).trim_end() == name)
+        else {
+            continue;
+        };
+        let unit = parameter.unit(&units);
+        let mut words = rest.split_whitespace();
+        let Some(value) = words.next() else {
+            continue;
+        };
+        if unit.is_empty() || words.next().is_some() {
+            continue;
+        }
+        let end = name_end(line, rest, value);
+        let pos = lsp_types::Position::new(row as u32, line[..end].encode_utf16().count() as u32);
+        if pos < range.start || pos >= range.end {
+            continue;
+        }
+        out.push(lsp_types::InlayHint {
+            position: pos,
+            label: lsp_types::InlayHintLabel::String(unit.to_string()),
+            kind: None,
+            text_edits: None,
+            tooltip: Some(lsp_types::InlayHintTooltip::String(format!(
+                "The line names no unit; AVL 3.52 writes `{unit}` here."
+            ))),
+            padding_left: Some(true),
+            padding_right: None,
+            data: None,
+        });
+    }
+    out
+}
+
+/// The byte just past `value` (a word of `rest`, the text after `=`) in
+/// `line`.
+fn name_end(line: &str, rest: &str, value: &str) -> usize {
+    let start = line.len() - rest.len();
+    start + rest.find(value).unwrap_or(0) + value.len()
+}
+
 /// T2499: a code action on a constraint line that does not already say
 /// AVL's default: constrain the variable to itself at 0
 /// (`alpha -> alpha = 0`), the constraint AVL gives every variable before

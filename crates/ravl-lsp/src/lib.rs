@@ -397,7 +397,10 @@ impl Server {
                 // T2415: trim counts on the run case header lines.
                 Some((doc, language)) if language == RUN_LANGUAGE => {
                     let path = diagnostics::uri_to_path(&p.text_document.uri);
-                    run::run_case_hints(doc.text(), path.as_deref(), p.range)
+                    let mut h = run::run_case_hints(doc.text(), path.as_deref(), p.range);
+                    // T2432: and the unit AVL writes where a line has none.
+                    h.extend(run::run_unit_hints(doc.text(), path.as_deref(), p.range));
+                    h
                 }
                 Some((doc, language)) if language == MASS_LANGUAGE => {
                     let mut h = mass::mass_inlay_hints(doc.text(), p.range);

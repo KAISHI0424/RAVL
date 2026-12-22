@@ -826,6 +826,18 @@ test("T1963: a refused columns or sensitivities change is that field's note", as
   assert.strictEqual(f.refusedNote("output.columnsx", msg), null);
 });
 
+test("T1964: a refused sampling, samples or seed change is that field's note", async () => {
+  const f = await form();
+  // `ravl sweep --dry-run` on lhs sweep files with `samples = 0` and `seed = -1`.
+  const samples = "line 5: `samples` must be a positive integer";
+  const seed = "line 6: `seed` must be an integer of at least 0";
+  assert.strictEqual(f.refusedNote("sweep.samples", samples), samples);
+  assert.strictEqual(f.refusedNote("sweep.seed", seed), seed);
+  assert.strictEqual(f.refusedNote("sweep.sampling", samples), samples);
+  assert.strictEqual(f.refusedNote("sweep.case", samples), null);
+  assert.strictEqual(f.refusedNote("sweep.model", samples), null);
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries ravl sweep's note.
 test("T1913: the Levels for field", async () => {

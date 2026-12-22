@@ -168,8 +168,9 @@ export function listCompletions(text, names) {
  */
 export function refusedNote(id, message) {
   // T1960: and a parameter's path, values kind or values; T1963: and the
-  // output columns and sensitivities.
-  const fields = /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities))$/;
+  // output columns and sensitivities; T1964: and the sampling fields.
+  const fields =
+    /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities)|sweep\.(sampling|samples|seed))$/;
   if (typeof id !== "string" || !fields.test(id)) {
     return null;
   }

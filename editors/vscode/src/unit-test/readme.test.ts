@@ -603,6 +603,17 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2477: the README names Rename Symbol from a sweep path (T2476).
+test("T2477: README names the sweep path rename", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "On a sweep file's `path` value it renames the control or design in the model and in every `path` of the sweep file.",
+    ),
+  );
+});
+
 // T2475: the README names Rename Symbol on DESIGN names (T2474).
 test("T2475: README names the design rename", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

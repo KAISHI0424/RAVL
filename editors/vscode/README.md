@@ -72,7 +72,9 @@ name and point count after it, and on its link's tooltip.
 - Rename Symbol on a control name, in either file, renames it in the
   `.avl` file's `CONTROL` lines and the `.run` file's constraint lines,
   keeping the `.run` columns. On a `DESIGN` name it renames that design's
-  lines, unless the new name would change how AVL groups them.
+  lines, unless the new name would change how AVL groups them. On a sweep
+  file's `path` value it renames the control or design in the model and in
+  every `path` of the sweep file.
 
 **Sweep editor:**
 

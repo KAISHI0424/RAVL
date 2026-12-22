@@ -96,4 +96,86 @@ suite("column hints", () => {
     assert.deepStrictEqual(got, ["0:7 6 points", "3:13 3 values", "7:13 2 values"]);
     fs.rmSync(dir, { recursive: true, force: true });
   });
+  // T2375: the `case = N` line shows the run case's title (T2374).
+  test("a sweep file's case line shows the run case title", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const data = path.resolve(__dirname, "..", "..", "..", "..", "tests", "data", "sweepfile");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-case-hint-"));
+    for (const f of ["sub.avl", "sub.dat", "sub.run"]) {
+      fs.copyFileSync(path.join(data, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(
+      uri.fsPath,
+      '[sweep]\nmodel = "sub.avl"\ncase = 2\n\n[[parameter]]\npath = "rudder"\nvalues = [0, 3]\n',
+    );
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const end = Date.now() + 20000;
+    let got: string[] = [];
+    for (;;) {
+      const hs = await vscode.commands.executeCommand<vscode.InlayHint[]>(
+        "vscode.executeInlayHintProvider",
+        uri,
+        new vscode.Range(0, 0, 10, 0),
+      );
+      got = (hs ?? []).filter((h) => h.position.line === 2).map((h) => `${h.position.character} ${label(h)}`);
+      if (got.length > 0 || Date.now() > end) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepStrictEqual(got, ["8 trimmed"]);
+    // Windows may still hold a file of the folder for a moment: retry.
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+  // T2385: a sweep file outside the workspace: its run file changed on
+  // disk updates the case hint (T2383, T2384).
+  test("a sweep file's case hint follows its run file on disk", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const data = path.resolve(__dirname, "..", "..", "..", "..", "tests", "data", "sweepfile");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-case-watch-"));
+    for (const f of ["sub.avl", "sub.dat"]) {
+      fs.copyFileSync(path.join(data, f), path.join(dir, f));
+    }
+    const run = fs.readFileSync(path.join(data, "sub.run"), "utf8");
+    // Only run case 1 at first, so case 2 has no title.
+    fs.writeFileSync(path.join(dir, "sub.run"), run.slice(0, run.indexOf("\n Run case  2") + 1));
+    const uri = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(
+      uri.fsPath,
+      '[sweep]\nmodel = "sub.avl"\ncase = 2\n\n[[parameter]]\npath = "rudder"\nvalues = [0, 3]\n',
+    );
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const lines = async () => {
+      const hs = await vscode.commands.executeCommand<vscode.InlayHint[]>(
+        "vscode.executeInlayHintProvider",
+        uri,
+        new vscode.Range(0, 0, 10, 0),
+      );
+      return (hs ?? []).map((h) => `${h.position.line} ${label(h)}`);
+    };
+    // Wait for the model's hint, so the server has read the file.
+    const ready = Date.now() + 20000;
+    let got = await lines();
+    while (!got.some((l) => l.startsWith("1 ")) && Date.now() < ready) {
+      await new Promise((r) => setTimeout(r, 100));
+      got = await lines();
+    }
+    assert.ok(!got.some((l) => l.startsWith("2 ")), got.join("\n"));
+    // Give the folder watcher a moment, then change the run file.
+    await new Promise((r) => setTimeout(r, 1000));
+    fs.writeFileSync(path.join(dir, "sub.run"), run);
+    const end = Date.now() + 20000;
+    while (!got.includes("2 trimmed") && Date.now() < end) {
+      await new Promise((r) => setTimeout(r, 200));
+      got = await lines();
+    }
+    assert.ok(got.includes("2 trimmed"), got.join("\n"));
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 });

@@ -357,7 +357,8 @@ def test_sweep_points_dropped_trims_equal_the_dry_run(tmp_path):
     tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text())
     (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_DroppedTrim"]
     assert list(points["dropped_trims"][0]) == [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
-    (sweep_points_cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_SweepPoints"]
+    # Without hq_category/hq_class: the base keys (levels is optional).
+    (sweep_points_cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_SweepPointsBase"]
     assert list(points) == [n.target.id for n in sweep_points_cls.body if isinstance(n, ast.AnnAssign)]
 
 
@@ -840,6 +841,37 @@ def test_sp_level_is_an_ordered_categorical(tmp_path):
     assert not isinstance(ravl.sweep(f)["sp_level"], pd.Categorical)
 
 
+def test_sweep_points_levels_follow_the_dry_run(tmp_path):
+    """`sweep_points` gives the dry run's `levels` dict exactly when the
+    sweep file has hq_category and hq_class, with the CLI's values."""
+    model = (RUNS / "plane.avl").as_posix()
+    base = f'[sweep]\nmodel = "{model}"\n[[parameter]]\npath = "alpha"\nvalues = [0, 2]\n'
+    for cat, cls in [("A", "IIL"), ("C", "IV"), ("B", "I")]:
+        f = tmp_path / f"hq-{cat}-{cls}.toml"
+        f.write_text(
+            base + f'[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "{cat}"\nhq_class = "{cls}"\n',
+            encoding="utf-8",
+        )
+        cli = subprocess.run([RAVL, "sweep", str(f), "--dry-run", "--json"], capture_output=True, text=True)
+        assert cli.returncode == 0, cli.stderr
+        want = json.loads(cli.stdout)["levels"]
+        assert want == {"category": cat, "class": cls}
+        got = ravl.sweep_points(f)
+        assert got["levels"] == want
+    f = tmp_path / "plain.toml"
+    f.write_text(base, encoding="utf-8")
+    cli = json.loads(subprocess.run([RAVL, "sweep", str(f), "--dry-run", "--json"], capture_output=True, text=True).stdout)
+    assert "levels" not in cli
+    assert "levels" not in ravl.sweep_points(f)
+
+
+def test_readme_names_the_sweep_points_levels():
+    """The README's `sweep_points` sentence names the `levels` key."""
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    text = " ".join(readme.split())
+    assert "and (T2435) the `levels` dict when `[output]` has `hq_category` and `hq_class`, solving nothing;" in text
+
+
 def test_readme_levels_example_runs(tmp_path, monkeypatch):
     """T2202: the README's levels example runs on a plane sweep with
     hq A,IIL and counts the levels the summary counts."""
@@ -1052,13 +1084,25 @@ def test_check_sweep_stub_keys(tmp_path):
 
 def test_sweep_points_stub_keys(tmp_path):
     """The stub's _SweepPoints TypedDict names exactly sweep_points' keys,
-    in order."""
+    in order: its base's, then (with hq_category and hq_class) `levels`."""
     import ast
 
     tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text())
-    (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_SweepPoints"]
-    keys = [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
-    assert list(ravl.sweep_points(sweep_folder(tmp_path)).keys()) == keys
+    fields = {
+        n.name: [f.target.id for f in n.body if isinstance(f, ast.AnnAssign)]
+        for n in tree.body
+        if isinstance(n, ast.ClassDef)
+    }
+    keys = fields["_SweepPointsBase"]
+    path = sweep_folder(tmp_path)
+    assert list(ravl.sweep_points(path).keys()) == keys
+    assert fields["_SweepPoints"] == ["levels"]
+    hq = path.parent / "hq.toml"
+    hq.write_text(
+        f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n'
+        '[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "A"\nhq_class = "I"\n'
+    )
+    assert list(ravl.sweep_points(hq).keys()) == keys + ["levels"]
 
 
 def test_sweep_summary_stub_keys(tmp_path, monkeypatch):
@@ -1372,6 +1416,76 @@ def test_modes_stubs_follow_the_schema():
                 fits(m["mass_sensitivities"], "_MassSensitivities")
         names = set().union(*(m.keys() for m in case["modes"]))
         assert ("level" in names) == bool(kwargs), names
+
+
+def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
+    """`ravl.check_sweep`'s and `ravl.sweep_points`' TypedDicts, nested
+    ones too, have the keys and enum values of check-sweep.schema.json and
+    sweep-dry-run.schema.json (`sweep_points` leaves out only the dry
+    run's optional `levels` and `derived_error`), and the dicts returned
+    fit them."""
+    folder = ROOT / "docs" / "schema"
+    dicts = _stub_dicts()
+
+    def one_object(prop):
+        # An object property, or the object branch of a nullable oneOf.
+        if "oneOf" in prop:
+            return next(b for b in prop["oneOf"] if b.get("type") == "object")
+        return prop["items"] if prop.get("type") == "array" else prop
+
+    check = json.loads((folder / "check-sweep.schema.json").read_text(encoding="utf-8"))
+    req, opt, lits = dicts["_CheckSweep"]
+    assert req == set(check["required"]) == set(check["properties"]) and not opt
+    assert lits["status"] == check["properties"]["status"]["enum"]
+    dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
+    req, opt, _ = dicts["_SweepPoints"]
+    assert req == set(dry["required"]) and opt == {"levels"}
+    # derived_error is a ValueError in Python (T1934), never a key.
+    assert set(dry["properties"]) - req - opt == {"derived_error"}
+    for schema, key, stub in [
+        (check, "error", "_CheckError"),
+        (check, "mach_warnings", "_MachWarning"),
+        (check, "dropped_trims", "_DroppedTrim"),
+        (dry, "mach_warnings", "_MachWarning"),
+        (dry, "dropped_trims", "_DroppedTrim"),
+    ]:
+        item = one_object(schema["properties"][key])
+        req, opt, _ = dicts[stub]
+        assert req == set(item["required"]) == set(item["properties"]) and not opt, (key, stub)
+
+    def fits(value, stub):
+        req, opt, _ = dicts[stub]
+        assert req <= set(value) <= req | opt, (stub, set(value))
+
+    data = ROOT / "tests" / "data" / "sweepfile"
+    files = sorted(data.glob("*.toml"))
+    # A refused file, and one whose alpha sweep drops the case's alpha trim.
+    model = (RUNS / "plane.avl").as_posix()
+    (tmp_path / "bad.toml").write_text(f'[sweep]\nmodel = "{model}"\nbogus = 1\n', encoding="utf-8")
+    (tmp_path / "trim.toml").write_text(
+        f'[sweep]\nmodel = "{model}"\ncase = 1\n\n[[parameter]]\npath = "alpha"\nvalues = [0, 2]\n',
+        encoding="utf-8",
+    )
+    files += [tmp_path / "bad.toml", tmp_path / "trim.toml"]
+    seen = set()
+    for path in files:
+        got = ravl.check_sweep(path)
+        seen.add((got["status"], bool(got["dropped_trims"])))
+        fits(got, "_CheckSweep")
+        if got["error"] is not None:
+            fits(got["error"], "_CheckError")
+        for w in got["mach_warnings"]:
+            fits(w, "_MachWarning")
+        for d in got["dropped_trims"]:
+            fits(d, "_DroppedTrim")
+        if got["status"] == "ok":
+            points = ravl.sweep_points(path)
+            fits(points, "_SweepPoints")
+            for w in points["mach_warnings"]:
+                fits(w, "_MachWarning")
+            for d in points["dropped_trims"]:
+                fits(d, "_DroppedTrim")
+    assert {("error", False), ("ok", True)} <= seen, seen
 
 
 def test_typing_wrong_lines_are_all_expected():

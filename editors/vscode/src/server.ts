@@ -10,6 +10,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { LanguageClient, LanguageClientOptions, ServerOptions } from "vscode-languageclient/node";
 import { serverEnv, serverPathSetting } from "./trust";
+import { WATCHED_FILES } from "./watched";
 
 /** The server's file name on this system. */
 export const EXE = process.platform === "win32" ? "ravl-lsp.exe" : "ravl-lsp";
@@ -53,7 +54,11 @@ export async function startClient(context: vscode.ExtensionContext): Promise<Sta
   );
   const options = env === undefined ? undefined : { env };
   const serverOptions: ServerOptions = { run: { command, options }, debug: { command, options } };
+  // T2384: model, mass and run files changed on disk reach the server.
+  const watcher = vscode.workspace.createFileSystemWatcher(WATCHED_FILES);
+  context.subscriptions.push(watcher);
   const clientOptions: LanguageClientOptions = {
+    synchronize: { fileEvents: watcher },
     documentSelector: [
       { scheme: "file", language: "avl" },
       { scheme: "untitled", language: "avl" },

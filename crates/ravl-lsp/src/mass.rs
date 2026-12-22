@@ -227,24 +227,146 @@ pub fn mass_hover(text: &str, pos: Position) -> Option<Hover> {
     if let MassRole::Parameter(name) = role {
         let eq = chars.iter().position(|&c| c == '=')?;
         let first = chars.iter().position(|c| !c.is_whitespace())?;
-        if col < first || col > eq {
+        if col < first || col >= chars.len() {
             return None;
         }
+        // T2449: on the value, the value as AVL reads it.
+        if col > eq {
+            let start = eq + 1 + chars[eq + 1..].iter().position(|c| !c.is_whitespace())?;
+            if col < start {
+                return None;
+            }
+            return Some(Hover {
+                contents: HoverContents::Markup(markup(parameter_value_words(text, name, line))),
+                range: range(start, chars.len()),
+            });
+        }
+        let mut doc = parameter_doc(name).to_string();
+        // T2411: on the unit lines, the units AVL derives from them.
+        if matches!(name, "Lunit" | "Munit" | "Tunit") {
+            doc.push_str(&derived_units_markdown(text));
+        }
         return Some(Hover {
-            contents: HoverContents::Markup(markup(parameter_doc(name).to_string())),
+            contents: HoverContents::Markup(markup(doc)),
             range: range(first, eq + 1),
         });
     }
     if role == MassRole::Comment {
         return None;
     }
+    // T2441: on a row's `!` label, the item as AVL keeps it.
+    if role == MassRole::Row
+        && let Some(bang) = chars.iter().position(|&c| c == '!')
+        && col >= bang
+        && col < chars.len()
+    {
+        let file = ravl_io::mass::parse_mass(text);
+        let item = file
+            .items
+            .iter()
+            .find(|i| i.line == pos.line as usize + 1)?;
+        let n = short_number;
+        let [x, y, z] = item.xyz;
+        let [ixx, iyy, izz, ixy, ixz, iyz] = item.inertia;
+        let (m, l) = (&file.mass_unit.unit, &file.length_unit.unit);
+        let label = item.label.as_deref().map_or("", str::trim);
+        return Some(Hover {
+            contents: HoverContents::Markup(markup(format!(
+                "**{label}**: mass {} {m} at x {}, y {}, z {} {l}; Ixx {}, Iyy {}, Izz {}, Ixy {}, Ixz {}, Iyz {} {m}-{l}^2 (after the `*` and `+` lines)",
+                n(item.mass),
+                n(x),
+                n(y),
+                n(z),
+                n(ixx),
+                n(iyy),
+                n(izz),
+                n(ixy),
+                n(ixz),
+                n(iyz)
+            ))),
+            range: range(bang, chars.len()),
+        });
+    }
     let (i, n) = columns_of(line)
         .into_iter()
         .find(|(_, n)| n.start <= col && col < n.end)?;
+    let mut doc = mass_column_markdown(role, i)?;
+    // T2455: on a `*` or `+` line, the rows it applies to.
+    if matches!(role, MassRole::Multipliers | MassRole::Adders) {
+        doc.push_str(&rows_applied(text, pos.line as usize, role));
+    }
     Some(Hover {
-        contents: HoverContents::Markup(markup(mass_column_markdown(role, i)?)),
+        contents: HoverContents::Markup(markup(doc)),
         range: range(n.start, n.end),
     })
+}
+
+/// T2455: the words naming the rows a `*` or `+` line on 0-based line
+/// `at` applies to: the items after it, up to the next line of its kind.
+fn rows_applied(text: &str, at: usize, role: MassRole) -> String {
+    let rows = rows_after(text, at, role);
+    let kind = if role == MassRole::Multipliers {
+        '*'
+    } else {
+        '+'
+    };
+    match rows.as_slice() {
+        [] => format!("\n\nNo row follows before the next {kind} line."),
+        [one] => format!("\n\nApplies to the row on line {one}."),
+        [first, .., last] => format!(
+            "\n\nApplies to {} rows, on lines {first} to {last}.",
+            rows.len()
+        ),
+    }
+}
+
+/// T2457: at the end of each `*` and `+` line in `range`, how many rows it
+/// applies to ("9 rows", "1 row", "no rows"), as on the hover.
+pub fn mass_factor_hints(text: &str, range: Range) -> Vec<InlayHint> {
+    lsp_lines(text)
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| (range.start.line..=range.end.line).contains(&(*k as u32)))
+        .filter_map(|(k, line)| {
+            let role = mass_role(line);
+            if !matches!(role, MassRole::Multipliers | MassRole::Adders) {
+                return None;
+            }
+            let label = match rows_after(text, k, role).len() {
+                0 => "no rows".to_string(),
+                1 => "1 row".to_string(),
+                n => format!("{n} rows"),
+            };
+            Some(InlayHint {
+                position: Position::new(k as u32, line.encode_utf16().count() as u32),
+                label: InlayHintLabel::String(label),
+                kind: None,
+                text_edits: None,
+                tooltip: None,
+                padding_left: Some(true),
+                padding_right: None,
+                data: None,
+            })
+        })
+        .collect()
+}
+
+/// The 1-based lines of the rows a `*` or `+` line on 0-based line `at`
+/// applies to: the items after it, up to the next line of its kind.
+fn rows_after(text: &str, at: usize, role: MassRole) -> Vec<usize> {
+    let lines = lsp_lines(text);
+    let next = lines
+        .iter()
+        .enumerate()
+        .skip(at + 1)
+        .find(|(_, l)| mass_role(l) == role)
+        .map_or(usize::MAX, |(k, _)| k);
+    let file = ravl_io::mass::parse_mass(text);
+    file.items
+        .iter()
+        .map(|i| i.line)
+        .filter(|&l| l > at + 1 && l <= next)
+        .collect()
 }
 
 /// Column hints before each number of the table rows and the `*` and `+`
@@ -272,4 +394,448 @@ pub fn mass_inlay_hints(text: &str, range: Range) -> Vec<InlayHint> {
         }
     }
     out
+}
+
+/// T2409: a hint at the end of the last mass row: the total mass and CG
+/// in the file's named units ("total 1.2 kg, CG x 0.3 y 0 z 0.1 m"), as
+/// AVL's MASGET sums them ([`ravl_io::mass::MassFile::properties`]), with
+/// the inertia about the CG as tooltip. None when the file has no rows or
+/// their masses sum to zero, or the row's end is outside `range`.
+pub fn mass_total_hint(text: &str, range: Range) -> Option<InlayHint> {
+    let file = ravl_io::mass::parse_mass(text);
+    let last = file.items.last()?;
+    let p = file.properties()?;
+    let lines = lsp_lines(text);
+    let line = *lines.get(last.line - 1)?;
+    let pos = Position::new((last.line - 1) as u32, line.encode_utf16().count() as u32);
+    if pos < range.start || pos >= range.end {
+        return None;
+    }
+    let n = |x: f64| short_number(x);
+    let (m, l) = (&file.mass_unit.unit, &file.length_unit.unit);
+    let [x, y, z] = p.cg;
+    let [ixx, iyy, izz, ixy, ixz, iyz] = p.inertia;
+    let items = file.items.len();
+    Some(InlayHint {
+        position: pos,
+        label: InlayHintLabel::String(format!(
+            "total {} {m}, CG x {} y {} z {} {l}",
+            n(p.mass),
+            n(x),
+            n(y),
+            n(z)
+        )),
+        kind: None,
+        text_edits: None,
+        tooltip: Some(InlayHintTooltip::String(format!(
+            "{items} mass item{}. About the CG, in {m}-{l}^2: Ixx {}, Iyy {}, Izz {}, Ixy {}, Ixz {}, Iyz {}.",
+            if items == 1 { "" } else { "s" },
+            n(ixx),
+            n(iyy),
+            n(izz),
+            n(ixy),
+            n(ixz),
+            n(iyz)
+        ))),
+        padding_left: Some(true),
+        padding_right: None,
+        data: None,
+    })
+}
+
+/// T2449: the words for a parameter line's value: `1 Lunit = 0.3048 m`
+/// for a unit line, `g = 9.81 m/s^2` with the unit AVL gives g or rho
+/// from the file's unit names, and a note when another line of the file
+/// sets the value AVL keeps.
+fn parameter_value_words(text: &str, name: &str, line: &str) -> String {
+    let file = ravl_io::mass::parse_mass(text);
+    let own = ravl_io::mass::parse_mass(line);
+    let pick = |f: &ravl_io::mass::MassFile| match name {
+        "Lunit" => f.length_unit.clone(),
+        "Munit" => f.mass_unit.clone(),
+        "Tunit" => f.time_unit.clone(),
+        "g" => f.gravity.clone(),
+        _ => f.density.clone(),
+    };
+    let (kept, here) = (pick(&file), pick(&own));
+    let (l, m, t) = (
+        &file.length_unit.unit,
+        &file.mass_unit.unit,
+        &file.time_unit.unit,
+    );
+    let say = |q: &ravl_io::mass::Quantity| match name {
+        "Lunit" | "Munit" | "Tunit" => format!("1 {name} = {} {}", short_number(q.value), q.unit),
+        "g" => format!("g = {} {l}/{t}^2", short_number(q.value)),
+        _ => format!("rho = {} {m}/{l}^3", short_number(q.value)),
+    };
+    let mut s = format!("**{}**", say(&here));
+    if kept != here {
+        s.push_str(&format!(
+            "\n\nAVL keeps another line's value: {}.",
+            say(&kept)
+        ));
+    }
+    s
+}
+
+/// T2452: quick fixes for the parameter lines between lines `first` and
+/// `last` (0-based) that set a parameter again: each removes the earlier
+/// line, whose value AVL drops.
+pub fn mass_repeat_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    (first, last): (u32, u32),
+) -> Vec<lsp_types::CodeAction> {
+    let file = ravl_io::mass::parse_mass(text);
+    let lines = lsp_lines(text);
+    let mut out = Vec::new();
+    for w in &file.warnings {
+        let Some((name, before)) = w
+            .message
+            .split_once(" is set again (before on line ")
+            .and_then(|(name, r)| Some((name, r.split_once(')')?.0.parse::<usize>().ok()?)))
+        else {
+            continue;
+        };
+        let row = w.line as u32 - 1;
+        if row < first || row > last || before == 0 || before > lines.len() {
+            continue;
+        }
+        let start = Position::new(before as u32 - 1, 0);
+        let end = if before < lines.len() {
+            Position::new(before as u32, 0)
+        } else {
+            Position::new(
+                before as u32 - 1,
+                lines[before - 1].encode_utf16().count() as u32,
+            )
+        };
+        out.push(lsp_types::CodeAction {
+            title: format!("Remove line {before}, whose {name} AVL drops"),
+            kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+            edit: Some(lsp_types::WorkspaceEdit {
+                changes: Some(
+                    std::iter::once((
+                        uri.clone(),
+                        vec![lsp_types::TextEdit::new(
+                            Range::new(start, end),
+                            String::new(),
+                        )],
+                    ))
+                    .collect(),
+                ),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+    }
+    out
+}
+
+/// T2446: quick fixes for the rows between lines `first` and `last`
+/// (0-based) that give only 1 to 3 of mass, x, y, z: each writes the
+/// zeros AVL reads in their place after the last number, before any
+/// `!` label, so the row says what AVL does with it.
+pub fn mass_pad_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    (first, last): (u32, u32),
+) -> Vec<lsp_types::CodeAction> {
+    let file = ravl_io::mass::parse_mass(text);
+    let lines = lsp_lines(text);
+    let mut out = Vec::new();
+    for w in &file.warnings {
+        let Some(given) = w
+            .message
+            .strip_prefix("only ")
+            .and_then(|m| m.strip_suffix(" of mass, x, y, z given: the rest are 0, as in AVL"))
+            .and_then(|n| n.parse::<usize>().ok())
+        else {
+            continue;
+        };
+        let row = w.line as u32 - 1;
+        if row < first || row > last {
+            continue;
+        }
+        let Some(line) = lines.get(row as usize) else {
+            continue;
+        };
+        let body = line.find('!').map_or(*line, |k| &line[..k]);
+        let end = body.trim_end().encode_utf16().count() as u32;
+        let at = Position::new(row, end);
+        let zeros = " 0".repeat(4 - given);
+        out.push(lsp_types::CodeAction {
+            title: format!("Write the {} zero(s) AVL reads here", 4 - given),
+            kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+            edit: Some(lsp_types::WorkspaceEdit {
+                changes: Some(
+                    std::iter::once((
+                        uri.clone(),
+                        vec![lsp_types::TextEdit::new(Range::new(at, at), zeros)],
+                    ))
+                    .collect(),
+                ),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+    }
+    out
+}
+
+/// T2444: completion while a line holds only letters up to the cursor:
+/// the parameter lines AVL reads (`Lunit`, `Munit`, `Tunit`, `g`, `rho`,
+/// in its order) that no line of the file sets yet, each inserting
+/// `NAME = ` over the letters typed, with its hover words.
+pub fn mass_completion(text: &str, pos: Position) -> Vec<lsp_types::CompletionItem> {
+    let lines = lsp_lines(text);
+    let Some(line) = lines.get(pos.line as usize) else {
+        return Vec::new();
+    };
+    let units: Vec<u16> = line.encode_utf16().take(pos.character as usize).collect();
+    let typed = String::from_utf16_lossy(&units);
+    if !typed.chars().all(|c| c.is_ascii_alphabetic()) {
+        return Vec::new();
+    }
+    let set: Vec<&str> = lines
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| *k != pos.line as usize)
+        .filter_map(|(_, l)| match mass_role(l) {
+            MassRole::Parameter(name) => Some(name),
+            _ => None,
+        })
+        .collect();
+    let range = Range::new(Position::new(pos.line, 0), pos);
+    ["Lunit", "Munit", "Tunit", "g", "rho"]
+        .into_iter()
+        .filter(|n| !set.contains(n))
+        .enumerate()
+        .map(|(k, name)| lsp_types::CompletionItem {
+            label: name.to_string(),
+            kind: Some(lsp_types::CompletionItemKind::PROPERTY),
+            documentation: Some(lsp_types::Documentation::MarkupContent(markup(
+                parameter_doc(name).to_string(),
+            ))),
+            sort_text: Some(format!("{k}")),
+            filter_text: Some(name.to_string()),
+            text_edit: Some(lsp_types::CompletionTextEdit::Edit(lsp_types::TextEdit {
+                range,
+                new_text: format!("{name} = "),
+            })),
+            ..Default::default()
+        })
+        .collect()
+}
+
+/// T2464: Find All References on a `*` or `+` line: the rows it applies
+/// to (whole lines), after the line itself when `include_declaration`.
+pub fn mass_references(
+    text: &str,
+    uri: &lsp_types::Uri,
+    pos: Position,
+    include_declaration: bool,
+) -> Vec<lsp_types::Location> {
+    let lines = lsp_lines(text);
+    let at = pos.line as usize;
+    let Some(line) = lines.get(at) else {
+        return Vec::new();
+    };
+    let role = mass_role(line);
+    if !matches!(role, MassRole::Multipliers | MassRole::Adders) {
+        return Vec::new();
+    }
+    let whole = |k: usize| {
+        let end = lines[k].encode_utf16().count() as u32;
+        lsp_types::Location::new(
+            uri.clone(),
+            Range::new(Position::new(k as u32, 0), Position::new(k as u32, end)),
+        )
+    };
+    let rows = rows_after(text, at, role).into_iter().map(|l| whole(l - 1));
+    include_declaration
+        .then(|| whole(at))
+        .into_iter()
+        .chain(rows)
+        .collect()
+}
+
+/// T2462: Go to Definition on a table row: the `*` line and the `+`
+/// line that apply to it (the last of each kind above it), in file order.
+/// None on other lines and on rows nothing applies to.
+pub fn mass_definition(
+    text: &str,
+    uri: &lsp_types::Uri,
+    pos: Position,
+) -> Option<lsp_types::GotoDefinitionResponse> {
+    let lines = lsp_lines(text);
+    let at = pos.line as usize;
+    if mass_role(lines.get(at)?) != MassRole::Row {
+        return None;
+    }
+    let file = ravl_io::mass::parse_mass(text);
+    file.items.iter().find(|i| i.line == at + 1)?;
+    let mut found: Vec<usize> = [MassRole::Multipliers, MassRole::Adders]
+        .into_iter()
+        .filter_map(|role| (0..at).rev().find(|&k| mass_role(lines[k]) == role))
+        .collect();
+    if found.is_empty() {
+        return None;
+    }
+    found.sort_unstable();
+    Some(lsp_types::GotoDefinitionResponse::Array(
+        found
+            .into_iter()
+            .map(|k| {
+                let end = lines[k].encode_utf16().count() as u32;
+                lsp_types::Location::new(
+                    uri.clone(),
+                    Range::new(Position::new(k as u32, 0), Position::new(k as u32, end)),
+                )
+            })
+            .collect(),
+    ))
+}
+
+/// T2459: folding ranges of a `.mass` file: each run of two or more
+/// comment lines (`#` or `!` in column 1), and each `*` line with the
+/// rows it applies to, up to its last row. (`+` blocks can cross `*`
+/// blocks, so they get none.)
+pub fn mass_folding(text: &str) -> Vec<lsp_types::FoldingRange> {
+    let lines = lsp_lines(text);
+    let mut out = Vec::new();
+    let mut k = 0;
+    while k < lines.len() {
+        if matches!(lines[k].chars().next(), Some('#' | '!')) {
+            let start = k;
+            while k + 1 < lines.len() && matches!(lines[k + 1].chars().next(), Some('#' | '!')) {
+                k += 1;
+            }
+            if k > start {
+                out.push(lsp_types::FoldingRange {
+                    start_line: start as u32,
+                    end_line: k as u32,
+                    kind: Some(lsp_types::FoldingRangeKind::Comment),
+                    ..Default::default()
+                });
+            }
+        } else if mass_role(lines[k]) == MassRole::Multipliers
+            && let Some(&last) = rows_after(text, k, MassRole::Multipliers).last()
+        {
+            out.push(lsp_types::FoldingRange {
+                start_line: k as u32,
+                end_line: last as u32 - 1,
+                ..Default::default()
+            });
+        }
+        k += 1;
+    }
+    out.sort_by_key(|f| (f.start_line, f.end_line));
+    out
+}
+
+/// T2439: the Outline of a `.mass` file: each parameter line AVL reads
+/// (`Lunit`, `Munit`, `Tunit`, `g`, `rho`; detail the text after its `=`)
+/// and each table row AVL keeps ([`ravl_io::mass::parse_mass`], after the
+/// `*` and `+` lines), named by its `!` label or else "line N", with its
+/// mass and location as detail, in file order.
+#[allow(deprecated)] // DocumentSymbol::deprecated must still be given.
+pub fn mass_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
+    use lsp_types::{DocumentSymbol, SymbolKind};
+    let lines = lsp_lines(text);
+    let whole = |row: usize| {
+        let l = lines.get(row).copied().unwrap_or("");
+        Range::new(
+            Position::new(row as u32, 0),
+            Position::new(row as u32, l.encode_utf16().count() as u32),
+        )
+    };
+    let symbol = |name: String, detail: String, kind, row: usize| DocumentSymbol {
+        name,
+        detail: Some(detail),
+        kind,
+        tags: None,
+        deprecated: None,
+        range: whole(row),
+        selection_range: whole(row),
+        children: None,
+    };
+    let mut out: Vec<(usize, DocumentSymbol)> = Vec::new();
+    for (row, line) in lines.iter().enumerate() {
+        if let MassRole::Parameter(name) = mass_role(line) {
+            let value = line.split_once('=').map_or("", |(_, v)| v);
+            let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
+            out.push((
+                row,
+                symbol(name.to_string(), value, SymbolKind::CONSTANT, row),
+            ));
+        }
+    }
+    let file = ravl_io::mass::parse_mass(text);
+    for item in &file.items {
+        let row = item.line - 1;
+        let name = item
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map_or_else(|| format!("line {}", item.line), str::to_string);
+        let [x, y, z] = item.xyz;
+        let detail = format!(
+            "mass {} at ({}, {}, {})",
+            short_number(item.mass),
+            short_number(x),
+            short_number(y),
+            short_number(z)
+        );
+        out.push((row, symbol(name, detail, SymbolKind::OBJECT, row)));
+    }
+    out.sort_by_key(|(row, _)| *row);
+    out.into_iter().map(|(_, s)| s).collect()
+}
+
+/// T2411: the units AVL's UNITSET derives from the file's `Lunit`,
+/// `Munit` and `Tunit` ([`ravl_io::mass::MassFile::derived_units`]), as a
+/// markdown list after a blank line.
+fn derived_units_markdown(text: &str) -> String {
+    let d = ravl_io::mass::parse_mass(text).derived_units();
+    let mut s = String::from("\n\nUnits AVL derives from this file's Lunit, Munit and Tunit:");
+    for (what, q) in [
+        ("force", &d.force),
+        ("area", &d.area),
+        ("velocity", &d.velocity),
+        ("acceleration", &d.acceleration),
+        ("inertia", &d.inertia),
+        ("density", &d.density),
+    ] {
+        s.push_str(&format!(
+            "\n- {what}: {} `{}`",
+            short_number(q.value),
+            q.unit
+        ));
+    }
+    s
+}
+
+/// A number to 6 significant digits, without trailing zeros ("1234.57",
+/// "0.3", "0", "1.5e-7"); exponent form below 1e-4 or from 1e9.
+fn short_number(x: f64) -> String {
+    if x == 0.0 || !x.is_finite() {
+        return if x == 0.0 { "0".into() } else { x.to_string() };
+    }
+    let a = x.abs();
+    if !(1e-4..1e9).contains(&a) {
+        let s = format!("{x:.5e}");
+        let (mant, exp) = s.split_once('e').unwrap_or((&s, "0"));
+        let mant = mant.trim_end_matches('0').trim_end_matches('.');
+        return format!("{mant}e{exp}");
+    }
+    let digits = (5 - a.log10().floor() as i32).max(0) as usize;
+    let s = format!("{x:.digits$}");
+    let s = if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        s
+    };
+    if s == "-0" { "0".into() } else { s }
 }

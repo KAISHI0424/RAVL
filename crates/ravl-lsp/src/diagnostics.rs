@@ -51,10 +51,29 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
 /// ([`ravl_io::mass::parse_mass_bytes`], which never fails).
 pub fn mass_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
     let bytes = load_bytes(text, path);
+    let uri = path.and_then(path_to_uri);
     ravl_io::mass::parse_mass_bytes(&bytes)
         .warnings
         .iter()
-        .map(|w| diagnostic(text, w.line, 1, DiagnosticSeverity::WARNING, &w.message))
+        .map(|w| {
+            let mut d = diagnostic(text, w.line, 1, DiagnosticSeverity::WARNING, &w.message);
+            // T2451: a parameter set again points at the line it replaces.
+            if let Some(uri) = &uri
+                && let Some(before) = w
+                    .message
+                    .split_once("(before on line ")
+                    .and_then(|(_, r)| r.split_once(')'))
+                    .and_then(|(n, _)| n.parse::<usize>().ok())
+            {
+                let earlier = diagnostic(text, before, 1, DiagnosticSeverity::WARNING, "");
+                let name = w.message.split(' ').next().unwrap_or("");
+                d.related_information = Some(vec![lsp_types::DiagnosticRelatedInformation {
+                    location: lsp_types::Location::new(uri.clone(), earlier.range),
+                    message: format!("{name} set before here; AVL drops this value"),
+                }]);
+            }
+            d
+        })
         .collect()
 }
 

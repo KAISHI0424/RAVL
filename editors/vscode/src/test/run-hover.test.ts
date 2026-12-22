@@ -1,0 +1,234 @@
+// T2421: the .run file hovers and hints (T2413-T2419) reach a real VS Code:
+// a run case header lists its trims and ends with their count, and a
+// constraint and a parameter line are named in words. Reads bd.run in
+// the workspace (reference/avl-3.52/runs) without writing to it.
+
+import * as assert from "assert";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import * as vscode from "vscode";
+import type { RavlApi } from "../extension";
+
+// A hover's text as plain words: VS Code shows a plain-text hover as
+// escaped Markdown (spaces as &nbsp;, some marks after a backslash).
+async function hoverText(uri: vscode.Uri, pos: vscode.Position): Promise<string> {
+  const hs = await vscode.commands.executeCommand<vscode.Hover[]>("vscode.executeHoverProvider", uri, pos);
+  return (hs ?? [])
+    .flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : "value" in c ? c.value : "")))
+    .join("\n")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\\(.)/g, "$1");
+}
+
+suite(".run file hovers", () => {
+  teardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+  });
+
+  test("bd.run: header trims, trim count, constraint and parameter words", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    assert.strictEqual(doc.languageId, "avl-run");
+    await vscode.window.showTextDocument(doc);
+    const lines = doc.getText().split(/\r?\n/);
+    const at = (start: string) => lines.findIndex((l) => l.startsWith(start));
+    // The client may still be starting: retry until the hover comes back.
+    const want = "Run case 1: 0 deg. bank";
+    const end = Date.now() + 20000;
+    let header = "";
+    while (!header.includes(want) && Date.now() < end) {
+      header = await hoverText(uri, new vscode.Position(2, 3));
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(header.includes(want), header);
+    assert.ok(header.includes("alpha -> CL = 0.7"), header);
+    assert.ok(header.includes("rudder -> Cn yaw"), header);
+
+    const hints = await vscode.commands.executeCommand<vscode.InlayHint[]>(
+      "vscode.executeInlayHintProvider",
+      uri,
+      new vscode.Range(0, 0, 44, 0),
+    );
+    assert.deepStrictEqual(
+      (hints ?? []).map((h) => `${h.position.line} ${typeof h.label === "string" ? h.label : ""}`),
+      ["2 4 trims"],
+    );
+
+    const alpha = await hoverText(uri, new vscode.Position(at(" alpha "), 3));
+    assert.ok(alpha.includes("alpha: the angle of attack, in degrees. Driven until the lift coefficient CL"), alpha);
+    const velocity = await hoverText(uri, new vscode.Position(at(" velocity "), 3));
+    assert.ok(velocity.includes("velocity: the flight speed, in m/s."), velocity);
+  });
+
+  // T2438: the Outline (T2429) and folding (T2430) of bd.run.
+  test("bd.run: the Outline lists the seven run cases, each folds", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.run"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const end = Date.now() + 20000;
+    let symbols: vscode.DocumentSymbol[] = [];
+    while (symbols.length === 0 && Date.now() < end) {
+      symbols =
+        (await vscode.commands.executeCommand<vscode.DocumentSymbol[]>("vscode.executeDocumentSymbolProvider", uri)) ??
+        [];
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepStrictEqual(
+      symbols.map((s) => s.name),
+      [0, 10, 20, 30, 40, 50, 60].map((d, k) => `Run case ${k + 1}: ${d} deg. bank`),
+    );
+    const kids = symbols[0].children;
+    assert.strictEqual(kids.length, 37);
+    assert.deepStrictEqual([kids[0].name, kids[0].detail], ["alpha", "-> CL = 0.700000"]);
+    const folds =
+      (await vscode.commands.executeCommand<vscode.FoldingRange[]>("vscode.executeFoldingRangeProvider", uri)) ?? [];
+    assert.deepStrictEqual(
+      folds.map((f) => f.start),
+      symbols.map((s) => s.range.start.line),
+    );
+    assert.deepStrictEqual(
+      folds.map((f) => f.end),
+      symbols.map((s) => s.range.end.line),
+    );
+  });
+
+  // T2468: Go to Definition from bd.run's rudder line (T2466).
+  test("bd.run: a control name goes to its CONTROL lines in bd.avl", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.trimStart().startsWith("rudder "));
+    assert.ok(row >= 0);
+    const end = Date.now() + 20000;
+    let defs: (vscode.Location | vscode.LocationLink)[] = [];
+    while (defs.length === 0 && Date.now() < end) {
+      defs =
+        (await vscode.commands.executeCommand<(vscode.Location | vscode.LocationLink)[]>(
+          "vscode.executeDefinitionProvider",
+          uri,
+          new vscode.Position(row, 3),
+        )) ?? [];
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const got = defs.map((d) => {
+      const u = "uri" in d ? d.uri : d.targetUri;
+      const r = "range" in d ? d.range : d.targetRange;
+      return [path.basename(u.fsPath), r.start.line];
+    });
+    assert.deepStrictEqual(got, [
+      ["bd.avl", 103],
+      ["bd.avl", 109],
+      ["bd.avl", 115],
+    ]);
+  });
+
+  // T2470: Find All References on bd.avl's rudder lists bd.run's rudder
+  // lines (T2469).
+  test("bd.avl: a CONTROL name's references include bd.run's lines", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const run = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(folder.uri.fsPath, "bd.run")));
+    const want = run
+      .getText()
+      .split(/\r?\n/)
+      .map((l, k) => [l, k] as [string, number])
+      .filter(([l]) => l.split("->")[0].trim() === "rudder" && l.includes("->"))
+      .map(([, k]) => k);
+    assert.ok(want.length >= 2, JSON.stringify(want));
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let inRun: number[] = [];
+    while (inRun.length === 0 && Date.now() < end) {
+      const refs =
+        (await vscode.commands.executeCommand<vscode.Location[]>(
+          "vscode.executeReferenceProvider",
+          uri,
+          new vscode.Position(103, 2),
+        )) ?? [];
+      inRun = refs.filter((l) => path.basename(l.uri.fsPath) === "bd.run").map((l) => l.range.start.line);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepStrictEqual(inRun, want);
+  });
+
+  // T2472: Rename Symbol on a copy of bd.avl and bd.run (T2471).
+  test("renaming a control edits the .avl and .run copies", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-rename-"));
+    for (const f of ["bd.avl", "bd.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const runUri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const run = await vscode.workspace.openTextDocument(runUri);
+    await vscode.window.showTextDocument(run);
+    const lines = run.getText().split(/\r?\n/);
+    const row = lines.findIndex((l) => l.trimStart().startsWith("rudder "));
+    const end = Date.now() + 20000;
+    let edit: vscode.WorkspaceEdit | undefined;
+    while (edit === undefined && Date.now() < end) {
+      try {
+        edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>(
+          "vscode.executeDocumentRenameProvider",
+          runUri,
+          new vscode.Position(row, 3),
+          "yaw_flap",
+        );
+      } catch {
+        edit = undefined;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(edit);
+    const files = edit
+      .entries()
+      .map(([u, es]) => [path.basename(u.fsPath), es.length] as [string, number])
+      .sort();
+    assert.strictEqual(files.length, 2, JSON.stringify(files));
+    assert.deepStrictEqual(files[0], ["bd.avl", 3]);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    const renamed = run.getText().split(/\r?\n/);
+    assert.ok(renamed[row].trimStart().startsWith("yaw_flap "), renamed[row]);
+    assert.strictEqual(renamed[row].indexOf("->"), lines[row].indexOf("->"));
+    const avl = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(dir, "bd.avl")));
+    assert.strictEqual(
+      avl
+        .getText()
+        .split(/\r?\n/)
+        .filter((l) => l.startsWith("yaw_flap ")).length,
+      3,
+    );
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});

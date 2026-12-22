@@ -46,6 +46,10 @@
     "cap",
     "sp_level"
   ],
+  "companion_notes": {
+    "mass": null,
+    "run": null
+  },
   "derived_error": null,
   "dropped_trims": [],
   "error": null,

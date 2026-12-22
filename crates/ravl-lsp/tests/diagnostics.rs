@@ -186,6 +186,19 @@ fn non_avl_documents_get_no_diagnostics() {
         DidOpenTextDocument::METHOD.to_string(),
         DidOpenTextDocumentParams {
             text_document: TextDocumentItem {
+                uri: "file:///runs/notes.txt".parse().unwrap(),
+                language_id: "plaintext".into(),
+                version: 1,
+                text: "garbage".into(),
+            },
+        },
+    ));
+    assert!(s.take_outbox().is_empty());
+    // T2424: a .run file gets marks; with no model beside it, none.
+    s.handle_notification(Notification::new(
+        DidOpenTextDocument::METHOD.to_string(),
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
                 uri: "file:///runs/b737.run".parse().unwrap(),
                 language_id: "avl-run".into(),
                 version: 1,
@@ -193,7 +206,9 @@ fn non_avl_documents_get_no_diagnostics() {
             },
         },
     ));
-    assert!(s.take_outbox().is_empty());
+    let out = s.take_outbox();
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].params["diagnostics"], serde_json::json!([]));
 }
 
 #[test]

@@ -56,3 +56,55 @@ pub fn avl_inlay_hints(text: &str, range: Range) -> Vec<InlayHint> {
     }
     out
 }
+
+/// [`avl_inlay_hints`] of the `.avl` file at `path` (T2401): an `AFILE` or
+/// `BFILE` file name whose file reads also gets the shape's name and point
+/// count after it (`SD7037, 160 points`), its tooltip the hover's words.
+pub fn avl_inlay_hints_at(
+    text: &str,
+    path: Option<&std::path::Path>,
+    range: Range,
+) -> Vec<InlayHint> {
+    let mut out = avl_inlay_hints(text, range);
+    let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))) else {
+        return out;
+    };
+    let raw = lsp_lines(text);
+    for r in roles(text) {
+        if r.role != Role::FileName {
+            continue;
+        }
+        let line = r.line.number - 1;
+        let Some(raw_line) = raw.get(line) else {
+            continue;
+        };
+        let pos = Position::new(line as u32, raw_line.encode_utf16().count() as u32);
+        if pos < range.start || pos >= range.end {
+            continue;
+        }
+        let Some(name) = ravl_io::avl::file_name(r.line.text).filter(|n| !n.is_empty()) else {
+            continue;
+        };
+        let file = dir.join(&name);
+        let Some((first, points)) = crate::hover::shape_file_summary(&file) else {
+            continue;
+        };
+        out.push(InlayHint {
+            position: pos,
+            label: InlayHintLabel::String(format!(
+                "{first}, {points} point{}",
+                if points == 1 { "" } else { "s" }
+            )),
+            kind: None,
+            text_edits: None,
+            tooltip: Some(InlayHintTooltip::String(crate::hover::shape_file_words(
+                &file, &name,
+            ))),
+            padding_left: Some(true),
+            padding_right: None,
+            data: None,
+        });
+    }
+    out.sort_by_key(|h| (h.position.line, h.position.character));
+    out
+}

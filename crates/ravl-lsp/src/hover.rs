@@ -267,6 +267,14 @@ fn owner(roles: &[LineRole<'_>], index: usize) -> Option<&'static str> {
 /// The hover at `pos` in an `.avl` document, if the position is on a
 /// keyword, a number with a known column, the title, a name or a file name.
 pub fn avl_hover(text: &str, pos: Position) -> Option<Hover> {
+    avl_hover_at(text, None, pos)
+}
+
+/// [`avl_hover`] of the `.avl` file at `path` (T2395): on an `AFILE` or
+/// `BFILE` file name it also says what the file beside it holds, its first
+/// line (the shape's name) and how many coordinate points follow, or why
+/// it can't be read.
+pub fn avl_hover_at(text: &str, path: Option<&std::path::Path>, pos: Position) -> Option<Hover> {
     let raw = nth_line(text, pos.line as usize)?;
     let col = char_column(raw, pos.character);
     let all = roles(text);
@@ -319,8 +327,58 @@ pub fn avl_hover(text: &str, pos: Position) -> Option<Hover> {
                         .to_string()
                 }
             };
+            // T2395: what the named file holds.
+            let md = match (lr.role, path) {
+                (Role::FileName, Some(p)) => {
+                    let name = ravl_io::avl::file_name(lr.line.text).unwrap_or_default();
+                    let dir = p.parent().unwrap_or(std::path::Path::new(""));
+                    format!("{md}\n\n{}", shape_file_words(&dir.join(&name), &name))
+                }
+                _ => md,
+            };
             Some(markdown_hover(md, pos.line, raw, &whole))
         }
         Role::Other => None,
     }
+}
+
+/// T2395: "`NAME`: SD7037-092-88, 61 points." for an airfoil or body file
+/// (its first line, then the lines that hold two numbers), or "`NAME`:
+/// can't be read (ERROR)." for one that does not read.
+pub fn shape_file_words(file: &std::path::Path, name: &str) -> String {
+    match std::fs::read(file) {
+        Err(e) => format!("`{name}`: can't be read ({e})."),
+        Ok(bytes) => {
+            let (first, points) = shape_summary(&bytes);
+            format!(
+                "`{name}`: {first}, {points} point{}.",
+                if points == 1 { "" } else { "s" }
+            )
+        }
+    }
+}
+
+/// T2401: an airfoil or body file's first line and point count (the
+/// lines below it that hold two numbers); `None` when it does not read.
+pub fn shape_file_summary(file: &std::path::Path) -> Option<(String, usize)> {
+    std::fs::read(file).ok().map(|b| shape_summary(&b))
+}
+
+fn shape_summary(bytes: &[u8]) -> (String, usize) {
+    let text = String::from_utf8_lossy(bytes);
+    let mut lines = text.lines();
+    let first = lines.next().unwrap_or("").trim().to_string();
+    let points = lines
+        .filter(|l| {
+            let mut f = l.split_whitespace();
+            matches!(
+                (
+                    f.next().map(str::parse::<f64>),
+                    f.next().map(str::parse::<f64>)
+                ),
+                (Some(Ok(_)), Some(Ok(_)))
+            )
+        })
+        .count();
+    (first, points)
 }

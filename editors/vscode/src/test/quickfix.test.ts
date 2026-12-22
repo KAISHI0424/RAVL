@@ -84,4 +84,55 @@ suite("sweep quick fixes", () => {
     assert.deepStrictEqual(titles, ["Change to `vanilla.avl`"]);
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  // T2428: a .run file's unknown control name is marked (T2424) and
+  // offers the model's control (T2425); applying it clears the mark.
+  test("bd.run: a misspelt rudder line offers rudder", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const runs = path.resolve(__dirname, "..", "..", "..", "..", "reference", "avl-3.52", "runs");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-fix-run-"));
+    fs.copyFileSync(path.join(runs, "bd.avl"), path.join(dir, "bd.avl"));
+    const text = fs
+      .readFileSync(path.join(runs, "bd.run"), "utf8")
+      .replace(/\r\n/g, "\n")
+      .replace(" rudder       ->", " rudderr      ->");
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    fs.writeFileSync(uri.fsPath, text);
+    const doc = await vscode.workspace.openTextDocument(uri);
+    assert.strictEqual(doc.languageId, "avl-run");
+    const row = text.split("\n").findIndex((l) => l.startsWith(" rudderr "));
+    const end = Date.now() + 20000;
+    let marks: vscode.Diagnostic[] = [];
+    while (marks.length === 0 && Date.now() < end) {
+      marks = vscode.languages.getDiagnostics(uri);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepStrictEqual(
+      marks.map((d) => [d.range.start.line, d.message]),
+      [[row, "Ignoring unrecognized variable: rudderr"]],
+    );
+    const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+      "vscode.executeCodeActionProvider",
+      uri,
+      new vscode.Range(row, 0, row, 0),
+      vscode.CodeActionKind.QuickFix.value,
+    );
+    const fixes = (actions ?? []).filter((a) => a.edit !== undefined);
+    assert.deepStrictEqual(
+      fixes.map((a) => a.title),
+      ["Change to `rudder`"],
+    );
+    assert.ok(fixes[0].edit && (await vscode.workspace.applyEdit(fixes[0].edit)));
+    assert.ok(doc.lineAt(row).text.startsWith(" rudder       ->"), doc.lineAt(row).text);
+    const cleared = Date.now() + 20000;
+    while (vscode.languages.getDiagnostics(uri).length > 0 && Date.now() < cleared) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepStrictEqual(vscode.languages.getDiagnostics(uri), []);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 });

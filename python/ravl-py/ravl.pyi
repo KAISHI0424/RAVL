@@ -97,7 +97,13 @@ class _SweepSummary(TypedDict):
     failed_rows: list[int]
     columns: list[_SweepColumnRange]
 
-class _SweepPoints(TypedDict):
+# "class" is a keyword, so this TypedDict takes the functional form.
+_SweepLevels = TypedDict(
+    "_SweepLevels",
+    {"category": Literal["A", "B", "C"], "class": Literal["I", "IIL", "IIC", "III", "IV"]},
+)
+
+class _SweepPointsBase(TypedDict):
     parameters: list[str]
     points: _Floats
     model: Path
@@ -107,6 +113,10 @@ class _SweepPoints(TypedDict):
     design_sets: Optional[int]
     mach_warnings: list[_MachWarning]
     dropped_trims: list[_DroppedTrim]
+
+class _SweepPoints(_SweepPointsBase, total=False):
+    # Only when [output] has hq_category and hq_class.
+    levels: _SweepLevels
 
 class _DroppedTrim(TypedDict):
     path: str

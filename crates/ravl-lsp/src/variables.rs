@@ -125,3 +125,81 @@ pub fn references(
         .map(|o| Location::new(uri.clone(), o.range))
         .collect()
 }
+
+/// T2474: the range of the DESIGN name at `pos`, for prepareRename.
+pub fn design_name_range(text: &str, pos: Position) -> Option<Range> {
+    occurrences(text)
+        .into_iter()
+        .find(|o| o.kind == Kind::Design && holds(&o.range, pos))
+        .map(|o| o.range)
+}
+
+/// T2474: rename the DESIGN name at `pos`: every DESIGN line of that
+/// variable. Refused (Err) for a name that is empty or holds a blank, and
+/// for one that would change how AVL groups the file's design names (it
+/// matches a name that starts with the one read, so a new name can join
+/// or split variables). `Ok(None)` off a DESIGN name.
+pub fn design_rename(
+    text: &str,
+    uri: &Uri,
+    pos: Position,
+    new_name: &str,
+) -> Result<Option<lsp_types::WorkspaceEdit>, String> {
+    let all = occurrences(text);
+    let Some(hit) = all
+        .iter()
+        .find(|o| o.kind == Kind::Design && holds(&o.range, pos))
+    else {
+        return Ok(None);
+    };
+    if new_name.is_empty() || new_name.chars().any(char::is_whitespace) {
+        return Err(format!(
+            "`{new_name}` is not a design name: AVL reads a name up to its first blank"
+        ));
+    }
+    let edits: Vec<lsp_types::TextEdit> = all
+        .iter()
+        .filter(|o| o.kind == Kind::Design && o.variable == hit.variable)
+        .map(|o| lsp_types::TextEdit::new(o.range, new_name.to_string()))
+        .collect();
+    // The renamed file must group its names as before.
+    let renamed = apply_edits(text, &edits);
+    let groups = |t: &str| -> Vec<(Kind, usize)> {
+        occurrences(t)
+            .iter()
+            .map(|o| (o.kind, o.variable))
+            .collect()
+    };
+    if groups(&renamed) != groups(text) {
+        return Err(format!(
+            "`{new_name}` would change which DESIGN lines AVL reads as one variable"
+        ));
+    }
+    Ok(Some(lsp_types::WorkspaceEdit {
+        changes: Some(std::iter::once((uri.clone(), edits)).collect()),
+        ..Default::default()
+    }))
+}
+
+/// `text` with single-line `edits` (UTF-16 ranges, not overlapping) applied.
+fn apply_edits(text: &str, edits: &[lsp_types::TextEdit]) -> String {
+    let mut lines: Vec<String> = lsp_lines(text).into_iter().map(str::to_string).collect();
+    let mut sorted: Vec<&lsp_types::TextEdit> = edits.iter().collect();
+    sorted.sort_by_key(|e| std::cmp::Reverse((e.range.start.line, e.range.start.character)));
+    for e in sorted {
+        let line = &mut lines[e.range.start.line as usize];
+        let byte = |c: u32| {
+            let mut units = 0;
+            line.char_indices()
+                .find(|(_, ch)| {
+                    let here = units;
+                    units += ch.len_utf16() as u32;
+                    here >= c
+                })
+                .map_or(line.len(), |(b, _)| b)
+        };
+        let (s, t) = (byte(e.range.start.character), byte(e.range.end.character));
+        line.replace_range(s..t, &e.new_text);
+    }
+    lines.join("\n")
+}

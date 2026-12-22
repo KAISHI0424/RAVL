@@ -1,0 +1,1101 @@
+//! T2413: hover on a `.run` file's run case header lines.
+
+use lsp_types::{HoverContents, Position};
+
+fn runs() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs")
+}
+
+fn hover(text: &str, path: Option<&std::path::Path>, line: u32, ch: u32) -> Option<String> {
+    ravl_lsp::run::run_case_hover_at(text, path, Position::new(line, ch)).map(|h| {
+        match h.contents {
+            HoverContents::Markup(m) => m.value,
+            other => panic!("{other:?}"),
+        }
+    })
+}
+
+fn read(p: &std::path::Path) -> String {
+    String::from_utf8_lossy(&std::fs::read(p).unwrap()).into_owned()
+}
+
+#[test]
+fn exact_words_on_b737_and_bd() {
+    let b737 = runs().join("b737.run");
+    let t = read(&b737);
+    assert_eq!(
+        hover(&t, Some(&b737), 2, 3).unwrap(),
+        "Run case 1: -unnamed-\n\nTrims:\n- alpha -> CL = 0.544438\n- elevator -> Cm pitchmom = 0"
+    );
+    let bd = runs().join("bd.run");
+    let t = read(&bd);
+    assert_eq!(
+        hover(&t, Some(&bd), 44, 20).unwrap(),
+        "Run case 2: 10 deg. bank\n\nTrims:\n- alpha -> CL = 0.7\n- beta -> Cl roll mom = 0\n- elevator -> Cm pitchmom = 0\n- rudder -> Cn yaw  mom = 0"
+    );
+    // The range is the header line from its first character.
+    let h = ravl_lsp::run::run_case_hover_at(&t, Some(&bd), Position::new(44, 1)).unwrap();
+    let r = h.range.unwrap();
+    assert_eq!((r.start.line, r.start.character), (44, 1));
+    assert_eq!(r.end.character as usize, t.lines().nth(44).unwrap().len());
+    // Off header lines, without a path, or with no model beside it: none.
+    assert_eq!(hover(&t, Some(&bd), 46, 3), None);
+    assert_eq!(hover(&t, None, 44, 3), None);
+    let lone = std::env::temp_dir().join(format!("ravl-run-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&lone).unwrap();
+    assert_eq!(hover(&t, Some(&lone.join("bd.run")), 44, 3), None);
+    std::fs::remove_dir_all(&lone).unwrap();
+}
+
+/// The editor's text, not the file on disk: an unsaved target, an
+/// untrimmed case, and a renumbered header.
+#[test]
+fn hover_follows_the_editor_text() {
+    let b737 = runs().join("b737.run");
+    let t = read(&b737);
+    let edited = t
+        .replace("CL          =  0.544438", "CL          =  0.61")
+        .replace("Cm pitchmom  =", "elevator    =");
+    let h = hover(&edited, Some(&b737), 2, 3).unwrap();
+    assert!(h.contains("- alpha -> CL = 0.61"), "{h}");
+    let untrimmed = t
+        .replace("alpha        ->  CL ", "alpha        ->  alpha")
+        .lines()
+        .map(|l| {
+            if l.trim_start().starts_with("elevator ") && l.contains("->") {
+                " elevator     ->  elevator    =   0.00000    "
+            } else {
+                l
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(
+        hover(&untrimmed, Some(&b737), 2, 3).unwrap(),
+        "Run case 1: -unnamed-\n\nNo trims: every variable is set directly."
+    );
+    // AVL takes the header's number as the case's index.
+    let renumbered = t.replace("Run case  1:", "Run case  9:");
+    assert!(
+        hover(&renumbered, Some(&b737), 2, 3)
+            .unwrap()
+            .starts_with("Run case 9: -unnamed-\n\nTrims:")
+    );
+}
+
+/// Every header of every sample `.run` file with its model: the number is
+/// the header's, and each trim line is one of the case's own lines
+/// (blanks collapsed), with the same target value.
+#[test]
+fn every_sample_header_matches_its_lines() {
+    let mut checked = 0;
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run")
+            || !p.with_extension("avl").is_file()
+        {
+            continue;
+        }
+        let t = read(&p);
+        let lines: Vec<&str> = t.lines().collect();
+        let heads: Vec<usize> = (0..lines.len())
+            .filter(|&k| lines[k].trim_start().starts_with("Run case"))
+            .collect();
+        for (n, &k) in heads.iter().enumerate() {
+            let Some(h) = hover(&t, Some(&p), k as u32, 2) else {
+                continue;
+            };
+            let number: usize = lines[k].trim_start()["Run case".len()..]
+                .split(':')
+                .next()
+                .unwrap()
+                .trim()
+                .parse()
+                .unwrap();
+            assert!(
+                h.starts_with(&format!("Run case {number}:")),
+                "{p:?}:{k} {h}"
+            );
+            let end = heads.get(n + 1).copied().unwrap_or(lines.len());
+            let block: Vec<String> = lines[k..end]
+                .iter()
+                .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+                .collect();
+            for trim in h.lines().filter_map(|l| l.strip_prefix("- ")) {
+                let (lhs, value) = trim.rsplit_once(" = ").unwrap();
+                let lhs = lhs.split_whitespace().collect::<Vec<_>>().join(" ");
+                let row = block
+                    .iter()
+                    .find(|l| l.starts_with(&format!("{lhs} = ")))
+                    .unwrap_or_else(|| panic!("{p:?}:{k}: no line {lhs}"));
+                let file: f64 = row.rsplit(' ').next().unwrap().parse().unwrap();
+                assert_eq!(file, value.parse::<f64>().unwrap(), "{p:?}:{k} {trim}");
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked >= 40, "{checked} trims checked");
+}
+
+/// T2415: each header line ends with its trim count, tooltip the hover's
+/// words; on every sample with a model, one hint per case AVL reads.
+#[test]
+fn header_lines_count_their_trims() {
+    let all = lsp_types::Range::new(Position::new(0, 0), Position::new(100000, 0));
+    let shown = |h: &lsp_types::InlayHint| {
+        let label = match &h.label {
+            lsp_types::InlayHintLabel::String(s) => s.clone(),
+            _ => panic!("a plain label"),
+        };
+        let tip = match &h.tooltip {
+            Some(lsp_types::InlayHintTooltip::String(s)) => s.clone(),
+            _ => panic!("a plain tooltip"),
+        };
+        (h.position.line, h.position.character, label, tip)
+    };
+    let bd = runs().join("bd.run");
+    let t = read(&bd);
+    let hints: Vec<_> = ravl_lsp::run::run_case_hints(&t, Some(&bd), all)
+        .iter()
+        .map(shown)
+        .collect();
+    let heads: Vec<u32> = t
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.trim_start().starts_with("Run case"))
+        .map(|(k, _)| k as u32)
+        .collect();
+    assert_eq!(heads.len(), 7);
+    assert_eq!(hints.len(), 7);
+    for (h, &k) in hints.iter().zip(&heads) {
+        assert_eq!(h.0, k);
+        assert_eq!(h.1 as usize, t.lines().nth(k as usize).unwrap().len());
+        assert_eq!(h.2, "4 trims");
+        assert_eq!(Some(h.3.clone()), hover(&t, Some(&bd), k, 3));
+    }
+    // Only inside the range; none without a path.
+    let early = lsp_types::Range::new(Position::new(0, 0), Position::new(45, 0));
+    assert_eq!(ravl_lsp::run::run_case_hints(&t, Some(&bd), early).len(), 2);
+    assert!(ravl_lsp::run::run_case_hints(&t, None, all).is_empty());
+    // Counts follow the editor text: 1 trim, then none.
+    let b737 = runs().join("b737.run");
+    let t = read(&b737);
+    let one = t.replace("Cm pitchmom  =", "elevator    =");
+    let one = one
+        .lines()
+        .map(|l| {
+            if l.trim_start().starts_with("elevator ") && l.contains("->") {
+                " elevator     ->  elevator    =   0.00000    "
+            } else {
+                l
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let got = ravl_lsp::run::run_case_hints(&one, Some(&b737), all);
+    assert_eq!(shown(&got[0]).2, "1 trim");
+    let none = one.replace("alpha        ->  CL ", "alpha        ->  alpha");
+    let got = ravl_lsp::run::run_case_hints(&none, Some(&b737), all);
+    assert_eq!(shown(&got[0]).2, "no trims");
+    // Every sample: as many hints as hovers on its header lines.
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run")
+            || !p.with_extension("avl").is_file()
+        {
+            continue;
+        }
+        let t = read(&p);
+        let hovers = t
+            .lines()
+            .enumerate()
+            .filter(|(k, _)| hover(&t, Some(&p), *k as u32, 2).is_some())
+            .count();
+        assert_eq!(
+            ravl_lsp::run::run_case_hints(&t, Some(&p), all).len(),
+            hovers,
+            "{p:?}"
+        );
+    }
+}
+
+/// T2417: a constraint line's words, before its `=`.
+#[test]
+fn constraint_lines_in_words() {
+    let line_hover = |t: &str, line: u32, ch: u32| {
+        ravl_lsp::run::run_line_hover(t, Position::new(line, ch)).map(|h| {
+            let r = h.range.unwrap();
+            let HoverContents::Markup(m) = h.contents else {
+                panic!("plain text")
+            };
+            (r.start.character, r.end.character, m.value)
+        })
+    };
+    let t = read(&runs().join("bd.run"));
+    let lines: Vec<&str> = t.lines().collect();
+    let at = |needle: &str| lines.iter().position(|l| l.starts_with(needle)).unwrap() as u32;
+    let alpha = at(" alpha ");
+    let got = line_hover(&t, alpha, 3).unwrap();
+    assert_eq!(
+        got.2,
+        "alpha: the angle of attack, in degrees. Driven until the lift coefficient CL is 0.700000 (a trim)."
+    );
+    let line = lines[alpha as usize];
+    assert_eq!(got.0, 1);
+    assert_eq!(
+        &line[..got.1 as usize].trim_end()[line.find('=').unwrap() + 1..].trim(),
+        &"0.700000"
+    );
+    // On the constraint's name too; not after the `=`.
+    assert!(line_hover(&t, alpha, 20).is_some());
+    let eq = line.find('=').unwrap() as u32;
+    assert!(line_hover(&t, alpha, eq).is_some());
+    assert!(line_hover(&t, alpha, eq + 3).is_none());
+    assert_eq!(
+        line_hover(&t, at(" beta "), 2).unwrap().2,
+        "beta: the sideslip angle, in degrees. Driven until the rolling moment coefficient Cl is 0.00000 (a trim)."
+    );
+    assert_eq!(
+        line_hover(&t, at(" pb/2V "), 2).unwrap().2,
+        "pb/2V: the nondimensional roll rate p b/2V. Set directly to 0.00000."
+    );
+    assert_eq!(
+        line_hover(&t, at(" elevator "), 2).unwrap().2,
+        "elevator: a control deflection of the model, in degrees. Driven until the pitching moment coefficient Cm is 0.00000 (a trim)."
+    );
+    assert_eq!(
+        line_hover(&t, at(" rudder "), 2).unwrap().2,
+        "rudder: a control deflection of the model, in degrees. Driven until the yawing moment coefficient Cn is 0.00000 (a trim)."
+    );
+    // Header, parameter and blank lines are not constraint lines.
+    assert!(line_hover(&t, 2, 3).is_none());
+    assert!(line_hover(&t, at(" alpha     "), 200).is_none());
+    let param = lines
+        .iter()
+        .position(|l| l.trim_start().starts_with("CDo"))
+        .unwrap() as u32;
+    assert!(line_hover(&t, param, 3).is_none());
+    assert!(line_hover("", 0, 0).is_none());
+    // Every constraint line of every sample has words, each naming the
+    // line's own variable and value.
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run") {
+            continue;
+        }
+        let t = read(&p);
+        for (k, l) in t.lines().enumerate() {
+            let Some((v, rest)) = l.split_once("->") else {
+                continue;
+            };
+            let value = rest
+                .split_once('=')
+                .unwrap()
+                .1
+                .split_whitespace()
+                .next()
+                .unwrap();
+            let h = line_hover(&t, k as u32, 2).unwrap().2;
+            assert!(h.starts_with(&format!("{}: ", v.trim())), "{p:?}:{k} {h}");
+            assert!(h.contains(&format!(" {value}")), "{p:?}:{k} {h}");
+        }
+    }
+}
+
+/// T2419: a parameter line's name: its words and the unit AVL 3.52 writes
+/// with the `.mass` file beside it, and when the line says otherwise.
+#[test]
+fn parameter_lines_in_words() {
+    let bd = runs().join("bd.run");
+    let t = read(&bd);
+    let lines: Vec<&str> = t.lines().collect();
+    let at = |needle: &str| lines.iter().position(|l| l.starts_with(needle)).unwrap() as u32;
+    let words = |t: &str, path: Option<&std::path::Path>, line: u32, ch: u32| {
+        ravl_lsp::run::run_parameter_hover(t, path, Position::new(line, ch)).map(|h| {
+            let r = h.range.unwrap();
+            let HoverContents::Markup(m) = h.contents else {
+                panic!("plain text")
+            };
+            (r.start.character, r.end.character, m.value)
+        })
+    };
+    let v = at(" velocity ");
+    assert_eq!(
+        words(&t, Some(&bd), v, 3).unwrap(),
+        (1, 9, "velocity: the flight speed, in m/s.".to_string())
+    );
+    assert_eq!(
+        words(&t, Some(&bd), at(" CDo "), 2).unwrap().2,
+        "CDo: the baseline drag coefficient added to CD."
+    );
+    assert_eq!(
+        words(&t, Some(&bd), at(" Izx "), 2).unwrap().2,
+        "Izx: the product of inertia Izx about the CG, in kg-m^2."
+    );
+    // AVL 3.52 gives the CG the unit Lunit; this older file wrote none.
+    assert_eq!(
+        words(&t, Some(&bd), at(" X_cg "), 2).unwrap().2,
+        "X_cg: the CG's x location, in Lunit. The line says no unit; AVL 3.52 writes `Lunit` with the .mass file beside it."
+    );
+    // Without a .mass file (no path): AVL's default names.
+    assert_eq!(
+        words(&t, None, v, 3).unwrap().2,
+        "velocity: the flight speed, in Lunit/Tunit. The line says `m/s`; AVL 3.52 writes `Lunit/Tunit` with the .mass file beside it."
+    );
+    // Only on the name; not after the `=`, nor on constraint or header lines.
+    let eq = lines[v as usize].find('=').unwrap() as u32;
+    assert!(words(&t, Some(&bd), v, eq).is_some());
+    assert!(words(&t, Some(&bd), v, eq + 2).is_none());
+    assert!(words(&t, Some(&bd), at(" alpha        ->"), 2).is_none());
+    assert!(words(&t, Some(&bd), 2, 3).is_none());
+    assert!(words(" nonsense = 3\n", None, 0, 2).is_none());
+    // Every parameter line of every sample: 30 per case, each named.
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run") {
+            continue;
+        }
+        let t = read(&p);
+        let cases = t.lines().filter(|l| l.contains("Run case")).count();
+        let mut n = 0;
+        for (k, l) in t.lines().enumerate() {
+            if let Some((_, _, h)) = words(&t, Some(&p), k as u32, 2) {
+                let name = l.split_once('=').unwrap().0.trim();
+                assert!(h.starts_with(&format!("{name}: the ")), "{p:?}:{k} {h}");
+                n += 1;
+            }
+        }
+        assert_eq!(n, 30 * cases, "{p:?}");
+    }
+}
+
+/// T2422: completion between a constraint line's `->` and `=`: AVL's ten
+/// constraint names, then the model's controls; nowhere else.
+#[test]
+fn constraint_name_completion() {
+    let bd = runs().join("bd.run");
+    let t = read(&bd);
+    let lines: Vec<&str> = t.lines().collect();
+    let alpha = lines.iter().position(|l| l.starts_with(" alpha ")).unwrap();
+    let line = lines[alpha];
+    let after = line.find("->").unwrap() as u32 + 2;
+    let eq = line.find('=').unwrap() as u32;
+    let items = ravl_lsp::run::run_constraint_completion(
+        &t,
+        Some(&bd),
+        Position::new(alpha as u32, after + 2),
+    );
+    let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "alpha",
+            "beta",
+            "pb/2V",
+            "qc/2V",
+            "rb/2V",
+            "CL",
+            "CY",
+            "Cl roll mom",
+            "Cm pitchmom",
+            "Cn yaw  mom",
+            "elevator",
+            "rudder"
+        ]
+    );
+    // Each replaces from after the arrow to the cursor, in AVL's spacing.
+    let cl = &items[5];
+    assert_eq!(cl.detail.as_deref(), Some("the lift coefficient CL"));
+    let Some(lsp_types::CompletionTextEdit::Edit(e)) = &cl.text_edit else {
+        panic!("a text edit")
+    };
+    assert_eq!(e.new_text, "  CL");
+    assert_eq!(
+        (e.range.start.character, e.range.end.character),
+        (after, after + 2)
+    );
+    assert_eq!(cl.filter_text.as_deref(), Some("  CL"));
+    assert_eq!(
+        items[11].detail.as_deref(),
+        Some("a control deflection of the model, in degrees")
+    );
+    // Sorted in AVL's order.
+    let sorted: Vec<_> = items.iter().map(|i| i.sort_text.clone().unwrap()).collect();
+    let mut want = sorted.clone();
+    want.sort();
+    assert_eq!(sorted, want);
+    // Up to the `=`, not past it; not on the variable; not off such lines.
+    let at = |line: usize, ch: u32| {
+        ravl_lsp::run::run_constraint_completion(&t, Some(&bd), Position::new(line as u32, ch))
+            .len()
+    };
+    assert_eq!(at(alpha, eq), 12);
+    assert_eq!(at(alpha, after), 12);
+    assert_eq!(at(alpha, eq + 1), 0);
+    assert_eq!(at(alpha, 2), 0);
+    assert_eq!(at(2, 5), 0);
+    // Without a path (no model): only AVL's ten.
+    assert_eq!(
+        ravl_lsp::run::run_constraint_completion(&t, None, Position::new(alpha as u32, after))
+            .len(),
+        10
+    );
+}
+
+/// T2424: AVL's reading warnings and errors as marks, in `ravl check`'s
+/// words, from the editor text with the model's controls.
+#[test]
+fn run_file_marks() {
+    let marks = |t: &str, path: Option<&std::path::Path>| -> Vec<(u32, u32, String, String)> {
+        ravl_lsp::run::run_diagnostics(t, path)
+            .into_iter()
+            .map(|d| {
+                (
+                    d.range.start.line,
+                    d.range.end.character,
+                    format!("{:?}", d.severity.unwrap()),
+                    d.message,
+                )
+            })
+            .collect()
+    };
+    // Every sample with its model reads cleanly but for what RUNGET says.
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run")
+            || !p.with_extension("avl").is_file()
+        {
+            continue;
+        }
+        let t = read(&p);
+        for m in marks(&t, Some(&p)) {
+            assert_eq!(m.2, "Warning", "{p:?}: {m:?}");
+        }
+    }
+    let bd = runs().join("bd.run");
+    let t = read(&bd);
+    assert!(marks(&t, Some(&bd)).is_empty());
+    let lines: Vec<&str> = t.lines().collect();
+    let elev = lines
+        .iter()
+        .position(|l| l.starts_with(" elevator "))
+        .unwrap() as u32;
+    // A misspelt constraint: AVL's message, on its line, to the line's end.
+    let bad = t.replacen("Cm pitchmom", "Zz bogusnam", 1);
+    let got = marks(&bad, Some(&bd));
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, elev);
+    assert_eq!(got[0].1 as usize, lines[elev as usize].len());
+    assert_eq!(got[0].2, "Warning");
+    // AVL's own message keeps 10 characters of the name.
+    assert_eq!(got[0].3, "Ignoring unrecognized constraint: Zz bogusna");
+    // A misspelt variable (a control the model lacks).
+    let bad = t.replacen(" rudder       ->", " rudderr      ->", 1);
+    let got = marks(&bad, Some(&bd));
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].3, "Ignoring unrecognized variable: rudderr");
+    // A value that is not a number: AVL reads no run cases.
+    let bad = t.replacen("0.700000", "0.7x", 1);
+    let got = marks(&bad, Some(&bd));
+    let last = got.last().unwrap();
+    assert_eq!(last.2, "Error");
+    assert!(last.3.starts_with("not a number: "), "{}", last.3);
+    assert!(
+        last.3
+            .ends_with("; AVL 3.52 reads no run cases from the file and uses its default ones")
+    );
+    // A blank value: AVL stops.
+    let bad = t.replacen("0.700000", "", 1);
+    let got = marks(&bad, Some(&bd));
+    assert_eq!(
+        got.last().unwrap().3,
+        "a blank value or run-case index; AVL 3.52 stops with \"Fortran runtime error: End of file\""
+    );
+    // No path, or no model beside: no marks (the controls are unknown).
+    assert!(marks(&bad, None).is_empty());
+    let lone = std::env::temp_dir().join(format!("ravl-run-marks-{}", std::process::id()));
+    std::fs::create_dir_all(&lone).unwrap();
+    assert!(marks(&bad, Some(&lone.join("bd.run"))).is_empty());
+    std::fs::remove_dir_all(&lone).unwrap();
+}
+
+/// Apply one text edit to `text` (one line, ASCII), as the client would.
+fn apply(text: &str, e: &lsp_types::TextEdit) -> String {
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let l = &mut lines[e.range.start.line as usize];
+    let (s, t) = (
+        e.range.start.character as usize,
+        e.range.end.character as usize,
+    );
+    l.replace_range(s..t, &e.new_text);
+    lines.join("\n") + "\n"
+}
+
+/// T2425: a quick fix changes an unknown name to the nearest one AVL
+/// knows, keeping the `->` and `=` columns, and the mark goes away.
+#[test]
+fn unknown_name_quick_fix() {
+    let bd = runs().join("bd.run");
+    let uri: lsp_types::Uri = "file:///runs/bd.run".parse().unwrap();
+    let t = read(&bd).replace("\r\n", "\n");
+    let lines: Vec<&str> = t.lines().collect();
+    let rud = lines
+        .iter()
+        .position(|l| l.starts_with(" rudder "))
+        .unwrap();
+    let elev = lines
+        .iter()
+        .position(|l| l.starts_with(" elevator "))
+        .unwrap();
+    let edit_of = |a: &lsp_types::CodeAction| {
+        a.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0].clone()
+    };
+    let all = (0, 10000);
+    // A variable: "rudderr" -> "rudder", the only near one, preferred.
+    let bad = t.replacen(" rudder       ->", " rudderr      ->", 1);
+    let fixes = ravl_lsp::run::run_name_fixes(&bad, &uri, Some(&bd), all);
+    assert_eq!(fixes.len(), 1);
+    assert_eq!(fixes[0].title, "Change to `rudder`");
+    assert_eq!(fixes[0].is_preferred, Some(true));
+    assert_eq!(fixes[0].kind, Some(lsp_types::CodeActionKind::QUICKFIX));
+    assert_eq!(
+        fixes[0].diagnostics.as_ref().unwrap()[0].message,
+        "Ignoring unrecognized variable: rudderr"
+    );
+    let fixed = apply(&bad, &edit_of(&fixes[0]));
+    assert_eq!(fixed, t, "back to the file as AVL wrote it");
+    assert!(ravl_lsp::run::run_diagnostics(&fixed, Some(&bd)).is_empty());
+    // A constraint: "Cn yaw mox" (one off "Cn yaw  mom" by two edits).
+    let bad = t.replacen("Cn yaw  mom", "Cn yawx mom", 1);
+    assert!(!ravl_lsp::run::run_diagnostics(&bad, Some(&bd)).is_empty());
+    let fixes = ravl_lsp::run::run_name_fixes(&bad, &uri, Some(&bd), all);
+    let titles: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(titles[0], "Change to `Cn yaw  mom`", "{titles:?}");
+    let fixed = apply(&bad, &edit_of(&fixes[0]));
+    assert_eq!(fixed, t);
+    // A shorter name keeps the columns: padded with blanks.
+    let bad = t.replacen("Cm pitchmom", "Zm pitchmom", 1);
+    let fixes = ravl_lsp::run::run_name_fixes(&bad, &uri, Some(&bd), all);
+    assert_eq!(fixes[0].title, "Change to `Cm pitchmom`");
+    assert_eq!(apply(&bad, &edit_of(&fixes[0])), t);
+    let bad = t.replacen(" rudder       ->", " ruder        ->", 1);
+    let fixed = apply(
+        &bad,
+        &edit_of(&ravl_lsp::run::run_name_fixes(&bad, &uri, Some(&bd), all)[0]),
+    );
+    assert_eq!(fixed, t);
+    assert_eq!(
+        fixed.lines().nth(rud).unwrap().find("->"),
+        lines[rud].find("->")
+    );
+    // Only on the asked lines; nothing far from every name; no path.
+    let bad = t.replacen(" rudder       ->", " rudderr      ->", 1);
+    assert!(ravl_lsp::run::run_name_fixes(&bad, &uri, Some(&bd), (0, elev as u32)).is_empty());
+    let far = t.replacen(" rudder       ->", " qqqqqqqq     ->", 1);
+    assert!(!ravl_lsp::run::run_diagnostics(&far, Some(&bd)).is_empty());
+    assert!(ravl_lsp::run::run_name_fixes(&far, &uri, Some(&bd), all).is_empty());
+    assert!(ravl_lsp::run::run_name_fixes(&bad, &uri, None, all).is_empty());
+}
+
+/// T2429: the Outline lists each run case with its lines as children.
+#[test]
+fn run_file_outline() {
+    let t = read(&runs().join("bd.run"));
+    let lines: Vec<&str> = t.lines().collect();
+    let symbols = ravl_lsp::run::run_symbols(&t);
+    let names: Vec<&str> = symbols.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "Run case 1: 0 deg. bank",
+            "Run case 2: 10 deg. bank",
+            "Run case 3: 20 deg. bank",
+            "Run case 4: 30 deg. bank",
+            "Run case 5: 40 deg. bank",
+            "Run case 6: 50 deg. bank",
+            "Run case 7: 60 deg. bank"
+        ]
+    );
+    let first = &symbols[0];
+    assert_eq!(first.kind, lsp_types::SymbolKind::NAMESPACE);
+    assert_eq!(first.range.start.line, 2);
+    // Each case ends at its last line with text, before the next header.
+    for w in symbols.windows(2) {
+        assert!(w[0].range.end.line < w[1].range.start.line);
+        assert!(lines[w[0].range.end.line as usize].contains('='));
+    }
+    let kids = first.children.as_ref().unwrap();
+    // bd.run's cases: the five flight variables and two controls, then 30
+    // parameters.
+    assert_eq!(kids.len(), 7 + 30);
+    let shown: Vec<(String, String)> = kids
+        .iter()
+        .map(|c| (c.name.clone(), c.detail.clone().unwrap()))
+        .collect();
+    assert_eq!(shown[0], ("alpha".into(), "-> CL = 0.700000".into()));
+    assert_eq!(
+        shown[6],
+        ("rudder".into(), "-> Cn yaw mom = 0.00000".into())
+    );
+    assert_eq!(kids[0].kind, lsp_types::SymbolKind::FIELD);
+    let velocity = kids.iter().find(|c| c.name == "velocity").unwrap();
+    assert_eq!(velocity.detail.as_deref(), Some("= 5.64806 m/s"));
+    assert_eq!(velocity.kind, lsp_types::SymbolKind::PROPERTY);
+    // The selection is the name on its own line.
+    let l = lines[velocity.range.start.line as usize];
+    let s = velocity.selection_range;
+    assert_eq!(
+        &l[s.start.character as usize..s.end.character as usize],
+        "velocity"
+    );
+    // Every sample: one symbol per header line, 30 parameters each.
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run") {
+            continue;
+        }
+        let t = read(&p);
+        let symbols = ravl_lsp::run::run_symbols(&t);
+        assert_eq!(
+            symbols.len(),
+            t.lines().filter(|l| l.contains("Run case")).count(),
+            "{p:?}"
+        );
+        for s in &symbols {
+            let params = s
+                .children
+                .as_ref()
+                .unwrap()
+                .iter()
+                .filter(|c| c.kind == lsp_types::SymbolKind::PROPERTY)
+                .count();
+            assert_eq!(params, 30, "{p:?} {}", s.name);
+        }
+    }
+    assert!(ravl_lsp::run::run_symbols("").is_empty());
+}
+
+/// T2430: each run case folds from its header to its last line with text.
+#[test]
+fn run_cases_fold() {
+    let t = read(&runs().join("bd.run"));
+    let lines: Vec<&str> = t.lines().collect();
+    let folds = ravl_lsp::run::run_folding(&t);
+    let spans: Vec<(u32, u32)> = folds.iter().map(|f| (f.start_line, f.end_line)).collect();
+    let heads: Vec<u32> = (0..lines.len())
+        .filter(|&k| lines[k].contains("Run case"))
+        .map(|k| k as u32)
+        .collect();
+    assert_eq!(spans.len(), 7);
+    for (k, &(s, e)) in spans.iter().enumerate() {
+        assert_eq!(s, heads[k]);
+        let next = heads.get(k + 1).copied().unwrap_or(lines.len() as u32);
+        assert!(e < next);
+        assert!(lines[e as usize].contains('='), "{}", lines[e as usize]);
+        assert!(
+            lines[e as usize + 1..next as usize]
+                .iter()
+                .all(|l| l.trim().is_empty() || l.trim_start().starts_with('-'))
+        );
+    }
+    assert!(
+        folds
+            .iter()
+            .all(|f| f.kind == Some(lsp_types::FoldingRangeKind::Region))
+    );
+    // A header alone folds nothing; every sample folds once per case.
+    assert!(ravl_lsp::run::run_folding(" Run case  1:  x\n").is_empty());
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run") {
+            continue;
+        }
+        let t = read(&p);
+        assert_eq!(
+            ravl_lsp::run::run_folding(&t).len(),
+            t.lines().filter(|l| l.contains("Run case")).count(),
+            "{p:?}"
+        );
+    }
+}
+
+/// T2466: Go to Definition on a control name of a constraint line.
+#[test]
+fn control_names_go_to_their_control_lines() {
+    use ravl_lsp::run::run_definition;
+    let path = runs().join("bd.run");
+    let text = read(&path);
+    let avl = ravl_lsp::diagnostics::path_to_uri(&runs().join("bd.avl")).unwrap();
+    let at = |line: u32, ch: u32| -> Option<Vec<(u32, u32, u32)>> {
+        match run_definition(&text, Some(&path), Position::new(line, ch))? {
+            lsp_types::GotoDefinitionResponse::Array(v) => Some(
+                v.into_iter()
+                    .map(|l| {
+                        assert_eq!(l.uri, avl);
+                        assert_eq!(l.range.start.line, l.range.end.line);
+                        (
+                            l.range.start.line,
+                            l.range.start.character,
+                            l.range.end.character,
+                        )
+                    })
+                    .collect(),
+            ),
+            other => panic!("{other:?}"),
+        }
+    };
+    let row = |name: &str| {
+        text.lines()
+            .position(|l| l.trim_start().starts_with(name))
+            .unwrap() as u32
+    };
+    // bd.avl lines 81, 87 (elevator) and 104, 110, 116 (rudder), 1-based.
+    let elevator = Some(vec![(80, 0, 8), (86, 0, 8)]);
+    assert_eq!(at(row("elevator"), 1), elevator);
+    assert_eq!(at(row("elevator"), 8), elevator);
+    assert_eq!(
+        at(row("rudder"), 3),
+        Some(vec![(103, 0, 6), (109, 0, 6), (115, 0, 6)])
+    );
+    // Past the name, on the value, or on a flight variable: none.
+    assert_eq!(at(row("elevator"), 9), None);
+    assert_eq!(at(row("elevator"), 40), None);
+    assert_eq!(at(row("alpha"), 2), None);
+    // The constraint side: a control constrained by name.
+    let edited = text.replacen(
+        " rudder       ->  Cn yaw  mom",
+        " rudder       ->  elevator   ",
+        1,
+    );
+    let r = row("rudder");
+    assert_eq!(
+        run_definition(&edited, Some(&path), Position::new(r, 19)).map(|d| match d {
+            lsp_types::GotoDefinitionResponse::Array(v) => v.len(),
+            _ => 0,
+        }),
+        Some(2)
+    );
+    // No .avl beside it, or no path: none.
+    assert!(run_definition(&text, None, Position::new(row("rudder"), 3)).is_none());
+    let lone = std::env::temp_dir().join("ravl-t2466-none.run");
+    assert!(run_definition(&text, Some(&lone), Position::new(row("rudder"), 3)).is_none());
+    // Every sample: every control in a constraint line finds its lines,
+    // each holding that name.
+    let mut checked = 0;
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run") {
+            continue;
+        }
+        let avl_path = p.with_extension("avl");
+        let Ok(model) = std::fs::read_to_string(&avl_path) else {
+            continue;
+        };
+        let t = read(&p);
+        for (k, l) in t.lines().enumerate() {
+            let Some((v, _)) = l.split_once("->") else {
+                continue;
+            };
+            let v = v.trim();
+            if ["alpha", "beta", "pb/2V", "qc/2V", "rb/2V"].contains(&v) || v.is_empty() {
+                continue;
+            }
+            let ch = (l.len() - l.trim_start().len()) as u32;
+            let Some(lsp_types::GotoDefinitionResponse::Array(v2)) =
+                run_definition(&t, Some(&p), Position::new(k as u32, ch))
+            else {
+                panic!("{p:?}:{k}: no CONTROL line for {v}");
+            };
+            for loc in v2 {
+                let line = model.lines().nth(loc.range.start.line as usize).unwrap();
+                assert_eq!(line.split_whitespace().next(), Some(v), "{p:?}:{k}");
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked >= 20, "{checked}");
+}
+
+/// T2469: references from a CONTROL name to the `.run` lines beside it.
+#[test]
+fn control_names_reference_their_run_lines() {
+    use ravl_lsp::run::{control_uses_in_run, run_definition};
+    let avl_path = runs().join("bd.avl");
+    let avl = read(&avl_path);
+    let run_path = runs().join("bd.run");
+    let run = read(&run_path);
+    let run_uri = ravl_lsp::diagnostics::path_to_uri(&run_path).unwrap();
+    let uses = |line: u32, ch: u32| -> Vec<(u32, u32, u32)> {
+        control_uses_in_run(&avl, &avl_path, Position::new(line, ch))
+            .into_iter()
+            .map(|l| {
+                assert_eq!(l.uri, run_uri);
+                (
+                    l.range.start.line,
+                    l.range.start.character,
+                    l.range.end.character,
+                )
+            })
+            .collect()
+    };
+    // bd.avl line 104 (1-based) names rudder: every rudder line of bd.run.
+    let want: Vec<(u32, u32, u32)> = run
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| {
+            l.split_once("->")
+                .is_some_and(|(v, _)| v.trim() == "rudder")
+        })
+        .map(|(k, l)| {
+            let s = (l.len() - l.trim_start().len()) as u32;
+            (k as u32, s, s + 6)
+        })
+        .collect();
+    assert!(want.len() >= 2, "{want:?}");
+    assert_eq!(uses(103, 2), want);
+    assert_eq!(uses(109, 5), want);
+    // Past the name, on the CONTROL keyword or a comment: none.
+    assert!(uses(103, 7).is_empty());
+    assert!(uses(102, 1).is_empty());
+    // Each use goes back to the CONTROL line it came from.
+    for (k, s, _) in &want {
+        let Some(lsp_types::GotoDefinitionResponse::Array(back)) =
+            run_definition(&run, Some(&run_path), Position::new(*k, *s))
+        else {
+            panic!("no definition from {k}");
+        };
+        assert!(back.iter().any(|l| l.range.start.line == 103));
+    }
+    // A control named on the constraint side counts too.
+    let dir = std::env::temp_dir().join(format!("ravl-t2469-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("bd.avl"), &avl).unwrap();
+    let edited = run.replacen(
+        " rudder       ->  Cn yaw  mom",
+        " rudder       ->  elevator   ",
+        1,
+    );
+    std::fs::write(dir.join("bd.run"), &edited).unwrap();
+    let elevator = control_uses_in_run(&avl, &dir.join("bd.avl"), Position::new(80, 1));
+    let sides: Vec<u32> = elevator.iter().map(|l| l.range.start.character).collect();
+    assert!(sides.contains(&18), "{sides:?}");
+    // No .run beside it: none.
+    std::fs::remove_file(dir.join("bd.run")).unwrap();
+    assert!(control_uses_in_run(&avl, &dir.join("bd.avl"), Position::new(103, 2)).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2471: renaming a control in the `.avl` and `.run` files together.
+#[test]
+fn renaming_a_control_edits_both_files() {
+    use ravl_lsp::run::{control_rename_from_avl, control_rename_from_run};
+    let avl_path = runs().join("bd.avl");
+    let run_path = runs().join("bd.run");
+    let (avl, run) = (read(&avl_path), read(&run_path));
+    let avl_uri = ravl_lsp::diagnostics::path_to_uri(&avl_path).unwrap();
+    let run_uri = ravl_lsp::diagnostics::path_to_uri(&run_path).unwrap();
+    let apply = |text: &str, edits: &[lsp_types::TextEdit]| -> String {
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        let mut sorted = edits.to_vec();
+        sorted.sort_by_key(|e| std::cmp::Reverse((e.range.start.line, e.range.start.character)));
+        for e in sorted {
+            assert_eq!(e.range.start.line, e.range.end.line);
+            let l = &mut lines[e.range.start.line as usize];
+            let s = e.range.start.character as usize;
+            let t = e.range.end.character as usize;
+            l.replace_range(s..t, &e.new_text);
+        }
+        lines.join("\n") + "\n"
+    };
+    let check = |edit: lsp_types::WorkspaceEdit, new: &str| {
+        let changes: Vec<(lsp_types::Uri, Vec<lsp_types::TextEdit>)> =
+            edit.changes.unwrap().into_iter().collect();
+        assert_eq!(changes.len(), 2);
+        let of = |u: &lsp_types::Uri| &changes.iter().find(|(k, _)| k == u).unwrap().1;
+        let a = apply(&avl, of(&avl_uri));
+        let r = apply(&run, of(&run_uri));
+        // The .avl file: the three CONTROL lines say the new name.
+        assert_eq!(of(&avl_uri).len(), 3);
+        assert_eq!(a.matches(&format!("\n{new}  1.0   0.4")).count(), 3);
+        assert!(!a.contains("\nrudder "));
+        // The .run file: every rudder line renamed, the `->` and `=` in place.
+        let (old_lines, new_lines): (Vec<&str>, Vec<&str>) =
+            (run.lines().collect(), r.lines().collect());
+        assert_eq!(old_lines.len(), new_lines.len());
+        let mut renamed = 0;
+        for (o, n) in old_lines.iter().zip(&new_lines) {
+            if o.split_once("->")
+                .is_some_and(|(v, _)| v.trim() == "rudder")
+            {
+                assert_eq!(n.split_once("->").unwrap().0.trim(), new);
+                assert_eq!(o.find("->"), n.find("->"), "{o:?} -> {n:?}");
+                assert_eq!(o.find('='), n.find('='));
+                renamed += 1;
+            } else {
+                assert_eq!(o, n);
+            }
+        }
+        assert!(renamed >= 2);
+        // And AVL reads both as before, with the new name.
+        let model = ravl_geom::input::load_avl_bytes(a.as_bytes(), &runs()).unwrap();
+        let names: Vec<String> = model
+            .control_name_bytes()
+            .iter()
+            .map(|c| String::from_utf8_lossy(c).trim_end().to_string())
+            .collect();
+        assert_eq!(names, ["elevator", new]);
+    };
+    // From the .avl CONTROL line (104, 1-based) and from a .run line.
+    check(
+        control_rename_from_avl(
+            (&avl, &avl_path),
+            Some((&run, &run_path)),
+            Position::new(103, 2),
+            "yaw_flap",
+        )
+        .unwrap()
+        .unwrap(),
+        "yaw_flap",
+    );
+    let row = run
+        .lines()
+        .position(|l| l.trim_start().starts_with("rudder "))
+        .unwrap() as u32;
+    check(
+        control_rename_from_run(
+            (&avl, &avl_path),
+            (&run, &run_path),
+            Position::new(row, 3),
+            "rud",
+        )
+        .unwrap()
+        .unwrap(),
+        "rud",
+    );
+    // A name longer than the field: one blank before the `->`.
+    let long = control_rename_from_avl(
+        (&avl, &avl_path),
+        Some((&run, &run_path)),
+        Position::new(103, 2),
+        "rudder_trim_x",
+    )
+    .unwrap()
+    .unwrap();
+    let edits = &long.changes.unwrap()[&run_uri];
+    assert!(
+        edits.iter().all(|e| e.new_text == "rudder_trim_x "),
+        "{edits:?}"
+    );
+    // Refused names, each with AVL's reason.
+    let refuse = |new: &str| {
+        control_rename_from_avl(
+            (&avl, &avl_path),
+            Some((&run, &run_path)),
+            Position::new(103, 2),
+            new,
+        )
+        .unwrap_err()
+    };
+    assert_eq!(
+        refuse(""),
+        "`` is not a control name: AVL reads a name up to its first blank"
+    );
+    assert_eq!(
+        refuse("a b"),
+        "`a b` is not a control name: AVL reads a name up to its first blank"
+    );
+    assert_eq!(
+        refuse("elevator"),
+        "a control named `elevator` exists already"
+    );
+    assert_eq!(
+        refuse("sixteen_chars_xx"),
+        "`sixteen_chars_xx` has 16 or more characters: AVL keeps 16 and then never matches the name on the control's other CONTROL lines"
+    );
+    // Not on a control: nothing to rename.
+    assert!(
+        control_rename_from_avl((&avl, &avl_path), None, Position::new(102, 1), "x")
+            .unwrap()
+            .is_none()
+    );
+    let alpha = run
+        .lines()
+        .position(|l| l.trim_start().starts_with("alpha "))
+        .unwrap() as u32;
+    assert!(
+        control_rename_from_run(
+            (&avl, &avl_path),
+            (&run, &run_path),
+            Position::new(alpha, 2),
+            "x"
+        )
+        .unwrap()
+        .is_none()
+    );
+    // Without a .run file: the .avl edits alone.
+    let only = control_rename_from_avl((&avl, &avl_path), None, Position::new(103, 2), "yaw_flap")
+        .unwrap()
+        .unwrap();
+    assert_eq!(only.changes.unwrap().len(), 1);
+}
+
+/// T2474: renaming a DESIGN name in an `.avl` file.
+#[test]
+fn renaming_a_design_keeps_avls_grouping() {
+    use ravl_lsp::variables::{design_name_range, design_rename};
+    let uri: lsp_types::Uri = "file:///d.avl".parse().unwrap();
+    let supra = read(&runs().join("supra.avl"));
+    let twist: Vec<u32> = supra
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.starts_with("twist "))
+        .map(|(k, _)| k as u32)
+        .collect();
+    assert!(twist.len() >= 4);
+    let edit = design_rename(&supra, &uri, Position::new(twist[1], 2), "washout")
+        .unwrap()
+        .unwrap();
+    let edits = edit.changes.unwrap().remove(&uri).unwrap();
+    let lines: Vec<u32> = edits.iter().map(|e| e.range.start.line).collect();
+    assert_eq!(lines, twist);
+    for e in &edits {
+        assert_eq!((e.range.start.character, e.range.end.character), (0, 5));
+        assert_eq!(e.new_text, "washout");
+    }
+    assert_eq!(
+        design_name_range(&supra, Position::new(twist[0], 3)).map(|r| r.end.character),
+        Some(5)
+    );
+    assert_eq!(
+        design_name_range(&supra, Position::new(twist[0] - 1, 3)),
+        None
+    );
+    // testdes.avl: Des1..Des5. AVL matches a stored name starting with the
+    // one read, so "Des" for Des2 would join Des1, and "Des3x" for Des1
+    // would take in Des3.
+    let des = read(&runs().join("testdes.avl"));
+    let line = |n: &str| des.lines().position(|l| l.starts_with(n)).unwrap() as u32;
+    let refuse =
+        |at: u32, new: &str| design_rename(&des, &uri, Position::new(at, 1), new).unwrap_err();
+    let msg = |n: &str| format!("`{n}` would change which DESIGN lines AVL reads as one variable");
+    assert_eq!(refuse(line("Des2"), "Des"), msg("Des"));
+    assert_eq!(refuse(line("Des1"), "Des3x"), msg("Des3x"));
+    assert_eq!(
+        refuse(line("Des1"), "a b"),
+        "`a b` is not a design name: AVL reads a name up to its first blank"
+    );
+    assert_eq!(
+        refuse(line("Des1"), ""),
+        "`` is not a design name: AVL reads a name up to its first blank"
+    );
+    let ok = design_rename(&des, &uri, Position::new(line("Des1"), 1), "Camber")
+        .unwrap()
+        .unwrap();
+    assert_eq!(ok.changes.unwrap().remove(&uri).unwrap().len(), 1);
+    // Off a design name: nothing.
+    assert!(
+        design_rename(&des, &uri, Position::new(0, 1), "x")
+            .unwrap()
+            .is_none()
+    );
+}

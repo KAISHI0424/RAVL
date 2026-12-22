@@ -54,13 +54,21 @@ pub fn avl_links(text: &str, dir: &Path) -> Vec<DocumentLink> {
         let line = r.line.number - 1;
         let raw_line = raw[line];
         let base = r.line.column - 1;
+        // T2405: the shape's name and point count, as the hover gives.
+        let tooltip = match crate::hover::shape_file_summary(&path) {
+            Some((first, points)) => format!(
+                "{name}: {first}, {points} point{}.",
+                if points == 1 { "" } else { "s" }
+            ),
+            None => name,
+        };
         out.push(DocumentLink {
             range: Range::new(
                 Position::new(line as u32, utf16_column(raw_line, base + s)),
                 Position::new(line as u32, utf16_column(raw_line, base + e)),
             ),
             target: Some(target),
-            tooltip: Some(name),
+            tooltip: Some(tooltip),
             data: None,
         });
     }
@@ -114,5 +122,73 @@ pub fn avl_folding(text: &str) -> Vec<FoldingRange> {
         close(&mut out, &mut block, last);
     }
     out.sort_by_key(|f| (f.start_line, std::cmp::Reverse(f.end_line)));
+    out
+}
+
+/// T2399: quick fixes for the AFILE and BFILE names on lines
+/// `first..=last` (from 0) of `text` whose file does not exist under `dir`:
+/// "Change to `NAME`" for the `.dat` files beside it (and one folder down)
+/// at most 2 edits away, nearest first, at most three; each names the
+/// `published` diagnostics on its line, and a lone candidate is preferred.
+pub fn avl_file_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    dir: &Path,
+    (first, last): (u32, u32),
+    published: &[lsp_types::Diagnostic],
+) -> Vec<lsp_types::CodeAction> {
+    let raw = lsp_lines(text);
+    let known = crate::sweep::files_of_kind(dir, "dat");
+    let mut out = Vec::new();
+    for r in roles(text) {
+        if r.role != Role::FileName {
+            continue;
+        }
+        let line = r.line.number - 1;
+        if (line as u32) < first || (line as u32) > last {
+            continue;
+        }
+        let Some(name) = file_name(r.line.text).filter(|n| !n.is_empty()) else {
+            continue;
+        };
+        if dir.join(&name).is_file() {
+            continue;
+        }
+        let Some((s, e)) = name_span(r.line.text) else {
+            continue;
+        };
+        let base = r.line.column - 1;
+        let range = Range::new(
+            Position::new(line as u32, utf16_column(raw[line], base + s)),
+            Position::new(line as u32, utf16_column(raw[line], base + e)),
+        );
+        let mut near: Vec<(usize, usize)> = known
+            .iter()
+            .enumerate()
+            .map(|(k, n)| (crate::sweep::edit_distance(&name, n), k))
+            .filter(|&(d, _)| d <= 2)
+            .collect();
+        near.sort_unstable();
+        let fixes: Vec<lsp_types::Diagnostic> = published
+            .iter()
+            .filter(|d| d.range.start.line == line as u32)
+            .cloned()
+            .collect();
+        let preferred = near.len() == 1;
+        for (_, k) in near.into_iter().take(3) {
+            let edit = lsp_types::TextEdit::new(range, known[k].clone());
+            out.push(lsp_types::CodeAction {
+                title: format!("Change to `{}`", known[k]),
+                kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+                edit: Some(lsp_types::WorkspaceEdit {
+                    changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+                    ..lsp_types::WorkspaceEdit::default()
+                }),
+                diagnostics: (!fixes.is_empty()).then(|| fixes.clone()),
+                is_preferred: preferred.then_some(true),
+                ..lsp_types::CodeAction::default()
+            });
+        }
+    }
     out
 }

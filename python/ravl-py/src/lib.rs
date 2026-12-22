@@ -756,7 +756,9 @@ fn sweep<'py>(
 /// (a dict with `point` and `message` for each point whose Mach value
 /// lies outside 0 <= Mach < 1, as the dry run's JSON lists them) and
 /// `dropped_trims` (a dict with `path` and `message` for each swept path
-/// whose trim in the base run case the sweep drops).
+/// whose trim in the base run case the sweep drops), and `levels` (a dict
+/// with `category` and `class`) only when `[output]` has `hq_category`
+/// and `hq_class`.
 /// Raises ValueError with
 /// `ravl sweep`'s message for a sweep it would refuse before solving
 /// (also a `[[derived]]` expression that divides by zero at a point,
@@ -820,6 +822,14 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
         dropped.append(w)?;
     }
     d.set_item("dropped_trims", dropped)?;
+    // T2435: the sp_level column's category and class, when given, as the
+    // dry run's JSON has them (T1921).
+    if let Some((category, class)) = &sweep.hq {
+        let l = PyDict::new(py);
+        l.set_item("category", category)?;
+        l.set_item("class", class)?;
+        d.set_item("levels", l)?;
+    }
     Ok(d)
 }
 

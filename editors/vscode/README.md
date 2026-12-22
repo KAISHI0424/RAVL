@@ -11,7 +11,68 @@ syntax colours, error checks and a model tree of the airplane.
 the editor. Drag to orbit, Shift+drag or right-drag to pan, scroll to zoom,
 double-click to frame the whole model. Selecting a tree item highlights its
 surface (and its `YDUPLICATE` image); clicking a surface jumps to its
-`SURFACE` line; Escape clears the highlight. The view redraws as you edit.
+`SURFACE` line; Escape clears the highlight. The view redraws as you edit,
+and when the model's airfoil or body files (`.dat`) change on disk.
+
+**Airfoil and body files:** hovering the file name under `AFILE` or
+`BFILE` in an `.avl` file shows the shape's name (the file's first line)
+and how many points it holds, or why the file can't be read. On the line
+under `AFILE` or `BFILE`, completion lists the `.dat` files beside the
+`.avl` file and one folder down, and a name whose file is missing gets a
+quick fix to the nearest one. A file name that reads shows the shape's
+name and point count after it, and on its link's tooltip.
+
+**Mass files:**
+
+- The last row of a `.mass` file's table shows the total mass and the CG
+  in the file's units, as AVL sums them, with the inertia about the CG on
+  its tooltip.
+- Hovering a `Lunit`, `Munit` or `Tunit` line lists the units AVL derives
+  from them (force, area, velocity, acceleration, inertia and density).
+- The Outline view lists the unit lines and each mass item by its `!`
+  label, and hovering that label gives the item's mass, location and
+  inertia after the `*` and `+` lines.
+- Completion at the start of a line offers the unit and parameter lines
+  (`Lunit`, `Munit`, `Tunit`, `g`, `rho`) the file does not set yet.
+- A row that gives only some of mass, x, y and z gets a quick fix that
+  writes the zeros AVL reads for the rest, before the `!` label.
+- Hovering a parameter line's value says it as AVL reads it, such as
+  `1 Lunit = 0.3048 m`.
+- A parameter set twice is marked on the later line, with a link to the
+  earlier one and a quick fix that removes the line AVL drops.
+- Hovering a number on a `*` or `+` line names the rows it applies to,
+  and each such line ends with how many rows that is.
+- Each `*` line folds with the rows it applies to, and runs of comment
+  lines fold too.
+- Go to Definition on a row jumps to the `*` and `+` lines that apply to
+  it, and Find All References on a `*` or `+` line lists its rows.
+
+**Run files:**
+
+- Hovering a `Run case N:` line of a `.run` file lists the variables that
+  case trims, each with its constraint and target, read with the `.avl`
+  file of the same name beside it, and each such line ends with how many
+  variables the case trims.
+- Hovering a constraint line (`alpha -> CL = 0.5`) says what the variable
+  is and whether the case sets it directly or drives it until the
+  constraint reaches the value.
+- Hovering a parameter's name (`velocity`, `CDo`, `X_cg`, ...) says what
+  it is and its unit with the `.mass` file beside it, and when the line
+  says another unit.
+- Between a constraint line's `->` and `=`, completion offers AVL's
+  constraint names and the model's controls.
+- Lines AVL would skip or stop on are marked in `ravl check`'s words, and
+  an unknown variable or constraint name gets a quick fix to the nearest
+  one; the marks follow changes to the `.avl` file on disk.
+- The Outline view lists each run case with its constraint and parameter
+  lines, and each run case folds.
+- Go to Definition on a control name in a constraint line jumps to its
+  `CONTROL` lines in the `.avl` file, and Find All References on a
+  `CONTROL` name in the `.avl` file lists those constraint lines too.
+- Rename Symbol on a control name, in either file, renames it in the
+  `.avl` file's `CONTROL` lines and the `.run` file's constraint lines,
+  keeping the `.run` columns. On a `DESIGN` name it renames that design's
+  lines, unless the new name would change how AVL groups them.
 
 **Sweep editor:**
 
@@ -57,7 +118,8 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   sets or holds, and a misspelt key or table name gets a quick fix to the
   nearest one the file accepts. The Outline view lists the file's tables,
   each parameter and derived value by its path; each table folds, and the
-  model, mass, run and CSV names open their files with Ctrl+click. Inside
+  model, mass, run and CSV names open their files with Ctrl+click; the
+  link's tooltip says what the file holds, as the hover does. Inside
   `model = "`, `mass = "` and `run = "`, completion offers the files of that
   kind in the sweep file's folder and the folders just below it, with the
   model's own mass and run files first. Hovering a
@@ -81,7 +143,17 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   header and each `[[parameter]]` header count the sweep's points and the parameter's values; their
   tooltips show how the points come about and the first values. A
   `[[derived]]` header shows its value at the sweep's first point, and its
-  tooltip the range over all points.
+  tooltip the range over all points. The `case = N` line shows that run
+  case's title when the run file has it, and the `model` line the model's
+  title when it reads. The `mass` and `run` lines count the mass items and
+  run cases of the file they name, and the `[output]` `csv` line the rows
+  of a written file. A `mass` or `run` name that is not the model's own
+  file, while that one exists beside it, gets a note saying which one
+  `ravl sweep` reads. Hints and error marks follow changes
+  to the model, mass and run files on disk, also for a sweep file outside
+  the workspace; so do the sweep editor form and the RAVL Model tree's
+  Sweeps node. Error marks in `.avl` files follow their airfoil and body
+  files (`.dat`) on disk the same way.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name

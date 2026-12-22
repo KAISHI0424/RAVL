@@ -128,9 +128,56 @@ pub fn keyword_allowed(text: &str, pos: Position) -> bool {
 
 /// The completion items at `pos` (empty where no keyword can go).
 pub fn avl_completion(text: &str, pos: Position) -> Vec<CompletionItem> {
+    avl_completion_at(text, None, pos)
+}
+
+/// [`avl_completion`] of the `.avl` file at `path` (T2397): on the line
+/// after an `AFILE` or `BFILE` keyword (its file name line), the `.dat`
+/// files beside the file and one folder down, sorted, instead.
+pub fn avl_completion_at(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: Position,
+) -> Vec<CompletionItem> {
+    if let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new("")))
+        && file_name_line(text, pos.line as usize)
+    {
+        return crate::sweep::files_of_kind(dir, "dat")
+            .into_iter()
+            .map(|name| CompletionItem {
+                label: name,
+                kind: Some(lsp_types::CompletionItemKind::FILE),
+                detail: Some("airfoil or body file".to_string()),
+                ..CompletionItem::default()
+            })
+            .collect();
+    }
     if keyword_allowed(text, pos) {
         keyword_items()
     } else {
         Vec::new()
     }
+}
+
+/// T2397: whether line `at` (from 0) is where an `AFILE` or `BFILE`
+/// keyword's file name goes: the first line after it that is not blank or
+/// a comment (`#`, `!`), or a blank line right after it.
+fn file_name_line(text: &str, at: usize) -> bool {
+    let lines: Vec<&str> = text.lines().collect();
+    let blank = |l: &str| {
+        let t = l.trim();
+        t.is_empty() || t.starts_with('#') || t.starts_with('!')
+    };
+    let Some(prev) = lines
+        .get(..at.min(lines.len()))
+        .and_then(|ls| ls.iter().rev().find(|l| !blank(l)))
+    else {
+        return false;
+    };
+    let key = prev
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_ascii_uppercase();
+    key.starts_with("AFIL") || key.starts_with("BFIL")
 }

@@ -180,3 +180,58 @@ proptest! {
         prop_assert_eq!(key(avl_inlay_hints(&t, range)), key(want));
     }
 }
+
+/// T2401: vanilla.avl's two `sd7037.dat` lines get "SD7037, 160 points"
+/// at their ends, with the hover's words as tooltip; none without a path
+/// or when the file is missing; the column hints stay as they were.
+#[test]
+fn afile_names_show_their_shape() {
+    let runs = ravl_testdata::runs_dir();
+    let avl = runs.join("vanilla.avl");
+    let text = String::from_utf8_lossy(&std::fs::read(&avl).unwrap()).into_owned();
+    let all = lsp_types::Range::new(
+        lsp_types::Position::new(0, 0),
+        lsp_types::Position::new(10000, 0),
+    );
+    let json = |v: Vec<lsp_types::InlayHint>| -> Vec<serde_json::Value> {
+        v.iter().map(|h| serde_json::to_value(h).unwrap()).collect()
+    };
+    let base = json(ravl_lsp::hints::avl_inlay_hints(&text, all));
+    let with = json(ravl_lsp::hints::avl_inlay_hints_at(&text, Some(&avl), all));
+    let extra: Vec<&serde_json::Value> = with.iter().filter(|h| !base.contains(h)).collect();
+    let tip = "`sd7037.dat`: SD7037, 160 points.";
+    let want: Vec<serde_json::Value> = [28, 45]
+        .iter()
+        .map(|&line| {
+            serde_json::json!({
+                "position": {"line": line, "character": 10},
+                "label": "SD7037, 160 points",
+                "tooltip": tip,
+                "paddingLeft": true,
+            })
+        })
+        .collect();
+    assert_eq!(extra, want.iter().collect::<Vec<_>>());
+    assert_eq!(with.len(), base.len() + 2);
+    assert_eq!(
+        json(ravl_lsp::hints::avl_inlay_hints_at(&text, None, all)),
+        base
+    );
+    let lone = std::env::temp_dir()
+        .join("ravl-no-such-folder-t2401")
+        .join("vanilla.avl");
+    assert_eq!(
+        json(ravl_lsp::hints::avl_inlay_hints_at(&text, Some(&lone), all)),
+        base
+    );
+    // Only inside the asked range.
+    let early = lsp_types::Range::new(
+        lsp_types::Position::new(0, 0),
+        lsp_types::Position::new(30, 0),
+    );
+    let got = ravl_lsp::hints::avl_inlay_hints_at(&text, Some(&avl), early);
+    assert_eq!(
+        got.len(),
+        ravl_lsp::hints::avl_inlay_hints(&text, early).len() + 1
+    );
+}

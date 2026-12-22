@@ -1,6 +1,9 @@
 // T514: error checks for .mass files in a real VS Code.
 
 import * as assert from "assert";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
 
@@ -67,7 +70,229 @@ suite("mass hover and hints", () => {
     );
     assert.deepStrictEqual(
       (hints ?? []).map((h) => (typeof h.label === "string" ? h.label : "")),
-      ["mass:", "x:", "y:", "z:"],
+      // T2409: and the total after the last row.
+      ["mass:", "x:", "y:", "z:", "total 2 Munit, CG x 1 y 0 z 0 m"],
     );
+  });
+
+  // T2443: on b737.mass in the workspace: the Outline (T2439), the total
+  // after the last row (T2409) and a row label's hover (T2441).
+  test("b737.mass: Outline, total hint and row-label hover", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "b737.mass"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let symbols: vscode.DocumentSymbol[] = [];
+    while (symbols.length === 0 && Date.now() < end) {
+      symbols =
+        (await vscode.commands.executeCommand<vscode.DocumentSymbol[]>("vscode.executeDocumentSymbolProvider", uri)) ??
+        [];
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepStrictEqual(
+      symbols.slice(0, 7).map((s) => [s.name, s.detail]),
+      [
+        ["Lunit", "0.3048 m"],
+        ["Munit", "0.4535 kg"],
+        ["Tunit", "1.0 s"],
+        ["g", "9.81"],
+        ["rho", "0.38"],
+        ["cockpit", "mass 3750 at (10, 0, 6.25)"],
+        ["wing", "mass 24275 at (72.5, 0, -1.25)"],
+      ],
+    );
+    const last = symbols[symbols.length - 1].range.start.line;
+    const hints =
+      (await vscode.commands.executeCommand<vscode.InlayHint[]>(
+        "vscode.executeInlayHintProvider",
+        uri,
+        new vscode.Range(last, 0, last + 1, 0),
+      )) ?? [];
+    const totals = hints.map((h) => (typeof h.label === "string" ? h.label : "")).filter((l) => l.startsWith("total "));
+    assert.strictEqual(totals.length, 1, JSON.stringify(totals));
+    assert.match(totals[0], /^total [0-9.e+-]+ kg, CG x [0-9.e+-]+ y [0-9.e+-]+ z [0-9.e+-]+ m$/);
+    const wing = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.includes("! wing"));
+    const col = doc.lineAt(wing).text.indexOf("!") + 2;
+    const hs = await vscode.commands.executeCommand<vscode.Hover[]>(
+      "vscode.executeHoverProvider",
+      uri,
+      new vscode.Position(wing, col),
+    );
+    const text = (hs ?? [])
+      .flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : "value" in c ? c.value : "")))
+      .join("\n");
+    assert.ok(text.includes("**wing**: mass 24275 kg at x 72.5, y 0, z -1.25 m"), text);
+  });
+
+  // T2448: on a copy outside the workspace: the short-row quick fix
+  // (T2446) and the missing parameter lines (T2444).
+  test("a short .mass row gets a fix and missing parameters complete", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-mass-fix-"));
+    const uri = vscode.Uri.file(path.join(dir, "short.mass"));
+    fs.writeFileSync(uri.fsPath, "Lunit = 1 m\nrho = 1.2\n 5 1 ! nose\nM\n");
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let fixes: vscode.CodeAction[] = [];
+    while (fixes.length === 0 && Date.now() < end) {
+      const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+        "vscode.executeCodeActionProvider",
+        uri,
+        new vscode.Range(2, 0, 2, 0),
+        vscode.CodeActionKind.QuickFix.value,
+      );
+      fixes = (actions ?? []).filter((a) => a.edit !== undefined);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.deepStrictEqual(
+      fixes.map((a) => a.title),
+      ["Write the 2 zero(s) AVL reads here"],
+    );
+    const edit = fixes[0].edit;
+    assert.ok(edit);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    assert.strictEqual(doc.lineAt(2).text, " 5 1 0 0 ! nose");
+    const list = await vscode.commands.executeCommand<vscode.CompletionList>(
+      "vscode.executeCompletionItemProvider",
+      uri,
+      new vscode.Position(3, 1),
+    );
+    const labels = (list?.items ?? [])
+      .filter((i) => i.kind === vscode.CompletionItemKind.Property)
+      .map((i) => (typeof i.label === "string" ? i.label : i.label.label));
+    assert.deepStrictEqual(labels, ["Munit", "Tunit", "g"]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  // T2454: a parameter set twice: the fix removing the dropped line
+  // (T2452) and the value hover (T2449).
+  test("a repeated .mass parameter gets a removal fix and a value hover", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-mass-twice-"));
+    const uri = vscode.Uri.file(path.join(dir, "twice.mass"));
+    fs.writeFileSync(uri.fsPath, "Lunit = 0.3048 m\n 1 0 0 0\nLunit = 2 ft\n");
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let text = "";
+    while (!text.includes("1 Lunit") && Date.now() < end) {
+      const hs = await vscode.commands.executeCommand<vscode.Hover[]>(
+        "vscode.executeHoverProvider",
+        uri,
+        new vscode.Position(0, 10),
+      );
+      text = (hs ?? [])
+        .flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : "value" in c ? c.value : "")))
+        .join("\n");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(text.includes("1 Lunit = 0.3048 m"), text);
+    assert.ok(text.includes("AVL keeps another line's value: 1 Lunit = 2 ft."), text);
+    const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+      "vscode.executeCodeActionProvider",
+      uri,
+      new vscode.Range(2, 0, 2, 0),
+      vscode.CodeActionKind.QuickFix.value,
+    );
+    const fixes = (actions ?? []).filter((a) => a.edit !== undefined);
+    assert.deepStrictEqual(
+      fixes.map((a) => a.title),
+      ["Remove line 1, whose Lunit AVL drops"],
+    );
+    const edit = fixes[0].edit;
+    assert.ok(edit);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    assert.strictEqual(doc.getText(), " 1 0 0 0\nLunit = 2 ft\n");
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  // T2461: on b737.mass: the * block folds (T2459) and the * and + lines
+  // end with their row counts (T2457).
+  test("b737.mass: * block folding and row-count hints", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "b737.mass"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let folds: vscode.FoldingRange[] = [];
+    while (!folds.some((f) => f.start === 30) && Date.now() < end) {
+      folds =
+        (await vscode.commands.executeCommand<vscode.FoldingRange[]>("vscode.executeFoldingRangeProvider", uri)) ?? [];
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const star = folds.find((f) => f.start === 30);
+    assert.ok(star, JSON.stringify(folds));
+    assert.strictEqual(star.end, 39);
+    const hints =
+      (await vscode.commands.executeCommand<vscode.InlayHint[]>(
+        "vscode.executeInlayHintProvider",
+        uri,
+        new vscode.Range(30, 0, 44, 0),
+      )) ?? [];
+    const counts = hints
+      .map((h) => [h.position.line, typeof h.label === "string" ? h.label : ""] as [number, string])
+      .filter(([, l]) => /^(\d+ rows?|no rows)$/.test(l));
+    assert.deepStrictEqual(counts, [
+      [30, "9 rows"],
+      [40, "1 row"],
+      [42, "1 row"],
+      [43, "1 row"],
+    ]);
+  });
+
+  // T2465: on b737.mass: a row's Go to Definition (T2462) and a * line's
+  // references (T2464).
+  test("b737.mass: row definition and * line references", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "b737.mass"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let defs: (vscode.Location | vscode.LocationLink)[] = [];
+    while (defs.length === 0 && Date.now() < end) {
+      defs =
+        (await vscode.commands.executeCommand<(vscode.Location | vscode.LocationLink)[]>(
+          "vscode.executeDefinitionProvider",
+          uri,
+          new vscode.Position(44, 2),
+        )) ?? [];
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const lines = defs.map((d) => ("range" in d ? d.range : d.targetRange).start.line);
+    assert.deepStrictEqual(lines, [42, 43]);
+    const refs =
+      (await vscode.commands.executeCommand<vscode.Location[]>(
+        "vscode.executeReferenceProvider",
+        uri,
+        new vscode.Position(30, 2),
+      )) ?? [];
+    const rows = refs.map((l) => l.range.start.line).filter((l) => l !== 30);
+    assert.deepStrictEqual(rows, [31, 32, 33, 34, 35, 36, 37, 38, 39]);
   });
 });

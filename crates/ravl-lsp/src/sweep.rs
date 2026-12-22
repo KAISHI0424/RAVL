@@ -273,6 +273,20 @@ pub fn sweep_levels_completion(
 /// T2330: after each `[[derived]]` header, its value at the first point
 /// ("= 2.5 at the first point"), when it evaluates (not with `lhs`).
 pub fn sweep_inlay_hints(text: &str, range: lsp_types::Range) -> Vec<lsp_types::InlayHint> {
+    sweep_inlay_hints_at(text, None, range)
+}
+
+/// [`sweep_inlay_hints`] of the sweep file at `path` (T2374): with a path
+/// whose run file reads (named, or the model's companion), `case = N` in
+/// `[sweep]` also gets the run case's title, its tooltip as the `case`
+/// hover says it (`Run case 2: trimmed; trims alpha, elevator (from
+/// sub.run).`); none for a case the file does not have. T2376: and
+/// `model = "..."` the model's title, when it reads.
+pub fn sweep_inlay_hints_at(
+    text: &str,
+    path: Option<&std::path::Path>,
+    range: lsp_types::Range,
+) -> Vec<lsp_types::InlayHint> {
     use lsp_types::{InlayHint, InlayHintLabel, Position};
     let Ok(s) = parse_sweep(text) else {
         return Vec::new();
@@ -327,6 +341,16 @@ pub fn sweep_inlay_hints(text: &str, range: lsp_types::Range) -> Vec<lsp_types::
             }
         }
     }
+    // T2374: the base run case's title after `case = N`.
+    if let Some(hint) = case_hint(&s, text, path) {
+        wanted.push(hint);
+    }
+    // T2376: the model's title after `model = "..."`.
+    if let Some(hint) = model_hint(&s, text, path) {
+        wanted.push(hint);
+    }
+    // T2378: the mass file's item count and the run file's case count.
+    wanted.extend(file_hints(text, path));
     wanted.sort();
     wanted
         .into_iter()
@@ -936,7 +960,7 @@ pub fn sweep_file_completion(
 /// The files with extension `ext` (any case) in folder `dir`, sorted by
 /// name, then (T2303) those of its sub folders, one level down, as
 /// `sub/x.avl` (T2313: shared by the completion and the quick fixes).
-fn files_of_kind(dir: &std::path::Path, ext: &str) -> Vec<String> {
+pub(crate) fn files_of_kind(dir: &std::path::Path, ext: &str) -> Vec<String> {
     let files = |d: &std::path::Path, prefix: &str| -> Vec<String> {
         let Ok(entries) = std::fs::read_dir(d) else {
             return Vec::new();
@@ -1054,13 +1078,23 @@ pub fn sweep_links(text: &str, dir: &std::path::Path) -> Vec<lsp_types::Document
         };
         let start = line.len() - value.len() + open + 1;
         let utf16 = |b: usize| line[..b].encode_utf16().count() as u32;
+        // T2403: the name hover's words (title and counts) as tooltip;
+        // the hover reads only the folder of the sweep file's path.
+        let at = lsp_types::Position::new(row as u32, utf16(start));
+        let tooltip = match model_file_hover(text, Some(&dir.join("sweep.toml")), at) {
+            Some(lsp_types::Hover {
+                contents: lsp_types::HoverContents::Markup(m),
+                ..
+            }) => m.value,
+            _ => name.to_string(),
+        };
         out.push(lsp_types::DocumentLink {
             range: lsp_types::Range::new(
                 lsp_types::Position::new(row as u32, utf16(start)),
                 lsp_types::Position::new(row as u32, utf16(start + name.len())),
             ),
             target: Some(target),
-            tooltip: Some(name.to_string()),
+            tooltip: Some(tooltip),
             data: None,
         });
     }
@@ -1464,6 +1498,160 @@ fn case_error(
         line,
         format!("run case {case}: does not exist ({} read)", cases.len()),
     ))
+}
+
+/// T2374: the row (from 0) of `[sweep]` `case`, the run case's title and
+/// the `case` hover's words, when a run file reads and has that case.
+fn case_hint(
+    s: &SweepFile,
+    text: &str,
+    path: Option<&std::path::Path>,
+) -> Option<(usize, String, Option<String>)> {
+    let case = s.case?;
+    let run = used_files(s, path)[1].clone()?;
+    let cases = used_cases(s, path, Some(&run));
+    let c = cases
+        .iter()
+        .find(|c| c["number"].as_u64() == Some(case as u64))?;
+    let title = c["title"].as_str().unwrap_or("").trim().to_string();
+    let mut table = "";
+    let row = text.lines().enumerate().find_map(|(k, l)| {
+        let t = l.trim();
+        if t.starts_with('[') {
+            table = t;
+            return None;
+        }
+        let key = l.split_once('=')?.0.trim();
+        (table == "[sweep]" && key == "case").then_some(k)
+    })?;
+    let name = run
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let tooltip = format!(
+        "Run case {case}: {title}{} (from {name}).",
+        trim_words(c).map_or_else(String::new, |w| format!("; {w}"))
+    );
+    (!title.is_empty()).then_some((row, title, Some(tooltip)))
+}
+
+/// T2376: the row (from 0) of `[sweep]` `model`, the model's title and
+/// the model-name hover's words (`Plane Vanilla: 3 surfaces, 0 bodies.`),
+/// when the model beside the sweep file reads.
+fn model_hint(
+    s: &SweepFile,
+    text: &str,
+    path: Option<&std::path::Path>,
+) -> Option<(usize, String, Option<String>)> {
+    let dir = path?.parent().unwrap_or(std::path::Path::new(""));
+    let file = dir.join(&s.model);
+    let bytes = std::fs::read(&file).ok()?;
+    let folder = file.parent().unwrap_or(std::path::Path::new(""));
+    let avl = ravl_io::avl::parse_avl_bytes_in_checking(&bytes, folder, |_| Ok(())).ok()?;
+    let title = avl.header.title.trim().to_string();
+    let mut table = "";
+    let row = text.lines().enumerate().find_map(|(k, l)| {
+        let t = l.trim();
+        if t.starts_with('[') {
+            table = t;
+            return None;
+        }
+        let key = l.split_once('=')?.0.trim();
+        (table == "[sweep]" && key == "model").then_some(k)
+    })?;
+    let n = |k: usize, one: &str, many: &str| format!("{k} {}", if k == 1 { one } else { many });
+    let tooltip = format!(
+        "{title}: {}, {}.",
+        n(avl.surfaces.len(), "surface", "surfaces"),
+        n(avl.bodies.len(), "body", "bodies")
+    );
+    (!title.is_empty()).then_some((row, title, Some(tooltip)))
+}
+
+/// T2378: the rows (from 0) of `[sweep]` `mass` and `run` naming a file
+/// that reads, each with a short label ("11 mass items", "2 run cases")
+/// and the name hover's words as the tooltip; none for a file that does
+/// not read, or a run file AVL would read no case from. T2407: also the
+/// `[output]` `csv` name of a written file ("2 rows", the rows below its
+/// header).
+fn file_hints(text: &str, path: Option<&std::path::Path>) -> Vec<(usize, String, Option<String>)> {
+    let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))) else {
+        return Vec::new();
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let mut table = "";
+    let mut out = Vec::new();
+    for (k, l) in lines.iter().enumerate() {
+        let t = l.trim();
+        if t.starts_with('[') {
+            table = t;
+            continue;
+        }
+        let Some((key, value)) = l.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let csv = table == "[output]" && key == "csv";
+        if !csv && (table != "[sweep]" || !matches!(key, "mass" | "run")) {
+            continue;
+        }
+        let Some(open) = value.find('"') else {
+            continue;
+        };
+        let Some(len) = value[open + 1..].find('"') else {
+            continue;
+        };
+        let name = &value[open + 1..open + 1 + len];
+        if name.is_empty() {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(dir.join(name)) else {
+            continue;
+        };
+        if csv {
+            let b = l.len() - value.len() + open + 1;
+            let at = lsp_types::Position::new(k as u32, l[..b].encode_utf16().count() as u32);
+            let Some(lsp_types::Hover {
+                contents: lsp_types::HoverContents::Markup(m),
+                ..
+            }) = model_file_hover(text, path, at)
+            else {
+                continue;
+            };
+            let rows = String::from_utf8_lossy(&bytes)
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .count()
+                .saturating_sub(1);
+            out.push((
+                k,
+                format!("{rows} row{}", if rows == 1 { "" } else { "s" }),
+                Some(m.value),
+            ));
+            continue;
+        }
+        let (meaning, unit) = if key == "mass" {
+            (mass_meaning(name, &bytes), "mass item")
+        } else {
+            (run_meaning(&lines[..k], dir, name, &bytes), "run case")
+        };
+        // The count right after "NAME: " (run) or after "; " (mass).
+        let rest = meaning.strip_prefix(&format!("{name}: ")).unwrap_or("");
+        let rest = if key == "mass" {
+            rest.split_once("; ").map_or("", |(_, r)| r)
+        } else {
+            rest
+        };
+        let count: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        let Ok(n) = count.parse::<usize>() else {
+            continue;
+        };
+        if !rest[count.len()..].starts_with(&format!(" {unit}")) {
+            continue;
+        }
+        let label = format!("{n} {unit}{}", if n == 1 { "" } else { "s" });
+        out.push((k, label, Some(meaning)));
+    }
+    out
 }
 
 /// T2341: for the run case diagnostic (T2340) on lines `first..=last`, a
@@ -2165,7 +2353,7 @@ fn key_fixes(
 }
 
 /// The Levenshtein distance between `a` and `b`, by characters.
-fn edit_distance(a: &str, b: &str) -> usize {
+pub(crate) fn edit_distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut prev: Vec<usize> = (0..=b.len()).collect();
     for (i, ca) in a.chars().enumerate() {
@@ -2759,6 +2947,16 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                 })
                 .collect();
             let mass = used_files(&s, path)[0].is_some();
+            // T2320: a named mass or run file that reads while the model's
+            // own companion also exists: which one `ravl sweep` uses.
+            for (line, message) in companion_notes(&s, path) {
+                d.push(diagnostics::line_diagnostic(
+                    text,
+                    line,
+                    DiagnosticSeverity::INFORMATION,
+                    &message,
+                ));
+            }
             // T2352: each swept path the base case trims, as information
             // on its `path` line.
             for (name, message) in trimmed_paths(&s, path) {
@@ -2898,6 +3096,45 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
     }
 }
 
+/// T2320: for `[sweep]` `mass` and `run` names whose files read, while
+/// the model's companion file of that kind (same name, `.mass` or `.run`)
+/// exists and is another file, the line and a note that `ravl sweep` reads
+/// the named file, not the companion.
+fn companion_notes(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, String)> {
+    let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))) else {
+        return Vec::new();
+    };
+    let model = dir.join(&s.model);
+    [
+        ("mass", s.mass.as_ref(), s.mass_line),
+        ("run", s.run.as_ref(), s.run_line),
+    ]
+    .into_iter()
+    .filter_map(|(ext, name, line)| {
+        let named = dir.join(name?);
+        let companion = ravl_io::case::companion_path(&model, ext);
+        let same = match (named.canonicalize(), companion.canonicalize()) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        };
+        (std::fs::read(&named).is_ok() && companion.is_file() && !same).then(|| {
+            let file = |p: &std::path::Path| {
+                p.file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+            };
+            (
+                line,
+                format!(
+                    "`ravl sweep` reads {} here, not the model's own {} beside it",
+                    name.map_or_else(String::new, |n| n.to_string()),
+                    file(&companion)
+                ),
+            )
+        })
+    })
+    .collect()
+}
+
 /// T1739, T1740: the model, mass and run keys of `s` (the sweep file at
 /// `path`) as `(key, line, error)`: the message `ravl sweep` gives when
 /// the file the key names (beside the sweep file) does not read, else
@@ -2951,11 +3188,22 @@ pub fn sweep_form(text: &str) -> Value {
 /// `null`; `mach_warnings` (T2209) lists [`mach_warnings`] as `{line,
 /// message}` (empty without a refused Mach value); `dropped_trims` (T2363)
 /// lists each swept path whose trim in the base run case the sweep drops
-/// as `{path, message}` (empty without one, or without a path).
+/// as `{path, message}` (empty without one, or without a path);
+/// `companion_notes` (T2434) has a `mass` and `run` key each: the
+/// information note the text editor gives a named file that is not the
+/// model's own while that one exists (T2320), else `null`.
 pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
     match parse_sweep(text) {
         Ok(s) => {
             let uses = used_files(&s, path);
+            let notes = companion_notes(&s, path);
+            let note_on = |line: usize| {
+                notes
+                    .iter()
+                    .find(|(l, _)| *l == line && line > 0)
+                    .map(|(_, m)| m.clone())
+            };
+            let companion = json!({"mass": note_on(s.mass_line), "run": note_on(s.run_line)});
             let files: serde_json::Map<String, Value> = file_errors(&s, path)
                 .into_iter()
                 .map(|(what, _, m)| (what.to_string(), json!(m)))
@@ -2983,6 +3231,8 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                     .into_iter()
                     .map(|(name, message)| json!({"path": name, "message": message}))
                     .collect::<Vec<_>>(),
+                // T2434: the T2320 notes, for the mass and run fields.
+                "companion_notes": companion,
             })
         }
         Err(e) => json!({

@@ -1,0 +1,62 @@
+// T2384: the files whose changes on disk the language server hears of
+// (`synchronize.fileEvents`): sweep files read the model, mass and run
+// files they name, so their diagnostics and hints follow those files;
+// T2391: and airfoil and body files (.dat), which .avl files read.
+
+/** The glob of the watched files. */
+export const WATCHED_FILES = "**/*.{avl,mass,run,dat}";
+
+/** T2385: the files a folder watcher outside the workspace looks at. */
+export const FOLDER_FILES = "*.{avl,mass,run,dat}";
+
+/**
+ * T2385: how many open sweep documents each folder outside the workspace
+ * has, so one watcher per folder lives while any of them is open.
+ */
+export class FolderWatches {
+  private readonly counts = new Map<string, number>();
+
+  /** A sweep document opened in `folder`: true when it is the first one. */
+  open(folder: string): boolean {
+    const n = this.counts.get(folder) ?? 0;
+    this.counts.set(folder, n + 1);
+    return n === 0;
+  }
+
+  /** One closed: true when it was the last, so its watcher goes. */
+  close(folder: string): boolean {
+    const n = this.counts.get(folder);
+    if (n === undefined) {
+      return false;
+    }
+    if (n <= 1) {
+      this.counts.delete(folder);
+      return true;
+    }
+    this.counts.set(folder, n - 1);
+    return false;
+  }
+
+  /** The folders being watched, sorted. */
+  folders(): string[] {
+    return [...this.counts.keys()].sort();
+  }
+}
+
+/**
+ * T1765, T1782, T2387: the files beside the shown model whose changes on
+ * disk rebuild the model tree: sweep files, their CSVs, and (T2387) the
+ * model, mass and run files the sweeps' descriptions read; T2393: and
+ * airfoil and body files (.dat), so the 3D view (which redraws with the
+ * tree) follows them.
+ */
+export const TREE_WATCH_EXTENSIONS = [".sweep.toml", ".csv", ".avl", ".mass", ".run", ".dat"];
+
+/** The tree watcher's glob, made of [`TREE_WATCH_EXTENSIONS`]. */
+export const TREE_WATCH_GLOB = `{${TREE_WATCH_EXTENSIONS.map((e) => `*${e}`).join(",")}}`;
+
+/** Whether a change to the file `name` rebuilds the tree (the glob's test). */
+export function treeWatches(name: string): boolean {
+  const lower = name.toLowerCase();
+  return TREE_WATCH_EXTENSIONS.some((e) => lower.endsWith(e));
+}

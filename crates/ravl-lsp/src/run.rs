@@ -438,6 +438,924 @@ fn failure(message: String, stale: bool) -> Value {
 /// The request that lists the run cases (T119).
 pub const CASES_METHOD: &str = "ravl/runCases";
 
+/// T2413: hover on a `.run` file's `Run case N: title` line: that case's
+/// title and, for each variable it trims, the constraint and its target
+/// ("alpha -> CL = 0.6"), as [`run_cases`] reads the editor's `text` with
+/// the `.avl` file beside it (same name). None off a header line, without a
+/// path, or when the model or the case does not read.
+pub fn run_case_hover_at(
+    text: &str,
+    path: Option<&Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
+    let path = path?;
+    let lines = crate::layout::lsp_lines(text);
+    let line = *lines.get(pos.line as usize)?;
+    let number = header_number(line)?;
+    let cases = cases_beside(text, path)?;
+    let case = cases
+        .iter()
+        .find(|c| c["number"].as_u64() == Some(number))?;
+    let end = line.encode_utf16().count() as u32;
+    let first = (line.len() - line.trim_start().len()) as u32;
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::PlainText,
+            value: case_words(case, number),
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(pos.line, first),
+            lsp_types::Position::new(pos.line, end),
+        )),
+    })
+}
+
+/// T2415: at the end of each `Run case N:` line inside `range`, the
+/// number of variables the case trims ("2 trims", "no trims"), with the
+/// header hover's words ([`run_case_hover_at`]) as tooltip.
+pub fn run_case_hints(
+    text: &str,
+    path: Option<&Path>,
+    range: lsp_types::Range,
+) -> Vec<lsp_types::InlayHint> {
+    let Some(cases) = path.and_then(|p| cases_beside(text, p)) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (row, line) in crate::layout::lsp_lines(text).into_iter().enumerate() {
+        let Some(number) = header_number(line) else {
+            continue;
+        };
+        let pos = lsp_types::Position::new(row as u32, line.encode_utf16().count() as u32);
+        if pos < range.start || pos >= range.end {
+            continue;
+        }
+        let Some(case) = cases.iter().find(|c| c["number"].as_u64() == Some(number)) else {
+            continue;
+        };
+        let label = match case["constraints"].as_array().map_or(0, Vec::len) {
+            0 => "no trims".to_string(),
+            1 => "1 trim".to_string(),
+            n => format!("{n} trims"),
+        };
+        out.push(lsp_types::InlayHint {
+            position: pos,
+            label: lsp_types::InlayHintLabel::String(label),
+            kind: None,
+            text_edits: None,
+            tooltip: Some(lsp_types::InlayHintTooltip::String(case_words(
+                case, number,
+            ))),
+            padding_left: Some(true),
+            padding_right: None,
+            data: None,
+        });
+    }
+    out
+}
+
+/// T2473: the range of the CONTROL name at `pos` of an `.avl` file, for
+/// prepareRename; None off a control name.
+pub fn control_name_range_in_avl(
+    avl_text: &str,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Range> {
+    use crate::variables::{Kind, occurrences};
+    occurrences(avl_text)
+        .into_iter()
+        .find(|o| {
+            o.kind == Kind::Control
+                && o.range.start.line == pos.line
+                && o.range.start.character <= pos.character
+                && pos.character <= o.range.end.character
+        })
+        .map(|o| o.range)
+}
+
+/// T2473: the range of the control name at `pos` of a `.run` constraint
+/// line, when the `.avl` text has a control of that name; None otherwise.
+pub fn control_name_range_in_run(
+    avl_text: &str,
+    run_text: &str,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Range> {
+    use crate::variables::{Kind, occurrences};
+    let lines = crate::layout::lsp_lines(run_text);
+    let line = *lines.get(pos.line as usize)?;
+    let (name, s) = constraint_word_at(line, pos.character)?;
+    occurrences(avl_text)
+        .iter()
+        .any(|o| o.kind == Kind::Control && o.name == name)
+        .then(|| {
+            let col = |b: usize| line[..b].encode_utf16().count() as u32;
+            lsp_types::Range::new(
+                lsp_types::Position::new(pos.line, col(s)),
+                lsp_types::Position::new(pos.line, col(s + name.len())),
+            )
+        })
+}
+
+/// T2471: rename from a `.run` constraint line: when the word at `pos`
+/// (either side of the `->`) is a control of the `.avl` file, the edit
+/// renaming it in both files ([`control_rename_from_avl`]). `Ok(None)` when
+/// the word is not a control.
+pub fn control_rename_from_run(
+    (avl_text, avl_path): (&str, &Path),
+    (run_text, run_path): (&str, &Path),
+    pos: lsp_types::Position,
+    new_name: &str,
+) -> Result<Option<lsp_types::WorkspaceEdit>, String> {
+    use crate::variables::{Kind, occurrences};
+    let lines = crate::layout::lsp_lines(run_text);
+    let Some(line) = lines.get(pos.line as usize) else {
+        return Ok(None);
+    };
+    let Some((name, _)) = constraint_word_at(line, pos.character) else {
+        return Ok(None);
+    };
+    let Some(hit) = occurrences(avl_text)
+        .into_iter()
+        .find(|o| o.kind == Kind::Control && o.name == name)
+    else {
+        return Ok(None);
+    };
+    control_rename_from_avl(
+        (avl_text, avl_path),
+        Some((run_text, run_path)),
+        hit.range.start,
+        new_name,
+    )
+}
+
+/// T2471: rename the CONTROL name at `pos` of the `.avl` file: every
+/// occurrence of that control in the `.avl` file, and every constraint
+/// line of the `.run` file (when given) naming it on either side of the
+/// `->`, padded so the `->` and `=` keep their columns where the new name
+/// fits. Refused (Err) for a name that is empty, holds a blank, has 16
+/// or more characters (AVL never groups those) or is another control's name. `Ok(None)` when
+/// `pos` is not on a control name.
+pub fn control_rename_from_avl(
+    (avl_text, avl_path): (&str, &Path),
+    run: Option<(&str, &Path)>,
+    pos: lsp_types::Position,
+    new_name: &str,
+) -> Result<Option<lsp_types::WorkspaceEdit>, String> {
+    use crate::variables::{Kind, occurrences};
+    let all = occurrences(avl_text);
+    let Some(hit) = all.iter().find(|o| {
+        o.kind == Kind::Control
+            && o.range.start.line == pos.line
+            && o.range.start.character <= pos.character
+            && pos.character <= o.range.end.character
+    }) else {
+        return Ok(None);
+    };
+    if new_name.is_empty() || new_name.chars().any(char::is_whitespace) {
+        return Err(format!(
+            "`{new_name}` is not a control name: AVL reads a name up to its first blank"
+        ));
+    }
+    if new_name.chars().count() >= 16 {
+        return Err(format!(
+            "`{new_name}` has 16 or more characters: AVL keeps 16 and then never matches the name on the control's other CONTROL lines"
+        ));
+    }
+    if all
+        .iter()
+        .any(|o| o.kind == Kind::Control && o.variable != hit.variable && o.name == new_name)
+    {
+        return Err(format!("a control named `{new_name}` exists already"));
+    }
+    let avl_uri =
+        crate::diagnostics::path_to_uri(avl_path).ok_or("the .avl file has no address")?;
+    let avl_edits: Vec<lsp_types::TextEdit> = all
+        .iter()
+        .filter(|o| o.kind == Kind::Control && o.variable == hit.variable)
+        .map(|o| lsp_types::TextEdit::new(o.range, new_name.to_string()))
+        .collect();
+    let mut changes = vec![(avl_uri, avl_edits)];
+    if let Some((run_text, run_path)) = run
+        && let Some(run_uri) = crate::diagnostics::path_to_uri(run_path)
+    {
+        let mut edits = Vec::new();
+        for (k, line) in crate::layout::lsp_lines(run_text).into_iter().enumerate() {
+            let Some(arrow) = line.find("->") else {
+                continue;
+            };
+            let Some(eq) = line[arrow..].find('=').map(|e| arrow + e) else {
+                continue;
+            };
+            for (from, to) in [(0, arrow), (arrow + 2, eq)] {
+                let part = &line[from..to];
+                if part.trim() != hit.name {
+                    continue;
+                }
+                // The field: the name and the blanks after it, up to `->` or `=`.
+                let s = from + (part.len() - part.trim_start().len());
+                let width = to - s;
+                let new = if new_name.len() < width {
+                    format!("{new_name:<width$}")
+                } else {
+                    format!("{new_name} ")
+                };
+                let col = |b: usize| line[..b].encode_utf16().count() as u32;
+                edits.push(lsp_types::TextEdit::new(
+                    lsp_types::Range::new(
+                        lsp_types::Position::new(k as u32, col(s)),
+                        lsp_types::Position::new(k as u32, col(to)),
+                    ),
+                    new,
+                ));
+            }
+        }
+        if !edits.is_empty() {
+            changes.push((run_uri, edits));
+        }
+    }
+    Ok(Some(lsp_types::WorkspaceEdit {
+        changes: Some(changes.into_iter().collect()),
+        ..Default::default()
+    }))
+}
+
+/// The trimmed word of a constraint line under UTF-16 column `ch`: the
+/// variable (before `->`) or the constraint name (between `->` and `=`),
+/// with its byte start.
+fn constraint_word_at(line: &str, ch: u32) -> Option<(&str, usize)> {
+    let arrow = line.find("->")?;
+    let eq = arrow + line[arrow..].find('=')?;
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    for (from, to) in [(0, arrow), (arrow + 2, eq)] {
+        let part = &line[from..to];
+        let s = from + (part.len() - part.trim_start().len());
+        let e = from + part.trim_end().len();
+        if s < e && col(s) <= ch && ch <= col(e) {
+            return Some((&line[s..e], s));
+        }
+    }
+    None
+}
+
+/// T2469: for the CONTROL name at `pos` of the `.avl` file at `avl_path`,
+/// each constraint line of the `.run` file of the same name beside it that
+/// names that control (on either side of the `->`), as the name's range.
+pub fn control_uses_in_run(
+    avl_text: &str,
+    avl_path: &Path,
+    pos: lsp_types::Position,
+) -> Vec<lsp_types::Location> {
+    use crate::variables::{Kind, occurrences};
+    let Some(hit) = occurrences(avl_text).into_iter().find(|o| {
+        o.kind == Kind::Control
+            && o.range.start.line == pos.line
+            && o.range.start.character <= pos.character
+            && pos.character < o.range.end.character
+    }) else {
+        return Vec::new();
+    };
+    let run_path = ravl_io::case::companion_path(avl_path, "run");
+    let Ok(bytes) = std::fs::read(&run_path) else {
+        return Vec::new();
+    };
+    let Some(uri) = crate::diagnostics::path_to_uri(&run_path) else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let mut out = Vec::new();
+    for (k, line) in crate::layout::lsp_lines(&text).into_iter().enumerate() {
+        let Some(arrow) = line.find("->") else {
+            continue;
+        };
+        let Some(eq) = line[arrow..].find('=').map(|e| arrow + e) else {
+            continue;
+        };
+        for (from, to) in [(0, arrow), (arrow + 2, eq)] {
+            let part = &line[from..to];
+            if part.trim() != hit.name {
+                continue;
+            }
+            let s = from + (part.len() - part.trim_start().len());
+            let col = |b: usize| line[..b].encode_utf16().count() as u32;
+            out.push(lsp_types::Location::new(
+                uri.clone(),
+                lsp_types::Range::new(
+                    lsp_types::Position::new(k as u32, col(s)),
+                    lsp_types::Position::new(k as u32, col(s + hit.name.len())),
+                ),
+            ));
+        }
+    }
+    out
+}
+
+/// T2466: Go to Definition on a control name in a constraint line (on
+/// either side of the `->`, before the `=`): the name on each CONTROL
+/// line of the `.avl` file of the same name beside `path` that defines it.
+pub fn run_definition(
+    text: &str,
+    path: Option<&Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::GotoDefinitionResponse> {
+    let lines = crate::layout::lsp_lines(text);
+    let line = *lines.get(pos.line as usize)?;
+    let arrow = line.find("->")?;
+    let eq = arrow + line[arrow..].find('=')?;
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    // The word under the cursor: the variable, or the constraint name.
+    let (start, end) = if pos.character < col(arrow) {
+        let s = line.len() - line.trim_start().len();
+        (s, line[..arrow].trim_end().len())
+    } else if pos.character < col(eq) {
+        let rest = &line[arrow + 2..eq];
+        let s = arrow + 2 + (rest.len() - rest.trim_start().len());
+        (s, arrow + 2 + rest.trim_end().len())
+    } else {
+        return None;
+    };
+    if start >= end || pos.character < col(start) || pos.character >= col(end) {
+        return None;
+    }
+    let name = &line[start..end];
+    let avl = ravl_io::case::companion_path(path?, "avl");
+    let model = std::fs::read(&avl).ok()?;
+    let model = String::from_utf8_lossy(&model);
+    let model_lines = crate::layout::lsp_lines(&model);
+    let uri = crate::diagnostics::path_to_uri(&avl)?;
+    let mut found = Vec::new();
+    let mut k = 0;
+    while k < model_lines.len() {
+        let key = model_lines[k].trim_start();
+        if key.len() >= 4 && key[..4].eq_ignore_ascii_case("CONT") {
+            // The data line: the next one that is not blank or a comment.
+            let Some(d) = (k + 1..model_lines.len()).find(|&j| {
+                let l = model_lines[j].trim_start();
+                !l.is_empty() && !l.starts_with('#') && !l.starts_with('!')
+            }) else {
+                break;
+            };
+            let data = model_lines[d];
+            let lead = data.len() - data.trim_start().len();
+            let word = data.split_whitespace().next().unwrap_or("");
+            if word == name {
+                let s = data[..lead].encode_utf16().count() as u32;
+                let e = s + word.encode_utf16().count() as u32;
+                found.push(lsp_types::Location::new(
+                    uri.clone(),
+                    lsp_types::Range::new(
+                        lsp_types::Position::new(d as u32, s),
+                        lsp_types::Position::new(d as u32, e),
+                    ),
+                ));
+            }
+            k = d;
+        }
+        k += 1;
+    }
+    (!found.is_empty()).then_some(lsp_types::GotoDefinitionResponse::Array(found))
+}
+
+/// T2417: hover before the `=` of a `.run` constraint line (`alpha ->
+/// CL = 0.5`): what the variable is and how the case fixes it, set
+/// directly or driven until the constraint reaches the value, in words
+/// for AVL's five flight variables and ten constraints; any other name is
+/// a control of the model.
+pub fn run_line_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    let lines = crate::layout::lsp_lines(text);
+    let line = *lines.get(pos.line as usize)?;
+    let (variable, rest) = line.split_once("->")?;
+    let (constraint, value) = rest.split_once('=')?;
+    let (variable, constraint, value) = (variable.trim(), constraint.trim(), value.trim());
+    let eq_byte = line.find("->")? + 2 + rest.find('=')?;
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    if variable.is_empty() || pos.character > col(eq_byte) {
+        return None;
+    }
+    let value_word = value.split_whitespace().next().unwrap_or("");
+    let first = line.len() - line.trim_start().len();
+    let end =
+        eq_byte + 1 + rest[rest.find('=')? + 1..].find(value_word).unwrap_or(0) + value_word.len();
+    let what = match variable {
+        "alpha" => "the angle of attack, in degrees",
+        "beta" => "the sideslip angle, in degrees",
+        "pb/2V" => "the nondimensional roll rate p b/2V",
+        "qc/2V" => "the nondimensional pitch rate q c/2V",
+        "rb/2V" => "the nondimensional yaw rate r b/2V",
+        _ => "a control deflection of the model, in degrees",
+    };
+    let target = match constraint {
+        "CL" => Some("the lift coefficient CL"),
+        "CY" => Some("the side-force coefficient CY"),
+        "Cl roll mom" => Some("the rolling moment coefficient Cl"),
+        "Cm pitchmom" => Some("the pitching moment coefficient Cm"),
+        "Cn yaw  mom" => Some("the yawing moment coefficient Cn"),
+        _ => None,
+    };
+    let how = if constraint == variable {
+        format!("Set directly to {value_word}.")
+    } else {
+        match target {
+            Some(t) => format!("Driven until {t} is {value_word} (a trim)."),
+            None => format!("Driven until {constraint} is {value_word} (a trim)."),
+        }
+    };
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::PlainText,
+            value: format!("{variable}: {what}. {how}"),
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(pos.line, col(first)),
+            lsp_types::Position::new(pos.line, col(end.min(line.len()))),
+        )),
+    })
+}
+
+/// T2419: hover on the name of a `.run` parameter line (`velocity  =
+/// 5.6 m/s`): the parameter in words and its unit as AVL writes it with
+/// the `.mass` file beside the `.run` file at `path` (AVL's default names
+/// without one), and a note when the line's own unit differs from it.
+pub fn run_parameter_hover(
+    text: &str,
+    path: Option<&Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
+    use ravl_io::run::tables::{Parameter, UnitNames};
+    let lines = crate::layout::lsp_lines(text);
+    let line = *lines.get(pos.line as usize)?;
+    if line.contains("->") {
+        return None;
+    }
+    let (name, rest) = line.split_once('=')?;
+    let eq = name.len();
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    if pos.character > col(eq) {
+        return None;
+    }
+    let name = name.trim();
+    let parameter = Parameter::ALL
+        .into_iter()
+        .find(|p| String::from_utf8_lossy(&p.name()).trim_end() == name)?;
+    let words = parameter_words(parameter);
+    let units = path
+        .and_then(|p| ravl_io::mass::read_mass_file(&ravl_io::case::companion_path(p, "mass")).ok())
+        .map_or_else(UnitNames::default, |m| UnitNames::from_mass(&m));
+    let unit = parameter.unit(&units);
+    let written = rest.split_whitespace().nth(1).unwrap_or("");
+    let mut body = if unit.is_empty() {
+        format!("{name}: {words}.")
+    } else {
+        format!("{name}: {words}, in {unit}.")
+    };
+    if written != unit {
+        let said = if written.is_empty() {
+            "no unit".to_string()
+        } else {
+            format!("`{written}`")
+        };
+        body.push_str(&format!(
+            " The line says {said}; AVL 3.52 writes {} with the .mass file beside it.",
+            if unit.is_empty() {
+                "none".to_string()
+            } else {
+                format!("`{unit}`")
+            }
+        ));
+    }
+    let first = line.len() - line.trim_start().len();
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::PlainText,
+            value: body,
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(pos.line, col(first)),
+            lsp_types::Position::new(pos.line, col(first + name.len())),
+        )),
+    })
+}
+
+/// What each run case parameter is (AVL's `PARNAM` order).
+fn parameter_words(p: ravl_io::run::tables::Parameter) -> &'static str {
+    use ravl_io::run::tables::Parameter::*;
+    match p {
+        Alpha => "the angle of attack",
+        Beta => "the sideslip angle",
+        RollRate => "the nondimensional roll rate p b/2V",
+        PitchRate => "the nondimensional pitch rate q c/2V",
+        YawRate => "the nondimensional yaw rate r b/2V",
+        Cl => "the lift coefficient CL",
+        Cd0 => "the baseline drag coefficient added to CD",
+        Bank => "the bank angle",
+        Elevation => "the elevation (climb) angle",
+        Heading => "the heading angle",
+        Mach => "the Mach number",
+        Velocity => "the flight speed",
+        Density => "the air density",
+        Gravity => "the gravitational acceleration",
+        TurnRadius => "the turn radius",
+        LoadFactor => "the load factor",
+        XCg => "the CG's x location",
+        YCg => "the CG's y location",
+        ZCg => "the CG's z location",
+        Mass => "the airplane's mass",
+        Ixx => "the moment of inertia Ixx about the CG",
+        Iyy => "the moment of inertia Iyy about the CG",
+        Izz => "the moment of inertia Izz about the CG",
+        Ixy => "the product of inertia Ixy about the CG",
+        Iyz => "the product of inertia Iyz about the CG",
+        Izx => "the product of inertia Izx about the CG",
+        ViscClA => "the viscous lift slope added to CL_alpha",
+        ViscClU => "the viscous lift change with speed added to CL_u",
+        ViscCmA => "the viscous pitching moment slope added to CM_alpha",
+        ViscCmU => "the viscous pitching moment change with speed added to CM_u",
+    }
+}
+
+/// T2422: completion between the `->` and the `=` of a `.run` constraint
+/// line: AVL's ten constraint names in its order, then the controls of
+/// the `.avl` file beside the `.run` file at `path` (as AVL keeps them, at
+/// most 12 bytes). Each replaces the text from after the `->` to the
+/// cursor with two blanks and the name, as AVL writes the line.
+pub fn run_constraint_completion(
+    text: &str,
+    path: Option<&Path>,
+    pos: lsp_types::Position,
+) -> Vec<lsp_types::CompletionItem> {
+    use ravl_io::run::tables::Constraint;
+    let lines = crate::layout::lsp_lines(text);
+    let Some(line) = lines.get(pos.line as usize) else {
+        return Vec::new();
+    };
+    let Some(arrow) = line.find("->") else {
+        return Vec::new();
+    };
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    let from = arrow + 2;
+    let to = line[from..].find('=').map_or(line.len(), |e| from + e);
+    if pos.character < col(from) || pos.character > col(to) {
+        return Vec::new();
+    }
+    let mut names: Vec<(String, &str)> = Constraint::ALL
+        .into_iter()
+        .map(|c| {
+            let name = String::from_utf8_lossy(&c.name()).trim_end().to_string();
+            let words = match c {
+                Constraint::Alpha => "the angle of attack itself",
+                Constraint::Beta => "the sideslip angle itself",
+                Constraint::RollRate => "the roll rate pb/2V itself",
+                Constraint::PitchRate => "the pitch rate qc/2V itself",
+                Constraint::YawRate => "the yaw rate rb/2V itself",
+                Constraint::Cl => "the lift coefficient CL",
+                Constraint::Cy => "the side-force coefficient CY",
+                Constraint::RollMoment => "the rolling moment coefficient Cl",
+                Constraint::PitchMoment => "the pitching moment coefficient Cm",
+                Constraint::YawMoment => "the yawing moment coefficient Cn",
+            };
+            (name, words)
+        })
+        .collect();
+    if let Some(avl) = path.map(|p| ravl_io::case::companion_path(p, "avl")) {
+        let dir = avl.parent().unwrap_or(Path::new("")).to_path_buf();
+        if let Ok(file) = std::fs::read(&avl)
+            .map_err(|e| e.to_string())
+            .and_then(|b| ravl_geom::input::load_avl_bytes(&b, &dir).map_err(|e| e.to_string()))
+        {
+            for c in file.control_name_bytes() {
+                let c = &c[..c.len().min(12)];
+                let name = String::from_utf8_lossy(c).trim_end().to_string();
+                if !name.is_empty() && !names.iter().any(|(n, _)| *n == name) {
+                    names.push((name, "a control deflection of the model, in degrees"));
+                }
+            }
+        }
+    }
+    let range = lsp_types::Range::new(lsp_types::Position::new(pos.line, col(from)), pos);
+    names
+        .into_iter()
+        .enumerate()
+        .map(|(k, (name, words))| {
+            let new_text = format!("  {name}");
+            lsp_types::CompletionItem {
+                label: name,
+                kind: Some(lsp_types::CompletionItemKind::ENUM_MEMBER),
+                detail: Some(words.to_string()),
+                sort_text: Some(format!("{k:03}")),
+                filter_text: Some(new_text.clone()),
+                text_edit: Some(lsp_types::CompletionTextEdit::Edit(lsp_types::TextEdit {
+                    range,
+                    new_text,
+                })),
+                ..Default::default()
+            }
+        })
+        .collect()
+}
+
+/// T2424: the marks of a `.run` editor `text` at `path`, as `ravl check
+/// FILE.run` gives them: a warning on each line RUNGET warns about or
+/// skips, read with the controls of the `.avl` file beside it, and an
+/// error where AVL stops or reads no run case. None without a path, or
+/// when that model does not load (its control names are then unknown).
+pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagnostic> {
+    use lsp_types::DiagnosticSeverity as S;
+    use ravl_io::run::names::RunNames;
+    use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
+    let Some(path) = path else {
+        return Vec::new();
+    };
+    let avl = ravl_io::case::companion_path(path, "avl");
+    let dir = avl.parent().unwrap_or(Path::new("")).to_path_buf();
+    let Ok(file) = std::fs::read(&avl)
+        .map_err(|e| e.to_string())
+        .and_then(|b| ravl_geom::input::load_avl_bytes(&b, &dir).map_err(|e| e.to_string()))
+    else {
+        return Vec::new();
+    };
+    let controls = file.control_name_bytes();
+    let mut tables = RunTables::zeroed(controls.len());
+    let bytes = crate::diagnostics::load_bytes(text, Some(path));
+    let report = read_run_bytes(&bytes, &RunNames::new(&controls), &mut tables);
+    let mut out: Vec<lsp_types::Diagnostic> = report
+        .warnings
+        .iter()
+        .map(|w| crate::diagnostics::line_diagnostic(text, w.line, S::WARNING, &w.message()))
+        .collect();
+    match report.error {
+        Some(RunGetError::ReadError { line, text: l }) => out.push(crate::diagnostics::line_diagnostic(
+            text,
+            line,
+            S::ERROR,
+            &format!(
+                "not a number: {l}; AVL 3.52 reads no run cases from the file and uses its default ones"
+            ),
+        )),
+        Some(RunGetError::AvlCrash { line }) => out.push(crate::diagnostics::line_diagnostic(
+            text,
+            line,
+            S::ERROR,
+            "a blank value or run-case index; AVL 3.52 stops with \"Fortran runtime error: End of file\"",
+        )),
+        None => {}
+    }
+    out
+}
+
+/// T2425: quick fixes on lines `first..=last` of a `.run` editor `text`
+/// at `path` that [`run_diagnostics`] marks "Ignoring unrecognized
+/// variable" or "constraint": change the name to the nearest (edit
+/// distance at most 2, up to 3 of them) of AVL's variables or constraints
+/// and the controls of the `.avl` beside it, padded to the old name's
+/// width so the `->` and `=` stay in their columns. Preferred when only
+/// one is that near.
+pub fn run_name_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+    (first, last): (u32, u32),
+) -> Vec<lsp_types::CodeAction> {
+    use ravl_io::run::tables::{Constraint, Variable};
+    let Some(path) = path else {
+        return Vec::new();
+    };
+    let marks = run_diagnostics(text, Some(path));
+    let controls: Vec<String> = {
+        let avl = ravl_io::case::companion_path(path, "avl");
+        let dir = avl.parent().unwrap_or(Path::new("")).to_path_buf();
+        std::fs::read(&avl)
+            .ok()
+            .and_then(|b| ravl_geom::input::load_avl_bytes(&b, &dir).ok())
+            .map(|f| {
+                f.control_name_bytes()
+                    .iter()
+                    .map(|c| {
+                        String::from_utf8_lossy(&c[..c.len().min(12)])
+                            .trim_end()
+                            .to_string()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let lines = crate::layout::lsp_lines(text);
+    let mut out = Vec::new();
+    for mark in &marks {
+        let row = mark.range.start.line;
+        if row < first || row > last {
+            continue;
+        }
+        let constraint = mark.message.starts_with("Ignoring unrecognized constraint");
+        if !constraint && !mark.message.starts_with("Ignoring unrecognized variable") {
+            continue;
+        }
+        let Some(line) = lines.get(row as usize) else {
+            continue;
+        };
+        let Some(arrow) = line.find("->") else {
+            continue;
+        };
+        let (from, to) = if constraint {
+            let from = arrow + 2;
+            (
+                from,
+                line[from..].find('=').map_or(line.len(), |e| from + e),
+            )
+        } else {
+            (0, arrow)
+        };
+        let segment = &line[from..to];
+        let name = segment.trim();
+        if name.is_empty() {
+            continue;
+        }
+        let start = from + (segment.len() - segment.trim_start().len());
+        // The name and its blanks up to the `->` or `=`, less one blank.
+        let end = if segment.ends_with(' ') { to - 1 } else { to };
+        let width = (end - start).max(name.len());
+        let known: Vec<String> = if constraint {
+            Constraint::ALL
+                .iter()
+                .map(|c| String::from_utf8_lossy(&c.name()).trim_end().to_string())
+                .chain(controls.iter().cloned())
+                .collect()
+        } else {
+            Variable::ALL
+                .iter()
+                .map(|v| String::from_utf8_lossy(&v.name()).trim_end().to_string())
+                .chain(controls.iter().cloned())
+                .collect()
+        };
+        let mut near: Vec<(usize, usize)> = known
+            .iter()
+            .enumerate()
+            .map(|(k, n)| (crate::sweep::edit_distance(name, n), k))
+            .filter(|&(d, _)| d <= 2)
+            .collect();
+        near.sort_unstable();
+        near.dedup_by_key(|&mut (_, k)| known[k].clone());
+        let col = |b: usize| line[..b].encode_utf16().count() as u32;
+        let range = lsp_types::Range::new(
+            lsp_types::Position::new(row, col(start)),
+            lsp_types::Position::new(row, col(end.max(start + name.len()))),
+        );
+        let preferred = near.len() == 1;
+        for (_, k) in near.into_iter().take(3) {
+            let new = format!("{:<width$}", known[k]);
+            out.push(lsp_types::CodeAction {
+                title: format!("Change to `{}`", known[k]),
+                kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+                edit: Some(lsp_types::WorkspaceEdit {
+                    changes: Some(
+                        std::iter::once((uri.clone(), vec![lsp_types::TextEdit::new(range, new)]))
+                            .collect(),
+                    ),
+                    ..lsp_types::WorkspaceEdit::default()
+                }),
+                diagnostics: Some(vec![mark.clone()]),
+                is_preferred: preferred.then_some(true),
+                ..lsp_types::CodeAction::default()
+            });
+        }
+    }
+    out
+}
+
+/// T2429: the Outline of a `.run` file: each `Run case N: title` line,
+/// spanning to its last line with text (dashes aside) before the next one, with its
+/// constraint lines (`alpha`, detail `-> CL = 0.7`) and its parameter
+/// lines (`velocity`, detail `= 5.64806 m/s`) as children, in file order.
+#[allow(deprecated)] // DocumentSymbol::deprecated must still be given.
+pub fn run_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
+    use lsp_types::{DocumentSymbol, Position, Range, SymbolKind};
+    let lines = crate::layout::lsp_lines(text);
+    let width = |l: &str| l.encode_utf16().count() as u32;
+    let heads: Vec<usize> = (0..lines.len())
+        .filter(|&k| header_number(lines[k]).is_some())
+        .collect();
+    let mut out = Vec::new();
+    for (n, &k) in heads.iter().enumerate() {
+        let end = heads.get(n + 1).copied().unwrap_or(lines.len());
+        // The case ends at its last line with text, not the dashes that
+        // set off the next case.
+        let last = (k..end)
+            .rev()
+            .find(|&j| !lines[j].trim().trim_start_matches('-').is_empty())
+            .unwrap_or(k);
+        let mut children = Vec::new();
+        for (j, line) in lines.iter().enumerate().take(end).skip(k + 1) {
+            let (name, detail, kind) = if let Some((v, rest)) = line.split_once("->") {
+                let rest = rest.split_whitespace().collect::<Vec<_>>().join(" ");
+                (v.trim(), format!("-> {rest}"), SymbolKind::FIELD)
+            } else if let Some((p, rest)) = line.split_once('=') {
+                let rest = rest.split_whitespace().collect::<Vec<_>>().join(" ");
+                (p.trim(), format!("= {rest}"), SymbolKind::PROPERTY)
+            } else {
+                continue;
+            };
+            if name.is_empty() {
+                continue;
+            }
+            let first = (line.len() - line.trim_start().len()) as u32;
+            let whole = Range::new(
+                Position::new(j as u32, 0),
+                Position::new(j as u32, width(line)),
+            );
+            children.push(DocumentSymbol {
+                name: name.to_string(),
+                detail: Some(detail),
+                kind,
+                tags: None,
+                deprecated: None,
+                range: whole,
+                selection_range: Range::new(
+                    Position::new(j as u32, first),
+                    Position::new(j as u32, first + width(name)),
+                ),
+                children: None,
+            });
+        }
+        let head = lines[k].trim();
+        let first = (lines[k].len() - lines[k].trim_start().len()) as u32;
+        out.push(DocumentSymbol {
+            name: head.split_whitespace().collect::<Vec<_>>().join(" "),
+            detail: None,
+            kind: SymbolKind::NAMESPACE,
+            tags: None,
+            deprecated: None,
+            range: Range::new(
+                Position::new(k as u32, 0),
+                Position::new(last as u32, width(lines[last])),
+            ),
+            selection_range: Range::new(
+                Position::new(k as u32, first),
+                Position::new(k as u32, first + width(head)),
+            ),
+            children: Some(children),
+        });
+    }
+    out
+}
+
+/// T2430: one folding range per run case of a `.run` file, from its
+/// header to its last line with text (the Outline's range, [`run_symbols`]);
+/// none for a case of one line.
+pub fn run_folding(text: &str) -> Vec<lsp_types::FoldingRange> {
+    run_symbols(text)
+        .into_iter()
+        .filter(|s| s.range.end.line > s.range.start.line)
+        .map(|s| lsp_types::FoldingRange {
+            start_line: s.range.start.line,
+            start_character: None,
+            end_line: s.range.end.line,
+            end_character: None,
+            kind: Some(lsp_types::FoldingRangeKind::Region),
+            collapsed_text: None,
+        })
+        .collect()
+}
+
+/// The case number of a `Run case N:` line.
+fn header_number(line: &str) -> Option<u64> {
+    let rest = line.trim_start().strip_prefix("Run case")?;
+    let (number, _) = rest.split_once(':')?;
+    number.trim().parse().ok()
+}
+
+/// The run cases of the `.run` editor `text` at `path`, read with the
+/// `.avl` file of the same name beside it ([`run_cases`]).
+fn cases_beside(text: &str, path: &Path) -> Option<Vec<Value>> {
+    let avl = ravl_io::case::companion_path(path, "avl");
+    let model = std::fs::read(&avl).ok()?;
+    let answer = run_cases(&avl, &String::from_utf8_lossy(&model), Some(text));
+    answer["cases"].as_array().cloned()
+}
+
+/// A run case's title and its trims, in the header hover's words.
+fn case_words(case: &Value, number: u64) -> String {
+    let mut body = format!(
+        "Run case {number}: {}",
+        case["title"].as_str().unwrap_or("")
+    )
+    .trim_end()
+    .to_string();
+    let constraints = case["constraints"].as_array().cloned().unwrap_or_default();
+    if constraints.is_empty() {
+        body.push_str("\n\nNo trims: every variable is set directly.");
+    } else {
+        body.push_str("\n\nTrims:");
+        for c in constraints {
+            body.push_str(&format!(
+                "\n- {} -> {} = {}",
+                c["variable"].as_str().unwrap_or(""),
+                c["constraint"].as_str().unwrap_or(""),
+                c["value"]
+                    .as_f64()
+                    .map_or_else(String::new, |v| v.to_string())
+            ));
+        }
+    }
+    body
+}
+
 /// The `ravl/runCases` answer for the `.avl` file at `avl` with the
 /// editor's `text`: `{"schema": 1, "run", "cases", "error"}`. `run` is the
 /// companion `.run` file read (null when it can't be opened); `cases`

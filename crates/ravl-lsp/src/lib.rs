@@ -35,7 +35,7 @@ pub mod variables;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
+use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
 use lsp_types::notification::{
     DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, Notification as _,
 };
@@ -70,6 +70,12 @@ pub fn capabilities() -> ServerCapabilities {
         folding_range_provider: Some(lsp_types::FoldingRangeProviderCapability::Simple(true)),
         // T1946: quick fixes for unknown sweep columns.
         code_action_provider: Some(lsp_types::CodeActionProviderCapability::Simple(true)),
+        // T2471: renaming a control in the .avl and .run files together.
+        // T2473: with a prepare step that names the control's range.
+        rename_provider: Some(lsp_types::OneOf::Right(lsp_types::RenameOptions {
+            prepare_provider: Some(true),
+            work_done_progress_options: Default::default(),
+        })),
         ..ServerCapabilities::default()
     }
 }
@@ -109,6 +115,13 @@ pub struct Server {
     /// The `ravl` program for `ravl/run`, when set by [`Server::set_cli`]
     /// (otherwise [`run::cli_path`] finds it).
     cli: Option<Option<PathBuf>>,
+    /// T2382: requests for the client (`workspace/inlayHint/refresh`);
+    /// drained by the main loop.
+    requests: Vec<Request>,
+    /// T2382: whether the client takes `workspace/inlayHint/refresh`.
+    inlay_refresh: bool,
+    /// T2382: the id of the next request to the client.
+    next_request: i32,
 }
 
 impl Server {
@@ -135,6 +148,36 @@ impl Server {
             (lang == language && diagnostics::uri_to_path(uri).is_some_and(|p| same_path(&p, path)))
                 .then(|| doc.text())
         })
+    }
+
+    /// T2382: note what the client said it supports in `initialize`
+    /// (`workspace.inlayHint.refreshSupport`).
+    pub fn set_client_capabilities(&mut self, caps: &lsp_types::ClientCapabilities) {
+        self.inlay_refresh = caps
+            .workspace
+            .as_ref()
+            .and_then(|w| w.inlay_hint.as_ref())
+            .and_then(|h| h.refresh_support)
+            .unwrap_or(false);
+    }
+
+    /// T2382: queue `workspace/inlayHint/refresh` when the client takes it.
+    pub fn refresh_inlay_hints(&mut self) {
+        if !self.inlay_refresh {
+            return;
+        }
+        self.next_request += 1;
+        self.requests.push(Request::new(
+            RequestId::from(format!("ravl-{}", self.next_request)),
+            <lsp_types::request::InlayHintRefreshRequest as lsp_types::request::Request>::METHOD
+                .to_string(),
+            serde_json::Value::Null,
+        ));
+    }
+
+    /// T2382: take the requests waiting for the client, oldest first.
+    pub fn take_requests(&mut self) -> Vec<Request> {
+        std::mem::take(&mut self.requests)
     }
 
     /// How many documents are open.
@@ -168,6 +211,8 @@ impl Server {
             AVL_LANGUAGE => diagnostics::avl_diagnostics(doc.text(), path.as_deref()),
             MASS_LANGUAGE => diagnostics::mass_diagnostics(doc.text(), path.as_deref()),
             SWEEP_LANGUAGE => sweep::sweep_diagnostics_at(doc.text(), path.as_deref()),
+            // T2424: AVL's reading warnings, with the model's controls.
+            RUN_LANGUAGE => run::run_diagnostics(doc.text(), path.as_deref()),
             _ => return,
         };
         let params = lsp_types::PublishDiagnosticsParams {
@@ -233,6 +278,33 @@ impl Server {
                     self.clear(p.text_document.uri);
                 }
             }
+            // T2383: a model, mass or run file changed on disk: the open
+            // sweep files' diagnostics and hints may read it. T2391: also
+            // airfoil and body files (.dat), which .avl files read.
+            lsp_types::notification::DidChangeWatchedFiles::METHOD => {
+                if let Some(p) = params::<lsp_types::DidChangeWatchedFilesParams>(&n)
+                    && p.changes.iter().any(|c| {
+                        let s = c.uri.as_str().to_ascii_lowercase();
+                        [".avl", ".mass", ".run", ".dat"]
+                            .iter()
+                            .any(|e| s.ends_with(e))
+                    })
+                {
+                    let sweeps: Vec<Uri> = self
+                        .documents
+                        .iter()
+                        // T2426: and .run files, whose marks read the model's controls.
+                        .filter(|(_, (_, l))| {
+                            l == SWEEP_LANGUAGE || l == AVL_LANGUAGE || l == RUN_LANGUAGE
+                        })
+                        .map(|(u, _)| u.clone())
+                        .collect();
+                    for uri in &sweeps {
+                        self.publish(uri);
+                    }
+                    self.refresh_inlay_hints();
+                }
+            }
             _ => {}
         }
     }
@@ -257,6 +329,12 @@ impl Server {
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
                     sweep::sweep_symbols(doc.text())
                 }
+                // T2439: a .mass file's unit lines and table rows.
+                Some((doc, language)) if language == MASS_LANGUAGE => {
+                    mass::mass_symbols(doc.text())
+                }
+                // T2429: a .run file's run cases and their lines.
+                Some((doc, language)) if language == RUN_LANGUAGE => run::run_symbols(doc.text()),
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, lsp_types::DocumentSymbolResponse::Nested(symbols));
@@ -271,8 +349,10 @@ impl Server {
             };
             let tp = p.text_document_position_params;
             let hover = match self.documents.get(&tp.text_document.uri) {
+                // T2395: with the file's path, for AFILE/BFILE files.
                 Some((doc, language)) if language == AVL_LANGUAGE => {
-                    hover::avl_hover(doc.text(), tp.position)
+                    let path = diagnostics::uri_to_path(&tp.text_document.uri);
+                    hover::avl_hover_at(doc.text(), path.as_deref(), tp.position)
                 }
                 Some((doc, language)) if language == MASS_LANGUAGE => {
                     mass::mass_hover(doc.text(), tp.position)
@@ -281,6 +361,17 @@ impl Server {
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
                     let path = diagnostics::uri_to_path(&tp.text_document.uri);
                     sweep::sweep_hover_at(doc.text(), path.as_deref(), tp.position)
+                }
+                // T2413: a run case's header line, with the model beside it.
+                Some((doc, language)) if language == RUN_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(&tp.text_document.uri);
+                    run::run_case_hover_at(doc.text(), path.as_deref(), tp.position)
+                        // T2417: or a constraint line's words.
+                        .or_else(|| run::run_line_hover(doc.text(), tp.position))
+                        // T2419: or a parameter line's words and unit.
+                        .or_else(|| {
+                            run::run_parameter_hover(doc.text(), path.as_deref(), tp.position)
+                        })
                 }
                 _ => None,
             };
@@ -295,15 +386,29 @@ impl Server {
                 );
             };
             let hints = match self.documents.get(&p.text_document.uri) {
+                // T2401: with the path, for AFILE/BFILE shapes.
                 Some((doc, language)) if language == AVL_LANGUAGE => {
-                    hints::avl_inlay_hints(doc.text(), p.range)
+                    let path = diagnostics::uri_to_path(&p.text_document.uri);
+                    hints::avl_inlay_hints_at(doc.text(), path.as_deref(), p.range)
+                }
+                // T2409: and the total mass and CG after the last row.
+                // T2415: trim counts on the run case header lines.
+                Some((doc, language)) if language == RUN_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(&p.text_document.uri);
+                    run::run_case_hints(doc.text(), path.as_deref(), p.range)
                 }
                 Some((doc, language)) if language == MASS_LANGUAGE => {
-                    mass::mass_inlay_hints(doc.text(), p.range)
+                    let mut h = mass::mass_inlay_hints(doc.text(), p.range);
+                    h.extend(mass::mass_total_hint(doc.text(), p.range));
+                    // T2457: the row count after each `*` and `+` line.
+                    h.extend(mass::mass_factor_hints(doc.text(), p.range));
+                    h
                 }
                 // T2324: point and value counts.
+                // T2374: and the base run case's title.
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
-                    sweep::sweep_inlay_hints(doc.text(), p.range)
+                    let path = diagnostics::uri_to_path(&p.text_document.uri);
+                    sweep::sweep_inlay_hints_at(doc.text(), path.as_deref(), p.range)
                 }
                 _ => Vec::new(),
             };
@@ -346,6 +451,12 @@ impl Server {
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
                     sweep::sweep_folding(doc.text())
                 }
+                // T2430: each run case of a .run file.
+                Some((doc, language)) if language == RUN_LANGUAGE => run::run_folding(doc.text()),
+                // T2459: a .mass file's `*` blocks and comment runs.
+                Some((doc, language)) if language == MASS_LANGUAGE => {
+                    mass::mass_folding(doc.text())
+                }
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, folds);
@@ -373,6 +484,52 @@ impl Server {
                     .map(lsp_types::CodeActionOrCommand::CodeAction)
                     .collect()
                 }
+                // T2446: a short .mass row padded with AVL's zeros.
+                Some((doc, language)) if language == MASS_LANGUAGE => {
+                    mass::mass_pad_fixes(doc.text(), uri, (p.range.start.line, p.range.end.line))
+                        .into_iter()
+                        // T2452: and a repeated parameter's dropped line removed.
+                        .chain(mass::mass_repeat_fixes(
+                            doc.text(),
+                            uri,
+                            (p.range.start.line, p.range.end.line),
+                        ))
+                        .map(lsp_types::CodeActionOrCommand::CodeAction)
+                        .collect()
+                }
+                // T2425: an unknown .run name to the nearest one AVL knows.
+                Some((doc, language)) if language == RUN_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(uri);
+                    run::run_name_fixes(
+                        doc.text(),
+                        uri,
+                        path.as_deref(),
+                        (p.range.start.line, p.range.end.line),
+                    )
+                    .into_iter()
+                    .map(lsp_types::CodeActionOrCommand::CodeAction)
+                    .collect()
+                }
+                // T2399: a missing AFILE/BFILE name to the nearest .dat file.
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    match diagnostics::uri_to_path(uri) {
+                        Some(path) => {
+                            let dir = path.parent().unwrap_or(std::path::Path::new(""));
+                            let published = diagnostics::avl_diagnostics(doc.text(), Some(&path));
+                            links::avl_file_fixes(
+                                doc.text(),
+                                uri,
+                                dir,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            )
+                            .into_iter()
+                            .map(lsp_types::CodeActionOrCommand::CodeAction)
+                            .collect()
+                        }
+                        None => Vec::new(),
+                    }
+                }
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, actions);
@@ -387,8 +544,19 @@ impl Server {
             };
             let tp = p.text_document_position;
             let items = match self.documents.get(&tp.text_document.uri) {
+                // T2397: with the path, for AFILE/BFILE file names.
                 Some((doc, language)) if language == AVL_LANGUAGE => {
-                    completion::avl_completion(doc.text(), tp.position)
+                    let path = diagnostics::uri_to_path(&tp.text_document.uri);
+                    completion::avl_completion_at(doc.text(), path.as_deref(), tp.position)
+                }
+                // T2444: a .mass file's missing parameter lines.
+                Some((doc, language)) if language == MASS_LANGUAGE => {
+                    mass::mass_completion(doc.text(), tp.position)
+                }
+                // T2422: a .run constraint line's constraint names.
+                Some((doc, language)) if language == RUN_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(&tp.text_document.uri);
+                    run::run_constraint_completion(doc.text(), path.as_deref(), tp.position)
                 }
                 // T2280: the names a sweep parameter's path may take.
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
@@ -435,10 +603,115 @@ impl Server {
             let found = match self.documents.get(&tp.text_document.uri) {
                 Some((doc, language)) if language == AVL_LANGUAGE => {
                     variables::definition(doc.text(), &tp.text_document.uri, tp.position)
+                        .map(lsp_types::GotoDefinitionResponse::Scalar)
+                }
+                // T2466: a .run control name to its CONTROL lines in the .avl.
+                Some((doc, language)) if language == RUN_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(&tp.text_document.uri);
+                    run::run_definition(doc.text(), path.as_deref(), tp.position)
+                }
+                // T2462: a .mass row to the `*` and `+` lines applied to it.
+                Some((doc, language)) if language == MASS_LANGUAGE => {
+                    mass::mass_definition(doc.text(), &tp.text_document.uri, tp.position)
                 }
                 _ => None,
             };
             return Response::new_ok(r.id, found);
+        }
+        if r.method == lsp_types::request::PrepareRenameRequest::METHOD {
+            let Ok(tp) = serde_json::from_value::<lsp_types::TextDocumentPositionParams>(r.params)
+            else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad prepareRename parameters".to_string(),
+                );
+            };
+            let path = diagnostics::uri_to_path(&tp.text_document.uri);
+            let found = match (self.documents.get(&tp.text_document.uri), path) {
+                (Some((doc, language)), _) if language == AVL_LANGUAGE => {
+                    run::control_name_range_in_avl(doc.text(), tp.position)
+                        .or_else(|| variables::design_name_range(doc.text(), tp.position))
+                }
+                (Some((doc, language)), Some(path)) if language == RUN_LANGUAGE => {
+                    let avl = ravl_io::case::companion_path(&path, "avl");
+                    let avl_text = diagnostics::path_to_uri(&avl)
+                        .and_then(|u| self.documents.get(&u).map(|(d, _)| d.text().to_string()))
+                        .or_else(|| {
+                            std::fs::read(&avl)
+                                .ok()
+                                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                        });
+                    avl_text
+                        .and_then(|a| run::control_name_range_in_run(&a, doc.text(), tp.position))
+                }
+                _ => None,
+            };
+            return Response::new_ok(r.id, found.map(lsp_types::PrepareRenameResponse::Range));
+        }
+        if r.method == lsp_types::request::Rename::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::RenameParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad rename parameters".to_string(),
+                );
+            };
+            let tp = p.text_document_position;
+            let Some((doc, language)) = self.documents.get(&tp.text_document.uri) else {
+                return Response::new_ok(r.id, serde_json::Value::Null);
+            };
+            let Some(path) = diagnostics::uri_to_path(&tp.text_document.uri) else {
+                return Response::new_ok(r.id, serde_json::Value::Null);
+            };
+            // The other file: its editor text when open, else the file on disk.
+            let text_of = |p: &std::path::Path| -> Option<String> {
+                let uri = diagnostics::path_to_uri(p)?;
+                match self.documents.get(&uri) {
+                    Some((d, _)) => Some(d.text().to_string()),
+                    None => std::fs::read(p)
+                        .ok()
+                        .map(|b| String::from_utf8_lossy(&b).into_owned()),
+                }
+            };
+            let found = if language == RUN_LANGUAGE {
+                let avl = ravl_io::case::companion_path(&path, "avl");
+                text_of(&avl).map(|a| {
+                    run::control_rename_from_run(
+                        (&a, &avl),
+                        (doc.text(), &path),
+                        tp.position,
+                        &p.new_name,
+                    )
+                })
+            } else if language == AVL_LANGUAGE {
+                let run_path = ravl_io::case::companion_path(&path, "run");
+                let run_text = text_of(&run_path);
+                match run::control_rename_from_avl(
+                    (doc.text(), &path),
+                    run_text.as_deref().map(|t| (t, run_path.as_path())),
+                    tp.position,
+                    &p.new_name,
+                ) {
+                    // T2474: not a control: a DESIGN name, in this file.
+                    Ok(None) => Some(variables::design_rename(
+                        doc.text(),
+                        &tp.text_document.uri,
+                        tp.position,
+                        &p.new_name,
+                    )),
+                    other => Some(other),
+                }
+            } else {
+                None
+            };
+            return match found {
+                None | Some(Ok(None)) => Response::new_ok(r.id, serde_json::Value::Null),
+                Some(Ok(Some(edit))) => Response::new_ok(r.id, edit),
+                Some(Err(message)) => {
+                    Response::new_err(r.id, ErrorCode::InvalidParams as i32, message)
+                }
+            };
         }
         if r.method == lsp_types::request::References::METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::ReferenceParams>(r.params) else {
@@ -450,7 +723,21 @@ impl Server {
             };
             let tp = p.text_document_position;
             let found = match self.documents.get(&tp.text_document.uri) {
-                Some((doc, language)) if language == AVL_LANGUAGE => variables::references(
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    let mut found = variables::references(
+                        doc.text(),
+                        &tp.text_document.uri,
+                        tp.position,
+                        p.context.include_declaration,
+                    );
+                    // T2469: and a control's constraint lines in the .run beside it.
+                    if let Some(path) = diagnostics::uri_to_path(&tp.text_document.uri) {
+                        found.extend(run::control_uses_in_run(doc.text(), &path, tp.position));
+                    }
+                    found
+                }
+                // T2464: a .mass `*` or `+` line's rows.
+                Some((doc, language)) if language == MASS_LANGUAGE => mass::mass_references(
                     doc.text(),
                     &tp.text_document.uri,
                     tp.position,
@@ -756,9 +1043,13 @@ fn params<P: serde::de::DeserializeOwned>(n: &Notification) -> Option<P> {
 
 /// Run the server on a connection until the client shuts it down.
 pub fn run(connection: &Connection) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let (id, _params) = connection.initialize_start()?;
+    let (id, params) = connection.initialize_start()?;
     connection.initialize_finish(id, serde_json::to_value(initialize_result())?)?;
     let mut server = Server::new();
+    // T2382: what the client supports (inlay hint refresh).
+    if let Ok(p) = serde_json::from_value::<lsp_types::InitializeParams>(params) {
+        server.set_client_capabilities(&p.capabilities);
+    }
     for msg in &connection.receiver {
         match msg {
             Message::Request(r) => {
@@ -773,6 +1064,9 @@ pub fn run(connection: &Connection) -> Result<(), Box<dyn std::error::Error + Se
         }
         for n in server.take_outbox() {
             connection.sender.send(Message::Notification(n))?;
+        }
+        for r in server.take_requests() {
+            connection.sender.send(Message::Request(r))?;
         }
     }
     Ok(())

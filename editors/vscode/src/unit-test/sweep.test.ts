@@ -295,6 +295,37 @@ test("T1741: a picked file's name is relative to the sweep file, with / between 
   });
 });
 
+test("T2434: the mass and run fields show the server's companion note as their hint", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { files: Record<string, string | null> };
+  const massNote = "`ravl sweep` reads heavy.mass here, not the model's own plane.mass beside it";
+  const runNote = "`ravl sweep` reads sub/cruise.run here, not the model's own plane.run beside it";
+  const shown = (a: unknown) =>
+    f
+      .fieldsOf(a as Answer)
+      .fields.filter((x) => FILE_IDS.includes(x.id))
+      .map((x) => [x.id, x.hint, x.note]);
+  // The snapshot (no path) has none: the fields keep their own hints.
+  assert.deepStrictEqual((full as Record<string, unknown>).companion_notes, { mass: null, run: null });
+  const noted = { ...full, companion_notes: { mass: massNote, run: runNote } };
+  assert.deepStrictEqual(shown(noted), [
+    ["sweep.model", f.FIELD_HINTS.model, undefined],
+    ["sweep.mass", massNote, undefined],
+    ["sweep.run", runNote, undefined],
+  ]);
+  // A file that does not read keeps its note; an older server (no key)
+  // leaves the hints as they were.
+  const missing = "mass file plane.mass: No such file or directory (os error 2)";
+  assert.deepStrictEqual(shown({ ...noted, files: { ...full.files, mass: missing } })[1], [
+    "sweep.mass",
+    undefined,
+    missing,
+  ]);
+  const older = { ...full } as Record<string, unknown>;
+  delete older.companion_notes;
+  assert.deepStrictEqual(shown(older)[2], ["sweep.run", f.FIELD_HINTS.run, undefined]);
+});
+
 test("T1743: a name that leaves the sweep file's folder gets a hint, a missing file's note wins", async () => {
   const f = await form();
   assert.strictEqual(f.OUTSIDE_HINT, "outside the sweep file's folder: moving the folder breaks this name");

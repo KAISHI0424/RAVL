@@ -151,6 +151,7 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         "mach_warnings": [],
         // T2363: always there.
         "dropped_trims": [],
+        "companion_notes": {"mass": null, "run": null},
     });
     assert_eq!(request(&mut s), want);
 }
@@ -2672,15 +2673,14 @@ fn sweep_links() {
         .into_iter()
         .map(|l| {
             let target = ravl_lsp::diagnostics::uri_to_path(&l.target.unwrap()).unwrap();
-            assert!(ravl_lsp::same_path(
-                &target,
-                &dir.join(l.tooltip.as_deref().unwrap())
-            ));
+            let line = text.lines().nth(l.range.start.line as usize).unwrap();
+            let name = &line[l.range.start.character as usize..l.range.end.character as usize];
+            assert!(ravl_lsp::same_path(&target, &dir.join(name)));
             (
                 l.range.start.line,
                 l.range.start.character,
                 l.range.end.character,
-                l.tooltip.unwrap(),
+                name.to_string(),
             )
         })
         .collect();
@@ -2691,6 +2691,49 @@ fn sweep_links() {
             (2, 8, 22, "sub/plane.mass".to_string()),
             (9, 9, 14, "o.csv".to_string()),
         ]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2403: each link's tooltip holds the name hover's words: the model's
+/// title and counts, the mass units and items, the run cases, the csv rows.
+#[test]
+fn sweep_link_tooltips() {
+    use lsp_types::{HoverContents, Position};
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-link-tips-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    for f in ["b737.avl", "b737.mass", "b737.run"] {
+        std::fs::copy(runs.join(f), dir.join(f)).unwrap();
+    }
+    std::fs::write(dir.join("o.csv"), "a,b\n1,2\n3,4\n").unwrap();
+    let text = "[sweep]\nmodel = \"b737.avl\"\nmass = \"b737.mass\"\nrun = \"b737.run\"\n\n\
+                [[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n[output]\ncsv = \"o.csv\"\n";
+    let links = ravl_lsp::sweep::sweep_links(text, &dir);
+    assert_eq!(links.len(), 4);
+    let sweep = dir.join("s.sweep.toml");
+    for l in &links {
+        let hover = ravl_lsp::sweep::sweep_hover_at(text, Some(&sweep), l.range.start).unwrap();
+        let HoverContents::Markup(m) = hover.contents else {
+            panic!("plain text hover")
+        };
+        assert_eq!(l.tooltip.as_deref(), Some(m.value.as_str()));
+    }
+    let tips: Vec<&str> = links
+        .iter()
+        .map(|l| l.tooltip.as_deref().unwrap())
+        .collect();
+    assert_eq!(tips[0], "Boeing 737-800: 7 surfaces, 0 bodies.");
+    assert!(tips[1].starts_with("b737.mass"), "{}", tips[1]);
+    assert!(tips[1].contains("11 mass items"), "{}", tips[1]);
+    assert!(tips[2].starts_with("b737.run"), "{}", tips[2]);
+    assert_eq!(tips[3], "o.csv: 2 rows below the header (12 bytes).");
+    // The hover only takes the name's characters; the link's start is one.
+    assert!(
+        ravl_lsp::sweep::sweep_hover_at(text, Some(&sweep), Position::new(1, 2)).is_none_or(
+            |h| !matches!(h.contents, HoverContents::Markup(ref m) if m.value == tips[0])
+        )
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -3259,6 +3302,29 @@ fn sweep_doc_lists_the_editor_helps() {
             readme.contains(backed_by),
             "the README no longer says: {backed_by}"
         );
+    } // T2380: the hints on the file and case lines, backed by the README.
+    let hints = section.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(hints.contains(
+        "the `model` and `case` lines show the model's and run case's titles, and the `mass` and `run` lines count the mass items and run cases of their files"
+    ));
+    // T2408: the csv row hint (T2407), in both.
+    assert!(hints.contains("and the `csv` line the rows of a written output file."));
+    assert!(
+        readme
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .contains("and the `[output]` `csv` line the rows of a written file.")
+    );
+    for backed_by in [
+        "The `case = N` line shows that run case's title",
+        "and the `model` line the model's title",
+        "The `mass` and `run` lines count the mass items and run cases",
+    ] {
+        assert!(
+            readme.contains(backed_by),
+            "the README no longer says: {backed_by}"
+        );
     }
 }
 
@@ -3749,4 +3815,281 @@ fn form_lists_dropped_trims() {
     );
     let form = ravl_lsp::sweep::sweep_form_at(&two, None);
     assert_eq!(form["dropped_trims"], serde_json::json!([]));
+}
+
+/// T2374: `case = N` gets the run case's title (tests/data/sweepfile's
+/// sub.run: 1 "direct", 2 "trimmed"), with the `case` hover's words as
+/// its tooltip; none for case 9, or without a path.
+#[test]
+fn case_line_shows_the_run_case_title() {
+    let data = ravl_testdata::workspace_root().join("tests/data/sweepfile");
+    let here = data.join("sweep.toml");
+    let base = std::fs::read_to_string(&here)
+        .unwrap()
+        .replace("\r\n", "\n");
+    let row = base.lines().position(|l| l.starts_with("case =")).unwrap();
+    let all = lsp_types::Range::new(
+        lsp_types::Position::new(0, 0),
+        lsp_types::Position::new(1000, 0),
+    );
+    let case_hint = |text: &str, path: Option<&std::path::Path>| {
+        ravl_lsp::sweep::sweep_inlay_hints_at(text, path, all)
+            .into_iter()
+            .find(|h| h.position.line as usize == row)
+            .map(|h| {
+                let label = match h.label {
+                    lsp_types::InlayHintLabel::String(s) => s,
+                    _ => panic!("a plain label"),
+                };
+                let tip = match h.tooltip {
+                    Some(lsp_types::InlayHintTooltip::String(s)) => s,
+                    _ => panic!("a plain tooltip"),
+                };
+                (h.position.character, label, tip)
+            })
+    };
+    let width = base.lines().nth(row).unwrap().len() as u32;
+    assert_eq!(
+        case_hint(&base, Some(&here)),
+        Some((
+            width,
+            "direct".to_string(),
+            "Run case 1: direct (from sub.run).".to_string()
+        ))
+    );
+    let two = base.replace("case = 1", "case = 2");
+    assert_eq!(
+        case_hint(&two, Some(&here)),
+        Some((
+            width,
+            "trimmed".to_string(),
+            "Run case 2: trimmed; trims alpha, elevator (from sub.run).".to_string()
+        ))
+    );
+    let nine = base.replace("case = 1", "case = 9");
+    assert_eq!(case_hint(&nine, Some(&here)), None);
+    assert_eq!(case_hint(&base, None), None);
+    // The hint repeats the hover's words.
+    let hover = ravl_lsp::sweep::sweep_hover_at(
+        &two,
+        Some(&here),
+        lsp_types::Position::new(row as u32, width - 1),
+    )
+    .unwrap();
+    let lsp_types::HoverContents::Markup(m) = hover.contents else {
+        panic!("markup")
+    };
+    assert_eq!(m.value, case_hint(&two, Some(&here)).unwrap().2);
+}
+
+/// T2376: `model = "..."` gets the model's title, with the model-name
+/// hover's words as its tooltip; none for a model that does not read, or
+/// without a path.
+#[test]
+fn model_line_shows_the_model_title() {
+    let runs = ravl_testdata::runs_dir();
+    let dir = std::env::temp_dir().join(format!("ravl-model-hint-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs.join("vanilla.avl"), dir.join("vanilla.avl")).unwrap();
+    let here = dir.join("t.sweep.toml");
+    let text =
+        "[sweep]\nmodel = \"vanilla.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n";
+    let all = lsp_types::Range::new(
+        lsp_types::Position::new(0, 0),
+        lsp_types::Position::new(1000, 0),
+    );
+    let model_hint = |text: &str, path: Option<&std::path::Path>| {
+        ravl_lsp::sweep::sweep_inlay_hints_at(text, path, all)
+            .into_iter()
+            .find(|h| h.position.line == 1)
+            .map(|h| {
+                let label = match h.label {
+                    lsp_types::InlayHintLabel::String(s) => s,
+                    _ => panic!("a plain label"),
+                };
+                let tip = match h.tooltip {
+                    Some(lsp_types::InlayHintTooltip::String(s)) => s,
+                    _ => panic!("a plain tooltip"),
+                };
+                (h.position.character, label, tip)
+            })
+    };
+    let got = model_hint(text, Some(&here));
+    assert_eq!(
+        got,
+        Some((
+            21,
+            "Plane Vanilla".to_string(),
+            "Plane Vanilla: 3 surfaces, 0 bodies.".to_string()
+        ))
+    );
+    // The tooltip repeats the hover's words.
+    let hover = ravl_lsp::sweep::sweep_hover_at(text, Some(&here), lsp_types::Position::new(1, 12))
+        .unwrap();
+    let lsp_types::HoverContents::Markup(m) = hover.contents else {
+        panic!("markup")
+    };
+    assert_eq!(m.value, got.unwrap().2);
+    assert_eq!(model_hint(text, None), None);
+    let gone = text.replace("vanilla.avl", "gone.avl");
+    assert_eq!(model_hint(&gone, Some(&here)), None);
+    std::fs::write(dir.join("bad.avl"), "not an avl file\n").unwrap();
+    let bad = text.replace("vanilla.avl", "bad.avl");
+    assert_eq!(model_hint(&bad, Some(&here)), None);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T2378: `mass = "..."` and `run = "..."` get the file's item or case
+/// count, with the name hover's words as the tooltip; none for a file
+/// that does not read.
+#[test]
+fn mass_and_run_lines_show_their_counts() {
+    let runs = ravl_testdata::runs_dir();
+    let dir = std::env::temp_dir().join(format!("ravl-file-hints-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["b737.avl", "b737.mass", "b737.run"] {
+        std::fs::copy(runs.join(f), dir.join(f)).unwrap();
+    }
+    let here = dir.join("t.sweep.toml");
+    let text = "[sweep]\nmodel = \"b737.avl\"\nmass = \"b737.mass\"\nrun = \"b737.run\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n";
+    let all = lsp_types::Range::new(
+        lsp_types::Position::new(0, 0),
+        lsp_types::Position::new(1000, 0),
+    );
+    let hint = |text: &str, path: Option<&std::path::Path>, line: u32| {
+        ravl_lsp::sweep::sweep_inlay_hints_at(text, path, all)
+            .into_iter()
+            .find(|h| h.position.line == line)
+            .map(|h| {
+                let label = match h.label {
+                    lsp_types::InlayHintLabel::String(s) => s,
+                    _ => panic!("a plain label"),
+                };
+                let tip = match h.tooltip {
+                    Some(lsp_types::InlayHintTooltip::String(s)) => s,
+                    _ => panic!("a plain tooltip"),
+                };
+                (h.position.character, label, tip)
+            })
+    };
+    let hover = |line: u32, ch: u32| {
+        let h =
+            ravl_lsp::sweep::sweep_hover_at(text, Some(&here), lsp_types::Position::new(line, ch))
+                .unwrap();
+        let lsp_types::HoverContents::Markup(m) = h.contents else {
+            panic!("markup")
+        };
+        m.value
+    };
+    let mass = hint(text, Some(&here), 2).unwrap();
+    assert_eq!((mass.0, mass.1.as_str()), (18, "11 mass items"));
+    assert_eq!(mass.2, hover(2, 10));
+    assert!(
+        mass.2.starts_with("b737.mass: Lunit = 0.3048 m"),
+        "{}",
+        mass.2
+    );
+    let run = hint(text, Some(&here), 3).unwrap();
+    assert_eq!((run.0, run.1.as_str()), (16, "1 run case"));
+    assert_eq!(run.2, hover(3, 9));
+    assert!(run.2.starts_with("b737.run: 1 run case ("), "{}", run.2);
+    assert_eq!(hint(text, None, 2), None);
+    let gone = text.replace("\"b737.mass\"", "\"gone.mass\"");
+    assert_eq!(hint(&gone, Some(&here), 2), None);
+    // A run file AVL reads no case from gets no count.
+    std::fs::write(dir.join("bad.run"), "x\n").unwrap();
+    let bad = text.replace("\"b737.run\"", "\"bad.run\"");
+    assert_eq!(hint(&bad, Some(&here), 3), None);
+    // T2407: the csv name of a written file counts its rows.
+    let out = format!("{text}\n[output]\ncsv = \"o.csv\"\n");
+    assert_eq!(hint(&out, Some(&here), 10), None, "not written yet");
+    for (body, label) in [
+        ("a,b\n1,2\n3,4\n", "2 rows"),
+        ("a,b\n1,2\n\n", "1 row"),
+        ("a,b\n", "0 rows"),
+    ] {
+        std::fs::write(dir.join("o.csv"), body).unwrap();
+        let csv = hint(&out, Some(&here), 10).unwrap();
+        assert_eq!((csv.0, csv.1.as_str()), (13, label));
+        let h = ravl_lsp::sweep::sweep_hover_at(&out, Some(&here), lsp_types::Position::new(10, 8))
+            .unwrap();
+        let lsp_types::HoverContents::Markup(m) = h.contents else {
+            panic!("markup")
+        };
+        assert_eq!(csv.2, m.value);
+    }
+    assert_eq!(hint(&out, None, 10), None);
+    let empty = out.replace("\"o.csv\"", "\"\"");
+    assert_eq!(hint(&empty, Some(&here), 10), None);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T2320: a named mass or run file beside a model that has its own
+/// companion gets an information note naming both; none when the name is
+/// the companion itself, when there is no companion, or no path.
+#[test]
+fn named_files_beside_a_companion_get_a_note() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-companion-note-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    for f in ["b737.avl", "b737.mass", "b737.run"] {
+        std::fs::copy(runs.join(f), dir.join(f)).unwrap();
+    }
+    std::fs::copy(runs.join("b737.mass"), dir.join("heavy.mass")).unwrap();
+    std::fs::copy(runs.join("b737.run"), dir.join("sub/cruise.run")).unwrap();
+    let here = dir.join("t.sweep.toml");
+    let notes = |text: &str, path: Option<&std::path::Path>| -> Vec<(u32, String)> {
+        ravl_lsp::sweep::sweep_diagnostics_at(text, path)
+            .into_iter()
+            .filter(|d| d.severity == Some(lsp_types::DiagnosticSeverity::INFORMATION))
+            .filter(|d| d.message.starts_with("`ravl sweep` reads "))
+            .map(|d| (d.range.start.line, d.message))
+            .collect()
+    };
+    let text = "[sweep]\nmodel = \"b737.avl\"\nmass = \"heavy.mass\"\nrun = \"sub/cruise.run\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n";
+    assert_eq!(
+        notes(text, Some(&here)),
+        [
+            (
+                2,
+                "`ravl sweep` reads heavy.mass here, not the model's own b737.mass beside it"
+                    .to_string()
+            ),
+            (
+                3,
+                "`ravl sweep` reads sub/cruise.run here, not the model's own b737.run beside it"
+                    .to_string()
+            ),
+        ]
+    );
+    // T2434: the form carries the same words for its mass and run fields.
+    let form = ravl_lsp::sweep::sweep_form_at(text, Some(&here));
+    assert_eq!(
+        form["companion_notes"],
+        serde_json::json!({
+            "mass": "`ravl sweep` reads heavy.mass here, not the model's own b737.mass beside it",
+            "run": "`ravl sweep` reads sub/cruise.run here, not the model's own b737.run beside it",
+        })
+    );
+    // Naming the companion itself (also as ./b737.mass): no note.
+    let own = text
+        .replace("\"heavy.mass\"", "\"./b737.mass\"")
+        .replace("\"sub/cruise.run\"", "\"b737.run\"");
+    assert!(notes(&own, Some(&here)).is_empty());
+    assert_eq!(
+        ravl_lsp::sweep::sweep_form_at(&own, Some(&here))["companion_notes"],
+        serde_json::json!({"mass": null, "run": null})
+    );
+    // No companion beside the model: no note.
+    std::fs::remove_file(dir.join("b737.mass")).unwrap();
+    assert_eq!(notes(text, Some(&here)).len(), 1);
+    // A named file that does not read gets the error, not the note.
+    let gone = text.replace("\"sub/cruise.run\"", "\"sub/gone.run\"");
+    assert!(notes(&gone, Some(&here)).is_empty());
+    assert!(notes(text, None).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
 }

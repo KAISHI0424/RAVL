@@ -189,3 +189,40 @@ fn every_keyword_line_of_every_sample_offers_completion() {
     }
     assert!(n > 500, "{n}");
 }
+
+/// T2397: on the line after AFILE or BFILE, the .dat files beside the
+/// .avl file and one folder down; elsewhere the keyword list as before;
+/// nothing new without a path.
+#[test]
+fn afile_line_completes_dat_files() {
+    let dir = std::env::temp_dir().join(format!("ravl-afile-complete-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("foils")).unwrap();
+    for f in ["b.dat", "a.DAT", "notes.txt", "foils/c.dat"] {
+        std::fs::write(dir.join(f), "X\n").unwrap();
+    }
+    let avl = dir.join("m.avl");
+    let text = "Plane\n0.0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nWing\n8 1.0\nSECTION\n0 0 0 1 0\nAFILE\n\nBODY\nFuse\n10 1.0\nBFILE x\n# comment\nfu\n";
+    let labels = |line: u32, path: Option<&std::path::Path>| -> Vec<String> {
+        ravl_lsp::completion::avl_completion_at(text, path, lsp_types::Position::new(line, 0))
+            .into_iter()
+            .map(|i| i.label)
+            .collect()
+    };
+    let dats = vec!["a.DAT", "b.dat", "foils/c.dat"];
+    assert_eq!(labels(11, Some(&avl)), dats, "blank line after AFILE");
+    assert_eq!(labels(17, Some(&avl)), dats, "after BFILE and a comment");
+    // Not after another keyword: the keyword list, as without a path.
+    assert_eq!(
+        labels(13, Some(&avl)),
+        labels(13, None),
+        "a body's name line"
+    );
+    assert!(!labels(11, None).contains(&"a.DAT".to_string()));
+    let item =
+        &ravl_lsp::completion::avl_completion_at(text, Some(&avl), lsp_types::Position::new(11, 0))
+            [0];
+    assert_eq!(item.kind, Some(lsp_types::CompletionItemKind::FILE));
+    assert_eq!(item.detail.as_deref(), Some("airfoil or body file"));
+    std::fs::remove_dir_all(dir).unwrap();
+}

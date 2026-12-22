@@ -287,7 +287,10 @@ impl Server {
                     let sweeps: Vec<Uri> = self
                         .documents
                         .iter()
-                        .filter(|(_, (_, l))| l == SWEEP_LANGUAGE || l == AVL_LANGUAGE)
+                        // T2426: and .run files, whose marks read the model's controls.
+                        .filter(|(_, (_, l))| {
+                            l == SWEEP_LANGUAGE || l == AVL_LANGUAGE || l == RUN_LANGUAGE
+                        })
                         .map(|(u, _)| u.clone())
                         .collect();
                     for uri in &sweeps {

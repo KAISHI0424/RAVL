@@ -163,3 +163,53 @@ fn watched_airfoil_change_republishes_avl_files() {
     assert_eq!(s.take_requests().len(), 1);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T2426: an open .run file whose control line names a control the model
+/// lacks is marked; once the .avl file beside it gains that control and
+/// its change is reported, the marks are published again, now empty.
+#[test]
+fn watched_model_change_republishes_run_files() {
+    use lsp_server::Notification;
+    let runs = ravl_testdata::runs_dir();
+    let dir = std::env::temp_dir().join(format!("ravl-watch-run-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let model = String::from_utf8_lossy(&std::fs::read(runs.join("bd.avl")).unwrap()).into_owned();
+    // The model without its rudder: rename the rudder's CONTROL lines.
+    std::fs::write(dir.join("bd.avl"), model.replace("\nrudder ", "\nyawflap ")).unwrap();
+    let run = dir.join("bd.run");
+    std::fs::copy(runs.join("bd.run"), &run).unwrap();
+    let text = String::from_utf8_lossy(&std::fs::read(&run).unwrap()).into_owned();
+    let uri: lsp_types::Uri = url_of(&run).parse().unwrap();
+    let mut s = Server::new();
+    s.set_client_capabilities(&caps(Some(true)));
+    s.handle_notification(Notification::new(
+        "textDocument/didOpen".to_string(),
+        serde_json::json!({"textDocument": {"uri": uri.as_str(), "languageId": "avl-run", "version": 1, "text": text}}),
+    ));
+    let published = |s: &mut Server| -> Vec<serde_json::Value> {
+        s.take_outbox()
+            .into_iter()
+            .filter(|n| n.method == "textDocument/publishDiagnostics")
+            .map(|n| n.params["diagnostics"].clone())
+            .collect()
+    };
+    let before = published(&mut s);
+    assert_eq!(before.len(), 1);
+    let marked = before[0].as_array().unwrap();
+    assert!(!marked.is_empty());
+    assert!(
+        marked
+            .iter()
+            .all(|d| d["message"] == "Ignoring unrecognized variable: rudder"),
+        "{marked:?}"
+    );
+    std::fs::write(dir.join("bd.avl"), &model).unwrap();
+    s.handle_notification(Notification::new(
+        "workspace/didChangeWatchedFiles".to_string(),
+        serde_json::json!({"changes": [{"uri": url_of(&dir.join("bd.avl")), "type": 2}]}),
+    ));
+    assert_eq!(published(&mut s), [serde_json::json!([])]);
+    assert_eq!(s.take_requests().len(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}

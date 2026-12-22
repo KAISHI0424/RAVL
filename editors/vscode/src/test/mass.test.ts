@@ -363,4 +363,37 @@ suite("mass hover and hints", () => {
     }
     assert.deepStrictEqual(labels, ["14 = 0.3048 m", "15 = 14.5939 kg"]);
   });
+
+  // T2522: the row SI hover on plane.mass (T2516) and the * line's kept value on b737.mass (T2520).
+  test("mass hovers give SI values and the first row's kept value", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const hoverAt = async (file: string, line: number, ch: number, want: string): Promise<string> => {
+      const uri = vscode.Uri.file(path.join(folder.uri.fsPath, file));
+      const doc = await vscode.workspace.openTextDocument(uri);
+      await vscode.window.showTextDocument(doc);
+      const end = Date.now() + 20000;
+      let text = "";
+      while (!text.includes(want) && Date.now() < end) {
+        const hs =
+          (await vscode.commands.executeCommand<vscode.Hover[]>(
+            "vscode.executeHoverProvider",
+            uri,
+            new vscode.Position(line, ch),
+          )) ?? [];
+        text = hs
+          .flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : "value" in c ? c.value : "")))
+          .join("\n");
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return text;
+    };
+    const si = await hoverAt("plane.mass", 23, 2, "In SI units");
+    assert.ok(si.includes("In SI units, after the `*` and `+` lines: 2.5875 kg"), si);
+    const kept = await hoverAt("b737.mass", 30, 2, "keeps");
+    assert.ok(kept.includes("Applies to 9 rows, on lines 32 to 40. Line 32 (cockpit) keeps mass 1700.62 kg."), kept);
+  });
 });

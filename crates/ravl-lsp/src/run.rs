@@ -514,6 +514,64 @@ pub fn run_case_hints(
     out
 }
 
+/// T2499: a code action on a constraint line that does not already say
+/// AVL's default: constrain the variable to itself at 0
+/// (`alpha -> alpha = 0`), the constraint AVL gives every variable before
+/// a run file sets one. The constraint name and the value keep their
+/// fields' widths.
+pub fn run_reset_constraint(
+    text: &str,
+    uri: &lsp_types::Uri,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    let lines = crate::layout::lsp_lines(text);
+    let l = *lines.get(line as usize)?;
+    let arrow = l.find("->")?;
+    let eq = arrow + l[arrow..].find('=')?;
+    let variable = l[..arrow].trim();
+    if variable.is_empty() {
+        return None;
+    }
+    let field = &l[arrow + 2..eq];
+    let cs = arrow + 2 + (field.len() - field.trim_start().len());
+    let value = &l[eq + 1..];
+    let ve = eq + 1 + value.trim_end().len();
+    let current: Option<f64> = value.trim().parse().ok();
+    if field.trim() == variable && current == Some(0.0) {
+        return None;
+    }
+    let name_width = eq - cs;
+    let new_name = if variable.len() < name_width {
+        format!("{variable:<name_width$}")
+    } else {
+        format!("{variable} ")
+    };
+    let value_width = ve - (eq + 1);
+    let zero = "0.00000";
+    let new_value = if value_width > zero.len() {
+        format!("{zero:>value_width$}")
+    } else {
+        format!(" {zero}")
+    };
+    let col = |b: usize| l[..b].encode_utf16().count() as u32;
+    let edit = lsp_types::TextEdit::new(
+        lsp_types::Range::new(
+            lsp_types::Position::new(line, col(cs)),
+            lsp_types::Position::new(line, col(ve)),
+        ),
+        format!("{new_name}={new_value}"),
+    );
+    Some(lsp_types::CodeAction {
+        title: format!("Reset to AVL's default: {variable} -> {variable} = 0"),
+        kind: Some(lsp_types::CodeActionKind::REFACTOR),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
 /// T2497: code actions on a `Run case N:` header line: move that case up
 /// (before the case above) or down (after the case below). The two blocks
 /// swap places and each header takes the other's number, so the numbers

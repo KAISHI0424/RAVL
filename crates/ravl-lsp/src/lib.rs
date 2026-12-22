@@ -515,6 +515,12 @@ impl Server {
                     .chain(run::run_remove_case(doc.text(), uri, p.range.start.line))
                     // T2497: and moving it up or down one place.
                     .chain(run::run_move_case(doc.text(), uri, p.range.start.line))
+                    // T2499: and a constraint line back to AVL's default.
+                    .chain(run::run_reset_constraint(
+                        doc.text(),
+                        uri,
+                        p.range.start.line,
+                    ))
                     .map(lsp_types::CodeActionOrCommand::CodeAction)
                     .collect()
                 }

@@ -1620,3 +1620,57 @@ fn moving_a_run_case() {
     }
     assert!(run_move_case(&run, &uri, headers[0] + 2).is_empty());
 }
+
+/// T2499: a code action resets a constraint line to AVL's default (avl.f
+/// gives each variable its own constraint at 0 in every new run case).
+#[test]
+fn resetting_a_constraint_line() {
+    use ravl_lsp::run::{run_cases, run_reset_constraint};
+    let uri: lsp_types::Uri = "file:///r.run".parse().unwrap();
+    let avl_path = runs().join("bd.avl");
+    let avl = read(&avl_path);
+    let run = read(&runs().join("bd.run"));
+    let lines: Vec<&str> = run.lines().collect();
+    let at = |name: &str| {
+        lines
+            .iter()
+            .position(|l| l.trim_start().starts_with(name))
+            .unwrap() as u32
+    };
+    // alpha -> CL = 0.7 becomes alpha -> alpha = 0, same width, same columns.
+    let a = run_reset_constraint(&run, &uri, at("alpha ")).unwrap();
+    assert_eq!(a.title, "Reset to AVL's default: alpha -> alpha = 0");
+    let reset = apply_edits(
+        &run,
+        &a.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri],
+    );
+    let old = lines[at("alpha ") as usize];
+    let new = reset.lines().nth(at("alpha ") as usize).unwrap();
+    assert_eq!(new.trim_end().len(), old.trim_end().len());
+    assert_eq!(new.find("->"), old.find("->"));
+    assert_eq!(new.find('='), old.find('='));
+    assert_eq!(
+        new.split_whitespace().collect::<Vec<_>>(),
+        ["alpha", "->", "alpha", "=", "0.00000"]
+    );
+    // Case 1 now holds alpha at 0 directly; the other lines and cases stay.
+    let before = run_cases(&avl_path, &avl, Some(&run));
+    let after = run_cases(&avl_path, &avl, Some(&reset));
+    let (b, c) = (&before["cases"][0], &after["cases"][0]);
+    assert_ne!(b, c);
+    assert_eq!(
+        &before["cases"].as_array().unwrap()[1..],
+        &after["cases"].as_array().unwrap()[1..]
+    );
+    // A line already at the default gets no action; nor a header.
+    assert!(run_reset_constraint(&run, &uri, at("pb/2V ")).is_none());
+    assert!(run_reset_constraint(&run, &uri, at("Run case  1")).is_none());
+    // A control: rudder -> rudder = 0.
+    let r = run_reset_constraint(&run, &uri, at("rudder ")).unwrap();
+    let reset = apply_edits(&run, &r.edit.unwrap().changes.unwrap()[&uri]);
+    let new = reset.lines().nth(at("rudder ") as usize).unwrap();
+    assert_eq!(
+        new.split_whitespace().collect::<Vec<_>>(),
+        ["rudder", "->", "rudder", "=", "0.00000"]
+    );
+}

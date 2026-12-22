@@ -37,7 +37,10 @@ it directly or drives it until the constraint reaches the value.
 Hovering a parameter's name (`velocity`, `CDo`, `X_cg`, ...) says what it
 is and its unit with the `.mass` file beside it, and when the line says
 another unit. Between a constraint line's `->` and `=`, completion offers
-AVL's constraint names and the model's controls.
+AVL's constraint names and the model's controls. Lines AVL would skip or
+stop on are marked in `ravl check`'s words, and an unknown variable or
+constraint name gets a quick fix to the nearest one; the marks follow
+changes to the `.avl` file on disk.
 
 **Sweep editor:**
 

@@ -603,13 +603,24 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2427: the README names the .run marks and their quick fix (T2424-T2426).
+test("T2427: README names the run file marks and quick fix", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "Lines AVL would skip or stop on are marked in `ravl check`'s words, and an unknown variable or constraint name gets a quick fix to the nearest one; the marks follow changes to the `.avl` file on disk.",
+    ),
+  );
+});
+
 // T2423: the README names the .run constraint completion (T2422).
 test("T2423: README names the run constraint completion", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      "Between a constraint line's `->` and `=`, completion offers AVL's constraint names and the model's controls.",
+      "Between a constraint line's `->` and `=`, completion offers AVL's constraint names and the model's controls",
     ),
   );
 });

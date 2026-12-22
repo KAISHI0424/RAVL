@@ -68,7 +68,7 @@ pub enum Command {
         /// The .avl file, or - to read it from standard input (AFILE and
         /// BFILE files are then found from the current folder); a .toml
         /// sweep file gets the checks `ravl sweep` makes before solving,
-        /// and takes no other option
+        /// and takes no other option but --json
         file: PathBuf,
         /// Print the result as one JSON object (see docs/cli-json.md)
         #[arg(long)]

@@ -124,22 +124,15 @@ fn mach_values_warn_but_pass() {
 }
 
 #[test]
-fn a_sweep_file_takes_no_options() {
+fn a_sweep_file_takes_only_json() {
     let dir = folder("options");
     std::fs::write(dir.join("s.toml"), BASE).unwrap();
-    for opt in [
-        "--json",
-        "--controls",
-        "--designs",
-        "--limits",
-        "--names",
-        "--solve",
-    ] {
+    for opt in ["--controls", "--designs", "--limits", "--names", "--solve"] {
         let (code, out, err) = ravl(&dir, &["check", "s.toml", opt]);
         assert_eq!(code, Some(1), "{opt}");
         assert!(out.is_empty(), "{opt}");
         assert_eq!(
-            err, "ravl check: s.toml is a sweep file: its check takes no options\n",
+            err, "ravl check: s.toml is a sweep file: its check takes only --json\n",
             "{opt}"
         );
     }

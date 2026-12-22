@@ -42,6 +42,10 @@
         "url": "./out/schemas/check.schema.json"
       },
       {
+        "fileMatch": "*.ravl-check-sweep.json",
+        "url": "./out/schemas/check-sweep.schema.json"
+      },
+      {
         "fileMatch": "*.ravl-derivs.json",
         "url": "./out/schemas/derivs.schema.json"
       },

@@ -43,7 +43,7 @@ Usage: `ravl check [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
-| `<FILE>` | The .avl file, or - to read it from standard input (AFILE and BFILE files are then found from the current folder); a .toml sweep file gets the checks `ravl sweep` makes before solving, and takes no other option |
+| `<FILE>` | The .avl file, or - to read it from standard input (AFILE and BFILE files are then found from the current folder); a .toml sweep file gets the checks `ravl sweep` makes before solving, and takes no other option but --json |
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|

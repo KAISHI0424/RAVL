@@ -156,6 +156,26 @@ limits, in this order: surfaces (`NFMAX`), strips (`NSMAX`), vortices
 | `used` | number | The file's count, as AVL counts it (images, and each image body's stray node, included) |
 | `limit` | number | The limit. `used` can be larger where AVL 3.52 does not check it; AVL then writes past its arrays, and `warnings` says so |
 
+## `ravl check --json <file.toml>` (T2225)
+
+A sweep file (`.toml`) gets the checks `ravl sweep` makes before solving
+(T2223; docs/sweep.md, "Checks before the first solve") and, with
+`--json`, one JSON object instead of the text (schema
+`docs/schema/check-sweep.schema.json`); `--json` is the only option it
+takes. For the `tests/data/sweepfile` sweep:
+
+```json
+{"error":null,"file":"sweep.toml","mach_warnings":[],"points":6,"status":"ok"}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The sweep file, as given |
+| `status` | string | `ok` (exit code 0) or `error` (exit code 1) |
+| `points` | number or null | The point count; null when refused |
+| `error` | object or null | The first refusal: `line` (from the message's `line N: `, or null) and `message` (the rest); null when it passes |
+| `mach_warnings` | array | `{point, message}` for each point whose `Mach` value is outside 0 <= Mach < 1 (its row would fail); a warning, not a refusal |
+
 ## `ravl mass --json <file.mass>` (T296)
 
 Schema: [`schema/mass.schema.json`](schema/mass.schema.json).

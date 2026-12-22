@@ -220,20 +220,55 @@ fn mach_warnings(sweep: &ravl_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec<
 /// expressions), each refusal as `ravl check: MESSAGE` with exit code 1;
 /// a sweep that passes prints `FILE: sweep file OK, N point(s)` on stdout,
 /// then the Mach warnings on stderr (`ravl check: warning: point N: ...`),
-/// which leave the exit code 0.
-pub fn check(path: &Path) -> ExitCode {
+/// which leave the exit code 0. With `json` (T2225) stdout holds one
+/// object instead (`docs/schema/check-sweep.schema.json`): `file`,
+/// `status` (`ok` or `error`), `points` (null when refused), `error`
+/// (`{line, message}`, `line` from the message's `line N: ` or null; null
+/// when it passes) and `mach_warnings` (`{point, message}` each), and
+/// stderr nothing.
+pub fn check(path: &Path, json: bool) -> ExitCode {
+    let name = path.display().to_string();
+    let refuse = |message: String| {
+        if json {
+            let (line, message) = match message
+                .strip_prefix("line ")
+                .and_then(|r| r.split_once(": "))
+            {
+                Some((n, rest)) if n.parse::<usize>().is_ok() => (
+                    serde_json::json!(n.parse::<usize>().unwrap()),
+                    rest.to_string(),
+                ),
+                _ => (serde_json::Value::Null, message),
+            };
+            let v = serde_json::json!({
+                "file": name, "status": "error", "points": null,
+                "error": {"line": line, "message": message}, "mach_warnings": [],
+            });
+            println!("{v}");
+        } else {
+            eprintln!("ravl check: {message}");
+        }
+        ExitCode::FAILURE
+    };
     let (sweep, ..) = match ravl_aero::sweep::checked_sweep_file(path) {
         Ok(c) => c,
-        Err(e) => {
-            eprintln!("ravl check: {e}");
-            return ExitCode::FAILURE;
-        }
+        Err(e) => return refuse(e.to_string()),
     };
     if let Some(e) = sweep.derived_error() {
-        eprintln!("ravl check: line {}: {}", e.line, e.message);
-        return ExitCode::FAILURE;
+        return refuse(format!("line {}: {}", e.line, e.message));
     }
     let points = sweep.points();
+    if json {
+        let v = serde_json::json!({
+            "file": name, "status": "ok", "points": points.len(), "error": null,
+            "mach_warnings": mach_warnings(&sweep, &points)
+                .iter()
+                .map(|(n, m)| serde_json::json!({"point": n, "message": m}))
+                .collect::<Vec<_>>(),
+        });
+        println!("{v}");
+        return ExitCode::SUCCESS;
+    }
     let n = points.len();
     println!(
         "{}: sweep file OK, {n} point{}",

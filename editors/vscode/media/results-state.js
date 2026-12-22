@@ -241,3 +241,17 @@ export function recentOptions(recent, pinned = [], current = "") {
     ...(items.length > 0 ? [{ value: CLEAR_RECENT, label: "Clear recent" }] : []),
   ];
 }
+
+/**
+ * T1996: the lines a table's folded notes list shows under its caption:
+ * one "first cell: note" per noted row, a repeated line once (a conjugate
+ * pair), as the copies list them after `notesHeading` (T1995); [] without
+ * a heading or notes.
+ */
+export function notedLines(t) {
+  if (typeof t?.notesHeading !== "string" || !Array.isArray(t.notes)) {
+    return [];
+  }
+  const lines = t.notes.flatMap((n, i) => (typeof n === "string" && n !== "" ? [`${t.rows[i]?.[0]}: ${n}`] : []));
+  return [...new Set(lines)];
+}

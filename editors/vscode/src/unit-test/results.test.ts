@@ -6,6 +6,7 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
+import { pathToFileURL } from "url";
 import type { RunAnswer } from "../commands/report";
 import { comparedCases, withPinned } from "../panels/history";
 import {
@@ -1327,4 +1328,23 @@ test("copies and the report list the levels' requirements", () => {
   const bt = before.tables.find((x) => x.title === MODES_TABLE);
   assert.ok(bt);
   assert.strictEqual(tableText(bt).trimEnd().split("\n").pop(), bt.rows[bt.rows.length - 1].join("\t"));
+});
+
+// T1996: the panel's folded list holds the same lines the copies list.
+test("the panel's levels list equals the copies' lines", async () => {
+  const s = (await import(pathToFileURL(path.join(__dirname, "..", "..", "media", "results-state.js")).href)) as {
+    notedLines(t: unknown): string[];
+  };
+  const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
+  const modes = plain.modes.cases[0].modes.map((m) => ({ ...m, level: "two" }));
+  const a = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes }] } } as unknown as RunAnswer;
+  const t = resultTables(a, 1).tables.find((x) => x.title === MODES_TABLE);
+  assert.ok(t);
+  const lines = s.notedLines(JSON.parse(JSON.stringify(t)));
+  assert.ok(lines.length >= 4);
+  const text = tableText(t).trimEnd().split("\n");
+  assert.deepStrictEqual(text.slice(text.length - lines.length - 1), [`${t.notesHeading}:`, ...lines]);
+  assert.deepStrictEqual(s.notedLines({ ...t, notesHeading: undefined }), []);
+  assert.deepStrictEqual(s.notedLines({ title: "x", columns: [], rows: [] }), []);
+  assert.deepStrictEqual(s.notedLines(null), []);
 });

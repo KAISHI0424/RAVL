@@ -17,6 +17,7 @@ OUTPUTS: list[str]
 RUN_CASE_NAMES: list[str]
 MODE_COLUMNS: list[str]
 LEVELS: dict[int, str]
+REQUIREMENTS: dict[str, str]
 
 class _SweepColumnCounts(TypedDict, total=False):
     missing: int

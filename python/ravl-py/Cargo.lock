@@ -748,6 +748,7 @@ dependencies = [
  "numpy",
  "pyo3",
  "ravl-aero",
+ "ravl-dyn",
  "ravl-geom",
  "ravl-io",
  "rayon",

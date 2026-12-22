@@ -532,7 +532,7 @@ def test_docstrings():
     seen = 0
     for name in dir(ravl):
         obj = getattr(ravl, name)
-        if name.startswith("_") or inspect.ismodule(obj) or name in ("OUTPUTS", "RUN_CASE_NAMES", "MODE_COLUMNS", "LEVELS"):
+        if name.startswith("_") or inspect.ismodule(obj) or name in ("OUTPUTS", "RUN_CASE_NAMES", "MODE_COLUMNS", "LEVELS", "REQUIREMENTS"):
             continue
         members = [(name, obj)]
         if inspect.isclass(obj):
@@ -707,3 +707,21 @@ def test_levels_are_the_cli_words(tmp_path):
         line = [x for x in out.splitlines() if x.strip().startswith("sp_level")][0]
         assert f"{lo} ({ravl.LEVELS[lo]}) (row 1) to {hi} ({ravl.LEVELS[hi]}) (row 2)" in line, line
     assert ravl.LEVELS[4] == "worse than Level 3"
+
+
+def test_requirements_are_the_cli_words():
+    """ravl.REQUIREMENTS gives each mode the requirement `ravl modes
+    --table --levels` ends its level line with."""
+    assert sorted(ravl.REQUIREMENTS) == ["dutch_roll", "phugoid", "roll", "short_period", "spiral"]
+    out = subprocess.run(
+        [RAVL, "modes", str(RUNS / "plane.avl"), "--table", "--levels", "A,IIL", "--case", "1", "-q"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    labels = {"short_period": "short period", "dutch_roll": "Dutch roll", "phugoid": "phugoid", "roll": "roll", "spiral": "spiral"}
+    block = out[out.index("MIL-F-8785C levels, category") :].splitlines()[1:]
+    for key, req in ravl.REQUIREMENTS.items():
+        line = [x for x in block if x.strip().lower().startswith(labels[key].lower() + " ")]
+        assert line, key
+        assert line[0].endswith(f"by {req})"), line[0]

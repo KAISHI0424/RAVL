@@ -674,5 +674,17 @@ fn ravl(m: &Bound<'_, PyModule>) -> PyResult<()> {
         levels.set_item(k + 1, *w)?;
     }
     m.add("LEVELS", levels)?;
+    // T1992: the MIL-F-8785C requirement each named mode's level is judged by.
+    let reqs = PyDict::new(m.py());
+    for (key, name) in [
+        ("short_period", ravl_dyn::ModeName::ShortPeriod),
+        ("phugoid", ravl_dyn::ModeName::Phugoid),
+        ("dutch_roll", ravl_dyn::ModeName::DutchRoll),
+        ("roll", ravl_dyn::ModeName::Roll),
+        ("spiral", ravl_dyn::ModeName::Spiral),
+    ] {
+        reqs.set_item(key, ravl_dyn::hq::requirement(name))?;
+    }
+    m.add("REQUIREMENTS", reqs)?;
     Ok(())
 }

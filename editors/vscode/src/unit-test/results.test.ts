@@ -20,6 +20,8 @@ import {
   withTargets,
   formatNumber,
   levelLabel,
+  levelNote,
+  MODE_REQUIREMENTS,
   MODES_TABLE,
   STRIPS_TABLE,
   avlNumber,
@@ -1263,4 +1265,30 @@ test("T1832: the All cases table's Save JSON is one solve document of its runs",
   // No run gave JSON: nothing to save.
   assert.strictEqual(allCasesSolveJson([{ n: 1, answer: failed }]), undefined);
   assert.strictEqual(allCasesSolveJson([]), undefined);
+});
+
+// T1917: with levels, a hover on a named mode's row names the MIL-F-8785C
+// requirement its level was judged by, the words of ravl_dyn::hq::requirement.
+test("modes table rows name their level's requirement on hover", () => {
+  const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
+  const modes = plain.modes.cases[0].modes.map((m) => ({ ...m, level: "two" }));
+  const a = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes }] } } as unknown as RunAnswer;
+  const t = resultTables(a, 1).tables.find((x) => x.title === MODES_TABLE);
+  assert.ok(t?.notes);
+  assert.deepStrictEqual(
+    t.notes,
+    modes.map((m) => (MODE_REQUIREMENTS[m.name] === undefined ? null : `level 2 by ${MODE_REQUIREMENTS[m.name]}`)),
+  );
+  assert.ok(t.notes.some((n) => n?.includes("Table VI: Dutch roll")));
+  assert.strictEqual(levelNote("short_period", "worse"), `level worse by ${MODE_REQUIREMENTS.short_period}`);
+  assert.strictEqual(levelNote("mode 3", "one"), null);
+  assert.strictEqual(levelNote("roll", undefined), null);
+  // Without levels, no hovers.
+  const before = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
+  assert.strictEqual(before.tables.find((x) => x.title === MODES_TABLE)?.notes, undefined);
+  // The same words as the Rust function (crates/ravl-dyn/src/hq.rs, pinned by handling_levels.rs).
+  const rust = fs.readFileSync(path.join(__dirname, "..", "..", "..", "..", "crates", "ravl-dyn", "src", "hq.rs"), "utf8");
+  for (const req of Object.values(MODE_REQUIREMENTS)) {
+    assert.ok(rust.replace(/"\s*\n\s*"/g, "").includes(`"${req}"`), req);
+  }
 });

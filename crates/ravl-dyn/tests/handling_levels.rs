@@ -208,3 +208,45 @@ fn sample_ratings_snapshot() {
         assert_eq!(text.lines().count(), want.lines().count());
     }
 }
+
+/// T1917: the requirement each mode's level is judged by, as the VS Code
+/// Modes table's hover quotes it (editors/vscode reads these strings).
+#[test]
+fn requirement_names() {
+    use ravl_dyn::ModeName as M;
+    use ravl_dyn::hq::requirement;
+    assert_eq!(
+        requirement(M::ShortPeriod),
+        "MIL-F-8785C 3.2.2.1.2, Table IV: short-period damping ratio"
+    );
+    assert_eq!(
+        requirement(M::Phugoid),
+        "MIL-F-8785C 3.2.1.2: phugoid damping ratio (unstable: time to double)"
+    );
+    assert_eq!(
+        requirement(M::DutchRoll),
+        "MIL-F-8785C 3.3.1.1, Table VI: Dutch roll damping ratio, damping times frequency and frequency"
+    );
+    assert_eq!(
+        requirement(M::Roll),
+        "MIL-F-8785C 3.3.1.2, Table VII: roll mode time constant"
+    );
+    assert_eq!(
+        requirement(M::Spiral),
+        "MIL-F-8785C 3.3.1.3, Table VIII: spiral time to double amplitude"
+    );
+    // Each names the section its level function's docs cite.
+    let src = std::fs::read_to_string(workspace_root().join("crates/ravl-dyn/src/hq.rs")).unwrap();
+    for (sect, func) in [
+        ("3.2.2.1.2, Table IV", "short_period_level"),
+        ("3.2.1.2", "phugoid_level"),
+        ("3.3.1.1, Table VI", "dutch_roll_level"),
+        ("3.3.1.2, Table VII", "roll_level"),
+        ("3.3.1.3, Table VIII", "spiral_level"),
+    ] {
+        let at = src.find(&format!("pub fn {func}(")).unwrap();
+        let doc = &src[src[..at].rfind("\n\n").unwrap()..at];
+        let cited = sect.split(", ").all(|p| doc.contains(p));
+        assert!(cited, "{func} docs cite {sect}");
+    }
+}

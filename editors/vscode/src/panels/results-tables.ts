@@ -232,6 +232,24 @@ export function levelLabel(level: unknown): string {
 }
 
 /**
+ * T1917: the MIL-F-8785C requirement each named mode's level is judged by
+ * (`ravl_dyn::hq::requirement`, whose test pins the same words).
+ */
+export const MODE_REQUIREMENTS: Readonly<Record<string, string>> = {
+  short_period: "MIL-F-8785C 3.2.2.1.2, Table IV: short-period damping ratio",
+  phugoid: "MIL-F-8785C 3.2.1.2: phugoid damping ratio (unstable: time to double)",
+  dutch_roll: "MIL-F-8785C 3.3.1.1, Table VI: Dutch roll damping ratio, damping times frequency and frequency",
+  roll: "MIL-F-8785C 3.3.1.2, Table VII: roll mode time constant",
+  spiral: "MIL-F-8785C 3.3.1.3, Table VIII: spiral time to double amplitude",
+};
+
+/** T1917: a modes table row's hover with levels: "level 2 by MIL-F-8785C ..."; null for an unnamed mode. */
+export function levelNote(name: unknown, level: unknown): string | null {
+  const req = typeof name === "string" ? MODE_REQUIREMENTS[name] : undefined;
+  return req === undefined || typeof level !== "string" ? null : `level ${levelLabel(level)} by ${req}`;
+}
+
+/**
  * T1904: the note `ravl modes --table` prints when no mode is named
  * phugoid or spiral (the motions couple, as in a banked turn), or null.
  */
@@ -564,6 +582,8 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         ...(levels ? [levelLabel(k.level), v(k.cap, 4)] : []),
       ]),
       ...(caption !== null ? { caption } : {}),
+      // T1917: with levels, each named mode's row names the requirement on hover.
+      ...(levels ? { notes: (m.modes as Json[]).map((k) => levelNote(k.name, k.level)) } : {}),
       // T1637: a mode's name opens its shape.
       ...((m.modes as Json[]).some((k) => Array.isArray(k.vector))
         ? { links: (m.modes as Json[]).map((k, i) => (Array.isArray(k.vector) ? modeShapeTitle(i, k.name) : null)) }

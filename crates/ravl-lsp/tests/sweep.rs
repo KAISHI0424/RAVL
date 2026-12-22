@@ -3409,3 +3409,36 @@ fn case_diagnostic() {
     assert_eq!(e.to_string(), "run case 9: does not exist (7 read)");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2341: the run case diagnostic's quick fix: the last run case.
+#[test]
+fn case_fix() {
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    let here = runs.join("s.sweep.toml");
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    let text = "[sweep]\nmodel = \"bd.avl\"\ncase = 12   # too far\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    let fixes = ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20);
+    assert_eq!(fixes.len(), 1, "{fixes:?}");
+    let a = &fixes[0];
+    assert_eq!(a.title, "Change to run case 7");
+    assert_eq!(a.is_preferred, Some(true));
+    let d = a.diagnostics.as_ref().unwrap();
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].message, "run case 12: does not exist (7 read)");
+    let e = &a.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+    assert_eq!(e.new_text, "7");
+    assert_eq!(
+        (
+            e.range.start.line,
+            e.range.start.character,
+            e.range.end.character
+        ),
+        (2, 7, 9)
+    );
+    // A case the file has, or lines outside the range: no fix.
+    assert!(
+        ravl_lsp::sweep::sweep_fixes(&text.replace("12", "3"), &uri, Some(&here), 0, 20).is_empty()
+    );
+    assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 3, 20).is_empty());
+}

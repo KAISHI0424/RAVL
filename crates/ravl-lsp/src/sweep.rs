@@ -111,6 +111,8 @@ pub fn sweep_fixes(
             ));
         }
     }
+    // T2341: a run case the run file lacks: change it to the last one.
+    out.extend(case_fixes(&s, text, path, uri, &published, &in_range));
     // T2313: a model, mass or run name whose file does not read.
     out.extend(file_name_fixes(
         &s, &lines, path, uri, &published, &in_range,
@@ -1369,6 +1371,63 @@ fn case_error(
         line,
         format!("run case {case}: does not exist ({} read)", cases.len()),
     ))
+}
+
+/// T2341: for the run case diagnostic (T2340) on lines `first..=last`, a
+/// preferred quick fix changing the number to the last run case the file
+/// has ("Change to run case 7").
+fn case_fixes(
+    s: &SweepFile,
+    text: &str,
+    path: Option<&std::path::Path>,
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    in_range: &dyn Fn(usize) -> bool,
+) -> Vec<lsp_types::CodeAction> {
+    let Some((line, message)) = case_error(s, text, path) else {
+        return Vec::new();
+    };
+    if !in_range(line - 1) {
+        return Vec::new();
+    }
+    let row = text.lines().nth(line - 1).unwrap_or("");
+    let Some((key, value)) = row.split_once('=') else {
+        return Vec::new();
+    };
+    let token = value.split('#').next().unwrap_or("").trim();
+    let Some(at) = value.find(token).filter(|_| !token.is_empty()) else {
+        return Vec::new();
+    };
+    let start = key.len() + 1 + at;
+    let to16 = |b: usize| row[..b].encode_utf16().count() as u32;
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new((line - 1) as u32, to16(start)),
+        lsp_types::Position::new((line - 1) as u32, to16(start + token.len())),
+    );
+    let Some(last) = message
+        .rsplit_once('(')
+        .and_then(|(_, r)| r.split(' ').next())
+        .and_then(|n| n.parse::<usize>().ok())
+    else {
+        return Vec::new();
+    };
+    let fixed: Vec<Diagnostic> = published
+        .iter()
+        .filter(|d| d.range.start.line as usize == line - 1 && d.message == message)
+        .cloned()
+        .collect();
+    let edit = lsp_types::TextEdit::new(range, last.to_string());
+    vec![lsp_types::CodeAction {
+        title: format!("Change to run case {last}"),
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        diagnostics: Some(fixed),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..Default::default()
+        }),
+        is_preferred: Some(true),
+        ..Default::default()
+    }]
 }
 
 /// T2337: hover on the `[sweep]` `case` value of the sweep file at `path`:

@@ -301,6 +301,32 @@ fn print_mach_warnings(who: &str, sweep: &ravl_io::sweep::SweepFile, points: &[V
     }
 }
 
+/// T2354: the swept paths whose trim in the base run case (`case`, default
+/// 1, of the run file `run` read with the model `model`) the sweep drops,
+/// each with the note the VS Code editor gives it (T2352).
+fn dropped_trims(
+    sweep: &ravl_io::sweep::SweepFile,
+    model: &Path,
+    run: &Path,
+) -> Vec<(String, String)> {
+    let case = sweep.case.unwrap_or(1);
+    let trims = crate::runcases::case_trims(model, run, case);
+    sweep
+        .parameters
+        .iter()
+        .filter(|p| trims.contains(&p.path))
+        .map(|p| {
+            let name = &p.path;
+            (
+                name.clone(),
+                format!(
+                    "Run case {case} trims {name}; at each point the sweep sets {name} directly instead, so that trim is dropped."
+                ),
+            )
+        })
+        .collect()
+}
+
 /// `ravl sweep --dry-run FILE` (T1767): the checks `ravl sweep` makes
 /// before solving ([`ravl_aero::sweep::checked_sweep_file`]), then the
 /// points on stdout as CSV (a header of the parameter paths, one row per
@@ -324,6 +350,9 @@ fn print_mach_warnings(who: &str, sweep: &ravl_io::sweep::SweepFile, points: &[V
 /// such a file is refused with that message and exit code 1. T2206: the
 /// text output warns on stderr of each point whose `Mach` parameter value
 /// is outside 0 <= Mach < 1 (`ravl sweep: warning: point N: Mach ...`).
+/// T2354: each swept path whose trim in the base case the sweep drops:
+/// `ravl sweep: note: Run case N trims alpha; ...` on stderr, and the
+/// JSON's `dropped_trims` (`{path, message}` each, always there).
 pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     let (sweep, model, mass, run) = match ravl_aero::sweep::checked_sweep_file(path) {
         Ok(c) => c,
@@ -360,6 +389,11 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         v["mach_warnings"] = mach_warnings(&sweep, &sweep.points())
             .iter()
             .map(|(n, m)| serde_json::json!({"point": n, "message": m}))
+            .collect();
+        // T2354: the base case's trims the sweep drops.
+        v["dropped_trims"] = dropped_trims(&sweep, &model, &run)
+            .iter()
+            .map(|(p, m)| serde_json::json!({"path": p, "message": m}))
             .collect();
         println!("{v}");
         return ExitCode::SUCCESS;
@@ -402,6 +436,10 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     // T2206: a Mach parameter value the solve will refuse, named per point
     // (the run lists such points as failed rows).
     print_mach_warnings("ravl sweep", &sweep, &points);
+    // T2354: the base case's trims the sweep drops.
+    for (_, note) in dropped_trims(&sweep, &model, &run) {
+        eprintln!("ravl sweep: note: {note}");
+    }
     if let Some(g) = groups {
         let plural =
             |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });

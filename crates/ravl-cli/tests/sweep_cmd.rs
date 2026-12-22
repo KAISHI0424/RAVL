@@ -561,6 +561,8 @@ fn dry_run_as_json() {
             "design_sets": 1,
             // T2231: always there.
             "mach_warnings": [],
+            // T2354: always there.
+            "dropped_trims": [],
         })
     );
     // --json goes with --summary or --dry-run only.

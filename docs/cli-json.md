@@ -724,7 +724,7 @@ prints them as one JSON object (the schema is
 For the `tests/data/sweepfile` sweep, run in its folder:
 
 ```json
-{"design_sets":1,"geometries":1,"mach_warnings":[],"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run"}
+{"design_sets":1,"dropped_trims":[],"geometries":1,"mach_warnings":[],"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run"}
 ```
 
 `mass` and `run` are `null` when the sweep names no such file and the
@@ -742,7 +742,11 @@ expression, the refusal the run gives before its first solve (the text
 1) whose `Mach` parameter value is outside 0 <= Mach < 1, the failure the
 run will give it (the text `--dry-run` warns of them on stderr, T2206);
 since T2231 it is always there, empty when no point is, as in `ravl check
---json`. A
+--json`. `dropped_trims` (T2354) holds one `{"path", "message"}` per
+swept path that the base run case trims: the sweep sets that variable
+directly at each point, so its trim is dropped (the text `--dry-run`
+notes it on stderr, and the VS Code editor marks the path's line); it is
+always there, empty when none is. A
 sweep the checks refuse (since T1921 also an `sp_level` column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.

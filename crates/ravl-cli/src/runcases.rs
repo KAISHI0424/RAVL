@@ -205,6 +205,32 @@ pub fn trimmed_variables(tables: &RunTables, ir: usize) -> Vec<usize> {
     tables.trimmed_variables(ir)
 }
 
+/// T2354: the variables run case `case` (from 1) of the `.run` file `run`
+/// trims (driven by another constraint), named as `ravl runcases --json`'s
+/// `trim` names them, with the control names of the `.avl` file `avl`;
+/// empty when either file does not read or load, AVL would stop on the
+/// run file, or it has no such case.
+pub fn case_trims(avl: &Path, run: &Path, case: usize) -> Vec<String> {
+    let (Ok(avl_bytes), Ok(run_bytes)) = (std::fs::read(avl), std::fs::read(run)) else {
+        return Vec::new();
+    };
+    let dir = avl.parent().unwrap_or(Path::new(""));
+    let Ok(file) = ravl_geom::input::load_avl_bytes(&avl_bytes, dir) else {
+        return Vec::new();
+    };
+    let controls = file.control_name_bytes();
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(&run_bytes, &RunNames::new(&controls), &mut tables);
+    if report.error.is_some() || case == 0 || case > tables.nrun {
+        return Vec::new();
+    }
+    let names = Names::new(&controls, report.latin1);
+    trimmed_variables(&tables, case - 1)
+        .into_iter()
+        .map(|k| names.variable(k + 1))
+        .collect()
+}
+
 /// Variable and constraint names as AVL keeps them (a control's name cut
 /// to 12 bytes), without trailing blanks.
 struct Names<'a> {

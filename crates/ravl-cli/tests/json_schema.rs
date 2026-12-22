@@ -3514,6 +3514,8 @@ fn sweep_dry_run_output() {
     assert_eq!(v["mass"], Value::Null);
     // T2231: always there, empty without a refused Mach value.
     assert_eq!(v["mach_warnings"], serde_json::json!([]));
+    // T2354: always there, empty when the base case (1) trims nothing.
+    assert_eq!(v["dropped_trims"], serde_json::json!([]));
     let mut bad = v.clone();
     bad.as_object_mut().unwrap().remove("mach_warnings");
     assert!(check_against(&bad, &s).is_some(), "a missing key refused");
@@ -3555,6 +3557,49 @@ fn sweep_dry_run_output() {
             [2, 4, 6]
                 .map(|n| serde_json::json!({"point": n, "message": format!("Mach 1.2 {tail}")}))
         )
+    );
+    // T2354: base case 2 trims alpha and elevator: the swept alpha's trim
+    // is dropped, in the JSON and as a note in the text dry run.
+    let text = std::fs::read_to_string(data.join("sweep.toml"))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace("case = 1", "case = 2");
+    std::fs::write(dir.join("sweep.toml"), text).unwrap();
+    let dry = |json: bool| {
+        let mut args = vec!["sweep", "sweep.toml", "--dry-run"];
+        if json {
+            args.push("--json");
+        }
+        Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let note = "Run case 2 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped.";
+    let out = dry(true);
+    assert_eq!(out.status.code(), Some(0));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&v, &s), None, "{v}");
+    assert_eq!(
+        v["dropped_trims"],
+        serde_json::json!([{"path": "alpha", "message": note}])
+    );
+    let mut bad = v.clone();
+    bad["dropped_trims"][0]["extra"] = serde_json::json!(1);
+    assert!(check_against(&bad, &s).is_some(), "an unknown key refused");
+    let mut bad = v.clone();
+    bad.as_object_mut().unwrap().remove("dropped_trims");
+    assert!(check_against(&bad, &s).is_some(), "a missing key refused");
+    let out = dry(false);
+    assert_eq!(out.status.code(), Some(0));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr
+            .lines()
+            .any(|l| l == format!("ravl sweep: note: {note}")),
+        "{stderr}"
     );
     std::fs::remove_dir_all(dir).unwrap();
 }

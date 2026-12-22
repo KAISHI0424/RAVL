@@ -498,6 +498,11 @@ impl Server {
                     let path = diagnostics::uri_to_path(&tp.text_document.uri);
                     completion::avl_completion_at(doc.text(), path.as_deref(), tp.position)
                 }
+                // T2422: a .run constraint line's constraint names.
+                Some((doc, language)) if language == RUN_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(&tp.text_document.uri);
+                    run::run_constraint_completion(doc.text(), path.as_deref(), tp.position)
+                }
                 // T2280: the names a sweep parameter's path may take.
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
                     let path = diagnostics::uri_to_path(&tp.text_document.uri);

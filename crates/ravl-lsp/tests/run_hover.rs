@@ -368,3 +368,76 @@ fn parameter_lines_in_words() {
         assert_eq!(n, 30 * cases, "{p:?}");
     }
 }
+
+/// T2422: completion between a constraint line's `->` and `=`: AVL's ten
+/// constraint names, then the model's controls; nowhere else.
+#[test]
+fn constraint_name_completion() {
+    let bd = runs().join("bd.run");
+    let t = read(&bd);
+    let lines: Vec<&str> = t.lines().collect();
+    let alpha = lines.iter().position(|l| l.starts_with(" alpha ")).unwrap();
+    let line = lines[alpha];
+    let after = line.find("->").unwrap() as u32 + 2;
+    let eq = line.find('=').unwrap() as u32;
+    let items = ravl_lsp::run::run_constraint_completion(
+        &t,
+        Some(&bd),
+        Position::new(alpha as u32, after + 2),
+    );
+    let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "alpha",
+            "beta",
+            "pb/2V",
+            "qc/2V",
+            "rb/2V",
+            "CL",
+            "CY",
+            "Cl roll mom",
+            "Cm pitchmom",
+            "Cn yaw  mom",
+            "elevator",
+            "rudder"
+        ]
+    );
+    // Each replaces from after the arrow to the cursor, in AVL's spacing.
+    let cl = &items[5];
+    assert_eq!(cl.detail.as_deref(), Some("the lift coefficient CL"));
+    let Some(lsp_types::CompletionTextEdit::Edit(e)) = &cl.text_edit else {
+        panic!("a text edit")
+    };
+    assert_eq!(e.new_text, "  CL");
+    assert_eq!(
+        (e.range.start.character, e.range.end.character),
+        (after, after + 2)
+    );
+    assert_eq!(cl.filter_text.as_deref(), Some("  CL"));
+    assert_eq!(
+        items[11].detail.as_deref(),
+        Some("a control deflection of the model, in degrees")
+    );
+    // Sorted in AVL's order.
+    let sorted: Vec<_> = items.iter().map(|i| i.sort_text.clone().unwrap()).collect();
+    let mut want = sorted.clone();
+    want.sort();
+    assert_eq!(sorted, want);
+    // Up to the `=`, not past it; not on the variable; not off such lines.
+    let at = |line: usize, ch: u32| {
+        ravl_lsp::run::run_constraint_completion(&t, Some(&bd), Position::new(line as u32, ch))
+            .len()
+    };
+    assert_eq!(at(alpha, eq), 12);
+    assert_eq!(at(alpha, after), 12);
+    assert_eq!(at(alpha, eq + 1), 0);
+    assert_eq!(at(alpha, 2), 0);
+    assert_eq!(at(2, 5), 0);
+    // Without a path (no model): only AVL's ten.
+    assert_eq!(
+        ravl_lsp::run::run_constraint_completion(&t, None, Position::new(alpha as u32, after))
+            .len(),
+        10
+    );
+}

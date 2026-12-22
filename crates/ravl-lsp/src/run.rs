@@ -671,6 +671,86 @@ fn parameter_words(p: ravl_io::run::tables::Parameter) -> &'static str {
     }
 }
 
+/// T2422: completion between the `->` and the `=` of a `.run` constraint
+/// line: AVL's ten constraint names in its order, then the controls of
+/// the `.avl` file beside the `.run` file at `path` (as AVL keeps them, at
+/// most 12 bytes). Each replaces the text from after the `->` to the
+/// cursor with two blanks and the name, as AVL writes the line.
+pub fn run_constraint_completion(
+    text: &str,
+    path: Option<&Path>,
+    pos: lsp_types::Position,
+) -> Vec<lsp_types::CompletionItem> {
+    use ravl_io::run::tables::Constraint;
+    let lines = crate::layout::lsp_lines(text);
+    let Some(line) = lines.get(pos.line as usize) else {
+        return Vec::new();
+    };
+    let Some(arrow) = line.find("->") else {
+        return Vec::new();
+    };
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    let from = arrow + 2;
+    let to = line[from..].find('=').map_or(line.len(), |e| from + e);
+    if pos.character < col(from) || pos.character > col(to) {
+        return Vec::new();
+    }
+    let mut names: Vec<(String, &str)> = Constraint::ALL
+        .into_iter()
+        .map(|c| {
+            let name = String::from_utf8_lossy(&c.name()).trim_end().to_string();
+            let words = match c {
+                Constraint::Alpha => "the angle of attack itself",
+                Constraint::Beta => "the sideslip angle itself",
+                Constraint::RollRate => "the roll rate pb/2V itself",
+                Constraint::PitchRate => "the pitch rate qc/2V itself",
+                Constraint::YawRate => "the yaw rate rb/2V itself",
+                Constraint::Cl => "the lift coefficient CL",
+                Constraint::Cy => "the side-force coefficient CY",
+                Constraint::RollMoment => "the rolling moment coefficient Cl",
+                Constraint::PitchMoment => "the pitching moment coefficient Cm",
+                Constraint::YawMoment => "the yawing moment coefficient Cn",
+            };
+            (name, words)
+        })
+        .collect();
+    if let Some(avl) = path.map(|p| ravl_io::case::companion_path(p, "avl")) {
+        let dir = avl.parent().unwrap_or(Path::new("")).to_path_buf();
+        if let Ok(file) = std::fs::read(&avl)
+            .map_err(|e| e.to_string())
+            .and_then(|b| ravl_geom::input::load_avl_bytes(&b, &dir).map_err(|e| e.to_string()))
+        {
+            for c in file.control_name_bytes() {
+                let c = &c[..c.len().min(12)];
+                let name = String::from_utf8_lossy(c).trim_end().to_string();
+                if !name.is_empty() && !names.iter().any(|(n, _)| *n == name) {
+                    names.push((name, "a control deflection of the model, in degrees"));
+                }
+            }
+        }
+    }
+    let range = lsp_types::Range::new(lsp_types::Position::new(pos.line, col(from)), pos);
+    names
+        .into_iter()
+        .enumerate()
+        .map(|(k, (name, words))| {
+            let new_text = format!("  {name}");
+            lsp_types::CompletionItem {
+                label: name,
+                kind: Some(lsp_types::CompletionItemKind::ENUM_MEMBER),
+                detail: Some(words.to_string()),
+                sort_text: Some(format!("{k:03}")),
+                filter_text: Some(new_text.clone()),
+                text_edit: Some(lsp_types::CompletionTextEdit::Edit(lsp_types::TextEdit {
+                    range,
+                    new_text,
+                })),
+                ..Default::default()
+            }
+        })
+        .collect()
+}
+
 /// The case number of a `Run case N:` line.
 fn header_number(line: &str) -> Option<u64> {
     let rest = line.trim_start().strip_prefix("Run case")?;

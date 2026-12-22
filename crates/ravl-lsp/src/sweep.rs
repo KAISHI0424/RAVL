@@ -39,6 +39,10 @@ fn parameter_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String>
     out
 }
 
+/// T1928: the most points whose derived values the diagnostics evaluate
+/// (a larger sweep is left to `ravl sweep`).
+pub const DERIVED_CHECK_POINTS: usize = 100_000;
+
 /// The model beside the sweep file at `path`, when it reads and parses.
 fn read_model(s: &SweepFile, path: Option<&std::path::Path>) -> Option<ravl_io::avl::AvlFile> {
     let dir = path.map(|p| p.parent().unwrap_or(std::path::Path::new("")))?;
@@ -56,6 +60,7 @@ fn read_model(s: &SweepFile, path: Option<&std::path::Path>) -> Option<ravl_io::
 /// `ravl_io::avl::model_value`'s message (T1926: after an `[output]`
 /// sensitivity path that names none); then (T1927) a `[[derived]]`
 /// path that is a run-case, control or design name or names no value;
+/// then (T1928) a derived expression that divides by zero at a point;
 /// then any other name that is none
 /// of the run-case, control and design names.
 fn parameter_error(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usize, String)> {
@@ -100,20 +105,35 @@ fn parameter_error(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usi
             }
         })
     };
-    sensitivity().or(model).or_else(derived).or_else(|| {
-        s.parameters
+    // T1928: then a derived expression that divides by zero at a point
+    // (checked only up to DERIVED_CHECK_POINTS points).
+    let zero = || {
+        if s.derived.is_empty() || s.point_count().is_none_or(|n| n > DERIVED_CHECK_POINTS) {
+            return None;
+        }
+        s.points()
             .iter()
-            .find(|p| !named(&p.path) && !ravl_io::avl::is_model_path(&p.path))
-            .map(|p| {
-                (
-                    p.line,
-                    format!(
-                        "`{}` is not a run-case variable, control or design variable",
-                        p.path
-                    ),
-                )
-            })
-    })
+            .find_map(|row| s.derived_values(row).err())
+            .map(|e| (e.line, e.message))
+    };
+    sensitivity()
+        .or(model)
+        .or_else(derived)
+        .or_else(zero)
+        .or_else(|| {
+            s.parameters
+                .iter()
+                .find(|p| !named(&p.path) && !ravl_io::avl::is_model_path(&p.path))
+                .map(|p| {
+                    (
+                        p.line,
+                        format!(
+                            "`{}` is not a run-case variable, control or design variable",
+                            p.path
+                        ),
+                    )
+                })
+        })
 }
 
 /// The mass and run files `ravl sweep` reads for the sweep at `path`

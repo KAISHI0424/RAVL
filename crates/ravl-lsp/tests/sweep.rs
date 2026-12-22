@@ -594,6 +594,37 @@ fn an_unknown_derived_path_gets_its_line() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T1928: a derived expression that divides by zero at some point gets
+/// `SweepFile::derived_values`' message on its line, as `ravl sweep`
+/// refuses it.
+#[test]
+fn a_derived_division_by_zero_gets_its_line() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-zero-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let text = |values: &str| {
+        format!(
+            "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"Bref\"\nvalues = {values}\n\n\
+             [[derived]]\npath = \"Cref\"\nexpr = \"1 / Bref\"\n"
+        )
+    };
+    let bad = text("[2, 0, 1]");
+    let d = sweep_diagnostics_at(&bad, Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 7);
+    let s = ravl_io::sweep::parse_sweep(&bad).unwrap();
+    let want = s.derived_values(&[0.0]).unwrap_err();
+    assert_eq!(d[0].message, want.message);
+    assert_eq!(d[0].message, "`expr` of `Cref` divides by zero");
+    assert!(sweep_diagnostics_at(&text("[2, 1]"), Some(&here)).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1746: `points` is the point count `ravl sweep` checks, for each
 /// sampling, and null when it does not fit.
 #[test]

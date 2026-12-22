@@ -64,4 +64,41 @@ suite(".run file hovers", () => {
     const velocity = await hoverText(uri, new vscode.Position(at(" velocity "), 3));
     assert.ok(velocity.includes("velocity: the flight speed, in m/s."), velocity);
   });
+
+  // T2438: the Outline (T2429) and folding (T2430) of bd.run.
+  test("bd.run: the Outline lists the seven run cases, each folds", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.run"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const end = Date.now() + 20000;
+    let symbols: vscode.DocumentSymbol[] = [];
+    while (symbols.length === 0 && Date.now() < end) {
+      symbols =
+        (await vscode.commands.executeCommand<vscode.DocumentSymbol[]>("vscode.executeDocumentSymbolProvider", uri)) ??
+        [];
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepStrictEqual(
+      symbols.map((s) => s.name),
+      [0, 10, 20, 30, 40, 50, 60].map((d, k) => `Run case ${k + 1}: ${d} deg. bank`),
+    );
+    const kids = symbols[0].children;
+    assert.strictEqual(kids.length, 37);
+    assert.deepStrictEqual([kids[0].name, kids[0].detail], ["alpha", "-> CL = 0.700000"]);
+    const folds =
+      (await vscode.commands.executeCommand<vscode.FoldingRange[]>("vscode.executeFoldingRangeProvider", uri)) ?? [];
+    assert.deepStrictEqual(
+      folds.map((f) => f.start),
+      symbols.map((s) => s.range.start.line),
+    );
+    assert.deepStrictEqual(
+      folds.map((f) => f.end),
+      symbols.map((s) => s.range.end.line),
+    );
+  });
 });

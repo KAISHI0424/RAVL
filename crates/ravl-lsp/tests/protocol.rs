@@ -534,7 +534,17 @@ fn mass_documents_get_hover_and_hints_through_the_server() {
             )
         })
         .collect();
-    assert_eq!(labels, ["1 mass:", "5 x:", "9 y:", "11 z:"]);
+    // T2409: and the total after the last row.
+    assert_eq!(
+        labels,
+        [
+            "1 mass:",
+            "5 x:",
+            "9 y:",
+            "11 z:",
+            "12 total 2 Munit, CG x 1 y 0 z 0 m"
+        ]
+    );
 }
 
 #[test]

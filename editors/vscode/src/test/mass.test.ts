@@ -67,7 +67,8 @@ suite("mass hover and hints", () => {
     );
     assert.deepStrictEqual(
       (hints ?? []).map((h) => (typeof h.label === "string" ? h.label : "")),
-      ["mass:", "x:", "y:", "z:"],
+      // T2409: and the total after the last row.
+      ["mass:", "x:", "y:", "z:", "total 2 Munit, CG x 1 y 0 z 0 m"],
     );
   });
 });

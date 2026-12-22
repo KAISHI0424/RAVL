@@ -273,3 +273,73 @@ pub fn mass_inlay_hints(text: &str, range: Range) -> Vec<InlayHint> {
     }
     out
 }
+
+/// T2409: a hint at the end of the last mass row: the total mass and CG
+/// in the file's named units ("total 1.2 kg, CG x 0.3 y 0 z 0.1 m"), as
+/// AVL's MASGET sums them ([`ravl_io::mass::MassFile::properties`]), with
+/// the inertia about the CG as tooltip. None when the file has no rows or
+/// their masses sum to zero, or the row's end is outside `range`.
+pub fn mass_total_hint(text: &str, range: Range) -> Option<InlayHint> {
+    let file = ravl_io::mass::parse_mass(text);
+    let last = file.items.last()?;
+    let p = file.properties()?;
+    let lines = lsp_lines(text);
+    let line = *lines.get(last.line - 1)?;
+    let pos = Position::new((last.line - 1) as u32, line.encode_utf16().count() as u32);
+    if pos < range.start || pos >= range.end {
+        return None;
+    }
+    let n = |x: f64| short_number(x);
+    let (m, l) = (&file.mass_unit.unit, &file.length_unit.unit);
+    let [x, y, z] = p.cg;
+    let [ixx, iyy, izz, ixy, ixz, iyz] = p.inertia;
+    let items = file.items.len();
+    Some(InlayHint {
+        position: pos,
+        label: InlayHintLabel::String(format!(
+            "total {} {m}, CG x {} y {} z {} {l}",
+            n(p.mass),
+            n(x),
+            n(y),
+            n(z)
+        )),
+        kind: None,
+        text_edits: None,
+        tooltip: Some(InlayHintTooltip::String(format!(
+            "{items} mass item{}. About the CG, in {m}-{l}^2: Ixx {}, Iyy {}, Izz {}, Ixy {}, Ixz {}, Iyz {}.",
+            if items == 1 { "" } else { "s" },
+            n(ixx),
+            n(iyy),
+            n(izz),
+            n(ixy),
+            n(ixz),
+            n(iyz)
+        ))),
+        padding_left: Some(true),
+        padding_right: None,
+        data: None,
+    })
+}
+
+/// A number to 6 significant digits, without trailing zeros ("1234.57",
+/// "0.3", "0", "1.5e-7"); exponent form below 1e-4 or from 1e9.
+fn short_number(x: f64) -> String {
+    if x == 0.0 || !x.is_finite() {
+        return if x == 0.0 { "0".into() } else { x.to_string() };
+    }
+    let a = x.abs();
+    if !(1e-4..1e9).contains(&a) {
+        let s = format!("{x:.5e}");
+        let (mant, exp) = s.split_once('e').unwrap_or((&s, "0"));
+        let mant = mant.trim_end_matches('0').trim_end_matches('.');
+        return format!("{mant}e{exp}");
+    }
+    let digits = (5 - a.log10().floor() as i32).max(0) as usize;
+    let s = format!("{x:.digits$}");
+    let s = if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        s
+    };
+    if s == "-0" { "0".into() } else { s }
+}

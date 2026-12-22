@@ -363,8 +363,11 @@ impl Server {
                     let path = diagnostics::uri_to_path(&p.text_document.uri);
                     hints::avl_inlay_hints_at(doc.text(), path.as_deref(), p.range)
                 }
+                // T2409: and the total mass and CG after the last row.
                 Some((doc, language)) if language == MASS_LANGUAGE => {
-                    mass::mass_inlay_hints(doc.text(), p.range)
+                    let mut h = mass::mass_inlay_hints(doc.text(), p.range);
+                    h.extend(mass::mass_total_hint(doc.text(), p.range));
+                    h
                 }
                 // T2324: point and value counts.
                 // T2374: and the base run case's title.

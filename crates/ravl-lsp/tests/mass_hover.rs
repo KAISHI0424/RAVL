@@ -220,3 +220,66 @@ proptest! {
         }
     }
 }
+
+/// T2409: the total mass and CG after the last mass row, with the
+/// inertia about the CG as tooltip; checked by hand on a small file,
+/// against MASGET's sums on every sample, and with nothing to sum.
+#[test]
+fn total_mass_hint_after_the_last_row() {
+    use ravl_lsp::mass::mass_total_hint;
+    let tip = |h: &lsp_types::InlayHint| match &h.tooltip {
+        Some(lsp_types::InlayHintTooltip::String(s)) => s.clone(),
+        _ => panic!("a plain tooltip"),
+    };
+    // Two items: 1 kg at x 0, 3 kg at x 2 (times the * multipliers 2 and 1
+    // on mass and x): CG x = (2*0 + 6*2)/8 = 1.5.
+    let t = "Lunit = 1 m\nMunit = 1 kg\n*  2 1\n 1 0 0 0\n 3 2 0.5 -1 ! tail\n\n";
+    let h = mass_total_hint(t, everything()).unwrap();
+    assert_eq!((h.position.line, h.position.character), (4, 18));
+    assert_eq!(label(&h), "total 8 kg, CG x 1.5 y 0.375 z -0.75 m");
+    // About the CG (offsets -1.5, -0.375, 0.75 and 0.5, 0.125, -0.25):
+    // Ixx = 2*(0.375^2 + 0.75^2) + 6*(0.125^2 + 0.25^2) = 1.875,
+    // Iyy = 2*(1.5^2 + 0.75^2) + 6*(0.5^2 + 0.25^2) = 7.5, Izz = 6.375.
+    assert_eq!(
+        tip(&h),
+        "2 mass items. About the CG, in kg-m^2: Ixx 1.875, Iyy 7.5, Izz 6.375, Ixy 1.5, Ixz -3, Iyz -0.75."
+    );
+    // Not when the row's end is outside the asked range.
+    let early = lsp_types::Range::new(
+        lsp_types::Position::new(0, 0),
+        lsp_types::Position::new(4, 18),
+    );
+    assert!(mass_total_hint(t, early).is_none());
+    // No rows, or masses that sum to zero: no hint.
+    assert!(mass_total_hint("Lunit = 1 m\n", everything()).is_none());
+    assert!(mass_total_hint("1 0 0 0\n-1 1 0 0\n", everything()).is_none());
+    // Every sample: the label's numbers are MASGET's, to 6 digits.
+    for p in mass_files(&runs_dir()) {
+        let bytes = std::fs::read(&p).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        let file = ravl_io::mass::parse_mass(&text);
+        let Some(props) = file.properties() else {
+            assert!(mass_total_hint(&text, everything()).is_none(), "{p:?}");
+            continue;
+        };
+        let h = mass_total_hint(&text, everything()).unwrap();
+        assert_eq!(
+            h.position.line as usize,
+            file.items.last().unwrap().line - 1,
+            "{p:?}"
+        );
+        let got: Vec<f64> = label(&h)
+            .split_whitespace()
+            .filter_map(|w| w.trim_end_matches(',').parse().ok())
+            .collect();
+        let want = [props.mass, props.cg[0], props.cg[1], props.cg[2]];
+        assert_eq!(got.len(), 4, "{p:?}: {}", label(&h));
+        for (g, w) in got.iter().zip(want) {
+            assert!(
+                (g - w).abs() <= 5e-6 * w.abs().max(1e-300),
+                "{p:?}: {g} vs {w}"
+            );
+        }
+        assert!(tip(&h).starts_with(&format!("{} mass item", file.items.len())));
+    }
+}

@@ -2435,3 +2435,37 @@ fn header_hover() {
     assert_eq!(ravl_lsp::sweep::table_meaning("[nope]"), None);
     assert!(hover(2).is_none());
 }
+
+/// T2294: an unknown key's diagnostic (the parser's message) gets quick
+/// fixes to the nearest keys of its table.
+#[test]
+fn unknown_key_fixes() {
+    let uri: lsp_types::Uri = "file:///s.sweep.toml".parse().unwrap();
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\n  vlues = [0]\n";
+    let d = ravl_lsp::sweep::sweep_diagnostics(text);
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].message, "unknown key `vlues` in [[parameter]]");
+    assert_eq!(d[0].range.start.line, 5);
+    let fixes = ravl_lsp::sweep::column_fixes(text, &uri, 0, 9);
+    let titles: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(titles, ["Change to `values`"]);
+    assert_eq!(fixes[0].is_preferred, Some(true));
+    assert_eq!(fixes[0].diagnostics.as_ref().unwrap(), &d);
+    let edit = &fixes[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+    assert_eq!(edit.new_text, "values");
+    assert_eq!(
+        (edit.range.start.character, edit.range.end.character),
+        (2, 7)
+    );
+    // Out of the asked range, or nothing near: no fix.
+    assert!(ravl_lsp::sweep::column_fixes(text, &uri, 0, 4).is_empty());
+    let far = text.replace("vlues", "zzzzzzz");
+    assert!(ravl_lsp::sweep::column_fixes(&far, &uri, 0, 9).is_empty());
+    // Two near keys in [sweep]: nearest first, none preferred.
+    let two = "[sweep]\nmas = \"m.mass\"\n";
+    let fixes = ravl_lsp::sweep::column_fixes(two, &uri, 0, 5);
+    let titles: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(titles[0], "Change to `mass`");
+    assert!(titles.len() > 1, "{titles:?}");
+    assert!(fixes.iter().all(|f| f.is_preferred.is_none()));
+}

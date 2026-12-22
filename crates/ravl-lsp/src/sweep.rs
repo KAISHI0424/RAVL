@@ -67,8 +67,10 @@ pub fn sweep_fixes(
     first: u32,
     last: u32,
 ) -> Vec<lsp_types::CodeAction> {
-    let Ok(s) = parse_sweep(text) else {
-        return Vec::new();
+    let s = match parse_sweep(text) {
+        Ok(s) => s,
+        // T2294: an unknown key: the nearest accepted keys of its table.
+        Err(e) => return key_fixes(text, uri, &e, first, last),
     };
     let lines: Vec<&str> = text.lines().collect();
     let in_range = |row: usize| row >= first as usize && row <= last as usize;
@@ -1029,6 +1031,78 @@ fn fixes_at(
                 is_preferred: preferred.then_some(true),
                 ..lsp_types::CodeAction::default()
             }
+        })
+        .collect()
+}
+
+/// T2294: for the parser's "unknown key `K` in TABLE" refusal on a line in
+/// `first..=last`, the table's accepted keys at most 2 edits from `K`
+/// (nearest first, then in the parser's order), at most 3, each replacing
+/// the key; a lone one is preferred. They fix the published diagnostic.
+fn key_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    e: &ravl_io::sweep::SweepError,
+    first: u32,
+    last: u32,
+) -> Vec<lsp_types::CodeAction> {
+    use ravl_io::sweep::{DERIVED_KEYS, OUTPUT_KEYS, PARAMETER_KEYS, SWEEP_KEYS};
+    let Some(rest) = e.message.strip_prefix("unknown key `") else {
+        return Vec::new();
+    };
+    let Some((key, table)) = rest.split_once("` in ") else {
+        return Vec::new();
+    };
+    let keys: &[&str] = match table {
+        "[sweep]" => &SWEEP_KEYS,
+        "[[parameter]]" => &PARAMETER_KEYS,
+        "[[derived]]" => &DERIVED_KEYS,
+        "[output]" => &OUTPUT_KEYS,
+        _ => return Vec::new(),
+    };
+    let row = e.line.saturating_sub(1);
+    if row < first as usize || row > last as usize {
+        return Vec::new();
+    }
+    let Some(line) = text.lines().nth(row) else {
+        return Vec::new();
+    };
+    let Some(at) = line.find(key) else {
+        return Vec::new();
+    };
+    let utf16 = |s: &str| s.encode_utf16().count() as u32;
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new(row as u32, utf16(&line[..at])),
+        lsp_types::Position::new(row as u32, utf16(&line[..at + key.len()])),
+    );
+    let published =
+        diagnostics::line_diagnostic(text, e.line, DiagnosticSeverity::ERROR, &e.message);
+    let mut near: Vec<(usize, usize)> = keys
+        .iter()
+        .enumerate()
+        .map(|(k, n)| (edit_distance(key, n), k))
+        .filter(|&(d, _)| d <= 2)
+        .collect();
+    near.sort_unstable();
+    let preferred = near.len() == 1;
+    near.into_iter()
+        .take(3)
+        .map(|(_, k)| lsp_types::CodeAction {
+            title: format!("Change to `{}`", keys[k]),
+            kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+            edit: Some(lsp_types::WorkspaceEdit {
+                changes: Some(
+                    std::iter::once((
+                        uri.clone(),
+                        vec![lsp_types::TextEdit::new(range, keys[k].to_string())],
+                    ))
+                    .collect(),
+                ),
+                ..lsp_types::WorkspaceEdit::default()
+            }),
+            diagnostics: Some(vec![published.clone()]),
+            is_preferred: preferred.then_some(true),
+            ..lsp_types::CodeAction::default()
         })
         .collect()
 }

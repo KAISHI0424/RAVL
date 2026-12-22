@@ -960,6 +960,70 @@ fn quick_fixes_name_their_diagnostics() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T1950: a mode column without a mass file offers adding `mass = ` for
+/// each `.mass` file beside the sweep file, after the `model` line.
+#[test]
+fn a_missing_mass_file_offers_the_mass_files_beside() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-fix-mass-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"CL\", \"roll.re\"]\n";
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    // No .mass file at all: nothing to offer.
+    assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20).is_empty());
+    for f in ["light.mass", "heavy.mass"] {
+        std::fs::copy(ravl_testdata::runs_dir().join("plane.mass"), dir.join(f)).unwrap();
+    }
+    let fixes = ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20);
+    let got: Vec<(String, Value)> = fixes
+        .iter()
+        .map(|a| {
+            let v = serde_json::to_value(a).unwrap();
+            (
+                a.title.clone(),
+                v["edit"]["changes"]["file:///w/s.toml"][0].clone(),
+            )
+        })
+        .collect();
+    let edit = |name: &str| {
+        json!({"range": {"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": 0}},
+               "newText": format!("mass = \"{name}\"\n")})
+    };
+    assert_eq!(
+        got,
+        [
+            (
+                "Add `mass = \"heavy.mass\"`".to_string(),
+                edit("heavy.mass")
+            ),
+            (
+                "Add `mass = \"light.mass\"`".to_string(),
+                edit("light.mass")
+            ),
+        ]
+    );
+    let published = sweep_diagnostics_at(text, Some(&here));
+    assert_eq!(fixes[0].diagnostics.as_ref().unwrap(), &published);
+    // The fixed file has no diagnostic left.
+    let fixed = text.replace("plane.avl\"\n", "plane.avl\"\nmass = \"heavy.mass\"\n");
+    assert!(sweep_diagnostics_at(&fixed, Some(&here)).is_empty());
+    // A companion plane.mass reads: nothing to offer.
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.mass"),
+        dir.join("plane.mass"),
+    )
+    .unwrap();
+    assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1746: `points` is the point count `ravl sweep` checks, for each
 /// sampling, and null when it does not fit.
 #[test]

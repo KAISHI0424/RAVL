@@ -184,7 +184,9 @@ by the same rule, on its `path = ` line (`ravl_lsp::sweep::sweep_fixes`);
 T1948: with the model, each sensitivity or `[[derived]]` path that names
 no value of it gets the nearest of its model paths. T1949: each fix
 names the published diagnostic it fixes (`diagnostics`), and a lone
-candidate is `isPreferred`.
+candidate is `isPreferred`. T1950: a mode column without a mass file
+(none named, no companion) offers `mass = "NAME"` after the `model`
+line for each `.mass` file beside the sweep file (at most 3, by name).
 
 # `ravl/sweepEdit`: form changes as text edits (T1615)
 

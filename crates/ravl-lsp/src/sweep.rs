@@ -109,6 +109,9 @@ pub fn sweep_fixes(
             ));
         }
     }
+    // T1950: mode columns without a mass file: add a `mass` key naming one
+    // of the `.mass` files beside the sweep file.
+    out.extend(mass_fixes(&s, path, uri, &published, &in_range));
     // T1948: sensitivity and derived paths that name no value of the model,
     // against its model paths.
     if let Some(avl) = read_model(&s, path) {
@@ -148,6 +151,66 @@ pub fn sweep_fixes(
         }
     }
     out
+}
+
+/// T1950: when a mode column needs a mass file, no mass file reads and the
+/// sweep names none, one quick fix per `.mass` file beside the sweep file
+/// (by name, at most 3) adding `mass = "NAME"` after the `model` line; each
+/// names the published "needs a mass file" diagnostics on lines in range.
+fn mass_fixes(
+    s: &SweepFile,
+    path: Option<&std::path::Path>,
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    in_range: &dyn Fn(usize) -> bool,
+) -> Vec<lsp_types::CodeAction> {
+    let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))) else {
+        return Vec::new();
+    };
+    let modes = &column_names()[16..];
+    let wanted = s
+        .columns
+        .iter()
+        .zip(&s.column_lines)
+        .any(|(c, &l)| modes.contains(c) && in_range(l - 1));
+    if !wanted || s.mass.is_some() || used_files(s, path)[0].is_some() {
+        return Vec::new();
+    }
+    let mut files: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| e.file_name().to_str().map(str::to_string))
+        .filter(|n| n.ends_with(".mass"))
+        .collect();
+    files.sort();
+    let fixes: Vec<Diagnostic> = published
+        .iter()
+        .filter(|d| {
+            d.message.contains("needs a mass file") && in_range(d.range.start.line as usize)
+        })
+        .cloned()
+        .collect();
+    let at = lsp_types::Position::new(s.model_line as u32, 0);
+    files
+        .into_iter()
+        .take(3)
+        .map(|name| {
+            let line = format!("mass = \"{name}\"\n");
+            let edit = lsp_types::TextEdit::new(lsp_types::Range::new(at, at), line);
+            lsp_types::CodeAction {
+                title: format!("Add `mass = \"{name}\"`"),
+                kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+                edit: Some(lsp_types::WorkspaceEdit {
+                    changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+                    ..lsp_types::WorkspaceEdit::default()
+                }),
+                diagnostics: (!fixes.is_empty()).then(|| fixes.clone()),
+                ..lsp_types::CodeAction::default()
+            }
+        })
+        .collect()
 }
 
 /// The quick fixes replacing `name` (quoted on line `row`) by the entries of

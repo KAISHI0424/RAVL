@@ -603,6 +603,15 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2490: the README names the .run title rename (T2489).
+test("T2490: README names the run title rename", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes("On a `Run case N:` title it renames that title, refusing one longer than the 40 bytes AVL reads."),
+  );
+});
+
 // T2488: the README names the .mass label rename (T2487).
 test("T2488: README names the mass label rename", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

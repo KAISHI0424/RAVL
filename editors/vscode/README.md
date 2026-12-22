@@ -81,7 +81,8 @@ name and point count after it, and on its link's tooltip.
   keeping the `.run` columns. On a `DESIGN` name it renames that design's
   lines, unless the new name would change how AVL groups them. On a sweep
   file's `path` value it renames the control or design in the model and in
-  every `path` of the sweep file.
+  every `path` of the sweep file. On a `Run case N:` title it renames
+  that title, refusing one longer than the 40 bytes AVL reads.
 
 **Sweep editor:**
 

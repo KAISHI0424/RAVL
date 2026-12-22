@@ -307,4 +307,47 @@ suite(".run file hovers", () => {
       [115, vscode.DocumentHighlightKind.Text],
     ]);
   });
+
+  // T2490: Rename Symbol on a run case title of a copy of bd.run (T2489).
+  test("renaming a run case title on a bd.run copy", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-title-"));
+    for (const f of ["bd.avl", "bd.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.includes("Run case  1:"));
+    const col = doc.lineAt(row).text.indexOf("0 deg") + 2;
+    const before = doc.lineAt(row).text.length;
+    const end = Date.now() + 20000;
+    let edit: vscode.WorkspaceEdit | undefined;
+    while (edit === undefined && Date.now() < end) {
+      try {
+        edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>(
+          "vscode.executeDocumentRenameProvider",
+          uri,
+          new vscode.Position(row, col),
+          "cruise",
+        );
+      } catch {
+        edit = undefined;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(edit);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    assert.strictEqual(doc.lineAt(row).text.trimEnd(), " Run case  1:  cruise");
+    assert.strictEqual(doc.lineAt(row).text.length, before);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
 });

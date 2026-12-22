@@ -293,6 +293,11 @@ pub fn mass_hover(text: &str, pos: Position) -> Option<Hover> {
         .into_iter()
         .find(|(_, n)| n.start <= col && col < n.end)?;
     let mut doc = mass_column_markdown(role, i)?;
+    // T2516: on a row of a file with non-SI unit names, the number in SI
+    // units after the `*` and `+` lines.
+    if role == MassRole::Row {
+        doc.push_str(&row_si_words(text, pos.line as usize + 1, i));
+    }
     // T2455: on a `*` or `+` line, the rows it applies to.
     if matches!(role, MassRole::Multipliers | MassRole::Adders) {
         doc.push_str(&rows_applied(text, pos.line as usize, role));
@@ -386,6 +391,49 @@ const NON_SI_UNITS: [(&str, &str, f64); 10] = [
     ("g", "kg", 0.001),
     ("min", "s", 60.0),
 ];
+
+/// T2516: the size in `si` of one `unit` (1 when `unit` is `si`), from
+/// [`NON_SI_UNITS`].
+fn si_factor(unit: &str, si: &str) -> Option<f64> {
+    if unit == si {
+        return Some(1.0);
+    }
+    NON_SI_UNITS
+        .iter()
+        .find(|(u, s, _)| *u == unit && *s == si)
+        .map(|&(_, _, f)| f)
+}
+
+/// T2516: for column `i` of the row on 1-based line `line`, when its unit
+/// names are not all SI but all known: "In SI units, after the `*` and
+/// `+` lines: 0.36576 m" (the value MASGET keeps, times the factors).
+fn row_si_words(text: &str, line: usize, i: usize) -> String {
+    let file = ravl_io::mass::parse_mass(text);
+    let Some(item) = file.items.iter().find(|it| it.line == line) else {
+        return String::new();
+    };
+    let (m, l) = (&file.mass_unit.unit, &file.length_unit.unit);
+    let (um, ul) = (file.mass_unit.value, file.length_unit.value);
+    let (value, si, factor, si_names) = match i {
+        0 => (item.mass * um, "kg", si_factor(m, "kg"), m == "kg"),
+        1..=3 => (item.xyz[i - 1] * ul, "m", si_factor(l, "m"), l == "m"),
+        _ => (
+            item.inertia[i - 4] * um * ul * ul,
+            "kg-m^2",
+            si_factor(m, "kg")
+                .zip(si_factor(l, "m"))
+                .map(|(a, b)| a * b * b),
+            m == "kg" && l == "m",
+        ),
+    };
+    match factor {
+        Some(f) if !si_names => format!(
+            "\n\nIn SI units, after the `*` and `+` lines: {} {si}",
+            short_number(value * f)
+        ),
+        _ => String::new(),
+    }
+}
 
 /// T2513: at the end of each `Lunit`, `Munit` or `Tunit` line inside
 /// `range` whose unit name is a common non-SI one (ft, in, slug, lb, min, ...), the value in SI

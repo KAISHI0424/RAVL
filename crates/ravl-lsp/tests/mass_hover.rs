@@ -998,3 +998,46 @@ fn si_hints_after_non_si_unit_lines() {
         vec![(0, 11, "= 0.003 kg".to_string())]
     );
 }
+
+/// T2516: a row number's hover in a file with non-SI unit names adds the
+/// value in SI units, after the `*` and `+` lines.
+#[test]
+fn row_numbers_in_si_units() {
+    let tail = |t: &str, line: u32, ch: u32| -> String {
+        let h = mass_hover(t, Position::new(line, ch)).unwrap();
+        let s = text_of(&h);
+        s.split_once("\n\nIn SI units, after the `*` and `+` lines: ")
+            .map_or(String::new(), |(_, v)| v.to_string())
+    };
+    // plane.mass: ft and slug; the first row on line 24.
+    let t = read(&runs_dir().join("plane.mass"));
+    assert_eq!(tail(&t, 23, 2), "2.5875 kg");
+    assert_eq!(tail(&t, 23, 9), "0.00750722 m");
+    assert_eq!(tail(&t, 23, 30), "1.83035 kg-m^2");
+    // The same numbers from the factors (slug = 14.5939 kg, ft = 0.3048 m).
+    let slug: f64 = 0.45359237 * 9.80665 / 0.3048;
+    assert!((0.1773 * slug - 2.5875).abs() < 5e-5);
+    assert!((1.350 * slug * 0.3048 * 0.3048 - 1.83035).abs() < 5e-6);
+    // Files with m and kg names: nothing added.
+    for p in mass_files(&runs_dir()) {
+        if p.file_name().unwrap() == "plane.mass" {
+            continue;
+        }
+        let t = read(&p);
+        let file = ravl_io::mass::parse_mass(&t);
+        for item in &file.items {
+            if let Some(h) = mass_hover(&t, Position::new(item.line as u32 - 1, 1)) {
+                assert!(!text_of(&h).contains("In SI units"), "{p:?}");
+            }
+        }
+    }
+    // Mixed: lb with m; a * line doubles the mass first.
+    let t = "Lunit = 1 m\nMunit = 1 lb\n* 2 1 1 1 1 1 1\n 2 1 0 0 1 1 1\n";
+    assert_eq!(tail(t, 3, 1), "1.81437 kg");
+    assert_eq!(tail(t, 3, 3), "");
+    assert_eq!(tail(t, 3, 9), "0.453592 kg-m^2");
+    // An unknown name: nothing.
+    assert_eq!(tail("Lunit = 1 furlong\n 2 1 0 0\n", 1, 3), "");
+    // A * line's number: no SI words.
+    assert_eq!(tail(t, 2, 2), "");
+}

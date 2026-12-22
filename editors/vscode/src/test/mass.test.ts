@@ -423,4 +423,29 @@ suite("mass hover and hints", () => {
     assert.ok(/\. In SI units: [0-9.]+ kg, CG x /.test(tip), tip);
     assert.ok(tip.endsWith("kg-m^2."), tip);
   });
+
+  // T2533: the g and rho SI hints on plane.mass (T2531).
+  test("plane.mass's g and rho lines end with SI values", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "plane.mass"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let labels: string[] = [];
+    while (labels.length < 2 && Date.now() < end) {
+      const hints =
+        (await vscode.commands.executeCommand<vscode.InlayHint[]>(
+          "vscode.executeInlayHintProvider",
+          uri,
+          new vscode.Range(18, 0, 20, 0),
+        )) ?? [];
+      labels = hints.map((h) => `${h.position.line} ${typeof h.label === "string" ? h.label : ""}`).sort();
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.deepStrictEqual(labels, ["18 = 9.80846 m/s^2", "19 = 1.22557 kg/m^3"]);
+  });
 });

@@ -648,4 +648,27 @@ suite(".run file hovers", () => {
     }
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
+
+  // T2527: the parameter hover's SI value on plane.run (T2525).
+  test("plane.run's velocity hover gives m/s", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "plane.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.trimStart().startsWith("velocity "));
+    const end = Date.now() + 20000;
+    let text = "";
+    while (!text.includes("In SI units") && Date.now() < end) {
+      text = await hoverText(uri, new vscode.Position(row, 3));
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(text.includes("In SI units: 19.6717 m/s."), text);
+  });
 });

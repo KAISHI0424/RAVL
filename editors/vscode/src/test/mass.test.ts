@@ -396,4 +396,31 @@ suite("mass hover and hints", () => {
     const kept = await hoverAt("b737.mass", 30, 2, "keeps");
     assert.ok(kept.includes("Applies to 9 rows, on lines 32 to 40. Line 32 (cockpit) keeps mass 1700.62 kg."), kept);
   });
+
+  // T2527: the total tooltip's SI values on plane.mass (T2523).
+  test("plane.mass's total tooltip gives SI values", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "plane.mass"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let tip = "";
+    while (!tip.includes("In SI units") && Date.now() < end) {
+      const hints =
+        (await vscode.commands.executeCommand<vscode.InlayHint[]>(
+          "vscode.executeInlayHintProvider",
+          uri,
+          new vscode.Range(0, 0, doc.lineCount, 0),
+        )) ?? [];
+      const total = hints.find((h) => typeof h.label === "string" && h.label.startsWith("total "));
+      tip = typeof total?.tooltip === "string" ? total.tooltip : (total?.tooltip?.value ?? "");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(/\. In SI units: [0-9.]+ kg, CG x /.test(tip), tip);
+    assert.ok(tip.endsWith("kg-m^2."), tip);
+  });
 });

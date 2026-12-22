@@ -1946,3 +1946,29 @@ fn control_values_hover() {
     assert!(value_at(Some(&dir.join("elsewhere").join("s.sweep.toml")), 5).is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2275: hover on a design-variable parameter's values line.
+#[test]
+fn design_values_hover() {
+    use lsp_types::{HoverContents, Position};
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-design-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::workspace_root().join("reference/avl-3.52/runs/testdes.avl"),
+        dir.join("testdes.avl"),
+    )
+    .unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"testdes.avl\"\n\n[[parameter]]\npath = \"Des2\"\nstart = 0\nstop = 2\ncount = 5\n";
+    let h = ravl_lsp::sweep::sweep_hover_at(text, Some(&sweep), Position::new(5, 0)).unwrap();
+    let HoverContents::Markup(m) = h.contents else {
+        panic!()
+    };
+    assert_eq!(
+        m.value,
+        "**Des2**: a design variable of the model: its sections' incidence change (times each DESIGN \
+         line's weight), in degrees.\n\nThis range: 0 to 2 (5 values)."
+    );
+    assert!(ravl_lsp::sweep::sweep_hover_at(text, None, Position::new(5, 0)).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

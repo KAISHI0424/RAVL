@@ -171,8 +171,8 @@ pub fn sweep_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Ho
 }
 
 /// [`sweep_hover`] for the sweep file at `path` (T2274): also on a control
-/// parameter's line, when the model beside the sweep file reads and names
-/// that control.
+/// (T2275: or design variable) parameter's line, when the model beside the
+/// sweep file reads and names it.
 pub fn sweep_hover_at(
     text: &str,
     path: Option<&std::path::Path>,
@@ -182,19 +182,21 @@ pub fn sweep_hover_at(
     let s = ravl_io::sweep::parse_sweep(text).ok()?;
     let lines: Vec<&str> = text.lines().collect();
     let at = pos.line as usize;
-    let controls: Vec<String> = read_model(&s, path)
+    // T2275: and its design variables.
+    let (controls, designs): (Vec<String>, Vec<String>) = read_model(&s, path)
         .map(|avl| {
-            avl.control_names()
-                .iter()
-                .map(|n| (*n).to_string())
-                .collect()
+            let names = |v: Vec<&str>| v.iter().map(|n| (*n).to_string()).collect();
+            (names(avl.control_names()), names(avl.design_names()))
         })
         .unwrap_or_default();
     // The parameter whose `values = [...]` (or `start = ...`) line, before
     // the next table, is the hovered one.
     let (p, what) = s.parameters.iter().find_map(|p| {
         let known = ["Mach", "alpha", "beta", "pb2V", "qc2V", "rb2V", "CDo"];
-        if !known.contains(&p.path.as_str()) && !controls.contains(&p.path) {
+        if !known.contains(&p.path.as_str())
+            && !controls.contains(&p.path)
+            && !designs.contains(&p.path)
+        {
             return None;
         }
         let (key, what) = match &p.values {
@@ -246,8 +248,11 @@ pub fn sweep_hover_at(
             "rb2V" => "the nondimensional yaw rate r b/2V",
             // T2273.
             "CDo" => "the baseline drag coefficient added to CD, as the run case's CDo",
-            // T2274: the model's controls.
-            _ => "a control deflection of the model, in degrees",
+            // T2274: the model's controls (T2275: then its design variables).
+            n if controls.iter().any(|c| c == n) => "a control deflection of the model, in degrees",
+            _ => {
+                "a design variable of the model: its sections' incidence change (times each DESIGN line's weight), in degrees"
+            }
         };
         let least = values.iter().copied().fold(f64::INFINITY, f64::min);
         let most = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);

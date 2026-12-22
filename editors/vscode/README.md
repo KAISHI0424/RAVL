@@ -86,7 +86,8 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   title when it reads. The `mass` and `run` lines count the mass items and
   run cases of the file they name. Hints and error marks follow changes
   to the model, mass and run files on disk, also for a sweep file outside
-  the workspace.
+  the workspace; so do the sweep editor form and the RAVL Model tree's
+  Sweeps node.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name

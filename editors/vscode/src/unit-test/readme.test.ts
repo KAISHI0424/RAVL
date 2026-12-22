@@ -546,9 +546,16 @@ test("T2386: README says sweep hints follow the files on disk", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      "Hints and error marks follow changes to the model, mass and run files on disk, also for a sweep file outside the workspace.",
+      "Hints and error marks follow changes to the model, mass and run files on disk, also for a sweep file outside the workspace",
     ),
   );
+});
+
+// T2389: the README says the form and the tree follow the files too (T2387, T2388).
+test("T2389: README says the form and the tree follow the files on disk", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("; so do the sweep editor form and the RAVL Model tree's Sweeps node."));
 });
 
 // T2366: the README names the other dropped-trim notes (T2354, T2363, T2365).

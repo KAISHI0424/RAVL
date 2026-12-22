@@ -200,7 +200,8 @@ stay byte for byte, and the answer is a `WorkspaceEdit` with one
 client applies it like a hand edit (one undo step). `null` for a document
 that is not a sweep file. When the result would not parse, the request
 fails with the parser's message (`line N: ...`) and nothing changes.
-The sweep editor shows that message above the form; a refused change of a
+The sweep editor shows that message above the form, after the label of
+the field it came from (T1969, "Run case: line 4: ..."); a refused change of a
 parameter's field (`parameter.N.path`, its values kind or values) or a
 derived value's path or expression (`derived.N.path`, `derived.N.expr`)
 also shows it under that field (T1959, T1960), as does a refused change of

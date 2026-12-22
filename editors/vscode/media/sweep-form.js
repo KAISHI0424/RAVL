@@ -180,6 +180,16 @@ export function refusedNote(id, message) {
 }
 
 /**
+ * T1969: the banner text for a refused change of field `id`: the field's
+ * label from `fieldsOf(answer)` before the server's message ("Run case:
+ * line 4: ..."), or the message alone for a field the form does not show.
+ */
+export function refusedBanner(answer, id, message) {
+  const f = fieldsOf(answer).fields.find((g) => g.id === id);
+  return f === undefined ? message : `${f.label}: ${message}`;
+}
+
+/**
  * T1961: the refused notes after `event`: `notes` maps a field id to its
  * refused note; `{type: "refused", id, message}` sets that field's note
  * (as [refusedNote] gives it), `{type: "input", id}` (the field is edited

@@ -48,6 +48,7 @@ interface FormModule {
   nearestNames(name: string, known: string[]): string[];
   expressionCompletions(text: string, names: string[]): string[];
   refusedNote(id: string | null, message: string): string | null;
+  refusedBanner(answer: unknown, id: string, message: string): string;
   nextRefusedNotes(notes: Record<string, string>, event: Record<string, unknown>): Record<string, string>;
   maxPointsNote(a: unknown): string;
   maxPointsHint(a: unknown): string;
@@ -871,6 +872,19 @@ test("T1968: a refused model, mass or run change is that field's note", async ()
     assert.strictEqual(f.refusedNote(id, msg), msg, id);
   }
   assert.strictEqual(f.refusedNote("sweep.masses", msg), null);
+});
+
+test("T1969: the banner names the field of a refused change", async () => {
+  const f = await form();
+  const full = answer("full");
+  const msg = "line 4: `case` must be a positive integer";
+  assert.strictEqual(f.refusedBanner(full, "sweep.case", msg), `Run case: ${msg}`);
+  const expr = f.fieldsOf(full).fields.find((g) => g.id === "derived.0.expr");
+  assert.ok(expr !== undefined, "full.json has a derived value");
+  const e = "line 20: `expr`: `c` at column 5 starts no number, parameter path or `(`";
+  assert.strictEqual(f.refusedBanner(full, "derived.0.expr", e), `Expression: ${e}`);
+  // A field the form does not show: the message alone.
+  assert.strictEqual(f.refusedBanner(full, "sweep.title", msg), msg);
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with

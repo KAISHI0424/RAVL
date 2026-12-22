@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { LEVEL_CHOICES, addParameter, expressionCompletions, nextRefusedNotes, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { LEVEL_CHOICES, addParameter, expressionCompletions, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -397,7 +397,8 @@ window.addEventListener("message", (e) => {
   } else if (m.type === "points") {
     showPreview(m.points);
   } else if (m.type === "error") {
-    showError(m.message);
+    // T1969: the banner names the field the refused change came from.
+    showError(lastSent === null ? m.message : refusedBanner(answer, lastSent, m.message));
     // T1959: a refused derived value also says so under its field.
     refused = nextRefusedNotes(refused, { type: "refused", id: lastSent, message: m.message });
     showRefused(lastSent);

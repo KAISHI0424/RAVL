@@ -161,62 +161,87 @@ pub fn sweep_fixes(
 /// line (T2269: or the `start` line of a `start`/`stop` range): the
 /// subsonic range the Prandtl-Glauert correction takes and the values
 /// outside it (as Rust prints them, the first ten and how many more),
-/// which the solve refuses. Nothing elsewhere, for Latin-hypercube bounds,
-/// or when the file doesn't parse.
+/// which the solve refuses. T2270: on an `alpha` or `beta` parameter's
+/// line, the unit (degrees) and the smallest and largest value. Nothing
+/// elsewhere, for Latin-hypercube bounds, or when the file doesn't parse.
 pub fn sweep_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
     use ravl_io::sweep::Values;
     let s = ravl_io::sweep::parse_sweep(text).ok()?;
-    let p = s.parameters.iter().find(|p| p.path == "Mach")?;
-    let (key, what) = match &p.values {
-        Values::List(_) => ("values", "list"),
-        Values::Count { .. } | Values::Step { .. } => ("start", "range"),
-        Values::Bounds { .. } => return None,
-    };
     let lines: Vec<&str> = text.lines().collect();
-    // The `values = [...]` (or `start = ...`) line of this table (before
-    // the next table).
-    let row = (p.line..lines.len())
-        .take_while(|&r| r == p.line || !lines[r].trim_start().starts_with('['))
-        .find(|&r| {
-            let l = lines[r].trim_start();
-            l.strip_prefix(key)
-                .is_some_and(|rest| rest.trim_start().starts_with('='))
-        })?;
-    if row != pos.line as usize || (key == "values" && !lines[row].contains(']')) {
-        return None;
-    }
-    // As `mach_warnings` (ravl_aero::mach::prandtl_glauert's range).
-    let outside: Vec<String> = p
-        .values
-        .values()
-        .iter()
-        .filter(|&&m| !(0.0..1.0).contains(&m))
-        .map(ToString::to_string)
-        .collect();
-    let tail = if outside.is_empty() {
-        format!("Every value of this {what} is inside it.")
-    } else {
-        let more = if outside.len() > 10 {
-            format!(" and {} more", outside.len() - 10)
+    let at = pos.line as usize;
+    // The parameter whose `values = [...]` (or `start = ...`) line, before
+    // the next table, is the hovered one.
+    let (p, what) = s.parameters.iter().find_map(|p| {
+        if !["Mach", "alpha", "beta"].contains(&p.path.as_str()) {
+            return None;
+        }
+        let (key, what) = match &p.values {
+            Values::List(_) => ("values", "list"),
+            Values::Count { .. } | Values::Step { .. } => ("start", "range"),
+            Values::Bounds { .. } => return None,
+        };
+        let row = (p.line..lines.len())
+            .take_while(|&r| r == p.line || !lines[r].trim_start().starts_with('['))
+            .find(|&r| {
+                lines[r]
+                    .trim_start()
+                    .strip_prefix(key)
+                    .is_some_and(|rest| rest.trim_start().starts_with('='))
+            })?;
+        (row == at && (key != "values" || lines[row].contains(']'))).then_some((p, what))
+    })?;
+    let values = p.values.values();
+    let value = if p.path == "Mach" {
+        // As `mach_warnings` (ravl_aero::mach::prandtl_glauert's range).
+        let outside: Vec<String> = values
+            .iter()
+            .filter(|&&m| !(0.0..1.0).contains(&m))
+            .map(ToString::to_string)
+            .collect();
+        let tail = if outside.is_empty() {
+            format!("Every value of this {what} is inside it.")
         } else {
-            String::new()
+            let more = if outside.len() > 10 {
+                format!(" and {} more", outside.len() - 10)
+            } else {
+                String::new()
+            };
+            format!(
+                "Outside it (the solve refuses these points): {}{more}.",
+                outside[..outside.len().min(10)].join(", ")
+            )
         };
         format!(
-            "Outside it (the solve refuses these points): {}{more}.",
-            outside[..outside.len().min(10)].join(", ")
+            "**Mach**: the Prandtl-Glauert correction takes the subsonic range 0 <= Mach < 1.\n\n{tail}"
+        )
+    } else {
+        let name = if p.path == "alpha" {
+            "the angle of attack"
+        } else {
+            "the sideslip angle"
+        };
+        let least = values.iter().copied().fold(f64::INFINITY, f64::min);
+        let most = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let n = values.len();
+        let count = if n == 1 {
+            "1 value".to_string()
+        } else {
+            format!("{n} values")
+        };
+        format!(
+            "**{}**: {name}, in degrees.\n\nThis {what}: {least} to {most} ({count}).",
+            p.path
         )
     };
-    let l = lines[row];
+    let l = lines[at];
     let range = lsp_types::Range::new(
-        lsp_types::Position::new(row as u32, 0),
-        lsp_types::Position::new(row as u32, l.encode_utf16().count() as u32),
+        lsp_types::Position::new(at as u32, 0),
+        lsp_types::Position::new(at as u32, l.encode_utf16().count() as u32),
     );
     Some(lsp_types::Hover {
         contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
             kind: lsp_types::MarkupKind::Markdown,
-            value: format!(
-                "**Mach**: the Prandtl-Glauert correction takes the subsonic range 0 <= Mach < 1.\n\n{tail}"
-            ),
+            value,
         }),
         range: Some(range),
     })

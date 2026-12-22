@@ -1791,8 +1791,8 @@ fn mach_values_hover() {
         value,
         format!("{head}Every value of this list is inside it.")
     );
-    // Other lines: the path line, the alpha values line, the header.
-    for line in [8, 5, 7, 0] {
+    // Other lines: the path line, the header.
+    for line in [8, 7, 0] {
         assert!(
             ravl_lsp::sweep::sweep_hover(&text, Position::new(line, 0)).is_none(),
             "{line}"
@@ -1833,4 +1833,36 @@ fn mach_values_hover() {
     );
     // A file that doesn't parse: none.
     assert!(ravl_lsp::sweep::sweep_hover("[sweep\nvalues = [2]", Position::new(1, 0)).is_none());
+}
+
+/// T2270: hover on an alpha or beta parameter's values line: the unit and
+/// the smallest and largest value; not on other parameters.
+#[test]
+fn angle_values_hover() {
+    use lsp_types::{HoverContents, Position};
+    let value_at = |text: &str, line: u32| {
+        ravl_lsp::sweep::sweep_hover(text, Position::new(line, 1)).map(|h| match h.contents {
+            HoverContents::Markup(m) => m.value,
+            other => panic!("{other:?}"),
+        })
+    };
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [2, -4, 10.5]\n\n\
+                [[parameter]]\npath = \"beta\"\nstart = -5\nstop = 5\ncount = 3\n\n\
+                [[parameter]]\npath = \"CDo\"\nvalues = [0.01]\n";
+    assert_eq!(
+        value_at(text, 5).unwrap(),
+        "**alpha**: the angle of attack, in degrees.\n\nThis list: -4 to 10.5 (3 values)."
+    );
+    assert_eq!(
+        value_at(text, 9).unwrap(),
+        "**beta**: the sideslip angle, in degrees.\n\nThis range: -5 to 5 (3 values)."
+    );
+    for line in [4, 8, 10, 11, 15] {
+        assert!(value_at(text, line).is_none(), "{line}");
+    }
+    let one = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n";
+    assert_eq!(
+        value_at(one, 5).unwrap(),
+        "**beta**: the sideslip angle, in degrees.\n\nThis list: 0 to 0 (1 value)."
+    );
 }

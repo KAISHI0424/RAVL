@@ -70,6 +70,46 @@ fn refusal(tag: &str, text: &str, mass: bool) -> String {
         .to_string()
 }
 
+/// T2224: `ravl check`'s refusal of the same file, after `ravl check: `.
+fn check_refusal(tag: &str, text: &str, mass: bool) -> String {
+    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert!(page.contains("`ravl check FILE.toml` (T2223,"));
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("ravl-checks-doc-{}-c-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["sub.avl", "sub.dat", "sub.run"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/sweepfile").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
+    if mass {
+        std::fs::copy(
+            ravl_testdata::runs_dir().join("plane.mass"),
+            dir.join("sub.mass"),
+        )
+        .unwrap();
+    }
+    std::fs::write(dir.join("s.toml"), text).unwrap();
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["check", "s.toml"])
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(out.status.code(), Some(1), "{tag}");
+    let e = String::from_utf8(out.stderr).unwrap();
+    e.strip_prefix("ravl check: ")
+        .and_then(|e| e.strip_suffix('\n'))
+        .unwrap_or_else(|| panic!("{tag}: {e}"))
+        .to_string()
+}
+
 #[test]
 fn the_listed_checks_give_their_messages_in_order() {
     let case = "case = 1\n";
@@ -102,6 +142,8 @@ fn the_listed_checks_give_their_messages_in_order() {
     assert_eq!(listed.len(), cases.len(), "{listed:?}");
     for ((tag, text, mass), want) in cases.iter().zip(&listed) {
         let got = refusal(tag, text, *mass);
+        // T2224: `ravl check FILE.toml` refuses with the same message.
+        assert_eq!(check_refusal(tag, text, *mass), got, "{tag}");
         match want.strip_suffix("...") {
             Some(prefix) => assert!(got.starts_with(prefix), "{tag}: {got:?} vs {want:?}"),
             None => assert_eq!(&got, want, "{tag}"),

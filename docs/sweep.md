@@ -122,9 +122,10 @@ uncompressed. An existing file needs `--force`. Tests:
 
 ### Checks before the first solve
 
-`ravl sweep` and `ravl sweep --dry-run` refuse a sweep file, before the
-model is built, at the first of these checks that fails, in this order
-(T1941). Each message below is what a dry run prints after `ravl sweep: `
+`ravl sweep`, `ravl sweep --dry-run` and `ravl check FILE.toml` (T2223,
+which prints `FILE: sweep file OK, N points` instead of the points) refuse
+a sweep file, before the model is built, at the first of these checks that
+fails, in this order (T1941). Each message below is what a dry run prints after `ravl sweep: `
 for the sweep over `tests/data/sweepfile` (one parameter, `alpha` over
 -2, 0 and 4, and one column) with one thing changed; `...` stands for
 the system's own message, which differs between systems.

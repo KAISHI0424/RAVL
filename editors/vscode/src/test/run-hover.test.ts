@@ -671,4 +671,33 @@ suite(".run file hovers", () => {
     }
     assert.ok(text.includes("In SI units: 19.6717 m/s."), text);
   });
+
+  // T2530: the SI-value hints on plane.run (T2528).
+  test("plane.run's velocity line ends with its m/s hint", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "plane.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.trimStart().startsWith("velocity "));
+    const end = Date.now() + 20000;
+    let labels: string[] = [];
+    while (!labels.includes("= 19.6717 m/s") && Date.now() < end) {
+      const hints =
+        (await vscode.commands.executeCommand<vscode.InlayHint[]>(
+          "vscode.executeInlayHintProvider",
+          uri,
+          new vscode.Range(row, 0, row + 1, 0),
+        )) ?? [];
+      labels = hints.map((h) => (typeof h.label === "string" ? h.label : ""));
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.deepStrictEqual(labels, ["= 19.6717 m/s"]);
+  });
 });

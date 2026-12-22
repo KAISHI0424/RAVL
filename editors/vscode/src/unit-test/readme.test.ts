@@ -603,6 +603,13 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2524: the README names the SI values on the mass total tooltip (T2523).
+test("T2524: README names the mass total SI tooltip", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("the total's tooltip gives the total, CG and inertia in SI units too."));
+});
+
 // T2521: the README names the mass Outline units (T2519) and the first row's value (T2520).
 test("T2521: README names the mass Outline units and kept values", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
@@ -615,7 +622,7 @@ test("T2521: README names the mass Outline units and kept values", () => {
 test("T2518: README names the mass SI hover and scaled labels", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
-  assert.ok(text.includes("In such a file, hovering a table number also gives it in SI units."));
+  assert.ok(text.includes("In such a file, hovering a table number also gives it in SI units"));
   assert.ok(text.includes("after the `*` and `+` lines, scaled by `Munit` and `Lunit`."));
 });
 

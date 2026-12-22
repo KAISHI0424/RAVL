@@ -3259,6 +3259,20 @@ fn sweep_doc_lists_the_editor_helps() {
             readme.contains(backed_by),
             "the README no longer says: {backed_by}"
         );
+    } // T2380: the hints on the file and case lines, backed by the README.
+    let hints = section.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(hints.contains(
+        "the `model` and `case` lines show the model's and run case's titles, and the `mass` and `run` lines count the mass items and run cases of their files"
+    ));
+    for backed_by in [
+        "The `case = N` line shows that run case's title",
+        "and the `model` line the model's title",
+        "The `mass` and `run` lines count the mass items and run cases",
+    ] {
+        assert!(
+            readme.contains(backed_by),
+            "the README no longer says: {backed_by}"
+        );
     }
 }
 

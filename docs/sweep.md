@@ -624,7 +624,9 @@ helps write sweep files in its text editor:
   to the nearest one, add a missing mass file or levels, and remove Mach
   values the solve refuses.
 - **Hints** count the sweep's points and each parameter's values, and show
-  each derived value at the first point.
+  each derived value at the first point; the `model` and `case` lines show
+  the model's and run case's titles, and the `mass` and `run` lines count
+  the mass items and run cases of their files.
 - **Outline, folding and links**: the Outline view lists the tables, each
   table folds, and the file names open their files with Ctrl+click.
 

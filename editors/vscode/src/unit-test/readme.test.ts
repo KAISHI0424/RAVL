@@ -224,3 +224,13 @@ test("T1997: README's Results panel section names the levels", () => {
   assert.ok(t?.notesHeading !== undefined);
   assert.ok(section.includes(`**${t.notesHeading}**`), t.notesHeading);
 });
+
+// T1998: docs/vscode-model.md's ravl/run section names each mode's requirement.
+test("T1998: the ravl/run docs name the modes' requirement", () => {
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "vscode-model.md"), "utf8").replace(/\r\n/g, "\n");
+  const start = docs.indexOf("# `ravl/run`");
+  assert.ok(start >= 0);
+  const section = docs.slice(start, docs.indexOf("\n# ", start + 1)).replace(/\s+/g, " ");
+  assert.ok(section.includes("each mode has its `level` and `requirement`"), section.slice(0, 200));
+  assert.ok(section.includes('"Levels judged by" list'));
+});

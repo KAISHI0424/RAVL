@@ -251,7 +251,10 @@ also has `dcp`, its vortices' Delta Cp front to back (docs/cli-json.md);
 the 3D panel colours each panel by it. T1907: `"levels"`, a MIL-F-8785C
 category and class such as `"A,IIL"` (`A`, `B` or `C`, a comma, then `I`,
 `IIL`, `IIC`, `III` or `IV`; the `ravl.levels` setting), adds `--levels` to
-`ravl modes`, so each mode has its `level` and the short period its `cap`.
+`ravl modes`, so each mode has its `level` and `requirement` (T1993, the
+MIL-F-8785C requirement it was judged by; the Modes table's row hover and
+its "Levels judged by" list show it, T1994-T1996) and the short period its
+`cap`.
 T1890: `"conditions": true` (default `false`) adds `--conditions` to `ravl
 modes`, so each mode has its eigenvalue's `condition` number.
 Bad parameters get the InvalidParams error `bad ravl/run parameters (...)`.

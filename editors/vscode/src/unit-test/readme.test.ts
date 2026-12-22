@@ -603,6 +603,17 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2453: the README names the .mass repeated-parameter link and fix (T2451, T2452).
+test("T2453: README names the mass repeated-parameter fix", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "A parameter set twice is marked on the later line, with a link to the earlier one and a quick fix that removes the line AVL drops.",
+    ),
+  );
+});
+
 // T2450: the README names the .mass parameter-value hover (T2449).
 test("T2450: README names the mass parameter-value hover", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
@@ -749,7 +760,7 @@ test("T2410: README names the mass total hint", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      "**Mass files:** the last row of a `.mass` file's table shows the total mass and the CG in the file's units, as AVL sums them, with the inertia about the CG on its tooltip",
+      "**Mass files:** - The last row of a `.mass` file's table shows the total mass and the CG in the file's units, as AVL sums them, with the inertia about the CG on its tooltip",
     ),
   );
 });

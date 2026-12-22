@@ -22,18 +22,24 @@ under `AFILE` or `BFILE`, completion lists the `.dat` files beside the
 quick fix to the nearest one. A file name that reads shows the shape's
 name and point count after it, and on its link's tooltip.
 
-**Mass files:** the last row of a `.mass` file's table shows the total
-mass and the CG in the file's units, as AVL sums them, with the inertia
-about the CG on its tooltip. Hovering a `Lunit`, `Munit` or `Tunit` line
-lists the units AVL derives from them (force, area, velocity,
-acceleration, inertia and density). The Outline view lists the unit
-lines and each mass item by its `!` label, and hovering that label gives
-the item's mass, location and inertia after the `*` and `+` lines.
-Completion at the start of a line offers the unit and parameter lines
-(`Lunit`, `Munit`, `Tunit`, `g`, `rho`) the file does not set yet. A row
-that gives only some of mass, x, y and z gets a quick fix that writes the
-zeros AVL reads for the rest, before the `!` label. Hovering a parameter
-line's value says it as AVL reads it, such as `1 Lunit = 0.3048 m`.
+**Mass files:**
+
+- The last row of a `.mass` file's table shows the total mass and the CG
+  in the file's units, as AVL sums them, with the inertia about the CG on
+  its tooltip.
+- Hovering a `Lunit`, `Munit` or `Tunit` line lists the units AVL derives
+  from them (force, area, velocity, acceleration, inertia and density).
+- The Outline view lists the unit lines and each mass item by its `!`
+  label, and hovering that label gives the item's mass, location and
+  inertia after the `*` and `+` lines.
+- Completion at the start of a line offers the unit and parameter lines
+  (`Lunit`, `Munit`, `Tunit`, `g`, `rho`) the file does not set yet.
+- A row that gives only some of mass, x, y and z gets a quick fix that
+  writes the zeros AVL reads for the rest, before the `!` label.
+- Hovering a parameter line's value says it as AVL reads it, such as
+  `1 Lunit = 0.3048 m`.
+- A parameter set twice is marked on the later line, with a link to the
+  earlier one and a quick fix that removes the line AVL drops.
 
 **Run files:**
 

@@ -3645,6 +3645,47 @@ fn sweep_rerun_output() {
     assert_mutations_fail(&v, &s, "sweep rerun");
     assert_eq!(v["rerun"], serde_json::json!({"before": 1, "after": 0}));
     assert_eq!(v["summary"]["solved"], 6);
+    // T2370: always there, empty when the base case trims nothing.
+    assert_eq!(v["dropped_trims"], serde_json::json!([]));
+    // Base case 2 trims alpha: listed in the JSON, nothing on stderr.
+    let text = std::fs::read_to_string(dir.join("sweep.toml"))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace("case = 1", "case = 2");
+    std::fs::write(dir.join("sweep.toml"), text).unwrap();
+    let fresh = String::from_utf8(ravl(&["sweep", "sweep.toml"]).stdout).unwrap();
+    let mut lines: Vec<String> = fresh.lines().map(str::to_string).collect();
+    let width = lines[0].split(',').count();
+    let cells: Vec<String> = lines[2].split(',').map(str::to_string).collect();
+    lines[2] = format!("{},{},{}bad", cells[0], cells[1], ",".repeat(width - 3));
+    std::fs::write(dir.join("f2.csv"), lines.join("\n") + "\n").unwrap();
+    let out = ravl(&[
+        "sweep",
+        "sweep.toml",
+        "--rerun-failed",
+        "f2.csv",
+        "--json",
+        "-o",
+        "g2.csv",
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(
+        out.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&v, &s), None, "{v}");
+    assert_eq!(
+        v["dropped_trims"],
+        serde_json::json!([{"path": "alpha", "message": "Run case 2 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped."}])
+    );
+    let mut bad = v.clone();
+    bad["dropped_trims"][0]["extra"] = serde_json::json!(1);
+    assert!(check_against(&bad, &s).is_some(), "an unknown key refused");
+    let mut bad = v.clone();
+    bad.as_object_mut().unwrap().remove("dropped_trims");
+    assert!(check_against(&bad, &s).is_some(), "a missing key refused");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -757,12 +757,13 @@ With `--rerun-failed CSV` the CSV goes to `--output` or the sweep file's
 csv key (`--json` refuses standard output), and `--json` prints one JSON
 object instead of the text lines on standard error: `rerun`, the failed
 rows before and after the rerun, and `summary`, the merged table's summary
-as `--summary --json` prints it (schema
+as `--summary --json` prints it, and `dropped_trims` (T2370), the base
+run case's trims the sweep drops, as the dry run lists them (schema
 `docs/schema/sweep-rerun.schema.json`). For the `tests/data/sweepfile`
 sweep with rows 2 and 5 failed:
 
 ```json
-{"rerun":{"after":0,"before":2},"summary":{"columns":[...],"failed":0,"failed_rows":[],"solved":6}}
+{"dropped_trims":[],"rerun":{"after":0,"before":2},"summary":{"columns":[...],"failed":0,"failed_rows":[],"solved":6}}
 ```
 
 ## `ravl sweep --json --summary <file.csv>` (T1309)

@@ -47,8 +47,11 @@ pub fn run(
         }
     }
     // T2368: and the base case's trims the sweep drops (T2354); T2369:
-    // a rerun of failed rows too.
-    if !quiet && let Ok((s, model, _, run)) = ravl_aero::sweep::checked_sweep_file(path) {
+    // a rerun of failed rows too (T2370: in its JSON with --json).
+    if !quiet
+        && !json
+        && let Ok((s, model, _, run)) = ravl_aero::sweep::checked_sweep_file(path)
+    {
         for (_, note) in ravl_cli::sweep_trims::dropped_trims(&s, &model, &run) {
             eprintln!("ravl sweep: note: {note}");
         }
@@ -126,9 +129,19 @@ pub fn run(
         return match sweep_summary(&text) {
             Ok(s) => {
                 let before = failed_before.unwrap_or(0);
+                // T2370: the base case's trims the sweep drops.
+                let dropped: Vec<serde_json::Value> = ravl_aero::sweep::checked_sweep_file(path)
+                    .map(|(sw, model, _, run)| {
+                        ravl_cli::sweep_trims::dropped_trims(&sw, &model, &run)
+                    })
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(p, m)| serde_json::json!({"path": p, "message": m}))
+                    .collect();
                 let v = serde_json::json!({
                     "rerun": {"before": before, "after": s.failed},
                     "summary": s,
+                    "dropped_trims": dropped,
                 });
                 println!("{v}");
                 ExitCode::SUCCESS

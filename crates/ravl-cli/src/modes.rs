@@ -823,7 +823,8 @@ fn levels_text(
             continue;
         }
         let name = info.name.label();
-        let level = level_text(hq.level(info));
+        // T2236: with what the level means, in the sweep summary's words.
+        let level = level_words(hq.level(info));
         // T1990: the requirement the level was judged by, at the end.
         let req = ravl_dyn::hq::requirement(info.name);
         if info.name == ravl_dyn::ModeName::ShortPeriod {
@@ -831,13 +832,26 @@ fn levels_text(
             out.push_str(&format!(
                 "   {name:<14}  level {level}; CAP {cap:.4e} (rad/s)^2/g, n/alpha {:.4e} g/rad, pair level {} (level by {req})\n",
                 hq.n_alpha,
-                level_text(pair)
+                level_words(pair)
             ));
         } else {
             out.push_str(&format!("   {name:<14}  level {level} (by {req})\n"));
         }
     }
     out
+}
+
+/// T2236: a level and its meaning, `2 (acceptable)` or `worse (worse than
+/// Level 3)`, with [`ravl_aero::sweep::LEVEL_WORDS`].
+fn level_words(l: ravl_dyn::hq::Level) -> String {
+    use ravl_dyn::hq::Level;
+    let k = match l {
+        Level::One => 0,
+        Level::Two => 1,
+        Level::Three => 2,
+        Level::Worse => 3,
+    };
+    format!("{} ({})", level_text(l), ravl_aero::sweep::LEVEL_WORDS[k])
 }
 
 /// A level as the table writes it: `1`, `2`, `3` or `worse`.

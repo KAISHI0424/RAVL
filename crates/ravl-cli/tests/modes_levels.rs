@@ -101,6 +101,25 @@ fn level_text(l: Level) -> &'static str {
     }
 }
 
+/// T2236: what each level means, as the sweep summary words it.
+fn meaning(l: Level) -> &'static str {
+    match l {
+        Level::One => "satisfactory",
+        Level::Two => "acceptable",
+        Level::Three => "controllable",
+        Level::Worse => "worse than Level 3",
+    }
+}
+
+#[test]
+fn level_meanings_are_the_sweep_words() {
+    let words: Vec<&str> = [Level::One, Level::Two, Level::Three, Level::Worse]
+        .into_iter()
+        .map(meaning)
+        .collect();
+    assert_eq!(words, ravl_aero::sweep::LEVEL_WORDS);
+}
+
 #[test]
 fn levels_equal_the_library() {
     for (name, class, arg_class) in [
@@ -174,10 +193,13 @@ fn levels_equal_the_library() {
                 .zip(&infos)
                 .filter(|(m, _)| m.value.im >= 0.0)
                 .map(|(_, info)| {
+                    // T2236: the level with what it means.
+                    let l = mode_level(info, cat, class);
                     format!(
-                        "   {:<14}  level {}",
+                        "   {:<14}  level {} ({})",
                         info.name.label(),
-                        level_text(mode_level(info, cat, class))
+                        level_text(l),
+                        meaning(l)
                     )
                 })
                 .collect();

@@ -533,6 +533,13 @@ test("T2377: README names the model title hint", () => {
   assert.ok(text.includes("and the `model` line the model's title when it reads."));
 });
 
+// T2379: the README names the mass and run count hints (T2378).
+test("T2379: README names the mass and run count hints", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("The `mass` and `run` lines count the mass items and run cases of the file they name."));
+});
+
 // T2366: the README names the other dropped-trim notes (T2354, T2363, T2365).
 test("T2366: README names the dropped-trim notes", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

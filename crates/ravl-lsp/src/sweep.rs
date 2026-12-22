@@ -531,6 +531,28 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                     ),
                 ));
             }
+            // T1929: more points than `max_points`, as `ravl sweep` refuses
+            // it before reading any file.
+            if let Some(max) = s.max_points {
+                let count = s.point_count();
+                if count.is_none_or(|n| n > max) {
+                    let message = match count {
+                        Some(n) => {
+                            format!("the sweep has {n} points, more than max_points = {max}")
+                        }
+                        None => format!(
+                            "the sweep has more than {} points, more than max_points = {max}",
+                            usize::MAX
+                        ),
+                    };
+                    d.push(diagnostics::line_diagnostic(
+                        text,
+                        s.max_points_line,
+                        DiagnosticSeverity::ERROR,
+                        &message,
+                    ));
+                }
+            }
             // T1925: the parameter `ravl sweep` can't bind.
             if let Some((line, message)) = parameter_error(&s, path) {
                 d.push(diagnostics::line_diagnostic(

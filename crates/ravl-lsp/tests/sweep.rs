@@ -625,6 +625,41 @@ fn a_derived_division_by_zero_gets_its_line() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T1929: a sweep with more points than `max_points` gets `ravl sweep`'s
+/// refusal on the `max_points` line, with or without a path.
+#[test]
+fn too_many_points_get_the_max_points_line() {
+    let text = |max: usize| {
+        format!(
+            "[sweep]\nmodel = \"m.avl\"\nmax_points = {max}\n\n[[parameter]]\npath = \"alpha\"\n\
+             values = [0, 1, 2]\n[[parameter]]\npath = \"beta\"\nvalues = [0, 1]\n"
+        )
+    };
+    let d = sweep_diagnostics(&text(5));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 2);
+    assert_eq!(d[0].severity, Some(DiagnosticSeverity::ERROR));
+    let want = ravl_aero::sweep::RunSweepError::TooLarge {
+        count: Some(6),
+        max: 5,
+        line: 3,
+    }
+    .to_string();
+    assert_eq!(format!("line 3: {}", d[0].message), want);
+    assert!(sweep_diagnostics(&text(6)).is_empty());
+    let huge = "[sweep]\nmodel = \"m.avl\"\nmax_points = 10\n\n[[parameter]]\npath = \"alpha\"\n\
+                start = 0\nstop = 1e300\nstep = 1e-300\n";
+    let d = sweep_diagnostics(huge);
+    assert_eq!(d.len(), 1, "{d:?}");
+    let want = ravl_aero::sweep::RunSweepError::TooLarge {
+        count: None,
+        max: 10,
+        line: 3,
+    }
+    .to_string();
+    assert_eq!(format!("line 3: {}", d[0].message), want);
+}
+
 /// T1746: `points` is the point count `ravl sweep` checks, for each
 /// sampling, and null when it does not fit.
 #[test]

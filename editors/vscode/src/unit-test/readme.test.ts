@@ -603,6 +603,14 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2521: the README names the mass Outline units (T2519) and the first row's value (T2520).
+test("T2521: README names the mass Outline units and kept values", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("label, with its mass and location in the file's units, and hovering"));
+  assert.ok(text.includes("The hover also gives what the first of those rows keeps in that column."));
+});
+
 // T2518: the README names the mass row SI hover (T2516) and the scaled label hover (T2517).
 test("T2518: README names the mass SI hover and scaled labels", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

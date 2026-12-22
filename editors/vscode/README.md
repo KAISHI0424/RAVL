@@ -33,7 +33,7 @@ name and point count after it, and on its link's tooltip.
   `min`, ...) shows its value in SI units as a hint, such as `= 0.3048 m`.
   In such a file, hovering a table number also gives it in SI units.
 - The Outline view lists the unit lines and each mass item by its `!`
-  label, and hovering that label gives the item's mass, location and
+  label, with its mass and location in the file's units, and hovering that label gives the item's mass, location and
   inertia after the `*` and `+` lines, scaled by `Munit` and `Lunit`.
 - Completion at the start of a line offers the unit and parameter lines
   (`Lunit`, `Munit`, `Tunit`, `g`, `rho`) the file does not set yet.
@@ -44,7 +44,8 @@ name and point count after it, and on its link's tooltip.
 - A parameter set twice is marked on the later line, with a link to the
   earlier one and a quick fix that removes the line AVL drops.
 - Hovering a number on a `*` or `+` line names the rows it applies to,
-  and each such line ends with how many rows that is.
+  and each such line ends with how many rows that is. The hover also
+  gives what the first of those rows keeps in that column.
 - Each `*` line folds with the rows it applies to, and runs of comment
   lines fold too.
 - Go to Definition on a row jumps to the `*` and `+` lines that apply to

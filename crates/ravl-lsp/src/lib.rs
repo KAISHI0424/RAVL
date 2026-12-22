@@ -35,7 +35,7 @@ pub mod variables;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
+use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
 use lsp_types::notification::{
     DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, Notification as _,
 };
@@ -109,6 +109,13 @@ pub struct Server {
     /// The `ravl` program for `ravl/run`, when set by [`Server::set_cli`]
     /// (otherwise [`run::cli_path`] finds it).
     cli: Option<Option<PathBuf>>,
+    /// T2382: requests for the client (`workspace/inlayHint/refresh`);
+    /// drained by the main loop.
+    requests: Vec<Request>,
+    /// T2382: whether the client takes `workspace/inlayHint/refresh`.
+    inlay_refresh: bool,
+    /// T2382: the id of the next request to the client.
+    next_request: i32,
 }
 
 impl Server {
@@ -135,6 +142,36 @@ impl Server {
             (lang == language && diagnostics::uri_to_path(uri).is_some_and(|p| same_path(&p, path)))
                 .then(|| doc.text())
         })
+    }
+
+    /// T2382: note what the client said it supports in `initialize`
+    /// (`workspace.inlayHint.refreshSupport`).
+    pub fn set_client_capabilities(&mut self, caps: &lsp_types::ClientCapabilities) {
+        self.inlay_refresh = caps
+            .workspace
+            .as_ref()
+            .and_then(|w| w.inlay_hint.as_ref())
+            .and_then(|h| h.refresh_support)
+            .unwrap_or(false);
+    }
+
+    /// T2382: queue `workspace/inlayHint/refresh` when the client takes it.
+    pub fn refresh_inlay_hints(&mut self) {
+        if !self.inlay_refresh {
+            return;
+        }
+        self.next_request += 1;
+        self.requests.push(Request::new(
+            RequestId::from(format!("ravl-{}", self.next_request)),
+            <lsp_types::request::InlayHintRefreshRequest as lsp_types::request::Request>::METHOD
+                .to_string(),
+            serde_json::Value::Null,
+        ));
+    }
+
+    /// T2382: take the requests waiting for the client, oldest first.
+    pub fn take_requests(&mut self) -> Vec<Request> {
+        std::mem::take(&mut self.requests)
     }
 
     /// How many documents are open.
@@ -758,9 +795,13 @@ fn params<P: serde::de::DeserializeOwned>(n: &Notification) -> Option<P> {
 
 /// Run the server on a connection until the client shuts it down.
 pub fn run(connection: &Connection) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let (id, _params) = connection.initialize_start()?;
+    let (id, params) = connection.initialize_start()?;
     connection.initialize_finish(id, serde_json::to_value(initialize_result())?)?;
     let mut server = Server::new();
+    // T2382: what the client supports (inlay hint refresh).
+    if let Ok(p) = serde_json::from_value::<lsp_types::InitializeParams>(params) {
+        server.set_client_capabilities(&p.capabilities);
+    }
     for msg in &connection.receiver {
         match msg {
             Message::Request(r) => {
@@ -775,6 +816,9 @@ pub fn run(connection: &Connection) -> Result<(), Box<dyn std::error::Error + Se
         }
         for n in server.take_outbox() {
             connection.sender.send(Message::Notification(n))?;
+        }
+        for r in server.take_requests() {
+            connection.sender.send(Message::Request(r))?;
         }
     }
     Ok(())

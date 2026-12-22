@@ -634,6 +634,10 @@ impl Server {
                 Some((doc, language)) if language == RUN_LANGUAGE => {
                     run::run_highlights(doc.text(), tp.position)
                 }
+                // T2483: an .avl CONTROL or DESIGN name's lines.
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    variables::highlights(doc.text(), tp.position)
+                }
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, found);

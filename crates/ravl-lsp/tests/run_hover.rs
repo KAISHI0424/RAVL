@@ -1308,3 +1308,50 @@ fn run_control_names_are_highlighted() {
     assert_eq!(hl(t, 0, 2), [(0, 1, 7, true), (1, 18, 24, false)]);
     assert_eq!(hl(t, 1, 20), [(0, 1, 7, true), (1, 18, 24, false)]);
 }
+
+/// T2483: document highlights on an `.avl` CONTROL or DESIGN name.
+#[test]
+fn avl_variable_names_are_highlighted() {
+    use ravl_lsp::variables::{highlights, occurrences, references};
+    let uri: lsp_types::Uri = "file:///m.avl".parse().unwrap();
+    let lines = |t: &str, line: u32, ch: u32| -> Vec<u32> {
+        highlights(t, Position::new(line, ch))
+            .into_iter()
+            .map(|h| {
+                assert_eq!(h.kind, Some(lsp_types::DocumentHighlightKind::TEXT));
+                h.range.start.line
+            })
+            .collect()
+    };
+    let bd = read(&runs().join("bd.avl"));
+    assert_eq!(lines(&bd, 103, 2), [103, 109, 115]);
+    assert_eq!(lines(&bd, 80, 2), [80, 86]);
+    assert!(lines(&bd, 102, 2).is_empty());
+    let supra = read(&runs().join("supra.avl"));
+    let twist: Vec<u32> = supra
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.starts_with("twist "))
+        .map(|(k, _)| k as u32)
+        .collect();
+    assert_eq!(lines(&supra, twist[2], 1), twist);
+    // The same lines as references with the declaration, on every sample.
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("avl") {
+            continue;
+        }
+        let t = read(&p);
+        for o in occurrences(&t) {
+            let r: Vec<u32> = references(&t, &uri, o.range.start, true)
+                .into_iter()
+                .map(|l| l.range.start.line)
+                .collect();
+            assert_eq!(
+                lines(&t, o.range.start.line, o.range.start.character),
+                r,
+                "{p:?}"
+            );
+        }
+    }
+}

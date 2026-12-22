@@ -126,6 +126,18 @@ pub fn references(
         .collect()
 }
 
+/// T2483: document highlights: every occurrence of the variable named at
+/// `pos` (its CONTROL or DESIGN lines, grouped as AVL groups them).
+pub fn highlights(text: &str, pos: Position) -> Vec<lsp_types::DocumentHighlight> {
+    group_at(text, pos)
+        .into_iter()
+        .map(|o| lsp_types::DocumentHighlight {
+            range: o.range,
+            kind: Some(lsp_types::DocumentHighlightKind::TEXT),
+        })
+        .collect()
+}
+
 /// T2474: the range of the DESIGN name at `pos`, for prepareRename.
 pub fn design_name_range(text: &str, pos: Position) -> Option<Range> {
     occurrences(text)

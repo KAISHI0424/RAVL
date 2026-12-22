@@ -420,9 +420,7 @@ test("T2321: README names the hq value hover", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
-    text.includes(
-      "Hovering an `hq_category` or `hq_class` value shows what that MIL-F-8785C category or class covers",
-    ),
+    text.includes("Hovering an `hq_category` or `hq_class` value shows what that MIL-F-8785C category or class covers"),
   );
 });
 

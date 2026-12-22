@@ -36,7 +36,9 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   refuse: an output column or sensitivity it does not know, a parameter
   path the model does not have, more points than max_points, and a derived
   expression that divides by zero at a point (Run sweep stays off and the
-  Sweeps tree shows a warning for that one); an unknown column's or
+  Sweeps tree shows a warning for that one), and, as a warning, a Mach
+  value outside 0 <= Mach < 1 with the points that take it (also shown
+  under that parameter in the form); an unknown column's or
   parameter's quick fix offers the nearest known names.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to

@@ -234,3 +234,20 @@ test("T1998: the ravl/run docs name the modes' requirement", () => {
   assert.ok(section.includes("each mode has its `level` and `requirement`"), section.slice(0, 200));
   assert.ok(section.includes('"Levels judged by" list'));
 });
+
+// T2210: the ravl/sweep docs and the README's pre-run checks name the Mach warning.
+test("T2210: the docs name the sweep's Mach warnings", () => {
+  const unix = (p: string) => fs.readFileSync(p, "utf8").replace(/\r\n/g, "\n");
+  const docs = unix(path.join(ROOT, "..", "..", "docs", "vscode-model.md"));
+  const sweep = docs.slice(docs.indexOf("`ravl/sweep`"));
+  assert.match(
+    sweep,
+    /`"mach_warnings"` \(T2209:\n`\{"line", "message"\}` for each `Mach` parameter value outside\n0 <= Mach < 1/,
+  );
+  const full = JSON.parse(
+    unix(path.join(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "sweep", "full.json")),
+  ) as Record<string, unknown>;
+  assert.ok("mach_warnings" in full, "the documented key is in the answer");
+  const readme = unix(path.join(ROOT, "README.md"));
+  assert.match(readme, /a Mach\n {2}value outside 0 <= Mach < 1 with the points that take it/);
+});

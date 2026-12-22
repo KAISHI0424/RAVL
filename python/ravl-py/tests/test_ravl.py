@@ -526,10 +526,25 @@ def test_sweep_summary_of_text(tmp_path):
 def test_sweep_with_summary(tmp_path, extra):
     import numpy as np
 
+    import contextlib
+
     path = sweep_folder(tmp_path, extra)
-    columns, summary = ravl.sweep(path, summary=True)
-    assert summary == ravl.sweep_summary(text=ravl.sweep_csv(path))
-    plain = ravl.sweep(path)
+
+    def warned():
+        # The Mach 1 points warn on each run (rows 2, 4, ..., 12).
+        if not extra:
+            return contextlib.nullcontext([])
+        return pytest.warns(UserWarning, match=r"^point \d+: Mach 1 is outside the subsonic range")
+
+    with warned() as w:
+        columns, summary = ravl.sweep(path, summary=True)
+    want = [f"point {n}" for n in range(2, 13, 2)] if extra else []
+    assert [str(x.message).split(":")[0] for x in w] == want
+    with warned():
+        text = ravl.sweep_csv(path)
+    assert summary == ravl.sweep_summary(text=text)
+    with warned():
+        plain = ravl.sweep(path)
     assert columns.keys() == plain.keys()
     for k, v in plain.items():
         if k == "error":
@@ -891,8 +906,10 @@ def test_failed_point_error_is_the_csv_message(tmp_path):
         '[[parameter]]\npath = "Mach"\nvalues = [0, 1.2]\n'
         '[output]\ncolumns = ["CL"]\n'
     )
-    rows = list(csv.DictReader(io.StringIO(ravl.sweep_csv(f))))
-    columns = ravl.sweep(f)
+    with pytest.warns(UserWarning, match=r"^point 2: Mach 1\.2 is outside"):
+        rows = list(csv.DictReader(io.StringIO(ravl.sweep_csv(f))))
+    with pytest.warns(UserWarning, match=r"^point 2: Mach 1\.2 is outside"):
+        columns = ravl.sweep(f)
     assert columns["error"][0] is None
     assert columns["error"][1] == rows[1]["error"]
     assert columns["error"][1] == (

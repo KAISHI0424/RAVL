@@ -603,6 +603,17 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2447: the README names the .mass short-row quick fix (T2446).
+test("T2447: README names the mass short-row quick fix", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "A row that gives only some of mass, x, y and z gets a quick fix that writes the zeros AVL reads for the rest, before the `!` label.",
+    ),
+  );
+});
+
 // T2445: the README names the .mass parameter-line completion (T2444).
 test("T2445: README names the mass parameter completion", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

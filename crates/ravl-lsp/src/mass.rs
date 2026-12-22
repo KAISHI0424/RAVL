@@ -227,8 +227,19 @@ pub fn mass_hover(text: &str, pos: Position) -> Option<Hover> {
     if let MassRole::Parameter(name) = role {
         let eq = chars.iter().position(|&c| c == '=')?;
         let first = chars.iter().position(|c| !c.is_whitespace())?;
-        if col < first || col > eq {
+        if col < first || col >= chars.len() {
             return None;
+        }
+        // T2449: on the value, the value as AVL reads it.
+        if col > eq {
+            let start = eq + 1 + chars[eq + 1..].iter().position(|c| !c.is_whitespace())?;
+            if col < start {
+                return None;
+            }
+            return Some(Hover {
+                contents: HoverContents::Markup(markup(parameter_value_words(text, name, line))),
+                range: range(start, chars.len()),
+            });
         }
         let mut doc = parameter_doc(name).to_string();
         // T2411: on the unit lines, the units AVL derives from them.
@@ -357,6 +368,41 @@ pub fn mass_total_hint(text: &str, range: Range) -> Option<InlayHint> {
         padding_right: None,
         data: None,
     })
+}
+
+/// T2449: the words for a parameter line's value: `1 Lunit = 0.3048 m`
+/// for a unit line, `g = 9.81 m/s^2` with the unit AVL gives g or rho
+/// from the file's unit names, and a note when another line of the file
+/// sets the value AVL keeps.
+fn parameter_value_words(text: &str, name: &str, line: &str) -> String {
+    let file = ravl_io::mass::parse_mass(text);
+    let own = ravl_io::mass::parse_mass(line);
+    let pick = |f: &ravl_io::mass::MassFile| match name {
+        "Lunit" => f.length_unit.clone(),
+        "Munit" => f.mass_unit.clone(),
+        "Tunit" => f.time_unit.clone(),
+        "g" => f.gravity.clone(),
+        _ => f.density.clone(),
+    };
+    let (kept, here) = (pick(&file), pick(&own));
+    let (l, m, t) = (
+        &file.length_unit.unit,
+        &file.mass_unit.unit,
+        &file.time_unit.unit,
+    );
+    let say = |q: &ravl_io::mass::Quantity| match name {
+        "Lunit" | "Munit" | "Tunit" => format!("1 {name} = {} {}", short_number(q.value), q.unit),
+        "g" => format!("g = {} {l}/{t}^2", short_number(q.value)),
+        _ => format!("rho = {} {m}/{l}^3", short_number(q.value)),
+    };
+    let mut s = format!("**{}**", say(&here));
+    if kept != here {
+        s.push_str(&format!(
+            "\n\nAVL keeps another line's value: {}.",
+            say(&kept)
+        ));
+    }
+    s
 }
 
 /// T2446: quick fixes for the rows between lines `first` and `last`

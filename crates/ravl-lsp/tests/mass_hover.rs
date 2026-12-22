@@ -83,7 +83,8 @@ fn exact_hover_text_on_b737() {
         got,
         [
             "10:2 0-7 | **Lunit** - the length unit: its size and name (`Lunit = 0.0254 m` for inches). Scales the table and all lengths and areas of the .avl file; 1 Lunit if absent.\\n\\nUnits AVL derives from this file's Lunit, Munit and Tunit:\\n- force: 0.138227 `N`\\n- area: 0.092903 `m^2`\\n- velocity: 0.3048 `m/s`\\n- acceleration: 0.3048 `m/s^2`\\n- inertia: 0.0421315 `kg-m^2`\\n- density: 16.0152 `kg/m^3`",
-            "11:8 none",
+            // T2449: the value as AVL reads it.
+            "11:8 8-17 | **1 Munit = 0.4535 kg**",
             "17:0 0-5 | **g** - gravitational acceleration, the default for trim, in the units above; 1.0 if absent. (AVL takes any line with a lowercase g before the = as this one.)",
             "18:1 0-5 | **rho** - air density, the default for trim, in the units above; 1.0 if absent.",
             "28:5 none",
@@ -467,4 +468,68 @@ fn missing_parameter_lines_complete() {
     // b737.mass sets all five too.
     let b = read(&runs_dir().join("b737.mass"));
     assert!(labels(&format!("{b}\n"), b.lines().count() as u32, 0).is_empty());
+}
+
+/// T2449: the value of a parameter line in words, as AVL reads it.
+#[test]
+fn parameter_values_in_words() {
+    let words = |t: &str, line: u32, ch: u32| -> Option<(String, u32, u32)> {
+        let h = mass_hover(t, lsp_types::Position::new(line, ch))?;
+        let lsp_types::HoverContents::Markup(m) = h.contents else {
+            panic!("markup")
+        };
+        let r = h.range.unwrap();
+        Some((m.value, r.start.character, r.end.character))
+    };
+    let t = "Lunit = 0.3048 m\nMunit = 0.4535 kg\nTunit = 1.0 s\ng = 32.18\nrho = 0.0023\n";
+    assert_eq!(
+        words(t, 0, 10).unwrap(),
+        ("**1 Lunit = 0.3048 m**".into(), 8, 16)
+    );
+    assert_eq!(words(t, 1, 8).unwrap().0, "**1 Munit = 0.4535 kg**");
+    assert_eq!(words(t, 2, 12).unwrap().0, "**1 Tunit = 1 s**");
+    assert_eq!(
+        words(t, 3, 5).unwrap(),
+        ("**g = 32.18 m/s^2**".into(), 4, 9)
+    );
+    assert_eq!(words(t, 4, 7).unwrap().0, "**rho = 0.0023 kg/m^3**");
+    // Two Lunit lines: AVL keeps the later one's value.
+    let two = "Lunit = 0.3048 m\nLunit = 2 ft\n";
+    assert_eq!(ravl_io::mass::parse_mass(two).length_unit.value, 2.0);
+    assert_eq!(
+        words(two, 0, 9).unwrap().0,
+        "**1 Lunit = 0.3048 m**\n\nAVL keeps another line's value: 1 Lunit = 2 ft."
+    );
+    assert_eq!(words(two, 1, 9).unwrap().0, "**1 Lunit = 2 ft**");
+    // Between `=` and the value, and past the line: none.
+    assert!(words(t, 0, 7).is_none());
+    assert!(words(t, 0, 16).is_none());
+    // Before the `=`, the parameter's own words as before.
+    assert!(
+        words(t, 0, 2)
+            .unwrap()
+            .0
+            .starts_with("**Lunit** - the length unit")
+    );
+    // Every sample's unit lines agree with the parser's units.
+    for p in mass_files(&runs_dir()) {
+        let t = read(&p);
+        let file = ravl_io::mass::parse_mass(&t);
+        for (k, line) in t.lines().enumerate() {
+            if mass_role(line) != MassRole::Parameter("Lunit") {
+                continue;
+            }
+            let eq = line.find('=').unwrap();
+            let at = eq + 1 + line[eq + 1..].find(|c: char| !c.is_whitespace()).unwrap();
+            let w = words(&t, k as u32, at as u32).unwrap().0;
+            assert!(
+                w.starts_with(&format!("**1 Lunit = {}", short(file.length_unit.value))),
+                "{p:?}: {w}"
+            );
+        }
+    }
+}
+
+fn short(v: f64) -> String {
+    format!("{}", (v * 1e5).round() / 1e5)
 }

@@ -751,6 +751,55 @@ pub fn run_constraint_completion(
         .collect()
 }
 
+/// T2424: the marks of a `.run` editor `text` at `path`, as `ravl check
+/// FILE.run` gives them: a warning on each line RUNGET warns about or
+/// skips, read with the controls of the `.avl` file beside it, and an
+/// error where AVL stops or reads no run case. None without a path, or
+/// when that model does not load (its control names are then unknown).
+pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagnostic> {
+    use lsp_types::DiagnosticSeverity as S;
+    use ravl_io::run::names::RunNames;
+    use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
+    let Some(path) = path else {
+        return Vec::new();
+    };
+    let avl = ravl_io::case::companion_path(path, "avl");
+    let dir = avl.parent().unwrap_or(Path::new("")).to_path_buf();
+    let Ok(file) = std::fs::read(&avl)
+        .map_err(|e| e.to_string())
+        .and_then(|b| ravl_geom::input::load_avl_bytes(&b, &dir).map_err(|e| e.to_string()))
+    else {
+        return Vec::new();
+    };
+    let controls = file.control_name_bytes();
+    let mut tables = RunTables::zeroed(controls.len());
+    let bytes = crate::diagnostics::load_bytes(text, Some(path));
+    let report = read_run_bytes(&bytes, &RunNames::new(&controls), &mut tables);
+    let mut out: Vec<lsp_types::Diagnostic> = report
+        .warnings
+        .iter()
+        .map(|w| crate::diagnostics::line_diagnostic(text, w.line, S::WARNING, &w.message()))
+        .collect();
+    match report.error {
+        Some(RunGetError::ReadError { line, text: l }) => out.push(crate::diagnostics::line_diagnostic(
+            text,
+            line,
+            S::ERROR,
+            &format!(
+                "not a number: {l}; AVL 3.52 reads no run cases from the file and uses its default ones"
+            ),
+        )),
+        Some(RunGetError::AvlCrash { line }) => out.push(crate::diagnostics::line_diagnostic(
+            text,
+            line,
+            S::ERROR,
+            "a blank value or run-case index; AVL 3.52 stops with \"Fortran runtime error: End of file\"",
+        )),
+        None => {}
+    }
+    out
+}
+
 /// The case number of a `Run case N:` line.
 fn header_number(line: &str) -> Option<u64> {
     let rest = line.trim_start().strip_prefix("Run case")?;

@@ -133,6 +133,10 @@ fn closing_a_mass_file_clears_its_diagnostics_and_other_files_get_none() {
     let out = s.take_outbox();
     let p: PublishDiagnosticsParams = serde_json::from_value(out[0].params.clone()).unwrap();
     assert!(p.diagnostics.is_empty());
-    assert!(open(&mut s, "file:///nowhere/x.run", "avl-run", "bad\n").is_empty());
+    // T2424: a .run file now publishes, but with no model beside it, nothing.
+    let out = open(&mut s, "file:///nowhere/x.run", "avl-run", "bad\n");
+    assert_eq!(out.len(), 1);
+    let p: PublishDiagnosticsParams = serde_json::from_value(out[0].params.clone()).unwrap();
+    assert!(p.diagnostics.is_empty());
     assert!(open(&mut s, "file:///nowhere/x.txt", "plaintext", "bad\n").is_empty());
 }

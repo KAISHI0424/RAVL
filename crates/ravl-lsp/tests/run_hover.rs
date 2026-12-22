@@ -441,3 +441,80 @@ fn constraint_name_completion() {
         10
     );
 }
+
+/// T2424: AVL's reading warnings and errors as marks, in `ravl check`'s
+/// words, from the editor text with the model's controls.
+#[test]
+fn run_file_marks() {
+    let marks = |t: &str, path: Option<&std::path::Path>| -> Vec<(u32, u32, String, String)> {
+        ravl_lsp::run::run_diagnostics(t, path)
+            .into_iter()
+            .map(|d| {
+                (
+                    d.range.start.line,
+                    d.range.end.character,
+                    format!("{:?}", d.severity.unwrap()),
+                    d.message,
+                )
+            })
+            .collect()
+    };
+    // Every sample with its model reads cleanly but for what RUNGET says.
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run")
+            || !p.with_extension("avl").is_file()
+        {
+            continue;
+        }
+        let t = read(&p);
+        for m in marks(&t, Some(&p)) {
+            assert_eq!(m.2, "Warning", "{p:?}: {m:?}");
+        }
+    }
+    let bd = runs().join("bd.run");
+    let t = read(&bd);
+    assert!(marks(&t, Some(&bd)).is_empty());
+    let lines: Vec<&str> = t.lines().collect();
+    let elev = lines
+        .iter()
+        .position(|l| l.starts_with(" elevator "))
+        .unwrap() as u32;
+    // A misspelt constraint: AVL's message, on its line, to the line's end.
+    let bad = t.replacen("Cm pitchmom", "Zz bogusnam", 1);
+    let got = marks(&bad, Some(&bd));
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, elev);
+    assert_eq!(got[0].1 as usize, lines[elev as usize].len());
+    assert_eq!(got[0].2, "Warning");
+    // AVL's own message keeps 10 characters of the name.
+    assert_eq!(got[0].3, "Ignoring unrecognized constraint: Zz bogusna");
+    // A misspelt variable (a control the model lacks).
+    let bad = t.replacen(" rudder       ->", " rudderr      ->", 1);
+    let got = marks(&bad, Some(&bd));
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].3, "Ignoring unrecognized variable: rudderr");
+    // A value that is not a number: AVL reads no run cases.
+    let bad = t.replacen("0.700000", "0.7x", 1);
+    let got = marks(&bad, Some(&bd));
+    let last = got.last().unwrap();
+    assert_eq!(last.2, "Error");
+    assert!(last.3.starts_with("not a number: "), "{}", last.3);
+    assert!(
+        last.3
+            .ends_with("; AVL 3.52 reads no run cases from the file and uses its default ones")
+    );
+    // A blank value: AVL stops.
+    let bad = t.replacen("0.700000", "", 1);
+    let got = marks(&bad, Some(&bd));
+    assert_eq!(
+        got.last().unwrap().3,
+        "a blank value or run-case index; AVL 3.52 stops with \"Fortran runtime error: End of file\""
+    );
+    // No path, or no model beside: no marks (the controls are unknown).
+    assert!(marks(&bad, None).is_empty());
+    let lone = std::env::temp_dir().join(format!("ravl-run-marks-{}", std::process::id()));
+    std::fs::create_dir_all(&lone).unwrap();
+    assert!(marks(&bad, Some(&lone.join("bd.run"))).is_empty());
+    std::fs::remove_dir_all(&lone).unwrap();
+}

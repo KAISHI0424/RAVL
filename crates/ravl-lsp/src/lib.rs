@@ -205,6 +205,8 @@ impl Server {
             AVL_LANGUAGE => diagnostics::avl_diagnostics(doc.text(), path.as_deref()),
             MASS_LANGUAGE => diagnostics::mass_diagnostics(doc.text(), path.as_deref()),
             SWEEP_LANGUAGE => sweep::sweep_diagnostics_at(doc.text(), path.as_deref()),
+            // T2424: AVL's reading warnings, with the model's controls.
+            RUN_LANGUAGE => run::run_diagnostics(doc.text(), path.as_deref()),
             _ => return,
         };
         let params = lsp_types::PublishDiagnosticsParams {

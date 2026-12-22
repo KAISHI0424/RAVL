@@ -1331,3 +1331,14 @@ def test_typing_wrong_lines_are_all_expected():
     rows = [r.split() for r in expected if r.strip()]
     assert all(len(r) == 2 and r[0].isdigit() for r in rows), rows
     assert [int(r[0]) for r in rows] == wrong
+
+
+def test_readme_names_the_typed_modes_dicts():
+    """The README's type-stub note names `ravl.modes`'s typed dicts and the
+    wrong-use check, and the files it names exist."""
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    text = " ".join(readme.split())
+    assert "`ravl.modes` gives typed case dicts whose option keys" in text
+    assert "(`tests/typing/wrong.py`)" in text
+    assert (ROOT / "python" / "ravl-py" / "tests" / "typing" / "wrong.py").is_file()
+    assert (ROOT / "docs" / "schema" / "modes.schema.json").is_file()

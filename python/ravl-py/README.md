@@ -115,4 +115,8 @@ the same commit; the wheels are kept as the run's artifacts.
 
 The wheel ships type stubs (`ravl.pyi` as `ravl/__init__.pyi`, with a PEP
 561 `py.typed` marker; T1779), so editors and `mypy --strict` know every
-function's arguments and the shapes of the dicts it returns.
+function's arguments and the shapes of the dicts it returns: `ravl.modes`
+gives typed case dicts whose option keys (`level`, `condition`,
+`mass_sensitivities`) are optional, as in `docs/schema/modes.schema.json`.
+CI also checks that `mypy` rejects wrong uses of them
+(`tests/typing/wrong.py`).

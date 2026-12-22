@@ -326,7 +326,8 @@ fn parameter_lines_in_words() {
     );
     assert_eq!(
         words(&t, Some(&bd), at(" CDo "), 2).unwrap().2,
-        "CDo: the baseline drag coefficient added to CD."
+        // T2502: bd.run's CDo is bd.avl's CDp.
+        "CDo: the baseline drag coefficient added to CD. This is the value AVL 3.52 starts a new run case with (the .avl file's CDp)."
     );
     assert_eq!(
         words(&t, Some(&bd), at(" Izx "), 2).unwrap().2,
@@ -335,7 +336,8 @@ fn parameter_lines_in_words() {
     // AVL 3.52 gives the CG the unit Lunit; this older file wrote none.
     assert_eq!(
         words(&t, Some(&bd), at(" X_cg "), 2).unwrap().2,
-        "X_cg: the CG's x location, in Lunit. The line says no unit; AVL 3.52 writes `Lunit` with the .mass file beside it."
+        // T2502: and bd.run's X_cg is bd.avl's Xref.
+        "X_cg: the CG's x location, in Lunit. The line says no unit; AVL 3.52 writes `Lunit` with the .mass file beside it. This is the value AVL 3.52 starts a new run case with (the .avl file's Xref)."
     );
     // Without a .mass file (no path): AVL's default names.
     assert_eq!(
@@ -1673,4 +1675,76 @@ fn resetting_a_constraint_line() {
         new.split_whitespace().collect::<Vec<_>>(),
         ["rudder", "->", "rudder", "=", "0.00000"]
     );
+}
+
+/// T2502: a parameter's hover says when its value is AVL's starting value.
+#[test]
+fn parameter_hovers_name_avls_starting_values() {
+    let dir = std::env::temp_dir().join(format!("ravl-t2502-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["bd.avl", "bd.run"] {
+        std::fs::write(dir.join(f), read(&runs().join(f))).unwrap();
+    }
+    let path = dir.join("bd.run");
+    let t = read(&path);
+    let header = ravl_io::avl::parse_header(&read(&runs().join("bd.avl"))).unwrap();
+    let note = |name: &str| -> String {
+        let row = t
+            .lines()
+            .position(|l| !l.contains("->") && l.trim_start().starts_with(&format!("{name} ")))
+            .unwrap() as u32;
+        let h = ravl_lsp::run::run_parameter_hover(&t, Some(&path), Position::new(row, 2)).unwrap();
+        let HoverContents::Markup(m) = h.contents else {
+            panic!("plain text")
+        };
+        m.value
+            .split_once(". This is")
+            .map_or(String::new(), |(_, n)| n.to_string())
+    };
+    let value = |name: &str| -> f64 {
+        t.lines()
+            .find(|l| !l.contains("->") && l.trim_start().starts_with(&format!("{name} ")))
+            .unwrap()
+            .split('=')
+            .nth(1)
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    let say = |w: &str| format!(" the value AVL 3.52 starts a new run case with ({w}).");
+    // Zero starts, and the .avl header's values, as the file holds them.
+    assert_eq!(note("beta"), say("0"));
+    assert_eq!(note("bank"), say("0"));
+    assert_eq!(value("alpha") == 0.0, note("alpha") == say("0"));
+    assert_eq!(
+        (value("Mach") - header.mach).abs() < 1e-9,
+        note("Mach") == say("the .avl file's Mach")
+    );
+    assert_eq!(
+        (value("X_cg") - header.xyz_ref[0]).abs() < 1e-6 * header.xyz_ref[0].abs().max(1.0),
+        note("X_cg") == say("the .avl file's Xref")
+    );
+    // No .mass beside it: g and rho start at 1.
+    // bd.run says 9.81, not the 1 AVL starts with without a .mass file.
+    assert_eq!(value("grav.acc."), 9.81);
+    assert_eq!(note("grav.acc."), "");
+    // Mass and inertia get no note.
+    assert_eq!(note("mass"), "");
+    assert_eq!(note("Ixx"), "");
+    // A changed value loses the note.
+    let edited = t.replacen(" beta      =   0.00000", " beta      =   1.00000", 1);
+    let row = edited
+        .lines()
+        .position(|l| !l.contains("->") && l.trim_start().starts_with("beta "))
+        .unwrap() as u32;
+    let h =
+        ravl_lsp::run::run_parameter_hover(&edited, Some(&path), Position::new(row, 2)).unwrap();
+    let HoverContents::Markup(m) = h.contents else {
+        panic!("plain text")
+    };
+    assert!(!m.value.contains("starts a new run case"), "{}", m.value);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -1422,6 +1422,19 @@ pub fn run_parameter_hover(
             }
         ));
     }
+    // T2502: when the value is the one AVL starts a new run case with.
+    if let (Some(p), Some(value)) = (
+        path,
+        rest.split_whitespace()
+            .next()
+            .and_then(|v| v.parse::<f64>().ok()),
+    ) && let Some((default, whence)) = parameter_default(parameter, p)
+        && (value - default).abs() <= 1e-6 * default.abs().max(1e-30)
+    {
+        body.push_str(&format!(
+            " This is the value AVL 3.52 starts a new run case with ({whence})."
+        ));
+    }
     let first = line.len() - line.trim_start().len();
     Some(lsp_types::Hover {
         contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
@@ -1432,6 +1445,52 @@ pub fn run_parameter_hover(
             lsp_types::Position::new(pos.line, col(first)),
             lsp_types::Position::new(pos.line, col(first + name.len())),
         )),
+    })
+}
+
+/// T2502: the value AVL 3.52 (avl.f, run case initialisation) gives a
+/// parameter in a new run case, with where it comes from, for the run file
+/// at `path` (its `.avl` and `.mass` files beside it). None for the mass,
+/// the inertias and the viscous terms, which come from sums or inputs not
+/// checked here, and when a needed file does not read.
+fn parameter_default(
+    parameter: ravl_io::run::tables::Parameter,
+    path: &Path,
+) -> Option<(f64, &'static str)> {
+    use ravl_io::run::tables::Parameter as P;
+    let header = || {
+        let bytes = std::fs::read(ravl_io::case::companion_path(path, "avl")).ok()?;
+        ravl_io::avl::parse_header(&String::from_utf8_lossy(&bytes)).ok()
+    };
+    let mass = || {
+        let m = ravl_io::case::companion_path(path, "mass");
+        if m.exists() {
+            ravl_io::mass::read_mass_file(&m).ok()
+        } else {
+            Some(ravl_io::mass::MassFile::default())
+        }
+    };
+    Some(match parameter {
+        P::Alpha
+        | P::Beta
+        | P::RollRate
+        | P::PitchRate
+        | P::YawRate
+        | P::Cl
+        | P::Bank
+        | P::Elevation
+        | P::Heading
+        | P::Velocity
+        | P::TurnRadius
+        | P::LoadFactor => (0.0, "0"),
+        P::Mach => (header()?.mach, "the .avl file's Mach"),
+        P::Cd0 => (header()?.cdp.unwrap_or(0.0), "the .avl file's CDp"),
+        P::XCg => (header()?.xyz_ref[0], "the .avl file's Xref"),
+        P::YCg => (header()?.xyz_ref[1], "the .avl file's Yref"),
+        P::ZCg => (header()?.xyz_ref[2], "the .avl file's Zref"),
+        P::Gravity => (mass()?.gravity.value, "the .mass file's g, 1 without one"),
+        P::Density => (mass()?.density.value, "the .mass file's rho, 1 without one"),
+        _ => return None,
     })
 }
 

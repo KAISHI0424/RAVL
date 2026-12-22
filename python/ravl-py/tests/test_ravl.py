@@ -1066,3 +1066,16 @@ def test_modes_refusals():
         ravl.modes(RUNS / "gone.avl")
     with pytest.raises(ValueError, match="expected CAT,CLASS"):
         ravl.modes(RUNS / "plane.avl", levels="Z,I")
+
+
+def test_modes_of_every_case():
+    """`case=None` lists every case's dict, as `ravl modes --json` without
+    `--case` lists `cases`."""
+    path = RUNS / "bd.avl"
+    cli = subprocess.run([RAVL, "modes", str(path), "--json", "-q"], check=True, capture_output=True, text=True)
+    want = json.loads(cli.stdout)["cases"]
+    got = ravl.modes(path, None)
+    assert got == want
+    assert len(got) > 1
+    with pytest.raises(ValueError, match="has 1 run case, not 2$"):
+        ravl.modes(RUNS / "plane.avl", 2)

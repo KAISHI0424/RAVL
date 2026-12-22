@@ -351,7 +351,8 @@ pub fn wanted_cases(
 }
 
 /// `ravl modes FILE --json -q --case N`'s case objects for the `wanted`
-/// run cases (from 1) of the configuration at `path` (T2201), trimmed as
+/// run cases (from 1; T2241: every case when empty) of the configuration
+/// at `path` (T2201), trimmed as
 /// the session trims them: each `Ok` with [`case_json`]'s object, or `Err`
 /// with why the case has no modes.
 ///
@@ -371,11 +372,13 @@ pub fn file_cases_json(
     if wanted.contains(&0) {
         return Err("a run case must be a whole number from 1 up, not 0".to_string());
     }
-    let wanted = wanted_cases(
-        crate::cli::CaseArg::List(wanted.to_vec()),
-        n,
-        &loaded.run_name,
-    )?;
+    // T2241: no case named: all of them.
+    let asked = if wanted.is_empty() {
+        crate::cli::CaseArg::All
+    } else {
+        crate::cli::CaseArg::List(wanted.to_vec())
+    };
+    let wanted = wanted_cases(asked, n, &loaded.run_name)?;
     let wanted = wanted.as_slice();
     let refs = ravl_aero::references(&loaded.file.header);
     let outcomes = crate::dynamics::session_systems(&loaded, wanted)?;

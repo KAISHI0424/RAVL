@@ -143,6 +143,7 @@ def sweep(
 ) -> tuple[dict[str, object], _SweepSummary]: ...
 def sweep_points(path: _Path) -> _SweepPoints: ...
 def check_sweep(path: _Path) -> _CheckSweep: ...
+@overload
 def modes(
     path: _Path,
     case: int = 1,
@@ -152,6 +153,16 @@ def modes(
     conditions: bool = False,
     eispack: bool = False,
 ) -> dict[str, object]: ...
+@overload
+def modes(
+    path: _Path,
+    case: None,
+    *,
+    levels: Optional[str] = None,
+    mass_sensitivities: bool = False,
+    conditions: bool = False,
+    eispack: bool = False,
+) -> list[dict[str, object]]: ...
 @overload
 def sweep_summary(path: _Path) -> _SweepSummary: ...
 @overload

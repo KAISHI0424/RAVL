@@ -409,14 +409,15 @@ fn warn_mach(py: Python<'_>, sweep: &ravl_io::sweep::SweepFile, rows: &[Vec<f64>
 /// mode's MIL-F-8785C level, `mass_sensitivities=True` each mode's
 /// eigenvalue change per unit of each mass property, `conditions=True`
 /// each eigenvalue's condition number and `eispack=True` EISPACK RG's
-/// order. Raises ValueError when the file can't be loaded, the case is
-/// not in the run file or has no modes (the message `ravl modes` prints).
+/// order. `case=None` gives every run case's dict, in a list. Raises
+/// ValueError when the file can't be loaded, a case is not in the run file
+/// or has no modes (the message `ravl modes` prints).
 #[pyfunction]
-#[pyo3(signature = (path, case = 1, *, levels = None, mass_sensitivities = false, conditions = false, eispack = false))]
+#[pyo3(signature = (path, case = Some(1), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
-    case: usize,
+    case: Option<usize>,
     levels: Option<&str>,
     mass_sensitivities: bool,
     conditions: bool,
@@ -432,14 +433,24 @@ fn modes<'py>(
         levels,
         mass_sensitivities,
     };
-    let text = py
-        .detach(|| {
-            let mut cases = ravl_cli::modes_json::file_cases_json(&path, &[case], &o)?;
-            cases.pop().expect("one case asked for")
-        })
+    // Without a case, every case of the run file, as a list.
+    let wanted: Vec<usize> = case.into_iter().collect();
+    let cases = py
+        .detach(|| ravl_cli::modes_json::file_cases_json(&path, &wanted, &o))
         .map_err(PyValueError::new_err)?;
-    py.import("json")?
-        .call_method1("loads", (text.to_string(),))
+    let mut texts = Vec::with_capacity(cases.len());
+    for c in cases {
+        texts.push(c.map_err(PyValueError::new_err)?.to_string());
+    }
+    let loads = py.import("json")?.getattr("loads")?;
+    if case.is_some() {
+        return loads.call1((texts.pop().expect("one case asked for"),));
+    }
+    let list = pyo3::types::PyList::empty(py);
+    for t in texts {
+        list.append(loads.call1((t,))?)?;
+    }
+    Ok(list.into_any())
 }
 
 /// A sweep file's checks before solving, as `ravl check --json FILE.toml`

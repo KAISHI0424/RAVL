@@ -355,7 +355,7 @@ test("T2304: README names the file-name completion", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      'Inside `model = "`, `mass = "` and `run = "`, completion offers the files of that kind in the sweep file\'s folder and the folders just below it.',
+      'Inside `model = "`, `mass = "` and `run = "`, completion offers the files of that kind in the sweep file\'s folder and the folders just below it',
     ),
   );
 });
@@ -400,6 +400,17 @@ test("T2314: README names the file-name quick fix", () => {
   assert.ok(
     text.includes(
       "A model, mass or run name whose file doesn't read gets a quick fix to the nearest names of that kind of file.",
+    ),
+  );
+});
+
+// T2319: the README says the model's companions come first (T2318).
+test("T2319: README names the companion order", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "the sweep file's folder and the folders just below it, with the model's own mass and run files first.",
     ),
   );
 });

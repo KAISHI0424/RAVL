@@ -167,14 +167,34 @@ pub fn sweep_fixes(
 /// `CDo`, naming a negative value). Nothing
 /// elsewhere, for Latin-hypercube bounds, or when the file doesn't parse.
 pub fn sweep_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    sweep_hover_at(text, None, pos)
+}
+
+/// [`sweep_hover`] for the sweep file at `path` (T2274): also on a control
+/// parameter's line, when the model beside the sweep file reads and names
+/// that control.
+pub fn sweep_hover_at(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
     use ravl_io::sweep::Values;
     let s = ravl_io::sweep::parse_sweep(text).ok()?;
     let lines: Vec<&str> = text.lines().collect();
     let at = pos.line as usize;
+    let controls: Vec<String> = read_model(&s, path)
+        .map(|avl| {
+            avl.control_names()
+                .iter()
+                .map(|n| (*n).to_string())
+                .collect()
+        })
+        .unwrap_or_default();
     // The parameter whose `values = [...]` (or `start = ...`) line, before
     // the next table, is the hovered one.
     let (p, what) = s.parameters.iter().find_map(|p| {
-        if !["Mach", "alpha", "beta", "pb2V", "qc2V", "rb2V", "CDo"].contains(&p.path.as_str()) {
+        let known = ["Mach", "alpha", "beta", "pb2V", "qc2V", "rb2V", "CDo"];
+        if !known.contains(&p.path.as_str()) && !controls.contains(&p.path) {
             return None;
         }
         let (key, what) = match &p.values {
@@ -225,7 +245,9 @@ pub fn sweep_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Ho
             "qc2V" => "the nondimensional pitch rate q c/2V",
             "rb2V" => "the nondimensional yaw rate r b/2V",
             // T2273.
-            _ => "the baseline drag coefficient added to CD, as the run case's CDo",
+            "CDo" => "the baseline drag coefficient added to CD, as the run case's CDo",
+            // T2274: the model's controls.
+            _ => "a control deflection of the model, in degrees",
         };
         let least = values.iter().copied().fold(f64::INFINITY, f64::min);
         let most = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);

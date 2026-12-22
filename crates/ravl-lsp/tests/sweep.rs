@@ -1912,3 +1912,37 @@ fn negative_cdo_hover() {
          This list: -0.005 to 0.02 (2 values). A negative CDo lowers CD."
     );
 }
+
+/// T2274: hover on a control parameter's values line, when the model beside
+/// the sweep file names it; not without the model or for other names.
+#[test]
+fn control_values_hover() {
+    use lsp_types::{HoverContents, Position};
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-control-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"elevator\"\nvalues = [-5, 0, 5]\n\n\
+                [[parameter]]\npath = \"flap\"\nvalues = [1]\n";
+    let value_at = |path: Option<&std::path::Path>, line: u32| {
+        ravl_lsp::sweep::sweep_hover_at(text, path, Position::new(line, 0)).map(|h| {
+            match h.contents {
+                HoverContents::Markup(m) => m.value,
+                other => panic!("{other:?}"),
+            }
+        })
+    };
+    assert_eq!(
+        value_at(Some(&sweep), 5).unwrap(),
+        "**elevator**: a control deflection of the model, in degrees.\n\nThis list: -5 to 5 (3 values)."
+    );
+    // `flap` is not a control of plane.avl; no model, no control hover.
+    assert!(value_at(Some(&sweep), 9).is_none());
+    assert!(value_at(None, 5).is_none());
+    assert!(value_at(Some(&dir.join("elsewhere").join("s.sweep.toml")), 5).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

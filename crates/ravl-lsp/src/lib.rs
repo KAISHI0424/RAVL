@@ -275,7 +275,8 @@ impl Server {
                 }
                 // T2235: a Mach parameter's values line.
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
-                    sweep::sweep_hover(doc.text(), tp.position)
+                    let path = diagnostics::uri_to_path(&tp.text_document.uri);
+                    sweep::sweep_hover_at(doc.text(), path.as_deref(), tp.position)
                 }
                 _ => None,
             };

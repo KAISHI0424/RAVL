@@ -355,14 +355,12 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         if let Some(e) = sweep.derived_error() {
             v["derived_error"] = serde_json::json!({"line": e.line, "message": e.message});
         }
-        // T2207: the points whose Mach the solve refuses.
-        let mach = mach_warnings(&sweep, &sweep.points());
-        if !mach.is_empty() {
-            v["mach_warnings"] = mach
-                .iter()
-                .map(|(n, m)| serde_json::json!({"point": n, "message": m}))
-                .collect();
-        }
+        // T2207: the points whose Mach the solve refuses; T2231: always
+        // there, empty when none is.
+        v["mach_warnings"] = mach_warnings(&sweep, &sweep.points())
+            .iter()
+            .map(|(n, m)| serde_json::json!({"point": n, "message": m}))
+            .collect();
         println!("{v}");
         return ExitCode::SUCCESS;
     }

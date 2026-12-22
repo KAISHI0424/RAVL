@@ -559,6 +559,8 @@ fn dry_run_as_json() {
             "run": Path::new("sub.run").display().to_string(),
             "geometries": 1,
             "design_sets": 1,
+            // T2231: always there.
+            "mach_warnings": [],
         })
     );
     // --json goes with --summary or --dry-run only.

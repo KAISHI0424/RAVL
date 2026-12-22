@@ -3512,8 +3512,12 @@ fn sweep_dry_run_output() {
     assert_mutations_fail(&v, &s, "sweep dry run");
     assert_eq!(v["points"].as_array().unwrap().len(), 6);
     assert_eq!(v["mass"], Value::Null);
-    assert!(v.get("mach_warnings").is_none());
-    // T2207: a Mach parameter past 1 adds `mach_warnings`.
+    // T2231: always there, empty without a refused Mach value.
+    assert_eq!(v["mach_warnings"], serde_json::json!([]));
+    let mut bad = v.clone();
+    bad.as_object_mut().unwrap().remove("mach_warnings");
+    assert!(check_against(&bad, &s).is_some(), "a missing key refused");
+    // T2207: a Mach parameter past 1 fills `mach_warnings`.
     let dir = std::env::temp_dir().join(format!("ravl-json-dry-mach-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -3536,13 +3540,10 @@ fn sweep_dry_run_output() {
     assert_eq!(out.status.code(), Some(0));
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(check_against(&v, &s), None, "{v}");
-    // `mach_warnings` is optional; its items are checked.
+    // Its items are checked.
     let mut bad = v.clone();
     bad["mach_warnings"][0]["point"] = serde_json::json!(0);
     assert!(check_against(&bad, &s).is_some(), "point 0 refused");
-    let mut bad = v.clone();
-    bad["mach_warnings"] = serde_json::json!([]);
-    assert!(check_against(&bad, &s).is_some(), "an empty list refused");
     let mut bad = v.clone();
     bad["mach_warnings"][0]["extra"] = serde_json::json!(1);
     assert!(check_against(&bad, &s).is_some(), "an unknown key refused");

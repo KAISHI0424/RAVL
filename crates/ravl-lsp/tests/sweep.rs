@@ -3201,3 +3201,57 @@ fn derived_range_tooltip() {
     let big = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\nstep = 1e-6\n\n[[derived]]\npath = \"geometry.surfaces[0].sections[0].chord\"\nexpr = \"alpha + 1\"\n";
     assert_eq!(derived_tip(big).unwrap(), "none");
 }
+
+/// T2334: docs/sweep.md's "In the editor" section lists the editor's
+/// sweep-file helps, each of which the extension README describes.
+#[test]
+fn sweep_doc_lists_the_editor_helps() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read = |p: &str| {
+        std::fs::read_to_string(root.join(p))
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    let doc = read("docs/sweep.md");
+    let readme = read("editors/vscode/README.md")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let start = doc
+        .find("\n## In the editor\n")
+        .expect("docs/sweep.md has an \"In the editor\" section");
+    let section = &doc[start..];
+    assert!(section.contains("[editors/vscode/README.md](../editors/vscode/README.md)"));
+    // Each bullet, and the README words that back it.
+    for (bullet, backed_by) in [
+        (
+            "**Hovers**",
+            "Hovering a key or a table header says what it sets or holds",
+        ),
+        (
+            "**Completion**",
+            "completion offers the table's keys it doesn't hold yet",
+        ),
+        (
+            "**Quick fixes**",
+            "gets a quick fix to the nearest one the file accepts",
+        ),
+        (
+            "**Hints**",
+            "count the sweep's points and the parameter's values",
+        ),
+        (
+            "**Outline, folding and links**",
+            "The Outline view lists the file's tables",
+        ),
+    ] {
+        assert!(
+            section.contains(&format!("- {bullet}")),
+            "{bullet} is missing from docs/sweep.md"
+        );
+        assert!(
+            readme.contains(backed_by),
+            "the README no longer says: {backed_by}"
+        );
+    }
+}

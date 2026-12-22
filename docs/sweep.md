@@ -591,3 +591,24 @@ coefficient is a force over `q Sref`, so its derivative with respect to
 `Sref` is the coefficient over `-Sref`: on row 1 (alpha 2 degrees),
 d(CL)/d(Sref) = -0.381562 (Sref = 0.25; test:
 `crates/ravl-aero/tests/sweep_doc_example.rs`).
+
+## In the editor
+
+The VS Code extension ([editors/vscode/README.md](../editors/vscode/README.md))
+helps write sweep files in its text editor:
+
+- **Hovers** say what a key, table, value, file name, column or
+  handling-qualities category and class means.
+- **Completion** offers the keys a table may still take, parameter and
+  model paths, columns, samplings, categories and classes, and the model,
+  mass, run and CSV files beside the sweep file.
+- **Quick fixes** change a misspelt key, table, path, column or file name
+  to the nearest one, add a missing mass file or levels, and remove Mach
+  values the solve refuses.
+- **Hints** count the sweep's points and each parameter's values, and show
+  each derived value at the first point.
+- **Outline, folding and links**: the Outline view lists the tables, each
+  table folds, and the file names open their files with Ctrl+click.
+
+Errors and warnings are the ones `ravl sweep` and `ravl check` give, on
+the lines they concern.

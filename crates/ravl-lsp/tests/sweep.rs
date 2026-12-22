@@ -2984,3 +2984,36 @@ fn hq_value_hover() {
     let other = "[sweep]\nhq_category = \"A\"\n";
     assert!(value(other, 1, 15).is_none_or(|v| !v.starts_with("Category")));
 }
+
+/// T2322: hover on the `sampling` value, for each sampling.
+#[test]
+fn sampling_value_hover() {
+    use lsp_types::{HoverContents, Position};
+    let value = |text: &str, line: u32, ch: u32| -> Option<String> {
+        ravl_lsp::sweep::sweep_hover_at(text, None, Position::new(line, ch)).map(|h| {
+            match h.contents {
+                HoverContents::Markup(m) => m.value,
+                other => panic!("{other:?}"),
+            }
+        })
+    };
+    assert_eq!(
+        ravl_lsp::sweep::SAMPLINGS.map(|(v, _)| v),
+        ["factorial", "zip", "lhs"]
+    );
+    for (v, d) in ravl_lsp::sweep::SAMPLINGS {
+        let t = format!("[sweep]\nmodel = \"m.avl\"\nsampling = \"{v}\"\n");
+        assert_eq!(value(&t, 2, 13).unwrap(), format!("Sampling {v}: {d}."));
+    }
+    assert_eq!(
+        value("[sweep]\nsampling = \"zip\"\n", 1, 13).unwrap(),
+        "Sampling zip: the k-th values together; needs equal counts."
+    );
+    // Not in another table, nor for an unknown sampling.
+    assert!(
+        value("[output]\nsampling = \"zip\"\n", 1, 13).is_none_or(|v| !v.starts_with("Sampling"))
+    );
+    assert!(
+        value("[sweep]\nsampling = \"grid\"\n", 1, 13).is_none_or(|v| !v.starts_with("Sampling"))
+    );
+}

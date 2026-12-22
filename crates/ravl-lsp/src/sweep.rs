@@ -262,6 +262,17 @@ pub fn sweep_levels_completion(
         .collect()
 }
 
+/// The samplings of `[sweep]` `sampling`, each with what it does
+/// (docs/sweep.md's words): the completion (T2288) and the hover (T2322).
+pub const SAMPLINGS: [(&str, &str); 3] = [
+    ("factorial", "every combination (the default)"),
+    ("zip", "the k-th values together; needs equal counts"),
+    (
+        "lhs",
+        "a Latin hypercube; needs samples and seed, each parameter only start and stop",
+    ),
+];
+
 /// T2288: completion inside `sampling = "` of the `[sweep]` table: the
 /// three samplings, each with what it does (docs/sweep.md's words).
 pub fn sweep_sampling_completion(
@@ -291,22 +302,15 @@ pub fn sweep_sampling_completion(
     if !inside || table != Some("[sweep]") {
         return Vec::new();
     }
-    [
-        ("factorial", "every combination (the default)"),
-        ("zip", "the k-th values together; needs equal counts"),
-        (
-            "lhs",
-            "a Latin hypercube; needs samples and seed, each parameter only start and stop",
-        ),
-    ]
-    .into_iter()
-    .map(|(v, d)| lsp_types::CompletionItem {
-        label: v.to_string(),
-        kind: Some(lsp_types::CompletionItemKind::ENUM_MEMBER),
-        detail: Some(d.to_string()),
-        ..Default::default()
-    })
-    .collect()
+    SAMPLINGS
+        .into_iter()
+        .map(|(v, d)| lsp_types::CompletionItem {
+            label: v.to_string(),
+            kind: Some(lsp_types::CompletionItemKind::ENUM_MEMBER),
+            detail: Some(d.to_string()),
+            ..Default::default()
+        })
+        .collect()
 }
 
 /// What a sweep-file key sets (T2287), for the key completion's detail.
@@ -1012,21 +1016,24 @@ fn model_file_hover(
 /// "Category A: ..." or "Class IIL: ..." in the words of the completion
 /// ([`HQ_CATEGORIES`], [`HQ_CLASSES`]; MIL-F-8785C 1.3 and 1.2). A value
 /// that is none of them gets no hover (the parser's error names them).
+/// T2322: on `[sweep]` `sampling`, "Sampling zip: ..." ([`SAMPLINGS`]).
 fn hq_value_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
     let lines: Vec<&str> = text.lines().collect();
     let at = pos.line as usize;
     let line = *lines.get(at)?;
     let (key, value) = line.split_once('=')?;
-    let (list, what, section): (&[(&str, &str)], _, _) = match key.trim() {
-        "hq_category" => (&HQ_CATEGORIES, "Category", "1.3"),
-        "hq_class" => (&HQ_CLASSES, "Class", "1.2"),
+    // T2322: also `[sweep]` `sampling`.
+    let (list, what, wanted): (&[(&str, &str)], _, _) = match key.trim() {
+        "hq_category" => (&HQ_CATEGORIES, "Category", "[output]"),
+        "hq_class" => (&HQ_CLASSES, "Class", "[output]"),
+        "sampling" => (&SAMPLINGS, "Sampling", "[sweep]"),
         _ => return None,
     };
     let table = lines[..at]
         .iter()
         .rev()
         .find(|l| l.trim_start().starts_with('['))?;
-    if table.trim() != "[output]" {
+    if table.trim() != wanted {
         return None;
     }
     let open = value.find('"')?;
@@ -1042,7 +1049,11 @@ fn hq_value_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hov
     Some(lsp_types::Hover {
         contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
             kind: lsp_types::MarkupKind::PlainText,
-            value: format!("{what} {name}: {meaning} (MIL-F-8785C {section})."),
+            value: match what {
+                "Category" => format!("{what} {name}: {meaning} (MIL-F-8785C 1.3)."),
+                "Class" => format!("{what} {name}: {meaning} (MIL-F-8785C 1.2)."),
+                _ => format!("{what} {name}: {meaning}."),
+            },
         }),
         range: Some(lsp_types::Range::new(
             lsp_types::Position::new(at as u32, from),

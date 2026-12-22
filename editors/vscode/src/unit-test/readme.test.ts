@@ -603,6 +603,17 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2472: the README names renaming a control across both files (T2471).
+test("T2472: README names the control rename", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "- Rename Symbol on a control name, in either file, renames it in the `.avl` file's `CONTROL` lines and the `.run` file's constraint lines, keeping the `.run` columns.",
+    ),
+  );
+});
+
 // T2470: the README names the .avl CONTROL references into the .run file (T2469).
 test("T2470: README names the control references into the run file", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

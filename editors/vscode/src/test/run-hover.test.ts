@@ -4,6 +4,8 @@
 // the workspace (reference/avl-3.52/runs) without writing to it.
 
 import * as assert from "assert";
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
@@ -174,5 +176,60 @@ suite(".run file hovers", () => {
       await new Promise((r) => setTimeout(r, 100));
     }
     assert.deepStrictEqual(inRun, want);
+  });
+
+  // T2472: Rename Symbol on a copy of bd.avl and bd.run (T2471).
+  test("renaming a control edits the .avl and .run copies", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-rename-"));
+    for (const f of ["bd.avl", "bd.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const runUri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const run = await vscode.workspace.openTextDocument(runUri);
+    await vscode.window.showTextDocument(run);
+    const lines = run.getText().split(/\r?\n/);
+    const row = lines.findIndex((l) => l.trimStart().startsWith("rudder "));
+    const end = Date.now() + 20000;
+    let edit: vscode.WorkspaceEdit | undefined;
+    while (edit === undefined && Date.now() < end) {
+      try {
+        edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>(
+          "vscode.executeDocumentRenameProvider",
+          runUri,
+          new vscode.Position(row, 3),
+          "yaw_flap",
+        );
+      } catch {
+        edit = undefined;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(edit);
+    const files = edit
+      .entries()
+      .map(([u, es]) => [path.basename(u.fsPath), es.length] as [string, number])
+      .sort();
+    assert.strictEqual(files.length, 2, JSON.stringify(files));
+    assert.deepStrictEqual(files[0], ["bd.avl", 3]);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    const renamed = run.getText().split(/\r?\n/);
+    assert.ok(renamed[row].trimStart().startsWith("yaw_flap "), renamed[row]);
+    assert.strictEqual(renamed[row].indexOf("->"), lines[row].indexOf("->"));
+    const avl = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(dir, "bd.avl")));
+    assert.strictEqual(
+      avl
+        .getText()
+        .split(/\r?\n/)
+        .filter((l) => l.startsWith("yaw_flap ")).length,
+      3,
+    );
+    await vscode.commands.executeCommand("workbench.action.files.saveAll");
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

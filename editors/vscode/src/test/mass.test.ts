@@ -1,6 +1,7 @@
 // T514: error checks for .mass files in a real VS Code.
 
 import * as assert from "assert";
+import * as path from "path";
 import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
 
@@ -70,5 +71,63 @@ suite("mass hover and hints", () => {
       // T2409: and the total after the last row.
       ["mass:", "x:", "y:", "z:", "total 2 Munit, CG x 1 y 0 z 0 m"],
     );
+  });
+
+  // T2443: on b737.mass in the workspace: the Outline (T2439), the total
+  // after the last row (T2409) and a row label's hover (T2441).
+  test("b737.mass: Outline, total hint and row-label hover", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "b737.mass"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let symbols: vscode.DocumentSymbol[] = [];
+    while (symbols.length === 0 && Date.now() < end) {
+      symbols =
+        (await vscode.commands.executeCommand<vscode.DocumentSymbol[]>("vscode.executeDocumentSymbolProvider", uri)) ??
+        [];
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepStrictEqual(
+      symbols.slice(0, 7).map((s) => [s.name, s.detail]),
+      [
+        ["Lunit", "0.3048 m"],
+        ["Munit", "0.4535 kg"],
+        ["Tunit", "1.0 s"],
+        ["g", "9.81"],
+        ["rho", "0.38"],
+        ["cockpit", "mass 3750 at (10, 0, 6.25)"],
+        ["wing", "mass 24275 at (72.5, 0, -1.25)"],
+      ],
+    );
+    const last = symbols[symbols.length - 1].range.start.line;
+    const hints =
+      (await vscode.commands.executeCommand<vscode.InlayHint[]>(
+        "vscode.executeInlayHintProvider",
+        uri,
+        new vscode.Range(last, 0, last + 1, 0),
+      )) ?? [];
+    const totals = hints.map((h) => (typeof h.label === "string" ? h.label : "")).filter((l) => l.startsWith("total "));
+    assert.strictEqual(totals.length, 1, JSON.stringify(totals));
+    assert.match(totals[0], /^total [0-9.e+-]+ kg, CG x [0-9.e+-]+ y [0-9.e+-]+ z [0-9.e+-]+ m$/);
+    const wing = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.includes("! wing"));
+    const col = doc.lineAt(wing).text.indexOf("!") + 2;
+    const hs = await vscode.commands.executeCommand<vscode.Hover[]>(
+      "vscode.executeHoverProvider",
+      uri,
+      new vscode.Position(wing, col),
+    );
+    const text = (hs ?? [])
+      .flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : "value" in c ? c.value : "")))
+      .join("\n");
+    assert.ok(text.includes("**wing**: mass 24275 kg at x 72.5, y 0, z -1.25 m"), text);
   });
 });

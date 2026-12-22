@@ -603,6 +603,17 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2445: the README names the .mass parameter-line completion (T2444).
+test("T2445: README names the mass parameter completion", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "Completion at the start of a line offers the unit and parameter lines (`Lunit`, `Munit`, `Tunit`, `g`, `rho`) the file does not set yet.",
+    ),
+  );
+});
+
 // T2442: the README names the .mass row-label hover (T2441).
 test("T2442: README names the mass row-label hover", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

@@ -29,6 +29,8 @@ lists the units AVL derives from them (force, area, velocity,
 acceleration, inertia and density). The Outline view lists the unit
 lines and each mass item by its `!` label, and hovering that label gives
 the item's mass, location and inertia after the `*` and `+` lines.
+Completion at the start of a line offers the unit and parameter lines
+(`Lunit`, `Munit`, `Tunit`, `g`, `rho`) the file does not set yet.
 
 **Run files:**
 

@@ -48,7 +48,9 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   CDo) or a control's or design variable's of the model. Inside a
   parameter's `path = "..."`, completion offers every name it may take
   (run-case values, the model's controls, design variables and model
-  paths), each with what it sets.
+  paths), each with what it sets; a `[[derived]]` path and an `[output]`
+  sensitivities item offer the model paths, and a columns item the known
+  columns, whose meaning hovering an item also shows.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name

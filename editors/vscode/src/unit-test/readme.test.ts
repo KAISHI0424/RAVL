@@ -295,3 +295,15 @@ test("T2281: README names the sweep path completion", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(text.includes('Inside a parameter\'s `path = "..."`, completion offers every name it may take'));
 });
+
+// T2286: the README names the derived, sensitivity and column completions
+// and the column hover (T2282-T2285).
+test("T2286: README names the other sweep completions", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "a `[[derived]]` path and an `[output]` sensitivities item offer the model paths, and a columns item the known columns, whose meaning hovering an item also shows.",
+    ),
+  );
+});

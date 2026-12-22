@@ -682,3 +682,15 @@ def test_sweep_mode_condition_columns(tmp_path):
         assert got == [float(r[k]) for r in body], name
         # |l| |r| / |l . r| >= 1 for every eigenvalue.
         assert all(math.isfinite(x) and x >= 1.0 for x in got), (name, got)
+
+
+def test_summary_docs_name_the_levels():
+    """sweep_summary's docstring and the stub name the four level meanings."""
+    import pathlib
+
+    doc = " ".join(ravl.sweep_summary.__doc__.split())
+    stub = (pathlib.Path(__file__).parent.parent / "ravl.pyi").read_text()
+    for words in ("1 satisfactory", "2 acceptable", "3 controllable", "4 worse than Level 3"):
+        assert words in doc, words
+    for words in ("1 (satisfactory)", "2 (acceptable)", "3 (controllable)", "4 (worse than Level 3)"):
+        assert words in stub, words

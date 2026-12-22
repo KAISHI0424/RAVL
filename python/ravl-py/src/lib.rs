@@ -588,7 +588,11 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
 /// --summary CSV --json` prints it: a dict with `solved`, `failed`,
 /// `failed_rows` (rows from 1) and `columns`, a list of dicts with `name`,
 /// `least` and `greatest`, each a `(value, row)` tuple or None for a
-/// column without values. Raises OSError when the file can't be read and
+/// column without values; a column with `missing` counts its solved rows
+/// without a value, and an `sp_level` column has `level_counts`, its rows
+/// at levels 1 to 4 (MIL-F-8785C: 1 satisfactory, 2 acceptable, 3
+/// controllable, 4 worse than Level 3), its `least` and `greatest` being
+/// those level numbers. Raises OSError when the file can't be read and
 /// ValueError with `ravl sweep`'s message for a file that is not a sweep
 /// CSV. `text=` summarises the CSV text itself (what `sweep_csv`
 /// returns) instead of a file; give one of the two (TypeError otherwise).

@@ -84,7 +84,10 @@ fn cases_out_of_range_are_refused() {
     let e = file_cases_json(&path, &[9], &CaseOptions::default()).unwrap_err();
     assert_eq!(format!("ravl modes: {e}\n"), cli);
     let e = file_cases_json(&path, &[1, 0], &CaseOptions::default()).unwrap_err();
-    assert_eq!(e, "a run case must be a whole number from 1 up, not 0");
+    assert_eq!(
+        e,
+        "\"0\" is not a run case number: must be a whole number from 1 up"
+    );
 }
 
 /// T2244: docs/dynamics.md names the library functions and the Python

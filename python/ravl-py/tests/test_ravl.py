@@ -1158,3 +1158,17 @@ def test_modes_lists_each_case_once_in_file_order():
     want = json.loads(cli.stdout)["cases"]
     assert [c["case"] for c in want] == [1, 2]
     assert ravl.modes(path, [2, 1, 2]) == want
+
+
+def test_modes_refuses_list_cases_as_the_cli_does():
+    """Case 0 and a case past the run file inside a list are refused with
+    the words `ravl modes --case` uses."""
+    path = RUNS / "bd.avl"
+    for given, cli_case, lead in [([1, 0], "1,0", "'--case <N|all>': "), ([1, 9], "1,9", "ravl modes: ")]:
+        cli = subprocess.run([RAVL, "modes", str(path), "--json", "-q", "--case", cli_case], capture_output=True, text=True)
+        assert cli.returncode != 0
+        line = cli.stderr.splitlines()[0]
+        want = line[line.index(lead) + len(lead) :]
+        with pytest.raises(ValueError) as e:
+            ravl.modes(path, given)
+        assert str(e.value) == want

@@ -408,7 +408,8 @@ pub fn file_cases_json(
         _ => 0,
     };
     if wanted.contains(&0) {
-        return Err("a run case must be a whole number from 1 up, not 0".to_string());
+        // T2254: the words `ravl modes --case 1,0` refuses it with.
+        return Err("\"0\" is not a run case number: must be a whole number from 1 up".to_string());
     }
     // T2241: no case named: all of them.
     let asked = if wanted.is_empty() {

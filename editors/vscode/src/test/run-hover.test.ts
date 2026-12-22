@@ -486,4 +486,45 @@ suite(".run file hovers", () => {
     assert.deepStrictEqual(after, [before[0], before[2], before[1], ...before.slice(3)]);
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
+
+  // T2501: the reset-constraint action on a copy of bd.run (T2499).
+  test("resetting bd.run's alpha line to AVL's default", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-reset-"));
+    for (const f of ["bd.avl", "bd.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.trimStart().startsWith("alpha "));
+    const before = doc.lineAt(row).text;
+    const end = Date.now() + 20000;
+    let reset: vscode.CodeAction | undefined;
+    while (reset === undefined && Date.now() < end) {
+      const actions =
+        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          uri,
+          new vscode.Range(row, 3, row, 3),
+        )) ?? [];
+      reset = actions.find((a) => a.title === "Reset to AVL's default: alpha -> alpha = 0");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(reset);
+    assert.ok(reset.edit);
+    assert.ok(await vscode.workspace.applyEdit(reset.edit));
+    const after = doc.lineAt(row).text;
+    assert.deepStrictEqual(after.trim().split(/\s+/), ["alpha", "->", "alpha", "=", "0.00000"]);
+    assert.strictEqual(after.indexOf("="), before.indexOf("="));
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
 });

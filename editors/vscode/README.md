@@ -22,6 +22,10 @@ under `AFILE` or `BFILE`, completion lists the `.dat` files beside the
 quick fix to the nearest one. A file name that reads shows the shape's
 name and point count after it, and on its link's tooltip.
 
+**Mass files:** the last row of a `.mass` file's table shows the total
+mass and the CG in the file's units, as AVL sums them, with the inertia
+about the CG on its tooltip.
+
 **Sweep editor:**
 
 - **RAVL: New Sweep File** (on an `.avl` file) writes a starter

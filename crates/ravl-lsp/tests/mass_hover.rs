@@ -726,3 +726,54 @@ fn rows_go_to_their_factor_lines() {
         }
     }
 }
+
+/// T2464: Find All References on a `*` or `+` line lists its rows.
+#[test]
+fn factor_lines_reference_their_rows() {
+    use ravl_lsp::mass::mass_references;
+    let uri: lsp_types::Uri = "file:///m.mass".parse().unwrap();
+    let refs = |t: &str, line: u32, decl: bool| -> Vec<u32> {
+        mass_references(t, &uri, lsp_types::Position::new(line, 1), decl)
+            .into_iter()
+            .map(|l| {
+                assert_eq!(l.uri, uri);
+                assert_eq!(l.range.start.line, l.range.end.line);
+                assert_eq!(l.range.start.character, 0);
+                l.range.start.line
+            })
+            .collect()
+    };
+    let t = " 9 0 0 0\n* 2 1 1 1\n 1 0 0 0\n+ 0 1\n 2 0 0 0\n* 1\n 3 0 0 0\n+ 0 2\n";
+    assert_eq!(refs(t, 1, false), [2, 4]);
+    assert_eq!(refs(t, 1, true), [1, 2, 4]);
+    assert_eq!(refs(t, 3, false), [4, 6]);
+    assert_eq!(refs(t, 5, false), [6]);
+    assert!(refs(t, 7, false).is_empty());
+    assert_eq!(refs(t, 7, true), [7]);
+    assert!(refs(t, 0, true).is_empty());
+    assert!(refs(t, 50, true).is_empty());
+    // b737.mass: the `*` line 31 (1-based) has the rows 32 to 40.
+    let b = read(&runs_dir().join("b737.mass"));
+    let got: Vec<u32> = refs(&b, 30, false).into_iter().map(|l| l + 1).collect();
+    assert_eq!(got, (32..=40).collect::<Vec<u32>>());
+    // References and Go to Definition agree on every sample.
+    for p in mass_files(&runs_dir()) {
+        let t = read(&p);
+        for (k, line) in t.lines().enumerate() {
+            if !matches!(mass_role(line), MassRole::Multipliers | MassRole::Adders) {
+                continue;
+            }
+            for row in refs(&t, k as u32, false) {
+                let Some(lsp_types::GotoDefinitionResponse::Array(back)) =
+                    ravl_lsp::mass::mass_definition(&t, &uri, lsp_types::Position::new(row, 1))
+                else {
+                    panic!("{p:?}: row {row} has no definition");
+                };
+                assert!(
+                    back.iter().any(|l| l.range.start.line == k as u32),
+                    "{p:?} {k} {row}"
+                );
+            }
+        }
+    }
+}

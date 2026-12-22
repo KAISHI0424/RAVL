@@ -623,6 +623,13 @@ impl Server {
                     tp.position,
                     p.context.include_declaration,
                 ),
+                // T2464: a .mass `*` or `+` line's rows.
+                Some((doc, language)) if language == MASS_LANGUAGE => mass::mass_references(
+                    doc.text(),
+                    &tp.text_document.uri,
+                    tp.position,
+                    p.context.include_declaration,
+                ),
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, found);

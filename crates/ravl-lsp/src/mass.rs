@@ -628,6 +628,38 @@ pub fn mass_completion(text: &str, pos: Position) -> Vec<lsp_types::CompletionIt
         .collect()
 }
 
+/// T2464: Find All References on a `*` or `+` line: the rows it applies
+/// to (whole lines), after the line itself when `include_declaration`.
+pub fn mass_references(
+    text: &str,
+    uri: &lsp_types::Uri,
+    pos: Position,
+    include_declaration: bool,
+) -> Vec<lsp_types::Location> {
+    let lines = lsp_lines(text);
+    let at = pos.line as usize;
+    let Some(line) = lines.get(at) else {
+        return Vec::new();
+    };
+    let role = mass_role(line);
+    if !matches!(role, MassRole::Multipliers | MassRole::Adders) {
+        return Vec::new();
+    }
+    let whole = |k: usize| {
+        let end = lines[k].encode_utf16().count() as u32;
+        lsp_types::Location::new(
+            uri.clone(),
+            Range::new(Position::new(k as u32, 0), Position::new(k as u32, end)),
+        )
+    };
+    let rows = rows_after(text, at, role).into_iter().map(|l| whole(l - 1));
+    include_declaration
+        .then(|| whole(at))
+        .into_iter()
+        .chain(rows)
+        .collect()
+}
+
 /// T2462: Go to Definition on a table row: the `*` line and the `+`
 /// line that apply to it (the last of each kind above it), in file order.
 /// None on other lines and on rows nothing applies to.

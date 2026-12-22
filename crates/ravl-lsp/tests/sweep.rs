@@ -147,6 +147,8 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         "cases": [],
         // T1931: no derived expression divides by zero.
         "derived_error": null,
+        // T2209: no Mach parameter.
+        "mach_warnings": [],
     });
     assert_eq!(request(&mut s), want);
 }
@@ -1649,4 +1651,16 @@ fn supersonic_mach_values_are_warned() {
     // Subsonic values: none.
     let fine = text.replace("[0.5, 1.2, -0.1]", "[0, 0.5, 0.99]");
     assert!(mach_warnings(&ravl_io::sweep::parse_sweep(&fine).unwrap()).is_empty());
+}
+
+/// T2209: the form's answer lists the Mach warnings of T2208.
+#[test]
+fn the_form_lists_mach_warnings() {
+    let text =
+        "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0.5, 1.2]\n";
+    let v = ravl_lsp::sweep::sweep_form(text);
+    assert_eq!(
+        v["mach_warnings"],
+        json!([{"line": 4, "message": format!("{} (point 2)", ravl_lsp::sweep::mach_message(1.2))}])
+    );
 }

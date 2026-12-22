@@ -602,10 +602,15 @@ export function fieldsOf(answer) {
     });
     // T1971: each field labelled with its parameter's number.
     // T1972: the visible captions stay short ("Values", "start").
+    // T2209: the Mach values the solve refuses, from the server (T2208).
+    const mach = (Array.isArray(answer.mach_warnings) ? answer.mach_warnings : [])
+      .filter((w) => w.line === p.line)
+      .map((w) => w.message);
     add(`parameter.${k}.kind`, `Parameter ${k + 1} kind`, "choice", p.values.kind, p.line, {
       choices: KINDS,
       caption: "Values",
       hint: KIND_HINT,
+      ...(mach.length > 0 ? { note: mach.join("; ") } : {}),
     });
     for (const key of KIND_KEYS[p.values.kind]) {
       const v = p.values[key];

@@ -1022,7 +1022,8 @@ pub fn sweep_form(text: &str) -> Value {
 /// of that run file (`{number, title}`; empty without one); `derived_error`
 /// (T1931) is `{line, message}` of the first `[[derived]]` expression that
 /// divides by zero at a point (up to [`DERIVED_CHECK_POINTS`] points), else
-/// `null`.
+/// `null`; `mach_warnings` (T2209) lists [`mach_warnings`] as `{line,
+/// message}` (empty without a refused Mach value).
 pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
     match parse_sweep(text) {
         Ok(s) => {
@@ -1044,6 +1045,11 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                          "run": uses[1].as_ref().map(|p| p.display().to_string())})),
                 "cases": used_cases(&s, path, uses[1].as_deref()),
                 "derived_error": derived_zero(&s).map(|(line, message)| json!({"line": line, "message": message})),
+                // T2209: the Mach values the solve refuses (T2208).
+                "mach_warnings": mach_warnings(&s)
+                    .into_iter()
+                    .map(|(line, message)| json!({"line": line, "message": message}))
+                    .collect::<Vec<_>>(),
             })
         }
         Err(e) => json!({

@@ -1131,6 +1131,19 @@ test("T1988: the form's level words are ravl_aero::sweep::LEVEL_WORDS", async ()
   );
 });
 
+test("T2209: a refused Mach value is the parameter's values note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: { parameters: { line: number }[] } };
+  assert.deepStrictEqual((full as unknown as { mach_warnings: unknown }).mach_warnings, []);
+  const line = full.sweep.parameters[1].line;
+  const msg =
+    "Mach 1.2 is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs (point 2)";
+  const fields = f.fieldsOf({ ...full, mach_warnings: [{ line, message: msg }] }).fields;
+  assert.strictEqual(fields.find((g) => g.id === "parameter.1.kind")?.note, msg);
+  assert.strictEqual(fields.find((g) => g.id === "parameter.0.kind")?.note, undefined);
+  assert.strictEqual(f.fieldsOf(full).fields.find((g) => g.id === "parameter.1.kind")?.note, undefined);
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries ravl sweep's note.
 test("T1913: the Levels for field", async () => {

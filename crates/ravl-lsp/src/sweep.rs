@@ -70,7 +70,6 @@ fn read_model(s: &SweepFile, path: Option<&std::path::Path>) -> Option<ravl_io::
 /// `ravl_io::avl::model_value`'s message (T1926: after an `[output]`
 /// sensitivity path that names none); then (T1927) a `[[derived]]`
 /// path that is a run-case, control or design name or names no value;
-/// then (T1928) a derived expression that divides by zero at a point;
 /// then any other name that is none
 /// of the run-case, control and design names.
 fn parameter_error(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usize, String)> {
@@ -115,27 +114,20 @@ fn parameter_error(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usi
             }
         })
     };
-    // T1928: then a derived expression that divides by zero at a point
-    // (checked only up to DERIVED_CHECK_POINTS points).
-    let zero = || derived_zero(s);
-    sensitivity()
-        .or(model)
-        .or_else(derived)
-        .or_else(zero)
-        .or_else(|| {
-            s.parameters
-                .iter()
-                .find(|p| !named(&p.path) && !ravl_io::avl::is_model_path(&p.path))
-                .map(|p| {
-                    (
-                        p.line,
-                        format!(
-                            "`{}` is not a run-case variable, control or design variable",
-                            p.path
-                        ),
-                    )
-                })
-        })
+    sensitivity().or(model).or_else(derived).or_else(|| {
+        s.parameters
+            .iter()
+            .find(|p| !named(&p.path) && !ravl_io::avl::is_model_path(&p.path))
+            .map(|p| {
+                (
+                    p.line,
+                    format!(
+                        "`{}` is not a run-case variable, control or design variable",
+                        p.path
+                    ),
+                )
+            })
+    })
 }
 
 /// The mass and run files `ravl sweep` reads for the sweep at `path`
@@ -555,8 +547,10 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                     ));
                 }
             }
-            // T1925: the parameter `ravl sweep` can't bind.
-            if let Some((line, message)) = parameter_error(&s, path) {
+            // T1925: the parameter `ravl sweep` can't bind; T1942: after a
+            // derived expression that divides by zero, which `ravl sweep`
+            // refuses before loading the model (T1936), so it needs none.
+            if let Some((line, message)) = derived_zero(&s).or_else(|| parameter_error(&s, path)) {
                 d.push(diagnostics::line_diagnostic(
                     text,
                     line,

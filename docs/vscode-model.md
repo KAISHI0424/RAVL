@@ -97,7 +97,8 @@ parameter `ravl sweep` can't bind, with its message, when the model
 reads, T1926 first an `[output]` sensitivity path the model does not
 have, T1927 a `[[derived]]` path that is not a model value, T1928 a
 derived expression that divides by zero at a point, up to
-`DERIVED_CHECK_POINTS` points; T1929: more points than
+`DERIVED_CHECK_POINTS` points, which T1942 reports first and without the
+model, as `ravl sweep` refuses it first; T1929: more points than
 `max_points` is marked on that line, with or without the files), `"points"` (T1746: the
 number of points the sweep runs, the count `ravl sweep` checks against
 `max_points`; `null` when it is too large to count), `"paths"` (T1751:

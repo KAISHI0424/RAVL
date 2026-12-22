@@ -668,6 +668,37 @@ fn too_many_points_get_the_max_points_line() {
     assert_eq!(format!("line 3: {}", d[0].message), want);
 }
 
+/// T1942: a dividing derived expression comes before a parameter's path
+/// error, as `ravl sweep` refuses it first (T1936), and is marked without
+/// the model (or a path).
+#[test]
+fn a_derived_division_by_zero_comes_first() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-zero-first-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"Bref\"\nvalues = [0, 1]\n\n\
+                [[parameter]]\npath = \"WING.nope\"\nvalues = [1]\n\n\
+                [[derived]]\npath = \"Cref\"\nexpr = \"1 / Bref\"\n";
+    let want = "`expr` of `Cref` divides by zero";
+    let d = sweep_diagnostics_at(text, Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 11);
+    assert_eq!(d[0].message, want);
+    let d = sweep_diagnostics(text);
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].message, want);
+    // Without the division the path error shows.
+    let d = sweep_diagnostics_at(&text.replace("1 / Bref", "1 / (Bref + 1)"), Some(&here));
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].range.start.line, 7);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1746: `points` is the point count `ravl sweep` checks, for each
 /// sampling, and null when it does not fit.
 #[test]

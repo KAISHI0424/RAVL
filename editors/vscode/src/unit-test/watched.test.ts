@@ -44,3 +44,18 @@ test("T2387: the model tree rebuilds on model, mass and run changes too", () => 
     .replace(/\r\n/g, "\n");
   assert.ok(src.includes("new vscode.RelativePattern(vscode.Uri.file(folder), TREE_WATCH_GLOB)"));
 });
+
+test("T2388: the sweep editor form refetches on model, mass and run changes", () => {
+  const src = fs
+    .readFileSync(path.join(__dirname, "..", "..", "src", "panels", "sweep.ts"), "utf8")
+    .replace(/\r\n/g, "\n");
+  assert.ok(
+    src.includes("new vscode.RelativePattern(vscode.Uri.file(path.dirname(document.uri.fsPath)), FOLDER_FILES)"),
+  );
+  for (const event of ["onDidCreate", "onDidChange", "onDidDelete"]) {
+    assert.ok(src.includes(`files?.${event}(refetch)`), event);
+  }
+  assert.ok(src.includes("const refetch = (): void => void sendForm();"));
+  // Disposed with the panel.
+  assert.ok(src.includes("{ dispose: () => files?.dispose() },"));
+});

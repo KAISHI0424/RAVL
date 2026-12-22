@@ -10,6 +10,7 @@ import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
+import { FOLDER_FILES } from "../watched";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
 import {
@@ -101,7 +102,20 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       }
     };
     this.summarisers.set(uri, sendSummary);
+    // T2388: the form follows the model, mass and run files beside the
+    // sweep file (its run cases, file notes and dropped trims read them).
+    const files =
+      document.uri.scheme === "file"
+        ? vscode.workspace.createFileSystemWatcher(
+            new vscode.RelativePattern(vscode.Uri.file(path.dirname(document.uri.fsPath)), FOLDER_FILES),
+          )
+        : undefined;
+    const refetch = (): void => void sendForm();
+    files?.onDidCreate(refetch);
+    files?.onDidChange(refetch);
+    files?.onDidDelete(refetch);
     const subs = [
+      { dispose: () => files?.dispose() },
       { dispose: () => watched?.watcher.dispose() },
       { dispose: () => this.summarisers.delete(uri) },
       vscode.workspace.onDidChangeTextDocument((e) => {

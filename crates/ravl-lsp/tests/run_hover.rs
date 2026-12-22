@@ -1,0 +1,138 @@
+//! T2413: hover on a `.run` file's run case header lines.
+
+use lsp_types::{HoverContents, Position};
+
+fn runs() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs")
+}
+
+fn hover(text: &str, path: Option<&std::path::Path>, line: u32, ch: u32) -> Option<String> {
+    ravl_lsp::run::run_case_hover_at(text, path, Position::new(line, ch)).map(|h| {
+        match h.contents {
+            HoverContents::Markup(m) => m.value,
+            other => panic!("{other:?}"),
+        }
+    })
+}
+
+fn read(p: &std::path::Path) -> String {
+    String::from_utf8_lossy(&std::fs::read(p).unwrap()).into_owned()
+}
+
+#[test]
+fn exact_words_on_b737_and_bd() {
+    let b737 = runs().join("b737.run");
+    let t = read(&b737);
+    assert_eq!(
+        hover(&t, Some(&b737), 2, 3).unwrap(),
+        "Run case 1: -unnamed-\n\nTrims:\n- alpha -> CL = 0.544438\n- elevator -> Cm pitchmom = 0"
+    );
+    let bd = runs().join("bd.run");
+    let t = read(&bd);
+    assert_eq!(
+        hover(&t, Some(&bd), 44, 20).unwrap(),
+        "Run case 2: 10 deg. bank\n\nTrims:\n- alpha -> CL = 0.7\n- beta -> Cl roll mom = 0\n- elevator -> Cm pitchmom = 0\n- rudder -> Cn yaw  mom = 0"
+    );
+    // The range is the header line from its first character.
+    let h = ravl_lsp::run::run_case_hover_at(&t, Some(&bd), Position::new(44, 1)).unwrap();
+    let r = h.range.unwrap();
+    assert_eq!((r.start.line, r.start.character), (44, 1));
+    assert_eq!(r.end.character as usize, t.lines().nth(44).unwrap().len());
+    // Off header lines, without a path, or with no model beside it: none.
+    assert_eq!(hover(&t, Some(&bd), 46, 3), None);
+    assert_eq!(hover(&t, None, 44, 3), None);
+    let lone = std::env::temp_dir().join(format!("ravl-run-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&lone).unwrap();
+    assert_eq!(hover(&t, Some(&lone.join("bd.run")), 44, 3), None);
+    std::fs::remove_dir_all(&lone).unwrap();
+}
+
+/// The editor's text, not the file on disk: an unsaved target, an
+/// untrimmed case, and a renumbered header.
+#[test]
+fn hover_follows_the_editor_text() {
+    let b737 = runs().join("b737.run");
+    let t = read(&b737);
+    let edited = t
+        .replace("CL          =  0.544438", "CL          =  0.61")
+        .replace("Cm pitchmom  =", "elevator    =");
+    let h = hover(&edited, Some(&b737), 2, 3).unwrap();
+    assert!(h.contains("- alpha -> CL = 0.61"), "{h}");
+    let untrimmed = t
+        .replace("alpha        ->  CL ", "alpha        ->  alpha")
+        .lines()
+        .map(|l| {
+            if l.trim_start().starts_with("elevator ") && l.contains("->") {
+                " elevator     ->  elevator    =   0.00000    "
+            } else {
+                l
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(
+        hover(&untrimmed, Some(&b737), 2, 3).unwrap(),
+        "Run case 1: -unnamed-\n\nNo trims: every variable is set directly."
+    );
+    // AVL takes the header's number as the case's index.
+    let renumbered = t.replace("Run case  1:", "Run case  9:");
+    assert!(
+        hover(&renumbered, Some(&b737), 2, 3)
+            .unwrap()
+            .starts_with("Run case 9: -unnamed-\n\nTrims:")
+    );
+}
+
+/// Every header of every sample `.run` file with its model: the number is
+/// the header's, and each trim line is one of the case's own lines
+/// (blanks collapsed), with the same target value.
+#[test]
+fn every_sample_header_matches_its_lines() {
+    let mut checked = 0;
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run")
+            || !p.with_extension("avl").is_file()
+        {
+            continue;
+        }
+        let t = read(&p);
+        let lines: Vec<&str> = t.lines().collect();
+        let heads: Vec<usize> = (0..lines.len())
+            .filter(|&k| lines[k].trim_start().starts_with("Run case"))
+            .collect();
+        for (n, &k) in heads.iter().enumerate() {
+            let Some(h) = hover(&t, Some(&p), k as u32, 2) else {
+                continue;
+            };
+            let number: usize = lines[k].trim_start()["Run case".len()..]
+                .split(':')
+                .next()
+                .unwrap()
+                .trim()
+                .parse()
+                .unwrap();
+            assert!(
+                h.starts_with(&format!("Run case {number}:")),
+                "{p:?}:{k} {h}"
+            );
+            let end = heads.get(n + 1).copied().unwrap_or(lines.len());
+            let block: Vec<String> = lines[k..end]
+                .iter()
+                .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+                .collect();
+            for trim in h.lines().filter_map(|l| l.strip_prefix("- ")) {
+                let (lhs, value) = trim.rsplit_once(" = ").unwrap();
+                let lhs = lhs.split_whitespace().collect::<Vec<_>>().join(" ");
+                let row = block
+                    .iter()
+                    .find(|l| l.starts_with(&format!("{lhs} = ")))
+                    .unwrap_or_else(|| panic!("{p:?}:{k}: no line {lhs}"));
+                let file: f64 = row.rsplit(' ').next().unwrap().parse().unwrap();
+                assert_eq!(file, value.parse::<f64>().unwrap(), "{p:?}:{k} {trim}");
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked >= 40, "{checked} trims checked");
+}

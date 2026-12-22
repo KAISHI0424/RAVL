@@ -345,6 +345,11 @@ impl Server {
                     let path = diagnostics::uri_to_path(&tp.text_document.uri);
                     sweep::sweep_hover_at(doc.text(), path.as_deref(), tp.position)
                 }
+                // T2413: a run case's header line, with the model beside it.
+                Some((doc, language)) if language == RUN_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(&tp.text_document.uri);
+                    run::run_case_hover_at(doc.text(), path.as_deref(), tp.position)
+                }
                 _ => None,
             };
             return Response::new_ok(r.id, hover);

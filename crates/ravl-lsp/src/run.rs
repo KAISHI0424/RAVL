@@ -438,6 +438,65 @@ fn failure(message: String, stale: bool) -> Value {
 /// The request that lists the run cases (T119).
 pub const CASES_METHOD: &str = "ravl/runCases";
 
+/// T2413: hover on a `.run` file's `Run case N: title` line: that case's
+/// title and, for each variable it trims, the constraint and its target
+/// ("alpha -> CL = 0.6"), as [`run_cases`] reads the editor's `text` with
+/// the `.avl` file beside it (same name). None off a header line, without a
+/// path, or when the model or the case does not read.
+pub fn run_case_hover_at(
+    text: &str,
+    path: Option<&Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
+    let path = path?;
+    let lines = crate::layout::lsp_lines(text);
+    let line = *lines.get(pos.line as usize)?;
+    let rest = line.trim_start().strip_prefix("Run case")?;
+    let (number, _) = rest.split_once(':')?;
+    let number: u64 = number.trim().parse().ok()?;
+    let avl = ravl_io::case::companion_path(path, "avl");
+    let model = std::fs::read(&avl).ok()?;
+    let answer = run_cases(&avl, &String::from_utf8_lossy(&model), Some(text));
+    let case = answer["cases"]
+        .as_array()?
+        .iter()
+        .find(|c| c["number"].as_u64() == Some(number))?;
+    let mut body = format!(
+        "Run case {number}: {}",
+        case["title"].as_str().unwrap_or("")
+    )
+    .trim_end()
+    .to_string();
+    let constraints = case["constraints"].as_array().cloned().unwrap_or_default();
+    if constraints.is_empty() {
+        body.push_str("\n\nNo trims: every variable is set directly.");
+    } else {
+        body.push_str("\n\nTrims:");
+        for c in constraints {
+            body.push_str(&format!(
+                "\n- {} -> {} = {}",
+                c["variable"].as_str().unwrap_or(""),
+                c["constraint"].as_str().unwrap_or(""),
+                c["value"]
+                    .as_f64()
+                    .map_or_else(String::new, |v| v.to_string())
+            ));
+        }
+    }
+    let end = line.encode_utf16().count() as u32;
+    let first = (line.len() - line.trim_start().len()) as u32;
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::PlainText,
+            value: body,
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(pos.line, first),
+            lsp_types::Position::new(pos.line, end),
+        )),
+    })
+}
+
 /// The `ravl/runCases` answer for the `.avl` file at `avl` with the
 /// editor's `text`: `{"schema": 1, "run", "cases", "error"}`. `run` is the
 /// companion `.run` file read (null when it can't be opened); `cases`

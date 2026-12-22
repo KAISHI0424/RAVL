@@ -66,7 +66,8 @@ name and point count after it.
   sets or holds, and a misspelt key or table name gets a quick fix to the
   nearest one the file accepts. The Outline view lists the file's tables,
   each parameter and derived value by its path; each table folds, and the
-  model, mass, run and CSV names open their files with Ctrl+click. Inside
+  model, mass, run and CSV names open their files with Ctrl+click; the
+  link's tooltip says what the file holds, as the hover does. Inside
   `model = "`, `mass = "` and `run = "`, completion offers the files of that
   kind in the sweep file's folder and the folders just below it, with the
   model's own mass and run files first. Hovering a

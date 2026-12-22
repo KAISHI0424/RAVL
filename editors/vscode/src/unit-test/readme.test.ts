@@ -344,9 +344,7 @@ test("T2298: README names the sweep outline", () => {
 test("T2301: README names the sweep folding and links", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
-  assert.ok(
-    text.includes("each table folds, and the model, mass, run and CSV names open their files with Ctrl+click."),
-  );
+  assert.ok(text.includes("each table folds, and the model, mass, run and CSV names open their files with Ctrl+click"));
 });
 
 // T2304: the README names the file-name completion (T2302, T2303).
@@ -603,6 +601,15 @@ test("T2400: README names the airfoil file quick fix", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
+});
+
+// T2404: the README names the link tooltips (T2403).
+test("T2404: README names the sweep link tooltips", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes("open their files with Ctrl+click; the link's tooltip says what the file holds, as the hover does."),
+  );
 });
 
 // T2402: the README names the shape hint (T2401).

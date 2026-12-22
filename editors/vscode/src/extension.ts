@@ -9,6 +9,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { startClient } from "./server";
+import { watchSweepFolders } from "./sweep-watch";
 import { GeometryPanel, SHOW_GEOMETRY_COMMAND, VIEW_TYPE } from "./panels/geometry";
 import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
 import { stripNodeOf } from "./panels/selection";
@@ -93,6 +94,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
   let runner: CaseRunner | undefined;
   let results: ResultsPanel | undefined;
   if (client !== undefined) {
+    // T2385: sweep files outside the workspace follow their files too.
+    context.subscriptions.push(watchSweepFolders(client));
     const r = new CaseRunner(client, () => settings());
     runner = r;
     const rp = new ResultsPanel(

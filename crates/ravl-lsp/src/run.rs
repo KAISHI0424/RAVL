@@ -618,6 +618,57 @@ pub fn run_write_unit(
     })
 }
 
+/// T2539: a quick fix on a parameter line naming a unit other than the
+/// one AVL 3.52 writes there with the `.mass` file beside it: write AVL's
+/// unit in place of that word (the value stays).
+pub fn run_fix_unit(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    use ravl_io::run::tables::{Parameter, UnitNames};
+    let lines = crate::layout::lsp_lines(text);
+    let l = *lines.get(line as usize)?;
+    if l.contains("->") {
+        return None;
+    }
+    let (name, rest) = l.split_once('=')?;
+    let name = name.trim();
+    let parameter = Parameter::ALL
+        .into_iter()
+        .find(|p| String::from_utf8_lossy(&p.name()).trim_end() == name)?;
+    let units = path
+        .and_then(|p| ravl_io::mass::read_mass_file(&ravl_io::case::companion_path(p, "mass")).ok())
+        .map_or_else(UnitNames::default, |m| UnitNames::from_mass(&m));
+    let unit = parameter.unit(&units);
+    let mut words = rest.split_whitespace();
+    let value = words.next()?;
+    let written = words.next()?;
+    if unit.is_empty() || written == unit || words.next().is_some() {
+        return None;
+    }
+    let after = name_end(l, rest, value);
+    let start = after + l[after..].find(written)?;
+    let col = |b: usize| l[..b].encode_utf16().count() as u32;
+    let edit = lsp_types::TextEdit::new(
+        lsp_types::Range::new(
+            lsp_types::Position::new(line, col(start)),
+            lsp_types::Position::new(line, col(start + written.len())),
+        ),
+        unit.to_string(),
+    );
+    Some(lsp_types::CodeAction {
+        title: format!("Write the unit {unit} in place of {written}, as AVL 3.52 does"),
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
 /// T2511: a source action writing every unit [`run_unit_hints`] shows
 /// ([`run_write_unit`] on each such line) in one edit.
 pub fn run_write_all_units(

@@ -2190,3 +2190,75 @@ fn si_hints_match_the_hover() {
         );
     }
 }
+
+/// T2539: a quick fix rewrites a unit AVL writes differently.
+#[test]
+fn rewriting_a_differing_unit() {
+    use ravl_lsp::run::{run_fix_unit, run_parameter_hover};
+    let uri: lsp_types::Uri = "file:///r.run".parse().unwrap();
+    let note = |t: &str, path: &std::path::Path, row: u32| -> Option<String> {
+        let h = run_parameter_hover(t, Some(path), Position::new(row, 2))?;
+        let lsp_types::HoverContents::Markup(m) = h.contents else {
+            panic!("plain text")
+        };
+        m.value
+            .split_once(" The line says `")
+            .map(|(_, r)| r.to_string())
+    };
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("run") {
+            continue;
+        }
+        let t = read(&path);
+        for row in 0..t.lines().count() as u32 {
+            let said = note(&t, &path, row).filter(|r| !r.contains("AVL 3.52 writes none"));
+            let fix = run_fix_unit(&t, &uri, Some(&path), row);
+            assert_eq!(
+                fix.is_some(),
+                said.is_some(),
+                "{} line {row}: {said:?}",
+                path.display()
+            );
+            let Some(fix) = fix else { continue };
+            let after = apply_edits(&t, &fix.edit.unwrap().changes.unwrap()[&uri]);
+            assert!(note(&after, &path, row).is_none(), "{}", path.display());
+        }
+    }
+    // A copy of bd.run with density in slug/ft^3 beside bd.mass (kg, m).
+    let dir = std::env::temp_dir().join(format!("ravl-t2539-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["bd.avl", "bd.mass"] {
+        std::fs::write(dir.join(f), read(&runs().join(f))).unwrap();
+    }
+    let path = dir.join("bd.run");
+    let t = read(&runs().join("bd.run")).replacen("kg/m^3   ", "slug/ft^3", 1);
+    std::fs::write(&path, &t).unwrap();
+    let row = t.lines().position(|l| l.contains("slug/ft^3")).unwrap() as u32;
+    let fix = run_fix_unit(&t, &uri, Some(&path), row).unwrap();
+    assert_eq!(
+        fix.title,
+        "Write the unit kg/m^3 in place of slug/ft^3, as AVL 3.52 does"
+    );
+    let after = apply_edits(&t, &fix.edit.unwrap().changes.unwrap()[&uri]);
+    let line = after.lines().nth(row as usize).unwrap();
+    assert!(
+        line.starts_with(" density   =   1.22500     kg/m^3"),
+        "{line}"
+    );
+    // A matching unit, a missing unit, no .mass beside it for velocity's
+    // unit (empty name), a constraint line: none.
+    let velocity = t
+        .lines()
+        .position(|l| l.trim_start().starts_with("velocity"))
+        .unwrap() as u32;
+    assert!(run_fix_unit(&t, &uri, Some(&path), velocity).is_none());
+    let xcg = t
+        .lines()
+        .position(|l| l.trim_start().starts_with("X_cg"))
+        .unwrap() as u32;
+    assert!(run_fix_unit(&t, &uri, Some(&path), xcg).is_none());
+    let constraint = t.lines().position(|l| l.contains("->")).unwrap() as u32;
+    assert!(run_fix_unit(&t, &uri, Some(&path), constraint).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

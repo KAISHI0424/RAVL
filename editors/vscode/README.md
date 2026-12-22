@@ -230,6 +230,7 @@ RAVL Model tree's title bar, and the right-click menu of a tree item.
 | **RAVL: Compare with Case...** | yes |  |  |  |
 | **RAVL: All Cases Columns...** | yes |  |  |  |
 | **RAVL: Run Sweep** | yes | yes |  | yes |
+| **RAVL: Check Sweep File** | yes | yes |  | yes |
 | **RAVL: Copy Failed Points as Parameters** | yes |  |  | yes |
 | **RAVL: Rerun Failed Sweep Points** | yes |  |  | yes |
 | **RAVL: Export STL** | yes | yes |  | yes |

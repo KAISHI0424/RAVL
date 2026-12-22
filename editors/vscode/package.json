@@ -227,6 +227,11 @@
         "icon": "$(run-all)"
       },
       {
+        "command": "ravl.checkSweep",
+        "title": "RAVL: Check Sweep File",
+        "icon": "$(checklist)"
+      },
+      {
         "command": "ravl.copyFailedParameters",
         "title": "RAVL: Copy Failed Points as Parameters",
         "icon": "$(clippy)"
@@ -463,6 +468,11 @@
           "command": "ravl.newSweepFile",
           "when": "resourceLangId == avl",
           "group": "1_ravl"
+        },
+        {
+          "command": "ravl.checkSweep",
+          "when": "resourceLangId == ravl-sweep",
+          "group": "1_ravl"
         }
       ],
       "commandPalette": [
@@ -516,6 +526,10 @@
         },
         {
           "command": "ravl.runSweep",
+          "when": "editorLangId == ravl-sweep"
+        },
+        {
+          "command": "ravl.checkSweep",
           "when": "editorLangId == ravl-sweep"
         },
         {
@@ -596,6 +610,11 @@
           "command": "ravl.rerunFailedSweep",
           "when": "view == ravl.model && viewItem == sweepFileFailed",
           "group": "1_run@3"
+        },
+        {
+          "command": "ravl.checkSweep",
+          "when": "view == ravl.model && viewItem =~ /^sweepFile/",
+          "group": "1_run@4"
         },
         {
           "command": "ravl.exportStl",

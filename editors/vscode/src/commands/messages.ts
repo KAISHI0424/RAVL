@@ -13,6 +13,8 @@ export const COMMANDS = {
   compareCase: "ravl.compareCase",
   allCasesColumns: "ravl.allCasesColumns",
   runSweep: "ravl.runSweep",
+  // T2226: `ravl check FILE.toml` in a terminal.
+  checkSweep: "ravl.checkSweep",
   exportStl: "ravl.exportStl",
   openSettings: "ravl.openSettings",
 } as const;
@@ -47,6 +49,11 @@ export function stlCommand(avl: string): string {
 /** The terminal command that runs the sweep file `file`. */
 export function sweepCommand(file: string): string {
   return `ravl sweep ${quoted(file)}`;
+}
+
+/** T2226: the terminal line that checks a sweep file (`ravl check`, T2223). */
+export function checkSweepCommand(file: string): string {
+  return `ravl check ${quoted(file)}`;
 }
 
 /**

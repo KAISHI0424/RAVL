@@ -822,15 +822,17 @@ fn levels_text(
         }
         let name = info.name.label();
         let level = level_text(hq.level(info));
+        // T1990: the requirement the level was judged by, at the end.
+        let req = ravl_dyn::hq::requirement(info.name);
         if info.name == ravl_dyn::ModeName::ShortPeriod {
             let (cap, pair) = hq.short_period(info);
             out.push_str(&format!(
-                "   {name:<14}  level {level}; CAP {cap:.4e} (rad/s)^2/g, n/alpha {:.4e} g/rad, pair level {}\n",
+                "   {name:<14}  level {level}; CAP {cap:.4e} (rad/s)^2/g, n/alpha {:.4e} g/rad, pair level {} (level by {req})\n",
                 hq.n_alpha,
                 level_text(pair)
             ));
         } else {
-            out.push_str(&format!("   {name:<14}  level {level}\n"));
+            out.push_str(&format!("   {name:<14}  level {level} (by {req})\n"));
         }
     }
     out

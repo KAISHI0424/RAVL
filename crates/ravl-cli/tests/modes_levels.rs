@@ -177,8 +177,20 @@ fn levels_equal_the_library() {
                 })
                 .collect();
             assert_eq!(block.len(), want.len() + 1, "{text}");
-            for (line, w) in block[1..].iter().zip(&want) {
+            for ((line, w), info) in block[1..]
+                .iter()
+                .zip(&want)
+                .zip(infos.iter().zip(&modes).filter(|(_, m)| m.value.im >= 0.0))
+            {
                 assert!(line.starts_with(w.as_str()), "{line} vs {w}");
+                // T1990: each line ends with the requirement it was judged by.
+                let req = ravl_dyn::hq::requirement(info.0.name);
+                let tail = if info.0.name == ModeName::ShortPeriod {
+                    format!(" (level by {req})")
+                } else {
+                    format!(" (by {req})")
+                };
+                assert!(line.ends_with(&tail), "{line}");
             }
         }
     }

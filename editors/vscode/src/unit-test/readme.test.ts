@@ -318,3 +318,10 @@ test("T2290: README names the key and value completions", () => {
     ),
   );
 });
+
+// T2293: the README names the key and table-header hovers (T2291, T2292).
+test("T2293: README names the key and header hovers", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("Hovering a key or a table header says what it sets or holds."));
+});

@@ -124,6 +124,14 @@ compares it with the command's output.
 
 With the `serde` feature (on by default) the results serialize with snake_case keys: eigenvalues, modes, left modes, derivatives, mode names (`"dutch_roll"`), infos, shapes, locus rows, Bode points and the handling-qualities enums (`"B"`, `"II-L"`, `"worse"`). `crates/ravl-dyn/tests/dyn_json.rs::every_sample_round_trips`, `crates/ravl-dyn/tests/dyn_json.rs::plane_locus_and_bode_round_trip` and `crates/ravl-dyn/tests/dyn_json.rs::keys_and_words` pin them. Animation frames and path points (`ravl_dyn::animation::ModeFrame`, `ravl_dyn::animation::PathPoint`) serialize as `time`, `position`, `angles`: `crates/ravl-dyn/tests/mode_frames_json.rs::plane_frames_round_trip` and `crates/ravl-dyn/tests/mode_frames_json.rs::field_names_are_pinned`.
 
+`ravl modes --json` writes a case's modes with `ravl_cli::modes_json::case_json`
+(T2200), which the library also offers for a whole file as
+`ravl_cli::modes_json::file_cases_json`; the Python module's `ravl.modes(path,
+case, levels=..., mass_sensitivities=..., conditions=..., eispack=...)` (T2201)
+returns the same objects as dicts (`case=None` for every case). The test
+`crates/ravl-cli/tests/modes_json_lib.rs` compares the library with the
+program bit for bit.
+
 ## Example
 
 A pitch oscillator (states `w` and `q` only, every other state at rest): its two modes, their names and time scales, and the response to a one-second elevator doublet.

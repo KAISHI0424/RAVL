@@ -86,3 +86,28 @@ fn cases_out_of_range_are_refused() {
     let e = file_cases_json(&path, &[1, 0], &CaseOptions::default()).unwrap_err();
     assert_eq!(e, "a run case must be a whole number from 1 up, not 0");
 }
+
+/// T2244: docs/dynamics.md names the library functions and the Python
+/// function, each of which exists.
+#[test]
+fn the_dynamics_page_names_them() {
+    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/dynamics.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let lib = std::fs::read_to_string(
+        ravl_testdata::workspace_root().join("crates/ravl-cli/src/modes_json.rs"),
+    )
+    .unwrap();
+    for f in ["case_json", "file_cases_json"] {
+        assert!(
+            page.contains(&format!("`ravl_cli::modes_json::{f}`")),
+            "{f}"
+        );
+        assert!(lib.contains(&format!("pub fn {f}(")), "{f}");
+    }
+    let py =
+        std::fs::read_to_string(ravl_testdata::workspace_root().join("python/ravl-py/ravl.pyi"))
+            .unwrap();
+    assert!(page.contains("`ravl.modes(path,"));
+    assert!(py.contains("def modes("));
+}

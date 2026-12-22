@@ -47,7 +47,9 @@ its failed points as `[[parameter]]` tables to paste into a sweep file.
 `ravl.modes("plane.avl", 1)` returns run case 1's modes as `ravl modes
 --json` gives them (eigenvalues, eigenvectors, names, time scales; with
 `levels="A,IIL"`, `mass_sensitivities=True`, `conditions=True` or
-`eispack=True` as the options of the same names).
+`eispack=True` as the options of the same names). `case=[1, 3]` returns
+a list of those cases' dicts in that order and `case=None` one for every
+run case.
 For example, the plane sample's short period with its MIL-F-8785C level:
 
 ```python

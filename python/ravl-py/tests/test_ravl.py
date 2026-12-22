@@ -1124,3 +1124,11 @@ def test_modes_refuses_other_case_types():
         assert str(e.value) == (
             "argument 'case': expected a run case number (an int from 1 up), a list of them or None, not " + kind
         )
+
+
+def test_readme_names_the_case_forms():
+    """The README says `ravl.modes` takes a list of cases and None."""
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    text = " ".join(readme.split())
+    assert "`case=[1, 3]` returns a list" in text
+    assert "`case=None` one for every run case" in text

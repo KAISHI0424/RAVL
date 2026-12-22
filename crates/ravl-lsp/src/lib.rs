@@ -71,6 +71,8 @@ pub fn capabilities() -> ServerCapabilities {
         // T1946: quick fixes for unknown sweep columns.
         code_action_provider: Some(lsp_types::CodeActionProviderCapability::Simple(true)),
         // T2471: renaming a control in the .avl and .run files together.
+        // T2481: a .run control name's lines highlighted.
+        document_highlight_provider: Some(lsp_types::OneOf::Left(true)),
         // T2473: with a prepare step that names the control's range.
         rename_provider: Some(lsp_types::OneOf::Right(lsp_types::RenameOptions {
             prepare_provider: Some(true),
@@ -615,6 +617,24 @@ impl Server {
                     mass::mass_definition(doc.text(), &tp.text_document.uri, tp.position)
                 }
                 _ => None,
+            };
+            return Response::new_ok(r.id, found);
+        }
+        if r.method == lsp_types::request::DocumentHighlightRequest::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::DocumentHighlightParams>(r.params)
+            else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad documentHighlight parameters".to_string(),
+                );
+            };
+            let tp = p.text_document_position_params;
+            let found = match self.documents.get(&tp.text_document.uri) {
+                Some((doc, language)) if language == RUN_LANGUAGE => {
+                    run::run_highlights(doc.text(), tp.position)
+                }
+                _ => Vec::new(),
             };
             return Response::new_ok(r.id, found);
         }

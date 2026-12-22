@@ -1263,3 +1263,48 @@ fn run_control_names_find_their_references() {
             .collect();
     assert_eq!(from_avl, rudder);
 }
+
+/// T2481: document highlights for a `.run` control name.
+#[test]
+fn run_control_names_are_highlighted() {
+    use ravl_lsp::run::run_highlights;
+    let run = read(&runs().join("bd.run"));
+    let rudder: Vec<u32> = run
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| {
+            l.split_once("->")
+                .is_some_and(|(v, _)| v.trim() == "rudder")
+        })
+        .map(|(k, _)| k as u32)
+        .collect();
+    let hl = |t: &str, line: u32, ch: u32| -> Vec<(u32, u32, u32, bool)> {
+        run_highlights(t, Position::new(line, ch))
+            .into_iter()
+            .map(|h| {
+                (
+                    h.range.start.line,
+                    h.range.start.character,
+                    h.range.end.character,
+                    h.kind == Some(lsp_types::DocumentHighlightKind::WRITE),
+                )
+            })
+            .collect()
+    };
+    let want: Vec<(u32, u32, u32, bool)> = rudder.iter().map(|&k| (k, 1, 7, true)).collect();
+    assert_eq!(hl(&run, rudder[0], 3), want);
+    assert_eq!(hl(&run, rudder[0], 7), want);
+    // On AVL's own names and off the words: nothing.
+    let alpha = run
+        .lines()
+        .position(|l| l.trim_start().starts_with("alpha "))
+        .unwrap() as u32;
+    assert!(hl(&run, alpha, 2).is_empty());
+    assert!(hl(&run, alpha, 20).is_empty());
+    assert!(hl(&run, rudder[0], 40).is_empty());
+    // A control named on the constraint side is a read.
+    let t =
+        " rudder       ->  Cn yaw  mom =   0.00000\n elevator     ->  rudder      =   2.00000\n";
+    assert_eq!(hl(t, 0, 2), [(0, 1, 7, true), (1, 18, 24, false)]);
+    assert_eq!(hl(t, 1, 20), [(0, 1, 7, true), (1, 18, 24, false)]);
+}

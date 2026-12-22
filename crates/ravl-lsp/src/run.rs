@@ -696,6 +696,66 @@ fn constraint_word_at(line: &str, ch: u32) -> Option<(&str, usize)> {
     None
 }
 
+/// T2481: document highlights for the word of a constraint line at `pos`
+/// (the variable or the constraint name): every constraint line of the
+/// file naming it on either side of the `->`. Nothing off such a word or
+/// on a flight variable or a constraint AVL names itself (`alpha`, `CL`,
+/// ...), since those are on every case.
+pub fn run_highlights(text: &str, pos: lsp_types::Position) -> Vec<lsp_types::DocumentHighlight> {
+    const AVL_NAMES: [&str; 10] = [
+        "alpha",
+        "beta",
+        "pb/2V",
+        "qc/2V",
+        "rb/2V",
+        "CL",
+        "CY",
+        "Cl roll mom",
+        "Cm pitchmom",
+        "Cn yaw  mom",
+    ];
+    let lines = crate::layout::lsp_lines(text);
+    let Some(line) = lines.get(pos.line as usize) else {
+        return Vec::new();
+    };
+    let Some((name, _)) = constraint_word_at(line, pos.character) else {
+        return Vec::new();
+    };
+    if AVL_NAMES.contains(&name) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (k, l) in lines.iter().enumerate() {
+        let Some(arrow) = l.find("->") else {
+            continue;
+        };
+        let Some(eq) = l[arrow..].find('=').map(|e| arrow + e) else {
+            continue;
+        };
+        for (n, (from, to)) in [(0, arrow), (arrow + 2, eq)].into_iter().enumerate() {
+            let part = &l[from..to];
+            if part.trim() != name {
+                continue;
+            }
+            let s = from + (part.len() - part.trim_start().len());
+            let col = |b: usize| l[..b].encode_utf16().count() as u32;
+            out.push(lsp_types::DocumentHighlight {
+                range: lsp_types::Range::new(
+                    lsp_types::Position::new(k as u32, col(s)),
+                    lsp_types::Position::new(k as u32, col(s + name.len())),
+                ),
+                // The variable a case sets is written; a constraint read.
+                kind: Some(if n == 0 {
+                    lsp_types::DocumentHighlightKind::WRITE
+                } else {
+                    lsp_types::DocumentHighlightKind::READ
+                }),
+            });
+        }
+    }
+    out
+}
+
 /// T2479: Find All References on a control name of a `.run` constraint
 /// line: its CONTROL lines in the `.avl` file beside it (when
 /// `include_declaration`), then every constraint line of this `.run` text

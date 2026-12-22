@@ -58,6 +58,7 @@ fn initialize_answers_exact_capabilities_and_shutdown_ends_cleanly() {
                 "codeActionProvider": true,
                 "completionProvider": {},
                 "definitionProvider": true,
+                "documentHighlightProvider": true,
                 "referencesProvider": true,
                 "renameProvider": {"prepareProvider": true},
                 "documentLinkProvider": {"resolveProvider": false},

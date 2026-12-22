@@ -822,7 +822,6 @@ test("T1963: a refused columns or sensitivities change is that field's note", as
   const msg = "line 9: column `CL` is listed twice";
   assert.strictEqual(f.refusedNote("output.columns", msg), msg);
   assert.strictEqual(f.refusedNote("output.sensitivities", msg), msg);
-  assert.strictEqual(f.refusedNote("output.hq", msg), null);
   assert.strictEqual(f.refusedNote("output.columnsx", msg), null);
 });
 
@@ -856,6 +855,14 @@ test("T1966: a refused CSV file change is the CSV field's note", async () => {
   const msg = "line 10: `csv` must be a non-empty string";
   assert.strictEqual(f.refusedNote("output.csv", msg), msg);
   assert.strictEqual(f.refusedNote("output.csvs", msg), null);
+});
+
+test("T1967: a refused Levels for change is that field's note", async () => {
+  const f = await form();
+  // `ravl sweep --dry-run` on a sweep file with `hq_category = "D"`.
+  const msg = "line 10: `hq_category` must be a MIL-F-8785C category: A, B, C, not `D`";
+  assert.strictEqual(f.refusedNote("output.hq", msg), msg);
+  assert.strictEqual(f.refusedNote("output.hqs", msg), null);
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with

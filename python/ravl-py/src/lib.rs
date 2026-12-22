@@ -380,12 +380,36 @@ fn arrays<'py>(
     Ok(d)
 }
 
+/// T2211: a UserWarning `point N: ...` for each point whose `Mach`
+/// value the solve refuses, as `ravl sweep` prints it (T2206, T2213).
+fn warn_mach(py: Python<'_>, sweep: &ravl_io::sweep::SweepFile, rows: &[Vec<f64>]) -> PyResult<()> {
+    let Some(k) = sweep.parameters.iter().position(|p| p.path == "Mach") else {
+        return Ok(());
+    };
+    for (i, p) in rows.iter().enumerate() {
+        if let Err(e) = ravl_aero::mach::prandtl_glauert(p[k]) {
+            let text = std::ffi::CString::new(format!("point {}: {e}", i + 1))
+                .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            PyErr::warn(
+                py,
+                &py.get_type::<pyo3::exceptions::PyUserWarning>(),
+                &text,
+                1,
+            )?;
+        }
+    }
+    Ok(())
+}
+
 // T807.
 /// A sweep file's CSV, what `ravl sweep FILE` writes, byte for byte
 /// (`ravl_aero::sweep::run_sweep_file`). `fast` overrides the file's
 /// `fast` key when given.
 /// With `points` (a list of points, one value per parameter in the file's
 /// order) only those points run, in order, as a zip sweep over them.
+/// Without `points`, each point whose `Mach` value lies outside
+/// 0 <= Mach < 1 gives a UserWarning `point N: ...` first, as `ravl sweep`
+/// prints it; that point's row fails.
 #[pyfunction]
 #[pyo3(signature = (path, *, fast = None, points = None))]
 fn sweep_csv(
@@ -410,6 +434,13 @@ fn sweep_csv(
                 p[k].len()
             )));
         }
+    }
+    // T2214: the refused Mach points warn before solving, as `ravl sweep`
+    // does (T2213); they still run and fail in the CSV.
+    if points.is_none()
+        && let Ok((sweep, ..)) = ravl_aero::sweep::checked_sweep_file(&path)
+    {
+        warn_mach(py, &sweep, &sweep.points())?;
     }
     py.detach(|| match &points {
         Some(p) => ravl_aero::sweep::run_sweep_file_points(&path, axes, fast, p, &mut |_, _| {}),
@@ -581,20 +612,7 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
     }
     // T2211: each point whose Mach value the solve refuses is a warning,
     // as `ravl sweep --dry-run` prints it (T2206).
-    if let Some(k) = sweep.parameters.iter().position(|p| p.path == "Mach") {
-        for (i, p) in rows.iter().enumerate() {
-            if let Err(e) = ravl_aero::mach::prandtl_glauert(p[k]) {
-                let text = std::ffi::CString::new(format!("point {}: {e}", i + 1))
-                    .map_err(|e| PyValueError::new_err(e.to_string()))?;
-                PyErr::warn(
-                    py,
-                    &py.get_type::<pyo3::exceptions::PyUserWarning>(),
-                    &text,
-                    1,
-                )?;
-            }
-        }
-    }
+    warn_mach(py, &sweep, &rows)?;
     let d = PyDict::new(py);
     let names: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();
     d.set_item("parameters", names)?;

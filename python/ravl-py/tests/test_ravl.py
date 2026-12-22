@@ -331,6 +331,29 @@ def test_sweep_points_warn_of_supersonic_mach(tmp_path):
         assert ravl.sweep_points(mach)["points"].tolist() == [[0], [0.5], [0.99]]
 
 
+def test_sweep_warns_of_supersonic_mach(tmp_path):
+    """A real sweep warns of the refused Mach points once each, before
+    solving, and those rows fail with the same message."""
+    path = sweep_folder(tmp_path)
+    mach = path.parent / "m.toml"
+    mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [0.5, 1.2]\n')
+    tail = "is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs"
+    with pytest.warns(UserWarning) as got:
+        cols = ravl.sweep(mach)
+    assert [str(w.message) for w in got] == [f"point 2: Mach 1.2 {tail}"]
+    assert cols["error"][0] is None
+    assert cols["error"][1] == f"Mach 1.2 {tail}"
+    with pytest.warns(UserWarning) as got:
+        ravl.sweep_csv(mach)
+    assert len(got) == 1
+    # Chosen points run without the warning: the caller picked them.
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        ravl.sweep_csv(mach, points=[[1.2]])
+
+
 def test_run_case_names(tmp_path):
     """T1894: `ravl.RUN_CASE_NAMES` are the names a sweep parameter may set
     without the model's controls or design variables: a sweep of each alone

@@ -981,6 +981,13 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
     assert seen == {"ok", "error"}
     mach = ravl.check_sweep(path.parent / "mach.toml")
     assert [w["point"] for w in mach["mach_warnings"]] == [2]
+    # T2364: base case 2 trims alpha: listed as the CLI lists it.
+    (path.parent / "trim.toml").write_text(path.read_text().replace("case = 1", "case = 2"))
+    trim = ravl.check_sweep("trim.toml")  # the cwd is path.parent here
+    cli = json.loads(subprocess.run([RAVL, "check", "--json", "trim.toml"], cwd=path.parent,
+                                    capture_output=True, text=True).stdout)
+    assert trim == cli
+    assert [w["path"] for w in trim["dropped_trims"]] == ["alpha"]
 
 
 def test_readme_names_every_public_name():

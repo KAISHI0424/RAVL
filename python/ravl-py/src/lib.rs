@@ -492,8 +492,10 @@ fn modes<'py>(
 /// prints them: a dict with `file` (the path as given), `status` ("ok" or
 /// "error"), `points` (the point count; None when refused), `error`
 /// (None, or a dict with `line`, from the message's "line N: " or None,
-/// and `message`, the rest) and `mach_warnings` (a dict with `point` and
-/// `message` for each point whose Mach value lies outside 0 <= Mach < 1).
+/// and `message`, the rest), `mach_warnings` (a dict with `point` and
+/// `message` for each point whose Mach value lies outside 0 <= Mach < 1)
+/// and `dropped_trims` (a dict with `path` and `message` for each swept
+/// variable whose trim in the base run case the sweep drops).
 /// Never raises for a refused file; the dict says why.
 #[pyfunction]
 fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, PyDict>> {
@@ -518,12 +520,12 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
     };
     let checked = ravl_aero::sweep::checked_sweep_file(&path)
         .map_err(|e| e.to_string())
-        .and_then(|(s, ..)| match s.derived_error() {
+        .and_then(|(s, model, _, run)| match s.derived_error() {
             Some(e) => Err(format!("line {}: {}", e.line, e.message)),
-            None => Ok(s),
+            None => Ok((s, model, run)),
         });
     match checked {
-        Ok(s) => {
+        Ok((s, model, run)) => {
             let rows = s.points();
             d.set_item("status", "ok")?;
             d.set_item("points", rows.len())?;
@@ -540,12 +542,22 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
                 }
             }
             d.set_item("mach_warnings", warned)?;
+            // T2364: the base case's trims the sweep drops.
+            let dropped = pyo3::types::PyList::empty(py);
+            for (p, m) in ravl_cli::sweep_trims::dropped_trims(&s, &model, &run) {
+                let w = PyDict::new(py);
+                w.set_item("path", p)?;
+                w.set_item("message", m)?;
+                dropped.append(w)?;
+            }
+            d.set_item("dropped_trims", dropped)?;
         }
         Err(message) => {
             d.set_item("status", "error")?;
             d.set_item("points", py.None())?;
             d.set_item("error", refused(message)?)?;
             d.set_item("mach_warnings", pyo3::types::PyList::empty(py))?;
+            d.set_item("dropped_trims", pyo3::types::PyList::empty(py))?;
         }
     }
     Ok(d)

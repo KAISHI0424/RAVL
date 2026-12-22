@@ -126,6 +126,7 @@ class _CheckSweep(TypedDict):
     points: Optional[int]
     error: Optional[_CheckError]
     mach_warnings: list[_MachWarning]
+    dropped_trims: list[_DroppedTrim]
 
 class _Arrays(TypedDict):
     le: _Floats

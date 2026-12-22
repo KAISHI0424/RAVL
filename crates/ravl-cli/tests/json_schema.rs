@@ -3719,7 +3719,7 @@ fn check_sweep_output() {
     assert_eq!(code, Some(0));
     assert_eq!(
         ok,
-        serde_json::json!({"file": "sweep.toml", "status": "ok", "points": 6, "error": null, "mach_warnings": []})
+        serde_json::json!({"file": "sweep.toml", "status": "ok", "points": 6, "error": null, "mach_warnings": [], "dropped_trims": []})
     );
     assert_mutations_fail(&ok, &s, "check sweep");
     let (code, mach) = run(
@@ -3757,6 +3757,28 @@ fn check_sweep_output() {
     let (code, parse) = run("p.toml", "[sweep]\nnope = 1\n");
     assert_eq!(code, Some(1));
     assert_eq!(parse["error"]["line"], 2);
+    // T2364: a refused sweep lists no dropped trim; base case 2 lists alpha.
+    assert_eq!(parse["dropped_trims"], serde_json::json!([]));
+    let (code, trim) = run("t.toml", &base.replace("case = 1", "case = 2"));
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        trim["dropped_trims"],
+        serde_json::json!([{"path": "alpha", "message": "Run case 2 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped."}])
+    );
+    let mut bad = trim.clone();
+    bad["dropped_trims"][0]["extra"] = serde_json::json!(1);
+    assert!(check_against(&bad, &s).is_some(), "an unknown key refused");
+    let text = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["check", "t.toml"])
+        .output()
+        .unwrap();
+    assert_eq!(text.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(text.stderr).unwrap(),
+        "ravl check: note: Run case 2 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped.\n"
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 

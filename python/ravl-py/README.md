@@ -60,7 +60,7 @@ sp["damping_ratio"], sp["level"], sp["level_words"]  # (0.7233..., "one", "satis
 ```
 
 `ravl.check_sweep("sweep.toml")` returns `ravl check --json`'s object for
-a sweep file (`status`, `points`, `error`, `mach_warnings`) without
+a sweep file (`status`, `points`, `error`, `mach_warnings`, `dropped_trims`) without
 raising for a refused one.
 
 With pandas installed, `summary=True` also turns an `sp_level` column

@@ -244,8 +244,10 @@ fn mach_warnings(sweep: &ravl_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec<
 /// object instead (`docs/schema/check-sweep.schema.json`): `file`,
 /// `status` (`ok` or `error`), `points` (null when refused), `error`
 /// (`{line, message}`, `line` from the message's `line N: ` or null; null
-/// when it passes) and `mach_warnings` (`{point, message}` each), and
-/// stderr nothing.
+/// when it passes), `mach_warnings` (`{point, message}` each) and
+/// `dropped_trims` (T2364: `{path, message}` each, as the dry run's), and
+/// stderr nothing. Without `json` each dropped trim is a
+/// `ravl check: note: ...` line on stderr after the warnings.
 pub fn check(path: &Path, json: bool) -> ExitCode {
     let name = path.display().to_string();
     let refuse = |message: String| {
@@ -263,6 +265,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
             let v = serde_json::json!({
                 "file": name, "status": "error", "points": null,
                 "error": {"line": line, "message": message}, "mach_warnings": [],
+                "dropped_trims": [],
             });
             println!("{v}");
         } else {
@@ -270,7 +273,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
         }
         ExitCode::FAILURE
     };
-    let (sweep, ..) = match ravl_aero::sweep::checked_sweep_file(path) {
+    let (sweep, model, _, run) = match ravl_aero::sweep::checked_sweep_file(path) {
         Ok(c) => c,
         Err(e) => return refuse(e.to_string()),
     };
@@ -278,12 +281,18 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
         return refuse(format!("line {}: {}", e.line, e.message));
     }
     let points = sweep.points();
+    // T2364: the base case's trims the sweep drops (T2354).
+    let dropped = ravl_cli::sweep_trims::dropped_trims(&sweep, &model, &run);
     if json {
         let v = serde_json::json!({
             "file": name, "status": "ok", "points": points.len(), "error": null,
             "mach_warnings": mach_warnings(&sweep, &points)
                 .iter()
                 .map(|(n, m)| serde_json::json!({"point": n, "message": m}))
+                .collect::<Vec<_>>(),
+            "dropped_trims": dropped
+                .iter()
+                .map(|(p, m)| serde_json::json!({"path": p, "message": m}))
                 .collect::<Vec<_>>(),
         });
         println!("{v}");
@@ -296,6 +305,9 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
         if n == 1 { "" } else { "s" }
     );
     print_mach_warnings("ravl check", &sweep, &points);
+    for (_, note) in &dropped {
+        eprintln!("ravl check: note: {note}");
+    }
     ExitCode::SUCCESS
 }
 

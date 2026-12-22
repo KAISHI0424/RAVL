@@ -101,4 +101,43 @@ suite(".run file hovers", () => {
       symbols.map((s) => s.range.end.line),
     );
   });
+
+  // T2468: Go to Definition from bd.run's rudder line (T2466).
+  test("bd.run: a control name goes to its CONTROL lines in bd.avl", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.trimStart().startsWith("rudder "));
+    assert.ok(row >= 0);
+    const end = Date.now() + 20000;
+    let defs: (vscode.Location | vscode.LocationLink)[] = [];
+    while (defs.length === 0 && Date.now() < end) {
+      defs =
+        (await vscode.commands.executeCommand<(vscode.Location | vscode.LocationLink)[]>(
+          "vscode.executeDefinitionProvider",
+          uri,
+          new vscode.Position(row, 3),
+        )) ?? [];
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const got = defs.map((d) => {
+      const u = "uri" in d ? d.uri : d.targetUri;
+      const r = "range" in d ? d.range : d.targetRange;
+      return [path.basename(u.fsPath), r.start.line];
+    });
+    assert.deepStrictEqual(got, [
+      ["bd.avl", 103],
+      ["bd.avl", 109],
+      ["bd.avl", 115],
+    ]);
+  });
 });

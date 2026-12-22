@@ -53,6 +53,18 @@ counts = pd.DataFrame(columns)["sp_level"].value_counts(sort=False)
 named = {ravl.LEVELS[int(k)]: n for k, n in counts.items()}  # {"satisfactory": 0, ...}
 ```
 
+A point whose `Mach` value lies outside 0 <= Mach < 1 fails, so
+`ravl.sweep`, `ravl.sweep_csv` and `ravl.sweep_points` warn of it first
+with a `UserWarning` (`point N: Mach ... is outside the subsonic range
+...`), as `ravl sweep` prints it. To silence them:
+
+```python
+import warnings
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore", UserWarning)
+    columns = ravl.sweep("mach.sweep.toml")  # Mach = [0.5, 1.2]: row 2 fails
+```
+
 `outputs`' moments are in geometry axes, as `ravl grid` writes them (AVL's
 listings and `ravl solve --json` print Cl and Cn with the opposite sign,
 in its standard axes). Angles are radians, `wrot` is the rotation rate in geometry axes per

@@ -687,7 +687,7 @@ def test_readme_example_runs(tmp_path, monkeypatch):
     comments say."""
     readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
     blocks = readme.replace("\r\n", "\n").split("```python\n")[1:]
-    assert len(blocks) == 2  # T2202 added the levels example
+    assert len(blocks) == 3  # T2202 added the levels example, T2215 the Mach one
     code = blocks[0].split("```")[0]
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
@@ -813,6 +813,31 @@ def test_readme_levels_example_runs(tmp_path, monkeypatch):
     level = [c for c in scope["summary"]["columns"] if c["name"] == "sp_level"][0]
     assert scope["named"] == dict(zip(ravl.LEVELS.values(), level["level_counts"]))
     assert list(scope["named"])[0] == "satisfactory"
+
+
+def test_readme_mach_example_runs(tmp_path, monkeypatch):
+    """The README's Mach example runs without a warning escaping, and its
+    comment's failed row is the one that fails."""
+    import warnings
+
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    code = readme.replace("\r\n", "\n").split("```python\n")[3].split("```")[0]
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    (tmp_path / "mach.sweep.toml").write_text(
+        '[sweep]\nmodel = "plane.avl"\n[[parameter]]\npath = "Mach"\nvalues = [0.5, 1.2]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    # Without the README's filter the sweep warns.
+    with pytest.warns(UserWarning, match=r"^point 2: Mach 1\.2 is outside the subsonic range"):
+        ravl.sweep("mach.sweep.toml")
+    scope = {"ravl": ravl}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        exec(compile(code, "README.md", "exec"), scope)
+    errors = scope["columns"]["error"]
+    assert errors[0] is None and errors[1].startswith("Mach 1.2 is outside")
+    assert "row 2 fails" in code
 
 
 def test_sp_level_stays_floats_without_pandas(tmp_path, monkeypatch):

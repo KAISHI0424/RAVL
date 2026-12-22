@@ -790,6 +790,7 @@ pub fn sweep_hover_at(
         .or_else(|| hq_value_hover(text, pos))
         .or_else(|| number_value_hover(text, pos))
         .or_else(|| case_value_hover(text, path, pos))
+        .or_else(|| trimmed_path_hover(text, path, pos))
         .or_else(|| key_hover(text, pos))
         .or_else(|| header_hover(text, pos))
 }
@@ -1344,6 +1345,66 @@ pub fn sweep_case_completion(
             })
         })
         .collect()
+}
+
+/// T2350: hover on a `[[parameter]]` `path` value that the base run case
+/// (`case`, default 1) trims: at each point the sweep sets that variable
+/// directly, as `ravl trim` sets its options, so its trim is dropped
+/// (`ravl_aero::sweep::sweep_file_csv_trimmed`).
+fn trimmed_path_hover(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let line = *lines.get(at)?;
+    let (key, value) = line.split_once('=')?;
+    if key.trim() != "path" {
+        return None;
+    }
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))?;
+    if table.split('#').next()?.trim() != "[[parameter]]" {
+        return None;
+    }
+    let open = value.find('"')?;
+    let len = value[open + 1..].find('"')?;
+    let name = &value[open + 1..open + 1 + len];
+    let start = line.len() - value.len() + open + 1;
+    let to16 = |b: usize| line[..b].encode_utf16().count() as u32;
+    let (from, to) = (to16(start), to16(start + name.len()));
+    if pos.character < from || pos.character > to {
+        return None;
+    }
+    let s = parse_sweep(text).ok()?;
+    let case = s.case.unwrap_or(1);
+    let uses = used_files(&s, path);
+    let cases = used_cases(&s, path, uses[1].as_deref());
+    let c = cases
+        .iter()
+        .find(|c| c["number"].as_u64() == Some(case as u64))?;
+    let trims = c["trim"]
+        .as_array()?
+        .iter()
+        .any(|v| v.as_str() == Some(name));
+    if !trims {
+        return None;
+    }
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::PlainText,
+            value: format!(
+                "Run case {case} trims {name}; at each point the sweep sets {name} directly instead, so that trim is dropped."
+            ),
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(at as u32, from),
+            lsp_types::Position::new(at as u32, to),
+        )),
+    })
 }
 
 /// T2348: "trims alpha, elevator" for a run case (`used_cases` entry)

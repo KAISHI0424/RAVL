@@ -3520,3 +3520,35 @@ fn case_note_matches_the_diagnostic() {
         .expect("the run case diagnostic");
     assert_eq!(form, message);
 }
+
+/// T2350: hover on a parameter path the base case trims.
+#[test]
+fn trimmed_path_hover() {
+    use lsp_types::{HoverContents, Position};
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/sweepfile");
+    let here = data.join("s.sweep.toml");
+    let value = |text: &str, line: u32, ch: u32| -> Option<String> {
+        ravl_lsp::sweep::sweep_hover_at(text, Some(&here), Position::new(line, ch)).map(|h| match h
+            .contents
+        {
+            HoverContents::Markup(m) => m.value,
+            other => panic!("{other:?}"),
+        })
+    };
+    let text = |case: usize, swept: &str| {
+        format!(
+            "[sweep]\nmodel = \"sub.avl\"\nrun = \"sub.run\"\ncase = {case}\n\n[[parameter]]\npath = \"{swept}\"\nvalues = [0, 2]\n"
+        )
+    };
+    // sub.run case 2 trims alpha and elevator.
+    assert_eq!(
+        value(&text(2, "alpha"), 6, 9).unwrap(),
+        "Run case 2 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped."
+    );
+    // Case 1 trims nothing; beta is not trimmed by case 2.
+    assert!(value(&text(1, "alpha"), 6, 9).is_none_or(|v| !v.contains("trim")));
+    assert!(value(&text(2, "beta"), 6, 9).is_none_or(|v| !v.contains("trim")));
+    // Without a path, the cases are unknown.
+    let none = ravl_lsp::sweep::sweep_hover_at(&text(2, "alpha"), None, Position::new(6, 9));
+    assert!(none.is_none_or(|h| !format!("{h:?}").contains("trims")));
+}

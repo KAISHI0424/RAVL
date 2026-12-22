@@ -115,3 +115,53 @@ fn the_listed_checks_give_their_messages_in_order() {
     );
     assert_eq!(refusal("both", &both, false), listed[1]);
 }
+
+/// T2222: the section's one warning is what a dry run of BASE with a Mach
+/// parameter over 0.5 and 1.2 prints, and the dry run still succeeds.
+#[test]
+fn the_listed_mach_warning_is_exact() {
+    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let at = page.find("\n### Checks before the first solve\n").unwrap();
+    let section = &page[at..];
+    let section = &section[..section.find("\n## ").unwrap()];
+    let line = section
+        .lines()
+        .find(|l| l.starts_with("``warning: "))
+        .expect("the warning line");
+    let want = line.trim_matches('`');
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("ravl-checks-doc-{}-mach", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["sub.avl", "sub.dat", "sub.run"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/sweepfile").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
+    let text = BASE.replace(
+        "[output]",
+        "[[parameter]]\npath = \"Mach\"\nvalues = [0.5, 1.2]\n\n[output]",
+    );
+    // Factorial: alpha slowest, so Mach 1.2 is every second point.
+    let text = text.replace("values = [-2, 0, 4]", "values = [-2]");
+    std::fs::write(dir.join("s.toml"), text).unwrap();
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["sweep", "s.toml", "--dry-run"])
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(out.status.code(), Some(0));
+    let err = String::from_utf8(out.stderr).unwrap();
+    let warned: Vec<&str> = err
+        .lines()
+        .filter_map(|l| l.strip_prefix("ravl sweep: "))
+        .filter(|l| l.starts_with("warning"))
+        .collect();
+    assert_eq!(warned, vec![want], "{err}");
+}

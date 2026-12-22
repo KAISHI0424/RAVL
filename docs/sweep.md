@@ -142,7 +142,18 @@ output column it does not know, a mode column without a mass file, a
 sensitivity path, parameter path or derived path the model does not
 have, and a name that is no run-case, control or design variable. The
 VS Code editor marks the same problems on their lines while you type
-(`docs/vscode-model.md`). Test: `crates/ravl-cli/tests/sweep_checks_doc.rs`.
+(`docs/vscode-model.md`).
+
+One check warns instead of refusing (T2206, T2213): a `Mach` parameter
+value outside 0 <= Mach < 1, which the Prandtl-Glauert correction can't
+take, so its points fail and the run goes on. The dry run and the run
+print, for the sweep above with a `Mach` parameter over 0.5 and 1.2,
+``warning: point 2: Mach 1.2 is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs``
+(the first ten such points, then a count), the dry run's JSON lists them
+as `mach_warnings`, the VS Code editor marks the parameter's line and
+offers to remove the values, the Sweeps tree shows a warning, and Python's
+`sweep`, `sweep_csv` and `sweep_points` give a `UserWarning`. Test:
+`crates/ravl-cli/tests/sweep_checks_doc.rs`.
 
 ## Rules
 

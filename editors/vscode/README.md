@@ -67,7 +67,8 @@ name and point count after it, and on its link's tooltip.
 - Hovering a parameter's name (`velocity`, `CDo`, `X_cg`, ...) says what
   it is and its unit with the `.mass` file beside it, and when the line
   says another unit. It also says when the value is the one AVL starts a
-  new run case with, and a code action sets the value back to it.
+  new run case with, and a code action sets the value back to it. When
+  the `.mass` file names `ft`, `slug`, ..., it gives the value in SI units.
 - A parameter value with no unit after it, where AVL writes one, shows
   that unit as a hint (`Lunit` after `X_cg`, `Y_cg` and `Z_cg`). A quick
   fix writes it in AVL's unit column, and the source action "Write all

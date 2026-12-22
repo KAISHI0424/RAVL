@@ -1400,6 +1400,67 @@ fn the_summary_request_says_why_there_is_none() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T2306: hover on the `[sweep]` mass and run names.
+#[test]
+fn mass_and_run_file_hover() {
+    use lsp_types::{HoverContents, Position};
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-mass-run-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    for f in ["b737.avl", "b737.mass", "b737.run"] {
+        std::fs::copy(runs.join(f), dir.join(f)).unwrap();
+    }
+    std::fs::write(
+        dir.join("bad.run"),
+        "\n Run case  1:  x\n alpha -> alpha = \n",
+    )
+    .unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    let value = |text: &str, line: u32, ch: u32| -> String {
+        match ravl_lsp::sweep::sweep_hover_at(text, Some(&sweep), Position::new(line, ch))
+            .unwrap()
+            .contents
+        {
+            HoverContents::Markup(m) => m.value,
+            other => panic!("{other:?}"),
+        }
+    };
+    let text = "[sweep]\nmodel = \"b737.avl\"\nmass = \"b737.mass\"\nrun = \"b737.run\"\n";
+    assert_eq!(
+        value(text, 2, 10),
+        "b737.mass: Lunit = 0.3048 m, Munit = 0.4535 kg, Tunit = 1 s; 11 mass items."
+    );
+    assert_eq!(value(text, 3, 9), "b737.run: 1 run case (1: -unnamed-).");
+    // Many cases, read in place beside the reference model.
+    let in_runs = runs.join("s.sweep.toml");
+    let bd = "[sweep]\nmodel = \"bd.avl\"\nrun = \"bd.run\"\n";
+    let got = match ravl_lsp::sweep::sweep_hover_at(bd, Some(&in_runs), Position::new(2, 9))
+        .unwrap()
+        .contents
+    {
+        HoverContents::Markup(m) => m.value,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        got,
+        "bd.run: 7 run cases (1: 0 deg. bank; 2: 10 deg. bank; 3: 20 deg. bank; 4: 30 deg. bank; 5: 40 deg. bank; 6: 50 deg. bank; 7: 60 deg. bank)."
+    );
+    let no_model = "[sweep]\nrun = \"b737.run\"\n";
+    assert_eq!(
+        value(no_model, 1, 9),
+        "b737.run: no model line above, so the control names are unknown"
+    );
+    let bad = "[sweep]\nmodel = \"b737.avl\"\nrun = \"bad.run\"\n";
+    assert_eq!(
+        value(bad, 2, 9),
+        "bad.run:3: a blank value or run-case index; AVL 3.52 stops here"
+    );
+    let bad_model = "[sweep]\nmodel = \"nope.avl\"\nrun = \"b737.run\"\n";
+    assert!(value(bad_model, 2, 9).starts_with("b737.run: the model nope.avl doesn't load: "));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T1788: `ravl/sweepRerun` without the `ravl` program: each refusal
 /// before running, exact (the run itself is checked in
 /// crates/ravl-cli/tests/lsp_sweep_summary.rs).

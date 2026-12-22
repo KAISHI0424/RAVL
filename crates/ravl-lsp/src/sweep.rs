@@ -825,6 +825,8 @@ pub fn sweep_folding(text: &str) -> Vec<lsp_types::FoldingRange> {
 /// T2305: hover on the `[sweep]` table's `model` file name: the model's
 /// title and its surface and body counts when it reads and parses, else
 /// why not (the message `ravl sweep` would give for a missing file).
+/// T2306: on `mass`, the units and item count ([`mass_meaning`]); on
+/// `run`, the run cases ([`run_meaning`]).
 fn model_file_hover(
     text: &str,
     path: Option<&std::path::Path>,
@@ -835,7 +837,8 @@ fn model_file_hover(
     let at = pos.line as usize;
     let line = *lines.get(at)?;
     let (key, value) = line.split_once('=')?;
-    if key.trim() != "model" {
+    let key = key.trim();
+    if !matches!(key, "model" | "mass" | "run") {
         return None;
     }
     let table = lines[..at]
@@ -854,9 +857,12 @@ fn model_file_hover(
     if pos.character < from || pos.character > to {
         return None;
     }
-    let file = path.parent().unwrap_or(std::path::Path::new("")).join(name);
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let file = dir.join(name);
     let body = match std::fs::read(&file) {
         Err(e) => format!("can't read {}: {e}", file.display()),
+        Ok(bytes) if key == "mass" => mass_meaning(name, &bytes),
+        Ok(bytes) if key == "run" => run_meaning(&lines[..at], dir, name, &bytes),
         Ok(bytes) => {
             let folder = file.parent().unwrap_or(std::path::Path::new(""));
             match ravl_io::avl::parse_avl_bytes_in_checking(&bytes, folder, |_| Ok(())) {
@@ -885,6 +891,85 @@ fn model_file_hover(
             lsp_types::Position::new(at as u32, to),
         )),
     })
+}
+
+/// T2306: what the `.mass` file `name` (its `bytes`) holds: its length,
+/// mass and time units and how many mass items, and how many lines AVL
+/// would skip.
+fn mass_meaning(name: &str, bytes: &[u8]) -> String {
+    let m = ravl_io::mass::parse_mass_bytes(bytes);
+    let unit = |q: &ravl_io::mass::Quantity| format!("{} {}", q.value, q.unit);
+    let items = m.items.len();
+    let mut s = format!(
+        "{name}: Lunit = {}, Munit = {}, Tunit = {}; {items} mass item{}",
+        unit(&m.length_unit),
+        unit(&m.mass_unit),
+        unit(&m.time_unit),
+        if items == 1 { "" } else { "s" }
+    );
+    match m.warnings.len() {
+        0 => s.push('.'),
+        1 => s.push_str(" (1 line AVL skips)."),
+        w => s.push_str(&format!(" ({w} lines AVL skips).")),
+    }
+    s
+}
+
+/// T2306: the run cases of the `.run` file `name` (its `bytes`), read
+/// with the control names of the model that the `model` line in `before`
+/// (the sweep file's lines above) names: "N run cases (1: title; ...)", the
+/// first ten of them. Without a model that loads, or when AVL would stop
+/// or reads no case, says so.
+fn run_meaning(before: &[&str], dir: &std::path::Path, name: &str, bytes: &[u8]) -> String {
+    use ravl_io::run::names::RunNames;
+    use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
+    let model = before.iter().rev().find_map(|l| {
+        let (k, v) = l.split_once('=')?;
+        (k.trim() == "model").then(|| v.trim().trim_matches('"').to_string())
+    });
+    let Some(model) = model else {
+        return format!("{name}: no model line above, so the control names are unknown");
+    };
+    let avl = dir.join(&model);
+    let loaded = std::fs::read(&avl)
+        .map_err(|e| e.to_string())
+        .and_then(|b| ravl_geom::input::load_avl_bytes(&b, dir).map_err(|e| e.to_string()));
+    let file = match loaded {
+        Ok(f) => f,
+        Err(e) => return format!("{name}: the model {model} doesn't load: {e}"),
+    };
+    let controls = file.control_name_bytes();
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(bytes, &RunNames::new(&controls), &mut tables);
+    match report.error {
+        Some(RunGetError::AvlCrash { line }) => {
+            return format!("{name}:{line}: a blank value or run-case index; AVL 3.52 stops here");
+        }
+        Some(RunGetError::ReadError { .. }) => {
+            return format!("{name}: AVL reads no run case from it (a value that is not a number)");
+        }
+        None => {}
+    }
+    let n = tables.nrun;
+    if n == 0 {
+        return format!("{name}: no run cases");
+    }
+    let shown: Vec<String> = (0..n.min(10))
+        .map(|i| {
+            let title = tables.titles[i].as_deref().unwrap_or("").trim();
+            format!("{}: {title}", i + 1).trim_end().to_string()
+        })
+        .collect();
+    let more = if n > 10 {
+        format!(" and {} more", n - 10)
+    } else {
+        String::new()
+    };
+    format!(
+        "{name}: {n} run case{} ({}{more}).",
+        if n == 1 { "" } else { "s" },
+        shown.join("; ")
+    )
 }
 
 /// What a sweep file's table does (T2292), for the hover on its header.

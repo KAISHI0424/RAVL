@@ -468,6 +468,9 @@ export const FIELD_HINTS = {
   fast: "reuse one setup for every state: totals equal a fresh solve to round-off, much faster",
   // T1973: as the T1943 diagnostic says it.
   columns: "a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia)",
+  // T1974: the derived value's path and expression.
+  path: "a model path set at each point from the expression (no column in the CSV)",
+  expr: "numbers, the sweep's parameter paths, + - * /, unary minus and parentheses",
   sensitivities: "model paths: adds a d(COLUMN)/d(PATH) column per path and output column",
   hq_category: "MIL-F-8785C category and class for the sp_level column, such as A,IIL",
 };
@@ -550,12 +553,16 @@ export function fieldsOf(answer) {
     }
   });
   s.derived.forEach((d, k) => {
-    add(`derived.${k}.path`, `Derived ${k + 1}`, "text", d.path, d.line, unknownDerived(answer, d.path));
+    add(`derived.${k}.path`, `Derived ${k + 1}`, "text", d.path, d.line, {
+      hint: FIELD_HINTS.path,
+      ...unknownDerived(answer, d.path),
+    });
     // T1931: the server's "divides by zero" refusal on its expression.
     const zero = answer.derived_error;
     // T1970: labelled with its derived value's number.
     add(`derived.${k}.expr`, `Derived ${k + 1} expression`, "text", d.expr, d.line, {
       caption: "Expression",
+      hint: FIELD_HINTS.expr,
       ...(zero && zero.line === d.line ? { note: zero.message } : {}),
     });
   });

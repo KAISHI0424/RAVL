@@ -964,6 +964,18 @@ test("T1973: the columns hint matches the lsp's mass file diagnostic", async () 
   assert.ok(aero.includes('"short_period.zeta",'));
 });
 
+test("T1974: the derived fields' hints say what docs/sweep.md says", async () => {
+  const f = await form();
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8").replace(/\s+/g, " ");
+  assert.ok(docs.includes("`expr` holds numbers, the sweep's parameter paths"));
+  assert.ok(docs.includes("`+ - * /`, unary minus and parentheses"));
+  assert.ok(docs.includes("the CSV has no column for it"));
+  assert.strictEqual(
+    f.fieldsOf(answer("full")).fields.find((g) => g.id === "derived.0.expr")?.hint,
+    f.FIELD_HINTS.expr,
+  );
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries ravl sweep's note.
 test("T1913: the Levels for field", async () => {
@@ -1061,6 +1073,9 @@ test("T1757: the explained fields carry their hints", async () => {
       "sweep.sampling",
       "factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points",
     ],
+    // T1974: the derived value's fields.
+    ["derived.0.path", "a model path set at each point from the expression (no column in the CSV)"],
+    ["derived.0.expr", "numbers, the sweep's parameter paths, + - * /, unary minus and parentheses"],
     // T1973: the columns field names the mode columns' mass file.
     ["output.columns", "a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia)"],
     ["output.sensitivities", "model paths: adds a d(COLUMN)/d(PATH) column per path and output column"],

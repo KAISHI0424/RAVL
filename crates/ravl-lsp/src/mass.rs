@@ -290,10 +290,47 @@ pub fn mass_hover(text: &str, pos: Position) -> Option<Hover> {
     let (i, n) = columns_of(line)
         .into_iter()
         .find(|(_, n)| n.start <= col && col < n.end)?;
+    let mut doc = mass_column_markdown(role, i)?;
+    // T2455: on a `*` or `+` line, the rows it applies to.
+    if matches!(role, MassRole::Multipliers | MassRole::Adders) {
+        doc.push_str(&rows_applied(text, pos.line as usize, role));
+    }
     Some(Hover {
-        contents: HoverContents::Markup(markup(mass_column_markdown(role, i)?)),
+        contents: HoverContents::Markup(markup(doc)),
         range: range(n.start, n.end),
     })
+}
+
+/// T2455: the words naming the rows a `*` or `+` line on 0-based line
+/// `at` applies to: the items after it, up to the next line of its kind.
+fn rows_applied(text: &str, at: usize, role: MassRole) -> String {
+    let lines = lsp_lines(text);
+    let next = lines
+        .iter()
+        .enumerate()
+        .skip(at + 1)
+        .find(|(_, l)| mass_role(l) == role)
+        .map_or(usize::MAX, |(k, _)| k);
+    let file = ravl_io::mass::parse_mass(text);
+    let rows: Vec<usize> = file
+        .items
+        .iter()
+        .map(|i| i.line)
+        .filter(|&l| l > at + 1 && l <= next)
+        .collect();
+    let kind = if role == MassRole::Multipliers {
+        '*'
+    } else {
+        '+'
+    };
+    match rows.as_slice() {
+        [] => format!("\n\nNo row follows before the next {kind} line."),
+        [one] => format!("\n\nApplies to the row on line {one}."),
+        [first, .., last] => format!(
+            "\n\nApplies to {} rows, on lines {first} to {last}.",
+            rows.len()
+        ),
+    }
 }
 
 /// Column hints before each number of the table rows and the `*` and `+`

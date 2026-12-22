@@ -88,12 +88,12 @@ fn exact_hover_text_on_b737() {
             "17:0 0-5 | **g** - gravitational acceleration, the default for trim, in the units above; 1.0 if absent. (AVL takes any line with a lowercase g before the = as this one.)",
             "18:1 0-5 | **rho** - air density, the default for trim, in the units above; 1.0 if absent.",
             "28:5 none",
-            "30:2 2-6 | **mass** multiplier - applied to the mass column of every row after this line (until the next * line)",
+            "30:2 2-6 | **mass** multiplier - applied to the mass column of every row after this line (until the next * line)\\n\\nApplies to 9 rows, on lines 32 to 40.",
             "31:3 2-8 | **mass** (Munit) - the item's mass\\n\\nmass table, column 1",
             "32:33 30-36 | **Ixx** (Munit Lunit^2) - moment of inertia int (y^2 + z^2) dm about the item's own CG [optional, default 0]\\n\\nmass table, column 5",
             // T2441: the row's label gives the item as AVL keeps it.
             "32:60 58-64 | **wing**: mass 24275 kg at x 72.5, y 0, z -1.25 m; Ixx 10000000, Iyy 125000, Izz 10125000, Ixy 0, Ixz 0, Iyz 0 kg-m^2 (after the `*` and `+` lines)",
-            "43:10 10-14 | **x** adder (Lunit) - added to the x column of every row after this line (until the next + line)",
+            "43:10 10-14 | **x** adder (Lunit) - added to the x column of every row after this line (until the next + line)\\n\\nApplies to the row on line 45.",
         ]
     );
 }
@@ -532,4 +532,25 @@ fn parameter_values_in_words() {
 
 fn short(v: f64) -> String {
     format!("{}", (v * 1e5).round() / 1e5)
+}
+
+/// T2455: a `*` or `+` line's hover names the rows it applies to.
+#[test]
+fn factor_lines_name_their_rows() {
+    let tail = |t: &str, line: u32, ch: u32| -> String {
+        let h = mass_hover(t, lsp_types::Position::new(line, ch)).unwrap();
+        let lsp_types::HoverContents::Markup(m) = h.contents else {
+            panic!("markup")
+        };
+        m.value.split("\n\n").last().unwrap().to_string()
+    };
+    let t = "* 2 1 1 1\n 1 0 0 0\n# note\n 2 0 0 0\n+ 0 1\n* 1\n 3 0 0 0\n+ 0 2\n";
+    assert_eq!(tail(t, 0, 2), "Applies to 2 rows, on lines 2 to 4.");
+    assert_eq!(tail(t, 4, 4), "Applies to the row on line 7.");
+    assert_eq!(tail(t, 5, 2), "Applies to the row on line 7.");
+    assert_eq!(tail(t, 7, 4), "No row follows before the next + line.");
+    assert_eq!(
+        tail("* 1\n* 2\n 1 0 0 0\n", 0, 2),
+        "No row follows before the next * line."
+    );
 }

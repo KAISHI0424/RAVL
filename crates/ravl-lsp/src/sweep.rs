@@ -313,9 +313,15 @@ pub fn sweep_inlay_hints(text: &str, range: lsp_types::Range) -> Vec<lsp_types::
         })
         .collect();
     if let Some(row) = first.filter(|_| !matches!(s.sampling, Sampling::Lhs { .. })) {
+        // T2332: the points for the range tooltips, up to the cap.
+        let points = s
+            .point_count()
+            .filter(|&n| n <= TOOLTIP_MAX_VALUES)
+            .map(|_| s.points());
         for d in s.derived.iter().filter(|d| d.line >= 1) {
             if let Ok(x) = d.expr.eval(&row) {
-                wanted.push((d.line - 1, format!("= {x} at the first point"), None));
+                let tooltip = points.as_ref().map(|pts| derived_range(&d.expr, pts));
+                wanted.push((d.line - 1, format!("= {x} at the first point"), tooltip));
             }
         }
     }
@@ -358,7 +364,39 @@ fn values_tooltip(v: &Values) -> String {
     format!("{}{more}", first.join(", "))
 }
 
-/// The most values a parameter's count hint tooltip computes (T2328).
+/// T2332: the tooltip of a derived value hint: "from MIN to MAX over the
+/// N points" (or "N at every point"), and how many points it divides by
+/// zero at, if any.
+fn derived_range(expr: &ravl_io::sweep::Expr, points: &[Vec<f64>]) -> String {
+    let mut lo = f64::INFINITY;
+    let mut hi = f64::NEG_INFINITY;
+    let mut zero = 0usize;
+    for p in points {
+        match expr.eval(p) {
+            Ok(x) => {
+                lo = lo.min(x);
+                hi = hi.max(x);
+            }
+            Err(_) => zero += 1,
+        }
+    }
+    let n = points.len();
+    let mut s = if lo == hi {
+        format!("{lo} at every point")
+    } else {
+        format!("from {lo} to {hi} over the {n} points")
+    };
+    if zero > 0 {
+        s.push_str(&format!(
+            "; divides by zero at {zero} point{}",
+            if zero == 1 { "" } else { "s" }
+        ));
+    }
+    s
+}
+
+/// The most values a parameter's count hint tooltip computes (T2328), and
+/// (T2332) the most points a derived value's range tooltip evaluates.
 pub const TOOLTIP_MAX_VALUES: usize = 100_000;
 
 /// T2327: the tooltip of the `[sweep]` count hint: the sampling and how

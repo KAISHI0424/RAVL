@@ -3164,3 +3164,40 @@ fn derived_value_hint() {
     let lhs = "[sweep]\nmodel = \"m.avl\"\nsampling = \"lhs\"\nsamples = 4\nseed = 1\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\n\n[[derived]]\npath = \"geometry.surfaces[0].sections[0].chord\"\nexpr = \"alpha + 1\"\n";
     assert_eq!(hints(lhs), [(0, "4 points".to_string())]);
 }
+
+/// T2332: the derived value hint's tooltip: its range over the points.
+#[test]
+fn derived_range_tooltip() {
+    use lsp_types::{InlayHintLabel, InlayHintTooltip, Position, Range};
+    let all = Range::new(Position::new(0, 0), Position::new(100, 0));
+    let derived_tip = |text: &str| -> Option<String> {
+        ravl_lsp::sweep::sweep_inlay_hints(text, all)
+            .into_iter()
+            .find_map(|h| {
+                let InlayHintLabel::String(s) = h.label else {
+                    panic!()
+                };
+                s.starts_with('=').then(|| match h.tooltip {
+                    Some(InlayHintTooltip::String(t)) => t,
+                    None => "none".to_string(),
+                    other => panic!("{other:?}"),
+                })
+            })
+    };
+    let base = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nstart = 3\nstop = 5\ncount = 3\n\n[[parameter]]\npath = \"beta\"\nvalues = [2, 4]\n\n[[derived]]\npath = \"geometry.surfaces[0].sections[0].chord\"\nexpr = \"EXPR\"\n";
+    let with = |e: &str| base.replace("EXPR", e);
+    // alpha / beta over {3,4,5} x {2,4}: 0.75 .. 2.5.
+    assert_eq!(
+        derived_tip(&with("alpha / beta")).unwrap(),
+        "from 0.75 to 2.5 over the 6 points"
+    );
+    assert_eq!(derived_tip(&with("2")).unwrap(), "2 at every point");
+    // Divides by zero at the two points with alpha = 4.
+    assert_eq!(
+        derived_tip(&with("1 / (alpha - 4)")).unwrap(),
+        "from -1 to 1 over the 6 points; divides by zero at 2 points"
+    );
+    // Past the cap: no tooltip.
+    let big = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\nstep = 1e-6\n\n[[derived]]\npath = \"geometry.surfaces[0].sections[0].chord\"\nexpr = \"alpha + 1\"\n";
+    assert_eq!(derived_tip(big).unwrap(), "none");
+}

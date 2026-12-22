@@ -430,3 +430,14 @@ test("T2323: README names the sampling hover", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(text.includes("category or class covers, and hovering a `sampling` value what that sampling does."));
 });
+
+// T2325: the README names the count hints (T2324).
+test("T2325: README names the count hints", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "Hints after the `[sweep]` header and each `[[parameter]]` header count the sweep's points and the parameter's values.",
+    ),
+  );
+});

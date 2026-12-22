@@ -603,13 +603,20 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2416: the README names the .run trim-count hints (T2415).
+test("T2416: README names the run case trim counts", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("and each such line ends with how many variables the case trims."));
+});
+
 // T2414: the README names the .run header hover (T2413).
 test("T2414: README names the run case header hover", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      "**Run files:** hovering a `Run case N:` line of a `.run` file lists the variables that case trims, each with its constraint and target, read with the `.avl` file of the same name beside it.",
+      "**Run files:** hovering a `Run case N:` line of a `.run` file lists the variables that case trims, each with its constraint and target, read with the `.avl` file of the same name beside it",
     ),
   );
 });

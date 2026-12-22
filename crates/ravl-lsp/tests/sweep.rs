@@ -4024,3 +4024,58 @@ fn mass_and_run_lines_show_their_counts() {
     assert_eq!(hint(&empty, Some(&here), 10), None);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T2320: a named mass or run file beside a model that has its own
+/// companion gets an information note naming both; none when the name is
+/// the companion itself, when there is no companion, or no path.
+#[test]
+fn named_files_beside_a_companion_get_a_note() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-companion-note-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    for f in ["b737.avl", "b737.mass", "b737.run"] {
+        std::fs::copy(runs.join(f), dir.join(f)).unwrap();
+    }
+    std::fs::copy(runs.join("b737.mass"), dir.join("heavy.mass")).unwrap();
+    std::fs::copy(runs.join("b737.run"), dir.join("sub/cruise.run")).unwrap();
+    let here = dir.join("t.sweep.toml");
+    let notes = |text: &str, path: Option<&std::path::Path>| -> Vec<(u32, String)> {
+        ravl_lsp::sweep::sweep_diagnostics_at(text, path)
+            .into_iter()
+            .filter(|d| d.severity == Some(lsp_types::DiagnosticSeverity::INFORMATION))
+            .filter(|d| d.message.starts_with("`ravl sweep` reads "))
+            .map(|d| (d.range.start.line, d.message))
+            .collect()
+    };
+    let text = "[sweep]\nmodel = \"b737.avl\"\nmass = \"heavy.mass\"\nrun = \"sub/cruise.run\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n";
+    assert_eq!(
+        notes(text, Some(&here)),
+        [
+            (
+                2,
+                "`ravl sweep` reads heavy.mass here, not the model's own b737.mass beside it"
+                    .to_string()
+            ),
+            (
+                3,
+                "`ravl sweep` reads sub/cruise.run here, not the model's own b737.run beside it"
+                    .to_string()
+            ),
+        ]
+    );
+    // Naming the companion itself (also as ./b737.mass): no note.
+    let own = text
+        .replace("\"heavy.mass\"", "\"./b737.mass\"")
+        .replace("\"sub/cruise.run\"", "\"b737.run\"");
+    assert!(notes(&own, Some(&here)).is_empty());
+    // No companion beside the model: no note.
+    std::fs::remove_file(dir.join("b737.mass")).unwrap();
+    assert_eq!(notes(text, Some(&here)).len(), 1);
+    // A named file that does not read gets the error, not the note.
+    let gone = text.replace("\"sub/cruise.run\"", "\"sub/gone.run\"");
+    assert!(notes(&gone, Some(&here)).is_empty());
+    assert!(notes(text, None).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -2947,6 +2947,16 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                 })
                 .collect();
             let mass = used_files(&s, path)[0].is_some();
+            // T2320: a named mass or run file that reads while the model's
+            // own companion also exists: which one `ravl sweep` uses.
+            for (line, message) in companion_notes(&s, path) {
+                d.push(diagnostics::line_diagnostic(
+                    text,
+                    line,
+                    DiagnosticSeverity::INFORMATION,
+                    &message,
+                ));
+            }
             // T2352: each swept path the base case trims, as information
             // on its `path` line.
             for (name, message) in trimmed_paths(&s, path) {
@@ -3084,6 +3094,45 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
             &e.message,
         )],
     }
+}
+
+/// T2320: for `[sweep]` `mass` and `run` names whose files read, while
+/// the model's companion file of that kind (same name, `.mass` or `.run`)
+/// exists and is another file, the line and a note that `ravl sweep` reads
+/// the named file, not the companion.
+fn companion_notes(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, String)> {
+    let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))) else {
+        return Vec::new();
+    };
+    let model = dir.join(&s.model);
+    [
+        ("mass", s.mass.as_ref(), s.mass_line),
+        ("run", s.run.as_ref(), s.run_line),
+    ]
+    .into_iter()
+    .filter_map(|(ext, name, line)| {
+        let named = dir.join(name?);
+        let companion = ravl_io::case::companion_path(&model, ext);
+        let same = match (named.canonicalize(), companion.canonicalize()) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        };
+        (std::fs::read(&named).is_ok() && companion.is_file() && !same).then(|| {
+            let file = |p: &std::path::Path| {
+                p.file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+            };
+            (
+                line,
+                format!(
+                    "`ravl sweep` reads {} here, not the model's own {} beside it",
+                    name.map_or_else(String::new, |n| n.to_string()),
+                    file(&companion)
+                ),
+            )
+        })
+    })
+    .collect()
 }
 
 /// T1739, T1740: the model, mass and run keys of `s` (the sweep file at

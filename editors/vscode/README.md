@@ -55,7 +55,8 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   `sampling = "`, `hq_category = "` and `hq_class = "` the names they take,
   each with its meaning. Hovering a key or a table header says what it
   sets or holds, and a misspelt key or table name gets a quick fix to the
-  nearest one the file accepts.
+  nearest one the file accepts. The Outline view lists the file's tables,
+  each parameter and derived value by its path.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name

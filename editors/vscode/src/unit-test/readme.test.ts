@@ -332,3 +332,10 @@ test("T2296: README names the key and table quick fixes", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(text.includes("a misspelt key or table name gets a quick fix to the nearest one the file accepts."));
 });
+
+// T2298: the README names the sweep file outline (T2297).
+test("T2298: README names the sweep outline", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("The Outline view lists the file's tables, each parameter and derived value by its path."));
+});

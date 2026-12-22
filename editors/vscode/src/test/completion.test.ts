@@ -64,4 +64,31 @@ suite("completion", () => {
     assert.strictEqual(alpha.detail, "the angle of attack, in degrees");
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  // T2298: a sweep file's outline (T2297).
+  test("a sweep file's outline lists its tables by path", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-outline-"));
+    const uri = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(
+      uri.fsPath,
+      '[sweep]\nmodel = "none.avl"\n\n[[parameter]]\npath = "alpha"\nvalues = [0]\n\n[output]\ncsv = "o.csv"\n',
+    );
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let names: string[] = [];
+    while (names.length === 0 && Date.now() < end) {
+      const symbols = await vscode.commands.executeCommand<vscode.DocumentSymbol[]>(
+        "vscode.executeDocumentSymbolProvider",
+        uri,
+      );
+      names = (symbols ?? []).map((s) => s.name);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepStrictEqual(names, ["[sweep]", "alpha", "[output]"]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 });

@@ -174,7 +174,7 @@ suite("mass hover and hints", () => {
       .filter((i) => i.kind === vscode.CompletionItemKind.Property)
       .map((i) => (typeof i.label === "string" ? i.label : i.label.label));
     assert.deepStrictEqual(labels, ["Munit", "Tunit", "g"]);
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   // T2454: a parameter set twice: the fix removing the dropped line
@@ -219,7 +219,7 @@ suite("mass hover and hints", () => {
     assert.ok(edit);
     assert.ok(await vscode.workspace.applyEdit(edit));
     assert.strictEqual(doc.getText(), " 1 0 0 0\nLunit = 2 ft\n");
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   // T2461: on b737.mass: the * block folds (T2459) and the * and + lines

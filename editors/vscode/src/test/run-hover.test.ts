@@ -230,7 +230,7 @@ suite(".run file hovers", () => {
         .filter((l) => l.startsWith("yaw_flap ")).length,
       3,
     );
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   // T2480: Find All References from bd.run's rudder line (T2479).

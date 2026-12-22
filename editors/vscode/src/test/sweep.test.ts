@@ -390,6 +390,6 @@ suite("sweep editor", () => {
     assert.deepStrictEqual(files[2], ["r.sweep.toml", 1]);
     assert.ok(await vscode.workspace.applyEdit(edit));
     assert.strictEqual(doc.lineAt(4).text, 'path = "yaw_flap"');
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 });

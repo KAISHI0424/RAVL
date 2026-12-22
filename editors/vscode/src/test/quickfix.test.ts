@@ -50,7 +50,7 @@ suite("sweep quick fixes", () => {
       await new Promise((r) => setTimeout(r, 250));
     }
     assert.deepStrictEqual(titles, ["Change to `Cm`", "Change to `Cmq`", "Change to `Cma`"]);
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   // T2315: a misspelt model name offers the file beside the sweep file (T2313).
@@ -82,7 +82,7 @@ suite("sweep quick fixes", () => {
       await new Promise((r) => setTimeout(r, 250));
     }
     assert.deepStrictEqual(titles, ["Change to `vanilla.avl`"]);
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   // T2428: a .run file's unknown control name is marked (T2424) and
@@ -133,6 +133,6 @@ suite("sweep quick fixes", () => {
     }
     assert.deepStrictEqual(vscode.languages.getDiagnostics(uri), []);
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 });

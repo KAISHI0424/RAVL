@@ -35,6 +35,6 @@ suite("sweep run case error", () => {
     assert.strictEqual(found.range.start.line, 2);
     assert.strictEqual(found.severity, vscode.DiagnosticSeverity.Error);
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 });

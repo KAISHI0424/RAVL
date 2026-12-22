@@ -448,3 +448,10 @@ test("T2329: README names the count hint tooltips", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(text.includes("their tooltips show how the points come about and the first values."));
 });
+
+// T2331: the README names the derived value hint (T2330).
+test("T2331: README names the derived value hint", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("A `[[derived]]` header shows its value at the sweep's first point."));
+});

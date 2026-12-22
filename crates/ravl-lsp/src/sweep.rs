@@ -2213,7 +2213,8 @@ fn used_files(s: &SweepFile, path: Option<&std::path::Path>) -> [Option<std::pat
 }
 
 /// The run cases of the run file `ravl sweep` reads (T1758): `{number,
-/// title}` each, as the tree's run cases give them; empty when there is
+/// title, trim}` each (T2346: `trim` as `ravl/runCases` gives it), as the
+/// tree's run cases give them; empty when there is
 /// no run file or the model does not read.
 fn used_cases(
     s: &SweepFile,
@@ -2240,7 +2241,8 @@ fn used_cases(
         .map(|cases| {
             cases
                 .iter()
-                .map(|c| json!({"number": c["number"], "title": c["title"]}))
+                // T2346: and the variables a trim drives.
+                .map(|c| json!({"number": c["number"], "title": c["title"], "trim": c["trim"]}))
                 .collect()
         })
         .unwrap_or_default()
@@ -2828,7 +2830,7 @@ pub fn sweep_form(text: &str) -> Value {
 /// (T1758) names the mass and run files `ravl sweep` reads (named, or the
 /// model's companions; `null` when none reads; `uses` itself is `null`
 /// without a path) and `cases` the run cases
-/// of that run file (`{number, title}`; empty without one); `derived_error`
+/// of that run file (`{number, title, trim}`; empty without one); `derived_error`
 /// (T1931) is `{line, message}` of the first `[[derived]]` expression that
 /// divides by zero at a point (up to [`DERIVED_CHECK_POINTS`] points), else
 /// `null`; `mach_warnings` (T2209) lists [`mach_warnings`] as `{line,

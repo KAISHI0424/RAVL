@@ -1241,7 +1241,11 @@ fn the_form_names_the_files_used_and_the_run_cases() {
     );
     assert_eq!(
         f["cases"],
-        json!([{"number": 1, "title": "direct"}, {"number": 2, "title": "trimmed"}])
+        // T2346: with the variables a trim drives.
+        json!([
+            {"number": 1, "title": "direct", "trim": []},
+            {"number": 2, "title": "trimmed", "trim": ["alpha", "elevator"]}
+        ])
     );
     // Without a run key the model's companion sub.run is used.
     let companion = text.replace("run = \"sub.run\"\n", "");

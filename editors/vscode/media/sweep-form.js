@@ -329,6 +329,22 @@ export function unknownPath(answer, path) {
 }
 
 /**
+ * T1956: `{note}` for a `[[derived]]` path that is none of the model's
+ * paths (known only when the model read), with the nearest model paths;
+ * `{}` otherwise. Run-case, control and design names are not model values
+ * (`ravl sweep` refuses them as derived paths).
+ */
+export function unknownDerived(answer, path) {
+  const model = namesFor(answer, "output.sensitivities");
+  if (pathOptions(answer).length <= RUN_CASE_NAMES.length || model.includes(path)) {
+    return {};
+  }
+  const near = nearestNames(path, model);
+  const hint = near.length === 0 ? "" : `; did you mean ${orList(near.map((x) => `\`${x}\``))}?`;
+  return { note: `\`${path}\` is not a model path of the model${hint}` };
+}
+
+/**
  * T1751: the names a parameter's path may take, for the path fields'
  * suggestion list: the answer's `paths` (run-case names, then the model's
  * controls, design variables and model paths), [] without them.
@@ -459,7 +475,7 @@ export function fieldsOf(answer) {
     }
   });
   s.derived.forEach((d, k) => {
-    add(`derived.${k}.path`, `Derived ${k + 1}`, "text", d.path, d.line);
+    add(`derived.${k}.path`, `Derived ${k + 1}`, "text", d.path, d.line, unknownDerived(answer, d.path));
     // T1931: the server's "divides by zero" refusal on its expression.
     const zero = answer.derived_error;
     add(`derived.${k}.expr`, "Expression", "text", d.expr, d.line, {

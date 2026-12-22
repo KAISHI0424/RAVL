@@ -705,6 +705,25 @@ test("T1955: an unknown sensitivity's note names the nearest model paths", async
   assert.strictEqual(note(sens(["elevatr"])), "`elevatr` is not a model path of the model");
 });
 
+test("T1956: a derived path that is not a model path gets a note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; paths: string[] };
+  const note = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "derived.0.path")?.note;
+  // The fixture's derived path is Sref; without the model nothing is checked.
+  assert.strictEqual(note(full), undefined);
+  const withModel = { ...full, paths: [...full.paths, "elevator", "Sref", "STAB.angle"] };
+  assert.strictEqual(note(withModel), undefined);
+  const derived = (path: string) => ({
+    ...withModel,
+    sweep: { ...full.sweep, derived: [{ path, expr: "2", line: 23 }] },
+  });
+  assert.strictEqual(
+    note(derived("STAB.angel")),
+    "`STAB.angel` is not a model path of the model; did you mean `STAB.angle`?",
+  );
+  assert.strictEqual(note(derived("elevator")), "`elevator` is not a model path of the model");
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries ravl sweep's note.
 test("T1913: the Levels for field", async () => {

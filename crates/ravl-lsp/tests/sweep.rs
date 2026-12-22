@@ -3306,6 +3306,15 @@ fn sweep_doc_lists_the_editor_helps() {
     assert!(hints.contains(
         "the `model` and `case` lines show the model's and run case's titles, and the `mass` and `run` lines count the mass items and run cases of their files"
     ));
+    // T2408: the csv row hint (T2407), in both.
+    assert!(hints.contains("and the `csv` line the rows of a written output file."));
+    assert!(
+        readme
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .contains("and the `[output]` `csv` line the rows of a written file.")
+    );
     for backed_by in [
         "The `case = N` line shows that run case's title",
         "and the `model` line the model's title",

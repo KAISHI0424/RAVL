@@ -535,7 +535,7 @@ test("T2377: README names the model title hint", () => {
 test("T2379: README names the mass and run count hints", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
-  assert.ok(text.includes("The `mass` and `run` lines count the mass items and run cases of the file they name."));
+  assert.ok(text.includes("The `mass` and `run` lines count the mass items and run cases of the file they name"));
 });
 
 // T2386: the README says the hints follow the files on disk (T2383-T2385).

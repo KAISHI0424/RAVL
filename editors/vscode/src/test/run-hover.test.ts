@@ -393,4 +393,51 @@ suite(".run file hovers", () => {
     assert.ok(headers[7].startsWith(" Run case  8:  0 deg. bank"), headers[7]);
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
+
+  // T2496: the remove-case action on a copy of bd.run (T2494).
+  test("removing run case 3 of a bd.run copy leaves cases 1 to 6", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-remove-case-"));
+    for (const f of ["bd.avl", "bd.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const lines = doc.getText().split(/\r?\n/);
+    const row = lines.findIndex((l) => l.includes("Run case  3:"));
+    const fourth = lines.find((l) => l.includes("Run case  4:"));
+    assert.ok(fourth);
+    const end = Date.now() + 20000;
+    let remove: vscode.CodeAction | undefined;
+    while (remove === undefined && Date.now() < end) {
+      const actions =
+        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          uri,
+          new vscode.Range(row, 3, row, 3),
+        )) ?? [];
+      remove = actions.find((a) => a.title === "Remove run case 3 (later cases move up one)");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(remove);
+    assert.ok(remove.edit);
+    assert.ok(await vscode.workspace.applyEdit(remove.edit));
+    const headers = doc
+      .getText()
+      .split(/\r?\n/)
+      .filter((l) => l.trimStart().startsWith("Run case"));
+    assert.deepStrictEqual(
+      headers.map((h) => h.slice(0, h.indexOf(":"))),
+      [1, 2, 3, 4, 5, 6].map((n) => ` Run case  ${n}`),
+    );
+    // The old case 4 is now case 3, with its own title.
+    assert.strictEqual(headers[2], fourth.replace("Run case  4:", "Run case  3:"));
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
 });

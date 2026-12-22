@@ -142,22 +142,7 @@ fn edit_for_targets(
     Ok(())
 }
 
-/// The run cases `case` names (from 1), or the message when one is past
-/// the file's `n`.
-pub(crate) fn wanted_cases(case: CaseArg, n: usize, run_name: &str) -> Result<Vec<usize>, String> {
-    let wanted: Vec<usize> = match case {
-        CaseArg::All => (1..=n).collect(),
-        CaseArg::One(k) => vec![k],
-        CaseArg::List(ks) => ks,
-    };
-    match wanted.iter().find(|&&k| k > n) {
-        Some(k) => Err(format!(
-            "{run_name} has {n} run case{}, not {k}",
-            if n == 1 { "" } else { "s" }
-        )),
-        None => Ok(wanted),
-    }
-}
+pub(crate) use ravl_cli::modes_json::wanted_cases;
 
 /// Runs `ravl modes`: the eigenvalue file on stdout, warnings and errors
 /// on stderr. Exit code 1 when the files can't be read or are refused,

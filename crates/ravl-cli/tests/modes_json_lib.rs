@@ -61,3 +61,28 @@ fn a_missing_file_is_refused() {
         file_cases_json(&runs_dir().join("gone.avl"), &[1], &CaseOptions::default()).unwrap_err();
     assert!(e.starts_with("can't read "), "{e}");
 }
+
+/// T2239: a case past the run file's is refused with `ravl modes`' own
+/// message, and case 0 with the reason; nothing is trimmed.
+#[test]
+fn cases_out_of_range_are_refused() {
+    let path = runs_dir().join("plane.avl");
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .args([
+            "modes",
+            path.to_str().unwrap(),
+            "--json",
+            "-q",
+            "--case",
+            "9",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let cli = String::from_utf8(out.stderr).unwrap();
+    let e = file_cases_json(&path, &[9], &CaseOptions::default()).unwrap_err();
+    assert_eq!(format!("ravl modes: {e}\n"), cli);
+    let e = file_cases_json(&path, &[1, 0], &CaseOptions::default()).unwrap_err();
+    assert_eq!(e, "a run case must be a whole number from 1 up, not 0");
+}

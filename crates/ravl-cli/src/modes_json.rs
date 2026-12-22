@@ -329,6 +329,27 @@ pub fn load_quiet(path: &std::path::Path) -> Result<crate::dynamics::Loaded, Str
     })
 }
 
+/// The run cases `case` names (from 1), or the message when one is past
+/// the file's `n`.
+pub fn wanted_cases(
+    case: crate::cli::CaseArg,
+    n: usize,
+    run_name: &str,
+) -> Result<Vec<usize>, String> {
+    let wanted: Vec<usize> = match case {
+        crate::cli::CaseArg::All => (1..=n).collect(),
+        crate::cli::CaseArg::One(k) => vec![k],
+        crate::cli::CaseArg::List(ks) => ks,
+    };
+    match wanted.iter().find(|&&k| k > n) {
+        Some(k) => Err(format!(
+            "{run_name} has {n} run case{}, not {k}",
+            if n == 1 { "" } else { "s" }
+        )),
+        None => Ok(wanted),
+    }
+}
+
 /// `ravl modes FILE --json -q --case N`'s case objects for the `wanted`
 /// run cases (from 1) of the configuration at `path` (T2201), trimmed as
 /// the session trims them: each `Ok` with [`case_json`]'s object, or `Err`
@@ -342,6 +363,20 @@ pub fn file_cases_json(
     o: &CaseOptions,
 ) -> Result<Vec<Result<Value, String>>, String> {
     let loaded = load_quiet(path)?;
+    // T2239: the run file's cases only, as `ravl modes` refuses others.
+    let n = match &loaded.run {
+        ravl_io::case::RunFile::Read { tables, .. } => tables.nrun,
+        _ => 0,
+    };
+    if wanted.contains(&0) {
+        return Err("a run case must be a whole number from 1 up, not 0".to_string());
+    }
+    let wanted = wanted_cases(
+        crate::cli::CaseArg::List(wanted.to_vec()),
+        n,
+        &loaded.run_name,
+    )?;
+    let wanted = wanted.as_slice();
     let refs = ravl_aero::references(&loaded.file.header);
     let outcomes = crate::dynamics::session_systems(&loaded, wanted)?;
     Ok(outcomes

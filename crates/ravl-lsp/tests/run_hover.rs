@@ -622,7 +622,7 @@ fn run_file_outline() {
     // Each case ends at its last line with text, before the next header.
     for w in symbols.windows(2) {
         assert!(w[0].range.end.line < w[1].range.start.line);
-        assert!(!lines[w[0].range.end.line as usize].trim().is_empty());
+        assert!(lines[w[0].range.end.line as usize].contains('='));
     }
     let kids = first.children.as_ref().unwrap();
     // bd.run's cases: the five flight variables and two controls, then 30
@@ -673,4 +673,48 @@ fn run_file_outline() {
         }
     }
     assert!(ravl_lsp::run::run_symbols("").is_empty());
+}
+
+/// T2430: each run case folds from its header to its last line with text.
+#[test]
+fn run_cases_fold() {
+    let t = read(&runs().join("bd.run"));
+    let lines: Vec<&str> = t.lines().collect();
+    let folds = ravl_lsp::run::run_folding(&t);
+    let spans: Vec<(u32, u32)> = folds.iter().map(|f| (f.start_line, f.end_line)).collect();
+    let heads: Vec<u32> = (0..lines.len())
+        .filter(|&k| lines[k].contains("Run case"))
+        .map(|k| k as u32)
+        .collect();
+    assert_eq!(spans.len(), 7);
+    for (k, &(s, e)) in spans.iter().enumerate() {
+        assert_eq!(s, heads[k]);
+        let next = heads.get(k + 1).copied().unwrap_or(lines.len() as u32);
+        assert!(e < next);
+        assert!(lines[e as usize].contains('='), "{}", lines[e as usize]);
+        assert!(
+            lines[e as usize + 1..next as usize]
+                .iter()
+                .all(|l| l.trim().is_empty() || l.trim_start().starts_with('-'))
+        );
+    }
+    assert!(
+        folds
+            .iter()
+            .all(|f| f.kind == Some(lsp_types::FoldingRangeKind::Region))
+    );
+    // A header alone folds nothing; every sample folds once per case.
+    assert!(ravl_lsp::run::run_folding(" Run case  1:  x\n").is_empty());
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run") {
+            continue;
+        }
+        let t = read(&p);
+        assert_eq!(
+            ravl_lsp::run::run_folding(&t).len(),
+            t.lines().filter(|l| l.contains("Run case")).count(),
+            "{p:?}"
+        );
+    }
 }

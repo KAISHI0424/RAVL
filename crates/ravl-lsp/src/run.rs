@@ -920,7 +920,7 @@ pub fn run_name_fixes(
 }
 
 /// T2429: the Outline of a `.run` file: each `Run case N: title` line,
-/// spanning to the line before the next one (or the end), with its
+/// spanning to its last line with text (dashes aside) before the next one, with its
 /// constraint lines (`alpha`, detail `-> CL = 0.7`) and its parameter
 /// lines (`velocity`, detail `= 5.64806 m/s`) as children, in file order.
 #[allow(deprecated)] // DocumentSymbol::deprecated must still be given.
@@ -934,10 +934,11 @@ pub fn run_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
     let mut out = Vec::new();
     for (n, &k) in heads.iter().enumerate() {
         let end = heads.get(n + 1).copied().unwrap_or(lines.len());
-        // The case ends at its last line with text.
+        // The case ends at its last line with text, not the dashes that
+        // set off the next case.
         let last = (k..end)
             .rev()
-            .find(|&j| !lines[j].trim().is_empty())
+            .find(|&j| !lines[j].trim().trim_start_matches('-').is_empty())
             .unwrap_or(k);
         let mut children = Vec::new();
         for (j, line) in lines.iter().enumerate().take(end).skip(k + 1) {
@@ -992,6 +993,24 @@ pub fn run_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
         });
     }
     out
+}
+
+/// T2430: one folding range per run case of a `.run` file, from its
+/// header to its last line with text (the Outline's range, [`run_symbols`]);
+/// none for a case of one line.
+pub fn run_folding(text: &str) -> Vec<lsp_types::FoldingRange> {
+    run_symbols(text)
+        .into_iter()
+        .filter(|s| s.range.end.line > s.range.start.line)
+        .map(|s| lsp_types::FoldingRange {
+            start_line: s.range.start.line,
+            start_character: None,
+            end_line: s.range.end.line,
+            end_character: None,
+            kind: Some(lsp_types::FoldingRangeKind::Region),
+            collapsed_text: None,
+        })
+        .collect()
 }
 
 /// The case number of a `Run case N:` line.

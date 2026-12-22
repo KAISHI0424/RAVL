@@ -571,6 +571,53 @@ pub fn run_unit_hints(
     out
 }
 
+/// T2509: a code action on a parameter line that names no unit where
+/// AVL 3.52 writes one ([`run_unit_hints`]): write that unit in the
+/// column AVL's run file writer puts it (`=`, 14 value columns, a blank),
+/// keeping the line's length when the unit fits in its trailing blanks.
+pub fn run_write_unit(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    let lines = crate::layout::lsp_lines(text);
+    let l = *lines.get(line as usize)?;
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new(line, 0),
+        lsp_types::Position::new(line + 1, 0),
+    );
+    let hint = run_unit_hints(text, path, range).into_iter().next()?;
+    let lsp_types::InlayHintLabel::String(unit) = hint.label else {
+        return None;
+    };
+    let (name, rest) = l.split_once('=')?;
+    let end = name_end(l, rest, rest.split_whitespace().next()?);
+    let column = (name.len() + 1 + 14 + 1).max(end + 1);
+    let tail = l.len() - end;
+    let mut new = format!("{}{unit}", " ".repeat(column - end));
+    if new.len() < tail {
+        new = format!("{new:<tail$}");
+    }
+    let col = |b: usize| l[..b].encode_utf16().count() as u32;
+    let edit = lsp_types::TextEdit::new(
+        lsp_types::Range::new(
+            lsp_types::Position::new(line, col(end)),
+            lsp_types::Position::new(line, col(l.len())),
+        ),
+        new,
+    );
+    Some(lsp_types::CodeAction {
+        title: format!("Write the unit {unit} as AVL 3.52 does"),
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
 /// The byte just past `value` (a word of `rest`, the text after `=`) in
 /// `line`.
 fn name_end(line: &str, rest: &str, value: &str) -> usize {

@@ -1903,3 +1903,74 @@ fn unit_hints_on_every_sample() {
         .is_empty()
     );
 }
+
+/// T2509: a code action writes the missing unit in AVL's unit column.
+#[test]
+fn writing_a_missing_unit_on_every_sample() {
+    use ravl_lsp::run::{run_unit_hints, run_write_unit};
+    let uri: lsp_types::Uri = "file:///r.run".parse().unwrap();
+    let all = lsp_types::Range::new(Position::new(0, 0), Position::new(u32::MAX, 0));
+    let mut total = 0;
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("run") {
+            continue;
+        }
+        let t = read(&path);
+        let hinted: Vec<u32> = run_unit_hints(&t, Some(&path), all)
+            .iter()
+            .map(|h| h.position.line)
+            .collect();
+        for row in 0..t.lines().count() as u32 {
+            let action = run_write_unit(&t, &uri, Some(&path), row);
+            assert_eq!(
+                action.is_some(),
+                hinted.contains(&row),
+                "{} line {row}",
+                path.display()
+            );
+            let Some(action) = action else { continue };
+            let fixed = apply_edits(
+                &t,
+                &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri],
+            );
+            let (old, new) = (
+                t.lines().nth(row as usize).unwrap(),
+                fixed.lines().nth(row as usize).unwrap(),
+            );
+            // The unit starts where AVL's writer puts it; nothing else moves.
+            let eq = old.find('=').unwrap();
+            let unit = action
+                .title
+                .strip_prefix("Write the unit ")
+                .unwrap()
+                .strip_suffix(" as AVL 3.52 does")
+                .unwrap();
+            assert_eq!(&new[..eq + 16], &old[..eq + 16], "{old}");
+            assert_eq!(new[eq + 16..].trim_end(), unit, "{new}");
+            assert_eq!(new.len(), old.len().max(eq + 16 + unit.len()));
+            // The other lines are untouched, and the line now has no hint.
+            assert_eq!(fixed.lines().count(), t.lines().count());
+            let one = lsp_types::Range::new(Position::new(row, 0), Position::new(row + 1, 0));
+            assert!(run_unit_hints(&fixed, Some(&path), one).is_empty());
+            assert!(run_write_unit(&fixed, &uri, Some(&path), row).is_none());
+            total += 1;
+        }
+    }
+    assert!(total > 0);
+    // bd.run's X_cg: exactly AVL's writer layout.
+    let path = runs().join("bd.run");
+    let t = read(&path);
+    let row = t
+        .lines()
+        .position(|l| l.trim_start().starts_with("X_cg"))
+        .unwrap() as u32;
+    let a = run_write_unit(&t, &uri, Some(&path), row).unwrap();
+    assert_eq!(a.title, "Write the unit Lunit as AVL 3.52 does");
+    let fixed = apply_edits(
+        &t,
+        &a.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri],
+    );
+    let new = fixed.lines().nth(row as usize).unwrap();
+    assert_eq!(new, format!("{:<59}", " X_cg      =   3.40000     Lunit"));
+}

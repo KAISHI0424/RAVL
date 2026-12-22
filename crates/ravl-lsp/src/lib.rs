@@ -524,6 +524,13 @@ impl Server {
                         uri,
                         p.range.start.line,
                     ))
+                    // T2509: and the unit AVL writes on a line without one.
+                    .chain(run::run_write_unit(
+                        doc.text(),
+                        uri,
+                        path.as_deref(),
+                        p.range.start.line,
+                    ))
                     // T2504: and a parameter line back to AVL's starting value.
                     .chain(path.as_deref().and_then(|path| {
                         run::run_reset_parameter(doc.text(), uri, path, p.range.start.line)

@@ -1,6 +1,8 @@
 // T514: error checks for .mass files in a real VS Code.
 
 import * as assert from "assert";
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
@@ -129,5 +131,49 @@ suite("mass hover and hints", () => {
       .flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : "value" in c ? c.value : "")))
       .join("\n");
     assert.ok(text.includes("**wing**: mass 24275 kg at x 72.5, y 0, z -1.25 m"), text);
+  });
+
+  // T2448: on a copy outside the workspace: the short-row quick fix
+  // (T2446) and the missing parameter lines (T2444).
+  test("a short .mass row gets a fix and missing parameters complete", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-mass-fix-"));
+    const uri = vscode.Uri.file(path.join(dir, "short.mass"));
+    fs.writeFileSync(uri.fsPath, "Lunit = 1 m\nrho = 1.2\n 5 1 ! nose\nM\n");
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let fixes: vscode.CodeAction[] = [];
+    while (fixes.length === 0 && Date.now() < end) {
+      const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+        "vscode.executeCodeActionProvider",
+        uri,
+        new vscode.Range(2, 0, 2, 0),
+        vscode.CodeActionKind.QuickFix.value,
+      );
+      fixes = (actions ?? []).filter((a) => a.edit !== undefined);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.deepStrictEqual(
+      fixes.map((a) => a.title),
+      ["Write the 2 zero(s) AVL reads here"],
+    );
+    const edit = fixes[0].edit;
+    assert.ok(edit);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    assert.strictEqual(doc.lineAt(2).text, " 5 1 0 0 ! nose");
+    const list = await vscode.commands.executeCommand<vscode.CompletionList>(
+      "vscode.executeCompletionItemProvider",
+      uri,
+      new vscode.Position(3, 1),
+    );
+    const labels = (list?.items ?? [])
+      .filter((i) => i.kind === vscode.CompletionItemKind.Property)
+      .map((i) => (typeof i.label === "string" ? i.label : i.label.label));
+    assert.deepStrictEqual(labels, ["Munit", "Tunit", "g"]);
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

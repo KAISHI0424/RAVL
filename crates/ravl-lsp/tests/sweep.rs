@@ -909,6 +909,57 @@ fn unknown_sensitivity_and_derived_paths_offer_the_nearest() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T1949: a quick fix names the published diagnostic it fixes, and is
+/// preferred only when it is the one candidate.
+#[test]
+fn quick_fixes_name_their_diagnostics() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-fix-diag-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let here = dir.join("s.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpah\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"Cmm\"]\n";
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    let published = sweep_diagnostics_at(text, Some(&here));
+    assert_eq!(published.len(), 2, "{published:?}");
+    let fixes = ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20);
+    let summary: Vec<(&str, Option<bool>, Vec<String>)> = fixes
+        .iter()
+        .map(|a| {
+            let names = a
+                .diagnostics
+                .iter()
+                .flatten()
+                .map(|d| d.message.clone())
+                .collect();
+            (a.title.as_str(), a.is_preferred, names)
+        })
+        .collect();
+    let column = published
+        .iter()
+        .find(|d| d.message.contains("`Cmm`"))
+        .unwrap();
+    let param = published
+        .iter()
+        .find(|d| d.message.contains("`alpah`"))
+        .unwrap();
+    assert_eq!(
+        summary,
+        [
+            ("Change to `Cm`", None, vec![column.message.clone()]),
+            ("Change to `Cmq`", None, vec![column.message.clone()]),
+            ("Change to `Cma`", None, vec![column.message.clone()]),
+            ("Change to `alpha`", Some(true), vec![param.message.clone()]),
+        ]
+    );
+    assert_eq!(fixes[3].diagnostics.as_ref().unwrap()[0], *param);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1746: `points` is the point count `ravl sweep` checks, for each
 /// sampling, and null when it does not fit.
 #[test]

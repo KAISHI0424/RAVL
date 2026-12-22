@@ -72,11 +72,19 @@ pub fn sweep_fixes(
     };
     let lines: Vec<&str> = text.lines().collect();
     let in_range = |row: usize| row >= first as usize && row <= last as usize;
+    let published = sweep_diagnostics_at(text, path);
     let mut out = Vec::new();
     let names = column_names();
     for (name, &line) in s.columns.iter().zip(&s.column_lines) {
         if !names.contains(name) && in_range(line - 1) {
-            out.extend(fixes_at(&lines, line - 1, name, &names, uri));
+            out.extend(fixes_at(
+                &lines,
+                (line - 1, line - 1),
+                name,
+                &names,
+                uri,
+                &published,
+            ));
         }
     }
     let paths = parameter_paths(&s, path);
@@ -91,7 +99,14 @@ pub fn sweep_fixes(
             l.starts_with("path") && l.contains(&quoted)
         });
         if let Some(row) = row.filter(|&r| in_range(r)) {
-            out.extend(fixes_at(&lines, row, &p.path, &paths, uri));
+            out.extend(fixes_at(
+                &lines,
+                (row, p.line - 1),
+                &p.path,
+                &paths,
+                uri,
+                &published,
+            ));
         }
     }
     // T1948: sensitivity and derived paths that name no value of the model,
@@ -101,7 +116,14 @@ pub fn sweep_fixes(
         let unknown = |p: &str| ravl_io::avl::model_value(&avl, p).is_err();
         for (p, &line) in s.sensitivities.iter().zip(&s.sensitivity_lines) {
             if unknown(p) && in_range(line - 1) {
-                out.extend(fixes_at(&lines, line - 1, p, &model_paths, uri));
+                out.extend(fixes_at(
+                    &lines,
+                    (line - 1, line - 1),
+                    p,
+                    &model_paths,
+                    uri,
+                    &published,
+                ));
             }
         }
         for d in &s.derived {
@@ -114,7 +136,14 @@ pub fn sweep_fixes(
                 l.starts_with("path") && l.contains(&quoted)
             });
             if let Some(row) = row.filter(|&r| in_range(r)) {
-                out.extend(fixes_at(&lines, row, &d.path, &model_paths, uri));
+                out.extend(fixes_at(
+                    &lines,
+                    (row, d.line - 1),
+                    &d.path,
+                    &model_paths,
+                    uri,
+                    &published,
+                ));
             }
         }
     }
@@ -123,13 +152,15 @@ pub fn sweep_fixes(
 
 /// The quick fixes replacing `name` (quoted on line `row`) by the entries of
 /// `known` at most 2 edits away: nearest first, then in `known` order, at
-/// most 3.
+/// most 3; each names the `published` diagnostics on line `diagnosed` that
+/// name it (T1949), and a lone candidate is preferred.
 fn fixes_at(
     lines: &[&str],
-    row: usize,
+    (row, diagnosed): (usize, usize),
     name: &str,
     known: &[String],
     uri: &lsp_types::Uri,
+    published: &[Diagnostic],
 ) -> Vec<lsp_types::CodeAction> {
     let Some(at) = lines.get(row).and_then(|l| l.find(&format!("\"{name}\""))) else {
         return Vec::new();
@@ -147,6 +178,16 @@ fn fixes_at(
         .filter(|&(d, _)| d <= 2)
         .collect();
     near.sort_unstable();
+    // T1949: the diagnostics this fixes (on its line, naming it), and a
+    // lone candidate is the preferred fix.
+    let fixes: Vec<Diagnostic> = published
+        .iter()
+        .filter(|d| {
+            d.range.start.line == diagnosed as u32 && d.message.contains(&format!("`{name}`"))
+        })
+        .cloned()
+        .collect();
+    let preferred = near.len() == 1;
     near.into_iter()
         .take(3)
         .map(|(_, k)| {
@@ -158,6 +199,8 @@ fn fixes_at(
                     changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
                     ..lsp_types::WorkspaceEdit::default()
                 }),
+                diagnostics: (!fixes.is_empty()).then(|| fixes.clone()),
+                is_preferred: preferred.then_some(true),
                 ..lsp_types::CodeAction::default()
             }
         })

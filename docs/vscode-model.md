@@ -182,7 +182,9 @@ quotes (`ravl_lsp::sweep::column_fixes`). T1947: also for each
 `[[parameter]]` `path` that is none of `paths`, the nearest of `paths`
 by the same rule, on its `path = ` line (`ravl_lsp::sweep::sweep_fixes`);
 T1948: with the model, each sensitivity or `[[derived]]` path that names
-no value of it gets the nearest of its model paths.
+no value of it gets the nearest of its model paths. T1949: each fix
+names the published diagnostic it fixes (`diagnostics`), and a lone
+candidate is `isPreferred`.
 
 # `ravl/sweepEdit`: form changes as text edits (T1615)
 

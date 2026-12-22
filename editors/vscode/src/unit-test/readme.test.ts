@@ -603,6 +603,17 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2414: the README names the .run header hover (T2413).
+test("T2414: README names the run case header hover", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "**Run files:** hovering a `Run case N:` line of a `.run` file lists the variables that case trims, each with its constraint and target, read with the `.avl` file of the same name beside it.",
+    ),
+  );
+});
+
 // T2412: the README names the derived units on the unit-line hover (T2411).
 test("T2412: README names the mass unit-line hover", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

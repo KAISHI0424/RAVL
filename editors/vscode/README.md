@@ -31,6 +31,11 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   message above the form, and a model, mass or run key whose file is missing
   gets an error on its line in the text editor and a note under its field in
   the form.
+- The text editor also marks, each on its line, what `ravl sweep` would
+  refuse: an output column or sensitivity it does not know, a parameter
+  path the model does not have, more points than max_points, and a derived
+  expression that divides by zero at a point (Run sweep stays off and the
+  Sweeps tree shows a warning for that one).
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name

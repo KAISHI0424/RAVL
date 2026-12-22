@@ -183,7 +183,8 @@ fn name_meaning(name: &str, controls: &[String], designs: &[String]) -> Option<&
 /// `model = "..."` line is enough), each with what it sets as its detail
 /// (`Mach`: the run case's Mach number; model paths:
 /// `ravl_io::avl::key_meaning`). In a `[[derived]]` table, the model paths
-/// only (T2282). Empty elsewhere.
+/// only (T2282), as inside an open quote of the `[output]` table's
+/// one-line `sensitivities = [...]` (T2283). Empty elsewhere.
 pub fn sweep_path_completion(
     text: &str,
     path: Option<&std::path::Path>,
@@ -194,15 +195,21 @@ pub fn sweep_path_completion(
     };
     let units: Vec<u16> = line.encode_utf16().take(pos.character as usize).collect();
     let upto = String::from_utf16_lossy(&units);
-    let inside = upto
-        .trim_start()
-        .strip_prefix("path")
-        .map(str::trim_start)
-        .and_then(|r| r.strip_prefix('='))
-        .map(str::trim_start)
+    let value_of = |key: &str| {
+        upto.trim_start()
+            .strip_prefix(key)
+            .map(str::trim_start)
+            .and_then(|r| r.strip_prefix('='))
+            .map(str::trim_start)
+    };
+    let inside = value_of("path")
         .and_then(|r| r.strip_prefix('"'))
         .is_some_and(|r| !r.contains('"'));
-    if !inside {
+    // T2283: inside an open quote of a one-line `sensitivities = [...]`.
+    let sensitivity = value_of("sensitivities")
+        .and_then(|r| r.strip_prefix('['))
+        .is_some_and(|r| !r.contains(']') && r.matches('"').count() % 2 == 1);
+    if !inside && !sensitivity {
         return Vec::new();
     }
     // The model name: from the parsed file, else its `model = "..."` line.
@@ -226,11 +233,15 @@ pub fn sweep_path_completion(
         .unwrap_or_default();
     // T2282: a `[[derived]]` table's path is a model path only (T1927).
     let above: Vec<&str> = text.lines().take(pos.line as usize).collect();
-    let derived = above
+    let table = above
         .iter()
         .rev()
         .find(|l| l.trim_start().starts_with('['))
-        .is_some_and(|l| l.trim() == "[[derived]]");
+        .map(|l| l.trim());
+    if sensitivity && table != Some("[output]") {
+        return Vec::new();
+    }
+    let derived = sensitivity || table == Some("[[derived]]");
     let mut names: Vec<String> = if derived {
         Vec::new()
     } else {

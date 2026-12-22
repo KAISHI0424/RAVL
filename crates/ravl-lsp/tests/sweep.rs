@@ -2092,3 +2092,42 @@ fn derived_path_completion() {
     assert!(above.iter().any(|i| i.label == "elevator"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2283: inside an open quote of `[output]`'s `sensitivities = [...]`, the
+/// model paths; not after a closed item or outside `[output]`.
+#[test]
+fn sensitivity_completion() {
+    use lsp_types::Position;
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-sens-completion-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let avl_path = ravl_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
+    std::fs::copy(&avl_path, dir.join("plane.avl")).unwrap();
+    let avl = ravl_io::avl::parse_avl(&std::fs::read_to_string(&avl_path).unwrap()).unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    let head =
+        "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n";
+    let text = format!("{head}[output]\nsensitivities = [\"Sref\", \"W\n");
+    let line = "sensitivities = [\"Sref\", \"W";
+    let at = |ch: usize| Position::new(8, ch as u32);
+    let labels = |ch: usize| -> Vec<String> {
+        ravl_lsp::sweep::sweep_path_completion(&text, Some(&sweep), at(ch))
+            .into_iter()
+            .map(|i| i.label)
+            .collect()
+    };
+    assert_eq!(labels(line.len()), ravl_io::avl::model_paths(&avl));
+    // Inside the first item's quote too; not after it closes, nor before `[`.
+    assert_eq!(
+        labels(line.find("Sref").unwrap() + 2),
+        ravl_io::avl::model_paths(&avl)
+    );
+    assert!(labels(line.find(", ").unwrap() + 1).is_empty());
+    assert!(labels(10).is_empty());
+    // Outside an [output] table: nothing.
+    let other = format!("{head}[sweep2]\nsensitivities = [\"W\n");
+    assert!(
+        ravl_lsp::sweep::sweep_path_completion(&other, Some(&sweep), Position::new(8, 19))
+            .is_empty()
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

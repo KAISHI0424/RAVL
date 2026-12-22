@@ -622,6 +622,7 @@ pub fn sweep_hover_at(
     // T2291: a key's meaning where no value hover applies.
     sweep_value_hover_at(text, path, pos)
         .or_else(|| model_file_hover(text, path, pos))
+        .or_else(|| hq_value_hover(text, pos))
         .or_else(|| key_hover(text, pos))
         .or_else(|| header_hover(text, pos))
 }
@@ -999,6 +1000,49 @@ fn model_file_hover(
         contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
             kind: lsp_types::MarkupKind::PlainText,
             value: body,
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(at as u32, from),
+            lsp_types::Position::new(at as u32, to),
+        )),
+    })
+}
+
+/// T2267: hover on the value of `[output]` `hq_category` or `hq_class`:
+/// "Category A: ..." or "Class IIL: ..." in the words of the completion
+/// ([`HQ_CATEGORIES`], [`HQ_CLASSES`]; MIL-F-8785C 1.3 and 1.2). A value
+/// that is none of them gets no hover (the parser's error names them).
+fn hq_value_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let line = *lines.get(at)?;
+    let (key, value) = line.split_once('=')?;
+    let (list, what, section): (&[(&str, &str)], _, _) = match key.trim() {
+        "hq_category" => (&HQ_CATEGORIES, "Category", "1.3"),
+        "hq_class" => (&HQ_CLASSES, "Class", "1.2"),
+        _ => return None,
+    };
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))?;
+    if table.trim() != "[output]" {
+        return None;
+    }
+    let open = value.find('"')?;
+    let len = value[open + 1..].find('"')?;
+    let name = &value[open + 1..open + 1 + len];
+    let start = line.len() - value.len() + open + 1;
+    let to16 = |b: usize| line[..b].encode_utf16().count() as u32;
+    let (from, to) = (to16(start), to16(start + name.len()));
+    if pos.character < from || pos.character > to {
+        return None;
+    }
+    let (_, meaning) = list.iter().find(|(v, _)| *v == name)?;
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::PlainText,
+            value: format!("{what} {name}: {meaning} (MIL-F-8785C {section})."),
         }),
         range: Some(lsp_types::Range::new(
             lsp_types::Position::new(at as u32, from),

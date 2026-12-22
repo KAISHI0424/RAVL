@@ -2939,3 +2939,48 @@ fn companion_files_first() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2267: hover on the `hq_category` and `hq_class` values.
+#[test]
+fn hq_value_hover() {
+    use lsp_types::{HoverContents, Position};
+    let value = |text: &str, line: u32, ch: u32| -> Option<String> {
+        ravl_lsp::sweep::sweep_hover_at(text, None, Position::new(line, ch)).map(|h| {
+            match h.contents {
+                HoverContents::Markup(m) => m.value,
+                other => panic!("{other:?}"),
+            }
+        })
+    };
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[output]\nhq_category = \"C\"\nhq_class = \"IIL\"\n";
+    assert_eq!(
+        value(text, 4, 15).unwrap(),
+        "Category C: terminal phases: takeoff, approach, landing (MIL-F-8785C 1.3)."
+    );
+    assert_eq!(
+        value(text, 5, 13).unwrap(),
+        "Class IIL: medium weight, low-to-medium maneuverability, land-based (MIL-F-8785C 1.2)."
+    );
+    // Every category and class has its words.
+    for (v, d) in ravl_lsp::sweep::HQ_CATEGORIES {
+        let t = format!("[output]\nhq_category = \"{v}\"\n");
+        assert_eq!(
+            value(&t, 1, 15).unwrap(),
+            format!("Category {v}: {d} (MIL-F-8785C 1.3).")
+        );
+    }
+    for (v, d) in ravl_lsp::sweep::HQ_CLASSES {
+        let t = format!("[output]\nhq_class = \"{v}\"\n");
+        assert_eq!(
+            value(&t, 1, 12).unwrap(),
+            format!("Class {v}: {d} (MIL-F-8785C 1.2).")
+        );
+    }
+    // On the key: the key's hover, not the value's.
+    assert!(!value(text, 4, 2).unwrap().starts_with("Category"));
+    // A value that is none of them, or another table: not this hover.
+    let bad = "[output]\nhq_category = \"D\"\n";
+    assert!(value(bad, 1, 15).is_none_or(|v| !v.starts_with("Category")));
+    let other = "[sweep]\nhq_category = \"A\"\n";
+    assert!(value(other, 1, 15).is_none_or(|v| !v.starts_with("Category")));
+}

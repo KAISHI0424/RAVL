@@ -1040,6 +1040,17 @@ test("T1978: an lhs sweep's samples and seed fields carry hints", async () => {
   assert.ok(docs.includes("so a seed gives the same points on every system"));
 });
 
+test("T1979: the CSV hint says what docs/sweep.md says", async () => {
+  const f = await form();
+  assert.strictEqual(f.FIELD_HINTS.csv, HINT_T1979);
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8").replace(/\s+/g, " ");
+  assert.ok(
+    docs.includes(
+      "the CSV goes to `--output FILE`, else to the file's `csv` key (beside the sweep file), else to standard output",
+    ),
+  );
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries ravl sweep's note.
 test("T1913: the Levels for field", async () => {
@@ -1133,6 +1144,9 @@ const HINT_T1976 =
   "list (values): the values as listed; count (start, stop, count): evenly spaced, both ends included; " +
   "step (start, stop, step): from start while not past stop; bounds (start, stop): a range for lhs sampling";
 
+const HINT_T1979 =
+  "where ravl sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one";
+
 test("T1757: the explained fields carry their hints", async () => {
   const f = await form();
   const hints = f
@@ -1161,6 +1175,8 @@ test("T1757: the explained fields carry their hints", async () => {
     ["output.columns", "a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia)"],
     ["output.sensitivities", "model paths: adds a d(COLUMN)/d(PATH) column per path and output column"],
     ["output.hq", "MIL-F-8785C category and class for the sp_level column, such as A,IIL"],
+    // T1979: the CSV file.
+    ["output.csv", HINT_T1979],
     // T1930: with the point count of the answer.
     ["sweep.max_points", "refuse the sweep when it has more points than this (the sweep has 5 points)"],
     ["sweep.fast", "reuse one setup for every state: totals equal a fresh solve to round-off, much faster"],

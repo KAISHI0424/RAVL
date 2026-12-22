@@ -483,6 +483,8 @@ export const FIELD_HINTS = {
   fast: "reuse one setup for every state: totals equal a fresh solve to round-off, much faster",
   // T1973: as the T1943 diagnostic says it.
   columns: "a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia)",
+  // T1979: the CSV file.
+  csv: "where ravl sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one",
   // T1978: an lhs sweep's samples and seed.
   samples: "points of the Latin hypercube, at least 1",
   seed: "the random seed: the same seed gives the same points on every system",
@@ -617,7 +619,7 @@ export function fieldsOf(answer) {
       ? { note: 'mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")' }
       : {}),
   });
-  add("output.csv", "CSV file", "text", s.csv ?? "");
+  add("output.csv", "CSV file", "text", s.csv ?? "", 0, { hint: FIELD_HINTS.csv });
   const over = maxPointsNote(answer);
   add("sweep.max_points", "Most points", "integer", numberText(s.max_points), 0, {
     hint: maxPointsHint(answer),

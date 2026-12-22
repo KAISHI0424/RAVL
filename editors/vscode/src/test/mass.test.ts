@@ -473,4 +473,34 @@ suite("mass hover and hints", () => {
     assert.ok(items.some((i) => i.label === "m" && i.detail === "SI (m)"));
     assert.ok(!items.some((i) => i.label === "slug"));
   });
+
+  // T2538: the unit mix-up note and its quick fix (T2536).
+  test("Lunit = 0.3048 ft gets a note and a fix", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const doc = await vscode.workspace.openTextDocument({ language: "avl-mass", content: "Lunit = 0.3048 ft\n" });
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let notes: vscode.Diagnostic[] = [];
+    while (notes.length === 0 && Date.now() < end) {
+      notes = vscode.languages
+        .getDiagnostics(doc.uri)
+        .filter((d) => d.severity === vscode.DiagnosticSeverity.Information);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.strictEqual(notes.length, 1);
+    assert.ok(notes[0].message.startsWith("Lunit = 0.3048 ft makes one unit 0.3048 ft"), notes[0].message);
+    const actions =
+      (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+        "vscode.executeCodeActionProvider",
+        doc.uri,
+        new vscode.Range(0, 2, 0, 2),
+      )) ?? [];
+    const fix = actions.find((a) => a.title === "Write Lunit = 1 ft");
+    assert.ok(fix);
+    assert.ok(fix.edit);
+    assert.ok(await vscode.workspace.applyEdit(fix.edit));
+    assert.strictEqual(doc.lineAt(0).text, "Lunit = 1 ft");
+  });
 });

@@ -815,3 +815,72 @@ fn control_names_go_to_their_control_lines() {
     }
     assert!(checked >= 20, "{checked}");
 }
+
+/// T2469: references from a CONTROL name to the `.run` lines beside it.
+#[test]
+fn control_names_reference_their_run_lines() {
+    use ravl_lsp::run::{control_uses_in_run, run_definition};
+    let avl_path = runs().join("bd.avl");
+    let avl = read(&avl_path);
+    let run_path = runs().join("bd.run");
+    let run = read(&run_path);
+    let run_uri = ravl_lsp::diagnostics::path_to_uri(&run_path).unwrap();
+    let uses = |line: u32, ch: u32| -> Vec<(u32, u32, u32)> {
+        control_uses_in_run(&avl, &avl_path, Position::new(line, ch))
+            .into_iter()
+            .map(|l| {
+                assert_eq!(l.uri, run_uri);
+                (
+                    l.range.start.line,
+                    l.range.start.character,
+                    l.range.end.character,
+                )
+            })
+            .collect()
+    };
+    // bd.avl line 104 (1-based) names rudder: every rudder line of bd.run.
+    let want: Vec<(u32, u32, u32)> = run
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| {
+            l.split_once("->")
+                .is_some_and(|(v, _)| v.trim() == "rudder")
+        })
+        .map(|(k, l)| {
+            let s = (l.len() - l.trim_start().len()) as u32;
+            (k as u32, s, s + 6)
+        })
+        .collect();
+    assert!(want.len() >= 2, "{want:?}");
+    assert_eq!(uses(103, 2), want);
+    assert_eq!(uses(109, 5), want);
+    // Past the name, on the CONTROL keyword or a comment: none.
+    assert!(uses(103, 7).is_empty());
+    assert!(uses(102, 1).is_empty());
+    // Each use goes back to the CONTROL line it came from.
+    for (k, s, _) in &want {
+        let Some(lsp_types::GotoDefinitionResponse::Array(back)) =
+            run_definition(&run, Some(&run_path), Position::new(*k, *s))
+        else {
+            panic!("no definition from {k}");
+        };
+        assert!(back.iter().any(|l| l.range.start.line == 103));
+    }
+    // A control named on the constraint side counts too.
+    let dir = std::env::temp_dir().join(format!("ravl-t2469-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("bd.avl"), &avl).unwrap();
+    let edited = run.replacen(
+        " rudder       ->  Cn yaw  mom",
+        " rudder       ->  elevator   ",
+        1,
+    );
+    std::fs::write(dir.join("bd.run"), &edited).unwrap();
+    let elevator = control_uses_in_run(&avl, &dir.join("bd.avl"), Position::new(80, 1));
+    let sides: Vec<u32> = elevator.iter().map(|l| l.range.start.character).collect();
+    assert!(sides.contains(&18), "{sides:?}");
+    // No .run beside it: none.
+    std::fs::remove_file(dir.join("bd.run")).unwrap();
+    assert!(control_uses_in_run(&avl, &dir.join("bd.avl"), Position::new(103, 2)).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

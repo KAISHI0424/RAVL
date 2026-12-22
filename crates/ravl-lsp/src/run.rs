@@ -514,6 +514,58 @@ pub fn run_case_hints(
     out
 }
 
+/// T2469: for the CONTROL name at `pos` of the `.avl` file at `avl_path`,
+/// each constraint line of the `.run` file of the same name beside it that
+/// names that control (on either side of the `->`), as the name's range.
+pub fn control_uses_in_run(
+    avl_text: &str,
+    avl_path: &Path,
+    pos: lsp_types::Position,
+) -> Vec<lsp_types::Location> {
+    use crate::variables::{Kind, occurrences};
+    let Some(hit) = occurrences(avl_text).into_iter().find(|o| {
+        o.kind == Kind::Control
+            && o.range.start.line == pos.line
+            && o.range.start.character <= pos.character
+            && pos.character < o.range.end.character
+    }) else {
+        return Vec::new();
+    };
+    let run_path = ravl_io::case::companion_path(avl_path, "run");
+    let Ok(bytes) = std::fs::read(&run_path) else {
+        return Vec::new();
+    };
+    let Some(uri) = crate::diagnostics::path_to_uri(&run_path) else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let mut out = Vec::new();
+    for (k, line) in crate::layout::lsp_lines(&text).into_iter().enumerate() {
+        let Some(arrow) = line.find("->") else {
+            continue;
+        };
+        let Some(eq) = line[arrow..].find('=').map(|e| arrow + e) else {
+            continue;
+        };
+        for (from, to) in [(0, arrow), (arrow + 2, eq)] {
+            let part = &line[from..to];
+            if part.trim() != hit.name {
+                continue;
+            }
+            let s = from + (part.len() - part.trim_start().len());
+            let col = |b: usize| line[..b].encode_utf16().count() as u32;
+            out.push(lsp_types::Location::new(
+                uri.clone(),
+                lsp_types::Range::new(
+                    lsp_types::Position::new(k as u32, col(s)),
+                    lsp_types::Position::new(k as u32, col(s + hit.name.len())),
+                ),
+            ));
+        }
+    }
+    out
+}
+
 /// T2466: Go to Definition on a control name in a constraint line (on
 /// either side of the `->`, before the `=`): the name on each CONTROL
 /// line of the `.avl` file of the same name beside `path` that defines it.

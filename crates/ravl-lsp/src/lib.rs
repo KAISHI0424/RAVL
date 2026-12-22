@@ -622,12 +622,19 @@ impl Server {
             };
             let tp = p.text_document_position;
             let found = match self.documents.get(&tp.text_document.uri) {
-                Some((doc, language)) if language == AVL_LANGUAGE => variables::references(
-                    doc.text(),
-                    &tp.text_document.uri,
-                    tp.position,
-                    p.context.include_declaration,
-                ),
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    let mut found = variables::references(
+                        doc.text(),
+                        &tp.text_document.uri,
+                        tp.position,
+                        p.context.include_declaration,
+                    );
+                    // T2469: and a control's constraint lines in the .run beside it.
+                    if let Some(path) = diagnostics::uri_to_path(&tp.text_document.uri) {
+                        found.extend(run::control_uses_in_run(doc.text(), &path, tp.position));
+                    }
+                    found
+                }
                 // T2464: a .mass `*` or `+` line's rows.
                 Some((doc, language)) if language == MASS_LANGUAGE => mass::mass_references(
                     doc.text(),

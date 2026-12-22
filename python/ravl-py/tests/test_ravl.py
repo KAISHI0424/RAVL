@@ -1212,3 +1212,19 @@ def test_modes_of_a_missing_file(tmp_path):
     with pytest.raises(ValueError) as e:
         ravl.modes(path)
     assert str(e.value) == want[len(lead) :]
+
+
+def test_modes_refuses_bad_levels_as_the_cli_does():
+    """A bad `levels` string gives `ravl modes --levels`'s words."""
+    path = RUNS / "bd.avl"
+    lead = "'--levels <CAT,CLASS>': "
+    for bad in ["X", "A", "D,I", "A,V", "A,I,I", ""]:
+        cli = subprocess.run(
+            [RAVL, "modes", str(path), "--json", "-q", "--levels=" + bad], capture_output=True, text=True
+        )
+        assert cli.returncode == 2, bad
+        line = cli.stderr.splitlines()[0]
+        want = line[line.index(lead) + len(lead) :]
+        with pytest.raises(ValueError) as e:
+            ravl.modes(path, levels=bad)
+        assert str(e.value) == want, bad

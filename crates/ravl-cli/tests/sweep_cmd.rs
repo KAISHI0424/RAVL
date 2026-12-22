@@ -1122,3 +1122,35 @@ fn dry_run_warns_of_supersonic_mach_points() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&plain);
 }
+
+/// T2213: a real run warns of the refused Mach points once each, as the
+/// dry run does, and still writes them as failed rows; `--quiet` hides it.
+#[test]
+fn run_warns_of_supersonic_mach_points() {
+    let text = sweep_text().replace(
+        "path = \"rudder\"\nvalues = [0, 3]",
+        "path = \"Mach\"\nvalues = [0.5, 1.2]",
+    );
+    assert!(text.contains("\"Mach\""), "{text}");
+    let dir = folder(&text);
+    let out = ravl(&dir, &["s.toml"]);
+    assert_eq!(out.status.code(), Some(0));
+    let err = String::from_utf8(out.stderr).unwrap();
+    let warnings: Vec<&str> = err.lines().filter(|l| l.contains("warning")).collect();
+    let tail =
+        "is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs";
+    let want: Vec<String> = [2, 4, 6]
+        .iter()
+        .map(|n| format!("ravl sweep: warning: point {n}: Mach 1.2 {tail}"))
+        .collect();
+    assert_eq!(warnings, want, "{err}");
+    let csv = String::from_utf8(out.stdout).unwrap();
+    let rows: Vec<&str> = csv.lines().skip(1).collect();
+    assert_eq!(rows.len(), 6, "{csv}");
+    for (k, row) in rows.iter().enumerate() {
+        assert_eq!(row.contains(tail), k % 2 == 1, "row {}: {row}", k + 1);
+    }
+    let quiet = ravl(&dir, &["s.toml", "--quiet"]);
+    assert!(!String::from_utf8(quiet.stderr).unwrap().contains("warning"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

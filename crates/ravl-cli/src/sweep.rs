@@ -36,6 +36,18 @@ pub fn run(
     if !quiet {
         model_warnings(path);
     }
+    // T2213: the points whose Mach value the solve refuses, as the dry run
+    // warns of them (T2206); they still run and fail in the outputs.
+    if !quiet && rerun.is_none() {
+        let parsed = std::fs::read(path)
+            .ok()
+            .and_then(|b| ravl_io::sweep::parse_sweep(&String::from_utf8_lossy(&b)).ok());
+        if let Some(s) = parsed {
+            for (n, e) in mach_warnings(&s, &s.points()) {
+                eprintln!("ravl sweep: warning: point {n}: {e}");
+            }
+        }
+    }
     // The csv key (beside the sweep file) when no --output is given.
     let target: Option<PathBuf> = match output {
         Some(o) => Some(o.to_path_buf()),

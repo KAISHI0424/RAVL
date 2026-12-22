@@ -63,7 +63,8 @@ stderr (`none` for a companion file that does not exist), then (T1556)
 sweep: D design sets from X` when design variables are, solving
 nothing (T2206: a `Mach` parameter value outside 0 <= Mach < 1 gets
 `ravl sweep: warning: point N: Mach ...` on stderr, as the run would
-fail that point); with `--json` (T1769) one JSON object instead
+fail that point; T2213: a real run prints the same warnings before solving,
+unless `--quiet`, and writes those points as failed rows); with `--json` (T1769) one JSON object instead
 (`docs/schema/sweep-dry-run.schema.json`). `ravl sweep --summary CSV`
 (T1307) prints the summary of a CSV a sweep wrote without solving again,
 on standard output; with `--json` as one object

@@ -325,7 +325,12 @@ test("T1743: a name that leaves the sweep file's folder gets a hint, a missing f
       .fieldsOf(outside)
       .fields.filter((x) => FILE_IDS.includes(x.id) && (x.hint !== undefined || x.note !== undefined))
       .map((x) => [x.id, x.hint, x.note]),
-    [["sweep.model", f.OUTSIDE_HINT, undefined]],
+    // T1980: the other files keep their own hints.
+    [
+      ["sweep.model", f.OUTSIDE_HINT, undefined],
+      ["sweep.mass", f.FIELD_HINTS.mass, undefined],
+      ["sweep.run", f.FIELD_HINTS.run, undefined],
+    ],
   );
   const missing = "model file ../plane.avl: No such file or directory (os error 2)";
   const both = { ...outside, files: { model: missing, mass: null, run: null } };
@@ -334,7 +339,11 @@ test("T1743: a name that leaves the sweep file's folder gets a hint, a missing f
       .fieldsOf(both)
       .fields.filter((x) => FILE_IDS.includes(x.id) && (x.hint !== undefined || x.note !== undefined))
       .map((x) => [x.id, x.hint, x.note]),
-    [["sweep.model", undefined, missing]],
+    [
+      ["sweep.model", undefined, missing],
+      ["sweep.mass", f.FIELD_HINTS.mass, undefined],
+      ["sweep.run", f.FIELD_HINTS.run, undefined],
+    ],
   );
 });
 
@@ -1154,6 +1163,10 @@ test("T1757: the explained fields carry their hints", async () => {
     .fields.filter((x) => x.hint !== undefined)
     .map((x) => [x.id, x.hint]);
   assert.deepStrictEqual(hints, [
+    // T1980: the files.
+    ["sweep.model", "the .avl file, a name relative to the sweep file's folder"],
+    ["sweep.mass", "the mass file, relative to the sweep file's folder; empty: the model's companion .mass file"],
+    ["sweep.run", "the run file, relative to the sweep file's folder; empty: the model's companion .run file"],
     // T1977: the run case.
     ["sweep.case", "the base run case of the run file, from 1 (default 1)"],
     [

@@ -483,6 +483,10 @@ export const FIELD_HINTS = {
   fast: "reuse one setup for every state: totals equal a fresh solve to round-off, much faster",
   // T1973: as the T1943 diagnostic says it.
   columns: "a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia)",
+  // T1980: the model, mass and run files.
+  model: "the .avl file, a name relative to the sweep file's folder",
+  mass: "the mass file, relative to the sweep file's folder; empty: the model's companion .mass file",
+  run: "the run file, relative to the sweep file's folder; empty: the model's companion .run file",
   // T1979: the CSV file.
   csv: "where ravl sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one",
   // T1978: an lhs sweep's samples and seed.
@@ -549,12 +553,13 @@ export function fieldsOf(answer) {
   const add = (id, label, kind, value, line = 0, extra = {}) =>
     f.push({ id, label, kind, value, line, ...extra });
   // T1740: a named file that does not read says so under its field.
+  // T1980: else the file's own hint.
   const note = (key, name) =>
     typeof answer.files?.[key] === "string"
       ? { note: answer.files[key] }
       : outsideFolder(name)
         ? { hint: OUTSIDE_HINT }
-        : {};
+        : { hint: FIELD_HINTS[key] };
   add("sweep.model", "Model (.avl)", "text", s.model, 0, note("model", s.model));
   add("sweep.mass", "Mass file", "text", s.mass ?? "", 0, { ...note("mass", s.mass), ...companion(answer, "mass") });
   add("sweep.run", "Run file", "text", s.run ?? "", 0, { ...note("run", s.run), ...companion(answer, "run") });

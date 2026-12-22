@@ -468,6 +468,17 @@ test("T2336: README names the number value hovers", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
-    text.includes("Hovering a `samples`, `seed`, `max_points` or `fast` value says what it does in this sweep."),
+    text.includes("Hovering a `samples`, `seed`, `max_points` or `fast` value says what it does in this sweep"),
+  );
+});
+
+// T2339: the README names the run case hover and completion (T2337, T2338).
+test("T2339: README names the run case hover and completion", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "hovering the `case` number names that run case's title; completion after `case =` lists the run cases.",
+    ),
   );
 });

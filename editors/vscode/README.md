@@ -70,7 +70,9 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   Hovering an `hq_category` or `hq_class` value shows what that MIL-F-8785C
   category or class covers, and hovering a `sampling` value what that
   sampling does. Hovering a `samples`, `seed`, `max_points` or `fast`
-  value says what it does in this sweep. Hints after the `[sweep]` header and each `[[parameter]]`
+  value says what it does in this sweep, and hovering the `case` number
+  names that run case's title; completion after `case =` lists the run
+  cases. Hints after the `[sweep]` header and each `[[parameter]]`
   header count the sweep's points and the parameter's values; their
   tooltips show how the points come about and the first values. A
   `[[derived]]` header shows its value at the sweep's first point, and its

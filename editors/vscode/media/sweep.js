@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { LEVEL_CHOICES, addParameter, expressionCompletions, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -188,8 +188,10 @@ function control(f) {
 function row(f) {
   const r = el("div", { class: "row" }, el("label", { for: f.id }, f.caption ?? f.label), control(f));
   // T1972: a short caption shows; the numbered label is the input's name.
-  if (typeof f.caption === "string") {
-    r.querySelector(`[id="${f.id}"]`)?.setAttribute("aria-label", f.label);
+  // T1982: the hint is also its tooltip.
+  const i = r.querySelector(`[id="${f.id}"]`);
+  for (const [k, v] of Object.entries(inputAttributes(f))) {
+    i?.setAttribute(k, v);
   }
   // T1740: why ravl sweep would stop at this file.
   if (typeof f.note === "string") {

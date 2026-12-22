@@ -205,6 +205,23 @@ export function refusedBanner(answer, id, message) {
 }
 
 /**
+ * T1982: the attributes the form puts on a field's input: `aria-label`
+ * (the numbered label, T1972) when a short caption shows, and `title` (the
+ * hover tooltip) holding the field's hint, so it shows even while a note
+ * takes its place under the field.
+ */
+export function inputAttributes(f) {
+  const a = {};
+  if (typeof f.caption === "string") {
+    a["aria-label"] = f.label;
+  }
+  if (typeof f.hint === "string") {
+    a.title = f.hint;
+  }
+  return a;
+}
+
+/**
  * T1961: the refused notes after `event`: `notes` maps a field id to its
  * refused note; `{type: "refused", id, message}` sets that field's note
  * (as [refusedNote] gives it), `{type: "input", id}` (the field is edited

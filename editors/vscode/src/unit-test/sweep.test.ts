@@ -59,6 +59,7 @@ interface FormModule {
   FIELD_HINTS: Record<string, string>;
   PARAMETER_PATH_HINT: string;
   KIND_HINT: string;
+  inputAttributes(f: unknown): Record<string, string>;
   KINDS: string[];
   KIND_KEYS: Record<string, string[]>;
   casesOf(a: unknown): { number: number; title: string }[];
@@ -1058,6 +1059,21 @@ test("T1979: the CSV hint says what docs/sweep.md says", async () => {
       "the CSV goes to `--output FILE`, else to the file's `csv` key (beside the sweep file), else to standard output",
     ),
   );
+});
+
+test("T1982: a field's hint is its input's tooltip, note or not", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { cases?: unknown; sweep: Record<string, unknown> };
+  const cases = [{ number: 1, title: "Cruise" }];
+  const fields = f.fieldsOf({ ...full, cases, sweep: { ...full.sweep, case: 4 } }).fields;
+  const at = (id: string) => f.inputAttributes(fields.find((g) => g.id === id));
+  // The run case has a note (case 4 is missing) and keeps its hint as the title.
+  assert.ok(fields.find((g) => g.id === "sweep.case")?.note !== undefined);
+  assert.deepStrictEqual(at("sweep.case"), { title: f.FIELD_HINTS.case });
+  assert.deepStrictEqual(at("parameter.0.kind"), { "aria-label": "Parameter 1 kind", title: f.KIND_HINT });
+  assert.deepStrictEqual(at("parameter.0.path"), { title: f.PARAMETER_PATH_HINT });
+  // A field without a hint or caption: nothing.
+  assert.deepStrictEqual(f.inputAttributes({ id: "x", label: "X", kind: "text", value: "", line: 0 }), {});
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with

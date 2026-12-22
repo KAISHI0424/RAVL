@@ -350,4 +350,47 @@ suite(".run file hovers", () => {
     assert.strictEqual(doc.lineAt(row).text.length, before);
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
+
+  // T2493: the copy-case action on a copy of bd.run (T2491).
+  test("copying run case 1 of a bd.run copy adds case 8", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-copy-case-"));
+    for (const f of ["bd.avl", "bd.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.includes("Run case  1:"));
+    const end = Date.now() + 20000;
+    let copy: vscode.CodeAction | undefined;
+    while (copy === undefined && Date.now() < end) {
+      const actions =
+        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          uri,
+          new vscode.Range(row, 3, row, 3),
+        )) ?? [];
+      copy = actions.find((a) => a.title === "Copy run case 1 to a new run case 8");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(copy);
+    assert.ok(copy.edit);
+    assert.ok(await vscode.workspace.applyEdit(copy.edit));
+    const headers = doc
+      .getText()
+      .split(/\r?\n/)
+      .filter((l) => l.trimStart().startsWith("Run case"));
+    assert.strictEqual(headers.length, 8);
+    assert.ok(headers[7].startsWith(" Run case  8:  0 deg. bank"), headers[7]);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
 });

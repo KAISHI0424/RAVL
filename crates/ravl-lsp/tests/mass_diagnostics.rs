@@ -198,3 +198,65 @@ fn short_rows_get_a_zero_padding_fix() {
         assert!(mass_pad_fixes(&t, &uri, (0, u32::MAX)).is_empty(), "{p:?}");
     }
 }
+
+/// A mark: its line, message and related (line, message) pairs.
+type Mark = (u32, String, Vec<(u32, String)>);
+
+/// T2451: a parameter set again points at the line whose value it replaces.
+#[test]
+fn a_parameter_set_again_points_at_the_earlier_line() {
+    let dir = std::env::temp_dir().join(format!("ravl-t2451-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("twice.mass");
+    let text = "Lunit = 0.3048 m\ng = 9.81\n 1 0 0 0\nLunit = 1 m\ng = 1\nLunit = 2 ft\n";
+    std::fs::write(&path, text).unwrap();
+    let marks = mass_diagnostics(text, Some(&path));
+    let uri = path_to_uri(&path).unwrap();
+    let got: Vec<Mark> = marks
+        .iter()
+        .map(|d| {
+            (
+                d.range.start.line,
+                d.message.clone(),
+                d.related_information
+                    .iter()
+                    .flatten()
+                    .map(|r| {
+                        assert_eq!(r.location.uri, uri);
+                        assert_eq!(r.location.range.start.character, 0);
+                        (r.location.range.start.line, r.message.clone())
+                    })
+                    .collect(),
+            )
+        })
+        .collect();
+    let rel = |l: u32, n: &str| vec![(l, format!("{n} set before here; AVL drops this value"))];
+    assert_eq!(
+        got,
+        [
+            (
+                3,
+                "Lunit is set again (before on line 1); AVL keeps this value".to_string(),
+                rel(0, "Lunit")
+            ),
+            (
+                4,
+                "g is set again (before on line 2); AVL keeps this value".to_string(),
+                rel(1, "g")
+            ),
+            (
+                5,
+                "Lunit is set again (before on line 4); AVL keeps this value".to_string(),
+                rel(3, "Lunit")
+            ),
+        ]
+    );
+    // Without a path there is nowhere to point: the same marks, no links.
+    let bare = mass_diagnostics(text, None);
+    assert_eq!(bare.len(), 3);
+    assert!(bare.iter().all(|d| d.related_information.is_none()));
+    // Other warnings carry none.
+    let other = mass_diagnostics(" 5 1\n", Some(&path));
+    assert!(other.iter().all(|d| d.related_information.is_none()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

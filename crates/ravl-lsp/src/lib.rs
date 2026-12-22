@@ -476,6 +476,12 @@ impl Server {
                 Some((doc, language)) if language == MASS_LANGUAGE => {
                     mass::mass_pad_fixes(doc.text(), uri, (p.range.start.line, p.range.end.line))
                         .into_iter()
+                        // T2452: and a repeated parameter's dropped line removed.
+                        .chain(mass::mass_repeat_fixes(
+                            doc.text(),
+                            uri,
+                            (p.range.start.line, p.range.end.line),
+                        ))
                         .map(lsp_types::CodeActionOrCommand::CodeAction)
                         .collect()
                 }

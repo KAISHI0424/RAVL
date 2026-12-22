@@ -405,6 +405,60 @@ fn parameter_value_words(text: &str, name: &str, line: &str) -> String {
     s
 }
 
+/// T2452: quick fixes for the parameter lines between lines `first` and
+/// `last` (0-based) that set a parameter again: each removes the earlier
+/// line, whose value AVL drops.
+pub fn mass_repeat_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    (first, last): (u32, u32),
+) -> Vec<lsp_types::CodeAction> {
+    let file = ravl_io::mass::parse_mass(text);
+    let lines = lsp_lines(text);
+    let mut out = Vec::new();
+    for w in &file.warnings {
+        let Some((name, before)) = w
+            .message
+            .split_once(" is set again (before on line ")
+            .and_then(|(name, r)| Some((name, r.split_once(')')?.0.parse::<usize>().ok()?)))
+        else {
+            continue;
+        };
+        let row = w.line as u32 - 1;
+        if row < first || row > last || before == 0 || before > lines.len() {
+            continue;
+        }
+        let start = Position::new(before as u32 - 1, 0);
+        let end = if before < lines.len() {
+            Position::new(before as u32, 0)
+        } else {
+            Position::new(
+                before as u32 - 1,
+                lines[before - 1].encode_utf16().count() as u32,
+            )
+        };
+        out.push(lsp_types::CodeAction {
+            title: format!("Remove line {before}, whose {name} AVL drops"),
+            kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+            edit: Some(lsp_types::WorkspaceEdit {
+                changes: Some(
+                    std::iter::once((
+                        uri.clone(),
+                        vec![lsp_types::TextEdit::new(
+                            Range::new(start, end),
+                            String::new(),
+                        )],
+                    ))
+                    .collect(),
+                ),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+    }
+    out
+}
+
 /// T2446: quick fixes for the rows between lines `first` and `last`
 /// (0-based) that give only 1 to 3 of mass, x, y, z: each writes the
 /// zeros AVL reads in their place after the last number, before any

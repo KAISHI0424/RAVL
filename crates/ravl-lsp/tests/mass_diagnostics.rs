@@ -260,3 +260,55 @@ fn a_parameter_set_again_points_at_the_earlier_line() {
     assert!(other.iter().all(|d| d.related_information.is_none()));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2452: a parameter set again gets a fix that removes the earlier line;
+/// after all of them the file reads the same units, with no repeats.
+#[test]
+fn a_parameter_set_again_gets_a_removal_fix() {
+    use ravl_lsp::mass::mass_repeat_fixes;
+    let uri: lsp_types::Uri = "file:///m.mass".parse().unwrap();
+    let text = "Lunit = 0.3048 m\ng = 9.81\n 1 0 0 0\nLunit = 1 m\ng = 1\nLunit = 2 ft";
+    let fixes = mass_repeat_fixes(text, &uri, (0, 10));
+    let titles: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "Remove line 1, whose Lunit AVL drops",
+            "Remove line 2, whose g AVL drops",
+            "Remove line 4, whose Lunit AVL drops"
+        ]
+    );
+    let mut edits: Vec<lsp_types::TextEdit> = fixes
+        .iter()
+        .map(|f| f.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0].clone())
+        .collect();
+    // Each removes one whole line with its line break.
+    for e in &edits {
+        assert_eq!((e.range.start.character, e.range.end.character), (0, 0));
+        assert_eq!(e.range.end.line, e.range.start.line + 1);
+        assert_eq!(e.new_text, "");
+    }
+    edits.sort_by_key(|e| std::cmp::Reverse(e.range.start.line));
+    let mut lines: Vec<&str> = text.lines().collect();
+    for e in &edits {
+        lines.remove(e.range.start.line as usize);
+    }
+    let fixed = lines.join("\n");
+    assert_eq!(fixed, " 1 0 0 0\ng = 1\nLunit = 2 ft");
+    let (a, b) = (
+        ravl_io::mass::parse_mass(text),
+        ravl_io::mass::parse_mass(&fixed),
+    );
+    assert_eq!((a.length_unit, a.gravity), (b.length_unit, b.gravity));
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    // Only lines inside the asked range; none on the samples.
+    assert_eq!(mass_repeat_fixes(text, &uri, (4, 4)).len(), 1);
+    assert!(mass_repeat_fixes(text, &uri, (0, 2)).is_empty());
+    for p in mass_files(&runs_dir()) {
+        let t = std::fs::read_to_string(&p).unwrap();
+        assert!(
+            mass_repeat_fixes(&t, &uri, (0, u32::MAX)).is_empty(),
+            "{p:?}"
+        );
+    }
+}

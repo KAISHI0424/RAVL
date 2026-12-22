@@ -301,6 +301,10 @@ pub fn mass_hover(text: &str, pos: Position) -> Option<Hover> {
     // T2455: on a `*` or `+` line, the rows it applies to.
     if matches!(role, MassRole::Multipliers | MassRole::Adders) {
         doc.push_str(&rows_applied(text, pos.line as usize, role));
+        // T2520: and what the first of them keeps in this column.
+        if let Some(&first) = rows_after(text, pos.line as usize, role).first() {
+            doc.push_str(&kept_value_words(text, first, i));
+        }
     }
     Some(Hover {
         contents: HoverContents::Markup(markup(doc)),
@@ -325,6 +329,35 @@ fn rows_applied(text: &str, at: usize, role: MassRole) -> String {
             rows.len()
         ),
     }
+}
+
+/// T2520: " Line 32 (wing) keeps mass 11008.7 kg." for
+/// column `i` of the row on 1-based line `line`: its value after the `*`
+/// and `+` lines, scaled by Munit and Lunit as MASGET keeps it.
+fn kept_value_words(text: &str, line: usize, i: usize) -> String {
+    let file = ravl_io::mass::parse_mass(text);
+    let Some(item) = file.items.iter().find(|it| it.line == line) else {
+        return String::new();
+    };
+    let (m, l) = (&file.mass_unit.unit, &file.length_unit.unit);
+    let (um, ul) = (file.mass_unit.value, file.length_unit.value);
+    let (value, unit) = match i {
+        0 => (item.mass * um, m.clone()),
+        1..=3 => (item.xyz[i - 1] * ul, l.clone()),
+        _ => (item.inertia[i - 4] * um * ul * ul, format!("{m}-{l}^2")),
+    };
+    let label = item
+        .label
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map_or_else(String::new, |s| format!(" ({s})"));
+    format!(
+        " Line {line}{label} keeps {} {} {unit}.",
+        MASS_TABLE[i].name,
+        short_number(value)
+    )
+    .replace(" .", ".")
 }
 
 /// T2457: at the end of each `*` and `+` line in `range`, how many rows it

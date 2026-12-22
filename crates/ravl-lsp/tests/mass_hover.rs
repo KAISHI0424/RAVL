@@ -88,13 +88,13 @@ fn exact_hover_text_on_b737() {
             "17:0 0-5 | **g** - gravitational acceleration, the default for trim, in the units above; 1.0 if absent. (AVL takes any line with a lowercase g before the = as this one.)",
             "18:1 0-5 | **rho** - air density, the default for trim, in the units above; 1.0 if absent.",
             "28:5 none",
-            "30:2 2-6 | **mass** multiplier - applied to the mass column of every row after this line (until the next * line)\\n\\nApplies to 9 rows, on lines 32 to 40.",
+            "30:2 2-6 | **mass** multiplier - applied to the mass column of every row after this line (until the next * line)\\n\\nApplies to 9 rows, on lines 32 to 40. Line 32 (cockpit) keeps mass 1700.62 kg.",
             "31:3 2-8 | **mass** (Munit) - the item's mass\\n\\nmass table, column 1",
             "32:33 30-36 | **Ixx** (Munit Lunit^2) - moment of inertia int (y^2 + z^2) dm about the item's own CG [optional, default 0]\\n\\nmass table, column 5",
             // T2441: the row's label gives the item as AVL keeps it.
             // T2517: scaled by Lunit = 0.3048 m and Munit = 0.4535 kg.
             "32:60 58-64 | **wing**: mass 11008.7 kg at x 22.098, y 0, z -0.381 m; Ixx 421315, Iyy 5266.44, Izz 426582, Ixy 0, Ixz 0, Iyz 0 kg-m^2 (after the `*` and `+` lines)",
-            "43:10 10-14 | **x** adder (Lunit) - added to the x column of every row after this line (until the next + line)\\n\\nApplies to the row on line 45.",
+            "43:10 10-14 | **x** adder (Lunit) - added to the x column of every row after this line (until the next + line)\\n\\nApplies to the row on line 45. Line 45 (PAX) keeps x 20.1168 m.",
         ]
     );
 }
@@ -576,7 +576,9 @@ fn factor_lines_name_their_rows() {
         let lsp_types::HoverContents::Markup(m) = h.contents else {
             panic!("markup")
         };
-        m.value.split("\n\n").last().unwrap().to_string()
+        // T2520: without the first row's value (checked below).
+        let last = m.value.split("\n\n").last().unwrap();
+        last.split(" Line ").next().unwrap().to_string()
     };
     let t = "* 2 1 1 1\n 1 0 0 0\n# note\n 2 0 0 0\n+ 0 1\n* 1\n 3 0 0 0\n+ 0 2\n";
     assert_eq!(tail(t, 0, 2), "Applies to 2 rows, on lines 2 to 4.");
@@ -587,6 +589,36 @@ fn factor_lines_name_their_rows() {
         tail("* 1\n* 2\n 1 0 0 0\n", 0, 2),
         "No row follows before the next * line."
     );
+    // T2520: the first row's value in that column as AVL keeps it: the
+    // * and + lines applied, then Munit and Lunit, with the unit names.
+    let full = |t: &str, line: u32, ch: u32| -> String {
+        let h = mass_hover(t, lsp_types::Position::new(line, ch)).unwrap();
+        let lsp_types::HoverContents::Markup(m) = h.contents else {
+            panic!("markup")
+        };
+        m.value.split("\n\n").last().unwrap().to_string()
+    };
+    let u = "Lunit = 0.5 m\nMunit = 2 kg\n* 3 2 1 1 4\n+ 0 1 0 0\n 1 2 0 0 1 ! fin\n 5 0 0 0\n";
+    assert_eq!(
+        full(u, 2, 2),
+        "Applies to 2 rows, on lines 5 to 6. Line 5 (fin) keeps mass 6 kg."
+    );
+    // x = (2 * 2 + 1) * 0.5.
+    assert_eq!(
+        full(u, 3, 4),
+        "Applies to 2 rows, on lines 5 to 6. Line 5 (fin) keeps x 2.5 m."
+    );
+    // Ixx = 1 * 4 * 2 * 0.5^2.
+    assert_eq!(
+        full(u, 2, 10),
+        "Applies to 2 rows, on lines 5 to 6. Line 5 (fin) keeps Ixx 2 kg-m^2."
+    );
+    // No label: just the line; no row: no value.
+    assert_eq!(
+        full("* 2\n 1 0 0 0\n", 0, 2),
+        "Applies to the row on line 2. Line 2 keeps mass 2 Munit."
+    );
+    assert_eq!(full(t, 7, 4), "No row follows before the next + line.");
 }
 
 /// T2457: the row count at the end of each `*` and `+` line, in range.
@@ -747,7 +779,9 @@ fn rows_go_to_their_factor_lines() {
                 let lsp_types::HoverContents::Markup(m) = h.contents else {
                     panic!("markup")
                 };
-                let words = m.value.split("\n\n").last().unwrap().to_string();
+                let words = m.value.split("\n\n").last().unwrap();
+                // T2520: without the first row's value.
+                let words = words.split(" Line ").next().unwrap().to_string();
                 let n = item.line;
                 let inside = if let Some(r) = words.split_once(" rows, on lines ") {
                     let (a, b) = r.1.trim_end_matches('.').split_once(" to ").unwrap();

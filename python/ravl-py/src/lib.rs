@@ -401,6 +401,47 @@ fn warn_mach(py: Python<'_>, sweep: &ravl_io::sweep::SweepFile, rows: &[Vec<f64>
     Ok(())
 }
 
+/// The modes of run case `case` (from 1) of the configuration at `path`,
+/// as `ravl modes FILE --json -q --case N` gives that case: a dict with
+/// `case`, `state` (`alpha`, `beta`, `velocity`, `mass`), `eigenvalues`
+/// (`re`, `im` each) and `modes` (each mode's eigenvalue, eigenvector,
+/// name and time scales). `levels` ("A,IIL" and the like) adds each named
+/// mode's MIL-F-8785C level, `mass_sensitivities=True` each mode's
+/// eigenvalue change per unit of each mass property, `conditions=True`
+/// each eigenvalue's condition number and `eispack=True` EISPACK RG's
+/// order. Raises ValueError when the file can't be loaded, the case is
+/// not in the run file or has no modes (the message `ravl modes` prints).
+#[pyfunction]
+#[pyo3(signature = (path, case = 1, *, levels = None, mass_sensitivities = false, conditions = false, eispack = false))]
+fn modes<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    case: usize,
+    levels: Option<&str>,
+    mass_sensitivities: bool,
+    conditions: bool,
+    eispack: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let levels = levels
+        .map(ravl_cli::cli::levels)
+        .transpose()
+        .map_err(PyValueError::new_err)?;
+    let o = ravl_cli::modes_json::CaseOptions {
+        eispack,
+        conditions,
+        levels,
+        mass_sensitivities,
+    };
+    let text = py
+        .detach(|| {
+            let mut cases = ravl_cli::modes_json::file_cases_json(&path, &[case], &o)?;
+            cases.pop().expect("one case asked for")
+        })
+        .map_err(PyValueError::new_err)?;
+    py.import("json")?
+        .call_method1("loads", (text.to_string(),))
+}
+
 /// A sweep file's checks before solving, as `ravl check --json FILE.toml`
 /// prints them: a dict with `file` (the path as given), `status` ("ok" or
 /// "error"), `points` (the point count; None when refused), `error`
@@ -786,6 +827,7 @@ fn ravl(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sweep, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_points, m)?)?;
     m.add_function(wrap_pyfunction!(check_sweep, m)?)?;
+    m.add_function(wrap_pyfunction!(modes, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;
     m.add_function(wrap_pyfunction!(rerun_failed, m)?)?;
     m.add_function(wrap_pyfunction!(failed_parameters, m)?)?;

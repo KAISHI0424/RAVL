@@ -44,6 +44,10 @@ pair `(columns, summary)`. `ravl.sweep_csv(path, points=[[...], ...])`
 returns a CSV's text with its failed rows solved again, as `ravl sweep
 FILE --rerun-failed CSV` writes it; `ravl.failed_parameters(path)` gives
 its failed points as `[[parameter]]` tables to paste into a sweep file.
+`ravl.modes("plane.avl", 1)` returns run case 1's modes as `ravl modes
+--json` gives them (eigenvalues, eigenvectors, names, time scales; with
+`levels="A,IIL"`, `mass_sensitivities=True`, `conditions=True` or
+`eispack=True` as the options of the same names).
 `ravl.check_sweep("sweep.toml")` returns `ravl check --json`'s object for
 a sweep file (`status`, `points`, `error`, `mach_warnings`) without
 raising for a refused one.

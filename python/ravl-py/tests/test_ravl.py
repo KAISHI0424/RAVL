@@ -609,7 +609,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 20  # check_sweep added
+    assert seen == 21  # check_sweep, modes added
 
 
 def test_arrays_stub_keys():
@@ -1039,3 +1039,30 @@ def test_sweep_summary_stub_keys(tmp_path, monkeypatch):
         assert extra <= optional, c
         seen |= extra
     assert "level_counts" in seen
+
+
+@pytest.mark.parametrize(
+    "kwargs, flags",
+    [
+        ({}, []),
+        ({"levels": "A,I", "mass_sensitivities": True, "conditions": True},
+         ["--levels", "A,I", "--mass-sensitivities", "--conditions"]),
+        ({"eispack": True}, ["--order", "eispack"]),
+    ],
+)
+def test_modes_equal_the_cli(kwargs, flags):
+    """`ravl.modes` is `ravl modes --json -q --case N`'s case, bit for bit
+    (JSON numbers read back to the same floats)."""
+    for sample, case in [("plane", 1), ("bd", 2)]:
+        path = RUNS / f"{sample}.avl"
+        cli = subprocess.run([RAVL, "modes", str(path), "--json", "-q", "--case", str(case), *flags],
+                             check=True, capture_output=True, text=True)
+        want = json.loads(cli.stdout)["cases"][0]
+        assert ravl.modes(path, case, **kwargs) == want, (sample, kwargs)
+
+
+def test_modes_refusals():
+    with pytest.raises(ValueError, match="^can't read "):
+        ravl.modes(RUNS / "gone.avl")
+    with pytest.raises(ValueError, match="expected CAT,CLASS"):
+        ravl.modes(RUNS / "plane.avl", levels="Z,I")

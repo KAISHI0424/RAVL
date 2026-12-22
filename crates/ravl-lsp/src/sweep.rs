@@ -182,7 +182,8 @@ fn name_meaning(name: &str, controls: &[String], designs: &[String]) -> Option<&
 /// model beside the file when it reads; the file need not parse: its
 /// `model = "..."` line is enough), each with what it sets as its detail
 /// (`Mach`: the run case's Mach number; model paths:
-/// `ravl_io::avl::key_meaning`). Empty elsewhere.
+/// `ravl_io::avl::key_meaning`). In a `[[derived]]` table, the model paths
+/// only (T2282). Empty elsewhere.
 pub fn sweep_path_completion(
     text: &str,
     path: Option<&std::path::Path>,
@@ -223,11 +224,24 @@ pub fn sweep_path_completion(
             (names(avl.control_names()), names(avl.design_names()))
         })
         .unwrap_or_default();
-    let mut names: Vec<String> = RUN_CASE_NAMES.iter().map(|n| (*n).to_string()).collect();
+    // T2282: a `[[derived]]` table's path is a model path only (T1927).
+    let above: Vec<&str> = text.lines().take(pos.line as usize).collect();
+    let derived = above
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))
+        .is_some_and(|l| l.trim() == "[[derived]]");
+    let mut names: Vec<String> = if derived {
+        Vec::new()
+    } else {
+        RUN_CASE_NAMES.iter().map(|n| (*n).to_string()).collect()
+    };
     if let Some(avl) = &model {
-        for n in controls.iter().chain(&designs) {
-            if !names.contains(n) {
-                names.push(n.clone());
+        if !derived {
+            for n in controls.iter().chain(&designs) {
+                if !names.contains(n) {
+                    names.push(n.clone());
+                }
             }
         }
         for p in ravl_io::avl::model_paths(avl) {

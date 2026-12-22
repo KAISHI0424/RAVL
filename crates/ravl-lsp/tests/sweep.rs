@@ -2065,3 +2065,30 @@ fn path_completion() {
     assert!(ravl_lsp::sweep::sweep_path_completion(closed, None, Position::new(1, 15)).is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2282: in a `[[derived]]` table the path completion offers the model
+/// paths only.
+#[test]
+fn derived_path_completion() {
+    use lsp_types::Position;
+    let dir = std::env::temp_dir().join(format!(
+        "ravl-lsp-derived-completion-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let avl_path = ravl_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
+    std::fs::copy(&avl_path, dir.join("plane.avl")).unwrap();
+    let avl = ravl_io::avl::parse_avl(&std::fs::read_to_string(&avl_path).unwrap()).unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                [[derived]]\npath = \"\nexpr = \"2\"\n";
+    let items = ravl_lsp::sweep::sweep_path_completion(text, Some(&sweep), Position::new(8, 8));
+    let labels: Vec<String> = items.iter().map(|i| i.label.clone()).collect();
+    assert_eq!(labels, ravl_io::avl::model_paths(&avl));
+    assert!(!labels.iter().any(|l| l == "alpha" || l == "elevator"));
+    // The parameter table above still gets every name.
+    let above = ravl_lsp::sweep::sweep_path_completion(text, Some(&sweep), Position::new(4, 8));
+    assert!(above.iter().any(|i| i.label == "alpha"));
+    assert!(above.iter().any(|i| i.label == "elevator"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

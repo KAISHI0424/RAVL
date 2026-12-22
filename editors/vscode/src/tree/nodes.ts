@@ -227,7 +227,7 @@ export function sweepsNode(
   files: readonly string[],
   descriptions: ReadonlyMap<
     string,
-    { text: string; error: boolean; failed?: string; refused?: string; mach?: string }
+    { text: string; error: boolean; failed?: string; refused?: string; mach?: string; trims?: string }
   > = new Map(),
 ): Node {
   return {
@@ -243,7 +243,14 @@ export function sweepsNode(
         // T1783: a written CSV's failed rows under the path.
         // T1939: and a derived expression's division by zero.
         // T2212: and a refused Mach value.
-        tooltip: [f, descriptions.get(f)?.refused, descriptions.get(f)?.mach, descriptions.get(f)?.failed]
+        // T2363: and the base case's trims the sweep drops.
+        tooltip: [
+          f,
+          descriptions.get(f)?.refused,
+          descriptions.get(f)?.mach,
+          descriptions.get(f)?.trims,
+          descriptions.get(f)?.failed,
+        ]
           .filter((x) => x !== undefined)
           .join("\n"),
         // T1766: the point count and sampling, or why it does not parse.

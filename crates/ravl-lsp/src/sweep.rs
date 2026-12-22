@@ -2949,7 +2949,9 @@ pub fn sweep_form(text: &str) -> Value {
 /// (T1931) is `{line, message}` of the first `[[derived]]` expression that
 /// divides by zero at a point (up to [`DERIVED_CHECK_POINTS`] points), else
 /// `null`; `mach_warnings` (T2209) lists [`mach_warnings`] as `{line,
-/// message}` (empty without a refused Mach value).
+/// message}` (empty without a refused Mach value); `dropped_trims` (T2363)
+/// lists each swept path whose trim in the base run case the sweep drops
+/// as `{path, message}` (empty without one, or without a path).
 pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
     match parse_sweep(text) {
         Ok(s) => {
@@ -2975,6 +2977,11 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                 "mach_warnings": mach_warnings(&s)
                     .into_iter()
                     .map(|(line, message)| json!({"line": line, "message": message}))
+                    .collect::<Vec<_>>(),
+                // T2363: the base case's trims the sweep drops (T2350).
+                "dropped_trims": trimmed_paths(&s, path)
+                    .into_iter()
+                    .map(|(name, message)| json!({"path": name, "message": message}))
                     .collect::<Vec<_>>(),
             })
         }

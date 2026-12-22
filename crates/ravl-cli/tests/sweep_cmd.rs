@@ -1231,3 +1231,29 @@ fn many_mach_warnings_are_capped() {
     assert_eq!(listed, points.iter().map(|&n| n as u64).collect::<Vec<_>>());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T2363: the VS Code editor's `ravl/sweep` answer lists the same
+/// `dropped_trims` as `--dry-run --json`, for every run case of
+/// tests/data/sweepfile's run file and a case it does not have.
+#[test]
+fn dry_run_dropped_trims_equal_the_editor_s() {
+    let text = sweep_text().replace("\r\n", "\n");
+    let mut seen = 0;
+    for case in 1..=3 {
+        let dir = folder(&text.replace("case = 1", &format!("case = {case}")));
+        let out = ravl(&dir, &["s.toml", "--dry-run", "--json"]);
+        let here = dir.join("s.toml");
+        let body = std::fs::read_to_string(&here).unwrap();
+        let form = ravl_lsp::sweep::sweep_form_at(&body, Some(&here));
+        if out.status.code() == Some(0) {
+            let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(v["dropped_trims"], form["dropped_trims"], "case {case}");
+            seen += v["dropped_trims"].as_array().unwrap().len();
+        } else {
+            // The run refuses a case that does not exist; the editor lists none.
+            assert_eq!(form["dropped_trims"], serde_json::json!([]), "case {case}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert_eq!(seen, 1, "case 2's alpha");
+}

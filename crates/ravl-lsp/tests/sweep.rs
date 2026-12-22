@@ -149,6 +149,8 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         "derived_error": null,
         // T2209: no Mach parameter.
         "mach_warnings": [],
+        // T2363: always there.
+        "dropped_trims": [],
     });
     assert_eq!(request(&mut s), want);
 }
@@ -3725,4 +3727,26 @@ fn the_mode_column_example_is_a_column() {
             .iter()
             .any(|c| c == "short_period.zeta")
     );
+}
+
+/// T2363: `ravl/sweep`'s `dropped_trims`: empty for base case 1 of tests/data/sweepfile, alpha's
+/// note for case 2 (which trims alpha and elevator); empty without a path.
+#[test]
+fn form_lists_dropped_trims() {
+    let data = ravl_testdata::workspace_root().join("tests/data/sweepfile");
+    let here = data.join("sweep.toml");
+    let base = std::fs::read_to_string(&here)
+        .unwrap()
+        .replace("\r\n", "\n");
+    let form = ravl_lsp::sweep::sweep_form_at(&base, Some(&here));
+    assert_eq!(form["dropped_trims"], serde_json::json!([]));
+    let two = base.replace("case = 1", "case = 2");
+    let form = ravl_lsp::sweep::sweep_form_at(&two, Some(&here));
+    // crates/ravl-cli/tests/sweep_cmd.rs checks it equals the dry run's.
+    assert_eq!(
+        form["dropped_trims"],
+        serde_json::json!([{"path": "alpha", "message": "Run case 2 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped."}])
+    );
+    let form = ravl_lsp::sweep::sweep_form_at(&two, None);
+    assert_eq!(form["dropped_trims"], serde_json::json!([]));
 }

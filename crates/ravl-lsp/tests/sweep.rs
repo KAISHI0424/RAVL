@@ -3706,3 +3706,23 @@ fn extension_samplings_match() {
         );
     }
 }
+
+/// T2361: the mode-column example the form's Columns hint and the
+/// README's Field hints table give (`short_period.zeta`) is a real column.
+#[test]
+fn the_mode_column_example_is_a_column() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read = |p: &str| {
+        std::fs::read_to_string(root.join(p))
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    let example = "a mode column (such as short_period.zeta) needs a mass file";
+    assert!(read("editors/vscode/media/sweep-form.js").contains(example));
+    assert!(read("editors/vscode/README.md").contains(example));
+    assert!(
+        ravl_lsp::sweep::column_names()
+            .iter()
+            .any(|c| c == "short_period.zeta")
+    );
+}

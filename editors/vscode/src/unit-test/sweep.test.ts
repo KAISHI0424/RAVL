@@ -761,7 +761,7 @@ test("T1959: a refused derived value's message is its field's note", async () =>
   assert.strictEqual(f.refusedNote("derived.2.path", msg), msg);
   // Other fields keep their refusals above the form only.
   assert.strictEqual(f.refusedNote("sweep.model", msg), null);
-  assert.strictEqual(f.refusedNote("output.columns", msg), null);
+  assert.strictEqual(f.refusedNote("output.csv", msg), null);
   assert.strictEqual(f.refusedNote("derived.0.exprs", msg), null);
   assert.strictEqual(f.refusedNote(null, msg), null);
   assert.strictEqual(f.refusedNote("derived.0.expr", ""), null);
@@ -814,6 +814,16 @@ test("T1962: the docs say where a refused form change's message shows", async ()
   }
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\s+/g, " ");
   assert.ok(readme.includes("under its field until you edit the field again"));
+});
+
+test("T1963: a refused columns or sensitivities change is that field's note", async () => {
+  const f = await form();
+  // `ravl sweep --dry-run` on a sweep file with `columns = ["CL", "CL"]`.
+  const msg = "line 9: column `CL` is listed twice";
+  assert.strictEqual(f.refusedNote("output.columns", msg), msg);
+  assert.strictEqual(f.refusedNote("output.sensitivities", msg), msg);
+  assert.strictEqual(f.refusedNote("output.hq", msg), null);
+  assert.strictEqual(f.refusedNote("output.columnsx", msg), null);
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with

@@ -167,8 +167,10 @@ export function listCompletions(text, names) {
  * field (their refusals show above the form only).
  */
 export function refusedNote(id, message) {
-  // T1960: and a parameter's path, values kind or values.
-  if (typeof id !== "string" || !/^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+)$/.test(id)) {
+  // T1960: and a parameter's path, values kind or values; T1963: and the
+  // output columns and sensitivities.
+  const fields = /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities))$/;
+  if (typeof id !== "string" || !fields.test(id)) {
     return null;
   }
   return typeof message === "string" && message !== "" ? message : null;

@@ -136,3 +136,85 @@ fn every_sample_header_matches_its_lines() {
     }
     assert!(checked >= 40, "{checked} trims checked");
 }
+
+/// T2415: each header line ends with its trim count, tooltip the hover's
+/// words; on every sample with a model, one hint per case AVL reads.
+#[test]
+fn header_lines_count_their_trims() {
+    let all = lsp_types::Range::new(Position::new(0, 0), Position::new(100000, 0));
+    let shown = |h: &lsp_types::InlayHint| {
+        let label = match &h.label {
+            lsp_types::InlayHintLabel::String(s) => s.clone(),
+            _ => panic!("a plain label"),
+        };
+        let tip = match &h.tooltip {
+            Some(lsp_types::InlayHintTooltip::String(s)) => s.clone(),
+            _ => panic!("a plain tooltip"),
+        };
+        (h.position.line, h.position.character, label, tip)
+    };
+    let bd = runs().join("bd.run");
+    let t = read(&bd);
+    let hints: Vec<_> = ravl_lsp::run::run_case_hints(&t, Some(&bd), all)
+        .iter()
+        .map(shown)
+        .collect();
+    let heads: Vec<u32> = t
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.trim_start().starts_with("Run case"))
+        .map(|(k, _)| k as u32)
+        .collect();
+    assert_eq!(heads.len(), 7);
+    assert_eq!(hints.len(), 7);
+    for (h, &k) in hints.iter().zip(&heads) {
+        assert_eq!(h.0, k);
+        assert_eq!(h.1 as usize, t.lines().nth(k as usize).unwrap().len());
+        assert_eq!(h.2, "4 trims");
+        assert_eq!(Some(h.3.clone()), hover(&t, Some(&bd), k, 3));
+    }
+    // Only inside the range; none without a path.
+    let early = lsp_types::Range::new(Position::new(0, 0), Position::new(45, 0));
+    assert_eq!(ravl_lsp::run::run_case_hints(&t, Some(&bd), early).len(), 2);
+    assert!(ravl_lsp::run::run_case_hints(&t, None, all).is_empty());
+    // Counts follow the editor text: 1 trim, then none.
+    let b737 = runs().join("b737.run");
+    let t = read(&b737);
+    let one = t.replace("Cm pitchmom  =", "elevator    =");
+    let one = one
+        .lines()
+        .map(|l| {
+            if l.trim_start().starts_with("elevator ") && l.contains("->") {
+                " elevator     ->  elevator    =   0.00000    "
+            } else {
+                l
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let got = ravl_lsp::run::run_case_hints(&one, Some(&b737), all);
+    assert_eq!(shown(&got[0]).2, "1 trim");
+    let none = one.replace("alpha        ->  CL ", "alpha        ->  alpha");
+    let got = ravl_lsp::run::run_case_hints(&none, Some(&b737), all);
+    assert_eq!(shown(&got[0]).2, "no trims");
+    // Every sample: as many hints as hovers on its header lines.
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run")
+            || !p.with_extension("avl").is_file()
+        {
+            continue;
+        }
+        let t = read(&p);
+        let hovers = t
+            .lines()
+            .enumerate()
+            .filter(|(k, _)| hover(&t, Some(&p), *k as u32, 2).is_some())
+            .count();
+        assert_eq!(
+            ravl_lsp::run::run_case_hints(&t, Some(&p), all).len(),
+            hovers,
+            "{p:?}"
+        );
+    }
+}

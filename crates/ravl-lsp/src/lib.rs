@@ -369,6 +369,11 @@ impl Server {
                     hints::avl_inlay_hints_at(doc.text(), path.as_deref(), p.range)
                 }
                 // T2409: and the total mass and CG after the last row.
+                // T2415: trim counts on the run case header lines.
+                Some((doc, language)) if language == RUN_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(&p.text_document.uri);
+                    run::run_case_hints(doc.text(), path.as_deref(), p.range)
+                }
                 Some((doc, language)) if language == MASS_LANGUAGE => {
                     let mut h = mass::mass_inlay_hints(doc.text(), p.range);
                     h.extend(mass::mass_total_hint(doc.text(), p.range));

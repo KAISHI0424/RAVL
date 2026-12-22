@@ -451,16 +451,87 @@ pub fn run_case_hover_at(
     let path = path?;
     let lines = crate::layout::lsp_lines(text);
     let line = *lines.get(pos.line as usize)?;
+    let number = header_number(line)?;
+    let cases = cases_beside(text, path)?;
+    let case = cases
+        .iter()
+        .find(|c| c["number"].as_u64() == Some(number))?;
+    let end = line.encode_utf16().count() as u32;
+    let first = (line.len() - line.trim_start().len()) as u32;
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::PlainText,
+            value: case_words(case, number),
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(pos.line, first),
+            lsp_types::Position::new(pos.line, end),
+        )),
+    })
+}
+
+/// T2415: at the end of each `Run case N:` line inside `range`, the
+/// number of variables the case trims ("2 trims", "no trims"), with the
+/// header hover's words ([`run_case_hover_at`]) as tooltip.
+pub fn run_case_hints(
+    text: &str,
+    path: Option<&Path>,
+    range: lsp_types::Range,
+) -> Vec<lsp_types::InlayHint> {
+    let Some(cases) = path.and_then(|p| cases_beside(text, p)) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (row, line) in crate::layout::lsp_lines(text).into_iter().enumerate() {
+        let Some(number) = header_number(line) else {
+            continue;
+        };
+        let pos = lsp_types::Position::new(row as u32, line.encode_utf16().count() as u32);
+        if pos < range.start || pos >= range.end {
+            continue;
+        }
+        let Some(case) = cases.iter().find(|c| c["number"].as_u64() == Some(number)) else {
+            continue;
+        };
+        let label = match case["constraints"].as_array().map_or(0, Vec::len) {
+            0 => "no trims".to_string(),
+            1 => "1 trim".to_string(),
+            n => format!("{n} trims"),
+        };
+        out.push(lsp_types::InlayHint {
+            position: pos,
+            label: lsp_types::InlayHintLabel::String(label),
+            kind: None,
+            text_edits: None,
+            tooltip: Some(lsp_types::InlayHintTooltip::String(case_words(
+                case, number,
+            ))),
+            padding_left: Some(true),
+            padding_right: None,
+            data: None,
+        });
+    }
+    out
+}
+
+/// The case number of a `Run case N:` line.
+fn header_number(line: &str) -> Option<u64> {
     let rest = line.trim_start().strip_prefix("Run case")?;
     let (number, _) = rest.split_once(':')?;
-    let number: u64 = number.trim().parse().ok()?;
+    number.trim().parse().ok()
+}
+
+/// The run cases of the `.run` editor `text` at `path`, read with the
+/// `.avl` file of the same name beside it ([`run_cases`]).
+fn cases_beside(text: &str, path: &Path) -> Option<Vec<Value>> {
     let avl = ravl_io::case::companion_path(path, "avl");
     let model = std::fs::read(&avl).ok()?;
     let answer = run_cases(&avl, &String::from_utf8_lossy(&model), Some(text));
-    let case = answer["cases"]
-        .as_array()?
-        .iter()
-        .find(|c| c["number"].as_u64() == Some(number))?;
+    answer["cases"].as_array().cloned()
+}
+
+/// A run case's title and its trims, in the header hover's words.
+fn case_words(case: &Value, number: u64) -> String {
     let mut body = format!(
         "Run case {number}: {}",
         case["title"].as_str().unwrap_or("")
@@ -483,18 +554,7 @@ pub fn run_case_hover_at(
             ));
         }
     }
-    let end = line.encode_utf16().count() as u32;
-    let first = (line.len() - line.trim_start().len()) as u32;
-    Some(lsp_types::Hover {
-        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
-            kind: lsp_types::MarkupKind::PlainText,
-            value: body,
-        }),
-        range: Some(lsp_types::Range::new(
-            lsp_types::Position::new(pos.line, first),
-            lsp_types::Position::new(pos.line, end),
-        )),
-    })
+    body
 }
 
 /// The `ravl/runCases` answer for the `.avl` file at `avl` with the

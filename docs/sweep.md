@@ -337,6 +337,19 @@ columns = ["CL", "Cm"]
 
 CSV header: `rudder,CL,Cm,iterations,trim(alpha),trim(elevator),error`
 
+Sweeping a variable the base case trims drops that trim, so the sweep
+says so before solving (T2354): with `path = "alpha"` in place of the
+rudder above, `ravl sweep --dry-run` prints on stderr
+
+```text
+ravl sweep: note: Run case 2 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped.
+```
+
+and its `--json` lists it in `dropped_trims`. The VS Code editor gives
+the same words when hovering the parameter's path, in the Problems view
+(as information), under the path on the form and in the Sweeps view's
+tooltip.
+
 ### Mode columns
 
 The `[output]` columns may also ask for each point's eigenmodes (T1554,

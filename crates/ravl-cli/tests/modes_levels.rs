@@ -277,3 +277,52 @@ fn json_names_the_levels() {
     );
     assert!(json(&[]).get("levels").is_none());
 }
+
+/// T2237: docs/dynamics.md's levels example is `ravl modes --table
+/// --levels A,I` for plane case 1, exactly with glibc's math (the printed
+/// numbers are pinned there, as the reference outputs are); off glibc the
+/// words and the count of numbers are exact.
+#[test]
+fn the_docs_example_is_the_output() {
+    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/dynamics.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let at = page
+        .find("```text\n   MIL-F-8785C levels")
+        .expect("the example")
+        + "```text\n".len();
+    let doc = &page[at..at + page[at..].find("```").unwrap()];
+    let p = sample("plane.avl");
+    let out = ravl(&[
+        "modes",
+        p.to_str().unwrap(),
+        "--table",
+        "--levels",
+        "A,I",
+        "--case",
+        "1",
+        "-q",
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = String::from_utf8(out.stdout).unwrap();
+    let got = &text[text.find("   MIL-F-8785C levels").unwrap()..];
+    if ravl_testdata::GLIBC_MATH {
+        assert_eq!(got, doc);
+        return;
+    }
+    let split = |s: &str| -> (Vec<String>, Vec<f64>) {
+        let mut words = Vec::new();
+        let mut nums = Vec::new();
+        for w in s.split_whitespace() {
+            match w.trim_end_matches([',', ';']).parse::<f64>() {
+                Ok(x) if w.contains('e') => nums.push(x),
+                _ => words.push(w.to_string()),
+            }
+        }
+        (words, nums)
+    };
+    let (gw, gn) = split(got);
+    let (dw, dn) = split(doc);
+    assert_eq!(gw, dw);
+    assert_eq!(gn.len(), dn.len());
+}

@@ -882,9 +882,28 @@ test("T1969: the banner names the field of a refused change", async () => {
   const expr = f.fieldsOf(full).fields.find((g) => g.id === "derived.0.expr");
   assert.ok(expr !== undefined, "full.json has a derived value");
   const e = "line 20: `expr`: `c` at column 5 starts no number, parameter path or `(`";
-  assert.strictEqual(f.refusedBanner(full, "derived.0.expr", e), `Expression: ${e}`);
+  assert.strictEqual(f.refusedBanner(full, "derived.0.expr", e), `Derived 1 expression: ${e}`);
   // A field the form does not show: the message alone.
   assert.strictEqual(f.refusedBanner(full, "sweep.title", msg), msg);
+});
+
+test("T1970: each derived value's expression field carries its number", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: { derived: { path: string; expr: string; line: number }[] } };
+  const two = {
+    ...full,
+    sweep: { ...full.sweep, derived: [...full.sweep.derived, { path: "Bref", expr: "alpha", line: 27 }] },
+  };
+  const labels = f
+    .fieldsOf(two)
+    .fields.filter((g) => g.id.startsWith("derived."))
+    .map((g) => [g.id, g.label]);
+  assert.deepStrictEqual(labels, [
+    ["derived.0.path", "Derived 1"],
+    ["derived.0.expr", "Derived 1 expression"],
+    ["derived.1.path", "Derived 2"],
+    ["derived.1.expr", "Derived 2 expression"],
+  ]);
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with

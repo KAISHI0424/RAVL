@@ -545,7 +545,8 @@ export function fieldsOf(answer) {
     add(`derived.${k}.path`, `Derived ${k + 1}`, "text", d.path, d.line, unknownDerived(answer, d.path));
     // T1931: the server's "divides by zero" refusal on its expression.
     const zero = answer.derived_error;
-    add(`derived.${k}.expr`, "Expression", "text", d.expr, d.line, {
+    // T1970: labelled with its derived value's number.
+    add(`derived.${k}.expr`, `Derived ${k + 1} expression`, "text", d.expr, d.line, {
       ...(zero && zero.line === d.line ? { note: zero.message } : {}),
     });
   });

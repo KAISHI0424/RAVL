@@ -74,6 +74,16 @@ pub fn mass_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
             }
             d
         })
+        // T2536: a unit line naming ft with ft's size in m.
+        .chain(crate::mass::unit_mixups(text).iter().map(|m| {
+            diagnostic(
+                text,
+                m.row as usize + 1,
+                1,
+                DiagnosticSeverity::INFORMATION,
+                &crate::mass::unit_mixup_message(m),
+            )
+        }))
         .collect()
 }
 

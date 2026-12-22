@@ -858,6 +858,111 @@ pub fn mass_completion(text: &str, pos: Position) -> Vec<lsp_types::CompletionIt
         .collect()
 }
 
+/// T2536: a unit line whose value is the SI size of the non-SI unit it
+/// names (`Lunit = 0.3048 ft`), within 1e-3: 0-based row, the line's
+/// name, unit name, that size and the SI unit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnitMixup {
+    /// 0-based line.
+    pub row: u32,
+    /// `Lunit`, `Munit` or `Tunit`.
+    pub name: &'static str,
+    /// The unit name on the line (`ft`).
+    pub unit: &'static str,
+    /// Its size in SI units (0.3048).
+    pub factor: f64,
+    /// The SI unit (`m`).
+    pub si: &'static str,
+}
+
+/// T2536: every [`UnitMixup`] of the file.
+pub fn unit_mixups(text: &str) -> Vec<UnitMixup> {
+    let mut out = Vec::new();
+    for (row, line) in lsp_lines(text).into_iter().enumerate() {
+        let MassRole::Parameter(name) = mass_role(line) else {
+            continue;
+        };
+        let own = ravl_io::mass::parse_mass(line);
+        let (q, si) = match name {
+            "Lunit" => (own.length_unit, "m"),
+            "Munit" => (own.mass_unit, "kg"),
+            "Tunit" => (own.time_unit, "s"),
+            _ => continue,
+        };
+        if let Some(&(unit, _, factor)) = NON_SI_UNITS
+            .iter()
+            .find(|(u, s, _)| *u == q.unit && *s == si)
+            && (q.value - factor).abs() <= 1e-3 * factor
+        {
+            out.push(UnitMixup {
+                row: row as u32,
+                name,
+                unit,
+                factor,
+                si,
+            });
+        }
+    }
+    out
+}
+
+/// T2536: the diagnostic's words for a [`UnitMixup`].
+pub fn unit_mixup_message(m: &UnitMixup) -> String {
+    let f = short_number(m.factor);
+    format!(
+        "{} = {f} {} makes one unit {f} {} ({} {}); if the file is in {}, write 1 {} or {f} {}.",
+        m.name,
+        m.unit,
+        m.unit,
+        short_number(m.factor * m.factor),
+        m.si,
+        m.unit,
+        m.unit,
+        m.si
+    )
+}
+
+/// T2536: quick fixes for the [`UnitMixup`]s between lines `first` and
+/// `last`: write `1 ft` or `0.3048 m` in place of the value and unit.
+pub fn unit_mixup_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    (first, last): (u32, u32),
+) -> Vec<lsp_types::CodeAction> {
+    let lines = lsp_lines(text);
+    let mut out = Vec::new();
+    for m in unit_mixups(text) {
+        if m.row < first || m.row > last {
+            continue;
+        }
+        let line = lines[m.row as usize];
+        let Some(eq) = line.find('=') else { continue };
+        let start = eq + 1 + (line[eq + 1..].len() - line[eq + 1..].trim_start().len());
+        let range = Range::new(
+            Position::new(m.row, utf16_column(line, start)),
+            Position::new(m.row, utf16_column(line, line.trim_end().len())),
+        );
+        for new in [
+            format!("1 {}", m.unit),
+            format!("{} {}", short_number(m.factor), m.si),
+        ] {
+            out.push(lsp_types::CodeAction {
+                title: format!("Write {} = {new}", m.name),
+                kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+                edit: Some(lsp_types::WorkspaceEdit {
+                    changes: Some(
+                        std::iter::once((uri.clone(), vec![lsp_types::TextEdit::new(range, new)]))
+                            .collect(),
+                    ),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            });
+        }
+    }
+    out
+}
+
 /// T2534: on an `Lunit`, `Munit` or `Tunit` line whose text up to the
 /// cursor (`typed`) is `NAME = number ` and then only letters, the unit
 /// names of that kind with a known SI size (the SI name first), each

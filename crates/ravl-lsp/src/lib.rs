@@ -505,6 +505,12 @@ impl Server {
                             uri,
                             (p.range.start.line, p.range.end.line),
                         ))
+                        // T2536: and a unit line's value/unit mix-up.
+                        .chain(mass::unit_mixup_fixes(
+                            doc.text(),
+                            uri,
+                            (p.range.start.line, p.range.end.line),
+                        ))
                         .map(lsp_types::CodeActionOrCommand::CodeAction)
                         .collect()
                 }

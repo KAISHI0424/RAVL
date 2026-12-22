@@ -3442,3 +3442,35 @@ fn case_fix() {
     );
     assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 3, 20).is_empty());
 }
+
+/// T2343: the sweep form's Case note (media/sweep-form.js `caseNote`) is
+/// the run case diagnostic's message for the same numbers.
+#[test]
+fn case_note_matches_the_diagnostic() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let js = std::fs::read_to_string(root.join("editors/vscode/media/sweep-form.js"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let start = js.find("export function caseNote(").expect("caseNote");
+    let body = &js[start..start + js[start..].find("\n}\n").unwrap()];
+    let template = body
+        .split("note: `")
+        .nth(1)
+        .and_then(|r| r.split('`').next())
+        .expect("caseNote's note template");
+    // The form's words for case 9 of a file with 7 cases.
+    let form = template
+        .replace("${n}", "9")
+        .replace("${cases.length}", "7");
+    // The diagnostic for the same numbers (bd.run has 7 run cases).
+    let runs = root.join("reference/avl-3.52/runs");
+    let text =
+        "[sweep]\nmodel = \"bd.avl\"\ncase = 9\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    let diagnostics = ravl_lsp::sweep::sweep_diagnostics_at(text, Some(&runs.join("s.sweep.toml")));
+    let message = diagnostics
+        .iter()
+        .find(|d| d.message.starts_with("run case"))
+        .map(|d| d.message.clone())
+        .expect("the run case diagnostic");
+    assert_eq!(form, message);
+}

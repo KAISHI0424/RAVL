@@ -307,6 +307,30 @@ def test_sweep_points_groups_equal_the_dry_run(tmp_path):
         assert (cli["geometries"], cli["design_sets"]) == want, p
 
 
+def test_sweep_points_warn_of_supersonic_mach(tmp_path):
+    """Each point whose Mach value the solve refuses is a UserWarning with
+    the dry run's message; subsonic values warn of nothing."""
+    import warnings
+
+    path = sweep_folder(tmp_path)
+    mach = path.parent / "m.toml"
+    mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [0.5, 1.2, -0.1]\n')
+    with pytest.warns(UserWarning) as got:
+        ravl.sweep_points(mach)
+    cli = json.loads(subprocess.run([RAVL, "sweep", str(mach), "--dry-run", "--json"], check=True,
+                                    capture_output=True, text=True).stdout)
+    want = [f"point {w['point']}: {w['message']}" for w in cli["mach_warnings"]]
+    assert [str(w.message) for w in got] == want
+    assert want == [
+        "point 2: Mach 1.2 is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs",
+        "point 3: Mach -0.1 is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs",
+    ]
+    mach.write_text(mach.read_text().replace("[0.5, 1.2, -0.1]", "[0, 0.5, 0.99]"))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert ravl.sweep_points(mach)["points"].tolist() == [[0], [0.5], [0.99]]
+
+
 def test_run_case_names(tmp_path):
     """T1894: `ravl.RUN_CASE_NAMES` are the names a sweep parameter may set
     without the model's controls or design variables: a sweep of each alone

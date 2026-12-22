@@ -562,7 +562,9 @@ fn sweep<'py>(
 /// Raises ValueError with
 /// `ravl sweep`'s message for a sweep it would refuse before solving
 /// (also a `[[derived]]` expression that divides by zero at a point,
-/// `line N: ...`).
+/// `line N: ...`). Each point whose `Mach` value lies outside
+/// 0 <= Mach < 1 gives a UserWarning `point N: ...` with the message the
+/// dry run prints.
 #[pyfunction]
 fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArrayMethods;
@@ -576,6 +578,22 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
             "line {}: {}",
             e.line, e.message
         )));
+    }
+    // T2211: each point whose Mach value the solve refuses is a warning,
+    // as `ravl sweep --dry-run` prints it (T2206).
+    if let Some(k) = sweep.parameters.iter().position(|p| p.path == "Mach") {
+        for (i, p) in rows.iter().enumerate() {
+            if let Err(e) = ravl_aero::mach::prandtl_glauert(p[k]) {
+                let text = std::ffi::CString::new(format!("point {}: {e}", i + 1))
+                    .map_err(|e| PyValueError::new_err(e.to_string()))?;
+                PyErr::warn(
+                    py,
+                    &py.get_type::<pyo3::exceptions::PyUserWarning>(),
+                    &text,
+                    1,
+                )?;
+            }
+        }
     }
     let d = PyDict::new(py);
     let names: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();

@@ -452,8 +452,10 @@ impl Server {
             };
             let tp = p.text_document_position;
             let items = match self.documents.get(&tp.text_document.uri) {
+                // T2397: with the path, for AFILE/BFILE file names.
                 Some((doc, language)) if language == AVL_LANGUAGE => {
-                    completion::avl_completion(doc.text(), tp.position)
+                    let path = diagnostics::uri_to_path(&tp.text_document.uri);
+                    completion::avl_completion_at(doc.text(), path.as_deref(), tp.position)
                 }
                 // T2280: the names a sweep parameter's path may take.
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {

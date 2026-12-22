@@ -960,7 +960,7 @@ pub fn sweep_file_completion(
 /// The files with extension `ext` (any case) in folder `dir`, sorted by
 /// name, then (T2303) those of its sub folders, one level down, as
 /// `sub/x.avl` (T2313: shared by the completion and the quick fixes).
-fn files_of_kind(dir: &std::path::Path, ext: &str) -> Vec<String> {
+pub(crate) fn files_of_kind(dir: &std::path::Path, ext: &str) -> Vec<String> {
     let files = |d: &std::path::Path, prefix: &str| -> Vec<String> {
         let Ok(entries) = std::fs::read_dir(d) else {
             return Vec::new();

@@ -603,6 +603,13 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2440: the README names the .mass Outline (T2439).
+test("T2440: README names the mass file Outline", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("The Outline view lists the unit lines and each mass item by its `!` label."));
+});
+
 // T2433: the README names the note on a mass or run file that is not the model's own (T2320).
 test("T2433: README names the sweep companion note", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
@@ -693,7 +700,7 @@ test("T2412: README names the mass unit-line hover", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      "Hovering a `Lunit`, `Munit` or `Tunit` line lists the units AVL derives from them (force, area, velocity, acceleration, inertia and density).",
+      "Hovering a `Lunit`, `Munit` or `Tunit` line lists the units AVL derives from them (force, area, velocity, acceleration, inertia and density)",
     ),
   );
 });

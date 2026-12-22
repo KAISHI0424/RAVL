@@ -1,6 +1,9 @@
 // T516: keyword completion from ravl-lsp in a real VS Code.
 
 import * as assert from "assert";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
 
@@ -33,5 +36,32 @@ suite("completion", () => {
     const insert = section.insertText;
     assert.ok(insert instanceof vscode.SnippetString);
     assert.strictEqual(insert.value, "SECTION\n${1:Xle}  ${2:Yle}  ${3:Zle}  ${4:Chord}  ${5:Ainc}");
+  });
+
+  // T2281: a sweep file's parameter path (T2280).
+  test("a sweep parameter's path offers alpha with what it sets", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-path-"));
+    const uri = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(uri.fsPath, '[sweep]\nmodel = "none.avl"\n\n[[parameter]]\npath = "al"\nvalues = [0]\n');
+    const doc = await vscode.workspace.openTextDocument(uri);
+    assert.strictEqual(doc.languageId, "ravl-sweep");
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let alpha: vscode.CompletionItem | undefined;
+    while (alpha === undefined && Date.now() < end) {
+      const list = await vscode.commands.executeCommand<vscode.CompletionList>(
+        "vscode.executeCompletionItemProvider",
+        doc.uri,
+        new vscode.Position(4, 10),
+      );
+      alpha = list?.items.find((i) => (typeof i.label === "string" ? i.label : i.label.label) === "alpha");
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(alpha, "alpha was not offered");
+    assert.strictEqual(alpha.detail, "the angle of attack, in degrees");
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

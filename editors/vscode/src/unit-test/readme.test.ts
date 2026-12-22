@@ -288,3 +288,10 @@ test("T2276: README names the CDo, control and design hovers", () => {
     ),
   );
 });
+
+// T2281: the README names the sweep path completion (T2280).
+test("T2281: README names the sweep path completion", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes('Inside a parameter\'s `path = "..."`, completion offers every name it may take'));
+});

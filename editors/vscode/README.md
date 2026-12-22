@@ -45,7 +45,10 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   outside it; hovering an alpha, beta, pb2V, qc2V or rb2V parameter's
   `values` (or `start`) line gives its meaning, unit and smallest and
   largest value, and so does hovering a CDo parameter's (naming a negative
-  CDo) or a control's or design variable's of the model.
+  CDo) or a control's or design variable's of the model. Inside a
+  parameter's `path = "..."`, completion offers every name it may take
+  (run-case values, the model's controls, design variables and model
+  paths), each with what it sets.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name

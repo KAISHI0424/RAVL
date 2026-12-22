@@ -321,7 +321,10 @@ export function unknownPath(answer, path) {
   if (known.length <= RUN_CASE_NAMES.length || known.includes(path)) {
     return {};
   }
-  return { note: `\`${path}\` is not a run-case variable, control, design variable or model path` };
+  // T1954: the nearest known paths, as the quick fix offers them.
+  const near = nearestNames(path, known);
+  const hint = near.length === 0 ? "" : `; did you mean ${orList(near.map((x) => `\`${x}\``))}?`;
+  return { note: `\`${path}\` is not a run-case variable, control, design variable or model path${hint}` };
 }
 
 /**

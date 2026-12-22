@@ -660,6 +660,33 @@ test("T1953: an unknown column's note names the nearest known columns", async ()
   );
 });
 
+test("T1954: an unknown parameter path's note names the nearest paths", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; paths: string[] };
+  const withModel = { ...full, paths: [...full.paths, "elevator", "Sref", "WING.angle"] };
+  const params = (path: string) => ({
+    ...withModel,
+    sweep: {
+      ...full.sweep,
+      parameters: [{ path, line: 13, values: { kind: "list", values: [0] } }],
+    },
+  });
+  const note = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "parameter.0.path")?.note;
+  assert.strictEqual(
+    note(params("alpah")),
+    "`alpah` is not a run-case variable, control, design variable or model path; did you mean `alpha`?",
+  );
+  assert.strictEqual(
+    note(params("WING.angel")),
+    "`WING.angel` is not a run-case variable, control, design variable or model path; did you mean `WING.angle`?",
+  );
+  assert.strictEqual(
+    note(params("nothing.like.it")),
+    "`nothing.like.it` is not a run-case variable, control, design variable or model path",
+  );
+  assert.strictEqual(note(params("alpha")), undefined);
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries ravl sweep's note.
 test("T1913: the Levels for field", async () => {

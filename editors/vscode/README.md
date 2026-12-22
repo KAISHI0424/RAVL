@@ -71,7 +71,8 @@ name and point count after it, and on its link's tooltip.
   lines, and each run case folds.
 - A code action on a `Run case N:` line copies that case to a new case,
   numbered after the last one, at the end of the file, and another
-  removes the case, numbering the later cases down by one.
+  removes the case, numbering the later cases down by one. Two more move
+  the case up or down one place, keeping the numbers in order.
 - Go to Definition on a control name in a constraint line jumps to its
   `CONTROL` lines in the `.avl` file, and Find All References on a
   `CONTROL` name in the `.avl` file lists those constraint lines too. Find

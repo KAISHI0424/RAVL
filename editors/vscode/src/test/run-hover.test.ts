@@ -440,4 +440,50 @@ suite(".run file hovers", () => {
     assert.strictEqual(headers[2], fourth.replace("Run case  4:", "Run case  3:"));
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
+
+  // T2498: the move-case action on a copy of bd.run (T2497).
+  test("moving run case 2 of a bd.run copy down", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-move-case-"));
+    for (const f of ["bd.avl", "bd.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const titles = () =>
+      doc
+        .getText()
+        .split(/\r?\n/)
+        .filter((l) => l.trimStart().startsWith("Run case"))
+        .map((l) => l.slice(l.indexOf(":") + 1).trim());
+    const before = titles();
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.includes("Run case  2:"));
+    const end = Date.now() + 20000;
+    let move: vscode.CodeAction | undefined;
+    while (move === undefined && Date.now() < end) {
+      const actions =
+        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          uri,
+          new vscode.Range(row, 3, row, 3),
+        )) ?? [];
+      move = actions.find((a) => a.title === "Move run case 2 down");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(move);
+    assert.ok(move.edit);
+    assert.ok(await vscode.workspace.applyEdit(move.edit));
+    const after = titles();
+    assert.deepStrictEqual(after, [before[0], before[2], before[1], ...before.slice(3)]);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
 });

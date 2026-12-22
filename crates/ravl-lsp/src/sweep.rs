@@ -671,6 +671,67 @@ pub fn sweep_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
         .collect()
 }
 
+/// T2302: completion inside `model = "`, `mass = "` or `run = "` of the
+/// `[sweep]` table of the sweep file at `path`: the `.avl`, `.mass` or
+/// `.run` files in its folder, sorted by name.
+pub fn sweep_file_completion(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Vec<lsp_types::CompletionItem> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let (Some(line), Some(path)) = (lines.get(at), path) else {
+        return Vec::new();
+    };
+    let units: Vec<u16> = line.encode_utf16().take(pos.character as usize).collect();
+    let upto = String::from_utf16_lossy(&units);
+    let Some((key, value)) = upto.split_once('=') else {
+        return Vec::new();
+    };
+    let ext = match key.trim() {
+        "model" => "avl",
+        "mass" => "mass",
+        "run" => "run",
+        _ => return Vec::new(),
+    };
+    let open = value
+        .trim_start()
+        .strip_prefix('"')
+        .is_some_and(|r| !r.contains('"'));
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))
+        .map(|l| l.trim());
+    if !open || table != Some("[sweep]") {
+        return Vec::new();
+    }
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| {
+            std::path::Path::new(n)
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case(ext))
+        })
+        .collect();
+    names.sort();
+    names
+        .into_iter()
+        .map(|n| lsp_types::CompletionItem {
+            label: n,
+            kind: Some(lsp_types::CompletionItemKind::FILE),
+            ..Default::default()
+        })
+        .collect()
+}
+
 /// T2300: links on the file names of a sweep file in folder `dir`: the
 /// `[sweep]` table's `model`, `mass` and `run` and the `[output]` table's
 /// `csv`, over the name inside its quotes, to the file beside the sweep

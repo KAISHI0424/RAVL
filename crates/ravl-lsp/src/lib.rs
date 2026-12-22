@@ -403,6 +403,11 @@ impl Server {
                     if items.is_empty() {
                         items = sweep::sweep_levels_completion(doc.text(), tp.position);
                     }
+                    // T2302: or a model, mass or run file.
+                    if items.is_empty() {
+                        items =
+                            sweep::sweep_file_completion(doc.text(), path.as_deref(), tp.position);
+                    }
                     items
                 }
                 _ => Vec::new(),

@@ -2603,3 +2603,31 @@ fn sweep_links() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2302: inside `model = "`, `mass = "` and `run = "` of `[sweep]`, the
+/// files of that kind beside the sweep file.
+#[test]
+fn file_name_completion() {
+    use lsp_types::Position;
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-file-completion-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("folder.avl")).unwrap();
+    for f in ["b.avl", "a.AVL", "plane.mass", "plane.run", "notes.txt"] {
+        std::fs::write(dir.join(f), "x").unwrap();
+    }
+    let sweep = dir.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"\nmass = \"p\nrun = \"\n\n[output]\nmodel = \"\n";
+    let labels = |line: u32, ch: u32, path: Option<&std::path::Path>| -> Vec<String> {
+        ravl_lsp::sweep::sweep_file_completion(text, path, Position::new(line, ch))
+            .into_iter()
+            .map(|i| i.label)
+            .collect()
+    };
+    assert_eq!(labels(1, 9, Some(&sweep)), ["a.AVL", "b.avl"]);
+    assert_eq!(labels(2, 9, Some(&sweep)), ["plane.mass"]);
+    assert_eq!(labels(3, 7, Some(&sweep)), ["plane.run"]);
+    // Before the quote, outside [sweep], without a path: nothing.
+    assert!(labels(1, 6, Some(&sweep)).is_empty());
+    assert!(labels(6, 9, Some(&sweep)).is_empty());
+    assert!(labels(1, 9, None).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

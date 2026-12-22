@@ -766,3 +766,25 @@ def test_readme_levels_example_runs(tmp_path, monkeypatch):
     level = [c for c in scope["summary"]["columns"] if c["name"] == "sp_level"][0]
     assert scope["named"] == dict(zip(ravl.LEVELS.values(), level["level_counts"]))
     assert list(scope["named"])[0] == "satisfactory"
+
+
+def test_sp_level_stays_floats_without_pandas(tmp_path, monkeypatch):
+    """Without pandas, summary=True leaves the sp_level column a float64
+    array equal to the CSV's numbers."""
+    import sys
+
+    import numpy as np
+
+    f = tmp_path / "hq.sweep.toml"
+    f.write_text(
+        f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n'
+        '[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4, 6]\n'
+        '[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
+    )
+    want = [float(r["sp_level"]) for r in csv.DictReader(io.StringIO(ravl.sweep_csv(f)))]
+    monkeypatch.setitem(sys.modules, "pandas", None)
+    columns, _ = ravl.sweep(f, summary=True)
+    col = columns["sp_level"]
+    assert isinstance(col, np.ndarray) and col.dtype == np.float64
+    assert list(col) == want
+    assert "without pandas it stays a float64 array" in " ".join(ravl.sweep.__doc__.split())

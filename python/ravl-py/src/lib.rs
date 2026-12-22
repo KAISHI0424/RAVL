@@ -498,7 +498,7 @@ fn failed_parameters(
 /// `(columns, summary)`, `summary` being `sweep_summary`'s dict of the
 /// same points (the columns dict stays ready for pandas; with pandas
 /// installed an `sp_level` column is then an ordered `pandas.Categorical`
-/// of the levels 1 to 4).
+/// of the levels 1 to 4; without pandas it stays a float64 array).
 #[pyfunction]
 #[pyo3(signature = (path, *, fast = None, summary = false))]
 fn sweep<'py>(

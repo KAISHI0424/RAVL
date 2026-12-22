@@ -603,6 +603,14 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2518: the README names the mass row SI hover (T2516) and the scaled label hover (T2517).
+test("T2518: README names the mass SI hover and scaled labels", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("In such a file, hovering a table number also gives it in SI units."));
+  assert.ok(text.includes("after the `*` and `+` lines, scaled by `Munit` and `Lunit`."));
+});
+
 // T2514: the README names the .mass SI hints (T2513).
 test("T2514: README names the mass SI hints", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
@@ -866,7 +874,7 @@ test("T2442: README names the mass row-label hover", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
-    text.includes("and hovering that label gives the item's mass, location and inertia after the `*` and `+` lines."),
+    text.includes("and hovering that label gives the item's mass, location and inertia after the `*` and `+` lines"),
   );
 });
 

@@ -31,9 +31,10 @@ name and point count after it, and on its link's tooltip.
   from them (force, area, velocity, acceleration, inertia and density).
 - A unit line naming a common non-SI unit (`ft`, `in`, `slug`, `lb`,
   `min`, ...) shows its value in SI units as a hint, such as `= 0.3048 m`.
+  In such a file, hovering a table number also gives it in SI units.
 - The Outline view lists the unit lines and each mass item by its `!`
   label, and hovering that label gives the item's mass, location and
-  inertia after the `*` and `+` lines.
+  inertia after the `*` and `+` lines, scaled by `Munit` and `Lunit`.
 - Completion at the start of a line offers the unit and parameter lines
   (`Lunit`, `Munit`, `Tunit`, `g`, `rho`) the file does not set yet.
 - A row that gives only some of mass, x, y and z gets a quick fix that

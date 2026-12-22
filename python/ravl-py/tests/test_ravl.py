@@ -707,7 +707,7 @@ def test_readme_example_runs(tmp_path, monkeypatch):
     comments say."""
     readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
     blocks = readme.replace("\r\n", "\n").split("```python\n")[1:]
-    assert len(blocks) == 3  # T2202 added the levels example, T2215 the Mach one
+    assert len(blocks) == 4  # T2202 added the levels example, T2215 the Mach one, T2243 the modes one
     code = blocks[0].split("```")[0]
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
@@ -820,7 +820,7 @@ def test_readme_levels_example_runs(tmp_path, monkeypatch):
     hq A,IIL and counts the levels the summary counts."""
     pytest.importorskip("pandas")
     readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
-    code = readme.replace("\r\n", "\n").split("```python\n")[2].split("```")[0]
+    code = readme.replace("\r\n", "\n").split("```python\n")[3].split("```")[0]
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
     (tmp_path / "hq.sweep.toml").write_text(
@@ -841,7 +841,7 @@ def test_readme_mach_example_runs(tmp_path, monkeypatch):
     import warnings
 
     readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
-    code = readme.replace("\r\n", "\n").split("```python\n")[3].split("```")[0]
+    code = readme.replace("\r\n", "\n").split("```python\n")[4].split("```")[0]
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
     (tmp_path / "mach.sweep.toml").write_text(
@@ -1079,3 +1079,20 @@ def test_modes_of_every_case():
     assert len(got) > 1
     with pytest.raises(ValueError, match="has 1 run case, not 2$"):
         ravl.modes(RUNS / "plane.avl", 2)
+
+
+def test_readme_modes_example_runs(tmp_path, monkeypatch):
+    """The README's modes example runs on the plane sample and gives what
+    its comment says."""
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    code = readme.replace("\r\n", "\n").split("```python\n")[2].split("```")[0]
+    assert "ravl.modes(" in code
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    monkeypatch.chdir(tmp_path)
+    scope = {"ravl": ravl}
+    exec(compile(code, "README.md", "exec"), scope)
+    sp = scope["sp"]
+    assert sp["level"] == "one"
+    assert f"{sp['damping_ratio']:.4f}" == "0.7233"
+    assert '(0.7233..., "one")' in code

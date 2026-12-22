@@ -48,6 +48,14 @@ its failed points as `[[parameter]]` tables to paste into a sweep file.
 --json` gives them (eigenvalues, eigenvectors, names, time scales; with
 `levels="A,IIL"`, `mass_sensitivities=True`, `conditions=True` or
 `eispack=True` as the options of the same names).
+For example, the plane sample's short period with its MIL-F-8785C level:
+
+```python
+case = ravl.modes("plane.avl", 1, levels="A,I")
+sp = next(m for m in case["modes"] if m["name"] == "short_period")
+sp["damping_ratio"], sp["level"]  # (0.7233..., "one")
+```
+
 `ravl.check_sweep("sweep.toml")` returns `ravl check --json`'s object for
 a sweep file (`status`, `points`, `error`, `mach_warnings`) without
 raising for a refused one.

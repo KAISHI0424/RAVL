@@ -1,0 +1,67 @@
+// T2421: the .run file hovers and hints (T2413-T2419) reach a real VS Code:
+// a run case header lists its trims and ends with their count, and a
+// constraint and a parameter line are named in words. Reads bd.run in
+// the workspace (reference/avl-3.52/runs) without writing to it.
+
+import * as assert from "assert";
+import * as path from "path";
+import * as vscode from "vscode";
+import type { RavlApi } from "../extension";
+
+// A hover's text as plain words: VS Code shows a plain-text hover as
+// escaped Markdown (spaces as &nbsp;, some marks after a backslash).
+async function hoverText(uri: vscode.Uri, pos: vscode.Position): Promise<string> {
+  const hs = await vscode.commands.executeCommand<vscode.Hover[]>("vscode.executeHoverProvider", uri, pos);
+  return (hs ?? [])
+    .flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : "value" in c ? c.value : "")))
+    .join("\n")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\\(.)/g, "$1");
+}
+
+suite(".run file hovers", () => {
+  teardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+  });
+
+  test("bd.run: header trims, trim count, constraint and parameter words", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    assert.strictEqual(doc.languageId, "avl-run");
+    await vscode.window.showTextDocument(doc);
+    const lines = doc.getText().split(/\r?\n/);
+    const at = (start: string) => lines.findIndex((l) => l.startsWith(start));
+    // The client may still be starting: retry until the hover comes back.
+    const want = "Run case 1: 0 deg. bank";
+    const end = Date.now() + 20000;
+    let header = "";
+    while (!header.includes(want) && Date.now() < end) {
+      header = await hoverText(uri, new vscode.Position(2, 3));
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(header.includes(want), header);
+    assert.ok(header.includes("alpha -> CL = 0.7"), header);
+    assert.ok(header.includes("rudder -> Cn yaw"), header);
+
+    const hints = await vscode.commands.executeCommand<vscode.InlayHint[]>(
+      "vscode.executeInlayHintProvider",
+      uri,
+      new vscode.Range(0, 0, 44, 0),
+    );
+    assert.deepStrictEqual(
+      (hints ?? []).map((h) => `${h.position.line} ${typeof h.label === "string" ? h.label : ""}`),
+      ["2 4 trims"],
+    );
+
+    const alpha = await hoverText(uri, new vscode.Position(at(" alpha "), 3));
+    assert.ok(alpha.includes("alpha: the angle of attack, in degrees. Driven until the lift coefficient CL"), alpha);
+    const velocity = await hoverText(uri, new vscode.Position(at(" velocity "), 3));
+    assert.ok(velocity.includes("velocity: the flight speed, in m/s."), velocity);
+  });
+});

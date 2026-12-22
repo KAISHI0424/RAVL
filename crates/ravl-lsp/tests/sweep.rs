@@ -3623,3 +3623,48 @@ fn extension_level_words_match_the_library() {
     let form = read("editors/vscode/media/sweep-form.js");
     assert_eq!(quoted_after(&form, "export const LEVEL_WORDS"), want);
 }
+
+/// T2359: the sweep form's category and class lists (media/sweep-form.js
+/// LEVELS_TEXT and LEVEL_CHOICES) are `ravl_io::sweep::{HQ_CATEGORIES,
+/// HQ_CLASSES}`, and so are the lsp's completion lists.
+#[test]
+fn extension_hq_choices_match_the_parser() {
+    use ravl_io::sweep::{HQ_CATEGORIES, HQ_CLASSES};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let js = std::fs::read_to_string(root.join("editors/vscode/media/sweep-form.js"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let line = |name: &str| -> String {
+        js.lines()
+            .find(|l| l.starts_with(&format!("export const {name} =")))
+            .unwrap_or_else(|| panic!("{name}"))
+            .to_string()
+    };
+    let regex = format!(
+        "/^([{}]),({})$/;",
+        HQ_CATEGORIES.concat(),
+        HQ_CLASSES.join("|")
+    );
+    assert!(
+        line("LEVELS_TEXT").ends_with(&regex),
+        "{}",
+        line("LEVELS_TEXT")
+    );
+    let quoted = |v: &[&str]| {
+        v.iter()
+            .map(|s| format!("\"{s}\""))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let choices = format!(
+        "export const LEVEL_CHOICES = [{}].flatMap((c) => [{}].map((k) => `${{c}},${{k}}`));",
+        quoted(&HQ_CATEGORIES),
+        quoted(&HQ_CLASSES)
+    );
+    assert_eq!(line("LEVEL_CHOICES"), choices);
+    assert_eq!(
+        ravl_lsp::sweep::HQ_CATEGORIES.map(|(v, _)| v),
+        HQ_CATEGORIES
+    );
+    assert_eq!(ravl_lsp::sweep::HQ_CLASSES.map(|(v, _)| v), HQ_CLASSES);
+}

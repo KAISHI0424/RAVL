@@ -1106,3 +1106,31 @@ fn row_numbers_in_si_units() {
     // A * line's number: no SI words.
     assert_eq!(tail(t, 2, 2), "");
 }
+
+/// T2523: the total hint's tooltip adds SI values in a non-SI file.
+#[test]
+fn total_tooltip_in_si_units() {
+    use ravl_lsp::mass::mass_total_hint;
+    let tip = |t: &str| match mass_total_hint(t, everything()).unwrap().tooltip {
+        Some(lsp_types::InlayHintTooltip::String(s)) => s,
+        _ => panic!("a plain tooltip"),
+    };
+    let slug: f64 = 0.45359237 * 9.80665 / 0.3048;
+    // 2 slug at x 1 ft and 2 slug at x 3 ft: 4 slug, CG x 2 ft;
+    // Iyy about the CG = 2 * 1 + 2 * 1 = 4 slug-ft^2.
+    let t = "Lunit = 1 ft\nMunit = 1 slug\n 2 1 0 0\n 2 3 0 0\n";
+    let s = tip(t);
+    let want = format!(
+        " In SI units: {} kg, CG x 0.6096 y 0 z 0 m; Ixx 0, Iyy {}, Izz {} kg-m^2.",
+        "58.3756", "5.42327", "5.42327"
+    );
+    assert!(s.ends_with(&want), "{s}");
+    assert!((4.0 * slug - 58.3756).abs() < 5e-5);
+    assert!((4.0 * slug * 0.3048 * 0.3048 - 5.42327).abs() < 5e-6);
+    // m and kg: nothing added; an unknown name: nothing added.
+    assert!(!tip("Lunit = 1 m\nMunit = 1 kg\n 2 1 0 0\n").contains("In SI units"));
+    assert!(!tip("Lunit = 1 furlong\nMunit = 1 slug\n 2 1 0 0\n").contains("In SI units"));
+    // plane.mass names ft and slug.
+    let plane = read(&runs_dir().join("plane.mass"));
+    assert!(tip(&plane).contains(". In SI units: "), "{}", tip(&plane));
+}

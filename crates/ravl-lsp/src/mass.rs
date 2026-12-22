@@ -567,6 +567,20 @@ pub fn mass_total_hint(text: &str, range: Range) -> Option<InlayHint> {
     let [x, y, z] = p.cg;
     let [ixx, iyy, izz, ixy, ixz, iyz] = p.inertia;
     let items = file.items.len();
+    // T2523: in SI units too when the names are known non-SI ones.
+    let si = match (si_factor(m, "kg"), si_factor(l, "m")) {
+        (Some(fm), Some(fl)) if !(m == "kg" && l == "m") => format!(
+            " In SI units: {} kg, CG x {} y {} z {} m; Ixx {}, Iyy {}, Izz {} kg-m^2.",
+            n(p.mass * fm),
+            n(x * fl),
+            n(y * fl),
+            n(z * fl),
+            n(ixx * fm * fl * fl),
+            n(iyy * fm * fl * fl),
+            n(izz * fm * fl * fl)
+        ),
+        _ => String::new(),
+    };
     Some(InlayHint {
         position: pos,
         label: InlayHintLabel::String(format!(
@@ -579,7 +593,7 @@ pub fn mass_total_hint(text: &str, range: Range) -> Option<InlayHint> {
         kind: None,
         text_edits: None,
         tooltip: Some(InlayHintTooltip::String(format!(
-            "{items} mass item{}. About the CG, in {m}-{l}^2: Ixx {}, Iyy {}, Izz {}, Ixy {}, Ixz {}, Iyz {}.",
+            "{items} mass item{}. About the CG, in {m}-{l}^2: Ixx {}, Iyy {}, Izz {}, Ixy {}, Ixz {}, Iyz {}.{si}",
             if items == 1 { "" } else { "s" },
             n(ixx),
             n(iyy),

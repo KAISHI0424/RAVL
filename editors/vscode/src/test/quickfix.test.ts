@@ -41,7 +41,9 @@ suite("sweep quick fixes", () => {
         line,
         vscode.CodeActionKind.QuickFix.value,
       );
-      titles = (actions ?? []).map((a) => a.title);
+      // Only fixes that edit the file: VS Code 1.151's own "Fix" and
+      // "Explain" (chat commands) come back too.
+      titles = (actions ?? []).filter((a) => a.edit !== undefined).map((a) => a.title);
       if (titles.length > 0) {
         break;
       }

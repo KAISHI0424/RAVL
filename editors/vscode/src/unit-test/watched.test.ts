@@ -4,7 +4,7 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
-import { FOLDER_FILES, FolderWatches, WATCHED_FILES } from "../watched";
+import { FOLDER_FILES, FolderWatches, TREE_WATCH_GLOB, WATCHED_FILES, treeWatches } from "../watched";
 
 test("T2384: the watched files are the .avl, .mass and .run files", () => {
   assert.strictEqual(WATCHED_FILES, "**/*.{avl,mass,run}");
@@ -29,4 +29,18 @@ test("T2385: one folder watcher while any sweep file of the folder is open", () 
   assert.strictEqual(w.close("/b"), true);
   assert.deepStrictEqual(w.folders(), []);
   assert.strictEqual(FOLDER_FILES, "*.{avl,mass,run}");
+});
+
+test("T2387: the model tree rebuilds on model, mass and run changes too", () => {
+  assert.strictEqual(TREE_WATCH_GLOB, "{*.sweep.toml,*.csv,*.avl,*.mass,*.run}");
+  for (const name of ["b.sweep.toml", "out.csv", "plane.avl", "plane.MASS", "plane.run"]) {
+    assert.strictEqual(treeWatches(name), true, name);
+  }
+  for (const name of ["notes.txt", "sweep.toml.bak", "plane.dat", "run"]) {
+    assert.strictEqual(treeWatches(name), false, name);
+  }
+  const src = fs
+    .readFileSync(path.join(__dirname, "..", "..", "src", "tree", "provider.ts"), "utf8")
+    .replace(/\r\n/g, "\n");
+  assert.ok(src.includes("new vscode.RelativePattern(vscode.Uri.file(folder), TREE_WATCH_GLOB)"));
 });

@@ -41,3 +41,19 @@ export class FolderWatches {
     return [...this.counts.keys()].sort();
   }
 }
+
+/**
+ * T1765, T1782, T2387: the files beside the shown model whose changes on
+ * disk rebuild the model tree: sweep files, their CSVs, and (T2387) the
+ * model, mass and run files the sweeps' descriptions read.
+ */
+export const TREE_WATCH_EXTENSIONS = [".sweep.toml", ".csv", ".avl", ".mass", ".run"];
+
+/** The tree watcher's glob, made of [`TREE_WATCH_EXTENSIONS`]. */
+export const TREE_WATCH_GLOB = `{${TREE_WATCH_EXTENSIONS.map((e) => `*${e}`).join(",")}}`;
+
+/** Whether a change to the file `name` rebuilds the tree (the glob's test). */
+export function treeWatches(name: string): boolean {
+  const lower = name.toLowerCase();
+  return TREE_WATCH_EXTENSIONS.some((e) => lower.endsWith(e));
+}

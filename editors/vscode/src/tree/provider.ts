@@ -14,6 +14,7 @@ import { RUN_CASE_COMMAND } from "../commands/run";
 import { SCHEMA, type Model, type RunCases } from "./model";
 import { SweepDescription, sweepDescription, sweepsModel } from "./sweeps";
 import { badgeCount, buildNodes, failedRun, runSummary, type Node, type RunSummary } from "./nodes";
+import { TREE_WATCH_GLOB } from "../watched";
 
 /** T136: the command that shows a results panel table. */
 export const SHOW_RESULTS_COMMAND = "ravl.showResults";
@@ -241,8 +242,9 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
       return;
     }
     const watcher = vscode.workspace.createFileSystemWatcher(
-      // T1782: CSV files too, for the sweeps' solved and failed counts.
-      new vscode.RelativePattern(vscode.Uri.file(folder), "{*.sweep.toml,*.csv}"),
+      // T1782: CSV files too, for the sweeps' solved and failed counts;
+      // T2387: and the model, mass and run files their descriptions read.
+      new vscode.RelativePattern(vscode.Uri.file(folder), TREE_WATCH_GLOB),
     );
     const again = () => this.schedule();
     watcher.onDidCreate(again);

@@ -46,6 +46,7 @@
     "cap",
     "sp_level"
   ],
+  "derived_error": null,
   "error": null,
   "files": {
     "mass": null,

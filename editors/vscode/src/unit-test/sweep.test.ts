@@ -397,6 +397,21 @@ test("T1930: the max_points field names the point count and the refusal", async 
   assert.strictEqual(f.maxPointsHint(old), hint);
 });
 
+test("T1931: a derived expression that divides by zero gets the refusal as its note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { derived_error: unknown; sweep: Record<string, unknown> };
+  assert.strictEqual(full.derived_error, null);
+  const expr = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "derived.0.expr");
+  assert.strictEqual(expr(full)?.note, undefined);
+  const message = "`expr` of `Sref` divides by zero";
+  assert.strictEqual(expr({ ...full, derived_error: { line: 23, message } })?.note, message);
+  // Another line's error is not this field's.
+  assert.strictEqual(expr({ ...full, derived_error: { line: 24, message } })?.note, undefined);
+  const old: Record<string, unknown> = { ...full };
+  delete old.derived_error;
+  assert.strictEqual(expr(old)?.note, undefined);
+});
+
 test("T1747: Run sweep is off over max_points", async () => {
   const f = await form();
   const full = answer("full") as Answer & { points: number | null; sweep: Record<string, unknown> };

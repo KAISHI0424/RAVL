@@ -43,6 +43,19 @@ fn parameter_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String>
 /// (a larger sweep is left to `ravl sweep`).
 pub const DERIVED_CHECK_POINTS: usize = 100_000;
 
+/// T1928/T1931: the first derived expression that divides by zero at a
+/// point of `s` (its line and `ravl sweep`'s message), checked only up to
+/// [`DERIVED_CHECK_POINTS`] points.
+fn derived_zero(s: &SweepFile) -> Option<(usize, String)> {
+    if s.derived.is_empty() || s.point_count().is_none_or(|n| n > DERIVED_CHECK_POINTS) {
+        return None;
+    }
+    s.points()
+        .iter()
+        .find_map(|row| s.derived_values(row).err())
+        .map(|e| (e.line, e.message))
+}
+
 /// The model beside the sweep file at `path`, when it reads and parses.
 fn read_model(s: &SweepFile, path: Option<&std::path::Path>) -> Option<ravl_io::avl::AvlFile> {
     let dir = path.map(|p| p.parent().unwrap_or(std::path::Path::new("")))?;
@@ -107,15 +120,7 @@ fn parameter_error(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usi
     };
     // T1928: then a derived expression that divides by zero at a point
     // (checked only up to DERIVED_CHECK_POINTS points).
-    let zero = || {
-        if s.derived.is_empty() || s.point_count().is_none_or(|n| n > DERIVED_CHECK_POINTS) {
-            return None;
-        }
-        s.points()
-            .iter()
-            .find_map(|row| s.derived_values(row).err())
-            .map(|e| (e.line, e.message))
-    };
+    let zero = || derived_zero(s);
     sensitivity()
         .or(model)
         .or_else(derived)
@@ -650,7 +655,10 @@ pub fn sweep_form(text: &str) -> Value {
 /// (T1758) names the mass and run files `ravl sweep` reads (named, or the
 /// model's companions; `null` when none reads; `uses` itself is `null`
 /// without a path) and `cases` the run cases
-/// of that run file (`{number, title}`; empty without one).
+/// of that run file (`{number, title}`; empty without one); `derived_error`
+/// (T1931) is `{line, message}` of the first `[[derived]]` expression that
+/// divides by zero at a point (up to [`DERIVED_CHECK_POINTS`] points), else
+/// `null`.
 pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
     match parse_sweep(text) {
         Ok(s) => {
@@ -671,6 +679,7 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                 "uses": path.map(|_| json!({"mass": uses[0].as_ref().map(|p| p.display().to_string()),
                          "run": uses[1].as_ref().map(|p| p.display().to_string())})),
                 "cases": used_cases(&s, path, uses[1].as_deref()),
+                "derived_error": derived_zero(&s).map(|(line, message)| json!({"line": line, "message": message})),
             })
         }
         Err(e) => json!({

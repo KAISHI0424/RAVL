@@ -110,8 +110,10 @@ columns), `"uses"` (T1758: `{"mass", "run"}`, the files `ravl sweep`
 reads: the named file beside the sweep file, or else the model's
 companion, when it reads; `null` when none does; `uses` itself is `null`
 for a document without a file path), `"cases"` (T1758: the run cases of
-that run file, `{"number", "title"}` each; empty without one), and `S`
-is:
+that run file, `{"number", "title"}` each; empty without one),
+`"derived_error"` (T1931: `{"line", "message"}` of the first
+`[[derived]]` expression that divides by zero at a point, which the form
+shows under that expression; `null` otherwise), and `S` is:
 
 | Key | Type | Meaning |
 |---|---|---|

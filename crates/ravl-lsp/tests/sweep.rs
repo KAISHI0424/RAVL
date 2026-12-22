@@ -145,6 +145,8 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         // T1758: no mass or run file reads, so no run cases.
         "uses": {"mass": null, "run": null},
         "cases": [],
+        // T1931: no derived expression divides by zero.
+        "derived_error": null,
     });
     assert_eq!(request(&mut s), want);
 }
@@ -622,6 +624,12 @@ fn a_derived_division_by_zero_gets_its_line() {
     assert_eq!(d[0].message, want.message);
     assert_eq!(d[0].message, "`expr` of `Cref` divides by zero");
     assert!(sweep_diagnostics_at(&text("[2, 1]"), Some(&here)).is_empty());
+    // T1931: the form's answer names it too, without a path as well.
+    assert_eq!(
+        sweep_form(&bad)["derived_error"],
+        json!({"line": 8, "message": "`expr` of `Cref` divides by zero"})
+    );
+    assert_eq!(sweep_form(&text("[2, 1]"))["derived_error"], json!(null));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

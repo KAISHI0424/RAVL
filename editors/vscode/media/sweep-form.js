@@ -410,7 +410,11 @@ export function fieldsOf(answer) {
   });
   s.derived.forEach((d, k) => {
     add(`derived.${k}.path`, `Derived ${k + 1}`, "text", d.path, d.line);
-    add(`derived.${k}.expr`, "Expression", "text", d.expr, d.line);
+    // T1931: the server's "divides by zero" refusal on its expression.
+    const zero = answer.derived_error;
+    add(`derived.${k}.expr`, "Expression", "text", d.expr, d.line, {
+      ...(zero && zero.line === d.line ? { note: zero.message } : {}),
+    });
   });
   add("output.columns", "Columns", "names", listText(s.columns.map((c) => c.name)), s.columns[0]?.line ?? 0,
     unknownNames(answer, "output.columns", s.columns.map((c) => c.name)));

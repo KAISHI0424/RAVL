@@ -1866,3 +1866,28 @@ fn angle_values_hover() {
         "**beta**: the sideslip angle, in degrees.\n\nThis list: 0 to 0 (1 value)."
     );
 }
+
+/// T2271: hover on a rate parameter's values line: the rate's meaning and
+/// the smallest and largest value.
+#[test]
+fn rate_values_hover() {
+    use lsp_types::{HoverContents, Position};
+    for (path, meaning) in [
+        ("pb2V", "the nondimensional roll rate p b/2V"),
+        ("qc2V", "the nondimensional pitch rate q c/2V"),
+        ("rb2V", "the nondimensional yaw rate r b/2V"),
+    ] {
+        let text = format!(
+            "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"{path}\"\nvalues = [0.05, -0.1, 0]\n"
+        );
+        let h = ravl_lsp::sweep::sweep_hover(&text, Position::new(5, 0)).unwrap();
+        let HoverContents::Markup(m) = h.contents else {
+            panic!()
+        };
+        assert_eq!(
+            m.value,
+            format!("**{path}**: {meaning}.\n\nThis list: -0.1 to 0.05 (3 values).")
+        );
+        assert!(ravl_lsp::sweep::sweep_hover(&text, Position::new(4, 0)).is_none());
+    }
+}

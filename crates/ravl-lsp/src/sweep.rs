@@ -162,7 +162,8 @@ pub fn sweep_fixes(
 /// subsonic range the Prandtl-Glauert correction takes and the values
 /// outside it (as Rust prints them, the first ten and how many more),
 /// which the solve refuses. T2270: on an `alpha` or `beta` parameter's
-/// line, the unit (degrees) and the smallest and largest value. Nothing
+/// line, the unit (degrees) and the smallest and largest value (T2271:
+/// also on `pb2V`, `qc2V` and `rb2V`, with the rate's meaning). Nothing
 /// elsewhere, for Latin-hypercube bounds, or when the file doesn't parse.
 pub fn sweep_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
     use ravl_io::sweep::Values;
@@ -172,7 +173,7 @@ pub fn sweep_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Ho
     // The parameter whose `values = [...]` (or `start = ...`) line, before
     // the next table, is the hovered one.
     let (p, what) = s.parameters.iter().find_map(|p| {
-        if !["Mach", "alpha", "beta"].contains(&p.path.as_str()) {
+        if !["Mach", "alpha", "beta", "pb2V", "qc2V", "rb2V"].contains(&p.path.as_str()) {
             return None;
         }
         let (key, what) = match &p.values {
@@ -215,10 +216,13 @@ pub fn sweep_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Ho
             "**Mach**: the Prandtl-Glauert correction takes the subsonic range 0 <= Mach < 1.\n\n{tail}"
         )
     } else {
-        let name = if p.path == "alpha" {
-            "the angle of attack"
-        } else {
-            "the sideslip angle"
+        // T2271: the rates are nondimensional.
+        let name = match p.path.as_str() {
+            "alpha" => "the angle of attack, in degrees",
+            "beta" => "the sideslip angle, in degrees",
+            "pb2V" => "the nondimensional roll rate p b/2V",
+            "qc2V" => "the nondimensional pitch rate q c/2V",
+            _ => "the nondimensional yaw rate r b/2V",
         };
         let least = values.iter().copied().fold(f64::INFINITY, f64::min);
         let most = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
@@ -229,7 +233,7 @@ pub fn sweep_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Ho
             format!("{n} values")
         };
         format!(
-            "**{}**: {name}, in degrees.\n\nThis {what}: {least} to {most} ({count}).",
+            "**{}**: {name}.\n\nThis {what}: {least} to {most} ({count}).",
             p.path
         )
     };

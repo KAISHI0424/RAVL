@@ -42,7 +42,9 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   parameter's quick fix offers the nearest known names, and the Mach
   warning's removes those values from a `values` list. Hovering a Mach
   parameter's `values` line names the subsonic range and the values
-  outside it.
+  outside it; hovering an alpha, beta, pb2V, qc2V or rb2V parameter's
+  `values` (or `start`) line gives its meaning, unit and smallest and
+  largest value.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name

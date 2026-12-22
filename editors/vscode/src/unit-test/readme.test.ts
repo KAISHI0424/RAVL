@@ -263,6 +263,17 @@ test("T2268: README names the Mach values hover", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   assert.match(
     readme,
-    /Hovering a Mach\n {2}parameter's `values` line names the subsonic range and the values\n {2}outside it\./,
+    /Hovering a Mach\n {2}parameter's `values` line names the subsonic range and the values\n {2}outside it;/,
+  );
+});
+
+// T2272: the README names the angle and rate hovers (T2270, T2271).
+test("T2272: README names the angle and rate hovers", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "hovering an alpha, beta, pb2V, qc2V or rb2V parameter's `values` (or `start`) line gives its meaning, unit and smallest and largest value.",
+    ),
   );
 });

@@ -207,3 +207,68 @@ fn the_listed_mach_warning_is_exact() {
         .collect();
     assert_eq!(warned, vec![want], "{err}");
 }
+
+/// T2367: the dropped-trim note docs/sweep.md shows is the one a dry run
+/// of its example (run case 2 of tests/data/sweepfile, sweeping alpha)
+/// prints on stderr, word for word.
+#[test]
+fn documented_dropped_trim_note_is_the_dry_run_s() {
+    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let at = page.find("drops that trim").unwrap();
+    let block = &page[at..];
+    let start = block.find("```text\n").unwrap() + 8;
+    let documented = block[start..start + block[start..].find("\n```").unwrap()].to_string();
+    let data = workspace_root().join("tests/data/sweepfile");
+    let dir = std::env::temp_dir().join(format!("ravl-doc-trim-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["sub.avl", "sub.dat", "sub.run"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let sweep = "[sweep]\nmodel = \"sub.avl\"\nrun = \"sub.run\"\ncase = 2\n\n\
+                 [[parameter]]\npath = \"alpha\"\nvalues = [0, 3]\n\n\
+                 [output]\ncolumns = [\"CL\", \"Cm\"]\n";
+    std::fs::write(dir.join("s.toml"), sweep).unwrap();
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["sweep", "s.toml", "--dry-run"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(
+        stderr.lines().collect::<Vec<_>>(),
+        [
+            "ravl sweep: 2 points; model sub.avl, mass none, run sub.run",
+            documented.as_str()
+        ]
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T2372: the dropped-trim paragraph names every place the note shows.
+#[test]
+fn dropped_trim_paragraph_names_every_output() {
+    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let at = page.find("drops that trim").unwrap();
+    let para = &page[at..];
+    let para = para[..para.find("\n### ").unwrap()].replace('\n', " ");
+    for name in [
+        "`ravl sweep --dry-run`",
+        "`dropped_trims`",
+        "`--rerun-failed`",
+        "`ravl check FILE.toml`",
+        "`ravl check: note: ...`",
+        "`ravl.sweep_points`",
+        "`ravl.check_sweep`",
+        "Problems view",
+        "Sweeps view",
+    ] {
+        assert!(para.contains(name), "{name}");
+    }
+}

@@ -257,3 +257,275 @@ test("T2221: README names the Mach quick fix", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   assert.match(readme, /and the Mach\n {2}warning's removes those values from a `values` list\./);
 });
+
+// T2268: the README names the Mach values hover (T2235).
+test("T2268: README names the Mach values hover", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  assert.match(
+    readme,
+    /Hovering a Mach\n {2}parameter's `values` line names the subsonic range and the values\n {2}outside it;/,
+  );
+});
+
+// T2272: the README names the angle and rate hovers (T2270, T2271).
+test("T2272: README names the angle and rate hovers", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "hovering an alpha, beta, pb2V, qc2V or rb2V parameter's `values` (or `start`) line gives its meaning, unit and smallest and largest value",
+    ),
+  );
+});
+
+// T2276: the README names the CDo, control and design-variable hovers.
+test("T2276: README names the CDo, control and design hovers", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "and so does hovering a CDo parameter's (naming a negative CDo) or a control's or design variable's of the model.",
+    ),
+  );
+});
+
+// T2281: the README names the sweep path completion (T2280).
+test("T2281: README names the sweep path completion", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes('Inside a parameter\'s `path = "..."`, completion offers every name it may take'));
+});
+
+// T2286: the README names the derived, sensitivity and column completions
+// and the column hover (T2282-T2285).
+test("T2286: README names the other sweep completions", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "a `[[derived]]` path and an `[output]` sensitivities item offer the model paths, and a columns item the known columns, whose meaning hovering an item also shows.",
+    ),
+  );
+});
+
+// T2290: the README names the key, sampling and category/class completions.
+test("T2290: README names the key and value completions", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      'At the start of a line, completion offers the table\'s keys it doesn\'t hold yet, and inside `sampling = "`, `hq_category = "` and `hq_class = "` the names they take, each with its meaning.',
+    ),
+  );
+});
+
+// T2293: the README names the key and table-header hovers (T2291, T2292).
+test("T2293: README names the key and header hovers", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("Hovering a key or a table header says what it sets or holds,"));
+});
+
+// T2296: the README names the misspelt key and table quick fixes.
+test("T2296: README names the key and table quick fixes", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("a misspelt key or table name gets a quick fix to the nearest one the file accepts."));
+});
+
+// T2298: the README names the sweep file outline (T2297).
+test("T2298: README names the sweep outline", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("The Outline view lists the file's tables, each parameter and derived value by its path;"));
+});
+
+// T2301: the README names the sweep file folding and file links.
+test("T2301: README names the sweep folding and links", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes("each table folds, and the model, mass, run and CSV names open their files with Ctrl+click."),
+  );
+});
+
+// T2304: the README names the file-name completion (T2302, T2303).
+test("T2304: README names the file-name completion", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      'Inside `model = "`, `mass = "` and `run = "`, completion offers the files of that kind in the sweep file\'s folder and the folders just below it',
+    ),
+  );
+});
+
+// T2307: the README names the hovers on the model, mass and run names (T2305, T2306).
+test("T2307: README names the file-name hovers", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "Hovering a model name shows the model's title and its surfaces and bodies, a mass name its units and items, and a run name its run cases.",
+    ),
+  );
+});
+
+// T2310: the README names the hover on the CSV name (T2309).
+test("T2310: README names the CSV hover", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "Hovering the `[output]` CSV name shows how many rows it holds, or that the sweep has not written it yet.",
+    ),
+  );
+});
+
+// T2312: the README names the CSV name completion (T2311).
+test("T2312: README names the CSV completion", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "Inside `csv = \"`, completion offers the sweep file's own name with `.csv`, then the CSV files beside it.",
+    ),
+  );
+});
+
+// T2314: the README names the quick fix for misspelt file names (T2313).
+test("T2314: README names the file-name quick fix", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "A model, mass or run name whose file doesn't read gets a quick fix to the nearest names of that kind of file.",
+    ),
+  );
+});
+
+// T2319: the README says the model's companions come first (T2318).
+test("T2319: README names the companion order", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "the sweep file's folder and the folders just below it, with the model's own mass and run files first.",
+    ),
+  );
+});
+
+// T2321: the README names the hover on the hq values (T2267).
+test("T2321: README names the hq value hover", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes("Hovering an `hq_category` or `hq_class` value shows what that MIL-F-8785C category or class covers"),
+  );
+});
+
+// T2323: the README names the hover on the sampling value (T2322).
+test("T2323: README names the sampling hover", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("category or class covers, and hovering a `sampling` value what that sampling does."));
+});
+
+// T2325: the README names the count hints (T2324).
+test("T2325: README names the count hints", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "Hints after the `[sweep]` header and each `[[parameter]]` header count the sweep's points and the parameter's values",
+    ),
+  );
+});
+
+// T2329: the README names the count hints' tooltips (T2327, T2328).
+test("T2329: README names the count hint tooltips", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("their tooltips show how the points come about and the first values."));
+});
+
+// T2331: the README names the derived value hint (T2330).
+test("T2331: README names the derived value hint", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("A `[[derived]]` header shows its value at the sweep's first point"));
+});
+
+// T2333: the README names the derived range tooltip (T2332).
+test("T2333: README names the derived range tooltip", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("its value at the sweep's first point, and its tooltip the range over all points."));
+});
+
+// T2336: the README names the hovers on the number and switch values (T2335).
+test("T2336: README names the number value hovers", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes("Hovering a `samples`, `seed`, `max_points` or `fast` value says what it does in this sweep"),
+  );
+});
+
+// T2339: the README names the run case hover and completion (T2337, T2338).
+test("T2339: README names the run case hover and completion", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "hovering the `case` number names that run case's title; completion after `case =` lists the run cases",
+    ),
+  );
+});
+
+// T2344: the README says the Case note uses the CLI's words (T2342, T2343).
+test("T2344: README names the run case note's words", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      'A run case the run file does not have gets a note under **Run case** in the words of `ravl sweep` and of the text editor\'s error on the `case` line, such as "run case 9: does not exist (7 read)".',
+    ),
+  );
+});
+
+// T2349: the README says the run case words name the trim (T2347, T2348).
+test("T2349: README names the trim in run case words", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("Each names the variables the case trims, as the form's title line does for the base case"));
+});
+
+// T2351: the README names the trimmed path hover (T2350).
+test("T2351: README names the trimmed path hover", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "hovering a parameter path the base case trims says the sweep sets it directly at each point, dropping that trim",
+    ),
+  );
+});
+
+// T2353: the README names the trim note in the Problems view (T2352).
+test("T2353: README names the trim note", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("dropping that trim, and the Problems view lists it as information."));
+});
+
+// T2366: the README names the other dropped-trim notes (T2354, T2363, T2365).
+test("T2366: README names the dropped-trim notes", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "The form notes the same under that parameter's path, the Sweeps view's tooltip lists it, and `ravl sweep --dry-run` prints it as a note.",
+    ),
+  );
+});

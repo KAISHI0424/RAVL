@@ -336,6 +336,31 @@ def test_sweep_points_warn_of_supersonic_mach(tmp_path):
         assert clean["mach_warnings"] == []
 
 
+def test_sweep_points_dropped_trims_equal_the_dry_run(tmp_path):
+    """T2362: `dropped_trims` lists the swept paths whose base-case trim the
+    sweep drops, as `ravl sweep --dry-run --json` does, with the stub's
+    _DroppedTrim keys."""
+    import ast
+
+    path = sweep_folder(tmp_path)
+    assert ravl.sweep_points(path)["dropped_trims"] == []
+    path.write_text(path.read_text().replace("case = 1", "case = 2"))
+    points = ravl.sweep_points(path)
+    cli = json.loads(subprocess.run([RAVL, "sweep", str(path), "--dry-run", "--json"], check=True,
+                                    capture_output=True, text=True).stdout)
+    assert points["dropped_trims"] == cli["dropped_trims"]
+    assert points["dropped_trims"] == [{
+        "path": "alpha",
+        "message": "Run case 2 trims alpha; at each point the sweep sets alpha directly instead, "
+                   "so that trim is dropped.",
+    }]
+    tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text())
+    (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_DroppedTrim"]
+    assert list(points["dropped_trims"][0]) == [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
+    (sweep_points_cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_SweepPoints"]
+    assert list(points) == [n.target.id for n in sweep_points_cls.body if isinstance(n, ast.AnnAssign)]
+
+
 def test_sweep_warns_of_supersonic_mach(tmp_path):
     """A real sweep warns of the refused Mach points once each, before
     solving, and those rows fail with the same message."""
@@ -609,7 +634,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 20  # check_sweep added
+    assert seen == 21  # check_sweep, modes added
 
 
 def test_arrays_stub_keys():
@@ -707,7 +732,7 @@ def test_readme_example_runs(tmp_path, monkeypatch):
     comments say."""
     readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
     blocks = readme.replace("\r\n", "\n").split("```python\n")[1:]
-    assert len(blocks) == 3  # T2202 added the levels example, T2215 the Mach one
+    assert len(blocks) == 5  # T2202 added the levels example, T2215 the Mach one, T2243 the modes one, T2373 dropped trims
     code = blocks[0].split("```")[0]
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
@@ -820,7 +845,7 @@ def test_readme_levels_example_runs(tmp_path, monkeypatch):
     hq A,IIL and counts the levels the summary counts."""
     pytest.importorskip("pandas")
     readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
-    code = readme.replace("\r\n", "\n").split("```python\n")[2].split("```")[0]
+    code = readme.replace("\r\n", "\n").split("```python\n")[3].split("```")[0]
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
     (tmp_path / "hq.sweep.toml").write_text(
@@ -841,7 +866,7 @@ def test_readme_mach_example_runs(tmp_path, monkeypatch):
     import warnings
 
     readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
-    code = readme.replace("\r\n", "\n").split("```python\n")[3].split("```")[0]
+    code = readme.replace("\r\n", "\n").split("```python\n")[4].split("```")[0]
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
     (tmp_path / "mach.sweep.toml").write_text(
@@ -858,6 +883,26 @@ def test_readme_mach_example_runs(tmp_path, monkeypatch):
     errors = scope["columns"]["error"]
     assert errors[0] is None and errors[1].startswith("Mach 1.2 is outside")
     assert "row 2 fails" in code
+
+
+def test_readme_dropped_trims_example_runs(tmp_path, monkeypatch, capsys):
+    """T2373: the README's dropped-trim example prints what its comment
+    says, for the sweep its comment describes."""
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    code = readme.replace("\r\n", "\n").split("```python\n")[5].split("```")[0]
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    (tmp_path / "alpha.sweep.toml").write_text(
+        '[sweep]\nmodel = "plane.avl"\ncase = 1\n[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    exec(compile(code, "README.md", "exec"), {})
+    printed = capsys.readouterr().out.splitlines()
+    comment = [line[2:] for line in code.splitlines() if line.startswith("# ")]
+    assert printed == comment
+    cli = json.loads(subprocess.run([RAVL, "sweep", "alpha.sweep.toml", "--dry-run", "--json"], check=True,
+                                    capture_output=True, text=True).stdout)
+    assert [f"{d['path']} - {d['message']}" for d in cli["dropped_trims"]] == printed
 
 
 def test_sp_level_stays_floats_without_pandas(tmp_path, monkeypatch):
@@ -956,6 +1001,13 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
     assert seen == {"ok", "error"}
     mach = ravl.check_sweep(path.parent / "mach.toml")
     assert [w["point"] for w in mach["mach_warnings"]] == [2]
+    # T2364: base case 2 trims alpha: listed as the CLI lists it.
+    (path.parent / "trim.toml").write_text(path.read_text().replace("case = 1", "case = 2"))
+    trim = ravl.check_sweep("trim.toml")  # the cwd is path.parent here
+    cli = json.loads(subprocess.run([RAVL, "check", "--json", "trim.toml"], cwd=path.parent,
+                                    capture_output=True, text=True).stdout)
+    assert trim == cli
+    assert [w["path"] for w in trim["dropped_trims"]] == ["alpha"]
 
 
 def test_readme_names_every_public_name():
@@ -1039,3 +1091,313 @@ def test_sweep_summary_stub_keys(tmp_path, monkeypatch):
         assert extra <= optional, c
         seen |= extra
     assert "level_counts" in seen
+
+
+@pytest.mark.parametrize(
+    "kwargs, flags",
+    [
+        ({}, []),
+        ({"levels": "A,I", "mass_sensitivities": True, "conditions": True},
+         ["--levels", "A,I", "--mass-sensitivities", "--conditions"]),
+        ({"eispack": True}, ["--order", "eispack"]),
+    ],
+)
+def test_modes_equal_the_cli(kwargs, flags):
+    """`ravl.modes` is `ravl modes --json -q --case N`'s case, bit for bit
+    (JSON numbers read back to the same floats)."""
+    for sample, case in [("plane", 1), ("bd", 2), ("b737", 1)]:
+        path = RUNS / f"{sample}.avl"
+        cli = subprocess.run([RAVL, "modes", str(path), "--json", "-q", "--case", str(case), *flags],
+                             check=True, capture_output=True, text=True)
+        want = json.loads(cli.stdout)["cases"][0]
+        got = ravl.modes(path, case, **kwargs)
+        assert got == want, (sample, kwargs)
+        # T2259: the options' keys are there (so the equality covers them).
+        mode_keys = set().union(*(m.keys() for m in got["modes"]))
+        assert ("level" in mode_keys) == ("levels" in kwargs), (sample, mode_keys)
+        assert ("mass_sensitivities" in mode_keys) == ("mass_sensitivities" in kwargs), (sample, mode_keys)
+
+
+def test_modes_refusals():
+    with pytest.raises(ValueError, match="^can't read "):
+        ravl.modes(RUNS / "gone.avl")
+    with pytest.raises(ValueError, match="expected CAT,CLASS"):
+        ravl.modes(RUNS / "plane.avl", levels="Z,I")
+
+
+def test_modes_of_every_case():
+    """`case=None` lists every case's dict, as `ravl modes --json` without
+    `--case` lists `cases`."""
+    path = RUNS / "bd.avl"
+    cli = subprocess.run([RAVL, "modes", str(path), "--json", "-q"], check=True, capture_output=True, text=True)
+    want = json.loads(cli.stdout)["cases"]
+    got = ravl.modes(path, None)
+    assert got == want
+    assert len(got) > 1
+    with pytest.raises(ValueError, match="has 1 run case, not 2$"):
+        ravl.modes(RUNS / "plane.avl", 2)
+
+
+def test_readme_modes_example_runs(tmp_path, monkeypatch):
+    """The README's modes example runs on the plane sample and gives what
+    its comment says."""
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    code = readme.replace("\r\n", "\n").split("```python\n")[2].split("```")[0]
+    assert "ravl.modes(" in code
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    monkeypatch.chdir(tmp_path)
+    scope = {"ravl": ravl}
+    exec(compile(code, "README.md", "exec"), scope)
+    sp = scope["sp"]
+    assert sp["level"] == "one"
+    # T2355: and the level's meaning (T2238).
+    assert sp["level_words"] == "satisfactory"
+    assert f"{sp['damping_ratio']:.4f}" == "0.7233"
+    assert '(0.7233..., "one", "satisfactory")' in code
+
+
+def test_modes_of_a_case_list():
+    """`case=[3, 1]` gives those cases' dicts in run-file order, as
+    `ravl modes --case 1,3` lists them; an empty list is refused."""
+    path = RUNS / "bd.avl"
+    cli = subprocess.run(
+        [RAVL, "modes", str(path), "--json", "-q", "--case", "3,1"], check=True, capture_output=True, text=True
+    )
+    want = json.loads(cli.stdout)["cases"]
+    got = ravl.modes(path, [3, 1])
+    assert got == want
+    assert [c["case"] for c in got] == [1, 3]
+    assert len(got) == 2
+    with pytest.raises(ValueError, match="^the list of run cases is empty$"):
+        ravl.modes(path, [])
+
+
+def test_modes_refuses_other_case_types():
+    """A `case` that is not an int, a list of ints or None is a TypeError
+    naming `case`."""
+    path = RUNS / "bd.avl"
+    for bad, kind in [("1", "str"), (1.0, "float"), (["1"], "list"), (-1, "int")]:
+        with pytest.raises(TypeError) as e:
+            ravl.modes(path, bad)
+        assert str(e.value) == (
+            "argument 'case': expected a run case number (an int from 1 up), a list of them or None, not " + kind
+        )
+
+
+def test_readme_names_the_case_forms():
+    """The README says `ravl.modes` takes a list of cases and None."""
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    text = " ".join(readme.split())
+    assert "`case=[1, 3]` returns a list" in text
+    assert "`case=None` one for every run case" in text
+    assert "each case once, in run-file order" in text
+
+
+def test_modes_of_a_case_range_or_tuple():
+    """A range or tuple of cases works like a list."""
+    path = RUNS / "bd.avl"
+    cli = subprocess.run(
+        [RAVL, "modes", str(path), "--json", "-q", "--case", "1,2"], check=True, capture_output=True, text=True
+    )
+    want = json.loads(cli.stdout)["cases"]
+    assert len(want) == 2
+    assert ravl.modes(path, range(1, 3)) == want
+    assert ravl.modes(path, (1, 2)) == want
+    assert ravl.modes(path, (2, 1)) == ravl.modes(path, [2, 1])
+
+
+def test_modes_lists_each_case_once_in_file_order():
+    """Repeated and unordered cases come once each, in run-file order, as
+    `ravl modes --case 2,1,2` lists them."""
+    path = RUNS / "bd.avl"
+    cli = subprocess.run(
+        [RAVL, "modes", str(path), "--json", "-q", "--case", "2,1,2"], check=True, capture_output=True, text=True
+    )
+    want = json.loads(cli.stdout)["cases"]
+    assert [c["case"] for c in want] == [1, 2]
+    assert ravl.modes(path, [2, 1, 2]) == want
+
+
+def test_modes_refuses_list_cases_as_the_cli_does():
+    """Case 0 and a case past the run file inside a list are refused with
+    the words `ravl modes --case` uses."""
+    path = RUNS / "bd.avl"
+    for given, cli_case, lead in [([1, 0], "1,0", "'--case <N|all>': "), ([1, 9], "1,9", "ravl modes: ")]:
+        cli = subprocess.run([RAVL, "modes", str(path), "--json", "-q", "--case", cli_case], capture_output=True, text=True)
+        assert cli.returncode != 0
+        line = cli.stderr.splitlines()[0]
+        want = line[line.index(lead) + len(lead) :]
+        with pytest.raises(ValueError) as e:
+            ravl.modes(path, given)
+        assert str(e.value) == want
+
+
+def test_modes_refuses_case_zero_alone():
+    """Case 0 on its own is refused as it is inside a list."""
+    path = RUNS / "bd.avl"
+    with pytest.raises(ValueError) as one:
+        ravl.modes(path, 0)
+    with pytest.raises(ValueError) as listed:
+        ravl.modes(path, [0])
+    assert str(one.value) == str(listed.value) == '"0" is not a run case number: must be a whole number from 1 up'
+
+
+def test_modes_without_a_run_file(tmp_path):
+    """Without a `.run` file beside the `.avl`, the error is the one
+    `ravl modes` prints."""
+    path = tmp_path / "plane.avl"
+    path.write_bytes((RUNS / "plane.avl").read_bytes())
+    cli = subprocess.run([RAVL, "modes", str(path), "--json", "-q"], capture_output=True, text=True)
+    assert cli.returncode == 1
+    lead = "ravl modes: "
+    want = cli.stderr.splitlines()[0]
+    assert want.startswith(lead)
+    want = want[len(lead) :]
+    assert want.endswith("can't be read; the eigenvalues need its run cases (mass, inertia, velocity)")
+    with pytest.raises(ValueError) as e:
+        ravl.modes(path)
+    assert str(e.value) == want
+
+
+def test_modes_of_a_missing_file(tmp_path):
+    """A missing `.avl` file gives `ravl modes`'s message."""
+    path = tmp_path / "nope.avl"
+    cli = subprocess.run([RAVL, "modes", str(path), "--json", "-q"], capture_output=True, text=True)
+    assert cli.returncode == 1
+    lead = "ravl modes: "
+    want = cli.stderr.splitlines()[0]
+    assert want.startswith(lead + "can't read ")
+    with pytest.raises(ValueError) as e:
+        ravl.modes(path)
+    assert str(e.value) == want[len(lead) :]
+
+
+def test_modes_refuses_bad_levels_as_the_cli_does():
+    """A bad `levels` string gives `ravl modes --levels`'s words."""
+    path = RUNS / "bd.avl"
+    lead = "'--levels <CAT,CLASS>': "
+    for bad in ["X", "A", "D,I", "A,V", "A,I,I", ""]:
+        cli = subprocess.run(
+            [RAVL, "modes", str(path), "--json", "-q", "--levels=" + bad], capture_output=True, text=True
+        )
+        assert cli.returncode == 2, bad
+        line = cli.stderr.splitlines()[0]
+        want = line[line.index(lead) + len(lead) :]
+        with pytest.raises(ValueError) as e:
+            ravl.modes(path, levels=bad)
+        assert str(e.value) == want, bad
+
+
+def _stub_dicts():
+    """ravl.pyi's TypedDicts: name -> (required keys, optional keys, the
+    Literal values of each key typed with one)."""
+    import ast
+
+    tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text(encoding="utf-8"))
+    aliases = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Subscript):
+            aliases[node.targets[0].id] = node.value
+    dicts = {}
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        total = all(not (k.arg == "total" and k.value.value is False) for k in node.keywords)
+        req, opt, lits = set(), set(), {}
+        for base in node.bases:
+            if isinstance(base, ast.Name) and base.id in dicts:
+                r, o, b_lits = dicts[base.id]
+                req |= r
+                opt |= o
+                lits.update(b_lits)
+        for item in node.body:
+            if isinstance(item, ast.AnnAssign):
+                key = item.target.id
+                (req if total else opt).add(key)
+                ann = item.annotation
+                if isinstance(ann, ast.Name) and ann.id in aliases:
+                    ann = aliases[ann.id]
+                if isinstance(ann, ast.Subscript) and getattr(ann.value, "id", "") == "Literal":
+                    elts = ann.slice.elts if isinstance(ann.slice, ast.Tuple) else [ann.slice]
+                    lits[key] = [e.value for e in elts]
+        dicts[node.name] = (req, opt, lits)
+    return dicts
+
+
+def test_modes_stubs_follow_the_schema():
+    """`ravl.modes`'s TypedDicts have the schema's required and optional
+    keys and enum values, and the returned dicts fit them."""
+    schema = json.loads((ROOT / "docs" / "schema" / "modes.schema.json").read_text(encoding="utf-8"))
+    defs = schema["$defs"]
+    dicts = _stub_dicts()
+    for stub, name in [
+        ("_Mode", "mode"),
+        ("_Component", "component"),
+        ("_ModeState", "state"),
+        ("_Complex", "eigenvalue"),
+        ("_MassSensitivities", None),
+    ]:
+        d = defs["mode"]["properties"]["mass_sensitivities"] if name is None else defs[name]
+        req, opt, lits = dicts[stub]
+        assert req == set(d["required"]), stub
+        assert req | opt == set(d["properties"]), stub
+        for key, values in lits.items():
+            assert values == d["properties"][key]["enum"], (stub, key)
+    # The library's case objects: the schema's required keys only (the
+    # polar keys come from the CLI's polar options, which ravl.modes lacks).
+    req, opt, _ = dicts["_ModesCase"]
+    assert req == set(defs["case"]["required"]) and not opt
+
+    def fits(value, stub):
+        req, opt, _ = dicts[stub]
+        assert req <= set(value) <= req | opt, (stub, set(value))
+
+    every_option = {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "eispack": True}
+    for sample in ["bd", "b737"]:
+        for case in ravl.modes(RUNS / f"{sample}.avl", None, **every_option):
+            # T2266: never the CLI's polar keys.
+            assert set(case) == {"case", "state", "eigenvalues", "modes"}, (sample, set(case))
+    for kwargs in [{}, {"levels": "A,I", "mass_sensitivities": True, "conditions": True}]:
+        case = ravl.modes(RUNS / "plane.avl", 1, **kwargs)
+        fits(case, "_ModesCase")
+        fits(case["state"], "_ModeState")
+        for v in case["eigenvalues"]:
+            fits(v, "_Complex")
+        for m in case["modes"]:
+            fits(m, "_Mode")
+            for c in m["vector"]:
+                fits(c, "_Component")
+            if "mass_sensitivities" in m:
+                fits(m["mass_sensitivities"], "_MassSensitivities")
+        names = set().union(*(m.keys() for m in case["modes"]))
+        assert ("level" in names) == bool(kwargs), names
+
+
+def test_typing_wrong_lines_are_all_expected():
+    """Every statement after the imports in tests/typing/wrong.py (but the
+    `# setup, not wrong` ones) has its line in wrong.expected (one mypy
+    error each), and nothing else does."""
+    folder = ROOT / "python" / "ravl-py" / "tests" / "typing"
+    lines = (folder / "wrong.py").read_text(encoding="utf-8").splitlines()
+    start = next(i for i, l in enumerate(lines) if l.startswith("import ravl")) + 1
+    wrong = [
+        i + 1
+        for i in range(start, len(lines))
+        if lines[i].strip() and not lines[i].startswith("#") and not lines[i].endswith("# setup, not wrong")
+    ]
+    expected = (folder / "wrong.expected").read_text(encoding="utf-8").split("\n")
+    rows = [r.split() for r in expected if r.strip()]
+    assert all(len(r) == 2 and r[0].isdigit() for r in rows), rows
+    assert [int(r[0]) for r in rows] == wrong
+
+
+def test_readme_names_the_typed_modes_dicts():
+    """The README's type-stub note names `ravl.modes`'s typed dicts and the
+    wrong-use check, and the files it names exist."""
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    text = " ".join(readme.split())
+    assert "`ravl.modes` gives typed case dicts whose option keys" in text
+    assert "(`tests/typing/wrong.py`)" in text
+    assert (ROOT / "python" / "ravl-py" / "tests" / "typing" / "wrong.py").is_file()
+    assert (ROOT / "docs" / "schema" / "modes.schema.json").is_file()

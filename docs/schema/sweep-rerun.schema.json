@@ -63,11 +63,32 @@
         "columns"
       ],
       "additionalProperties": false
+    },
+    "dropped_trims": {
+      "type": "array",
+      "description": "T2370: each swept path whose trim in the base run case the sweep drops, as ravl sweep --dry-run --json lists them (docs/schema/sweep-dry-run.schema.json); always there, empty when none is.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "message"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
     "rerun",
-    "summary"
+    "summary",
+    "dropped_trims"
   ],
   "additionalProperties": false,
   "$defs": {

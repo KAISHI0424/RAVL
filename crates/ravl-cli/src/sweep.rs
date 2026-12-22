@@ -46,6 +46,16 @@ pub fn run(
             print_mach_warnings("ravl sweep", &s, &s.points());
         }
     }
+    // T2368: and the base case's trims the sweep drops (T2354); T2369:
+    // a rerun of failed rows too (T2370: in its JSON with --json).
+    if !quiet
+        && !json
+        && let Ok((s, model, _, run)) = ravl_aero::sweep::checked_sweep_file(path)
+    {
+        for (_, note) in ravl_cli::sweep_trims::dropped_trims(&s, &model, &run) {
+            eprintln!("ravl sweep: note: {note}");
+        }
+    }
     // The csv key (beside the sweep file) when no --output is given.
     let target: Option<PathBuf> = match output {
         Some(o) => Some(o.to_path_buf()),
@@ -119,9 +129,19 @@ pub fn run(
         return match sweep_summary(&text) {
             Ok(s) => {
                 let before = failed_before.unwrap_or(0);
+                // T2370: the base case's trims the sweep drops.
+                let dropped: Vec<serde_json::Value> = ravl_aero::sweep::checked_sweep_file(path)
+                    .map(|(sw, model, _, run)| {
+                        ravl_cli::sweep_trims::dropped_trims(&sw, &model, &run)
+                    })
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(p, m)| serde_json::json!({"path": p, "message": m}))
+                    .collect();
                 let v = serde_json::json!({
                     "rerun": {"before": before, "after": s.failed},
                     "summary": s,
+                    "dropped_trims": dropped,
                 });
                 println!("{v}");
                 ExitCode::SUCCESS
@@ -224,8 +244,10 @@ fn mach_warnings(sweep: &ravl_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec<
 /// object instead (`docs/schema/check-sweep.schema.json`): `file`,
 /// `status` (`ok` or `error`), `points` (null when refused), `error`
 /// (`{line, message}`, `line` from the message's `line N: ` or null; null
-/// when it passes) and `mach_warnings` (`{point, message}` each), and
-/// stderr nothing.
+/// when it passes), `mach_warnings` (`{point, message}` each) and
+/// `dropped_trims` (T2364: `{path, message}` each, as the dry run's), and
+/// stderr nothing. Without `json` each dropped trim is a
+/// `ravl check: note: ...` line on stderr after the warnings.
 pub fn check(path: &Path, json: bool) -> ExitCode {
     let name = path.display().to_string();
     let refuse = |message: String| {
@@ -243,6 +265,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
             let v = serde_json::json!({
                 "file": name, "status": "error", "points": null,
                 "error": {"line": line, "message": message}, "mach_warnings": [],
+                "dropped_trims": [],
             });
             println!("{v}");
         } else {
@@ -250,7 +273,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
         }
         ExitCode::FAILURE
     };
-    let (sweep, ..) = match ravl_aero::sweep::checked_sweep_file(path) {
+    let (sweep, model, _, run) = match ravl_aero::sweep::checked_sweep_file(path) {
         Ok(c) => c,
         Err(e) => return refuse(e.to_string()),
     };
@@ -258,12 +281,18 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
         return refuse(format!("line {}: {}", e.line, e.message));
     }
     let points = sweep.points();
+    // T2364: the base case's trims the sweep drops (T2354).
+    let dropped = ravl_cli::sweep_trims::dropped_trims(&sweep, &model, &run);
     if json {
         let v = serde_json::json!({
             "file": name, "status": "ok", "points": points.len(), "error": null,
             "mach_warnings": mach_warnings(&sweep, &points)
                 .iter()
                 .map(|(n, m)| serde_json::json!({"point": n, "message": m}))
+                .collect::<Vec<_>>(),
+            "dropped_trims": dropped
+                .iter()
+                .map(|(p, m)| serde_json::json!({"path": p, "message": m}))
                 .collect::<Vec<_>>(),
         });
         println!("{v}");
@@ -276,6 +305,9 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
         if n == 1 { "" } else { "s" }
     );
     print_mach_warnings("ravl check", &sweep, &points);
+    for (_, note) in &dropped {
+        eprintln!("ravl check: note: {note}");
+    }
     ExitCode::SUCCESS
 }
 
@@ -324,6 +356,9 @@ fn print_mach_warnings(who: &str, sweep: &ravl_io::sweep::SweepFile, points: &[V
 /// such a file is refused with that message and exit code 1. T2206: the
 /// text output warns on stderr of each point whose `Mach` parameter value
 /// is outside 0 <= Mach < 1 (`ravl sweep: warning: point N: Mach ...`).
+/// T2354: each swept path whose trim in the base case the sweep drops:
+/// `ravl sweep: note: Run case N trims alpha; ...` on stderr, and the
+/// JSON's `dropped_trims` (`{path, message}` each, always there).
 pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     let (sweep, model, mass, run) = match ravl_aero::sweep::checked_sweep_file(path) {
         Ok(c) => c,
@@ -360,6 +395,11 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         v["mach_warnings"] = mach_warnings(&sweep, &sweep.points())
             .iter()
             .map(|(n, m)| serde_json::json!({"point": n, "message": m}))
+            .collect();
+        // T2354: the base case's trims the sweep drops.
+        v["dropped_trims"] = ravl_cli::sweep_trims::dropped_trims(&sweep, &model, &run)
+            .iter()
+            .map(|(p, m)| serde_json::json!({"path": p, "message": m}))
             .collect();
         println!("{v}");
         return ExitCode::SUCCESS;
@@ -402,6 +442,10 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     // T2206: a Mach parameter value the solve will refuse, named per point
     // (the run lists such points as failed rows).
     print_mach_warnings("ravl sweep", &sweep, &points);
+    // T2354: the base case's trims the sweep drops.
+    for (_, note) in ravl_cli::sweep_trims::dropped_trims(&sweep, &model, &run) {
+        eprintln!("ravl sweep: note: {note}");
+    }
     if let Some(g) = groups {
         let plural =
             |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });

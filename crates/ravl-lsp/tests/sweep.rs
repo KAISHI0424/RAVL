@@ -149,6 +149,8 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         "derived_error": null,
         // T2209: no Mach parameter.
         "mach_warnings": [],
+        // T2363: always there.
+        "dropped_trims": [],
     });
     assert_eq!(request(&mut s), want);
 }
@@ -1241,7 +1243,11 @@ fn the_form_names_the_files_used_and_the_run_cases() {
     );
     assert_eq!(
         f["cases"],
-        json!([{"number": 1, "title": "direct"}, {"number": 2, "title": "trimmed"}])
+        // T2346: with the variables a trim drives.
+        json!([
+            {"number": 1, "title": "direct", "trim": []},
+            {"number": 2, "title": "trimmed", "trim": ["alpha", "elevator"]}
+        ])
     );
     // Without a run key the model's companion sub.run is used.
     let companion = text.replace("run = \"sub.run\"\n", "");
@@ -1397,6 +1403,91 @@ fn the_summary_request_says_why_there_is_none() {
         Value::Null
     );
     assert!(ask(&mut s, json!({})).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2306: hover on the `[sweep]` mass and run names.
+#[test]
+fn mass_and_run_file_hover() {
+    use lsp_types::{HoverContents, Position};
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-mass-run-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    for f in ["b737.avl", "b737.mass", "b737.run"] {
+        std::fs::copy(runs.join(f), dir.join(f)).unwrap();
+    }
+    // T2308: a missing mass or run file, in the diagnostic's words.
+    let missing = "[sweep]\nmodel = \"b737.avl\"\nmass = \"no.mass\"\nrun = \"no.run\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    let diagnostics =
+        ravl_lsp::sweep::sweep_diagnostics_at(missing, Some(&dir.join("s.sweep.toml")));
+    for (line, what) in [(2u32, "mass file "), (3, "run file ")] {
+        let got = match ravl_lsp::sweep::sweep_hover_at(
+            missing,
+            Some(&dir.join("s.sweep.toml")),
+            Position::new(line, 9),
+        )
+        .unwrap()
+        .contents
+        {
+            HoverContents::Markup(m) => m.value,
+            other => panic!("{other:?}"),
+        };
+        assert!(got.starts_with(what), "{got}");
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d.message == got && d.range.start.line == line),
+            "{got}: {diagnostics:?}"
+        );
+    }
+    std::fs::write(
+        dir.join("bad.run"),
+        "\n Run case  1:  x\n alpha -> alpha = \n",
+    )
+    .unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    let value = |text: &str, line: u32, ch: u32| -> String {
+        match ravl_lsp::sweep::sweep_hover_at(text, Some(&sweep), Position::new(line, ch))
+            .unwrap()
+            .contents
+        {
+            HoverContents::Markup(m) => m.value,
+            other => panic!("{other:?}"),
+        }
+    };
+    let text = "[sweep]\nmodel = \"b737.avl\"\nmass = \"b737.mass\"\nrun = \"b737.run\"\n";
+    assert_eq!(
+        value(text, 2, 10),
+        "b737.mass: Lunit = 0.3048 m, Munit = 0.4535 kg, Tunit = 1 s; 11 mass items."
+    );
+    assert_eq!(value(text, 3, 9), "b737.run: 1 run case (1: -unnamed-).");
+    // Many cases, read in place beside the reference model.
+    let in_runs = runs.join("s.sweep.toml");
+    let bd = "[sweep]\nmodel = \"bd.avl\"\nrun = \"bd.run\"\n";
+    let got = match ravl_lsp::sweep::sweep_hover_at(bd, Some(&in_runs), Position::new(2, 9))
+        .unwrap()
+        .contents
+    {
+        HoverContents::Markup(m) => m.value,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        got,
+        "bd.run: 7 run cases (1: 0 deg. bank; 2: 10 deg. bank; 3: 20 deg. bank; 4: 30 deg. bank; 5: 40 deg. bank; 6: 50 deg. bank; 7: 60 deg. bank)."
+    );
+    let no_model = "[sweep]\nrun = \"b737.run\"\n";
+    assert_eq!(
+        value(no_model, 1, 9),
+        "b737.run: no model line above, so the control names are unknown"
+    );
+    let bad = "[sweep]\nmodel = \"b737.avl\"\nrun = \"bad.run\"\n";
+    assert_eq!(
+        value(bad, 2, 9),
+        "bad.run:3: a blank value or run-case index; AVL 3.52 stops here"
+    );
+    let bad_model = "[sweep]\nmodel = \"nope.avl\"\nrun = \"b737.run\"\n";
+    assert!(value(bad_model, 2, 9).starts_with("b737.run: the model nope.avl doesn't load: "));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -1749,4 +1840,1913 @@ fn refused_mach_values_have_a_quick_fix() {
             "{other}"
         );
     }
+}
+
+/// T2235: hover on a Mach parameter's values line names the subsonic range
+/// and the list's values outside it; nothing on other lines, for start/stop
+/// values or another parameter.
+#[test]
+fn mach_values_hover() {
+    use lsp_types::{HoverContents, Position};
+    let text_of = |h: lsp_types::Hover| match h.contents {
+        HoverContents::Markup(m) => (m.value, h.range.unwrap()),
+        other => panic!("{other:?}"),
+    };
+    let head =
+        "**Mach**: the Prandtl-Glauert correction takes the subsonic range 0 <= Mach < 1.\n\n";
+    let file = |values: &str| {
+        format!(
+            "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n\n\
+             [[parameter]]\npath = \"Mach\"\n{values}\n"
+        )
+    };
+    let text = file("values = [0.5, 1.2]");
+    let (value, range) =
+        text_of(ravl_lsp::sweep::sweep_value_hover(&text, Position::new(9, 3)).unwrap());
+    assert_eq!(
+        value,
+        format!("{head}Outside it (the solve refuses these points): 1.2.")
+    );
+    assert_eq!(
+        (range.start, range.end),
+        (Position::new(9, 0), Position::new(9, 19))
+    );
+    let text = file("values = [0.5, 1.2, -0.1, 1, 0]");
+    let (value, _) =
+        text_of(ravl_lsp::sweep::sweep_value_hover(&text, Position::new(9, 0)).unwrap());
+    assert_eq!(
+        value,
+        format!("{head}Outside it (the solve refuses these points): 1.2, -0.1, 1.")
+    );
+    let text = file("values = [0, 0.3, 0.95]");
+    let (value, _) =
+        text_of(ravl_lsp::sweep::sweep_value_hover(&text, Position::new(9, 5)).unwrap());
+    assert_eq!(
+        value,
+        format!("{head}Every value of this list is inside it.")
+    );
+    // Other lines: the path line, the header.
+    for line in [8, 7, 0] {
+        assert!(
+            ravl_lsp::sweep::sweep_value_hover(&text, Position::new(line, 0)).is_none(),
+            "{line}"
+        );
+    }
+    // T2269: a start/stop range, on its start line only.
+    let text = file("start = 0.2\nstop = 1.4\nstep = 0.4");
+    let (value, range) =
+        text_of(ravl_lsp::sweep::sweep_value_hover(&text, Position::new(9, 0)).unwrap());
+    assert_eq!(
+        value,
+        format!("{head}Outside it (the solve refuses these points): 1, 1.4000000000000001.")
+    );
+    assert_eq!(
+        (range.start, range.end),
+        (Position::new(9, 0), Position::new(9, 11))
+    );
+    for line in [10, 11] {
+        assert!(ravl_lsp::sweep::sweep_value_hover(&text, Position::new(line, 0)).is_none());
+    }
+    let text = file("start = 0\nstop = 0.9\ncount = 4");
+    let (value, _) =
+        text_of(ravl_lsp::sweep::sweep_value_hover(&text, Position::new(9, 3)).unwrap());
+    assert_eq!(
+        value,
+        format!("{head}Every value of this range is inside it.")
+    );
+    // More than ten outside: the first ten and how many more.
+    let text = file("start = 1\nstop = 2.4\ncount = 15");
+    let (value, _) =
+        text_of(ravl_lsp::sweep::sweep_value_hover(&text, Position::new(9, 0)).unwrap());
+    let ten: Vec<String> = (0..10)
+        .map(|i| (1.0 + 1.4 * f64::from(i) / 14.0).to_string())
+        .collect();
+    assert_eq!(
+        value,
+        format!(
+            "{head}Outside it (the solve refuses these points): {} and 5 more.",
+            ten.join(", ")
+        )
+    );
+    // A file that doesn't parse: none.
+    assert!(
+        ravl_lsp::sweep::sweep_value_hover("[sweep\nvalues = [2]", Position::new(1, 0)).is_none()
+    );
+}
+
+/// T2270: hover on an alpha or beta parameter's values line: the unit and
+/// the smallest and largest value; not on other parameters.
+#[test]
+fn angle_values_hover() {
+    use lsp_types::{HoverContents, Position};
+    let value_at = |text: &str, line: u32| {
+        ravl_lsp::sweep::sweep_value_hover(text, Position::new(line, 1)).map(|h| match h.contents {
+            HoverContents::Markup(m) => m.value,
+            other => panic!("{other:?}"),
+        })
+    };
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [2, -4, 10.5]\n\n\
+                [[parameter]]\npath = \"beta\"\nstart = -5\nstop = 5\ncount = 3\n\n\
+                [[parameter]]\npath = \"CDo\"\nvalues = [0.01]\n";
+    assert_eq!(
+        value_at(text, 5).unwrap(),
+        "**alpha**: the angle of attack, in degrees.\n\nThis list: -4 to 10.5 (3 values)."
+    );
+    assert_eq!(
+        value_at(text, 9).unwrap(),
+        "**beta**: the sideslip angle, in degrees.\n\nThis range: -5 to 5 (3 values)."
+    );
+    assert_eq!(
+        value_at(text, 15).unwrap(),
+        "**CDo**: the baseline drag coefficient added to CD, as the run case's CDo.\n\nThis list: 0.01 to 0.01 (1 value)."
+    );
+    for line in [4, 8, 10, 11, 14] {
+        assert!(value_at(text, line).is_none(), "{line}");
+    }
+    let one = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n";
+    assert_eq!(
+        value_at(one, 5).unwrap(),
+        "**beta**: the sideslip angle, in degrees.\n\nThis list: 0 to 0 (1 value)."
+    );
+}
+
+/// T2271: hover on a rate parameter's values line: the rate's meaning and
+/// the smallest and largest value.
+#[test]
+fn rate_values_hover() {
+    use lsp_types::{HoverContents, Position};
+    for (path, meaning) in [
+        ("pb2V", "the nondimensional roll rate p b/2V"),
+        ("qc2V", "the nondimensional pitch rate q c/2V"),
+        ("rb2V", "the nondimensional yaw rate r b/2V"),
+    ] {
+        let text = format!(
+            "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"{path}\"\nvalues = [0.05, -0.1, 0]\n"
+        );
+        let h = ravl_lsp::sweep::sweep_value_hover(&text, Position::new(5, 0)).unwrap();
+        let HoverContents::Markup(m) = h.contents else {
+            panic!()
+        };
+        assert_eq!(
+            m.value,
+            format!("**{path}**: {meaning}.\n\nThis list: -0.1 to 0.05 (3 values).")
+        );
+        assert!(ravl_lsp::sweep::sweep_value_hover(&text, Position::new(4, 0)).is_none());
+    }
+}
+
+/// T2273: a negative CDo is named.
+#[test]
+fn negative_cdo_hover() {
+    use lsp_types::{HoverContents, Position};
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"CDo\"\nvalues = [0.02, -0.005]\n\n\
+                [[parameter]]\npath = \"Mach\"\nvalues = [0.1]\n";
+    let h = ravl_lsp::sweep::sweep_value_hover(text, Position::new(5, 0)).unwrap();
+    let HoverContents::Markup(m) = h.contents else {
+        panic!()
+    };
+    assert_eq!(
+        m.value,
+        "**CDo**: the baseline drag coefficient added to CD, as the run case's CDo.\n\n\
+         This list: -0.005 to 0.02 (2 values). A negative CDo lowers CD."
+    );
+}
+
+/// T2274: hover on a control parameter's values line, when the model beside
+/// the sweep file names it; not without the model or for other names.
+#[test]
+fn control_values_hover() {
+    use lsp_types::{HoverContents, Position};
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-control-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl"),
+        dir.join("plane.avl"),
+    )
+    .unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"elevator\"\nvalues = [-5, 0, 5]\n\n\
+                [[parameter]]\npath = \"flap\"\nvalues = [1]\n";
+    let value_at = |path: Option<&std::path::Path>, line: u32| {
+        ravl_lsp::sweep::sweep_value_hover_at(text, path, Position::new(line, 0)).map(|h| {
+            match h.contents {
+                HoverContents::Markup(m) => m.value,
+                other => panic!("{other:?}"),
+            }
+        })
+    };
+    assert_eq!(
+        value_at(Some(&sweep), 5).unwrap(),
+        "**elevator**: a control deflection of the model, in degrees.\n\nThis list: -5 to 5 (3 values)."
+    );
+    // `flap` is not a control of plane.avl; no model, no control hover.
+    assert!(value_at(Some(&sweep), 9).is_none());
+    assert!(value_at(None, 5).is_none());
+    assert!(value_at(Some(&dir.join("elsewhere").join("s.sweep.toml")), 5).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2275: hover on a design-variable parameter's values line.
+#[test]
+fn design_values_hover() {
+    use lsp_types::{HoverContents, Position};
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-design-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        ravl_testdata::workspace_root().join("reference/avl-3.52/runs/testdes.avl"),
+        dir.join("testdes.avl"),
+    )
+    .unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"testdes.avl\"\n\n[[parameter]]\npath = \"Des2\"\nstart = 0\nstop = 2\ncount = 5\n";
+    let h = ravl_lsp::sweep::sweep_value_hover_at(text, Some(&sweep), Position::new(5, 0)).unwrap();
+    let HoverContents::Markup(m) = h.contents else {
+        panic!()
+    };
+    assert_eq!(
+        m.value,
+        "**Des2**: a design variable of the model: its sections' incidence change (times each DESIGN \
+         line's weight), in degrees.\n\nThis range: 0 to 2 (5 values)."
+    );
+    assert!(ravl_lsp::sweep::sweep_value_hover_at(text, None, Position::new(5, 0)).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2277: hover on a model-path parameter's values line gives the model's
+/// own value; a path the model lacks gets none.
+#[test]
+fn model_path_values_hover() {
+    use lsp_types::{HoverContents, Position};
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-path-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let avl = ravl_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
+    std::fs::copy(&avl, dir.join("plane.avl")).unwrap();
+    let file = ravl_io::avl::parse_avl(&std::fs::read_to_string(&avl).unwrap()).unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"Sref\"\nvalues = [10, 12]\n\n\
+                [[parameter]]\npath = \"Wing.angel\"\nvalues = [1]\n";
+    let h = ravl_lsp::sweep::sweep_value_hover_at(text, Some(&sweep), Position::new(5, 0)).unwrap();
+    let HoverContents::Markup(m) = h.contents else {
+        panic!()
+    };
+    let sref = ravl_io::avl::model_value(&file, "Sref").unwrap();
+    assert_eq!(sref, 12.0, "plane.avl's Sref line");
+    assert_eq!(
+        m.value,
+        format!(
+            "**Sref**: the reference area (Sref), {sref} in the model file.\n\nThis list: 10 to 12 (2 values)."
+        )
+    );
+    assert!(
+        ravl_lsp::sweep::sweep_value_hover_at(text, Some(&sweep), Position::new(9, 0)).is_none()
+    );
+    assert!(ravl_lsp::sweep::sweep_value_hover_at(text, None, Position::new(5, 0)).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2280: completion inside a `path = "..."` value lists every name a
+/// parameter may set, with what it sets; nothing outside the quotes.
+#[test]
+fn path_completion() {
+    use lsp_types::Position;
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-path-completion-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let avl_path = ravl_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
+    std::fs::copy(&avl_path, dir.join("plane.avl")).unwrap();
+    let avl = ravl_io::avl::parse_avl(&std::fs::read_to_string(&avl_path).unwrap()).unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    // Half typed: the file doesn't parse, the model line is enough.
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"al\n";
+    let items = ravl_lsp::sweep::sweep_path_completion(text, Some(&sweep), Position::new(4, 10));
+    let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+    let mut want: Vec<String> = ravl_lsp::sweep::RUN_CASE_NAMES
+        .iter()
+        .map(|n| (*n).to_string())
+        .collect();
+    want.extend(["aileron", "elevator", "rudder"].map(String::from));
+    for p in ravl_io::avl::model_paths(&avl) {
+        if !want.contains(&p) {
+            want.push(p);
+        }
+    }
+    assert_eq!(labels, want);
+    let detail = |label: &str| {
+        items
+            .iter()
+            .find(|i| i.label == label)
+            .unwrap()
+            .detail
+            .clone()
+            .unwrap()
+    };
+    assert_eq!(detail("alpha"), "the angle of attack, in degrees");
+    assert_eq!(detail("Mach"), "the run case's Mach number (0 <= Mach < 1)");
+    assert_eq!(
+        detail("elevator"),
+        "a control deflection of the model, in degrees"
+    );
+    assert_eq!(detail("Sref"), "the reference area (Sref)");
+    let ainc = want.iter().find(|p| p.ends_with(".section1.ainc")).unwrap();
+    assert_eq!(
+        detail(ainc),
+        "the section's incidence angle, in degrees (Ainc)"
+    );
+    // Without the model: the run-case names only.
+    let alone = ravl_lsp::sweep::sweep_path_completion(text, None, Position::new(4, 10));
+    assert_eq!(alone.len(), ravl_lsp::sweep::RUN_CASE_NAMES.len());
+    // Outside the quotes or on another key: nothing.
+    for (line, ch) in [(4, 6), (1, 10), (3, 5)] {
+        assert!(
+            ravl_lsp::sweep::sweep_path_completion(text, Some(&sweep), Position::new(line, ch))
+                .is_empty(),
+            "{line}:{ch}"
+        );
+    }
+    let closed = "[[parameter]]\npath = \"alpha\" \n";
+    assert!(ravl_lsp::sweep::sweep_path_completion(closed, None, Position::new(1, 15)).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2282: in a `[[derived]]` table the path completion offers the model
+/// paths only.
+#[test]
+fn derived_path_completion() {
+    use lsp_types::Position;
+    let dir = std::env::temp_dir().join(format!(
+        "ravl-lsp-derived-completion-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let avl_path = ravl_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
+    std::fs::copy(&avl_path, dir.join("plane.avl")).unwrap();
+    let avl = ravl_io::avl::parse_avl(&std::fs::read_to_string(&avl_path).unwrap()).unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                [[derived]]\npath = \"\nexpr = \"2\"\n";
+    let items = ravl_lsp::sweep::sweep_path_completion(text, Some(&sweep), Position::new(8, 8));
+    let labels: Vec<String> = items.iter().map(|i| i.label.clone()).collect();
+    assert_eq!(labels, ravl_io::avl::model_paths(&avl));
+    assert!(!labels.iter().any(|l| l == "alpha" || l == "elevator"));
+    // The parameter table above still gets every name.
+    let above = ravl_lsp::sweep::sweep_path_completion(text, Some(&sweep), Position::new(4, 8));
+    assert!(above.iter().any(|i| i.label == "alpha"));
+    assert!(above.iter().any(|i| i.label == "elevator"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2283: inside an open quote of `[output]`'s `sensitivities = [...]`, the
+/// model paths; not after a closed item or outside `[output]`.
+#[test]
+fn sensitivity_completion() {
+    use lsp_types::Position;
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-sens-completion-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let avl_path = ravl_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
+    std::fs::copy(&avl_path, dir.join("plane.avl")).unwrap();
+    let avl = ravl_io::avl::parse_avl(&std::fs::read_to_string(&avl_path).unwrap()).unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    let head =
+        "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n";
+    let text = format!("{head}[output]\nsensitivities = [\"Sref\", \"W\n");
+    let line = "sensitivities = [\"Sref\", \"W";
+    let at = |ch: usize| Position::new(8, ch as u32);
+    let labels = |ch: usize| -> Vec<String> {
+        ravl_lsp::sweep::sweep_path_completion(&text, Some(&sweep), at(ch))
+            .into_iter()
+            .map(|i| i.label)
+            .collect()
+    };
+    assert_eq!(labels(line.len()), ravl_io::avl::model_paths(&avl));
+    // Inside the first item's quote too; not after it closes, nor before `[`.
+    assert_eq!(
+        labels(line.find("Sref").unwrap() + 2),
+        ravl_io::avl::model_paths(&avl)
+    );
+    assert!(labels(line.find(", ").unwrap() + 1).is_empty());
+    assert!(labels(10).is_empty());
+    // Outside an [output] table: nothing.
+    let other = format!("{head}[sweep2]\nsensitivities = [\"W\n");
+    assert!(
+        ravl_lsp::sweep::sweep_path_completion(&other, Some(&sweep), Position::new(8, 19))
+            .is_empty()
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2284: inside an open quote of `[output]`'s `columns = [...]`, every
+/// known column with its meaning.
+#[test]
+fn column_completion() {
+    use lsp_types::Position;
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[output]\ncolumns = [\"CL\", \"dutch\n";
+    let line = "columns = [\"CL\", \"dutch";
+    let items =
+        ravl_lsp::sweep::sweep_path_completion(text, None, Position::new(4, line.len() as u32));
+    let labels: Vec<String> = items.iter().map(|i| i.label.clone()).collect();
+    assert_eq!(labels, ravl_lsp::sweep::column_names());
+    let detail = |l: &str| {
+        items
+            .iter()
+            .find(|i| i.label == l)
+            .unwrap()
+            .detail
+            .clone()
+            .unwrap()
+    };
+    assert_eq!(detail("CL"), "the lift coefficient");
+    assert_eq!(detail("Cma"), "dCm/dalpha, per radian");
+    assert_eq!(
+        detail("dutch_roll.wn"),
+        "the dutch roll natural frequency, rad/s"
+    );
+    assert_eq!(
+        detail("short_period.zeta"),
+        "the short period damping ratio"
+    );
+    assert_eq!(
+        detail("sp_level"),
+        "the short period's MIL-F-8785C level (needs `hq_category` and `hq_class`)"
+    );
+    // Every column has a meaning.
+    for c in ravl_lsp::sweep::column_names() {
+        assert!(!ravl_lsp::sweep::column_meaning(&c).is_empty(), "{c}");
+    }
+    assert_eq!(ravl_lsp::sweep::column_meaning("nope"), "");
+    // After the item closes: nothing.
+    assert!(ravl_lsp::sweep::sweep_path_completion(text, None, Position::new(4, 16)).is_empty());
+}
+
+/// T2285: hover on an `[output]` columns item gives the column's meaning.
+#[test]
+fn column_item_hover() {
+    use lsp_types::{HoverContents, Position};
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"CL\", \"dutch_roll.zeta\", \"nope\"]\n";
+    let line = "columns = [\"CL\", \"dutch_roll.zeta\", \"nope\"]";
+    let hover = |ch: usize| {
+        ravl_lsp::sweep::sweep_value_hover(text, Position::new(8, ch as u32)).map(|h| {
+            let HoverContents::Markup(m) = h.contents else {
+                panic!()
+            };
+            let r = h.range.unwrap();
+            (m.value, r.start.character, r.end.character)
+        })
+    };
+    let cl = line.find("CL").unwrap();
+    assert_eq!(
+        hover(cl),
+        Some((
+            "**CL**: the lift coefficient.".to_string(),
+            cl as u32,
+            cl as u32 + 2
+        ))
+    );
+    let dz = line.find("dutch").unwrap();
+    assert_eq!(
+        hover(dz + 5).unwrap().0,
+        "**dutch_roll.zeta**: the dutch roll damping ratio."
+    );
+    // An unknown column, the gap between items, the key: nothing.
+    assert!(hover(line.find("nope").unwrap() + 1).is_none());
+    assert!(hover(cl + 3).is_none());
+    assert!(hover(2).is_none());
+    // The same line outside [output]: nothing.
+    let other = text.replace("[output]", "[other]");
+    assert!(ravl_lsp::sweep::sweep_value_hover(&other, Position::new(8, cl as u32)).is_none());
+}
+
+/// T2287: key completion at the start of a line: the table's keys the
+/// parser accepts and the table doesn't hold yet, each with a detail.
+#[test]
+fn key_completion() {
+    use lsp_types::Position;
+    use ravl_io::sweep::{DERIVED_KEYS, OUTPUT_KEYS, PARAMETER_KEYS, SWEEP_KEYS};
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nst\n\n[[derived]]\n\n[output]\n\n[nope]\n\n";
+    let labels = |line: u32, ch: u32| -> Vec<String> {
+        ravl_lsp::sweep::sweep_key_completion(text, Position::new(line, ch))
+            .into_iter()
+            .map(|i| i.label)
+            .collect()
+    };
+    let without = |keys: &[&str], held: &[&str]| -> Vec<String> {
+        keys.iter()
+            .filter(|k| !held.contains(k))
+            .map(|k| (*k).to_string())
+            .collect()
+    };
+    assert_eq!(labels(2, 0), without(&SWEEP_KEYS, &["model"]));
+    assert_eq!(labels(5, 2), without(&PARAMETER_KEYS, &["path"]));
+    assert_eq!(labels(8, 0), without(&DERIVED_KEYS, &[]));
+    assert_eq!(labels(10, 0), without(&OUTPUT_KEYS, &[]));
+    // An unknown table, a header line, a line with `=`, before any table.
+    assert!(labels(12, 0).is_empty());
+    assert!(labels(3, 3).is_empty());
+    assert!(labels(4, 9).is_empty());
+    assert!(ravl_lsp::sweep::sweep_key_completion("\nmo", Position::new(1, 2)).is_empty());
+    // Every accepted key has a detail, and the insert text adds ` = `.
+    for (table, keys) in [
+        ("[sweep]", &SWEEP_KEYS[..]),
+        ("[[parameter]]", &PARAMETER_KEYS[..]),
+        ("[[derived]]", &DERIVED_KEYS[..]),
+        ("[output]", &OUTPUT_KEYS[..]),
+    ] {
+        for k in keys {
+            assert!(
+                !ravl_lsp::sweep::key_detail(table, k).is_empty(),
+                "{table} {k}"
+            );
+        }
+    }
+    let item = ravl_lsp::sweep::sweep_key_completion(text, Position::new(5, 2)).remove(0);
+    assert_eq!(item.insert_text.as_deref(), Some("values = "));
+    assert_eq!(item.detail.as_deref(), Some("an explicit list of values"));
+    assert_eq!(
+        ravl_lsp::sweep::key_detail("[[derived]]", "path"),
+        "the model path the expression sets"
+    );
+}
+
+/// T2288: inside `sampling = "` of `[sweep]`, the three samplings.
+#[test]
+fn sampling_completion() {
+    use lsp_types::Position;
+    let text = "[sweep]\nmodel = \"m.avl\"\nsampling = \"z\n\n[output]\nsampling = \"\n";
+    let items = ravl_lsp::sweep::sweep_sampling_completion(text, Position::new(2, 13));
+    let got: Vec<(String, String)> = items
+        .into_iter()
+        .map(|i| (i.label, i.detail.unwrap()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("factorial", "every combination (the default)"),
+            ("zip", "the k-th values together; needs equal counts"),
+            (
+                "lhs",
+                "a Latin hypercube; needs samples and seed, each parameter only start and stop"
+            ),
+        ]
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+    );
+    // Before the quote, outside [sweep], or after the value closes: nothing.
+    assert!(ravl_lsp::sweep::sweep_sampling_completion(text, Position::new(2, 9)).is_empty());
+    assert!(ravl_lsp::sweep::sweep_sampling_completion(text, Position::new(5, 12)).is_empty());
+    let closed = "[sweep]\nsampling = \"zip\" \n";
+    assert!(ravl_lsp::sweep::sweep_sampling_completion(closed, Position::new(1, 17)).is_empty());
+}
+
+/// T2289: inside `hq_category = "` and `hq_class = "` of `[output]`, the
+/// categories and classes `ravl modes --levels` takes (each accepted by its
+/// parser), with their meanings.
+#[test]
+fn levels_completion() {
+    use lsp_types::Position;
+    let text = "[output]\nhq_category = \"\nhq_class = \"I\n\n[sweep]\nhq_class = \"\n";
+    let labels = |line: u32, ch: u32| -> Vec<String> {
+        ravl_lsp::sweep::sweep_levels_completion(text, Position::new(line, ch))
+            .into_iter()
+            .map(|i| i.label)
+            .collect()
+    };
+    assert_eq!(labels(1, 15), ["A", "B", "C"]);
+    assert_eq!(labels(2, 13), ["I", "IIL", "IIC", "III", "IV"]);
+    assert!(labels(1, 12).is_empty());
+    assert!(labels(5, 12).is_empty());
+    for (c, _) in ravl_lsp::sweep::HQ_CATEGORIES {
+        for (k, _) in ravl_lsp::sweep::HQ_CLASSES {
+            assert!(ravl_cli_levels_ok(&format!("{c},{k}")), "{c},{k}");
+        }
+    }
+    assert!(!ravl_cli_levels_ok("D,I") && !ravl_cli_levels_ok("A,V"));
+    let item = ravl_lsp::sweep::sweep_levels_completion(text, Position::new(1, 15)).remove(2);
+    assert_eq!(
+        item.detail.as_deref(),
+        Some("terminal phases: takeoff, approach, landing")
+    );
+}
+
+/// Whether the sweep parser takes `hq_category` and `hq_class` from
+/// "CAT,CLASS" (the names `ravl modes --levels` takes).
+fn ravl_cli_levels_ok(levels: &str) -> bool {
+    let (c, k) = levels.split_once(',').unwrap();
+    let text = format!(
+        "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+         [output]\ncolumns = [\"sp_level\"]\nhq_category = \"{c}\"\nhq_class = \"{k}\"\n"
+    );
+    ravl_io::sweep::parse_sweep(&text).is_ok()
+}
+
+/// T2291: hover on a key gives its meaning for its table.
+#[test]
+fn key_hover() {
+    use lsp_types::{HoverContents, Position};
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 1]\n\n\
+                [[derived]]\npath = \"Sref\"\nexpr = \"2\"\n\n[output]\n  csv = \"o.csv\"\n\n[nope]\nx = 1\n";
+    let hover = |line: u32, ch: u32| {
+        ravl_lsp::sweep::sweep_hover(text, Position::new(line, ch)).map(|h| {
+            let HoverContents::Markup(m) = h.contents else {
+                panic!()
+            };
+            let r = h.range.unwrap();
+            (m.value, r.start.character, r.end.character)
+        })
+    };
+    assert_eq!(
+        hover(1, 2),
+        Some((
+            "**model** ([sweep]): the .avl file, relative to the sweep file.".to_string(),
+            0,
+            5
+        ))
+    );
+    assert_eq!(
+        hover(4, 4).unwrap().0,
+        "**path** ([[parameter]]): the run-case value, control, design variable or model path to sweep."
+    );
+    assert_eq!(
+        hover(8, 0).unwrap().0,
+        "**path** ([[derived]]): the model path the expression sets."
+    );
+    assert_eq!(
+        hover(12, 3),
+        Some((
+            "**csv** ([output]): the CSV file to write.".to_string(),
+            2,
+            5
+        ))
+    );
+    // On a values line the values hover wins, also over its key.
+    let parsed = text.split("[nope]").next().unwrap();
+    let on_values = ravl_lsp::sweep::sweep_hover(parsed, Position::new(5, 1)).unwrap();
+    let HoverContents::Markup(m) = on_values.contents else {
+        panic!()
+    };
+    assert!(
+        m.value.starts_with("**alpha**: the angle of attack"),
+        "{}",
+        m.value
+    );
+    // Past the key, an unknown table: no key hover.
+    assert!(hover(12, 6).is_none());
+    assert!(hover(15, 0).is_none());
+    // T2292: a header line gets the table's hover, not a key's.
+    assert!(hover(0, 2).unwrap().0.starts_with("**[sweep]**: "));
+}
+
+/// T2292: hover on a table header says what the table does.
+#[test]
+fn header_hover() {
+    use lsp_types::{HoverContents, Position};
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                [[derived]]\npath = \"Sref\"\nexpr = \"2\"\n\n  [output]\ncsv = \"o.csv\"\n";
+    let hover = |line: u32| {
+        ravl_lsp::sweep::sweep_hover(text, Position::new(line, 3)).map(|h| {
+            let HoverContents::Markup(m) = h.contents else {
+                panic!()
+            };
+            let r = h.range.unwrap();
+            (m.value, r.start.character, r.end.character)
+        })
+    };
+    for (line, header) in [(0, "[sweep]"), (3, "[[parameter]]"), (7, "[[derived]]")] {
+        let (value, from, to) = hover(line).unwrap();
+        let meaning = ravl_lsp::sweep::table_meaning(header).unwrap();
+        assert_eq!(value, format!("**{header}**: {meaning}."));
+        assert_eq!((from, to as usize), (0, header.len()));
+    }
+    assert_eq!(
+        hover(11),
+        Some((
+            "**[output]**: the CSV's columns, its file, the sensitivities and the handling-qualities levels."
+                .to_string(),
+            2,
+            10
+        ))
+    );
+    assert_eq!(ravl_lsp::sweep::table_meaning("[nope]"), None);
+    assert!(hover(2).is_none());
+}
+
+/// T2294: an unknown key's diagnostic (the parser's message) gets quick
+/// fixes to the nearest keys of its table.
+#[test]
+fn unknown_key_fixes() {
+    let uri: lsp_types::Uri = "file:///s.sweep.toml".parse().unwrap();
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\n  vlues = [0]\n";
+    let d = ravl_lsp::sweep::sweep_diagnostics(text);
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].message, "unknown key `vlues` in [[parameter]]");
+    assert_eq!(d[0].range.start.line, 5);
+    let fixes = ravl_lsp::sweep::column_fixes(text, &uri, 0, 9);
+    let titles: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(titles, ["Change to `values`"]);
+    assert_eq!(fixes[0].is_preferred, Some(true));
+    assert_eq!(fixes[0].diagnostics.as_ref().unwrap(), &d);
+    let edit = &fixes[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+    assert_eq!(edit.new_text, "values");
+    assert_eq!(
+        (edit.range.start.character, edit.range.end.character),
+        (2, 7)
+    );
+    // Out of the asked range, or nothing near: no fix.
+    assert!(ravl_lsp::sweep::column_fixes(text, &uri, 0, 4).is_empty());
+    let far = text.replace("vlues", "zzzzzzz");
+    assert!(ravl_lsp::sweep::column_fixes(&far, &uri, 0, 9).is_empty());
+    // Two near keys in [sweep]: nearest first, none preferred.
+    let two = "[sweep]\nmas = \"m.mass\"\n";
+    let fixes = ravl_lsp::sweep::column_fixes(two, &uri, 0, 5);
+    let titles: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(titles[0], "Change to `mass`");
+    assert!(titles.len() > 1, "{titles:?}");
+    assert!(fixes.iter().all(|f| f.is_preferred.is_none()));
+}
+
+/// T2295: an unknown table header gets the nearest table name.
+#[test]
+fn unknown_table_fixes() {
+    let uri: lsp_types::Uri = "file:///s.sweep.toml".parse().unwrap();
+    for (header, row_text, want, (from, to)) in [
+        ("[outptu]", "outptu", "output", (1, 7)),
+        ("[[paramter]]", "paramter", "parameter", (2, 10)),
+    ] {
+        let text = format!("[sweep]\nmodel = \"m.avl\"\n{header}\n");
+        let d = ravl_lsp::sweep::sweep_diagnostics(&text);
+        assert_eq!(d.len(), 1);
+        assert_eq!(
+            d[0].message,
+            format!("unknown key `{row_text}` in the file")
+        );
+        let fixes = ravl_lsp::sweep::column_fixes(&text, &uri, 0, 5);
+        assert_eq!(fixes.len(), 1, "{header}");
+        assert_eq!(fixes[0].title, format!("Change to `{want}`"));
+        let edit = &fixes[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+        assert_eq!(
+            (
+                edit.range.start.line,
+                edit.range.start.character,
+                edit.range.end.character
+            ),
+            (2, from, to)
+        );
+        assert_eq!(edit.new_text, want);
+    }
+}
+
+/// T2297: a sweep file's outline: each table, parameters and derived
+/// values named by their paths, ranges to the table's last line.
+#[test]
+fn sweep_outline() {
+    use lsp_types::SymbolKind;
+    let text = "# a sweep\n[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n\n\
+                [[parameter]]\nvalues = [1]\n\n[[derived]]\npath = \"WING.angle\"\nexpr = \"alpha\"\n\n[output]\ncsv = \"o.csv\"\n";
+    let got: Vec<(String, String, SymbolKind, u32, u32, u32)> =
+        ravl_lsp::sweep::sweep_symbols(text)
+            .into_iter()
+            .map(|s| {
+                (
+                    s.name,
+                    s.detail.unwrap(),
+                    s.kind,
+                    s.range.start.line,
+                    s.range.end.line,
+                    s.range.end.character,
+                )
+            })
+            .collect();
+    let row = |n: &str, d: &str, k, a, b, c| (n.to_string(), d.to_string(), k, a, b, c);
+    assert_eq!(
+        got,
+        [
+            row("[sweep]", "[sweep]", SymbolKind::NAMESPACE, 1, 2, 15),
+            row("alpha", "[[parameter]]", SymbolKind::VARIABLE, 4, 6, 15),
+            row(
+                "[[parameter]]",
+                "[[parameter]]",
+                SymbolKind::VARIABLE,
+                8,
+                9,
+                12
+            ),
+            row(
+                "WING.angle",
+                "[[derived]]",
+                SymbolKind::VARIABLE,
+                11,
+                13,
+                14
+            ),
+            row("[output]", "[output]", SymbolKind::NAMESPACE, 15, 16, 13),
+        ]
+    );
+    assert!(ravl_lsp::sweep::sweep_symbols("model = 1\n").is_empty());
+}
+
+/// T2299: each table that spans more than its header folds, header to its
+/// last non-blank line.
+#[test]
+fn sweep_folding() {
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n\n\
+                [output]\n\n[[derived]]\npath = \"Sref\"\nexpr = \"2\"\n";
+    let got: Vec<(u32, u32)> = ravl_lsp::sweep::sweep_folding(text)
+        .into_iter()
+        .map(|f| {
+            assert_eq!(f.kind, Some(lsp_types::FoldingRangeKind::Region));
+            (f.start_line, f.end_line)
+        })
+        .collect();
+    assert_eq!(got, [(0, 1), (3, 5), (9, 11)]);
+}
+
+/// T2300: the model, mass, run and csv names link to their files when
+/// they exist beside the sweep file.
+#[test]
+fn sweep_links() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-sweep-links-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    for f in ["plane.avl", "sub/plane.mass", "o.csv"] {
+        std::fs::write(dir.join(f), "x").unwrap();
+    }
+    let text = "[sweep]\nmodel = \"plane.avl\"\nmass = \"sub/plane.mass\"\nrun = \"gone.run\"\n\n\
+                [[parameter]]\npath = \"plane.avl\"\n\n[output]\n  csv = \"o.csv\"\n";
+    let got: Vec<(u32, u32, u32, String)> = ravl_lsp::sweep::sweep_links(text, &dir)
+        .into_iter()
+        .map(|l| {
+            let target = ravl_lsp::diagnostics::uri_to_path(&l.target.unwrap()).unwrap();
+            assert!(ravl_lsp::same_path(
+                &target,
+                &dir.join(l.tooltip.as_deref().unwrap())
+            ));
+            (
+                l.range.start.line,
+                l.range.start.character,
+                l.range.end.character,
+                l.tooltip.unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (1, 9, 18, "plane.avl".to_string()),
+            (2, 8, 22, "sub/plane.mass".to_string()),
+            (9, 9, 14, "o.csv".to_string()),
+        ]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2302: inside `model = "`, `mass = "` and `run = "` of `[sweep]`, the
+/// files of that kind beside the sweep file.
+#[test]
+fn file_name_completion() {
+    use lsp_types::Position;
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-file-completion-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("folder.avl")).unwrap();
+    std::fs::create_dir_all(dir.join("z").join("deeper")).unwrap();
+    for f in [
+        "b.avl",
+        "a.AVL",
+        "plane.mass",
+        "plane.run",
+        "notes.txt",
+        "z/sub.avl",
+        "z/deeper/no.avl",
+    ] {
+        std::fs::write(dir.join(f), "x").unwrap();
+    }
+    let sweep = dir.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"\nmass = \"p\nrun = \"\n\n[output]\nmodel = \"\n";
+    let labels = |line: u32, ch: u32, path: Option<&std::path::Path>| -> Vec<String> {
+        ravl_lsp::sweep::sweep_file_completion(text, path, Position::new(line, ch))
+            .into_iter()
+            .map(|i| i.label)
+            .collect()
+    };
+    // T2303: then the sub folders' (one level), after the folder's own.
+    assert_eq!(labels(1, 9, Some(&sweep)), ["a.AVL", "b.avl", "z/sub.avl"]);
+    assert_eq!(labels(2, 9, Some(&sweep)), ["plane.mass"]);
+    assert_eq!(labels(3, 7, Some(&sweep)), ["plane.run"]);
+    // Before the quote, outside [sweep], without a path: nothing.
+    assert!(labels(1, 6, Some(&sweep)).is_empty());
+    assert!(labels(6, 9, Some(&sweep)).is_empty());
+    assert!(labels(1, 9, None).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2305: hover on the `[sweep]` model name: the model's title and counts,
+/// or why it doesn't read.
+#[test]
+fn model_file_hover() {
+    use lsp_types::{HoverContents, Position};
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-model-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let vanilla = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../reference/avl-3.52/runs/vanilla.avl");
+    std::fs::copy(&vanilla, dir.join("plane.avl")).unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[sweep2]\nmodel = \"missing.avl\"\n";
+    let value = |text: &str, line: u32, ch: u32| -> Option<String> {
+        ravl_lsp::sweep::sweep_hover_at(text, Some(&sweep), Position::new(line, ch)).map(
+            |h| match h.contents {
+                HoverContents::Markup(m) => m.value,
+                other => panic!("{other:?}"),
+            },
+        )
+    };
+    let got = value(text, 1, 12).unwrap();
+    assert_eq!(got, "Plane Vanilla: 3 surfaces, 0 bodies.");
+    let missing =
+        "[sweep]\nmodel = \"missing.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    let got = value(missing, 1, 12).unwrap();
+    // T2308: in the words of the diagnostic on that line.
+    let diagnostic = ravl_lsp::sweep::sweep_diagnostics_at(missing, Some(&sweep));
+    assert!(
+        diagnostic
+            .iter()
+            .any(|d| d.message == got && d.range.start.line == 1),
+        "{diagnostic:?}"
+    );
+    assert!(
+        got.starts_with("model file ") && got.contains("missing.avl"),
+        "{got}"
+    );
+    // Outside the name: not this hover.
+    let key = value(text, 1, 2).unwrap_or_default();
+    assert!(!key.contains("surface"), "{key}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2309: hover on the `[output]` csv name: rows and size, or not written.
+#[test]
+fn csv_file_hover() {
+    use lsp_types::{HoverContents, Position};
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-csv-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("out.csv"), "alpha,CL\n0,0.1\n2,0.3\n\n").unwrap();
+    std::fs::write(dir.join("one.csv"), "alpha,CL\n0,0.1\n").unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    let value = |text: &str, line: u32, ch: u32| -> Option<String> {
+        ravl_lsp::sweep::sweep_hover_at(text, Some(&sweep), Position::new(line, ch)).map(
+            |h| match h.contents {
+                HoverContents::Markup(m) => m.value,
+                other => panic!("{other:?}"),
+            },
+        )
+    };
+    let text = |name: &str| format!("[sweep]\nmodel = \"m.avl\"\n\n[output]\ncsv = \"{name}\"\n");
+    assert_eq!(
+        value(&text("out.csv"), 4, 8).unwrap(),
+        "out.csv: 2 rows below the header (22 bytes)."
+    );
+    assert_eq!(
+        value(&text("one.csv"), 4, 8).unwrap(),
+        "one.csv: 1 row below the header (15 bytes)."
+    );
+    assert_eq!(
+        value(&text("new.csv"), 4, 8).unwrap(),
+        "new.csv: not written yet (`ravl sweep` writes it)"
+    );
+    // A csv key in [sweep] is not an output name.
+    let wrong = "[sweep]\ncsv = \"out.csv\"\n";
+    assert!(value(wrong, 1, 8).is_none_or(|v| !v.contains("row")));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2311: inside `csv = "` of `[output]`: the sweep file's own name with
+/// `.csv` first, then the csv files beside it.
+#[test]
+fn csv_name_completion() {
+    use lsp_types::Position;
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-csv-completion-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["old.csv", "wing.csv", "wing.avl"] {
+        std::fs::write(dir.join(f), "x").unwrap();
+    }
+    let text = "[sweep]\ncsv = \"\n\n[output]\ncsv = \"\n";
+    let labels = |line: u32, ch: u32, name: &str| -> Vec<String> {
+        ravl_lsp::sweep::sweep_file_completion(text, Some(&dir.join(name)), Position::new(line, ch))
+            .into_iter()
+            .map(|i| i.label)
+            .collect()
+    };
+    assert_eq!(
+        labels(4, 7, "polar.sweep.toml"),
+        ["polar.csv", "old.csv", "wing.csv"]
+    );
+    // An existing file of that name is listed once, first.
+    assert_eq!(labels(4, 7, "wing.sweep.toml"), ["wing.csv", "old.csv"]);
+    assert_eq!(
+        labels(4, 7, "plain.toml"),
+        ["plain.csv", "old.csv", "wing.csv"]
+    );
+    // Not in [sweep], nor before the quote.
+    assert!(labels(1, 7, "polar.sweep.toml").is_empty());
+    assert!(labels(4, 4, "polar.sweep.toml").is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2313: a model, mass or run name whose file doesn't read: the nearest
+/// files of that kind beside the sweep file, as quick fixes.
+#[test]
+fn file_name_fixes() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-file-fixes-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    std::fs::copy(runs.join("vanilla.avl"), dir.join("vanilla.avl")).unwrap();
+    for f in ["plane.mass", "plain.mass", "sub/plane.run", "other.run"] {
+        std::fs::write(dir.join(f), "x").unwrap();
+    }
+    let here = dir.join("s.sweep.toml");
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    let text = "[sweep]\nmodel = \"vanila.avl\"\nmass = \"plame.mass\"\nrun = \"sub/plane.rn\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    let fixes = ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20);
+    let got: Vec<(String, u32, bool, usize)> = fixes
+        .iter()
+        .map(|a| {
+            let edits = &a.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri];
+            assert_eq!(edits.len(), 1);
+            let diagnostics = a.diagnostics.as_ref().unwrap();
+            assert!(
+                diagnostics
+                    .iter()
+                    .all(|d| d.range.start.line == edits[0].range.start.line)
+            );
+            (
+                edits[0].new_text.clone(),
+                edits[0].range.start.line,
+                a.is_preferred == Some(true),
+                diagnostics.len(),
+            )
+        })
+        .collect();
+    // The model's line has one candidate; the mass name two (plane, plain);
+    // the run name the sub folder's file (other.run is too far).
+    assert_eq!(
+        got,
+        [
+            ("vanilla.avl".to_string(), 1, true, 1),
+            ("plane.mass".to_string(), 2, false, 1),
+            ("plain.mass".to_string(), 2, false, 1),
+            ("sub/plane.run".to_string(), 3, true, 1),
+        ]
+    );
+    // The edit replaces just the name inside the quotes.
+    let e = &fixes[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+    assert_eq!((e.range.start.character, e.range.end.character), (9, 19));
+    // Outside the asked lines, or without a path: none.
+    assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 5, 7).is_empty());
+    assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, None, 0, 20).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2318: the model's companion mass and run files come first.
+#[test]
+fn companion_files_first() {
+    use lsp_types::Position;
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-companion-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    for f in [
+        "a.mass",
+        "plane.mass",
+        "z.run",
+        "plane.run",
+        "sub/wing.mass",
+        "a.run",
+    ] {
+        std::fs::write(dir.join(f), "x").unwrap();
+    }
+    let sweep = dir.join("s.sweep.toml");
+    let labels = |text: &str, line: u32, ch: u32| -> Vec<String> {
+        ravl_lsp::sweep::sweep_file_completion(text, Some(&sweep), Position::new(line, ch))
+            .into_iter()
+            .map(|i| i.label)
+            .collect()
+    };
+    let text = "[sweep]\nmodel = \"plane.avl\"\nmass = \"\nrun = \"\n";
+    assert_eq!(
+        labels(text, 2, 8),
+        ["plane.mass", "a.mass", "sub/wing.mass"]
+    );
+    assert_eq!(labels(text, 3, 7), ["plane.run", "a.run", "z.run"]);
+    // A model in a sub folder: its companion there comes first.
+    let sub = "[sweep]\nmodel = \"sub/wing.avl\"\nmass = \"\n";
+    assert_eq!(labels(sub, 2, 8), ["sub/wing.mass", "a.mass", "plane.mass"]);
+    // No companion, or no model line: the plain order.
+    let none = "[sweep]\nmodel = \"other.avl\"\nmass = \"\n";
+    assert_eq!(
+        labels(none, 2, 8),
+        ["a.mass", "plane.mass", "sub/wing.mass"]
+    );
+    let bare = "[sweep]\nmass = \"\n";
+    assert_eq!(
+        labels(bare, 1, 8),
+        ["a.mass", "plane.mass", "sub/wing.mass"]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2267: hover on the `hq_category` and `hq_class` values.
+#[test]
+fn hq_value_hover() {
+    use lsp_types::{HoverContents, Position};
+    let value = |text: &str, line: u32, ch: u32| -> Option<String> {
+        ravl_lsp::sweep::sweep_hover_at(text, None, Position::new(line, ch)).map(|h| {
+            match h.contents {
+                HoverContents::Markup(m) => m.value,
+                other => panic!("{other:?}"),
+            }
+        })
+    };
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[output]\nhq_category = \"C\"\nhq_class = \"IIL\"\n";
+    assert_eq!(
+        value(text, 4, 15).unwrap(),
+        "Category C: terminal phases: takeoff, approach, landing (MIL-F-8785C 1.3)."
+    );
+    assert_eq!(
+        value(text, 5, 13).unwrap(),
+        "Class IIL: medium weight, low-to-medium maneuverability, land-based (MIL-F-8785C 1.2)."
+    );
+    // Every category and class has its words.
+    for (v, d) in ravl_lsp::sweep::HQ_CATEGORIES {
+        let t = format!("[output]\nhq_category = \"{v}\"\n");
+        assert_eq!(
+            value(&t, 1, 15).unwrap(),
+            format!("Category {v}: {d} (MIL-F-8785C 1.3).")
+        );
+    }
+    for (v, d) in ravl_lsp::sweep::HQ_CLASSES {
+        let t = format!("[output]\nhq_class = \"{v}\"\n");
+        assert_eq!(
+            value(&t, 1, 12).unwrap(),
+            format!("Class {v}: {d} (MIL-F-8785C 1.2).")
+        );
+    }
+    // On the key: the key's hover, not the value's.
+    assert!(!value(text, 4, 2).unwrap().starts_with("Category"));
+    // A value that is none of them, or another table: not this hover.
+    let bad = "[output]\nhq_category = \"D\"\n";
+    assert!(value(bad, 1, 15).is_none_or(|v| !v.starts_with("Category")));
+    let other = "[sweep]\nhq_category = \"A\"\n";
+    assert!(value(other, 1, 15).is_none_or(|v| !v.starts_with("Category")));
+}
+
+/// T2322: hover on the `sampling` value, for each sampling.
+#[test]
+fn sampling_value_hover() {
+    use lsp_types::{HoverContents, Position};
+    let value = |text: &str, line: u32, ch: u32| -> Option<String> {
+        ravl_lsp::sweep::sweep_hover_at(text, None, Position::new(line, ch)).map(|h| {
+            match h.contents {
+                HoverContents::Markup(m) => m.value,
+                other => panic!("{other:?}"),
+            }
+        })
+    };
+    assert_eq!(
+        ravl_lsp::sweep::SAMPLINGS.map(|(v, _)| v),
+        ["factorial", "zip", "lhs"]
+    );
+    for (v, d) in ravl_lsp::sweep::SAMPLINGS {
+        let t = format!("[sweep]\nmodel = \"m.avl\"\nsampling = \"{v}\"\n");
+        assert_eq!(value(&t, 2, 13).unwrap(), format!("Sampling {v}: {d}."));
+    }
+    assert_eq!(
+        value("[sweep]\nsampling = \"zip\"\n", 1, 13).unwrap(),
+        "Sampling zip: the k-th values together; needs equal counts."
+    );
+    // Not in another table, nor for an unknown sampling.
+    assert!(
+        value("[output]\nsampling = \"zip\"\n", 1, 13).is_none_or(|v| !v.starts_with("Sampling"))
+    );
+    assert!(
+        value("[sweep]\nsampling = \"grid\"\n", 1, 13).is_none_or(|v| !v.starts_with("Sampling"))
+    );
+}
+
+/// T2324: inlay hints: the sweep's point count and each parameter's
+/// value count, at the ends of their header lines.
+#[test]
+fn sweep_inlay_hints() {
+    use lsp_types::{InlayHintLabel, Position, Range};
+    let all = Range::new(Position::new(0, 0), Position::new(100, 0));
+    let hints = |text: &str, range: Range| -> Vec<(u32, u32, String)> {
+        ravl_lsp::sweep::sweep_inlay_hints(text, range)
+            .into_iter()
+            .map(|h| {
+                assert_eq!(h.padding_left, Some(true));
+                let InlayHintLabel::String(s) = h.label else {
+                    panic!()
+                };
+                (h.position.line, h.position.character, s)
+            })
+            .collect()
+    };
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2, 4]\n\n[[parameter]] # Mach\npath = \"Mach\"\nstart = 0.1\nstop = 0.3\ncount = 2\n\n[[parameter]]\npath = \"beta\"\nvalues = [1]\n";
+    assert_eq!(
+        hints(text, all),
+        [
+            (0, 7, "6 points".to_string()),
+            (3, 13, "3 values".to_string()),
+            (7, 20, "2 values".to_string()),
+            (13, 13, "1 value".to_string()),
+        ]
+    );
+    // Only the asked lines.
+    assert_eq!(
+        hints(text, Range::new(Position::new(3, 0), Position::new(7, 0))),
+        [
+            (3, 13, "3 values".to_string()),
+            (7, 20, "2 values".to_string())
+        ]
+    );
+    // zip: the first parameter's count; step ranges count their values.
+    let zip = "[sweep]\nmodel = \"m.avl\"\nsampling = \"zip\"\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\nstep = 0.25\n\n[[parameter]]\npath = \"beta\"\nvalues = [1, 2, 3, 4, 5]\n";
+    assert_eq!(
+        hints(zip, all),
+        [
+            (0, 7, "5 points".to_string()),
+            (4, 13, "5 values".to_string()),
+            (10, 13, "5 values".to_string())
+        ]
+    );
+    // lhs: the samples, and no per-parameter count.
+    let lhs = "[sweep]\nmodel = \"m.avl\"\nsampling = \"lhs\"\nsamples = 7\nseed = 1\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\n";
+    assert_eq!(hints(lhs, all), [(0, 7, "7 points".to_string())]);
+    // A file that doesn't parse: none.
+    assert!(hints("[sweep]\nmodel = 3\n", all).is_empty());
+}
+
+/// T2327: the `[sweep]` count hint's tooltip.
+#[test]
+fn count_hint_tooltip() {
+    use lsp_types::{InlayHintTooltip, Position, Range};
+    let all = Range::new(Position::new(0, 0), Position::new(100, 0));
+    let tips = |text: &str| -> Vec<Option<String>> {
+        ravl_lsp::sweep::sweep_inlay_hints(text, all)
+            .into_iter()
+            .map(|h| {
+                h.tooltip.map(|t| match t {
+                    InlayHintTooltip::String(s) => s,
+                    other => panic!("{other:?}"),
+                })
+            })
+            .collect()
+    };
+    let factorial = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2, 4]\n\n[[parameter]]\npath = \"beta\"\nvalues = [0, 5]\n";
+    assert_eq!(
+        tips(factorial),
+        [
+            Some("factorial: 3 x 2 (alpha x beta)".to_string()),
+            // T2328: each parameter's hint lists its values.
+            Some("0, 2, 4".to_string()),
+            Some("0, 5".to_string())
+        ]
+    );
+    let zip = "[sweep]\nmodel = \"m.avl\"\nsampling = \"zip\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n\n[[parameter]]\npath = \"beta\"\nvalues = [0, 5]\n";
+    assert_eq!(
+        tips(zip),
+        [
+            Some("zip: 2 values of each parameter together".to_string()),
+            Some("0, 2".to_string()),
+            Some("0, 5".to_string())
+        ]
+    );
+    // T2328: a count range, a long step range and one too long to list.
+    let ranges = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"Mach\"\nstart = 0.1\nstop = 0.3\ncount = 3\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 12\nstep = 1\n\n[[parameter]]\npath = \"beta\"\nstart = 0\nstop = 1\nstep = 1e-6\n";
+    let got = tips(ranges);
+    let mach: Vec<String> = ravl_io::sweep::parse_sweep(ranges).unwrap().parameters[0]
+        .values
+        .values()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(mach.len(), 3);
+    assert_eq!(got[1].as_deref(), Some(mach.join(", ").as_str()));
+    assert_eq!(
+        got[2].as_deref(),
+        Some("0, 1, 2, 3, 4, 5, 6, 7, 8, 9 and 3 more")
+    );
+    assert_eq!(got[3].as_deref(), Some("1000001 values (too many to list)"));
+    const { assert!(1_000_001 > ravl_lsp::sweep::TOOLTIP_MAX_VALUES) };
+    let lhs = "[sweep]\nmodel = \"m.avl\"\nsampling = \"lhs\"\nsamples = 7\nseed = 3\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\n";
+    assert_eq!(tips(lhs), [Some("lhs: 7 samples, seed 3".to_string())]);
+}
+
+/// T2330: a derived value's hint at the first point.
+#[test]
+fn derived_value_hint() {
+    use lsp_types::{InlayHintLabel, Position, Range};
+    let all = Range::new(Position::new(0, 0), Position::new(100, 0));
+    let hints = |text: &str| -> Vec<(u32, String)> {
+        ravl_lsp::sweep::sweep_inlay_hints(text, all)
+            .into_iter()
+            .map(|h| {
+                let InlayHintLabel::String(s) = h.label else {
+                    panic!()
+                };
+                (h.position.line, s)
+            })
+            .collect()
+    };
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nstart = 3\nstop = 5\ncount = 3\n\n[[parameter]]\npath = \"beta\"\nvalues = [2, 4]\n\n[[derived]]\npath = \"geometry.surfaces[0].sections[0].chord\"\nexpr = \"alpha / beta\"\n";
+    assert_eq!(
+        hints(text),
+        [
+            (0, "6 points".to_string()),
+            (3, "3 values".to_string()),
+            (9, "2 values".to_string()),
+            (13, "= 1.5 at the first point".to_string()),
+        ]
+    );
+    // Divides by zero at the first point: no value hint.
+    let zero = text.replace("values = [2, 4]", "values = [0, 4]");
+    assert!(
+        hints(&zero).iter().all(|(_, s)| !s.starts_with('=')),
+        "{:?}",
+        hints(&zero)
+    );
+    // lhs: no value hint.
+    let lhs = "[sweep]\nmodel = \"m.avl\"\nsampling = \"lhs\"\nsamples = 4\nseed = 1\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\n\n[[derived]]\npath = \"geometry.surfaces[0].sections[0].chord\"\nexpr = \"alpha + 1\"\n";
+    assert_eq!(hints(lhs), [(0, "4 points".to_string())]);
+}
+
+/// T2332: the derived value hint's tooltip: its range over the points.
+#[test]
+fn derived_range_tooltip() {
+    use lsp_types::{InlayHintLabel, InlayHintTooltip, Position, Range};
+    let all = Range::new(Position::new(0, 0), Position::new(100, 0));
+    let derived_tip = |text: &str| -> Option<String> {
+        ravl_lsp::sweep::sweep_inlay_hints(text, all)
+            .into_iter()
+            .find_map(|h| {
+                let InlayHintLabel::String(s) = h.label else {
+                    panic!()
+                };
+                s.starts_with('=').then(|| match h.tooltip {
+                    Some(InlayHintTooltip::String(t)) => t,
+                    None => "none".to_string(),
+                    other => panic!("{other:?}"),
+                })
+            })
+    };
+    let base = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nstart = 3\nstop = 5\ncount = 3\n\n[[parameter]]\npath = \"beta\"\nvalues = [2, 4]\n\n[[derived]]\npath = \"geometry.surfaces[0].sections[0].chord\"\nexpr = \"EXPR\"\n";
+    let with = |e: &str| base.replace("EXPR", e);
+    // alpha / beta over {3,4,5} x {2,4}: 0.75 .. 2.5.
+    assert_eq!(
+        derived_tip(&with("alpha / beta")).unwrap(),
+        "from 0.75 to 2.5 over the 6 points"
+    );
+    assert_eq!(derived_tip(&with("2")).unwrap(), "2 at every point");
+    // Divides by zero at the two points with alpha = 4.
+    assert_eq!(
+        derived_tip(&with("1 / (alpha - 4)")).unwrap(),
+        "from -1 to 1 over the 6 points; divides by zero at 2 points"
+    );
+    // Past the cap: no tooltip.
+    let big = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\nstep = 1e-6\n\n[[derived]]\npath = \"geometry.surfaces[0].sections[0].chord\"\nexpr = \"alpha + 1\"\n";
+    assert_eq!(derived_tip(big).unwrap(), "none");
+}
+
+/// T2334: docs/sweep.md's "In the editor" section lists the editor's
+/// sweep-file helps, each of which the extension README describes.
+#[test]
+fn sweep_doc_lists_the_editor_helps() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read = |p: &str| {
+        std::fs::read_to_string(root.join(p))
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    let doc = read("docs/sweep.md");
+    let readme = read("editors/vscode/README.md")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let start = doc
+        .find("\n## In the editor\n")
+        .expect("docs/sweep.md has an \"In the editor\" section");
+    let section = &doc[start..];
+    assert!(section.contains("[editors/vscode/README.md](../editors/vscode/README.md)"));
+    // Each bullet, and the README words that back it.
+    for (bullet, backed_by) in [
+        (
+            "**Hovers**",
+            "Hovering a key or a table header says what it sets or holds",
+        ),
+        (
+            "**Completion**",
+            "completion offers the table's keys it doesn't hold yet",
+        ),
+        (
+            "**Quick fixes**",
+            "gets a quick fix to the nearest one the file accepts",
+        ),
+        (
+            "**Hints**",
+            "count the sweep's points and the parameter's values",
+        ),
+        (
+            "**Outline, folding and links**",
+            "The Outline view lists the file's tables",
+        ),
+    ] {
+        assert!(
+            section.contains(&format!("- {bullet}")),
+            "{bullet} is missing from docs/sweep.md"
+        );
+        assert!(
+            readme.contains(backed_by),
+            "the README no longer says: {backed_by}"
+        );
+    }
+}
+
+/// T2335: hovers on the samples, seed, max_points and fast values.
+#[test]
+fn number_value_hover() {
+    use lsp_types::{HoverContents, Position};
+    let value = |text: &str, line: u32, ch: u32| -> Option<String> {
+        ravl_lsp::sweep::sweep_hover_at(text, None, Position::new(line, ch)).map(|h| {
+            match h.contents {
+                HoverContents::Markup(m) => m.value,
+                other => panic!("{other:?}"),
+            }
+        })
+    };
+    let lhs = "[sweep]\nmodel = \"m.avl\"\nsampling = \"lhs\"\nsamples = 7  # points\nseed = 42\nmax_points = 10\nfast = true\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\n";
+    assert_eq!(value(lhs, 3, 11).unwrap(), "7 Latin-hypercube points.");
+    assert_eq!(
+        value(lhs, 4, 8).unwrap(),
+        "Seeds the Latin hypercube: the same seed gives the same points on every system."
+    );
+    assert_eq!(
+        value(lhs, 5, 14).unwrap(),
+        "`ravl sweep` refuses more than 10 points; this sweep has 7."
+    );
+    assert_eq!(
+        value(lhs, 6, 8).unwrap(),
+        "The sweep solves on the fast path unless `--exact` is given."
+    );
+    // In the comment after the value: not this hover.
+    assert!(value(lhs, 3, 16).is_none_or(|v| !v.contains("Latin")));
+    let zip = "[sweep]\nmodel = \"m.avl\"\nsampling = \"zip\"\nsamples = 3\nseed = 1\nfast = false\nmax_points = 1\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 1]\n";
+    // samples and seed go with lhs only: that file doesn't parse, so no hover.
+    assert!(ravl_io::sweep::parse_sweep(zip).is_err());
+    assert!(value(zip, 3, 11).is_none_or(|v| !v.contains("Latin")));
+    let factorial = "[sweep]\nmodel = \"m.avl\"\nfast = false\nmax_points = 1\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 1]\n";
+    assert_eq!(
+        value(factorial, 2, 8).unwrap(),
+        "The sweep solves on the exact path unless `--fast` is given."
+    );
+    assert_eq!(
+        value(factorial, 3, 14).unwrap(),
+        "`ravl sweep` refuses more than 1 points; this sweep has 2."
+    );
+}
+
+/// T2337: hover on the `case` value: the run case's title.
+#[test]
+fn case_value_hover() {
+    use lsp_types::{HoverContents, Position};
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    let sweep = runs.join("s.sweep.toml");
+    let value = |text: &str, path: Option<&std::path::Path>| -> Option<String> {
+        ravl_lsp::sweep::sweep_hover_at(text, path, Position::new(2, 8)).map(|h| match h.contents {
+            HoverContents::Markup(m) => m.value,
+            other => panic!("{other:?}"),
+        })
+    };
+    let text = |case: usize, run: &str| {
+        format!(
+            "[sweep]\nmodel = \"bd.avl\"\ncase = {case}\n{run}\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n"
+        )
+    };
+    // The model's companion bd.run.
+    assert_eq!(
+        value(&text(3, ""), Some(&sweep)).unwrap(),
+        "Run case 3: 20 deg. bank; trims alpha, beta, elevator, rudder (from bd.run)."
+    );
+    assert_eq!(
+        value(&text(1, ""), Some(&sweep)).unwrap(),
+        "Run case 1: 0 deg. bank; trims alpha, beta, elevator, rudder (from bd.run)."
+    );
+    assert_eq!(
+        value(&text(9, ""), Some(&sweep)).unwrap(),
+        "bd.run has 7 run cases; there is no case 9."
+    );
+    // A named run file.
+    assert_eq!(
+        value(&text(2, "run = \"bd2.run\""), Some(&sweep)).unwrap(),
+        "Run case 2: 0 deg. bank; trims alpha, beta, elevator, rudder (from bd2.run)."
+    );
+    // T2348: a case without trim names none; one with trim names it.
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/sweepfile");
+    let sub = std::fs::read_to_string(data.join("sweep.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let row = sub.lines().position(|l| l.starts_with("case =")).unwrap() as u32;
+    let at = |text: &str| -> String {
+        match ravl_lsp::sweep::sweep_hover_at(
+            text,
+            Some(&data.join("s.sweep.toml")),
+            Position::new(row, 7),
+        )
+        .unwrap()
+        .contents
+        {
+            HoverContents::Markup(m) => m.value,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(at(&sub), "Run case 1: direct (from sub.run).");
+    assert_eq!(
+        at(&sub.replace("case = 1", "case = 2")),
+        "Run case 2: trimmed; trims alpha, elevator (from sub.run)."
+    );
+    // No run file reads.
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-case-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    assert_eq!(
+        value(&text(3, ""), Some(&dir.join("s.sweep.toml"))).unwrap(),
+        "No run file reads (the named one, or the model's companion)."
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2338: completion after `case =`: the run cases with their titles.
+#[test]
+fn case_completion() {
+    use lsp_types::Position;
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    let sweep = runs.join("s.sweep.toml");
+    let items = |text: &str, line: u32, ch: u32| -> Vec<(String, String)> {
+        ravl_lsp::sweep::sweep_case_completion(text, Some(&sweep), Position::new(line, ch))
+            .into_iter()
+            .map(|i| (i.label, i.detail.unwrap_or_default()))
+            .collect()
+    };
+    let text =
+        "[sweep]\nmodel = \"bd.avl\"\ncase = \n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    let got = items(text, 2, 7);
+    assert_eq!(got.len(), 7);
+    assert_eq!(
+        got[0],
+        (
+            "1".to_string(),
+            "0 deg. bank (trims alpha, beta, elevator, rudder)".to_string()
+        )
+    );
+    assert_eq!(
+        got[2],
+        (
+            "3".to_string(),
+            "20 deg. bank (trims alpha, beta, elevator, rudder)".to_string()
+        )
+    );
+    assert_eq!(
+        got[6],
+        (
+            "7".to_string(),
+            "60 deg. bank (trims alpha, beta, elevator, rudder)".to_string()
+        )
+    );
+    // While typing a number, too.
+    assert_eq!(items(&text.replace("case = ", "case = 4"), 2, 8).len(), 7);
+    // Not before the `=`, not in another table, not without a path.
+    assert!(items(text, 2, 2).is_empty());
+    let other = "[output]\ncase = \n";
+    assert!(items(other, 1, 7).is_empty());
+    assert!(ravl_lsp::sweep::sweep_case_completion(text, None, Position::new(2, 7)).is_empty());
+}
+
+/// T2340: a run case the run file doesn't have: an error on the `case`
+/// line, in the words `ravl sweep` refuses it with.
+#[test]
+fn case_diagnostic() {
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-case-diag-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let model = runs.join("bd.avl").display().to_string().replace('\\', "/");
+    let text = |case: usize| {
+        format!(
+            "[sweep]\nmodel = \"{model}\"\ncase = {case}\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n"
+        )
+    };
+    let sweep = dir.join("s.sweep.toml");
+    let case_diagnostics = |text: &str| -> Vec<(u32, String)> {
+        ravl_lsp::sweep::sweep_diagnostics_at(text, Some(&sweep))
+            .into_iter()
+            .filter(|d| d.message.starts_with("run case"))
+            .map(|d| (d.range.start.line, d.message))
+            .collect()
+    };
+    assert_eq!(
+        case_diagnostics(&text(9)),
+        [(2, "run case 9: does not exist (7 read)".to_string())]
+    );
+    assert!(case_diagnostics(&text(7)).is_empty());
+    assert!(case_diagnostics(&text(1)).is_empty());
+    // The same words as `ravl sweep`'s refusal.
+    std::fs::write(&sweep, text(9)).unwrap();
+    let e = ravl_aero::sweep::run_sweep_file(&sweep, ravl_aero::exec::AxisOptions::default(), None)
+        .unwrap_err();
+    assert_eq!(e.to_string(), "run case 9: does not exist (7 read)");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2341: the run case diagnostic's quick fix: the last run case.
+#[test]
+fn case_fix() {
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    let here = runs.join("s.sweep.toml");
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    let text = "[sweep]\nmodel = \"bd.avl\"\ncase = 12   # too far\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    let fixes = ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20);
+    assert_eq!(fixes.len(), 1, "{fixes:?}");
+    let a = &fixes[0];
+    assert_eq!(a.title, "Change to run case 7");
+    assert_eq!(a.is_preferred, Some(true));
+    let d = a.diagnostics.as_ref().unwrap();
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].message, "run case 12: does not exist (7 read)");
+    let e = &a.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+    assert_eq!(e.new_text, "7");
+    assert_eq!(
+        (
+            e.range.start.line,
+            e.range.start.character,
+            e.range.end.character
+        ),
+        (2, 7, 9)
+    );
+    // A case the file has, or lines outside the range: no fix.
+    assert!(
+        ravl_lsp::sweep::sweep_fixes(&text.replace("12", "3"), &uri, Some(&here), 0, 20).is_empty()
+    );
+    assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 3, 20).is_empty());
+}
+
+/// T2343: the sweep form's Case note (media/sweep-form.js `caseNote`) is
+/// the run case diagnostic's message for the same numbers.
+#[test]
+fn case_note_matches_the_diagnostic() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let js = std::fs::read_to_string(root.join("editors/vscode/media/sweep-form.js"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let start = js.find("export function caseNote(").expect("caseNote");
+    let body = &js[start..start + js[start..].find("\n}\n").unwrap()];
+    let template = body
+        .split("note: `")
+        .nth(1)
+        .and_then(|r| r.split('`').next())
+        .expect("caseNote's note template");
+    // The form's words for case 9 of a file with 7 cases.
+    let form = template
+        .replace("${n}", "9")
+        .replace("${cases.length}", "7");
+    // The diagnostic for the same numbers (bd.run has 7 run cases).
+    let runs = root.join("reference/avl-3.52/runs");
+    let text =
+        "[sweep]\nmodel = \"bd.avl\"\ncase = 9\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    let diagnostics = ravl_lsp::sweep::sweep_diagnostics_at(text, Some(&runs.join("s.sweep.toml")));
+    let message = diagnostics
+        .iter()
+        .find(|d| d.message.starts_with("run case"))
+        .map(|d| d.message.clone())
+        .expect("the run case diagnostic");
+    assert_eq!(form, message);
+}
+
+/// T2350: hover on a parameter path the base case trims.
+#[test]
+fn trimmed_path_hover() {
+    use lsp_types::{HoverContents, Position};
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/sweepfile");
+    let here = data.join("s.sweep.toml");
+    let value = |text: &str, line: u32, ch: u32| -> Option<String> {
+        ravl_lsp::sweep::sweep_hover_at(text, Some(&here), Position::new(line, ch)).map(|h| match h
+            .contents
+        {
+            HoverContents::Markup(m) => m.value,
+            other => panic!("{other:?}"),
+        })
+    };
+    let text = |case: usize, swept: &str| {
+        format!(
+            "[sweep]\nmodel = \"sub.avl\"\nrun = \"sub.run\"\ncase = {case}\n\n[[parameter]]\npath = \"{swept}\"\nvalues = [0, 2]\n"
+        )
+    };
+    // sub.run case 2 trims alpha and elevator.
+    assert_eq!(
+        value(&text(2, "alpha"), 6, 9).unwrap(),
+        "Run case 2 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped."
+    );
+    // Case 1 trims nothing; beta is not trimmed by case 2.
+    assert!(value(&text(1, "alpha"), 6, 9).is_none_or(|v| !v.contains("trim")));
+    assert!(value(&text(2, "beta"), 6, 9).is_none_or(|v| !v.contains("trim")));
+    // Without a path, the cases are unknown.
+    let none = ravl_lsp::sweep::sweep_hover_at(&text(2, "alpha"), None, Position::new(6, 9));
+    assert!(none.is_none_or(|h| !format!("{h:?}").contains("trims")));
+}
+
+/// T2352: the dropped trim as information on the parameter's path line.
+#[test]
+fn trimmed_path_diagnostic() {
+    use lsp_types::DiagnosticSeverity;
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/sweepfile");
+    let here = data.join("s.sweep.toml");
+    let text = |case: usize| {
+        format!(
+            "[sweep]\nmodel = \"sub.avl\"\nrun = \"sub.run\"\ncase = {case}\n\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n"
+        )
+    };
+    let infos = |text: &str| -> Vec<(u32, String)> {
+        ravl_lsp::sweep::sweep_diagnostics_at(text, Some(&here))
+            .into_iter()
+            .filter(|d| d.severity == Some(DiagnosticSeverity::INFORMATION))
+            .map(|d| (d.range.start.line, d.message))
+            .collect()
+    };
+    assert_eq!(
+        infos(&text(2)),
+        [(
+            10,
+            "Run case 2 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped."
+                .to_string()
+        )]
+    );
+    assert!(infos(&text(1)).is_empty());
+    assert!(
+        ravl_lsp::sweep::sweep_diagnostics_at(&text(2), None)
+            .iter()
+            .all(|d| d.severity != Some(DiagnosticSeverity::INFORMATION))
+    );
+}
+
+/// T2357: the extension's copies of the level words (results-tables.ts
+/// LEVEL_MEANINGS, media/sweep-form.js LEVEL_WORDS) are
+/// `ravl_aero::sweep::LEVEL_WORDS`, in order.
+#[test]
+fn extension_level_words_match_the_library() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read = |p: &str| {
+        std::fs::read_to_string(root.join(p))
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    // The quoted strings after `name` up to the closing brace.
+    let quoted_after = |src: &str, name: &str| -> Vec<String> {
+        let start = src.find(name).unwrap_or_else(|| panic!("{name}"));
+        let body = &src[start..start + src[start..].find('}').unwrap()];
+        let body = &body[body.find('{').unwrap() + 1..];
+        // Each `key: "value"` pair's value.
+        body.split(',')
+            .filter_map(|pair| pair.split_once(':'))
+            .filter_map(|(_, v)| {
+                v.trim()
+                    .strip_prefix('"')?
+                    .strip_suffix('"')
+                    .map(str::to_string)
+            })
+            .collect()
+    };
+    let want: Vec<String> = ravl_aero::sweep::LEVEL_WORDS
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
+    let tables = read("editors/vscode/src/panels/results-tables.ts");
+    assert_eq!(quoted_after(&tables, "export const LEVEL_MEANINGS"), want);
+    let form = read("editors/vscode/media/sweep-form.js");
+    assert_eq!(quoted_after(&form, "export const LEVEL_WORDS"), want);
+}
+
+/// T2359: the sweep form's category and class lists (media/sweep-form.js
+/// LEVELS_TEXT and LEVEL_CHOICES) are `ravl_io::sweep::{HQ_CATEGORIES,
+/// HQ_CLASSES}`, and so are the lsp's completion lists.
+#[test]
+fn extension_hq_choices_match_the_parser() {
+    use ravl_io::sweep::{HQ_CATEGORIES, HQ_CLASSES};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let js = std::fs::read_to_string(root.join("editors/vscode/media/sweep-form.js"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let line = |name: &str| -> String {
+        js.lines()
+            .find(|l| l.starts_with(&format!("export const {name} =")))
+            .unwrap_or_else(|| panic!("{name}"))
+            .to_string()
+    };
+    let regex = format!(
+        "/^([{}]),({})$/;",
+        HQ_CATEGORIES.concat(),
+        HQ_CLASSES.join("|")
+    );
+    assert!(
+        line("LEVELS_TEXT").ends_with(&regex),
+        "{}",
+        line("LEVELS_TEXT")
+    );
+    let quoted = |v: &[&str]| {
+        v.iter()
+            .map(|s| format!("\"{s}\""))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let choices = format!(
+        "export const LEVEL_CHOICES = [{}].flatMap((c) => [{}].map((k) => `${{c}},${{k}}`));",
+        quoted(&HQ_CATEGORIES),
+        quoted(&HQ_CLASSES)
+    );
+    assert_eq!(line("LEVEL_CHOICES"), choices);
+    assert_eq!(
+        ravl_lsp::sweep::HQ_CATEGORIES.map(|(v, _)| v),
+        HQ_CATEGORIES
+    );
+    assert_eq!(ravl_lsp::sweep::HQ_CLASSES.map(|(v, _)| v), HQ_CLASSES);
+}
+
+/// T2360: the sweep form's sampling choices (media/sweep-form.js) are
+/// `SAMPLINGS`' names in order, and its field hint opens each with the
+/// same first two words as the lsp's.
+#[test]
+fn extension_samplings_match() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let js = std::fs::read_to_string(root.join("editors/vscode/media/sweep-form.js"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let names: Vec<&str> = ravl_lsp::sweep::SAMPLINGS.iter().map(|(n, _)| *n).collect();
+    let quoted = names
+        .iter()
+        .map(|n| format!("\"{n}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    assert!(
+        js.contains(&format!("choices: [{quoted}],")),
+        "the form's sampling choices"
+    );
+    let hint = js
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("sampling: \""))
+        .and_then(|r| r.strip_suffix("\","))
+        .expect("FIELD_HINTS.sampling");
+    let parts: Vec<(&str, &str)> = hint
+        .split("; ")
+        .filter_map(|p| p.split_once(": "))
+        .collect();
+    assert_eq!(parts.iter().map(|(n, _)| *n).collect::<Vec<_>>(), names);
+    for ((_, words), (_, lsp)) in parts.iter().zip(ravl_lsp::sweep::SAMPLINGS) {
+        let two = |s: &str| s.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
+        assert_eq!(
+            two(words),
+            two(lsp.trim_end_matches(|c: char| !c.is_alphanumeric()))
+        );
+    }
+}
+
+/// T2361: the mode-column example the form's Columns hint and the
+/// README's Field hints table give (`short_period.zeta`) is a real column.
+#[test]
+fn the_mode_column_example_is_a_column() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read = |p: &str| {
+        std::fs::read_to_string(root.join(p))
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    let example = "a mode column (such as short_period.zeta) needs a mass file";
+    assert!(read("editors/vscode/media/sweep-form.js").contains(example));
+    assert!(read("editors/vscode/README.md").contains(example));
+    assert!(
+        ravl_lsp::sweep::column_names()
+            .iter()
+            .any(|c| c == "short_period.zeta")
+    );
+}
+
+/// T2363: `ravl/sweep`'s `dropped_trims`: empty for base case 1 of tests/data/sweepfile, alpha's
+/// note for case 2 (which trims alpha and elevator); empty without a path.
+#[test]
+fn form_lists_dropped_trims() {
+    let data = ravl_testdata::workspace_root().join("tests/data/sweepfile");
+    let here = data.join("sweep.toml");
+    let base = std::fs::read_to_string(&here)
+        .unwrap()
+        .replace("\r\n", "\n");
+    let form = ravl_lsp::sweep::sweep_form_at(&base, Some(&here));
+    assert_eq!(form["dropped_trims"], serde_json::json!([]));
+    let two = base.replace("case = 1", "case = 2");
+    let form = ravl_lsp::sweep::sweep_form_at(&two, Some(&here));
+    // crates/ravl-cli/tests/sweep_cmd.rs checks it equals the dry run's.
+    assert_eq!(
+        form["dropped_trims"],
+        serde_json::json!([{"path": "alpha", "message": "Run case 2 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped."}])
+    );
+    let form = ravl_lsp::sweep::sweep_form_at(&two, None);
+    assert_eq!(form["dropped_trims"], serde_json::json!([]));
 }

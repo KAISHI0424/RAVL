@@ -67,8 +67,10 @@ pub fn sweep_fixes(
     first: u32,
     last: u32,
 ) -> Vec<lsp_types::CodeAction> {
-    let Ok(s) = parse_sweep(text) else {
-        return Vec::new();
+    let s = match parse_sweep(text) {
+        Ok(s) => s,
+        // T2294: an unknown key: the nearest accepted keys of its table.
+        Err(e) => return key_fixes(text, uri, &e, first, last),
     };
     let lines: Vec<&str> = text.lines().collect();
     let in_range = |row: usize| row >= first as usize && row <= last as usize;
@@ -109,6 +111,12 @@ pub fn sweep_fixes(
             ));
         }
     }
+    // T2341: a run case the run file lacks: change it to the last one.
+    out.extend(case_fixes(&s, text, path, uri, &published, &in_range));
+    // T2313: a model, mass or run name whose file does not read.
+    out.extend(file_name_fixes(
+        &s, &lines, path, uri, &published, &in_range,
+    ));
     // T1950: mode columns without a mass file: add a `mass` key naming one
     // of the `.mass` files beside the sweep file.
     out.extend(mass_fixes(&s, path, uri, &published, &in_range));
@@ -155,6 +163,1694 @@ pub fn sweep_fixes(
         }
     }
     out
+}
+
+/// What a run-case (but `Mach`), control or design name sets, in the words
+/// of the sweep file hover (T2270-T2275) and the path completion (T2280).
+fn name_meaning(name: &str, controls: &[String], designs: &[String]) -> Option<&'static str> {
+    Some(match name {
+        "alpha" => "the angle of attack, in degrees",
+        "beta" => "the sideslip angle, in degrees",
+        "pb2V" => "the nondimensional roll rate p b/2V",
+        "qc2V" => "the nondimensional pitch rate q c/2V",
+        "rb2V" => "the nondimensional yaw rate r b/2V",
+        // T2273.
+        "CDo" => "the baseline drag coefficient added to CD, as the run case's CDo",
+        // T2274: the model's controls (T2275: then its design variables).
+        n if controls.iter().any(|c| c == n) => "a control deflection of the model, in degrees",
+        n if designs.iter().any(|d| d == n) => {
+            "a design variable of the model: its sections' incidence change (times each DESIGN line's weight), in degrees"
+        }
+        _ => return None,
+    })
+}
+
+/// The flight phase categories and airplane classes `ravl modes --levels`
+/// takes, with MIL-F-8785C's meanings (1.3 and 1.2) (T2289).
+pub const HQ_CATEGORIES: [(&str, &str); 3] = [
+    (
+        "A",
+        "nonterminal phases needing rapid maneuvering, precise tracking or precise flight-path control",
+    ),
+    (
+        "B",
+        "nonterminal phases with gradual maneuvers, less precise tracking",
+    ),
+    ("C", "terminal phases: takeoff, approach, landing"),
+];
+
+/// See [`HQ_CATEGORIES`].
+pub const HQ_CLASSES: [(&str, &str); 5] = [
+    ("I", "small, light airplanes"),
+    (
+        "IIL",
+        "medium weight, low-to-medium maneuverability, land-based",
+    ),
+    (
+        "IIC",
+        "medium weight, low-to-medium maneuverability, carrier-based",
+    ),
+    (
+        "III",
+        "large, heavy, low-to-medium maneuverability airplanes",
+    ),
+    ("IV", "high-maneuverability airplanes"),
+];
+
+/// T2289: completion inside `hq_category = "` and `hq_class = "` of the
+/// `[output]` table: [`HQ_CATEGORIES`] or [`HQ_CLASSES`].
+pub fn sweep_levels_completion(
+    text: &str,
+    pos: lsp_types::Position,
+) -> Vec<lsp_types::CompletionItem> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let Some(line) = lines.get(at) else {
+        return Vec::new();
+    };
+    let units: Vec<u16> = line.encode_utf16().take(pos.character as usize).collect();
+    let upto = String::from_utf16_lossy(&units);
+    let open = |key: &str| {
+        upto.trim_start()
+            .strip_prefix(key)
+            .map(str::trim_start)
+            .and_then(|r| r.strip_prefix('='))
+            .map(str::trim_start)
+            .and_then(|r| r.strip_prefix('"'))
+            .is_some_and(|r| !r.contains('"'))
+    };
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))
+        .map(|l| l.trim());
+    if table != Some("[output]") {
+        return Vec::new();
+    }
+    let list: &[(&str, &str)] = if open("hq_category") {
+        &HQ_CATEGORIES
+    } else if open("hq_class") {
+        &HQ_CLASSES
+    } else {
+        return Vec::new();
+    };
+    list.iter()
+        .map(|(v, d)| lsp_types::CompletionItem {
+            label: (*v).to_string(),
+            kind: Some(lsp_types::CompletionItemKind::ENUM_MEMBER),
+            detail: Some((*d).to_string()),
+            ..Default::default()
+        })
+        .collect()
+}
+
+/// T2324: inlay hints of a sweep file that parses, on lines in `range`:
+/// after the `[sweep]` header, how many points the sweep runs ("12
+/// points", or "too many points" when the count does not fit a `usize`),
+/// and after each `[[parameter]]` header, how many values it gives ("3
+/// values"; none for a Latin-hypercube parameter, whose count is the
+/// sweep's). Tooltips: the sampling (T2327) and the first values (T2328).
+/// T2330: after each `[[derived]]` header, its value at the first point
+/// ("= 2.5 at the first point"), when it evaluates (not with `lhs`).
+pub fn sweep_inlay_hints(text: &str, range: lsp_types::Range) -> Vec<lsp_types::InlayHint> {
+    use lsp_types::{InlayHint, InlayHintLabel, Position};
+    let Ok(s) = parse_sweep(text) else {
+        return Vec::new();
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let plural = |n: usize, one: &str| {
+        if n == 1 {
+            format!("1 {one}")
+        } else {
+            format!("{n} {one}s")
+        }
+    };
+    let mut wanted: Vec<(usize, String, Option<String>)> = Vec::new();
+    if let Some(row) = lines.iter().position(|l| l.trim() == "[sweep]") {
+        let label = s
+            .point_count()
+            .map_or_else(|| "too many points".to_string(), |n| plural(n, "point"));
+        wanted.push((row, label, Some(count_tooltip(&s))));
+    }
+    for p in &s.parameters {
+        let n = p.values.len();
+        if n > 0 && p.line >= 1 {
+            // T2328: its first values as the tooltip.
+            wanted.push((
+                p.line - 1,
+                plural(n, "value"),
+                Some(values_tooltip(&p.values)),
+            ));
+        }
+    }
+    // T2330: each `[[derived]]` value at the sweep's first point (each
+    // parameter's first value; none with `lhs`, whose points are random).
+    let first: Option<Vec<f64>> = s
+        .parameters
+        .iter()
+        .map(|p| match &p.values {
+            Values::List(v) => v.first().copied(),
+            Values::Count { start, .. } | Values::Step { start, .. } => Some(*start),
+            Values::Bounds { .. } => None,
+        })
+        .collect();
+    if let Some(row) = first.filter(|_| !matches!(s.sampling, Sampling::Lhs { .. })) {
+        // T2332: the points for the range tooltips, up to the cap.
+        let points = s
+            .point_count()
+            .filter(|&n| n <= TOOLTIP_MAX_VALUES)
+            .map(|_| s.points());
+        for d in s.derived.iter().filter(|d| d.line >= 1) {
+            if let Ok(x) = d.expr.eval(&row) {
+                let tooltip = points.as_ref().map(|pts| derived_range(&d.expr, pts));
+                wanted.push((d.line - 1, format!("= {x} at the first point"), tooltip));
+            }
+        }
+    }
+    wanted.sort();
+    wanted
+        .into_iter()
+        .filter(|(row, _, _)| *row >= range.start.line as usize && *row <= range.end.line as usize)
+        .filter_map(|(row, label, tooltip)| {
+            let line = lines.get(row)?;
+            Some(InlayHint {
+                position: Position::new(row as u32, line.encode_utf16().count() as u32),
+                label: InlayHintLabel::String(label),
+                kind: None,
+                text_edits: None,
+                tooltip: tooltip.map(lsp_types::InlayHintTooltip::String),
+                padding_left: Some(true),
+                padding_right: None,
+                data: None,
+            })
+        })
+        .collect()
+}
+
+/// T2328: the tooltip of a `[[parameter]]` count hint: its first ten
+/// values, then "and N more" (values in Rust's shortest round-trip form,
+/// as `ravl sweep --dry-run` prints them); past [`TOOLTIP_MAX_VALUES`]
+/// values it lists none, so a huge step range costs nothing.
+fn values_tooltip(v: &Values) -> String {
+    let n = v.len();
+    if n > TOOLTIP_MAX_VALUES {
+        return format!("{n} values (too many to list)");
+    }
+    let values = v.values();
+    let first: Vec<String> = values.iter().take(10).map(ToString::to_string).collect();
+    let more = if n > 10 {
+        format!(" and {} more", n - 10)
+    } else {
+        String::new()
+    };
+    format!("{}{more}", first.join(", "))
+}
+
+/// T2332: the tooltip of a derived value hint: "from MIN to MAX over the
+/// N points" (or "N at every point"), and how many points it divides by
+/// zero at, if any.
+fn derived_range(expr: &ravl_io::sweep::Expr, points: &[Vec<f64>]) -> String {
+    let mut lo = f64::INFINITY;
+    let mut hi = f64::NEG_INFINITY;
+    let mut zero = 0usize;
+    for p in points {
+        match expr.eval(p) {
+            Ok(x) => {
+                lo = lo.min(x);
+                hi = hi.max(x);
+            }
+            Err(_) => zero += 1,
+        }
+    }
+    let n = points.len();
+    let mut s = if lo == hi {
+        format!("{lo} at every point")
+    } else {
+        format!("from {lo} to {hi} over the {n} points")
+    };
+    if zero > 0 {
+        s.push_str(&format!(
+            "; divides by zero at {zero} point{}",
+            if zero == 1 { "" } else { "s" }
+        ));
+    }
+    s
+}
+
+/// The most values a parameter's count hint tooltip computes (T2328), and
+/// (T2332) the most points a derived value's range tooltip evaluates.
+pub const TOOLTIP_MAX_VALUES: usize = 100_000;
+
+/// T2327: the tooltip of the `[sweep]` count hint: the sampling and how
+/// the count comes about, "factorial: 3 x 2 (alpha x beta)", "zip: 5
+/// values of each parameter together" or "lhs: 7 samples, seed 1".
+fn count_tooltip(s: &SweepFile) -> String {
+    match s.sampling {
+        Sampling::Factorial => {
+            let counts: Vec<String> = s
+                .parameters
+                .iter()
+                .map(|p| p.values.len().to_string())
+                .collect();
+            let paths: Vec<&str> = s.parameters.iter().map(|p| p.path.as_str()).collect();
+            format!("factorial: {} ({})", counts.join(" x "), paths.join(" x "))
+        }
+        Sampling::Zip => {
+            let n = s.parameters.first().map_or(0, |p| p.values.len());
+            format!("zip: {n} values of each parameter together")
+        }
+        Sampling::Lhs { samples, seed } => format!("lhs: {samples} samples, seed {seed}"),
+    }
+}
+
+/// The samplings of `[sweep]` `sampling`, each with what it does
+/// (docs/sweep.md's words): the completion (T2288) and the hover (T2322).
+pub const SAMPLINGS: [(&str, &str); 3] = [
+    ("factorial", "every combination (the default)"),
+    ("zip", "the k-th values together; needs equal counts"),
+    (
+        "lhs",
+        "a Latin hypercube; needs samples and seed, each parameter only start and stop",
+    ),
+];
+
+/// T2288: completion inside `sampling = "` of the `[sweep]` table: the
+/// three samplings, each with what it does (docs/sweep.md's words).
+pub fn sweep_sampling_completion(
+    text: &str,
+    pos: lsp_types::Position,
+) -> Vec<lsp_types::CompletionItem> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let Some(line) = lines.get(at) else {
+        return Vec::new();
+    };
+    let units: Vec<u16> = line.encode_utf16().take(pos.character as usize).collect();
+    let upto = String::from_utf16_lossy(&units);
+    let inside = upto
+        .trim_start()
+        .strip_prefix("sampling")
+        .map(str::trim_start)
+        .and_then(|r| r.strip_prefix('='))
+        .map(str::trim_start)
+        .and_then(|r| r.strip_prefix('"'))
+        .is_some_and(|r| !r.contains('"'));
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))
+        .map(|l| l.trim());
+    if !inside || table != Some("[sweep]") {
+        return Vec::new();
+    }
+    SAMPLINGS
+        .into_iter()
+        .map(|(v, d)| lsp_types::CompletionItem {
+            label: v.to_string(),
+            kind: Some(lsp_types::CompletionItemKind::ENUM_MEMBER),
+            detail: Some(d.to_string()),
+            ..Default::default()
+        })
+        .collect()
+}
+
+/// What a sweep-file key sets (T2287), for the key completion's detail.
+#[must_use]
+pub fn key_detail(table: &str, key: &str) -> &'static str {
+    match (table, key) {
+        (_, "path") if table == "[[derived]]" => "the model path the expression sets",
+        (_, "path") => "the run-case value, control, design variable or model path to sweep",
+        ("[sweep]", "model") => "the .avl file, relative to the sweep file",
+        ("[sweep]", "mass") => "the .mass file (mode columns need it)",
+        ("[sweep]", "run") => "the .run file whose run case is swept",
+        ("[sweep]", "case") => "the run case to sweep, from 1",
+        ("[sweep]", "sampling") => "\"factorial\" (default), \"zip\" or \"lhs\"",
+        ("[sweep]", "samples") => "the Latin-hypercube sample count (\"lhs\" only)",
+        ("[sweep]", "seed") => "the Latin-hypercube seed (\"lhs\" only)",
+        ("[sweep]", "max_points") => "the most points the sweep may have",
+        ("[sweep]", "fast") => "true or false: the fast solve path",
+        (_, "values") => "an explicit list of values",
+        (_, "start") => "the first value of a range",
+        (_, "stop") => "the last value of a range",
+        (_, "count") => "how many evenly spaced values, start and stop included",
+        (_, "step") => "the step from start while not past stop",
+        (_, "expr") => "an arithmetic expression of the sweep's values",
+        (_, "columns") => "the CSV's output columns",
+        (_, "csv") => "the CSV file to write",
+        (_, "sensitivities") => "the model paths to differentiate by central differences",
+        (_, "hq_category") => "the MIL-F-8785C flight phase category: \"A\", \"B\" or \"C\"",
+        (_, "hq_class") => "the MIL-F-8785C class: \"I\", \"IIL\", \"IIC\", \"III\" or \"IV\"",
+        _ => "",
+    }
+}
+
+/// T2287: completion of a key at the start of a line of the sweep file
+/// `text`: the keys of the table the line is in (`ravl_io::sweep`'s
+/// accepted keys, in the parser's order) that the table doesn't hold yet,
+/// each with [`key_detail`]. Empty on a line with `=`, a table header, or
+/// before any table.
+pub fn sweep_key_completion(
+    text: &str,
+    pos: lsp_types::Position,
+) -> Vec<lsp_types::CompletionItem> {
+    use ravl_io::sweep::{DERIVED_KEYS, OUTPUT_KEYS, PARAMETER_KEYS, SWEEP_KEYS};
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let line = lines.get(at).copied().unwrap_or("");
+    let units: Vec<u16> = line.encode_utf16().take(pos.character as usize).collect();
+    let upto = String::from_utf16_lossy(&units);
+    let word = upto.trim_start();
+    if !word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Vec::new();
+    }
+    let Some(header) = lines[..at.min(lines.len())]
+        .iter()
+        .rposition(|l| l.trim_start().starts_with('['))
+    else {
+        return Vec::new();
+    };
+    let table = lines[header].trim();
+    let keys: &[&str] = match table {
+        "[sweep]" => &SWEEP_KEYS,
+        "[[parameter]]" => &PARAMETER_KEYS,
+        "[[derived]]" => &DERIVED_KEYS,
+        "[output]" => &OUTPUT_KEYS,
+        _ => return Vec::new(),
+    };
+    // The keys this table already holds (up to the next header).
+    let held: Vec<&str> = lines[header + 1..]
+        .iter()
+        .enumerate()
+        .take_while(|(_, l)| !l.trim_start().starts_with('['))
+        .filter(|&(i, _)| header + 1 + i != at)
+        .filter_map(|(_, l)| l.split_once('=').map(|(k, _)| k.trim()))
+        .collect();
+    keys.iter()
+        .filter(|k| !held.contains(k))
+        .map(|k| lsp_types::CompletionItem {
+            label: (*k).to_string(),
+            kind: Some(lsp_types::CompletionItemKind::PROPERTY),
+            detail: Some(key_detail(table, k).to_string()),
+            insert_text: Some(format!("{k} = ")),
+            ..Default::default()
+        })
+        .collect()
+}
+
+/// T2280: completion inside a `path = "..."` value of the sweep file at
+/// `path`: every name a parameter may set (as `ravl sweep` binds them, from the
+/// model beside the file when it reads; the file need not parse: its
+/// `model = "..."` line is enough), each with what it sets as its detail
+/// (`Mach`: the run case's Mach number; model paths:
+/// `ravl_io::avl::key_meaning`). In a `[[derived]]` table, the model paths
+/// only (T2282), as inside an open quote of the `[output]` table's
+/// one-line `sensitivities = [...]` (T2283). Empty elsewhere.
+pub fn sweep_path_completion(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Vec<lsp_types::CompletionItem> {
+    let Some(line) = text.lines().nth(pos.line as usize) else {
+        return Vec::new();
+    };
+    let units: Vec<u16> = line.encode_utf16().take(pos.character as usize).collect();
+    let upto = String::from_utf16_lossy(&units);
+    let value_of = |key: &str| {
+        upto.trim_start()
+            .strip_prefix(key)
+            .map(str::trim_start)
+            .and_then(|r| r.strip_prefix('='))
+            .map(str::trim_start)
+    };
+    let inside = value_of("path")
+        .and_then(|r| r.strip_prefix('"'))
+        .is_some_and(|r| !r.contains('"'));
+    // T2283: inside an open quote of a one-line `sensitivities = [...]`
+    // (T2284: or `columns = [...]`).
+    let in_list = |key: &str| {
+        value_of(key)
+            .and_then(|r| r.strip_prefix('['))
+            .is_some_and(|r| !r.contains(']') && r.matches('"').count() % 2 == 1)
+    };
+    let sensitivity = in_list("sensitivities");
+    let columns = in_list("columns");
+    if !inside && !sensitivity && !columns {
+        return Vec::new();
+    }
+    // The model name: from the parsed file, else its `model = "..."` line.
+    let model_name = ravl_io::sweep::parse_sweep(text)
+        .map(|s| s.model)
+        .ok()
+        .or_else(|| {
+            text.lines().find_map(|l| {
+                let r = l.trim_start().strip_prefix("model")?.trim_start();
+                let r = r.strip_prefix('=')?.trim_start().strip_prefix('"')?;
+                Some(r[..r.find('"')?].to_string())
+            })
+        });
+    let model = model_name.and_then(|m| read_model_named(std::path::Path::new(&m), path));
+    let (controls, designs): (Vec<String>, Vec<String>) = model
+        .as_ref()
+        .map(|avl| {
+            let names = |v: Vec<&str>| v.iter().map(|n| (*n).to_string()).collect();
+            (names(avl.control_names()), names(avl.design_names()))
+        })
+        .unwrap_or_default();
+    // T2282: a `[[derived]]` table's path is a model path only (T1927).
+    let above: Vec<&str> = text.lines().take(pos.line as usize).collect();
+    let table = above
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))
+        .map(|l| l.trim());
+    if (sensitivity || columns) && table != Some("[output]") {
+        return Vec::new();
+    }
+    if columns {
+        return column_names()
+            .into_iter()
+            .map(|c| lsp_types::CompletionItem {
+                detail: Some(column_meaning(&c)),
+                label: c,
+                kind: Some(lsp_types::CompletionItemKind::FIELD),
+                ..Default::default()
+            })
+            .collect();
+    }
+    let derived = sensitivity || table == Some("[[derived]]");
+    let mut names: Vec<String> = if derived {
+        Vec::new()
+    } else {
+        RUN_CASE_NAMES.iter().map(|n| (*n).to_string()).collect()
+    };
+    if let Some(avl) = &model {
+        if !derived {
+            for n in controls.iter().chain(&designs) {
+                if !names.contains(n) {
+                    names.push(n.clone());
+                }
+            }
+        }
+        for p in ravl_io::avl::model_paths(avl) {
+            if !names.contains(&p) {
+                names.push(p);
+            }
+        }
+    }
+    names
+        .into_iter()
+        .map(|n| {
+            let detail = if n == "Mach" {
+                "the run case's Mach number (0 <= Mach < 1)".to_string()
+            } else {
+                name_meaning(&n, &controls, &designs)
+                    .or_else(|| ravl_io::avl::key_meaning(&n))
+                    .unwrap_or("a value of the model")
+                    .to_string()
+            };
+            lsp_types::CompletionItem {
+                label: n,
+                kind: Some(lsp_types::CompletionItemKind::VARIABLE),
+                detail: Some(detail),
+                ..Default::default()
+            }
+        })
+        .collect()
+}
+
+/// T2291: hover on a key (the word before `=`) of a known table:
+/// [`key_detail`]'s meaning, over the key.
+fn key_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let line = *lines.get(at)?;
+    let (left, _) = line.split_once('=')?;
+    let key = left.trim();
+    let start = line.find(key)?;
+    let to16 = |b: usize| line[..b].encode_utf16().count() as u32;
+    let (from, to) = (to16(start), to16(start + key.len()));
+    if key.is_empty() || pos.character < from || pos.character > to {
+        return None;
+    }
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))?
+        .trim();
+    let detail = key_detail(table, key);
+    if detail.is_empty() {
+        return None;
+    }
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::Markdown,
+            value: format!("**{key}** ({table}): {detail}."),
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(at as u32, from),
+            lsp_types::Position::new(at as u32, to),
+        )),
+    })
+}
+
+/// T2285: hover on a quoted item of the `[output]` table's one-line
+/// `columns = [...]`: what the column holds ([`column_meaning`]), over the
+/// item's text. Nothing for an unknown column.
+fn column_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let line = *lines.get(at)?;
+    let rest = line.trim_start().strip_prefix("columns")?.trim_start();
+    rest.strip_prefix('=')?;
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))?;
+    if table.trim() != "[output]" {
+        return None;
+    }
+    // The quoted items, by UTF-16 column.
+    let units: Vec<u16> = line.encode_utf16().collect();
+    let quotes: Vec<usize> = units
+        .iter()
+        .enumerate()
+        .filter(|&(_, &u)| u == u16::from(b'"'))
+        .map(|(i, _)| i)
+        .collect();
+    let ch = pos.character as usize;
+    let (open, close) = quotes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[o, c]| (o, c))
+        .find(|&(o, c)| o < ch && ch <= c)?;
+    let name = String::from_utf16_lossy(&units[open + 1..close]);
+    let meaning = column_meaning(&name);
+    if meaning.is_empty() {
+        return None;
+    }
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new(at as u32, (open + 1) as u32),
+        lsp_types::Position::new(at as u32, close as u32),
+    );
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::Markdown,
+            value: format!("**{name}**: {meaning}."),
+        }),
+        range: Some(range),
+    })
+}
+
+/// T2235: hover help on a `Mach` parameter's one-line `values = [...]`
+/// line (T2269: or the `start` line of a `start`/`stop` range): the
+/// subsonic range the Prandtl-Glauert correction takes and the values
+/// outside it (as Rust prints them, the first ten and how many more),
+/// which the solve refuses. T2270: on an `alpha` or `beta` parameter's
+/// line, the unit (degrees) and the smallest and largest value (T2271:
+/// also on `pb2V`, `qc2V` and `rb2V`, with the rate's meaning; T2273: and
+/// `CDo`, naming a negative value). Nothing
+/// elsewhere, for Latin-hypercube bounds, or when the file doesn't parse.
+pub fn sweep_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    sweep_hover_at(text, None, pos)
+}
+
+/// [`sweep_hover`] for the sweep file at `path` (T2274): also on a control
+/// (T2275: or design variable; T2277: or model path, with the model's own
+/// value) parameter's line, when the model beside the sweep file reads and
+/// names it.
+pub fn sweep_hover_at(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
+    // T2291: a key's meaning where no value hover applies.
+    sweep_value_hover_at(text, path, pos)
+        .or_else(|| model_file_hover(text, path, pos))
+        .or_else(|| hq_value_hover(text, pos))
+        .or_else(|| number_value_hover(text, pos))
+        .or_else(|| case_value_hover(text, path, pos))
+        .or_else(|| trimmed_path_hover(text, path, pos))
+        .or_else(|| key_hover(text, pos))
+        .or_else(|| header_hover(text, pos))
+}
+
+/// T2297: the outline of a sweep file: one symbol per table header (the
+/// file need not parse), over its lines up to the last non-blank one before
+/// the next header; a `[[parameter]]` or `[[derived]]` table is named by its
+/// `path` (the header when it has none), with the header as its detail.
+#[allow(deprecated)] // `DocumentSymbol::deprecated` must still be filled in.
+pub fn sweep_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
+    use lsp_types::{DocumentSymbol, Position, Range, SymbolKind};
+    let lines: Vec<&str> = text.lines().collect();
+    let headers: Vec<usize> = (0..lines.len())
+        .filter(|&r| lines[r].trim_start().starts_with('['))
+        .collect();
+    let utf16 = |s: &str| s.encode_utf16().count() as u32;
+    headers
+        .iter()
+        .enumerate()
+        .map(|(k, &row)| {
+            let next = headers.get(k + 1).copied().unwrap_or(lines.len());
+            let last = (row..next)
+                .rev()
+                .find(|&r| !lines[r].trim().is_empty())
+                .unwrap_or(row);
+            let header = lines[row].trim();
+            let path = lines[row + 1..next].iter().find_map(|l| {
+                let r = l.trim_start().strip_prefix("path")?.trim_start();
+                let r = r.strip_prefix('=')?.trim_start().strip_prefix('"')?;
+                Some(r[..r.find('"')?].to_string())
+            });
+            let (name, kind) = match header {
+                "[[parameter]]" | "[[derived]]" => (
+                    path.filter(|p| !p.is_empty())
+                        .unwrap_or_else(|| header.to_string()),
+                    SymbolKind::VARIABLE,
+                ),
+                _ => (header.to_string(), SymbolKind::NAMESPACE),
+            };
+            let start = Position::new(row as u32, 0);
+            DocumentSymbol {
+                name,
+                detail: Some(header.to_string()),
+                kind,
+                tags: None,
+                deprecated: None,
+                range: Range::new(start, Position::new(last as u32, utf16(lines[last]))),
+                selection_range: Range::new(start, Position::new(row as u32, utf16(lines[row]))),
+                children: None,
+            }
+        })
+        .collect()
+}
+
+/// T2302: completion inside `model = "`, `mass = "` or `run = "` of the
+/// `[sweep]` table of the sweep file at `path`: the `.avl`, `.mass` or
+/// `.run` files in its folder, sorted by name (T2303: then those of its sub
+/// folders, one level down, as `sub/x.avl`). T2311: inside `csv = "` of
+/// `[output]`, the sweep file's own name with `.csv` (for `.sweep.toml`
+/// or `.toml`) first, then the `.csv` files the same way. T2318: for
+/// `mass` and `run`, the `model` file's companion (same name, that
+/// extension) comes first when it is there.
+pub fn sweep_file_completion(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Vec<lsp_types::CompletionItem> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let (Some(line), Some(path)) = (lines.get(at), path) else {
+        return Vec::new();
+    };
+    let units: Vec<u16> = line.encode_utf16().take(pos.character as usize).collect();
+    let upto = String::from_utf16_lossy(&units);
+    let Some((key, value)) = upto.split_once('=') else {
+        return Vec::new();
+    };
+    let ext = match key.trim() {
+        "model" => "avl",
+        "mass" => "mass",
+        "run" => "run",
+        "csv" => "csv",
+        _ => return Vec::new(),
+    };
+    let open = value
+        .trim_start()
+        .strip_prefix('"')
+        .is_some_and(|r| !r.contains('"'));
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))
+        .map(|l| l.trim());
+    // T2311: `csv` belongs to `[output]`, the others to `[sweep]`.
+    let wanted = if ext == "csv" { "[output]" } else { "[sweep]" };
+    if !open || table != Some(wanted) {
+        return Vec::new();
+    }
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let mut names = files_of_kind(dir, ext);
+    // T2318: for `mass` and `run`, the model's companion first (named like
+    // the `model` line's file), when it is there.
+    if ext == "mass" || ext == "run" {
+        let model = lines.iter().find_map(|l| {
+            let (k, v) = l.split_once('=')?;
+            let v = v.trim();
+            (k.trim() == "model" && v.len() > 1 && v.starts_with('"') && v.ends_with('"'))
+                .then(|| v[1..v.len() - 1].to_string())
+        });
+        if let Some(model) = model {
+            let p = std::path::Path::new(&model);
+            let companion = p.with_extension(ext).to_string_lossy().replace('\\', "/");
+            if let Some(k) = names.iter().position(|n| *n == companion) {
+                let c = names.remove(k);
+                names.insert(0, c);
+            }
+        }
+    }
+    // T2311: for `csv`, first the sweep file's own name with `.csv`.
+    if ext == "csv" {
+        let own = path.file_name().and_then(|n| n.to_str()).map(|n| {
+            let stem = n
+                .strip_suffix(".sweep.toml")
+                .or_else(|| n.strip_suffix(".toml"))
+                .unwrap_or(n);
+            format!("{stem}.csv")
+        });
+        if let Some(own) = own {
+            names.retain(|n| *n != own);
+            names.insert(0, own);
+        }
+    }
+    names
+        .into_iter()
+        .map(|n| lsp_types::CompletionItem {
+            label: n,
+            kind: Some(lsp_types::CompletionItemKind::FILE),
+            ..Default::default()
+        })
+        .collect()
+}
+
+/// The files with extension `ext` (any case) in folder `dir`, sorted by
+/// name, then (T2303) those of its sub folders, one level down, as
+/// `sub/x.avl` (T2313: shared by the completion and the quick fixes).
+fn files_of_kind(dir: &std::path::Path, ext: &str) -> Vec<String> {
+    let files = |d: &std::path::Path, prefix: &str| -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(d) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .filter_map(Result::ok)
+            .filter(|e| e.path().is_file())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| {
+                std::path::Path::new(n)
+                    .extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case(ext))
+            })
+            .map(|n| format!("{prefix}{n}"))
+            .collect();
+        names.sort();
+        names
+    };
+    let mut names = files(dir, "");
+    let mut subs: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    subs.sort();
+    for s in subs {
+        names.extend(files(&dir.join(&s), &format!("{s}/")));
+    }
+    names
+}
+
+/// T2313: for each `[sweep]` model, mass or run name on lines
+/// `first..=last` whose file does not read (the diagnostic of T1739), the
+/// nearest names (edit distance up to 2, at most three) among the files of
+/// that kind beside the sweep file ([`files_of_kind`]), each replacing the
+/// name inside its quotes; a lone candidate is the preferred fix.
+fn file_name_fixes(
+    s: &SweepFile,
+    lines: &[&str],
+    path: Option<&std::path::Path>,
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    in_range: &dyn Fn(usize) -> bool,
+) -> Vec<lsp_types::CodeAction> {
+    let Some(path) = path else {
+        return Vec::new();
+    };
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let mut out = Vec::new();
+    for (what, _, message) in file_errors(s, Some(path)) {
+        let Some(message) = message else { continue };
+        let (name, line, ext) = match what {
+            "model" => (Some(&s.model), s.model_line, "avl"),
+            "mass" => (s.mass.as_ref(), s.mass_line, "mass"),
+            _ => (s.run.as_ref(), s.run_line, "run"),
+        };
+        let Some(name) = name else { continue };
+        if line == 0 || !in_range(line - 1) {
+            continue;
+        }
+        let known = files_of_kind(dir, ext);
+        let fixed: Vec<Diagnostic> = published
+            .iter()
+            .filter(|d| d.range.start.line as usize == line - 1 && d.message == message)
+            .cloned()
+            .collect();
+        for mut action in fixes_at(lines, (line - 1, line - 1), name, &known, uri, published) {
+            action.diagnostics = Some(fixed.clone());
+            out.push(action);
+        }
+    }
+    out
+}
+
+/// T2300: links on the file names of a sweep file in folder `dir`: the
+/// `[sweep]` table's `model`, `mass` and `run` and the `[output]` table's
+/// `csv`, over the name inside its quotes, to the file beside the sweep
+/// file when it exists (the file need not parse).
+pub fn sweep_links(text: &str, dir: &std::path::Path) -> Vec<lsp_types::DocumentLink> {
+    let mut out = Vec::new();
+    let mut table = "";
+    for (row, line) in text.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            table = trimmed;
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let wanted = match table {
+            "[sweep]" => ["model", "mass", "run"].contains(&key),
+            "[output]" => key == "csv",
+            _ => false,
+        };
+        if !wanted {
+            continue;
+        }
+        let Some(open) = value.find('"') else {
+            continue;
+        };
+        let Some(len) = value[open + 1..].find('"') else {
+            continue;
+        };
+        let name = &value[open + 1..open + 1 + len];
+        let path = dir.join(name);
+        if name.is_empty() || !path.is_file() {
+            continue;
+        }
+        let Some(target) = diagnostics::path_to_uri(&path) else {
+            continue;
+        };
+        let start = line.len() - value.len() + open + 1;
+        let utf16 = |b: usize| line[..b].encode_utf16().count() as u32;
+        out.push(lsp_types::DocumentLink {
+            range: lsp_types::Range::new(
+                lsp_types::Position::new(row as u32, utf16(start)),
+                lsp_types::Position::new(row as u32, utf16(start + name.len())),
+            ),
+            target: Some(target),
+            tooltip: Some(name.to_string()),
+            data: None,
+        });
+    }
+    out
+}
+
+/// T2299: folding ranges of a sweep file: each table of [`sweep_symbols`]
+/// that spans more than its header line, from the header to its last
+/// non-blank line.
+pub fn sweep_folding(text: &str) -> Vec<lsp_types::FoldingRange> {
+    sweep_symbols(text)
+        .into_iter()
+        .filter(|s| s.range.end.line > s.range.start.line)
+        .map(|s| lsp_types::FoldingRange {
+            start_line: s.range.start.line,
+            end_line: s.range.end.line,
+            kind: Some(lsp_types::FoldingRangeKind::Region),
+            ..Default::default()
+        })
+        .collect()
+}
+
+/// T2305: hover on the `[sweep]` table's `model` file name: the model's
+/// title and its surface and body counts when it reads and parses, else
+/// why not (the message `ravl sweep` would give for a missing file).
+/// T2306: on `mass`, the units and item count ([`mass_meaning`]); on
+/// `run`, the run cases ([`run_meaning`]). T2309: on the `[output]`
+/// table's `csv` name, its rows below the header and its size, or that it
+/// is not written yet.
+fn model_file_hover(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
+    let path = path?;
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let line = *lines.get(at)?;
+    let (key, value) = line.split_once('=')?;
+    let key = key.trim();
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))?
+        .trim();
+    let known = match table {
+        "[sweep]" => matches!(key, "model" | "mass" | "run"),
+        "[output]" => key == "csv",
+        _ => false,
+    };
+    if !known {
+        return None;
+    }
+    let open = value.find('"')?;
+    let len = value[open + 1..].find('"')?;
+    let name = &value[open + 1..open + 1 + len];
+    let start = line.len() - value.len() + open + 1;
+    let to16 = |b: usize| line[..b].encode_utf16().count() as u32;
+    let (from, to) = (to16(start), to16(start + name.len()));
+    if pos.character < from || pos.character > to {
+        return None;
+    }
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let file = dir.join(name);
+    let body = match std::fs::read(&file) {
+        // T2309: the output file, which may not be written yet.
+        Err(_) if key == "csv" => format!("{name}: not written yet (`ravl sweep` writes it)"),
+        Ok(bytes) if key == "csv" => {
+            let text = String::from_utf8_lossy(&bytes);
+            let rows = text
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .count()
+                .saturating_sub(1);
+            let b = bytes.len();
+            format!(
+                "{name}: {rows} row{} below the header ({b} byte{}).",
+                if rows == 1 { "" } else { "s" },
+                if b == 1 { "" } else { "s" }
+            )
+        }
+        // T2308: the words of the diagnostic `ravl sweep` gives (T1739).
+        Err(e) => format!("{key} file {}: {e}", file.display()),
+        Ok(bytes) if key == "mass" => mass_meaning(name, &bytes),
+        Ok(bytes) if key == "run" => run_meaning(&lines[..at], dir, name, &bytes),
+        Ok(bytes) => {
+            let folder = file.parent().unwrap_or(std::path::Path::new(""));
+            match ravl_io::avl::parse_avl_bytes_in_checking(&bytes, folder, |_| Ok(())) {
+                Ok(avl) => {
+                    let n = |k: usize, one: &str, many: &str| {
+                        format!("{k} {}", if k == 1 { one } else { many })
+                    };
+                    format!(
+                        "{}: {}, {}.",
+                        avl.header.title.trim(),
+                        n(avl.surfaces.len(), "surface", "surfaces"),
+                        n(avl.bodies.len(), "body", "bodies")
+                    )
+                }
+                Err(e) => format!("{name}: {}", e.message),
+            }
+        }
+    };
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::PlainText,
+            value: body,
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(at as u32, from),
+            lsp_types::Position::new(at as u32, to),
+        )),
+    })
+}
+
+/// T2267: hover on the value of `[output]` `hq_category` or `hq_class`:
+/// "Category A: ..." or "Class IIL: ..." in the words of the completion
+/// ([`HQ_CATEGORIES`], [`HQ_CLASSES`]; MIL-F-8785C 1.3 and 1.2). A value
+/// that is none of them gets no hover (the parser's error names them).
+/// T2322: on `[sweep]` `sampling`, "Sampling zip: ..." ([`SAMPLINGS`]).
+fn hq_value_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let line = *lines.get(at)?;
+    let (key, value) = line.split_once('=')?;
+    // T2322: also `[sweep]` `sampling`.
+    let (list, what, wanted): (&[(&str, &str)], _, _) = match key.trim() {
+        "hq_category" => (&HQ_CATEGORIES, "Category", "[output]"),
+        "hq_class" => (&HQ_CLASSES, "Class", "[output]"),
+        "sampling" => (&SAMPLINGS, "Sampling", "[sweep]"),
+        _ => return None,
+    };
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))?;
+    if table.trim() != wanted {
+        return None;
+    }
+    let open = value.find('"')?;
+    let len = value[open + 1..].find('"')?;
+    let name = &value[open + 1..open + 1 + len];
+    let start = line.len() - value.len() + open + 1;
+    let to16 = |b: usize| line[..b].encode_utf16().count() as u32;
+    let (from, to) = (to16(start), to16(start + name.len()));
+    if pos.character < from || pos.character > to {
+        return None;
+    }
+    let (_, meaning) = list.iter().find(|(v, _)| *v == name)?;
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::PlainText,
+            value: match what {
+                "Category" => format!("{what} {name}: {meaning} (MIL-F-8785C 1.3)."),
+                "Class" => format!("{what} {name}: {meaning} (MIL-F-8785C 1.2)."),
+                _ => format!("{what} {name}: {meaning}."),
+            },
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(at as u32, from),
+            lsp_types::Position::new(at as u32, to),
+        )),
+    })
+}
+
+/// T2335: hover on the value of `[sweep]` `samples`, `seed`, `max_points`
+/// or `fast` in a file that parses: what it does here (`samples` and
+/// `seed` parse only with `lhs`); `max_points` names this sweep's point
+/// count.
+fn number_value_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let line = *lines.get(at)?;
+    let (key, value) = line.split_once('=')?;
+    let key = key.trim();
+    if !matches!(key, "samples" | "seed" | "max_points" | "fast") {
+        return None;
+    }
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))?;
+    if table.trim() != "[sweep]" {
+        return None;
+    }
+    let token = value.split('#').next()?.trim();
+    if token.is_empty() {
+        return None;
+    }
+    let start = line.len() - value.len() + value.find(token)?;
+    let to16 = |b: usize| line[..b].encode_utf16().count() as u32;
+    let (from, to) = (to16(start), to16(start + token.len()));
+    if pos.character < from || pos.character > to {
+        return None;
+    }
+    let s = parse_sweep(text).ok()?;
+    let body = match (key, s.sampling) {
+        ("samples", Sampling::Lhs { samples, .. }) => format!("{samples} Latin-hypercube points."),
+        ("seed", Sampling::Lhs { .. }) => {
+            "Seeds the Latin hypercube: the same seed gives the same points on every system."
+                .to_string()
+        }
+        // The parser refuses `samples` and `seed` with another sampling.
+        ("samples" | "seed", _) => return None,
+        ("max_points", _) => {
+            let max = s.max_points?;
+            let has = s
+                .point_count()
+                .map_or_else(|| format!("more than {}", usize::MAX), |n| n.to_string());
+            format!("`ravl sweep` refuses more than {max} points; this sweep has {has}.")
+        }
+        _ => match s.fast? {
+            true => "The sweep solves on the fast path unless `--exact` is given.".to_string(),
+            false => "The sweep solves on the exact path unless `--fast` is given.".to_string(),
+        },
+    };
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::PlainText,
+            value: body,
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(at as u32, from),
+            lsp_types::Position::new(at as u32, to),
+        )),
+    })
+}
+
+/// T2338: completion after `case =` in `[sweep]` of the sweep file at
+/// `path`: the run cases of the run file `ravl sweep` reads (as the
+/// hover's, T2337), each number a label with its title as the detail.
+/// Needs the rest of the file to parse (with the `case` line taken out).
+pub fn sweep_case_completion(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Vec<lsp_types::CompletionItem> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let Some(line) = lines.get(at) else {
+        return Vec::new();
+    };
+    let units: Vec<u16> = line.encode_utf16().take(pos.character as usize).collect();
+    let upto = String::from_utf16_lossy(&units);
+    let Some((key, value)) = upto.split_once('=') else {
+        return Vec::new();
+    };
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))
+        .map(|l| l.trim());
+    if key.trim() != "case"
+        || !value.trim().chars().all(|c| c.is_ascii_digit())
+        || table != Some("[sweep]")
+    {
+        return Vec::new();
+    }
+    // The file without the line being typed, which may not parse yet.
+    let rest: String = lines
+        .iter()
+        .enumerate()
+        .filter(|&(k, _)| k != at)
+        .map(|(_, l)| format!("{l}\n"))
+        .collect();
+    let Ok(s) = parse_sweep(&rest) else {
+        return Vec::new();
+    };
+    let uses = used_files(&s, path);
+    used_cases(&s, path, uses[1].as_deref())
+        .iter()
+        .filter_map(|c| {
+            Some(lsp_types::CompletionItem {
+                label: c["number"].as_u64()?.to_string(),
+                kind: Some(lsp_types::CompletionItemKind::VALUE),
+                // T2348: and its trim.
+                detail: c["title"].as_str().map(|t| match trim_words(c) {
+                    Some(w) => format!("{t} ({w})"),
+                    None => t.to_string(),
+                }),
+                ..Default::default()
+            })
+        })
+        .collect()
+}
+
+/// T2350: hover on a `[[parameter]]` `path` value that the base run case
+/// (`case`, default 1) trims: at each point the sweep sets that variable
+/// directly, as `ravl trim` sets its options, so its trim is dropped
+/// (`ravl_aero::sweep::sweep_file_csv_trimmed`).
+fn trimmed_path_hover(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let line = *lines.get(at)?;
+    let (key, value) = line.split_once('=')?;
+    if key.trim() != "path" {
+        return None;
+    }
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))?;
+    if table.split('#').next()?.trim() != "[[parameter]]" {
+        return None;
+    }
+    let open = value.find('"')?;
+    let len = value[open + 1..].find('"')?;
+    let name = &value[open + 1..open + 1 + len];
+    let start = line.len() - value.len() + open + 1;
+    let to16 = |b: usize| line[..b].encode_utf16().count() as u32;
+    let (from, to) = (to16(start), to16(start + name.len()));
+    if pos.character < from || pos.character > to {
+        return None;
+    }
+    let s = parse_sweep(text).ok()?;
+    let message = trimmed_paths(&s, path)
+        .into_iter()
+        .find(|(p, _)| p == name)
+        .map(|(_, m)| m)?;
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::PlainText,
+            value: message,
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(at as u32, from),
+            lsp_types::Position::new(at as u32, to),
+        )),
+    })
+}
+
+/// The swept paths the base run case (`case`, default 1) trims, each with
+/// the words of T2350's hover and T2352's diagnostic.
+fn trimmed_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(String, String)> {
+    let case = s.case.unwrap_or(1);
+    let uses = used_files(s, path);
+    let cases = used_cases(s, path, uses[1].as_deref());
+    let Some(trim) = cases
+        .iter()
+        .find(|c| c["number"].as_u64() == Some(case as u64))
+        .and_then(|c| c["trim"].as_array())
+    else {
+        return Vec::new();
+    };
+    s.parameters
+        .iter()
+        .filter(|p| trim.iter().any(|v| v.as_str() == Some(p.path.as_str())))
+        .map(|p| {
+            let name = &p.path;
+            (
+                name.clone(),
+                format!(
+                    "Run case {case} trims {name}; at each point the sweep sets {name} directly instead, so that trim is dropped."
+                ),
+            )
+        })
+        .collect()
+}
+
+/// T2348: "trims alpha, elevator" for a run case (`used_cases` entry)
+/// whose trim drives variables, else `None`.
+fn trim_words(case: &Value) -> Option<String> {
+    let trim: Vec<&str> = case["trim"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    (!trim.is_empty()).then(|| format!("trims {}", trim.join(", ")))
+}
+
+/// T2340: the line (from 1) of `[sweep]` `case` and the message `ravl
+/// sweep` refuses it with ("run case 9: does not exist (7 read)", as
+/// `ravl_aero::sweep::RunSweepError::Base` writes it), when a run file
+/// reads (named, or the model's companion) and has fewer cases.
+fn case_error(
+    s: &SweepFile,
+    text: &str,
+    path: Option<&std::path::Path>,
+) -> Option<(usize, String)> {
+    let case = s.case?;
+    let run = used_files(s, path)[1].clone()?;
+    let cases = used_cases(s, path, Some(&run));
+    if cases.is_empty() || case <= cases.len() {
+        return None;
+    }
+    let mut table = "";
+    let line = text.lines().enumerate().find_map(|(k, l)| {
+        let t = l.trim();
+        if t.starts_with('[') {
+            table = t;
+            return None;
+        }
+        let key = l.split_once('=')?.0.trim();
+        (table == "[sweep]" && key == "case").then_some(k + 1)
+    })?;
+    Some((
+        line,
+        format!("run case {case}: does not exist ({} read)", cases.len()),
+    ))
+}
+
+/// T2341: for the run case diagnostic (T2340) on lines `first..=last`, a
+/// preferred quick fix changing the number to the last run case the file
+/// has ("Change to run case 7").
+fn case_fixes(
+    s: &SweepFile,
+    text: &str,
+    path: Option<&std::path::Path>,
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    in_range: &dyn Fn(usize) -> bool,
+) -> Vec<lsp_types::CodeAction> {
+    let Some((line, message)) = case_error(s, text, path) else {
+        return Vec::new();
+    };
+    if !in_range(line - 1) {
+        return Vec::new();
+    }
+    let row = text.lines().nth(line - 1).unwrap_or("");
+    let Some((key, value)) = row.split_once('=') else {
+        return Vec::new();
+    };
+    let token = value.split('#').next().unwrap_or("").trim();
+    let Some(at) = value.find(token).filter(|_| !token.is_empty()) else {
+        return Vec::new();
+    };
+    let start = key.len() + 1 + at;
+    let to16 = |b: usize| row[..b].encode_utf16().count() as u32;
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new((line - 1) as u32, to16(start)),
+        lsp_types::Position::new((line - 1) as u32, to16(start + token.len())),
+    );
+    let Some(last) = message
+        .rsplit_once('(')
+        .and_then(|(_, r)| r.split(' ').next())
+        .and_then(|n| n.parse::<usize>().ok())
+    else {
+        return Vec::new();
+    };
+    let fixed: Vec<Diagnostic> = published
+        .iter()
+        .filter(|d| d.range.start.line as usize == line - 1 && d.message == message)
+        .cloned()
+        .collect();
+    let edit = lsp_types::TextEdit::new(range, last.to_string());
+    vec![lsp_types::CodeAction {
+        title: format!("Change to run case {last}"),
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        diagnostics: Some(fixed),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..Default::default()
+        }),
+        is_preferred: Some(true),
+        ..Default::default()
+    }]
+}
+
+/// T2337: hover on the `[sweep]` `case` value of the sweep file at `path`:
+/// that run case's number and title in the run file `ravl sweep` reads
+/// (the named `run`, else the model's companion), or that the file has no
+/// such case, or that no run file reads.
+fn case_value_hover(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let line = *lines.get(at)?;
+    let (key, value) = line.split_once('=')?;
+    if key.trim() != "case" {
+        return None;
+    }
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))?;
+    if table.trim() != "[sweep]" {
+        return None;
+    }
+    let token = value.split('#').next()?.trim();
+    if token.is_empty() {
+        return None;
+    }
+    let start = line.len() - value.len() + value.find(token)?;
+    let to16 = |b: usize| line[..b].encode_utf16().count() as u32;
+    let (from, to) = (to16(start), to16(start + token.len()));
+    if pos.character < from || pos.character > to {
+        return None;
+    }
+    let s = parse_sweep(text).ok()?;
+    let case = s.case?;
+    let uses = used_files(&s, path);
+    let body = match uses[1].as_deref() {
+        None => "No run file reads (the named one, or the model's companion).".to_string(),
+        Some(run) => {
+            let name = run
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            let cases = used_cases(&s, path, Some(run));
+            match cases
+                .iter()
+                .find(|c| c["number"].as_u64() == Some(case as u64))
+            {
+                Some(c) => format!(
+                    "Run case {case}: {}{} (from {name}).",
+                    c["title"].as_str().unwrap_or(""),
+                    trim_words(c).map_or_else(String::new, |w| format!("; {w}"))
+                ),
+                None => format!(
+                    "{name} has {} run case{}; there is no case {case}.",
+                    cases.len(),
+                    if cases.len() == 1 { "" } else { "s" }
+                ),
+            }
+        }
+    };
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::PlainText,
+            value: body,
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(at as u32, from),
+            lsp_types::Position::new(at as u32, to),
+        )),
+    })
+}
+
+/// T2306: what the `.mass` file `name` (its `bytes`) holds: its length,
+/// mass and time units and how many mass items, and how many lines AVL
+/// would skip.
+fn mass_meaning(name: &str, bytes: &[u8]) -> String {
+    let m = ravl_io::mass::parse_mass_bytes(bytes);
+    let unit = |q: &ravl_io::mass::Quantity| format!("{} {}", q.value, q.unit);
+    let items = m.items.len();
+    let mut s = format!(
+        "{name}: Lunit = {}, Munit = {}, Tunit = {}; {items} mass item{}",
+        unit(&m.length_unit),
+        unit(&m.mass_unit),
+        unit(&m.time_unit),
+        if items == 1 { "" } else { "s" }
+    );
+    match m.warnings.len() {
+        0 => s.push('.'),
+        1 => s.push_str(" (1 line AVL skips)."),
+        w => s.push_str(&format!(" ({w} lines AVL skips).")),
+    }
+    s
+}
+
+/// T2306: the run cases of the `.run` file `name` (its `bytes`), read
+/// with the control names of the model that the `model` line in `before`
+/// (the sweep file's lines above) names: "N run cases (1: title; ...)", the
+/// first ten of them. Without a model that loads, or when AVL would stop
+/// or reads no case, says so.
+fn run_meaning(before: &[&str], dir: &std::path::Path, name: &str, bytes: &[u8]) -> String {
+    use ravl_io::run::names::RunNames;
+    use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
+    let model = before.iter().rev().find_map(|l| {
+        let (k, v) = l.split_once('=')?;
+        (k.trim() == "model").then(|| v.trim().trim_matches('"').to_string())
+    });
+    let Some(model) = model else {
+        return format!("{name}: no model line above, so the control names are unknown");
+    };
+    let avl = dir.join(&model);
+    let loaded = std::fs::read(&avl)
+        .map_err(|e| e.to_string())
+        .and_then(|b| ravl_geom::input::load_avl_bytes(&b, dir).map_err(|e| e.to_string()));
+    let file = match loaded {
+        Ok(f) => f,
+        Err(e) => return format!("{name}: the model {model} doesn't load: {e}"),
+    };
+    let controls = file.control_name_bytes();
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(bytes, &RunNames::new(&controls), &mut tables);
+    match report.error {
+        Some(RunGetError::AvlCrash { line }) => {
+            return format!("{name}:{line}: a blank value or run-case index; AVL 3.52 stops here");
+        }
+        Some(RunGetError::ReadError { .. }) => {
+            return format!("{name}: AVL reads no run case from it (a value that is not a number)");
+        }
+        None => {}
+    }
+    let n = tables.nrun;
+    if n == 0 {
+        return format!("{name}: no run cases");
+    }
+    let shown: Vec<String> = (0..n.min(10))
+        .map(|i| {
+            let title = tables.titles[i].as_deref().unwrap_or("").trim();
+            format!("{}: {title}", i + 1).trim_end().to_string()
+        })
+        .collect();
+    let more = if n > 10 {
+        format!(" and {} more", n - 10)
+    } else {
+        String::new()
+    };
+    format!(
+        "{name}: {n} run case{} ({}{more}).",
+        if n == 1 { "" } else { "s" },
+        shown.join("; ")
+    )
+}
+
+/// What a sweep file's table does (T2292), for the hover on its header.
+#[must_use]
+pub fn table_meaning(header: &str) -> Option<&'static str> {
+    Some(match header {
+        "[sweep]" => {
+            "the model, its mass and run files, the run case and how the points are sampled"
+        }
+        "[[parameter]]" => "one swept value: its path and its values (a list, or start and stop)",
+        "[[derived]]" => "a model path set at every point from an expression of the swept values",
+        "[output]" => {
+            "the CSV's columns, its file, the sensitivities and the handling-qualities levels"
+        }
+        _ => return None,
+    })
+}
+
+/// T2292: hover on a table header line: [`table_meaning`].
+fn header_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    let line = text.lines().nth(pos.line as usize)?;
+    let header = line.trim();
+    let meaning = table_meaning(header)?;
+    let start = line.find(header)?;
+    let to16 = |b: usize| line[..b].encode_utf16().count() as u32;
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::Markdown,
+            value: format!("**{header}**: {meaning}."),
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(pos.line, to16(start)),
+            lsp_types::Position::new(pos.line, to16(start + header.len())),
+        )),
+    })
+}
+
+/// [`sweep_hover`] without the key hover (T2291): a values line's or a
+/// column item's.
+pub fn sweep_value_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    sweep_value_hover_at(text, None, pos)
+}
+
+/// [`sweep_hover_at`] without the key hover (T2291).
+pub fn sweep_value_hover_at(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
+    column_hover(text, pos).or_else(|| values_hover(text, path, pos))
+}
+
+/// The values-line part of [`sweep_hover_at`].
+fn values_hover(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
+    use ravl_io::sweep::Values;
+    let s = ravl_io::sweep::parse_sweep(text).ok()?;
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    // T2275: and its design variables.
+    let model = read_model(&s, path);
+    let (controls, designs): (Vec<String>, Vec<String>) = model
+        .as_ref()
+        .map(|avl| {
+            let names = |v: Vec<&str>| v.iter().map(|n| (*n).to_string()).collect();
+            (names(avl.control_names()), names(avl.design_names()))
+        })
+        .unwrap_or_default();
+    // The parameter whose `values = [...]` (or `start = ...`) line, before
+    // the next table, is the hovered one.
+    let (p, what) = s.parameters.iter().find_map(|p| {
+        let known = ["Mach", "alpha", "beta", "pb2V", "qc2V", "rb2V", "CDo"];
+        // T2277: a model path the model has.
+        let in_model = || {
+            ravl_io::avl::is_model_path(&p.path)
+                && model
+                    .as_ref()
+                    .is_some_and(|avl| ravl_io::avl::model_value(avl, &p.path).is_ok())
+        };
+        if !known.contains(&p.path.as_str())
+            && !controls.contains(&p.path)
+            && !designs.contains(&p.path)
+            && !in_model()
+        {
+            return None;
+        }
+        let (key, what) = match &p.values {
+            Values::List(_) => ("values", "list"),
+            Values::Count { .. } | Values::Step { .. } => ("start", "range"),
+            Values::Bounds { .. } => return None,
+        };
+        let row = (p.line..lines.len())
+            .take_while(|&r| r == p.line || !lines[r].trim_start().starts_with('['))
+            .find(|&r| {
+                lines[r]
+                    .trim_start()
+                    .strip_prefix(key)
+                    .is_some_and(|rest| rest.trim_start().starts_with('='))
+            })?;
+        (row == at && (key != "values" || lines[row].contains(']'))).then_some((p, what))
+    })?;
+    let values = p.values.values();
+    let value = if p.path == "Mach" {
+        // As `mach_warnings` (ravl_aero::mach::prandtl_glauert's range).
+        let outside: Vec<String> = values
+            .iter()
+            .filter(|&&m| !(0.0..1.0).contains(&m))
+            .map(ToString::to_string)
+            .collect();
+        let tail = if outside.is_empty() {
+            format!("Every value of this {what} is inside it.")
+        } else {
+            let more = if outside.len() > 10 {
+                format!(" and {} more", outside.len() - 10)
+            } else {
+                String::new()
+            };
+            format!(
+                "Outside it (the solve refuses these points): {}{more}.",
+                outside[..outside.len().min(10)].join(", ")
+            )
+        };
+        format!(
+            "**Mach**: the Prandtl-Glauert correction takes the subsonic range 0 <= Mach < 1.\n\n{tail}"
+        )
+    } else {
+        // T2271: the rates are nondimensional.
+        let model_line;
+        let name = match name_meaning(&p.path, &controls, &designs) {
+            Some(m) => m,
+            // T2277: a model path, with the model's own value.
+            None => {
+                let n = p.path.as_str();
+                let now = model
+                    .as_ref()
+                    .and_then(|avl| ravl_io::avl::model_value(avl, n).ok())
+                    .unwrap_or(f64::NAN);
+                // T2278: what the key sets.
+                model_line = match ravl_io::avl::key_meaning(n) {
+                    Some(m) => format!("{m}, {now} in the model file"),
+                    None => format!("a value of the model, {now} in the model file"),
+                };
+                &model_line
+            }
+        };
+        let least = values.iter().copied().fold(f64::INFINITY, f64::min);
+        let most = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let n = values.len();
+        let count = if n == 1 {
+            "1 value".to_string()
+        } else {
+            format!("{n} values")
+        };
+        // T2273: a negative baseline drag lowers CD.
+        let negative = if p.path == "CDo" && least < 0.0 {
+            " A negative CDo lowers CD."
+        } else {
+            ""
+        };
+        format!(
+            "**{}**: {name}.\n\nThis {what}: {least} to {most} ({count}).{negative}",
+            p.path
+        )
+    };
+    let l = lines[at];
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new(at as u32, 0),
+        lsp_types::Position::new(at as u32, l.encode_utf16().count() as u32),
+    );
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::Markdown,
+            value,
+        }),
+        range: Some(range),
+    })
 }
 
 /// T2220: for a `Mach` parameter whose one-line `values = [...]` list (on a
@@ -392,6 +2088,82 @@ fn fixes_at(
         .collect()
 }
 
+/// T2294: for the parser's "unknown key `K` in TABLE" refusal on a line in
+/// `first..=last`, the table's accepted keys at most 2 edits from `K`
+/// (nearest first, then in the parser's order), at most 3, each replacing
+/// the key; a lone one is preferred. They fix the published diagnostic.
+/// T2295: also an unknown table header ("in the file"), against the four
+/// table names, inside its brackets.
+fn key_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    e: &ravl_io::sweep::SweepError,
+    first: u32,
+    last: u32,
+) -> Vec<lsp_types::CodeAction> {
+    use ravl_io::sweep::{DERIVED_KEYS, OUTPUT_KEYS, PARAMETER_KEYS, SWEEP_KEYS, TABLES};
+    let Some(rest) = e.message.strip_prefix("unknown key `") else {
+        return Vec::new();
+    };
+    let Some((key, table)) = rest.split_once("` in ") else {
+        return Vec::new();
+    };
+    let keys: &[&str] = match table {
+        "[sweep]" => &SWEEP_KEYS,
+        "[[parameter]]" => &PARAMETER_KEYS,
+        "[[derived]]" => &DERIVED_KEYS,
+        "[output]" => &OUTPUT_KEYS,
+        // T2295: an unknown table header.
+        "the file" => &TABLES,
+        _ => return Vec::new(),
+    };
+    let row = e.line.saturating_sub(1);
+    if row < first as usize || row > last as usize {
+        return Vec::new();
+    }
+    let Some(line) = text.lines().nth(row) else {
+        return Vec::new();
+    };
+    let Some(at) = line.find(key) else {
+        return Vec::new();
+    };
+    let utf16 = |s: &str| s.encode_utf16().count() as u32;
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new(row as u32, utf16(&line[..at])),
+        lsp_types::Position::new(row as u32, utf16(&line[..at + key.len()])),
+    );
+    let published =
+        diagnostics::line_diagnostic(text, e.line, DiagnosticSeverity::ERROR, &e.message);
+    let mut near: Vec<(usize, usize)> = keys
+        .iter()
+        .enumerate()
+        .map(|(k, n)| (edit_distance(key, n), k))
+        .filter(|&(d, _)| d <= 2)
+        .collect();
+    near.sort_unstable();
+    let preferred = near.len() == 1;
+    near.into_iter()
+        .take(3)
+        .map(|(_, k)| lsp_types::CodeAction {
+            title: format!("Change to `{}`", keys[k]),
+            kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+            edit: Some(lsp_types::WorkspaceEdit {
+                changes: Some(
+                    std::iter::once((
+                        uri.clone(),
+                        vec![lsp_types::TextEdit::new(range, keys[k].to_string())],
+                    ))
+                    .collect(),
+                ),
+                ..lsp_types::WorkspaceEdit::default()
+            }),
+            diagnostics: Some(vec![published.clone()]),
+            is_preferred: preferred.then_some(true),
+            ..lsp_types::CodeAction::default()
+        })
+        .collect()
+}
+
 /// The Levenshtein distance between `a` and `b`, by characters.
 fn edit_distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
@@ -426,8 +2198,16 @@ fn derived_zero(s: &SweepFile) -> Option<(usize, String)> {
 
 /// The model beside the sweep file at `path`, when it reads and parses.
 fn read_model(s: &SweepFile, path: Option<&std::path::Path>) -> Option<ravl_io::avl::AvlFile> {
+    read_model_named(std::path::Path::new(&s.model), path)
+}
+
+/// [`read_model`] for the model file name `name` (T2280).
+fn read_model_named(
+    name: &std::path::Path,
+    path: Option<&std::path::Path>,
+) -> Option<ravl_io::avl::AvlFile> {
     let dir = path.map(|p| p.parent().unwrap_or(std::path::Path::new("")))?;
-    let model = dir.join(&s.model);
+    let model = dir.join(name);
     let bytes = std::fs::read(&model).ok()?;
     let folder = model.parent().unwrap_or(std::path::Path::new(""));
     ravl_io::avl::parse_avl_bytes_in_checking(&bytes, folder, |_| Ok(())).ok()
@@ -527,7 +2307,8 @@ fn used_files(s: &SweepFile, path: Option<&std::path::Path>) -> [Option<std::pat
 }
 
 /// The run cases of the run file `ravl sweep` reads (T1758): `{number,
-/// title}` each, as the tree's run cases give them; empty when there is
+/// title, trim}` each (T2346: `trim` as `ravl/runCases` gives it), as the
+/// tree's run cases give them; empty when there is
 /// no run file or the model does not read.
 fn used_cases(
     s: &SweepFile,
@@ -554,7 +2335,8 @@ fn used_cases(
         .map(|cases| {
             cases
                 .iter()
-                .map(|c| json!({"number": c["number"], "title": c["title"]}))
+                // T2346: and the variables a trim drives.
+                .map(|c| json!({"number": c["number"], "title": c["title"], "trim": c["trim"]}))
                 .collect()
         })
         .unwrap_or_default()
@@ -578,6 +2360,49 @@ pub fn column_names() -> Vec<String> {
     // T1283: the handling-qualities columns (T1905: and the short period's level).
     out.extend(["n_alpha", "cap", "sp_level"].map(str::to_string));
     out
+}
+
+/// What an `[output]` column of [`column_names`] holds (T2284), in one
+/// line, as the completion's detail.
+#[must_use]
+pub fn column_meaning(column: &str) -> String {
+    let fixed = match column {
+        "CL" => "the lift coefficient",
+        "CD" => "the drag coefficient",
+        "CY" => "the side-force coefficient",
+        "Cl" => "the rolling-moment coefficient",
+        "Cm" => "the pitching-moment coefficient",
+        "Cn" => "the yawing-moment coefficient",
+        "CLff" => "the Trefftz-plane lift coefficient",
+        "CDff" => "the Trefftz-plane induced drag coefficient",
+        "CYff" => "the Trefftz-plane side-force coefficient",
+        "e" => "the span efficiency",
+        "CLa" => "dCL/dalpha, per radian",
+        "CYb" => "dCY/dbeta, per radian",
+        "Clp" => "dCl/d(pb/2V)",
+        "Cmq" => "dCm/d(qc/2V)",
+        "Cnr" => "dCn/d(rb/2V)",
+        "Cma" => "dCm/dalpha, per radian",
+        "n_alpha" => "the short period's load factor per angle of attack, g per radian",
+        "cap" => "the short period's control anticipation parameter, (rad/s)^2 per g",
+        "sp_level" => "the short period's MIL-F-8785C level (needs `hq_category` and `hq_class`)",
+        _ => "",
+    };
+    if !fixed.is_empty() {
+        return fixed.to_string();
+    }
+    let Some((mode, q)) = column.split_once('.') else {
+        return String::new();
+    };
+    let mode = mode.replace('_', " ");
+    match q {
+        "re" => format!("the {mode} eigenvalue's real part, 1/s"),
+        "im" => format!("the {mode} eigenvalue's imaginary part, rad/s"),
+        "zeta" => format!("the {mode} damping ratio"),
+        "wn" => format!("the {mode} natural frequency, rad/s"),
+        "cond" => format!("the {mode} eigenvalue's condition number"),
+        _ => String::new(),
+    }
 }
 
 /// The request that answers the summary of the CSV a sweep wrote (T1771).
@@ -934,6 +2759,36 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                 })
                 .collect();
             let mass = used_files(&s, path)[0].is_some();
+            // T2352: each swept path the base case trims, as information
+            // on its `path` line.
+            for (name, message) in trimmed_paths(&s, path) {
+                let Some(p) = s.parameters.iter().find(|p| p.path == name) else {
+                    continue;
+                };
+                let quoted = format!("\"{name}\"");
+                let lines: Vec<&str> = text.lines().collect();
+                let row = (p.line..lines.len()).find(|&r| {
+                    let l = lines[r].trim_start();
+                    l.starts_with("path") && l.contains(&quoted)
+                });
+                if let Some(row) = row {
+                    d.push(diagnostics::line_diagnostic(
+                        text,
+                        row + 1,
+                        DiagnosticSeverity::INFORMATION,
+                        &message,
+                    ));
+                }
+            }
+            // T2340: a run case the run file the sweep reads does not have.
+            if let Some((line, message)) = case_error(&s, text, path) {
+                d.push(diagnostics::line_diagnostic(
+                    text,
+                    line,
+                    DiagnosticSeverity::ERROR,
+                    &message,
+                ));
+            }
             // T1924: the first column `ravl sweep` does not know, with its message.
             // (ravl-lsp does not link ravl-aero: the names come from
             // `column_names`, and a test checks the text against
@@ -1090,11 +2945,13 @@ pub fn sweep_form(text: &str) -> Value {
 /// (T1758) names the mass and run files `ravl sweep` reads (named, or the
 /// model's companions; `null` when none reads; `uses` itself is `null`
 /// without a path) and `cases` the run cases
-/// of that run file (`{number, title}`; empty without one); `derived_error`
+/// of that run file (`{number, title, trim}`; empty without one); `derived_error`
 /// (T1931) is `{line, message}` of the first `[[derived]]` expression that
 /// divides by zero at a point (up to [`DERIVED_CHECK_POINTS`] points), else
 /// `null`; `mach_warnings` (T2209) lists [`mach_warnings`] as `{line,
-/// message}` (empty without a refused Mach value).
+/// message}` (empty without a refused Mach value); `dropped_trims` (T2363)
+/// lists each swept path whose trim in the base run case the sweep drops
+/// as `{path, message}` (empty without one, or without a path).
 pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
     match parse_sweep(text) {
         Ok(s) => {
@@ -1120,6 +2977,11 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                 "mach_warnings": mach_warnings(&s)
                     .into_iter()
                     .map(|(line, message)| json!({"line": line, "message": message}))
+                    .collect::<Vec<_>>(),
+                // T2363: the base case's trims the sweep drops (T2350).
+                "dropped_trims": trimmed_paths(&s, path)
+                    .into_iter()
+                    .map(|(name, message)| json!({"path": name, "message": message}))
                     .collect::<Vec<_>>(),
             })
         }

@@ -118,7 +118,10 @@ that run file, `{"number", "title"}` each; empty without one),
 shows under that expression; `null` otherwise), `"mach_warnings"` (T2209:
 `{"line", "message"}` for each `Mach` parameter value outside
 0 <= Mach < 1, naming the points that take it, which the form shows under
-that parameter's values; empty otherwise), and `S` is:
+that parameter's values; empty otherwise), `"dropped_trims"` (T2363:
+`{"path", "message"}` for each swept path whose trim in the base run
+case the sweep drops, as `ravl sweep --dry-run --json` lists them, which
+the Sweeps view's tooltip shows; empty otherwise), and `S` is:
 
 | Key | Type | Meaning |
 |---|---|---|

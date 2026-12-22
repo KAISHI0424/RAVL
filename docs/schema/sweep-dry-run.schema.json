@@ -104,6 +104,26 @@
       ],
       "additionalProperties": false
     },
+    "dropped_trims": {
+      "type": "array",
+      "description": "T2354: each swept path whose trim in the base run case the sweep drops (it sets the variable directly at each point), with the note the VS Code editor gives it; always there, empty when none is.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
     "mach_warnings": {
       "type": "array",
       "description": "T2207: each point (from 1) whose Mach parameter value is outside 0 <= Mach < 1 and the message its solve fails with; T2231: always there, empty when none is.",
@@ -134,7 +154,8 @@
     "run",
     "geometries",
     "design_sets",
-    "mach_warnings"
+    "mach_warnings",
+    "dropped_trims"
   ],
   "additionalProperties": false
 }

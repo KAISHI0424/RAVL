@@ -263,9 +263,10 @@ export const MODE_REQUIREMENTS: Readonly<Record<string, string>> = {
 /**
  * T1917: a modes table row's hover with levels: "level 2 (acceptable) by MIL-F-8785C ...";
  * null for an unnamed mode. T1994: the mode's own `requirement` (the modes
- * JSON's, T1993) wins; the table serves an older ravl.
+ * JSON's, T1993) wins; the table serves an older ravl. T2356: so do its
+ * `level_words` (T2238) over LEVEL_MEANINGS.
  */
-export function levelNote(name: unknown, level: unknown, requirement?: unknown): string | null {
+export function levelNote(name: unknown, level: unknown, requirement?: unknown, levelWords?: unknown): string | null {
   const req =
     typeof requirement === "string" && requirement !== ""
       ? requirement
@@ -277,7 +278,7 @@ export function levelNote(name: unknown, level: unknown, requirement?: unknown):
   }
   // T1989: and what the level means: "level 2 (acceptable) by ...".
   const label = levelLabel(level);
-  const meaning = LEVEL_MEANINGS[label];
+  const meaning = typeof levelWords === "string" && levelWords !== "" ? levelWords : LEVEL_MEANINGS[label];
   return `level ${label}${meaning === undefined ? "" : ` (${meaning})`} by ${req}`;
 }
 
@@ -617,7 +618,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       // T1917: with levels, each named mode's row names the requirement on hover.
       ...(levels
         ? {
-            notes: (m.modes as Json[]).map((k) => levelNote(k.name, k.level, k.requirement)),
+            notes: (m.modes as Json[]).map((k) => levelNote(k.name, k.level, k.requirement, k.level_words)),
             // T1995: the copies and the report list them.
             notesHeading: "Levels judged by",
           }

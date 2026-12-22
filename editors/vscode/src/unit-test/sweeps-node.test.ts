@@ -248,3 +248,33 @@ test("T2212: a sweep with a refused Mach value gets a warning", () => {
   assert.strictEqual(item.icon, "warning");
   assert.strictEqual(item.tooltip, `${f}\nline 4: ${message(1.2, "2")}`);
 });
+
+test("T2363: the tooltip lists the base case's trims the sweep drops", () => {
+  const ok = { schema: 1, error: null, sweep: { sampling: { kind: "factorial" } }, points: 3 };
+  const note = (v: string) =>
+    `Run case 2 trims ${v}; at each point the sweep sets ${v} directly instead, so that trim is dropped.`;
+  const one = sweepDescription({ ...ok, dropped_trims: [{ path: "alpha", message: note("alpha") }] });
+  assert.deepStrictEqual(one, { text: "3 points, factorial", error: false, trims: note("alpha") });
+  const two = sweepDescription({
+    ...ok,
+    dropped_trims: [
+      { path: "alpha", message: note("alpha") },
+      { path: "elevator", message: note("elevator") },
+    ],
+  });
+  assert.strictEqual(two?.trims, `${note("alpha")}\n${note("elevator")}`);
+  assert.deepStrictEqual(sweepDescription({ ...ok, dropped_trims: [] }), { text: "3 points, factorial", error: false });
+  // Kept with a written CSV's counts.
+  assert.strictEqual(
+    sweepDescription(
+      { ...ok, dropped_trims: [{ path: "alpha", message: note("alpha") }] },
+      { summary: { solved: 3, failed: 0, failed_rows: [] } },
+    )?.trims,
+    note("alpha"),
+  );
+  // Information only: the item keeps its plain icon, the note in its tooltip.
+  const f = "/w/m.sweep.toml";
+  const item = sweepsNode([f], new Map([[f, one as NonNullable<typeof one>]])).children[0];
+  assert.strictEqual(item.icon, "list-tree");
+  assert.strictEqual(item.tooltip, `${f}\n${note("alpha")}`);
+});

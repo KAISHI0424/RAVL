@@ -337,6 +337,24 @@ columns = ["CL", "Cm"]
 
 CSV header: `rudder,CL,Cm,iterations,trim(alpha),trim(elevator),error`
 
+Sweeping a variable the base case trims drops that trim, so the sweep
+says so before solving (T2354): with `path = "alpha"` in place of the
+rudder above, `ravl sweep --dry-run` prints on stderr
+
+```text
+ravl sweep: note: Run case 2 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped.
+```
+
+and its `--json` lists it in `dropped_trims`. A real run and a
+`--rerun-failed` run print the same note before solving (the rerun's
+`--json` lists it in `dropped_trims` instead), `ravl check FILE.toml`
+prints it as `ravl check: note: ...` (its `--json` lists `dropped_trims`
+too), and the Python `ravl.sweep_points` and `ravl.check_sweep` dicts
+carry the same `dropped_trims` list. The VS Code editor gives
+the same words when hovering the parameter's path, in the Problems view
+(as information), under the path on the form and in the Sweeps view's
+tooltip.
+
 ### Mode columns
 
 The `[output]` columns may also ask for each point's eigenmodes (T1554,
@@ -454,9 +472,12 @@ For example `WING.section2.chord`, `STAB.translate_x` or
 `Fuse pod.translate_x` (names may hold blanks and dots). A path two
 blocks' names can start is refused as ambiguous; every refusal names the
 path and what is wrong. `is_model_path` tells a model path (a header key
-or anything with a dot) from a run-case, control or design name. Tests:
-`crates/ravl-io/tests/avl_bind.rs` (tests/data/sweepbind holds the
-hand-edited files).
+or anything with a dot) from a run-case, control or design name, and
+`ravl_io::avl::key_meaning(path)` (T2278) says what the path's key sets
+(`ainc`: the section's incidence angle, in degrees, and so on); the
+editor's hover on a model path's `values` line shows it with the model
+file's own value (T2277). Tests: `crates/ravl-io/tests/avl_bind.rs`
+(tests/data/sweepbind holds the hand-edited files).
 
 `ravl_aero::sweep::run_sweep_file` (through
 `sweep_file_csv_models_with`, T798) sweeps the geometry with them: a
@@ -588,3 +609,24 @@ coefficient is a force over `q Sref`, so its derivative with respect to
 `Sref` is the coefficient over `-Sref`: on row 1 (alpha 2 degrees),
 d(CL)/d(Sref) = -0.381562 (Sref = 0.25; test:
 `crates/ravl-aero/tests/sweep_doc_example.rs`).
+
+## In the editor
+
+The VS Code extension ([editors/vscode/README.md](../editors/vscode/README.md))
+helps write sweep files in its text editor:
+
+- **Hovers** say what a key, table, value, file name, column or
+  handling-qualities category and class means.
+- **Completion** offers the keys a table may still take, parameter and
+  model paths, columns, samplings, categories and classes, and the model,
+  mass, run and CSV files beside the sweep file.
+- **Quick fixes** change a misspelt key, table, path, column or file name
+  to the nearest one, add a missing mass file or levels, and remove Mach
+  values the solve refuses.
+- **Hints** count the sweep's points and each parameter's values, and show
+  each derived value at the first point.
+- **Outline, folding and links**: the Outline view lists the tables, each
+  table folds, and the file names open their files with Ctrl+click.
+
+Errors and warnings are the ones `ravl sweep` and `ravl check` give, on
+the lines they concern.

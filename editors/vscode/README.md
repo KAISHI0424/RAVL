@@ -40,7 +40,48 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   value outside 0 <= Mach < 1 with the points that take it (also shown
   under that parameter in the form); an unknown column's or
   parameter's quick fix offers the nearest known names, and the Mach
-  warning's removes those values from a `values` list.
+  warning's removes those values from a `values` list. Hovering a Mach
+  parameter's `values` line names the subsonic range and the values
+  outside it; hovering an alpha, beta, pb2V, qc2V or rb2V parameter's
+  `values` (or `start`) line gives its meaning, unit and smallest and
+  largest value, and so does hovering a CDo parameter's (naming a negative
+  CDo) or a control's or design variable's of the model. Inside a
+  parameter's `path = "..."`, completion offers every name it may take
+  (run-case values, the model's controls, design variables and model
+  paths), each with what it sets; a `[[derived]]` path and an `[output]`
+  sensitivities item offer the model paths, and a columns item the known
+  columns, whose meaning hovering an item also shows. At the start of a
+  line, completion offers the table's keys it doesn't hold yet, and inside
+  `sampling = "`, `hq_category = "` and `hq_class = "` the names they take,
+  each with its meaning. Hovering a key or a table header says what it
+  sets or holds, and a misspelt key or table name gets a quick fix to the
+  nearest one the file accepts. The Outline view lists the file's tables,
+  each parameter and derived value by its path; each table folds, and the
+  model, mass, run and CSV names open their files with Ctrl+click. Inside
+  `model = "`, `mass = "` and `run = "`, completion offers the files of that
+  kind in the sweep file's folder and the folders just below it, with the
+  model's own mass and run files first. Hovering a
+  model name shows the model's title and its surfaces and bodies, a mass name
+  its units and items, and a run name its run cases. Hovering the `[output]`
+  CSV name shows how many rows it holds, or that the sweep has not written it
+  yet. Inside `csv = "`, completion offers the sweep file's own name with
+  `.csv`, then the CSV files beside it. A model, mass or run name whose file
+  doesn't read gets a quick fix to the nearest names of that kind of file.
+  Hovering an `hq_category` or `hq_class` value shows what that MIL-F-8785C
+  category or class covers, and hovering a `sampling` value what that
+  sampling does. Hovering a `samples`, `seed`, `max_points` or `fast`
+  value says what it does in this sweep, and hovering the `case` number
+  names that run case's title; completion after `case =` lists the run
+  cases. Each names the variables the case trims, as the form's title line
+  does for the base case; hovering a parameter path the base case trims
+  says the sweep sets it directly at each point, dropping that trim, and
+  the Problems view lists it as information. The form notes the same
+  under that parameter's path, the Sweeps view's tooltip lists it, and
+  `ravl sweep --dry-run` prints it as a note. Hints after the `[sweep]`
+  header and each `[[parameter]]` header count the sweep's points and the parameter's values; their
+  tooltips show how the points come about and the first values. A
+  `[[derived]]` header shows its value at the sweep's first point, and its
+  tooltip the range over all points.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name
@@ -284,6 +325,10 @@ its buttons:
   **Copy as parameters** copies the failed points as `[[parameter]]` tables.
   The caption's row numbers open those rows of the CSV, and a rerun's notice
   has a **Show rows** button for the rows still failing.
+
+A run case the run file does not have gets a note under **Run case** in
+the words of `ravl sweep` and of the text editor's error on the `case`
+line, such as "run case 9: does not exist (7 read)".
 
 ### Field hints
 

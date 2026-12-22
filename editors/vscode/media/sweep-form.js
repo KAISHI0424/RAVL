@@ -355,13 +355,17 @@ export function casesOf(answer) {
   return Array.isArray(answer?.cases) ? answer.cases : [];
 }
 
-/** T1758: `{note}` for a run case the run file does not have, else `{}`. */
+/**
+ * T1758: `{note}` for a run case the run file does not have, else `{}`;
+ * T2342: in the words `ravl sweep` refuses it with (and the text editor's
+ * diagnostic, T2340): "run case 9: does not exist (7 read)".
+ */
 export function caseNote(answer, n) {
   const cases = casesOf(answer);
   if (cases.length === 0 || cases.some((c) => c.number === n)) {
     return {};
   }
-  return { note: `run case ${n} does not exist (${cases.length} read)` };
+  return { note: `run case ${n}: does not exist (${cases.length} read)` };
 }
 
 /**
@@ -397,7 +401,8 @@ export function openTarget(answer, key, value) {
 /**
  * T1761: the form's title line: "NAME: sweeps MODEL, run case N (TITLE)",
  * the title when the run file's cases are known; NAME alone when the file
- * does not parse.
+ * does not parse. T2347: a case that trims adds "; trims VAR, VAR" after
+ * its title (`cases[].trim`, T2346).
  */
 export function titleOf(name, answer) {
   if (answer?.error !== null || !answer?.sweep) {
@@ -405,7 +410,8 @@ export function titleOf(name, answer) {
   }
   const n = answer.sweep.case ?? 1;
   const c = casesOf(answer).find((x) => x.number === n);
-  return `${name}: sweeps ${answer.sweep.model}, run case ${n}${c ? ` (${c.title})` : ""}`;
+  const trim = Array.isArray(c?.trim) && c.trim.length > 0 ? `; trims ${c.trim.join(", ")}` : "";
+  return `${name}: sweeps ${answer.sweep.model}, run case ${n}${c ? ` (${c.title}${trim})` : ""}`;
 }
 
 /** T1752: the run-case names (the start of every answer's `paths`). */
@@ -596,9 +602,15 @@ export function fieldsOf(answer) {
     add("sweep.seed", "Seed", "integer", s.sampling.seed, 0, { hint: FIELD_HINTS.seed });
   }
   s.parameters.forEach((p, k) => {
+    // T2365: the base run case's trim of this path that the sweep drops
+    // (the server's `dropped_trims`, T2363), unless the path is unknown.
+    const dropped = (Array.isArray(answer.dropped_trims) ? answer.dropped_trims : [])
+      .filter((t) => t.path === p.path)
+      .map((t) => t.message);
+    const unknown = unknownPath(answer, p.path);
     add(`parameter.${k}.path`, `Parameter ${k + 1}`, "text", p.path, p.line, {
       hint: PARAMETER_PATH_HINT,
-      ...unknownPath(answer, p.path),
+      ...(unknown.note === undefined && dropped.length > 0 ? { note: dropped.join("; ") } : unknown),
     });
     // T1971: each field labelled with its parameter's number.
     // T1972: the visible captions stay short ("Values", "start").

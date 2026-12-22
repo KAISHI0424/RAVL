@@ -47,6 +47,7 @@
     "sp_level"
   ],
   "derived_error": null,
+  "dropped_trims": [],
   "error": null,
   "files": {
     "mass": null,

@@ -44,8 +44,23 @@ pair `(columns, summary)`. `ravl.sweep_csv(path, points=[[...], ...])`
 returns a CSV's text with its failed rows solved again, as `ravl sweep
 FILE --rerun-failed CSV` writes it; `ravl.failed_parameters(path)` gives
 its failed points as `[[parameter]]` tables to paste into a sweep file.
+`ravl.modes("plane.avl", 1)` returns run case 1's modes as `ravl modes
+--json` gives them (eigenvalues, eigenvectors, names, time scales; with
+`levels="A,IIL"`, `mass_sensitivities=True`, `conditions=True` or
+`eispack=True` as the options of the same names). `case=[1, 3]` returns
+a list of those cases' dicts (each case once, in run-file order, as
+`ravl modes --case 3,1` lists them) and `case=None` one for every
+run case.
+For example, the plane sample's short period with its MIL-F-8785C level:
+
+```python
+case = ravl.modes("plane.avl", 1, levels="A,I")
+sp = next(m for m in case["modes"] if m["name"] == "short_period")
+sp["damping_ratio"], sp["level"], sp["level_words"]  # (0.7233..., "one", "satisfactory")
+```
+
 `ravl.check_sweep("sweep.toml")` returns `ravl check --json`'s object for
-a sweep file (`status`, `points`, `error`, `mach_warnings`) without
+a sweep file (`status`, `points`, `error`, `mach_warnings`, `dropped_trims`) without
 raising for a refused one.
 
 With pandas installed, `summary=True` also turns an `sp_level` column
@@ -70,6 +85,20 @@ import warnings
 with warnings.catch_warnings():
     warnings.simplefilter("ignore", UserWarning)
     columns = ravl.sweep("mach.sweep.toml")  # Mach = [0.5, 1.2]: row 2 fails
+```
+
+Sweeping a variable that the base run case trims drops that trim: the
+sweep sets it directly at each point. `ravl.sweep_points` and
+`ravl.check_sweep` list such variables in `dropped_trims`, with the note
+`ravl sweep` prints. plane.run's case 1 trims alpha to a lift
+coefficient, so an alpha sweep over it drops that trim:
+
+```python
+import ravl
+points = ravl.sweep_points("alpha.sweep.toml")  # alpha = [0, 2, 4], case 1
+for d in points["dropped_trims"]:
+    print(d["path"], "-", d["message"])
+# alpha - Run case 1 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped.
 ```
 
 `outputs`' moments are in geometry axes, as `ravl grid` writes them (AVL's
@@ -100,4 +129,8 @@ the same commit; the wheels are kept as the run's artifacts.
 
 The wheel ships type stubs (`ravl.pyi` as `ravl/__init__.pyi`, with a PEP
 561 `py.typed` marker; T1779), so editors and `mypy --strict` know every
-function's arguments and the shapes of the dicts it returns.
+function's arguments and the shapes of the dicts it returns: `ravl.modes`
+gives typed case dicts whose option keys (`level`, `condition`,
+`mass_sensitivities`) are optional, as in `docs/schema/modes.schema.json`.
+CI also checks that `mypy` rejects wrong uses of them
+(`tests/typing/wrong.py`).

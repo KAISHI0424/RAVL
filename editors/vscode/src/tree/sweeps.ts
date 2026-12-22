@@ -75,6 +75,8 @@ export interface SweepDescription {
   readonly refused?: string;
   /** T2212: the first Mach value the solve refuses (and how many more). */
   readonly mach?: string;
+  /** T2363: the base case's trims the sweep drops, one note per line. */
+  readonly trims?: string;
 }
 
 /**
@@ -96,6 +98,7 @@ export function sweepDescription(answer: unknown, summary?: unknown): SweepDescr
     points?: unknown;
     derived_error?: { line?: unknown; message?: unknown } | null;
     mach_warnings?: unknown;
+    dropped_trims?: unknown;
   };
   if (a.error !== null) {
     return { text: "does not parse", error: true };
@@ -125,12 +128,16 @@ export function sweepDescription(answer: unknown, summary?: unknown): SweepDescr
     typeof first?.line === "number" && typeof first.message === "string"
       ? { mach: `line ${first.line}: ${first.message}${more}` }
       : {};
+  // T2363: the base case's trims the sweep drops (information only).
+  const t = (Array.isArray(a.dropped_trims) ? a.dropped_trims : []) as { message?: unknown }[];
+  const notes = t.map((x) => x.message).filter((x): x is string => typeof x === "string");
+  const trims = notes.length > 0 ? { trims: notes.join("\n") } : {};
   // T1782: the written CSV's counts (`ravl/sweepSummary`), when there is one.
   const s = (
     summary as { summary?: { solved?: unknown; failed?: unknown; failed_rows?: unknown } | null } | null | undefined
   )?.summary;
   if (typeof s?.solved === "number" && typeof s.failed === "number") {
-    const d = { text: `${text}; ${s.solved} solved, ${s.failed} failed`, error: false, ...refused, ...mach };
+    const d = { text: `${text}; ${s.solved} solved, ${s.failed} failed`, error: false, ...refused, ...mach, ...trims };
     // T1783: which rows failed (the first ten), for the warning's tooltip.
     const rows = Array.isArray(s.failed_rows) ? s.failed_rows : [];
     if (rows.length === 0) {
@@ -140,5 +147,5 @@ export function sweepDescription(answer: unknown, summary?: unknown): SweepDescr
     const failed = `Failed row${rows.length === 1 ? "" : "s"} of the CSV: ${rows.slice(0, 10).join(", ")}${more}`;
     return { ...d, failed };
   }
-  return { text, error: false, ...refused, ...mach };
+  return { text, error: false, ...refused, ...mach, ...trims };
 }

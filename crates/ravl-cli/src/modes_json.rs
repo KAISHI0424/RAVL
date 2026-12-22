@@ -1,0 +1,448 @@
+//! The per-case JSON of `ravl modes --json` (T2200, moved from the
+//! binary's modes.rs): each mode's eigenvalue, eigenvector, name and time
+//! scales, with the options' condition numbers, mass sensitivities and
+//! MIL-F-8785C levels, so the Python module (T2201) gives the same JSON.
+
+use ravl_dyn::eigen::{Mode, eigenmodes};
+use ravl_dyn::names::mode_infos;
+use ravl_dyn::sysmat::{ip, je};
+use ravl_dyn::{Eigenvalue, eigenvalues};
+use serde_json::Value;
+
+use crate::cli::Levels;
+use crate::dynamics::CaseSystem;
+
+/// A number as `ravl`'s JSON writes it: a JSON number, or the strings
+/// `NaN`, `Infinity` and `-Infinity` for the values JSON has none for.
+pub fn number(v: f64) -> Value {
+    match serde_json::Number::from_f64(v) {
+        Some(n) => Value::Number(n),
+        None if v.is_nan() => "NaN".into(),
+        None if v > 0.0 => "Infinity".into(),
+        None => "-Infinity".into(),
+    }
+}
+
+/// The eigenvalues' order `ravl modes` lists them in: by real part, the
+/// positive imaginary part of a pair first.
+pub fn order(a: &Eigenvalue, b: &Eigenvalue) -> std::cmp::Ordering {
+    a.re.total_cmp(&b.re).then(b.im.total_cmp(&a.im))
+}
+
+/// `items` (eigenvalues or modes of the system matrix `a`) in EISPACK
+/// RG's order, as AVL's MODE menu lists them (T1302, through
+/// `ravl_dyn::eispack::rg_order`, as `eigenmodes_rg_order` orders
+/// modes); unchanged when RG does not converge.
+pub fn rg_ordered<T>(
+    a: &[[f64; ravl_dyn::NSYS]; ravl_dyn::NSYS],
+    items: Vec<T>,
+    value: impl Fn(&T) -> (f64, f64),
+) -> Vec<T> {
+    let rows: Vec<Vec<f64>> = a.iter().map(|r| r.to_vec()).collect();
+    let values: Vec<(f64, f64)> = items.iter().map(&value).collect();
+    let Some(order) = ravl_dyn::eispack::rg_order(&rows, &values) else {
+        return items;
+    };
+    let mut slots: Vec<Option<T>> = items.into_iter().map(Some).collect();
+    order
+        .into_iter()
+        .map(|j| slots[j].take().expect("each item once"))
+        .collect()
+}
+
+/// The state names of an eigenvector, in AVL's state order, as MODE's
+/// listing (`EIGLST`) labels them.
+pub const STATE_NAMES: [(&str, usize); 12] = [
+    ("u", je::U),
+    ("w", je::W),
+    ("q", je::Q),
+    ("the", je::TH),
+    ("v", je::V),
+    ("p", je::P),
+    ("r", je::R),
+    ("phi", je::PH),
+    ("x", je::X),
+    ("y", je::Y),
+    ("z", je::Z),
+    ("psi", je::PS),
+];
+
+/// `--json`'s `modes` of a case (T857): each mode's eigenvalue and
+/// unit-norm eigenvector (`ravl_dyn::eigen::eigenmodes`), in the order of
+/// the eigenvalues, with its name and time scales (T742:
+/// `ravl_dyn::names::mode_infos` at the speed `vee`; `null` where a mode
+/// has none).
+pub fn modes_json(modes: &[Mode], vee: f64) -> serde_json::Value {
+    let infos = mode_infos(modes, vee);
+    let opt = |v: Option<f64>| v.map_or(serde_json::Value::Null, number);
+    modes
+        .iter()
+        .zip(&infos)
+        .map(|(m, info)| {
+            let vector: Vec<serde_json::Value> = STATE_NAMES
+                .iter()
+                .map(|(name, j)| {
+                    let c = m.vector[*j];
+                    serde_json::json!({"state": name, "re": number(c.re), "im": number(c.im)})
+                })
+                .collect();
+            serde_json::json!({
+                "re": number(m.value.re),
+                "im": number(m.value.im),
+                "vector": vector,
+                "name": serde_json::to_value(info.name).expect("a mode name serializes"),
+                "natural_frequency": number(info.natural_frequency),
+                "damping_ratio": number(info.damping_ratio),
+                "period": opt(info.period),
+                "time_to_half": opt(info.time_to_half),
+                "time_to_double": opt(info.time_to_double),
+            })
+        })
+        .collect()
+}
+
+/// The JSON key of a mass property (`--mass-sensitivities`, T1906).
+pub fn mass_key(p: ravl_dyn::eigen::MassParameter) -> &'static str {
+    use ravl_dyn::eigen::MassParameter as P;
+    match p {
+        P::Mass => "mass",
+        P::Ixx => "ixx",
+        P::Iyy => "iyy",
+        P::Izz => "izz",
+        P::Ixy => "ixy",
+        P::Iyz => "iyz",
+        P::Izx => "izx",
+    }
+}
+
+/// What `--levels` (T1613) rates the modes with: the category and class,
+/// and the level-flight load factor per angle of attack of the case's
+/// system (`ravl_dyn::hq::lift_and_slope`).
+#[derive(Debug, Clone, Copy)]
+pub struct Hq {
+    /// The category and class.
+    pub levels: Levels,
+    /// The level-flight load factor per radian of angle of attack.
+    pub n_alpha: f64,
+}
+
+impl Hq {
+    /// The case's rating for `levels`.
+    pub fn of(inputs: &ravl_dyn::sysmat::SysInputs, levels: Levels) -> Self {
+        let (cl, cl_a) = ravl_dyn::hq::lift_and_slope(inputs);
+        Self {
+            levels,
+            n_alpha: ravl_dyn::hq::load_factor_per_alpha(cl, cl_a),
+        }
+    }
+
+    /// The mode's MIL-F-8785C level.
+    pub fn level(&self, info: &ravl_dyn::names::ModeInfo) -> ravl_dyn::hq::Level {
+        ravl_dyn::hq::mode_level(info, self.levels.0, self.levels.1)
+    }
+
+    /// The short period's control anticipation parameter and pair level.
+    pub fn short_period(&self, info: &ravl_dyn::names::ModeInfo) -> (f64, ravl_dyn::hq::Level) {
+        let w = info.natural_frequency;
+        (
+            ravl_dyn::hq::control_anticipation(w, self.n_alpha),
+            ravl_dyn::hq::short_period_pair_level(
+                info.damping_ratio,
+                w,
+                self.n_alpha,
+                self.levels.0,
+                self.levels.1,
+            ),
+        )
+    }
+
+    /// Adds `level` to a mode's JSON, and for the short period `cap`,
+    /// `n_alpha` and `pair_level`.
+    pub fn add_json(&self, m: &mut serde_json::Value, info: &ravl_dyn::names::ModeInfo) {
+        let level = |l| serde_json::to_value(l).expect("a level serializes");
+        m["level"] = level(self.level(info));
+        // T2238: the level's meaning, as the table prints it (T2236).
+        m["level_words"] = serde_json::Value::String(level_meaning(self.level(info)).into());
+        // T1993: the requirement the level was judged by.
+        m["requirement"] = serde_json::Value::String(ravl_dyn::hq::requirement(info.name).into());
+        if info.name == ravl_dyn::ModeName::ShortPeriod {
+            let (cap, pair) = self.short_period(info);
+            m["cap"] = number(cap);
+            m["n_alpha"] = number(self.n_alpha);
+            m["pair_level"] = level(pair);
+        }
+    }
+}
+
+/// T2238: a level's meaning, [`ravl_aero::sweep::LEVEL_WORDS`]
+/// (`"acceptable"` for Level 2).
+#[must_use]
+pub fn level_meaning(l: ravl_dyn::hq::Level) -> &'static str {
+    use ravl_dyn::hq::Level;
+    let k = match l {
+        Level::One => 0,
+        Level::Two => 1,
+        Level::Three => 2,
+        Level::Worse => 3,
+    };
+    ravl_aero::sweep::LEVEL_WORDS[k]
+}
+
+/// The options of `ravl modes --json` that change a case's modes.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CaseOptions {
+    /// `--order eispack` (T1302): EISPACK RG's order.
+    pub eispack: bool,
+    /// `--conditions` (T1191): each mode's eigenvalue condition number.
+    pub conditions: bool,
+    /// `--levels` (T1613): each mode's MIL-F-8785C level.
+    pub levels: Option<Levels>,
+    /// `--mass-sensitivities` (T1906): each mode's eigenvalue change per
+    /// unit of each mass property.
+    pub mass_sensitivities: bool,
+}
+
+/// `--json`'s `modes` of a case whose sorted `modes` the binary has
+/// computed: [`modes_json`] with each option's keys (`condition` from
+/// `kappas`, `mass_sensitivities`, `level` and the short period's `cap`,
+/// `n_alpha` and `pair_level`). `Err` with the message when the mass
+/// sensitivities can't be found (the case is then skipped).
+///
+/// # Errors
+/// The mass sensitivities' refusal, as one line.
+pub fn modes_value(
+    cs: &CaseSystem,
+    modes: &[Mode],
+    kappas: Option<&[f64]>,
+    o: &CaseOptions,
+) -> Result<Value, String> {
+    let mut v = modes_json(modes, cs.parval[ip::VEE]);
+    let Some(list) = v.as_array_mut() else {
+        return Ok(v);
+    };
+    if let Some(c) = kappas {
+        for (m, kappa) in list.iter_mut().zip(c) {
+            m["condition"] = number(*kappa);
+        }
+    }
+    // T1906: each mode's eigenvalue change per unit of each mass property.
+    if o.mass_sensitivities {
+        let table = ravl_dyn::eigen::left_modes(&cs.system.a, modes)
+            .map_err(|e| e.0)
+            .and_then(|left| {
+                ravl_dyn::eigen::mass_sensitivities(&cs.inputs, modes, &left).map_err(|missing| {
+                    let lines: Vec<&str> = missing.iter().map(|m| m.message().trim()).collect();
+                    lines.join(" ")
+                })
+            })?;
+        for (j, m) in list.iter_mut().enumerate() {
+            let mut obj = serde_json::Map::new();
+            for (p, row) in &table {
+                obj.insert(
+                    mass_key(*p).to_string(),
+                    serde_json::json!({"re": number(row[j].re), "im": number(row[j].im)}),
+                );
+            }
+            m["mass_sensitivities"] = Value::Object(obj);
+        }
+    }
+    // T1613: each mode's level (and the short period's CAP, n/alpha and
+    // pair level).
+    if let Some(l) = o.levels {
+        let infos = mode_infos(modes, cs.parval[ip::VEE]);
+        let hq = Hq::of(&cs.inputs, l);
+        for (m, info) in list.iter_mut().zip(&infos) {
+            hq.add_json(m, info);
+        }
+    }
+    Ok(v)
+}
+
+/// One case of `ravl modes --json`'s `cases` from its trimmed system
+/// (`case`, `state`, `eigenvalues` and `modes`; the binary adds the keys
+/// of its polar options), for the reference span `bref` and the mass
+/// file's `unitl`.
+///
+/// # Errors
+/// Why the case has no modes (the eigenvalue solver's, the condition
+/// numbers' or the mass sensitivities' message).
+///
+/// # Example
+/// The plane sample's run case 1, solved as `ravl modes` solves it (T2249):
+/// ```
+/// use ravl_cli::dynamics::{Outcome, session_systems};
+/// use ravl_cli::modes_json::{CaseOptions, case_json, load_quiet};
+/// let path = ravl_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
+/// let loaded = load_quiet(&path).unwrap();
+/// let bref = ravl_aero::references(&loaded.file.header).bref;
+/// let (k, outcome) = session_systems(&loaded, &[1]).unwrap().remove(0);
+/// assert_eq!(k, 1);
+/// let Outcome::System(cs) = outcome else { panic!("case 1 has modes") };
+/// let case = case_json(&cs, bref, loaded.unitl, &CaseOptions::default()).unwrap();
+/// let values = case["eigenvalues"].as_array().unwrap();
+/// assert!(!values.is_empty());
+/// assert_eq!(values.len(), case["modes"].as_array().unwrap().len());
+/// ```
+pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Result<Value, String> {
+    let vee = cs.parval[ip::VEE];
+    let mut values = eigenvalues(&cs.system.a, vee, bref, unitl).map_err(|e| e.0)?;
+    let mut modes = eigenmodes(&cs.system.a, vee, bref, unitl).map_err(|e| e.0)?;
+    if o.eispack {
+        values = rg_ordered(&cs.system.a, values, |v| (v.re, v.im));
+        modes = rg_ordered(&cs.system.a, modes, |m| (m.value.re, m.value.im));
+    } else {
+        values.sort_by(order);
+        modes.sort_by(|a, b| order(&a.value, &b.value));
+    }
+    let kappas = if o.conditions {
+        Some(ravl_dyn::eigen::condition_numbers(&cs.system.a, &modes).map_err(|e| e.0)?)
+    } else {
+        None
+    };
+    let modes = modes_value(cs, &modes, kappas.as_deref(), o)?;
+    let eig: Vec<Value> = values
+        .iter()
+        .map(|e| serde_json::json!({"re": number(e.re), "im": number(e.im)}))
+        .collect();
+    Ok(serde_json::json!({
+        "case": cs.case,
+        "state": {
+            "alpha": number(cs.alpha),
+            "beta": number(cs.beta),
+            "velocity": number(cs.parval[ip::VEE]),
+            "mass": number(cs.parval[ip::MASS]),
+        },
+        "eigenvalues": eig,
+        "modes": modes,
+    }))
+}
+
+/// The configuration at `path` loaded as `ravl modes -q` loads it (T2201):
+/// the `.avl` file, its lattice, the `.run` file beside it (which must
+/// hold run cases) and `UNITL`, without printing warnings.
+///
+/// # Errors
+/// The file can't be read or loaded, or the `.run` file holds no cases.
+pub fn load_quiet(path: &std::path::Path) -> Result<crate::dynamics::Loaded, String> {
+    use ravl_io::case::{RunFile, companion_path};
+    use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
+    let name = path.display().to_string();
+    let bytes = std::fs::read(path).map_err(|e| format!("can't read {name}: {e}"))?;
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let file = ravl_geom::input::load_avl_bytes(&bytes, dir)
+        .map_err(|e| format!("{name}: {}", e.message))?;
+    let run_path = companion_path(path, "run");
+    let run_name = run_path.display().to_string();
+    let run_bytes = std::fs::read(&run_path)
+        .map_err(|_| format!("{run_name}: can't be read; the eigenvalues need its run cases (mass, inertia, velocity)"))?;
+    let controls = file.control_name_bytes();
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(
+        &run_bytes,
+        &ravl_io::run::names::RunNames::new(&controls),
+        &mut tables,
+    );
+    if let Some(RunGetError::AvlCrash { line }) = report.error {
+        return Err(format!(
+            "{run_name}:{line}: error: a blank value or run-case index"
+        ));
+    }
+    if tables.nrun == 0 || report.error.is_some() {
+        return Err(format!("{run_name} holds no run cases"));
+    }
+    let mesh = ravl_geom::mesh::Mesh::from_avl(&file, dir, latin1)
+        .map_err(|e| format!("can't build the vortex lattice of {name}: {e}"))?;
+    Ok(crate::dynamics::Loaded {
+        file,
+        mesh,
+        run: RunFile::Read { tables, report },
+        run_name,
+        unitl: crate::dynamics::Loaded::unitl_for(path),
+    })
+}
+
+/// The run cases `case` names (from 1), or the message when one is past
+/// the file's `n`.
+pub fn wanted_cases(
+    case: crate::cli::CaseArg,
+    n: usize,
+    run_name: &str,
+) -> Result<Vec<usize>, String> {
+    let wanted: Vec<usize> = match case {
+        crate::cli::CaseArg::All => (1..=n).collect(),
+        crate::cli::CaseArg::One(k) => vec![k],
+        crate::cli::CaseArg::List(ks) => ks,
+    };
+    match wanted.iter().find(|&&k| k > n) {
+        Some(k) => Err(format!(
+            "{run_name} has {n} run case{}, not {k}",
+            if n == 1 { "" } else { "s" }
+        )),
+        None => Ok(wanted),
+    }
+}
+
+/// `ravl modes FILE --json -q --case N`'s case objects for the `wanted`
+/// run cases (from 1; T2241: every case when empty) of the configuration
+/// at `path` (T2201), trimmed as
+/// the session trims them: each `Ok` with [`case_json`]'s object, or `Err`
+/// with why the case has no modes. Each wanted case comes back once, in
+/// run-file order (T2253), as `ravl modes --case 2,1,2` lists them.
+///
+/// # Errors
+/// The configuration can't be loaded, or a case number is out of range.
+///
+/// # Example
+/// The plane sample's run case 1 (T2248):
+/// ```
+/// use ravl_cli::modes_json::{file_cases_json, CaseOptions};
+/// let path = ravl_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
+/// let cases = file_cases_json(&path, &[1], &CaseOptions::default()).unwrap();
+/// assert_eq!(cases.len(), 1);
+/// let case = cases[0].as_ref().unwrap();
+/// assert_eq!(case["case"], 1);
+/// let modes = case["modes"].as_array().unwrap();
+/// assert!(!modes.is_empty());
+/// assert!(modes.iter().any(|m| m["name"] == "short_period"));
+///
+/// // Repeats and order don't matter: each case once, in run-file order.
+/// let bd = ravl_testdata::workspace_root().join("reference/avl-3.52/runs/bd.avl");
+/// let cases = file_cases_json(&bd, &[2, 1, 2], &CaseOptions::default()).unwrap();
+/// let numbers: Vec<_> = cases.iter().map(|c| c.as_ref().unwrap()["case"].clone()).collect();
+/// assert_eq!(numbers, [1, 2]);
+/// ```
+pub fn file_cases_json(
+    path: &std::path::Path,
+    wanted: &[usize],
+    o: &CaseOptions,
+) -> Result<Vec<Result<Value, String>>, String> {
+    let loaded = load_quiet(path)?;
+    // T2239: the run file's cases only, as `ravl modes` refuses others.
+    let n = match &loaded.run {
+        ravl_io::case::RunFile::Read { tables, .. } => tables.nrun,
+        _ => 0,
+    };
+    if wanted.contains(&0) {
+        // T2254: the words `ravl modes --case 1,0` refuses it with.
+        return Err("\"0\" is not a run case number: must be a whole number from 1 up".to_string());
+    }
+    // T2241: no case named: all of them.
+    let asked = if wanted.is_empty() {
+        crate::cli::CaseArg::All
+    } else {
+        crate::cli::CaseArg::List(wanted.to_vec())
+    };
+    let wanted = wanted_cases(asked, n, &loaded.run_name)?;
+    let wanted = wanted.as_slice();
+    let refs = ravl_aero::references(&loaded.file.header);
+    let outcomes = crate::dynamics::session_systems(&loaded, wanted)?;
+    Ok(outcomes
+        .into_iter()
+        .map(|(k, outcome)| match outcome {
+            crate::dynamics::Outcome::System(cs) => case_json(&cs, refs.bref, loaded.unitl, o)
+                .map_err(|e| format!("run case {k} of {}: {e}", loaded.run_name)),
+            crate::dynamics::Outcome::Skipped(lines) => Err(lines.join("\n")),
+        })
+        .collect())
+}

@@ -87,6 +87,26 @@
         ],
         "additionalProperties": false
       }
+    },
+    "dropped_trims": {
+      "type": "array",
+      "description": "T2364: each swept path whose trim in the base run case the sweep drops, as ravl sweep --dry-run --json lists them; always there, empty when none is or the sweep is refused.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "message"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
@@ -94,7 +114,8 @@
     "status",
     "points",
     "error",
-    "mach_warnings"
+    "mach_warnings",
+    "dropped_trims"
   ],
   "additionalProperties": false
 }

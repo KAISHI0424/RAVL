@@ -1294,6 +1294,9 @@ test("modes table rows name their level's requirement on hover", () => {
   // T1994: the JSON's own requirement wins over the table.
   assert.strictEqual(levelNote("roll", "one", "a newer requirement"), "level 1 (satisfactory) by a newer requirement");
   assert.strictEqual(levelNote("roll", "one", ""), `level 1 (satisfactory) by ${MODE_REQUIREMENTS.roll}`);
+  // T2356: and its own level_words (T2238) over the table's.
+  assert.strictEqual(levelNote("roll", "one", "R", "newer words"), "level 1 (newer words) by R");
+  assert.strictEqual(levelNote("roll", "two", "R", ""), "level 2 (acceptable) by R");
   const withReq = plain.modes.cases[0].modes.map((m) => ({ ...m, level: "one", requirement: `R ${m.name}` }));
   const b = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes: withReq }] } } as unknown as RunAnswer;
   assert.deepStrictEqual(

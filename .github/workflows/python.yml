@@ -56,6 +56,17 @@ jobs:
           RAVL_BIN="$PWD/$exe" python -m pytest -q -W error::UserWarning python/ravl-py/tests
       - name: Type stubs (T1779)
         run: python -m mypy --strict python/ravl-py/tests/typing/sample.py
+      - name: Type stubs reject wrong uses (T2262)
+        run: |
+          set +e
+          python -m mypy --strict python/ravl-py/tests/typing/wrong.py > mypy-wrong.txt
+          code=$?
+          set -e
+          cat mypy-wrong.txt
+          test "$code" = 1
+          # Each error's line and code (mypy's wording may change between versions).
+          sed -nE 's/^.*wrong\.py:([0-9]+): error: .*\[([a-z-]+)\][[:space:]]*$/\1 \2/p' mypy-wrong.txt > mypy-wrong-codes.txt
+          diff --strip-trailing-cr python/ravl-py/tests/typing/wrong.expected mypy-wrong-codes.txt
       - uses: actions/upload-artifact@v4
         with:
           name: wheel-${{ matrix.os }}

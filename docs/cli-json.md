@@ -165,7 +165,7 @@ A sweep file (`.toml`) gets the checks `ravl sweep` makes before solving
 takes. For the `tests/data/sweepfile` sweep:
 
 ```json
-{"error":null,"file":"sweep.toml","mach_warnings":[],"points":6,"status":"ok"}
+{"dropped_trims":[],"error":null,"file":"sweep.toml","mach_warnings":[],"points":6,"status":"ok"}
 ```
 
 | Key | Type | Meaning |
@@ -175,6 +175,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `points` | number or null | The point count; null when refused |
 | `error` | object or null | The first refusal: `line` (from the message's `line N: `, or null) and `message` (the rest); null when it passes |
 | `mach_warnings` | array | `{point, message}` for each point whose `Mach` value is outside 0 <= Mach < 1 (its row would fail); a warning, not a refusal |
+| `dropped_trims` | array | `{path, message}` for each swept path whose trim in the base run case the sweep drops (T2364), as `ravl sweep --dry-run --json` lists them; a note, not a refusal |
 
 ## `ravl mass --json <file.mass>` (T296)
 
@@ -475,8 +476,9 @@ the text's message on stderr, no JSON, and exit code 1.
 The eigenvalues of the run cases `ravl modes` asks for (`--case`, default
 all; the session still trims every case in order), as one object, the
 numbers at full precision with the geometry JSON's rules. The schema is
-`docs/schema/modes.schema.json`. For `supra.avl` with `--case 1`,
-shortened (`...`):
+`docs/schema/modes.schema.json`. The Python module's `ravl.modes(path,
+case)` returns the same case objects as dicts (T2201). For `supra.avl` with
+`--case 1`, shortened (`...`):
 
 ```text
 {"cases":[{"case":1,"eigenvalues":[{"im":0.0,"re":-17.42136119924572},{"im":4.013370295857137,"re":-9.722536698060365},...],"modes":[{"damping_ratio":1.0,"im":0.0,"name":"roll","natural_frequency":17.42136119924572,"period":null,"re":-17.42136119924572,...,"vector":[{"im":0.0,"re":9.642678976182976e-10,"state":"u"},{"im":0.0,"re":-6.7969248928609355e-09,"state":"w"},...]},...],"state":{"alpha":5.0,"beta":0.0,"mass":1.2502,"velocity":6.54829}}],"file":"supra.avl","run":"supra.run","skipped":[],"system":"full"}
@@ -512,7 +514,9 @@ has none), as `ravl modes --table` prints them; with `--conditions`
 (T1191) also `condition`, the eigenvalue's condition number from
 `ravl_dyn::eigen::condition_numbers`; with `--levels CAT,CLASS` (T1613)
 also `level`, the mode's MIL-F-8785C level (`"one"`, `"two"`,
-`"three"` or `"worse"`) and `requirement`, the MIL-F-8785C requirement
+`"three"` or `"worse"`), `level_words`, its meaning as the table prints
+it (T2238: `"satisfactory"`, `"acceptable"`, `"controllable"` or
+`"worse than Level 3"`), and `requirement`, the MIL-F-8785C requirement
 it was judged by (T1993, `ravl_dyn::hq::requirement`), and on the short
 period `cap`, `n_alpha` and
 `pair_level`; with `--mass-sensitivities` (T1906) also
@@ -721,7 +725,7 @@ prints them as one JSON object (the schema is
 For the `tests/data/sweepfile` sweep, run in its folder:
 
 ```json
-{"design_sets":1,"geometries":1,"mach_warnings":[],"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run"}
+{"design_sets":1,"dropped_trims":[],"geometries":1,"mach_warnings":[],"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run"}
 ```
 
 `mass` and `run` are `null` when the sweep names no such file and the
@@ -739,7 +743,11 @@ expression, the refusal the run gives before its first solve (the text
 1) whose `Mach` parameter value is outside 0 <= Mach < 1, the failure the
 run will give it (the text `--dry-run` warns of them on stderr, T2206);
 since T2231 it is always there, empty when no point is, as in `ravl check
---json`. A
+--json`. `dropped_trims` (T2354) holds one `{"path", "message"}` per
+swept path that the base run case trims: the sweep sets that variable
+directly at each point, so its trim is dropped (the text `--dry-run`
+notes it on stderr, and the VS Code editor marks the path's line); it is
+always there, empty when none is. A
 sweep the checks refuse (since T1921 also an `sp_level` column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.
@@ -750,12 +758,13 @@ With `--rerun-failed CSV` the CSV goes to `--output` or the sweep file's
 csv key (`--json` refuses standard output), and `--json` prints one JSON
 object instead of the text lines on standard error: `rerun`, the failed
 rows before and after the rerun, and `summary`, the merged table's summary
-as `--summary --json` prints it (schema
+as `--summary --json` prints it, and `dropped_trims` (T2370), the base
+run case's trims the sweep drops, as the dry run lists them (schema
 `docs/schema/sweep-rerun.schema.json`). For the `tests/data/sweepfile`
 sweep with rows 2 and 5 failed:
 
 ```json
-{"rerun":{"after":0,"before":2},"summary":{"columns":[...],"failed":0,"failed_rows":[],"solved":6}}
+{"dropped_trims":[],"rerun":{"after":0,"before":2},"summary":{"columns":[...],"failed":0,"failed_rows":[],"solved":6}}
 ```
 
 ## `ravl sweep --json --summary <file.csv>` (T1309)

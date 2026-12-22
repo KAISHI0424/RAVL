@@ -101,6 +101,25 @@ fn level_text(l: Level) -> &'static str {
     }
 }
 
+/// T2236: what each level means, as the sweep summary words it.
+fn meaning(l: Level) -> &'static str {
+    match l {
+        Level::One => "satisfactory",
+        Level::Two => "acceptable",
+        Level::Three => "controllable",
+        Level::Worse => "worse than Level 3",
+    }
+}
+
+#[test]
+fn level_meanings_are_the_sweep_words() {
+    let words: Vec<&str> = [Level::One, Level::Two, Level::Three, Level::Worse]
+        .into_iter()
+        .map(meaning)
+        .collect();
+    assert_eq!(words, ravl_aero::sweep::LEVEL_WORDS);
+}
+
 #[test]
 fn levels_equal_the_library() {
     for (name, class, arg_class) in [
@@ -128,6 +147,14 @@ fn levels_equal_the_library() {
                     level_json(mode_level(info, cat, class)),
                     "{name} {arg}"
                 );
+                // T2238: the level's meaning, as the table prints it.
+                let words = match mode_level(info, cat, class) {
+                    Level::One => "satisfactory",
+                    Level::Two => "acceptable",
+                    Level::Three => "controllable",
+                    Level::Worse => "worse than Level 3",
+                };
+                assert_eq!(m["level_words"].as_str(), Some(words), "{name} {arg}");
                 // T1993: the requirement the level was judged by.
                 assert_eq!(
                     m["requirement"].as_str(),
@@ -174,10 +201,13 @@ fn levels_equal_the_library() {
                 .zip(&infos)
                 .filter(|(m, _)| m.value.im >= 0.0)
                 .map(|(_, info)| {
+                    // T2236: the level with what it means.
+                    let l = mode_level(info, cat, class);
                     format!(
-                        "   {:<14}  level {}",
+                        "   {:<14}  level {} ({})",
                         info.name.label(),
-                        level_text(mode_level(info, cat, class))
+                        level_text(l),
+                        meaning(l)
                     )
                 })
                 .collect();
@@ -254,4 +284,53 @@ fn json_names_the_levels() {
         serde_json::json!({"category": "C", "class": "IIC"})
     );
     assert!(json(&[]).get("levels").is_none());
+}
+
+/// T2237: docs/dynamics.md's levels example is `ravl modes --table
+/// --levels A,I` for plane case 1, exactly with glibc's math (the printed
+/// numbers are pinned there, as the reference outputs are); off glibc the
+/// words and the count of numbers are exact.
+#[test]
+fn the_docs_example_is_the_output() {
+    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/dynamics.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let at = page
+        .find("```text\n   MIL-F-8785C levels")
+        .expect("the example")
+        + "```text\n".len();
+    let doc = &page[at..at + page[at..].find("```").unwrap()];
+    let p = sample("plane.avl");
+    let out = ravl(&[
+        "modes",
+        p.to_str().unwrap(),
+        "--table",
+        "--levels",
+        "A,I",
+        "--case",
+        "1",
+        "-q",
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = String::from_utf8(out.stdout).unwrap();
+    let got = &text[text.find("   MIL-F-8785C levels").unwrap()..];
+    if ravl_testdata::GLIBC_MATH {
+        assert_eq!(got, doc);
+        return;
+    }
+    let split = |s: &str| -> (Vec<String>, Vec<f64>) {
+        let mut words = Vec::new();
+        let mut nums = Vec::new();
+        for w in s.split_whitespace() {
+            match w.trim_end_matches([',', ';']).parse::<f64>() {
+                Ok(x) if w.contains('e') => nums.push(x),
+                _ => words.push(w.to_string()),
+            }
+        }
+        (words, nums)
+    };
+    let (gw, gn) = split(got);
+    let (dw, dn) = split(doc);
+    assert_eq!(gw, dw);
+    assert_eq!(gn.len(), dn.len());
 }

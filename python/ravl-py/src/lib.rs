@@ -401,12 +401,101 @@ fn warn_mach(py: Python<'_>, sweep: &ravl_io::sweep::SweepFile, rows: &[Vec<f64>
     Ok(())
 }
 
+/// `ravl.modes`'s `case`: one run case or a list of them.
+enum Cases {
+    One(usize),
+    Many(Vec<usize>),
+}
+
+impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
+    type Error = PyErr;
+
+    fn extract(ob: pyo3::Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        // A string is a sequence too; refuse it before trying a list.
+        if !ob.is_instance_of::<pyo3::types::PyString>() {
+            if let Ok(c) = ob.extract::<usize>() {
+                return Ok(Cases::One(c));
+            }
+            if let Ok(cs) = ob.extract::<Vec<usize>>() {
+                return Ok(Cases::Many(cs));
+            }
+        }
+        let kind = ob.get_type().name()?;
+        Err(pyo3::exceptions::PyTypeError::new_err(format!(
+            "argument 'case': expected a run case number (an int from 1 up), a list of them or None, not {kind}"
+        )))
+    }
+}
+
+/// The modes of run case `case` (from 1) of the configuration at `path`,
+/// as `ravl modes FILE --json -q --case N` gives that case: a dict with
+/// `case`, `state` (`alpha`, `beta`, `velocity`, `mass`), `eigenvalues`
+/// (`re`, `im` each) and `modes` (each mode's eigenvalue, eigenvector,
+/// name and time scales). `levels` ("A,IIL" and the like) adds each named
+/// mode's MIL-F-8785C level, `mass_sensitivities=True` each mode's
+/// eigenvalue change per unit of each mass property, `conditions=True`
+/// each eigenvalue's condition number and `eispack=True` EISPACK RG's
+/// order. `case=None` gives every run case's dict, in a list, and a list
+/// of cases (`case=[1, 3]`, or a tuple or range) their dicts, each case once
+/// in run-file order as `ravl modes --case 3,1` lists them. Raises
+/// ValueError when the file can't be loaded, a case is not in the run file
+/// or has no modes (the message `ravl modes` prints).
+#[pyfunction]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false))]
+fn modes<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    case: Option<Cases>,
+    levels: Option<&str>,
+    mass_sensitivities: bool,
+    conditions: bool,
+    eispack: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let levels = levels
+        .map(ravl_cli::cli::levels)
+        .transpose()
+        .map_err(PyValueError::new_err)?;
+    let o = ravl_cli::modes_json::CaseOptions {
+        eispack,
+        conditions,
+        levels,
+        mass_sensitivities,
+    };
+    // Without a case, every case of the run file, as a list.
+    let (wanted, one) = match case {
+        Some(Cases::One(c)) => (vec![c], true),
+        Some(Cases::Many(cs)) if cs.is_empty() => {
+            return Err(PyValueError::new_err("the list of run cases is empty"));
+        }
+        Some(Cases::Many(cs)) => (cs, false),
+        None => (Vec::new(), false),
+    };
+    let cases = py
+        .detach(|| ravl_cli::modes_json::file_cases_json(&path, &wanted, &o))
+        .map_err(PyValueError::new_err)?;
+    let mut texts = Vec::with_capacity(cases.len());
+    for c in cases {
+        texts.push(c.map_err(PyValueError::new_err)?.to_string());
+    }
+    let loads = py.import("json")?.getattr("loads")?;
+    if one {
+        return loads.call1((texts.pop().expect("one case asked for"),));
+    }
+    let list = pyo3::types::PyList::empty(py);
+    for t in texts {
+        list.append(loads.call1((t,))?)?;
+    }
+    Ok(list.into_any())
+}
+
 /// A sweep file's checks before solving, as `ravl check --json FILE.toml`
 /// prints them: a dict with `file` (the path as given), `status` ("ok" or
 /// "error"), `points` (the point count; None when refused), `error`
 /// (None, or a dict with `line`, from the message's "line N: " or None,
-/// and `message`, the rest) and `mach_warnings` (a dict with `point` and
-/// `message` for each point whose Mach value lies outside 0 <= Mach < 1).
+/// and `message`, the rest), `mach_warnings` (a dict with `point` and
+/// `message` for each point whose Mach value lies outside 0 <= Mach < 1)
+/// and `dropped_trims` (a dict with `path` and `message` for each swept
+/// variable whose trim in the base run case the sweep drops).
 /// Never raises for a refused file; the dict says why.
 #[pyfunction]
 fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, PyDict>> {
@@ -431,12 +520,12 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
     };
     let checked = ravl_aero::sweep::checked_sweep_file(&path)
         .map_err(|e| e.to_string())
-        .and_then(|(s, ..)| match s.derived_error() {
+        .and_then(|(s, model, _, run)| match s.derived_error() {
             Some(e) => Err(format!("line {}: {}", e.line, e.message)),
-            None => Ok(s),
+            None => Ok((s, model, run)),
         });
     match checked {
-        Ok(s) => {
+        Ok((s, model, run)) => {
             let rows = s.points();
             d.set_item("status", "ok")?;
             d.set_item("points", rows.len())?;
@@ -453,12 +542,22 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
                 }
             }
             d.set_item("mach_warnings", warned)?;
+            // T2364: the base case's trims the sweep drops.
+            let dropped = pyo3::types::PyList::empty(py);
+            for (p, m) in ravl_cli::sweep_trims::dropped_trims(&s, &model, &run) {
+                let w = PyDict::new(py);
+                w.set_item("path", p)?;
+                w.set_item("message", m)?;
+                dropped.append(w)?;
+            }
+            d.set_item("dropped_trims", dropped)?;
         }
         Err(message) => {
             d.set_item("status", "error")?;
             d.set_item("points", py.None())?;
             d.set_item("error", refused(message)?)?;
             d.set_item("mach_warnings", pyo3::types::PyList::empty(py))?;
+            d.set_item("dropped_trims", pyo3::types::PyList::empty(py))?;
         }
     }
     Ok(d)
@@ -645,7 +744,8 @@ fn sweep<'py>(
     Ok(pair.into_any())
 }
 
-// T1768; T1891 added geometries and design_sets; T1934 the derived check.
+// T1768; T1891 added geometries and design_sets; T1934 the derived check;
+// T2362 dropped_trims.
 /// A sweep file's points and files, as `ravl sweep --dry-run`
 /// gives them, without solving: a dict with `parameters` (the paths),
 /// `points` (a float64 numpy array, one row per point, one column per
@@ -654,7 +754,9 @@ fn sweep<'py>(
 /// `design_sets` (how many geometries and design-variable settings the
 /// points make; None when the model does not parse) and `mach_warnings`
 /// (a dict with `point` and `message` for each point whose Mach value
-/// lies outside 0 <= Mach < 1, as the dry run's JSON lists them).
+/// lies outside 0 <= Mach < 1, as the dry run's JSON lists them) and
+/// `dropped_trims` (a dict with `path` and `message` for each swept path
+/// whose trim in the base run case the sweep drops).
 /// Raises ValueError with
 /// `ravl sweep`'s message for a sweep it would refuse before solving
 /// (also a `[[derived]]` expression that divides by zero at a point,
@@ -708,6 +810,16 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
         }
     }
     d.set_item("mach_warnings", warned)?;
+    // T2362: the base case's trims the sweep drops, as the dry run's JSON
+    // lists them (T2354).
+    let dropped = pyo3::types::PyList::empty(py);
+    for (p, m) in ravl_cli::sweep_trims::dropped_trims(&sweep, &model, &run) {
+        let w = PyDict::new(py);
+        w.set_item("path", p)?;
+        w.set_item("message", m)?;
+        dropped.append(w)?;
+    }
+    d.set_item("dropped_trims", dropped)?;
     Ok(d)
 }
 
@@ -786,6 +898,7 @@ fn ravl(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sweep, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_points, m)?)?;
     m.add_function(wrap_pyfunction!(check_sweep, m)?)?;
+    m.add_function(wrap_pyfunction!(modes, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;
     m.add_function(wrap_pyfunction!(rerun_failed, m)?)?;
     m.add_function(wrap_pyfunction!(failed_parameters, m)?)?;

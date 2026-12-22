@@ -103,9 +103,34 @@ exceptions; T1991):
 `crates/ravl-dyn/tests/handling_levels.rs::requirement_names` checks the
 requirement column against the function.
 
+For the plane sample's run case 1, `ravl modes plane.avl --table --levels
+A,I --case 1` ends with this block (T2237): each named mode's level and
+what it means, the short period's CAP, n/alpha and pair level, and the
+requirement each level was judged by.
+
+```text
+   MIL-F-8785C levels, category A, class I:
+   roll            level 1 (satisfactory) (by MIL-F-8785C 3.3.1.2, Table VII: roll mode time constant)
+   short period    level 1 (satisfactory); CAP 5.9313e0 (rad/s)^2/g, n/alpha 1.6042e1 g/rad, pair level 2 (acceptable) (level by MIL-F-8785C 3.2.2.1.2, Table IV: short-period damping ratio)
+   Dutch roll      level 2 (acceptable) (by MIL-F-8785C 3.3.1.1, Table VI: Dutch roll damping ratio, damping times frequency and frequency)
+   phugoid         level 2 (acceptable) (by MIL-F-8785C 3.2.1.2: phugoid damping ratio (unstable: time to double))
+   spiral          level 1 (satisfactory) (by MIL-F-8785C 3.3.1.3, Table VIII: spiral time to double amplitude)
+```
+
+`crates/ravl-cli/tests/modes_levels.rs::the_docs_example_is_the_output`
+compares it with the command's output.
+
 ## JSON
 
 With the `serde` feature (on by default) the results serialize with snake_case keys: eigenvalues, modes, left modes, derivatives, mode names (`"dutch_roll"`), infos, shapes, locus rows, Bode points and the handling-qualities enums (`"B"`, `"II-L"`, `"worse"`). `crates/ravl-dyn/tests/dyn_json.rs::every_sample_round_trips`, `crates/ravl-dyn/tests/dyn_json.rs::plane_locus_and_bode_round_trip` and `crates/ravl-dyn/tests/dyn_json.rs::keys_and_words` pin them. Animation frames and path points (`ravl_dyn::animation::ModeFrame`, `ravl_dyn::animation::PathPoint`) serialize as `time`, `position`, `angles`: `crates/ravl-dyn/tests/mode_frames_json.rs::plane_frames_round_trip` and `crates/ravl-dyn/tests/mode_frames_json.rs::field_names_are_pinned`.
+
+`ravl modes --json` writes a case's modes with `ravl_cli::modes_json::case_json`
+(T2200), which the library also offers for a whole file as
+`ravl_cli::modes_json::file_cases_json`; the Python module's `ravl.modes(path,
+case, levels=..., mass_sensitivities=..., conditions=..., eispack=...)` (T2201)
+returns the same objects as dicts (`case=None` for every case). The test
+`crates/ravl-cli/tests/modes_json_lib.rs` compares the library with the
+program bit for bit.
 
 ## Example
 

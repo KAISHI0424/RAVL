@@ -253,6 +253,10 @@ impl Server {
                 Some((doc, language)) if language == AVL_LANGUAGE => {
                     outline::avl_symbols(doc.text())
                 }
+                // T2297: a sweep file's tables.
+                Some((doc, language)) if language == SWEEP_LANGUAGE => {
+                    sweep::sweep_symbols(doc.text())
+                }
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, lsp_types::DocumentSymbolResponse::Nested(symbols));
@@ -273,6 +277,11 @@ impl Server {
                 Some((doc, language)) if language == MASS_LANGUAGE => {
                     mass::mass_hover(doc.text(), tp.position)
                 }
+                // T2235: a Mach parameter's values line.
+                Some((doc, language)) if language == SWEEP_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(&tp.text_document.uri);
+                    sweep::sweep_hover_at(doc.text(), path.as_deref(), tp.position)
+                }
                 _ => None,
             };
             return Response::new_ok(r.id, hover);
@@ -292,6 +301,10 @@ impl Server {
                 Some((doc, language)) if language == MASS_LANGUAGE => {
                     mass::mass_inlay_hints(doc.text(), p.range)
                 }
+                // T2324: point and value counts.
+                Some((doc, language)) if language == SWEEP_LANGUAGE => {
+                    sweep::sweep_inlay_hints(doc.text(), p.range)
+                }
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, hints);
@@ -310,6 +323,11 @@ impl Server {
                     let dir = path.parent().unwrap_or(std::path::Path::new(""));
                     links::avl_links(doc.text(), dir)
                 }
+                // T2300: a sweep file's model, mass, run and CSV files.
+                (Some((doc, language)), Some(path)) if language == SWEEP_LANGUAGE => {
+                    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+                    sweep::sweep_links(doc.text(), dir)
+                }
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, links);
@@ -324,6 +342,10 @@ impl Server {
             };
             let folds = match self.documents.get(&p.text_document.uri) {
                 Some((doc, language)) if language == AVL_LANGUAGE => links::avl_folding(doc.text()),
+                // T2299: a sweep file's tables.
+                Some((doc, language)) if language == SWEEP_LANGUAGE => {
+                    sweep::sweep_folding(doc.text())
+                }
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, folds);
@@ -367,6 +389,35 @@ impl Server {
             let items = match self.documents.get(&tp.text_document.uri) {
                 Some((doc, language)) if language == AVL_LANGUAGE => {
                     completion::avl_completion(doc.text(), tp.position)
+                }
+                // T2280: the names a sweep parameter's path may take.
+                Some((doc, language)) if language == SWEEP_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(&tp.text_document.uri);
+                    let mut items =
+                        sweep::sweep_path_completion(doc.text(), path.as_deref(), tp.position);
+                    // T2287: or a key at the start of the line.
+                    if items.is_empty() {
+                        items = sweep::sweep_key_completion(doc.text(), tp.position);
+                    }
+                    // T2288: or a sampling name.
+                    if items.is_empty() {
+                        items = sweep::sweep_sampling_completion(doc.text(), tp.position);
+                    }
+                    // T2289: or a category or class.
+                    if items.is_empty() {
+                        items = sweep::sweep_levels_completion(doc.text(), tp.position);
+                    }
+                    // T2302: or a model, mass or run file.
+                    if items.is_empty() {
+                        items =
+                            sweep::sweep_file_completion(doc.text(), path.as_deref(), tp.position);
+                    }
+                    // T2338: or a run case.
+                    if items.is_empty() {
+                        items =
+                            sweep::sweep_case_completion(doc.text(), path.as_deref(), tp.position);
+                    }
+                    items
                 }
                 _ => Vec::new(),
             };

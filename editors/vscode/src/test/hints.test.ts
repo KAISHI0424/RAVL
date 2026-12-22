@@ -1,6 +1,8 @@
 // T508: column hints (inlay hints) from ravl-lsp in a real VS Code.
 
 import * as assert from "assert";
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
@@ -63,5 +65,35 @@ suite("column hints", () => {
       "25:37 Nspan:",
       "25:48 Sspace:",
     ]);
+  });
+
+  // T2326: a sweep file's point and value counts (T2324).
+  test("a sweep file counts its points and values", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-count-hints-"));
+    const uri = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(
+      uri.fsPath,
+      '[sweep]\nmodel = "none.avl"\n\n[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4]\n\n[[parameter]]\npath = "beta"\nvalues = [0, 5]\n',
+    );
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const end = Date.now() + 20000;
+    let got: string[] = [];
+    for (;;) {
+      const hs = await vscode.commands.executeCommand<vscode.InlayHint[]>(
+        "vscode.executeInlayHintProvider",
+        uri,
+        new vscode.Range(0, 0, 10, 0),
+      );
+      got = (hs ?? []).map((h) => `${h.position.line}:${h.position.character} ${label(h)}`);
+      if (got.length > 0 || Date.now() > end) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepStrictEqual(got, ["0:7 6 points", "3:13 3 values", "7:13 2 values"]);
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

@@ -2,6 +2,7 @@
 against ravl.pyi (python.yml); never run."""
 
 import pathlib
+from typing import Optional
 
 import ravl
 
@@ -37,3 +38,18 @@ def main(folder: pathlib.Path) -> None:
             row: int = least[1]
             print(c["name"], value, row)
     print(again["solved"] + again["failed"])
+    # T2260: ravl.modes's typed dicts.
+    case = ravl.modes(folder / "plane.avl", 1, levels="A,I", mass_sensitivities=True)
+    alpha: float = case["state"]["alpha"]
+    for mode in case["modes"]:
+        zeta: float = mode["damping_ratio"]
+        half: Optional[float] = mode["time_to_half"]
+        level = mode.get("level")
+        if level is not None and level != "worse":
+            print(mode["name"], zeta, half, level)
+        sens = mode.get("mass_sensitivities")
+        if sens is not None:
+            print(sens["ixx"]["re"], mode["vector"][0]["state"])
+    every = ravl.modes(folder / "bd.avl", None)
+    listed = ravl.modes(folder / "bd.avl", [1, 2])
+    print(alpha, len(every), listed[0]["case"], every[0]["eigenvalues"][0]["im"])

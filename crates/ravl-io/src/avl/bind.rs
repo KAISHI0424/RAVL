@@ -18,6 +18,8 @@
 //! - `BODY.key` with key `ydup` (only with `YDUPLICATE`), `scale_x`,
 //!   `scale_y`, `scale_z`, `translate_x`, `translate_y`, `translate_z`.
 //!
+//! [`key_meaning`] says what each key names (T2278).
+//!
 //! A surface or body name may hold dots and blanks: the path starts with
 //! the whole name. A name that two blocks share, or that starts another
 //! block's path, is refused as ambiguous.
@@ -58,6 +60,68 @@ pub const BODY_KEYS: [&str; 7] = [
     "translate_y",
     "translate_z",
 ];
+
+/// What the value a model path names is (T2278), by its header key or its
+/// last key (a surface's and a body's `ydup`, `scale_*` and `translate_*`
+/// mean the same), in the words of AVL's user guide; lengths are in the
+/// file's units. `None` for a path with no such key.
+///
+/// ```
+/// use ravl_io::avl::key_meaning;
+/// assert_eq!(key_meaning("Sref"), Some("the reference area (Sref)"));
+/// assert_eq!(
+///     key_meaning("WING.section2.ainc"),
+///     Some("the section's incidence angle, in degrees (Ainc)")
+/// );
+/// assert_eq!(key_meaning("WING.nope"), None);
+/// ```
+#[must_use]
+pub fn key_meaning(path: &str) -> Option<&'static str> {
+    if let Some(m) = header_meaning(path) {
+        return Some(m);
+    }
+    let key = path.rsplit('.').next()?;
+    Some(match key {
+        "angle" => "the incidence angle added to every section of the surface, in degrees (ANGLE)",
+        "cspace" => "the chordwise vortex spacing parameter (Cspace)",
+        "ydup" => "the y of the plane the YDUPLICATE image is reflected about",
+        "scale_x" => "the x scale factor (SCALE)",
+        "scale_y" => "the y scale factor (SCALE)",
+        "scale_z" => "the z scale factor (SCALE)",
+        "translate_x" => "the x offset (TRANSLATE)",
+        "translate_y" => "the y offset (TRANSLATE)",
+        "translate_z" => "the z offset (TRANSLATE)",
+        "xle" => "the x of the section's leading edge (Xle)",
+        "yle" => "the y of the section's leading edge (Yle)",
+        "zle" => "the z of the section's leading edge (Zle)",
+        "chord" => "the section's chord (Chord)",
+        "ainc" => "the section's incidence angle, in degrees (Ainc)",
+        "claf" => "the section's lift-slope factor (CLAF)",
+        "gain" => "the control's deflection per unit of the control variable (gain)",
+        "xhinge" => "the hinge's x over the chord (Xhinge)",
+        "hinge_x" => "the x of the hinge axis vector (XYZhvec)",
+        "hinge_y" => "the y of the hinge axis vector (XYZhvec)",
+        "hinge_z" => "the z of the hinge axis vector (XYZhvec)",
+        "sgndup" => "the sign of the deflection on the YDUPLICATE image (SgnDup)",
+        _ => return None,
+    })
+}
+
+/// [`key_meaning`] for the header keys.
+fn header_meaning(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "Mach" => "the default Mach number (Mach)",
+        "Sref" => "the reference area (Sref)",
+        "Cref" => "the reference chord (Cref)",
+        "Bref" => "the reference span (Bref)",
+        "Xref" => "the x of the moment reference point (Xref)",
+        "Yref" => "the y of the moment reference point (Yref)",
+        "Zref" => "the z of the moment reference point (Zref)",
+        "Zsym" => "the z of the ground plane for IZsym (Zsym)",
+        "CDp" => "the profile drag coefficient added to CD (CDp)",
+        _ => return None,
+    })
+}
 
 /// Every model path `avl` has (T1751), in file order: the header values
 /// (`CDp` only with a `CDp` line), then each surface's keys (`ydup` only

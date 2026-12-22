@@ -18,10 +18,13 @@ crate-type = ["cdylib"]
 [dependencies]
 pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
 ravl-aero = { path = "../../crates/ravl-aero" }
+# The modes JSON of `ravl modes --json`, without the program's Parquet writer.
+ravl-cli = { path = "../../crates/ravl-cli", default-features = false }
 ravl-dyn = { path = "../../crates/ravl-dyn" }
 ravl-geom = { path = "../../crates/ravl-geom" }
 ravl-io = { path = "../../crates/ravl-io" }
 rayon = "1.11"
 numpy = "0.30"
+serde_json = "1"
 
 [workspace]

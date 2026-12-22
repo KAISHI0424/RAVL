@@ -19,6 +19,67 @@ MODE_COLUMNS: list[str]
 LEVELS: dict[int, str]
 REQUIREMENTS: dict[str, str]
 
+# `ravl.modes`'s dicts (T2242): `ravl modes --json`'s case objects, as
+# docs/schema/modes.schema.json describes them.
+class _Complex(TypedDict):
+    re: float
+    im: float
+
+class _Component(TypedDict):
+    state: Literal["u", "w", "q", "the", "v", "p", "r", "phi", "x", "y", "z", "psi"]
+    re: float
+    im: float
+
+class _MassSensitivities(TypedDict):
+    mass: _Complex
+    ixx: _Complex
+    iyy: _Complex
+    izz: _Complex
+    ixy: _Complex
+    iyz: _Complex
+    izx: _Complex
+
+_Level = Literal["one", "two", "three", "worse"]
+_LevelWords = Literal["satisfactory", "acceptable", "controllable", "worse than Level 3"]
+
+class _ModeBase(TypedDict):
+    re: float
+    im: float
+    vector: list[_Component]
+    name: Literal["short_period", "phugoid", "dutch_roll", "roll", "spiral"]
+    natural_frequency: float
+    damping_ratio: float
+    period: Optional[float]
+    time_to_half: Optional[float]
+    time_to_double: Optional[float]
+
+class _Mode(_ModeBase, total=False):
+    # Only with conditions=True.
+    condition: float
+    # Only with levels (cap, n_alpha and pair_level on the short period).
+    level: _Level
+    level_words: _LevelWords
+    requirement: str
+    cap: float
+    n_alpha: float
+    pair_level: _Level
+    # Only with mass_sensitivities=True.
+    mass_sensitivities: _MassSensitivities
+
+class _ModeState(TypedDict):
+    alpha: float
+    beta: float
+    velocity: float
+    mass: float
+
+# The CLI's polar keys (`cdw`, `clamped`, ...) are left out on purpose:
+# ravl.modes has no polar options, so its case dicts never hold them.
+class _ModesCase(TypedDict):
+    case: int
+    state: _ModeState
+    eigenvalues: list[_Complex]
+    modes: list[_Mode]
+
 class _SweepColumnCounts(TypedDict, total=False):
     missing: int
     # sp_level only: rows at levels 1 (satisfactory), 2 (acceptable),
@@ -45,6 +106,11 @@ class _SweepPoints(TypedDict):
     geometries: Optional[int]
     design_sets: Optional[int]
     mach_warnings: list[_MachWarning]
+    dropped_trims: list[_DroppedTrim]
+
+class _DroppedTrim(TypedDict):
+    path: str
+    message: str
 
 class _CheckError(TypedDict):
     line: Optional[int]
@@ -60,6 +126,7 @@ class _CheckSweep(TypedDict):
     points: Optional[int]
     error: Optional[_CheckError]
     mach_warnings: list[_MachWarning]
+    dropped_trims: list[_DroppedTrim]
 
 class _Arrays(TypedDict):
     le: _Floats
@@ -143,6 +210,26 @@ def sweep(
 ) -> tuple[dict[str, object], _SweepSummary]: ...
 def sweep_points(path: _Path) -> _SweepPoints: ...
 def check_sweep(path: _Path) -> _CheckSweep: ...
+@overload
+def modes(
+    path: _Path,
+    case: int = 1,
+    *,
+    levels: Optional[str] = None,
+    mass_sensitivities: bool = False,
+    conditions: bool = False,
+    eispack: bool = False,
+) -> _ModesCase: ...
+@overload
+def modes(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    levels: Optional[str] = None,
+    mass_sensitivities: bool = False,
+    conditions: bool = False,
+    eispack: bool = False,
+) -> list[_ModesCase]: ...
 @overload
 def sweep_summary(path: _Path) -> _SweepSummary: ...
 @overload

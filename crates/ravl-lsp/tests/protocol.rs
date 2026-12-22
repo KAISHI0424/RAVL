@@ -631,3 +631,32 @@ fn definition_and_references_requests() {
         assert_eq!((e.code, e.message.as_str()), (-32602, msg));
     }
 }
+
+/// T2235: sweep files get the Mach values hover through the server.
+#[test]
+fn sweep_documents_get_the_mach_hover_through_the_server() {
+    let mut s = Server::new();
+    s.handle_notification(notify(
+        DidOpenTextDocument::METHOD,
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: "file:///runs/sweep.toml".parse().unwrap(),
+                language_id: "ravl-sweep".into(),
+                version: 1,
+                text: "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0.5, 1.2]\n".into(),
+            },
+        },
+    ));
+    let hover = s.handle_request(Request::new(
+        RequestId::from(1),
+        "textDocument/hover".into(),
+        json!({"textDocument": {"uri": "file:///runs/sweep.toml"}, "position": {"line": 5, "character": 2}}),
+    ));
+    assert_eq!(
+        hover.response_result.unwrap(),
+        json!({
+            "contents": {"kind": "markdown", "value": "**Mach**: the Prandtl-Glauert correction takes the subsonic range 0 <= Mach < 1.\n\nOutside it (the solve refuses these points): 1.2."},
+            "range": {"start": {"line": 5, "character": 0}, "end": {"line": 5, "character": 19}}
+        })
+    );
+}

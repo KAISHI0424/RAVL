@@ -1028,7 +1028,8 @@ test("T1977: the run case hint gives way to the case note", async () => {
     { number: 2, title: "Climb" },
   ];
   const missing = field({ ...full, cases, sweep: { ...full.sweep, case: 3 } });
-  assert.strictEqual(missing?.note, "run case 3 does not exist (2 read)");
+  // T2342: the words of `ravl sweep` and the text editor's diagnostic.
+  assert.strictEqual(missing?.note, "run case 3: does not exist (2 read)");
   assert.strictEqual(field({ ...full, cases, sweep: { ...full.sweep, case: 2 } })?.note, undefined);
   const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8");
   assert.ok(docs.includes("case = 1                # optional run case, from 1"));
@@ -1144,6 +1145,19 @@ test("T2209: a refused Mach value is the parameter's values note", async () => {
   assert.strictEqual(f.fieldsOf(full).fields.find((g) => g.id === "parameter.1.kind")?.note, undefined);
 });
 
+test("T2365: a dropped trim is the parameter path's note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: { parameters: { path: string }[] } };
+  assert.deepStrictEqual((full as unknown as { dropped_trims: unknown }).dropped_trims, []);
+  const name = full.sweep.parameters[0].path;
+  const msg = `Run case 2 trims ${name}; at each point the sweep sets ${name} directly instead, so that trim is dropped.`;
+  const fields = f.fieldsOf({ ...full, dropped_trims: [{ path: name, message: msg }] }).fields;
+  assert.strictEqual(fields.find((g) => g.id === "parameter.0.path")?.note, msg);
+  assert.strictEqual(fields.find((g) => g.id === "parameter.1.path")?.note, undefined);
+  assert.strictEqual(fields.find((g) => g.id === "parameter.0.kind")?.note, undefined, "not on the values");
+  assert.strictEqual(f.fieldsOf(full).fields.find((g) => g.id === "parameter.0.path")?.note, undefined);
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries ravl sweep's note.
 test("T1913: the Levels for field", async () => {
@@ -1223,7 +1237,7 @@ test("T1758: a run case the run file does not have gets a note", async () => {
   assert.strictEqual(note({ ...full, cases }), undefined, "case 2 exists");
   assert.strictEqual(
     note({ ...full, cases, sweep: { ...full.sweep, case: 99 } }),
-    "run case 99 does not exist (2 read)",
+    "run case 99: does not exist (2 read)",
   );
   assert.strictEqual(note({ ...full, cases, sweep: { ...full.sweep, case: null } }), undefined, "case 1 by default");
   assert.deepStrictEqual(f.casesOf({ ...full, cases }), cases);
@@ -1334,6 +1348,23 @@ test("T1761: the form's title line", async () => {
   assert.strictEqual(
     f.titleOf("t.sweep.toml", { ...full, cases }),
     "t.sweep.toml: sweeps plane.avl, run case 2 (trimmed)",
+  );
+  // T2347: a case that trims names what it drives; one that doesn't, nothing.
+  const trims = [
+    { number: 1, title: "direct", trim: [] },
+    { number: 2, title: "trimmed", trim: ["alpha", "elevator"] },
+  ];
+  assert.strictEqual(
+    f.titleOf("t.sweep.toml", { ...full, cases: trims }),
+    "t.sweep.toml: sweeps plane.avl, run case 2 (trimmed; trims alpha, elevator)",
+  );
+  assert.strictEqual(
+    f.titleOf("t.sweep.toml", {
+      ...full,
+      cases: trims,
+      sweep: { ...(full as { sweep: Record<string, unknown> }).sweep, case: 1 },
+    }),
+    "t.sweep.toml: sweeps plane.avl, run case 1 (direct)",
   );
   assert.strictEqual(f.titleOf("k.sweep.toml", answer("kinds")), "k.sweep.toml: sweeps m.avl, run case 1");
   assert.strictEqual(f.titleOf("e.sweep.toml", answer("error")), "e.sweep.toml");

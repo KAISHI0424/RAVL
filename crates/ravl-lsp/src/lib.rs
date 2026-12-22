@@ -301,6 +301,10 @@ impl Server {
                 Some((doc, language)) if language == MASS_LANGUAGE => {
                     mass::mass_inlay_hints(doc.text(), p.range)
                 }
+                // T2324: point and value counts.
+                Some((doc, language)) if language == SWEEP_LANGUAGE => {
+                    sweep::sweep_inlay_hints(doc.text(), p.range)
+                }
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, hints);

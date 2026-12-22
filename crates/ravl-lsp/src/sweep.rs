@@ -262,6 +262,58 @@ pub fn sweep_levels_completion(
         .collect()
 }
 
+/// T2324: inlay hints of a sweep file that parses, on lines in `range`:
+/// after the `[sweep]` header, how many points the sweep runs ("12
+/// points", or "too many points" when the count does not fit a `usize`),
+/// and after each `[[parameter]]` header, how many values it gives ("3
+/// values"; none for a Latin-hypercube parameter, whose count is the
+/// sweep's).
+pub fn sweep_inlay_hints(text: &str, range: lsp_types::Range) -> Vec<lsp_types::InlayHint> {
+    use lsp_types::{InlayHint, InlayHintLabel, Position};
+    let Ok(s) = parse_sweep(text) else {
+        return Vec::new();
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let plural = |n: usize, one: &str| {
+        if n == 1 {
+            format!("1 {one}")
+        } else {
+            format!("{n} {one}s")
+        }
+    };
+    let mut wanted: Vec<(usize, String)> = Vec::new();
+    if let Some(row) = lines.iter().position(|l| l.trim() == "[sweep]") {
+        let label = s
+            .point_count()
+            .map_or_else(|| "too many points".to_string(), |n| plural(n, "point"));
+        wanted.push((row, label));
+    }
+    for p in &s.parameters {
+        let n = p.values.len();
+        if n > 0 && p.line >= 1 {
+            wanted.push((p.line - 1, plural(n, "value")));
+        }
+    }
+    wanted.sort();
+    wanted
+        .into_iter()
+        .filter(|&(row, _)| row >= range.start.line as usize && row <= range.end.line as usize)
+        .filter_map(|(row, label)| {
+            let line = lines.get(row)?;
+            Some(InlayHint {
+                position: Position::new(row as u32, line.encode_utf16().count() as u32),
+                label: InlayHintLabel::String(label),
+                kind: None,
+                text_edits: None,
+                tooltip: None,
+                padding_left: Some(true),
+                padding_right: None,
+                data: None,
+            })
+        })
+        .collect()
+}
+
 /// The samplings of `[sweep]` `sampling`, each with what it does
 /// (docs/sweep.md's words): the completion (T2288) and the hover (T2322).
 pub const SAMPLINGS: [(&str, &str); 3] = [

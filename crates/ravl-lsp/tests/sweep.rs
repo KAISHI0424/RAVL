@@ -3017,3 +3017,56 @@ fn sampling_value_hover() {
         value("[sweep]\nsampling = \"grid\"\n", 1, 13).is_none_or(|v| !v.starts_with("Sampling"))
     );
 }
+
+/// T2324: inlay hints: the sweep's point count and each parameter's
+/// value count, at the ends of their header lines.
+#[test]
+fn sweep_inlay_hints() {
+    use lsp_types::{InlayHintLabel, Position, Range};
+    let all = Range::new(Position::new(0, 0), Position::new(100, 0));
+    let hints = |text: &str, range: Range| -> Vec<(u32, u32, String)> {
+        ravl_lsp::sweep::sweep_inlay_hints(text, range)
+            .into_iter()
+            .map(|h| {
+                assert_eq!(h.padding_left, Some(true));
+                let InlayHintLabel::String(s) = h.label else {
+                    panic!()
+                };
+                (h.position.line, h.position.character, s)
+            })
+            .collect()
+    };
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2, 4]\n\n[[parameter]] # Mach\npath = \"Mach\"\nstart = 0.1\nstop = 0.3\ncount = 2\n\n[[parameter]]\npath = \"beta\"\nvalues = [1]\n";
+    assert_eq!(
+        hints(text, all),
+        [
+            (0, 7, "6 points".to_string()),
+            (3, 13, "3 values".to_string()),
+            (7, 20, "2 values".to_string()),
+            (13, 13, "1 value".to_string()),
+        ]
+    );
+    // Only the asked lines.
+    assert_eq!(
+        hints(text, Range::new(Position::new(3, 0), Position::new(7, 0))),
+        [
+            (3, 13, "3 values".to_string()),
+            (7, 20, "2 values".to_string())
+        ]
+    );
+    // zip: the first parameter's count; step ranges count their values.
+    let zip = "[sweep]\nmodel = \"m.avl\"\nsampling = \"zip\"\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\nstep = 0.25\n\n[[parameter]]\npath = \"beta\"\nvalues = [1, 2, 3, 4, 5]\n";
+    assert_eq!(
+        hints(zip, all),
+        [
+            (0, 7, "5 points".to_string()),
+            (4, 13, "5 values".to_string()),
+            (10, 13, "5 values".to_string())
+        ]
+    );
+    // lhs: the samples, and no per-parameter count.
+    let lhs = "[sweep]\nmodel = \"m.avl\"\nsampling = \"lhs\"\nsamples = 7\nseed = 1\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\n";
+    assert_eq!(hints(lhs, all), [(0, 7, "7 points".to_string())]);
+    // A file that doesn't parse: none.
+    assert!(hints("[sweep]\nmodel = 3\n", all).is_empty());
+}

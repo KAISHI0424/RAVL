@@ -475,6 +475,13 @@ export const FIELD_HINTS = {
   hq_category: "MIL-F-8785C category and class for the sp_level column, such as A,IIL",
 };
 
+/**
+ * T1975: the hint under a parameter's path: what it may name (docs/sweep.md,
+ * "Run-case parameters" and the model paths).
+ */
+export const PARAMETER_PATH_HINT =
+  "a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable or a model path";
+
 /** T1913: a category and class the Levels for field takes ("A,IIL"), as `ravl modes --levels` names them. */
 export const LEVELS_TEXT = /^([ABC]),(I|IIL|IIC|III|IV)$/;
 
@@ -539,7 +546,10 @@ export function fieldsOf(answer) {
     add("sweep.seed", "Seed", "integer", s.sampling.seed);
   }
   s.parameters.forEach((p, k) => {
-    add(`parameter.${k}.path`, `Parameter ${k + 1}`, "text", p.path, p.line, unknownPath(answer, p.path));
+    add(`parameter.${k}.path`, `Parameter ${k + 1}`, "text", p.path, p.line, {
+      hint: PARAMETER_PATH_HINT,
+      ...unknownPath(answer, p.path),
+    });
     // T1971: each field labelled with its parameter's number.
     // T1972: the visible captions stay short ("Values", "start").
     add(`parameter.${k}.kind`, `Parameter ${k + 1} kind`, "choice", p.values.kind, p.line, {

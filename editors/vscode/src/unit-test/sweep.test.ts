@@ -57,6 +57,7 @@ interface FormModule {
   pathOptions(a: unknown): string[];
   RUN_CASE_NAMES: string[];
   FIELD_HINTS: Record<string, string>;
+  PARAMETER_PATH_HINT: string;
   casesOf(a: unknown): { number: number; title: string }[];
   openTarget(a: unknown, key: string, value: string): string | null;
   titleOf(name: string, a: unknown): string;
@@ -976,6 +977,15 @@ test("T1974: the derived fields' hints say what docs/sweep.md says", async () =>
   );
 });
 
+test("T1975: the parameter path hint names what docs/sweep.md allows", async () => {
+  const f = await form();
+  assert.strictEqual(f.PARAMETER_PATH_HINT, HINT_T1975);
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8").replace(/\s+/g, " ");
+  // The run-case names, in the order docs/sweep.md (RUN_CASE_NAMES) lists them.
+  assert.ok(docs.includes("the names `alpha`, `beta` (degrees), `pb2V`, `qc2V`, `rb2V`, `Mach` and `CDo`"));
+  assert.ok(docs.includes("a parameter that is not a run-case, control or design name but a model path"));
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries ravl sweep's note.
 test("T1913: the Levels for field", async () => {
@@ -1062,6 +1072,9 @@ test("T1758: a run case the run file does not have gets a note", async () => {
   assert.deepStrictEqual(f.casesOf(null), []);
 });
 
+const HINT_T1975 =
+  "a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable or a model path";
+
 test("T1757: the explained fields carry their hints", async () => {
   const f = await form();
   const hints = f
@@ -1073,6 +1086,9 @@ test("T1757: the explained fields carry their hints", async () => {
       "sweep.sampling",
       "factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points",
     ],
+    // T1975: each parameter's path.
+    ["parameter.0.path", HINT_T1975],
+    ["parameter.1.path", HINT_T1975],
     // T1974: the derived value's fields.
     ["derived.0.path", "a model path set at each point from the expression (no column in the CSV)"],
     ["derived.0.expr", "numbers, the sweep's parameter paths, + - * /, unary minus and parentheses"],

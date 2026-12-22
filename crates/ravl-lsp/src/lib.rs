@@ -472,6 +472,13 @@ impl Server {
                     .map(lsp_types::CodeActionOrCommand::CodeAction)
                     .collect()
                 }
+                // T2446: a short .mass row padded with AVL's zeros.
+                Some((doc, language)) if language == MASS_LANGUAGE => {
+                    mass::mass_pad_fixes(doc.text(), uri, (p.range.start.line, p.range.end.line))
+                        .into_iter()
+                        .map(lsp_types::CodeActionOrCommand::CodeAction)
+                        .collect()
+                }
                 // T2425: an unknown .run name to the nearest one AVL knows.
                 Some((doc, language)) if language == RUN_LANGUAGE => {
                     let path = diagnostics::uri_to_path(uri);

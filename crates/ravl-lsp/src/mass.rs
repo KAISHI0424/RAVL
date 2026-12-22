@@ -359,6 +359,57 @@ pub fn mass_total_hint(text: &str, range: Range) -> Option<InlayHint> {
     })
 }
 
+/// T2446: quick fixes for the rows between lines `first` and `last`
+/// (0-based) that give only 1 to 3 of mass, x, y, z: each writes the
+/// zeros AVL reads in their place after the last number, before any
+/// `!` label, so the row says what AVL does with it.
+pub fn mass_pad_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    (first, last): (u32, u32),
+) -> Vec<lsp_types::CodeAction> {
+    let file = ravl_io::mass::parse_mass(text);
+    let lines = lsp_lines(text);
+    let mut out = Vec::new();
+    for w in &file.warnings {
+        let Some(given) = w
+            .message
+            .strip_prefix("only ")
+            .and_then(|m| m.strip_suffix(" of mass, x, y, z given: the rest are 0, as in AVL"))
+            .and_then(|n| n.parse::<usize>().ok())
+        else {
+            continue;
+        };
+        let row = w.line as u32 - 1;
+        if row < first || row > last {
+            continue;
+        }
+        let Some(line) = lines.get(row as usize) else {
+            continue;
+        };
+        let body = line.find('!').map_or(*line, |k| &line[..k]);
+        let end = body.trim_end().encode_utf16().count() as u32;
+        let at = Position::new(row, end);
+        let zeros = " 0".repeat(4 - given);
+        out.push(lsp_types::CodeAction {
+            title: format!("Write the {} zero(s) AVL reads here", 4 - given),
+            kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+            edit: Some(lsp_types::WorkspaceEdit {
+                changes: Some(
+                    std::iter::once((
+                        uri.clone(),
+                        vec![lsp_types::TextEdit::new(Range::new(at, at), zeros)],
+                    ))
+                    .collect(),
+                ),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+    }
+    out
+}
+
 /// T2444: completion while a line holds only letters up to the cursor:
 /// the parameter lines AVL reads (`Lunit`, `Munit`, `Tunit`, `g`, `rho`,
 /// in its order) that no line of the file sets yet, each inserting

@@ -140,3 +140,61 @@ fn closing_a_mass_file_clears_its_diagnostics_and_other_files_get_none() {
     assert!(p.diagnostics.is_empty());
     assert!(open(&mut s, "file:///nowhere/x.txt", "plaintext", "bad\n").is_empty());
 }
+
+/// T2446: a row giving only 1 to 3 of mass, x, y, z gets a quick fix that
+/// writes AVL's zeros before the label; after it the file reads the same
+/// items with no such warning.
+#[test]
+fn short_rows_get_a_zero_padding_fix() {
+    use ravl_lsp::mass::mass_pad_fixes;
+    let uri: lsp_types::Uri = "file:///m.mass".parse().unwrap();
+    let text = "Lunit = 1 m\n 5 1 ! nose\n 2 1 1  ! three\n 1 2 3 4\n 7\t\n";
+    let apply = |text: &str, fixes: &[lsp_types::CodeAction]| -> String {
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        for f in fixes {
+            let e = &f.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+            assert_eq!(e.range.start, e.range.end);
+            let l = &mut lines[e.range.start.line as usize];
+            l.insert_str(e.range.start.character as usize, &e.new_text);
+        }
+        lines.join("\n") + "\n"
+    };
+    let fixes = mass_pad_fixes(text, &uri, (0, 10));
+    let titles: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "Write the 2 zero(s) AVL reads here",
+            "Write the 1 zero(s) AVL reads here",
+            "Write the 3 zero(s) AVL reads here"
+        ]
+    );
+    assert!(
+        fixes
+            .iter()
+            .all(|f| f.kind == Some(lsp_types::CodeActionKind::QUICKFIX))
+    );
+    let fixed = apply(text, &fixes);
+    assert_eq!(
+        fixed,
+        "Lunit = 1 m\n 5 1 0 0 ! nose\n 2 1 1 0  ! three\n 1 2 3 4\n 7 0 0 0\t\n"
+    );
+    let before = ravl_io::mass::parse_mass(text);
+    let after = ravl_io::mass::parse_mass(&fixed);
+    assert!(after.warnings.is_empty(), "{:?}", after.warnings);
+    assert_eq!(before.items.len(), after.items.len());
+    for (a, b) in before.items.iter().zip(&after.items) {
+        assert_eq!(
+            (a.mass, a.xyz, a.inertia, &a.label),
+            (b.mass, b.xyz, b.inertia, &b.label)
+        );
+    }
+    // Only rows inside the asked range.
+    assert_eq!(mass_pad_fixes(text, &uri, (2, 2)).len(), 1);
+    assert!(mass_pad_fixes(text, &uri, (3, 3)).is_empty());
+    // No sample row needs one.
+    for p in mass_files(&runs_dir()) {
+        let t = std::fs::read_to_string(&p).unwrap();
+        assert!(mass_pad_fixes(&t, &uri, (0, u32::MAX)).is_empty(), "{p:?}");
+    }
+}

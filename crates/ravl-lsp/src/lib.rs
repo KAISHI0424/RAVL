@@ -531,6 +531,8 @@ impl Server {
                         path.as_deref(),
                         p.range.start.line,
                     ))
+                    // T2511: and every missing unit at once.
+                    .chain(run::run_write_all_units(doc.text(), uri, path.as_deref()))
                     // T2504: and a parameter line back to AVL's starting value.
                     .chain(path.as_deref().and_then(|path| {
                         run::run_reset_parameter(doc.text(), uri, path, p.range.start.line)

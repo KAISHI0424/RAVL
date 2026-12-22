@@ -618,6 +618,41 @@ pub fn run_write_unit(
     })
 }
 
+/// T2511: a source action writing every unit [`run_unit_hints`] shows
+/// ([`run_write_unit`] on each such line) in one edit.
+pub fn run_write_all_units(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+) -> Option<lsp_types::CodeAction> {
+    let all = lsp_types::Range::new(
+        lsp_types::Position::new(0, 0),
+        lsp_types::Position::new(u32::MAX, 0),
+    );
+    let edits: Vec<lsp_types::TextEdit> = run_unit_hints(text, path, all)
+        .into_iter()
+        .filter_map(|h| run_write_unit(text, uri, path, h.position.line))
+        .filter_map(|a| a.edit?.changes?.remove(uri))
+        .flatten()
+        .collect();
+    if edits.is_empty() {
+        return None;
+    }
+    Some(lsp_types::CodeAction {
+        title: format!(
+            "Write all missing units as AVL 3.52 does ({} line{})",
+            edits.len(),
+            if edits.len() == 1 { "" } else { "s" }
+        ),
+        kind: Some(lsp_types::CodeActionKind::SOURCE),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), edits)).collect()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
 /// The byte just past `value` (a word of `rest`, the text after `=`) in
 /// `line`.
 fn name_end(line: &str, rest: &str, value: &str) -> usize {

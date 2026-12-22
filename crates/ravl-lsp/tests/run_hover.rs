@@ -1974,3 +1974,62 @@ fn writing_a_missing_unit_on_every_sample() {
     let new = fixed.lines().nth(row as usize).unwrap();
     assert_eq!(new, format!("{:<59}", " X_cg      =   3.40000     Lunit"));
 }
+
+/// T2511: one source action writes every missing unit.
+#[test]
+fn writing_all_missing_units_on_every_sample() {
+    use ravl_lsp::run::{run_unit_hints, run_write_all_units, run_write_unit};
+    let uri: lsp_types::Uri = "file:///r.run".parse().unwrap();
+    let all = lsp_types::Range::new(Position::new(0, 0), Position::new(u32::MAX, 0));
+    let mut files = 0;
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("run") {
+            continue;
+        }
+        let t = read(&path);
+        let hints = run_unit_hints(&t, Some(&path), all);
+        let Some(a) = run_write_all_units(&t, &uri, Some(&path)) else {
+            assert!(hints.is_empty(), "{}", path.display());
+            continue;
+        };
+        let n = hints.len();
+        assert_eq!(
+            a.title,
+            format!(
+                "Write all missing units as AVL 3.52 does ({n} line{})",
+                if n == 1 { "" } else { "s" }
+            )
+        );
+        assert_eq!(a.kind, Some(lsp_types::CodeActionKind::SOURCE));
+        let fixed = apply_edits(
+            &t,
+            &a.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri],
+        );
+        // The same as applying each line's quick fix.
+        let mut one_by_one = t.clone();
+        for h in &hints {
+            let fix = run_write_unit(&one_by_one, &uri, Some(&path), h.position.line).unwrap();
+            one_by_one = apply_edits(&one_by_one, &fix.edit.unwrap().changes.unwrap()[&uri]);
+        }
+        assert_eq!(fixed, one_by_one, "{}", path.display());
+        assert!(run_unit_hints(&fixed, Some(&path), all).is_empty());
+        assert!(run_write_all_units(&fixed, &uri, Some(&path)).is_none());
+        files += 1;
+    }
+    assert!(files > 0);
+    let path = runs().join("bd.run");
+    let t = read(&path);
+    let cases = t
+        .lines()
+        .filter(|l| l.trim_start().starts_with("Run case"))
+        .count();
+    let a = run_write_all_units(&t, &uri, Some(&path)).unwrap();
+    assert_eq!(
+        a.title,
+        format!(
+            "Write all missing units as AVL 3.52 does ({} lines)",
+            3 * cases
+        )
+    );
+}

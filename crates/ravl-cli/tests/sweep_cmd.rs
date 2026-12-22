@@ -546,6 +546,43 @@ fn dry_run_as_json() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T1932: `--dry-run --json` names the first derived expression that
+/// divides by zero at a point (`derived_error`), as the run refuses it;
+/// no key when none does.
+#[test]
+fn dry_run_json_names_a_division_by_zero() {
+    let text = format!(
+        "{}\n[[derived]]\npath = \"Cref\"\nexpr = \"1 / alpha\"\n",
+        sweep_text()
+    );
+    let line = text.lines().count() - 2;
+    let dir = folder(&text);
+    let out = ravl(&dir, &["s.toml", "--dry-run", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        v["derived_error"],
+        serde_json::json!({"line": line, "message": "`expr` of `Cref` divides by zero"})
+    );
+    // The run refuses it with that line and message.
+    let run = ravl(&dir, &["s.toml"]);
+    assert_eq!(run.status.code(), Some(1));
+    let stderr = String::from_utf8(run.stderr).unwrap();
+    assert!(
+        stderr.contains(&format!("line {line}: `expr` of `Cref` divides by zero")),
+        "{stderr}"
+    );
+    std::fs::write(
+        dir.join("s.toml"),
+        text.replace("1 / alpha", "1 / (alpha + 10)"),
+    )
+    .unwrap();
+    let out = ravl(&dir, &["s.toml", "--dry-run", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v.get("derived_error").is_none(), "{v}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1898: a column's `NaN` cells on solved rows (a mode not found) are
 /// counted: `missing` in the JSON (left out when 0) and `; N rows NaN` on
 /// the text line; failed rows are not counted there.

@@ -708,7 +708,10 @@ geometries the points build (their distinct model-path values, 1 without
 model paths) and `design_sets` how many distinct design-variable
 settings they hold (1 without design parameters); both are `null` when
 the model does not parse. `levels` (T1921) is there only when `[output]`
-has `hq_category` and `hq_class`: `{"category", "class"}`, as written. A
+has `hq_category` and `hq_class`: `{"category", "class"}`, as written.
+`derived_error` (T1932) is there only when a `[[derived]]` expression
+divides by zero at a point: `{"line", "message"}` of the first such
+expression, the refusal the run gives before its first solve. A
 sweep the checks refuse (since T1921 also an `sp_level` column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.

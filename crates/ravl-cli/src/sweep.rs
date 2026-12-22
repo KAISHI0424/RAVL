@@ -205,7 +205,9 @@ pub fn rerun_line(before: usize, after: usize) -> String {
 /// ([`ravl_aero::sweep::point_groups`]); the JSON always holds
 /// `geometries` and `design_sets` (each 1 without such parameters). A
 /// model that does not parse leaves the counts out (`null` in the JSON):
-/// the run itself reports it.
+/// the run itself reports it. T1932: the JSON's `derived_error`
+/// (`{line, message}`, only when one does) names the first `[[derived]]`
+/// expression that divides by zero at a point.
 pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     let (sweep, model, mass, run) = match ravl_aero::sweep::checked_sweep_file(path) {
         Ok(c) => c,
@@ -231,6 +233,15 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         let mut v = v;
         if let Some((a, b)) = &sweep.hq {
             v["levels"] = serde_json::json!({"category": a, "class": b});
+        }
+        // T1932: the first derived expression that divides by zero at a
+        // point, which the run refuses before its first solve.
+        if let Some(e) = sweep
+            .points()
+            .iter()
+            .find_map(|row| sweep.derived_values(row).err())
+        {
+            v["derived_error"] = serde_json::json!({"line": e.line, "message": e.message});
         }
         println!("{v}");
         return ExitCode::SUCCESS;

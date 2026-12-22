@@ -85,6 +85,24 @@
         "class"
       ],
       "additionalProperties": false
+    },
+    "derived_error": {
+      "type": "object",
+      "description": "T1932: only when a [[derived]] expression divides by zero at a point: the first such expression's line and the message the run refuses it with.",
+      "properties": {
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "line",
+        "message"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

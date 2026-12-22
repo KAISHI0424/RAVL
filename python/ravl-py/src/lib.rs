@@ -496,7 +496,9 @@ fn failed_parameters(
 /// failed point's message and None for a solved one. The numbers equal
 /// the CSV's bit for bit. With `summary=True` it returns the pair
 /// `(columns, summary)`, `summary` being `sweep_summary`'s dict of the
-/// same points (the columns dict stays ready for pandas).
+/// same points (the columns dict stays ready for pandas; with pandas
+/// installed an `sp_level` column is then an ordered `pandas.Categorical`
+/// of the levels 1 to 4).
 #[pyfunction]
 #[pyo3(signature = (path, *, fast = None, summary = false))]
 fn sweep<'py>(
@@ -533,6 +535,18 @@ fn sweep<'py>(
     }
     let s =
         ravl_aero::sweep::sweep_summary(&text).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    // T1920: with pandas, an sp_level column becomes an ordered categorical
+    // of the levels 1 to 4 (NaN: no level), so value_counts gives the
+    // summary's level_counts.
+    if let (Ok(pd), Some(col)) = (py.import("pandas"), d.get_item("sp_level")?) {
+        let kw = PyDict::new(py);
+        kw.set_item("categories", vec![1.0_f64, 2.0, 3.0, 4.0])?;
+        kw.set_item("ordered", true)?;
+        d.set_item(
+            "sp_level",
+            pd.getattr("Categorical")?.call((col,), Some(&kw))?,
+        )?;
+    }
     let pair = pyo3::types::PyTuple::new(py, [d.into_any(), summary_dict(py, s)?.into_any()])?;
     Ok(pair.into_any())
 }

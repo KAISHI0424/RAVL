@@ -725,3 +725,24 @@ def test_requirements_are_the_cli_words():
         line = [x for x in block if x.strip().lower().startswith(labels[key].lower() + " ")]
         assert line, key
         assert line[0].endswith(f"by {req})"), line[0]
+
+
+def test_sp_level_is_an_ordered_categorical(tmp_path):
+    """With summary=True and pandas, the sp_level column is an ordered
+    categorical of the levels 1 to 4 whose counts are the summary's."""
+    pd = pytest.importorskip("pandas")
+    f = tmp_path / "hq.sweep.toml"
+    f.write_text(
+        f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n'
+        '[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4, 6]\n'
+        '[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
+    )
+    columns, summary = ravl.sweep(f, summary=True)
+    col = columns["sp_level"]
+    assert isinstance(col, pd.Categorical)
+    assert col.ordered and list(col.categories) == [1.0, 2.0, 3.0, 4.0]
+    counts = pd.DataFrame(columns)["sp_level"].value_counts(sort=False)
+    level = [c for c in summary["columns"] if c["name"] == "sp_level"][0]
+    assert list(counts) == level["level_counts"]
+    # Without summary=True the column stays a float array.
+    assert not isinstance(ravl.sweep(f)["sp_level"], pd.Categorical)

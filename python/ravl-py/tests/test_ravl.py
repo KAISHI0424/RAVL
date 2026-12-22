@@ -1096,3 +1096,19 @@ def test_readme_modes_example_runs(tmp_path, monkeypatch):
     assert sp["level"] == "one"
     assert f"{sp['damping_ratio']:.4f}" == "0.7233"
     assert '(0.7233..., "one")' in code
+
+
+def test_modes_of_a_case_list():
+    """`case=[1, 3]` gives those cases' dicts in that order, as
+    `ravl modes --case 1,3` lists them; an empty list is refused."""
+    path = RUNS / "bd.avl"
+    cli = subprocess.run(
+        [RAVL, "modes", str(path), "--json", "-q", "--case", "3,1"], check=True, capture_output=True, text=True
+    )
+    want = json.loads(cli.stdout)["cases"]
+    got = ravl.modes(path, [3, 1])
+    assert got == want
+    assert [c["case"] for c in got] == [c["case"] for c in want]
+    assert len(got) == 2
+    with pytest.raises(ValueError, match="^the list of run cases is empty$"):
+        ravl.modes(path, [])

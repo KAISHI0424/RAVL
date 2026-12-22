@@ -401,6 +401,13 @@ fn warn_mach(py: Python<'_>, sweep: &ravl_io::sweep::SweepFile, rows: &[Vec<f64>
     Ok(())
 }
 
+/// `ravl.modes`'s `case`: one run case or a list of them.
+#[derive(FromPyObject)]
+enum Cases {
+    One(usize),
+    Many(Vec<usize>),
+}
+
 /// The modes of run case `case` (from 1) of the configuration at `path`,
 /// as `ravl modes FILE --json -q --case N` gives that case: a dict with
 /// `case`, `state` (`alpha`, `beta`, `velocity`, `mass`), `eigenvalues`
@@ -409,15 +416,16 @@ fn warn_mach(py: Python<'_>, sweep: &ravl_io::sweep::SweepFile, rows: &[Vec<f64>
 /// mode's MIL-F-8785C level, `mass_sensitivities=True` each mode's
 /// eigenvalue change per unit of each mass property, `conditions=True`
 /// each eigenvalue's condition number and `eispack=True` EISPACK RG's
-/// order. `case=None` gives every run case's dict, in a list. Raises
+/// order. `case=None` gives every run case's dict, in a list, and a list
+/// of cases (`case=[1, 3]`) their dicts in that order. Raises
 /// ValueError when the file can't be loaded, a case is not in the run file
 /// or has no modes (the message `ravl modes` prints).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(1), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
-    case: Option<usize>,
+    case: Option<Cases>,
     levels: Option<&str>,
     mass_sensitivities: bool,
     conditions: bool,
@@ -434,7 +442,14 @@ fn modes<'py>(
         mass_sensitivities,
     };
     // Without a case, every case of the run file, as a list.
-    let wanted: Vec<usize> = case.into_iter().collect();
+    let (wanted, one) = match case {
+        Some(Cases::One(c)) => (vec![c], true),
+        Some(Cases::Many(cs)) if cs.is_empty() => {
+            return Err(PyValueError::new_err("the list of run cases is empty"));
+        }
+        Some(Cases::Many(cs)) => (cs, false),
+        None => (Vec::new(), false),
+    };
     let cases = py
         .detach(|| ravl_cli::modes_json::file_cases_json(&path, &wanted, &o))
         .map_err(PyValueError::new_err)?;
@@ -443,7 +458,7 @@ fn modes<'py>(
         texts.push(c.map_err(PyValueError::new_err)?.to_string());
     }
     let loads = py.import("json")?.getattr("loads")?;
-    if case.is_some() {
+    if one {
         return loads.call1((texts.pop().expect("one case asked for"),));
     }
     let list = pyo3::types::PyList::empty(py);

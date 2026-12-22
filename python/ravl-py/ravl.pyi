@@ -156,7 +156,7 @@ def modes(
 @overload
 def modes(
     path: _Path,
-    case: None,
+    case: Optional[Sequence[int]],
     *,
     levels: Optional[str] = None,
     mass_sensitivities: bool = False,

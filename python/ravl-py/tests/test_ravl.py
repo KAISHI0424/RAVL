@@ -1007,3 +1007,35 @@ def test_sweep_points_stub_keys(tmp_path):
     (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_SweepPoints"]
     keys = [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
     assert list(ravl.sweep_points(sweep_folder(tmp_path)).keys()) == keys
+
+
+def test_sweep_summary_stub_keys(tmp_path, monkeypatch):
+    """The stub's _SweepSummary names exactly sweep_summary's keys, and
+    each column holds _SweepColumnRange's required keys plus only the
+    optional ones of _SweepColumnCounts (`level_counts` for sp_level)."""
+    import ast
+
+    tree = ast.parse((ROOT / "python" / "ravl-py" / "ravl.pyi").read_text())
+
+    def keys(name):
+        (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == name]
+        return [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
+
+    summary = ravl.sweep_summary(text=ravl.sweep_csv(sweep_folder(tmp_path)))
+    assert list(summary.keys()) == keys("_SweepSummary")
+    required, optional = keys("_SweepColumnRange"), set(keys("_SweepColumnCounts"))
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    (tmp_path / "hq.sweep.toml").write_text(
+        '[sweep]\nmodel = "plane.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0, 2]\n'
+        '[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    levels = ravl.sweep_summary(text=ravl.sweep_csv("hq.sweep.toml"))
+    seen = set()
+    for c in summary["columns"] + levels["columns"]:
+        assert list(c.keys())[: len(required)] == required, c
+        extra = set(c) - set(required)
+        assert extra <= optional, c
+        seen |= extra
+    assert "level_counts" in seen

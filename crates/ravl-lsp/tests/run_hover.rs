@@ -1828,11 +1828,12 @@ fn unit_hints_on_every_sample() {
             let lsp_types::InlayHintLabel::String(unit) = &h.label else {
                 panic!("label parts")
             };
-            // The hint sits right after the only word after '='.
+            // The hint sits right after the only word after '=' (T2548:
+            // or before unprintable bytes where the unit goes).
             let rest = line.split_once('=').unwrap().1;
-            assert_eq!(
-                rest.split_whitespace().count(),
-                1,
+            let words: Vec<&str> = rest.split_whitespace().collect();
+            assert!(
+                words.len() == 1 || (words.len() == 2 && words[1].chars().all(char::is_control)),
                 "{}: {line}",
                 path.display()
             );
@@ -1848,8 +1849,10 @@ fn unit_hints_on_every_sample() {
                 panic!("plain text")
             };
             assert!(
-                m.value
-                    .contains(&format!("The line says no unit; AVL 3.52 writes `{unit}`")),
+                m.value.contains(&format!("The line says no unit; AVL 3.52 writes `{unit}`"))
+                    || m.value.contains(&format!(
+                        "The line says unprintable bytes where the unit goes; AVL 3.52 writes `{unit}`"
+                    )),
                 "{}",
                 m.value
             );
@@ -1865,7 +1868,10 @@ fn unit_hints_on_every_sample() {
                 let lsp_types::HoverContents::Markup(m) = h.contents else {
                     panic!("plain text")
                 };
-                let missing = m.value.contains("The line says no unit; AVL 3.52 writes `");
+                let missing = m.value.contains("The line says no unit; AVL 3.52 writes `")
+                    || m.value.contains(
+                        "The line says unprintable bytes where the unit goes; AVL 3.52 writes `",
+                    );
                 assert_eq!(
                     missing,
                     hinted.contains(&(row as u32)),
@@ -2209,12 +2215,6 @@ fn rewriting_a_differing_unit() {
         m.value
             .split_once(" The line says `")
             .map(|(_, r)| r.to_string())
-            .or_else(|| {
-                // T2547: NUL bytes where the unit goes, said in words.
-                m.value
-                    .split_once(" The line says unprintable bytes")
-                    .map(|(_, r)| r.to_string())
-            })
     };
     for entry in std::fs::read_dir(runs()).unwrap() {
         let path = entry.unwrap().path();
@@ -2412,4 +2412,28 @@ fn unprintable_units_in_words() {
         m.value
     );
     assert!(!m.value.contains('\0'));
+}
+
+/// T2548: vanilla.run's NUL bytes where a unit goes get AVL's unit as a
+/// hint, and the quick fix writes it over them.
+#[test]
+fn unprintable_units_get_hints() {
+    use ravl_lsp::run::{run_fix_unit, run_unit_hints, run_write_unit};
+    let uri: lsp_types::Uri = "file:///r.run".parse().unwrap();
+    let path = runs().join("vanilla.run");
+    let t = read(&path);
+    let row = t
+        .lines()
+        .position(|l| !l.contains("->") && l.trim_start().starts_with("alpha "))
+        .unwrap() as u32;
+    let one = lsp_types::Range::new(Position::new(row, 0), Position::new(row + 1, 0));
+    let h = run_unit_hints(&t, Some(&path), one);
+    assert_eq!(h.len(), 1);
+    assert!(matches!(&h[0].label, lsp_types::InlayHintLabel::String(s) if s == "deg"));
+    assert!(run_fix_unit(&t, &uri, Some(&path), row).is_none());
+    let fix = run_write_unit(&t, &uri, Some(&path), row).unwrap();
+    let after = apply_edits(&t, &fix.edit.unwrap().changes.unwrap()[&uri]);
+    let line = after.lines().nth(row as usize).unwrap();
+    assert!(!line.contains('\0'));
+    assert_eq!(line.trim_end(), " alpha     =   8.24035     deg");
 }

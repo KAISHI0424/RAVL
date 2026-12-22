@@ -547,7 +547,12 @@ pub fn run_unit_hints(
         let Some(value) = words.next() else {
             continue;
         };
-        if unit.is_empty() || words.next().is_some() {
+        // T2548: unprintable bytes where the unit goes count as none.
+        if unit.is_empty()
+            || words
+                .next()
+                .is_some_and(|w| !w.chars().all(char::is_control))
+        {
             continue;
         }
         let end = name_end(line, rest, value);
@@ -711,7 +716,12 @@ fn differing_unit<'a>(l: &str, rest: &'a str, unit: &str) -> Option<(usize, &'a 
     let mut words = rest.split_whitespace();
     let value = words.next()?;
     let written = words.next()?;
-    if unit.is_empty() || written == unit || words.next().is_some() {
+    // T2548: unprintable bytes are a missing unit (run_write_unit's).
+    if unit.is_empty()
+        || written == unit
+        || written.chars().all(char::is_control)
+        || words.next().is_some()
+    {
         return None;
     }
     let after = name_end(l, rest, value);

@@ -1,7 +1,9 @@
 # ravl (Python)
 
-RAVL from Python (T805): load a configuration, prepare a setup about a
-run case's Mach number and reference point, and evaluate states on it.
+RAVL from Python (T805): load a configuration (`ravl.load` gives a
+`ravl.Model`), prepare a setup about a run case's Mach number and
+reference point (`Model.prepare` gives a `ravl.Prepared`), and evaluate
+states on it.
 
 ```python
 import ravl
@@ -40,11 +42,16 @@ without a file, and `ravl.sweep(path, summary=True)` (T1778) returns the
 pair `(columns, summary)`. `ravl.sweep_csv(path, points=[[...], ...])`
 (T1789) runs only the given points, and `ravl.rerun_failed(path, csv)`
 returns a CSV's text with its failed rows solved again, as `ravl sweep
-FILE --rerun-failed CSV` writes it.
+FILE --rerun-failed CSV` writes it; `ravl.failed_parameters(path)` gives
+its failed points as `[[parameter]]` tables to paste into a sweep file.
+`ravl.check_sweep("sweep.toml")` returns `ravl check --json`'s object for
+a sweep file (`status`, `points`, `error`, `mach_warnings`) without
+raising for a refused one.
 
 With pandas installed, `summary=True` also turns an `sp_level` column
 (T1905) into an ordered categorical of the levels 1 to 4 (T1920), and
-`ravl.LEVELS` (T1987) names them:
+`ravl.LEVELS` (T1987) names them (`ravl.REQUIREMENTS` names the
+MIL-F-8785C paragraph and table each mode's level is judged by):
 
 ```python
 import pandas as pd

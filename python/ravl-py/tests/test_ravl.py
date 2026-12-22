@@ -951,3 +951,17 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
     assert seen == {"ok", "error"}
     mach = ravl.check_sweep(path.parent / "mach.toml")
     assert [w["point"] for w in mach["mach_warnings"]] == [2]
+
+
+def test_readme_names_every_public_name():
+    """Each public name of the module is named in the README as
+    ravl.NAME, so a new function can't go undocumented."""
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    import inspect
+    import re
+
+    # The compiled extension module shows up as an attribute too.
+    public = [n for n in dir(ravl) if not n.startswith("_") and not inspect.ismodule(getattr(ravl, n))]
+    assert len(public) >= 15
+    missing = [n for n in public if not re.search(rf"\bravl\.{n}\b", readme)]
+    assert missing == []

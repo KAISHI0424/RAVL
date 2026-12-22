@@ -514,6 +514,147 @@ pub fn run_case_hints(
     out
 }
 
+/// T2471: rename from a `.run` constraint line: when the word at `pos`
+/// (either side of the `->`) is a control of the `.avl` file, the edit
+/// renaming it in both files ([`control_rename_from_avl`]). `Ok(None)` when
+/// the word is not a control.
+pub fn control_rename_from_run(
+    (avl_text, avl_path): (&str, &Path),
+    (run_text, run_path): (&str, &Path),
+    pos: lsp_types::Position,
+    new_name: &str,
+) -> Result<Option<lsp_types::WorkspaceEdit>, String> {
+    use crate::variables::{Kind, occurrences};
+    let lines = crate::layout::lsp_lines(run_text);
+    let Some(line) = lines.get(pos.line as usize) else {
+        return Ok(None);
+    };
+    let Some((name, _)) = constraint_word_at(line, pos.character) else {
+        return Ok(None);
+    };
+    let Some(hit) = occurrences(avl_text)
+        .into_iter()
+        .find(|o| o.kind == Kind::Control && o.name == name)
+    else {
+        return Ok(None);
+    };
+    control_rename_from_avl(
+        (avl_text, avl_path),
+        Some((run_text, run_path)),
+        hit.range.start,
+        new_name,
+    )
+}
+
+/// T2471: rename the CONTROL name at `pos` of the `.avl` file: every
+/// occurrence of that control in the `.avl` file, and every constraint
+/// line of the `.run` file (when given) naming it on either side of the
+/// `->`, padded so the `->` and `=` keep their columns where the new name
+/// fits. Refused (Err) for a name that is empty, holds a blank, has 16
+/// or more characters (AVL never groups those) or is another control's name. `Ok(None)` when
+/// `pos` is not on a control name.
+pub fn control_rename_from_avl(
+    (avl_text, avl_path): (&str, &Path),
+    run: Option<(&str, &Path)>,
+    pos: lsp_types::Position,
+    new_name: &str,
+) -> Result<Option<lsp_types::WorkspaceEdit>, String> {
+    use crate::variables::{Kind, occurrences};
+    let all = occurrences(avl_text);
+    let Some(hit) = all.iter().find(|o| {
+        o.kind == Kind::Control
+            && o.range.start.line == pos.line
+            && o.range.start.character <= pos.character
+            && pos.character <= o.range.end.character
+    }) else {
+        return Ok(None);
+    };
+    if new_name.is_empty() || new_name.chars().any(char::is_whitespace) {
+        return Err(format!(
+            "`{new_name}` is not a control name: AVL reads a name up to its first blank"
+        ));
+    }
+    if new_name.chars().count() >= 16 {
+        return Err(format!(
+            "`{new_name}` has 16 or more characters: AVL keeps 16 and then never matches the name on the control's other CONTROL lines"
+        ));
+    }
+    if all
+        .iter()
+        .any(|o| o.kind == Kind::Control && o.variable != hit.variable && o.name == new_name)
+    {
+        return Err(format!("a control named `{new_name}` exists already"));
+    }
+    let avl_uri =
+        crate::diagnostics::path_to_uri(avl_path).ok_or("the .avl file has no address")?;
+    let avl_edits: Vec<lsp_types::TextEdit> = all
+        .iter()
+        .filter(|o| o.kind == Kind::Control && o.variable == hit.variable)
+        .map(|o| lsp_types::TextEdit::new(o.range, new_name.to_string()))
+        .collect();
+    let mut changes = vec![(avl_uri, avl_edits)];
+    if let Some((run_text, run_path)) = run
+        && let Some(run_uri) = crate::diagnostics::path_to_uri(run_path)
+    {
+        let mut edits = Vec::new();
+        for (k, line) in crate::layout::lsp_lines(run_text).into_iter().enumerate() {
+            let Some(arrow) = line.find("->") else {
+                continue;
+            };
+            let Some(eq) = line[arrow..].find('=').map(|e| arrow + e) else {
+                continue;
+            };
+            for (from, to) in [(0, arrow), (arrow + 2, eq)] {
+                let part = &line[from..to];
+                if part.trim() != hit.name {
+                    continue;
+                }
+                // The field: the name and the blanks after it, up to `->` or `=`.
+                let s = from + (part.len() - part.trim_start().len());
+                let width = to - s;
+                let new = if new_name.len() < width {
+                    format!("{new_name:<width$}")
+                } else {
+                    format!("{new_name} ")
+                };
+                let col = |b: usize| line[..b].encode_utf16().count() as u32;
+                edits.push(lsp_types::TextEdit::new(
+                    lsp_types::Range::new(
+                        lsp_types::Position::new(k as u32, col(s)),
+                        lsp_types::Position::new(k as u32, col(to)),
+                    ),
+                    new,
+                ));
+            }
+        }
+        if !edits.is_empty() {
+            changes.push((run_uri, edits));
+        }
+    }
+    Ok(Some(lsp_types::WorkspaceEdit {
+        changes: Some(changes.into_iter().collect()),
+        ..Default::default()
+    }))
+}
+
+/// The trimmed word of a constraint line under UTF-16 column `ch`: the
+/// variable (before `->`) or the constraint name (between `->` and `=`),
+/// with its byte start.
+fn constraint_word_at(line: &str, ch: u32) -> Option<(&str, usize)> {
+    let arrow = line.find("->")?;
+    let eq = arrow + line[arrow..].find('=')?;
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    for (from, to) in [(0, arrow), (arrow + 2, eq)] {
+        let part = &line[from..to];
+        let s = from + (part.len() - part.trim_start().len());
+        let e = from + part.trim_end().len();
+        if s < e && col(s) <= ch && ch <= col(e) {
+            return Some((&line[s..e], s));
+        }
+    }
+    None
+}
+
 /// T2469: for the CONTROL name at `pos` of the `.avl` file at `avl_path`,
 /// each constraint line of the `.run` file of the same name beside it that
 /// names that control (on either side of the `->`), as the name's range.

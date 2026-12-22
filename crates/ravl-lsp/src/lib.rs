@@ -70,6 +70,8 @@ pub fn capabilities() -> ServerCapabilities {
         folding_range_provider: Some(lsp_types::FoldingRangeProviderCapability::Simple(true)),
         // T1946: quick fixes for unknown sweep columns.
         code_action_provider: Some(lsp_types::CodeActionProviderCapability::Simple(true)),
+        // T2471: renaming a control in the .avl and .run files together.
+        rename_provider: Some(lsp_types::OneOf::Left(true)),
         ..ServerCapabilities::default()
     }
 }
@@ -611,6 +613,61 @@ impl Server {
                 _ => None,
             };
             return Response::new_ok(r.id, found);
+        }
+        if r.method == lsp_types::request::Rename::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::RenameParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad rename parameters".to_string(),
+                );
+            };
+            let tp = p.text_document_position;
+            let Some((doc, language)) = self.documents.get(&tp.text_document.uri) else {
+                return Response::new_ok(r.id, serde_json::Value::Null);
+            };
+            let Some(path) = diagnostics::uri_to_path(&tp.text_document.uri) else {
+                return Response::new_ok(r.id, serde_json::Value::Null);
+            };
+            // The other file: its editor text when open, else the file on disk.
+            let text_of = |p: &std::path::Path| -> Option<String> {
+                let uri = diagnostics::path_to_uri(p)?;
+                match self.documents.get(&uri) {
+                    Some((d, _)) => Some(d.text().to_string()),
+                    None => std::fs::read(p)
+                        .ok()
+                        .map(|b| String::from_utf8_lossy(&b).into_owned()),
+                }
+            };
+            let found = if language == RUN_LANGUAGE {
+                let avl = ravl_io::case::companion_path(&path, "avl");
+                text_of(&avl).map(|a| {
+                    run::control_rename_from_run(
+                        (&a, &avl),
+                        (doc.text(), &path),
+                        tp.position,
+                        &p.new_name,
+                    )
+                })
+            } else if language == AVL_LANGUAGE {
+                let run_path = ravl_io::case::companion_path(&path, "run");
+                let run_text = text_of(&run_path);
+                Some(run::control_rename_from_avl(
+                    (doc.text(), &path),
+                    run_text.as_deref().map(|t| (t, run_path.as_path())),
+                    tp.position,
+                    &p.new_name,
+                ))
+            } else {
+                None
+            };
+            return match found {
+                None | Some(Ok(None)) => Response::new_ok(r.id, serde_json::Value::Null),
+                Some(Ok(Some(edit))) => Response::new_ok(r.id, edit),
+                Some(Err(message)) => {
+                    Response::new_err(r.id, ErrorCode::InvalidParams as i32, message)
+                }
+            };
         }
         if r.method == lsp_types::request::References::METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::ReferenceParams>(r.params) else {

@@ -59,6 +59,7 @@ fn initialize_answers_exact_capabilities_and_shutdown_ends_cleanly() {
                 "completionProvider": {},
                 "definitionProvider": true,
                 "referencesProvider": true,
+                "renameProvider": true,
                 "documentLinkProvider": {"resolveProvider": false},
                 "foldingRangeProvider": true
             },
@@ -671,5 +672,57 @@ fn sweep_documents_get_the_mach_hover_through_the_server() {
             "contents": {"kind": "markdown", "value": "**Mach**: the Prandtl-Glauert correction takes the subsonic range 0 <= Mach < 1.\n\nOutside it (the solve refuses these points): 1.2."},
             "range": {"start": {"line": 5, "character": 0}, "end": {"line": 5, "character": 19}}
         })
+    );
+}
+
+/// T2471: textDocument/rename from an open .run document: the edit covers
+/// the .avl beside it (read from disk) and the .run; a refused name is an
+/// InvalidParams error with AVL's reason; a non-control word gives null.
+#[test]
+fn rename_a_control_through_the_server() {
+    let runs = ravl_testdata::runs_dir();
+    let run_path = runs.join("bd.run");
+    let run_uri = ravl_lsp::diagnostics::path_to_uri(&run_path).unwrap();
+    let avl_uri = ravl_lsp::diagnostics::path_to_uri(&runs.join("bd.avl")).unwrap();
+    let text = String::from_utf8(std::fs::read(&run_path).unwrap()).unwrap();
+    let mut s = Server::new();
+    s.handle_notification(notify(
+        DidOpenTextDocument::METHOD,
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: run_uri.clone(),
+                language_id: "avl-run".into(),
+                version: 1,
+                text: text.clone(),
+            },
+        },
+    ));
+    let row = text
+        .lines()
+        .position(|l| l.trim_start().starts_with("rudder "))
+        .unwrap();
+    let alpha = text
+        .lines()
+        .position(|l| l.trim_start().starts_with("alpha "))
+        .unwrap();
+    let ask = |s: &mut Server, line: usize, name: &str| {
+        s.handle_request(Request::new(
+            RequestId::from(7),
+            "textDocument/rename".into(),
+            json!({"textDocument": {"uri": run_uri.as_str()}, "position": {"line": line, "character": 3}, "newName": name}),
+        ))
+    };
+    let ok = ask(&mut s, row, "yaw_flap").response_result.unwrap();
+    let changes = ok["changes"].as_object().unwrap();
+    assert_eq!(changes.len(), 2);
+    assert_eq!(changes[avl_uri.as_str()].as_array().unwrap().len(), 3);
+    assert!(changes[run_uri.as_str()].as_array().unwrap().len() >= 2);
+    let bad = ask(&mut s, row, "elevator");
+    let e = bad.response_result.unwrap_err();
+    assert_eq!(e.code, lsp_server::ErrorCode::InvalidParams as i32);
+    assert_eq!(e.message, "a control named `elevator` exists already");
+    assert_eq!(
+        ask(&mut s, alpha, "x").response_result.unwrap(),
+        serde_json::Value::Null
     );
 }

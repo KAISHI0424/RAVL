@@ -884,3 +884,157 @@ fn control_names_reference_their_run_lines() {
     assert!(control_uses_in_run(&avl, &dir.join("bd.avl"), Position::new(103, 2)).is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2471: renaming a control in the `.avl` and `.run` files together.
+#[test]
+fn renaming_a_control_edits_both_files() {
+    use ravl_lsp::run::{control_rename_from_avl, control_rename_from_run};
+    let avl_path = runs().join("bd.avl");
+    let run_path = runs().join("bd.run");
+    let (avl, run) = (read(&avl_path), read(&run_path));
+    let avl_uri = ravl_lsp::diagnostics::path_to_uri(&avl_path).unwrap();
+    let run_uri = ravl_lsp::diagnostics::path_to_uri(&run_path).unwrap();
+    let apply = |text: &str, edits: &[lsp_types::TextEdit]| -> String {
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        let mut sorted = edits.to_vec();
+        sorted.sort_by_key(|e| std::cmp::Reverse((e.range.start.line, e.range.start.character)));
+        for e in sorted {
+            assert_eq!(e.range.start.line, e.range.end.line);
+            let l = &mut lines[e.range.start.line as usize];
+            let s = e.range.start.character as usize;
+            let t = e.range.end.character as usize;
+            l.replace_range(s..t, &e.new_text);
+        }
+        lines.join("\n") + "\n"
+    };
+    let check = |edit: lsp_types::WorkspaceEdit, new: &str| {
+        let changes: Vec<(lsp_types::Uri, Vec<lsp_types::TextEdit>)> =
+            edit.changes.unwrap().into_iter().collect();
+        assert_eq!(changes.len(), 2);
+        let of = |u: &lsp_types::Uri| &changes.iter().find(|(k, _)| k == u).unwrap().1;
+        let a = apply(&avl, of(&avl_uri));
+        let r = apply(&run, of(&run_uri));
+        // The .avl file: the three CONTROL lines say the new name.
+        assert_eq!(of(&avl_uri).len(), 3);
+        assert_eq!(a.matches(&format!("\n{new}  1.0   0.4")).count(), 3);
+        assert!(!a.contains("\nrudder "));
+        // The .run file: every rudder line renamed, the `->` and `=` in place.
+        let (old_lines, new_lines): (Vec<&str>, Vec<&str>) =
+            (run.lines().collect(), r.lines().collect());
+        assert_eq!(old_lines.len(), new_lines.len());
+        let mut renamed = 0;
+        for (o, n) in old_lines.iter().zip(&new_lines) {
+            if o.split_once("->")
+                .is_some_and(|(v, _)| v.trim() == "rudder")
+            {
+                assert_eq!(n.split_once("->").unwrap().0.trim(), new);
+                assert_eq!(o.find("->"), n.find("->"), "{o:?} -> {n:?}");
+                assert_eq!(o.find('='), n.find('='));
+                renamed += 1;
+            } else {
+                assert_eq!(o, n);
+            }
+        }
+        assert!(renamed >= 2);
+        // And AVL reads both as before, with the new name.
+        let model = ravl_geom::input::load_avl_bytes(a.as_bytes(), &runs()).unwrap();
+        let names: Vec<String> = model
+            .control_name_bytes()
+            .iter()
+            .map(|c| String::from_utf8_lossy(c).trim_end().to_string())
+            .collect();
+        assert_eq!(names, ["elevator", new]);
+    };
+    // From the .avl CONTROL line (104, 1-based) and from a .run line.
+    check(
+        control_rename_from_avl(
+            (&avl, &avl_path),
+            Some((&run, &run_path)),
+            Position::new(103, 2),
+            "yaw_flap",
+        )
+        .unwrap()
+        .unwrap(),
+        "yaw_flap",
+    );
+    let row = run
+        .lines()
+        .position(|l| l.trim_start().starts_with("rudder "))
+        .unwrap() as u32;
+    check(
+        control_rename_from_run(
+            (&avl, &avl_path),
+            (&run, &run_path),
+            Position::new(row, 3),
+            "rud",
+        )
+        .unwrap()
+        .unwrap(),
+        "rud",
+    );
+    // A name longer than the field: one blank before the `->`.
+    let long = control_rename_from_avl(
+        (&avl, &avl_path),
+        Some((&run, &run_path)),
+        Position::new(103, 2),
+        "rudder_trim_x",
+    )
+    .unwrap()
+    .unwrap();
+    let edits = &long.changes.unwrap()[&run_uri];
+    assert!(
+        edits.iter().all(|e| e.new_text == "rudder_trim_x "),
+        "{edits:?}"
+    );
+    // Refused names, each with AVL's reason.
+    let refuse = |new: &str| {
+        control_rename_from_avl(
+            (&avl, &avl_path),
+            Some((&run, &run_path)),
+            Position::new(103, 2),
+            new,
+        )
+        .unwrap_err()
+    };
+    assert_eq!(
+        refuse(""),
+        "`` is not a control name: AVL reads a name up to its first blank"
+    );
+    assert_eq!(
+        refuse("a b"),
+        "`a b` is not a control name: AVL reads a name up to its first blank"
+    );
+    assert_eq!(
+        refuse("elevator"),
+        "a control named `elevator` exists already"
+    );
+    assert_eq!(
+        refuse("sixteen_chars_xx"),
+        "`sixteen_chars_xx` has 16 or more characters: AVL keeps 16 and then never matches the name on the control's other CONTROL lines"
+    );
+    // Not on a control: nothing to rename.
+    assert!(
+        control_rename_from_avl((&avl, &avl_path), None, Position::new(102, 1), "x")
+            .unwrap()
+            .is_none()
+    );
+    let alpha = run
+        .lines()
+        .position(|l| l.trim_start().starts_with("alpha "))
+        .unwrap() as u32;
+    assert!(
+        control_rename_from_run(
+            (&avl, &avl_path),
+            (&run, &run_path),
+            Position::new(alpha, 2),
+            "x"
+        )
+        .unwrap()
+        .is_none()
+    );
+    // Without a .run file: the .avl edits alone.
+    let only = control_rename_from_avl((&avl, &avl_path), None, Position::new(103, 2), "yaw_flap")
+        .unwrap()
+        .unwrap();
+    assert_eq!(only.changes.unwrap().len(), 1);
+}

@@ -794,6 +794,28 @@ test("T1961: a new input clears that field's refused note", async () => {
   assert.deepStrictEqual(f.nextRefusedNotes(after, { type: "refused", id: "sweep.model", message: msg }), after);
 });
 
+test("T1962: the docs say where a refused form change's message shows", async () => {
+  const f = await form();
+  const docs = fs.readFileSync(path.resolve(ROOT, "..", "..", "docs", "vscode-model.md"), "utf8");
+  const section = docs.slice(docs.indexOf("# `ravl/sweepEdit`"), docs.indexOf("# `ravl/run`"));
+  const flat = section.replace(/\s+/g, " ");
+  assert.ok(flat.includes("The sweep editor shows that message above the form"), flat);
+  // Every field kind the docs name gets the note, and only those.
+  for (const id of ["parameter.0.path", "parameter.0.kind", "parameter.0.values", "derived.0.path", "derived.0.expr"]) {
+    assert.ok(f.refusedNote(id, "line 1: x") !== null, id);
+  }
+  for (const name of [
+    "`parameter.N.path`",
+    "`derived.N.path`",
+    "`derived.N.expr`",
+    "until the field is edited again",
+  ]) {
+    assert.ok(flat.includes(name), name);
+  }
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\s+/g, " ");
+  assert.ok(readme.includes("under its field until you edit the field again"));
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries ravl sweep's note.
 test("T1913: the Levels for field", async () => {

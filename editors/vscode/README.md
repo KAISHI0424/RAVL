@@ -28,7 +28,8 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   names as you type, and the run case field the run file's cases).
 - Each change is written to the file as the edit you would make by hand, so
   comments stay and Undo works; a value the sweep parser refuses shows its
-  message above the form, and a model, mass or run key whose file is missing
+  message above the form (and, for a parameter or derived value, under its
+  field until you edit the field again), and a model, mass or run key whose file is missing
   gets an error on its line in the text editor and a note under its field in
   the form.
 - The text editor also marks, each on its line, what `ravl sweep` would

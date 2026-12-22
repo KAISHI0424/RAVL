@@ -675,7 +675,9 @@ pub fn sweep_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
 /// T2302: completion inside `model = "`, `mass = "` or `run = "` of the
 /// `[sweep]` table of the sweep file at `path`: the `.avl`, `.mass` or
 /// `.run` files in its folder, sorted by name (T2303: then those of its sub
-/// folders, one level down, as `sub/x.avl`).
+/// folders, one level down, as `sub/x.avl`). T2311: inside `csv = "` of
+/// `[output]`, the sweep file's own name with `.csv` (for `.sweep.toml`
+/// or `.toml`) first, then the `.csv` files the same way.
 pub fn sweep_file_completion(
     text: &str,
     path: Option<&std::path::Path>,
@@ -695,6 +697,7 @@ pub fn sweep_file_completion(
         "model" => "avl",
         "mass" => "mass",
         "run" => "run",
+        "csv" => "csv",
         _ => return Vec::new(),
     };
     let open = value
@@ -706,7 +709,9 @@ pub fn sweep_file_completion(
         .rev()
         .find(|l| l.trim_start().starts_with('['))
         .map(|l| l.trim());
-    if !open || table != Some("[sweep]") {
+    // T2311: `csv` belongs to `[output]`, the others to `[sweep]`.
+    let wanted = if ext == "csv" { "[output]" } else { "[sweep]" };
+    if !open || table != Some(wanted) {
         return Vec::new();
     }
     let dir = path.parent().unwrap_or(std::path::Path::new(""));
@@ -730,6 +735,20 @@ pub fn sweep_file_completion(
         names
     };
     let mut names = files(dir, "");
+    // T2311: for `csv`, first the sweep file's own name with `.csv`.
+    if ext == "csv" {
+        let own = path.file_name().and_then(|n| n.to_str()).map(|n| {
+            let stem = n
+                .strip_suffix(".sweep.toml")
+                .or_else(|| n.strip_suffix(".toml"))
+                .unwrap_or(n);
+            format!("{stem}.csv")
+        });
+        if let Some(own) = own {
+            names.retain(|n| *n != own);
+            names.insert(0, own);
+        }
+    }
     // T2303: then one level of sub folders, as `sub/x.avl`.
     let mut subs: Vec<String> = std::fs::read_dir(dir)
         .into_iter()

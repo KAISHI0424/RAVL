@@ -2805,3 +2805,36 @@ fn csv_file_hover() {
     assert!(value(wrong, 1, 8).is_none_or(|v| !v.contains("row")));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2311: inside `csv = "` of `[output]`: the sweep file's own name with
+/// `.csv` first, then the csv files beside it.
+#[test]
+fn csv_name_completion() {
+    use lsp_types::Position;
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-csv-completion-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["old.csv", "wing.csv", "wing.avl"] {
+        std::fs::write(dir.join(f), "x").unwrap();
+    }
+    let text = "[sweep]\ncsv = \"\n\n[output]\ncsv = \"\n";
+    let labels = |line: u32, ch: u32, name: &str| -> Vec<String> {
+        ravl_lsp::sweep::sweep_file_completion(text, Some(&dir.join(name)), Position::new(line, ch))
+            .into_iter()
+            .map(|i| i.label)
+            .collect()
+    };
+    assert_eq!(
+        labels(4, 7, "polar.sweep.toml"),
+        ["polar.csv", "old.csv", "wing.csv"]
+    );
+    // An existing file of that name is listed once, first.
+    assert_eq!(labels(4, 7, "wing.sweep.toml"), ["wing.csv", "old.csv"]);
+    assert_eq!(
+        labels(4, 7, "plain.toml"),
+        ["plain.csv", "old.csv", "wing.csv"]
+    );
+    // Not in [sweep], nor before the quote.
+    assert!(labels(1, 7, "polar.sweep.toml").is_empty());
+    assert!(labels(4, 4, "polar.sweep.toml").is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

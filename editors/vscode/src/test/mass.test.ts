@@ -176,4 +176,49 @@ suite("mass hover and hints", () => {
     assert.deepStrictEqual(labels, ["Munit", "Tunit", "g"]);
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  // T2454: a parameter set twice: the fix removing the dropped line
+  // (T2452) and the value hover (T2449).
+  test("a repeated .mass parameter gets a removal fix and a value hover", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-mass-twice-"));
+    const uri = vscode.Uri.file(path.join(dir, "twice.mass"));
+    fs.writeFileSync(uri.fsPath, "Lunit = 0.3048 m\n 1 0 0 0\nLunit = 2 ft\n");
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let text = "";
+    while (!text.includes("1 Lunit") && Date.now() < end) {
+      const hs = await vscode.commands.executeCommand<vscode.Hover[]>(
+        "vscode.executeHoverProvider",
+        uri,
+        new vscode.Position(0, 10),
+      );
+      text = (hs ?? [])
+        .flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : "value" in c ? c.value : "")))
+        .join("\n");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(text.includes("1 Lunit = 0.3048 m"), text);
+    assert.ok(text.includes("AVL keeps another line's value: 1 Lunit = 2 ft."), text);
+    const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+      "vscode.executeCodeActionProvider",
+      uri,
+      new vscode.Range(2, 0, 2, 0),
+      vscode.CodeActionKind.QuickFix.value,
+    );
+    const fixes = (actions ?? []).filter((a) => a.edit !== undefined);
+    assert.deepStrictEqual(
+      fixes.map((a) => a.title),
+      ["Remove line 1, whose Lunit AVL drops"],
+    );
+    const edit = fixes[0].edit;
+    assert.ok(edit);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    assert.strictEqual(doc.getText(), " 1 0 0 0\nLunit = 2 ft\n");
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 });

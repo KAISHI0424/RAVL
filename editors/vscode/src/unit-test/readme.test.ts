@@ -518,3 +518,14 @@ test("T2353: README names the trim note", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(text.includes("dropping that trim, and the Problems view lists it as information."));
 });
+
+// T2366: the README names the other dropped-trim notes (T2354, T2363, T2365).
+test("T2366: README names the dropped-trim notes", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "The form notes the same under that parameter's path, the Sweeps view's tooltip lists it, and `ravl sweep --dry-run` prints it as a note.",
+    ),
+  );
+});

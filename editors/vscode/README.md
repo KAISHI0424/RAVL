@@ -75,8 +75,10 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   cases. Each names the variables the case trims, as the form's title line
   does for the base case; hovering a parameter path the base case trims
   says the sweep sets it directly at each point, dropping that trim, and
-  the Problems view lists it as information. Hints after the `[sweep]` header and each `[[parameter]]`
-  header count the sweep's points and the parameter's values; their
+  the Problems view lists it as information. The form notes the same
+  under that parameter's path, the Sweeps view's tooltip lists it, and
+  `ravl sweep --dry-run` prints it as a note. Hints after the `[sweep]`
+  header and each `[[parameter]]` header count the sweep's points and the parameter's values; their
   tooltips show how the points come about and the first values. A
   `[[derived]]` header shows its value at the sweep's first point, and its
   tooltip the range over all points.

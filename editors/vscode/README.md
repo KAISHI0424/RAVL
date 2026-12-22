@@ -14,6 +14,10 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
 `SURFACE` line; Escape clears the highlight. The view redraws as you edit,
 and when the model's airfoil or body files (`.dat`) change on disk.
 
+**Airfoil and body files:** hovering the file name under `AFILE` or
+`BFILE` in an `.avl` file shows the shape's name (the file's first line)
+and how many points it holds, or why the file can't be read.
+
 **Sweep editor:**
 
 - **RAVL: New Sweep File** (on an `.avl` file) writes a starter

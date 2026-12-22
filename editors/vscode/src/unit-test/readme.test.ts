@@ -576,6 +576,17 @@ test("T2394: README says the 3D view follows airfoil and body files", () => {
   );
 });
 
+// T2396: the README names the AFILE/BFILE name hover (T2395).
+test("T2396: README names the airfoil file hover", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "hovering the file name under `AFILE` or `BFILE` in an `.avl` file shows the shape's name (the file's first line) and how many points it holds, or why the file can't be read.",
+    ),
+  );
+});
+
 // T2366: the README names the other dropped-trim notes (T2354, T2363, T2365).
 test("T2366: README names the dropped-trim notes", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

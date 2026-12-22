@@ -1004,6 +1004,24 @@ test("T1976: the values kind hint names each kind's keys", async () => {
   assert.ok(docs.includes("# from start while not past stop"));
 });
 
+test("T1977: the run case hint gives way to the case note", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: { case: number | null } };
+  const field = (a: unknown) => f.fieldsOf(a).fields.find((g) => g.id === "sweep.case");
+  assert.strictEqual(field(full)?.hint, f.FIELD_HINTS.case);
+  assert.strictEqual(field(full)?.note, undefined);
+  // A case the run file lacks: the note, which the row shows in the hint's place.
+  const cases = [
+    { number: 1, title: "Cruise" },
+    { number: 2, title: "Climb" },
+  ];
+  const missing = field({ ...full, cases, sweep: { ...full.sweep, case: 3 } });
+  assert.strictEqual(missing?.note, "run case 3 does not exist (2 read)");
+  assert.strictEqual(field({ ...full, cases, sweep: { ...full.sweep, case: 2 } })?.note, undefined);
+  const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8");
+  assert.ok(docs.includes("case = 1                # optional run case, from 1"));
+});
+
 // T1913: the Levels for field sets hq_category and hq_class together; with
 // sp_level as a column and no levels, the field carries ravl sweep's note.
 test("T1913: the Levels for field", async () => {
@@ -1104,6 +1122,8 @@ test("T1757: the explained fields carry their hints", async () => {
     .fields.filter((x) => x.hint !== undefined)
     .map((x) => [x.id, x.hint]);
   assert.deepStrictEqual(hints, [
+    // T1977: the run case.
+    ["sweep.case", "the base run case of the run file, from 1 (default 1)"],
     [
       "sweep.sampling",
       "factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points",

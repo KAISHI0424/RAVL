@@ -483,6 +483,8 @@ export const FIELD_HINTS = {
   fast: "reuse one setup for every state: totals equal a fresh solve to round-off, much faster",
   // T1973: as the T1943 diagnostic says it.
   columns: "a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia)",
+  // T1977: the base run case.
+  case: "the base run case of the run file, from 1 (default 1)",
   // T1974: the derived value's path and expression.
   path: "a model path set at each point from the expression (no column in the CSV)",
   expr: "numbers, the sweep's parameter paths, + - * /, unary minus and parentheses",
@@ -551,7 +553,10 @@ export function fieldsOf(answer) {
   add("sweep.model", "Model (.avl)", "text", s.model, 0, note("model", s.model));
   add("sweep.mass", "Mass file", "text", s.mass ?? "", 0, { ...note("mass", s.mass), ...companion(answer, "mass") });
   add("sweep.run", "Run file", "text", s.run ?? "", 0, { ...note("run", s.run), ...companion(answer, "run") });
-  add("sweep.case", "Run case", "integer", numberText(s.case), 0, caseNote(answer, s.case ?? 1));
+  add("sweep.case", "Run case", "integer", numberText(s.case), 0, {
+    hint: FIELD_HINTS.case,
+    ...caseNote(answer, s.case ?? 1),
+  });
   add("sweep.sampling", "Sampling", "choice", s.sampling.kind, 0, {
     choices: ["factorial", "zip", "lhs"],
     hint: FIELD_HINTS.sampling,

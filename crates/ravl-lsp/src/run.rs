@@ -1448,6 +1448,61 @@ pub fn run_parameter_hover(
     })
 }
 
+/// T2504: a code action on a parameter line whose value is not AVL's
+/// starting value (the one the parameter hover names): write that value as AVL's run
+/// file writer does (Fortran G14.6), in the value's field.
+pub fn run_reset_parameter(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: &Path,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    use ravl_io::run::tables::Parameter;
+    let lines = crate::layout::lsp_lines(text);
+    let l = *lines.get(line as usize)?;
+    if l.contains("->") {
+        return None;
+    }
+    let eq = l.find('=')?;
+    let name = l[..eq].trim();
+    let parameter = Parameter::ALL
+        .into_iter()
+        .find(|p| String::from_utf8_lossy(&p.name()).trim_end() == name)?;
+    let (default, whence) = parameter_default(parameter, path)?;
+    let rest = &l[eq + 1..];
+    let token = rest.split_whitespace().next()?;
+    let value: Option<f64> = token.parse().ok();
+    if value.is_some_and(|v| (v - default).abs() <= 1e-6 * default.abs().max(1e-30)) {
+        return None;
+    }
+    let end = eq + 1 + rest.find(token)? + token.len();
+    let width = end - (eq + 1);
+    let g = ravl_io::fortran_fmt::fortran_g(default, 14, 6);
+    let g = g.trim();
+    let new = if g.len() < width {
+        format!("{g:>width$}")
+    } else {
+        format!(" {g}")
+    };
+    let col = |b: usize| l[..b].encode_utf16().count() as u32;
+    let edit = lsp_types::TextEdit::new(
+        lsp_types::Range::new(
+            lsp_types::Position::new(line, col(eq + 1)),
+            lsp_types::Position::new(line, col(end)),
+        ),
+        new,
+    );
+    Some(lsp_types::CodeAction {
+        title: format!("Set {name} to AVL's starting value {g} ({whence})"),
+        kind: Some(lsp_types::CodeActionKind::REFACTOR),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
 /// T2502: the value AVL 3.52 (avl.f, run case initialisation) gives a
 /// parameter in a new run case, with where it comes from, for the run file
 /// at `path` (its `.avl` and `.mass` files beside it). None for the mass,

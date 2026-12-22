@@ -1748,3 +1748,59 @@ fn parameter_hovers_name_avls_starting_values() {
     assert!(!m.value.contains("starts a new run case"), "{}", m.value);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2504: a code action sets a parameter back to AVL's starting value.
+#[test]
+fn resetting_a_parameter_line() {
+    use ravl_lsp::run::{run_parameter_hover, run_reset_parameter};
+    let uri: lsp_types::Uri = "file:///r.run".parse().unwrap();
+    let dir = std::env::temp_dir().join(format!("ravl-t2504-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["bd.avl", "bd.run"] {
+        std::fs::write(dir.join(f), read(&runs().join(f))).unwrap();
+    }
+    let path = dir.join("bd.run");
+    let t = read(&path);
+    let row = |t: &str, name: &str| {
+        t.lines()
+            .position(|l| !l.contains("->") && l.trim_start().starts_with(&format!("{name} ")))
+            .unwrap() as u32
+    };
+    // alpha 2.68832 -> 0; the field keeps its width and AVL's spelling.
+    let a = run_reset_parameter(&t, &uri, &path, row(&t, "alpha")).unwrap();
+    assert_eq!(a.title, "Set alpha to AVL's starting value 0.00000 (0)");
+    let reset = apply_edits(
+        &t,
+        &a.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri],
+    );
+    let (old, new) = (
+        t.lines().nth(row(&t, "alpha") as usize).unwrap(),
+        reset.lines().nth(row(&t, "alpha") as usize).unwrap(),
+    );
+    assert_eq!(new.len(), old.len());
+    assert_eq!(new.replace("0.00000", "2.68832"), old);
+    // The hover now gives the starting-value note; no second action.
+    let h =
+        run_parameter_hover(&reset, Some(&path), Position::new(row(&reset, "alpha"), 2)).unwrap();
+    let lsp_types::HoverContents::Markup(m) = h.contents else {
+        panic!("plain text")
+    };
+    assert!(
+        m.value.ends_with("starts a new run case with (0)."),
+        "{}",
+        m.value
+    );
+    assert!(run_reset_parameter(&reset, &uri, &path, row(&reset, "alpha")).is_none());
+    // grav.acc. 9.81 -> 1 without a .mass file beside it.
+    let g = run_reset_parameter(&t, &uri, &path, row(&t, "grav.acc.")).unwrap();
+    assert_eq!(
+        g.title,
+        "Set grav.acc. to AVL's starting value 1.00000 (the .mass file's g, 1 without one)"
+    );
+    // Already at the start, mass (no starting value here), a constraint line: none.
+    assert!(run_reset_parameter(&t, &uri, &path, row(&t, "beta")).is_none());
+    assert!(run_reset_parameter(&t, &uri, &path, row(&t, "mass")).is_none());
+    let constraint = t.lines().position(|l| l.contains("->")).unwrap() as u32;
+    assert!(run_reset_parameter(&t, &uri, &path, constraint).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

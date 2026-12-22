@@ -1770,7 +1770,8 @@ fn mach_values_hover() {
         )
     };
     let text = file("values = [0.5, 1.2]");
-    let (value, range) = text_of(ravl_lsp::sweep::sweep_hover(&text, Position::new(9, 3)).unwrap());
+    let (value, range) =
+        text_of(ravl_lsp::sweep::sweep_value_hover(&text, Position::new(9, 3)).unwrap());
     assert_eq!(
         value,
         format!("{head}Outside it (the solve refuses these points): 1.2.")
@@ -1780,13 +1781,15 @@ fn mach_values_hover() {
         (Position::new(9, 0), Position::new(9, 19))
     );
     let text = file("values = [0.5, 1.2, -0.1, 1, 0]");
-    let (value, _) = text_of(ravl_lsp::sweep::sweep_hover(&text, Position::new(9, 0)).unwrap());
+    let (value, _) =
+        text_of(ravl_lsp::sweep::sweep_value_hover(&text, Position::new(9, 0)).unwrap());
     assert_eq!(
         value,
         format!("{head}Outside it (the solve refuses these points): 1.2, -0.1, 1.")
     );
     let text = file("values = [0, 0.3, 0.95]");
-    let (value, _) = text_of(ravl_lsp::sweep::sweep_hover(&text, Position::new(9, 5)).unwrap());
+    let (value, _) =
+        text_of(ravl_lsp::sweep::sweep_value_hover(&text, Position::new(9, 5)).unwrap());
     assert_eq!(
         value,
         format!("{head}Every value of this list is inside it.")
@@ -1794,13 +1797,14 @@ fn mach_values_hover() {
     // Other lines: the path line, the header.
     for line in [8, 7, 0] {
         assert!(
-            ravl_lsp::sweep::sweep_hover(&text, Position::new(line, 0)).is_none(),
+            ravl_lsp::sweep::sweep_value_hover(&text, Position::new(line, 0)).is_none(),
             "{line}"
         );
     }
     // T2269: a start/stop range, on its start line only.
     let text = file("start = 0.2\nstop = 1.4\nstep = 0.4");
-    let (value, range) = text_of(ravl_lsp::sweep::sweep_hover(&text, Position::new(9, 0)).unwrap());
+    let (value, range) =
+        text_of(ravl_lsp::sweep::sweep_value_hover(&text, Position::new(9, 0)).unwrap());
     assert_eq!(
         value,
         format!("{head}Outside it (the solve refuses these points): 1, 1.4000000000000001.")
@@ -1810,17 +1814,19 @@ fn mach_values_hover() {
         (Position::new(9, 0), Position::new(9, 11))
     );
     for line in [10, 11] {
-        assert!(ravl_lsp::sweep::sweep_hover(&text, Position::new(line, 0)).is_none());
+        assert!(ravl_lsp::sweep::sweep_value_hover(&text, Position::new(line, 0)).is_none());
     }
     let text = file("start = 0\nstop = 0.9\ncount = 4");
-    let (value, _) = text_of(ravl_lsp::sweep::sweep_hover(&text, Position::new(9, 3)).unwrap());
+    let (value, _) =
+        text_of(ravl_lsp::sweep::sweep_value_hover(&text, Position::new(9, 3)).unwrap());
     assert_eq!(
         value,
         format!("{head}Every value of this range is inside it.")
     );
     // More than ten outside: the first ten and how many more.
     let text = file("start = 1\nstop = 2.4\ncount = 15");
-    let (value, _) = text_of(ravl_lsp::sweep::sweep_hover(&text, Position::new(9, 0)).unwrap());
+    let (value, _) =
+        text_of(ravl_lsp::sweep::sweep_value_hover(&text, Position::new(9, 0)).unwrap());
     let ten: Vec<String> = (0..10)
         .map(|i| (1.0 + 1.4 * f64::from(i) / 14.0).to_string())
         .collect();
@@ -1832,7 +1838,9 @@ fn mach_values_hover() {
         )
     );
     // A file that doesn't parse: none.
-    assert!(ravl_lsp::sweep::sweep_hover("[sweep\nvalues = [2]", Position::new(1, 0)).is_none());
+    assert!(
+        ravl_lsp::sweep::sweep_value_hover("[sweep\nvalues = [2]", Position::new(1, 0)).is_none()
+    );
 }
 
 /// T2270: hover on an alpha or beta parameter's values line: the unit and
@@ -1841,7 +1849,7 @@ fn mach_values_hover() {
 fn angle_values_hover() {
     use lsp_types::{HoverContents, Position};
     let value_at = |text: &str, line: u32| {
-        ravl_lsp::sweep::sweep_hover(text, Position::new(line, 1)).map(|h| match h.contents {
+        ravl_lsp::sweep::sweep_value_hover(text, Position::new(line, 1)).map(|h| match h.contents {
             HoverContents::Markup(m) => m.value,
             other => panic!("{other:?}"),
         })
@@ -1884,7 +1892,7 @@ fn rate_values_hover() {
         let text = format!(
             "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"{path}\"\nvalues = [0.05, -0.1, 0]\n"
         );
-        let h = ravl_lsp::sweep::sweep_hover(&text, Position::new(5, 0)).unwrap();
+        let h = ravl_lsp::sweep::sweep_value_hover(&text, Position::new(5, 0)).unwrap();
         let HoverContents::Markup(m) = h.contents else {
             panic!()
         };
@@ -1892,7 +1900,7 @@ fn rate_values_hover() {
             m.value,
             format!("**{path}**: {meaning}.\n\nThis list: -0.1 to 0.05 (3 values).")
         );
-        assert!(ravl_lsp::sweep::sweep_hover(&text, Position::new(4, 0)).is_none());
+        assert!(ravl_lsp::sweep::sweep_value_hover(&text, Position::new(4, 0)).is_none());
     }
 }
 
@@ -1902,7 +1910,7 @@ fn negative_cdo_hover() {
     use lsp_types::{HoverContents, Position};
     let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"CDo\"\nvalues = [0.02, -0.005]\n\n\
                 [[parameter]]\npath = \"Mach\"\nvalues = [0.1]\n";
-    let h = ravl_lsp::sweep::sweep_hover(text, Position::new(5, 0)).unwrap();
+    let h = ravl_lsp::sweep::sweep_value_hover(text, Position::new(5, 0)).unwrap();
     let HoverContents::Markup(m) = h.contents else {
         panic!()
     };
@@ -1929,7 +1937,7 @@ fn control_values_hover() {
     let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"elevator\"\nvalues = [-5, 0, 5]\n\n\
                 [[parameter]]\npath = \"flap\"\nvalues = [1]\n";
     let value_at = |path: Option<&std::path::Path>, line: u32| {
-        ravl_lsp::sweep::sweep_hover_at(text, path, Position::new(line, 0)).map(|h| {
+        ravl_lsp::sweep::sweep_value_hover_at(text, path, Position::new(line, 0)).map(|h| {
             match h.contents {
                 HoverContents::Markup(m) => m.value,
                 other => panic!("{other:?}"),
@@ -1960,7 +1968,7 @@ fn design_values_hover() {
     .unwrap();
     let sweep = dir.join("s.sweep.toml");
     let text = "[sweep]\nmodel = \"testdes.avl\"\n\n[[parameter]]\npath = \"Des2\"\nstart = 0\nstop = 2\ncount = 5\n";
-    let h = ravl_lsp::sweep::sweep_hover_at(text, Some(&sweep), Position::new(5, 0)).unwrap();
+    let h = ravl_lsp::sweep::sweep_value_hover_at(text, Some(&sweep), Position::new(5, 0)).unwrap();
     let HoverContents::Markup(m) = h.contents else {
         panic!()
     };
@@ -1969,7 +1977,7 @@ fn design_values_hover() {
         "**Des2**: a design variable of the model: its sections' incidence change (times each DESIGN \
          line's weight), in degrees.\n\nThis range: 0 to 2 (5 values)."
     );
-    assert!(ravl_lsp::sweep::sweep_hover_at(text, None, Position::new(5, 0)).is_none());
+    assert!(ravl_lsp::sweep::sweep_value_hover_at(text, None, Position::new(5, 0)).is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -1986,7 +1994,7 @@ fn model_path_values_hover() {
     let sweep = dir.join("s.sweep.toml");
     let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"Sref\"\nvalues = [10, 12]\n\n\
                 [[parameter]]\npath = \"Wing.angel\"\nvalues = [1]\n";
-    let h = ravl_lsp::sweep::sweep_hover_at(text, Some(&sweep), Position::new(5, 0)).unwrap();
+    let h = ravl_lsp::sweep::sweep_value_hover_at(text, Some(&sweep), Position::new(5, 0)).unwrap();
     let HoverContents::Markup(m) = h.contents else {
         panic!()
     };
@@ -1998,8 +2006,10 @@ fn model_path_values_hover() {
             "**Sref**: the reference area (Sref), {sref} in the model file.\n\nThis list: 10 to 12 (2 values)."
         )
     );
-    assert!(ravl_lsp::sweep::sweep_hover_at(text, Some(&sweep), Position::new(9, 0)).is_none());
-    assert!(ravl_lsp::sweep::sweep_hover_at(text, None, Position::new(5, 0)).is_none());
+    assert!(
+        ravl_lsp::sweep::sweep_value_hover_at(text, Some(&sweep), Position::new(9, 0)).is_none()
+    );
+    assert!(ravl_lsp::sweep::sweep_value_hover_at(text, None, Position::new(5, 0)).is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -2183,7 +2193,7 @@ fn column_item_hover() {
                 [output]\ncolumns = [\"CL\", \"dutch_roll.zeta\", \"nope\"]\n";
     let line = "columns = [\"CL\", \"dutch_roll.zeta\", \"nope\"]";
     let hover = |ch: usize| {
-        ravl_lsp::sweep::sweep_hover(text, Position::new(8, ch as u32)).map(|h| {
+        ravl_lsp::sweep::sweep_value_hover(text, Position::new(8, ch as u32)).map(|h| {
             let HoverContents::Markup(m) = h.contents else {
                 panic!()
             };
@@ -2211,7 +2221,7 @@ fn column_item_hover() {
     assert!(hover(2).is_none());
     // The same line outside [output]: nothing.
     let other = text.replace("[output]", "[other]");
-    assert!(ravl_lsp::sweep::sweep_hover(&other, Position::new(8, cl as u32)).is_none());
+    assert!(ravl_lsp::sweep::sweep_value_hover(&other, Position::new(8, cl as u32)).is_none());
 }
 
 /// T2287: key completion at the start of a line: the table's keys the
@@ -2333,4 +2343,56 @@ fn ravl_cli_levels_ok(levels: &str) -> bool {
          [output]\ncolumns = [\"sp_level\"]\nhq_category = \"{c}\"\nhq_class = \"{k}\"\n"
     );
     ravl_io::sweep::parse_sweep(&text).is_ok()
+}
+
+/// T2291: hover on a key gives its meaning for its table.
+#[test]
+fn key_hover() {
+    use lsp_types::{HoverContents, Position};
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 1]\n\n\
+                [[derived]]\npath = \"Sref\"\nexpr = \"2\"\n\n[output]\n  csv = \"o.csv\"\n\n[nope]\nx = 1\n";
+    let hover = |line: u32, ch: u32| {
+        ravl_lsp::sweep::sweep_hover(text, Position::new(line, ch)).map(|h| {
+            let HoverContents::Markup(m) = h.contents else {
+                panic!()
+            };
+            let r = h.range.unwrap();
+            (m.value, r.start.character, r.end.character)
+        })
+    };
+    assert_eq!(
+        hover(1, 2),
+        Some((
+            "**model** ([sweep]): the .avl file, relative to the sweep file.".to_string(),
+            0,
+            5
+        ))
+    );
+    assert_eq!(
+        hover(4, 4).unwrap().0,
+        "**path** ([[parameter]]): the run-case value, control, design variable or model path to sweep."
+    );
+    assert_eq!(
+        hover(8, 0).unwrap().0,
+        "**path** ([[derived]]): the model path the expression sets."
+    );
+    assert_eq!(
+        hover(12, 3),
+        Some((
+            "**csv** ([output]): the CSV file to write.".to_string(),
+            2,
+            5
+        ))
+    );
+    // On a values line the values hover wins, also over its key.
+    assert!(
+        hover(5, 1)
+            .unwrap()
+            .0
+            .starts_with("**alpha**: the angle of attack")
+    );
+    // Past the key, an unknown table, the header line: no key hover.
+    assert!(hover(12, 6).is_none());
+    assert!(hover(15, 0).is_none());
+    assert!(hover(0, 2).is_none());
 }

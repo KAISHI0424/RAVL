@@ -507,6 +507,41 @@ pub fn sweep_path_completion(
         .collect()
 }
 
+/// T2291: hover on a key (the word before `=`) of a known table:
+/// [`key_detail`]'s meaning, over the key.
+fn key_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let line = *lines.get(at)?;
+    let (left, _) = line.split_once('=')?;
+    let key = left.trim();
+    let start = line.find(key)?;
+    let to16 = |b: usize| line[..b].encode_utf16().count() as u32;
+    let (from, to) = (to16(start), to16(start + key.len()));
+    if key.is_empty() || pos.character < from || pos.character > to {
+        return None;
+    }
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))?
+        .trim();
+    let detail = key_detail(table, key);
+    if detail.is_empty() {
+        return None;
+    }
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::Markdown,
+            value: format!("**{key}** ({table}): {detail}."),
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(at as u32, from),
+            lsp_types::Position::new(at as u32, to),
+        )),
+    })
+}
+
 /// T2285: hover on a quoted item of the `[output]` table's one-line
 /// `columns = [...]`: what the column holds ([`column_meaning`]), over the
 /// item's text. Nothing for an unknown column.
@@ -578,10 +613,32 @@ pub fn sweep_hover_at(
     path: Option<&std::path::Path>,
     pos: lsp_types::Position,
 ) -> Option<lsp_types::Hover> {
+    // T2291: a key's meaning where no value hover applies.
+    sweep_value_hover_at(text, path, pos).or_else(|| key_hover(text, pos))
+}
+
+/// [`sweep_hover`] without the key hover (T2291): a values line's or a
+/// column item's.
+pub fn sweep_value_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    sweep_value_hover_at(text, None, pos)
+}
+
+/// [`sweep_hover_at`] without the key hover (T2291).
+pub fn sweep_value_hover_at(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
+    column_hover(text, pos).or_else(|| values_hover(text, path, pos))
+}
+
+/// The values-line part of [`sweep_hover_at`].
+fn values_hover(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
     use ravl_io::sweep::Values;
-    if let Some(h) = column_hover(text, pos) {
-        return Some(h);
-    }
     let s = ravl_io::sweep::parse_sweep(text).ok()?;
     let lines: Vec<&str> = text.lines().collect();
     let at = pos.line as usize;

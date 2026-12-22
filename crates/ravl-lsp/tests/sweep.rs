@@ -2264,3 +2264,32 @@ fn key_completion() {
         "the model path the expression sets"
     );
 }
+
+/// T2288: inside `sampling = "` of `[sweep]`, the three samplings.
+#[test]
+fn sampling_completion() {
+    use lsp_types::Position;
+    let text = "[sweep]\nmodel = \"m.avl\"\nsampling = \"z\n\n[output]\nsampling = \"\n";
+    let items = ravl_lsp::sweep::sweep_sampling_completion(text, Position::new(2, 13));
+    let got: Vec<(String, String)> = items
+        .into_iter()
+        .map(|i| (i.label, i.detail.unwrap()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("factorial", "every combination (the default)"),
+            ("zip", "the k-th values together; needs equal counts"),
+            (
+                "lhs",
+                "a Latin hypercube; needs samples and seed, each parameter only start and stop"
+            ),
+        ]
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+    );
+    // Before the quote, outside [sweep], or after the value closes: nothing.
+    assert!(ravl_lsp::sweep::sweep_sampling_completion(text, Position::new(2, 9)).is_empty());
+    assert!(ravl_lsp::sweep::sweep_sampling_completion(text, Position::new(5, 12)).is_empty());
+    let closed = "[sweep]\nsampling = \"zip\" \n";
+    assert!(ravl_lsp::sweep::sweep_sampling_completion(closed, Position::new(1, 17)).is_empty());
+}

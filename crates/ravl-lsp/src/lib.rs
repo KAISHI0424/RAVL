@@ -382,6 +382,10 @@ impl Server {
                     if items.is_empty() {
                         items = sweep::sweep_key_completion(doc.text(), tp.position);
                     }
+                    // T2288: or a sampling name.
+                    if items.is_empty() {
+                        items = sweep::sweep_sampling_completion(doc.text(), tp.position);
+                    }
                     items
                 }
                 _ => Vec::new(),

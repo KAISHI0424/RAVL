@@ -177,6 +177,53 @@ fn name_meaning(name: &str, controls: &[String], designs: &[String]) -> Option<&
     })
 }
 
+/// T2288: completion inside `sampling = "` of the `[sweep]` table: the
+/// three samplings, each with what it does (docs/sweep.md's words).
+pub fn sweep_sampling_completion(
+    text: &str,
+    pos: lsp_types::Position,
+) -> Vec<lsp_types::CompletionItem> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let Some(line) = lines.get(at) else {
+        return Vec::new();
+    };
+    let units: Vec<u16> = line.encode_utf16().take(pos.character as usize).collect();
+    let upto = String::from_utf16_lossy(&units);
+    let inside = upto
+        .trim_start()
+        .strip_prefix("sampling")
+        .map(str::trim_start)
+        .and_then(|r| r.strip_prefix('='))
+        .map(str::trim_start)
+        .and_then(|r| r.strip_prefix('"'))
+        .is_some_and(|r| !r.contains('"'));
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))
+        .map(|l| l.trim());
+    if !inside || table != Some("[sweep]") {
+        return Vec::new();
+    }
+    [
+        ("factorial", "every combination (the default)"),
+        ("zip", "the k-th values together; needs equal counts"),
+        (
+            "lhs",
+            "a Latin hypercube; needs samples and seed, each parameter only start and stop",
+        ),
+    ]
+    .into_iter()
+    .map(|(v, d)| lsp_types::CompletionItem {
+        label: v.to_string(),
+        kind: Some(lsp_types::CompletionItemKind::ENUM_MEMBER),
+        detail: Some(d.to_string()),
+        ..Default::default()
+    })
+    .collect()
+}
+
 /// What a sweep-file key sets (T2287), for the key completion's detail.
 #[must_use]
 pub fn key_detail(table: &str, key: &str) -> &'static str {

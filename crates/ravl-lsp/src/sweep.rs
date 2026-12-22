@@ -111,6 +111,10 @@ pub fn sweep_fixes(
             ));
         }
     }
+    // T2313: a model, mass or run name whose file does not read.
+    out.extend(file_name_fixes(
+        &s, &lines, path, uri, &published, &in_range,
+    ));
     // T1950: mode columns without a mass file: add a `mass` key naming one
     // of the `.mass` files beside the sweep file.
     out.extend(mass_fixes(&s, path, uri, &published, &in_range));
@@ -715,7 +719,35 @@ pub fn sweep_file_completion(
         return Vec::new();
     }
     let dir = path.parent().unwrap_or(std::path::Path::new(""));
-    // The files of that kind in `d`, sorted, each after `prefix`.
+    let mut names = files_of_kind(dir, ext);
+    // T2311: for `csv`, first the sweep file's own name with `.csv`.
+    if ext == "csv" {
+        let own = path.file_name().and_then(|n| n.to_str()).map(|n| {
+            let stem = n
+                .strip_suffix(".sweep.toml")
+                .or_else(|| n.strip_suffix(".toml"))
+                .unwrap_or(n);
+            format!("{stem}.csv")
+        });
+        if let Some(own) = own {
+            names.retain(|n| *n != own);
+            names.insert(0, own);
+        }
+    }
+    names
+        .into_iter()
+        .map(|n| lsp_types::CompletionItem {
+            label: n,
+            kind: Some(lsp_types::CompletionItemKind::FILE),
+            ..Default::default()
+        })
+        .collect()
+}
+
+/// The files with extension `ext` (any case) in folder `dir`, sorted by
+/// name, then (T2303) those of its sub folders, one level down, as
+/// `sub/x.avl` (T2313: shared by the completion and the quick fixes).
+fn files_of_kind(dir: &std::path::Path, ext: &str) -> Vec<String> {
     let files = |d: &std::path::Path, prefix: &str| -> Vec<String> {
         let Ok(entries) = std::fs::read_dir(d) else {
             return Vec::new();
@@ -735,21 +767,6 @@ pub fn sweep_file_completion(
         names
     };
     let mut names = files(dir, "");
-    // T2311: for `csv`, first the sweep file's own name with `.csv`.
-    if ext == "csv" {
-        let own = path.file_name().and_then(|n| n.to_str()).map(|n| {
-            let stem = n
-                .strip_suffix(".sweep.toml")
-                .or_else(|| n.strip_suffix(".toml"))
-                .unwrap_or(n);
-            format!("{stem}.csv")
-        });
-        if let Some(own) = own {
-            names.retain(|n| *n != own);
-            names.insert(0, own);
-        }
-    }
-    // T2303: then one level of sub folders, as `sub/x.avl`.
     let mut subs: Vec<String> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -762,13 +779,49 @@ pub fn sweep_file_completion(
         names.extend(files(&dir.join(&s), &format!("{s}/")));
     }
     names
-        .into_iter()
-        .map(|n| lsp_types::CompletionItem {
-            label: n,
-            kind: Some(lsp_types::CompletionItemKind::FILE),
-            ..Default::default()
-        })
-        .collect()
+}
+
+/// T2313: for each `[sweep]` model, mass or run name on lines
+/// `first..=last` whose file does not read (the diagnostic of T1739), the
+/// nearest names (edit distance up to 2, at most three) among the files of
+/// that kind beside the sweep file ([`files_of_kind`]), each replacing the
+/// name inside its quotes; a lone candidate is the preferred fix.
+fn file_name_fixes(
+    s: &SweepFile,
+    lines: &[&str],
+    path: Option<&std::path::Path>,
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    in_range: &dyn Fn(usize) -> bool,
+) -> Vec<lsp_types::CodeAction> {
+    let Some(path) = path else {
+        return Vec::new();
+    };
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let mut out = Vec::new();
+    for (what, _, message) in file_errors(s, Some(path)) {
+        let Some(message) = message else { continue };
+        let (name, line, ext) = match what {
+            "model" => (Some(&s.model), s.model_line, "avl"),
+            "mass" => (s.mass.as_ref(), s.mass_line, "mass"),
+            _ => (s.run.as_ref(), s.run_line, "run"),
+        };
+        let Some(name) = name else { continue };
+        if line == 0 || !in_range(line - 1) {
+            continue;
+        }
+        let known = files_of_kind(dir, ext);
+        let fixed: Vec<Diagnostic> = published
+            .iter()
+            .filter(|d| d.range.start.line as usize == line - 1 && d.message == message)
+            .cloned()
+            .collect();
+        for mut action in fixes_at(lines, (line - 1, line - 1), name, &known, uri, published) {
+            action.diagnostics = Some(fixed.clone());
+            out.push(action);
+        }
+    }
+    out
 }
 
 /// T2300: links on the file names of a sweep file in folder `dir`: the

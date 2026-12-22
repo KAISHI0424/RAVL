@@ -2838,3 +2838,58 @@ fn csv_name_completion() {
     assert!(labels(4, 4, "polar.sweep.toml").is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2313: a model, mass or run name whose file doesn't read: the nearest
+/// files of that kind beside the sweep file, as quick fixes.
+#[test]
+fn file_name_fixes() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-file-fixes-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    std::fs::copy(runs.join("vanilla.avl"), dir.join("vanilla.avl")).unwrap();
+    for f in ["plane.mass", "plain.mass", "sub/plane.run", "other.run"] {
+        std::fs::write(dir.join(f), "x").unwrap();
+    }
+    let here = dir.join("s.sweep.toml");
+    let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+    let text = "[sweep]\nmodel = \"vanila.avl\"\nmass = \"plame.mass\"\nrun = \"sub/plane.rn\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    let fixes = ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 0, 20);
+    let got: Vec<(String, u32, bool, usize)> = fixes
+        .iter()
+        .map(|a| {
+            let edits = &a.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri];
+            assert_eq!(edits.len(), 1);
+            let diagnostics = a.diagnostics.as_ref().unwrap();
+            assert!(
+                diagnostics
+                    .iter()
+                    .all(|d| d.range.start.line == edits[0].range.start.line)
+            );
+            (
+                edits[0].new_text.clone(),
+                edits[0].range.start.line,
+                a.is_preferred == Some(true),
+                diagnostics.len(),
+            )
+        })
+        .collect();
+    // The model's line has one candidate; the mass name two (plane, plain);
+    // the run name the sub folder's file (other.run is too far).
+    assert_eq!(
+        got,
+        [
+            ("vanilla.avl".to_string(), 1, true, 1),
+            ("plane.mass".to_string(), 2, false, 1),
+            ("plain.mass".to_string(), 2, false, 1),
+            ("sub/plane.run".to_string(), 3, true, 1),
+        ]
+    );
+    // The edit replaces just the name inside the quotes.
+    let e = &fixes[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+    assert_eq!((e.range.start.character, e.range.end.character), (9, 19));
+    // Outside the asked lines, or without a path: none.
+    assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 5, 7).is_empty());
+    assert!(ravl_lsp::sweep::sweep_fixes(text, &uri, None, 0, 20).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

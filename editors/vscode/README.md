@@ -73,7 +73,8 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   value says what it does in this sweep, and hovering the `case` number
   names that run case's title; completion after `case =` lists the run
   cases. Each names the variables the case trims, as the form's title line
-  does for the base case. Hints after the `[sweep]` header and each `[[parameter]]`
+  does for the base case; hovering a parameter path the base case trims
+  says the sweep sets it directly at each point, dropping that trim. Hints after the `[sweep]` header and each `[[parameter]]`
   header count the sweep's points and the parameter's values; their
   tooltips show how the points come about and the first values. A
   `[[derived]]` header shows its value at the sweep's first point, and its

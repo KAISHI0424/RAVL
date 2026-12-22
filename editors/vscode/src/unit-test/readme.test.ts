@@ -498,5 +498,16 @@ test("T2344: README names the run case note's words", () => {
 test("T2349: README names the trim in run case words", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
-  assert.ok(text.includes("Each names the variables the case trims, as the form's title line does for the base case."));
+  assert.ok(text.includes("Each names the variables the case trims, as the form's title line does for the base case"));
+});
+
+// T2351: the README names the trimmed path hover (T2350).
+test("T2351: README names the trimmed path hover", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "hovering a parameter path the base case trims says the sweep sets it directly at each point, dropping that trim.",
+    ),
+  );
 });

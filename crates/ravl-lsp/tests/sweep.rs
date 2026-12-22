@@ -2174,3 +2174,42 @@ fn column_completion() {
     // After the item closes: nothing.
     assert!(ravl_lsp::sweep::sweep_path_completion(text, None, Position::new(4, 16)).is_empty());
 }
+
+/// T2285: hover on an `[output]` columns item gives the column's meaning.
+#[test]
+fn column_item_hover() {
+    use lsp_types::{HoverContents, Position};
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"CL\", \"dutch_roll.zeta\", \"nope\"]\n";
+    let line = "columns = [\"CL\", \"dutch_roll.zeta\", \"nope\"]";
+    let hover = |ch: usize| {
+        ravl_lsp::sweep::sweep_hover(text, Position::new(8, ch as u32)).map(|h| {
+            let HoverContents::Markup(m) = h.contents else {
+                panic!()
+            };
+            let r = h.range.unwrap();
+            (m.value, r.start.character, r.end.character)
+        })
+    };
+    let cl = line.find("CL").unwrap();
+    assert_eq!(
+        hover(cl),
+        Some((
+            "**CL**: the lift coefficient.".to_string(),
+            cl as u32,
+            cl as u32 + 2
+        ))
+    );
+    let dz = line.find("dutch").unwrap();
+    assert_eq!(
+        hover(dz + 5).unwrap().0,
+        "**dutch_roll.zeta**: the dutch roll damping ratio."
+    );
+    // An unknown column, the gap between items, the key: nothing.
+    assert!(hover(line.find("nope").unwrap() + 1).is_none());
+    assert!(hover(cl + 3).is_none());
+    assert!(hover(2).is_none());
+    // The same line outside [output]: nothing.
+    let other = text.replace("[output]", "[other]");
+    assert!(ravl_lsp::sweep::sweep_hover(&other, Position::new(8, cl as u32)).is_none());
+}

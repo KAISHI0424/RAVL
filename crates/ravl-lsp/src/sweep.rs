@@ -298,6 +298,55 @@ pub fn sweep_path_completion(
         .collect()
 }
 
+/// T2285: hover on a quoted item of the `[output]` table's one-line
+/// `columns = [...]`: what the column holds ([`column_meaning`]), over the
+/// item's text. Nothing for an unknown column.
+fn column_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Hover> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let line = *lines.get(at)?;
+    let rest = line.trim_start().strip_prefix("columns")?.trim_start();
+    rest.strip_prefix('=')?;
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))?;
+    if table.trim() != "[output]" {
+        return None;
+    }
+    // The quoted items, by UTF-16 column.
+    let units: Vec<u16> = line.encode_utf16().collect();
+    let quotes: Vec<usize> = units
+        .iter()
+        .enumerate()
+        .filter(|&(_, &u)| u == u16::from(b'"'))
+        .map(|(i, _)| i)
+        .collect();
+    let ch = pos.character as usize;
+    let (open, close) = quotes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[o, c]| (o, c))
+        .find(|&(o, c)| o < ch && ch <= c)?;
+    let name = String::from_utf16_lossy(&units[open + 1..close]);
+    let meaning = column_meaning(&name);
+    if meaning.is_empty() {
+        return None;
+    }
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new(at as u32, (open + 1) as u32),
+        lsp_types::Position::new(at as u32, close as u32),
+    );
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::Markdown,
+            value: format!("**{name}**: {meaning}."),
+        }),
+        range: Some(range),
+    })
+}
+
 /// T2235: hover help on a `Mach` parameter's one-line `values = [...]`
 /// line (T2269: or the `start` line of a `start`/`stop` range): the
 /// subsonic range the Prandtl-Glauert correction takes and the values
@@ -321,6 +370,9 @@ pub fn sweep_hover_at(
     pos: lsp_types::Position,
 ) -> Option<lsp_types::Hover> {
     use ravl_io::sweep::Values;
+    if let Some(h) = column_hover(text, pos) {
+        return Some(h);
+    }
     let s = ravl_io::sweep::parse_sweep(text).ok()?;
     let lines: Vec<&str> = text.lines().collect();
     let at = pos.line as usize;

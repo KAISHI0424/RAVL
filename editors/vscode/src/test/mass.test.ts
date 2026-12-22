@@ -103,8 +103,8 @@ suite("mass hover and hints", () => {
         ["Tunit", "1.0 s"],
         ["g", "9.81"],
         ["rho", "0.38"],
-        ["cockpit", "mass 3750 at (10, 0, 6.25)"],
-        ["wing", "mass 24275 at (72.5, 0, -1.25)"],
+        ["cockpit", "1700.62 kg at (3.048, 0, 1.905) m"],
+        ["wing", "11008.7 kg at (22.098, 0, -0.381) m"],
       ],
     );
     const last = symbols[symbols.length - 1].range.start.line;

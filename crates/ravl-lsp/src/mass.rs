@@ -1026,10 +1026,13 @@ pub fn mass_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
             .map(str::trim)
             .filter(|l| !l.is_empty())
             .map_or_else(|| format!("line {}", item.line), str::to_string);
-        let [x, y, z] = item.xyz;
+        // T2519: scaled by Munit and Lunit and named, as the label hover.
+        let (um, ul) = (file.mass_unit.value, file.length_unit.value);
+        let (m, l) = (&file.mass_unit.unit, &file.length_unit.unit);
+        let [x, y, z] = item.xyz.map(|v| v * ul);
         let detail = format!(
-            "mass {} at ({}, {}, {})",
-            short_number(item.mass),
+            "{} {m} at ({}, {}, {}) {l}",
+            short_number(item.mass * um),
             short_number(x),
             short_number(y),
             short_number(z)

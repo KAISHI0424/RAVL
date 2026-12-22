@@ -343,8 +343,10 @@ fn mass_file_outline() {
             (17, "g", "9.81"),
             (18, "rho", "0.38"),
             // The * line multiplies by 1.25: 3000 -> 3750, x 8 -> 10, z 5 -> 6.25.
-            (31, "cockpit", "mass 3750 at (10, 0, 6.25)"),
-            (32, "wing", "mass 24275 at (72.5, 0, -1.25)"),
+            // T2519: then scaled by Munit 0.4535 kg and Lunit 0.3048 m
+            // (3750 * 0.4535 is just below 1700.625 in binary).
+            (31, "cockpit", "1700.62 kg at (3.048, 0, 1.905) m"),
+            (32, "wing", "11008.7 kg at (22.098, 0, -0.381) m"),
         ]
     );
     assert_eq!(symbols[0].kind, lsp_types::SymbolKind::CONSTANT);
@@ -368,6 +370,35 @@ fn mass_file_outline() {
             .count();
         let symbols = ravl_lsp::mass::mass_symbols(&t);
         assert_eq!(symbols.len(), params + file.items.len(), "{p:?}");
+        // T2519: each item's detail starts with the label hover's mass.
+        for item in &file.items {
+            let s = symbols
+                .iter()
+                .find(|s| s.range.start.line as usize == item.line - 1)
+                .unwrap();
+            let mass: f64 = s
+                .detail
+                .as_deref()
+                .unwrap()
+                .split(' ')
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap();
+            let want = item.mass * file.mass_unit.value;
+            assert!(
+                (mass - want).abs() <= 5e-6 * want.abs(),
+                "{p:?}: {mass} vs {want}"
+            );
+            assert!(
+                s.detail
+                    .as_deref()
+                    .unwrap()
+                    .ends_with(&format!(") {}", file.length_unit.unit)),
+                "{p:?}: {:?}",
+                s.detail
+            );
+        }
         let rows: Vec<u32> = symbols.iter().map(|s| s.range.start.line).collect();
         let mut sorted = rows.clone();
         sorted.sort();

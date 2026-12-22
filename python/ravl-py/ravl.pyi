@@ -16,6 +16,7 @@ _Floats = npt.NDArray[np.float64]
 OUTPUTS: list[str]
 RUN_CASE_NAMES: list[str]
 MODE_COLUMNS: list[str]
+LEVELS: dict[int, str]
 
 class _SweepColumnCounts(TypedDict, total=False):
     missing: int

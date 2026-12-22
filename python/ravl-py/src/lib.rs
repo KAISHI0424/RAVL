@@ -668,5 +668,11 @@ fn ravl(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("RUN_CASE_NAMES", ravl_aero::sweep::RUN_CASE_NAMES.to_vec())?;
     // T1895: the sweep's mode columns (`MODE.QUANTITY`).
     m.add("MODE_COLUMNS", ravl_aero::sweep::MODE_COLUMNS.to_vec())?;
+    // T1987: what each sp_level number means.
+    let levels = PyDict::new(m.py());
+    for (k, w) in ravl_aero::sweep::LEVEL_WORDS.iter().enumerate() {
+        levels.set_item(k + 1, *w)?;
+    }
+    m.add("LEVELS", levels)?;
     Ok(())
 }

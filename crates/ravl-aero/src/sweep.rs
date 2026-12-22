@@ -1106,6 +1106,16 @@ const MODE_PREFIXES: [(ravl_dyn::ModeName, &str); 5] = [
 /// ([`ravl_dyn::eigen::condition_numbers`]).
 const MODE_QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
 
+/// What each `sp_level` value 1 to 4 means (MIL-F-8785C's levels, and
+/// worse than Level 3), as `ravl sweep --summary` writes it after the
+/// number (T1987).
+pub const LEVEL_WORDS: [&str; 4] = [
+    "satisfactory",
+    "acceptable",
+    "controllable",
+    "worse than Level 3",
+];
+
 /// The `[output]` columns that give a point's eigenmodes (T1554, plan
 /// B5a): `MODE.QUANTITY` for the modes `short_period`, `phugoid`,
 /// `dutch_roll`, `roll` and `spiral` and the quantities `re`, `im`

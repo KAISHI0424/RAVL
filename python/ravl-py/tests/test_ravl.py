@@ -532,7 +532,7 @@ def test_docstrings():
     seen = 0
     for name in dir(ravl):
         obj = getattr(ravl, name)
-        if name.startswith("_") or inspect.ismodule(obj) or name in ("OUTPUTS", "RUN_CASE_NAMES", "MODE_COLUMNS"):
+        if name.startswith("_") or inspect.ismodule(obj) or name in ("OUTPUTS", "RUN_CASE_NAMES", "MODE_COLUMNS", "LEVELS"):
             continue
         members = [(name, obj)]
         if inspect.isclass(obj):
@@ -694,3 +694,16 @@ def test_summary_docs_name_the_levels():
         assert words in doc, words
     for words in ("1 (satisfactory)", "2 (acceptable)", "3 (controllable)", "4 (worse than Level 3)"):
         assert words in stub, words
+
+
+def test_levels_are_the_cli_words(tmp_path):
+    """ravl.LEVELS gives each sp_level number the words `ravl sweep
+    --summary` prints after it."""
+    assert sorted(ravl.LEVELS) == [1, 2, 3, 4]
+    for lo, hi in ((1, 2), (3, 4)):
+        f = tmp_path / f"l{lo}.csv"
+        f.write_text(f"alpha,sp_level,error\n0,{lo},\n2,{hi},\n", newline="\n")
+        out = subprocess.run([RAVL, "sweep", "--summary", str(f)], check=True, capture_output=True, text=True).stdout
+        line = [x for x in out.splitlines() if x.strip().startswith("sp_level")][0]
+        assert f"{lo} ({ravl.LEVELS[lo]}) (row 1) to {hi} ({ravl.LEVELS[hi]}) (row 2)" in line, line
+    assert ravl.LEVELS[4] == "worse than Level 3"

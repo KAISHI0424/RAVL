@@ -418,18 +418,12 @@ pub fn summary_text(s: &SweepSummary, written: Option<&Path>) -> String {
     }
     let width = s.columns.iter().map(|c| c.name.len()).max().unwrap_or(0);
     // T1984/T1985: an sp_level value with its meaning (MIL-F-8785C).
+    // T1987: the words are ravl_aero::sweep::LEVEL_WORDS.
     let level = |v: f64, sp: bool| {
-        let word = match v {
-            1.0 => "satisfactory",
-            2.0 => "acceptable",
-            3.0 => "controllable",
-            4.0 => "worse than Level 3",
-            _ => return v.to_string(),
-        };
-        if sp {
-            format!("{v} ({word})")
-        } else {
-            v.to_string()
+        let k = [1.0, 2.0, 3.0, 4.0].iter().position(|&n| n == v);
+        match k {
+            Some(k) if sp => format!("{v} ({})", ravl_aero::sweep::LEVEL_WORDS[k]),
+            _ => v.to_string(),
         }
     };
     for c in &s.columns {

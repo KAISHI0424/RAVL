@@ -3512,6 +3512,50 @@ fn sweep_dry_run_output() {
     assert_mutations_fail(&v, &s, "sweep dry run");
     assert_eq!(v["points"].as_array().unwrap().len(), 6);
     assert_eq!(v["mass"], Value::Null);
+    assert!(v.get("mach_warnings").is_none());
+    // T2207: a Mach parameter past 1 adds `mach_warnings`.
+    let dir = std::env::temp_dir().join(format!("ravl-json-dry-mach-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["sub.avl", "sub.dat", "sub.run"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let text = std::fs::read_to_string(data.join("sweep.toml"))
+        .unwrap()
+        .replace(
+            "path = \"rudder\"\nvalues = [0, 3]",
+            "path = \"Mach\"\nvalues = [0, 1.2]",
+        );
+    std::fs::write(dir.join("sweep.toml"), text).unwrap();
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["sweep", "sweep.toml", "--dry-run", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&v, &s), None, "{v}");
+    // `mach_warnings` is optional; its items are checked.
+    let mut bad = v.clone();
+    bad["mach_warnings"][0]["point"] = serde_json::json!(0);
+    assert!(check_against(&bad, &s).is_some(), "point 0 refused");
+    let mut bad = v.clone();
+    bad["mach_warnings"] = serde_json::json!([]);
+    assert!(check_against(&bad, &s).is_some(), "an empty list refused");
+    let mut bad = v.clone();
+    bad["mach_warnings"][0]["extra"] = serde_json::json!(1);
+    assert!(check_against(&bad, &s).is_some(), "an unknown key refused");
+    let tail =
+        "is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs";
+    assert_eq!(
+        v["mach_warnings"],
+        serde_json::json!(
+            [2, 4, 6]
+                .map(|n| serde_json::json!({"point": n, "message": format!("Mach 1.2 {tail}")}))
+        )
+    );
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// T1792: `ravl sweep FILE --rerun-failed CSV --json` against its schema.

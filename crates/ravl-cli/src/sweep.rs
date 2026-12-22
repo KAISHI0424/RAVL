@@ -188,6 +188,23 @@ pub fn rerun_line(before: usize, after: usize) -> String {
     )
 }
 
+/// T2206: each point (from 1) whose `Mach` parameter value the solve
+/// refuses, with the refusal (`ravl_aero::mach::prandtl_glauert`).
+fn mach_warnings(sweep: &ravl_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec<(usize, String)> {
+    let Some(k) = sweep.parameters.iter().position(|p| p.path == "Mach") else {
+        return Vec::new();
+    };
+    points
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| {
+            ravl_aero::mach::prandtl_glauert(p[k])
+                .err()
+                .map(|e| (i + 1, e.to_string()))
+        })
+        .collect()
+}
+
 /// `ravl sweep --dry-run FILE` (T1767): the checks `ravl sweep` makes
 /// before solving ([`ravl_aero::sweep::checked_sweep_file`]), then the
 /// points on stdout as CSV (a header of the parameter paths, one row per
@@ -242,6 +259,14 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         if let Some(e) = sweep.derived_error() {
             v["derived_error"] = serde_json::json!({"line": e.line, "message": e.message});
         }
+        // T2207: the points whose Mach the solve refuses.
+        let mach = mach_warnings(&sweep, &sweep.points());
+        if !mach.is_empty() {
+            v["mach_warnings"] = mach
+                .iter()
+                .map(|(n, m)| serde_json::json!({"point": n, "message": m}))
+                .collect();
+        }
         println!("{v}");
         return ExitCode::SUCCESS;
     }
@@ -282,12 +307,8 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     );
     // T2206: a Mach parameter value the solve will refuse, named per point
     // (the run lists such points as failed rows).
-    if let Some(k) = sweep.parameters.iter().position(|p| p.path == "Mach") {
-        for (i, p) in points.iter().enumerate() {
-            if let Err(e) = ravl_aero::mach::prandtl_glauert(p[k]) {
-                eprintln!("ravl sweep: warning: point {}: {e}", i + 1);
-            }
-        }
+    for (n, e) in mach_warnings(&sweep, &points) {
+        eprintln!("ravl sweep: warning: point {n}: {e}");
     }
     if let Some(g) = groups {
         let plural =

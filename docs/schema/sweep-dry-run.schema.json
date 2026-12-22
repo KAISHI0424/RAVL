@@ -103,6 +103,28 @@
         "message"
       ],
       "additionalProperties": false
+    },
+    "mach_warnings": {
+      "type": "array",
+      "description": "T2207: only when a Mach parameter value is outside 0 <= Mach < 1: each such point (from 1) and the message its solve fails with.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "point": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "point",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1
     }
   },
   "required": [

@@ -714,7 +714,11 @@ has `hq_category` and `hq_class`: `{"category", "class"}`, as written.
 `derived_error` (T1932) is there only when a `[[derived]]` expression
 divides by zero at a point: `{"line", "message"}` of the first such
 expression, the refusal the run gives before its first solve (the text
-`--dry-run` refuses such a file with that message, T1933). A
+`--dry-run` refuses such a file with that message, T1933).
+`mach_warnings` (T2207) is there only when a `Mach` parameter value is
+outside 0 <= Mach < 1: one `{"point", "message"}` per such point (from
+1), the failure the run will give it (the text `--dry-run` warns of them
+on stderr, T2206). A
 sweep the checks refuse (since T1921 also an `sp_level` column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.

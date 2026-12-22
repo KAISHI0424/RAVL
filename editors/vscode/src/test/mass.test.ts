@@ -130,7 +130,7 @@ suite("mass hover and hints", () => {
     const text = (hs ?? [])
       .flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : "value" in c ? c.value : "")))
       .join("\n");
-    assert.ok(text.includes("**wing**: mass 24275 kg at x 72.5, y 0, z -1.25 m"), text);
+    assert.ok(text.includes("**wing**: mass 11008.7 kg at x 22.098, y 0, z -0.381 m"), text);
   });
 
   // T2448: on a copy outside the workspace: the short-row quick fix

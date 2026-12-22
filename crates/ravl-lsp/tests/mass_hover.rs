@@ -92,7 +92,8 @@ fn exact_hover_text_on_b737() {
             "31:3 2-8 | **mass** (Munit) - the item's mass\\n\\nmass table, column 1",
             "32:33 30-36 | **Ixx** (Munit Lunit^2) - moment of inertia int (y^2 + z^2) dm about the item's own CG [optional, default 0]\\n\\nmass table, column 5",
             // T2441: the row's label gives the item as AVL keeps it.
-            "32:60 58-64 | **wing**: mass 24275 kg at x 72.5, y 0, z -1.25 m; Ixx 10000000, Iyy 125000, Izz 10125000, Ixy 0, Ixz 0, Iyz 0 kg-m^2 (after the `*` and `+` lines)",
+            // T2517: scaled by Lunit = 0.3048 m and Munit = 0.4535 kg.
+            "32:60 58-64 | **wing**: mass 11008.7 kg at x 22.098, y 0, z -0.381 m; Ixx 421315, Iyy 5266.44, Izz 426582, Ixy 0, Ixz 0, Iyz 0 kg-m^2 (after the `*` and `+` lines)",
             "43:10 10-14 | **x** adder (Lunit) - added to the x column of every row after this line (until the next + line)\\n\\nApplies to the row on line 45.",
         ]
     );
@@ -375,7 +376,8 @@ fn mass_file_outline() {
 }
 
 /// T2441: every labelled row of every sample: the label's hover names
-/// the label and the item's multiplied mass, to 6 digits.
+/// the label and the item's multiplied mass times the Munit value, to 6
+/// digits.
 #[test]
 fn row_labels_give_the_item() {
     let mut checked = 0;
@@ -406,10 +408,11 @@ fn row_labels_give_the_item() {
                 .unwrap()
                 .parse()
                 .unwrap();
+            // T2517: in the named unit, as MASGET scales it by Munit.
+            let want = item.mass * file.mass_unit.value;
             assert!(
-                (mass - item.mass).abs() <= 5e-6 * item.mass.abs(),
-                "{p:?}: {mass} vs {}",
-                item.mass
+                (mass - want).abs() <= 5e-6 * want.abs(),
+                "{p:?}: {mass} vs {want}"
             );
             checked += 1;
         }

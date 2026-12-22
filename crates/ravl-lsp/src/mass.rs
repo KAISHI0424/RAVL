@@ -266,14 +266,16 @@ pub fn mass_hover(text: &str, pos: Position) -> Option<Hover> {
             .iter()
             .find(|i| i.line == pos.line as usize + 1)?;
         let n = short_number;
-        let [x, y, z] = item.xyz;
-        let [ixx, iyy, izz, ixy, ixz, iyz] = item.inertia;
+        // T2517: scaled by the Lunit and Munit values, as MASGET keeps it.
+        let (um, ul) = (file.mass_unit.value, file.length_unit.value);
+        let [x, y, z] = item.xyz.map(|v| v * ul);
+        let [ixx, iyy, izz, ixy, ixz, iyz] = item.inertia.map(|v| v * um * ul * ul);
         let (m, l) = (&file.mass_unit.unit, &file.length_unit.unit);
         let label = item.label.as_deref().map_or("", str::trim);
         return Some(Hover {
             contents: HoverContents::Markup(markup(format!(
                 "**{label}**: mass {} {m} at x {}, y {}, z {} {l}; Ixx {}, Iyy {}, Izz {}, Ixy {}, Ixz {}, Iyz {} {m}-{l}^2 (after the `*` and `+` lines)",
-                n(item.mass),
+                n(item.mass * um),
                 n(x),
                 n(y),
                 n(z),

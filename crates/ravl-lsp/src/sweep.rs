@@ -280,7 +280,8 @@ pub fn sweep_inlay_hints(text: &str, range: lsp_types::Range) -> Vec<lsp_types::
 /// whose run file reads (named, or the model's companion), `case = N` in
 /// `[sweep]` also gets the run case's title, its tooltip as the `case`
 /// hover says it (`Run case 2: trimmed; trims alpha, elevator (from
-/// sub.run).`); none for a case the file does not have.
+/// sub.run).`); none for a case the file does not have. T2376: and
+/// `model = "..."` the model's title, when it reads.
 pub fn sweep_inlay_hints_at(
     text: &str,
     path: Option<&std::path::Path>,
@@ -342,6 +343,10 @@ pub fn sweep_inlay_hints_at(
     }
     // T2374: the base run case's title after `case = N`.
     if let Some(hint) = case_hint(&s, text, path) {
+        wanted.push(hint);
+    }
+    // T2376: the model's title after `model = "..."`.
+    if let Some(hint) = model_hint(&s, text, path) {
         wanted.push(hint);
     }
     wanted.sort();
@@ -1513,6 +1518,39 @@ fn case_hint(
     let tooltip = format!(
         "Run case {case}: {title}{} (from {name}).",
         trim_words(c).map_or_else(String::new, |w| format!("; {w}"))
+    );
+    (!title.is_empty()).then_some((row, title, Some(tooltip)))
+}
+
+/// T2376: the row (from 0) of `[sweep]` `model`, the model's title and
+/// the model-name hover's words (`Plane Vanilla: 3 surfaces, 0 bodies.`),
+/// when the model beside the sweep file reads.
+fn model_hint(
+    s: &SweepFile,
+    text: &str,
+    path: Option<&std::path::Path>,
+) -> Option<(usize, String, Option<String>)> {
+    let dir = path?.parent().unwrap_or(std::path::Path::new(""));
+    let file = dir.join(&s.model);
+    let bytes = std::fs::read(&file).ok()?;
+    let folder = file.parent().unwrap_or(std::path::Path::new(""));
+    let avl = ravl_io::avl::parse_avl_bytes_in_checking(&bytes, folder, |_| Ok(())).ok()?;
+    let title = avl.header.title.trim().to_string();
+    let mut table = "";
+    let row = text.lines().enumerate().find_map(|(k, l)| {
+        let t = l.trim();
+        if t.starts_with('[') {
+            table = t;
+            return None;
+        }
+        let key = l.split_once('=')?.0.trim();
+        (table == "[sweep]" && key == "model").then_some(k)
+    })?;
+    let n = |k: usize, one: &str, many: &str| format!("{k} {}", if k == 1 { one } else { many });
+    let tooltip = format!(
+        "{title}: {}, {}.",
+        n(avl.surfaces.len(), "surface", "surfaces"),
+        n(avl.bodies.len(), "body", "bodies")
     );
     (!title.is_empty()).then_some((row, title, Some(tooltip)))
 }

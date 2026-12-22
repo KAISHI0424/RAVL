@@ -3815,3 +3815,61 @@ fn case_line_shows_the_run_case_title() {
     };
     assert_eq!(m.value, case_hint(&two, Some(&here)).unwrap().2);
 }
+
+/// T2376: `model = "..."` gets the model's title, with the model-name
+/// hover's words as its tooltip; none for a model that does not read, or
+/// without a path.
+#[test]
+fn model_line_shows_the_model_title() {
+    let runs = ravl_testdata::runs_dir();
+    let dir = std::env::temp_dir().join(format!("ravl-model-hint-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs.join("vanilla.avl"), dir.join("vanilla.avl")).unwrap();
+    let here = dir.join("t.sweep.toml");
+    let text =
+        "[sweep]\nmodel = \"vanilla.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n";
+    let all = lsp_types::Range::new(
+        lsp_types::Position::new(0, 0),
+        lsp_types::Position::new(1000, 0),
+    );
+    let model_hint = |text: &str, path: Option<&std::path::Path>| {
+        ravl_lsp::sweep::sweep_inlay_hints_at(text, path, all)
+            .into_iter()
+            .find(|h| h.position.line == 1)
+            .map(|h| {
+                let label = match h.label {
+                    lsp_types::InlayHintLabel::String(s) => s,
+                    _ => panic!("a plain label"),
+                };
+                let tip = match h.tooltip {
+                    Some(lsp_types::InlayHintTooltip::String(s)) => s,
+                    _ => panic!("a plain tooltip"),
+                };
+                (h.position.character, label, tip)
+            })
+    };
+    let got = model_hint(text, Some(&here));
+    assert_eq!(
+        got,
+        Some((
+            21,
+            "Plane Vanilla".to_string(),
+            "Plane Vanilla: 3 surfaces, 0 bodies.".to_string()
+        ))
+    );
+    // The tooltip repeats the hover's words.
+    let hover = ravl_lsp::sweep::sweep_hover_at(text, Some(&here), lsp_types::Position::new(1, 12))
+        .unwrap();
+    let lsp_types::HoverContents::Markup(m) = hover.contents else {
+        panic!("markup")
+    };
+    assert_eq!(m.value, got.unwrap().2);
+    assert_eq!(model_hint(text, None), None);
+    let gone = text.replace("vanilla.avl", "gone.avl");
+    assert_eq!(model_hint(&gone, Some(&here)), None);
+    std::fs::write(dir.join("bad.avl"), "not an avl file\n").unwrap();
+    let bad = text.replace("vanilla.avl", "bad.avl");
+    assert_eq!(model_hint(&bad, Some(&here)), None);
+    std::fs::remove_dir_all(dir).unwrap();
+}

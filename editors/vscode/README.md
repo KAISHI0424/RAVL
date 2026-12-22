@@ -67,6 +67,8 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
   yet. Inside `csv = "`, completion offers the sweep file's own name with
   `.csv`, then the CSV files beside it. A model, mass or run name whose file
   doesn't read gets a quick fix to the nearest names of that kind of file.
+  Hovering an `hq_category` or `hq_class` value shows what that MIL-F-8785C
+  category or class covers.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name

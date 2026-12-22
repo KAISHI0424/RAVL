@@ -358,6 +358,20 @@ pub fn wanted_cases(
 ///
 /// # Errors
 /// The configuration can't be loaded, or a case number is out of range.
+///
+/// # Example
+/// The plane sample's run case 1 (T2248):
+/// ```
+/// use ravl_cli::modes_json::{file_cases_json, CaseOptions};
+/// let path = ravl_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
+/// let cases = file_cases_json(&path, &[1], &CaseOptions::default()).unwrap();
+/// assert_eq!(cases.len(), 1);
+/// let case = cases[0].as_ref().unwrap();
+/// assert_eq!(case["case"], 1);
+/// let modes = case["modes"].as_array().unwrap();
+/// assert!(!modes.is_empty());
+/// assert!(modes.iter().any(|m| m["name"] == "short_period"));
+/// ```
 pub fn file_cases_json(
     path: &std::path::Path,
     wanted: &[usize],

@@ -1549,3 +1549,74 @@ fn removing_a_run_case() {
     let one = " ---------------------------------------------\n Run case  1:  a\n\n alpha        ->  alpha       =   1.00000\n";
     assert!(run_remove_case(one, &uri, 1).is_none());
 }
+
+/// T2497: code actions move a run case up or down one place.
+#[test]
+fn moving_a_run_case() {
+    use ravl_lsp::run::{run_cases, run_move_case};
+    let uri: lsp_types::Uri = "file:///r.run".parse().unwrap();
+    let avl_path = runs().join("bd.avl");
+    let avl = read(&avl_path);
+    let run = read(&runs().join("bd.run"));
+    let headers: Vec<u32> = run
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.trim_start().starts_with("Run case"))
+        .map(|(k, _)| k as u32)
+        .collect();
+    let strip = |v: &serde_json::Value| {
+        let mut v = v.clone();
+        for k in ["number", "index", "line"] {
+            v.as_object_mut().unwrap().remove(k);
+        }
+        v
+    };
+    let cases: Vec<serde_json::Value> = run_cases(&avl_path, &avl, Some(&run))["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(strip)
+        .collect();
+    for (k, &h) in headers.iter().enumerate() {
+        let actions = run_move_case(&run, &uri, h);
+        let titles: Vec<String> = actions.iter().map(|a| a.title.clone()).collect();
+        let mut want_titles = Vec::new();
+        if k > 0 {
+            want_titles.push(format!("Move run case {} up", k + 1));
+        }
+        if k < 6 {
+            want_titles.push(format!("Move run case {} down", k + 1));
+        }
+        assert_eq!(titles, want_titles);
+        for a in &actions {
+            let other = if a.title.ends_with("up") {
+                k - 1
+            } else {
+                k + 1
+            };
+            let moved = apply_edits(
+                &run,
+                &a.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri],
+            );
+            assert_eq!(moved.lines().count(), run.lines().count(), "{}", a.title);
+            assert_eq!(moved.ends_with('\n'), run.ends_with('\n'));
+            let got: Vec<serde_json::Value> = run_cases(&avl_path, &avl, Some(&moved))["cases"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(strip)
+                .collect();
+            let mut want = cases.clone();
+            want.swap(k, other);
+            assert_eq!(got, want, "{}", a.title);
+            let numbers: Vec<String> = moved
+                .lines()
+                .filter(|l| l.trim_start().starts_with("Run case"))
+                .map(|l| l[..l.find(':').unwrap()].to_string())
+                .collect();
+            let want_numbers: Vec<String> = (1..=7).map(|n| format!(" Run case {n:>2}")).collect();
+            assert_eq!(numbers, want_numbers);
+        }
+    }
+    assert!(run_move_case(&run, &uri, headers[0] + 2).is_empty());
+}

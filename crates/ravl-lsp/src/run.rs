@@ -514,6 +514,96 @@ pub fn run_case_hints(
     out
 }
 
+/// T2497: code actions on a `Run case N:` header line: move that case up
+/// (before the case above) or down (after the case below). The two blocks
+/// swap places and each header takes the other's number, so the numbers
+/// stay in file order. Only between neighbouring blocks.
+pub fn run_move_case(text: &str, uri: &lsp_types::Uri, line: u32) -> Vec<lsp_types::CodeAction> {
+    let lines = crate::layout::lsp_lines(text);
+    let at = line as usize;
+    let Some(number) = lines.get(at).and_then(|l| header_number(l)) else {
+        return Vec::new();
+    };
+    let headers: Vec<usize> = (0..lines.len())
+        .filter(|&k| header_number(lines[k]).is_some())
+        .collect();
+    let Some(me) = headers.iter().position(|&k| k == at) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (other, word) in [(me.checked_sub(1), "up"), (Some(me + 1), "down")] {
+        let Some(&o) = other.and_then(|j| headers.get(j)) else {
+            continue;
+        };
+        let (first, second) = if o < at { (o, at) } else { (at, o) };
+        let (a, a_end) = case_block(&lines, first);
+        let (b, b_end) = case_block(&lines, second);
+        if a_end != b {
+            continue;
+        }
+        let (Some(na), Some(nb)) = (header_number(lines[first]), header_number(lines[second]))
+        else {
+            continue;
+        };
+        let block = |s: usize, e: usize, h: usize, from: u64, to: u64| -> Option<Vec<String>> {
+            let mut v: Vec<String> = lines[s..e].iter().map(|l| (*l).to_string()).collect();
+            v[h - s] = renumber_header(lines[h], from, to)?;
+            Some(v)
+        };
+        let (Some(new_first), Some(new_second)) = (
+            block(b, b_end, second, nb, na),
+            block(a, a_end, first, na, nb),
+        ) else {
+            continue;
+        };
+        // Blank lines at the end of the last block stay at the end.
+        let trim = |mut v: Vec<String>| {
+            let mut tail = 0;
+            while v.last().is_some_and(|l| l.trim().is_empty()) {
+                v.pop();
+                tail += 1;
+            }
+            (v, tail)
+        };
+        let (nf, nf_tail) = trim(new_first);
+        let (ns, ns_tail) = trim(new_second);
+        let gap = nf_tail.max(1);
+        let mut joined = nf;
+        joined.extend(std::iter::repeat_n(String::new(), gap));
+        joined.extend(ns);
+        joined.extend(std::iter::repeat_n(String::new(), ns_tail.min(gap)));
+        let end_pos = if b_end < lines.len() {
+            lsp_types::Position::new(b_end as u32, 0)
+        } else {
+            let last = lines.len() - 1;
+            lsp_types::Position::new(last as u32, lines[last].encode_utf16().count() as u32)
+        };
+        let mut new_text = joined.join("\n");
+        if b_end < lines.len() {
+            new_text.push('\n');
+        }
+        out.push(lsp_types::CodeAction {
+            title: format!("Move run case {number} {word}"),
+            kind: Some(lsp_types::CodeActionKind::REFACTOR),
+            edit: Some(lsp_types::WorkspaceEdit {
+                changes: Some(
+                    std::iter::once((
+                        uri.clone(),
+                        vec![lsp_types::TextEdit::new(
+                            lsp_types::Range::new(lsp_types::Position::new(a as u32, 0), end_pos),
+                            new_text,
+                        )],
+                    ))
+                    .collect(),
+                ),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+    }
+    out
+}
+
 /// T2494: a code action on a `Run case N:` header line: remove that
 /// case's block (from its dashes line to the next case's dashes line, or
 /// the end) and number each later case down by one, so the cases stay

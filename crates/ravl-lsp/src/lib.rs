@@ -513,6 +513,8 @@ impl Server {
                     .chain(run::run_copy_case(doc.text(), uri, p.range.start.line))
                     // T2494: and removing it.
                     .chain(run::run_remove_case(doc.text(), uri, p.range.start.line))
+                    // T2497: and moving it up or down one place.
+                    .chain(run::run_move_case(doc.text(), uri, p.range.start.line))
                     .map(lsp_types::CodeActionOrCommand::CodeAction)
                     .collect()
                 }

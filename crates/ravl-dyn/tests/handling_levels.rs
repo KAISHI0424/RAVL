@@ -267,3 +267,36 @@ fn requirement_names() {
         assert!(cited, "{func} docs cite {sect}");
     }
 }
+
+/// T2358: the VS Code extension's MODE_REQUIREMENTS (results-tables.ts),
+/// read from its source, is `requirement` for each named mode.
+#[test]
+fn extension_mode_requirements_match() {
+    use ravl_dyn::ModeName;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let ts = std::fs::read_to_string(root.join("editors/vscode/src/panels/results-tables.ts"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let start = ts
+        .find("export const MODE_REQUIREMENTS")
+        .expect("MODE_REQUIREMENTS");
+    let body = &ts[start..start + ts[start..].find("\n};").unwrap()];
+    let entries: Vec<(String, String)> = body
+        .lines()
+        .filter_map(|l| {
+            let (k, v) = l.trim().split_once(": \"")?;
+            Some((k.to_string(), v.strip_suffix("\",")?.to_string()))
+        })
+        .collect();
+    let want: Vec<(String, String)> = [
+        ("short_period", ModeName::ShortPeriod),
+        ("phugoid", ModeName::Phugoid),
+        ("dutch_roll", ModeName::DutchRoll),
+        ("roll", ModeName::Roll),
+        ("spiral", ModeName::Spiral),
+    ]
+    .into_iter()
+    .map(|(k, m)| (k.to_string(), ravl_dyn::hq::requirement(m).to_string()))
+    .collect();
+    assert_eq!(entries, want);
+}

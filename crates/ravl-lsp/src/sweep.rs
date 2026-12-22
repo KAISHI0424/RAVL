@@ -673,7 +673,8 @@ pub fn sweep_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
 
 /// T2302: completion inside `model = "`, `mass = "` or `run = "` of the
 /// `[sweep]` table of the sweep file at `path`: the `.avl`, `.mass` or
-/// `.run` files in its folder, sorted by name.
+/// `.run` files in its folder, sorted by name (T2303: then those of its sub
+/// folders, one level down, as `sub/x.avl`).
 pub fn sweep_file_completion(
     text: &str,
     path: Option<&std::path::Path>,
@@ -708,20 +709,38 @@ pub fn sweep_file_completion(
         return Vec::new();
     }
     let dir = path.parent().unwrap_or(std::path::Path::new(""));
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
+    // The files of that kind in `d`, sorted, each after `prefix`.
+    let files = |d: &std::path::Path, prefix: &str| -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(d) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .filter_map(Result::ok)
+            .filter(|e| e.path().is_file())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| {
+                std::path::Path::new(n)
+                    .extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case(ext))
+            })
+            .map(|n| format!("{prefix}{n}"))
+            .collect();
+        names.sort();
+        names
     };
-    let mut names: Vec<String> = entries
+    let mut names = files(dir, "");
+    // T2303: then one level of sub folders, as `sub/x.avl`.
+    let mut subs: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
         .filter_map(Result::ok)
-        .filter(|e| e.path().is_file())
+        .filter(|e| e.path().is_dir())
         .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| {
-            std::path::Path::new(n)
-                .extension()
-                .is_some_and(|x| x.eq_ignore_ascii_case(ext))
-        })
         .collect();
-    names.sort();
+    subs.sort();
+    for s in subs {
+        names.extend(files(&dir.join(&s), &format!("{s}/")));
+    }
     names
         .into_iter()
         .map(|n| lsp_types::CompletionItem {

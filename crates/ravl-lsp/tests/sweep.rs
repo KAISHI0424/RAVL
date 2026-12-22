@@ -2611,7 +2611,16 @@ fn file_name_completion() {
     use lsp_types::Position;
     let dir = std::env::temp_dir().join(format!("ravl-lsp-file-completion-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("folder.avl")).unwrap();
-    for f in ["b.avl", "a.AVL", "plane.mass", "plane.run", "notes.txt"] {
+    std::fs::create_dir_all(dir.join("z").join("deeper")).unwrap();
+    for f in [
+        "b.avl",
+        "a.AVL",
+        "plane.mass",
+        "plane.run",
+        "notes.txt",
+        "z/sub.avl",
+        "z/deeper/no.avl",
+    ] {
         std::fs::write(dir.join(f), "x").unwrap();
     }
     let sweep = dir.join("s.sweep.toml");
@@ -2622,7 +2631,8 @@ fn file_name_completion() {
             .map(|i| i.label)
             .collect()
     };
-    assert_eq!(labels(1, 9, Some(&sweep)), ["a.AVL", "b.avl"]);
+    // T2303: then the sub folders' (one level), after the folder's own.
+    assert_eq!(labels(1, 9, Some(&sweep)), ["a.AVL", "b.avl", "z/sub.avl"]);
     assert_eq!(labels(2, 9, Some(&sweep)), ["plane.mass"]);
     assert_eq!(labels(3, 7, Some(&sweep)), ["plane.run"]);
     // Before the quote, outside [sweep], without a path: nothing.

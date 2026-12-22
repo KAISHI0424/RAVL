@@ -1099,3 +1099,120 @@ fn renaming_a_design_keeps_avls_grouping() {
             .is_none()
     );
 }
+
+/// T2476: Rename Symbol from a sweep file's `path` value.
+#[test]
+fn renaming_from_a_sweep_path() {
+    use ravl_lsp::sweep::{sweep_rename, sweep_rename_range};
+    let dir = std::env::temp_dir().join(format!("ravl-t2476-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["bd.avl", "bd.run", "supra.avl"] {
+        std::fs::write(dir.join(f), read(&runs().join(f))).unwrap();
+    }
+    let sweep = "[sweep]\nmodel = \"bd.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n\n[[parameter]]\npath = \"rudder\"\nvalues = [3, 0]\n\n[[parameter]]\npath =  \"rudder\"\nvalues = [1]\n";
+    let sweep_path = dir.join("s.sweep.toml");
+    let text_of = |p: &std::path::Path| std::fs::read_to_string(p).ok();
+    let uri = |f: &str| ravl_lsp::diagnostics::path_to_uri(&dir.join(f)).unwrap();
+    let edit = sweep_rename(
+        sweep,
+        &sweep_path,
+        Position::new(8, 10),
+        "yaw_flap",
+        text_of,
+    )
+    .unwrap()
+    .unwrap();
+    let changes: Vec<(lsp_types::Uri, Vec<lsp_types::TextEdit>)> =
+        edit.changes.unwrap().into_iter().collect();
+    let of = |u: &lsp_types::Uri| {
+        changes
+            .iter()
+            .find(|(k, _)| k == u)
+            .map(|c| c.1.clone())
+            .unwrap()
+    };
+    assert_eq!(changes.len(), 3);
+    assert_eq!(of(&uri("bd.avl")).len(), 3);
+    assert!(of(&uri("bd.run")).len() >= 2);
+    let mine: Vec<(u32, u32, u32, String)> = of(&uri("s.sweep.toml"))
+        .into_iter()
+        .map(|e| {
+            (
+                e.range.start.line,
+                e.range.start.character,
+                e.range.end.character,
+                e.new_text,
+            )
+        })
+        .collect();
+    assert_eq!(
+        mine,
+        [
+            (8, 8, 14, "yaw_flap".to_string()),
+            (12, 9, 15, "yaw_flap".to_string())
+        ]
+    );
+    // The prepare step names the value; not on alpha, nor past the quote.
+    assert_eq!(
+        sweep_rename_range(sweep, &sweep_path, Position::new(8, 10), text_of),
+        Some(lsp_types::Range::new(
+            Position::new(8, 8),
+            Position::new(8, 14)
+        ))
+    );
+    assert_eq!(
+        sweep_rename_range(sweep, &sweep_path, Position::new(4, 9), text_of),
+        None
+    );
+    assert_eq!(
+        sweep_rename_range(sweep, &sweep_path, Position::new(8, 16), text_of),
+        None
+    );
+    assert!(
+        sweep_rename(sweep, &sweep_path, Position::new(4, 9), "x", text_of)
+            .unwrap()
+            .is_none()
+    );
+    // A refused name keeps the model's reason.
+    assert_eq!(
+        sweep_rename(
+            sweep,
+            &sweep_path,
+            Position::new(8, 10),
+            "elevator",
+            text_of
+        )
+        .unwrap_err(),
+        "a control named `elevator` exists already"
+    );
+    // A DESIGN name: the model's DESIGN lines and the sweep's paths.
+    let des =
+        "[sweep]\nmodel = \"supra.avl\"\n\n[[parameter]]\npath = \"twist\"\nvalues = [0, 1]\n";
+    let edit = sweep_rename(des, &sweep_path, Position::new(4, 9), "washout", text_of)
+        .unwrap()
+        .unwrap();
+    let changes: Vec<(lsp_types::Uri, Vec<lsp_types::TextEdit>)> =
+        edit.changes.unwrap().into_iter().collect();
+    assert_eq!(changes.len(), 2);
+    let twists = read(&runs().join("supra.avl"))
+        .lines()
+        .filter(|l| l.starts_with("twist "))
+        .count();
+    assert_eq!(
+        changes
+            .iter()
+            .find(|(k, _)| *k == uri("supra.avl"))
+            .unwrap()
+            .1
+            .len(),
+        twists
+    );
+    // No model on disk: nothing.
+    let gone = "[sweep]\nmodel = \"none.avl\"\n\n[[parameter]]\npath = \"rudder\"\nvalues = [1]\n";
+    assert!(
+        sweep_rename(gone, &sweep_path, Position::new(4, 9), "x", text_of)
+            .unwrap()
+            .is_none()
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

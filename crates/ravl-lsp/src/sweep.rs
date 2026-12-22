@@ -2389,6 +2389,144 @@ fn read_model(s: &SweepFile, path: Option<&std::path::Path>) -> Option<ravl_io::
     read_model_named(std::path::Path::new(&s.model), path)
 }
 
+/// T2476: rename from a sweep file's `path = "NAME"` value when NAME is a
+/// control or a DESIGN name of the model beside it: the model's edits
+/// ([`crate::run::control_rename_from_avl`], with the model's own `.run`
+/// file, or [`crate::variables::design_rename`]) and every `path` value of
+/// the sweep file naming it. `text_of` reads a file (an open editor's text
+/// first). `Ok(None)` off such a value.
+pub fn sweep_rename(
+    text: &str,
+    sweep_path: &std::path::Path,
+    pos: lsp_types::Position,
+    new_name: &str,
+    text_of: impl Fn(&std::path::Path) -> Option<String>,
+) -> Result<Option<lsp_types::WorkspaceEdit>, String> {
+    use crate::variables::{Kind, occurrences};
+    let lines = crate::layout::lsp_lines(text);
+    let Some(line) = lines.get(pos.line as usize) else {
+        return Ok(None);
+    };
+    let Some((s, e)) = path_value_span(line) else {
+        return Ok(None);
+    };
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    if pos.character < col(s) || pos.character > col(e) {
+        return Ok(None);
+    }
+    let name = &line[s..e];
+    let Some(model) = model_name_in(text) else {
+        return Ok(None);
+    };
+    let dir = sweep_path.parent().unwrap_or(std::path::Path::new(""));
+    let avl_path = dir.join(model);
+    let Some(avl_text) = text_of(&avl_path) else {
+        return Ok(None);
+    };
+    let Some(hit) = occurrences(&avl_text).into_iter().find(|o| o.name == name) else {
+        return Ok(None);
+    };
+    let found = if hit.kind == Kind::Control {
+        let run_path = ravl_io::case::companion_path(&avl_path, "run");
+        let run_text = text_of(&run_path);
+        crate::run::control_rename_from_avl(
+            (&avl_text, &avl_path),
+            run_text.as_deref().map(|t| (t, run_path.as_path())),
+            hit.range.start,
+            new_name,
+        )?
+    } else {
+        let Some(uri) = crate::diagnostics::path_to_uri(&avl_path) else {
+            return Ok(None);
+        };
+        crate::variables::design_rename(&avl_text, &uri, hit.range.start, new_name)?
+    };
+    let Some(edit) = found else {
+        return Ok(None);
+    };
+    let Some(sweep_uri) = crate::diagnostics::path_to_uri(sweep_path) else {
+        return Ok(Some(edit));
+    };
+    let mine: Vec<lsp_types::TextEdit> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(k, l)| {
+            let (s, e) = path_value_span(l)?;
+            (&l[s..e] == name).then(|| {
+                let col = |b: usize| l[..b].encode_utf16().count() as u32;
+                lsp_types::TextEdit::new(
+                    lsp_types::Range::new(
+                        lsp_types::Position::new(k as u32, col(s)),
+                        lsp_types::Position::new(k as u32, col(e)),
+                    ),
+                    new_name.to_string(),
+                )
+            })
+        })
+        .collect();
+    let mut changes: Vec<(lsp_types::Uri, Vec<lsp_types::TextEdit>)> =
+        edit.changes.unwrap_or_default().into_iter().collect();
+    changes.push((sweep_uri, mine));
+    Ok(Some(lsp_types::WorkspaceEdit {
+        changes: Some(changes.into_iter().collect()),
+        ..Default::default()
+    }))
+}
+
+/// T2476: for prepareRename, the range of a `path` value under `pos` that
+/// names a control or design of the model beside the sweep file.
+pub fn sweep_rename_range(
+    text: &str,
+    sweep_path: &std::path::Path,
+    pos: lsp_types::Position,
+    text_of: impl Fn(&std::path::Path) -> Option<String>,
+) -> Option<lsp_types::Range> {
+    let lines = crate::layout::lsp_lines(text);
+    let line = *lines.get(pos.line as usize)?;
+    let (s, e) = path_value_span(line)?;
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    if pos.character < col(s) || pos.character > col(e) {
+        return None;
+    }
+    let dir = sweep_path.parent().unwrap_or(std::path::Path::new(""));
+    let avl = text_of(&dir.join(model_name_in(text)?))?;
+    crate::variables::occurrences(&avl)
+        .iter()
+        .any(|o| o.name == line[s..e])
+        .then(|| {
+            lsp_types::Range::new(
+                lsp_types::Position::new(pos.line, col(s)),
+                lsp_types::Position::new(pos.line, col(e)),
+            )
+        })
+}
+
+/// The byte span of the text inside the quotes of a `path = "..."` line.
+fn path_value_span(line: &str) -> Option<(usize, usize)> {
+    let lead = line.len() - line.trim_start().len();
+    let rest = line[lead..].strip_prefix("path")?;
+    let after = rest.trim_start().strip_prefix('=')?.trim_start();
+    let s = line.len() - after.len() + 1;
+    after.strip_prefix('"')?;
+    let e = s + line[s..].find('"')?;
+    Some((s, e))
+}
+
+/// The sweep file's model name: from the parsed file, else its
+/// `model = "..."` line.
+fn model_name_in(text: &str) -> Option<String> {
+    ravl_io::sweep::parse_sweep(text)
+        .map(|s| s.model)
+        .ok()
+        .or_else(|| {
+            text.lines().find_map(|l| {
+                let r = l.trim_start().strip_prefix("model")?.trim_start();
+                let r = r.strip_prefix('=')?.trim_start().strip_prefix('"')?;
+                Some(r[..r.find('"')?].to_string())
+            })
+        })
+}
+
 /// [`read_model`] for the model file name `name` (T2280).
 fn read_model_named(
     name: &std::path::Path,

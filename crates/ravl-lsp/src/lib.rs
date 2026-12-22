@@ -645,6 +645,18 @@ impl Server {
                     avl_text
                         .and_then(|a| run::control_name_range_in_run(&a, doc.text(), tp.position))
                 }
+                // T2476: a sweep path naming a control or design.
+                (Some((doc, language)), Some(path)) if language == SWEEP_LANGUAGE => {
+                    sweep::sweep_rename_range(doc.text(), &path, tp.position, |p| {
+                        let uri = diagnostics::path_to_uri(p)?;
+                        match self.documents.get(&uri) {
+                            Some((d, _)) => Some(d.text().to_string()),
+                            None => std::fs::read(p)
+                                .ok()
+                                .map(|b| String::from_utf8_lossy(&b).into_owned()),
+                        }
+                    })
+                }
                 _ => None,
             };
             return Response::new_ok(r.id, found.map(lsp_types::PrepareRenameResponse::Range));
@@ -684,6 +696,15 @@ impl Server {
                         &p.new_name,
                     )
                 })
+            } else if language == SWEEP_LANGUAGE {
+                // T2476: a sweep path naming a control or design.
+                Some(sweep::sweep_rename(
+                    doc.text(),
+                    &path,
+                    tp.position,
+                    &p.new_name,
+                    text_of,
+                ))
             } else if language == AVL_LANGUAGE {
                 let run_path = ravl_io::case::companion_path(&path, "run");
                 let run_text = text_of(&run_path);

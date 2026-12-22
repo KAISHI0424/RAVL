@@ -617,6 +617,7 @@ pub fn sweep_hover_at(
 ) -> Option<lsp_types::Hover> {
     // T2291: a key's meaning where no value hover applies.
     sweep_value_hover_at(text, path, pos)
+        .or_else(|| model_file_hover(text, path, pos))
         .or_else(|| key_hover(text, pos))
         .or_else(|| header_hover(text, pos))
 }
@@ -819,6 +820,71 @@ pub fn sweep_folding(text: &str) -> Vec<lsp_types::FoldingRange> {
             ..Default::default()
         })
         .collect()
+}
+
+/// T2305: hover on the `[sweep]` table's `model` file name: the model's
+/// title and its surface and body counts when it reads and parses, else
+/// why not (the message `ravl sweep` would give for a missing file).
+fn model_file_hover(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::Hover> {
+    let path = path?;
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let line = *lines.get(at)?;
+    let (key, value) = line.split_once('=')?;
+    if key.trim() != "model" {
+        return None;
+    }
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))?;
+    if table.trim() != "[sweep]" {
+        return None;
+    }
+    let open = value.find('"')?;
+    let len = value[open + 1..].find('"')?;
+    let name = &value[open + 1..open + 1 + len];
+    let start = line.len() - value.len() + open + 1;
+    let to16 = |b: usize| line[..b].encode_utf16().count() as u32;
+    let (from, to) = (to16(start), to16(start + name.len()));
+    if pos.character < from || pos.character > to {
+        return None;
+    }
+    let file = path.parent().unwrap_or(std::path::Path::new("")).join(name);
+    let body = match std::fs::read(&file) {
+        Err(e) => format!("can't read {}: {e}", file.display()),
+        Ok(bytes) => {
+            let folder = file.parent().unwrap_or(std::path::Path::new(""));
+            match ravl_io::avl::parse_avl_bytes_in_checking(&bytes, folder, |_| Ok(())) {
+                Ok(avl) => {
+                    let n = |k: usize, one: &str, many: &str| {
+                        format!("{k} {}", if k == 1 { one } else { many })
+                    };
+                    format!(
+                        "{}: {}, {}.",
+                        avl.header.title.trim(),
+                        n(avl.surfaces.len(), "surface", "surfaces"),
+                        n(avl.bodies.len(), "body", "bodies")
+                    )
+                }
+                Err(e) => format!("{name}: {}", e.message),
+            }
+        }
+    };
+    Some(lsp_types::Hover {
+        contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::PlainText,
+            value: body,
+        }),
+        range: Some(lsp_types::Range::new(
+            lsp_types::Position::new(at as u32, from),
+            lsp_types::Position::new(at as u32, to),
+        )),
+    })
 }
 
 /// What a sweep file's table does (T2292), for the hover on its header.

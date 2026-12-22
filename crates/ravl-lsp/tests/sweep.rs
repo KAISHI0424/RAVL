@@ -2641,3 +2641,38 @@ fn file_name_completion() {
     assert!(labels(1, 9, None).is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2305: hover on the `[sweep]` model name: the model's title and counts,
+/// or why it doesn't read.
+#[test]
+fn model_file_hover() {
+    use lsp_types::{HoverContents, Position};
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-model-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let vanilla = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../reference/avl-3.52/runs/vanilla.avl");
+    std::fs::copy(&vanilla, dir.join("plane.avl")).unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"plane.avl\"\n\n[sweep2]\nmodel = \"missing.avl\"\n";
+    let value = |text: &str, line: u32, ch: u32| -> Option<String> {
+        ravl_lsp::sweep::sweep_hover_at(text, Some(&sweep), Position::new(line, ch)).map(
+            |h| match h.contents {
+                HoverContents::Markup(m) => m.value,
+                other => panic!("{other:?}"),
+            },
+        )
+    };
+    let got = value(text, 1, 12).unwrap();
+    assert_eq!(got, "Plane Vanilla: 3 surfaces, 0 bodies.");
+    assert!(!got.starts_with("can't"), "{got}");
+    let missing = "[sweep]\nmodel = \"missing.avl\"\n";
+    let got = value(missing, 1, 12).unwrap();
+    assert!(
+        got.starts_with("can't read ") && got.contains("missing.avl"),
+        "{got}"
+    );
+    // Outside the name: not this hover.
+    let key = value(text, 1, 2).unwrap_or_default();
+    assert!(!key.contains("surface"), "{key}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

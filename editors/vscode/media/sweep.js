@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { LEVEL_CHOICES, addParameter, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { LEVEL_CHOICES, addParameter, expressionCompletions, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -82,6 +82,18 @@ function input(f) {
   if (names.length > 0) {
     const list = el("datalist", { id: `${f.id}.names` });
     const fill = () => list.replaceChildren(...listCompletions(i.value, names).map((v) => el("option", { value: v })));
+    i.setAttribute("list", list.id);
+    i.addEventListener("input", fill);
+    queueMicrotask(() => {
+      i.after(list);
+      fill();
+    });
+  }
+  // T1958: a derived expression suggests the sweep's parameter names.
+  if (/^derived\.\d+\.expr$/.test(f.id)) {
+    const params = (answer?.sweep?.parameters ?? []).map((p) => p.path);
+    const list = el("datalist", { id: `${f.id}.names` });
+    const fill = () => list.replaceChildren(...expressionCompletions(i.value, params).map((v) => el("option", { value: v })));
     i.setAttribute("list", list.id);
     i.addEventListener("input", fill);
     queueMicrotask(() => {

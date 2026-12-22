@@ -46,6 +46,7 @@ interface FormModule {
   runState(a: unknown, trusted: boolean): { disabled: boolean; title: string };
   pointsText(a: unknown): string;
   nearestNames(name: string, known: string[]): string[];
+  expressionCompletions(text: string, names: string[]): string[];
   maxPointsNote(a: unknown): string;
   maxPointsHint(a: unknown): string;
   sweepKey(a: unknown): string | null;
@@ -732,6 +733,21 @@ test("T1957: a derived path field suggests the model paths", async () => {
   assert.deepStrictEqual(f.namesFor(withModel, "derived.3.path"), f.namesFor(withModel, "output.sensitivities"));
   assert.deepStrictEqual(f.listCompletions("STAB.a", f.namesFor(withModel, "derived.0.path")), ["STAB.angle"]);
   assert.deepStrictEqual(f.namesFor(withModel, "derived.0.expr"), []);
+});
+
+test("T1958: a derived expression suggests the parameter names", async () => {
+  const f = await form();
+  const names = ["alpha", "WING.section1.chord", "WING.section2.chord"];
+  assert.deepStrictEqual(f.expressionCompletions("2 * WI", names), [
+    "2 * WING.section1.chord",
+    "2 * WING.section2.chord",
+  ]);
+  assert.deepStrictEqual(f.expressionCompletions("0.5*(al", names), ["0.5*(alpha"]);
+  assert.deepStrictEqual(f.expressionCompletions("WING.section1.", names), ["WING.section1.chord"]);
+  // A finished name, a number or an operator at the end: nothing.
+  assert.deepStrictEqual(f.expressionCompletions("2 * alpha", names), []);
+  assert.deepStrictEqual(f.expressionCompletions("2 * ", names), []);
+  assert.deepStrictEqual(f.expressionCompletions("2.5", names), []);
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with

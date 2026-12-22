@@ -160,6 +160,21 @@ export function listCompletions(text, names) {
 }
 
 /**
+ * T1958: the suggestions for a derived expression holding `text`: each of
+ * the sweep's parameter `names` that starts with the last word being
+ * typed (letters, digits, `_` and `.`), as the whole field's text; [] when
+ * the text does not end in a word.
+ */
+export function expressionCompletions(text, names) {
+  const m = /[A-Za-z_][A-Za-z0-9_.]*$/.exec(text);
+  if (m === null) {
+    return [];
+  }
+  const head = text.slice(0, m.index);
+  return names.filter((n) => n.startsWith(m[0]) && n !== m[0]).map((n) => head + n);
+}
+
+/**
  * T1753: the names each names field suggests: column names, model paths
  * (sensitivities and, T1957, derived paths).
  */

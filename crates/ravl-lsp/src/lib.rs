@@ -447,6 +447,10 @@ impl Server {
                 }
                 // T2430: each run case of a .run file.
                 Some((doc, language)) if language == RUN_LANGUAGE => run::run_folding(doc.text()),
+                // T2459: a .mass file's `*` blocks and comment runs.
+                Some((doc, language)) if language == MASS_LANGUAGE => {
+                    mass::mass_folding(doc.text())
+                }
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, folds);

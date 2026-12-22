@@ -626,3 +626,39 @@ fn factor_lines_end_with_their_row_count() {
         }
     }
 }
+
+/// T2459: folding of `*` blocks and comment runs.
+#[test]
+fn mass_folding_ranges() {
+    use ravl_lsp::mass::mass_folding;
+    let folds = |t: &str| -> Vec<(u32, u32, bool)> {
+        mass_folding(t)
+            .into_iter()
+            .map(|f| {
+                (
+                    f.start_line,
+                    f.end_line,
+                    f.kind == Some(lsp_types::FoldingRangeKind::Comment),
+                )
+            })
+            .collect()
+    };
+    let t = "# a\n# b\n! c\nLunit = 1 m\n# one\n* 2\n 1 0 0 0\n\n 2 0 0 0\n* 1\n* 3\n 3 0 0 0\n";
+    assert_eq!(folds(t), [(0, 2, true), (5, 8, false), (10, 11, false)]);
+    assert!(folds("Lunit = 1 m\n 1 0 0 0\n").is_empty());
+    // b737.mass: the `*` block of lines 31-40 (1-based) folds.
+    let b = read(&runs_dir().join("b737.mass"));
+    assert!(folds(&b).contains(&(30, 39, false)), "{:?}", folds(&b));
+    // Every sample: ranges in order, inside the file, start < end, and no two cross.
+    for p in mass_files(&runs_dir()) {
+        let t = read(&p);
+        let f = folds(&t);
+        let n = t.lines().count() as u32;
+        for (k, a) in f.iter().enumerate() {
+            assert!(a.0 < a.1 && a.1 < n, "{p:?} {a:?}");
+            for b in &f[k + 1..] {
+                assert!(b.0 > a.1 || b.1 <= a.1, "{p:?} {a:?} crosses {b:?}");
+            }
+        }
+    }
+}

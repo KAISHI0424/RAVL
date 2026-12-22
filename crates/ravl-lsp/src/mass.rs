@@ -628,6 +628,43 @@ pub fn mass_completion(text: &str, pos: Position) -> Vec<lsp_types::CompletionIt
         .collect()
 }
 
+/// T2459: folding ranges of a `.mass` file: each run of two or more
+/// comment lines (`#` or `!` in column 1), and each `*` line with the
+/// rows it applies to, up to its last row. (`+` blocks can cross `*`
+/// blocks, so they get none.)
+pub fn mass_folding(text: &str) -> Vec<lsp_types::FoldingRange> {
+    let lines = lsp_lines(text);
+    let mut out = Vec::new();
+    let mut k = 0;
+    while k < lines.len() {
+        if matches!(lines[k].chars().next(), Some('#' | '!')) {
+            let start = k;
+            while k + 1 < lines.len() && matches!(lines[k + 1].chars().next(), Some('#' | '!')) {
+                k += 1;
+            }
+            if k > start {
+                out.push(lsp_types::FoldingRange {
+                    start_line: start as u32,
+                    end_line: k as u32,
+                    kind: Some(lsp_types::FoldingRangeKind::Comment),
+                    ..Default::default()
+                });
+            }
+        } else if mass_role(lines[k]) == MassRole::Multipliers
+            && let Some(&last) = rows_after(text, k, MassRole::Multipliers).last()
+        {
+            out.push(lsp_types::FoldingRange {
+                start_line: k as u32,
+                end_line: last as u32 - 1,
+                ..Default::default()
+            });
+        }
+        k += 1;
+    }
+    out.sort_by_key(|f| (f.start_line, f.end_line));
+    out
+}
+
 /// T2439: the Outline of a `.mass` file: each parameter line AVL reads
 /// (`Lunit`, `Munit`, `Tunit`, `g`, `rho`; detail the text after its `=`)
 /// and each table row AVL keeps ([`ravl_io::mass::parse_mass`], after the

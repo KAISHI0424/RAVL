@@ -253,6 +253,12 @@ applies):
   (`>0.5`, `alpha>0.5`); recent filters are in the list beside it.
 - **?**: the keyboard shortcuts.
 
+With the `ravl.levels` setting (such as `A,IIL`), the Modes table adds a
+**level** column (MIL-F-8785C, 1 to 3 or worse) and the short period's CAP.
+A hover on a mode's row names the requirement its level was judged by, and
+the **Levels judged by** list under the table (click to open) holds them
+all; the copies and reports end with the same list.
+
 ## Sweep editor
 
 The form a `*.sweep.toml` file opens in (see **Sweep editor** above), by

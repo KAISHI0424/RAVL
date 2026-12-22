@@ -6,6 +6,8 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
+import type { RunAnswer } from "../commands/report";
+import { MODES_TABLE, resultTables } from "../panels/results-tables";
 
 const ROOT = path.resolve(__dirname, "..", "..");
 
@@ -199,4 +201,26 @@ test("T1981: README's field hints table equals the form's hints", async () => {
     [],
   );
   assert.deepStrictEqual(new Map(rows.map(([a, b]) => [a, b])), seen);
+});
+
+// T1997: the Results panel section names the modes table's levels.
+test("T1997: README's Results panel section names the levels", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const start = readme.indexOf("\n## Results panel\n");
+  const section = readme.slice(start, readme.indexOf("\n## ", start + 1)).replace(/\s+/g, " ");
+  for (const words of ["`ravl.levels`", "**level** column", "A hover on a mode's row names the requirement"]) {
+    assert.ok(section.includes(words), words);
+  }
+  // The list's name is the modes table's notesHeading.
+  const plain = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "run", "bd-modes.json"), "utf8"),
+  );
+  const bd = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "run", "bd.json"), "utf8"),
+  );
+  const modes = plain.modes.cases[0].modes.map((m: object) => ({ ...m, level: "one" }));
+  const a = { ...bd, modes: { cases: [{ ...plain.modes.cases[0], modes }] } };
+  const t = resultTables(a as RunAnswer, 1).tables.find((x) => x.title === MODES_TABLE);
+  assert.ok(t?.notesHeading !== undefined);
+  assert.ok(section.includes(`**${t.notesHeading}**`), t.notesHeading);
 });

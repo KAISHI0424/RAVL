@@ -208,7 +208,9 @@ pub fn rerun_line(before: usize, after: usize) -> String {
 /// the run itself reports it. T1932: the JSON's `derived_error`
 /// (`{line, message}`, only when one does) names the first `[[derived]]`
 /// expression that divides by zero at a point; without `json` (T1933)
-/// such a file is refused with that message and exit code 1.
+/// such a file is refused with that message and exit code 1. T2206: the
+/// text output warns on stderr of each point whose `Mach` parameter value
+/// is outside 0 <= Mach < 1 (`ravl sweep: warning: point N: Mach ...`).
 pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     let (sweep, model, mass, run) = match ravl_aero::sweep::checked_sweep_file(path) {
         Ok(c) => c,
@@ -278,6 +280,15 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         shown(&mass),
         shown(&run)
     );
+    // T2206: a Mach parameter value the solve will refuse, named per point
+    // (the run lists such points as failed rows).
+    if let Some(k) = sweep.parameters.iter().position(|p| p.path == "Mach") {
+        for (i, p) in points.iter().enumerate() {
+            if let Err(e) = ravl_aero::mach::prandtl_glauert(p[k]) {
+                eprintln!("ravl sweep: warning: point {}: {e}", i + 1);
+            }
+        }
+    }
     if let Some(g) = groups {
         let plural =
             |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });

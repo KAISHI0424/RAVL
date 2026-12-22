@@ -1091,3 +1091,34 @@ fn sweep_prints_the_models_warnings_unless_quiet() {
     assert_eq!(refused.status.code(), Some(2));
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+/// T2206: `--dry-run` warns of each point whose Mach the solve refuses,
+/// still listing every point (exit 0).
+#[test]
+fn dry_run_warns_of_supersonic_mach_points() {
+    let text = sweep_text().replace(
+        "path = \"rudder\"\nvalues = [0, 3]",
+        "path = \"Mach\"\nvalues = [0, 1.2, -0.1]",
+    );
+    assert!(text.contains("\"Mach\""), "{text}");
+    let dir = folder(&text);
+    let out = ravl(&dir, &["s.toml", "--dry-run"]);
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(stdout.lines().count(), 1 + 9, "{stdout}");
+    let err = String::from_utf8(out.stderr).unwrap();
+    let warnings: Vec<&str> = err.lines().filter(|l| l.contains("warning")).collect();
+    let tail =
+        "is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs";
+    let want: Vec<String> = (0..3)
+        .flat_map(|a| [(3 * a + 2, "1.2"), (3 * a + 3, "-0.1")])
+        .map(|(n, m)| format!("ravl sweep: warning: point {n}: Mach {m} {tail}"))
+        .collect();
+    assert_eq!(warnings, want);
+    // Without a Mach parameter: no warning.
+    let plain = folder(&sweep_text());
+    let out = ravl(&plain, &["s.toml", "--dry-run"]);
+    assert!(!String::from_utf8(out.stderr).unwrap().contains("warning"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&plain);
+}

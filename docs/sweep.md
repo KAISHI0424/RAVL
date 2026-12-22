@@ -61,7 +61,9 @@ point) on stdout and `ravl sweep: N points; model M, mass X, run R` on
 stderr (`none` for a companion file that does not exist), then (T1556)
 `ravl sweep: G geometries from P` when model paths are swept and `ravl
 sweep: D design sets from X` when design variables are, solving
-nothing; with `--json` (T1769) one JSON object instead
+nothing (T2206: a `Mach` parameter value outside 0 <= Mach < 1 gets
+`ravl sweep: warning: point N: Mach ...` on stderr, as the run would
+fail that point); with `--json` (T1769) one JSON object instead
 (`docs/schema/sweep-dry-run.schema.json`). `ravl sweep --summary CSV`
 (T1307) prints the summary of a CSV a sweep wrote without solving again,
 on standard output; with `--json` as one object

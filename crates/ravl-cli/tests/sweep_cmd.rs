@@ -1257,3 +1257,32 @@ fn dry_run_dropped_trims_equal_the_editor_s() {
     }
     assert_eq!(seen, 1, "case 2's alpha");
 }
+
+/// T2368: a real run notes the base case's dropped trim on stderr once,
+/// before the summary; --quiet leaves it out; case 1 (no trim) has none.
+#[test]
+fn run_notes_dropped_trims_once() {
+    let note = "ravl sweep: note: Run case 2 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped.";
+    let text = sweep_text()
+        .replace("\r\n", "\n")
+        .replace("case = 1", "case = 2");
+    let dir = folder(&text);
+    let out = ravl(&dir, &["s.toml"]);
+    assert_eq!(out.status.code(), Some(0));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    let lines: Vec<&str> = stderr.lines().collect();
+    assert_eq!(lines.iter().filter(|l| **l == note).count(), 1, "{stderr}");
+    let at = lines.iter().position(|l| *l == note).unwrap();
+    let summary = lines
+        .iter()
+        .position(|l| l.starts_with("ravl sweep: 6 points:"))
+        .unwrap();
+    assert!(at < summary, "{stderr}");
+    let quiet = ravl(&dir, &["s.toml", "--quiet"]);
+    assert!(!String::from_utf8(quiet.stderr).unwrap().contains("note:"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dir = folder(&sweep_text());
+    let out = ravl(&dir, &["s.toml"]);
+    assert!(!String::from_utf8(out.stderr).unwrap().contains("note:"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

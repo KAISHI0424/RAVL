@@ -45,6 +45,12 @@ pub fn run(
         if let Some(s) = parsed {
             print_mach_warnings("ravl sweep", &s, &s.points());
         }
+        // T2368: and the base case's trims the sweep drops (T2354).
+        if let Ok((s, model, _, run)) = ravl_aero::sweep::checked_sweep_file(path) {
+            for (_, note) in ravl_cli::sweep_trims::dropped_trims(&s, &model, &run) {
+                eprintln!("ravl sweep: note: {note}");
+            }
+        }
     }
     // The csv key (beside the sweep file) when no --output is given.
     let target: Option<PathBuf> = match output {

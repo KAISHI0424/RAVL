@@ -718,3 +718,100 @@ fn run_cases_fold() {
         );
     }
 }
+
+/// T2466: Go to Definition on a control name of a constraint line.
+#[test]
+fn control_names_go_to_their_control_lines() {
+    use ravl_lsp::run::run_definition;
+    let path = runs().join("bd.run");
+    let text = read(&path);
+    let avl = ravl_lsp::diagnostics::path_to_uri(&runs().join("bd.avl")).unwrap();
+    let at = |line: u32, ch: u32| -> Option<Vec<(u32, u32, u32)>> {
+        match run_definition(&text, Some(&path), Position::new(line, ch))? {
+            lsp_types::GotoDefinitionResponse::Array(v) => Some(
+                v.into_iter()
+                    .map(|l| {
+                        assert_eq!(l.uri, avl);
+                        assert_eq!(l.range.start.line, l.range.end.line);
+                        (
+                            l.range.start.line,
+                            l.range.start.character,
+                            l.range.end.character,
+                        )
+                    })
+                    .collect(),
+            ),
+            other => panic!("{other:?}"),
+        }
+    };
+    let row = |name: &str| {
+        text.lines()
+            .position(|l| l.trim_start().starts_with(name))
+            .unwrap() as u32
+    };
+    // bd.avl lines 81, 87 (elevator) and 104, 110, 116 (rudder), 1-based.
+    let elevator = Some(vec![(80, 0, 8), (86, 0, 8)]);
+    assert_eq!(at(row("elevator"), 1), elevator);
+    assert_eq!(at(row("elevator"), 8), elevator);
+    assert_eq!(
+        at(row("rudder"), 3),
+        Some(vec![(103, 0, 6), (109, 0, 6), (115, 0, 6)])
+    );
+    // Past the name, on the value, or on a flight variable: none.
+    assert_eq!(at(row("elevator"), 9), None);
+    assert_eq!(at(row("elevator"), 40), None);
+    assert_eq!(at(row("alpha"), 2), None);
+    // The constraint side: a control constrained by name.
+    let edited = text.replacen(
+        " rudder       ->  Cn yaw  mom",
+        " rudder       ->  elevator   ",
+        1,
+    );
+    let r = row("rudder");
+    assert_eq!(
+        run_definition(&edited, Some(&path), Position::new(r, 19)).map(|d| match d {
+            lsp_types::GotoDefinitionResponse::Array(v) => v.len(),
+            _ => 0,
+        }),
+        Some(2)
+    );
+    // No .avl beside it, or no path: none.
+    assert!(run_definition(&text, None, Position::new(row("rudder"), 3)).is_none());
+    let lone = std::env::temp_dir().join("ravl-t2466-none.run");
+    assert!(run_definition(&text, Some(&lone), Position::new(row("rudder"), 3)).is_none());
+    // Every sample: every control in a constraint line finds its lines,
+    // each holding that name.
+    let mut checked = 0;
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) != Some("run") {
+            continue;
+        }
+        let avl_path = p.with_extension("avl");
+        let Ok(model) = std::fs::read_to_string(&avl_path) else {
+            continue;
+        };
+        let t = read(&p);
+        for (k, l) in t.lines().enumerate() {
+            let Some((v, _)) = l.split_once("->") else {
+                continue;
+            };
+            let v = v.trim();
+            if ["alpha", "beta", "pb/2V", "qc/2V", "rb/2V"].contains(&v) || v.is_empty() {
+                continue;
+            }
+            let ch = (l.len() - l.trim_start().len()) as u32;
+            let Some(lsp_types::GotoDefinitionResponse::Array(v2)) =
+                run_definition(&t, Some(&p), Position::new(k as u32, ch))
+            else {
+                panic!("{p:?}:{k}: no CONTROL line for {v}");
+            };
+            for loc in v2 {
+                let line = model.lines().nth(loc.range.start.line as usize).unwrap();
+                assert_eq!(line.split_whitespace().next(), Some(v), "{p:?}:{k}");
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked >= 20, "{checked}");
+}

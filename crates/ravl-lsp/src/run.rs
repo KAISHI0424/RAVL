@@ -514,6 +514,72 @@ pub fn run_case_hints(
     out
 }
 
+/// T2466: Go to Definition on a control name in a constraint line (on
+/// either side of the `->`, before the `=`): the name on each CONTROL
+/// line of the `.avl` file of the same name beside `path` that defines it.
+pub fn run_definition(
+    text: &str,
+    path: Option<&Path>,
+    pos: lsp_types::Position,
+) -> Option<lsp_types::GotoDefinitionResponse> {
+    let lines = crate::layout::lsp_lines(text);
+    let line = *lines.get(pos.line as usize)?;
+    let arrow = line.find("->")?;
+    let eq = arrow + line[arrow..].find('=')?;
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    // The word under the cursor: the variable, or the constraint name.
+    let (start, end) = if pos.character < col(arrow) {
+        let s = line.len() - line.trim_start().len();
+        (s, line[..arrow].trim_end().len())
+    } else if pos.character < col(eq) {
+        let rest = &line[arrow + 2..eq];
+        let s = arrow + 2 + (rest.len() - rest.trim_start().len());
+        (s, arrow + 2 + rest.trim_end().len())
+    } else {
+        return None;
+    };
+    if start >= end || pos.character < col(start) || pos.character >= col(end) {
+        return None;
+    }
+    let name = &line[start..end];
+    let avl = ravl_io::case::companion_path(path?, "avl");
+    let model = std::fs::read(&avl).ok()?;
+    let model = String::from_utf8_lossy(&model);
+    let model_lines = crate::layout::lsp_lines(&model);
+    let uri = crate::diagnostics::path_to_uri(&avl)?;
+    let mut found = Vec::new();
+    let mut k = 0;
+    while k < model_lines.len() {
+        let key = model_lines[k].trim_start();
+        if key.len() >= 4 && key[..4].eq_ignore_ascii_case("CONT") {
+            // The data line: the next one that is not blank or a comment.
+            let Some(d) = (k + 1..model_lines.len()).find(|&j| {
+                let l = model_lines[j].trim_start();
+                !l.is_empty() && !l.starts_with('#') && !l.starts_with('!')
+            }) else {
+                break;
+            };
+            let data = model_lines[d];
+            let lead = data.len() - data.trim_start().len();
+            let word = data.split_whitespace().next().unwrap_or("");
+            if word == name {
+                let s = data[..lead].encode_utf16().count() as u32;
+                let e = s + word.encode_utf16().count() as u32;
+                found.push(lsp_types::Location::new(
+                    uri.clone(),
+                    lsp_types::Range::new(
+                        lsp_types::Position::new(d as u32, s),
+                        lsp_types::Position::new(d as u32, e),
+                    ),
+                ));
+            }
+            k = d;
+        }
+        k += 1;
+    }
+    (!found.is_empty()).then_some(lsp_types::GotoDefinitionResponse::Array(found))
+}
+
 /// T2417: hover before the `=` of a `.run` constraint line (`alpha ->
 /// CL = 0.5`): what the variable is and how the case fixes it, set
 /// directly or driven until the constraint reaches the value, in words

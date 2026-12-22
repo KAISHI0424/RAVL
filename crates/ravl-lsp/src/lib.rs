@@ -599,6 +599,11 @@ impl Server {
                     variables::definition(doc.text(), &tp.text_document.uri, tp.position)
                         .map(lsp_types::GotoDefinitionResponse::Scalar)
                 }
+                // T2466: a .run control name to its CONTROL lines in the .avl.
+                Some((doc, language)) if language == RUN_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(&tp.text_document.uri);
+                    run::run_definition(doc.text(), path.as_deref(), tp.position)
+                }
                 // T2462: a .mass row to the `*` and `+` lines applied to it.
                 Some((doc, language)) if language == MASS_LANGUAGE => {
                     mass::mass_definition(doc.text(), &tp.text_document.uri, tp.position)

@@ -308,3 +308,50 @@ proptest! {
         }
     }
 }
+
+/// T2395: an AFILE name's hover also says what the file holds (vanilla.avl's
+/// sd7037.dat: its first line and 160 points), or why it can't be read;
+/// without a path it keeps only the keyword's words.
+#[test]
+fn afile_name_hover_says_what_the_file_holds() {
+    let runs = ravl_testdata::runs_dir();
+    let avl = runs.join("vanilla.avl");
+    let text = String::from_utf8_lossy(&std::fs::read(&avl).unwrap()).into_owned();
+    let at = lsp_types::Position::new(28, 3); // line 29: sd7037.dat
+    let value = |h: lsp_types::Hover| match h.contents {
+        lsp_types::HoverContents::Markup(m) => m.value,
+        other => panic!("{other:?}"),
+    };
+    let base = "**Airfoil file** - XFOIL-type coordinates, relative to the .avl file's folder";
+    assert_eq!(
+        value(ravl_lsp::hover::avl_hover_at(&text, Some(&avl), at).unwrap()),
+        format!("{base}\n\n`sd7037.dat`: SD7037, 160 points.")
+    );
+    assert_eq!(
+        value(ravl_lsp::hover::avl_hover_at(&text, None, at).unwrap()),
+        base
+    );
+    assert_eq!(value(ravl_lsp::hover::avl_hover(&text, at).unwrap()), base);
+    // In a folder without the airfoil file.
+    let dir = std::env::temp_dir().join(format!("ravl-afile-hover-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let lone = dir.join("vanilla.avl");
+    let got = value(ravl_lsp::hover::avl_hover_at(&text, Some(&lone), at).unwrap());
+    assert!(
+        got.starts_with(&format!("{base}\n\n`sd7037.dat`: can't be read (")),
+        "{got}"
+    );
+    // One point, singular; a header-only file has none.
+    std::fs::write(dir.join("one.dat"), "ONE\n 1.0 0.0\n").unwrap();
+    assert_eq!(
+        ravl_lsp::hover::shape_file_words(&dir.join("one.dat"), "one.dat"),
+        "`one.dat`: ONE, 1 point."
+    );
+    std::fs::write(dir.join("none.dat"), "NONE\nx y\n").unwrap();
+    assert_eq!(
+        ravl_lsp::hover::shape_file_words(&dir.join("none.dat"), "none.dat"),
+        "`none.dat`: NONE, 0 points."
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

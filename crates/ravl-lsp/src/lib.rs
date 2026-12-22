@@ -332,8 +332,10 @@ impl Server {
             };
             let tp = p.text_document_position_params;
             let hover = match self.documents.get(&tp.text_document.uri) {
+                // T2395: with the file's path, for AFILE/BFILE files.
                 Some((doc, language)) if language == AVL_LANGUAGE => {
-                    hover::avl_hover(doc.text(), tp.position)
+                    let path = diagnostics::uri_to_path(&tp.text_document.uri);
+                    hover::avl_hover_at(doc.text(), path.as_deref(), tp.position)
                 }
                 Some((doc, language)) if language == MASS_LANGUAGE => {
                     mass::mass_hover(doc.text(), tp.position)

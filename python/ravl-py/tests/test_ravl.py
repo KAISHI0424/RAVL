@@ -916,3 +916,10 @@ def test_failed_point_error_is_the_csv_message(tmp_path):
         "Mach 1.2 is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs"
     )
     assert math.isnan(columns["CL"][1]) and not math.isnan(columns["CL"][0])
+
+
+def test_ci_fails_on_unasserted_warnings():
+    """CI's pytest step turns a UserWarning no test asserts into a failure."""
+    workflow = (ROOT / ".github" / "workflows" / "python.yml").read_text(encoding="utf-8")
+    steps = [line for line in workflow.splitlines() if "python -m pytest" in line]
+    assert steps and all("-W error::UserWarning" in s for s in steps), steps

@@ -603,11 +603,18 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2529: the README names the .run SI-value hints (T2528).
+test("T2529: README names the run SI hints", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("and so does a hint at the end of the line (`= 19.6717 m/s`)."));
+});
+
 // T2526: the README names the SI values on the .run parameter hover (T2525).
 test("T2526: README names the run parameter SI values", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
-  assert.ok(text.includes("When the `.mass` file names `ft`, `slug`, ..., it gives the value in SI units."));
+  assert.ok(text.includes("When the `.mass` file names `ft`, `slug`, ..., it gives the value in SI units"));
 });
 
 // T2524: the README names the SI values on the mass total tooltip (T2523).

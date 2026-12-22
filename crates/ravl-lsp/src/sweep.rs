@@ -1380,31 +1380,48 @@ fn trimmed_path_hover(
         return None;
     }
     let s = parse_sweep(text).ok()?;
-    let case = s.case.unwrap_or(1);
-    let uses = used_files(&s, path);
-    let cases = used_cases(&s, path, uses[1].as_deref());
-    let c = cases
-        .iter()
-        .find(|c| c["number"].as_u64() == Some(case as u64))?;
-    let trims = c["trim"]
-        .as_array()?
-        .iter()
-        .any(|v| v.as_str() == Some(name));
-    if !trims {
-        return None;
-    }
+    let message = trimmed_paths(&s, path)
+        .into_iter()
+        .find(|(p, _)| p == name)
+        .map(|(_, m)| m)?;
     Some(lsp_types::Hover {
         contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
             kind: lsp_types::MarkupKind::PlainText,
-            value: format!(
-                "Run case {case} trims {name}; at each point the sweep sets {name} directly instead, so that trim is dropped."
-            ),
+            value: message,
         }),
         range: Some(lsp_types::Range::new(
             lsp_types::Position::new(at as u32, from),
             lsp_types::Position::new(at as u32, to),
         )),
     })
+}
+
+/// The swept paths the base run case (`case`, default 1) trims, each with
+/// the words of T2350's hover and T2352's diagnostic.
+fn trimmed_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(String, String)> {
+    let case = s.case.unwrap_or(1);
+    let uses = used_files(s, path);
+    let cases = used_cases(s, path, uses[1].as_deref());
+    let Some(trim) = cases
+        .iter()
+        .find(|c| c["number"].as_u64() == Some(case as u64))
+        .and_then(|c| c["trim"].as_array())
+    else {
+        return Vec::new();
+    };
+    s.parameters
+        .iter()
+        .filter(|p| trim.iter().any(|v| v.as_str() == Some(p.path.as_str())))
+        .map(|p| {
+            let name = &p.path;
+            (
+                name.clone(),
+                format!(
+                    "Run case {case} trims {name}; at each point the sweep sets {name} directly instead, so that trim is dropped."
+                ),
+            )
+        })
+        .collect()
 }
 
 /// T2348: "trims alpha, elevator" for a run case (`used_cases` entry)
@@ -2742,6 +2759,27 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                 })
                 .collect();
             let mass = used_files(&s, path)[0].is_some();
+            // T2352: each swept path the base case trims, as information
+            // on its `path` line.
+            for (name, message) in trimmed_paths(&s, path) {
+                let Some(p) = s.parameters.iter().find(|p| p.path == name) else {
+                    continue;
+                };
+                let quoted = format!("\"{name}\"");
+                let lines: Vec<&str> = text.lines().collect();
+                let row = (p.line..lines.len()).find(|&r| {
+                    let l = lines[r].trim_start();
+                    l.starts_with("path") && l.contains(&quoted)
+                });
+                if let Some(row) = row {
+                    d.push(diagnostics::line_diagnostic(
+                        text,
+                        row + 1,
+                        DiagnosticSeverity::INFORMATION,
+                        &message,
+                    ));
+                }
+            }
             // T2340: a run case the run file the sweep reads does not have.
             if let Some((line, message)) = case_error(&s, text, path) {
                 d.push(diagnostics::line_diagnostic(

@@ -3552,3 +3552,37 @@ fn trimmed_path_hover() {
     let none = ravl_lsp::sweep::sweep_hover_at(&text(2, "alpha"), None, Position::new(6, 9));
     assert!(none.is_none_or(|h| !format!("{h:?}").contains("trims")));
 }
+
+/// T2352: the dropped trim as information on the parameter's path line.
+#[test]
+fn trimmed_path_diagnostic() {
+    use lsp_types::DiagnosticSeverity;
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/sweepfile");
+    let here = data.join("s.sweep.toml");
+    let text = |case: usize| {
+        format!(
+            "[sweep]\nmodel = \"sub.avl\"\nrun = \"sub.run\"\ncase = {case}\n\n[[parameter]]\npath = \"beta\"\nvalues = [0]\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n"
+        )
+    };
+    let infos = |text: &str| -> Vec<(u32, String)> {
+        ravl_lsp::sweep::sweep_diagnostics_at(text, Some(&here))
+            .into_iter()
+            .filter(|d| d.severity == Some(DiagnosticSeverity::INFORMATION))
+            .map(|d| (d.range.start.line, d.message))
+            .collect()
+    };
+    assert_eq!(
+        infos(&text(2)),
+        [(
+            10,
+            "Run case 2 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped."
+                .to_string()
+        )]
+    );
+    assert!(infos(&text(1)).is_empty());
+    assert!(
+        ravl_lsp::sweep::sweep_diagnostics_at(&text(2), None)
+            .iter()
+            .all(|d| d.severity != Some(DiagnosticSeverity::INFORMATION))
+    );
+}

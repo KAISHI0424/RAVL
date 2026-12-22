@@ -48,7 +48,8 @@ its failed points as `[[parameter]]` tables to paste into a sweep file.
 --json` gives them (eigenvalues, eigenvectors, names, time scales; with
 `levels="A,IIL"`, `mass_sensitivities=True`, `conditions=True` or
 `eispack=True` as the options of the same names). `case=[1, 3]` returns
-a list of those cases' dicts in that order and `case=None` one for every
+a list of those cases' dicts (each case once, in run-file order, as
+`ravl modes --case 3,1` lists them) and `case=None` one for every
 run case.
 For example, the plane sample's short period with its MIL-F-8785C level:
 

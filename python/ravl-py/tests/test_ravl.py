@@ -1099,7 +1099,7 @@ def test_readme_modes_example_runs(tmp_path, monkeypatch):
 
 
 def test_modes_of_a_case_list():
-    """`case=[1, 3]` gives those cases' dicts in that order, as
+    """`case=[3, 1]` gives those cases' dicts in run-file order, as
     `ravl modes --case 1,3` lists them; an empty list is refused."""
     path = RUNS / "bd.avl"
     cli = subprocess.run(
@@ -1108,7 +1108,7 @@ def test_modes_of_a_case_list():
     want = json.loads(cli.stdout)["cases"]
     got = ravl.modes(path, [3, 1])
     assert got == want
-    assert [c["case"] for c in got] == [c["case"] for c in want]
+    assert [c["case"] for c in got] == [1, 3]
     assert len(got) == 2
     with pytest.raises(ValueError, match="^the list of run cases is empty$"):
         ravl.modes(path, [])
@@ -1132,6 +1132,7 @@ def test_readme_names_the_case_forms():
     text = " ".join(readme.split())
     assert "`case=[1, 3]` returns a list" in text
     assert "`case=None` one for every run case" in text
+    assert "each case once, in run-file order" in text
 
 
 def test_modes_of_a_case_range_or_tuple():
@@ -1145,3 +1146,15 @@ def test_modes_of_a_case_range_or_tuple():
     assert ravl.modes(path, range(1, 3)) == want
     assert ravl.modes(path, (1, 2)) == want
     assert ravl.modes(path, (2, 1)) == ravl.modes(path, [2, 1])
+
+
+def test_modes_lists_each_case_once_in_file_order():
+    """Repeated and unordered cases come once each, in run-file order, as
+    `ravl modes --case 2,1,2` lists them."""
+    path = RUNS / "bd.avl"
+    cli = subprocess.run(
+        [RAVL, "modes", str(path), "--json", "-q", "--case", "2,1,2"], check=True, capture_output=True, text=True
+    )
+    want = json.loads(cli.stdout)["cases"]
+    assert [c["case"] for c in want] == [1, 2]
+    assert ravl.modes(path, [2, 1, 2]) == want

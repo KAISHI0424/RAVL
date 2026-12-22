@@ -62,13 +62,29 @@ fn read_model(s: &SweepFile, path: Option<&std::path::Path>) -> Option<ravl_io::
     ravl_io::avl::parse_avl_bytes_in_checking(&bytes, folder, |_| Ok(())).ok()
 }
 
+/// T1926/T1944: every `[output]` sensitivity path that names no value of
+/// the model beside the sweep file (when it reads), each with its line and
+/// `ravl_io::avl::model_value`'s message, as `ravl sweep` refuses the first.
+fn sensitivity_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, String)> {
+    if s.sensitivities.is_empty() {
+        return Vec::new();
+    }
+    let Some(avl) = read_model(s, path) else {
+        return Vec::new();
+    };
+    s.sensitivities
+        .iter()
+        .zip(&s.sensitivity_lines)
+        .filter_map(|(p, &line)| ravl_io::avl::model_value(&avl, p).err().map(|m| (line, m)))
+        .collect()
+}
+
 /// T1925: the parameter `ravl sweep` refuses to bind, when the model beside
 /// the sweep file reads: its line and `ravl sweep`'s message. As
 /// `ravl_aero::sweep::sweep_file_csv_models_with` checks them, a model path
 /// (`ravl_io::avl::is_model_path`, not a run-case, control or design name)
 /// that names no value of the model comes first, with
-/// `ravl_io::avl::model_value`'s message (T1926: after an `[output]`
-/// sensitivity path that names none); then (T1927) a `[[derived]]`
+/// `ravl_io::avl::model_value`'s message; then (T1927) a `[[derived]]`
 /// path that is a run-case, control or design name or names no value;
 /// then any other name that is none
 /// of the run-case, control and design names.
@@ -87,14 +103,6 @@ fn parameter_error(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usi
                 .err()
                 .map(|m| (p.line, m))
         });
-    // T1926: a sensitivity path naming no value of the model comes first,
-    // as `ravl sweep` checks those before the parameters.
-    let sensitivity = || {
-        s.sensitivities
-            .iter()
-            .zip(&s.sensitivity_lines)
-            .find_map(|(p, &line)| ravl_io::avl::model_value(&avl, p).err().map(|m| (line, m)))
-    };
     // T1927: then a `[[derived]]` path that is a run-case, control or
     // design name, or names no value of the model.
     let derived = || {
@@ -114,7 +122,7 @@ fn parameter_error(s: &SweepFile, path: Option<&std::path::Path>) -> Option<(usi
             }
         })
     };
-    sensitivity().or(model).or_else(derived).or_else(|| {
+    model.or_else(derived).or_else(|| {
         s.parameters
             .iter()
             .find(|p| !named(&p.path) && !ravl_io::avl::is_model_path(&p.path))
@@ -547,6 +555,15 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                         &message,
                     ));
                 }
+            }
+            // T1944: each unknown sensitivity path.
+            for (line, message) in sensitivity_errors(&s, path) {
+                d.push(diagnostics::line_diagnostic(
+                    text,
+                    line,
+                    DiagnosticSeverity::ERROR,
+                    &message,
+                ));
             }
             // T1925: the parameter `ravl sweep` can't bind; T1942: after a
             // derived expression that divides by zero, which `ravl sweep`

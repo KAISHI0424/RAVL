@@ -94,8 +94,8 @@ diagnostic on that line says; else `null`; T1922: the editor also marks an
 mode column when no mass file reads, T1924 each column
 `ravl sweep` does not know (T1943: every one, not only the first), with its "is none of" message, T1925 the
 parameter `ravl sweep` can't bind, with its message, when the model
-reads, T1926 first an `[output]` sensitivity path the model does not
-have, T1927 a `[[derived]]` path that is not a model value, T1928 a
+reads, T1926 an `[output]` sensitivity path the model does not
+have (T1944: each one), T1927 a `[[derived]]` path that is not a model value, T1928 a
 derived expression that divides by zero at a point, up to
 `DERIVED_CHECK_POINTS` points, which T1942 reports first and without the
 model, as `ravl sweep` refuses it first; T1929: more points than

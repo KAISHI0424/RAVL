@@ -536,8 +536,8 @@ fn an_unknown_parameter_gets_ravl_sweeps_message() {
 }
 
 /// T1926: a sensitivity path that names no value of the model gets
-/// `ravl_io::avl::model_value`'s message on its line, before a parameter's
-/// error, as `ravl sweep` checks it first.
+/// `ravl_io::avl::model_value`'s message on its line (T1944: each one, and
+/// beside a parameter's error, not instead of it).
 #[test]
 fn an_unknown_sensitivity_gets_its_line() {
     let dir = std::env::temp_dir().join(format!("ravl-lsp-sens-{}", std::process::id()));
@@ -550,14 +550,31 @@ fn an_unknown_sensitivity_gets_its_line() {
     let here = dir.join("s.toml");
     let text = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"WING.nope\"\nvalues = [0]\n\n\
                 [output]\ncolumns = [\"CL\"]\nsensitivities = [\"Sref\",\n  \"STAB.nope\"]\n";
+    // T1944: the sensitivity and the parameter each get their diagnostic.
     let d = sweep_diagnostics_at(text, Some(&here));
-    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d.len(), 2, "{d:?}");
     assert_eq!(d[0].range.start.line, 10);
     let avl =
         ravl_io::avl::parse_avl(&std::fs::read_to_string(dir.join("plane.avl")).unwrap()).unwrap();
     assert_eq!(
         d[0].message,
         ravl_io::avl::model_value(&avl, "STAB.nope").unwrap_err()
+    );
+    assert_eq!(d[1].range.start.line, 3);
+    assert_eq!(
+        d[1].message,
+        ravl_io::avl::model_value(&avl, "WING.nope").unwrap_err()
+    );
+    // T1944: every unknown sensitivity path, each on its line.
+    let two = text
+        .replace("WING.nope", "alpha")
+        .replace("\"Sref\",", "\"FIN.nope\",");
+    let d = sweep_diagnostics_at(&two, Some(&here));
+    assert_eq!(d.len(), 2, "{d:?}");
+    assert_eq!((d[0].range.start.line, d[1].range.start.line), (9, 10));
+    assert_eq!(
+        d[0].message,
+        ravl_io::avl::model_value(&avl, "FIN.nope").unwrap_err()
     );
     let known = text
         .replace("\"STAB.nope\"", "\"Cref\"")

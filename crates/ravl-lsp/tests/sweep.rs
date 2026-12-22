@@ -3092,8 +3092,9 @@ fn count_hint_tooltip() {
         tips(factorial),
         [
             Some("factorial: 3 x 2 (alpha x beta)".to_string()),
-            None,
-            None
+            // T2328: each parameter's hint lists its values.
+            Some("0, 2, 4".to_string()),
+            Some("0, 5".to_string())
         ]
     );
     let zip = "[sweep]\nmodel = \"m.avl\"\nsampling = \"zip\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n\n[[parameter]]\npath = \"beta\"\nvalues = [0, 5]\n";
@@ -3101,10 +3102,27 @@ fn count_hint_tooltip() {
         tips(zip),
         [
             Some("zip: 2 values of each parameter together".to_string()),
-            None,
-            None
+            Some("0, 2".to_string()),
+            Some("0, 5".to_string())
         ]
     );
+    // T2328: a count range, a long step range and one too long to list.
+    let ranges = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"Mach\"\nstart = 0.1\nstop = 0.3\ncount = 3\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 12\nstep = 1\n\n[[parameter]]\npath = \"beta\"\nstart = 0\nstop = 1\nstep = 1e-6\n";
+    let got = tips(ranges);
+    let mach: Vec<String> = ravl_io::sweep::parse_sweep(ranges).unwrap().parameters[0]
+        .values
+        .values()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(mach.len(), 3);
+    assert_eq!(got[1].as_deref(), Some(mach.join(", ").as_str()));
+    assert_eq!(
+        got[2].as_deref(),
+        Some("0, 1, 2, 3, 4, 5, 6, 7, 8, 9 and 3 more")
+    );
+    assert_eq!(got[3].as_deref(), Some("1000001 values (too many to list)"));
+    const { assert!(1_000_001 > ravl_lsp::sweep::TOOLTIP_MAX_VALUES) };
     let lhs = "[sweep]\nmodel = \"m.avl\"\nsampling = \"lhs\"\nsamples = 7\nseed = 3\n\n[[parameter]]\npath = \"alpha\"\nstart = 0\nstop = 1\n";
     assert_eq!(tips(lhs), [Some("lhs: 7 samples, seed 3".to_string())]);
 }

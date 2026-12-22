@@ -267,7 +267,7 @@ pub fn sweep_levels_completion(
 /// points", or "too many points" when the count does not fit a `usize`),
 /// and after each `[[parameter]]` header, how many values it gives ("3
 /// values"; none for a Latin-hypercube parameter, whose count is the
-/// sweep's).
+/// sweep's). Tooltips: the sampling (T2327) and the first values (T2328).
 pub fn sweep_inlay_hints(text: &str, range: lsp_types::Range) -> Vec<lsp_types::InlayHint> {
     use lsp_types::{InlayHint, InlayHintLabel, Position};
     let Ok(s) = parse_sweep(text) else {
@@ -291,7 +291,12 @@ pub fn sweep_inlay_hints(text: &str, range: lsp_types::Range) -> Vec<lsp_types::
     for p in &s.parameters {
         let n = p.values.len();
         if n > 0 && p.line >= 1 {
-            wanted.push((p.line - 1, plural(n, "value"), None));
+            // T2328: its first values as the tooltip.
+            wanted.push((
+                p.line - 1,
+                plural(n, "value"),
+                Some(values_tooltip(&p.values)),
+            ));
         }
     }
     wanted.sort();
@@ -313,6 +318,28 @@ pub fn sweep_inlay_hints(text: &str, range: lsp_types::Range) -> Vec<lsp_types::
         })
         .collect()
 }
+
+/// T2328: the tooltip of a `[[parameter]]` count hint: its first ten
+/// values, then "and N more" (values in Rust's shortest round-trip form,
+/// as `ravl sweep --dry-run` prints them); past [`TOOLTIP_MAX_VALUES`]
+/// values it lists none, so a huge step range costs nothing.
+fn values_tooltip(v: &Values) -> String {
+    let n = v.len();
+    if n > TOOLTIP_MAX_VALUES {
+        return format!("{n} values (too many to list)");
+    }
+    let values = v.values();
+    let first: Vec<String> = values.iter().take(10).map(ToString::to_string).collect();
+    let more = if n > 10 {
+        format!(" and {} more", n - 10)
+    } else {
+        String::new()
+    };
+    format!("{}{more}", first.join(", "))
+}
+
+/// The most values a parameter's count hint tooltip computes (T2328).
+pub const TOOLTIP_MAX_VALUES: usize = 100_000;
 
 /// T2327: the tooltip of the `[sweep]` count hint: the sampling and how
 /// the count comes about, "factorial: 3 x 2 (alpha x beta)", "zip: 5

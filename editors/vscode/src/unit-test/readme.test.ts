@@ -344,5 +344,7 @@ test("T2298: README names the sweep outline", () => {
 test("T2301: README names the sweep folding and links", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
-  assert.ok(text.includes("each table folds, and the model, mass, run and CSV names open their files with Ctrl+click."));
+  assert.ok(
+    text.includes("each table folds, and the model, mass, run and CSV names open their files with Ctrl+click."),
+  );
 });

@@ -603,11 +603,18 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2512: the README names the "Write all missing units" source action (T2511).
+test("T2512: README names writing all missing units", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes('the source action "Write all missing units" writes every one in the file.'));
+});
+
 // T2510: the README names the .run missing-unit quick fix (T2509).
 test("T2510: README names the run unit quick fix", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
-  assert.ok(text.includes("`Z_cg`). A quick fix writes it in AVL's unit column."));
+  assert.ok(text.includes("`Z_cg`). A quick fix writes it in AVL's unit column"));
 });
 
 // T2508: the README names the .run unit hints (T2432).

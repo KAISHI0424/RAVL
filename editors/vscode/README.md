@@ -36,7 +36,8 @@ with how many variables the case trims. Hovering a constraint line
 it directly or drives it until the constraint reaches the value.
 Hovering a parameter's name (`velocity`, `CDo`, `X_cg`, ...) says what it
 is and its unit with the `.mass` file beside it, and when the line says
-another unit.
+another unit. Between a constraint line's `->` and `=`, completion offers
+AVL's constraint names and the model's controls.
 
 **Sweep editor:**
 

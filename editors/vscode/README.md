@@ -45,6 +45,8 @@ acceleration, inertia and density).
 - Lines AVL would skip or stop on are marked in `ravl check`'s words, and
   an unknown variable or constraint name gets a quick fix to the nearest
   one; the marks follow changes to the `.avl` file on disk.
+- The Outline view lists each run case with its constraint and parameter
+  lines, and each run case folds.
 
 **Sweep editor:**
 

@@ -603,6 +603,17 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2431: the README names the .run Outline and folding (T2429, T2430).
+test("T2431: README names the run file Outline and folding", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "- The Outline view lists each run case with its constraint and parameter lines, and each run case folds.",
+    ),
+  );
+});
+
 // T2427: the README names the .run marks and their quick fix (T2424-T2426).
 test("T2427: README names the run file marks and quick fix", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

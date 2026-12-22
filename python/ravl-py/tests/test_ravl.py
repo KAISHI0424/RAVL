@@ -1099,8 +1099,10 @@ def test_readme_modes_example_runs(tmp_path, monkeypatch):
     exec(compile(code, "README.md", "exec"), scope)
     sp = scope["sp"]
     assert sp["level"] == "one"
+    # T2355: and the level's meaning (T2238).
+    assert sp["level_words"] == "satisfactory"
     assert f"{sp['damping_ratio']:.4f}" == "0.7233"
-    assert '(0.7233..., "one")' in code
+    assert '(0.7233..., "one", "satisfactory")' in code
 
 
 def test_modes_of_a_case_list():

@@ -56,7 +56,7 @@ For example, the plane sample's short period with its MIL-F-8785C level:
 ```python
 case = ravl.modes("plane.avl", 1, levels="A,I")
 sp = next(m for m in case["modes"] if m["name"] == "short_period")
-sp["damping_ratio"], sp["level"]  # (0.7233..., "one")
+sp["damping_ratio"], sp["level"], sp["level_words"]  # (0.7233..., "one", "satisfactory")
 ```
 
 `ravl.check_sweep("sweep.toml")` returns `ravl check --json`'s object for

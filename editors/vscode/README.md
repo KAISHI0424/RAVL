@@ -68,7 +68,8 @@ name and point count after it, and on its link's tooltip.
   lines, and each run case folds.
 - Go to Definition on a control name in a constraint line jumps to its
   `CONTROL` lines in the `.avl` file, and Find All References on a
-  `CONTROL` name in the `.avl` file lists those constraint lines too.
+  `CONTROL` name in the `.avl` file lists those constraint lines too. Find
+  All References on the control name in a constraint line lists both.
 - Rename Symbol on a control name, in either file, renames it in the
   `.avl` file's `CONTROL` lines and the `.run` file's constraint lines,
   keeping the `.run` columns. On a `DESIGN` name it renames that design's

@@ -231,4 +231,36 @@ suite(".run file hovers", () => {
     );
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  // T2480: Find All References from bd.run's rudder line (T2479).
+  test("bd.run: a control name's references list bd.avl and bd.run lines", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const rows = doc
+      .getText()
+      .split(/\r?\n/)
+      .map((l, k) => [l, k] as [string, number])
+      .filter(([l]) => l.includes("->") && l.split("->")[0].trim() === "rudder")
+      .map(([, k]) => k);
+    const end = Date.now() + 20000;
+    let refs: vscode.Location[] = [];
+    while (refs.length === 0 && Date.now() < end) {
+      refs =
+        (await vscode.commands.executeCommand<vscode.Location[]>(
+          "vscode.executeReferenceProvider",
+          uri,
+          new vscode.Position(rows[0], 3),
+        )) ?? [];
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const got = refs.map((l) => `${path.basename(l.uri.fsPath)} ${l.range.start.line}`);
+    assert.deepStrictEqual(got, ["bd.avl 103", "bd.avl 109", "bd.avl 115", ...rows.map((k) => `bd.run ${k}`)]);
+  });
 });

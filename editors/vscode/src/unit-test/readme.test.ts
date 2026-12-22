@@ -603,6 +603,13 @@ test("T2400: README names the airfoil file quick fix", () => {
   assert.ok(text.includes("and a name whose file is missing gets a quick fix to the nearest one."));
 });
 
+// T2480: the README names Find All References from a .run control name (T2479).
+test("T2480: README names the run control references", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(text.includes("Find All References on the control name in a constraint line lists both."));
+});
+
 // T2477: the README names Rename Symbol from a sweep path (T2476).
 test("T2477: README names the sweep path rename", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");

@@ -310,11 +310,12 @@ that is not an open `.avl` file. Clicking a case in the tree sends
 
 # Files changed on disk (T2383)
 
-The client watches the `.avl`, `.mass` and `.run` files of the workspace
-(`**/*.{avl,mass,run}`, T2384) and, for an open sweep file outside it,
-that file's folder (`*.{avl,mass,run}`, T2385), and sends their changes
-as `workspace/didChangeWatchedFiles`. The server then publishes every
-open sweep file's diagnostics again and, when the client takes it,
+The client watches the `.avl`, `.mass`, `.run` and (T2391) `.dat`
+airfoil and body files of the workspace (`**/*.{avl,mass,run,dat}`,
+T2384) and, for an open sweep file outside it, that file's folder
+(`*.{avl,mass,run,dat}`, T2385), and sends their changes as
+`workspace/didChangeWatchedFiles`. The server then publishes every open
+sweep and `.avl` file's diagnostics again and, when the client takes it,
 sends `workspace/inlayHint/refresh` once (T2382), so the title, count and
 case hints and the error marks follow those files. Changes to other
 files do nothing.

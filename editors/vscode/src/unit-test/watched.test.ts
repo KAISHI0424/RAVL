@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { FOLDER_FILES, FolderWatches, TREE_WATCH_GLOB, WATCHED_FILES, treeWatches } from "../watched";
 
 test("T2384: the watched files are the .avl, .mass and .run files", () => {
-  assert.strictEqual(WATCHED_FILES, "**/*.{avl,mass,run}");
+  assert.strictEqual(WATCHED_FILES, "**/*.{avl,mass,run,dat}"); // T2391: .dat too
   // The client hands the watcher to the server as its file events.
   const src = fs.readFileSync(path.join(__dirname, "..", "..", "src", "server.ts"), "utf8").replace(/\r\n/g, "\n");
   assert.ok(src.includes("vscode.workspace.createFileSystemWatcher(WATCHED_FILES)"));
@@ -28,7 +28,7 @@ test("T2385: one folder watcher while any sweep file of the folder is open", () 
   assert.strictEqual(w.close("/c"), false, "never opened");
   assert.strictEqual(w.close("/b"), true);
   assert.deepStrictEqual(w.folders(), []);
-  assert.strictEqual(FOLDER_FILES, "*.{avl,mass,run}");
+  assert.strictEqual(FOLDER_FILES, "*.{avl,mass,run,dat}"); // T2391: .dat too
 });
 
 test("T2387: the model tree rebuilds on model, mass and run changes too", () => {

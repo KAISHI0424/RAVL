@@ -118,3 +118,48 @@ fn url_of(p: &std::path::Path) -> String {
         format!("file:///{s}")
     }
 }
+
+/// T2391: an open .avl file whose airfoil file is missing gets that
+/// diagnostic; once the file is written and its change reported, the
+/// diagnostics are published again, now as for the complete folder.
+#[test]
+fn watched_airfoil_change_republishes_avl_files() {
+    use lsp_server::Notification;
+    let runs = ravl_testdata::runs_dir();
+    let dir = std::env::temp_dir().join(format!("ravl-watch-dat-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let avl = dir.join("vanilla.avl");
+    std::fs::copy(runs.join("vanilla.avl"), &avl).unwrap();
+    let text = String::from_utf8_lossy(&std::fs::read(&avl).unwrap()).into_owned();
+    let uri: lsp_types::Uri = url_of(&avl).parse().unwrap();
+    let mut s = Server::new();
+    s.set_client_capabilities(&caps(Some(true)));
+    s.handle_notification(Notification::new(
+        "textDocument/didOpen".to_string(),
+        serde_json::json!({"textDocument": {"uri": uri.as_str(), "languageId": "avl", "version": 1, "text": text}}),
+    ));
+    let published = |s: &mut Server| -> Vec<serde_json::Value> {
+        s.take_outbox()
+            .into_iter()
+            .filter(|n| n.method == "textDocument/publishDiagnostics")
+            .map(|n| n.params["diagnostics"].clone())
+            .collect()
+    };
+    let missing = published(&mut s);
+    assert_eq!(missing.len(), 1);
+    let want_missing =
+        serde_json::to_value(ravl_lsp::diagnostics::avl_diagnostics(&text, Some(&avl))).unwrap();
+    assert_eq!(missing[0], want_missing);
+    std::fs::copy(runs.join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let complete =
+        serde_json::to_value(ravl_lsp::diagnostics::avl_diagnostics(&text, Some(&avl))).unwrap();
+    assert_ne!(want_missing, complete, "the missing airfoil file shows");
+    s.handle_notification(Notification::new(
+        "workspace/didChangeWatchedFiles".to_string(),
+        serde_json::json!({"changes": [{"uri": url_of(&dir.join("sd7037.dat")), "type": 1}]}),
+    ));
+    assert_eq!(published(&mut s), [complete]);
+    assert_eq!(s.take_requests().len(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -567,4 +567,42 @@ suite(".run file hovers", () => {
     assert.strictEqual(doc.lineAt(row).text, before.replace("2.68832", "0.00000"));
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
+
+  // T2510: the missing-unit quick fix on a copy of bd.run (T2509).
+  test("writing bd.run's missing X_cg unit", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-unit-fix-"));
+    for (const f of ["bd.avl", "bd.run", "bd.mass"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.trimStart().startsWith("X_cg "));
+    const end = Date.now() + 20000;
+    let fix: vscode.CodeAction | undefined;
+    while (fix === undefined && Date.now() < end) {
+      const actions =
+        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          uri,
+          new vscode.Range(row, 3, row, 3),
+        )) ?? [];
+      fix = actions.find((a) => a.title === "Write the unit Lunit as AVL 3.52 does");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(fix);
+    assert.ok(fix.edit);
+    assert.ok(await vscode.workspace.applyEdit(fix.edit));
+    assert.strictEqual(doc.lineAt(row).text, " X_cg      =   3.40000     Lunit".padEnd(59));
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
 });

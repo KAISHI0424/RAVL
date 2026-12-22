@@ -1286,6 +1286,60 @@ fn number_value_hover(text: &str, pos: lsp_types::Position) -> Option<lsp_types:
     })
 }
 
+/// T2338: completion after `case =` in `[sweep]` of the sweep file at
+/// `path`: the run cases of the run file `ravl sweep` reads (as the
+/// hover's, T2337), each number a label with its title as the detail.
+/// Needs the rest of the file to parse (with the `case` line taken out).
+pub fn sweep_case_completion(
+    text: &str,
+    path: Option<&std::path::Path>,
+    pos: lsp_types::Position,
+) -> Vec<lsp_types::CompletionItem> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = pos.line as usize;
+    let Some(line) = lines.get(at) else {
+        return Vec::new();
+    };
+    let units: Vec<u16> = line.encode_utf16().take(pos.character as usize).collect();
+    let upto = String::from_utf16_lossy(&units);
+    let Some((key, value)) = upto.split_once('=') else {
+        return Vec::new();
+    };
+    let table = lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with('['))
+        .map(|l| l.trim());
+    if key.trim() != "case"
+        || !value.trim().chars().all(|c| c.is_ascii_digit())
+        || table != Some("[sweep]")
+    {
+        return Vec::new();
+    }
+    // The file without the line being typed, which may not parse yet.
+    let rest: String = lines
+        .iter()
+        .enumerate()
+        .filter(|&(k, _)| k != at)
+        .map(|(_, l)| format!("{l}\n"))
+        .collect();
+    let Ok(s) = parse_sweep(&rest) else {
+        return Vec::new();
+    };
+    let uses = used_files(&s, path);
+    used_cases(&s, path, uses[1].as_deref())
+        .iter()
+        .filter_map(|c| {
+            Some(lsp_types::CompletionItem {
+                label: c["number"].as_u64()?.to_string(),
+                kind: Some(lsp_types::CompletionItemKind::VALUE),
+                detail: c["title"].as_str().map(str::to_string),
+                ..Default::default()
+            })
+        })
+        .collect()
+}
+
 /// T2337: hover on the `[sweep]` `case` value of the sweep file at `path`:
 /// that run case's number and title in the run file `ravl sweep` reads
 /// (the named `run`, else the model's companion), or that the file has no

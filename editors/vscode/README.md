@@ -31,7 +31,9 @@ acceleration, inertia and density).
 **Run files:** hovering a `Run case N:` line of a `.run` file lists the
 variables that case trims, each with its constraint and target, read
 with the `.avl` file of the same name beside it, and each such line ends
-with how many variables the case trims.
+with how many variables the case trims. Hovering a constraint line
+(`alpha -> CL = 0.5`) says what the variable is and whether the case sets
+it directly or drives it until the constraint reaches the value.
 
 **Sweep editor:**
 

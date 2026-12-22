@@ -8,6 +8,8 @@ export const COMMANDS = {
   showModes: "ravl.showModes",
   runAllCases: "ravl.runAllCases",
   runFailedCases: "ravl.runFailedCases",
+  // T1814: stop a running Run All Cases (or Run Failed Cases).
+  cancelRuns: "ravl.cancelRuns",
   compareCase: "ravl.compareCase",
   allCasesColumns: "ravl.allCasesColumns",
   runSweep: "ravl.runSweep",
@@ -27,6 +29,8 @@ export const MESSAGES = {
   noResults: "RAVL: run a case first; Compare with Case compares the results panel's case with another.",
   noAllCases: "RAVL: run all cases first; Run Failed Cases runs again the ones that failed then.",
   noFailed: "RAVL: no case failed in the last Run All Cases.",
+  // T1815: one Run All Cases (or Run Failed Cases) at a time.
+  busy: "RAVL: cases are running already; stop them first (RAVL: Stop Running Cases).",
 } as const;
 
 /** A path quoted for a terminal command line (bash, zsh, PowerShell and cmd read double quotes). */
@@ -56,6 +60,18 @@ export function runAllSummary(solved: readonly boolean[], cases: readonly number
   const bad =
     failed.length === 0 ? "" : `, ${failed.length} failed (case${failed.length === 1 ? "" : "s"} ${failed.join(", ")})`;
   return `RAVL: ${ran}${bad}${cancelled ? ", then cancelled" : ""}.`;
+}
+
+/**
+ * T1812: the All cases heading's note after a rerun of failed cases: how
+ * many of them solved now ("2 of 3 failed cases solved"); "" for none run.
+ */
+export function rerunNote(solved: readonly boolean[]): string {
+  if (solved.length === 0) {
+    return "";
+  }
+  const k = solved.filter((s) => s).length;
+  return `${k} of ${solved.length} failed case${solved.length === 1 ? "" : "s"} solved`;
 }
 
 /** T1733: what each quantity of the All cases table is, for the Columns... QuickPick. */
@@ -102,4 +118,15 @@ export function columnItems(
 export function pickedColumns(all: readonly string[], current: readonly string[], picked: readonly string[]): string[] {
   const kept = current.filter((q) => picked.includes(q));
   return [...kept, ...all.filter((q) => picked.includes(q) && !kept.includes(q))];
+}
+
+/**
+ * T1823: what Stop Running Cases says when Run Case, Trim or Show Modes
+ * runs wait in the queue: only Run All Cases stops, they still follow.
+ */
+export function stopNote(queued: number): string | undefined {
+  if (queued <= 0) {
+    return undefined;
+  }
+  return `RAVL: Run All Cases stops after the case that runs; ${queued} queued run${queued === 1 ? " still follows" : "s still follow"}.`;
 }

@@ -23,13 +23,19 @@ pub fn run(
     fast: Option<bool>,
     progress: bool,
     (output, parquet, force): (Option<&Path>, Option<&Path>, bool),
-    no_summary: bool,
-    rerun: Option<&Path>,
+    (no_summary, quiet): (bool, bool),
+    (rerun, json): (Option<&Path>, bool),
 ) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("ravl sweep: {msg}");
         ExitCode::FAILURE
     };
+    // T1555: the model's .avl and .run warnings, as `ravl solve` prints
+    // them, unless --quiet. A file that can't be read is left to the
+    // sweep's own error below.
+    if !quiet {
+        model_warnings(path);
+    }
     // The csv key (beside the sweep file) when no --output is given.
     let target: Option<PathBuf> = match output {
         Some(o) => Some(o.to_path_buf()),
@@ -39,6 +45,12 @@ pub fn run(
             .and_then(|s| s.csv)
             .map(|c| path.parent().unwrap_or(Path::new("")).join(c)),
     };
+    // T1792: the JSON goes to stdout, so the CSV must go to a file.
+    if json && target.is_none() {
+        return fail(
+            "--json with --rerun-failed needs --output or the sweep file's csv key".to_string(),
+        );
+    }
     for t in target.as_deref().into_iter().chain(parquet) {
         if !force && std::fs::symlink_metadata(t).is_ok() {
             return fail(format!("{} exists; add --force to replace it", t.display()));
@@ -49,10 +61,15 @@ pub fn run(
             eprintln!("ravl sweep: {done} of {total} points");
         }
     };
+    // T1790: with a rerun, the failed rows before it.
+    let mut failed_before = None;
     let text = match rerun {
         // T1787: only the failed rows of a CSV, merged back into it.
         Some(csv) => match rerun_failed(path, csv, fast, &mut report) {
-            Ok(t) => t,
+            Ok((t, before)) => {
+                failed_before = Some(before);
+                t
+            }
             Err(e) => return fail(e),
         },
         None => match run_sweep_file_with(path, AxisOptions::default(), fast, &mut report) {
@@ -87,96 +104,88 @@ pub fn run(
             None
         }
     };
+    if json {
+        // T1792: the rerun's counts and the merged table's summary.
+        return match sweep_summary(&text) {
+            Ok(s) => {
+                let before = failed_before.unwrap_or(0);
+                let v = serde_json::json!({
+                    "rerun": {"before": before, "after": s.failed},
+                    "summary": s,
+                });
+                println!("{v}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(format!("the CSV does not read back: {e}")),
+        };
+    }
     if !no_summary {
         match sweep_summary(&text) {
-            Ok(s) => eprint!("{}", summary_text(&s, written.map(PathBuf::as_path))),
+            Ok(s) => {
+                if let Some(before) = failed_before {
+                    eprintln!("{}", rerun_line(before, s.failed));
+                }
+                eprint!("{}", summary_text(&s, written.map(PathBuf::as_path)))
+            }
             Err(e) => return fail(format!("the CSV does not read back: {e}")),
         }
     }
     ExitCode::SUCCESS
 }
 
+/// The sweep's model `.avl` warnings and its run file's warnings on
+/// stderr, named as the sweep file names them (relative to its folder),
+/// in the words `ravl solve` uses (T1555).
+fn model_warnings(path: &Path) {
+    let Ok((_, model, _, run)) = ravl_aero::sweep::checked_sweep_file(path) else {
+        return;
+    };
+    let Ok(bytes) = std::fs::read(&model) else {
+        return;
+    };
+    let dir = model.parent().unwrap_or(Path::new(""));
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let Ok(file) = ravl_geom::input::load_avl_bytes(&bytes, dir) else {
+        return;
+    };
+    let name = model.display().to_string();
+    let _ = std::io::stderr()
+        .lock()
+        .write_all(&crate::check::warning_lines(&name, &file, latin1));
+    let _ = crate::solve::run_file(&run, &file.control_name_bytes(), false);
+}
+
 /// `ravl sweep FILE --rerun-failed CSV` (T1787): the CSV's text with its
-/// failed rows' lines replaced by a new solve of those points
-/// ([`ravl_aero::sweep::run_sweep_file_points`]), every other line as in
-/// the file. The CSV must be one the sweep file writes: its parameter
-/// columns are the file's parameter paths, its rows its points in order
-/// (bit for bit), and the new rows' header equals its header.
+/// failed rows replaced ([`ravl_aero::sweep::rerun_failed_csv`]), and how
+/// many rows had failed (T1790); messages about the CSV name it first.
 fn rerun_failed(
     path: &Path,
     csv: &Path,
     fast: Option<bool>,
     progress: &mut dyn FnMut(usize, usize),
-) -> Result<String, String> {
+) -> Result<(String, usize), String> {
     let text = std::fs::read(csv)
         .map(|b| String::from_utf8_lossy(&b).into_owned())
         .map_err(|e| format!("can't read {}: {e}", csv.display()))?;
-    let table = ravl_aero::sweep::read_sweep_file_csv(&text)
-        .map_err(|e| format!("{}: {e}", csv.display()))?;
-    let (sweep, ..) = ravl_aero::sweep::checked_sweep_file(path).map_err(|e| e.to_string())?;
-    let paths: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();
-    if table.parameters != paths {
-        return Err(format!(
-            "{}: its parameter columns ({}) are not the sweep file's ({})",
-            csv.display(),
-            table.parameters.join(", "),
-            paths.join(", ")
-        ));
-    }
-    let points = sweep.points();
-    if table.rows.len() != points.len() {
-        return Err(format!(
-            "{}: {} rows, but the sweep file has {} points",
-            csv.display(),
-            table.rows.len(),
-            points.len()
-        ));
-    }
-    let same = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits());
-    if let Some(k) = (0..points.len()).find(|&k| !same(&table.rows[k].values, &points[k])) {
-        return Err(format!(
-            "{}: row {} is not the sweep file's point {}",
-            csv.display(),
-            k + 1,
-            k + 1
-        ));
-    }
-    let failed: Vec<usize> = (0..points.len())
-        .filter(|&k| table.rows[k].result.is_err())
-        .collect();
-    if failed.is_empty() {
-        return Ok(text);
-    }
-    let chosen: Vec<Vec<f64>> = failed.iter().map(|&k| points[k].clone()).collect();
-    let new = ravl_aero::sweep::run_sweep_file_points(
-        path,
-        AxisOptions::default(),
-        fast,
-        &chosen,
-        progress,
+    let merged =
+        ravl_aero::sweep::rerun_failed_csv(path, &text, AxisOptions::default(), fast, progress)
+            .map_err(|e| match e {
+                ravl_aero::sweep::RerunError::Sweep(e) => e.to_string(),
+                other => format!("{}: {other}", csv.display()),
+            })?;
+    // The CSV read as a sweep CSV above, so its summary reads too.
+    let before = sweep_summary(&text).map_or(0, |s| s.failed);
+    Ok((merged, before))
+}
+
+/// T1790: the line `ravl sweep --rerun-failed` prints before the summary:
+/// how many failed points were solved again and how many still failed.
+pub fn rerun_line(before: usize, after: usize) -> String {
+    let solved = before.saturating_sub(after);
+    format!(
+        "ravl sweep: {before} failed point{} run again: {solved} solved, {after} still failed",
+        if before == 1 { "" } else { "s" }
     )
-    .map_err(|e| e.to_string())?;
-    let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_string).collect();
-    let mut fresh = new.split_inclusive('\n');
-    let (old_head, new_head) = (lines[0].trim_end(), fresh.next().unwrap_or("").trim_end());
-    if old_head != new_head {
-        return Err(format!(
-            "{}: its header is not the one the sweep file writes now",
-            csv.display()
-        ));
-    }
-    for (&k, line) in failed.iter().zip(fresh) {
-        // Keep the file's own line end.
-        let end = if lines[k + 1].ends_with("\r\n") {
-            "\r\n"
-        } else if lines[k + 1].ends_with('\n') {
-            "\n"
-        } else {
-            ""
-        };
-        lines[k + 1] = format!("{}{end}", line.trim_end_matches(['\r', '\n']));
-    }
-    Ok(lines.concat())
 }
 
 /// `ravl sweep --dry-run FILE` (T1767): the checks `ravl sweep` makes
@@ -188,6 +197,15 @@ fn rerun_failed(
 /// fails, with `ravl sweep`'s message. With `json` (T1769) stdout holds
 /// one JSON object instead (`parameters`, `points`, `model`, `mass`,
 /// `run`; `null` for a companion that does not exist) and stderr nothing.
+///
+/// T1556: when a parameter is not a run-case name, the model is parsed
+/// (not built) to tell model paths and design variables apart, and the
+/// files line is followed by `ravl sweep: G geometries from P, Q` and
+/// `ravl sweep: D design sets from X, Y` for the kinds present
+/// ([`ravl_aero::sweep::point_groups`]); the JSON always holds
+/// `geometries` and `design_sets` (each 1 without such parameters). A
+/// model that does not parse leaves the counts out (`null` in the JSON):
+/// the run itself reports it.
 pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     let (sweep, model, mass, run) = match ravl_aero::sweep::checked_sweep_file(path) {
         Ok(c) => c,
@@ -197,6 +215,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         }
     };
     let exists = |p: &Path| std::fs::read(p).is_ok();
+    let groups = ravl_aero::sweep::dry_run_groups(&sweep, &model);
     if json {
         let file = |p: &Path| p.display().to_string();
         let v = serde_json::json!({
@@ -205,6 +224,8 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
             "model": file(&model),
             "mass": exists(&mass).then(|| file(&mass)),
             "run": exists(&run).then(|| file(&run)),
+            "geometries": groups.as_ref().map(|g| g.geometries),
+            "design_sets": groups.as_ref().map(|g| g.design_sets),
         });
         println!("{v}");
         return ExitCode::SUCCESS;
@@ -238,6 +259,24 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         shown(&mass),
         shown(&run)
     );
+    if let Some(g) = groups {
+        let plural =
+            |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        if !g.model_paths.is_empty() {
+            eprintln!(
+                "ravl sweep: {} from {}",
+                plural(g.geometries, "geometry", "geometries"),
+                g.model_paths.join(", ")
+            );
+        }
+        if !g.designs.is_empty() {
+            eprintln!(
+                "ravl sweep: {} from {}",
+                plural(g.design_sets, "design set", "design sets"),
+                g.designs.join(", ")
+            );
+        }
+    }
     ExitCode::SUCCESS
 }
 
@@ -302,6 +341,31 @@ pub fn failed_rows(csv: &Path) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// T1803: `ravl sweep FILE --failed-parameters CSV`: the failed points of
+/// `csv` as `[[parameter]]` tables on stdout
+/// ([`ravl_aero::sweep::failed_parameters`]); nothing when no row failed.
+/// Exit code 1 with the `--rerun-failed` refusals.
+pub fn failed_parameters(file: &Path, csv: &Path) -> ExitCode {
+    let fail = |msg: String| {
+        eprintln!("ravl sweep: {msg}");
+        ExitCode::FAILURE
+    };
+    let text = match std::fs::read(csv) {
+        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+        Err(e) => return fail(format!("can't read {}: {e}", csv.display())),
+    };
+    match ravl_aero::sweep::failed_parameters(file, &text) {
+        Ok(tables) => {
+            if let Err(e) = std::io::stdout().lock().write_all(tables.as_bytes()) {
+                return fail(format!("can't write the output: {e}"));
+            }
+            ExitCode::SUCCESS
+        }
+        Err(ravl_aero::sweep::RerunError::Sweep(e)) => fail(e.to_string()),
+        Err(e) => fail(format!("{}: {e}", csv.display())),
+    }
+}
+
 /// The summary lines: the point counts (and the file written), the failed
 /// rows when any failed (T1784), then each
 /// output column's least and greatest value with its row (from 1), as
@@ -341,7 +405,13 @@ pub fn summary_text(s: &SweepSummary, written: Option<&Path>) -> String {
             }
             _ => "no values".to_string(),
         };
-        out.push_str(&format!("  {:width$}  {line}\n", c.name));
+        // T1898: solved rows without a value (NaN: a mode not found).
+        let missing = match c.missing {
+            0 => String::new(),
+            1 => "; 1 row NaN".to_string(),
+            n => format!("; {n} rows NaN"),
+        };
+        out.push_str(&format!("  {:width$}  {line}{missing}\n", c.name));
     }
     out
 }

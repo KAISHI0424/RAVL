@@ -45,6 +45,11 @@ export interface Table {
   readonly sortable?: boolean;
   /** T1733: the heading has a Columns... button (the All cases table's quantities). */
   readonly columnsButton?: boolean;
+  /**
+   * T1797: per row, the text a hover on it shows (a failed case's whole
+   * error in the All cases table), or null; only when some row has one.
+   */
+  readonly notes?: readonly (string | null)[];
 }
 
 /** What the panel shows for one answer. */
@@ -66,6 +71,8 @@ export interface Results {
   readonly pinned?: boolean;
   /** T1723: the All cases table's file (a click on a row runs its case). */
   readonly allCasesOf?: string;
+  /** T1818: the run's JSON answer can be saved (Save JSON). */
+  readonly json?: boolean;
 }
 
 type Json = Record<string, unknown>;
@@ -312,7 +319,8 @@ function quantityOf(c: Json, d: Json, name: string): unknown {
  * T1722: one table comparing the run cases of a file after Run All Cases:
  * a row per case (its number and title, then alpha, CL, CD, Cm and e of
  * its answer, 5 decimals), or for a failed case "failed: " and the first
- * line of its error under title, the numbers blank. The heading names the
+ * line of its error under title, the numbers blank (T1797: the whole
+ * error in the table's `notes`, shown on hover). The heading names the
  * configuration (from the first answer that gives it) and the case count.
  */
 export function allCasesTables(
@@ -321,19 +329,25 @@ export function allCasesTables(
   uri?: string,
   waiting: readonly number[] = [],
   quantities: readonly string[] = ALL_CASES_QUANTITIES,
+  note = "",
 ): Results {
   const num = (v: unknown) => (v === undefined || v === null ? "" : formatNumber(v, 5, format));
   const blank = quantities.map(() => "");
   let config = "";
+  // T1797: a failed case's whole error, shown on hover over its row.
+  const notes: (string | null)[] = [];
   const rows = runs.map(({ n, answer }) => {
     const c = obj((obj(answer?.result).cases as unknown[] | undefined)?.[0]);
     if (config === "" && typeof c.configuration === "string") {
       config = c.configuration.trim();
     }
     if (answer?.ok !== true) {
-      const first = (answer?.error ?? "the server gave no answer").split("\n").find((l) => l.trim() !== "");
+      const error = answer?.error ?? "the server gave no answer";
+      const first = error.split("\n").find((l) => l.trim() !== "");
+      notes.push(error.trim() === "" ? "no message" : error.trim());
       return [String(n), `failed: ${(first ?? "no message").trim()}`, ...blank];
     }
+    notes.push(null);
     const d = obj((obj((answer as unknown as Json).derivatives).cases as unknown[] | undefined)?.[0]);
     const title = typeof c.title === "string" ? c.title.trim() : "";
     return [String(n), title, ...quantities.map((q) => num(quantityOf(c, d, q)))];
@@ -341,13 +355,23 @@ export function allCasesTables(
   // T1730: the cases still to run, while Run All Cases runs.
   for (const n of waiting) {
     rows.push([String(n), "waiting", ...blank]);
+    notes.push(null);
   }
   const total = runs.length + waiting.length;
   const count = `${total} run case${total === 1 ? "" : "s"}${waiting.length === 0 ? "" : `, ${runs.length} run so far`}`;
   return {
-    heading: config === "" ? `All cases: ${count}` : `${config}, all cases: ${count}`,
+    // T1812: after a rerun of failed cases, how many solved now.
+    heading:
+      (config === "" ? `All cases: ${count}` : `${config}, all cases: ${count}`) + (note === "" ? "" : `; ${note}`),
     tables: [
-      { title: ALL_CASES_TABLE, columns: ["case", "title", ...quantities], rows, sortable: true, columnsButton: true },
+      {
+        title: ALL_CASES_TABLE,
+        columns: ["case", "title", ...quantities],
+        rows,
+        sortable: true,
+        columnsButton: true,
+        ...(notes.some((t) => t !== null) ? { notes } : {}),
+      },
     ],
     error: null,
     stale: runs.some((r) => r.answer?.stale === true),
@@ -565,6 +589,25 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
  * its title, the column headings, then one line per row, the cells as the
  * panel shows them (AVL's `F` format by default), lines ending in "\n".
  */
+/**
+ * T1798: the errors of a table's noted rows (the All cases table's failed
+ * cases) as text: "case N: " and the message's first line, its further
+ * lines indented by two spaces, one block per row in row order; "" when no
+ * row has a note.
+ */
+export function errorsText(t: Table): string {
+  const notes = t.notes ?? [];
+  const blocks: string[] = [];
+  t.rows.forEach((row, i) => {
+    const note = notes[i];
+    if (typeof note === "string" && note !== "") {
+      const [first, ...rest] = note.split(/\r?\n/);
+      blocks.push([`case ${row[0]}: ${first}`, ...rest.map((l) => `  ${l}`)].join("\n"));
+    }
+  });
+  return blocks.length === 0 ? "" : blocks.join("\n") + "\n";
+}
+
 export function tableText(t: Table): string {
   return [t.title, t.columns.join("\t"), ...t.rows.map((r) => r.join("\t"))].map((l) => `${l}\n`).join("");
 }
@@ -677,6 +720,93 @@ export function csvFileName(avlPath: string, n: number | null, ext = "csv"): str
   const base = avlPath.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "");
   // T1729: the All cases table (no one case) of the file.
   return `${base === "" ? "ravl" : base}-${n === null ? "all-cases" : `case-${n}`}.${ext}`;
+}
+
+/**
+ * T1818: the Save JSON file name of run case `n` of the .avl file at
+ * `avlPath` ("bd-case-2.ravl-solve.json"), which VS Code checks against
+ * docs/schema/solve.schema.json (package.json's jsonValidation).
+ */
+export function solveJsonFileName(avlPath: string, n: number): string {
+  return csvFileName(avlPath, n, "ravl-solve.json");
+}
+
+/**
+ * T1818: the text Save JSON writes: the run's `ravl solve --json` (or
+ * `ravl trim --json`) answer, indented, with a final newline (a negative
+ * zero is written 0, as JSON.stringify does); undefined when the run gave
+ * no JSON object.
+ */
+export function solveJsonText(answer: RunAnswer | null | undefined): string | undefined {
+  return jsonObjectText(answer?.result);
+}
+
+/**
+ * T1832: the All cases table's Save JSON text: one `ravl solve --json`
+ * document for every run of the table (`runs`, as Run All Cases answered
+ * them): the first answer's file, run and option keys, every solved case in
+ * case order, and the skipped cases (a run without an answer is skipped
+ * with its error); undefined when no run gave a JSON object.
+ */
+export function allCasesSolveJson(runs: readonly { n: number; answer: RunAnswer | null }[]): string | undefined {
+  type Doc = Record<string, unknown> & { cases?: unknown; skipped?: unknown };
+  const docs = runs.map((r) => {
+    const v = r.answer?.result;
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Doc) : undefined;
+  });
+  const first = docs.find((d) => d !== undefined);
+  if (first === undefined) {
+    return undefined;
+  }
+  const caseOf = (c: unknown) =>
+    c !== null && typeof c === "object" && typeof (c as { case?: unknown }).case === "number"
+      ? (c as { case: number }).case
+      : 0;
+  const cases: unknown[] = [];
+  const skipped: unknown[] = [];
+  runs.forEach((r, i) => {
+    const d = docs[i];
+    if (d === undefined) {
+      skipped.push({ case: r.n, message: r.answer?.error ?? "the server gave no answer" });
+      return;
+    }
+    cases.push(...(Array.isArray(d.cases) ? d.cases : []));
+    skipped.push(...(Array.isArray(d.skipped) ? d.skipped : []));
+  });
+  cases.sort((a, b) => caseOf(a) - caseOf(b));
+  skipped.sort((a, b) => caseOf(a) - caseOf(b));
+  return `${JSON.stringify({ ...first, cases, skipped }, null, 2)}\n`;
+}
+
+/**
+ * T1819: the files Save JSON writes beside the solve file at `solvePath`:
+ * the run's derivatives (`ravl derivs --json`) and modes (`ravl modes
+ * --json`) answers, when the run gave them, each named for its own schema
+ * ("bd-case-2.ravl-derivs.json" beside "bd-case-2.ravl-solve.json"; a
+ * solve file named otherwise, "x.json", gets "x.ravl-derivs.json").
+ */
+export function extraJsonFiles(
+  answer: RunAnswer | null | undefined,
+  solvePath: string,
+): { readonly path: string; readonly text: string }[] {
+  const stem = solvePath.endsWith(".ravl-solve.json")
+    ? solvePath.slice(0, -".ravl-solve.json".length)
+    : solvePath.replace(/\.json$/i, "");
+  const files: { path: string; text: string }[] = [];
+  for (const [command, value] of [
+    ["derivs", answer?.derivatives],
+    ["modes", answer?.modes],
+  ] as const) {
+    const text = jsonObjectText(value);
+    if (text !== undefined) {
+      files.push({ path: `${stem}.ravl-${command}.json`, text });
+    }
+  }
+  return files;
+}
+
+function jsonObjectText(v: unknown): string | undefined {
+  return v !== null && typeof v === "object" && !Array.isArray(v) ? `${JSON.stringify(v, null, 2)}\n` : undefined;
 }
 
 /**

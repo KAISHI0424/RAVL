@@ -12,9 +12,9 @@ use crate::diagnostics;
 /// The request that answers the form of an open sweep file.
 pub const METHOD: &str = "ravl/sweep";
 
-/// The run-case names a sweep parameter may set (`ravl_aero::sweep::
-/// RUN_CASE_NAMES`; a test checks they are equal).
-pub const RUN_CASE_NAMES: [&str; 7] = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
+/// The run-case names a sweep parameter may set: `ravl_io::sweep`'s list,
+/// which `ravl_aero::sweep` re-exports (T1893: no second copy).
+pub use ravl_io::sweep::RUN_CASE_NAMES;
 
 /// The paths a parameter of the sweep at `path` may name (T1751), in the
 /// order `ravl sweep` binds them: the run-case names, then (when the model
@@ -102,7 +102,7 @@ fn used_cases(
 
 /// The `[output]` column names `ravl sweep` knows (T1753): its outputs and
 /// derivatives (`ravl_aero::sweep::OUTPUTS`, `DERIVATIVES`), then the mode
-/// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`); a test
+/// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha` and `cap`); a test
 /// checks they are the CLI's.
 pub fn column_names() -> Vec<String> {
     const OUTPUTS: [&str; 16] = [
@@ -110,11 +110,13 @@ pub fn column_names() -> Vec<String> {
         "Cmq", "Cnr", "Cma",
     ];
     const MODES: [&str; 5] = ["short_period", "phugoid", "dutch_roll", "roll", "spiral"];
-    const QUANTITIES: [&str; 4] = ["re", "im", "zeta", "wn"];
+    const QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
     let mut out: Vec<String> = OUTPUTS.iter().map(|c| (*c).to_string()).collect();
     for m in MODES {
         out.extend(QUANTITIES.iter().map(|q| format!("{m}.{q}")));
     }
+    // T1283: the handling-qualities columns.
+    out.extend(["n_alpha".to_string(), "cap".to_string()]);
     out
 }
 
@@ -184,6 +186,140 @@ pub fn sweep_summary(cli: Option<&std::path::Path>, text: &str, path: &std::path
     }
 }
 
+/// The request that solves a sweep's failed points again into its CSV
+/// (T1788).
+pub const RERUN_METHOD: &str = "ravl/sweepRerun";
+
+/// T1791: the failed rows before and after a rerun, from `ravl sweep
+/// --rerun-failed`'s stderr line `ravl sweep: N failed point(s) run again:
+/// S solved, A still failed`.
+pub fn rerun_counts(stderr: &str) -> Option<(usize, usize)> {
+    let line = stderr.lines().find(|l| l.contains(" run again: "))?;
+    let rest = line.strip_prefix("ravl sweep: ")?;
+    let before = rest.split_whitespace().next()?.parse().ok()?;
+    let after = rest
+        .rsplit(", ")
+        .next()?
+        .strip_suffix(" still failed")?
+        .parse()
+        .ok()?;
+    Some((before, after))
+}
+
+/// T1793: the failed rows before and after a rerun, from `ravl sweep
+/// --rerun-failed --json`'s object `{"rerun": {"before", "after"}, ...}`.
+pub fn rerun_json_counts(stdout: &str) -> Option<(usize, usize)> {
+    let v: Value = serde_json::from_str(stdout.trim()).ok()?;
+    let r = v.get("rerun")?;
+    let count = |k: &str| r.get(k)?.as_u64().and_then(|n| usize::try_from(n).ok());
+    Some((count("before")?, count("after")?))
+}
+
+/// T1794: the rows (from 1, in file order) that still fail after a rerun,
+/// from `ravl sweep --rerun-failed --json`'s `summary.failed_rows`.
+pub fn rerun_json_rows(stdout: &str) -> Option<Vec<usize>> {
+    let v: Value = serde_json::from_str(stdout.trim()).ok()?;
+    v.get("summary")?
+        .get("failed_rows")?
+        .as_array()?
+        .iter()
+        .map(|n| n.as_u64().and_then(|n| usize::try_from(n).ok()))
+        .collect()
+}
+
+/// `ravl sweep FILE --rerun-failed CSV --output CSV --force --json` for the sweep
+/// file at `path` (whose editor text is `text`) and the CSV its `csv` key
+/// names: `{"csv", "ok", "error"}`. Refused, with `ok: false` and why,
+/// before running when the file does not parse, has no csv key, differs
+/// from the saved file (the program reads the saved one), its CSV is not
+/// written yet, or the program is missing; otherwise the program's own
+/// message on failure. T1791: `before` and `after` are the failed rows'
+/// counts before and after the rerun, `null` without a run. T1793: they
+/// come from the program's JSON answer ([`rerun_json_counts`]); a program
+/// older than T1792 refuses `--json` there (a usage error, exit code 2),
+/// so the request runs again without it and reads the `ravl sweep: N failed points run again: ...`
+/// line ([`rerun_counts`]). T1794: `stillFailed` lists the rows (from 1)
+/// that still fail, from the JSON answer; `null` without it.
+pub fn sweep_rerun(cli: Option<&std::path::Path>, text: &str, path: &std::path::Path) -> Value {
+    let answer = |csv: Option<&std::path::Path>, error: Option<String>| {
+        json!({
+            "csv": csv.map(|c| c.to_string_lossy().into_owned()),
+            "ok": error.is_none(),
+            "error": error,
+            "before": null,
+            "after": null,
+            "stillFailed": null,
+        })
+    };
+    let Ok(s) = parse_sweep(text) else {
+        return answer(None, Some("the sweep file does not parse".into()));
+    };
+    let Some(name) = s.csv else {
+        return answer(None, Some("the sweep file has no csv key".into()));
+    };
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let csv = dir.join(&name);
+    let saved = std::fs::read(path).map(|b| ravl_io::text::decode(&b).text.into_owned());
+    if saved.as_deref().ok() != Some(text) {
+        return answer(Some(&csv), Some("save the sweep file first".into()));
+    }
+    if !csv.is_file() {
+        return answer(
+            Some(&csv),
+            Some(format!("{name} is not written yet: run the sweep")),
+        );
+    }
+    let Some(cli) = cli else {
+        return answer(Some(&csv), Some(crate::run::NO_CLI.into()));
+    };
+    let run = |json: bool| {
+        let mut c = std::process::Command::new(cli);
+        c.arg("sweep")
+            .arg(path)
+            .arg("--rerun-failed")
+            .arg(&csv)
+            .arg("--output")
+            .arg(&csv)
+            .arg("--force")
+            .current_dir(dir);
+        if json {
+            c.arg("--json");
+        }
+        c.output()
+    };
+    let mut out = run(true);
+    if let Ok(o) = &out {
+        // A usage error (exit code 2, as clap's): a program older than T1792.
+        if o.status.code() == Some(2) {
+            out = run(false);
+        }
+    }
+    match out {
+        Err(e) => answer(
+            Some(&csv),
+            Some(format!("can't run {}: {e}", cli.display())),
+        ),
+        Ok(o) if o.status.success() => {
+            let mut a = answer(Some(&csv), None);
+            let stdout = String::from_utf8_lossy(&o.stdout);
+            let counts = rerun_json_counts(&stdout)
+                .or_else(|| rerun_counts(&String::from_utf8_lossy(&o.stderr)));
+            if let Some(rows) = rerun_json_rows(&stdout) {
+                a["stillFailed"] = json!(rows);
+            }
+            if let Some((before, after)) = counts {
+                a["before"] = json!(before);
+                a["after"] = json!(after);
+            }
+            a
+        }
+        Ok(o) => {
+            let msg = String::from_utf8_lossy(&o.stderr).trim_end().to_string();
+            answer(Some(&csv), Some(msg))
+        }
+    }
+}
+
 /// The request that answers the first points of an open sweep file (T1748).
 pub const POINTS_METHOD: &str = "ravl/sweepPoints";
 
@@ -201,20 +337,57 @@ pub const PREVIEW_BUILD_MAX: usize = 100_000;
 /// its point count (`null` when too large to count) and `points` `null`
 /// when the sweep has more than [`PREVIEW_BUILD_MAX`] points.
 pub fn sweep_points(text: &str) -> Value {
+    sweep_points_at(text, None)
+}
+
+/// [`sweep_points`] of the sweep file at `path` (T1892): when the points
+/// are built and the model (beside the sweep file) parses, also
+/// `geometries` and `design_sets` as `ravl sweep --dry-run --json` gives
+/// them ([`ravl_io::sweep::point_groups`]; 1 and 1 for a sweep of
+/// run-case names only, without reading the model).
+pub fn sweep_points_at(text: &str, path: Option<&std::path::Path>) -> Value {
     let Ok(s) = parse_sweep(text) else {
         return Value::Null;
     };
     let total = s.point_count();
-    let points = match total {
-        Some(n) if n <= PREVIEW_BUILD_MAX => {
-            let mut p = s.points();
-            p.truncate(PREVIEW_POINTS);
-            json!(p)
-        }
-        _ => Value::Null,
+    let built = matches!(total, Some(n) if n <= PREVIEW_BUILD_MAX);
+    let points = if built {
+        let mut p = s.points();
+        p.truncate(PREVIEW_POINTS);
+        json!(p)
+    } else {
+        Value::Null
     };
     let parameters: Vec<&str> = s.parameters.iter().map(|p| p.path.as_str()).collect();
-    json!({"parameters": parameters, "total": total, "points": points})
+    let mut out = json!({"parameters": parameters, "total": total, "points": points});
+    if let Some(path) = path.filter(|_| built) {
+        let groups = if s
+            .parameters
+            .iter()
+            .all(|p| RUN_CASE_NAMES.contains(&p.path.as_str()))
+        {
+            Some((1, 1))
+        } else {
+            let model = path
+                .parent()
+                .unwrap_or(std::path::Path::new(""))
+                .join(&s.model);
+            std::fs::read(&model).ok().and_then(|bytes| {
+                let dir = model.parent().unwrap_or(std::path::Path::new(""));
+                ravl_geom::input::load_avl_bytes(&bytes, dir)
+                    .ok()
+                    .map(|file| {
+                        let g = ravl_io::sweep::point_groups(&s, &file);
+                        (g.geometries, g.design_sets)
+                    })
+            })
+        };
+        if let Some((g, d)) = groups {
+            out["geometries"] = json!(g);
+            out["design_sets"] = json!(d);
+        }
+    }
+    out
 }
 
 /// The diagnostics of a sweep file's text: [`parse_sweep`]'s error, from

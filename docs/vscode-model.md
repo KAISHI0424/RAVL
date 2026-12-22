@@ -135,6 +135,30 @@ Once asked, the editor watches that CSV file and asks again whenever it
 is written, replaced or deleted (T1772), so a finished run shows its
 summary without a click.
 
+`ravl/sweepRerun` (T1788) takes the same parameters and runs `ravl sweep
+FILE --rerun-failed CSV --output CSV --force --json` for the file's `csv` key
+(the editor's "Rerun failed", "Complete the CSV"): `null` for a document
+that is not a sweep file; otherwise `{"csv", "ok", "error"}`. It refuses
+before running (`ok: false`) when the file does not parse, has no csv key,
+differs from the saved file (`save the sweep file first`), its CSV is not
+written yet, or the program is missing; otherwise `error` is the
+program's message when it fails.
+`before` and `after` (T1791) are the failed rows' counts before and after
+a run, `null` without one: from the program's JSON answer's `rerun`
+object (T1793), or, when a program older than T1792 refuses `--json`
+there (a usage error, exit code 2), from a second run without it and its
+`ravl sweep: N failed points run again: ...` line. `stillFailed` (T1794) lists
+the rows (from 1) that still fail, from the JSON answer's
+`summary.failed_rows` (`null` from an older program); the editor's
+notice names the first ten, and its "Show rows" button (T1795) opens the
+CSV with the first of them selected (row r is line r; the header is line 0). The
+summary table's caption links each failed row number it lists (T1796): a
+click opens the CSV at that row the same way. "Copy failed" (T1799) copies the CSV's
+header and failed lines as `ravl sweep --summary CSV --failed` prints
+them, read by the extension (no program needed). "Copy as parameters" (T1800)
+copies the failed points as the `[[parameter]]` tables Rerun failed
+writes.
+
 # `ravl/sweepEdit`: form changes as text edits (T1615)
 
 Applies one change of the sweep editor's form to an open sweep file.
@@ -155,6 +179,7 @@ fails with the parser's message (`line N: ...`) and nothing changes.
 | `setParameterPath` | `index`, `path` | |
 | `setParameterValues` | `index`, `values` | Replaces `values`/`start`/`stop`/`count`/`step` (the kind may change) |
 | `addDerived`, `removeDerived`, `setDerived` | `path`, `expr`; `index`; `index`, `path`?, `expr`? | The same for `[[derived]]` |
+| `replaceParameters` (T1801) | `parameters` (`[{path, values}]`, at least one) | Every `[[parameter]]` replaced where the first stood (its comment kept); `[sweep]` gets `sampling = "zip"` and loses `samples` and `seed`. The editor's "Paste parameters" sends it with the clipboard's `[[parameter]]` tables |
 
 `values` is the `values` object of `ravl/sweep` (`list`, `count`, `step`
 or `bounds`); whole numbers are written as integers, as by hand.

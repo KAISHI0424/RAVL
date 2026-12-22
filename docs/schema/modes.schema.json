@@ -81,6 +81,15 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "complex": {
+      "type": "object",
+      "properties": {
+        "re": {"$ref": "#/$defs/float"},
+        "im": {"$ref": "#/$defs/float"}
+      },
+      "required": ["re", "im"],
+      "additionalProperties": false
+    },
     "float": {
       "oneOf": [
         {
@@ -281,6 +290,41 @@
         },
         "time_to_double": {
           "$ref": "#/$defs/optional_float"
+        },
+        "condition": {
+          "description": "Only with --conditions (T1191): the eigenvalue's condition number (ravl_dyn::eigen::condition_numbers; a RAVL addition)",
+          "$ref": "#/$defs/float"
+        },
+        "level": {
+          "description": "Only with --levels (T1613): the mode's MIL-F-8785C level for the category and class (ravl_dyn::hq::mode_level)",
+          "enum": ["one", "two", "three", "worse"]
+        },
+        "cap": {
+          "description": "Only with --levels, on the short period (T1613): the control anticipation parameter, (rad/s)^2 per g",
+          "$ref": "#/$defs/float"
+        },
+        "n_alpha": {
+          "description": "Only with --levels, on the short period (T1613): the level-flight load factor per angle of attack, g per radian",
+          "$ref": "#/$defs/float"
+        },
+        "pair_level": {
+          "description": "Only with --levels, on the short period (T1613): the worse of its frequency (CAP) and damping levels",
+          "enum": ["one", "two", "three", "worse"]
+        },
+        "mass_sensitivities": {
+          "description": "Only with --mass-sensitivities (T1906): the eigenvalue's change per unit of each mass property (ravl_dyn::eigen::mass_sensitivities), in the mass file's units",
+          "type": "object",
+          "properties": {
+            "mass": {"$ref": "#/$defs/complex"},
+            "ixx": {"$ref": "#/$defs/complex"},
+            "iyy": {"$ref": "#/$defs/complex"},
+            "izz": {"$ref": "#/$defs/complex"},
+            "ixy": {"$ref": "#/$defs/complex"},
+            "iyz": {"$ref": "#/$defs/complex"},
+            "izx": {"$ref": "#/$defs/complex"}
+          },
+          "required": ["mass", "ixx", "iyy", "izz", "ixy", "iyz", "izx"],
+          "additionalProperties": false
         }
       },
       "required": [

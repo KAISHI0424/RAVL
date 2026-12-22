@@ -13,60 +13,73 @@ double-click to frame the whole model. Selecting a tree item highlights its
 surface (and its `YDUPLICATE` image); clicking a surface jumps to its
 `SURFACE` line; Escape clears the highlight. The view redraws as you edit.
 
-**Sweep editor:** **RAVL: New Sweep File** (on an `.avl` file) writes a
-starter `NAME.sweep.toml` beside it (an alpha sweep; never over an existing
-file) and opens it here; the RAVL Model tree's **Sweeps** node lists the
-sweep files beside the `.avl` file that sweep it. name a `ravl sweep` file
-`*.sweep.toml` and click the tree button at the top right (or run **RAVL:
-Open Sweep Editor**, or use **Open With...**) to edit it as a form: model
-files, sampling, one group per parameter (a list, a count, a step or bounds;
-the path field suggests the run-case names and the model's controls and
-paths, and notes a name the model does not have), derived values and outputs
-(the columns and sensitivities fields suggest names as you type, and the run
-case field the run file's cases). Each change is written to the file as the
-edit you would make by hand, so comments stay and Undo works; a value the
-sweep parser refuses shows its message above the form, and a model, mass or
-run key whose file is missing gets an error on its line in the text editor
-and a note under its field in the form. The **...** button beside the model,
-mass and run fields (and the CSV file, with a save dialog) picks the file
-and writes its name relative to the sweep file, and **Open** opens the named
-file beside the form; a name that leaves the sweep file's folder gets a grey
-hint under its field. **Run sweep** runs `ravl sweep` on the file in a
-terminal (trusted folders only; it is off while a named file is missing or
-the sweep has more points than max_points); beside it the form says how many
-points the sweep runs, and **Preview points** lists the first 20 of them
-(**Copy** puts them on the clipboard for a spreadsheet).
+**Sweep editor:**
 
-**Run cases and results:** the RAVL Model tree lists the run cases of the
-`.run` file beside the `.avl` file (or AVL's one default case). Click one to
-solve it with the `ravl` program (from `RAVL_CLI`, beside `ravl-lsp`, or on
-`PATH`): the RAVL Results panel opens beside the editor with the reference
-values, flight state, deflections and totals as AVL's FT listing prints them
-and the stability and control derivatives as its ST listing does. Saving the
-`.avl`, `.run` or `.mass` file, or an airfoil or body file it reads, re-runs
-the case shown (setting `ravl.autoRun`, on by default). Each table's
-**Copy** button copies it as tab-separated text (pastes into a spreadsheet as
-columns), **MD** copies it as a Markdown table, **Copy report** copies every
-table as one Markdown report (**Save report** writes it to a `.md` file),
-and **Export CSV** saves all tables in one
-CSV file. When the same
-case runs again (after a save, for example), each changed number shows its
-change since the run before; **Percent** (or **Absolute**) shows the same
-changes as percentages (or plain changes) without a re-run and keeps the
-choice in `ravl.differences`; **Clear differences** hides them, and **Pin**
-keeps comparing later runs with this one until **Unpin**. A report or CSV
-file saved (or a table copied) while differences show names what they are from (for example
-"Differences from run case 2") and holds them in a "change" column beside
-each column that changed. The filter box above the tables keeps the rows
-whose name or table title holds the typed text; a value condition such as
-`>0.5` or `<-1e-3` (alone or after a name, as in `cl >0.5`) keeps the rows
-with a number past it, and one written against a column's heading, such as
-`alpha>0.5` or `Cm<0`, tests that column only; several conditions
-(`alpha>0 alpha<1`) keep the rows that meet them all. Up and Down in the
-box recall the last 10 filters used, and the **Recent** list beside it
-holds them too (pick one to filter by it; Clear recent empties the list).
-**Pin** in that list keeps the filter in the box at the top, under
-Pinned, outside the limit of 10 and through Clear recent; Unpin lets it go.
+- **RAVL: New Sweep File** (on an `.avl` file) writes a starter
+  `NAME.sweep.toml` beside it (an alpha sweep; never over an existing file)
+  and opens it here; the RAVL Model tree's **Sweeps** node lists the sweep
+  files beside the `.avl` file that sweep it.
+- Name a `ravl sweep` file `*.sweep.toml` and click the tree button at the
+  top right (or run **RAVL: Open Sweep Editor**, or use **Open With...**) to
+  edit it as a form: model files, sampling, one group per parameter (a list,
+  a count, a step or bounds; the path field suggests the run-case names and
+  the model's controls and paths, and notes a name the model does not have),
+  derived values and outputs (the columns and sensitivities fields suggest
+  names as you type, and the run case field the run file's cases).
+- Each change is written to the file as the edit you would make by hand, so
+  comments stay and Undo works; a value the sweep parser refuses shows its
+  message above the form, and a model, mass or run key whose file is missing
+  gets an error on its line in the text editor and a note under its field in
+  the form.
+- The **...** button beside the model, mass and run fields (and the CSV
+  file, with a save dialog) picks the file and writes its name relative to
+  the sweep file, and **Open** opens the named file beside the form; a name
+  that leaves the sweep file's folder gets a grey hint under its field.
+- **Run sweep** runs `ravl sweep` on the file in a terminal (trusted folders
+  only; it is off while a named file is missing or the sweep has more points
+  than max_points); beside it the form says how many points the sweep runs,
+  and **Preview points** lists the first 20 of them (**Copy** puts them on
+  the clipboard for a spreadsheet).
+
+**Run cases and results:**
+
+- The RAVL Model tree lists the run cases of the `.run` file beside the
+  `.avl` file (or AVL's one default case).
+- Click one to solve it with the `ravl` program (from `RAVL_CLI`, beside
+  `ravl-lsp`, or on `PATH`): the RAVL Results panel opens beside the editor
+  with the reference values, flight state, deflections and totals as AVL's
+  FT listing prints them and the stability and control derivatives as its ST
+  listing does.
+- Saving the `.avl`, `.run` or `.mass` file, or an airfoil or body file it
+  reads, re-runs the case shown (setting `ravl.autoRun`, on by default).
+- Each table's **Copy** button copies it as tab-separated text (pastes into
+  a spreadsheet as columns), **MD** copies it as a Markdown table, **Copy
+  report** copies every table as one Markdown report (**Save report** writes
+  it to a `.md` file), **Save JSON** saves the run's answer as
+  `NAME-case-N.ravl-solve.json` (checked against the solve schema, below;
+  its derivatives and modes, when the run gave them, go beside it as
+  `.ravl-derivs.json` and `.ravl-modes.json`), and **Export CSV** saves all
+  tables in one CSV file.
+- When the same case runs again (after a save, for example), each changed
+  number shows its change since the run before; **Percent** (or
+  **Absolute**) shows the same changes as percentages (or plain changes)
+  without a re-run and keeps the choice in `ravl.differences`; **Clear
+  differences** hides them, and **Pin** keeps comparing later runs with this
+  one until **Unpin**.
+- A report or CSV file saved (or a table copied) while differences show
+  names what they are from (for example "Differences from run case 2") and
+  holds them in a "change" column beside each column that changed.
+- The filter box above the tables keeps the rows whose name or table title
+  holds the typed text; a value condition such as `>0.5` or `<-1e-3` (alone
+  or after a name, as in `cl >0.5`) keeps the rows with a number past it,
+  and one written against a column's heading, such as `alpha>0.5` or `Cm<0`,
+  tests that column only; several conditions (`alpha>0 alpha<1`) keep the
+  rows that meet them all.
+- Up and Down in the box recall the last 10 filters used, and the **Recent**
+  list beside it holds them too (pick one to filter by it; Clear recent
+  empties the list).
+- **Pin** in that list keeps the filter in the box at the top, under Pinned,
+  outside the limit of 10 and through Clear recent; Unpin lets it go.
 
 **Results in the tree:** a case that has run shows Forces, Derivatives,
 Strips and Modes under it. Forces and Derivatives show their table in the
@@ -90,70 +103,210 @@ the lower-left corner shows the axes, and Front, Top, Side and Iso set the
 camera (keys 1 to 4; 0 frames the whole model, as a double-click does). The
 arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
 
-**Delta Cp:** Delta Cp is AVL's DCP, the pressure difference across the
-surface at each panel's vortex (the loading: positive where the panel
-lifts, as AVL's FE listing prints it). Picked as the 3D view's quantity, it
-colours each panel by its own vortex's value, blue-white-red over a range
-symmetric about zero (white is no loading); hovering a panel names its strip
-and vortex (from 1 at the leading edge). The results panel lists each
-surface's Delta Cp as a folded table (a row per strip, a column per vortex);
-a click on one of its rows outlines that strip in the 3D view, and a click
-on a panel while Delta Cp is shown scrolls to its row. A row click also
-charts that strip's Delta Cp against x/c under the table (up to 4 strips,
-one colour each; **Copy data** copies the numbers, **Flip** draws Delta Cp negative up,
-Escape clears the chart),
-and a click on a chart's dot opens its strip's row and outlines the strip.
+**Delta Cp:**
 
-**Commands:** **RAVL: Run Case**, **RAVL: Run All Cases**, **RAVL: Run
-Failed Cases**, **RAVL: Trim**, **RAVL: Show Modes**,
-**RAVL: Run Sweep** and **RAVL: Export STL** are in the command palette, on
-the editor's title bar (play button; the rest under `...`) and in the RAVL
-Model tree's right-click menus. Run Sweep and Export STL start the `ravl`
-program in a terminal (trusted folders only). Trim asks what sets the lift
-(a lift coefficient to trim alpha to, a velocity for level flight, or the
-run case's own constraints), then which controls to trim to zero Cm, Cl or
-Cn, and whether to add the trimmed modes, and shows the trimmed answer, its
-derivatives and (when asked) its modes table in the results panel, whose
-heading names the targets ("... (trimmed to CL 0.5)"). When the case has
-run, a CL whose alpha (from that run's CL and CLa) would be past 20 degrees
-gets a warning under the box; the trim still runs. A velocity gets the same
-warning for its level-flight CL (the case's own CL scaled by the square of
-its velocity over the one typed).
-A run case's right-click menu also has **RAVL: Trim to This CL...**, which
-asks for the CL starting from the case's own target.
-**RAVL: Compare with Case...** (also the results panel's Compare... button)
-runs another case of the same file in the background (trimmed to the same
-targets when the shown run is trimmed) and shows each number's difference
-from it; Clear differences removes them.
+- Delta Cp is AVL's DCP, the pressure difference across the surface at each
+  panel's vortex (the loading: positive where the panel lifts, as AVL's FE
+  listing prints it).
+- Picked as the 3D view's quantity, it colours each panel by its own
+  vortex's value, blue-white-red over a range symmetric about zero (white is
+  no loading); hovering a panel names its strip and vortex (from 1 at the
+  leading edge).
+- The results panel lists each surface's Delta Cp as a folded table (a row
+  per strip, a column per vortex); a click on one of its rows outlines that
+  strip in the 3D view, and a click on a panel while Delta Cp is shown
+  scrolls to its row.
+- A row click also charts that strip's Delta Cp against x/c under the table
+  (up to 4 strips, one colour each; **Copy data** copies the numbers,
+  **Flip** draws Delta Cp negative up, Escape clears the chart), and a click
+  on a chart's dot opens its strip's row and outlines the strip.
 
-**Run All Cases** runs each case in turn (also on the Run cases node). The
-results panel shows an "All cases" table, filled in as the cases run, with
-each case's alpha, CL, CD, Cm and e (the `ravl.allCasesColumns` setting
-picks others: beta, Mach, rates, CDind, CDvis, Cl, Cn, Xnp, spiral, ...; the
-table's **Columns...** button picks them in a list and redraws the table), or
-its failure. A click on a row runs
-that case again and shows its full results, with a **Back to all cases**
-button that shows the table again, without running anything, with the case
-just viewed picked. A click on a column heading sorts the table by that
-column, high to low and then low to high, failed cases last. The sort stays
-after a redraw or a reload, and Copy, Export CSV and the report keep the
-sorted order. **Run Failed Cases** runs again only the cases that failed in
-the last Run All Cases and keeps the other rows.
+**Commands:**
 
-**Settings:** `ravl.defaultRunCase` (the case Run Case runs without
-asking; 0 asks), `ravl.autoRun`, `ravl.colourMap` (rainbow or
-blue-white-red), `ravl.numberFormat` (AVL's decimals or 6 significant
-digits), `ravl.differences` (changes as differences or in percent) and
-`ravl.cliPath` (the `ravl` program, when it is not beside the
-server or on `PATH`). The results and 3D panels come back after a reload, with their
-tables, camera and selection. The gear button on the RAVL Model tree (or **RAVL: Open Settings**) opens
-them in the Settings editor.
+- The Commands table below says where each command is (the editor's title
+  bar has the play button; the rest are under `...`).
+- Run Sweep and Export STL start the `ravl` program in a terminal (trusted
+  folders only).
+- **RAVL: Copy Failed Points as Parameters** (a sweep file's palette entry
+  and its Sweeps item's menu) puts the failed points of the sweep's CSV on
+  the clipboard as `[[parameter]]` tables to paste into a sweep file.
+- **RAVL: Rerun Failed Sweep Points** (also on such an item's menu) asks, as
+  the editor's Rerun failed does, whether to complete the CSV or write a
+  sweep file of the failed points.
+- Trim asks what sets the lift (a lift coefficient to trim alpha to, a
+  velocity for level flight, or the run case's own constraints), then which
+  controls to trim to zero Cm, Cl or Cn, and whether to add the trimmed
+  modes, and shows the trimmed answer, its derivatives and (when asked) its
+  modes table in the results panel, whose heading names the targets ("...
+  (trimmed to CL 0.5)").
+- When the case has run, a CL whose alpha (from that run's CL and CLa) would
+  be past 20 degrees gets a warning under the box; the trim still runs.
+- A velocity gets the same warning for its level-flight CL (the case's own
+  CL scaled by the square of its velocity over the one typed).
+- A run case's right-click menu also has **RAVL: Trim to This CL...**, which
+  asks for the CL starting from the case's own target.
+- **RAVL: Compare with Case...** (also the results panel's Compare...
+  button) runs another case of the same file in the background (trimmed to
+  the same targets when the shown run is trimmed) and shows each number's
+  difference from it; Clear differences removes them.
+
+**Run All Cases:**
+
+- **Run All Cases** runs each case in turn (also on the Run cases node).
+- The results panel shows an "All cases" table, filled in as the cases run,
+  with each case's alpha, CL, CD, Cm and e (the `ravl.allCasesColumns`
+  setting picks others: beta, Mach, rates, CDind, CDvis, Cl, Cn, Xnp,
+  spiral, ...; the table's **Columns...** button picks them in a list and
+  redraws the table), or its failure.
+- A click on a row runs that case again and shows its full results, with a
+  **Back to all cases** button that shows the table again, without running
+  anything, with the case just viewed picked.
+- A click on a column heading sorts the table by that column, high to low
+  and then low to high, failed cases last.
+- The sort stays after a redraw or a reload, and Copy, Export CSV and the
+  report keep the sorted order.
+- **Run Failed Cases** runs again only the cases that failed in the last Run
+  All Cases and keeps the other rows.
+
+**Settings:**
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ravl.serverPath` | `""` | the `ravl-lsp` server; empty: the bundled copy |
+| `ravl.cliPath` | `""` | the `ravl` program that runs cases; empty: `RAVL_CLI`, beside the server, or on `PATH` |
+| `ravl.autoRun` | `true` | re-run the case shown when its files are saved |
+| `ravl.defaultRunCase` | `0` | the case Run Case runs without asking (0 asks) |
+| `ravl.colourMap` | `"rainbow"` | the 3D view's colours after a run (`rainbow` or `blue-white-red`) |
+| `ravl.numberFormat` | `"avl"` | the results panel's numbers (AVL's decimals or 6 significant digits) |
+| `ravl.differences` | `"absolute"` | a change from another run as a difference or in percent |
+| `ravl.allCasesColumns` | `["alpha", "CL", "CD", "Cm", "e"]` | the All cases table's numbers, in order |
+
+The results and 3D panels come back after a reload, with their tables,
+camera and selection. The gear button on the RAVL Model tree (or **RAVL:
+Open Settings**) opens the settings in the Settings editor.
 
 **Restricted Mode:** the extension also works in folders you have not
 trusted, because it only reads AVL files. The one difference: a folder's own
 `ravl.serverPath` setting is ignored until you trust the folder (your user
 setting still applies), so an untrusted folder cannot make VS Code run a
 program of its choosing.
+
+**JSON outputs:** a file named `NAME.ravl-COMMAND.json` (for example
+`b737.ravl-solve.json` from `ravl solve b737.avl --json`, or
+`out.ravl-sweep-summary.json` from `ravl sweep --summary out.csv --json`)
+is checked against that command's JSON schema from `docs/schema`, with
+hovers and completion from it.
+
+## Commands
+
+Where each command is: the command palette, the editor's title bar, the
+RAVL Model tree's title bar, and the right-click menu of a tree item.
+
+| Command | Palette | Editor title | Tree title | Tree item menu |
+| --- | --- | --- | --- | --- |
+| **RAVL: Show Version** | yes |  |  |  |
+| **RAVL: Show 3D Geometry** | yes | yes | yes | yes |
+| **RAVL: Open Sweep Editor** | yes | yes |  |  |
+| **RAVL: New Sweep File** | yes | yes |  |  |
+| **RAVL: Run Case** | yes | yes |  | yes |
+| **RAVL: Trim** | yes | yes |  | yes |
+| **RAVL: Trim to This CL...** |  |  |  | yes |
+| **RAVL: Show Modes** | yes | yes |  | yes |
+| **RAVL: Run All Cases** | yes |  |  | yes |
+| **RAVL: Run Failed Cases** | yes |  |  | yes |
+| **RAVL: Stop Running Cases** | yes |  |  |  |
+| **RAVL: Compare with Case...** | yes |  |  |  |
+| **RAVL: All Cases Columns...** | yes |  |  |  |
+| **RAVL: Run Sweep** | yes | yes |  | yes |
+| **RAVL: Copy Failed Points as Parameters** | yes |  |  | yes |
+| **RAVL: Rerun Failed Sweep Points** | yes |  |  | yes |
+| **RAVL: Export STL** | yes | yes |  | yes |
+| **RAVL: Open Settings** | yes |  | yes |  |
+
+## Results panel
+
+The toolbar above the tables, left to right (each button shows only when it
+applies):
+
+- **Back to all cases**: the All cases table again, without running anything.
+- **Copy report**: every table as one Markdown report on the clipboard.
+- **Save report**: the same report saved to a `.md` file.
+- **Save JSON**: the run's answer as `NAME-case-N.ravl-solve.json` (with its
+  derivatives and modes beside it), or the All cases table's runs as one
+  `NAME-all-cases.ravl-solve.json`, checked against the JSON schemas.
+- **Export CSV**: every table in one CSV file.
+- **Pin** (then **Unpin**): compare later runs of the case with this run.
+- **Compare...**: each number's difference from another run case of the file.
+- **Clear differences**: hide the differences.
+- **Percent** (or **Absolute**): show the differences as percentages (or
+  plain changes).
+- **Filter rows**: a row name or table title, or a bound on the numbers
+  (`>0.5`, `alpha>0.5`); recent filters are in the list beside it.
+- **?**: the keyboard shortcuts.
+
+## Sweep editor
+
+The form a `*.sweep.toml` file opens in (see **Sweep editor** above), by
+its buttons:
+
+- **...** beside a file field picks the file; **Open** opens it (an empty
+  mass or run field opens the file `ravl sweep` reads by default).
+- **↑** moves a parameter up; **✕** removes it; **Add parameter** adds one.
+- **Paste parameters** replaces the parameters with `[[parameter]]` tables
+  from the clipboard (sampling becomes `zip`).
+- **Run sweep** runs `ravl sweep` in a terminal (trusted folders only;
+  disabled while a named file is missing).
+- **Preview points** lists the first points under the form; its **Copy**
+  copies them as tab-separated text.
+- **Show summary** reads the written CSV (`ravl sweep --summary`): **Copy**
+  copies the table, **Open CSV** opens the file, and when points failed,
+  **Rerun failed** writes a sweep file of the failed points (or reruns them
+  in place), **Copy failed** copies the CSV's header and failed lines, and
+  **Copy as parameters** copies the failed points as `[[parameter]]` tables.
+  The caption's row numbers open those rows of the CSV, and a rerun's notice
+  has a **Show rows** button for the rows still failing.
+
+## Running cases
+
+- **RAVL: Run Case** runs one run case of the `.avl` file (a click on a run
+  case in the RAVL Model tree does the same) and shows its results.
+  **RAVL: Trim** and **RAVL: Trim to This CL...** trim the case first;
+  **RAVL: Show Modes** adds its eigenvalues and mode shapes.
+- **RAVL: Run All Cases** runs every case in turn and fills the All cases
+  table as they run. While it runs, the status bar shows "case k of n";
+  only one Run All Cases (or Run Failed Cases) runs at a time.
+- **The run queue:** a Run Case, Trim or Show Modes started while Run All
+  Cases runs waits for the case that runs and goes before the next one. The
+  status bar's tooltip names the cases waiting ("then case 4"), and the
+  answer of the last one shows once the table is done (**Back to all cases**
+  returns to the table).
+- **RAVL: Stop Running Cases** (or a click on the status bar) stops Run All
+  Cases after the case that runs. Runs already waiting in the queue still
+  follow, and the stop says how many.
+- **RAVL: Run Failed Cases** (or the table's **Run N failed** button) runs
+  again only the cases that failed in the last Run All Cases and keeps the
+  other rows; the table's heading then says how many of them solved.
+
+## Keyboard shortcuts
+
+The **?** button of the results panel and of the 3D view shows the same lists.
+
+Results panel:
+
+> Ctrl+F (Cmd+F): filter rows. Alt+Up, Alt+Down: previous, next table; Home,
+> End: first, last. Enter or Space on a folded table's title: open or fold
+> it; Alt+Right, Alt+Left: open, fold. Enter on a row link: open its table.
+> Escape in the filter box: clear it. Filter: a row name or table title (cl),
+> a number past a bound in any column (>0.5, <-1e-3) or in one column
+> (alpha>0.5), up to 4 conditions, all met (cl alpha>0 alpha<1).
+
+3D view:
+
+> 1, 2, 3, 4: front, top, side, iso view. 0 (or a double-click): frame the
+> whole model. Left, Right, Up, Down: orbit 15 degrees (with Shift: 5). + and
+> -: zoom in and out. ?: show or hide this list. Escape: hide it, or clear
+> the selection. Click a panel: select its strip; drag: orbit; right-drag or
+> Shift-drag: pan; wheel: zoom.
 
 ## Install a build from CI
 

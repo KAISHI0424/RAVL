@@ -13,6 +13,8 @@ import {
   columnItems,
   pickedColumns,
   quoted,
+  rerunNote,
+  stopNote,
   runAllSummary,
   stlCommand,
   sweepCommand,
@@ -34,9 +36,15 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "ravl.showModes", title: "RAVL: Show Modes", icon: "$(pulse)" },
     { command: "ravl.runAllCases", title: "RAVL: Run All Cases", icon: "$(run-all)" },
     { command: "ravl.runFailedCases", title: "RAVL: Run Failed Cases", icon: "$(debug-rerun)" },
+    // T1814: stops a running Run All Cases (the status bar item while cases run).
+    { command: "ravl.cancelRuns", title: "RAVL: Stop Running Cases", icon: "$(debug-stop)" },
     { command: "ravl.compareCase", title: "RAVL: Compare with Case...", icon: "$(diff)" },
     { command: "ravl.allCasesColumns", title: "RAVL: All Cases Columns...", icon: "$(list-selection)" },
     { command: "ravl.runSweep", title: "RAVL: Run Sweep", icon: "$(run-all)" },
+    // T1805: the failed points of a sweep's CSV as [[parameter]] tables.
+    { command: "ravl.copyFailedParameters", title: "RAVL: Copy Failed Points as Parameters", icon: "$(clippy)" },
+    // T1808: the sweep editor's Rerun failed, from the tree or the palette.
+    { command: "ravl.rerunFailedSweep", title: "RAVL: Rerun Failed Sweep Points", icon: "$(debug-rerun)" },
     { command: "ravl.exportStl", title: "RAVL: Export STL", icon: "$(export)" },
     { command: "ravl.openSettings", title: "RAVL: Open Settings", icon: "$(gear)" },
   ]);
@@ -47,6 +55,7 @@ test("the commands, their titles and codicons, exact", () => {
     "ravl.showModes",
     "ravl.runAllCases",
     "ravl.runFailedCases",
+    "ravl.cancelRuns",
     "ravl.compareCase",
     "ravl.allCasesColumns",
     "ravl.runSweep",
@@ -83,8 +92,20 @@ test("menus and when clauses, exact", () => {
     { command: "ravl.runAllCases", when: "view == ravl.model && viewItem == runCases", group: "1_run@1" },
     { command: "ravl.runFailedCases", when: "view == ravl.model && viewItem == runCases", group: "1_run@2" },
     // T1764: a Sweeps item runs its sweep file.
-    { command: "ravl.runSweep", when: "view == ravl.model && viewItem == sweepFile", group: "inline" },
-    { command: "ravl.runSweep", when: "view == ravl.model && viewItem == sweepFile", group: "1_run@1" },
+    { command: "ravl.runSweep", when: "view == ravl.model && viewItem =~ /^sweepFile/", group: "inline" },
+    { command: "ravl.runSweep", when: "view == ravl.model && viewItem =~ /^sweepFile/", group: "1_run@1" },
+    {
+      command: "ravl.copyFailedParameters",
+      when: "view == ravl.model && viewItem =~ /^sweepFile/",
+      group: "1_run@2",
+    },
+    // T1807: inline beside Run when the sweep's CSV has failed rows.
+    {
+      command: "ravl.copyFailedParameters",
+      when: "view == ravl.model && viewItem == sweepFileFailed",
+      group: "inline",
+    },
+    { command: "ravl.rerunFailedSweep", when: "view == ravl.model && viewItem == sweepFileFailed", group: "1_run@3" },
     { command: "ravl.exportStl", when: config, group: "1_export" },
     { command: "ravl.showGeometry", when: config, group: "1_export" },
   ]);
@@ -103,9 +124,12 @@ test("menus and when clauses, exact", () => {
     { command: "ravl.showModes", when: avl },
     { command: "ravl.runAllCases", when: avl },
     { command: "ravl.runFailedCases", when: avl },
+    { command: "ravl.cancelRuns", when: "ravl.runningCases" },
     { command: "ravl.compareCase", when: "activeWebviewPanelId == ravl.results" },
     { command: "ravl.allCasesColumns", when: "activeWebviewPanelId == ravl.results" },
     { command: "ravl.runSweep", when: "editorLangId == ravl-sweep" },
+    { command: "ravl.copyFailedParameters", when: "editorLangId == ravl-sweep" },
+    { command: "ravl.rerunFailedSweep", when: "editorLangId == ravl-sweep" },
     { command: "ravl.exportStl", when: avl },
   ]);
 });
@@ -119,6 +143,7 @@ test("terminal command lines and messages, exact", () => {
   assert.strictEqual(sweepCommand("/r/fin.sweep.toml"), 'ravl sweep "/r/fin.sweep.toml"');
   assert.strictEqual(quoted('a "b"'), '"a \\"b\\""');
   assert.strictEqual(MESSAGES.noCases, "RAVL: this file has no run cases.");
+  assert.strictEqual(MESSAGES.busy, "RAVL: cases are running already; stop them first (RAVL: Stop Running Cases).");
 });
 
 // T1721: what Run All Cases says when done.
@@ -159,4 +184,16 @@ test("T1733: the All cases Columns... items and the columns picked, exact", () =
     [],
   );
   assert.deepStrictEqual(Object.keys(QUANTITY_NOTES), [...ALL_CASES_QUANTITIES]);
+});
+
+test("T1812: how many rerun failed cases solved", () => {
+  assert.strictEqual(rerunNote([true, false, true]), "2 of 3 failed cases solved");
+  assert.strictEqual(rerunNote([false]), "0 of 1 failed case solved");
+  assert.strictEqual(rerunNote([]), "");
+});
+
+test("T1823: Stop Running Cases counts the queued runs that still follow", () => {
+  assert.strictEqual(stopNote(0), undefined);
+  assert.strictEqual(stopNote(1), "RAVL: Run All Cases stops after the case that runs; 1 queued run still follows.");
+  assert.strictEqual(stopNote(3), "RAVL: Run All Cases stops after the case that runs; 3 queued runs still follow.");
 });

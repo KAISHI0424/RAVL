@@ -1,0 +1,166 @@
+// T1825, T1826: the README sections that explain running cases and the
+// results panel, by the titles and labels the user sees.
+
+import * as assert from "assert";
+import * as fs from "fs";
+import * as path from "path";
+import { test } from "node:test";
+import { pathToFileURL } from "url";
+
+const ROOT = path.resolve(__dirname, "..", "..");
+
+test("T1825: README's Running cases section names every run command", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const start = readme.indexOf("\n## Running cases\n");
+  assert.ok(start >= 0, "no Running cases section");
+  const next = readme.indexOf("\n## ", start + 1);
+  const section = readme.slice(start, next < 0 ? undefined : next).replace(/\s+/g, " ");
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  const titles = new Map<string, string>(
+    (pkg.contributes.commands as { command: string; title: string }[]).map((c) => [c.command, c.title]),
+  );
+  const run = ["runCase", "runAllCases", "runFailedCases", "cancelRuns", "trim", "trimToCl", "showModes"];
+  for (const id of run) {
+    const title = titles.get(`ravl.${id}`);
+    assert.ok(title !== undefined, `ravl.${id} has no title`);
+    assert.ok(section.includes(`**${title}**`), `the section does not name **${title}**`);
+  }
+  // The queue, the stop and the status bar are explained.
+  for (const words of ["run queue", "status bar", "Back to all cases", "still follow", "Run N failed"]) {
+    assert.ok(section.includes(words), words);
+  }
+});
+
+test("T1826: README's Results panel section names every toolbar button", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const start = readme.indexOf("\n## Results panel\n");
+  assert.ok(start >= 0, "no Results panel section");
+  const section = readme.slice(start, readme.indexOf("\n## ", start + 1)).replace(/\s+/g, " ");
+  const html = fs.readFileSync(path.join(ROOT, "src", "panels", "results.ts"), "utf8");
+  const toolbar = html.slice(
+    html.indexOf('<div id="actions"'),
+    html.indexOf("</div>", html.indexOf('<div id="actions"')),
+  );
+  const labels = [...toolbar.matchAll(/<button id="([^"]+)"[^>]*>([^<]+)<\/button>/g)].map((m) => m[2]);
+  assert.ok(labels.length >= 10, labels.join(", "));
+  for (const label of labels) {
+    assert.ok(section.includes(`**${label}**`), `the section does not name **${label}**`);
+  }
+  // The filter box too.
+  assert.ok(/<input id="filter"/.test(toolbar));
+  assert.ok(section.includes("**Filter rows**"));
+});
+
+test("T1827: README's Sweep editor section names every sweep editor button", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const start = readme.indexOf("\n## Sweep editor\n");
+  assert.ok(start >= 0, "no Sweep editor section");
+  const section = readme.slice(start, readme.indexOf("\n## ", start + 1)).replace(/\s+/g, " ");
+  const js = fs.readFileSync(path.join(ROOT, "media", "sweep.js"), "utf8");
+  // Each el("button", {...}, "LABEL") of the form.
+  // Each el("button", {...}, "LABEL") of the form: the label after the
+  // attributes' closing brace (braces counted, as onclick bodies nest).
+  const labels: string[] = [];
+  for (let i = js.indexOf('el("button", {'); i >= 0; i = js.indexOf('el("button", {', i + 1)) {
+    let depth = 0;
+    let j = js.indexOf("{", i);
+    for (; j < js.length; j++) {
+      depth += js[j] === "{" ? 1 : js[j] === "}" ? -1 : 0;
+      if (depth === 0) {
+        break;
+      }
+    }
+    const label = /^\}, "([^"]+)"\)/.exec(js.slice(j, j + 80))?.[1];
+    if (label !== undefined && !labels.includes(label)) {
+      labels.push(label);
+    }
+  }
+  for (const want of ["Run sweep", "Preview points", "Show summary", "Rerun failed", "Paste parameters", "Open"]) {
+    assert.ok(labels.includes(want), `${want} not found among ${labels.join(", ")}`);
+  }
+  for (const label of labels) {
+    assert.ok(section.includes(`**${label}**`), `the section does not name **${label}**`);
+  }
+  // The notice's button (src/panels/sweep.ts SHOW_ROWS).
+  const ts = fs.readFileSync(path.join(ROOT, "src", "panels", "sweep.ts"), "utf8");
+  const showRows = /export const SHOW_ROWS = "([^"]+)"/.exec(ts)?.[1];
+  assert.ok(showRows !== undefined && section.includes(`**${showRows}**`), String(showRows));
+});
+
+test("T1828: README's Keyboard shortcuts section quotes both key lists", async () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const start = readme.indexOf("\n## Keyboard shortcuts\n");
+  assert.ok(start >= 0, "no Keyboard shortcuts section");
+  const section = readme
+    .slice(start, readme.indexOf("\n## ", start + 1))
+    .replace(/^> ?/gm, "")
+    .replace(/\s+/g, " ");
+  const ts = fs.readFileSync(path.join(ROOT, "src", "panels", "results.ts"), "utf8");
+  const help = /<div id="keys-help" hidden>([^<]*)<\/div>/.exec(ts)?.[1];
+  assert.ok(help !== undefined);
+  const results = help.replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&");
+  assert.ok(section.includes(results), results);
+  const scene = (await import(pathToFileURL(path.join(ROOT, "media", "geometry-scene.js")).href)) as {
+    KEYS_HELP: string;
+    viewForKey: (k: string) => string | null;
+  };
+  assert.ok(section.includes(scene.KEYS_HELP), scene.KEYS_HELP);
+  // Every view key the 3D view handles is in its list.
+  for (const k of ["0", "1", "2", "3", "4"]) {
+    assert.notStrictEqual(scene.viewForKey(k), null, k);
+    assert.ok(scene.KEYS_HELP.includes(k), k);
+  }
+});
+
+test("T1829: README's Settings table lists every setting with its default", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  const configs = Array.isArray(pkg.contributes.configuration)
+    ? pkg.contributes.configuration
+    : [pkg.contributes.configuration];
+  const properties: Record<string, { default?: unknown }> = Object.assign(
+    {},
+    ...configs.map((c: { properties: object }) => c.properties),
+  );
+  const rows = new Map(
+    [...readme.matchAll(/^\| `(ravl\.[A-Za-z]+)` \| `([^`]*)` \| [^|]+ \|$/gm)].map((m) => [m[1], m[2]]),
+  );
+  assert.deepStrictEqual([...rows.keys()].sort(), Object.keys(properties).sort());
+  for (const [key, p] of Object.entries(properties)) {
+    assert.deepStrictEqual(JSON.parse(rows.get(key) ?? "null"), p.default ?? null, key);
+  }
+});
+
+test("T1830: README's Commands table says where each command is, as package.json does", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  type Item = { command: string; when?: string };
+  const menus = pkg.contributes.menus as Record<string, Item[]>;
+  const has = (menu: string, id: string) => ((menus[menu] ?? []).some((i) => i.command === id) ? "yes" : "");
+  const want = (pkg.contributes.commands as { command: string; title: string }[]).map((c) =>
+    [
+      `**${c.title}**`,
+      menus.commandPalette.some((i) => i.command === c.command && i.when === "false") ? "" : "yes",
+      has("editor/title", c.command),
+      has("view/title", c.command),
+      has("view/item/context", c.command),
+    ].join(" | "),
+  );
+  const got = [...readme.matchAll(/^\| (\*\*RAVL: [^|]+\*\* \|[^\n]*) \|$/gm)].map((m) =>
+    m[1]
+      .split("|")
+      .map((c) => c.trim())
+      .join(" | "),
+  );
+  assert.deepStrictEqual(got, want);
+});
+
+test("T1831: no long bold-lead paragraph (long ones are bullet lists)", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
+  for (const block of readme.split(/\n\s*\n/)) {
+    if (block.startsWith("**")) {
+      const lines = block.split("\n").length;
+      assert.ok(lines <= 12, `${lines} lines: ${block.slice(0, 60)}`);
+    }
+  }
+});

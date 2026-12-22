@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { addParameter, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { addParameter, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -192,7 +192,29 @@ function showSummary(reply) {
   }
   summary = { csv: answer?.sweep?.csv ?? null, reply };
   const t = summaryOf(reply);
-  box.replaceChildren(el("p", {}, t.caption));
+  // T1796: each failed row number opens the CSV at its row.
+  const links = captionLinks(reply);
+  if (links === null) {
+    box.replaceChildren(el("p", {}, t.caption));
+  } else {
+    const parts = [links.before];
+    links.rows.forEach((row, i) => {
+      if (i > 0) {
+        parts.push(", ");
+      }
+      parts.push(el("a", {
+        class: "failed-row",
+        href: "#",
+        title: `Open the CSV at row ${row}`,
+        onclick: (e) => {
+          e.preventDefault();
+          vscode.postMessage({ type: "open-row", name: summaryCsv(reply), row });
+        },
+      }, String(row)));
+    });
+    parts.push(links.after);
+    box.replaceChildren(el("p", {}, ...parts));
+  }
   // T1786: failed points can run again from a new sweep file.
   if ((reply?.summary?.failed ?? 0) > 0) {
     box.lastChild.append(" ", el("button", {
@@ -203,6 +225,20 @@ function showSummary(reply) {
   }
   // T1774: the written CSV opens beside the form.
   const csv = summaryCsv(reply);
+  // T1799: the CSV's header and failed lines on the clipboard.
+  if (csv !== null && Array.isArray(reply?.summary?.failed_rows) && reply.summary.failed_rows.length > 0) {
+    box.lastChild.append(" ", el("button", {
+      class: "copy-failed",
+      title: "Copy the CSV's header and failed lines",
+      onclick: () => vscode.postMessage({ type: "copy-failed", name: csv, rows: reply.summary.failed_rows }),
+    }, "Copy failed"));
+    // T1800: the failed points as [[parameter]] tables for a sweep file.
+    box.lastChild.append(" ", el("button", {
+      class: "copy-failed-parameters",
+      title: "Copy the failed points as [[parameter]] tables (sampling = \"zip\")",
+      onclick: () => vscode.postMessage({ type: "copy-failed-parameters" }),
+    }, "Copy as parameters"));
+  }
   if (csv !== null) {
     box.lastChild.append(" ", el("button", {
       class: "open-csv",
@@ -267,6 +303,12 @@ function draw() {
     }
   }
   params.append(el("button", { onclick: () => vscode.postMessage({ type: "change", change: addParameter(answer) }) }, "Add parameter"));
+  // T1801: [[parameter]] tables from the clipboard (as "Copy as parameters" copies them).
+  params.append(" ", el("button", {
+    class: "paste-parameters",
+    title: "Replace the parameters with [[parameter]] tables from the clipboard (sampling becomes zip)",
+    onclick: () => vscode.postMessage({ type: "paste-parameters" }),
+  }, "Paste parameters"));
   const run = el("button", { class: "primary", onclick: () => vscode.postMessage({ type: "run" }) }, "Run sweep");
   // T1745: no run while a named file is missing.
   const state = runState(answer, trusted);

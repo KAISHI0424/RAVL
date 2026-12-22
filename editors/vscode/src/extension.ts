@@ -13,12 +13,14 @@ import { GeometryPanel, SHOW_GEOMETRY_COMMAND, VIEW_TYPE } from "./panels/geomet
 import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
 import { stripNodeOf } from "./panels/selection";
 import {
+  COPY_FAILED_PARAMETERS_COMMAND,
+  RERUN_FAILED_SWEEP_COMMAND,
   NEW_SWEEP_FILE_COMMAND,
   OPEN_SWEEP_EDITOR_COMMAND,
   SWEEP_EDITOR_VIEW_TYPE,
   SweepEditorProvider,
 } from "./panels/sweep";
-import { freeSweepName, starterSweep } from "./panels/sweep-files";
+import { RERUN_CHOICES, freeSweepName, starterSweep } from "./panels/sweep-files";
 import { Debouncer, affects } from "./commands/autorun";
 import { COMMANDS, SETTINGS_QUERY } from "./commands/messages";
 import { registerCommands } from "./commands/palette";
@@ -28,6 +30,7 @@ import { trimOptions } from "./commands/report";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine } from "./tree/provider";
 import { runFileOf, sameFile } from "./tree/nodes";
+import { sweepItemFile } from "./tree/sweeps";
 
 /** Language ids contributed in `package.json`, one per AVL file kind. */
 export const LANGUAGE_IDS = {
@@ -152,6 +155,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
         () => settings().defaultRunCase,
         rp,
         () => settings().allCasesColumns,
+        // T1813: Run All Cases' progress in the status bar (created below).
+        (p) => status?.setProgress(p),
       ),
     );
     // T136: runs add their results nodes to the tree; those nodes show their table.
@@ -251,6 +256,51 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       return file;
     }),
   );
+  context.subscriptions.push(
+    vscode.commands.registerCommand(COPY_FAILED_PARAMETERS_COMMAND, async (arg?: unknown) => {
+      // T1805: a sweep file from the tree's Sweeps item, the argument or the active editor.
+      const uri = sweepTarget(arg);
+      if (uri === undefined) {
+        void vscode.window.showWarningMessage("RAVL: open a sweep file first.");
+        return undefined;
+      }
+      if (sweepEditor === undefined) {
+        void vscode.window.showWarningMessage("RAVL: this needs the ravl-lsp server, which is not running.");
+        return undefined;
+      }
+      const got = await sweepEditor.copyFailedParameters(await vscode.workspace.openTextDocument(uri));
+      if (typeof got === "string") {
+        void vscode.window.showWarningMessage(`RAVL: ${got}`);
+        return undefined;
+      }
+      void vscode.window.showInformationMessage("RAVL: copied the failed points as [[parameter]] tables");
+      return got.text;
+    }),
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand(RERUN_FAILED_SWEEP_COMMAND, async (arg?: unknown, choice?: "csv" | "file") => {
+      // T1808: the sweep editor's Rerun failed, from the tree (`choice` skips the QuickPick).
+      const uri = sweepTarget(arg);
+      if (uri === undefined) {
+        void vscode.window.showWarningMessage("RAVL: open a sweep file first.");
+        return undefined;
+      }
+      if (sweepEditor === undefined) {
+        void vscode.window.showWarningMessage("RAVL: this needs the ravl-lsp server, which is not running.");
+        return undefined;
+      }
+      const id = choice ?? (await vscode.window.showQuickPick(RERUN_CHOICES, { title: "Rerun failed points" }))?.id;
+      if (id === undefined) {
+        return undefined;
+      }
+      const doc = await vscode.workspace.openTextDocument(uri);
+      const got = id === "csv" ? await sweepEditor.completeCsv(doc) : await sweepEditor.rerunFailed(doc);
+      if (typeof got === "string") {
+        void vscode.window.showWarningMessage(`RAVL: ${got}`);
+      }
+      return got;
+    }),
+  );
   return { version, client, tree, serverPath: started?.serverPath, status, geometry, sweepEditor, runner, results };
 }
 
@@ -294,4 +344,17 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
 
 export async function deactivate(): Promise<void> {
   await client?.stop();
+}
+
+/** T1805/T1808: a sweep file from a Sweeps tree item, a URI argument or the active sweep editor's text. */
+function sweepTarget(arg: unknown): vscode.Uri | undefined {
+  const item = sweepItemFile(arg);
+  const active = vscode.window.activeTextEditor?.document;
+  return arg instanceof vscode.Uri
+    ? arg
+    : item !== undefined
+      ? vscode.Uri.file(item)
+      : active?.languageId === "ravl-sweep"
+        ? active.uri
+        : undefined;
 }

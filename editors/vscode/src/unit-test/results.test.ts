@@ -11,6 +11,7 @@ import { comparedCases, withPinned } from "../panels/history";
 import {
   ALL_CASES_TABLE,
   allCasesTables,
+  errorsText,
   failedCases,
   mergedRuns,
   canGoBack,
@@ -23,6 +24,10 @@ import {
   cellDifference,
   csvCell,
   csvFileName,
+  allCasesSolveJson,
+  extraJsonFiles,
+  solveJsonFileName,
+  solveJsonText,
   modeLabel,
   modeShapeRows,
   modeShapeTitle,
@@ -235,6 +240,73 @@ test("CSV quoting and the export's file name", () => {
   // T1729: the All cases table.
   assert.strictEqual(csvFileName("/x/bd.avl", null), "bd-all-cases.csv");
   assert.strictEqual(csvFileName("", null, "md"), "ravl-all-cases.md");
+});
+
+test("T1818: Save JSON's file name and text match the solve schema", () => {
+  assert.strictEqual(solveJsonFileName("/x/y/bd.avl", 2), "bd-case-2.ravl-solve.json");
+  assert.strictEqual(solveJsonFileName("C:\\x\\b737.avl", 12), "b737-case-12.ravl-solve.json");
+  // The name matches package.json's jsonValidation pattern for the solve schema.
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf8"));
+  const solve = pkg.contributes.jsonValidation.find((v: { url: string }) => v.url.endsWith("/solve.schema.json"));
+  assert.strictEqual(solve.fileMatch, "*.ravl-solve.json");
+  const schema = JSON.parse(
+    fs.readFileSync(path.resolve(FIXTURES, "..", "..", "..", "..", "docs", "schema", "solve.schema.json"), "utf8"),
+  );
+  for (const name of ["bd", "bd-2", "b737"]) {
+    const answer = load(name);
+    const text = solveJsonText(answer);
+    assert.ok(text !== undefined && text.endsWith("}\n"), name);
+    const saved = JSON.parse(text) as Record<string, unknown>;
+    // As the answer came (JSON has no -0: a negative zero is saved as 0).
+    assert.deepStrictEqual(saved, JSON.parse(JSON.stringify(answer.result)), name);
+    for (const key of schema.required as string[]) {
+      assert.ok(key in saved, `${name}: ${key}`);
+    }
+    for (const key of Object.keys(saved)) {
+      assert.ok(key in schema.properties, `${name}: ${key} is not in the schema`);
+    }
+  }
+  // No JSON object: nothing to save.
+  const failed: RunAnswer = { schema: 1, ok: false, result: null, error: "boom", stale: false };
+  assert.strictEqual(solveJsonText(failed), undefined);
+  assert.strictEqual(solveJsonText({ ...failed, result: [1] }), undefined);
+  assert.strictEqual(solveJsonText(null), undefined);
+});
+
+test("T1819: Save JSON's derivatives and modes files, each for its schema", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf8"));
+  const patterns = (pkg.contributes.jsonValidation as { fileMatch: string }[]).map((v) => v.fileMatch);
+  const matches = (file: string) =>
+    patterns.filter((p) => new RegExp(`^${p.replace(/[.]/g, "\\.").replace("*", ".*")}$`).test(file));
+  const schemaOf = (n: string) =>
+    JSON.parse(
+      fs.readFileSync(path.resolve(FIXTURES, "..", "..", "..", "..", "docs", "schema", `${n}.schema.json`), "utf8"),
+    ) as { required: string[] };
+  const bd = load("bd");
+  const files = extraJsonFiles(bd, "/x/bd-case-1.ravl-solve.json");
+  assert.deepStrictEqual(
+    files.map((f) => f.path),
+    ["/x/bd-case-1.ravl-derivs.json"],
+  );
+  assert.deepStrictEqual(matches("bd-case-1.ravl-derivs.json"), ["*.ravl-derivs.json"]);
+  const derivs = JSON.parse(files[0].text) as Record<string, unknown>;
+  assert.deepStrictEqual(derivs, JSON.parse(JSON.stringify(bd.derivatives)));
+  for (const key of schemaOf("derivs").required) {
+    assert.ok(key in derivs, key);
+  }
+  // A run with modes: its modes file too (the fixture holds only the
+  // modes table; the CLI tests check ravl modes --json against its schema).
+  const modes = { ...bd, modes: load("bd-modes").modes };
+  const both = extraJsonFiles(modes, "C:/y/plane.json");
+  assert.deepStrictEqual(
+    both.map((f) => f.path),
+    ["C:/y/plane.ravl-derivs.json", "C:/y/plane.ravl-modes.json"],
+  );
+  assert.deepStrictEqual(matches("plane.ravl-modes.json"), ["*.ravl-modes.json"]);
+  assert.deepStrictEqual(JSON.parse(both[1].text), modes.modes);
+  // Neither: nothing more to write.
+  assert.deepStrictEqual(extraJsonFiles({ ...bd, derivatives: undefined }, "/x/a.ravl-solve.json"), []);
+  assert.deepStrictEqual(extraJsonFiles(null, "/x/a.ravl-solve.json"), []);
 });
 
 // T1621: a re-run of bd case 1 with a changed state, compared with the run
@@ -734,6 +806,17 @@ test("the All cases table from five answers, one failed, exact", () => {
   ]);
   // Without a configuration name (every case failed), and one case.
   assert.strictEqual(allCasesTables([{ n: 1, answer: failed }]).heading, "All cases: 1 run case");
+  // T1797: the failed cases' whole errors, for a hover on their rows.
+  assert.deepStrictEqual(r.tables[0].notes, [
+    null,
+    null,
+    "ravl trim: trim convergence failed\nmore",
+    "the server gave no answer",
+    null,
+  ]);
+  assert.strictEqual("notes" in allCasesTables([{ n: 1, answer: bd }]).tables[0], false);
+  const waiting = allCasesTables([{ n: 1, answer: { ...failed, error: "  " } }], "avl", undefined, [2]);
+  assert.deepStrictEqual(waiting.tables[0].notes, ["no message", null]);
 });
 
 test("T1723: a row of the All cases table stands for its file's run case", () => {
@@ -961,4 +1044,64 @@ test("T1732: the All cases table's quantity columns from the setting, exact", ()
   assert.deepStrictEqual(allCasesTables([{ n: 4, answer: failed }], "avl", undefined, [], ["e"]).tables[0].rows, [
     ["4", "failed: x"].concat([""]),
   ]);
+});
+
+test("T1798: the failed cases' errors as text", () => {
+  const bd = load("bd");
+  const failed = (error: string): RunAnswer => ({ schema: 1, ok: false, result: null, error, stale: false });
+  const r = allCasesTables([
+    { n: 1, answer: bd },
+    { n: 3, answer: failed("\nravl trim: trim convergence failed\r\nafter 20 steps\n") },
+    { n: 7, answer: null },
+  ]);
+  assert.strictEqual(
+    errorsText(r.tables[0]),
+    "case 3: ravl trim: trim convergence failed\n  after 20 steps\ncase 7: the server gave no answer\n",
+  );
+  assert.strictEqual(errorsText(allCasesTables([{ n: 1, answer: bd }]).tables[0]), "");
+});
+
+test("T1812: the All cases heading's note after a rerun of failed cases", () => {
+  const bd = load("bd");
+  assert.strictEqual(
+    allCasesTables([{ n: 1, answer: bd }], "avl", undefined, [], undefined, "1 of 1 failed case solved").heading,
+    "Bubble Dancer RES, all cases: 1 run case; 1 of 1 failed case solved",
+  );
+  assert.strictEqual(allCasesTables([{ n: 1, answer: bd }]).heading, "Bubble Dancer RES, all cases: 1 run case");
+});
+
+test("T1832: the All cases table's Save JSON is one solve document of its runs", () => {
+  const schema = JSON.parse(
+    fs.readFileSync(path.resolve(FIXTURES, "..", "..", "..", "..", "docs", "schema", "solve.schema.json"), "utf8"),
+  ) as { required: string[]; properties: Record<string, unknown> };
+  const one = load("bd");
+  const two = load("bd-2");
+  const failed: RunAnswer = { schema: 1, ok: false, result: null, error: "ravl: trim failed", stale: false };
+  // Runs in any order: the cases come out in case order.
+  const text = allCasesSolveJson([
+    { n: 3, answer: failed },
+    { n: 2, answer: two },
+    { n: 4, answer: null },
+    { n: 1, answer: one },
+  ]);
+  assert.ok(text !== undefined && text.endsWith("}\n"));
+  const doc = JSON.parse(text) as Record<string, unknown> & { cases: unknown[]; skipped: unknown[] };
+  for (const key of schema.required) {
+    assert.ok(key in doc, key);
+  }
+  for (const key of Object.keys(doc)) {
+    assert.ok(key in schema.properties, key);
+  }
+  const r1 = one.result as { file: string; run: string; cases: unknown[] };
+  const r2 = two.result as { cases: unknown[] };
+  assert.strictEqual(doc.file, r1.file);
+  assert.strictEqual(doc.run, r1.run);
+  assert.deepStrictEqual(doc.cases, JSON.parse(JSON.stringify([...r1.cases, ...r2.cases])));
+  assert.deepStrictEqual(doc.skipped, [
+    { case: 3, message: "ravl: trim failed" },
+    { case: 4, message: "the server gave no answer" },
+  ]);
+  // No run gave JSON: nothing to save.
+  assert.strictEqual(allCasesSolveJson([{ n: 1, answer: failed }]), undefined);
+  assert.strictEqual(allCasesSolveJson([]), undefined);
 });

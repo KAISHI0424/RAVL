@@ -14,6 +14,8 @@ _Path = Union[str, PathLike[str]]
 _Floats = npt.NDArray[np.float64]
 
 OUTPUTS: list[str]
+RUN_CASE_NAMES: list[str]
+MODE_COLUMNS: list[str]
 
 class _SweepColumnRange(TypedDict):
     name: str
@@ -32,6 +34,8 @@ class _SweepPoints(TypedDict):
     model: Path
     mass: Optional[Path]
     run: Optional[Path]
+    geometries: Optional[int]
+    design_sets: Optional[int]
 
 class _Arrays(TypedDict):
     le: _Floats
@@ -100,7 +104,11 @@ class Prepared:
     ) -> list[dict[str, float]]: ...
 
 def load(path: _Path) -> Model: ...
-def sweep_csv(path: _Path, *, fast: Optional[bool] = None) -> str: ...
+def sweep_csv(
+    path: _Path, *, fast: Optional[bool] = None, points: Optional[Sequence[Sequence[float]]] = None
+) -> str: ...
+def rerun_failed(path: _Path, csv: _Path, *, fast: Optional[bool] = None) -> str: ...
+def failed_parameters(path: _Path, csv: Optional[_Path] = None) -> str: ...
 @overload
 def sweep(
     path: _Path, *, fast: Optional[bool] = None, summary: Literal[False] = False

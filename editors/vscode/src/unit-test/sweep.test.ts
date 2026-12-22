@@ -10,6 +10,12 @@ import { test } from "node:test";
 import { pathToFileURL } from "url";
 import {
   PICKED_FILES,
+  RERUN_CHOICES,
+  csvRowRange,
+  failedLinesText,
+  parameterBlocks,
+  parseParameterBlocks,
+  rerunNotice,
   failedPoints,
   freeSweepName,
   relativeName,
@@ -56,6 +62,7 @@ interface FormModule {
   summaryOf(r: unknown): { caption: string; header: string[]; rows: string[][] };
   summaryState(a: unknown): { disabled: boolean; title: string };
   summaryCsv(r: unknown): string | null;
+  captionLinks(r: unknown): { before: string; rows: number[]; after: string } | null;
 }
 
 const ROOT = path.resolve(__dirname, "..", "..");
@@ -411,6 +418,22 @@ test("T1748: the points preview's rows", async () => {
     ],
   });
   assert.deepStrictEqual(f.previewOf({ parameters: ["alpha"], total: 1, points: [[3]] }).caption, "The point:");
+  // T1892: geometries and design sets, named only when more than one.
+  const groups = (geometries: number, design_sets: number, total = 2) =>
+    f.previewOf({
+      parameters: ["Sref", "Des1"],
+      total,
+      points: [
+        [10, 0],
+        [12, 1],
+      ],
+      geometries,
+      design_sets,
+    }).caption;
+  assert.strictEqual(groups(2, 1), "All 2 points (2 geometries):");
+  assert.strictEqual(groups(1, 2), "All 2 points (2 design sets):");
+  assert.strictEqual(groups(2, 2, 40), "The first 2 of 40 points (2 geometries, 2 design sets):");
+  assert.strictEqual(groups(1, 1), "All 2 points:");
   assert.deepStrictEqual(f.previewOf({ parameters: ["a", "b"], total: 1000000, points: null }), {
     caption: "1000000 points: too many to preview.",
     header: [],
@@ -493,7 +516,7 @@ test("T1753: the names fields complete the name after the last comma", async () 
   const f = await form();
   const full = answer("full");
   const columns = f.namesFor(full, "output.columns");
-  assert.strictEqual(columns.length, 36);
+  assert.strictEqual(columns.length, 43); // 16 outputs, 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283)
   assert.deepStrictEqual(columns.slice(0, 3), ["CL", "CD", "CY"]);
   assert.deepStrictEqual(f.listCompletions("CL, C", columns), [
     "CL, CD",
@@ -726,6 +749,19 @@ test("T1771: the summary table of the CSV the sweep wrote", async () => {
       ["CYb", "", "", "", ""],
     ],
   });
+  // T1899: a "NaN rows" column once any column counts missing rows.
+  const withNan = {
+    ...summary,
+    columns: [summary.columns[0], { name: "spiral.re", least: [-0.1, 2], greatest: [-0.1, 2], missing: 2 }],
+  };
+  assert.deepStrictEqual(f.summaryOf({ csv: "/w/out.csv", summary: withNan, error: null }), {
+    caption: "out.csv: 6 solved, 0 failed",
+    header: ["Column", "Least", "Row", "Greatest", "Row", "NaN rows"],
+    rows: [
+      ["CL", "-0.01666664145605879", "1", "0.15104171188076249", "5", ""],
+      ["spiral.re", "-0.1", "2", "-0.1", "2", "2"],
+    ],
+  });
   assert.deepStrictEqual(
     f.summaryOf({ csv: "/w/out.csv", summary: null, error: "out.csv is not written yet: run the sweep" }),
     {
@@ -851,6 +887,8 @@ test("T1786: the failed points of a CSV and the sweep file that reruns them", as
     rerunSweepText(full.sweep, points, "plane.sweep.toml"),
     fs.readFileSync(path.join(SNAPS, "rerun.sweep.toml"), "utf8").replace(/\r\n/g, "\n"),
   );
+  // T1800: Copy as parameters copies the same tables.
+  assert.ok(rerunSweepText(full.sweep, points, "plane.sweep.toml").includes(parameterBlocks(full.sweep, points)));
   // Without the optional keys.
   assert.strictEqual(
     rerunSweepText(
@@ -872,4 +910,146 @@ test("T1786: the failed points of a CSV and the sweep file that reruns them", as
     ),
     '# The failed points of s.toml, to run again (RAVL: Rerun failed).\n[sweep]\nmodel = "a.avl"\nsampling = "zip"\n\n[[parameter]]\npath = "alpha"\nvalues = [3, 1e-7]\n',
   );
+});
+
+test("T1788: Rerun failed offers completing the CSV or a new sweep file", () => {
+  assert.deepStrictEqual(RERUN_CHOICES, [
+    {
+      id: "csv",
+      label: "Complete the CSV",
+      detail: "Solve the failed points again and replace their rows in the CSV (ravl sweep --rerun-failed)",
+    },
+    {
+      id: "file",
+      label: "New sweep file of the failed points",
+      detail: "Write STEM-failed.sweep.toml with only those points and open it",
+    },
+  ]);
+});
+
+test("T1791: the notification after Complete the CSV", () => {
+  assert.strictEqual(rerunNotice({ before: 2, after: 0 }), "RAVL: 2 failed points run again: 2 solved, 0 still failed");
+  assert.strictEqual(rerunNotice({ before: 1, after: 1 }), "RAVL: 1 failed point run again: 0 solved, 1 still failed");
+  assert.strictEqual(rerunNotice({ before: null, after: null }), undefined);
+  assert.strictEqual(rerunNotice(null), undefined);
+  // T1794: the rows that still fail.
+  assert.strictEqual(
+    rerunNotice({ before: 2, after: 1, stillFailed: [6] }),
+    "RAVL: 2 failed points run again: 1 solved, 1 still failed (row 6)",
+  );
+  assert.strictEqual(
+    rerunNotice({ before: 12, after: 12, stillFailed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }),
+    "RAVL: 12 failed points run again: 0 solved, 12 still failed (rows 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more)",
+  );
+  assert.strictEqual(
+    rerunNotice({ before: 2, after: 0, stillFailed: [] }),
+    "RAVL: 2 failed points run again: 2 solved, 0 still failed",
+  );
+  assert.strictEqual(
+    rerunNotice({ before: 1, after: 1, stillFailed: null }),
+    "RAVL: 1 failed point run again: 0 solved, 1 still failed",
+  );
+});
+
+test("T1795: a failed row's line in the CSV", () => {
+  const csv = "alpha,CL\n0,0.1\n1,\n2,0.3\n";
+  assert.deepStrictEqual(csvRowRange(csv, 1), { line: 1, end: 5 });
+  assert.deepStrictEqual(csvRowRange(csv, 2), { line: 2, end: 2 });
+  assert.deepStrictEqual(csvRowRange(csv, 3), { line: 3, end: 5 });
+  assert.strictEqual(csvRowRange(csv, 4), undefined);
+  assert.strictEqual(csvRowRange(csv, 0), undefined);
+  assert.strictEqual(csvRowRange(csv, 1.5), undefined);
+  // CRLF: the selection ends before the \r.
+  assert.deepStrictEqual(csvRowRange("a,b\r\n1,2\r\n", 1), { line: 1, end: 3 });
+  // No final line end.
+  assert.deepStrictEqual(csvRowRange("a,b\n1,2", 1), { line: 1, end: 3 });
+  assert.strictEqual(csvRowRange("a,b\n1,2", 2), undefined);
+});
+
+test("T1796: the caption's failed row numbers", async () => {
+  const f = await form();
+  const reply = (failed_rows: number[], csv: string | null = "/w/out.csv") => ({
+    csv,
+    summary: { solved: 1, failed: failed_rows.length, failed_rows, columns: [] },
+    error: null,
+  });
+  assert.deepStrictEqual(f.captionLinks(reply([2, 4])), {
+    before: "out.csv: 1 solved, 2 failed (rows ",
+    rows: [2, 4],
+    after: ")",
+  });
+  assert.deepStrictEqual(f.captionLinks(reply([3])), {
+    before: "out.csv: 1 solved, 1 failed (row ",
+    rows: [3],
+    after: ")",
+  });
+  const many = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  const l = f.captionLinks(reply(many));
+  assert.deepStrictEqual(l?.rows, many.slice(0, 10));
+  assert.strictEqual(l?.after, " and 2 more)");
+  // The parts make the caption.
+  for (const rows of [[3], [2, 4], many]) {
+    const p = f.captionLinks(reply(rows));
+    assert.strictEqual(p && p.before + p.rows.join(", ") + p.after, f.summaryOf(reply(rows)).caption);
+  }
+  assert.strictEqual(f.captionLinks(reply([])), null);
+  assert.strictEqual(f.captionLinks(reply([2], null)), null);
+  assert.strictEqual(f.captionLinks(null), null);
+});
+
+test("T1799: the failed lines as ravl sweep --summary --failed prints them", () => {
+  // The inputs and outputs of crates/ravl-cli/tests/sweep_cmd.rs failed_prints_the_failed_lines.
+  const csv = 'alpha,CL,error\r\n0,0.5,\r\n1,,singular\r\n2,0.7,\r\n3,,no "trim"\r\n';
+  assert.strictEqual(failedLinesText(csv, [2, 4]), 'alpha,CL,error\r\n1,,singular\r\n3,,no "trim"\r\n');
+  assert.strictEqual(failedLinesText("alpha,CL,error\n0,0.5,", []), "alpha,CL,error\n");
+  // A last line without its line end stays so; rows past the end add nothing.
+  assert.strictEqual(failedLinesText("a,error\n1,x", [1, 5, 0]), "a,error\n1,x");
+  assert.strictEqual(failedLinesText("", [1]), "");
+});
+
+test("T1800: the failed points as [[parameter]] tables", () => {
+  const sweep = { parameters: [{ path: "alpha" }, { path: "WING.section2.chord" }] };
+  const points = [
+    [1, 0.55],
+    [-2.5, 0.6],
+  ];
+  const blocks = parameterBlocks(sweep, points);
+  assert.strictEqual(
+    blocks,
+    '[[parameter]]\npath = "alpha"\nvalues = [1, -2.5]\n\n[[parameter]]\npath = "WING.section2.chord"\nvalues = [0.55, 0.6]\n',
+  );
+  assert.strictEqual(parameterBlocks({ parameters: [] }, points), "");
+});
+
+test("T1801: pasted [[parameter]] tables", () => {
+  const sweep = { parameters: [{ path: "alpha" }, { path: "WING.section2.chord" }] };
+  const copied = parameterBlocks(sweep, [
+    [1, 0.55],
+    [-2.5, 0.6],
+  ]);
+  // What Copy as parameters copies reads back.
+  assert.deepStrictEqual(parseParameterBlocks(copied), [
+    { path: "alpha", values: { kind: "list", values: [1, -2.5] } },
+    { path: "WING.section2.chord", values: { kind: "list", values: [0.55, 0.6] } },
+  ]);
+  assert.deepStrictEqual(
+    parseParameterBlocks(copied.replace(/\n/g, "\r\n") + "# done\n"),
+    parseParameterBlocks(copied),
+  );
+  assert.strictEqual(parseParameterBlocks("alpha = 1"), "the clipboard holds no [[parameter]] tables");
+  assert.strictEqual(parseParameterBlocks("[sweep]\n" + copied), "the clipboard holds more than [[parameter]] tables");
+  assert.strictEqual(
+    parseParameterBlocks('[[parameter]]\npath = "alpha"\nstart = 0'),
+    "parameter 1: only path and values can be pasted, not start",
+  );
+  assert.strictEqual(parseParameterBlocks('[[parameter]]\npath = "alpha"'), "parameter 1 needs path and values");
+  assert.strictEqual(
+    parseParameterBlocks('[[parameter]]\npath = "alpha"\nvalues = [1, x]'),
+    "parameter 1: values is not a list of numbers",
+  );
+  assert.strictEqual(
+    parseParameterBlocks("[[parameter]]\npath = alpha\nvalues = [1]"),
+    "parameter 1: path is not a string",
+  );
+  assert.strictEqual(parseParameterBlocks("[[parameter]]\nwhat"), 'parameter 1: "what" is not a key = value line');
 });

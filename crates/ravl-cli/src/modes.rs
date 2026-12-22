@@ -16,10 +16,10 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use ravl_aero::references;
-use ravl_cli::cli::CaseArg;
+use ravl_cli::cli::{CaseArg, Levels};
 use ravl_cli::dynamics::{LagModel, Loaded, Outcome, session_systems_model};
 use ravl_dyn::eigen::{Mode, eigenmodes};
-use ravl_dyn::listing::mode_summary;
+use ravl_dyn::listing::{mode_summary, mode_summary_with_conditions};
 use ravl_dyn::names::mode_infos;
 use ravl_dyn::sysmat::ip;
 use ravl_dyn::sysmat::je;
@@ -225,7 +225,13 @@ pub struct Targets {
 pub fn run(
     path: &Path,
     (case, run_path): (CaseArg, Option<&Path>),
-    (json, table, eispack): (bool, bool, bool),
+    (json, table, eispack, conditions, (levels, mass_sens)): (
+        bool,
+        bool,
+        bool,
+        bool,
+        (Option<Levels>, bool),
+    ),
     [eig, locus]: [Written<'_>; 2],
     quiet: bool,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
@@ -355,10 +361,50 @@ pub fn run(
                             } else {
                                 modes.sort_by(|a, b| order(&a.value, &b.value));
                             }
+                            // T1191: each eigenvalue's condition number.
+                            let kappas = if conditions {
+                                match ravl_dyn::eigen::condition_numbers(&cs.system.a, &modes) {
+                                    Ok(c) => Some(c),
+                                    Err(e) => {
+                                        skipped.push((
+                                            k,
+                                            vec![format!("run case {k} of {run_name}: {}", e.0)],
+                                        ));
+                                        continue;
+                                    }
+                                }
+                            } else {
+                                None
+                            };
                             if table {
                                 let infos = mode_infos(&modes, cs.parval[ip::VEE]);
                                 let title = run_title(&loaded.run, k);
-                                let mut t = mode_summary(k, &title, &modes, &infos);
+                                let mut t = match &kappas {
+                                    Some(c) => {
+                                        mode_summary_with_conditions(k, &title, &modes, &infos, c)
+                                    }
+                                    None => mode_summary(k, &title, &modes, &infos),
+                                };
+                                // T1903: a note when no mode is named spiral or
+                                // phugoid (the motions couple, as in a banked turn).
+                                let missing: Vec<&str> = [
+                                    (ravl_dyn::ModeName::Phugoid, "phugoid"),
+                                    (ravl_dyn::ModeName::Spiral, "spiral"),
+                                ]
+                                .into_iter()
+                                .filter(|(n, _)| infos.iter().all(|i| i.name != *n))
+                                .map(|(_, s)| s)
+                                .collect();
+                                if !missing.is_empty() {
+                                    t.push_str(&format!(
+                                        "   no mode named {} (see docs/dynamics.md, \"Names in a banked turn\")\n",
+                                        missing.join(" or ")
+                                    ));
+                                }
+                                // T1613: the modes' handling-qualities levels.
+                                if let Some(l) = levels {
+                                    t.push_str(&levels_text(&modes, &infos, &cs.inputs, l));
+                                }
                                 // T1299: with --polars, a footer naming the side
                                 // file and the strips clamped at the trimmed state.
                                 if let Some(side) = polars {
@@ -366,7 +412,63 @@ pub fn run(
                                 }
                                 tables.push(t);
                             } else {
-                                vectors.push(modes_json(&modes, cs.parval[ip::VEE]));
+                                let mut v = modes_json(&modes, cs.parval[ip::VEE]);
+                                if let (Some(c), Some(list)) = (&kappas, v.as_array_mut()) {
+                                    for (m, kappa) in list.iter_mut().zip(c) {
+                                        m["condition"] = number(*kappa);
+                                    }
+                                }
+                                // T1906: each mode's eigenvalue change per
+                                // unit of each mass property.
+                                if let (true, Some(list)) = (mass_sens, v.as_array_mut()) {
+                                    let table =
+                                        ravl_dyn::eigen::left_modes(&cs.system.a, &modes)
+                                            .map_err(|e| e.0)
+                                            .and_then(|left| {
+                                                ravl_dyn::eigen::mass_sensitivities(
+                                                    &cs.inputs, &modes, &left,
+                                                )
+                                                .map_err(|missing| {
+                                                    let lines: Vec<&str> = missing
+                                                        .iter()
+                                                        .map(|m| m.message().trim())
+                                                        .collect();
+                                                    lines.join(" ")
+                                                })
+                                            });
+                                    match table {
+                                        Ok(table) => {
+                                            for (j, m) in list.iter_mut().enumerate() {
+                                                let mut o = serde_json::Map::new();
+                                                for (p, row) in &table {
+                                                    o.insert(
+                                                        mass_key(*p).to_string(),
+                                                        serde_json::json!({"re": number(row[j].re), "im": number(row[j].im)}),
+                                                    );
+                                                }
+                                                m["mass_sensitivities"] =
+                                                    serde_json::Value::Object(o);
+                                            }
+                                        }
+                                        Err(e) => {
+                                            skipped.push((
+                                                k,
+                                                vec![format!("run case {k} of {run_name}: {e}")],
+                                            ));
+                                            continue;
+                                        }
+                                    }
+                                }
+                                // T1613: each mode's level (and the short
+                                // period's CAP, n/alpha and pair level).
+                                if let (Some(l), Some(list)) = (levels, v.as_array_mut()) {
+                                    let infos = mode_infos(&modes, cs.parval[ip::VEE]);
+                                    let hq = Hq::of(&cs.inputs, l);
+                                    for (m, info) in list.iter_mut().zip(&infos) {
+                                        hq.add_json(m, info);
+                                    }
+                                }
+                                vectors.push(v);
                             }
                         }
                         Err(e) => {
@@ -613,6 +715,119 @@ fn modes_json(modes: &[Mode], vee: f64) -> serde_json::Value {
             })
         })
         .collect()
+}
+
+/// The JSON key of a mass property (`--mass-sensitivities`, T1906).
+fn mass_key(p: ravl_dyn::eigen::MassParameter) -> &'static str {
+    use ravl_dyn::eigen::MassParameter as P;
+    match p {
+        P::Mass => "mass",
+        P::Ixx => "ixx",
+        P::Iyy => "iyy",
+        P::Izz => "izz",
+        P::Ixy => "ixy",
+        P::Iyz => "iyz",
+        P::Izx => "izx",
+    }
+}
+
+/// What `--levels` (T1613) rates the modes with: the category and class,
+/// and the level-flight load factor per angle of attack of the case's
+/// system (`ravl_dyn::hq::lift_and_slope`).
+struct Hq {
+    levels: Levels,
+    n_alpha: f64,
+}
+
+impl Hq {
+    fn of(inputs: &ravl_dyn::sysmat::SysInputs, levels: Levels) -> Self {
+        let (cl, cl_a) = ravl_dyn::hq::lift_and_slope(inputs);
+        Self {
+            levels,
+            n_alpha: ravl_dyn::hq::load_factor_per_alpha(cl, cl_a),
+        }
+    }
+
+    /// The mode's MIL-F-8785C level.
+    fn level(&self, info: &ravl_dyn::names::ModeInfo) -> ravl_dyn::hq::Level {
+        ravl_dyn::hq::mode_level(info, self.levels.0, self.levels.1)
+    }
+
+    /// The short period's control anticipation parameter and pair level.
+    fn short_period(&self, info: &ravl_dyn::names::ModeInfo) -> (f64, ravl_dyn::hq::Level) {
+        let w = info.natural_frequency;
+        (
+            ravl_dyn::hq::control_anticipation(w, self.n_alpha),
+            ravl_dyn::hq::short_period_pair_level(
+                info.damping_ratio,
+                w,
+                self.n_alpha,
+                self.levels.0,
+                self.levels.1,
+            ),
+        )
+    }
+
+    /// Adds `level` to a mode's JSON, and for the short period `cap`,
+    /// `n_alpha` and `pair_level`.
+    fn add_json(&self, m: &mut serde_json::Value, info: &ravl_dyn::names::ModeInfo) {
+        let level = |l| serde_json::to_value(l).expect("a level serializes");
+        m["level"] = level(self.level(info));
+        if info.name == ravl_dyn::ModeName::ShortPeriod {
+            let (cap, pair) = self.short_period(info);
+            m["cap"] = number(cap);
+            m["n_alpha"] = number(self.n_alpha);
+            m["pair_level"] = level(pair);
+        }
+    }
+}
+
+/// The level text `--table --levels` adds under a case's table (T1613):
+/// the category and class, then one line per named mode (a conjugate pair
+/// once, in the table's order) with its level, the short period's also
+/// with its CAP, n/alpha and pair level.
+fn levels_text(
+    modes: &[Mode],
+    infos: &[ravl_dyn::names::ModeInfo],
+    inputs: &ravl_dyn::sysmat::SysInputs,
+    levels: Levels,
+) -> String {
+    let hq = Hq::of(inputs, levels);
+    let class = serde_json::to_value(levels.1).expect("a class serializes");
+    let mut out = format!(
+        "   MIL-F-8785C levels, category {:?}, class {}:\n",
+        levels.0,
+        class.as_str().unwrap_or("?")
+    );
+    for (m, info) in modes.iter().zip(infos) {
+        if m.value.im < 0.0 {
+            continue;
+        }
+        let name = info.name.label();
+        let level = level_text(hq.level(info));
+        if info.name == ravl_dyn::ModeName::ShortPeriod {
+            let (cap, pair) = hq.short_period(info);
+            out.push_str(&format!(
+                "   {name:<14}  level {level}; CAP {cap:.4e} (rad/s)^2/g, n/alpha {:.4e} g/rad, pair level {}\n",
+                hq.n_alpha,
+                level_text(pair)
+            ));
+        } else {
+            out.push_str(&format!("   {name:<14}  level {level}\n"));
+        }
+    }
+    out
+}
+
+/// A level as the table writes it: `1`, `2`, `3` or `worse`.
+fn level_text(l: ravl_dyn::hq::Level) -> &'static str {
+    use ravl_dyn::hq::Level;
+    match l {
+        Level::One => "1",
+        Level::Two => "2",
+        Level::Three => "3",
+        Level::Worse => "worse",
+    }
 }
 
 /// Run case `k`'s (from 1) title, trimmed, or `-unnamed-`.

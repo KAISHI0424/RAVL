@@ -42,9 +42,12 @@ For one chordwise panel the lumped-vortex rule (Katz and Plotkin [2], chapter 11
     ```text
     equal:   edge 4(k−1)·d,  vortex edge + d,  source edge + 2d,  control edge + d + 2d·CLAF,   d = 1/(4 NVC)
     cosine:  angle steps dθ = π/(4 NVC + 2); edge at (4k−3) dθ, vortex one step later,
-             control point 1 + 2·CLAF steps after the vortex;  x = (1 − cos angle)/2
-    sine:    the same on a quarter circle, dθ = (π/2)/(4 NVC + 1)
+             control point 2·CLAF steps after the vortex;  x = (1 − cos angle)/2
+    sine:    the same steps on a quarter circle, dθ = (π/2)/(4 NVC + 1);  x = 1 − cos angle
+    −sine:   as sine, but the edge at (4k−4) dθ;  x = sin angle
     ```
+
+    Afterwards the first edge is set to 0 and edge `NVC + 1` (the trailing edge) to 1 (lines 363 and 364), so on the cosine and sine laws the leading panel starts at the leading edge rather than one angle step behind it.
 
     `CLAF` (documentation lines 951 to 972) moves the control point to scale the section lift slope to 2π·CLAF. MAKESURF calls `CSPACER` once per strip (`amake.f` line 491).
 

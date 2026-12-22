@@ -448,3 +448,41 @@ fn session<'i, I: Iterator<Item = &'i str>>(
         }
     }
 }
+
+#[cfg(test)]
+mod askr_tests {
+    use super::{Io, ParmodStop};
+
+    fn ask(lines: &[&'static str], value: f64) -> (Result<f64, ParmodStop>, String) {
+        let mut io = Io {
+            out: String::new(),
+            input: lines.iter().copied(),
+        };
+        let got = io.askr("Enter mass", value);
+        (got, io.out)
+    }
+
+    const PROMPT: &str = "\nEnter mass   r>  ";
+
+    /// T1876: ASKR keeps the value on a blank line, takes a number, asks
+    /// again (prompt repeated) after a line that is not a number, keeps the
+    /// value on a null (`,`), reads only the first 80 characters, and stops
+    /// when the input ends.
+    #[test]
+    fn askr_reads_as_avl() {
+        assert_eq!(ask(&[""], 3.0), (Ok(3.0), PROMPT.to_string()));
+        assert_eq!(ask(&["   "], 3.0).0, Ok(3.0));
+        assert_eq!(ask(&["2.5"], 3.0), (Ok(2.5), PROMPT.to_string()));
+        assert_eq!(ask(&[" -1e2 7"], 3.0).0, Ok(-100.0));
+        assert_eq!(ask(&["abc", "x1", "4"], 3.0), (Ok(4.0), PROMPT.repeat(3)));
+        assert_eq!(ask(&[","], 3.0).0, Ok(3.0));
+        let past_80 = format!("{}9", " ".repeat(80));
+        let leaked: &'static str = Box::leak(past_80.into_boxed_str());
+        assert_eq!(ask(&[leaked], 3.0).0, Ok(3.0));
+        assert_eq!(
+            ask(&["abc"], 3.0),
+            (Err(ParmodStop::InputEnded), PROMPT.repeat(2))
+        );
+        assert_eq!(ask(&[], 3.0).0, Err(ParmodStop::InputEnded));
+    }
+}

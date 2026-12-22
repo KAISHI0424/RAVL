@@ -487,7 +487,14 @@ unscaled vectors, so its listing differs by a complex factor per mode;
 T742: also each mode's `name` (`short_period`, `phugoid`, `dutch_roll`,
 `roll` or `spiral`), `natural_frequency` (rad/s), `damping_ratio`,
 `period`, `time_to_half` and `time_to_double` (s; `null` where the mode
-has none), as `ravl modes --table` prints them)
+has none), as `ravl modes --table` prints them; with `--conditions`
+(T1191) also `condition`, the eigenvalue's condition number from
+`ravl_dyn::eigen::condition_numbers`; with `--levels CAT,CLASS` (T1613)
+also `level`, the mode's MIL-F-8785C level (`"one"`, `"two"`,
+`"three"` or `"worse"`), and on the short period `cap`, `n_alpha` and
+`pair_level`; with `--mass-sensitivities` (T1906) also
+`mass_sensitivities`, the eigenvalue's change per unit of `mass`, `ixx`,
+`iyy`, `izz`, `ixy`, `iyz` and `izx`, each `{"re", "im"}`)
 and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
 `velocity` and `mass` parameters. With `--polars` each case also holds `clamped`
 (T1274): the strips whose polar lookups went past a table's edge at the
@@ -691,12 +698,30 @@ prints them as one JSON object (the schema is
 For the `tests/data/sweepfile` sweep, run in its folder:
 
 ```json
-{"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run"}
+{"design_sets":1,"geometries":1,"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run"}
 ```
 
 `mass` and `run` are `null` when the sweep names no such file and the
-model's companion does not exist. A sweep the checks refuse prints its
+model's companion does not exist. `geometries` (T1556) is how many
+geometries the points build (their distinct model-path values, 1 without
+model paths) and `design_sets` how many distinct design-variable
+settings they hold (1 without design parameters); both are `null` when
+the model does not parse. A sweep the checks refuse prints its
 message on standard error, nothing on standard output, and exits 1.
+
+## `ravl sweep FILE --rerun-failed <file.csv> --json` (T1792)
+
+With `--rerun-failed CSV` the CSV goes to `--output` or the sweep file's
+csv key (`--json` refuses standard output), and `--json` prints one JSON
+object instead of the text lines on standard error: `rerun`, the failed
+rows before and after the rerun, and `summary`, the merged table's summary
+as `--summary --json` prints it (schema
+`docs/schema/sweep-rerun.schema.json`). For the `tests/data/sweepfile`
+sweep with rows 2 and 5 failed:
+
+```json
+{"rerun":{"after":0,"before":2},"summary":{"columns":[...],"failed":0,"failed_rows":[],"solved":6}}
+```
 
 ## `ravl sweep --json --summary <file.csv>` (T1309)
 
@@ -710,5 +735,8 @@ summary without solving again; `--json` prints it as one JSON object
 ```
 
 A range end is `[value, row]` (rows from 1) or `null` for a column with
-no values. `failed_rows` lists the failed rows, from 1 (T1775). A file that can't be read or is not a sweep CSV prints its
+no values. `failed_rows` lists the failed rows, from 1 (T1775). A
+column whose solved rows hold `NaN` (a mode column whose mode a point
+does not have) also has `missing`, how many such rows (T1898; left out
+when none); the text summary adds `; N rows NaN` to that column's line. A file that can't be read or is not a sweep CSV prints its
 message on standard error, nothing on standard output, and exits 1.

@@ -42,6 +42,22 @@
         "null"
       ],
       "description": "The run file read (named, or the model's companion), or null when none exists."
+    },
+    "geometries": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "description": "T1556: how many geometries the points build (distinct model-path values; 1 without model paths), or null when the model does not parse."
+    },
+    "design_sets": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "description": "T1556: how many distinct design-variable settings the points hold (1 without design parameters), or null when the model does not parse."
     }
   },
   "required": [
@@ -49,7 +65,9 @@
     "points",
     "model",
     "mass",
-    "run"
+    "run",
+    "geometries",
+    "design_sets"
   ],
   "additionalProperties": false
 }

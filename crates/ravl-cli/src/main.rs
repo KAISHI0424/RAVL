@@ -554,6 +554,9 @@ fn run(cli: Cli) -> ExitCode {
             locus,
             quiet,
             table,
+            conditions,
+            levels,
+            mass_sensitivities,
             order,
             approximate,
             rate_terms,
@@ -584,7 +587,13 @@ fn run(cli: Cli) -> ExitCode {
             None => modes::run(
                 &file,
                 (case, run.as_deref()),
-                (json, table, order == ravl_cli::cli::ModeOrder::Eispack),
+                (
+                    json,
+                    table,
+                    order == ravl_cli::cli::ModeOrder::Eispack,
+                    conditions,
+                    (levels, mass_sensitivities),
+                ),
                 [
                     eig.as_deref().map(|p| (p, force)),
                     locus.as_deref().map(|p| (p, force)),
@@ -724,6 +733,11 @@ fn run(cli: Cli) -> ExitCode {
             ..
         } => sweep::dry_run(&file, json),
         Command::Sweep {
+            file: Some(file),
+            failed_parameters: Some(csv),
+            ..
+        } => sweep::failed_parameters(&file, &csv),
+        Command::Sweep {
             file,
             fast,
             exact,
@@ -733,6 +747,8 @@ fn run(cli: Cli) -> ExitCode {
             force,
             no_summary,
             rerun_failed,
+            json,
+            quiet,
             ..
         } => sweep::run(
             &file.expect("clap requires FILE without --summary"),
@@ -745,8 +761,8 @@ fn run(cli: Cli) -> ExitCode {
             },
             progress,
             (output.as_deref(), parquet.as_deref(), force),
-            no_summary,
-            rerun_failed.as_deref(),
+            (no_summary, quiet),
+            (rerun_failed.as_deref(), json),
         ),
         Command::Replay {
             file,

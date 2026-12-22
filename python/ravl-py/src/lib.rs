@@ -384,13 +384,108 @@ fn arrays<'py>(
 /// A sweep file's CSV, what `ravl sweep FILE` writes, byte for byte
 /// (`ravl_aero::sweep::run_sweep_file`). `fast` overrides the file's
 /// `fast` key when given.
+/// With `points` (a list of points, one value per parameter in the file's
+/// order) only those points run, in order, as a zip sweep over them.
 #[pyfunction]
-#[pyo3(signature = (path, *, fast = None))]
-fn sweep_csv(py: Python<'_>, path: std::path::PathBuf, fast: Option<bool>) -> PyResult<String> {
-    py.detach(|| {
-        ravl_aero::sweep::run_sweep_file(&path, ravl_aero::exec::AxisOptions::default(), fast)
+#[pyo3(signature = (path, *, fast = None, points = None))]
+fn sweep_csv(
+    py: Python<'_>,
+    path: std::path::PathBuf,
+    fast: Option<bool>,
+    points: Option<Vec<Vec<f64>>>,
+) -> PyResult<String> {
+    // T1789: `points`.
+    let axes = ravl_aero::exec::AxisOptions::default();
+    if let Some(p) = &points {
+        let (sweep, ..) = ravl_aero::sweep::checked_sweep_file(&path)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let n = sweep.parameters.len();
+        if p.is_empty() {
+            return Err(PyValueError::new_err("points: give at least one point"));
+        }
+        if let Some(k) = p.iter().position(|q| q.len() != n) {
+            return Err(PyValueError::new_err(format!(
+                "points: point {} has {} values, the sweep file has {n} parameters",
+                k + 1,
+                p[k].len()
+            )));
+        }
+    }
+    py.detach(|| match &points {
+        Some(p) => ravl_aero::sweep::run_sweep_file_points(&path, axes, fast, p, &mut |_, _| {}),
+        None => ravl_aero::sweep::run_sweep_file(&path, axes, fast),
     })
     .map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+// T1789.
+/// The text of a CSV the sweep file at `path` wrote (`csv`, a path) with
+/// its failed rows solved again, every other line as in the file: what
+/// `ravl sweep FILE --rerun-failed CSV` writes. Raises OSError when the
+/// CSV can't be read and ValueError with `ravl sweep`'s message when it
+/// is not this sweep's CSV or the sweep is refused.
+#[pyfunction]
+#[pyo3(signature = (path, csv, *, fast = None))]
+fn rerun_failed(
+    py: Python<'_>,
+    path: std::path::PathBuf,
+    csv: std::path::PathBuf,
+    fast: Option<bool>,
+) -> PyResult<String> {
+    let bytes = std::fs::read(&csv).map_err(|e| {
+        pyo3::exceptions::PyOSError::new_err(format!("can't read {}: {e}", csv.display()))
+    })?;
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    py.detach(|| {
+        ravl_aero::sweep::rerun_failed_csv(
+            &path,
+            &text,
+            ravl_aero::exec::AxisOptions::default(),
+            fast,
+            &mut |_, _| {},
+        )
+    })
+    .map_err(|e| match e {
+        ravl_aero::sweep::RerunError::Sweep(e) => PyValueError::new_err(e.to_string()),
+        other => PyValueError::new_err(format!("{}: {other}", csv.display())),
+    })
+}
+
+// T1802.
+/// The failed points of the CSV the sweep file at `path` wrote (`csv`, a
+/// path; the sweep file's `csv` key when not given) as `[[parameter]]`
+/// TOML tables to paste into a sweep file, as the VS Code sweep editor's
+/// "Copy as parameters" copies them; "" when no point failed. Raises
+/// OSError when the CSV can't be read and ValueError when it is not this
+/// sweep's CSV, the file names no CSV, or the sweep file is refused.
+#[pyfunction]
+#[pyo3(signature = (path, csv = None))]
+fn failed_parameters(
+    path: std::path::PathBuf,
+    csv: Option<std::path::PathBuf>,
+) -> PyResult<String> {
+    let csv = match csv {
+        Some(c) => c,
+        None => {
+            let text = std::fs::read_to_string(&path).map_err(|e| {
+                pyo3::exceptions::PyOSError::new_err(format!("can't read {}: {e}", path.display()))
+            })?;
+            let sweep = ravl_io::sweep::parse_sweep(&text)
+                .map_err(|e| PyValueError::new_err(format!("{}: {e}", path.display())))?;
+            let name = sweep.csv.ok_or_else(|| {
+                PyValueError::new_err(format!("{}: the sweep file has no csv key", path.display()))
+            })?;
+            path.parent().unwrap_or(std::path::Path::new("")).join(name)
+        }
+    };
+    let bytes = std::fs::read(&csv).map_err(|e| {
+        pyo3::exceptions::PyOSError::new_err(format!("can't read {}: {e}", csv.display()))
+    })?;
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    ravl_aero::sweep::failed_parameters(&path, &text).map_err(|e| match e {
+        ravl_aero::sweep::RerunError::Sweep(e) => PyValueError::new_err(e.to_string()),
+        other => PyValueError::new_err(format!("{}: {other}", csv.display())),
+    })
 }
 
 // T807; T1778 added `summary`.
@@ -411,7 +506,7 @@ fn sweep<'py>(
     summary: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyArray1;
-    let text = sweep_csv(py, path, fast)?;
+    let text = sweep_csv(py, path, fast, None)?;
     let table = ravl_aero::sweep::read_sweep_file_csv(&text)
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
     let d = PyDict::new(py);
@@ -442,12 +537,15 @@ fn sweep<'py>(
     Ok(pair.into_any())
 }
 
-// T1768.
+// T1768; T1891 added geometries and design_sets.
 /// A sweep file's points and files, as `ravl sweep --dry-run`
 /// gives them, without solving: a dict with `parameters` (the paths),
 /// `points` (a float64 numpy array, one row per point, one column per
 /// parameter), `model`, `mass` and `run` (the paths `ravl sweep` reads;
-/// None for a companion file that does not exist). Raises ValueError with
+/// None for a companion file that does not exist), and `geometries` and
+/// `design_sets` (how many geometries and design-variable settings the
+/// points make; None when the model does not parse).
+/// Raises ValueError with
 /// `ravl sweep`'s message for a sweep it would refuse before solving.
 #[pyfunction]
 fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Bound<'py, PyDict>> {
@@ -465,9 +563,13 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
     d.set_item("points", array)?;
     let shown = |p: &std::path::Path| std::fs::read(p).is_ok().then(|| p.to_path_buf());
-    d.set_item("model", model)?;
+    d.set_item("model", &model)?;
     d.set_item("mass", shown(&mass))?;
     d.set_item("run", shown(&run))?;
+    // T1891: the geometries and design sets, as `--dry-run --json` gives them.
+    let groups = ravl_aero::sweep::dry_run_groups(&sweep, &model);
+    d.set_item("geometries", groups.as_ref().map(|g| g.geometries))?;
+    d.set_item("design_sets", groups.as_ref().map(|g| g.design_sets))?;
     Ok(d)
 }
 
@@ -520,6 +622,10 @@ fn summary_dict(py: Python<'_>, s: ravl_aero::sweep::SweepSummary) -> PyResult<B
             col.set_item("name", c.name)?;
             col.set_item("least", c.least)?;
             col.set_item("greatest", c.greatest)?;
+            // T1898: as the CLI's JSON, only when some solved row is NaN.
+            if c.missing > 0 {
+                col.set_item("missing", c.missing)?;
+            }
             Ok(col)
         })
         .collect::<PyResult<Vec<_>>>()?;
@@ -534,8 +640,15 @@ fn ravl(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sweep, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_points, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;
+    m.add_function(wrap_pyfunction!(rerun_failed, m)?)?;
+    m.add_function(wrap_pyfunction!(failed_parameters, m)?)?;
     m.add_class::<Model>()?;
     m.add_class::<Prepared>()?;
     m.add("OUTPUTS", OUTPUTS.to_vec())?;
+    // T1894: the run-case names a sweep parameter may set (besides the
+    // model's controls, design variables and model paths).
+    m.add("RUN_CASE_NAMES", ravl_aero::sweep::RUN_CASE_NAMES.to_vec())?;
+    // T1895: the sweep's mode columns (`MODE.QUANTITY`).
+    m.add("MODE_COLUMNS", ravl_aero::sweep::MODE_COLUMNS.to_vec())?;
     Ok(())
 }

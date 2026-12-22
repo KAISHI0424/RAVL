@@ -4,7 +4,7 @@
 import * as vscode from "vscode";
 import type { Model } from "../tree/model";
 import type { ModelTreeProvider } from "../tree/provider";
-import { statusText } from "./text";
+import { statusText, type StatusText } from "./text";
 
 export class ModelStatusBar implements vscode.Disposable {
   readonly item: vscode.StatusBarItem;
@@ -14,6 +14,7 @@ export class ModelStatusBar implements vscode.Disposable {
     this.item = vscode.window.createStatusBarItem("ravl.model.status", vscode.StatusBarAlignment.Left, 50);
     this.item.name = "RAVL model";
     this.item.command = "ravl.model.focus";
+    this.onDidChangeProgress = this.changed.event;
     this.subscriptions.push(
       tree.onDidRefresh((m) => this.update(m)),
       vscode.window.onDidChangeActiveTextEditor(() => this.update(this.tree.current)),
@@ -21,8 +22,36 @@ export class ModelStatusBar implements vscode.Disposable {
     this.update(tree.current);
   }
 
+  /**
+   * T1813: show `progress` (a run of cases) instead of the counts, in any
+   * editor, until it is set back to undefined.
+   */
+  setProgress(progress: StatusText | undefined): void {
+    this.progress = progress;
+    this.update(this.tree.current);
+    this.changed.fire(this.shown ? this.item.text : "");
+  }
+
+  /** T1822, for tests: the item's tooltip now. */
+  get tooltip(): string | undefined {
+    const t = this.item.tooltip;
+    return typeof t === "string" ? t : t?.value;
+  }
+
+  /** T1813, for tests: fires with the item's text after each progress change ("" when hidden). */
+  readonly onDidChangeProgress: vscode.Event<string>;
+
   /** Show `model`'s counts while an .avl editor showing it is active. */
   update(model: Model | undefined): void {
+    // T1814: while cases run, a click stops them.
+    this.item.command = this.progress !== undefined ? "ravl.cancelRuns" : "ravl.model.focus";
+    if (this.progress !== undefined) {
+      this.shown = true;
+      this.item.text = this.progress.text;
+      this.item.tooltip = this.progress.tooltip;
+      this.item.show();
+      return;
+    }
     const editor = vscode.window.activeTextEditor;
     const shown =
       editor !== undefined &&
@@ -45,9 +74,12 @@ export class ModelStatusBar implements vscode.Disposable {
   }
 
   private shown = false;
+  private progress: StatusText | undefined;
+  private readonly changed = new vscode.EventEmitter<string>();
 
   dispose(): void {
     this.subscriptions.forEach((d) => d.dispose());
+    this.changed.dispose();
     this.item.dispose();
   }
 }

@@ -1115,3 +1115,54 @@ fn conset<'i>(
         }
     }
 }
+
+#[cfg(test)]
+mod getfile_tests {
+    use super::{OperStop, write_listing};
+
+    fn write(path: &std::path::Path, answers: &[&str]) -> (Result<(), OperStop>, String) {
+        let mut out = Vec::new();
+        let mut lines = answers.iter().copied();
+        let got = write_listing(path, b"new\n", "NOTE\n", &mut out, &mut lines);
+        (got, String::from_utf8(out).unwrap())
+    }
+
+    /// T1877: GETFILE's write: a new file is created (and the note
+    /// printed), an existing file asks Append/Overwrite/Cancel (A/a
+    /// appends, O/o overwrites, anything else, also a blank, keeps the file
+    /// and prints "* Data not written"), an ended input stops, and a name
+    /// that cannot be opened prints "* Filename error *".
+    #[test]
+    fn getfile_writes_as_avl() {
+        let dir = std::env::temp_dir().join(format!("ravl-getfile-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("listing.txt");
+        let ask = "\n File exists.  Append/Overwrite/Cancel  (A/O/C)?  C\n";
+        assert_eq!(write(&f, &[]), (Ok(()), "NOTE\n".to_string()));
+        assert_eq!(std::fs::read(&f).unwrap(), b"new\n");
+        for (answer, after, said) in [
+            ("a", "new\nnew\n", "NOTE\n"),
+            ("Append", "new\nnew\nnew\n", "NOTE\n"),
+            ("o", "new\n", "NOTE\n"),
+            ("c", "new\n", " * Data not written\n"),
+            ("", "new\n", " * Data not written\n"),
+            ("x", "new\n", " * Data not written\n"),
+            ("Overwrite", "new\n", "NOTE\n"),
+        ] {
+            let (got, text) = write(&f, &[answer]);
+            assert_eq!(got, Ok(()), "{answer}");
+            assert_eq!(text, format!("{ask}{said}"), "{answer}");
+            assert_eq!(std::fs::read_to_string(&f).unwrap(), after, "{answer}");
+        }
+        let (got, text) = write(&f, &[]);
+        assert_eq!(got, Err(OperStop::InputEnded));
+        assert_eq!(text, ask);
+        let bad = dir.join("no-such-folder").join("x.txt");
+        assert_eq!(
+            write(&bad, &[]),
+            (Ok(()), " * Filename error *\n".to_string())
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

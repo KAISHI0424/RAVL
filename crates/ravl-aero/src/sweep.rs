@@ -489,10 +489,7 @@ impl std::fmt::Display for BindError {
 
 impl std::error::Error for BindError {}
 
-/// The run-case names a sweep file's parameters may set, in the run file's
-/// units: `alpha`, `beta` (degrees), `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`.
-/// Control and design names (`AvlFile`'s) come after them.
-pub const RUN_CASE_NAMES: [&str; 7] = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
+pub use ravl_io::sweep::{PointGroups, RUN_CASE_NAMES, point_groups};
 
 /// The run-case values and design changes of each point of a sweep file
 /// ([`ravl_io::sweep::SweepFile::points`]): each parameter's value set on
@@ -1105,36 +1102,55 @@ const MODE_PREFIXES: [(ravl_dyn::ModeName, &str); 5] = [
 
 /// The quantities of each mode column, in order: the eigenvalue's real
 /// and imaginary parts (1/s), the damping ratio and the natural
-/// frequency (rad/s).
-const MODE_QUANTITIES: [&str; 4] = ["re", "im", "zeta", "wn"];
+/// frequency (rad/s), and (T1888) the eigenvalue's condition number
+/// ([`ravl_dyn::eigen::condition_numbers`]).
+const MODE_QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
 
 /// The `[output]` columns that give a point's eigenmodes (T1554, plan
 /// B5a): `MODE.QUANTITY` for the modes `short_period`, `phugoid`,
 /// `dutch_roll`, `roll` and `spiral` and the quantities `re`, `im`
-/// (the eigenvalue, 1/s), `zeta` (damping ratio) and `wn` (natural
-/// frequency, rad/s), as `ravl modes --json` names and gives them.
-pub const MODE_COLUMNS: [&str; 20] = [
+/// (the eigenvalue, 1/s), `zeta` (damping ratio), `wn` (natural
+/// frequency, rad/s) and `cond` (T1888: the eigenvalue's condition
+/// number), as `ravl modes --json --conditions` names and gives them;
+/// then (T1283) the handling-qualities columns `n_alpha` (load factor per
+/// angle of attack, g per radian, [`ravl_dyn::hq::load_factor_per_alpha`]
+/// of [`ravl_dyn::hq::lift_and_slope`] at the point's system) and `cap`
+/// (the control anticipation parameter,
+/// [`ravl_dyn::hq::control_anticipation`] of the short period's natural
+/// frequency; `NaN` without a short period), built from the same system.
+pub const MODE_COLUMNS: [&str; 27] = [
     "short_period.re",
     "short_period.im",
     "short_period.zeta",
     "short_period.wn",
+    "short_period.cond",
     "phugoid.re",
     "phugoid.im",
     "phugoid.zeta",
     "phugoid.wn",
+    "phugoid.cond",
     "dutch_roll.re",
     "dutch_roll.im",
     "dutch_roll.zeta",
     "dutch_roll.wn",
+    "dutch_roll.cond",
     "roll.re",
     "roll.im",
     "roll.zeta",
     "roll.wn",
+    "roll.cond",
     "spiral.re",
     "spiral.im",
     "spiral.zeta",
     "spiral.wn",
+    "spiral.cond",
+    "n_alpha",
+    "cap",
 ];
+
+/// The index in [`MODE_COLUMNS`] of the first handling-qualities column
+/// (`n_alpha`, then `cap`; T1283).
+const HQ_FIRST: usize = MODE_PREFIXES.len() * MODE_QUANTITIES.len();
 
 /// What a sweep's mode columns (T1554) need besides each point's trimmed
 /// state: the base run case's parameters (`PARVAL`: velocity, density,
@@ -1182,22 +1198,48 @@ fn mode_cells(
             .then(b.value.im.total_cmp(&a.value.im))
     });
     let infos = ravl_dyn::mode_infos(&modes, vee);
+    let kappas = if wanted.iter().any(|c| c % MODE_QUANTITIES.len() == 4) {
+        ravl_dyn::eigen::condition_numbers(&system.a, &modes)
+            .map_err(|e| format!("modes: {}", e.0))?
+    } else {
+        Vec::new()
+    };
+    // T1283: the handling-qualities columns.
+    let n_alpha = {
+        let (cl, cl_a) = ravl_dyn::hq::lift_and_slope(&inp);
+        ravl_dyn::hq::load_factor_per_alpha(cl, cl_a)
+    };
+    let omega_sp = modes
+        .iter()
+        .zip(&infos)
+        .find(|(m, i)| i.name == ravl_dyn::ModeName::ShortPeriod && m.value.im >= 0.0)
+        .map(|(_, i)| i.natural_frequency);
     Ok(wanted
         .iter()
         .map(|&c| {
+            if c == HQ_FIRST {
+                return n_alpha.to_string();
+            }
+            if c == HQ_FIRST + 1 {
+                return omega_sp
+                    .map_or(f64::NAN, |w| ravl_dyn::hq::control_anticipation(w, n_alpha))
+                    .to_string();
+            }
             let (name, _) = MODE_PREFIXES[c / MODE_QUANTITIES.len()];
             modes
                 .iter()
                 .zip(&infos)
-                .find(|(m, i)| i.name == name && m.value.im >= 0.0)
+                .enumerate()
+                .find(|(_, (m, i))| i.name == name && m.value.im >= 0.0)
                 .map_or_else(
                     || f64::NAN.to_string(),
-                    |(m, i)| {
+                    |(k, (m, i))| {
                         match c % MODE_QUANTITIES.len() {
                             0 => m.value.re,
                             1 => m.value.im,
                             2 => i.damping_ratio,
-                            _ => i.natural_frequency,
+                            3 => i.natural_frequency,
+                            _ => kappas[k],
                         }
                         .to_string()
                     },
@@ -1855,6 +1897,18 @@ pub struct ColumnRange {
     pub least: Option<(f64, usize)>,
     /// The greatest value and its row.
     pub greatest: Option<(f64, usize)>,
+    /// T1898: how many solved rows hold `NaN` here (a mode column whose
+    /// mode the point does not have); left out of the JSON when 0.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "is_zero"))]
+    pub missing: usize,
+}
+
+/// Whether `n` is 0 (serde's `skip_serializing_if` for
+/// [`ColumnRange::missing`]).
+#[cfg(feature = "serde")]
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// What [`sweep_summary`] gives.
@@ -1887,6 +1941,7 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
             name: name.clone(),
             least: None,
             greatest: None,
+            missing: 0,
         })
         .collect();
     let mut solved = 0;
@@ -1899,6 +1954,7 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
         solved += 1;
         for (c, &v) in columns.iter_mut().zip(values) {
             if v.is_nan() {
+                c.missing += 1;
                 continue;
             }
             if c.least.is_none_or(|(m, _)| v < m) {
@@ -2090,6 +2146,153 @@ pub fn run_sweep_file_points(
     run_parsed(path, axes, fast, Some(points), progress).map(|(_, text)| text)
 }
 
+/// Why [`rerun_failed_csv`] stopped (T1787, T1789).
+#[derive(Debug, Clone, PartialEq)]
+pub enum RerunError {
+    /// The CSV is not a sweep CSV ([`read_sweep_file_csv`]).
+    Csv(SweepCsvError),
+    /// The CSV is not one this sweep file writes: what differs.
+    Mismatch(String),
+    /// The sweep file or the new solve ([`run_sweep_file_points`]).
+    Sweep(RunSweepError),
+}
+
+impl std::fmt::Display for RerunError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Csv(e) => write!(f, "{e}"),
+            Self::Mismatch(m) => f.write_str(m),
+            Self::Sweep(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for RerunError {}
+
+/// The text of a CSV the sweep file at `path` wrote (`csv`) with its failed
+/// rows' lines replaced by a new solve of those points
+/// ([`run_sweep_file_points`]), every other line as in the text (line
+/// ends kept): what `ravl sweep FILE --rerun-failed CSV` writes (T1787;
+/// here since T1789 for the Python API). The CSV must be one the file
+/// writes: its parameter columns are the file's parameter paths, its rows
+/// its points in order (bit for bit), and the new rows' header equals its
+/// header. A CSV without failed rows comes back as it is.
+///
+/// # Errors
+/// [`RerunError`].
+pub fn rerun_failed_csv(
+    path: &std::path::Path,
+    csv: &str,
+    axes: AxisOptions,
+    fast: Option<bool>,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<String, RerunError> {
+    let (failed, points, _) = failed_rows_of(path, csv)?;
+    if failed.is_empty() {
+        return Ok(csv.to_string());
+    }
+    let chosen: Vec<Vec<f64>> = failed.iter().map(|&k| points[k].clone()).collect();
+    let new =
+        run_sweep_file_points(path, axes, fast, &chosen, progress).map_err(RerunError::Sweep)?;
+    let mut lines: Vec<String> = csv.split_inclusive('\n').map(str::to_string).collect();
+    let mut fresh = new.split_inclusive('\n');
+    let (old_head, new_head) = (lines[0].trim_end(), fresh.next().unwrap_or("").trim_end());
+    if old_head != new_head {
+        return Err(RerunError::Mismatch(
+            "its header is not the one the sweep file writes now".to_string(),
+        ));
+    }
+    for (&k, line) in failed.iter().zip(fresh) {
+        // Keep the file's own line end.
+        let end = if lines[k + 1].ends_with("\r\n") {
+            "\r\n"
+        } else if lines[k + 1].ends_with('\n') {
+            "\n"
+        } else {
+            ""
+        };
+        lines[k + 1] = format!("{}{end}", line.trim_end_matches(['\r', '\n']));
+    }
+    Ok(lines.concat())
+}
+
+/// T1802: the failed points of `csv` (the text of a CSV the sweep file at
+/// `path` wrote) as `[[parameter]]` tables, one value list per parameter
+/// (the points in row order, for `sampling = "zip"`), blank-line separated
+/// with a final line end: what the editor's "Copy as parameters" copies
+/// (values in Rust's shortest round-trip form, the path quoted as Rust's
+/// `{:?}` writes it, which TOML reads alike for a sweep's paths); `""`
+/// when no row failed.
+///
+/// # Errors
+/// As [`rerun_failed_csv`] before it solves: the CSV does not read, or is
+/// not this sweep's, or the sweep file is refused.
+pub fn failed_parameters(path: &std::path::Path, csv: &str) -> Result<String, RerunError> {
+    let (failed, points, paths) = failed_rows_of(path, csv)?;
+    if failed.is_empty() {
+        return Ok(String::new());
+    }
+    let blocks: Vec<String> = paths
+        .iter()
+        .enumerate()
+        .map(|(j, p)| {
+            let values: Vec<String> = failed
+                .iter()
+                .map(|&k| format!("{}", points[k][j]))
+                .collect();
+            let quoted = format!("{p:?}");
+            format!(
+                "[[parameter]]\npath = {quoted}\nvalues = [{}]",
+                values.join(", ")
+            )
+        })
+        .collect();
+    Ok(blocks.join("\n\n") + "\n")
+}
+
+/// The failed rows (from 0) of a CSV, the sweep file's points and its
+/// parameter paths.
+type FailedRows = (Vec<usize>, Vec<Vec<f64>>, Vec<String>);
+
+/// The failed rows (from 0) of `csv`, the sweep file's points and its
+/// parameter paths, after [`rerun_failed_csv`]'s checks.
+fn failed_rows_of(path: &std::path::Path, csv: &str) -> Result<FailedRows, RerunError> {
+    let table = read_sweep_file_csv(csv).map_err(RerunError::Csv)?;
+    let (sweep, ..) = checked_sweep_file(path).map_err(RerunError::Sweep)?;
+    let paths: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();
+    if table.parameters != paths {
+        return Err(RerunError::Mismatch(format!(
+            "its parameter columns ({}) are not the sweep file's ({})",
+            table.parameters.join(", "),
+            paths.join(", ")
+        )));
+    }
+    let points = sweep.points();
+    if table.rows.len() != points.len() {
+        return Err(RerunError::Mismatch(format!(
+            "{} rows, but the sweep file has {} points",
+            table.rows.len(),
+            points.len()
+        )));
+    }
+    let same = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits());
+    if let Some(k) = (0..points.len()).find(|&k| !same(&table.rows[k].values, &points[k])) {
+        return Err(RerunError::Mismatch(format!(
+            "row {} is not the sweep file's point {}",
+            k + 1,
+            k + 1
+        )));
+    }
+    let failed: Vec<usize> = (0..points.len())
+        .filter(|&k| table.rows[k].result.is_err())
+        .collect();
+    Ok((
+        failed,
+        points,
+        paths.iter().map(|p| (*p).to_string()).collect(),
+    ))
+}
+
 /// What [`run_sweep_file_to`] produced.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SweepOutput {
@@ -2126,6 +2329,34 @@ pub fn run_sweep_file_to(
             Ok(SweepOutput::Written(out))
         }
     }
+}
+
+/// The [`PointGroups`] `ravl sweep --dry-run` reports (T1556, T1891): for
+/// a sweep of run-case names only, one geometry and one design set
+/// without reading the model; otherwise [`point_groups`] over the model at
+/// `model` (parsed, not built), or `None` when it does not read or parse.
+#[must_use]
+pub fn dry_run_groups(
+    sweep: &ravl_io::sweep::SweepFile,
+    model: &std::path::Path,
+) -> Option<PointGroups> {
+    if sweep
+        .parameters
+        .iter()
+        .all(|p| RUN_CASE_NAMES.contains(&p.path.as_str()))
+    {
+        return Some(PointGroups {
+            model_paths: Vec::new(),
+            geometries: 1,
+            designs: Vec::new(),
+            design_sets: 1,
+        });
+    }
+    let bytes = std::fs::read(model).ok()?;
+    let dir = model.parent().unwrap_or(std::path::Path::new(""));
+    ravl_geom::input::load_avl_bytes(&bytes, dir)
+        .ok()
+        .map(|file| point_groups(sweep, &file))
 }
 
 /// What [`run_sweep_file`] reads before solving (T1767): the parsed sweep

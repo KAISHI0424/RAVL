@@ -44,6 +44,8 @@
 //! - T1537: `ravl replay --check LOG --json` (a match, a differing line,
 //!   a log that ends early, a log with no prompt) against
 //!   `replay.schema.json`, the JSON matching standard error's verdict;
+//! - T1908: `ravl modes --json --conditions --levels A,IIL
+//!   --mass-sensitivities` of plane and supra against `modes.schema.json`;
 //! - outputs with a required key removed, an unknown key added, or a value
 //!   of the wrong type fail, with the path of the problem.
 
@@ -822,6 +824,43 @@ fn trim_outputs() {
         cases += v["cases"].as_array().unwrap().len();
     }
     assert_eq!(cases, 1 + 7 + 1);
+}
+
+/// T1908: `ravl modes --json` with `--conditions`, `--levels` (T1613) and
+/// `--mass-sensitivities` (T1906) on plane and supra against
+/// `modes.schema.json`; a misspelled level, or a sensitivity key the
+/// schema doesn't name, is refused.
+#[test]
+fn modes_option_outputs() {
+    let s = schema("modes.schema.json");
+    let dir = runs_dir();
+    for name in ["plane", "supra"] {
+        let file = format!("{name}.avl");
+        let v = ravl(
+            &dir,
+            &[
+                "modes",
+                "--json",
+                &file,
+                "--conditions",
+                "--levels",
+                "A,IIL",
+                "--mass-sensitivities",
+                "-q",
+            ],
+        );
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{name}: {e}");
+        }
+        let m = &v["cases"][0]["modes"];
+        assert!(m[0]["level"].is_string() && m[0]["mass_sensitivities"]["izx"]["re"].is_number());
+        let mut bad = v.clone();
+        bad["cases"][0]["modes"][0]["level"] = json!("1");
+        assert!(check_against(&bad, &s).is_some());
+        let mut bad = v.clone();
+        bad["cases"][0]["modes"][0]["mass_sensitivities"]["ixz"] = json!({"re": 0.0, "im": 0.0});
+        assert!(check_against(&bad, &s).is_some());
+    }
 }
 
 #[test]
@@ -3473,4 +3512,48 @@ fn sweep_dry_run_output() {
     assert_mutations_fail(&v, &s, "sweep dry run");
     assert_eq!(v["points"].as_array().unwrap().len(), 6);
     assert_eq!(v["mass"], Value::Null);
+}
+
+/// T1792: `ravl sweep FILE --rerun-failed CSV --json` against its schema.
+#[test]
+fn sweep_rerun_output() {
+    let s = schema("sweep-rerun.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-rerun-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = workspace_root().join("tests/data/sweepfile");
+    for f in ["sub.avl", "sub.dat", "sub.run", "sweep.toml"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let ravl = |args: &[&str]| {
+        Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let fresh = String::from_utf8(ravl(&["sweep", "sweep.toml"]).stdout).unwrap();
+    let mut lines: Vec<String> = fresh.lines().map(str::to_string).collect();
+    let width = lines[0].split(',').count();
+    let cells: Vec<String> = lines[2].split(',').map(str::to_string).collect();
+    lines[2] = format!("{},{},{}bad", cells[0], cells[1], ",".repeat(width - 3));
+    std::fs::write(dir.join("f.csv"), lines.join("\n") + "\n").unwrap();
+    let out = ravl(&[
+        "sweep",
+        "sweep.toml",
+        "--rerun-failed",
+        "f.csv",
+        "--json",
+        "-o",
+        "g.csv",
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(out.stderr.is_empty());
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&v, &s), None, "{v}");
+    assert_mutations_fail(&v, &s, "sweep rerun");
+    assert_eq!(v["rerun"], serde_json::json!({"before": 1, "after": 0}));
+    assert_eq!(v["summary"]["solved"], 6);
+    let _ = std::fs::remove_dir_all(&dir);
 }

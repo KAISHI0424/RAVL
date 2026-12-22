@@ -6,7 +6,7 @@
 use assert_cmd::Command;
 use ravl_aero::exec::AxisOptions;
 use ravl_aero::sweep::{run_sweep_file, sweep_summary};
-use ravl_testdata::workspace_root;
+use ravl_testdata::{runs_dir, workspace_root};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -412,10 +412,11 @@ fn an_unknown_column_is_refused_with_every_known_name() {
         format!(
             "ravl sweep: line {line}: [output] column `Lift` is none of CL, CD, CY, Cl, Cm, Cn, \
              CLff, CDff, CYff, e, CLa, CYb, Clp, Cmq, Cnr, Cma and the mode columns \
-             short_period.re, short_period.im, short_period.zeta, short_period.wn, phugoid.re, \
-             phugoid.im, phugoid.zeta, phugoid.wn, dutch_roll.re, dutch_roll.im, \
-             dutch_roll.zeta, dutch_roll.wn, roll.re, roll.im, roll.zeta, roll.wn, spiral.re, \
-             spiral.im, spiral.zeta, spiral.wn\n"
+             short_period.re, short_period.im, short_period.zeta, short_period.wn, \
+             short_period.cond, phugoid.re, phugoid.im, phugoid.zeta, phugoid.wn, \
+             phugoid.cond, dutch_roll.re, dutch_roll.im, dutch_roll.zeta, dutch_roll.wn, \
+             dutch_roll.cond, roll.re, roll.im, roll.zeta, roll.wn, roll.cond, spiral.re, \
+             spiral.im, spiral.zeta, spiral.wn, spiral.cond, n_alpha, cap\n"
         )
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -456,6 +457,70 @@ fn dry_run_prints_the_points_and_the_files() {
     let _ = std::fs::remove_dir_all(&bad);
 }
 
+/// T1556: `--dry-run` counts the geometries (model paths) and design
+/// sets (design variables) the points make; plain text and JSON agree.
+#[test]
+fn dry_run_counts_geometries_and_design_sets() {
+    let dir = folder(
+        "[sweep]\nmodel = \"sub.avl\"\ncase = 1\n\n\
+         [[parameter]]\npath = \"Sref\"\nvalues = [10, 12, 10]\n\n\
+         [[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n",
+    );
+    let out = ravl(&dir, &["s.toml", "--dry-run"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        format!(
+            "ravl sweep: 6 points; model {}, mass none, run {}\n\
+             ravl sweep: 2 geometries from Sref\n",
+            Path::new("sub.avl").display(),
+            Path::new("sub.run").display()
+        )
+    );
+    let out = ravl(&dir, &["s.toml", "--dry-run", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        (v["geometries"].clone(), v["design_sets"].clone()),
+        (2.into(), 1.into())
+    );
+    // Design variables (testdes): Des1 x Des2 settings, alpha left out.
+    std::fs::copy(runs_dir().join("testdes.avl"), dir.join("testdes.avl")).unwrap();
+    std::fs::write(
+        dir.join("d.toml"),
+        "[sweep]\nmodel = \"testdes.avl\"\ncase = 1\n\n\
+         [[parameter]]\npath = \"Des1\"\nvalues = [0, 1]\n\n\
+         [[parameter]]\npath = \"Des2\"\nvalues = [0, 1, 2]\n\n\
+         [[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n",
+    )
+    .unwrap();
+    let out = ravl(&dir, &["d.toml", "--dry-run"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        format!(
+            "ravl sweep: 12 points; model {}, mass none, run none\n\
+             ravl sweep: 6 design sets from Des1, Des2\n",
+            Path::new("testdes.avl").display()
+        )
+    );
+    let out = ravl(&dir, &["d.toml", "--dry-run", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        (v["geometries"].clone(), v["design_sets"].clone()),
+        (1.into(), 6.into())
+    );
+    // A model that does not parse: no counts (the run reports it).
+    std::fs::write(dir.join("sub.avl"), "not an avl file\n").unwrap();
+    let out = ravl(&dir, &["s.toml", "--dry-run", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        (v["geometries"].clone(), v["design_sets"].clone()),
+        (serde_json::Value::Null, serde_json::Value::Null)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1769: `--dry-run --json` prints the dry run as one JSON object.
 #[test]
 fn dry_run_as_json() {
@@ -472,10 +537,39 @@ fn dry_run_as_json() {
             "model": Path::new("sub.avl").display().to_string(),
             "mass": null,
             "run": Path::new("sub.run").display().to_string(),
+            "geometries": 1,
+            "design_sets": 1,
         })
     );
     // --json goes with --summary or --dry-run only.
     assert_eq!(ravl(&dir, &["s.toml", "--json"]).status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1898: a column's `NaN` cells on solved rows (a mode not found) are
+/// counted: `missing` in the JSON (left out when 0) and `; N rows NaN` on
+/// the text line; failed rows are not counted there.
+#[test]
+fn summary_counts_nan_cells() {
+    let dir = folder(&sweep_text());
+    std::fs::write(
+        dir.join("f.csv"),
+        "alpha,CL,spiral.re,error\n0,0.5,NaN,\n2,0.7,-0.1,\n4,,,singular\n6,0.9,NaN,\n",
+    )
+    .unwrap();
+    let out = ravl(&dir, &["--summary", "f.csv"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "ravl sweep: 4 points: 3 solved, 1 failed\n\
+         \x20 failed rows: 3\n\
+         \x20 CL         0.5 (row 1) to 0.9 (row 4)\n\
+         \x20 spiral.re  -0.1 (row 2) to -0.1 (row 2); 2 rows NaN\n"
+    );
+    let out = ravl(&dir, &["--summary", "f.csv", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v["columns"][0].get("missing").is_none());
+    assert_eq!(v["columns"][1]["missing"], 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -575,9 +669,23 @@ fn rerun_failed_completes_the_csv() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert_eq!(String::from_utf8(out.stdout).unwrap(), fresh);
+    // T1790: the rerun's counts, then the summary of the merged table.
+    let err = String::from_utf8(out.stderr).unwrap();
     assert!(
-        String::from_utf8(out.stderr).unwrap().starts_with(SUMMARY),
-        "the summary of the merged table"
+        err.starts_with(&format!(
+            "ravl sweep: 2 failed points run again: 2 solved, 0 still failed\n{SUMMARY}"
+        )),
+        "{err}"
+    );
+    // One failed row: "point", singular.
+    let mut one: Vec<String> = lines.iter().map(|l| (*l).to_string()).collect();
+    one[3] = failed(lines[3]);
+    std::fs::write(dir.join("one.csv"), one.join("\n") + "\n").unwrap();
+    let out = ravl(&dir, &["s.toml", "--rerun-failed", "one.csv"]);
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), fresh);
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap().lines().next(),
+        Some("ravl sweep: 1 failed point run again: 1 solved, 0 still failed")
     );
     // CRLF line ends stay; a CSV without failed rows comes back unchanged.
     std::fs::write(dir.join("crlf.csv"), broken.replace('\n', "\r\n")).unwrap();
@@ -632,4 +740,248 @@ fn rerun_failed_completes_the_csv() {
     assert_eq!(out.status.code(), Some(2));
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&keyed);
+}
+
+/// T1790: rerun rows that fail again are counted as still failed.
+#[test]
+fn rerun_counts_rows_that_fail_again() {
+    let sweep = sweep_text().replace(
+        "[[parameter]]\npath = \"rudder\"",
+        "[[parameter]]\npath = \"Mach\"\nvalues = [0, 1.5]\n\n[[parameter]]\npath = \"rudder\"",
+    );
+    let dir = folder(&sweep);
+    let out = ravl(&dir, &["s.toml", "--output", "f.csv"]);
+    assert_eq!(out.status.code(), Some(0));
+    let written = std::fs::read_to_string(dir.join("f.csv")).unwrap();
+    let out = ravl(&dir, &["s.toml", "--rerun-failed", "f.csv"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), written);
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(
+        err.lines().take(2).collect::<Vec<_>>(),
+        [
+            "ravl sweep: 6 failed points run again: 0 solved, 6 still failed",
+            "ravl sweep: 12 points: 6 solved, 6 failed",
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1792: `--rerun-failed --json` writes the CSV to a file and the counts
+/// and summary as JSON on stdout; refused when the CSV would go to stdout.
+#[test]
+fn rerun_json_needs_a_file() {
+    let dir = folder(&sweep_text());
+    let fresh = String::from_utf8(ravl(&dir, &["s.toml"]).stdout).unwrap();
+    std::fs::write(dir.join("ok.csv"), &fresh).unwrap();
+    let out = ravl(&dir, &["s.toml", "--rerun-failed", "ok.csv", "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "ravl sweep: --json with --rerun-failed needs --output or the sweep file's csv key\n"
+    );
+    let out = ravl(
+        &dir,
+        &[
+            "s.toml",
+            "--rerun-failed",
+            "ok.csv",
+            "--json",
+            "--output",
+            "new.csv",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0));
+    assert!(out.stderr.is_empty());
+    assert_eq!(std::fs::read_to_string(dir.join("new.csv")).unwrap(), fresh);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["rerun"], serde_json::json!({"before": 0, "after": 0}));
+    assert_eq!(v["summary"]["failed_rows"], serde_json::json!([]));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1803: `--failed-parameters CSV` prints the failed points as
+/// `[[parameter]]` tables (rows 2 and 5 of the sweepfile sweep), nothing
+/// for a CSV without failed rows, and the `--rerun-failed` refusals; it
+/// solves nothing and takes none of the run options.
+#[test]
+fn failed_parameters_prints_the_tables() {
+    let dir = folder(&sweep_text());
+    let fresh = ravl(&dir, &["s.toml"]);
+    let fresh = String::from_utf8(fresh.stdout).unwrap();
+    let lines: Vec<&str> = fresh.lines().collect();
+    let width = lines[0].split(',').count();
+    let mut broken: Vec<String> = lines.iter().map(|l| (*l).to_string()).collect();
+    for k in [2, 5] {
+        let cells: Vec<&str> = lines[k].split(',').collect();
+        broken[k] = format!(
+            "{},{},{}singular",
+            cells[0],
+            cells[1],
+            ",".repeat(width - 3)
+        );
+    }
+    std::fs::write(dir.join("f.csv"), broken.join("\n") + "\n").unwrap();
+    let out = ravl(&dir, &["s.toml", "--failed-parameters", "f.csv"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        ravl_testdata::sweep_doc_failed_rows()
+    );
+    assert!(out.stderr.is_empty());
+    std::fs::write(dir.join("ok.csv"), &fresh).unwrap();
+    let out = ravl(&dir, &["s.toml", "--failed-parameters", "ok.csv"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(out.stdout.is_empty());
+    // The refusals --rerun-failed gives.
+    std::fs::write(
+        dir.join("other.csv"),
+        fresh.replacen("rudder", "elevator", 1),
+    )
+    .unwrap();
+    for csv in ["other.csv", "missing.csv"] {
+        let rerun = ravl(&dir, &["s.toml", "--rerun-failed", csv]);
+        let out = ravl(&dir, &["s.toml", "--failed-parameters", csv]);
+        assert_eq!(out.status.code(), Some(1), "{csv}");
+        assert_eq!(out.stderr, rerun.stderr, "{csv}");
+        assert!(out.stdout.is_empty());
+    }
+    for extra in ["--fast", "--json", "--no-summary", "--force"] {
+        let out = ravl(&dir, &["s.toml", "--failed-parameters", "f.csv", extra]);
+        assert_eq!(out.status.code(), Some(2), "{extra}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1804: docs/sweep.md's `--failed-parameters` example: the documented
+/// command prints the documented tables, and the documented copy of the
+/// sweep file (those tables in place of its own, `sampling = "zip"`)
+/// solves rows equal to rows 2 and 5 of a fresh sweep byte for byte.
+#[test]
+fn the_failed_parameters_example_runs() {
+    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let at = page
+        .find("ravl sweep sweep.toml --failed-parameters out.csv")
+        .expect("the example");
+    let start = page[at..].find("```toml\n").unwrap() + at + "```toml\n".len();
+    let tables = &page[start..start + page[start..].find("```").unwrap()];
+    let sweep = sweep_text();
+    let dir = folder(&sweep);
+    std::fs::write(dir.join("sweep.toml"), &sweep).unwrap();
+    let fresh = String::from_utf8(ravl(&dir, &["sweep.toml"]).stdout).unwrap();
+    let lines: Vec<&str> = fresh.lines().collect();
+    let width = lines[0].split(',').count();
+    let mut broken: Vec<String> = lines.iter().map(|l| (*l).to_string()).collect();
+    for k in [2, 5] {
+        let cells: Vec<&str> = lines[k].split(',').collect();
+        broken[k] = format!(
+            "{},{},{}singular",
+            cells[0],
+            cells[1],
+            ",".repeat(width - 3)
+        );
+    }
+    std::fs::write(dir.join("out.csv"), broken.join("\n") + "\n").unwrap();
+    let out = ravl(&dir, &["sweep.toml", "--failed-parameters", "out.csv"]);
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), tables);
+    // The copy: the tables in place of the file's own, zip sampling.
+    let first = sweep.find("[[parameter]]").unwrap();
+    let end = sweep.find("[output]").unwrap();
+    let copy = format!("{}{tables}\n{}", &sweep[..first], &sweep[end..]).replacen(
+        "case = 1\n",
+        "case = 1\nsampling = \"zip\"\n",
+        1,
+    );
+    std::fs::write(dir.join("copy.toml"), &copy).unwrap();
+    let run = ravl(&dir, &["copy.toml", "--no-summary"]);
+    assert_eq!(
+        run.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let got = String::from_utf8(run.stdout).unwrap();
+    assert_eq!(
+        got.lines().collect::<Vec<_>>(),
+        vec![lines[0], lines[2], lines[5]]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1555: `ravl sweep` prints the model's `.avl` warnings and its run
+/// file's warnings on stderr, the same lines `ravl solve` prints for the
+/// model, before the summary; `-q` leaves them out; the CSV on stdout is
+/// the same either way.
+#[test]
+fn sweep_prints_the_models_warnings_unless_quiet() {
+    let d = folder("");
+    let runs = ravl_testdata::runs_dir();
+    std::fs::copy(runs.join("sample.avl"), d.join("sample.avl")).unwrap();
+    // vanilla's run file with one unknown parameter (check_run.rs's line).
+    for f in ["vanilla.avl", "sd7037.dat"] {
+        std::fs::copy(runs.join(f), d.join(f)).unwrap();
+    }
+    let run = std::fs::read_to_string(runs.join("vanilla.run"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert_eq!(run.matches(" alpha     =   8.24035").count(), 1);
+    std::fs::write(
+        d.join("vanilla.run"),
+        run.replace(" alpha     =   8.24035", " zzzz      =   1.0"),
+    )
+    .unwrap();
+    for (model, want) in [
+        ("sample.avl", "sample.avl:52: warning: line ignored: END\n"),
+        (
+            "vanilla.avl",
+            "vanilla.run:15: warning: Ignoring unrecognized parameter: zzzz\n",
+        ),
+    ] {
+        std::fs::write(
+            d.join("w.toml"),
+            format!(
+                "[sweep]\nmodel = \"{model}\"\n\n[[parameter]]\npath = \"beta\"\nvalues = [0, 2]\n"
+            ),
+        )
+        .unwrap();
+        let solve = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&d)
+            .args(["solve", model])
+            .output()
+            .unwrap();
+        let loud = ravl(&d, &["w.toml"]);
+        assert_eq!(
+            loud.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&loud.stderr)
+        );
+        let err = String::from_utf8(loud.stderr).unwrap();
+        assert!(err.starts_with(want), "{err}");
+        assert!(
+            err[want.len()..].starts_with("ravl sweep: 2 points: 2 solved"),
+            "{err}"
+        );
+        // The same warning lines as `ravl solve` (which may add its own
+        // notes after them).
+        assert!(String::from_utf8(solve.stderr).unwrap().starts_with(want));
+        let quiet = ravl(&d, &["w.toml", "-q"]);
+        assert_eq!(quiet.status.code(), Some(0));
+        let qerr = String::from_utf8(quiet.stderr).unwrap();
+        assert!(qerr.starts_with("ravl sweep: 2 points: 2 solved"), "{qerr}");
+        assert_eq!(quiet.stdout, loud.stdout);
+    }
+    // --quiet goes with a sweep only.
+    let refused = ravl(&d, &["--summary", "x.csv", "-q"]);
+    assert_eq!(refused.status.code(), Some(2));
+    std::fs::remove_dir_all(&d).unwrap();
 }

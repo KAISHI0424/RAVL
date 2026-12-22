@@ -12,3 +12,4 @@ out/grammar-test/**
 out/unit-test/**
 scripts/**
 node_modules/three/**
+out/test-standin/**

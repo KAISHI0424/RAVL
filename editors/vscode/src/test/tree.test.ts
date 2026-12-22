@@ -215,9 +215,20 @@ suite("model tree", () => {
     a.results?.showTables(() => ({ heading: "before Run All Cases", tables: [], error: null, stale: false }));
     await until("the panel ready", () => (headings.includes("before Run All Cases") ? true : undefined));
     const sub = a.runner.onDidRun((e) => ran.push(e.case));
+    // T1813: the status bar counts the cases as they run.
+    const statusTexts: string[] = [];
+    const statusSub = a.status?.onDidChangeProgress((t) => statusTexts.push(t));
     const summary = await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
     sub.dispose();
+    statusSub?.dispose();
     assert.deepStrictEqual(ran, [1, 2, 3, 4, 5]);
+    if (a.status !== undefined) {
+      assert.deepStrictEqual(
+        statusTexts.slice(0, 5),
+        [1, 2, 3, 4, 5].map((k) => `$(sync~spin) RAVL: case ${k} of 5`),
+      );
+      assert.ok(!statusTexts[statusTexts.length - 1]?.includes("sync~spin"), statusTexts.join("\n"));
+    }
     await until(
       () => `the full All cases table drawn (drawn: ${JSON.stringify(headings)})`,
       () => (headings.some((h) => /all cases: 5 run cases$/i.test(h)) ? true : undefined),
@@ -351,12 +362,119 @@ suite("model tree", () => {
       assert.strictEqual(failedSummary, "RAVL: no case failed in the last Run All Cases.");
     } else {
       assert.match(failedSummary, new RegExp(`^RAVL: ${failedNow.length} cases? run`));
+      // T1812: the heading says how many of them solved now.
+      assert.match(
+        rp.current?.heading ?? "",
+        new RegExp(`; \\d+ of ${failedNow.length} failed cases? solved$`),
+        rp.current?.heading,
+      );
     }
     assert.strictEqual(rp.current?.tables[0]?.title, "All cases");
     assert.deepStrictEqual(
       rp.current?.tables[0]?.rows.map((r) => r[0]),
       ["1", "2", "3", "4", "5"],
     );
+    // T1809: the table's Run failed button runs the failed cases again (it
+    // shows only when some case failed, as without the ravl program).
+    const stillFailed = (rp.current?.tables[0]?.notes ?? []).flatMap((n, i) =>
+      typeof n === "string" ? [Number(rp.current?.tables[0]?.rows[i]?.[0])] : [],
+    );
+    if (stillFailed.length > 0) {
+      const pressedRuns: number[] = [];
+      let asked: string | undefined;
+      const pressSub = a.runner.onDidRun((e) => pressedRuns.push(e.case));
+      const askedSub = rp.onDidReport((m) => {
+        if (m.type === "runFailed") {
+          asked = m.uri;
+        }
+      });
+      try {
+        assert.ok(rp.press("run-failed", "All cases"));
+        await until("the failed cases run again", () => (pressedRuns.length === stillFailed.length ? true : undefined));
+        assert.deepStrictEqual(pressedRuns, stillFailed);
+        // Drive letters may differ in case on Windows.
+        assert.strictEqual(vscode.Uri.parse(asked ?? "").fsPath.toLowerCase(), uri.fsPath.toLowerCase());
+      } finally {
+        pressSub.dispose();
+        askedSub.dispose();
+      }
+    }
+    // T1814: Stop Running Cases stops Run All Cases after the case that runs.
+    assert.strictEqual(await vscode.commands.executeCommand("ravl.cancelRuns"), false, "nothing runs");
+    const stopped: number[] = [];
+    // T1815: a second Run All Cases meanwhile is refused.
+    let second: Thenable<string> | undefined;
+    let queuedBeforeStop: Thenable<unknown> | undefined;
+    const stopSub = a.runner.onDidRun((e) => {
+      stopped.push(e.case);
+      if (stopped.length === 1) {
+        // T1823: a Run Case queued before the stop still runs.
+        queuedBeforeStop = vscode.commands.executeCommand("ravl.runCase", uri, 2);
+        void vscode.commands.executeCommand("ravl.cancelRuns");
+        // Still running until the case ends, so refused.
+        second = vscode.commands.executeCommand<string>("ravl.runAllCases", node);
+      }
+    });
+    try {
+      const stopSummary = await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
+      assert.strictEqual(await second, "RAVL: cases are running already; stop them first (RAVL: Stop Running Cases).");
+      assert.match(stopSummary, /^RAVL: 1 case run.*, then cancelled\.$/);
+      assert.notStrictEqual(await queuedBeforeStop, undefined);
+      assert.deepStrictEqual(stopped, [1, 2]);
+    } finally {
+      stopSub.dispose();
+    }
+    // T1816: a Run Case during Run All Cases waits for the case that runs
+    // and goes before the next one; the table keeps its rows.
+    const queuedRuns: number[] = [];
+    let single: Thenable<unknown> | undefined;
+    let trimmed: Thenable<unknown> | undefined;
+    let tipDuringFour: string | undefined;
+    const queueSub = a.runner.onDidRun((e) => {
+      queuedRuns.push(e.case);
+      // T1822: while the queued Run Case (4) runs, the tooltip names the Trim (3) still waiting.
+      if (queuedRuns.length === 2) {
+        tipDuringFour = a.status?.tooltip;
+      }
+      if (queuedRuns.length === 1) {
+        single = vscode.commands.executeCommand("ravl.runCase", uri, 4);
+        // T1821: a Trim with its targets given (the case's own constraints) waits its turn too.
+        trimmed = vscode.commands.executeCommand("ravl.trim", uri, 3, null);
+      }
+    });
+    try {
+      await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
+      await single;
+      await trimmed;
+      assert.deepStrictEqual(queuedRuns, [1, 4, 3, 2, 3, 4, 5]);
+      if (a.status !== undefined) {
+        assert.strictEqual(tipDuringFour, "Running the cases of vanilla.avl; then case 3; click to stop");
+        assert.ok(!(a.status.tooltip ?? "").includes("then case"), a.status.tooltip);
+      }
+      // T1824: the last queued run (the Trim of case 3) shows once the table
+      // is done, and Back to all cases returns to the table.
+      // (rp.last was narrowed to undefined above; it changed since.)
+      const lateRun = rp.last as { case: number } | undefined;
+      assert.strictEqual(lateRun?.case, 3);
+      assert.notStrictEqual(rp.current?.tables[0]?.title, "All cases");
+      const backToTable = new Promise<unknown>((resolve) => {
+        const d = rp.onDidReport((m) => {
+          if (m.type === "back") {
+            d.dispose();
+            resolve(m);
+          }
+        });
+      });
+      assert.ok(rp.press("back"));
+      assert.deepStrictEqual(await backToTable, { type: "back", shown: true });
+      assert.strictEqual(rp.current?.tables[0]?.title, "All cases");
+      assert.deepStrictEqual(
+        rp.current?.tables[0]?.rows.map((r) => r[0]),
+        ["1", "2", "3", "4", "5"],
+      );
+    } finally {
+      queueSub.dispose();
+    }
     // T1732: the ravl.allCasesColumns setting picks the table's numbers on the next Run All Cases.
     const config = vscode.workspace.getConfiguration("ravl");
     await config.update("allCasesColumns", ["Xnp", "CL"], vscode.ConfigurationTarget.Global);

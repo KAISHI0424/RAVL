@@ -1,0 +1,209 @@
+//! T1613: `ravl modes --levels CAT,CLASS` adds each named mode's
+//! MIL-F-8785C level (`ravl_dyn::hq::mode_level`) and the short period's
+//! control anticipation parameter, n/alpha and pair level to `--table` (a
+//! block under the table) and `--json` (fields per mode).
+//!
+//! - plane and b737 run case 1, every category with a class each: the JSON
+//!   fields equal the library's from `lift_and_slope` and `mode_infos` of
+//!   the case's own system (bit for bit), and each table line holds the
+//!   same levels.
+//! - A bad category or class is refused with clap's exact message; the
+//!   option needs `--table` or `--json`.
+
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use ravl_cli::dynamics::{CaseSystem, Loaded, Outcome, session_systems};
+use ravl_dyn::eigen::{Mode, eigenmodes};
+use ravl_dyn::names::mode_infos;
+use ravl_dyn::sysmat::ip;
+use ravl_geom::mesh::Mesh;
+use ravl_io::case::{RunFile, companion_path};
+use ravl_io::run::names::RunNames;
+use ravl_io::run::read::{RunTables, read_run_bytes};
+use ravl_testdata::runs_dir;
+
+fn sample(name: &str) -> PathBuf {
+    runs_dir().join(name)
+}
+
+fn loaded(path: &Path) -> Loaded {
+    let bytes = std::fs::read(path).unwrap();
+    let dir = path.parent().unwrap();
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let file = ravl_geom::input::load_avl_bytes(&bytes, dir).unwrap();
+    let run_path = companion_path(path, "run");
+    let controls = file.control_name_bytes();
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(
+        &std::fs::read(&run_path).unwrap(),
+        &RunNames::new(&controls),
+        &mut tables,
+    );
+    assert!(report.error.is_none());
+    let mesh = Mesh::from_avl(&file, dir, latin1).unwrap();
+    Loaded {
+        file,
+        mesh,
+        run: RunFile::Read { tables, report },
+        run_name: run_path.display().to_string(),
+        unitl: Loaded::unitl_for(path),
+    }
+}
+
+fn case_system(path: &Path, case: usize) -> CaseSystem {
+    let l = loaded(path);
+    let mut out = session_systems(&l, &[case]).unwrap();
+    match out.remove(0) {
+        (_, Outcome::System(cs)) => *cs,
+        (_, Outcome::Skipped(lines)) => panic!("{lines:?}"),
+    }
+}
+
+fn ravl(args: &[&str]) -> std::process::Output {
+    Command::cargo_bin("ravl")
+        .unwrap()
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// Case 1's modes in the text order.
+fn library(path: &Path) -> (CaseSystem, Vec<Mode>) {
+    let cs = case_system(path, 1);
+    let vee = cs.inputs.parval[ip::VEE];
+    let mut modes = eigenmodes(&cs.system.a, vee, cs.inputs.bref, cs.inputs.unitl).unwrap();
+    modes.sort_by(|a, b| {
+        a.value
+            .re
+            .total_cmp(&b.value.re)
+            .then(b.value.im.total_cmp(&a.value.im))
+    });
+    (cs, modes)
+}
+
+use ravl_dyn::ModeName;
+use ravl_dyn::hq::{
+    AircraftClass, Category, Level, control_anticipation, lift_and_slope, load_factor_per_alpha,
+    mode_level, short_period_pair_level,
+};
+
+fn level_json(l: Level) -> serde_json::Value {
+    serde_json::to_value(l).unwrap()
+}
+
+fn level_text(l: Level) -> &'static str {
+    match l {
+        Level::One => "1",
+        Level::Two => "2",
+        Level::Three => "3",
+        Level::Worse => "worse",
+    }
+}
+
+#[test]
+fn levels_equal_the_library() {
+    for (name, class, arg_class) in [
+        ("plane", AircraftClass::I, "I"),
+        ("b737", AircraftClass::III, "III"),
+    ] {
+        let path = sample(&format!("{name}.avl"));
+        let p = path.to_str().unwrap();
+        let (cs, modes) = library(&path);
+        let vee = cs.inputs.parval[ip::VEE];
+        let infos = mode_infos(&modes, vee);
+        let (cl, cl_a) = lift_and_slope(&cs.inputs);
+        let n_alpha = load_factor_per_alpha(cl, cl_a);
+        for (cat, arg_cat) in [(Category::A, "A"), (Category::B, "B"), (Category::C, "C")] {
+            let arg = format!("{arg_cat},{arg_class}");
+            let out = ravl(&["modes", p, "--json", "--levels", &arg, "--case", "1", "-q"]);
+            assert_eq!(out.status.code(), Some(0), "{name} {arg}");
+            let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+            let js = v["cases"][0]["modes"].as_array().unwrap();
+            assert_eq!(js.len(), modes.len());
+            let mut short = 0;
+            for (m, info) in js.iter().zip(&infos) {
+                assert_eq!(
+                    m["level"],
+                    level_json(mode_level(info, cat, class)),
+                    "{name} {arg}"
+                );
+                if info.name == ModeName::ShortPeriod {
+                    let w = info.natural_frequency;
+                    assert_eq!(m["cap"].as_f64().unwrap(), control_anticipation(w, n_alpha));
+                    assert_eq!(m["n_alpha"].as_f64().unwrap(), n_alpha);
+                    assert_eq!(
+                        m["pair_level"],
+                        level_json(short_period_pair_level(
+                            info.damping_ratio,
+                            w,
+                            n_alpha,
+                            cat,
+                            class
+                        ))
+                    );
+                    short += 1;
+                } else {
+                    assert!(m.get("cap").is_none() && m.get("pair_level").is_none());
+                }
+            }
+            assert_eq!(short, 2, "{name}");
+            // The table: one line per named mode, a pair once.
+            let out = ravl(&["modes", p, "--table", "--levels", &arg, "--case", "1", "-q"]);
+            assert_eq!(out.status.code(), Some(0));
+            let text = String::from_utf8(out.stdout).unwrap();
+            let at = text
+                .find("   MIL-F-8785C levels, category ")
+                .expect("the block");
+            let block: Vec<&str> = text[at..].lines().collect();
+            let class_name = serde_json::to_value(class).unwrap();
+            assert_eq!(
+                block[0],
+                format!(
+                    "   MIL-F-8785C levels, category {arg_cat}, class {}:",
+                    class_name.as_str().unwrap()
+                )
+            );
+            let want: Vec<String> = modes
+                .iter()
+                .zip(&infos)
+                .filter(|(m, _)| m.value.im >= 0.0)
+                .map(|(_, info)| {
+                    format!(
+                        "   {:<14}  level {}",
+                        info.name.label(),
+                        level_text(mode_level(info, cat, class))
+                    )
+                })
+                .collect();
+            assert_eq!(block.len(), want.len() + 1, "{text}");
+            for (line, w) in block[1..].iter().zip(&want) {
+                assert!(line.starts_with(w.as_str()), "{line} vs {w}");
+            }
+        }
+    }
+}
+
+#[test]
+fn bad_levels_are_refused() {
+    let path = sample("plane.avl");
+    let p = path.to_str().unwrap();
+    for bad in ["D,IIL", "A", "A,II", "a,I"] {
+        let out = ravl(&["modes", p, "--json", "--levels", bad]);
+        assert_eq!(out.status.code(), Some(2), "{bad}");
+        assert!(out.stdout.is_empty());
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            err.starts_with(&format!(
+                "error: invalid value '{bad}' for '--levels <CAT,CLASS>': expected CAT,CLASS such as A,IIL \
+                 (CAT A, B or C; CLASS I, IIL, IIC, III or IV), not `{bad}`\n"
+            )),
+            "{err}"
+        );
+    }
+    let out = ravl(&["modes", p, "--levels", "A,IIL"]);
+    assert_eq!(out.status.code(), Some(2));
+    // II-L and II-C as the JSON writes them are accepted too.
+    let out = ravl(&["modes", p, "--json", "--levels", "C,II-C", "-q"]);
+    assert_eq!(out.status.code(), Some(0));
+}

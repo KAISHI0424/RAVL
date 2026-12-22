@@ -120,6 +120,8 @@ function draw(r) {
   document.getElementById("export").hidden = r.tables.length === 0;
   document.getElementById("report").hidden = r.tables.length === 0;
   document.getElementById("save-report").hidden = r.tables.length === 0;
+  // T1818: a single run's JSON answer.
+  document.getElementById("save-json").hidden = r.json !== true;
   // T1646: the toolbar's separator, between the export and comparison buttons.
   document.getElementById("sep").hidden = r.tables.length === 0;
   document.getElementById("clear").hidden = r.compared !== true;
@@ -163,6 +165,26 @@ function draw(r) {
       cols.title = "Choose the numbers this table shows";
       cols.addEventListener("click", () => vscode.postMessage({ type: "pick-columns" }));
       h.append(cols);
+    }
+    // T1809: the All cases table runs its failed cases again.
+    // T1811: the button says how many failed and its tooltip which.
+    const failedCases = Array.isArray(t.notes)
+      ? t.rows.filter((_, i) => typeof t.notes[i] === "string" && t.notes[i] !== "").map((r) => r[0])
+      : [];
+    if (t.columnsButton === true && failedCases.length > 0) {
+      const again = el("button", `Run ${failedCases.length} failed`);
+      again.className = "run-failed";
+      again.title = `Run case${failedCases.length === 1 ? "" : "s"} ${failedCases.join(", ")} again`;
+      again.addEventListener("click", () => vscode.postMessage({ type: "run-failed" }));
+      h.append(again);
+    }
+    // T1798: the failed cases' whole errors as text.
+    if (Array.isArray(t.notes) && t.notes.some((n) => typeof n === "string" && n !== "")) {
+      const errs = el("button", "Copy errors");
+      errs.className = "copy-errors";
+      errs.title = "Copy each failed case's number and whole message";
+      errs.addEventListener("click", () => vscode.postMessage({ type: "copy-errors", title: t.title }));
+      h.append(errs);
     }
     root.append(h);
     const table = el("table");
@@ -212,6 +234,12 @@ function draw(r) {
       const tr = el("tr");
       // T1726: the row's own index, whatever order a sort shows it in.
       tr.dataset.row = String(i);
+      // T1797: a failed case's whole error on hover.
+      const note = Array.isArray(t.notes) ? t.notes[i] : null;
+      if (typeof note === "string" && note !== "") {
+        tr.title = note;
+        tr.classList.add("noted");
+      }
       row.forEach((cell, j) => {
         const td = el("td", cell);
         td.classList.toggle("text", text[j]);
@@ -778,6 +806,7 @@ document.getElementById("export").addEventListener("click", () => vscode.postMes
 document.getElementById("back").addEventListener("click", () => vscode.postMessage({ type: "back" }));
 document.getElementById("report").addEventListener("click", () => vscode.postMessage({ type: "report" }));
 document.getElementById("save-report").addEventListener("click", () => vscode.postMessage({ type: "save-report" }));
+document.getElementById("save-json").addEventListener("click", () => vscode.postMessage({ type: "save-json" }));
 document.getElementById("clear").addEventListener("click", () => vscode.postMessage({ type: "clear" }));
 document
   .getElementById("diff-mode")
@@ -802,7 +831,7 @@ window.addEventListener("message", (e) => {
     document.getElementById("back").hidden = e.data.back !== true;
   } else if (e.data?.type === "press") {
     // T1620: the extension's tests press a button the way a click does.
-    const b = ["export", "report", "save-report", "clear", "pin", "compare", "diff-mode", "back"].includes(
+    const b = ["export", "report", "save-report", "save-json", "clear", "pin", "compare", "diff-mode", "back"].includes(
       e.data.button,
     )
       ? document.getElementById(e.data.button)

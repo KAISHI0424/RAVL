@@ -36,6 +36,80 @@
     }
   },
   "contributes": {
+    "jsonValidation": [
+      {
+        "fileMatch": "*.ravl-check.json",
+        "url": "./out/schemas/check.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-derivs.json",
+        "url": "./out/schemas/derivs.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-geometry.json",
+        "url": "./out/schemas/geometry.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-grid.json",
+        "url": "./out/schemas/grid.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-hinge.json",
+        "url": "./out/schemas/hinge.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-loads.json",
+        "url": "./out/schemas/loads.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-locus.json",
+        "url": "./out/schemas/locus.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-mass.json",
+        "url": "./out/schemas/mass.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-modes.json",
+        "url": "./out/schemas/modes.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-polars.json",
+        "url": "./out/schemas/polars.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-replay.json",
+        "url": "./out/schemas/replay.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-response.json",
+        "url": "./out/schemas/response.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-runcases.json",
+        "url": "./out/schemas/runcases.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-shear.json",
+        "url": "./out/schemas/shear.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-solve.json",
+        "url": "./out/schemas/solve.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-sweep-dry-run.json",
+        "url": "./out/schemas/sweep-dry-run.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-sweep-rerun.json",
+        "url": "./out/schemas/sweep-rerun.schema.json"
+      },
+      {
+        "fileMatch": "*.ravl-sweep-summary.json",
+        "url": "./out/schemas/sweep-summary.schema.json"
+      }
+    ],
     "languages": [
       {
         "id": "avl",
@@ -129,6 +203,11 @@
         "icon": "$(debug-rerun)"
       },
       {
+        "command": "ravl.cancelRuns",
+        "title": "RAVL: Stop Running Cases",
+        "icon": "$(debug-stop)"
+      },
+      {
         "command": "ravl.compareCase",
         "title": "RAVL: Compare with Case...",
         "icon": "$(diff)"
@@ -142,6 +221,16 @@
         "command": "ravl.runSweep",
         "title": "RAVL: Run Sweep",
         "icon": "$(run-all)"
+      },
+      {
+        "command": "ravl.copyFailedParameters",
+        "title": "RAVL: Copy Failed Points as Parameters",
+        "icon": "$(clippy)"
+      },
+      {
+        "command": "ravl.rerunFailedSweep",
+        "title": "RAVL: Rerun Failed Sweep Points",
+        "icon": "$(debug-rerun)"
       },
       {
         "command": "ravl.exportStl",
@@ -398,6 +487,10 @@
           "when": "editorLangId == avl || view == ravl.model"
         },
         {
+          "command": "ravl.cancelRuns",
+          "when": "ravl.runningCases"
+        },
+        {
           "command": "ravl.compareCase",
           "when": "activeWebviewPanelId == ravl.results"
         },
@@ -407,6 +500,14 @@
         },
         {
           "command": "ravl.runSweep",
+          "when": "editorLangId == ravl-sweep"
+        },
+        {
+          "command": "ravl.copyFailedParameters",
+          "when": "editorLangId == ravl-sweep"
+        },
+        {
+          "command": "ravl.rerunFailedSweep",
           "when": "editorLangId == ravl-sweep"
         },
         {
@@ -457,13 +558,28 @@
         },
         {
           "command": "ravl.runSweep",
-          "when": "view == ravl.model && viewItem == sweepFile",
+          "when": "view == ravl.model && viewItem =~ /^sweepFile/",
           "group": "inline"
         },
         {
           "command": "ravl.runSweep",
-          "when": "view == ravl.model && viewItem == sweepFile",
+          "when": "view == ravl.model && viewItem =~ /^sweepFile/",
           "group": "1_run@1"
+        },
+        {
+          "command": "ravl.copyFailedParameters",
+          "when": "view == ravl.model && viewItem =~ /^sweepFile/",
+          "group": "1_run@2"
+        },
+        {
+          "command": "ravl.copyFailedParameters",
+          "when": "view == ravl.model && viewItem == sweepFileFailed",
+          "group": "inline"
+        },
+        {
+          "command": "ravl.rerunFailedSweep",
+          "when": "view == ravl.model && viewItem == sweepFileFailed",
+          "group": "1_run@3"
         },
         {
           "command": "ravl.exportStl",

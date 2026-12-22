@@ -8,10 +8,21 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { Model, RunCases } from "../tree/model";
 import type { Node } from "../tree/nodes";
-import { COMMANDS, MESSAGES, columnItems, pickedColumns, runAllSummary, stlCommand, sweepCommand } from "./messages";
+import {
+  COMMANDS,
+  MESSAGES,
+  columnItems,
+  pickedColumns,
+  rerunNote,
+  runAllSummary,
+  stlCommand,
+  stopNote,
+  sweepCommand,
+} from "./messages";
 import { allCasesTables, failedCases, mergedRuns, MODES_TABLE } from "../panels/results-tables";
 import { ALL_CASES_QUANTITIES, DEFAULTS } from "../settings";
 import { SHOW_RESULTS_COMMAND, type ModelTreeProvider } from "../tree/provider";
+import { progressText, type StatusText } from "../status/text";
 import {
   TRIM_KINDS,
   trimOptions,
@@ -26,6 +37,7 @@ import {
   zeroMomentsOf,
   zeroMomentsParam,
   type RunAnswer,
+  type RunEvent,
   type RunOptions,
 } from "./report";
 import type { CaseRunner } from "./run";
@@ -65,7 +77,127 @@ export function registerCommands(
   defaultCase: () => number = () => 0,
   results?: ResultsPanel,
   allCasesColumns: () => readonly string[] = () => DEFAULTS.allCasesColumns,
+  progress: (t: StatusText | undefined) => void = () => undefined,
 ): vscode.Disposable[] {
+  /** T1813: the status bar's progress (named apart from withProgress's `progress`). */
+  const showProgress = progress;
+  /** T1814: the running Run All Cases' own cancel (ravl.cancelRuns), if one runs. */
+  let running: vscode.CancellationTokenSource | undefined;
+  /**
+   * T1816: the runs of Run All Cases and a Run Case started meanwhile go
+   * one after the other in this queue, so a Run Case waits for the case
+   * that runs and goes before the next one.
+   */
+  let queue: Promise<unknown> = Promise.resolve();
+  /** T1822: the cases waiting in the queue, in order, and the progress shown (named in its tooltip). */
+  const waiting: number[] = [];
+  let progressShown: { k: number; n: number; file: string } | undefined;
+  /** T1824: the last queued run answered while Run All Cases filled its table. */
+  let late: RunEvent | undefined;
+  function report(): void {
+    const p = progressShown;
+    showProgress(p === undefined ? undefined : progressText(p.k, p.n, p.file, waiting));
+  }
+  function queued<T>(run: () => Promise<T>): Promise<T> {
+    const next = queue.then(run, run);
+    queue = next.catch(() => undefined);
+    return next;
+  }
+  /** T1816: a place in the queue now, for a run whose case is known only later; call `done` after it. */
+  function reserve(): { start: Promise<void>; done: () => void } {
+    let done = () => {};
+    const finished = new Promise<void>((resolve) => (done = resolve));
+    const start = queue.then(
+      () => undefined,
+      () => undefined,
+    );
+    queue = start.then(() => finished);
+    return { start, done };
+  }
+  /**
+   * T1816, T1821: the case chosen as Run Case chooses it, its run options
+   * from `prepare` (undefined: cancelled), then `run`; during Run All Cases
+   * the run waits in the queue: after the case that runs, before the next
+   * (the table keeps its rows). A case and options given (`given`: a
+   * click, or a command with every argument) take their place at once;
+   * ones asked for, once they are answered.
+   */
+  async function inTurn(
+    arg: unknown,
+    n: unknown,
+    given: number | undefined,
+    prepare: (target: { uri: vscode.Uri; n: number }) => Promise<RunOptions | undefined>,
+    run: (target: { uri: vscode.Uri; n: number }, opts: RunOptions) => Promise<RunAnswer | null>,
+  ): Promise<RunAnswer | null | undefined> {
+    const slot = running !== undefined && given !== undefined ? reserve() : undefined;
+    // T1822, T1823: named in the status bar's tooltip (and counted by Stop
+    // Running Cases) from the moment it waits until its turn comes.
+    let listed: number | undefined;
+    const list = (k: number) => {
+      listed = k;
+      waiting.push(k);
+      report();
+    };
+    const unlist = () => {
+      if (listed !== undefined) {
+        waiting.splice(waiting.indexOf(listed), 1);
+        listed = undefined;
+        report();
+      }
+    };
+    if (slot !== undefined && given !== undefined) {
+      list(given);
+    }
+    try {
+      const target = await chooseCase(arg, n);
+      if (target === undefined) {
+        return undefined;
+      }
+      const opts = await prepare(target);
+      if (opts === undefined) {
+        return undefined;
+      }
+      if (slot === undefined && running === undefined) {
+        return await run(target, opts);
+      }
+      if (slot === undefined) {
+        list(target.n);
+      }
+      const go = async () => {
+        unlist();
+        const answer = await run(target, opts);
+        // T1824: the panel was quiet (the table filling): shown once the table is done.
+        if (running !== undefined) {
+          late = { uri: target.uri.toString(), case: target.n, answer, ...opts };
+        }
+        return answer;
+      };
+      if (slot !== undefined) {
+        await slot.start;
+        return await go();
+      }
+      return await queued(go);
+    } finally {
+      unlist();
+      slot?.done();
+    }
+  }
+  /** A run with options; with the modes (T1673), the results panel then shows their table. */
+  async function trimRun(target: { uri: vscode.Uri; n: number }, opts: RunOptions): Promise<RunAnswer | null> {
+    const answer = await runner.run(target.uri, target.n, opts);
+    if (opts.modes === true) {
+      void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, MODES_TABLE);
+    }
+    return answer;
+  }
+  /** T1816: the case a command's arguments name (no question asked), if any. */
+  function caseGiven(arg: unknown, n: unknown): number | undefined {
+    if (typeof n === "number") {
+      return n;
+    }
+    const k = typeof arg === "object" && arg !== null && "runCase" in arg ? arg.runCase : undefined;
+    return typeof k === "number" ? k : undefined;
+  }
   /** T1731: the last Run All Cases answers of each file (by URI), for Run Failed Cases. */
   const allCasesRuns = new Map<string, readonly { n: number; answer: RunAnswer | null }[]>();
 
@@ -88,6 +220,11 @@ export function registerCommands(
     cases: readonly number[],
     before: readonly { n: number; answer: RunAnswer | null }[],
   ): Promise<string> {
+    // T1815: one run of cases at a time.
+    if (running !== undefined) {
+      void vscode.window.showWarningMessage(MESSAGES.busy);
+      return MESSAGES.busy;
+    }
     const name = uri.path.split("/").pop() ?? uri.toString();
     const solved: boolean[] = [];
     const answers: { n: number; answer: RunAnswer | null }[] = [];
@@ -96,26 +233,32 @@ export function registerCommands(
     // The runs themselves don't replace the table in the panel meanwhile.
     // T1732: the quantity columns the setting asks for (T1733: read at each
     // drawing, so a change redraws the table without running).
-    const table = (waiting: readonly number[]) => {
+    const table = (waiting: readonly number[], note = "") => {
       const rows = mergedRuns(before, answers);
-      results?.showTables((format) => allCasesTables(rows, format, file, waiting, allCasesColumns()));
+      results?.showTables((format) => allCasesTables(rows, format, file, waiting, allCasesColumns(), note), rows);
       return rows;
     };
     if (results !== undefined) {
       results.quiet = true;
     }
     table(before.length === 0 ? cases : []);
+    const own = new vscode.CancellationTokenSource();
+    running = own;
+    void vscode.commands.executeCommand("setContext", "ravl.runningCases", true);
     try {
       await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: `RAVL: running ${name}`, cancellable: true },
         async (progress, token) => {
           for (const n of cases) {
-            if (token.isCancellationRequested) {
+            if (token.isCancellationRequested || own.token.isCancellationRequested) {
               cancelled = true;
               break;
             }
             progress.report({ message: `case ${n} of ${cases.length}`, increment: 100 / cases.length });
-            const answer = await runner.run(uri, n);
+            // T1813: the status bar too.
+            progressShown = { k: answers.length + 1, n: cases.length, file: name };
+            report();
+            const answer = await queued(() => runner.run(uri, n));
             solved.push(answer?.ok === true);
             answers.push({ n, answer });
             table(before.length === 0 ? cases.slice(answers.length) : []);
@@ -126,9 +269,23 @@ export function registerCommands(
       if (results !== undefined) {
         results.quiet = false;
       }
+      progressShown = undefined;
+      showProgress(undefined);
+      if (running === own) {
+        running = undefined;
+        void vscode.commands.executeCommand("setContext", "ravl.runningCases", false);
+      }
+      own.dispose();
     }
     if (answers.length > 0 || before.length > 0) {
-      allCasesRuns.set(file, table([]));
+      // T1812: a rerun of failed cases says how many solved now.
+      allCasesRuns.set(file, table([], before.length > 0 ? rerunNote(solved) : ""));
+    }
+    // T1824: then the queued run's answer, if one came meanwhile (Back to all cases returns).
+    const lateRun = late;
+    late = undefined;
+    if (lateRun !== undefined) {
+      results?.show(lateRun);
     }
     const summary = runAllSummary(solved, cases, cancelled);
     void vscode.window.showInformationMessage(summary);
@@ -272,10 +429,16 @@ export function registerCommands(
   return [
     // From the tree: (uri, n) on a click, the node from the context menu;
     // from the palette or title bar: the active .avl file, asking which case.
-    vscode.commands.registerCommand(COMMANDS.runCase, async (arg?: unknown, n?: number) => {
-      const target = await chooseCase(arg, n);
-      return target === undefined ? undefined : runner.run(target.uri, target.n);
-    }),
+    vscode.commands.registerCommand(COMMANDS.runCase, (arg?: unknown, n?: number) =>
+      // T1816: during Run All Cases, in its turn.
+      inTurn(
+        arg,
+        n,
+        caseGiven(arg, n),
+        () => Promise.resolve<RunOptions>({}),
+        (t) => runner.run(t.uri, t.n),
+      ),
+    ),
     // T1630, T1648: the case chosen as Run Case chooses it, trimmed to the
     // targets picked: a lift coefficient, a velocity (level flight) or the
     // run case's own constraints, then any controls to drive to zero Cm, Cl
@@ -283,48 +446,31 @@ export function registerCommands(
     // skips the questions: a CL, null for the run case's own constraints,
     // or the run options themselves ({trimCl, trimVelocity, zeroMoments,
     // modes}).
-    vscode.commands.registerCommand(
-      COMMANDS.trim,
-      async (arg?: unknown, n?: number, targets?: number | null | RunOptions) => {
-        const target = await chooseCase(arg, n);
-        if (target === undefined) {
-          return undefined;
-        }
-        const opts = targets === undefined ? await askTrim(target.uri, target.n) : trimOptions(targets);
-        if (opts === undefined) {
-          return undefined;
-        }
-        const answer = await runner.run(target.uri, target.n, opts);
-        // T1673: with the modes, the results panel shows their table.
-        if (opts.modes === true) {
-          void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, MODES_TABLE);
-        }
-        return answer;
-      },
+    vscode.commands.registerCommand(COMMANDS.trim, (arg?: unknown, n?: number, targets?: number | null | RunOptions) =>
+      // T1821: during Run All Cases, in its turn, as Run Case.
+      inTurn(
+        arg,
+        n,
+        targets === undefined ? undefined : caseGiven(arg, n),
+        (t) => (targets === undefined ? askTrim(t.uri, t.n) : Promise.resolve(trimOptions(targets))),
+        trimRun,
+      ),
     ),
     // T1679: Trim with the case's own CL target filled in (the tree's run
     // case menu). A third argument skips the questions, as Trim's does.
     vscode.commands.registerCommand(
       COMMANDS.trimToCl,
-      async (arg?: unknown, n?: number, targets?: number | null | RunOptions) => {
-        const target = await chooseCase(arg, n);
-        if (target === undefined) {
-          return undefined;
-        }
-        const rc = await runCasesOf(target.uri);
-        const opts =
-          targets === undefined
-            ? await askTrim(target.uri, target.n, clTarget(rc ?? undefined, target.n))
-            : trimOptions(targets);
-        if (opts === undefined) {
-          return undefined;
-        }
-        const answer = await runner.run(target.uri, target.n, opts);
-        if (opts.modes === true) {
-          void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, MODES_TABLE);
-        }
-        return answer;
-      },
+      (arg?: unknown, n?: number, targets?: number | null | RunOptions) =>
+        inTurn(
+          arg,
+          n,
+          targets === undefined ? undefined : caseGiven(arg, n),
+          async (t) =>
+            targets === undefined
+              ? askTrim(t.uri, t.n, clTarget((await runCasesOf(t.uri)) ?? undefined, t.n))
+              : trimOptions(targets),
+          trimRun,
+        ),
     ),
     // T1721: every run case of the file in turn, with one cancellable
     // progress notification; each run marks its case in the tree.
@@ -343,6 +489,19 @@ export function registerCommands(
     }),
     // T1731: only the cases whose last Run All Cases run failed, again; the
     // All cases table keeps the other rows.
+    vscode.commands.registerCommand(COMMANDS.cancelRuns, () => {
+      // T1814: stop after the case that runs now; whether one was running.
+      if (running === undefined) {
+        return false;
+      }
+      running.cancel();
+      // T1823: the runs queued meanwhile still follow.
+      const note = stopNote(waiting.length);
+      if (note !== undefined) {
+        void vscode.window.showInformationMessage(note);
+      }
+      return true;
+    }),
     vscode.commands.registerCommand(COMMANDS.runFailedCases, async (arg?: unknown) => {
       const uri = runCasesTarget(arg);
       if (uri === undefined) {
@@ -386,15 +545,10 @@ export function registerCommands(
     }),
     // T1629: the case chosen as Run Case chooses it, run with its modes; the
     // results panel then shows its modes table.
-    vscode.commands.registerCommand(COMMANDS.showModes, async (arg?: unknown, n?: number) => {
-      const target = await chooseCase(arg, n);
-      if (target === undefined) {
-        return undefined;
-      }
-      const answer = await runner.run(target.uri, target.n, { modes: true });
-      void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, MODES_TABLE);
-      return answer;
-    }),
+    vscode.commands.registerCommand(COMMANDS.showModes, (arg?: unknown, n?: number) =>
+      // T1821: during Run All Cases, in its turn.
+      inTurn(arg, n, caseGiven(arg, n), () => Promise.resolve<RunOptions>({ modes: true }), trimRun),
+    ),
     // T1642: the results panel's case compared with another case of the
     // same file, picked (or given as the first argument), run in the
     // background. A second argument stands for that run's answer (tests).

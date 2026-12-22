@@ -37,3 +37,21 @@ export function statusText(model: Model | undefined): StatusText | undefined {
     ". Counts include YDUPLICATE copies, as AVL counts them.";
   return { text, tooltip };
 }
+
+/**
+ * T1813: the status bar text while Run All Cases (or Run Failed Cases) runs
+ * case `k` of `n` of `file`; (T1822) the tooltip names the cases a Run Case,
+ * Trim or Show Modes queued meanwhile, in their order ("then cases 4 and 3").
+ */
+export function progressText(k: number, n: number, file: string, waiting: readonly number[] = []): StatusText {
+  const then =
+    waiting.length === 0
+      ? ""
+      : waiting.length === 1
+        ? `; then case ${waiting[0]}`
+        : `; then cases ${waiting.slice(0, -1).join(", ")} and ${waiting[waiting.length - 1]}`;
+  return {
+    text: `$(sync~spin) RAVL: case ${k} of ${n}`,
+    tooltip: `Running the cases of ${file}${then}; click to stop`,
+  };
+}

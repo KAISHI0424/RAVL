@@ -68,6 +68,11 @@
         },
         "greatest": {
           "$ref": "#/$defs/range_end"
+        },
+        "missing": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "T1898: how many solved rows hold NaN in this column (a mode column whose mode the point does not have); left out when none."
         }
       },
       "required": [

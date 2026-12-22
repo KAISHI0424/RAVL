@@ -1072,3 +1072,61 @@ impl SplitMix64 {
         (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
     }
 }
+
+/// The run-case names a sweep file's parameters may set, in the run file's
+/// units: `alpha`, `beta` (degrees), `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`.
+/// Control and design names (`AvlFile`'s) come after them. (Moved here
+/// from `ravl_aero::sweep` by T1892, which re-exports it.)
+pub const RUN_CASE_NAMES: [&str; 7] = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
+
+/// The geometries and design sets a sweep's points make (T1556), as
+/// `ravl sweep --dry-run` reports them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PointGroups {
+    /// The parameters that are model paths, in the file's order.
+    pub model_paths: Vec<String>,
+    /// How many geometries the points build: their distinct model-path
+    /// values (bit for bit), 1 without model paths.
+    pub geometries: usize,
+    /// The parameters that are design variables, in the file's order.
+    pub designs: Vec<String>,
+    /// How many distinct design-variable settings the points hold (bit
+    /// for bit), 1 without design parameters.
+    pub design_sets: usize,
+}
+
+/// The [`PointGroups`] of `sweep` over the model `file`: a parameter is a
+/// design variable when `file` names it, a model path when it is no
+/// run-case, control or design name and [`crate::avl::is_model_path`]
+/// says so (as `ravl_aero::sweep::sweep_file_csv_models_with` splits them); the points
+/// are those of [`SweepFile::points`].
+#[must_use]
+pub fn point_groups(sweep: &SweepFile, file: &crate::avl::AvlFile) -> PointGroups {
+    let controls = file.control_names();
+    let designs = file.design_names();
+    let paths: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();
+    let is_design =
+        |p: &str| !RUN_CASE_NAMES.contains(&p) && !controls.contains(&p) && designs.contains(&p);
+    let is_model = |p: &str| {
+        !RUN_CASE_NAMES.contains(&p)
+            && !controls.contains(&p)
+            && !designs.contains(&p)
+            && crate::avl::is_model_path(p)
+    };
+    let model: Vec<usize> = (0..paths.len()).filter(|&k| is_model(paths[k])).collect();
+    let design: Vec<usize> = (0..paths.len()).filter(|&k| is_design(paths[k])).collect();
+    let points = sweep.points();
+    let distinct = |cols: &[usize]| {
+        let seen: std::collections::HashSet<Vec<u64>> = points
+            .iter()
+            .map(|p| cols.iter().map(|&k| p[k].to_bits()).collect())
+            .collect();
+        seen.len().max(1)
+    };
+    PointGroups {
+        model_paths: model.iter().map(|&k| paths[k].to_string()).collect(),
+        geometries: distinct(&model),
+        designs: design.iter().map(|&k| paths[k].to_string()).collect(),
+        design_sets: distinct(&design),
+    }
+}

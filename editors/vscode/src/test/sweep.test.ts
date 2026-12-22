@@ -151,6 +151,9 @@ suite("sweep editor", () => {
       parameters: ["alpha"],
       total: 3,
       points: [[0], [2], [4]],
+      // T1892: the groups of points that share a geometry and a design set.
+      geometries: 1,
+      design_sets: 1,
     });
   });
   test("T1771: Show summary says why there is none until the CSV is written", async () => {
@@ -261,6 +264,8 @@ suite("sweep editor", () => {
       parameters: ["alpha"],
       total: 2,
       points: [[2], [4]],
+      geometries: 1,
+      design_sets: 1,
     });
     assert.ok(rerun.getText().includes('csv = "out-failed.csv"'), rerun.getText());
     // A second rerun never overwrites the first.
@@ -269,6 +274,48 @@ suite("sweep editor", () => {
     assert.strictEqual(path.basename(again.fsPath), "t-failed-2.sweep.toml");
     fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL,error\n0,0.1,\n");
     assert.strictEqual(await editor.rerunFailed(doc), "no point of out.csv failed");
+  });
+  test("T1805: Copy Failed Points as Parameters puts the failed points on the clipboard", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-copy-failed-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
+    // No CSV yet: a warning and nothing copied.
+    await vscode.env.clipboard.writeText("before");
+    assert.strictEqual(await vscode.commands.executeCommand("ravl.copyFailedParameters", file), undefined);
+    assert.strictEqual(await vscode.env.clipboard.readText(), "before");
+    fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL,error\n0,0.1,\n2,,singular\n4,,no, trim\n");
+    const text = await vscode.commands.executeCommand<string>("ravl.copyFailedParameters", file);
+    const want = '[[parameter]]\npath = "alpha"\nvalues = [2, 4]\n';
+    assert.strictEqual(text, want);
+    assert.strictEqual(await vscode.env.clipboard.readText(), want);
+  });
+  test("T1808: Rerun Failed Sweep Points writes a sweep of the failed points from the tree", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-tree-rerun-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
+    // No CSV yet: the editor's refusal.
+    assert.strictEqual(
+      await vscode.commands.executeCommand("ravl.rerunFailedSweep", file, "file"),
+      "out.csv is not written yet: run the sweep",
+    );
+    fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL,error\n0,0.1,\n2,,singular\n4,,no, trim\n");
+    const made = await vscode.commands.executeCommand<vscode.Uri>("ravl.rerunFailedSweep", file, "file");
+    assert.ok(made instanceof vscode.Uri, String(made));
+    assert.strictEqual(path.basename(made.fsPath), "t-failed.sweep.toml");
+    assert.ok(fs.readFileSync(made.fsPath, "utf8").includes("values = [2, 4]"));
+  });
+  test("T1788: Complete the CSV passes the server's refusals on", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-complete-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.strictEqual(await a.sweepEditor.completeCsv(doc), "out.csv is not written yet: run the sweep");
   });
   test("T1760: an absolute companion path opens", async () => {
     const a = await api();

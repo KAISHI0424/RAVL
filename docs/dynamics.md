@@ -69,6 +69,21 @@ On three samples at beta 0 (the .avl file's Mach number and reference point, con
 
 The trimmed state that `SysInputs` needs comes from `crates/ravl-aero` (see `docs/trim.md`); `crates/ravl-aero/tests/modes_end_to_end.rs` runs the whole chain from the `.avl`, `.mass` and `.run` files to AVL's matrices and eigenvalues, and `ravl_aero::mode_animation` returns a run case's modes, names and animation frames in one call (`crates/ravl-aero/tests/mode_animation.rs`).
 
+### Names in a banked turn
+
+`ravl_dyn::names::mode_infos` names a run case's modes together only
+when their motions are clear: exactly four longitudinal modes (the two
+fastest the short period, the two slowest the phugoid) and exactly two
+real lateral ones (the faster the roll mode, the slower the spiral).
+In a banked turn the longitudinal and lateral motions couple, so each
+mode is named alone by its largest states, and a slow real root can be
+named a phugoid root. bd's run case 4 (a 30 degree bank) has three
+phugoid roots and no spiral; a sweep's `spiral.*` cells are then `NaN`
+(T1902, `crates/ravl-cli/tests/modes_coupled_names.rs::bd_case_4_has_no_spiral`),
+and `ravl modes --table` ends such a case's table with `no mode named
+spiral` and a pointer here (T1903,
+`crates/ravl-cli/tests/modes_coupled_names.rs::table_notes_the_missing_name`).
+
 ## JSON
 
 With the `serde` feature (on by default) the results serialize with snake_case keys: eigenvalues, modes, left modes, derivatives, mode names (`"dutch_roll"`), infos, shapes, locus rows, Bode points and the handling-qualities enums (`"B"`, `"II-L"`, `"worse"`). `crates/ravl-dyn/tests/dyn_json.rs::every_sample_round_trips`, `crates/ravl-dyn/tests/dyn_json.rs::plane_locus_and_bode_round_trip` and `crates/ravl-dyn/tests/dyn_json.rs::keys_and_words` pin them. Animation frames and path points (`ravl_dyn::animation::ModeFrame`, `ravl_dyn::animation::PathPoint`) serialize as `time`, `position`, `angles`: `crates/ravl-dyn/tests/mode_frames_json.rs::plane_frames_round_trip` and `crates/ravl-dyn/tests/mode_frames_json.rs::field_names_are_pinned`.

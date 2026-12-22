@@ -52,6 +52,16 @@ pub enum ValuesForm {
     },
 }
 
+/// T1801: one parameter of [`Change::ReplaceParameters`].
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewParameter {
+    /// What it sets.
+    pub path: String,
+    /// Its values.
+    pub values: ValuesForm,
+}
+
 /// One change of the sweep editor's form.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
@@ -99,6 +109,14 @@ pub enum Change {
         index: usize,
         /// The new values.
         values: ValuesForm,
+    },
+    /// T1801: replace every `[[parameter]]` with `parameters` (where the
+    /// first one stood, keeping its comment) and set `sampling = "zip"` in
+    /// `[sweep]`, removing `samples` and `seed` (as pasted from "Copy as
+    /// parameters").
+    ReplaceParameters {
+        /// The new parameters, in order (at least one).
+        parameters: Vec<NewParameter>,
     },
     /// Append a `[[derived]]` after the last one.
     AddDerived {
@@ -181,6 +199,50 @@ pub fn apply(text: &str, change: &Change) -> Result<String, String> {
                 t.remove(k);
             }
             set_values(t, values);
+        }
+        Change::ReplaceParameters { parameters } => {
+            if parameters.is_empty() {
+                return Err("no parameters to paste".into());
+            }
+            let new: Vec<Table> = parameters
+                .iter()
+                .map(|p| {
+                    let mut t = Table::new();
+                    t.insert("path", toml_edit::value(p.path.as_str()));
+                    set_values(&mut t, &p.values);
+                    t
+                })
+                .collect();
+            match tables(&mut doc, "parameter") {
+                Some(a) if !a.is_empty() => {
+                    let first = a.iter().filter_map(Table::position).min();
+                    let decor = a.get(0).map(|t| t.decor().clone());
+                    a.clear();
+                    for (k, mut t) in new.into_iter().enumerate() {
+                        t.set_position(first);
+                        if k == 0
+                            && let Some(d) = &decor
+                        {
+                            *t.decor_mut() = d.clone();
+                        }
+                        a.push(t);
+                    }
+                }
+                _ => {
+                    for t in new {
+                        add_table(&mut doc, "parameter", |slot| *slot = t);
+                    }
+                }
+            }
+            if doc.get("sweep").is_none() {
+                doc.insert("sweep", Item::Table(Table::new()));
+            }
+            let sweep = doc["sweep"]
+                .as_table_mut()
+                .ok_or("`sweep` is not a table")?;
+            sweep.remove("samples");
+            sweep.remove("seed");
+            set_string(sweep, "sampling", "zip");
         }
         Change::AddDerived { path, expr } => {
             add_table(&mut doc, "derived", |t| {

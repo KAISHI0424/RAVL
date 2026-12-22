@@ -27,13 +27,20 @@ solved point). Both take `fast=True` or `fast=False` to override the
 file's `fast` key. `ravl.sweep_points("sweep.toml")` (T1768) checks the
 file as `ravl sweep --dry-run` does and returns its `parameters`, its
 `points` (a numpy array, one row per point) and the `model`, `mass` and
-`run` paths it reads, solving nothing. `ravl.sweep_summary("out.csv")`
+`run` paths it reads, with (T1891) the `geometries` and `design_sets` the
+points make, solving nothing; `ravl.RUN_CASE_NAMES` (T1894) lists the
+run-case names a parameter may set besides the model's own names, and
+`ravl.MODE_COLUMNS` (T1895) the `[output]` mode columns.
+`ravl.sweep_summary("out.csv")`
 (T1776) returns the summary of a CSV a sweep wrote, as `ravl sweep
 --summary CSV --json` prints it (`solved`, `failed`, `failed_rows` and each
 column's `least` and `greatest` as `(value, row)` tuples, rows from 1);
 `ravl.sweep_summary(text=csv_text)` (T1777) summarises `sweep_csv`'s text
 without a file, and `ravl.sweep(path, summary=True)` (T1778) returns the
-pair `(columns, summary)`.
+pair `(columns, summary)`. `ravl.sweep_csv(path, points=[[...], ...])`
+(T1789) runs only the given points, and `ravl.rerun_failed(path, csv)`
+returns a CSV's text with its failed rows solved again, as `ravl sweep
+FILE --rerun-failed CSV` writes it.
 
 `outputs`' moments are in geometry axes, as `ravl grid` writes them (AVL's
 listings and `ravl solve --json` print Cl and Cn with the opposite sign,

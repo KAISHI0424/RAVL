@@ -714,3 +714,206 @@ fn the_summary_request_says_why_there_is_none() {
     assert!(ask(&mut s, json!({})).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T1788: `ravl/sweepRerun` without the `ravl` program: each refusal
+/// before running, exact (the run itself is checked in
+/// crates/ravl-cli/tests/lsp_sweep_summary.rs).
+#[test]
+fn the_rerun_request_refuses_before_running() {
+    use ravl_lsp::run::NO_CLI;
+    use ravl_lsp::sweep::sweep_rerun;
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-sweep-rerun-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("s.sweep.toml");
+    let base = "[sweep]\nmodel = \"p.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 1]\n";
+    let with_csv = format!("{base}\n[output]\ncsv = \"out.csv\"\n");
+    let csv = dir.join("out.csv").to_string_lossy().into_owned();
+    let refused = |csv: Value, error: &str| json!({"csv": csv, "ok": false, "error": error, "before": null, "after": null, "stillFailed": null});
+    assert_eq!(
+        sweep_rerun(None, "[sweep", &path),
+        refused(Value::Null, "the sweep file does not parse")
+    );
+    assert_eq!(
+        sweep_rerun(None, base, &path),
+        refused(Value::Null, "the sweep file has no csv key")
+    );
+    assert_eq!(
+        sweep_rerun(None, &with_csv, &path),
+        refused(json!(csv), "save the sweep file first")
+    );
+    std::fs::write(&path, &with_csv).unwrap();
+    assert_eq!(
+        sweep_rerun(None, &with_csv, &path),
+        refused(json!(csv), "out.csv is not written yet: run the sweep")
+    );
+    std::fs::write(dir.join("out.csv"), "alpha,CL,error\n0,,bad\n").unwrap();
+    assert_eq!(
+        sweep_rerun(None, &with_csv, &path),
+        refused(json!(csv), NO_CLI)
+    );
+    // An edited, unsaved text is refused even with everything else there.
+    assert_eq!(
+        sweep_rerun(None, &with_csv.replace("[0, 1]", "[0, 2]"), &path),
+        refused(json!(csv), "save the sweep file first")
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T1791: the rerun counts from `ravl sweep --rerun-failed`'s line.
+#[test]
+fn rerun_counts_read_the_programs_line() {
+    use ravl_lsp::sweep::rerun_counts;
+    assert_eq!(
+        rerun_counts(
+            "ravl sweep: 2 failed points run again: 2 solved, 0 still failed\nravl sweep: 6 points: 6 solved, 0 failed\n"
+        ),
+        Some((2, 0))
+    );
+    assert_eq!(
+        rerun_counts("ravl sweep: 1 failed point run again: 0 solved, 1 still failed\n"),
+        Some((1, 1))
+    );
+    assert_eq!(
+        rerun_counts("ravl sweep: 6 points: 6 solved, 0 failed\n"),
+        None
+    );
+    assert_eq!(rerun_counts(""), None);
+}
+
+/// T1793: the rerun counts from `ravl sweep --rerun-failed --json`.
+#[test]
+fn rerun_json_counts_read_the_programs_object() {
+    use ravl_lsp::sweep::rerun_json_counts;
+    assert_eq!(
+        rerun_json_counts("{\"rerun\":{\"before\":2,\"after\":1},\"summary\":{}}\n"),
+        Some((2, 1))
+    );
+    assert_eq!(rerun_json_counts("{\"summary\":{}}"), None);
+    assert_eq!(
+        rerun_json_counts("{\"rerun\":{\"before\":-1,\"after\":0}}"),
+        None
+    );
+    assert_eq!(rerun_json_counts("{\"rerun\":{\"before\":2}}"), None);
+    assert_eq!(
+        rerun_json_counts("ravl sweep: 2 failed points run again: 2 solved, 0 still failed"),
+        None
+    );
+    assert_eq!(rerun_json_counts(""), None);
+}
+
+/// T1794: the rows still failing after a rerun, from the JSON answer.
+#[test]
+fn rerun_json_rows_read_the_summary() {
+    use ravl_lsp::sweep::rerun_json_rows;
+    assert_eq!(
+        rerun_json_rows(
+            "{\"rerun\":{\"before\":2,\"after\":2},\"summary\":{\"failed_rows\":[3,6]}}"
+        ),
+        Some(vec![3, 6])
+    );
+    assert_eq!(
+        rerun_json_rows("{\"summary\":{\"failed_rows\":[]}}"),
+        Some(vec![])
+    );
+    assert_eq!(
+        rerun_json_rows("{\"summary\":{\"failed_rows\":[1,-2]}}"),
+        None
+    );
+    assert_eq!(rerun_json_rows("{\"summary\":{}}"), None);
+    assert_eq!(rerun_json_rows(""), None);
+}
+
+/// T1892: with the sweep file's path, the points answer also counts the
+/// geometries and design sets as `ravl sweep --dry-run --json` does
+/// (`ravl_aero::sweep::dry_run_groups`), and leaves them out when the
+/// model does not parse; the request answers with the document's path.
+#[test]
+fn the_points_answer_counts_geometries_and_design_sets() {
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-groups-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = ravl_testdata::workspace_root().join("tests/data/sweepfile");
+    for f in ["sub.avl", "sub.dat", "sub.run"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    std::fs::copy(
+        ravl_testdata::runs_dir().join("testdes.avl"),
+        dir.join("testdes.avl"),
+    )
+    .unwrap();
+    let sref = "[sweep]\nmodel = \"sub.avl\"\ncase = 1\n\
+                [[parameter]]\npath = \"Sref\"\nvalues = [10, 12, 10]\n\
+                [[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n";
+    let des = "[sweep]\nmodel = \"testdes.avl\"\ncase = 1\n\
+               [[parameter]]\npath = \"Des1\"\nvalues = [0, 1]\n\
+               [[parameter]]\npath = \"Des2\"\nvalues = [0, 1, 2]\n";
+    let alpha = "[sweep]\nmodel = \"nope.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2]\n";
+    let at = dir.join("s.sweep.toml");
+    for (text, want) in [(sref, (2, 1)), (des, (1, 6)), (alpha, (1, 1))] {
+        let got = ravl_lsp::sweep::sweep_points_at(text, Some(&at));
+        assert_eq!(
+            (got["geometries"].clone(), got["design_sets"].clone()),
+            (json!(want.0), json!(want.1)),
+            "{text}"
+        );
+        // The rest is the plain answer.
+        let mut plain = got.clone();
+        plain.as_object_mut().unwrap().remove("geometries");
+        plain.as_object_mut().unwrap().remove("design_sets");
+        assert_eq!(plain, sweep_points(text));
+        // The CLI's library gives the same counts.
+        let sweep = ravl_io::sweep::parse_sweep(text).unwrap();
+        if let Some(g) = ravl_aero::sweep::dry_run_groups(&sweep, &dir.join(&sweep.model)) {
+            assert_eq!((g.geometries, g.design_sets), want, "{text}");
+        }
+    }
+    // A model that does not parse, and no path: no counts.
+    std::fs::write(dir.join("sub.avl"), "not an avl file\n").unwrap();
+    assert_eq!(
+        ravl_lsp::sweep::sweep_points_at(sref, Some(&at)),
+        sweep_points(sref)
+    );
+    assert!(sweep_points(sref).get("geometries").is_none());
+    // The request passes the document's path.
+    std::fs::copy(data.join("sub.avl"), dir.join("sub.avl")).unwrap();
+    let mut s = Server::new();
+    let uri = file_uri(&at);
+    s.handle_notification(Notification::new(
+        DidOpenTextDocument::METHOD.to_string(),
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri.parse().unwrap(),
+                language_id: SWEEP_LANGUAGE.into(),
+                version: 1,
+                text: sref.into(),
+            },
+        },
+    ));
+    let got = s
+        .handle_request(Request::new(
+            RequestId::from(8),
+            POINTS_METHOD.to_string(),
+            json!({"textDocument": {"uri": uri}}),
+        ))
+        .response_result
+        .unwrap();
+    assert_eq!(got["geometries"], json!(2));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A `file:` URI for a local path (as tests/diagnostics.rs builds them).
+fn file_uri(path: &std::path::Path) -> String {
+    let s = path.to_str().unwrap().replace('\\', "/");
+    let mut enc = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
+                enc.push(b as char);
+            }
+            _ => enc.push_str(&format!("%{b:02X}")),
+        }
+    }
+    let lead = if enc.starts_with('/') { "" } else { "/" };
+    format!("file://{lead}{enc}")
+}

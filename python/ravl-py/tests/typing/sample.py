@@ -20,6 +20,10 @@ def main(folder: pathlib.Path) -> None:
     print(outputs["CL"], rows, first, arrays["outputs"]["CL"], batch[0]["CD"])
     sweep_file = folder / "sweep.toml"
     text: str = ravl.sweep_csv(sweep_file, fast=None)
+    some: str = ravl.sweep_csv(sweep_file, points=[[0.0, 1.0]])
+    done: str = ravl.rerun_failed(sweep_file, folder / "out.csv", fast=False)
+    tables: str = ravl.failed_parameters(sweep_file, folder / "out.csv")
+    print(len(some), len(done))
     columns = ravl.sweep(sweep_file)
     pair = ravl.sweep(sweep_file, summary=True)
     points = ravl.sweep_points(sweep_file)

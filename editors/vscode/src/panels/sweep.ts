@@ -14,6 +14,12 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
 import {
   PICKED_FILES,
+  RERUN_CHOICES,
+  csvRowRange,
+  failedLinesText,
+  parameterBlocks,
+  parseParameterBlocks,
+  rerunNotice,
   SweepForm,
   failedPoints,
   freeSweepName,
@@ -26,6 +32,10 @@ export const SWEEP_EDITOR_VIEW_TYPE = "ravl.sweepEditor";
 export const OPEN_SWEEP_EDITOR_COMMAND = "ravl.openSweepEditor";
 /** T1762: write a starter sweep file beside an .avl file and open it. */
 export const NEW_SWEEP_FILE_COMMAND = "ravl.newSweepFile";
+/** T1808: rerun a sweep file's failed points (complete the CSV or a new sweep file) without its editor. */
+export const RERUN_FAILED_SWEEP_COMMAND = "ravl.rerunFailedSweep";
+/** T1805: the failed points of a sweep file's CSV as [[parameter]] tables on the clipboard. */
+export const COPY_FAILED_PARAMETERS_COMMAND = "ravl.copyFailedParameters";
 
 /** What the webview reports back (tests wait on these). */
 export type SweepReport =
@@ -33,7 +43,8 @@ export type SweepReport =
   | { readonly type: "shownError"; readonly uri: string; readonly message: string }
   | { readonly type: "previewed"; readonly uri: string; readonly rows: number }
   | { readonly type: "summarised"; readonly uri: string; readonly rows: number; readonly caption: string }
-  | { readonly type: "copied"; readonly uri: string; readonly text: string };
+  | { readonly type: "copied"; readonly uri: string; readonly text: string }
+  | { readonly type: "row-shown"; readonly uri: string; readonly file: string; readonly row: number };
 
 /** A `ravl/sweepEdit` change (see docs/vscode-model.md). */
 export type SweepChange = { readonly op: string } & Record<string, unknown>;
@@ -117,6 +128,46 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           if (error !== undefined) {
             void panel.webview.postMessage({ type: "error", message: error });
           }
+        } else if (m.type === "paste-parameters") {
+          // T1801: [[parameter]] tables from the clipboard replace the parameters.
+          const parameters = parseParameterBlocks(await vscode.env.clipboard.readText());
+          const error =
+            typeof parameters === "string"
+              ? parameters
+              : await this.applyChange(document, { op: "replaceParameters", parameters });
+          if (error !== undefined) {
+            void panel.webview.postMessage({ type: "error", message: error });
+          }
+        } else if (m.type === "copy-failed-parameters") {
+          // T1800: the failed points as [[parameter]] tables.
+          const got = await this.copyFailedParameters(document);
+          if (typeof got === "string") {
+            void panel.webview.postMessage({ type: "error", message: got });
+          } else {
+            this.reports.fire({ type: "copied", uri, text: got.text });
+          }
+        } else if (m.type === "copy-failed") {
+          // T1799: the CSV's header and failed lines, as `ravl sweep --summary CSV --failed` prints them.
+          const file = path.resolve(path.dirname(document.uri.fsPath), String(m.name));
+          const rows = Array.isArray(m.rows) ? m.rows.map(Number) : [];
+          try {
+            const text = failedLinesText(await fs.promises.readFile(file, "utf8"), rows);
+            await vscode.env.clipboard.writeText(text);
+            this.reports.fire({ type: "copied", uri, text });
+          } catch (e) {
+            const message = `${String(m.name)}: ${e instanceof Error ? e.message : String(e)}`;
+            void panel.webview.postMessage({ type: "error", message });
+          }
+        } else if (m.type === "open-row") {
+          // T1796: a failed row number in the summary caption.
+          const file = path.resolve(path.dirname(document.uri.fsPath), String(m.name));
+          try {
+            await showCsvRow(file, Number(m.row));
+            this.reports.fire({ type: "row-shown", uri, file, row: Number(m.row) });
+          } catch (e) {
+            const message = `${String(m.name)}: ${e instanceof Error ? e.message : String(e)}`;
+            void panel.webview.postMessage({ type: "error", message });
+          }
         } else if (m.type === "preview-points") {
           const points = await this.previewPoints(document);
           void panel.webview.postMessage({ type: "points", points });
@@ -124,9 +175,13 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           // T1771: the summary of the CSV the sweep wrote.
           await sendSummary();
         } else if (m.type === "rerun-failed") {
-          const done = await this.rerunFailed(document);
-          if (typeof done === "string") {
-            void panel.webview.postMessage({ type: "error", message: done });
+          // T1788: complete the CSV in place, or a new sweep file (T1786).
+          const pick = await vscode.window.showQuickPick(RERUN_CHOICES, { title: "Rerun failed points" });
+          if (pick !== undefined) {
+            const error = pick.id === "csv" ? await this.completeCsv(document) : await this.rerunFailed(document);
+            if (typeof error === "string") {
+              void panel.webview.postMessage({ type: "error", message: error });
+            }
           }
         } else if (m.type === "summarised") {
           this.reports.fire({ type: "summarised", uri, rows: Number(m.rows), caption: String(m.caption) });
@@ -271,6 +326,39 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
    * file's URI, or why there is none.
    */
   async rerunFailed(document: vscode.TextDocument): Promise<vscode.Uri | string> {
+    const failed = await this.failedOf(document);
+    if (typeof failed === "string") {
+      return failed;
+    }
+    const { sweep, points, dir } = failed;
+    const base = path.basename(document.uri.fsPath);
+    const stem = base.replace(/(\.sweep)?\.toml$/i, "");
+    const name = freeSweepName(`${stem}-failed`, (n) => fs.existsSync(path.join(dir, n)));
+    const target = vscode.Uri.file(path.join(dir, name));
+    fs.writeFileSync(target.fsPath, rerunSweepText(sweep, points, base));
+    await vscode.commands.executeCommand("vscode.openWith", target, SWEEP_EDITOR_VIEW_TYPE);
+    return target;
+  }
+
+  /**
+   * T1800: put the `[[parameter]]` tables of the failed points of
+   * `document`'s CSV on the clipboard (as Rerun failed writes them); the
+   * text, or why not.
+   */
+  async copyFailedParameters(document: vscode.TextDocument): Promise<{ text: string } | string> {
+    const failed = await this.failedOf(document);
+    if (typeof failed === "string") {
+      return failed;
+    }
+    const text = parameterBlocks(failed.sweep, failed.points);
+    await vscode.env.clipboard.writeText(text);
+    return { text };
+  }
+
+  /** T1786/T1800: the parsed sweep of `document`, its CSV's failed points and its folder; or why not. */
+  private async failedOf(
+    document: vscode.TextDocument,
+  ): Promise<{ sweep: SweepForm; points: number[][]; dir: string } | string> {
     const answer = await this.client.sendRequest<{ error: unknown; sweep: SweepForm | null } | null>("ravl/sweep", {
       textDocument: { uri: document.uri.toString() },
     });
@@ -295,13 +383,52 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     if (points.length === 0) {
       return `no point of ${sweep.csv} failed`;
     }
-    const base = path.basename(document.uri.fsPath);
-    const stem = base.replace(/(\.sweep)?\.toml$/i, "");
-    const name = freeSweepName(`${stem}-failed`, (n) => fs.existsSync(path.join(dir, n)));
-    const target = vscode.Uri.file(path.join(dir, name));
-    fs.writeFileSync(target.fsPath, rerunSweepText(sweep, points, base));
-    await vscode.commands.executeCommand("vscode.openWith", target, SWEEP_EDITOR_VIEW_TYPE);
-    return target;
+    return { sweep, points, dir };
+  }
+
+  /**
+   * T1788: solve the failed points of `document`'s CSV again into the CSV
+   * (`ravl/sweepRerun`); the refusal or the program's message, if any. The
+   * summary table follows the rewritten file by itself (T1772).
+   */
+  async completeCsv(document: vscode.TextDocument): Promise<string | undefined> {
+    try {
+      const a = await this.client.sendRequest<{
+        ok: boolean;
+        error: string | null;
+        before?: number | null;
+        after?: number | null;
+        stillFailed?: number[] | null;
+        csv?: string | null;
+      } | null>("ravl/sweepRerun", {
+        textDocument: { uri: document.uri.toString() },
+      });
+      if (a === null) {
+        return "not a RAVL sweep file";
+      }
+      if (!a.ok) {
+        return a.error ?? "the rerun failed";
+      }
+      // T1791: how the rerun went.
+      const notice = rerunNotice(a);
+      if (notice !== undefined) {
+        // T1795: rows still failing: offer to show the first one in the CSV.
+        const first = a.stillFailed?.[0];
+        const csv = a.csv;
+        if (typeof first === "number" && typeof csv === "string") {
+          void vscode.window.showInformationMessage(notice, SHOW_ROWS).then((pick) => {
+            if (pick === SHOW_ROWS) {
+              void showCsvRow(csv, first);
+            }
+          });
+        } else {
+          void vscode.window.showInformationMessage(notice);
+        }
+      }
+      return undefined;
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e);
+    }
   }
 
   /** T1771: the `ravl/sweepSummary` answer for `document` (null on failure). */
@@ -369,4 +496,15 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   dispose(): void {
     this.reports.dispose();
   }
+}
+
+/** T1795: the rerun notice's button that shows the first still-failing row. */
+export const SHOW_ROWS = "Show rows";
+
+/** T1795: open the CSV at `csv` with row `row` (from 1) selected. */
+export async function showCsvRow(csv: string, row: number): Promise<void> {
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(csv));
+  const at = csvRowRange(doc.getText(), row);
+  const selection = at === undefined ? undefined : new vscode.Range(at.line, 0, at.line, at.end);
+  await vscode.window.showTextDocument(doc, { selection, preview: false });
 }

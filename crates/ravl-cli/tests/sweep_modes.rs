@@ -1,7 +1,7 @@
 //! T1554: mode columns in sweep files. Each point is trimmed and its
 //! system built as `ravl modes` builds it (the mass file's units), so
-//! every row's `MODE.re`, `.im`, `.zeta` and `.wn` equal `ravl modes
-//! --json` of that state (a copy of the case whose run file holds the
+//! every row's `MODE.re`, `.im`, `.zeta`, `.wn` and (T1888) `.cond` equal
+//! `ravl modes --json --conditions` of that state (a copy of the case whose run file holds the
 //! row's values) to 1e-12, on plane and b737; a sweep without a mass file
 //! is refused with the column's line.
 
@@ -54,21 +54,29 @@ fn folder(tag: &str, name: &str, extra: &[&str], edits: &[(&str, &str)]) -> Path
 }
 
 const MODES: [&str; 5] = ["short_period", "phugoid", "dutch_roll", "roll", "spiral"];
+const QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
 
 fn columns() -> Vec<String> {
     MODES
         .iter()
-        .flat_map(|m| ["re", "im", "zeta", "wn"].map(|q| format!("{m}.{q}")))
+        .flat_map(|m| QUANTITIES.map(|q| format!("{m}.{q}")))
         .collect()
 }
 
 /// `ravl modes --json` of case 1 in `dir`: for each mode name the first
 /// mode of that name with a non-negative imaginary part, as
-/// `[re, im, damping ratio, natural frequency]`.
-fn modes_json(dir: &Path, name: &str) -> Vec<Option<[f64; 4]>> {
+/// `[re, im, damping ratio, natural frequency, condition number]`.
+fn modes_json(dir: &Path, name: &str) -> Vec<Option<[f64; 5]>> {
     let out = ravl(
         dir,
-        &["modes", &format!("{name}.avl"), "--json", "--case", "1"],
+        &[
+            "modes",
+            &format!("{name}.avl"),
+            "--json",
+            "--conditions",
+            "--case",
+            "1",
+        ],
     );
     assert_eq!(
         out.status.code(),
@@ -86,8 +94,14 @@ fn modes_json(dir: &Path, name: &str) -> Vec<Option<[f64; 4]>> {
                 .iter()
                 .find(|x| x["name"] == *m && x["im"].as_f64().unwrap() >= 0.0)
                 .map(|x| {
-                    ["re", "im", "damping_ratio", "natural_frequency"]
-                        .map(|k| x[k].as_f64().unwrap_or_else(|| panic!("{k} {x}")))
+                    [
+                        "re",
+                        "im",
+                        "damping_ratio",
+                        "natural_frequency",
+                        "condition",
+                    ]
+                    .map(|k| x[k].as_f64().unwrap_or_else(|| panic!("{k} {x}")))
                 })
         })
         .collect()
@@ -153,12 +167,12 @@ fn check(name: &str, extra: &[&str], params: &[Param<'_>]) {
         let want = modes_json(&d, name);
         let _ = std::fs::remove_dir_all(&d);
         for (m, w) in MODES.iter().zip(&want) {
-            let got: Vec<&str> = ["re", "im", "zeta", "wn"]
+            let got: Vec<&str> = QUANTITIES
                 .iter()
                 .map(|q| cells[at(&format!("{m}.{q}"))])
                 .collect();
             match w {
-                None => assert_eq!(got, ["NaN", "NaN", "NaN", "NaN"], "{name} {m} {line}"),
+                None => assert_eq!(got, ["NaN"; 5], "{name} {m} {line}"),
                 Some(w) => {
                     named += 1;
                     for (g, w) in got.iter().zip(w) {
@@ -221,4 +235,148 @@ fn mode_columns_need_a_mass_file() {
         String::from_utf8(out.stderr).unwrap(),
         "ravl sweep: line 11: mode column `roll.re` needs a mass file (the system's mass and inertia)\n"
     );
+}
+
+/// T1897: a failed point's mode cells are empty (the reason in `error`),
+/// not `NaN`; plane's solved points find every mode (no `NaN`). At Sref
+/// 1200 plane's trim fails (as crates/ravl-aero/tests/sweep_trimmed.rs
+/// has it).
+#[test]
+fn failed_points_leave_mode_cells_empty() {
+    let dir = folder("failed", "plane", &[], &[]);
+    let cols = columns();
+    let quoted: Vec<String> = cols.iter().map(|c| format!("{c:?}")).collect();
+    std::fs::write(
+        dir.join("s.toml"),
+        format!(
+            "[sweep]\nmodel = \"plane.avl\"\ncase = 1\n\n[[parameter]]\npath = \"Sref\"\n\
+             values = [12, 1200]\n\n[output]\ncolumns = [{}]\n",
+            quoted.join(", ")
+        ),
+    )
+    .unwrap();
+    let out = ravl(&dir, &["sweep", "s.toml", "--no-summary"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = String::from_utf8(out.stdout).unwrap();
+    let mut lines = text.lines();
+    let header: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
+    assert_eq!(rows.len(), 2);
+    let at: Vec<usize> = cols
+        .iter()
+        .map(|c| header.iter().position(|h| h == c).unwrap())
+        .collect();
+    let error = header.iter().position(|h| *h == "error").unwrap();
+    assert_eq!(rows[0][error], "");
+    for &k in &at {
+        assert!(
+            rows[0][k].parse::<f64>().unwrap().is_finite(),
+            "{}",
+            header[k]
+        );
+    }
+    assert!(!rows[1][error].is_empty());
+    for &k in &at {
+        assert_eq!(rows[1][k], "", "{}", header[k]);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1900: the summary a run prints on stderr is `ravl sweep --summary` of
+/// the CSV it wrote, with the `; N rows NaN` note (T1898) on a mode
+/// column whose mode no point has: bd's case 4 has no spiral mode.
+#[test]
+fn run_summary_notes_nan_mode_cells() {
+    let dir = folder(
+        "bd-nan",
+        "bd",
+        &["ag35.dat", "ag36.dat", "ag37.dat", "fuseBD.dat"],
+        &[],
+    );
+    std::fs::write(
+        dir.join("s.toml"),
+        "[sweep]\nmodel = \"bd.avl\"\ncase = 4\n\n[[parameter]]\npath = \"beta\"\n\
+         values = [0, 1]\n\n[output]\ncolumns = [\"CL\", \"spiral.re\", \"roll.re\"]\n",
+    )
+    .unwrap();
+    let out = ravl(&dir, &["sweep", "s.toml", "-q", "-o", "out.csv"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let run = String::from_utf8(out.stderr).unwrap();
+    let out = ravl(&dir, &["sweep", "--summary", "out.csv"]);
+    assert_eq!(out.status.code(), Some(0));
+    let summary = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(
+        run,
+        summary.replacen(
+            "\n",
+            &format!("; wrote {}\n", Path::new("out.csv").display()),
+            1
+        )
+    );
+    let spiral = summary
+        .lines()
+        .find(|l| l.trim_start().starts_with("spiral.re"))
+        .unwrap();
+    if ravl_testdata::GLIBC_MATH {
+        assert!(spiral.ends_with("no values; 2 rows NaN"), "{spiral}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1283: the handling-qualities columns. `cap` is
+/// `ravl_dyn::hq::control_anticipation` of the row's own `short_period.wn`
+/// and `n_alpha` (bit for bit), and `n_alpha` is the row's `CLa / CL` (the
+/// level-flight load factor per angle of attack) to 1e-12, on plane and
+/// b737.
+#[test]
+fn cap_and_n_alpha_columns() {
+    for (name, extra, values) in [
+        ("plane", &[][..], "[0, 0.1, 0.2]"),
+        ("b737", &["a1.dat"][..], "[0.5, 0.7]"),
+    ] {
+        let dir = folder(&format!("{name}-cap"), name, extra, &[]);
+        std::fs::write(
+            dir.join("s.toml"),
+            format!(
+                "[sweep]\nmodel = \"{name}.avl\"\ncase = 1\n\n[[parameter]]\npath = \"Mach\"\n\
+                 values = {values}\n\n[output]\ncolumns = [\"CL\", \"CLa\", \"short_period.wn\", \
+                 \"n_alpha\", \"cap\"]\n"
+            ),
+        )
+        .unwrap();
+        let out = ravl(&dir, &["sweep", "s.toml", "-q", "--no-summary"]);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = String::from_utf8(out.stdout).unwrap();
+        let mut lines = text.lines();
+        let header: Vec<&str> = lines.next().unwrap().split(',').collect();
+        let at = |c: &str| header.iter().position(|h| *h == c).unwrap();
+        let mut rows = 0;
+        for line in lines {
+            let cells: Vec<&str> = line.split(',').collect();
+            assert_eq!(cells[at("error")], "", "{line}");
+            let v = |c: &str| cells[at(c)].parse::<f64>().unwrap();
+            let want = ravl_dyn::hq::control_anticipation(v("short_period.wn"), v("n_alpha"));
+            assert_eq!(v("cap").to_bits(), want.to_bits(), "{name}: {line}");
+            let ratio = v("CLa") / v("CL");
+            assert!(
+                (v("n_alpha") - ratio).abs() <= 1e-12 * ratio.abs(),
+                "{name}: {} vs {ratio}",
+                v("n_alpha")
+            );
+            assert!(v("cap") > 0.0, "{name}: {line}");
+            rows += 1;
+        }
+        assert_eq!(rows, values.matches(',').count() + 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -35,6 +35,8 @@ columns = ["CL", "CD", "Cm"]
 csv = "out.csv"
 ```
 
+CSV header: `alpha,beta,Wing.section2.chord,CL,CD,Cm,iterations,trim(elevator),error`
+
 ## Command line
 
 `ravl sweep FILE.toml` (T801) runs a sweep file: the CSV goes to
@@ -44,13 +46,17 @@ else to standard output; an existing file needs `--force`. `--fast` or
 sweep: N of M points` on stderr as it runs, and a summary follows on
 stderr (points solved and failed, the failed rows when any failed (the
 first ten, T1784), then each output column's least and greatest value with
-its row; `--no-summary` leaves it out). Exit code 1
+its row; `--no-summary` leaves it out). The model's `.avl` and `.run`
+warnings come first on stderr, as `ravl solve` prints them; `-q`
+(`--quiet`) leaves them out (T1555). Exit code 1
 for a sweep the library refuses or a file that can't be written; rows
 that fail are in the CSV and the summary. `ravl sweep --dry-run FILE`
 (T1767) makes the same checks as a run before its first solve, then
 prints the points as CSV (a header of the parameter paths, one row per
 point) on stdout and `ravl sweep: N points; model M, mass X, run R` on
-stderr (`none` for a companion file that does not exist), solving
+stderr (`none` for a companion file that does not exist), then (T1556)
+`ravl sweep: G geometries from P` when model paths are swept and `ravl
+sweep: D design sets from X` when design variables are, solving
 nothing; with `--json` (T1769) one JSON object instead
 (`docs/schema/sweep-dry-run.schema.json`). `ravl sweep --summary CSV`
 (T1307) prints the summary of a CSV a sweep wrote without solving again,
@@ -62,8 +68,39 @@ the failed rows of a CSV that FILE wrote (its parameter columns and points
 must be FILE's) and writes the whole table with those lines replaced, the
 others as in the file, where a sweep writes its CSV (`--output`, the csv
 key with `--force` to replace it in place, or standard output). With exact
-solves (the default) the result equals a fresh sweep's CSV byte for byte. Tests:
+solves (the default) the result equals a fresh sweep's CSV byte for byte. Its stderr
+first names the rerun (`ravl sweep: 2 failed points run again: 2 solved,
+0 still failed`, T1790), then the merged table's summary.
+`ravl sweep FILE --failed-parameters CSV` (T1803) solves nothing: it
+prints the CSV's failed points as `[[parameter]]` tables (one value list
+per parameter, for `sampling = "zip"`) to paste into a sweep file, with
+the same checks and refusals (example below). Tests:
 `crates/ravl-cli/tests/sweep_cmd.rs`.
+
+Example (T1804, run by `crates/ravl-cli/tests/sweep_cmd.rs`): for the
+sweep of `tests/data/sweepfile/sweep.toml` (alpha -2, 0, 4 by rudder 0, 3)
+with rows 2 and 5 of its CSV `out.csv` failed,
+
+```sh
+ravl sweep sweep.toml --failed-parameters out.csv
+```
+
+prints
+
+```toml
+[[parameter]]
+path = "alpha"
+values = [-2, 4]
+
+[[parameter]]
+path = "rudder"
+values = [3, 0]
+```
+
+Put these tables in a copy of `sweep.toml` in place of its own
+`[[parameter]]` tables and add `sampling = "zip"` under `[sweep]`: `ravl
+sweep` on that copy solves only those two points, and its two rows equal
+rows 2 and 5 of a fresh sweep byte for byte.
 
 `--parquet FILE` (T800) also writes the table as one Parquet file
 (`ravl_cli::sweep_parquet`): one column per CSV column under the CSV's
@@ -122,6 +159,96 @@ them (`None` when it does not fit in a `usize`), so a caller can show
 progress or refuse a sweep too large before solving. Tests:
 `crates/ravl-io/tests/sweep_point_count.rs`.
 
+### Sampling examples
+
+Each runs on the sub sample (`tests/data/sweepfile`: `sub.avl`, `sub.run`
+and `sub.dat` beside the sweep file), base run case 1. A `zip` sweep takes
+the k-th values together, so three values each give three points:
+(-2, 0), (0, 3) and (4, 6):
+
+```toml
+[sweep]
+model = "sub.avl"
+run = "sub.run"
+case = 1
+sampling = "zip"
+
+[[parameter]]
+path = "alpha"
+values = [-2, 0, 4]
+
+[[parameter]]
+path = "rudder"
+values = [0, 3, 6]
+
+[output]
+columns = ["CL", "Cn"]
+```
+
+CSV header: `alpha,rudder,CL,Cn,error`
+
+A `factorial` sweep (the default) takes every combination, the last
+parameter varying fastest. Alpha steps by 0.1 from 0 to 0.3; three steps
+of 0.1 add up to 0.30000000000000004, past 0.3 only by rounding, so the
+1e-9 slack keeps it as the last value. The rudder gives 3 values from 0 to
+5 (0, 2.5 and 5), so the sweep has 4 x 3 = 12 points:
+
+```toml
+[sweep]
+model = "sub.avl"
+run = "sub.run"
+case = 1
+sampling = "factorial"
+
+[[parameter]]
+path = "alpha"
+start = 0
+stop = 0.3
+step = 0.1
+
+[[parameter]]
+path = "rudder"
+start = 0
+stop = 5
+count = 3
+
+[output]
+columns = ["CL", "Cn"]
+```
+
+CSV header: `alpha,rudder,CL,Cn,error`
+
+An `lhs` sweep of 4 samples, seed 7, over alpha from -2 to 4 and the
+rudder from 0 to 6 degrees:
+
+```toml
+[sweep]
+model = "sub.avl"
+run = "sub.run"
+case = 1
+sampling = "lhs"
+samples = 4
+seed = 7
+
+[[parameter]]
+path = "alpha"
+start = -2
+stop = 4
+
+[[parameter]]
+path = "rudder"
+start = 0
+stop = 6
+
+[output]
+columns = ["CL", "Cn"]
+```
+
+CSV header: `alpha,rudder,CL,Cn,error`
+
+Its first point is alpha = 0.3743954395421172, rudder = 0.15533992101751776
+(the same on every system). Test: `crates/ravl-aero/tests/sweep_doc_example.rs`.
+
 ## Run-case parameters
 
 `ravl_aero::sweep::bind_points` sets each point's values on a base run
@@ -142,13 +269,40 @@ deflections, as the run file gives them). A point whose trim fails keeps
 AVL's message in `error` (`Cannot trim.  Alpha too large. ...`).
 Sensitivities of a trimmed sweep are refused for now (T1557).
 
+On the sub sample (as the sampling examples above), run case 2 trims
+alpha to CL = 0.2 and the elevator to Cm = 0; a rudder sweep keeps both
+trims at every point:
+
+```toml
+[sweep]
+model = "sub.avl"
+run = "sub.run"
+case = 2
+
+[[parameter]]
+path = "rudder"
+values = [0, 3]
+
+[output]
+columns = ["CL", "Cm"]
+```
+
+CSV header: `rudder,CL,Cm,iterations,trim(alpha),trim(elevator),error`
+
 ### Mode columns
 
 The `[output]` columns may also ask for each point's eigenmodes (T1554,
 plan B5a): `MODE.QUANTITY`, MODE one of `short_period`, `phugoid`,
 `dutch_roll`, `roll`, `spiral` and QUANTITY one of `re` and `im` (the
-eigenvalue, 1/s), `zeta` (damping ratio) and `wn` (natural frequency,
-rad/s):
+eigenvalue, 1/s), `zeta` (damping ratio), `wn` (natural frequency,
+rad/s) and `cond` (T1888: the eigenvalue's condition number, as
+`ravl modes --json --conditions` gives it; a large value means the
+eigenvalue moves a lot for a small change of the system). Two
+handling-qualities columns come from the same system (T1283): `n_alpha`,
+the load factor per angle of attack in level flight (`CL_alpha / CL`, g
+per radian), and `cap`, the control anticipation parameter
+`short_period.wn^2 / n_alpha` (rad/s^2 per g; `NaN` without a short
+period) behind MIL-F-8785C's short-period frequency limits:
 
 ```toml
 [output]
@@ -167,9 +321,54 @@ columns follow the `iterations` and `trim(...)` columns, in the order
 asked. A sweep without a mass file is refused with the column's line
 ("mode column `roll.re` needs a mass file (the system's mass and
 inertia)"), and a point whose system can't be built (a zero velocity,
-mass or inertia) gets `modes: ` and AVL's message in `error`. Tests:
+mass or inertia) gets `modes: ` and AVL's message in `error`. A point
+that fails (its trim, solve or system) leaves its mode cells empty, like
+its other value cells, with the reason in `error` (T1897): `NaN` only
+means the point solved and has no mode of that name. Tests:
 `crates/ravl-cli/tests/sweep_modes.rs` (every row of plane and b737
 sweeps equals `ravl modes --json` of an edited run file to 1e-12).
+
+b737 (beside its mass and run files, as the first example) at two
+angles of attack, each point trimmed in the elevator:
+
+```toml
+[sweep]
+model = "b737.avl"
+mass = "b737.mass"
+run = "b737.run"
+case = 1
+
+[[parameter]]
+path = "alpha"
+values = [2, 4]
+
+[output]
+columns = ["CL", "short_period.zeta", "short_period.wn", "dutch_roll.zeta"]
+```
+
+CSV header: `alpha,CL,iterations,trim(elevator),short_period.zeta,short_period.wn,dutch_roll.zeta,error`
+
+bd's run case 4 (a 30 degree bank, trimmed in alpha, elevator and
+rudder) has no mode named spiral: in the bank the longitudinal and
+lateral motions couple, and `ravl modes` names its slow real root a
+phugoid root. Both points' `spiral.re` cells are then `NaN` while
+`roll.re` has numbers (T1901). The summary counts
+them: its `spiral.re` line reads `no values; 2 rows NaN`.
+
+```toml
+[sweep]
+model = "bd.avl"
+case = 4
+
+[[parameter]]
+path = "beta"
+values = [0, 1]
+
+[output]
+columns = ["CL", "spiral.re", "roll.re"]
+```
+
+CSV header: `beta,CL,iterations,trim(alpha),trim(elevator),trim(rudder),spiral.re,roll.re,error`
 
 ## Model paths
 
@@ -241,6 +440,31 @@ no column for it. Derived values work in plain and trimmed sweeps.
 Tests: `crates/ravl-io/tests/sweep_derived.rs` and
 `crates/ravl-aero/tests/sweep_derived.rs`.
 
+On the sub sample (as the sampling examples above), a span sweep that
+keeps the reference area at 0.05 times the span gives the rows of a zip
+sweep over `Bref` and `Sref` by hand, bit for bit (test:
+`crates/ravl-aero/tests/sweep_doc_example.rs`):
+
+```toml
+[sweep]
+model = "sub.avl"
+run = "sub.run"
+case = 1
+
+[[parameter]]
+path = "Bref"
+values = [4, 5, 6]
+
+[[derived]]
+path = "Sref"
+expr = "0.05 * Bref"
+
+[output]
+columns = ["CL", "Cn"]
+```
+
+CSV header: `Bref,CL,Cn,error`
+
 ## Sensitivities
 
 `ravl_aero::geomsens::sensitivities` (T802, plan B6a) gives the
@@ -275,3 +499,27 @@ that row's state; a failed row leaves them empty.
 `sweep_file_csv` refuses them; `run_sweep_file` and `ravl sweep` take
 them (`crates/ravl-aero/tests/sweep_sensitivity_columns.rs`,
 tests/data/sweepsens).
+
+On the sub sample (as the sampling examples above), CL and Cn with their
+derivatives with respect to the reference area at two angles of attack:
+
+```toml
+[sweep]
+model = "sub.avl"
+run = "sub.run"
+case = 1
+
+[[parameter]]
+path = "alpha"
+values = [2, 4]
+
+[output]
+columns = ["CL", "Cn"]
+sensitivities = ["Sref"]
+```
+
+CSV header: `alpha,CL,Cn,d(CL)/d(Sref),d(Cn)/d(Sref),error`. A
+coefficient is a force over `q Sref`, so its derivative with respect to
+`Sref` is the coefficient over `-Sref`: on row 1 (alpha 2 degrees),
+d(CL)/d(Sref) = -0.381562 (Sref = 0.25; test:
+`crates/ravl-aero/tests/sweep_doc_example.rs`).

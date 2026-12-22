@@ -33,7 +33,7 @@ Usage: `ravl <COMMAND>`
 
 ## Warnings and `-q`
 
-These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `ravl polars`, `ravl fmt` and `ravl stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `ravl fmt`, `ravl stl`, `ravl solve`, `ravl derivs`, `ravl hinge`, `ravl modes`, `ravl trim`, `ravl shear`, `ravl run`, `ravl loads`, `ravl grid`, `ravl response`, `ravl locus`, `ravl polars`. Their `-q, --quiet` leaves out only those warnings. Errors, the solve's own warnings (such as polar lookups past a table's edges) and notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
+These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `ravl polars`, `ravl fmt` and `ravl stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `ravl fmt`, `ravl stl`, `ravl solve`, `ravl derivs`, `ravl hinge`, `ravl modes`, `ravl trim`, `ravl shear`, `ravl run`, `ravl loads`, `ravl grid`, `ravl response`, `ravl locus`, `ravl polars`, `ravl sweep`. Their `-q, --quiet` leaves out only those warnings. Errors, the solve's own warnings (such as polar lookups past a table's edges) and notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
 
 ## `ravl check`
 
@@ -266,6 +266,9 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 | `--eig` | `<FILE>` |  | Also write AVL's eigenvalue file (what the MODE menu's W command writes; the text output) into this file |
 | `--locus` | `<FILE>` |  | Also write the root-locus points the MODE menu's plot draws after N into this file, as CSV (case, sigma, omega): each case's eigenvalues with omega >= -1e-4, in the listing's order (a RAVL addition, for plotting elsewhere) |
 | `--table` |  |  | Print each case's modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a RAVL addition); with --polars a footer names the side file and the strips clamped at the trimmed state |
+| `--conditions` |  |  | With --table or --json: each mode's eigenvalue condition number (how far the eigenvalue can move per unit change of the system matrix; a RAVL addition), as a table column or a JSON field |
+| `--levels` | `<CAT,CLASS>` |  | With --table or --json: each named mode's MIL-F-8785C level for a flight-phase category and aircraft class (CAT,CLASS such as A,IIL: CAT A, B or C; CLASS I, IIL, IIC, III or IV), and the short period's control anticipation parameter, n/alpha and pair level (a RAVL addition) |
+| `--mass-sensitivities` |  |  | With --json: each mode's eigenvalue change per unit of the mass, the principal inertias and the products of inertia (a RAVL addition, ravl_dyn::eigen::mass_sensitivities), in the mass file's units |
 | `--order` | `real, eispack` | `real` | The order of each case's eigenvalues (in the text, --table and --json): real (by real part, then imaginary part from the top; the default) or eispack (EISPACK RG's order, as AVL's MODE menu lists them after N) |
 | `--approximate` |  |  | Take each case's dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them, instead of the full system of its N command |
 | `--rate-terms` |  |  | Add RAVL's alpha-dot and beta-dot terms (from the lagged wake; not in AVL) to each case's system, as the MODE menu's N and C build it with the O menu's RT switch on |
@@ -548,7 +551,7 @@ Usage: `ravl sweep [OPTIONS] [FILE]`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--summary` | `<CSV>` |  | Instead of running a sweep, print the summary of a CSV it wrote (points solved and failed, each column's range) on standard output, without solving again |
-| `--json` |  |  | With --summary or --dry-run: print it as one JSON object (see docs/cli-json.md) |
+| `--json` |  |  | With --summary, --dry-run or --rerun-failed (whose CSV then goes to a file): print it as one JSON object (see docs/cli-json.md) |
 | `--failed` |  |  | With --summary: print only the CSV's failed rows (its header line and those lines, as in the file) instead of the summary |
 | `--fast` |  |  | Solve each geometry's states in batches with a shared setup (equal to round-off) instead of each alone; overrides the file's fast key |
 | `--exact` |  |  | Solve each state alone (bit for bit ravl solve's); overrides the file's fast key |
@@ -557,8 +560,10 @@ Usage: `ravl sweep [OPTIONS] [FILE]`
 | `--parquet` | `<FILE>` |  | Also write the results as a Parquet file (one column per CSV column, null outputs in failed rows, an error column) |
 | `--force` |  |  | Replace an existing output file |
 | `--no-summary` |  |  | Leave out the summary on stderr (errors are still printed) |
+| `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `--dry-run` |  |  | Check the sweep file and print its points (a CSV of the parameters) and the files it reads, without solving |
 | `--rerun-failed` | `<CSV>` |  | Solve again only the failed rows of a CSV this sweep file wrote and write the whole table with those rows replaced (to --output, the csv key with --force, or standard output) |
+| `--failed-parameters` | `<CSV>` |  | Print the failed points of a CSV this sweep file wrote as `[[parameter]]` tables (zip value lists) to paste into a sweep file, without solving |
 
 ## `ravl replay`
 

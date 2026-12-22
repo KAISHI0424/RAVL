@@ -150,6 +150,23 @@ export interface SweepForm {
  * derived values and output, zip sampling over list values, and the csv
  * key (when set) with "-failed" before ".csv". Comments are not copied.
  */
+/**
+ * T1800: the `[[parameter]]` tables of `points` (one value list per swept
+ * parameter, the points in order, for `sampling = "zip"`), blank-line
+ * separated with a final line end, as rerunSweepText writes them; "" for
+ * a sweep without parameters.
+ */
+export function parameterBlocks(sweep: Pick<SweepForm, "parameters">, points: readonly (readonly number[])[]): string {
+  const blocks = sweep.parameters.map((p, k) =>
+    [
+      "[[parameter]]",
+      `path = ${JSON.stringify(p.path)}`,
+      `values = [${points.map((q) => String(q[k])).join(", ")}]`,
+    ].join("\n"),
+  );
+  return blocks.length === 0 ? "" : blocks.join("\n\n") + "\n";
+}
+
 export function rerunSweepText(sweep: SweepForm, points: readonly (readonly number[])[], from: string): string {
   const str = (v: string) => JSON.stringify(v);
   const out = [`# The failed points of ${from}, to run again (RAVL: Rerun failed).`, "[sweep]"];
@@ -170,9 +187,9 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
   if (sweep.fast !== null) {
     out.push(`fast = ${sweep.fast}`);
   }
-  sweep.parameters.forEach((p, k) => {
-    out.push("", "[[parameter]]", `path = ${str(p.path)}`, `values = [${points.map((q) => String(q[k])).join(", ")}]`);
-  });
+  if (sweep.parameters.length > 0) {
+    out.push("", parameterBlocks(sweep, points).trimEnd());
+  }
   for (const d of sweep.derived) {
     out.push("", "[[derived]]", `path = ${str(d.path)}`, `expr = ${str(d.expr)}`);
   }
@@ -191,4 +208,129 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
     }
   }
   return out.join("\n") + "\n";
+}
+
+/** T1788: the two ways "Rerun failed" offers, as QuickPick items. */
+export const RERUN_CHOICES: readonly {
+  readonly label: string;
+  readonly detail: string;
+  readonly id: "csv" | "file";
+}[] = [
+  {
+    id: "csv",
+    label: "Complete the CSV",
+    detail: "Solve the failed points again and replace their rows in the CSV (ravl sweep --rerun-failed)",
+  },
+  {
+    id: "file",
+    label: "New sweep file of the failed points",
+    detail: "Write STEM-failed.sweep.toml with only those points and open it",
+  },
+];
+
+/**
+ * T1791: the notification after "Complete the CSV", from the
+ * `ravl/sweepRerun` answer's failed counts; undefined without them.
+ */
+export function rerunNotice(
+  answer: { before?: unknown; after?: unknown; stillFailed?: unknown } | null,
+): string | undefined {
+  const before = answer?.before;
+  const after = answer?.after;
+  if (typeof before !== "number" || typeof after !== "number") {
+    return undefined;
+  }
+  const solved = Math.max(before - after, 0);
+  let notice = `RAVL: ${before} failed point${before === 1 ? "" : "s"} run again: ${solved} solved, ${after} still failed`;
+  // T1794: which rows still fail (the first ten, as `ravl sweep` lists them).
+  const rows = answer?.stillFailed;
+  if (Array.isArray(rows) && rows.length > 0 && rows.every((r) => typeof r === "number")) {
+    const more = rows.length - 10;
+    notice += ` (row${rows.length === 1 ? "" : "s"} ${rows.slice(0, 10).join(", ")}${more > 0 ? ` and ${more} more` : ""})`;
+  }
+  return notice;
+}
+
+/**
+ * T1795: where row `row` (from 1, as `ravl sweep` numbers failed rows) of
+ * a sweep CSV's text sits: line `row` (the header is line 0), from column 0
+ * to the line's end without its `\r`; `undefined` past the last line.
+ */
+export function csvRowRange(text: string, row: number): { line: number; end: number } | undefined {
+  if (!Number.isInteger(row) || row < 1) {
+    return undefined;
+  }
+  const lines = text.split("\n");
+  if (row >= lines.length || (row === lines.length - 1 && lines[row] === "")) {
+    return undefined;
+  }
+  return { line: row, end: lines[row].replace(/\r$/, "").length };
+}
+
+/**
+ * T1799: a sweep CSV's header line and its failed rows' lines (row r is
+ * line r, from 1), each as in the file with its line end, as `ravl sweep
+ * --summary CSV --failed` prints them.
+ */
+export function failedLinesText(text: string, rows: readonly number[]): string {
+  const lines = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  return (lines[0] ?? "") + rows.map((r) => (Number.isInteger(r) && r >= 1 ? (lines[r] ?? "") : "")).join("");
+}
+
+/**
+ * T1801: the `[[parameter]]` tables of `text` (as parameterBlocks writes
+ * them: `path = "..."` and `values = [numbers]` in each) as the
+ * `replaceParameters` change's parameters; or why not.
+ */
+export function parseParameterBlocks(
+  text: string,
+): { path: string; values: { kind: "list"; values: number[] } }[] | string {
+  const blocks = text.split(/^\s*\[\[parameter\]\]\s*$/m);
+  if (blocks.length < 2) {
+    return "the clipboard holds no [[parameter]] tables";
+  }
+  if (blocks[0].trim() !== "") {
+    return "the clipboard holds more than [[parameter]] tables";
+  }
+  const out: { path: string; values: { kind: "list"; values: number[] } }[] = [];
+  for (const [k, b] of blocks.slice(1).entries()) {
+    let p: string | undefined;
+    let values: number[] | undefined;
+    for (const raw of b.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (line === "" || line.startsWith("#")) {
+        continue;
+      }
+      const m = /^(\w+)\s*=\s*(.*)$/.exec(line);
+      if (m === null) {
+        return `parameter ${k + 1}: "${line}" is not a key = value line`;
+      }
+      if (m[1] === "path") {
+        try {
+          const v: unknown = JSON.parse(m[2]);
+          p = typeof v === "string" ? v : undefined;
+        } catch {
+          p = undefined;
+        }
+        if (p === undefined) {
+          return `parameter ${k + 1}: path is not a string`;
+        }
+      } else if (m[1] === "values") {
+        const list = /^\[(.*)\]$/.exec(m[2]);
+        const cells = list === null ? [] : list[1].split(",").map((c) => c.trim());
+        const nums = cells.filter((c) => c !== "").map(Number);
+        if (list === null || nums.length === 0 || nums.some((v) => !Number.isFinite(v))) {
+          return `parameter ${k + 1}: values is not a list of numbers`;
+        }
+        values = nums;
+      } else {
+        return `parameter ${k + 1}: only path and values can be pasted, not ${m[1]}`;
+      }
+    }
+    if (p === undefined || values === undefined) {
+      return `parameter ${k + 1} needs path and values`;
+    }
+    out.push({ path: p, values: { kind: "list", values } });
+  }
+  return out;
 }

@@ -73,7 +73,8 @@ export function pointsText(answer) {
  * T1748: the preview of a `ravl/sweepPoints` answer: `{caption, header,
  * rows}` with one row of value texts per point (numbers as JavaScript
  * prints them) under a header of "#" and the parameter paths; `rows` is
- * empty with a caption saying why when there is nothing to list.
+ * empty with a caption saying why when there is nothing to list. T1892:
+ * the caption names the geometries and design sets when more than one.
  */
 export function previewOf(points) {
   if (points === null || points === undefined) {
@@ -88,10 +89,19 @@ export function previewOf(points) {
     return { caption, header: [], rows: [] };
   }
   const rows = points.points.map((p, i) => [String(i + 1), ...p.map((v) => String(v))]);
+  // T1892: how many geometries and design sets the points make, when
+  // more than one (the server gives them once the model parses).
+  const groups = [
+    [points.geometries, "geometries"],
+    [points.design_sets, "design sets"],
+  ]
+    .filter(([n]) => typeof n === "number" && n > 1)
+    .map(([n, what]) => `${n} ${what}`);
+  const made = groups.length > 0 ? ` (${groups.join(", ")})` : "";
   const caption =
     points.total > rows.length
-      ? `The first ${rows.length} of ${points.total} points:`
-      : `${points.total === 1 ? "The point" : `All ${points.total} points`}:`;
+      ? `The first ${rows.length} of ${points.total} points${made}:`
+      : `${points.total === 1 ? "The point" : `All ${points.total} points`}${made}:`;
   return { caption, header, rows };
 }
 
@@ -525,7 +535,8 @@ export function addParameter(answer) {
  * T1771: the summary of the CSV a sweep wrote, from the `ravl/sweepSummary`
  * answer (`{csv, summary, error}`, summary as `ravl sweep --summary CSV
  * --json` prints it): a caption and one row per column, its least and
- * greatest values with their rows (from 1; "" for a column with no values).
+ * greatest values with their rows (from 1; "" for a column with no values),
+ * and (T1899) a "NaN rows" cell when any column counts `missing` rows.
  */
 export function summaryOf(reply) {
   if (reply === null || reply === undefined) {
@@ -541,11 +552,38 @@ export function summaryOf(reply) {
   const failed = Array.isArray(s.failed_rows) ? s.failed_rows : [];
   const more = failed.length > 10 ? ` and ${failed.length - 10} more` : "";
   const rows = failed.length > 0 ? ` (row${failed.length === 1 ? "" : "s"} ${failed.slice(0, 10).join(", ")}${more})` : "";
+  // T1899: a "NaN rows" column (solved rows without a value: a mode the
+  // point does not have) only when some column has any.
+  const nan = s.columns.some((c) => typeof c.missing === "number" && c.missing > 0);
   return {
     caption: `${name}: ${s.solved} solved, ${s.failed} failed${rows}`,
-    header: ["Column", "Least", "Row", "Greatest", "Row"],
-    rows: s.columns.map((c) => [c.name, ...end(c.least), ...end(c.greatest)]),
+    header: ["Column", "Least", "Row", "Greatest", "Row", ...(nan ? ["NaN rows"] : [])],
+    rows: s.columns.map((c) => [
+      c.name,
+      ...end(c.least),
+      ...end(c.greatest),
+      ...(nan ? [typeof c.missing === "number" && c.missing > 0 ? String(c.missing) : ""] : []),
+    ]),
   };
+}
+
+/**
+ * T1796: the summary caption split around its failed row numbers, so each
+ * number can open the CSV at its row: `{before, rows, after}` with
+ * `before + rows.join(", ") + after` the caption, or null when no row
+ * failed or the CSV is not there to open (summaryCsv).
+ */
+export function captionLinks(reply) {
+  const failed = Array.isArray(reply?.summary?.failed_rows) ? reply.summary.failed_rows : [];
+  if (failed.length === 0 || summaryCsv(reply) === null) {
+    return null;
+  }
+  const caption = summaryOf(reply).caption;
+  const rows = failed.slice(0, 10);
+  const more = failed.length > 10 ? ` and ${failed.length - 10} more` : "";
+  const after = `${more})`;
+  const listed = rows.join(", ") + after;
+  return { before: caption.slice(0, caption.length - listed.length), rows, after };
 }
 
 /** T1771: whether "Show summary" can ask: the sweep file has a csv key. */

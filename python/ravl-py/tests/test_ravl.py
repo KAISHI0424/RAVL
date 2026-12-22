@@ -285,6 +285,89 @@ def test_sweep_points_equal_the_dry_run(tmp_path):
     assert [[float(x) for x in r] for r in rows[1:]] == got["points"].tolist()
 
 
+def test_sweep_points_groups_equal_the_dry_run(tmp_path):
+    """T1891: `geometries` and `design_sets` as `ravl sweep --dry-run --json` gives them."""
+    import shutil
+
+    path = sweep_folder(tmp_path)
+    got = ravl.sweep_points(path)
+    assert (got["geometries"], got["design_sets"]) == (1, 1)
+    sref = path.parent / "g.toml"
+    sref.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Sref"\nvalues = [10, 12]\n'
+                    '[[parameter]]\npath = "alpha"\nvalues = [0, 2]\n')
+    shutil.copy(RUNS / "testdes.avl", path.parent / "testdes.avl")
+    des = path.parent / "d.toml"
+    des.write_text('[sweep]\nmodel = "testdes.avl"\ncase = 1\n[[parameter]]\npath = "Des1"\nvalues = [0, 1]\n'
+                   '[[parameter]]\npath = "Des2"\nvalues = [0, 1, 2]\n')
+    for p, want in [(path, (1, 1)), (sref, (2, 1)), (des, (1, 6))]:
+        got = ravl.sweep_points(p)
+        cli = json.loads(subprocess.run([RAVL, "sweep", str(p), "--dry-run", "--json"], check=True,
+                                        capture_output=True, text=True).stdout)
+        assert (got["geometries"], got["design_sets"]) == want, p
+        assert (cli["geometries"], cli["design_sets"]) == want, p
+
+
+def test_run_case_names(tmp_path):
+    """T1894: `ravl.RUN_CASE_NAMES` are the names a sweep parameter may set
+    without the model's controls or design variables: a sweep of each alone
+    dry-runs, and an unknown name in the same place is refused by the run."""
+    assert ravl.RUN_CASE_NAMES == ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"]
+    model = json.dumps(str(RUNS / "plane.avl"))
+    for name in ravl.RUN_CASE_NAMES + ["Alpha"]:
+        path = tmp_path / f"{name}.toml"
+        path.write_text(f'[sweep]\nmodel = {model}\ncase = 1\n[[parameter]]\npath = "{name}"\nvalues = [0]\n')
+        # The dry run does not bind names, so it passes for each; only the
+        # run refuses the unknown one.
+        dry = json.loads(subprocess.run([RAVL, "sweep", str(path), "--dry-run", "--json"], check=True,
+                                        capture_output=True, text=True).stdout)
+        assert (dry["geometries"], dry["design_sets"]) == (1, 1), name
+        run = subprocess.run([RAVL, "sweep", str(path), "-q", "--no-summary"], capture_output=True, text=True)
+        assert (run.returncode == 0) == (name in ravl.RUN_CASE_NAMES), (name, run.stderr)
+
+
+def test_mode_columns(tmp_path):
+    """T1895: `ravl.MODE_COLUMNS` are the mode columns the CLI's
+    unknown-column message names, in order, with each mode's `cond`."""
+    path = tmp_path / "s.toml"
+    path.write_text(f'[sweep]\nmodel = {json.dumps(str(RUNS / "plane.avl"))}\ncase = 1\n'
+                    '[[parameter]]\npath = "alpha"\nvalues = [0]\n[output]\ncolumns = ["Lift"]\n')
+    run = subprocess.run([RAVL, "sweep", str(path)], capture_output=True, text=True)
+    assert run.returncode == 1
+    listed = run.stderr.split("and the mode columns ", 1)[1].strip().split(", ")
+    assert ravl.MODE_COLUMNS == listed
+    assert len(ravl.MODE_COLUMNS) == 27  # T1283 added n_alpha and cap
+    assert "short_period.cond" in ravl.MODE_COLUMNS
+
+
+def test_sweep_mode_columns_hold_nan_where_the_csv_does(tmp_path):
+    """T1896: mode columns come back as float64 arrays, NaN where the CLI's
+    CSV cell is empty (a failed point: at Sref 1200 plane's trim fails) or
+    `NaN` (a mode not found), and equal bit for bit elsewhere."""
+    import numpy as np
+
+    path = tmp_path / "sweep.toml"
+    path.write_text(
+        "[sweep]\n"
+        f"model = {json.dumps(str(RUNS / 'plane.avl'))}\n"
+        "case = 1\n\n"
+        "[[parameter]]\npath = \"Sref\"\nvalues = [12, 1200]\n\n"
+        "[output]\ncolumns = [\"CL\", \"spiral.cond\", \"phugoid.zeta\"]\n"
+    )
+    text = cli_sweep(path)
+    rows = list(csv.reader(io.StringIO(text)))
+    header, body = rows[0], rows[1:]
+    cols = ravl.sweep(path)
+    for name in ["spiral.cond", "phugoid.zeta"]:
+        k = header.index(name)
+        assert cols[name].dtype == np.float64
+        want = [float(r[k]) if r[k] != "" else math.nan for r in body]
+        got = [float(x) for x in cols[name]]
+        assert [r[k] == "" for r in body] == [False, True], name
+        assert [math.isnan(x) for x in got] == [math.isnan(x) for x in want] == [False, True], name
+        assert got[0] == want[0], name
+    assert cols["error"][0] is None and cols["error"][1] is not None
+
+
 def test_sweep_points_refusal(tmp_path):
     path = tmp_path / "s.toml"
     path.write_text('[sweep]\nmodel = "nope.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n')
@@ -317,7 +400,8 @@ def test_sweep_summary_equals_the_cli(tmp_path):
     assert got["failed_rows"] == [2, 4]
     assert got["columns"] == [
         {"name": "CL", "least": (0.1, 1), "greatest": (0.3, 3)},
-        {"name": "CD", "least": None, "greatest": None},
+        # T1898: the solved rows' NaN cells counted, as the CLI counts them.
+        {"name": "CD", "least": None, "greatest": None, "missing": 2},
     ]
 
 
@@ -413,7 +497,7 @@ def test_docstrings():
     seen = 0
     for name in dir(ravl):
         obj = getattr(ravl, name)
-        if name.startswith("_") or inspect.ismodule(obj) or name == "OUTPUTS":
+        if name.startswith("_") or inspect.ismodule(obj) or name in ("OUTPUTS", "RUN_CASE_NAMES", "MODE_COLUMNS"):
             continue
         members = [(name, obj)]
         if inspect.isclass(obj):
@@ -423,7 +507,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 17
+    assert seen == 19
 
 
 def test_arrays_stub_keys():
@@ -436,3 +520,130 @@ def test_arrays_stub_keys():
     keys = [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
     got = ravl.load(RUNS / "plane.avl").prepare().evaluate_arrays(0.1)
     assert keys == list(got.keys())
+
+
+def test_rerun_failed_and_points(tmp_path):
+    """T1789: rerun_failed equals ravl sweep --rerun-failed, and points=
+    gives the CLI's rows for those points."""
+    path = sweep_folder(tmp_path)
+    fresh = ravl.sweep_csv(path)
+    lines = fresh.splitlines()
+    width = len(lines[0].split(","))
+    broken = list(lines)
+    for k in (2, 5):
+        cells = lines[k].split(",")
+        broken[k] = f"{cells[0]},{cells[1]}," + "," * (width - 4) + ",singular"
+    bad = tmp_path / "bad.csv"
+    # LF on every system (the rerun keeps each kept line's own end).
+    bad.write_text("\n".join(broken) + "\n", newline="\n")
+    cli = subprocess.run(
+        [RAVL, "sweep", str(path), "--rerun-failed", str(bad), "--no-summary"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert ravl.rerun_failed(path, bad) == cli.stdout == fresh
+    # points=: the rows of those points, as the full sweep has them.
+    got = ravl.sweep_csv(path, points=[[-2, 3], [4, 0]])
+    assert got.splitlines() == [lines[0], lines[2], lines[5]]
+    with pytest.raises(ValueError) as e:
+        ravl.sweep_csv(path, points=[[1.0]])
+    assert str(e.value) == "points: point 1 has 1 values, the sweep file has 2 parameters"
+    with pytest.raises(ValueError) as e:
+        ravl.sweep_csv(path, points=[])
+    assert str(e.value) == "points: give at least one point"
+    # Refusals: the CLI's message without its "ravl sweep: " prefix.
+    other = tmp_path / "other.csv"
+    other.write_text(fresh.replace("rudder", "elevator", 1))
+    cli = subprocess.run([RAVL, "sweep", str(path), "--rerun-failed", str(other)], capture_output=True, text=True)
+    assert cli.returncode == 1
+    with pytest.raises(ValueError) as e:
+        ravl.rerun_failed(path, other)
+    assert str(e.value) == cli.stderr.strip().removeprefix("ravl sweep: ")
+    with pytest.raises(OSError):
+        ravl.rerun_failed(path, tmp_path / "missing.csv")
+
+
+def test_failed_parameters(tmp_path):
+    """T1802: failed_parameters gives the failed points as the [[parameter]]
+    tables the VS Code editor's "Copy as parameters" copies (its
+    parameterBlocks format), from a CSV path or the csv key."""
+    path = sweep_folder(tmp_path)
+    fresh = ravl.sweep_csv(path)
+    lines = fresh.splitlines()
+    width = len(lines[0].split(","))
+    broken = list(lines)
+    for k in (2, 5):
+        cells = lines[k].split(",")
+        broken[k] = f"{cells[0]},{cells[1]}," + "," * (width - 4) + ",singular"
+    bad = tmp_path / "bad.csv"
+    # LF on every system (the rerun keeps each kept line's own end).
+    bad.write_text("\n".join(broken) + "\n", newline="\n")
+    want = '[[parameter]]\npath = "alpha"\nvalues = [-2, 4]\n\n[[parameter]]\npath = "rudder"\nvalues = [3, 0]\n'
+    assert ravl.failed_parameters(path, bad) == want
+    good = tmp_path / "good.csv"
+    good.write_text(fresh)
+    assert ravl.failed_parameters(path, good) == ""
+    # Without csv: the sweep file's csv key, or a refusal without one.
+    with pytest.raises(ValueError) as e:
+        ravl.failed_parameters(path)
+    assert str(e.value).endswith("the sweep file has no csv key")
+    keyed = path.with_name("keyed.sweep.toml")
+    keyed.write_text(path.read_text().replace("[output]\n", '[output]\ncsv = "../bad.csv"\n'))
+    assert ravl.failed_parameters(keyed) == want
+    other = tmp_path / "other.csv"
+    other.write_text(fresh.replace("rudder", "elevator", 1))
+    with pytest.raises(ValueError):
+        ravl.failed_parameters(path, other)
+    with pytest.raises(OSError):
+        ravl.failed_parameters(path, tmp_path / "missing.csv")
+
+
+def test_readme_example_runs(tmp_path, monkeypatch):
+    """T1865: the README's Python example runs as written in a folder
+    holding plane.avl, plane.run and plane.mass, and gives what its
+    comments say."""
+    readme = (ROOT / "python" / "ravl-py" / "README.md").read_text(encoding="utf-8")
+    blocks = readme.replace("\r\n", "\n").split("```python\n")[1:]
+    assert len(blocks) == 1
+    code = blocks[0].split("```")[0]
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    monkeypatch.chdir(tmp_path)
+    scope = {}
+    exec(compile(code, "README.md", "exec"), scope)
+    out = scope["out"]
+    assert set(out) == set(ravl.OUTPUTS)
+    # The comment's list of outputs is ravl.OUTPUTS, in order.
+    listed = code.split("# ravl.OUTPUTS:")[1].split("\n")[0].split()
+    assert list(ravl.OUTPUTS) == listed
+    setup = scope["setup"]
+    batch = setup.evaluate_batch([{"alpha": a} for a in (0.0, 0.05, 0.1)])
+    assert len(batch) == 3
+    # The batch's middle state is the example's single evaluation.
+    assert batch[1]["CL"] == out["CL"]
+    assert out["CL"] > 0.0
+
+
+def test_sweep_mode_condition_columns(tmp_path):
+    """T1889: the mode columns' `cond` (T1888) from Python equal the CLI's CSV."""
+    path = tmp_path / "sweep.toml"
+    path.write_text(
+        "[sweep]\n"
+        f"model = {json.dumps(str(RUNS / 'plane.avl'))}\n"
+        "case = 1\n\n"
+        "[[parameter]]\npath = \"beta\"\nvalues = [0.0, 2.0]\n\n"
+        "[output]\ncolumns = [\"CL\", \"short_period.cond\", \"dutch_roll.cond\", \"spiral.cond\"]\n"
+    )
+    text = cli_sweep(path)
+    assert ravl.sweep_csv(path) == text
+    rows = list(csv.reader(io.StringIO(text)))
+    header, body = rows[0], rows[1:]
+    cols = ravl.sweep(path)
+    assert len(body) == 2
+    for name in ["short_period.cond", "dutch_roll.cond", "spiral.cond"]:
+        k = header.index(name)
+        got = [float(x) for x in cols[name]]
+        assert got == [float(r[k]) for r in body], name
+        # |l| |r| / |l . r| >= 1 for every eigenvalue.
+        assert all(math.isfinite(x) and x >= 1.0 for x in got), (name, got)

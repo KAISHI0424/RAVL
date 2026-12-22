@@ -713,3 +713,59 @@ fn docs_worked_example_holds() {
     let _ = std::fs::remove_dir_all(&d);
     let _ = std::fs::remove_dir_all(&bd);
 }
+
+/// T1864: docs/loads.md's console example prints the surface, viscous,
+/// couple and total lines the command prints, in that order, every force
+/// and moment to 1e-12 of the largest force (a moment's own peak for the
+/// moments), and the page's command line is the one run.
+#[test]
+fn docs_console_lines_are_the_output() {
+    let page = std::fs::read_to_string(workspace_root().join("docs/loads.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert!(page.contains(
+        "$ ravl loads test.avl --polars test.polars --couples --resultant > loads.csv\n"
+    ));
+    let d = scratch("doc-lines");
+    let args = [
+        "loads",
+        "test.avl",
+        "--polars",
+        "test.polars",
+        "--couples",
+        "--resultant",
+    ];
+    let out = ravl(&d, &args);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let run = lines(&text(&out.stderr));
+    let doc_text: String = page
+        .lines()
+        .filter(|l| l.starts_with("ravl loads: case 1: "))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let doc = lines(&doc_text);
+    let kinds = |v: &[Line]| v.iter().map(|l| l.0.clone()).collect::<Vec<_>>();
+    assert_eq!(kinds(&doc), ["surface", "viscous", "couple", "total"]);
+    assert_eq!(kinds(&run), kinds(&doc));
+    let peak = |v: &[Line], k: usize| {
+        v.iter()
+            .flat_map(|l| if k == 0 { l.1 } else { l.2 })
+            .fold(0.0f64, |a, x| a.max(x.abs()))
+    };
+    let (fpk, mpk) = (peak(&run, 0), peak(&run, 1));
+    for (r, w) in run.iter().zip(&doc) {
+        for i in 0..3 {
+            assert!(
+                (r.1[i] - w.1[i]).abs() <= 1e-12 * fpk,
+                "{} force {i}: {r:?} vs {w:?}",
+                r.0
+            );
+            assert!(
+                (r.2[i] - w.2[i]).abs() <= 1e-12 * mpk,
+                "{} moment {i}: {r:?} vs {w:?}",
+                r.0
+            );
+        }
+    }
+    std::fs::remove_dir_all(&d).unwrap();
+}

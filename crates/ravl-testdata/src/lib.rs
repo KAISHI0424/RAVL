@@ -111,6 +111,47 @@ pub fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
+/// The ```toml blocks of a page of the workspace (a path such as
+/// `docs/sweep.md`), in page order, with `\n` line ends, so tests compare
+/// against the page's own text instead of a copy of it.
+///
+/// # Panics
+/// When the page can't be read or a block has no closing fence.
+pub fn doc_toml_blocks(page: &str) -> Vec<String> {
+    doc_blocks(page, "toml")
+}
+
+/// The fenced blocks of a page of the workspace whose fence names
+/// `lang` (```` ```text ````, ```` ```rust ````, ...), as [`doc_toml_blocks`].
+///
+/// # Panics
+/// When the page can't be read or a block has no closing fence.
+pub fn doc_blocks(page: &str, lang: &str) -> Vec<String> {
+    let text = std::fs::read_to_string(workspace_root().join(page))
+        .unwrap_or_else(|e| panic!("{page}: {e}"))
+        .replace("\r\n", "\n");
+    let fence = format!("```{lang}\n");
+    let mut blocks = Vec::new();
+    let mut at = 0;
+    while let Some(k) = text[at..].find(&fence) {
+        let start = at + k + fence.len();
+        let len = text[start..].find("```").expect("a closing fence");
+        blocks.push(text[start..start + len].to_string());
+        at = start + len + 3;
+    }
+    blocks
+}
+
+/// The failed-rows fragment of docs/sweep.md: the `[[parameter]]` tables
+/// `ravl sweep --failed-parameters` prints for rows 2 and 5 of the
+/// tests/data/sweepfile sweep.
+pub fn sweep_doc_failed_rows() -> String {
+    doc_toml_blocks("docs/sweep.md")
+        .into_iter()
+        .find(|b| b.starts_with("[[parameter]]\n"))
+        .expect("the failed-rows fragment of docs/sweep.md")
+}
+
 /// Folder with AVL's sample inputs (`.avl`, `.run`, `.mass`, airfoil and body files).
 pub fn runs_dir() -> PathBuf {
     workspace_root()

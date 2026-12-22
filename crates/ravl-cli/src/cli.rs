@@ -528,6 +528,7 @@ pub enum Command {
     /// its MODE menu, and print the eigenvalues of each case's dynamics as
     /// AVL's eigenvalue file (eig.txt) holds them
     #[command(group(clap::ArgGroup::new("written").multiple(true).args(["output", "eig", "locus"])))]
+    #[command(group(clap::ArgGroup::new("listed").multiple(true).args(["json", "table"])))]
     Modes {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit, beside it)
@@ -565,6 +566,24 @@ pub enum Command {
         /// the side file and the strips clamped at the trimmed state
         #[arg(long, conflicts_with = "json")]
         table: bool,
+        /// With --table or --json: each mode's eigenvalue condition number
+        /// (how far the eigenvalue can move per unit change of the system
+        /// matrix; a RAVL addition), as a table column or a JSON field
+        #[arg(long, requires = "listed")]
+        conditions: bool,
+        /// With --table or --json: each named mode's MIL-F-8785C level for a
+        /// flight-phase category and aircraft class (CAT,CLASS such as A,IIL:
+        /// CAT A, B or C; CLASS I, IIL, IIC, III or IV), and the short
+        /// period's control anticipation parameter, n/alpha and pair level (a
+        /// RAVL addition)
+        #[arg(long, value_name = "CAT,CLASS", value_parser = levels, requires = "listed")]
+        levels: Option<Levels>,
+        /// With --json: each mode's eigenvalue change per unit of the mass,
+        /// the principal inertias and the products of inertia (a RAVL
+        /// addition, ravl_dyn::eigen::mass_sensitivities), in the mass
+        /// file's units
+        #[arg(long, requires = "json", conflicts_with = "table")]
+        mass_sensitivities: bool,
         /// The order of each case's eigenvalues (in the text, --table and
         /// --json): real (by real part, then imaginary part from the top;
         /// the default) or eispack (EISPACK RG's order, as AVL's MODE
@@ -1337,7 +1356,7 @@ pub enum Command {
     /// the sweep file), else to standard output. A summary (points solved
     /// and failed, each column's range) follows on stderr. The sweep
     /// file's mass key names the mass file (there is no --mass here).
-    #[command(group(clap::ArgGroup::new("json_of").args(["summary", "dry_run"])))]
+    #[command(group(clap::ArgGroup::new("json_of").args(["summary", "dry_run", "rerun_failed"])))]
     #[command(group(clap::ArgGroup::new("failed_of").args(["summary"])))]
     Sweep {
         /// The sweep file (TOML); its model, mass and run files are read
@@ -1349,7 +1368,8 @@ pub enum Command {
         /// output, without solving again
         #[arg(long, value_name = "CSV", conflicts_with_all = ["file", "fast", "exact", "progress", "output", "parquet", "force", "no_summary"])]
         summary: Option<PathBuf>,
-        /// With --summary or --dry-run: print it as one JSON object (see
+        /// With --summary, --dry-run or --rerun-failed (whose CSV then
+        /// goes to a file): print it as one JSON object (see
         /// docs/cli-json.md)
         #[arg(long, requires = "json_of")]
         json: bool,
@@ -1383,6 +1403,10 @@ pub enum Command {
         /// Leave out the summary on stderr (errors are still printed)
         #[arg(long)]
         no_summary: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long, conflicts_with_all = ["summary", "dry_run", "failed_parameters"])]
+        quiet: bool,
         /// Check the sweep file and print its points (a CSV of the
         /// parameters) and the files it reads, without solving
         #[arg(long, conflicts_with_all = ["summary", "fast", "exact", "progress", "output", "parquet", "force", "no_summary"])]
@@ -1392,6 +1416,11 @@ pub enum Command {
         /// the csv key with --force, or standard output)
         #[arg(long, value_name = "CSV", conflicts_with_all = ["summary", "dry_run"])]
         rerun_failed: Option<PathBuf>,
+        /// Print the failed points of a CSV this sweep file wrote as
+        /// `[[parameter]]` tables (zip value lists) to paste into a sweep
+        /// file, without solving
+        #[arg(long, value_name = "CSV", conflicts_with_all = ["summary", "dry_run", "rerun_failed", "fast", "exact", "progress", "output", "parquet", "force", "no_summary", "json"])]
+        failed_parameters: Option<PathBuf>,
     },
     /// Feed an AVL keystroke file (what one types after starting avl
     /// FILE) through RAVL's replays of AVL's OPER and MODE menus and print
@@ -1562,6 +1591,41 @@ fn design_arg(s: &str) -> Result<(String, f64), String> {
 }
 
 /// A finite number above zero, for `ravl response`'s times.
+/// A flight-phase category and aircraft class (`ravl modes --levels`,
+/// T1613).
+pub type Levels = (ravl_dyn::hq::Category, ravl_dyn::hq::AircraftClass);
+
+/// Parses `--levels CAT,CLASS` (T1613): `A`, `B` or `C`, a comma, then
+/// `I`, `IIL`, `IIC`, `III` or `IV` (`II-L` and `II-C` too, as the JSON
+/// writes them).
+///
+/// # Errors
+/// The message clap prints for anything else.
+pub fn levels(s: &str) -> Result<Levels, String> {
+    use ravl_dyn::hq::{AircraftClass as K, Category as C};
+    let bad = || {
+        format!(
+            "expected CAT,CLASS such as A,IIL (CAT A, B or C; CLASS I, IIL, IIC, III or IV), not `{s}`"
+        )
+    };
+    let (cat, class) = s.split_once(',').ok_or_else(bad)?;
+    let cat = match cat.trim() {
+        "A" => C::A,
+        "B" => C::B,
+        "C" => C::C,
+        _ => return Err(bad()),
+    };
+    let class = match class.trim() {
+        "I" => K::I,
+        "IIL" | "II-L" => K::IIL,
+        "IIC" | "II-C" => K::IIC,
+        "III" => K::III,
+        "IV" => K::IV,
+        _ => return Err(bad()),
+    };
+    Ok((cat, class))
+}
+
 fn positive(s: &str) -> Result<f64, String> {
     match s.parse::<f64>() {
         Ok(v) if v.is_finite() && v > 0.0 => Ok(v),

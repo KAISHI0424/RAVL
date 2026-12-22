@@ -2769,3 +2769,39 @@ fn model_file_hover() {
     assert!(!key.contains("surface"), "{key}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2309: hover on the `[output]` csv name: rows and size, or not written.
+#[test]
+fn csv_file_hover() {
+    use lsp_types::{HoverContents, Position};
+    let dir = std::env::temp_dir().join(format!("ravl-lsp-csv-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("out.csv"), "alpha,CL\n0,0.1\n2,0.3\n\n").unwrap();
+    std::fs::write(dir.join("one.csv"), "alpha,CL\n0,0.1\n").unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    let value = |text: &str, line: u32, ch: u32| -> Option<String> {
+        ravl_lsp::sweep::sweep_hover_at(text, Some(&sweep), Position::new(line, ch)).map(
+            |h| match h.contents {
+                HoverContents::Markup(m) => m.value,
+                other => panic!("{other:?}"),
+            },
+        )
+    };
+    let text = |name: &str| format!("[sweep]\nmodel = \"m.avl\"\n\n[output]\ncsv = \"{name}\"\n");
+    assert_eq!(
+        value(&text("out.csv"), 4, 8).unwrap(),
+        "out.csv: 2 rows below the header (22 bytes)."
+    );
+    assert_eq!(
+        value(&text("one.csv"), 4, 8).unwrap(),
+        "one.csv: 1 row below the header (15 bytes)."
+    );
+    assert_eq!(
+        value(&text("new.csv"), 4, 8).unwrap(),
+        "new.csv: not written yet (`ravl sweep` writes it)"
+    );
+    // A csv key in [sweep] is not an output name.
+    let wrong = "[sweep]\ncsv = \"out.csv\"\n";
+    assert!(value(wrong, 1, 8).is_none_or(|v| !v.contains("row")));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

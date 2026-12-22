@@ -826,7 +826,9 @@ pub fn sweep_folding(text: &str) -> Vec<lsp_types::FoldingRange> {
 /// title and its surface and body counts when it reads and parses, else
 /// why not (the message `ravl sweep` would give for a missing file).
 /// T2306: on `mass`, the units and item count ([`mass_meaning`]); on
-/// `run`, the run cases ([`run_meaning`]).
+/// `run`, the run cases ([`run_meaning`]). T2309: on the `[output]`
+/// table's `csv` name, its rows below the header and its size, or that it
+/// is not written yet.
 fn model_file_hover(
     text: &str,
     path: Option<&std::path::Path>,
@@ -838,14 +840,17 @@ fn model_file_hover(
     let line = *lines.get(at)?;
     let (key, value) = line.split_once('=')?;
     let key = key.trim();
-    if !matches!(key, "model" | "mass" | "run") {
-        return None;
-    }
     let table = lines[..at]
         .iter()
         .rev()
-        .find(|l| l.trim_start().starts_with('['))?;
-    if table.trim() != "[sweep]" {
+        .find(|l| l.trim_start().starts_with('['))?
+        .trim();
+    let known = match table {
+        "[sweep]" => matches!(key, "model" | "mass" | "run"),
+        "[output]" => key == "csv",
+        _ => false,
+    };
+    if !known {
         return None;
     }
     let open = value.find('"')?;
@@ -860,6 +865,22 @@ fn model_file_hover(
     let dir = path.parent().unwrap_or(std::path::Path::new(""));
     let file = dir.join(name);
     let body = match std::fs::read(&file) {
+        // T2309: the output file, which may not be written yet.
+        Err(_) if key == "csv" => format!("{name}: not written yet (`ravl sweep` writes it)"),
+        Ok(bytes) if key == "csv" => {
+            let text = String::from_utf8_lossy(&bytes);
+            let rows = text
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .count()
+                .saturating_sub(1);
+            let b = bytes.len();
+            format!(
+                "{name}: {rows} row{} below the header ({b} byte{}).",
+                if rows == 1 { "" } else { "s" },
+                if b == 1 { "" } else { "s" }
+            )
+        }
         // T2308: the words of the diagnostic `ravl sweep` gives (T1739).
         Err(e) => format!("{key} file {}: {e}", file.display()),
         Ok(bytes) if key == "mass" => mass_meaning(name, &bytes),

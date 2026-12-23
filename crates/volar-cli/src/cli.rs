@@ -1485,6 +1485,11 @@ pub enum Command {
         /// The section's digits: 2412, 23012, or 23112 (reflexed)
         #[arg(value_name = "DIGITS")]
         designation: String,
+        /// Thickness in percent of the chord (above 0, at most 40), in
+        /// place of the last two digits', for a section between two
+        /// numbered ones
+        #[arg(long, value_name = "PERCENT", value_parser = finite, allow_negative_numbers = true)]
+        thickness: Option<f64>,
         /// Write the coordinates into this file instead of standard output
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,

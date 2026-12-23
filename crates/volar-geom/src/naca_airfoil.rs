@@ -74,6 +74,8 @@ pub struct Naca {
     line: Line,
     /// Thickness, a fraction of the chord.
     thickness: f64,
+    /// The thickness in percent, if it is not the digits' (T2580).
+    percent: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -141,12 +143,40 @@ impl Naca {
             digits: d.to_string(),
             line,
             thickness,
+            percent: None,
         })
     }
 
-    /// `NACA 23012`.
+    /// This section with a thickness of `percent` of the chord instead of
+    /// its last two digits' (T2580): the published thickness is in
+    /// proportion to it, and the mean line does not depend on it.
+    ///
+    /// # Errors
+    /// For a thickness that is not above 0 and at most [`MAX_THICKNESS`].
+    pub fn with_thickness(self, percent: f64) -> Result<Naca, String> {
+        if !(percent > 0.0 && percent <= f64::from(MAX_THICKNESS)) {
+            return Err(format!(
+                "{}: a thickness of {percent} %: it is above 0 and at most {MAX_THICKNESS} (% of \
+                 the chord)",
+                self.name()
+            ));
+        }
+        let thickness = percent / 100.0;
+        let (_, own) = self.digits.split_at(self.digits.len() - 2);
+        let own = own.parse() == Ok(percent);
+        Ok(Naca {
+            thickness,
+            percent: (!own).then_some(percent),
+            ..self
+        })
+    }
+
+    /// `NACA 23012`, or `NACA 23012 at 11.5 % thickness`.
     pub fn name(&self) -> String {
-        format!("NACA {}", self.digits)
+        match self.percent {
+            None => format!("NACA {}", self.digits),
+            Some(p) => format!("NACA {} at {p} % thickness", self.digits),
+        }
     }
 
     /// Height and slope of the mean line at chord fraction `x`.

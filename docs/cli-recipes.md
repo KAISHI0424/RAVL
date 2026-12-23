@@ -76,6 +76,9 @@ naca23012.dat
 An aspect-ratio 6 wing then has a lift coefficient of 0.084 at zero angle of
 attack; with the line `NACA` `23012` it has 1.476, in AVL too.
 
+`--thickness 11.5` gives a section between two numbered ones; 4-digit
+numbers work too.
+
 ## Solve and trim
 
 `volar solve` runs a run case as AVL's OPER menu does: directly when every

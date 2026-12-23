@@ -18,5 +18,5 @@ locus --case --speed --level --mass --approximate --rate-terms --lag --lag-pairs
 polars --case --run --mass --polars --karman-tsien --wave-drag --critical-mach --kappa --strips --alpha --mach --beta --control --design --timing --output --force --json --quiet
 sweep --summary --json --failed --fast --exact --progress --output --parquet --force --no-summary --quiet --dry-run --rerun-failed --failed-parameters
 replay --dir --check --round-off --skip-mode-shapes --json
-airfoil --output --points --closed-te --force
+airfoil --thickness --output --points --closed-te --force
 completions

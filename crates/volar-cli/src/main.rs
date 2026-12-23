@@ -797,12 +797,14 @@ fn run(cli: Cli) -> ExitCode {
         ),
         Command::Airfoil {
             designation,
+            thickness,
             output,
             points,
             closed_te,
             force,
         } => airfoil::run(
             &designation,
+            thickness,
             output.as_deref(),
             usize::from(points),
             closed_te,

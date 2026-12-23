@@ -231,3 +231,57 @@ fn avl_reads_the_mean_line_back() {
         }
     }
 }
+
+/// T2580: another thickness keeps the mean line and scales the distance
+/// between the surfaces, which the published formula makes proportional to
+/// it; the digits' own thickness changes nothing.
+#[test]
+fn another_thickness_scales_the_published_one() {
+    for d in ["0012", "2412", "4424", "23012", "23112"] {
+        let own = Naca::parse(d).unwrap();
+        let digits: f64 = d[d.len() - 2..].parse().unwrap();
+        assert_eq!(own.clone().with_thickness(digits).unwrap(), own);
+        for percent in [1e-3, 0.5, 6.0, 11.5, 12.25, 39.99, 40.0] {
+            let s = own.clone().with_thickness(percent).unwrap();
+            assert_eq!(s.name(), format!("NACA {d} at {percent} % thickness"));
+            for te in [TrailingEdge::Open, TrailingEdge::Closed] {
+                for k in 0..=200 {
+                    let x = f64::from(k) / 200.0;
+                    assert_eq!(s.mean_line(x), own.mean_line(x));
+                    let (u, l) = s.surface_points(x, te);
+                    let (u0, l0) = own.surface_points(x, te);
+                    let ratio = percent / digits;
+                    for i in 0..2 {
+                        let (gap, gap0) = (u[i] - l[i], u0[i] - l0[i]);
+                        assert!((gap - ratio * gap0).abs() <= 1e-15, "{d} {percent} {x}");
+                        let (mid, mid0) = (u[i] + l[i], u0[i] + l0[i]);
+                        assert!((mid - mid0).abs() <= 1e-15, "{d} {percent} {x}");
+                    }
+                }
+            }
+        }
+        // A whole number of percent is the numbered section, bit for bit.
+        let numbered = Naca::parse(&format!("{}18", &d[..d.len() - 2])).unwrap();
+        let s = own.clone().with_thickness(18.0).unwrap();
+        assert_eq!(
+            s.coordinates(100, TrailingEdge::Open),
+            numbered.coordinates(100, TrailingEdge::Open)
+        );
+        for bad in [
+            0.0,
+            -0.0,
+            -12.0,
+            40.000_001,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ] {
+            assert_eq!(
+                own.clone().with_thickness(bad).unwrap_err(),
+                format!(
+                    "NACA {d}: a thickness of {bad} %: it is above 0 and at most 40 (% of the chord)"
+                )
+            );
+        }
+    }
+}

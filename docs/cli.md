@@ -601,6 +601,7 @@ Usage: `volar airfoil [OPTIONS] <DIGITS>`
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
+| `--thickness` | `<PERCENT>` |  | Thickness in percent of the chord (above 0, at most 40), in place of the last two digits', for a section between two numbered ones |
 | `-o`, `--output` | `<FILE>` |  | Write the coordinates into this file instead of standard output |
 | `--points` | `<N>` | `100` | Points on each of the upper and lower surfaces, cosine-spaced (2 to 150: AVL reads at most 300 in all) |
 | `--closed-te` |  |  | Close the trailing edge; the published sections are open there, by 0.25 % of the chord for a 12 % section |

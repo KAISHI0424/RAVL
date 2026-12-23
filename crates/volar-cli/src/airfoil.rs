@@ -9,10 +9,11 @@ use volar_geom::naca_airfoil::Naca;
 use volar_geom::naca_shape::TrailingEdge;
 
 /// Runs `volar airfoil`. Exit code 1, with nothing written, for digits that
-/// name no section, an output file that exists (without `force`) or one that
+/// name no section, a `thickness` (in percent) no section has, an output file that exists (without `force`) or one that
 /// can't be written.
 pub fn run(
     designation: &str,
+    thickness: Option<f64>,
     output: Option<&Path>,
     n: usize,
     closed_te: bool,
@@ -22,7 +23,10 @@ pub fn run(
         eprintln!("volar airfoil: {message}");
         ExitCode::FAILURE
     };
-    let naca = match Naca::parse(designation) {
+    let naca = match Naca::parse(designation).and_then(|s| match thickness {
+        Some(t) => s.with_thickness(t),
+        None => Ok(s),
+    }) {
         Ok(s) => s,
         Err(e) => return fail(e),
     };

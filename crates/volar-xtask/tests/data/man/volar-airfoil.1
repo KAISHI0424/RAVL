@@ -4,10 +4,13 @@
 .SH NAME
 volar\-airfoil \- Write a NACA 4\- or 5\-digit airfoil\*(Aqs coordinates, for an AFILE line of a .avl file (AVL\*(Aqs own NACA line knows 4 digits only) (a VOLAR addition)
 .SH SYNOPSIS
-\fBvolar airfoil\fR [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-points\fR] [\fB\-\-closed\-te\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIDIGITS\fR> 
+\fBvolar airfoil\fR [\fB\-\-thickness\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-points\fR] [\fB\-\-closed\-te\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIDIGITS\fR> 
 .SH DESCRIPTION
 Write a NACA 4\- or 5\-digit airfoil\*(Aqs coordinates, for an AFILE line of a .avl file (AVL\*(Aqs own NACA line knows 4 digits only) (a VOLAR addition)
 .SH OPTIONS
+.TP
+\fB\-\-thickness\fR \fI<PERCENT>\fR
+Thickness in percent of the chord (above 0, at most 40), in place of the last two digits\*(Aq, for a section between two numbered ones
 .TP
 \fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
 Write the coordinates into this file instead of standard output

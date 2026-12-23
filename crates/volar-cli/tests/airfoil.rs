@@ -158,3 +158,49 @@ fn refusals() {
     assert_eq!(run(&["airfoil"]).0, Some(2));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2580: `--thickness`.
+#[test]
+fn thickness_between_the_numbered_sections() {
+    let dir = scratch("thick");
+    let run = |args: &[&str]| {
+        let r = volar(&dir, args);
+        (r.status.code(), text(&r.stdout), text(&r.stderr))
+    };
+    let own = run(&["airfoil", "2412"]);
+    assert_eq!(run(&["airfoil", "2412", "--thickness", "12"]), own);
+    let (code, out, err) = run(&["airfoil", "2412", "--thickness", "11.5"]);
+    assert_eq!((code, err.as_str()), (Some(0), ""));
+    let s = Naca::parse("2412").unwrap().with_thickness(11.5).unwrap();
+    assert_eq!(out, s.file_text(100, TrailingEdge::Open));
+    assert_eq!(out.lines().next(), Some("NACA 2412 at 11.5 % thickness"));
+    let read = read_coordinates(&out).unwrap();
+    // The thickest point is at 30 % of the chord.
+    let at = |side: &[[f64; 2]]| {
+        let w = side
+            .windows(2)
+            .find(|w| (w[0][0] - 0.3) * (w[1][0] - 0.3) <= 0.0)
+            .unwrap();
+        w[0][1] + (w[1][1] - w[0][1]) * (0.3 - w[0][0]) / (w[1][0] - w[0][0])
+    };
+    let thick = at(&read.points[..100]) - at(&read.points[99..]);
+    assert!((thick - 0.115).abs() < 1e-4, "{thick}");
+    for (bad, code) in [
+        ("0", 1),
+        ("-3", 1),
+        ("41", 1),
+        ("nan", 2),
+        ("inf", 2),
+        ("x", 2),
+    ] {
+        let r = run(&["airfoil", "2412", "--thickness", bad]);
+        assert_eq!((r.0, r.1.as_str()), (Some(code), ""), "{bad}");
+        if code == 1 {
+            let why = format!(
+                "volar airfoil: NACA 2412: a thickness of {bad} %: it is above 0 and at most 40 (% of the chord)\n"
+            );
+            assert_eq!(r.2, why);
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -16,10 +16,10 @@ def main(folder: pathlib.Path) -> None:
     outputs: dict[str, float] = prepared.evaluate(0.1, 0.0, [0.0, 0.0, 0.0], [1.0], fast=True)
     arrays = prepared.evaluate_arrays(alpha=0.1)
     batch: list[dict[str, float]] = prepared.evaluate_batch([{"alpha": 0.1}], fast=False)
-    trimmed = prepared.trim(case=2)
+    trimmed = prepared.trim(case=2, cl=0.5)
     solved: dict[str, float] = prepared.evaluate(**trimmed["state"])
     steps: int = trimmed["iterations"]
-    print(trimmed["outputs"]["CD"] - solved["CD"], steps, prepared.trim()["state"]["delcon"][0])
+    print(trimmed["outputs"]["CD"] - solved["CD"], steps, prepared.trim(alpha=0.05)["state"]["delcon"][0])
     rows: int = arrays["le"].shape[0]
     first: float = float(arrays["chord"][0])
     print(outputs["CL"], rows, first, arrays["outputs"]["CL"], batch[0]["CD"])

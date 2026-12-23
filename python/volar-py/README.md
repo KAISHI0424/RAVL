@@ -31,6 +31,11 @@ case the setup was prepared for. The dict it returns holds
 - `outputs`: `evaluate`'s dict at that state;
 - `iterations`: how many Newton steps it took.
 
+`setup.trim(cl=0.5)` trims to that lift coefficient and
+`setup.trim(alpha=0.05)` at that angle of attack (radians) instead of what
+the run case drives alpha by (T2615), as `volar trim --cl` and `--alpha` (in
+degrees) do; its other constraints stay.
+
 A trim that stops raises `ValueError` with AVL's message, such as `run case
 1: Cannot trim.  Alpha too large.  a = ...`.
 

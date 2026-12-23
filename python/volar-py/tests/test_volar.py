@@ -122,10 +122,10 @@ def test_errors_name_the_problem():
 # T1581: trimming a run case.
 
 
-def solved(avl, case, *args, code=0):
+def solved(avl, case, *args, code=0, command="solve"):
     """`volar solve --json`'s record of one run case, or its message."""
     out = subprocess.run(
-        [VOLAR, "solve", "--json", str(avl), "--case", str(case), "-q", *args],
+        [VOLAR, command, "--json", str(avl), "--case", str(case), "-q", *args],
         capture_output=True,
         text=True,
     )
@@ -242,6 +242,56 @@ def test_trim_uses_the_setups_mach_reference_and_drag(tmp_path):
     fast = model.prepare(1, mach=0.5)
     assert fast.mach == 0.5
     assert fast.trim()["state"]["alpha"] != plain["state"]["alpha"]
+
+
+# T2615: trimming to a target.
+
+
+@pytest.mark.parametrize("sample", ["plane", "b737"])
+def test_trim_to_a_target_equals_volar_trim(sample):
+    avl = RUNS / f"{sample}.avl"
+    setup = volar.load(avl).prepare()
+    seen = []
+    for cl in [0.2, 0.55, -0.1]:
+        trimmed = setup.trim(cl=cl)
+        assert_trimmed_as(trimmed, setup, solved(avl, 1, f"--cl={cl}", command="trim"))
+        assert trimmed["outputs"]["CL"] == pytest.approx(cl, abs=1e-6)
+        seen.append(trimmed["state"]["alpha"])
+    assert len(set(seen)) == 3
+    for alpha in [0.0, 0.07, -0.031]:
+        trimmed = setup.trim(alpha=alpha)
+        degrees = repr(math.degrees(alpha))
+        assert_trimmed_as(trimmed, setup, solved(avl, 1, f"--alpha={degrees}", command="trim"))
+        assert trimmed["state"]["alpha"] == pytest.approx(alpha, abs=1e-15)
+        # The run case's moment constraints still hold.
+        assert abs(trimmed["outputs"]["Cm"]) < 1e-6
+    # A target is one call's: the run case itself is unchanged.
+    assert_trimmed_as(setup.trim(), setup, solved(avl, 1))
+
+
+def test_trim_to_a_target_without_run_cases(tmp_path):
+    (tmp_path / "plane.avl").write_bytes((RUNS / "plane.avl").read_bytes())
+    model = volar.load(tmp_path / "plane.avl")
+    assert model.n_cases == 0
+    setup = model.prepare()
+    trimmed = setup.trim(cl=0.4)
+    assert_trimmed_as(trimmed, setup, solved(tmp_path / "plane.avl", 1, "--cl=0.4", command="trim"))
+    assert trimmed["state"]["delcon"] == [0.0, 0.0, 0.0]
+
+
+def test_trim_targets_that_are_refused():
+    setup = volar.load(RUNS / "plane.avl").prepare()
+    with pytest.raises(ValueError, match="^trim takes cl or alpha, not both$"):
+        setup.trim(cl=0.4, alpha=0.1)
+    for value in [math.nan, math.inf, -math.inf]:
+        with pytest.raises(ValueError, match="^cl must be finite$"):
+            setup.trim(cl=value)
+        with pytest.raises(ValueError, match="^alpha must be finite$"):
+            setup.trim(alpha=value)
+    with pytest.raises(ValueError, match="^run case 1: Cannot trim.  Alpha too large."):
+        setup.trim(cl=30.0)
+    with pytest.raises(TypeError):
+        setup.trim(1, 0.4)
 
 
 def test_a_refused_trim_names_the_case_and_the_reason(tmp_path):

@@ -26,6 +26,7 @@ use volar_aero::exec::{
 use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
 use volar_io::case::{Case, RunFile};
+use volar_io::run::tables::{Constraint, Variable};
 
 /// The names of a solved state's outputs, in [`outputs`]' order (as
 /// `volar_aero::sweep::OUTPUTS` and `volar grid`'s columns).
@@ -277,16 +278,40 @@ impl Prepared {
     /// `delcon`, `evaluate`'s keywords), `outputs` (`evaluate`'s dict at
     /// that state) and `iterations`, the Newton steps taken. A trim that
     /// stops raises ValueError with AVL's message.
-    #[pyo3(signature = (case = None))]
-    fn trim<'py>(&self, py: Python<'py>, case: Option<usize>) -> PyResult<Bound<'py, PyDict>> {
+    /// `cl` or `alpha` (radians), one of them, replaces what the run case
+    /// drives alpha by, as `volar trim --cl` does.
+    #[pyo3(signature = (case = None, *, cl = None, alpha = None))]
+    fn trim<'py>(
+        &self,
+        py: Python<'py>,
+        case: Option<usize>,
+        cl: Option<f64>,
+        alpha: Option<f64>,
+    ) -> PyResult<Bound<'py, PyDict>> {
         let m = &self.model;
         let case = case.unwrap_or(self.case);
-        let run = RunConstraints {
+        let mut run = RunConstraints {
             mach: self.mach,
             xyz_ref: self.xyz_ref,
             cdref: self.cdref,
             ..m.run_case(case)?
         };
+        // T2615: the target instead of the run case's.
+        let target = match (cl, alpha) {
+            (Some(_), Some(_)) => {
+                return Err(PyValueError::new_err("trim takes cl or alpha, not both"));
+            }
+            (Some(cl), None) => Some(("cl", Constraint::Cl, cl)),
+            (None, Some(a)) => Some(("alpha", Constraint::Alpha, a.to_degrees())),
+            (None, None) => None,
+        };
+        if let Some((name, constraint, value)) = target {
+            if !value.is_finite() {
+                return Err(PyValueError::new_err(format!("{name} must be finite")));
+            }
+            run.icon[Variable::Alpha as usize] = constraint.index();
+            run.conval[constraint.index() - 1] = value;
+        }
         let start = Session::new().start(&run, m.mesh.n_controls);
         let t = py
             .detach(|| {

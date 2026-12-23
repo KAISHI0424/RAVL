@@ -221,7 +221,13 @@ class Prepared:
     def evaluate_batch(
         self, states: Sequence[dict[str, object]], *, fast: bool = False
     ) -> list[dict[str, float]]: ...
-    def trim(self, case: Optional[int] = None) -> _Trimmed: ...
+    def trim(
+        self,
+        case: Optional[int] = None,
+        *,
+        cl: Optional[float] = None,
+        alpha: Optional[float] = None,
+    ) -> _Trimmed: ...
 
 def load(path: _Path) -> Model: ...
 def sweep_csv(

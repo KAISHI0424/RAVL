@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use assert_cmd::Command;
 use serde_json::Value;
@@ -24,7 +25,13 @@ fn volar(dir: &Path, args: &[&str]) -> Output {
 /// A fresh folder holding `files` copied from the samples folder (the
 /// run file with `edits` applied: each a whole line and its new text).
 fn folder(tag: &str, name: &str, extra: &[&str], edits: &[(&str, &str)]) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-sweep-modes-{tag}-{}", std::process::id()));
+    // Two tests check the same sample at the same time: each its own folder.
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let d = std::env::temp_dir().join(format!(
+        "volar-sweep-modes-{tag}-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let runs = runs_dir();

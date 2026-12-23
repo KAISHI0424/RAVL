@@ -55,7 +55,11 @@ pub fn dropped_trims(sweep: &SweepFile, model: &Path, run: &Path) -> Vec<(String
     sweep
         .parameters
         .iter()
-        .filter(|p| trims.contains(&p.path))
+        .filter(|p| {
+            trims
+                .iter()
+                .any(|v| volar_io::sweep::sets_variable(&p.path, v))
+        })
         .map(|p| {
             let name = &p.path;
             (

@@ -513,3 +513,32 @@ fn hq_keys() {
         );
     }
 }
+
+/// T2590: every run-case variable by the run file's name for it, and only
+/// that one; a control by the 12 bytes AVL keeps of its name.
+#[test]
+fn a_path_sets_the_run_files_variable() {
+    use volar_io::run::tables::Variable;
+    use volar_io::sweep::{RUN_CASE_NAMES, sets_variable};
+    for (k, v) in Variable::ALL.iter().enumerate() {
+        let name = v.name();
+        let name = std::str::from_utf8(name.trim_ascii_end()).unwrap();
+        for (j, path) in RUN_CASE_NAMES.iter().enumerate() {
+            assert_eq!(sets_variable(path, name), j == k, "{path} {name}");
+        }
+        assert!(!sets_variable("elevator", name));
+        assert!(!sets_variable("", name));
+    }
+    assert!(
+        !sets_variable("pb/2V", "pb/2V"),
+        "no sweep path is so spelled"
+    );
+    assert!(sets_variable("elevator", "elevator"));
+    assert!(!sets_variable("elevator", "elevato"));
+    assert!(!sets_variable("elevato", "elevator"));
+    assert!(sets_variable("aileron_outerLR", "aileron_oute"));
+    assert!(!sets_variable("aileron_outerLR", "aileron_outerLR"));
+    // A cut inside a letter: no panic, and AVL's bytes don't read as UTF-8.
+    assert!(!sets_variable("aileron_oute\u{e9}", "aileron_outeé"));
+    assert!(!sets_variable("aileron_out\u{e9}", "aileron_out"));
+}

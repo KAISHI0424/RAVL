@@ -1147,6 +1147,28 @@ impl SplitMix64 {
 /// from `volar_aero::sweep` by T1892, which re-exports it.)
 pub const RUN_CASE_NAMES: [&str; 7] = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
 
+/// Whether a sweep parameter's `path` sets the run-case variable that
+/// `volar runcases` calls `variable` (T2590): the rates are `pb/2V` there
+/// and `pb2V` in a sweep file, and a control's name is cut to the 12 bytes
+/// AVL keeps.
+#[must_use]
+pub fn sets_variable(path: &str, variable: &str) -> bool {
+    let rate = |v: &str| match v {
+        "pb/2V" => Some("pb2V"),
+        "qc/2V" => Some("qc2V"),
+        "rb/2V" => Some("rb2V"),
+        _ => None,
+    };
+    if let Some(name) = rate(variable) {
+        return path == name;
+    }
+    if RUN_CASE_NAMES.contains(&path) || RUN_CASE_NAMES.contains(&variable) {
+        return path == variable;
+    }
+    let cut = &path.as_bytes()[..path.len().min(12)];
+    cut.trim_ascii_end() == variable.as_bytes()
+}
+
 /// The trim targets a sweep file's parameters may set (T1560), with the
 /// constraint each one is: the run file's `CL`, `CY`, `Cl roll mom`,
 /// `Cm pitchmom` and `Cn yaw  mom`. A parameter so named gives the value

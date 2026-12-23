@@ -1451,7 +1451,11 @@ fn trimmed_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(String, 
     };
     s.parameters
         .iter()
-        .filter(|p| trim.iter().any(|v| v.as_str() == Some(p.path.as_str())))
+        .filter(|p| {
+            trim.iter()
+                .filter_map(Value::as_str)
+                .any(|v| volar_io::sweep::sets_variable(&p.path, v))
+        })
         .map(|p| {
             let name = &p.path;
             (
@@ -2562,11 +2566,10 @@ fn sensitivity_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usi
         .collect()
 }
 
-/// The base run case's trimmed variables (T1560): each one's sweep path
-/// and the constraint it is trimmed to, by the run file's name for it;
-/// empty without a run file or such a case.
+/// The base run case's trimmed variables (T1560) and the constraint each
+/// is trimmed to, by the run file's names; empty without a run file or
+/// such a case.
 fn base_trims(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(String, String)> {
-    use volar_io::run::tables::Variable;
     let run = used_files(s, path)[1].clone();
     let cases = all_cases(s, path, run.as_deref());
     let case = s.case.unwrap_or(1) as u64;
@@ -2577,18 +2580,9 @@ fn base_trims(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(String, Str
     else {
         return Vec::new();
     };
+    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
     rows.iter()
-        .map(|c| {
-            let v = c["variable"].as_str().unwrap_or("");
-            let name = Variable::ALL
-                .iter()
-                .position(|x| x.name().trim_ascii_end() == v.as_bytes())
-                .map_or(v, |k| RUN_CASE_NAMES[k]);
-            (
-                name.to_string(),
-                c["constraint"].as_str().unwrap_or("").to_string(),
-            )
-        })
+        .map(|c| (text(&c["variable"]), text(&c["constraint"])))
         .collect()
 }
 
@@ -2602,13 +2596,18 @@ fn target_error(name: &str, s: &SweepFile, path: Option<&std::path::Path>) -> Op
         .filter(|(_, c)| c.as_bytes() == constraint.trim_ascii_end())
         .map(|(v, _)| v)
         .collect();
-    let swept = |v: &String| s.parameters.iter().any(|p| p.path == *v);
-    if to_it.iter().any(|v| !swept(v)) {
+    let swept = |v: &String| {
+        s.parameters
+            .iter()
+            .find(|p| volar_io::sweep::sets_variable(&p.path, v))
+            .map(|p| p.path.as_str())
+    };
+    if to_it.iter().any(|v| swept(v).is_none()) {
         return None;
     }
     Some(volar_io::sweep::target_refusal(
         name,
-        to_it.first().map(String::as_str),
+        to_it.first().and_then(swept),
     ))
 }
 

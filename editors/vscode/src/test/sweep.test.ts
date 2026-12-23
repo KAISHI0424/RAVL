@@ -346,6 +346,34 @@ suite("sweep editor", () => {
     assert.strictEqual(fs.readFileSync(first.fsPath, "utf8"), "# mine\n");
   });
 
+  // T2592: plane's case 1 trims alpha to CL.
+  test("New Sweep File writes the trimmed drag polar for a model that trims to CL", async () => {
+    await api();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-polar-"));
+    const write = async (name: string, kind: string) => {
+      for (const f of [`${name}.avl`, `${name}.run`]) {
+        fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+      }
+      const avl = vscode.Uri.file(path.join(dir, `${name}.avl`));
+      const made = await vscode.commands.executeCommand<vscode.Uri>("volar.newSweepFile", avl, kind);
+      assert.ok(made);
+      return made;
+    };
+    const polar = await write("plane", "polar");
+    assert.strictEqual(path.basename(polar.fsPath), "plane.sweep.toml");
+    const text = fs.readFileSync(polar.fsPath, "utf8");
+    assert.ok(text.includes('model = "plane.avl"\ncase = 1\n') && text.includes('path = "CL"'), text);
+    // The language server takes it: no errors on it.
+    await vscode.workspace.openTextDocument(polar);
+    const errors = vscode.languages.getDiagnostics(polar).filter((d) => d.severity === vscode.DiagnosticSeverity.Error);
+    assert.deepStrictEqual(errors, []);
+    const alpha = await write("plane", "alpha");
+    assert.strictEqual(path.basename(alpha.fsPath), "plane-2.sweep.toml");
+    assert.ok(fs.readFileSync(alpha.fsPath, "utf8").includes('path = "alpha"'));
+  });
+
   // T2478: Rename Symbol from a sweep path (T2476), on copies.
   test("renaming a sweep path's control edits the model, run and sweep copies", async () => {
     const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");

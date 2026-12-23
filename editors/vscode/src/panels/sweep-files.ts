@@ -64,6 +64,56 @@ columns = ["CL", "CD", "Cm"]
 }
 
 /**
+ * T2592: the sweep file of the trimmed drag polar of `avlName`
+ * (docs/cli-recipes.md): run case `n`, which trims alpha to CL, at ten lift
+ * coefficients, with the case's other trims at each
+ * (crates/volar-lsp/tests/sweep/polar.sweep.toml is the one for plane.avl).
+ */
+export function polarSweep(avlName: string, n: number): string {
+  return `# The trimmed drag polar of ${avlName} (made by VOLAR: New Sweep File): run
+# case ${n} trimmed at each CL below. Run it with VOLAR: Run Sweep or
+# \`volar sweep FILE\`; docs/sweep.md lists every key.
+[sweep]
+model = ${JSON.stringify(avlName)}
+case = ${n}
+
+[[parameter]]
+path = "CL"
+start = 0.1
+stop = 1
+count = 10
+
+[output]
+columns = ["CL", "CD", "CDff", "e"]
+`;
+}
+
+/** T2592: the first run case that trims alpha to CL, which the trimmed drag polar needs. */
+export function polarCase(
+  cases: readonly {
+    readonly number: number;
+    readonly constraints?: readonly { readonly variable: string; readonly constraint: string }[];
+  }[],
+): number | undefined {
+  return cases.find((c) => c.constraints?.some((k) => k.variable === "alpha" && k.constraint === "CL"))?.number;
+}
+
+/** What New Sweep File can sweep (T2592). */
+export type SweepKind = "alpha" | "polar";
+
+/** T2592: New Sweep File's choices for a model whose run case `n` trims alpha to CL. */
+export function sweepKinds(n: number): { readonly id: SweepKind; readonly label: string; readonly detail: string }[] {
+  return [
+    { id: "alpha", label: "Angle of attack", detail: "alpha from -4 to 10 degrees: CL, CD and Cm" },
+    {
+      id: "polar",
+      label: "Trimmed drag polar",
+      detail: `Run case ${n} trimmed at ten lift coefficients, CL 0.1 to 1: CD, CDff and e`,
+    },
+  ];
+}
+
+/**
  * T1762: the first free name for a new sweep file of `stem` among the
  * names `exists` says are taken: STEM.sweep.toml, then STEM-2.sweep.toml,
  * STEM-3.sweep.toml, ...

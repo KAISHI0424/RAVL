@@ -1359,6 +1359,21 @@ fn the_extensions_starter_sweep_parses() {
     assert_eq!(s.columns, ["CL", "CD", "Cm"]);
 }
 
+/// T2592: the trimmed drag polar New Sweep File writes for plane: ten
+/// points over CL, without an error or warning beside plane's files.
+#[test]
+fn the_extensions_polar_sweep_parses() {
+    let text = include_str!("sweep/polar.sweep.toml").replace("\r\n", "\n");
+    let s = volar_io::sweep::parse_sweep(&text).unwrap();
+    assert_eq!((s.model.as_str(), s.case), ("plane.avl", Some(1)));
+    assert_eq!(s.parameters[0].path, "CL");
+    assert_eq!(s.point_count(), Some(10));
+    assert_eq!(s.columns, ["CL", "CD", "CDff", "e"]);
+    let beside = volar_testdata::runs_dir().join("polar.sweep.toml");
+    let d = volar_lsp::sweep::sweep_diagnostics_at(&text, Some(&beside));
+    assert!(d.is_empty(), "{d:?}");
+}
+
 /// T1786: the rerun file the extension writes for the full form's two
 /// failed points parses, with exactly those points (zip sampling) and the
 /// form's other keys.

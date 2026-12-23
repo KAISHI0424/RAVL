@@ -18,9 +18,12 @@ import {
   rerunNotice,
   failedPoints,
   freeSweepName,
+  polarCase,
+  polarSweep,
   relativeName,
   rerunSweepText,
   starterSweep,
+  sweepKinds,
   summaryWatch,
 } from "../panels/sweep-files";
 
@@ -1829,4 +1832,33 @@ test("T1801: pasted [[parameter]] tables", () => {
     "parameter 1: path is not a string",
   );
   assert.strictEqual(parseParameterBlocks("[[parameter]]\nwhat"), 'parameter 1: "what" is not a key = value line');
+});
+
+test("T2592: New Sweep File's trimmed drag polar", () => {
+  assert.strictEqual(
+    polarSweep("plane.avl", 1),
+    fs.readFileSync(path.join(SNAPS, "polar.sweep.toml"), "utf8").replace(/\r\n/g, "\n"),
+  );
+  const named = polarSweep('my "plane".avl', 3);
+  assert.ok(named.includes('model = "my \\"plane\\".avl"\ncase = 3\n'), named);
+  // Below its comment, the recipe's own table (docs/cli-recipes.md).
+  const body = (t: string) => t.slice(t.indexOf("[sweep]"));
+  const recipe = fs.readFileSync(
+    path.join(SNAPS, "..", "..", "..", "..", "tests", "data", "recipes", "trimmed-polar.toml"),
+    "utf8",
+  );
+  assert.strictEqual(body(polarSweep("plane.avl", 1)), body(recipe.replace(/\r\n/g, "\n")));
+  // Offered for the first case that trims alpha to CL, and only then.
+  const c = (number: number, ...constraints: { variable: string; constraint: string }[]) => ({ number, constraints });
+  const cl = { variable: "alpha", constraint: "CL" };
+  const cm = { variable: "elevator", constraint: "Cm" };
+  assert.strictEqual(polarCase([c(1, cm), c(2, cm, cl), c(3, cl)]), 2);
+  assert.strictEqual(polarCase([c(1, cm), c(2, { variable: "beta", constraint: "CL" })]), undefined);
+  assert.strictEqual(polarCase([{ number: 1 }, c(2, { variable: "alpha", constraint: "Cm" })]), undefined);
+  assert.strictEqual(polarCase([]), undefined);
+  assert.deepStrictEqual(
+    sweepKinds(2).map((k) => k.id),
+    ["alpha", "polar"],
+  );
+  assert.ok(sweepKinds(2)[1].detail.startsWith("Run case 2 trimmed at ten lift coefficients"));
 });

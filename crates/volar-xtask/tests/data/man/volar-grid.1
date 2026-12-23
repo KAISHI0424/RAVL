@@ -4,7 +4,7 @@
 .SH NAME
 volar\-grid \- Solve a full\-factorial grid of states about a run case\*(Aqs state (a VOLAR addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
 .SH SYNOPSIS
-\fBvolar grid\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-design\fR] [\fB\-\-vary\fR] [\fB\-\-states\fR] [\fB\-\-fast\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-derivatives\fR] [\fB\-\-json\fR] [\fB\-\-timing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar grid\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-design\fR] [\fB\-\-vary\fR] [\fB\-\-states\fR] [\fB\-\-fast\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-derivatives\fR] [\fB\-\-printed\-moments\fR] [\fB\-\-json\fR] [\fB\-\-timing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Solve a full\-factorial grid of states about a run case\*(Aqs state (a VOLAR addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
 .SH OPTIONS
@@ -44,6 +44,9 @@ With \-\-karman\-tsien: the technology factor of the critical Mach checks (the w
 .TP
 \fB\-\-derivatives\fR
 Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma
+.TP
+\fB\-\-printed\-moments\fR
+Add the roll and yaw moments with the signs AVL prints: Cl_std and Cn_std in body axes (Cltot, Cntot), Cl_stab and Cn_stab in stability axes (Cl\*(Aqtot, Cn\*(Aqtot); the table\*(Aqs Cl and Cn have the opposite sign
 .TP
 \fB\-\-json\fR
 Print the table as one JSON object instead (see docs/cli\-json.md)

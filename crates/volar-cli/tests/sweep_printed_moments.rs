@@ -173,3 +173,70 @@ fn their_sensitivities_are_differences_of_the_values() {
     }
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// T2596: `volar grid --printed-moments`: the four columns are `volar
+/// solve --json`'s moments at each state bit for bit, in the CSV and the
+/// JSON; without them (and without the option) the table is today's, and
+/// `--states` reads a table that has them.
+#[test]
+fn the_grid_prints_the_moments_too() {
+    let d = folder("grid");
+    let args = |more: &[&'static str]| {
+        let mut a = vec!["grid", "sub.avl", "--vary", "beta=-4:5:3", "-q"];
+        a.extend(more);
+        a
+    };
+    let text = |a: &[&str]| String::from_utf8(volar(&d, a)).unwrap();
+    let csv = text(&args(&["--printed-moments"]));
+    let rows = volar_aero::sweep::read_table_csv(&csv).unwrap();
+    assert_eq!(rows.len(), 3);
+    let json: Value =
+        serde_json::from_slice(&volar(&d, &args(&["--printed-moments", "--json"]))).unwrap();
+    for ((row, j), beta) in rows
+        .iter()
+        .zip(json["rows"].as_array().unwrap())
+        .zip(["-4", "0.5", "5"])
+    {
+        let m = row.printed_moments.unwrap();
+        let want = printed(
+            &d,
+            &["solve", "sub.avl", "--json", &format!("--beta={beta}")],
+        );
+        assert!(want.iter().all(|x| x.abs() > 1e-6), "{want:?}");
+        for (k, name) in PRINTED_MOMENTS.iter().enumerate() {
+            assert_eq!(m[k].to_bits(), want[k].to_bits(), "beta {beta} {name}");
+            let x = j["printed_moments"][name].as_f64().unwrap();
+            assert_eq!(x.to_bits(), want[k].to_bits(), "beta {beta} {name}");
+        }
+        // The older columns, about x aft and z up.
+        let v = row.result.as_ref().unwrap();
+        assert_eq!((v[3], v[5]), (-m[0], -m[2]));
+    }
+    // Dropping the four columns gives the table without the option.
+    let dropped: String = csv
+        .lines()
+        .map(|l| {
+            let mut f: Vec<&str> = l.split(',').collect();
+            let n = f.len();
+            f.drain(n - 5..n - 1);
+            f.join(",") + "\n"
+        })
+        .collect();
+    let plain = text(&args(&[]));
+    assert_eq!(dropped, plain);
+    let mut without = json.clone();
+    for r in without["rows"].as_array_mut().unwrap() {
+        r.as_object_mut().unwrap().remove("printed_moments");
+    }
+    let plain_json: Value = serde_json::from_slice(&volar(&d, &args(&["--json"]))).unwrap();
+    assert_eq!(without, plain_json);
+    // With the derivatives, and read back by --states.
+    let both = text(&args(&["--derivatives", "--printed-moments"]));
+    std::fs::write(d.join("t.csv"), &both).unwrap();
+    let again = ["grid", "sub.avl", "--states", "t.csv", "-q"];
+    assert_eq!(text(&again), plain);
+    let mut all = again.to_vec();
+    all.extend(["--derivatives", "--printed-moments"]);
+    assert_eq!(text(&all), both);
+    let _ = std::fs::remove_dir_all(&d);
+}

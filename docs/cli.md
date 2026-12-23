@@ -436,6 +436,7 @@ Usage: `volar grid [OPTIONS] <FILE>`
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--derivatives` |  |  | Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma |
+| `--printed-moments` |  |  | Add the roll and yaw moments with the signs AVL prints: Cl_std and Cn_std in body axes (Cltot, Cntot), Cl_stab and Cn_stab in stability axes (Cl'tot, Cn'tot); the table's Cl and Cn have the opposite sign |
 | `--json` |  |  | Print the table as one JSON object instead (see docs/cli-json.md) |
 | `--timing` |  |  | Print on stderr how many states and factorized setups the grid took, and how long each stage took |
 | `-o`, `--output` | `<FILE>` |  | Write the table into this file instead of standard output |

@@ -121,6 +121,7 @@ fn malformed_tables() {
         mach: None,
         result: Err("x".into()),
         derivatives: None,
+        printed_moments: None,
     };
     assert_eq!(
         table_csv(&[r(1), r(2)]),
@@ -176,6 +177,7 @@ proptest! {
                     None => Ok(o.try_into().unwrap()),
                 },
                 derivatives: None,
+                printed_moments: None,
             })
             .collect();
         let text = table_csv(&rows).unwrap();

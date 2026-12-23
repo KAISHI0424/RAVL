@@ -629,7 +629,11 @@ geometry axes, per unit speed and length, as the CSV's `wx`, `wy`, `wz`),
 else null) and `error` (the state's error text, else null). With `--vary
 mach` (or `--states` with a table that has the column) each row also holds
 `mach`, the state's Mach number, as the CSV's `mach` column after `wz`
-(T1368). A failed state
+(T1368). With `--printed-moments` (T2596) each row also holds
+`printed_moments`: the roll and yaw moments with the signs AVL prints,
+`Cl_std` and `Cn_std` in body axes (`volar solve --json`'s `Cl` and `Cn`)
+and `Cl_stab` and `Cn_stab` in stability axes (its `Cl'` and `Cn'`); null
+for a failed state. The CSV has them as columns before `error`. A failed state
 gives exit code 1 after the output, as the CSV does. With `--polars`
 (T1172) each row also holds `clamped`: the strips whose section polar
 lookups went past a table's edge at that state, as `volar solve --json`

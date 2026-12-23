@@ -1295,6 +1295,8 @@ pub struct Grid {
     pub fast: bool,
     /// `--derivatives`: the table's derivative columns.
     pub derivatives: bool,
+    /// `--printed-moments` (T2596): the table's `PRINTED_MOMENTS` columns.
+    pub printed_moments: bool,
     /// `--json` (T952): one JSON object instead of the CSV.
     pub json: bool,
     /// `--states TABLE.csv` (T957): the states of a sweep table instead of
@@ -2798,7 +2800,8 @@ impl Model<'_> {
     /// to solve has its error in the table.
     fn grid_csv(&self, case: usize, point: &OperatingPoint, g: &Grid) -> Result<String, Stop> {
         use volar_aero::sweep::{
-            SweepAxis, SweepVariable, grid, row, row_with_derivatives, solve_grid, table_csv,
+            SweepAxis, SweepVariable, grid, printed_moments, row, row_with_derivatives, solve_grid,
+            table_csv,
         };
         let file = self.file;
         let control_names = file.control_names();
@@ -2912,12 +2915,19 @@ impl Model<'_> {
                 if with_mach {
                     row.mach = Some(p.mach);
                 }
+                // T2596: the moments as the FT listing prints them.
+                if g.printed_moments {
+                    row.printed_moments = r
+                        .as_ref()
+                        .ok()
+                        .map(|s| printed_moments(p, s, refs, AxisOptions::default()));
+                }
                 row
             })
             .collect();
         if g.json {
             let re_range = self.re_range_json(case)?;
-            return Ok(self.grid_json(case, &rows, g.derivatives, each.as_ref(), re_range));
+            return Ok(self.grid_json(case, &rows, g, each.as_ref(), re_range));
         }
         table_csv(&rows)
             .map_err(|e| Stop::Error(format!("can't write the table of run case {case}: {e}")))
@@ -2973,11 +2983,11 @@ impl Model<'_> {
         &self,
         case: usize,
         rows: &[volar_aero::sweep::SweepRow],
-        derivatives: bool,
+        g: &Grid,
         clamps: Option<&GridPolarExtras>,
         re_range: Value,
     ) -> String {
-        use volar_aero::sweep::{DERIVATIVES, OUTPUTS};
+        use volar_aero::sweep::{DERIVATIVES, OUTPUTS, PRINTED_MOMENTS};
         let named = |names: &[&str], values: &[f64]| -> Value {
             names
                 .iter()
@@ -3002,6 +3012,13 @@ impl Model<'_> {
                 // T1368: the state's Mach number, with the CSV's column.
                 if let Some(m) = r.mach {
                     row["mach"] = number(m);
+                }
+                // T2596: with `--printed-moments`, null for a failed state.
+                if g.printed_moments {
+                    row["printed_moments"] = r
+                        .printed_moments
+                        .as_ref()
+                        .map_or(Value::Null, |v| named(&PRINTED_MOMENTS, v));
                 }
                 // T1172: with `--polars`, the state's clamped strips.
                 if let Some((c, critical, shares)) = clamps {
@@ -3029,7 +3046,7 @@ impl Model<'_> {
             "run": run,
             "case": case,
             "controls": self.file.control_names(),
-            "derivatives": derivatives,
+            "derivatives": g.derivatives,
             "rows": rows,
         });
         // T1113: the side file `--polars` read, as given.

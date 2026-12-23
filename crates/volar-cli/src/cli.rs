@@ -1058,6 +1058,12 @@ pub enum Command {
         /// Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma
         #[arg(long)]
         derivatives: bool,
+        /// Add the roll and yaw moments with the signs AVL prints: Cl_std
+        /// and Cn_std in body axes (Cltot, Cntot), Cl_stab and Cn_stab in
+        /// stability axes (Cl'tot, Cn'tot); the table's Cl and Cn have the
+        /// opposite sign
+        #[arg(long = "printed-moments")]
+        printed_moments: bool,
         /// Print the table as one JSON object instead (see
         /// docs/cli-json.md)
         #[arg(long)]

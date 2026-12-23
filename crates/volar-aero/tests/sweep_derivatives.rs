@@ -132,11 +132,108 @@ proptest! {
                 mach: None,
                 result: if failed { Err("failed".into()) } else { Ok(o[..10].try_into().unwrap()) },
                 derivatives: (!failed).then(|| o[10..].try_into().unwrap()),
+                printed_moments: None,
             })
             .collect();
         let all_failed = rows.iter().all(|r| r.result.is_err());
         let back = read_table_csv(&table_csv(&rows).unwrap()).unwrap();
         prop_assert_eq!(&back, &rows);
         prop_assert_eq!(table_csv(&rows).unwrap().contains("CLa"), !all_failed);
+    }
+}
+
+proptest! {
+    /// T2596: a table with the printed moments, with or without the
+    /// derivatives, a Mach number and controls, reads back; without the
+    /// moments it is the old table.
+    #[test]
+    fn rows_with_printed_moments_round_trip(
+        rows in proptest::collection::vec(
+            (
+                proptest::collection::vec(-1e3..1e3f64, 8),
+                proptest::collection::vec(-1e3..1e3f64, 20),
+                any::<bool>(),
+            ),
+            1..10,
+        ),
+        nc in 0..3usize,
+        derivatives in any::<bool>(),
+        mach in any::<bool>(),
+    ) {
+        use volar_aero::sweep::header_printed;
+        let rows: Vec<SweepRow> = rows
+            .into_iter()
+            .map(|(i, o, failed)| SweepRow {
+                alpha: i[0],
+                beta: i[1],
+                wrot: [i[2], i[3], i[4]],
+                delcon: i[6..6 + nc].to_vec(),
+                mach: mach.then(|| i[5]),
+                result: if failed { Err("failed".into()) } else { Ok(o[..10].try_into().unwrap()) },
+                derivatives: (derivatives && !failed).then(|| o[10..16].try_into().unwrap()),
+                printed_moments: (!failed).then(|| o[16..].try_into().unwrap()),
+            })
+            .collect();
+        let solved = rows.iter().any(|r| r.result.is_ok());
+        let text = table_csv(&rows).unwrap();
+        prop_assert_eq!(
+            text.lines().next().unwrap(),
+            header_printed(nc, derivatives && solved, mach, solved)
+        );
+        prop_assert_eq!(&read_table_csv(&text).unwrap(), &rows);
+        let plain: Vec<SweepRow> = rows
+            .iter()
+            .cloned()
+            .map(|r| SweepRow { printed_moments: None, ..r })
+            .collect();
+        let dropped: String = text
+            .lines()
+            .map(|l| {
+                let mut f: Vec<&str> = l.split(',').collect();
+                let n = f.len();
+                if solved {
+                    f.drain(n - 5..n - 1);
+                }
+                f.join(",") + "\n"
+            })
+            .collect();
+        prop_assert_eq!(table_csv(&plain).unwrap(), dropped);
+    }
+}
+
+/// T2596: some solved states with the moments and others without are
+/// refused, as is a failed state with them; a header with only some of the
+/// four columns is no table header.
+#[test]
+fn mixed_printed_moments_are_refused() {
+    use volar_aero::sweep::{PRINTED_MOMENTS, TableError};
+    let r = |ok: bool, moments: bool| SweepRow {
+        alpha: 0.0,
+        beta: 0.0,
+        wrot: [0.0; 3],
+        delcon: Vec::new(),
+        mach: None,
+        result: if ok { Ok([1.0; 10]) } else { Err("x".into()) },
+        derivatives: None,
+        printed_moments: moments.then_some([2.0; 4]),
+    };
+    for (rows, row) in [
+        ([r(true, true), r(true, false)], 1),
+        ([r(true, false), r(true, true)], 1),
+        ([r(true, true), r(false, true)], 1),
+        ([r(false, true), r(true, true)], 0),
+    ] {
+        assert_eq!(table_csv(&rows), Err(TableError::PrintedMoments { row }));
+    }
+    assert_eq!(
+        TableError::PrintedMoments { row: 1 }.to_string(),
+        "state 1 has printed moments where the others have none, or none where they have"
+    );
+    let text = table_csv(&[r(true, true), r(false, false)]).unwrap();
+    assert!(read_table_csv(&text).is_ok());
+    for name in PRINTED_MOMENTS {
+        let bad = text.replacen(&format!(",{name},"), ",", 1);
+        assert_ne!(bad, text);
+        assert_eq!(read_table_csv(&bad), Err(TableError::Header), "{name}");
     }
 }

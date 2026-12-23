@@ -955,7 +955,7 @@ fn grid_outputs() {
             _ => v.as_f64().unwrap().to_bits(),
         }
     };
-    let cases: [&[&str]; 3] = [
+    let cases: [&[&str]; 4] = [
         &[
             "plane.avl",
             "--vary",
@@ -964,6 +964,8 @@ fn grid_outputs() {
             "elevator=-2:2:2",
             "--derivatives",
         ],
+        // T2596.
+        &["plane.avl", "--vary", "mach=0.5:1.2:2", "--printed-moments"],
         &["test.avl", "--vary", "beta=0:4:3", "-q"],
         &["plane.avl", "--vary", "mach=0.5:1.2:2"],
     ];
@@ -1019,9 +1021,23 @@ fn grid_outputs() {
                 }
                 None => assert_eq!(o["derivatives"], Value::Null),
             }
+            // T2596: with the option each row's key, null when it failed.
+            match (&r.printed_moments, o.get("printed_moments")) {
+                (Some(m), Some(j)) => {
+                    for (n, x) in volar_aero::sweep::PRINTED_MOMENTS.iter().zip(m) {
+                        assert_eq!(bits(&j[n]), x.to_bits(), "{n}");
+                    }
+                }
+                (None, Some(j)) => assert!(j.is_null() && r.result.is_err()),
+                (m, j) => assert!(m.is_none() && j.is_none()),
+            }
+            assert_eq!(
+                o.get("printed_moments").is_some(),
+                args.contains(&"--printed-moments")
+            );
         }
     }
-    assert_eq!(failed, 1);
+    assert_eq!(failed, 2);
     let v = {
         let out = Command::cargo_bin("volar")
             .unwrap()

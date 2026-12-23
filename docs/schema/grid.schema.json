@@ -138,6 +138,17 @@
             }
           ]
         },
+        "printed_moments": {
+          "description": "Only with --printed-moments (T2596): the roll and yaw moments with the signs AVL prints, Cl_std and Cn_std in body axes (Cltot, Cntot), Cl_stab and Cn_stab in stability axes (Cl'tot, Cn'tot); null for a failed state",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/printed_moments"
+            }
+          ]
+        },
         "error": {
           "type": [
             "string",
@@ -203,6 +214,30 @@
         "outputs",
         "derivatives",
         "error"
+      ],
+      "additionalProperties": false
+    },
+    "printed_moments": {
+      "type": "object",
+      "properties": {
+        "Cl_std": {
+          "$ref": "#/$defs/float"
+        },
+        "Cl_stab": {
+          "$ref": "#/$defs/float"
+        },
+        "Cn_std": {
+          "$ref": "#/$defs/float"
+        },
+        "Cn_stab": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "Cl_std",
+        "Cl_stab",
+        "Cn_std",
+        "Cn_stab"
       ],
       "additionalProperties": false
     },

@@ -474,8 +474,9 @@ pub fn run(
     }
     let failed = !skipped.is_empty();
     let eig_text = eig_file(&loaded.file.header.title, &runs);
+    let swept = polars.filter(|p| crate::solve::swept_json(p) == serde_json::Value::Bool(true));
     if let Some(eig) = eig
-        && let Err(e) = std::fs::write(eig, &eig_text)
+        && let Err(e) = std::fs::write(eig, swept_eig_text(&eig_text, swept))
     {
         return fail(format!("can't write {}: {e}", eig.display()));
     }
@@ -588,10 +589,8 @@ pub fn run(
     };
     // T1481: text solved with swept polars names the sweep first, as the
     // listings of T1461 do.
-    let out = match polars {
-        Some(p) if !json && crate::solve::swept_json(p) == serde_json::Value::Bool(true) => {
-            crate::solve::swept_header(p) + &out
-        }
+    let out = match swept {
+        Some(p) if !json => crate::solve::swept_header(p) + &out,
         _ => out,
     };
     // T1522: or into the --output file.
@@ -600,6 +599,21 @@ pub fn run(
         Ok(()) => ExitCode::FAILURE,
         Err(msg) if msg.is_empty() => ExitCode::FAILURE,
         Err(msg) => fail(msg),
+    }
+}
+
+/// `--eig`'s file (T1483): AVL's text, naming the side file in its second
+/// line when the system was trimmed with swept polars. AVL's reader
+/// (EIGINP) skips exactly three header lines whatever they hold and then
+/// reads numbers, so the sweep can stand in the one AVL leaves blank
+/// (`# `), but not in a line of its own.
+fn swept_eig_text(text: &str, swept: Option<&Path>) -> String {
+    match swept {
+        Some(p) => {
+            let header = crate::solve::swept_header(p);
+            text.replacen("\n# \n", &format!("\n# {header}"), 1)
+        }
+        None => text.to_string(),
     }
 }
 

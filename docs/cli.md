@@ -267,7 +267,7 @@ Usage: `volar modes [OPTIONS] <FILE>`
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--json` |  |  | Print each case's eigenvalues and state as one JSON object instead (see docs/cli-json.md) |
-| `--eig` | `<FILE>` |  | Also write AVL's eigenvalue file (what the MODE menu's W command writes; the text output) into this file |
+| `--eig` | `<FILE>` |  | Also write AVL's eigenvalue file (what the MODE menu's W command writes; the text output) into this file; with swept --polars its blank second line names them, which AVL still reads |
 | `--locus` | `<FILE>` |  | Also write the root-locus points the MODE menu's plot draws after N into this file, as CSV (case, sigma, omega): each case's eigenvalues with omega >= -1e-4, in the listing's order (a VOLAR addition, for plotting elsewhere) |
 | `--table` |  |  | Print each case's modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a VOLAR addition); with --polars a footer names the side file and the strips clamped at the trimmed state, and with --karman-tsien also counts those past Korn's critical Mach |
 | `--conditions` |  |  | With --table or --json: each mode's eigenvalue condition number (how far the eigenvalue can move per unit change of the system matrix; a VOLAR addition), as a table column or a JSON field |

@@ -569,7 +569,8 @@ pub enum Command {
         #[arg(long)]
         json: bool,
         /// Also write AVL's eigenvalue file (what the MODE menu's W
-        /// command writes; the text output) into this file
+        /// command writes; the text output) into this file; with swept
+        /// --polars its blank second line names them, which AVL still reads
         #[arg(long, value_name = "FILE")]
         eig: Option<PathBuf>,
         /// Also write the root-locus points the MODE menu's plot draws

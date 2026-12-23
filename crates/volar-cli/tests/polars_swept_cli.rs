@@ -977,6 +977,48 @@ fn modes_and_locus_name_the_sweep() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
+/// T1483: `volar modes --eig` with the swept file names it in the second
+/// header line, the one AVL leaves blank, so AVL's reader (EIGINP, which
+/// skips three lines) still finds the same eigenvalues as the text output
+/// shows; a line more would be a read error. With plain polars the file
+/// is the text output, byte for byte.
+#[test]
+fn the_eigenvalue_file_names_the_sweep() {
+    let d = b737("modes-eig-header");
+    let run = |side: &str| {
+        let o = volar(
+            &d,
+            &[
+                "modes", "b737.avl", "--polars", side, "--eig", "b737.eig", "--force",
+            ],
+        );
+        assert_eq!(o.status.code(), Some(0), "{side}");
+        let eig = std::fs::read_to_string(d.join("b737.eig")).unwrap();
+        (String::from_utf8(o.stdout).unwrap(), eig)
+    };
+    let line = "Section polars: swept.polars (simple sweep theory)\n";
+    let (text, eig) = run("swept.polars");
+    let body = text.strip_prefix(line).unwrap();
+    assert_ne!(eig, body);
+    assert_eq!(eig.replacen(&format!("# {line}"), "# \n", 1), body);
+    assert_eq!(
+        eig.lines().nth(1).unwrap(),
+        format!("# {}", line.trim_end())
+    );
+    // AVL's reader: the same numbers as without the words.
+    let read = |t: &str| volar_dyn::eigen::read_eig_file(t).unwrap();
+    let data = read(&eig);
+    assert!(!data.read_error);
+    assert!(data.runs[0].len() >= 8, "{data:?}");
+    assert_eq!(data, read(body));
+    // A fourth header line would stop it before the first number.
+    let four = read(&format!("# {line}{body}"));
+    assert!(four.read_error && four.runs.iter().all(Vec::is_empty));
+    let (text, eig) = run("plain.polars");
+    assert_eq!(eig, text);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
 /// T1493: docs/polars.md's "Choosing the Reynolds numbers to run" gives
 /// b737's range too: the strips with a polar (one table per section, the
 /// swept side file above) of run case 1, as `volar solve --json` reports

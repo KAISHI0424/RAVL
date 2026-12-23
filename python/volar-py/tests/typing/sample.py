@@ -57,6 +57,13 @@ def main(folder: pathlib.Path) -> None:
     # T2260: volar.modes's typed dicts.
     case = volar.modes(folder / "plane.avl", 1, levels="A,I", mass_sensitivities=True)
     alpha: float = case["state"]["alpha"]
+    mach_case = volar.solve(folder / "b737.avl", mach=0.78, critical_mach=True, kappa=0.95)
+    mcr: float = mach_case["surfaces"][0]["strips"][0]["mcr"]
+    print(mcr, mach_case["critical_mach_strips"], mach_case["kappa"])
+    with_polars = volar.modes(folder / "test.avl", polars=folder / "test.polars")
+    print(with_polars["swept"], with_polars["re_range"], with_polars["modes"][0]["name"])
+    for polar_case in volar.modes(folder / "test.avl", None, polars="test.polars"):
+        print(len(polar_case["clamped"]), polar_case["case"])
     for mode in case["modes"]:
         zeta: float = mode["damping_ratio"]
         half: Optional[float] = mode["time_to_half"]

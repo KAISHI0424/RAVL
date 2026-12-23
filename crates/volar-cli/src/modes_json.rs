@@ -417,6 +417,27 @@ pub fn file_cases_json(
     wanted: &[usize],
     o: &CaseOptions,
 ) -> Result<Vec<Result<Value, String>>, String> {
+    let cases = file_cases_json_with(path, wanted, o, None)?;
+    Ok(cases.into_iter().map(|c| c.map(|(v, _)| v)).collect())
+}
+
+/// [`file_cases_json`] with the section polars of the side file `polars`
+/// (T2672), each case trimmed as `volar modes --polars` trims it. The
+/// object then also holds `clamped`, `re_range` and `re_range_at` as the
+/// program gives them, and `swept` (the program's own is at its top); the
+/// text beside it names the strips read past a table's edge at the trimmed
+/// state ([`crate::strip_polars::clamp_note`]), `None` when there are none.
+///
+/// # Errors
+/// As [`file_cases_json`], and when the side file is refused.
+#[allow(clippy::type_complexity)]
+pub fn file_cases_json_with(
+    path: &std::path::Path,
+    wanted: &[usize],
+    o: &CaseOptions,
+    polars: Option<&std::path::Path>,
+) -> Result<Vec<Result<(Value, Option<String>), String>>, String> {
+    use crate::strip_polars::{add_state_json, clamp_note, read_polars};
     let loaded = load_quiet(path)?;
     // T2239: the run file's cases only, as `volar modes` refuses others.
     let n = match &loaded.run {
@@ -436,12 +457,29 @@ pub fn file_cases_json(
     let wanted = wanted_cases(asked, n, &loaded.run_name)?;
     let wanted = wanted.as_slice();
     let refs = volar_aero::references(&loaded.file.header);
-    let outcomes = crate::dynamics::session_systems(&loaded, wanted)?;
+    let polars = polars
+        .map(|side| read_polars(side, &loaded.file, path).map(|p| p.with_mesh(&loaded.mesh)))
+        .transpose()?;
+    let outcomes = match &polars {
+        Some(p) => crate::dynamics::polar_systems(&loaded, wanted, (&p.span, p.scales))?,
+        None => crate::dynamics::session_systems(&loaded, wanted)?,
+    };
     Ok(outcomes
         .into_iter()
         .map(|(k, outcome)| match outcome {
-            crate::dynamics::Outcome::System(cs) => case_json(&cs, refs.bref, loaded.unitl, o)
-                .map_err(|e| format!("run case {k} of {}: {e}", loaded.run_name)),
+            crate::dynamics::Outcome::System(cs) => {
+                let mut v = case_json(&cs, refs.bref, loaded.unitl, o)
+                    .map_err(|e| format!("run case {k} of {}: {e}", loaded.run_name))?;
+                let mut note = None;
+                if let (Some(p), Some(clamps)) = (&polars, &cs.clamped) {
+                    add_state_json(&mut v, clamps, &cs.re_range);
+                    v["swept"] = Value::Bool(p.swept);
+                    if !clamps.is_empty() {
+                        note = Some(clamp_note(clamps));
+                    }
+                }
+                Ok((v, note))
+            }
             crate::dynamics::Outcome::Skipped(lines) => Err(lines.join("\n")),
         })
         .collect())

@@ -132,7 +132,9 @@ With the `serde` feature (on by default) the results serialize with snake_case k
 (T2200), which the library also offers for a whole file as
 `volar_cli::modes_json::file_cases_json`; the Python module's `volar.modes(path,
 case, levels=..., mass_sensitivities=..., conditions=..., eispack=...)` (T2201)
-returns the same objects as dicts (`case=None` for every case). The test
+returns the same objects as dicts (`case=None` for every case). With a side file of
+section polars both give `volar modes --polars`' objects
+(`volar_cli::modes_json::file_cases_json_with`, `polars=...`, T2672). The test
 `crates/volar-cli/tests/modes_json_lib.rs` compares the library with the
 program bit for bit.
 

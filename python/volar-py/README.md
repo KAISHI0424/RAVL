@@ -82,7 +82,10 @@ its failed points as `[[parameter]]` tables to paste into a sweep file.
 `volar.modes("plane.avl", 1)` returns run case 1's modes as `volar modes
 --json` gives them (eigenvalues, eigenvectors, names, time scales; with
 `levels="A,IIL"`, `mass_sensitivities=True`, `conditions=True` or
-`eispack=True` as the options of the same names). `case=[1, 3]` returns
+`eispack=True` as the options of the same names). `polars="test.polars"`
+(T2672) trims each case with a side file's section polars first, as `volar
+modes --polars` does, and the dict says with `clamped`, `re_range`,
+`re_range_at` and `swept` how the tables were read. `case=[1, 3]` returns
 a list of those cases' dicts (each case once, in run-file order, as
 `volar modes --case 3,1` lists them) and `case=None` one for every
 run case.
@@ -137,6 +140,9 @@ table past an edge give a `UserWarning`.
 `derivatives`, `solve`, `hinge_moments`, `shear` and `loads` take several run
 cases as `modes` does (T2640): `volar.solve("bd.avl", [1, 3])` returns those
 cases' dicts in a list, and `volar.solve("bd.avl", None)` every run case's.
+`volar.solve("b737.avl", mach=0.78, critical_mach=True, kappa=0.95)` (T2677)
+adds each strip's critical Mach number `mcr` from Korn's equation, and lists
+the strips past it, as `volar solve --critical-mach` does.
 `volar.solve_table("bd.avl")` (T2644) returns the run cases as one table for
 pandas, a row per case: numpy columns `case`, `alpha`, `Mach`, `CL`, `CD` and
 the rest of `solve`'s `state` and `totals`, and `deflection(elevator)` for

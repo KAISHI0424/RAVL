@@ -97,13 +97,20 @@ fn chord_fraction(at: Option<f64>, on: bool, needs: &str) -> PyResult<f64> {
     Ok(at)
 }
 
+/// An OSError in the program's words when the side file `side` can't be
+/// opened.
+fn side_opens(side: &std::path::Path) -> PyResult<()> {
+    std::fs::File::open(side)
+        .map(|_| ())
+        .map_err(|e| PyOSError::new_err(format!("can't read {}: {e}", side.display())))
+}
+
 // T2630, T2641.
 /// The section polars of the side file `side` for the configuration `m`: a
 /// file that isn't there or can't be opened is an OSError, one whose
 /// contents are refused a ValueError, each with the program's message.
 fn read_side(m: &Loaded, side: &std::path::Path) -> PyResult<Polars> {
-    std::fs::File::open(side)
-        .map_err(|e| PyOSError::new_err(format!("can't read {}: {e}", side.display())))?;
+    side_opens(side)?;
     read_polars(side, &m.case.avl, &m.case.avl_path)
         .map(|p| p.with_mesh(&m.mesh))
         .map_err(PyValueError::new_err)
@@ -746,13 +753,17 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// mode's MIL-F-8785C level, `mass_sensitivities=True` each mode's
 /// eigenvalue change per unit of each mass property, `conditions=True`
 /// each eigenvalue's condition number and `eispack=True` EISPACK RG's
-/// order. `case=None` gives every run case's dict, in a list, and a list
+/// order. `polars` names a side file of section polars: each case is then
+/// trimmed with their drag and moments, as `volar modes --polars` trims
+/// it, its dict also has `clamped`, `re_range`, `re_range_at` and `swept`,
+/// and strips read past a table's edge give a UserWarning. `case=None` gives every run case's dict, in a list, and a list
 /// of cases (`case=[1, 3]`, or a tuple or range) their dicts, each case once
 /// in run-file order as `volar modes --case 3,1` lists them. Raises
 /// ValueError when the file can't be loaded, a case is not in the run file
 /// or has no modes (the message `volar modes` prints).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false))]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -761,6 +772,7 @@ fn modes<'py>(
     mass_sensitivities: bool,
     conditions: bool,
     eispack: bool,
+    polars: Option<std::path::PathBuf>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let levels = levels
         .map(volar_cli::cli::levels)
@@ -781,12 +793,22 @@ fn modes<'py>(
         Some(Cases::Many(cs)) => (cs, false),
         None => (Vec::new(), false),
     };
+    if let Some(side) = &polars {
+        side_opens(side)?;
+    }
     let cases = py
-        .detach(|| volar_cli::modes_json::file_cases_json(&path, &wanted, &o))
+        .detach(|| {
+            volar_cli::modes_json::file_cases_json_with(&path, &wanted, &o, polars.as_deref())
+        })
         .map_err(PyValueError::new_err)?;
     let mut texts = Vec::with_capacity(cases.len());
     for c in cases {
-        texts.push(c.map_err(PyValueError::new_err)?.to_string());
+        let (v, note) = c.map_err(PyValueError::new_err)?;
+        if let Some(note) = note {
+            let name = path.display();
+            warn(py, format!("run case {} of {name}: {note}", v["case"]))?;
+        }
+        texts.push(v.to_string());
     }
     let loads = py.import("json")?.getattr("loads")?;
     if one {
@@ -1796,8 +1818,14 @@ fn json_loads<'py>(py: Python<'py>, value: &serde_json::Value) -> PyResult<Bound
 /// `high`, each a dict of `strip`, `surface` and `sections`, from 1), and
 /// `swept`, whether the side file has the `swept` line, so simple sweep
 /// theory was on; a UserWarning names the clamped strips too.
+/// `critical_mach=True` adds each strip's critical Mach number from Korn's
+/// equation, `mcr`, with its thickness ratio `t_c` and quarter-chord
+/// `sweep` (degrees), as `--critical-mach` gives them, and to the case's
+/// dict `critical_mach_strips` (the strips, from 1, whose critical Mach
+/// number the case passes), `near_critical_strips` (those within 0.05
+/// below it) and `kappa`, the technology factor used: `kappa=`, or 0.87.
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = false, alpha = None, beta = None, mach = None, controls = None, polars = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = false, alpha = None, beta = None, mach = None, controls = None, polars = None, critical_mach = false, kappa = None))]
 #[allow(clippy::too_many_arguments)]
 fn solve<'py>(
     py: Python<'py>,
@@ -1809,8 +1837,19 @@ fn solve<'py>(
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
     polars: Option<std::path::PathBuf>,
+    critical_mach: bool,
+    kappa: Option<f64>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
+    if kappa.is_some() && !critical_mach {
+        return Err(PyValueError::new_err("kappa needs critical_mach=True"));
+    }
+    let kappa = kappa.unwrap_or(volar_aero::compress::KAPPA_CONVENTIONAL);
+    if !(kappa.is_finite() && kappa > 0.0) {
+        return Err(PyValueError::new_err(
+            "kappa must be a finite number above zero",
+        ));
+    }
     let overrides = Overrides::new(alpha, beta, mach, controls).with_polars(polars);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let steps = r.steps(py).map_err(|e| {
@@ -1827,6 +1866,16 @@ fn solve<'py>(
         };
         let mut value = solve_json(&m.case.avl, &m.mesh, &solved);
         r.add_side(&m.case.avl, &mut value)?;
+        if critical_mach {
+            use volar_cli::critical::{add_lists_json, add_strips_json, strip_criticals};
+            let point = &r.solved.point;
+            let files = (&m.case.avl, &m.mesh, m.case.avl_path.as_path());
+            let rows = strip_criticals(files, point, &r.solved.solution, kappa)
+                .map_err(|e| PyValueError::new_err(format!("run case {case}: {e}")))?;
+            add_strips_json(&mut value, &rows);
+            add_lists_json(&mut value, &rows, point.mach);
+            value["kappa"] = kappa.into();
+        }
         json_loads(py, &value)
     })
 }

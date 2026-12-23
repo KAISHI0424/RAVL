@@ -506,7 +506,8 @@ The eigenvalues of the run cases `volar modes` asks for (`--case`, default
 all; the session still trims every case in order), as one object, the
 numbers at full precision with the geometry JSON's rules. The schema is
 `docs/schema/modes.schema.json`. The Python module's `volar.modes(path,
-case)` returns the same case objects as dicts (T2201). For `supra.avl` with
+case)` returns the same case objects as dicts (T2201), with `polars=FILE`
+those of `--polars FILE` and the object's `swept` (T2672). For `supra.avl` with
 `--case 1`, shortened (`...`):
 
 ```text

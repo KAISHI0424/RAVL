@@ -417,6 +417,7 @@ def test_swept_polars_say_so(tmp_path):
             dicts = [
                 solve,
                 volar.solve(avl, None, polars=side)[0],
+                volar.modes(avl, polars=side),
                 volar.derivatives(avl, polars=side),
                 volar.hinge_moments(avl, polars=side),
                 volar.shear(avl, polars=side),
@@ -1684,6 +1685,60 @@ def test_modes_equal_the_cli(kwargs, flags):
         assert ("mass_sensitivities" in mode_keys) == ("mass_sensitivities" in kwargs), (sample, mode_keys)
 
 
+def test_modes_with_section_polars_equal_the_cli(tmp_path):
+    """T2672: `polars=` gives `volar modes --polars --json`'s cases, bit for
+    bit, with `swept` in each dict (the program has it at the top), and a
+    warning naming the strips read past a table's edge."""
+    polar_folder(tmp_path, "test")
+    avl, plain = tmp_path / "test.avl", tmp_path / "test.polars"
+    swept = tmp_path / "swept.polars"
+    swept.write_text("swept\n" + plain.read_text())
+    # A second run case, faster: other Reynolds numbers.
+    run = tmp_path / "test.run"
+    text = run.read_text()
+    first = text[text.index(" ---") :]
+    fast = first.replace("Run case  1", "Run case  2").replace("30.0000  ", "60.0000  ")
+    assert fast.count("60.0000") == 1
+    run.write_text(text.rstrip("\n") + "\n\n" + fast)
+    kwargs = {"levels": "A,I", "conditions": True, "mass_sensitivities": True}
+    flags = ["--levels", "A,I", "--conditions", "--mass-sensitivities"]
+    without = volar.modes(avl, None, **kwargs)
+    ranges = []
+    for side, is_swept in [(plain, False), (swept, True)]:
+        program = derivs_json(avl, f"--polars={side}", *flags, command="modes")
+        assert program["swept"] is is_swept
+        want = [{**c, "swept": is_swept} for c in program["cases"]]
+        assert len(want) == 2
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            got = volar.modes(avl, None, polars=side, **kwargs)
+        assert got == want
+        noted = [c for c in got if c["clamped"]]
+        assert noted and len(caught) == len(noted)
+        for c, w in zip(noted, caught):
+            assert w.category is UserWarning
+            assert str(w.message).startswith(f"run case {c['case']} of {avl}: ")
+            for strip in [c["clamped"][0]["strip"], c["clamped"][-1]["strip"]]:
+                assert str(strip) in str(w.message)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            assert volar.modes(avl, 2, polars=str(side), **kwargs) == want[1]
+        # The polars change the modes; without them nothing is added.
+        for g, w in zip(got, without):
+            assert g["eigenvalues"] != w["eigenvalues"]
+            assert set(g) - set(w) == {"clamped", "re_range", "re_range_at", "swept"}
+        ranges += [c["re_range"] for c in got]
+    assert ranges[1][0] == pytest.approx(2 * ranges[0][0], rel=1e-12)
+    # A side file that isn't there, and one that is refused.
+    bad = tmp_path / "bad.polars"
+    bad.write_text("Wing 1\n")
+    for side, kind in [(tmp_path / "missing.polars", OSError), (bad, ValueError)]:
+        with pytest.raises(kind) as e:
+            volar.modes(avl, polars=side)
+        printed = derivs_json(avl, f"--polars={side}", code=1, command="modes")
+        assert printed == f"volar modes: {e.value}\n"
+
+
 def test_modes_refusals():
     with pytest.raises(ValueError, match="^can't read "):
         volar.modes(RUNS / "gone.avl")
@@ -2511,6 +2566,54 @@ def test_solve_stub_matches_the_schema():
     req, opt, _ = dicts["_SolvedStrip"]
     assert req == set(schema["strip"]["required"])
     assert req | opt == set(schema["strip"]["properties"])
+
+
+# T2677: the strips' critical Mach numbers.
+
+
+def test_solve_critical_mach_equals_the_cli(tmp_path):
+    """`critical_mach=True` gives `volar solve --critical-mach --json`'s
+    case, bit for bit, with `kappa` in the dict (the program has it at the
+    top); without it the dict has none of the keys."""
+    b737 = RUNS / "b737.avl"
+    counts = []
+    for kwargs, args, kappa in [
+        ({}, [], 0.87),
+        ({"kappa": 0.95}, ["--kappa", "0.95"], 0.95),
+    ]:
+        program = derivs_json(b737, "--mach", "0.78", "--critical-mach", *args, command="solve")
+        assert program["kappa"] == kappa
+        got = volar.solve(b737, mach=0.78, critical_mach=True, **kwargs)
+        assert got == {**program["cases"][0], "kappa": kappa}
+        strips = [s for surface in got["surfaces"] for s in surface["strips"]]
+        past = [s["number"] for s in strips if s["mcr"] < 0.78]
+        assert got["critical_mach_strips"] == past
+        near = [s["number"] for s in strips if s["mcr"] - 0.05 < 0.78 <= s["mcr"]]
+        assert got["near_critical_strips"] == near
+        counts.append(len(past))
+    assert counts[1] < counts[0]
+    plain = volar.solve(b737, mach=0.78)
+    assert not {"kappa", "critical_mach_strips", "near_critical_strips"} & set(plain)
+    assert not {"t_c", "sweep", "mcr"} & set(plain["surfaces"][0]["strips"][0])
+    # Several cases, and with section polars.
+    listed = volar.solve(RUNS / "bd.avl", [1, 3], critical_mach=True)
+    program = derivs_json(RUNS / "bd.avl", "--case", "1,3", "--critical-mach", command="solve")
+    assert listed == [{**c, "kappa": 0.87} for c in program["cases"]]
+    polar_folder(tmp_path, "test")
+    avl, side = tmp_path / "test.avl", tmp_path / "test.polars"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got = volar.solve(avl, polars=side, critical_mach=True)
+    program = derivs_json(avl, f"--polars={side}", "--critical-mach", command="solve")
+    assert got == {**program["cases"][0], "kappa": 0.87, "swept": False}
+
+
+def test_solve_kappa_refusals():
+    with pytest.raises(ValueError, match="^kappa needs critical_mach=True$"):
+        volar.solve(RUNS / "plane.avl", kappa=0.95)
+    for bad in [0.0, -1.0, math.nan, math.inf]:
+        with pytest.raises(ValueError, match="^kappa must be a finite number above zero$"):
+            volar.solve(RUNS / "plane.avl", critical_mach=True, kappa=bad)
 
 
 # T2635: a run case's hinge moments.

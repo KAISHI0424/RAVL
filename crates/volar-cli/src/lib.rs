@@ -13,9 +13,11 @@
 //! of `volar derivs --json` ([`derivs_json`]), and the strip polars
 //! behind `volar polars` ([`strip_polars`]), and the per-case JSON of
 //! `volar hinge --json` ([`hinge_json`]), `volar shear --json`
-//! ([`shear_json`]) and `volar solve --json` ([`solve_json`]).
+//! ([`shear_json`]) and `volar solve --json` ([`solve_json`]), and the
+//! strips' critical Mach numbers of `--critical-mach` ([`critical`]).
 
 pub mod cli;
+pub mod critical;
 pub mod derivs_json;
 pub mod dynamics;
 pub mod hinge_json;

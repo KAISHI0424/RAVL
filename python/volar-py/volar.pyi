@@ -104,6 +104,10 @@ class _Deflection(TypedDict):
 class _StripElements(TypedDict, total=False):
     dcp: list[float]
     x_c: list[float]
+    # Only with `critical_mach=True` (T2677).
+    t_c: float
+    sweep: float
+    mcr: float
 
 class _SolvedStrip(_StripElements):
     number: int
@@ -154,7 +158,13 @@ class _TrimStep(TypedDict):
     residuals: list[float]
     largest_residual: float
 
-class _Solved(_PolarKeys):
+# Only with `critical_mach=True` (T2677).
+class _CriticalKeys(TypedDict, total=False):
+    critical_mach_strips: list[int]
+    near_critical_strips: list[int]
+    kappa: float
+
+class _Solved(_PolarKeys, _CriticalKeys):
     case: int
     title: str
     configuration: str
@@ -234,6 +244,13 @@ class _ModesCase(TypedDict):
     state: _ModeState
     eigenvalues: list[_Complex]
     modes: list[_Mode]
+
+# With `polars=` (T2672).
+class _PolarModesCase(_ModesCase):
+    clamped: list[_ClampedStrip]
+    re_range: Optional[list[float]]
+    re_range_at: Optional[_RangeEnds]
+    swept: bool
 
 class _SweepColumnCounts(TypedDict, total=False):
     missing: int
@@ -600,6 +617,8 @@ def solve(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    critical_mach: bool = False,
+    kappa: Optional[float] = None,
 ) -> _Solved: ...
 @overload
 def solve(
@@ -612,6 +631,8 @@ def solve(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    critical_mach: bool = False,
+    kappa: Optional[float] = None,
 ) -> list[_Solved]: ...
 def solve_table(
     path: _Path,
@@ -837,7 +858,19 @@ def modes(
     mass_sensitivities: bool = False,
     conditions: bool = False,
     eispack: bool = False,
+    polars: None = None,
 ) -> _ModesCase: ...
+@overload
+def modes(
+    path: _Path,
+    case: int = 1,
+    *,
+    levels: Optional[str] = None,
+    mass_sensitivities: bool = False,
+    conditions: bool = False,
+    eispack: bool = False,
+    polars: _Path,
+) -> _PolarModesCase: ...
 @overload
 def modes(
     path: _Path,
@@ -847,7 +880,19 @@ def modes(
     mass_sensitivities: bool = False,
     conditions: bool = False,
     eispack: bool = False,
+    polars: None = None,
 ) -> list[_ModesCase]: ...
+@overload
+def modes(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    levels: Optional[str] = None,
+    mass_sensitivities: bool = False,
+    conditions: bool = False,
+    eispack: bool = False,
+    polars: _Path,
+) -> list[_PolarModesCase]: ...
 @overload
 def sweep_summary(path: _Path) -> _SweepSummary: ...
 @overload

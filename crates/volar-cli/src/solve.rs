@@ -26,6 +26,7 @@ use volar_aero::{
     body_axis_derivatives_mrf, body_moment_derivatives, body_moment_derivatives_mrf, image_planes,
     stability_derivatives_mrf, strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
 };
+use volar_cli::critical::{CRITICAL_BAND, critical_bands};
 use volar_geom::mesh::Mesh;
 use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::names::RunNames;
@@ -1117,26 +1118,6 @@ pub(crate) fn case_critical_lists(
     )))
 }
 
-/// T1045 (plan C3): how far below a strip's critical Mach number the
-/// solve's Mach number starts the "drag rise is near" warning.
-pub(crate) const CRITICAL_BAND: f64 = 0.05;
-
-/// The strips (from 1) whose critical Mach number `mach` passes
-/// (`mach > mcr`), and those in the band below it
-/// (`mcr - CRITICAL_BAND < mach <= mcr`), from every strip's `critical`.
-pub(crate) fn critical_bands(critical: &[f64], mach: f64) -> (Vec<usize>, Vec<usize>) {
-    let mut past = Vec::new();
-    let mut near = Vec::new();
-    for (j, &m) in critical.iter().enumerate() {
-        if mach > m {
-            past.push(j + 1);
-        } else if mach > m - CRITICAL_BAND {
-            near.push(j + 1);
-        }
-    }
-    (past, near)
-}
-
 /// What `volar grid` (T950) sweeps and how.
 #[derive(Debug, Clone, Default)]
 pub struct Grid {
@@ -1440,19 +1421,13 @@ impl Model<'_> {
         point: &volar_aero::OperatingPoint,
         solution: &volar_aero::Solution,
     ) -> Result<Vec<volar_aero::compress::StripCritical>, Stop> {
-        let dir = self.path.parent().unwrap_or(Path::new(""));
-        let t = volar_aero::compress::strip_thickness_ratios(self.file, dir)
-            .map_err(|e| Stop::Error(format!("run case {case} of {}: {e}", self.name)))?;
-        let cl: Vec<f64> = volar_aero::outsurf::spanload_rows(self.mesh, solution, point.xyz_ref)
-            .iter()
-            .map(|r| r.cl)
-            .collect();
-        Ok(volar_aero::compress::strip_critical_rows(
-            self.mesh,
-            &cl,
-            &t,
+        volar_cli::critical::strip_criticals(
+            (self.file, self.mesh, self.path),
+            point,
+            solution,
             self.critical_kappa(),
-        ))
+        )
+        .map_err(|e| Stop::Error(format!("run case {case} of {}: {e}", self.name)))
     }
 
     /// `volar solve --critical-mach` (T1338): the table of every strip's
@@ -1920,26 +1895,11 @@ impl Model<'_> {
     fn add_critical_json(&self, s: &Solved, case: &mut Value) -> Result<(), Stop> {
         if self.karman_tsien() || self.listings.critical_mach {
             let rows = self.strip_criticals(s.case, &s.point, &s.solution)?;
-            let machs: Vec<f64> = rows.iter().map(|r| r.mach).collect();
             // T1338: `volar solve --critical-mach` gives each strip its own.
             if self.listings.critical_mach {
-                let strips = case["surfaces"]
-                    .as_array_mut()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|s| s["strips"].as_array_mut())
-                    .flatten();
-                for strip in strips {
-                    let j = strip["number"].as_u64().map_or(0, |n| n as usize - 1);
-                    let r = &rows[j];
-                    strip["t_c"] = number(r.thickness_ratio);
-                    strip["sweep"] = number(r.sweep.to_degrees());
-                    strip["mcr"] = number(r.mach);
-                }
+                volar_cli::critical::add_strips_json(case, &rows);
             }
-            let (past, near) = critical_bands(&machs, s.point.mach);
-            case["critical_mach_strips"] = json!(past);
-            case["near_critical_strips"] = json!(near);
+            volar_cli::critical::add_lists_json(case, &rows, s.point.mach);
         }
         Ok(())
     }

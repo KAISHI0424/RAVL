@@ -118,7 +118,8 @@ names, parameters `REQUIRED DOUBLE`, outputs `OPTIONAL DOUBLE` (null in a
 failed row) and `error` an optional UTF-8 string with the failed row's
 message; values equal the CSV's bit for bit, pages are plain and
 uncompressed. An existing file needs `--force`. `volar grid --parquet FILE`
-(T1580) writes a grid's table by the same rules. Tests:
+(T1580) writes a grid's table by the same rules, and `volar polars --parquet
+FILE` (T2614) the strips' polars. Tests:
 `crates/volar-cli/tests/sweep_parquet.rs`.
 
 ### Checks before the first solve

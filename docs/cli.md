@@ -538,7 +538,8 @@ Usage: `volar polars [OPTIONS] --alpha <DEG,...> <FILE>`
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale) on every point and in the trim; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--timing` |  |  | Print on stderr how long each case's trim (when it needs one), setup and sweep took |
 | `-o`, `--output` | `<FILE\|DIR>` |  | Write the CSV (or the JSON) into this file instead of standard output; with several run cases, the folder for their files (made if missing) |
-| `--force` |  |  | Replace an existing --output file (or case files in the folder) |
+| `--parquet` | `<FILE>` |  | Also write one run case's CSV as a Parquet file (one column per CSV column, null where its cell is empty) |
+| `--force` |  |  | Replace an existing --output or --parquet file (or case files in the folder) |
 | `--json` |  |  | Write the sweep as JSON instead of CSV: one object per alpha with its strips (docs/schema/polars.schema.json) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 

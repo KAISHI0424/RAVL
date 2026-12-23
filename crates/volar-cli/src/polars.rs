@@ -60,12 +60,13 @@ pub const SWEEP_STAGE: &str = "sweep (the polar solves of every alpha, the strip
 /// `NAME_caseK.csv` (`.json` with `json`) for each case K, each path
 /// listed on stdout. Exit code 1 when the files can't be read, the case
 /// has no side file, a run case doesn't exist or can't be trimmed, a
-/// state doesn't solve, or a file can't be written.
+/// state doesn't solve, or a file can't be written. `parquet` (T2614, one
+/// run case only) gets the CSV as a Parquet file too.
 pub fn run(
     path: &Path,
     (case, run, given): (CaseArg, Option<&Path>, Option<&Path>),
     state: State<'_>,
-    (output, force): (Option<&Path>, bool),
+    (output, parquet, force): (Option<&Path>, Option<&Path>, bool),
     (json, quiet): (bool, bool),
 ) -> ExitCode {
     let State {
@@ -92,15 +93,16 @@ pub fn run(
                 .to_string(),
         );
     }
-    if let Some(out) = output
-        && !several
-        && !force
-        && std::fs::symlink_metadata(out).is_ok()
-    {
-        return fail(format!(
-            "{} exists; add --force to replace it",
-            out.display()
-        ));
+    if several && parquet.is_some() {
+        return fail("--parquet takes one run case (--case N)".to_string());
+    }
+    for out in [output.filter(|_| !several), parquet].into_iter().flatten() {
+        if !force && std::fs::symlink_metadata(out).is_ok() {
+            return fail(format!(
+                "{} exists; add --force to replace it",
+                out.display()
+            ));
+        }
     }
     // T1178: `--polars FILE`, or NAME.polars beside the .avl file.
     let side = given.map_or_else(|| companion_path(path, "polars"), Path::to_path_buf);
@@ -230,11 +232,17 @@ pub fn run(
         explicit: explicit.as_ref(),
     };
     if !several {
-        let text = match sweep.text(cases[0]) {
+        let (csv, json) = match sweep.run(cases[0]) {
             Ok(t) => t,
             Err(msg) => return fail(msg),
         };
-        return match write(output, force, &text) {
+        if let Some(p) = parquet
+            && let Err(e) = volar_cli::sweep_parquet::strip_polars_to_parquet(&csv)
+                .and_then(|bytes| std::fs::write(p, bytes).map_err(|e| e.to_string()))
+        {
+            return fail(format!("can't write {}: {e}", p.display()));
+        }
+        return match write(output, force, &json.unwrap_or(csv)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(msg) => fail(msg),
         };
@@ -249,8 +257,8 @@ pub fn run(
     let ext = if json { "json" } else { "csv" };
     for k in cases {
         let file = dir.join(format!("{stem}_case{k}.{ext}"));
-        let text = match sweep.text(k) {
-            Ok(t) => t,
+        let text = match sweep.run(k) {
+            Ok((csv, json)) => json.unwrap_or(csv),
             Err(msg) => return fail(msg),
         };
         if let Err(msg) = write(Some(&file), force, &text) {
@@ -322,9 +330,9 @@ struct Sweep<'a> {
 }
 
 impl Sweep<'_> {
-    /// Run case `k`'s (from 1) sweep as CSV or JSON, its clamp notes
-    /// printed on stderr (T1169), or the error message.
-    fn text(&self, k: usize) -> Result<String, String> {
+    /// Run case `k`'s (from 1) sweep as CSV and with `--json` as JSON, its
+    /// clamp notes printed on stderr (T1169), or the error message.
+    fn run(&self, k: usize) -> Result<(String, Option<String>), String> {
         let (path, file, mesh) = (self.path, &self.case.avl, self.mesh);
         let mut session = match self.explicit {
             None => match PolarSession::for_case(self.case, mesh, k - 1) {
@@ -495,7 +503,7 @@ impl Sweep<'_> {
             .map(str::to_string)
             .zip(self.deldes.iter().copied())
             .collect();
-        Ok(if self.json {
+        let json = if self.json {
             let mut v = polars_json(
                 &csv,
                 self.alphas,
@@ -531,10 +539,11 @@ impl Sweep<'_> {
             }
             let mut t = v.to_string();
             t.push('\n');
-            t
+            Some(t)
         } else {
-            csv
-        })
+            None
+        };
+        Ok((csv, json))
     }
 }
 

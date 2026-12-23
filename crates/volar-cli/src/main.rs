@@ -364,6 +364,7 @@ fn run(cli: Cli) -> ExitCode {
             critical_mach,
             kappa,
             output,
+            parquet,
             force,
             json,
             quiet,
@@ -383,7 +384,7 @@ fn run(cli: Cli) -> ExitCode {
                 kappa,
                 critical_mach,
             },
-            (output.as_deref(), force),
+            (output.as_deref(), parquet.as_deref(), force),
             (json, quiet),
         ),
         Command::Run {

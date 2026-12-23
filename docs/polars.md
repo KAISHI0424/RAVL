@@ -287,7 +287,9 @@ NAME.polars beside the .avl file unless `--polars` names another:
   Mach number and reference point.
 - `volar polars`: every strip's polar over an alpha sweep about a run
   case's state (its Reynolds and Mach number, cl, cd and cm, and its
-  table's cd and cm at that cl), as CSV or JSON.
+  table's cd and cm at that cl), as CSV or JSON, and with `--parquet FILE`
+  as a Parquet file too (`strip` an integer, the rest doubles, null where
+  the CSV's cell is empty).
 - `volar check`: the side file's sections and tables, the strips no section
   covers, and its errors with their line.
 

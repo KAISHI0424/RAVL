@@ -1276,6 +1276,7 @@ pub enum Command {
     /// file (NAME.polars) at each alpha, every strip's Reynolds and Mach
     /// number, alpha, cl, cd and cm with its table's cd and cm at that cl,
     /// as CSV
+    #[command(group(clap::ArgGroup::new("polars_files").args(["output", "parquet"]).multiple(true)))]
     Polars {
         /// The .avl file (with NAME.polars, the .run file, and the .mass
         /// file for the units, beside it)
@@ -1363,8 +1364,13 @@ pub enum Command {
         /// (made if missing)
         #[arg(short, long, value_name = "FILE|DIR")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file (or case files in the folder)
-        #[arg(long, requires = "output")]
+        /// Also write one run case's CSV as a Parquet file (one column per
+        /// CSV column, null where its cell is empty)
+        #[arg(long, value_name = "FILE")]
+        parquet: Option<PathBuf>,
+        /// Replace an existing --output or --parquet file (or case files in
+        /// the folder)
+        #[arg(long, requires = "polars_files")]
         force: bool,
         /// Write the sweep as JSON instead of CSV: one object per alpha
         /// with its strips (docs/schema/polars.schema.json)

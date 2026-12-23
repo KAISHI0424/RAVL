@@ -9,6 +9,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { startClient } from "./server";
+import { serverPathSetting } from "./trust";
 import { watchSweepFolders } from "./sweep-watch";
 import { GeometryPanel, SHOW_GEOMETRY_COMMAND, VIEW_TYPE } from "./panels/geometry";
 import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
@@ -25,6 +26,7 @@ import { RERUN_CHOICES, freeSweepName, starterSweep } from "./panels/sweep-files
 import { Debouncer, affects } from "./commands/autorun";
 import { COMMANDS, SETTINGS_QUERY } from "./commands/messages";
 import { registerCommands } from "./commands/palette";
+import { terminalEnv, volarProgram } from "./program";
 import { readSettings } from "./settings";
 import { CaseRunner } from "./commands/run";
 import { trimOptions } from "./commands/report";
@@ -161,6 +163,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         // T1813: Run All Cases' progress in the status bar (created below).
         (p) => status?.setProgress(p),
         () => settings().stlFlatThickness,
+        // T2566: the program Run Case uses, for the terminal commands.
+        () => {
+          const windows = process.platform === "win32";
+          const cli = serverPathSetting(
+            vscode.workspace.getConfiguration("volar").inspect<string>("cliPath"),
+            vscode.workspace.isTrusted,
+          );
+          const program = volarProgram(cli, process.env, started?.serverPath, fs.existsSync, windows);
+          return terminalEnv(program, process.env, windows);
+        },
       ),
     );
     // T136: runs add their results nodes to the tree; those nodes show their table.

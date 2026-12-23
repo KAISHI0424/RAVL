@@ -89,12 +89,13 @@ function caseAtCursor(arg: unknown): number | undefined {
 }
 
 /** Runs `command` in the VOLAR terminal, in `cwd`; refused in untrusted folders. */
-export function runInTerminal(name: string, command: string, cwd: vscode.Uri): boolean {
+/** T2566: `env`: what the terminal needs to find the `volar` program (src/program.ts). */
+export function runInTerminal(name: string, command: string, cwd: vscode.Uri, env?: Record<string, string>): boolean {
   if (!vscode.workspace.isTrusted) {
     void vscode.window.showWarningMessage(MESSAGES.untrusted);
     return false;
   }
-  const term = vscode.window.createTerminal({ name, cwd });
+  const term = vscode.window.createTerminal({ name, cwd, env });
   term.show();
   term.sendText(command);
   return true;
@@ -112,6 +113,8 @@ export function registerCommands(
   progress: (t: StatusText | undefined) => void = () => undefined,
   /** T2565: `volar.stlFlatThickness`. */
   stlFlatThickness: () => number = () => DEFAULTS.stlFlatThickness,
+  /** T2566: the terminals' extra variables. */
+  programEnv: () => Record<string, string> | undefined = () => undefined,
 ): vscode.Disposable[] {
   /** T1813: the status bar's progress (named apart from withProgress's `progress`). */
   const showProgress = progress;
@@ -648,7 +651,7 @@ export function registerCommands(
         void vscode.window.showWarningMessage(MESSAGES.noSweep);
         return false;
       }
-      return runInTerminal("VOLAR sweep", sweepCommand(uri.fsPath), folderOf(uri));
+      return runInTerminal("VOLAR sweep", sweepCommand(uri.fsPath), folderOf(uri), programEnv());
     }),
     // T2226: the same targets, checked with `volar check` (T2223).
     vscode.commands.registerCommand(COMMANDS.checkSweep, (arg?: unknown) => {
@@ -665,7 +668,7 @@ export function registerCommands(
         void vscode.window.showWarningMessage(MESSAGES.noSweep);
         return false;
       }
-      return runInTerminal("VOLAR check", checkSweepCommand(uri.fsPath), folderOf(uri));
+      return runInTerminal("VOLAR check", checkSweepCommand(uri.fsPath), folderOf(uri), programEnv());
     }),
     vscode.commands.registerCommand(COMMANDS.exportStl, (arg?: unknown) => {
       const uri = avlTarget(arg, tree);
@@ -673,7 +676,7 @@ export function registerCommands(
         void vscode.window.showWarningMessage(MESSAGES.noAvl);
         return false;
       }
-      return runInTerminal("VOLAR STL", stlCommand(uri.fsPath, stlFlatThickness()), folderOf(uri));
+      return runInTerminal("VOLAR STL", stlCommand(uri.fsPath, stlFlatThickness()), folderOf(uri), programEnv());
     }),
   ];
 }

@@ -289,6 +289,9 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
   bar has the play button; the rest are under `...`).
 - Run Sweep and Export STL start the `volar` program in a terminal (trusted
   folders only).
+- The terminal uses the `volar` program Run Case uses, found through
+  `volar.cliPath`, `VOLAR_CLI` or beside the server (its file must be called
+  `volar`), else the one on `PATH`.
 - Export STL leaves out surfaces that have no airfoil, such as flat tails,
   unless `volar.stlFlatThickness` gives them a thickness.
 - **VOLAR: Copy Failed Points as Parameters** (a sweep file's palette entry

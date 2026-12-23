@@ -121,4 +121,56 @@ suite("commands", () => {
     assert.strictEqual(answer?.schema, 1);
     assert.strictEqual(a.results?.last?.case, 3);
   });
+
+  // T2566: the terminal finds the program volar.cliPath names, not PATH's.
+  test("Export STL's terminal runs the volar program of volar.cliPath", async function () {
+    if (!vscode.workspace.isTrusted) {
+      this.skip();
+    }
+    const windows = process.platform === "win32";
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar cli "));
+    fs.copyFileSync(path.join(folder.uri.fsPath, "bd.avl"), path.join(dir, "bd.avl"));
+    const program = path.join(dir, windows ? "volar.cmd" : "volar");
+    const args = path.join(dir, "args.txt");
+    fs.writeFileSync(program, windows ? "@echo %*> args.txt\r\n" : '#!/bin/sh\nprintf "%s\\n" "$@" > args.txt\n', {
+      mode: 0o755,
+    });
+    const config = vscode.workspace.getConfiguration("volar");
+    const before = vscode.window.terminals.length;
+    try {
+      await config.update("cliPath", program, vscode.ConfigurationTarget.Global);
+      await config.update("stlFlatThickness", 0.12, vscode.ConfigurationTarget.Global);
+      const avl = vscode.Uri.file(path.join(dir, "bd.avl"));
+      assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.exportStl, avl), true);
+      const options = vscode.window.terminals[before].creationOptions as vscode.TerminalOptions;
+      const value = Object.values(options.env ?? {})[0];
+      assert.ok(value?.startsWith(dir + path.delimiter), String(value));
+      // The shells of the CI's Linux and macOS read the line; Windows' take their own time.
+      if (!windows) {
+        const end = Date.now() + 20000;
+        while (!fs.existsSync(args) && Date.now() < end) {
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        await new Promise((r) => setTimeout(r, 200));
+        assert.deepStrictEqual(fs.readFileSync(args, "utf8").trimEnd().split("\n"), [
+          "stl",
+          avl.fsPath,
+          "-o",
+          path.join(path.dirname(avl.fsPath), "bd.stl"),
+          "--flat-thickness",
+          "0.12",
+        ]);
+      }
+    } finally {
+      await config.update("cliPath", undefined, vscode.ConfigurationTarget.Global);
+      await config.update("stlFlatThickness", undefined, vscode.ConfigurationTarget.Global);
+      vscode.window.terminals.slice(before).forEach((t) => t.dispose());
+      // Windows can't remove a folder a closing shell still stands in.
+      if (!windows) {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      }
+    }
+  });
 });

@@ -2160,7 +2160,7 @@ impl Model<'_> {
             // T1417: with --wave-drag, its share of CD.
             let cdw = self.wave_drag_share(case, point)?;
             let res = res.as_deref().zip(coefficients);
-            self.loads_json(case, q, &csv, clamps, res, (critical, cdw))
+            self.loads_json(case, q, &csv, clamps, res, (critical, cdw))?
         } else {
             csv
         })
@@ -2180,7 +2180,7 @@ impl Model<'_> {
         clamps: &volar_aero::polar::StripClamps,
         res: Option<(&[Resultant], [f64; 6])>,
         (critical, cdw): (Option<CriticalLists>, Option<f64>),
-    ) -> String {
+    ) -> Result<String, Stop> {
         let loads: Vec<Value> = csv
             .lines()
             .skip(1)
@@ -2240,6 +2240,10 @@ impl Model<'_> {
             // T1214: the strips whose polar lookups went past a table's
             // edges, as the listings' JSON names them (T1174).
             v["clamped"] = clamped_json(clamps);
+            // T2662: the strips' Reynolds number range and whose tables
+            // its ends read, as `volar solve --json` has them.
+            v["re_range"] = self.re_range_json(case)?;
+            v["re_range_at"] = self.re_range_at_json(case)?;
         }
         if let Some((r, c)) = res {
             v["resultant"] = resultant_json(r);
@@ -2258,7 +2262,7 @@ impl Model<'_> {
             v["critical_mach_strips"] = json!(past);
             v["near_critical_strips"] = json!(near);
         }
-        format!("{v}\n")
+        Ok(format!("{v}\n"))
     }
 
     /// `volar grid` (T950): every combination of `g`'s values set on run

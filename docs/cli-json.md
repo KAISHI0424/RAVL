@@ -710,6 +710,8 @@ shortened (`...`):
 | `polars` | string | Only with `--polars FILE`: the side file as given; the viscous loads then hold the polars' drag |
 | `swept` | boolean | Only with `--polars FILE` (T1459): whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1456) |
 | `clamped` | array | Only with `--polars FILE`: the strips whose polar lookups went past a table's edge at the case's state, one object each (`strip`, and `cl`, `reynolds`, `mach` true for what was outside), as in the listings' JSON |
+| `re_range` | array or null | Only with `--polars FILE` (T2662): the smallest and largest Reynolds number of the strips that have a section polar, as `volar solve --json`'s; null when none has one |
+| `re_range_at` | object or null | Only with `--polars FILE` (T2662): whose tables the ends of `re_range` read, as `volar solve --json`'s; null when `re_range` is |
 | `critical_mach_strips` | array | Only with `--karman-tsien` (T1387): the strips (from 1) past their Korn critical Mach number at the case's state, as `volar solve --json` gives them |
 | `near_critical_strips` | array | Only with `--karman-tsien` (T1387): the strips within 0.05 below their Korn critical Mach number, as `volar solve --json` gives them |
 | `cdw` | number | Only with `--polars` and `--wave-drag` (T1417): Lock's wave drag's share of CD at the case's state, as `volar solve --json` gives it (T1412) |

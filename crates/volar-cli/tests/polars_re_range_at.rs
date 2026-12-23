@@ -16,7 +16,7 @@
 //!   side file with one table per strip.
 //! - T2659: each case of `solve`, `derivs`, `hinge`, `shear`, `trim` and
 //!   `run --json` holds the same `re_range_at`; null without a table on any
-//!   strip, absent without `--polars`.
+//!   strip, absent without `--polars`. T2662: and so does `loads --json`.
 
 use std::path::{Path, PathBuf};
 
@@ -254,7 +254,7 @@ fn every_listings_json_names_the_same_ends() {
         let want = volar(&d, &["polars", &file, "--alpha=0", "--json", "-q"]);
         let want = &want["re_range_at"];
         assert!(want["low"]["strip"].is_u64());
-        for cmd in ["solve", "derivs", "hinge", "shear", "trim", "run"] {
+        for cmd in ["solve", "derivs", "hinge", "shear", "trim", "run", "loads"] {
             let run = |side: Option<&str>| {
                 // `volar run` takes the run-case file.
                 let model = if cmd == "run" { &cases } else { &file };
@@ -262,7 +262,13 @@ fn every_listings_json_names_the_same_ends() {
                 if let Some(s) = side {
                     args.extend(["--polars", s]);
                 }
-                volar(&d, &args)["cases"][0].clone()
+                let v = volar(&d, &args);
+                // `volar loads --json` is one case's object.
+                if cmd == "loads" {
+                    v
+                } else {
+                    v["cases"][0].clone()
+                }
             };
             let got = run(Some(side));
             assert_eq!(&got["re_range_at"], want, "{cmd} {name}");

@@ -2025,7 +2025,10 @@ fn shear<'py>(
 /// loads --polars` does; with `couples=True` a "couple" entry per strip
 /// follows, its section moment in the force column. The dict then has
 /// `clamped` too, a dict per strip read past a table's edge (`strip` from
-/// 1, `cl`, `reynolds`, `mach`: which edge), named in a UserWarning too.
+/// 1, `cl`, `reynolds`, `mach`: which edge), named in a UserWarning too,
+/// and `re_range` and `re_range_at` (the strips' smallest and largest
+/// Reynolds number and whose tables they read, as `volar.solve` gives
+/// them).
 #[pyfunction]
 #[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0, alpha = None, beta = None, mach = None, controls = None, polars = None, couples = false))]
 #[allow(clippy::too_many_arguments)]
@@ -2112,6 +2115,9 @@ fn loads<'py>(
         d.set_item("force", rows(&forces)?)?;
         if let Some(side) = &r.side {
             d.set_item("clamped", json_loads(py, &clamped_json(&side.clamps))?)?;
+            for (key, v) in range_json(&m.case.avl, &side.polars, &side.reynolds)? {
+                d.set_item(key, json_loads(py, &v)?)?;
+            }
         }
         Ok(d.into_any())
     })

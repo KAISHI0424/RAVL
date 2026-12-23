@@ -2630,14 +2630,16 @@ def test_loads_with_polars_equal_volar_loads(tmp_path):
             for name in ["kind", "surface_or_body", "strip_or_segment", "vortex", "point", "force"]:
                 column = [-1 if load[name] is None else load[name] for load in want["loads"]]
                 assert got[name].tolist() == column, (sample, name)
-            assert got["clamped"] == want["clamped"]
+            for key in ["clamped", "re_range", "re_range_at"]:
+                assert got[key] == want[key]
+            assert got["re_range_at"]["low"]["sections"]
             clamped += len(got["clamped"])
             kinds.append(got["kind"].tolist())
         # The couples follow the other loads.
         assert kinds[1][: len(kinds[0])] == kinds[0]
         assert set(kinds[1][len(kinds[0]) :]) == {"couple"}
         plain = volar.loads(avl, case, q=612.5)
-        assert "clamped" not in plain
+        assert not {"clamped", "re_range", "re_range_at"} & set(plain)
         assert ("body" in plain["kind"].tolist()) == (sample == "bd")
     assert clamped > 0
     # With an override, and as one of several cases.

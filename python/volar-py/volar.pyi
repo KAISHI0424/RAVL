@@ -372,6 +372,8 @@ class _Loads(TypedDict):
 # With `polars=` (T2641).
 class _PolarLoads(_Loads):
     clamped: list[_ClampedStrip]
+    re_range: Optional[list[float]]
+    re_range_at: Optional[_RangeEnds]
 
 class _Arrays(TypedDict):
     le: _Floats

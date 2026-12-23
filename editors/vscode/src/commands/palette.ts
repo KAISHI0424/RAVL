@@ -4,6 +4,7 @@
 // Model tree's context menus (package.json). Commands that start the
 // `ravl` program in a terminal need a trusted folder.
 
+import * as fs from "fs";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { Model, RunCases } from "../tree/model";
@@ -41,20 +42,50 @@ import {
   type RunEvent,
   type RunOptions,
 } from "./report";
-import type { CaseRunner } from "./run";
+import { avlOfRun, caseAtLine } from "./autorun";
+import { openForServer, type CaseRunner } from "./run";
 import type { ResultsPanel } from "../panels/results";
 import { sweepItemFile } from "../tree/sweeps";
 
-/** The `.avl` file a command acts on: the given one, else the active editor's, else the tree's. */
+/** T2554: whether `uri` names a `.run` file. */
+const isRunFile = (uri: vscode.Uri) => /\.run$/i.test(uri.path);
+
+/** T2554: the `.avl` file of the `.run` file `run` (the tree's when it fits, else the one beside it). */
+function avlOfRunFile(run: vscode.Uri, tree: ModelTreeProvider | undefined): vscode.Uri | undefined {
+  const known = tree?.document;
+  const path = avlOfRun(run.fsPath, known?.fsPath, fs.existsSync, process.platform === "win32");
+  return path === undefined ? undefined : path === known?.fsPath ? known : vscode.Uri.file(path);
+}
+
+/**
+ * The `.avl` file a command acts on: the given one, else the active
+ * editor's, else the tree's. T2554: a `.run` file, given or active, stands
+ * for its `.avl` file.
+ */
 function avlTarget(arg: unknown, tree: ModelTreeProvider | undefined): vscode.Uri | undefined {
   if (arg instanceof vscode.Uri) {
-    return arg;
+    return isRunFile(arg) ? avlOfRunFile(arg, tree) : arg;
   }
   const active = vscode.window.activeTextEditor?.document;
   if (active?.languageId === "avl") {
     return active.uri;
   }
+  if (active?.languageId === "avl-run") {
+    return avlOfRunFile(active.uri, tree);
+  }
   return tree?.document;
+}
+
+/** T2554: the run case the cursor is in, when the command came from a `.run` file's editor. */
+function caseAtCursor(arg: unknown): number | undefined {
+  const editor = vscode.window.activeTextEditor;
+  if (editor?.document.languageId !== "avl-run") {
+    return undefined;
+  }
+  if (arg instanceof vscode.Uri && arg.toString() !== editor.document.uri.toString()) {
+    return undefined;
+  }
+  return caseAtLine(editor.document.getText().split(/\r?\n/), editor.selection.active.line);
 }
 
 /** Runs `command` in the RAVL terminal, in `cwd`; refused in untrusted folders. */
@@ -308,6 +339,9 @@ export function registerCommands(
     if (typeof n === "number") {
       return { uri, n };
     }
+    // T2554: from a .run file, the case the cursor is in (read before asking the server).
+    const here = caseAtCursor(arg);
+    await openForServer(uri);
     const rc = await client.sendRequest<RunCases | null>("ravl/runCases", { textDocument: { uri: uri.toString() } });
     const cases = rc?.cases ?? [];
     if (cases.length === 0) {
@@ -315,7 +349,7 @@ export function registerCommands(
       return undefined;
     }
     // T131: the default run case, when set and in the file, runs without asking.
-    const preset = cases.find((c) => c.number === defaultCase());
+    const preset = cases.find((c) => c.number === here) ?? cases.find((c) => c.number === defaultCase());
     const pick =
       cases.length === 1
         ? { n: cases[0].number }
@@ -334,9 +368,11 @@ export function registerCommands(
   }
   /** T1679, T1717: the run cases of `uri`, from the tree when it shows that file. */
   async function runCasesOf(uri: vscode.Uri): Promise<RunCases | null | undefined> {
-    return tree?.document?.toString() === uri.toString()
-      ? tree.currentRunCases
-      : await client.sendRequest<RunCases | null>("ravl/runCases", { textDocument: { uri: uri.toString() } });
+    if (tree?.document?.toString() === uri.toString()) {
+      return tree.currentRunCases;
+    }
+    await openForServer(uri);
+    return client.sendRequest<RunCases | null>("ravl/runCases", { textDocument: { uri: uri.toString() } });
   }
 
   /**

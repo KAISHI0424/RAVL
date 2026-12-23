@@ -74,13 +74,13 @@ test("the commands, their titles and codicons, exact", () => {
 test("menus and when clauses, exact", () => {
   const m = PKG.contributes.menus;
   assert.deepStrictEqual(m["editor/title"], [
-    { command: "ravl.runCase", when: "resourceLangId == avl", group: "navigation" },
+    { command: "ravl.runCase", when: "resourceLangId == avl || resourceLangId == avl-run", group: "navigation" },
     { command: "ravl.showGeometry", when: "resourceLangId == avl", group: "navigation" },
     { command: "ravl.openSweepEditor", when: "resourceLangId == ravl-sweep", group: "navigation" },
     { command: "ravl.runSweep", when: "resourceLangId == ravl-sweep", group: "navigation" },
     { command: "ravl.exportStl", when: "resourceLangId == avl", group: "1_ravl" },
-    { command: "ravl.trim", when: "resourceLangId == avl", group: "1_ravl" },
-    { command: "ravl.showModes", when: "resourceLangId == avl", group: "1_ravl" },
+    { command: "ravl.trim", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_ravl" },
+    { command: "ravl.showModes", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_ravl" },
     { command: "ravl.newSweepFile", when: "resourceLangId == avl", group: "1_ravl" },
     { command: "ravl.checkSweep", when: "resourceLangId == ravl-sweep", group: "1_ravl" },
   ]);
@@ -116,6 +116,8 @@ test("menus and when clauses, exact", () => {
     { command: "ravl.showGeometry", when: config, group: "1_export" },
   ]);
   const avl = "editorLangId == avl || view == ravl.model";
+  // T2554: the run-case commands also from the .run file itself.
+  const run = "editorLangId == avl || editorLangId == avl-run || view == ravl.model";
   assert.deepStrictEqual(m.commandPalette, [
     { command: "ravl.newSweepFile", when: "editorLangId == avl" },
     {
@@ -123,13 +125,13 @@ test("menus and when clauses, exact", () => {
       when: "editorLangId == avl || view == ravl.model || activeWebviewPanelId == ravl.geometry",
     },
     { command: "ravl.openSweepEditor", when: "editorLangId == ravl-sweep" },
-    { command: "ravl.runCase", when: avl },
-    { command: "ravl.trim", when: avl },
+    { command: "ravl.runCase", when: run },
+    { command: "ravl.trim", when: run },
     // T1679: a run case's own CL needs the case: the tree's menu only.
     { command: "ravl.trimToCl", when: "false" },
-    { command: "ravl.showModes", when: avl },
-    { command: "ravl.runAllCases", when: avl },
-    { command: "ravl.runFailedCases", when: avl },
+    { command: "ravl.showModes", when: run },
+    { command: "ravl.runAllCases", when: run },
+    { command: "ravl.runFailedCases", when: run },
     { command: "ravl.cancelRuns", when: "ravl.runningCases" },
     { command: "ravl.compareCase", when: "activeWebviewPanelId == ravl.results" },
     { command: "ravl.allCasesColumns", when: "activeWebviewPanelId == ravl.results" },

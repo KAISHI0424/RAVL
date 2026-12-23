@@ -58,7 +58,7 @@
       "name": "constant.numeric.avl-run"
     },
     {
-      "match": "(?<=\\d)\\s+(\\S+)\\s*$",
+      "match": "(?<=\\d\\.?)\\s+(\\S+)\\s*$",
       "captures": {
         "1": {
           "name": "support.constant.unit.avl-run"

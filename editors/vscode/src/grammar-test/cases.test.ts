@@ -30,8 +30,25 @@ test("a title that looks like a keyword is still the title", async () => {
 });
 
 const KEYWORDS = [
-  "SECTION", "YDUPLICATE", "SCALE", "TRANSLATE", "ANGLE", "AINC", "NOWAKE", "NOALBE", "NOLOAD",
-  "COMPONENT", "INDEX", "NACA", "AIRFOIL", "CLAF", "CDCL", "CONTROL", "DESIGN", "CORE", "BSEC",
+  "SECTION",
+  "YDUPLICATE",
+  "SCALE",
+  "TRANSLATE",
+  "ANGLE",
+  "AINC",
+  "NOWAKE",
+  "NOALBE",
+  "NOLOAD",
+  "COMPONENT",
+  "INDEX",
+  "NACA",
+  "AIRFOIL",
+  "CLAF",
+  "CDCL",
+  "CONTROL",
+  "DESIGN",
+  "CORE",
+  "BSEC",
 ];
 
 test("every keyword, full, 4-letter and in any case", async () => {
@@ -45,7 +62,10 @@ test("every keyword, full, 4-letter and in any case", async () => {
 
 test("three letters are not a keyword", async () => {
   const lines = await tokenize("source.avl", "title\nSEC\n");
-  assert.deepStrictEqual(lines[1].map((t) => t.scopes.slice(1)), [[]]);
+  assert.deepStrictEqual(
+    lines[1].map((t) => t.scopes.slice(1)),
+    [[]],
+  );
 });
 
 test("SURFACE and BODY name the next significant line", async () => {
@@ -79,7 +99,10 @@ test("numbers: signs, decimals, exponents with E or D", async () => {
 test("parts of words are not numbers", async () => {
   const lines = await tokenize("source.avl", "t\nSECTION\nflap2 x1.5 1.2.3\n");
   const scoped = lines[2].filter((t) => t.scopes.length > 1);
-  assert.deepStrictEqual(scoped.map((t) => t.text), []);
+  assert.deepStrictEqual(
+    scoped.map((t) => t.text),
+    [],
+  );
 });
 
 test("'!' after text ends the line; '!' after leading blanks does not", async () => {
@@ -131,8 +154,12 @@ test("run file: case header, constraints, parameters with units", async () => {
     " elevator     ->  Cm pitchmom =   0.00000",
     " velocity  =   250.000     m/s",
     " Iyy       =  0.270824E+07 kg-m^2",
+    " Ixx       =   706684.     kg-m^2",
   ].join("\n");
-  assert.strictEqual(await run(src, 0, "---------------------------------------------"), "punctuation.separator.rule.avl-run");
+  assert.strictEqual(
+    await run(src, 0, "---------------------------------------------"),
+    "punctuation.separator.rule.avl-run",
+  );
   assert.strictEqual(await run(src, 1, "Run case"), "keyword.other.avl-run");
   assert.strictEqual(await run(src, 1, "1"), "constant.numeric.avl-run");
   assert.strictEqual(await run(src, 1, "-unnamed-"), "entity.name.section.avl-run");
@@ -145,4 +172,7 @@ test("run file: case header, constraints, parameters with units", async () => {
   assert.strictEqual(await run(src, 4, "m/s"), "support.constant.unit.avl-run");
   assert.strictEqual(await run(src, 5, "0.270824E+07"), "constant.numeric.avl-run");
   assert.strictEqual(await run(src, 5, "kg-m^2"), "support.constant.unit.avl-run");
+  // T2555: a value ending in a dot (b737.run's Ixx).
+  assert.strictEqual(await run(src, 6, "706684."), "constant.numeric.avl-run");
+  assert.strictEqual(await run(src, 6, "kg-m^2"), "support.constant.unit.avl-run");
 });

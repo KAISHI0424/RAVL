@@ -25,7 +25,11 @@ export function statusText(model: Model | undefined): StatusText | undefined {
     };
   }
   const s = model.summary;
-  const parts = [plural(s.surfaces, "surface"), plural(s.bodies, "body", "bodies"), plural(s.strips, "strip")];
+  // T2558: the file's surfaces, as the tree counts them, and with their
+  // YDUPLICATE images when there are any, as the 3D view words it.
+  const own = model.surfaces.length;
+  const surfaces = plural(own, "surface") + (s.surfaces === own ? "" : ` (${s.surfaces} with images)`);
+  const parts = [surfaces, plural(s.bodies, "body", "bodies"), plural(s.strips, "strip")];
   let text = `$(symbol-structure) ${parts.join(", ")}`;
   if (model.warnings > 0) {
     text += ` $(warning) ${model.warnings}`;

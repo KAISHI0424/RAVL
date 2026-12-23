@@ -468,7 +468,9 @@ The line under each field while it has no note (T1981):
 ## Running cases
 
 - **RAVL: Run Case** runs one run case of the `.avl` file (a click on a run
-  case in the RAVL Model tree does the same) and shows its results.
+  case in the RAVL Model tree does the same) and shows its results. From the
+  `.run` file it runs the case the cursor is in, on the `.avl` file of the
+  same name.
   **RAVL: Trim** and **RAVL: Trim to This CL...** trim the case first;
   **RAVL: Show Modes** adds its eigenvalues and mode shapes.
 - **RAVL: Run All Cases** runs every case in turn and fills the All cases

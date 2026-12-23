@@ -10,7 +10,7 @@ interface Legend {
   colourAt(map: string, t: number): number[];
   cssColour(map: string, t: number): string;
   ticks(min: number, max: number, count?: number): { value: number; label: string }[];
-  endLabel(v: number): string;
+  endLabel(v: number, scale?: number): string;
   legendSvg(o: { title: string; min: number; max: number; map?: string; height?: number }): string;
   parseRange(text: unknown): Range | { error: string };
   rangeText(r: unknown): string;
@@ -57,6 +57,12 @@ test("tick labels for 4 ranges, exact", async () => {
   assert.deepStrictEqual(labels(1, 0), []);
   assert.strictEqual(l.endLabel(1.23456), "1.235");
   assert.strictEqual(l.endLabel(-0.000123456), "-0.0001235");
+  // T2556: b737's least strip cl is rounding noise on its fin.
+  assert.strictEqual(l.endLabel(-2.469e-17, 0.6313), "0");
+  assert.strictEqual(l.endLabel(-2.469e-17), "-2.469e-17", "alone it is a value");
+  assert.strictEqual(l.endLabel(2e-12, 1), "2e-12", "small but not noise");
+  assert.strictEqual(l.endLabel(-3e-20, 5e-20), "-3e-20", "a range that is small throughout");
+  assert.match(l.legendSvg({ title: "Strip cl", min: -2.469e-17, max: 0.6313 }), />min 0 {2}max 0\.6313</);
 });
 
 test("the legend's text and strokes use the theme's foreground colour", async () => {

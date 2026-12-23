@@ -16,14 +16,14 @@ function load(name: string): Model {
 
 test("vanilla.avl", () => {
   assert.deepStrictEqual(statusText(load("vanilla.avl")), {
-    text: "$(symbol-structure) 5 surfaces, 0 bodies, 41 strips",
+    text: "$(symbol-structure) 3 surfaces (5 with images), 0 bodies, 41 strips",
     tooltip:
       "Plane Vanilla: 294 vortices, 4 controls, 0 design variables. Counts include YDUPLICATE copies, as AVL counts them.",
   });
 });
 
 test("bd.avl and testdes.avl", () => {
-  assert.strictEqual(statusText(load("bd.avl"))?.text, "$(symbol-structure) 5 surfaces, 1 body, 83 strips");
+  assert.strictEqual(statusText(load("bd.avl"))?.text, "$(symbol-structure) 3 surfaces (5 with images), 1 body, 83 strips");
   assert.strictEqual(statusText(load("testdes.avl"))?.text, "$(symbol-structure) 1 surface, 0 bodies, 16 strips");
   assert.ok(statusText(load("testdes.avl"))?.tooltip.includes("5 design variables"));
 });
@@ -31,7 +31,7 @@ test("bd.avl and testdes.avl", () => {
 test("warnings and errors", () => {
   const base = load("vanilla.avl");
   const warned: Model = { ...base, warnings: 2 };
-  assert.strictEqual(statusText(warned)?.text, "$(symbol-structure) 5 surfaces, 0 bodies, 41 strips $(warning) 2");
+  assert.strictEqual(statusText(warned)?.text, "$(symbol-structure) 3 surfaces (5 with images), 0 bodies, 41 strips $(warning) 2");
   assert.ok(statusText(warned)?.tooltip.includes(", 2 warnings."));
   const broken: Model = {
     ...base,

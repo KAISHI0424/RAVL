@@ -30,7 +30,7 @@ suite("status bar", () => {
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl"));
     const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
     await tree.refresh();
-    await until("the counts", () => status.item.text === "$(symbol-structure) 5 surfaces, 0 bodies, 41 strips");
+    await until("the counts", () => status.item.text === "$(symbol-structure) 3 surfaces (5 with images), 0 bodies, 41 strips");
     assert.ok(status.visible);
     // Break the Mach line.
     await editor.edit((e) => e.replace(new vscode.Range(2, 0, 2, 4), " x  "));

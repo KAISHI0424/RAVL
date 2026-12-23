@@ -165,7 +165,7 @@
 # ^^^ variable.parameter.avl-run
 #           ^ keyword.operator.assignment.avl-run
 #               ^^^^^^^ constant.numeric.avl-run
-#                                ^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
 > Iyy       =  0.270824E+07 kg-m^2                          
 # ^^^ variable.parameter.avl-run
 #           ^ keyword.operator.assignment.avl-run

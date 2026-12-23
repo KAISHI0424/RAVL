@@ -20,6 +20,20 @@ export type { RunAnswer, RunEvent } from "./report";
 
 export const RUN_CASE_COMMAND = "ravl.runCase";
 
+/**
+ * T2554: the server answers for open documents only, and a command from a
+ * `.run` file names an `.avl` file no editor may show: open it (without
+ * showing it) first. A file that can't be read stays closed, and the
+ * server answers null as before.
+ */
+export async function openForServer(uri: vscode.Uri): Promise<void> {
+  try {
+    await vscode.workspace.openTextDocument(uri);
+  } catch {
+    // The server's null answer says it.
+  }
+}
+
 export class CaseRunner implements vscode.Disposable {
   private readonly ran = new vscode.EventEmitter<RunEvent>();
   /** Fires after each run (tests and the results panel wait on it). */
@@ -42,7 +56,13 @@ export class CaseRunner implements vscode.Disposable {
     const name = uri.path.split("/").pop() ?? uri.toString();
     return vscode.window.withProgress(
       { location: vscode.ProgressLocation.Window, title: `RAVL: ${runDescription(opts)} ${name} case ${n} to compare` },
-      () => this.client.sendRequest<RunAnswer | null>("ravl/run", runParams(uri.toString(), n, opts, this.modesSettings())),
+      async () => {
+        await openForServer(uri);
+        return this.client.sendRequest<RunAnswer | null>(
+          "ravl/run",
+          runParams(uri.toString(), n, opts, this.modesSettings()),
+        );
+      },
     );
   }
 
@@ -57,7 +77,13 @@ export class CaseRunner implements vscode.Disposable {
         location: vscode.ProgressLocation.Window,
         title: `RAVL: ${runDescription(opts)} ${name} case ${n}`,
       },
-      () => this.client.sendRequest<RunAnswer | null>("ravl/run", runParams(uri.toString(), n, opts, this.modesSettings())),
+      async () => {
+        await openForServer(uri);
+        return this.client.sendRequest<RunAnswer | null>(
+          "ravl/run",
+          runParams(uri.toString(), n, opts, this.modesSettings()),
+        );
+      },
     );
     this.channel ??= vscode.window.createOutputChannel("RAVL Results");
     this.channel.clear();

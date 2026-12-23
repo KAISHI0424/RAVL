@@ -432,4 +432,29 @@ suite("3D geometry panel", () => {
     sub.dispose();
     assert.strictEqual(other, 0);
   });
+  test("T2559: a 3D view opened after a run is coloured by it", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const panels = () =>
+      vscode.window.tabGroups.all
+        .flatMap((g) => g.tabs)
+        .filter((t) => t.input instanceof vscode.TabInputWebview && t.label.startsWith("RAVL 3D"));
+    await vscode.window.tabGroups.close(panels());
+    assert.strictEqual(geometry.visible, false, "no 3D view is open");
+    const runs = path.resolve(__dirname, ...Array<string>(4).fill(".."), "crates", "ravl-lsp", "tests", "run");
+    const result = JSON.parse(fs.readFileSync(path.join(runs, "vanilla-strips.json"), "utf8"));
+    const answer = { schema: 1, ok: true, result, error: null, stale: false };
+    geometry.colour({ uri: uri.toString(), case: 1, answer });
+    // A later run that failed leaves the last solved one.
+    geometry.colour({ uri: uri.toString(), case: 2, answer: { ...answer, ok: false, result: null, error: "no" } });
+    // Another file's run is not this one's.
+    geometry.colour({ uri: sample("bd.avl").toString(), case: 1, answer: { ...answer, result: {} } });
+    const coloured = next<ColouredReport>(geometry.onDidColour, "the colouring", (r) => r.panels > 0);
+    await vscode.commands.executeCommand("ravl.showGeometry");
+    const c = await coloured;
+    assert.deepStrictEqual([c.quantity, c.panels, c.max], ["cl", 294, 1.3234354070366574]);
+  });
 });

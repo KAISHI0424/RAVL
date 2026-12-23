@@ -431,7 +431,7 @@
       "editor/title": [
         {
           "command": "ravl.runCase",
-          "when": "resourceLangId == avl",
+          "when": "resourceLangId == avl || resourceLangId == avl-run",
           "group": "navigation"
         },
         {
@@ -456,12 +456,12 @@
         },
         {
           "command": "ravl.trim",
-          "when": "resourceLangId == avl",
+          "when": "resourceLangId == avl || resourceLangId == avl-run",
           "group": "1_ravl"
         },
         {
           "command": "ravl.showModes",
-          "when": "resourceLangId == avl",
+          "when": "resourceLangId == avl || resourceLangId == avl-run",
           "group": "1_ravl"
         },
         {
@@ -490,11 +490,11 @@
         },
         {
           "command": "ravl.runCase",
-          "when": "editorLangId == avl || view == ravl.model"
+          "when": "editorLangId == avl || editorLangId == avl-run || view == ravl.model"
         },
         {
           "command": "ravl.trim",
-          "when": "editorLangId == avl || view == ravl.model"
+          "when": "editorLangId == avl || editorLangId == avl-run || view == ravl.model"
         },
         {
           "command": "ravl.trimToCl",
@@ -502,15 +502,15 @@
         },
         {
           "command": "ravl.showModes",
-          "when": "editorLangId == avl || view == ravl.model"
+          "when": "editorLangId == avl || editorLangId == avl-run || view == ravl.model"
         },
         {
           "command": "ravl.runAllCases",
-          "when": "editorLangId == avl || view == ravl.model"
+          "when": "editorLangId == avl || editorLangId == avl-run || view == ravl.model"
         },
         {
           "command": "ravl.runFailedCases",
-          "when": "editorLangId == avl || view == ravl.model"
+          "when": "editorLangId == avl || editorLangId == avl-run || view == ravl.model"
         },
         {
           "command": "ravl.cancelRuns",

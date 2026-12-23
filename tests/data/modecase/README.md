@@ -18,4 +18,4 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-select.keys > <
   (3, although the read fails on `x`), `q 2.5` (0), `q 4,,5` (4), `q` (0),
   each followed by `,`.
 
-`crates/ravl-dyn/tests/mode_case_selection.rs` replays both.
+`crates/volar-dyn/tests/mode_case_selection.rs` replays both.

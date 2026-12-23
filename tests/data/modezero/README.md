@@ -13,4 +13,4 @@ GFORTRAN_UNBUFFERED_ALL=y <avl> zero < zero.keys > zero.log
 
 Cases 2 and 3 are refused with SYSMAT's and APPMAT's messages, and `S`/`SC`
 then print the matrices of case 1 again (MODE keeps its arrays).
-`crates/ravl-dyn/tests/sysmat_refusals.rs` reads the log.
+`crates/volar-dyn/tests/sysmat_refusals.rs` reads the log.

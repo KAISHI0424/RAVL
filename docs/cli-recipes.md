@@ -1,9 +1,9 @@
-# `ravl` recipes
+# `volar` recipes
 
-Worked examples of common jobs with the `ravl` command line. Every command
+Worked examples of common jobs with the `volar` command line. Every command
 on this page runs on AVL's sample files (`reference/avl-3.52/runs`); a test
-(`crates/ravl-cli/tests/cli_recipes.rs`) runs each block in order in a copy
-of that folder and checks the output shown. Run `ravl <command> --help` for
+(`crates/volar-cli/tests/cli_recipes.rs`) runs each block in order in a copy
+of that folder and checks the output shown. Run `volar <command> --help` for
 every option, and see [cli.md](cli.md) for the full reference and
 [cli-json.md](cli-json.md) for the JSON output; [designs.md](designs.md)
 says how the commands take design variables.
@@ -11,7 +11,7 @@ says how the commands take design variables.
 ## Look at a configuration and its run cases
 
 ```console
-$ ravl check test.avl
+$ volar check test.avl
  Mach =    0.0000
 
     0 Bodies
@@ -29,7 +29,7 @@ The design variables and the sections they twist (see
 [designs.md](designs.md)):
 
 ```console
-$ ravl check testdes.avl --designs
+$ volar check testdes.avl --designs
  Mach =    0.0000
 
     0 Bodies
@@ -49,31 +49,59 @@ testdes.avl: design Des4: surface 1 (WING), section 4, weight 1
 testdes.avl: design Des5: surface 1 (WING), section 5, weight 1
 ```
 
+Which airfoil each section has, with its largest thickness and camber:
+
+```console
+$ volar check vanilla.avl --airfoils
+```
+
 Which run cases need trim, and which constraints drive them (the notes go
 to stderr after the run cases):
 
 ```console
-$ ravl runcases vanilla.run --needs-trim
-$ ravl runcases vanilla.run --json --case 2
+$ volar runcases vanilla.run --needs-trim
+$ volar runcases vanilla.run --json --case 2
 ```
+
+## Use a NACA 5-digit airfoil
+
+A `NACA` line takes 4-digit sections only. AVL reads any other number as if
+it were one: `NACA 23012` becomes 23 % camber at the leading edge, and VOLAR
+does the same with a warning. Write the real section to a file and name that
+file after `AFILE`:
+
+```sh
+$ volar airfoil 23012 -o naca23012.dat
+```
+
+```text
+AFILE
+naca23012.dat
+```
+
+An aspect-ratio 6 wing then has a lift coefficient of 0.084 at zero angle of
+attack; with the line `NACA` `23012` it has 1.476, in AVL too.
+
+`--thickness 11.5` gives a section between two numbered ones; 4-digit
+numbers work too.
 
 ## Solve and trim
 
-`ravl solve` runs a run case as AVL's OPER menu does: directly when every
+`volar solve` runs a run case as AVL's OPER menu does: directly when every
 variable is set by its own value, else trimmed with AVL's Newton loop.
-`ravl trim` always goes through the Newton loop and prints its steps.
+`volar trim` always goes through the Newton loop and prints its steps.
 
 ```console
-$ ravl solve vanilla.avl
-$ ravl trim plane.avl
-$ ravl trim bd.avl --case 2 --max-iterations 10
+$ volar solve vanilla.avl
+$ volar trim plane.avl
+$ volar trim bd.avl --case 2 --max-iterations 10
 ```
 
 Trim to a lift coefficient instead of the run case's alpha constraint:
 
 ```console
-$ ravl trim plane.avl --cl 0.5
-$ ravl trim plane.avl --cl 0.5 --json --output plane-cl.json
+$ volar trim plane.avl --cl 0.5
+$ volar trim plane.avl --cl 0.5 --json --output plane-cl.json
 ```
 
 ## Sweep alpha
@@ -82,28 +110,28 @@ Each `--alpha` (and `--beta`, `--mach`, `--control NAME=DEG`) sets that
 variable directly for the case; run one command per point:
 
 ```console
-$ ravl solve test.avl --alpha 0
-$ ravl solve test.avl --alpha 2
-$ ravl solve test.avl --alpha 4 --json --output alpha-4.json
+$ volar solve test.avl --alpha 0
+$ volar solve test.avl --alpha 2
+$ volar solve test.avl --alpha 4 --json --output alpha-4.json
 ```
 
 Several run cases of a file at once, as lists and ranges:
 
 ```console
-$ ravl solve vanilla.avl --case 2-4 --json --output cases.json
-$ ravl derivs vanilla.avl --body --case 1,3
+$ volar solve vanilla.avl --case 2-4 --json --output cases.json
+$ volar derivs vanilla.avl --body --case 1,3
 ```
 
 ## Write AVL's machine-readable files and compare them
 
-`--mrf` writes the files AVL's MRF menu writes. `ravl diff-mrf` compares
+`--mrf` writes the files AVL's MRF menu writes. `volar diff-mrf` compares
 two such files number by number (here a direct solve against a trim of the
 same case):
 
 ```console
-$ ravl solve plane.avl --mrf mrf
-$ ravl trim plane.avl --mrf trimmed
-$ ravl diff-mrf mrf/ft-1.txt trimmed/ft-1.txt
+$ volar solve plane.avl --mrf mrf
+$ volar trim plane.avl --mrf trimmed
+$ volar diff-mrf mrf/ft-1.txt trimmed/ft-1.txt
 every number is equal
 mrf/ft-1.txt and trimmed/ft-1.txt agree to 1e-6: 28 lines, 33 numbers
 ```
@@ -111,19 +139,19 @@ mrf/ft-1.txt and trimmed/ft-1.txt agree to 1e-6: 28 lines, 33 numbers
 ## Hinge moments, loads and eigenvalues
 
 ```console
-$ ravl hinge b737.avl
-$ ravl shear vanilla.avl --case 3 --json
-$ ravl modes supra.avl --case 1 --eig supra-eig.txt
+$ volar hinge b737.avl
+$ volar shear vanilla.avl --case 3 --json
+$ volar modes supra.avl --case 1 --eig supra-eig.txt
 ```
 
 ## Check that every run case solves
 
-`ravl check --solve` runs the file checks, then solves every run case as
-`ravl solve --case all` does and adds a line for each failed trim or
+`volar check --solve` runs the file checks, then solves every run case as
+`volar solve --case all` does and adds a line for each failed trim or
 solver warning, then a summary (exit code 1 when a trim fails):
 
 ```console
-$ ravl check vanilla.avl --solve
+$ volar check vanilla.avl --solve
 ```
 
 ## Quiet runs in scripts
@@ -134,21 +162,21 @@ still print there and set the exit code. The JSON on stdout is the same
 with or without it:
 
 ```console
-$ ravl solve suprabad.avl --json -q
-$ ravl modes plane.avl --json -q
+$ volar solve suprabad.avl --json -q
+$ volar modes plane.avl --json -q
 ```
 
 ## Loads for a structural model
 
-`ravl loads` writes the force on every vortex, strip drag polar and body
+`volar loads` writes the force on every vortex, strip drag polar and body
 segment of a solved (or trimmed) run case as CSV, the input of a finite
 element model (see [loads.md](loads.md)). `--q` is the dynamic pressure:
 in pascals with the geometry in metres the forces are in newtons. Several
 run cases go into a folder, one file each:
 
 ```console
-$ ravl loads b737.avl --q 6000 -o b737-loads.csv
-$ ravl loads vanilla.avl --case all -o loads
+$ volar loads b737.avl --q 6000 -o b737-loads.csv
+$ volar loads vanilla.avl --case all -o loads
 loads/vanilla_case1.csv
 loads/vanilla_case2.csv
 loads/vanilla_case3.csv
@@ -161,7 +189,7 @@ loads/vanilla_case5.csv
 parser:
 
 ```console
-$ ravl loads vanilla.avl --case 5 --json -o vanilla-loads.json
+$ volar loads vanilla.avl --case 5 --json -o vanilla-loads.json
 ```
 
 ## Where the time goes
@@ -171,18 +199,18 @@ $ ravl loads vanilla.avl --case 5 --json -o vanilla-loads.json
 listings); stdout is unchanged:
 
 ```console
-$ ravl solve test.avl --timing
-$ ravl solve vanilla.avl --case all --timing
+$ volar solve test.avl --timing
+$ volar solve vanilla.avl --case all --timing
 ```
 
 ## Animate the eigenmodes
 
-`ravl modes --animate` writes each mode's motion of one run case (time,
+`volar modes --animate` writes each mode's motion of one run case (time,
 position and angles) as CSV for a viewer, and names the modes.
 `--dt-frame` and `--movie-time` are the MODE menu's frame step and length:
 
 ```console
-$ ravl modes plane.avl --animate frames --dt-frame 0.1 --movie-time 5
+$ volar modes plane.avl --animate frames --dt-frame 0.1 --movie-time 5
 frames/plane_mode1.csv  short period
 frames/plane_mode2.csv  short period
 frames/plane_mode3.csv  phugoid
@@ -199,24 +227,24 @@ frames/plane_mode8.csv  spiral
 expressions (decoupled longitudinal and lateral equations, principal
 inertias, no apparent mass), as AVL's MODE menu `C` builds them, instead
 of the full system of its `N`; comparing the two tables shows how much the
-coupling matters. `ravl response` takes the flag too:
+coupling matters. `volar response` takes the flag too:
 
 ```console
-$ ravl modes plane.avl --table
-$ ravl modes plane.avl --table --approximate
-$ ravl response plane.avl --control elevator --step 1 --approximate
+$ volar modes plane.avl --table
+$ volar modes plane.avl --table --approximate
+$ volar response plane.avl --control elevator --step 1 --approximate
 ```
 
 ## Replay an AVL session without AVL
 
-`ravl replay` feeds a file of AVL keystrokes (what one types after
-`avl plane`) through RAVL's replays of the OPER and MODE menus and prints
+`volar replay` feeds a file of AVL keystrokes (what one types after
+`avl plane`) through VOLAR's replays of the OPER and MODE menus and prints
 their text. Here `plane-xfail.keys` (from `tests/data/operxfail`; the test
 copies it beside the samples) asks OPER for a CL the wing can't reach,
 then for two that it can:
 
 ```console
-$ ravl replay plane.avl plane-xfail.keys
+$ volar replay plane.avl plane-xfail.keys
 ```
 
 `--dir` names the files the menus save and read (OPER's `S`, `F`, `W`
@@ -227,7 +255,7 @@ differs (exit code 1). Round-off lines of a flow solution or eigenmodes
 can differ in their last digits; the menus' own text matches:
 
 ```console
-$ ravl replay plane.avl plane-xfail.keys --dir session
+$ volar replay plane.avl plane-xfail.keys --dir session
 ```
 
 Two options let `--check` look past what is not the menus' text.
@@ -243,19 +271,19 @@ still differ. Here `plane-w.keys` and `plane-w.log` (from
 options the check reports how many numbers it let through:
 
 ```console
-$ ravl replay plane.avl plane-w.keys --dir eig --check plane-w.log --round-off --skip-mode-shapes
+$ volar replay plane.avl plane-w.keys --dir eig --check plane-w.log --round-off --skip-mode-shapes
 ```
 
-## RAVL's own switches: alpha-dot and rate terms
+## VOLAR's own switches: alpha-dot and rate terms
 
-RAVL adds two switches to OPER's `O` menu, both off by default so the
+VOLAR adds two switches to OPER's `O` menu, both off by default so the
 menus print AVL's text: `AD` makes `ST` end with the alpha-dot
 and beta-dot derivatives from the lagged wake (CL, CY, CD, Cl', Cm, Cn'
 per alpha-dot Cref/2V and per beta-dot Bref/2V), and `RT` makes MODE's `N` and `C` build the system
-with the alpha-dot and beta-dot terms (one RAVL line before the listing
+with the alpha-dot and beta-dot terms (one VOLAR line before the listing
 says so). A third switch, `LA`, makes both measure the wake lag along
 the freestream instead of x (as `--lag along` below does; the block's
-heading and MODE's RAVL line then say so). A fourth item, `LP`, takes
+heading and MODE's VOLAR line then say so). A fourth item, `LP`, takes
 named lag pairs, as `--lag-pairs` does (`lp Wing:Stab,Wing:Fin` on b737,
 whose surfaces share one component; `lp` alone clears them; an unknown
 name says so and keeps the old pairs). The `O` menu lists a switch
@@ -280,11 +308,11 @@ quit
 ```
 
 ```console
-$ ravl replay plane.avl plane-switches.keys
+$ volar replay plane.avl plane-switches.keys
 ```
 
 With `LA` on as well (`tests/data/polars/plane-switches-la.keys`), the
-block's heading and MODE's RAVL line say the lags are along the
+block's heading and MODE's VOLAR line say the lags are along the
 freestream:
 
 ```text
@@ -305,28 +333,28 @@ quit
 ```
 
 ```console
-$ ravl replay plane.avl plane-switches-la.keys
+$ volar replay plane.avl plane-switches-la.keys
 ```
 
-The same numbers from the command line: `ravl derivs --alpha-dot`
-appends the block to each ST listing, and `ravl modes --rate-terms`
+The same numbers from the command line: `volar derivs --alpha-dot`
+appends the block to each ST listing, and `volar modes --rate-terms`
 lists the eigenvalues of the system with the rate terms (with
 `--approximate`, MODE's `C`; the JSON says `"rate_terms": true`):
 
 ```console
-$ ravl derivs plane.avl --alpha-dot
-$ ravl modes plane.avl --rate-terms
-$ ravl modes plane.avl --rate-terms --approximate --table
+$ volar derivs plane.avl --alpha-dot
+$ volar modes plane.avl --rate-terms
+$ volar modes plane.avl --rate-terms --approximate --table
 ```
 
 The lag is measured in x, as in Etkin's tail-lag model; `--lag along`
 measures it along the freestream at the case's alpha and beta instead
-(the block's heading then says so); `ravl modes --rate-terms --lag along`
+(the block's heading then says so); `volar modes --rate-terms --lag along`
 builds the systems from those terms (the JSON says `"lag": "along"`):
 
 ```console
-$ ravl derivs plane.avl --alpha-dot --lag along
-$ ravl modes plane.avl --rate-terms --lag along
+$ volar derivs plane.avl --alpha-dot --lag along
+$ volar modes plane.avl --rate-terms --lag along
 ```
 
 A surface lags only behind surfaces of other components, so b737, whose
@@ -337,13 +365,13 @@ says `"lag": "pairs"`); naming the pairs the component rule finds changes
 nothing:
 
 ```console
-$ ravl derivs b737.avl --alpha-dot --lag-pairs Wing:Stab,Wing:Fin
-$ ravl modes b737.avl --rate-terms --lag-pairs Wing:Stab,Wing:Fin --table
+$ volar derivs b737.avl --alpha-dot --lag-pairs Wing:Stab,Wing:Fin
+$ volar modes b737.avl --rate-terms --lag-pairs Wing:Stab,Wing:Fin --table
 ```
 
 ## Grids of states
 
-`ravl grid` solves every combination of the `--vary` values about a run
+`volar grid` solves every combination of the `--vary` values about a run
 case's state (trimmed first when the case needs it) and writes one CSV
 row per state: the inputs (angles in radians), the forces and moments and
 the Trefftz-plane values (see [sweeps.md](sweeps.md)). The first `--vary`
@@ -352,9 +380,9 @@ stability derivatives, and the same carpet on the fast path (one setup,
 batched solves, equal to round-off):
 
 ```console
-$ ravl grid plane.avl --vary alpha=-2:8:6 --vary elevator=-5:5:3 -o carpet.csv
-$ ravl grid vanilla.avl --vary mach=0:0.6:4 --derivatives -o mach.csv
-$ ravl grid plane.avl --vary alpha=-2:8:6 --vary elevator=-5:5:3 --fast -o carpet-fast.csv
+$ volar grid plane.avl --vary alpha=-2:8:6 --vary elevator=-5:5:3 -o carpet.csv
+$ volar grid vanilla.avl --vary mach=0:0.6:4 --derivatives -o mach.csv
+$ volar grid plane.avl --vary alpha=-2:8:6 --vary elevator=-5:5:3 --fast -o carpet-fast.csv
 ```
 
 The rotation rate's components `wx`, `wy`, `wz` (geometry axes, per unit
@@ -364,18 +392,54 @@ every state, `--json` prints one object (see [cli-json.md](cli-json.md)),
 and `--states` solves a saved table's states again:
 
 ```console
-$ ravl grid plane.avl --vary alpha=0:4:3 --vary wy=-0.02:0.02:3 -o pitch.csv
-$ ravl grid testdes.avl --vary alpha=0:4:3 --design Des2=3 -o designs.csv
-$ ravl grid plane.avl --vary alpha=0:4:3 --json -o carpet.json
-$ ravl grid vanilla.avl --vary mach=0:0.6:4 --vary xref=0:1:2 --fast --timing
-$ ravl grid plane.avl --states pitch.csv --derivatives -o pitch-derivatives.csv
+$ volar grid plane.avl --vary alpha=0:4:3 --vary wy=-0.02:0.02:3 -o pitch.csv
+$ volar grid testdes.avl --vary alpha=0:4:3 --design Des2=3 -o designs.csv
+$ volar grid plane.avl --vary alpha=0:4:3 --json -o carpet.json
+$ volar grid vanilla.avl --vary mach=0:0.6:4 --vary xref=0:1:2 --fast --timing
+$ volar grid plane.avl --states pitch.csv --derivatives -o pitch-derivatives.csv
+```
+
+## The trimmed drag polar
+
+`volar sweep` runs a sweep file (see [sweep.md](sweep.md)). This one asks
+for the drag of an airplane that flies in balance at each lift
+coefficient: run case 1 of plane.run trims alpha to a CL, and the
+controls to zero moments, so sweeping `CL` trims all of them again at
+every point:
+
+```toml
+# The trimmed drag polar of plane.avl: run case 1 trims alpha to CL and the
+# controls to zero moments, at each CL below.
+[sweep]
+model = "plane.avl"
+case = 1
+
+[[parameter]]
+path = "CL"
+start = 0.1
+stop = 1
+count = 10
+
+[output]
+columns = ["CL", "CD", "CDff", "e"]
+```
+
+`--dry-run` prints the points without solving. The CSV holds the target,
+the forces, the Newton steps, then the angle of attack and each control's
+deflection that balance the airplane there; `--summary` gives each
+column's range:
+
+```console
+$ volar sweep trimmed-polar.toml --dry-run
+$ volar sweep trimmed-polar.toml -o trimmed-polar.csv
+$ volar sweep --summary trimmed-polar.csv
 ```
 
 ## Profile drag from section polars
 
-`ravl solve --polars FILE` takes each strip's profile drag and section
+`volar solve --polars FILE` takes each strip's profile drag and section
 moment from polar tables instead of the `.avl` file's `CDCL` lines
-(RAVL's own, not AVL's).
+(VOLAR's own, not AVL's).
 FILE names one table per section, `surface, section, CSV file`, the CSV
 paths relative to FILE; each CSV has the columns `re,mach,alpha,cl,cd,cm`,
 one row per point, the rows of each Reynolds and Mach number together in
@@ -383,7 +447,7 @@ increasing alpha. The strips' Reynolds numbers come from the
 run case's velocity and the ISA altitude of its density (in the `.mass`
 file's units, SI without one), so the run case needs both (here 30 m/s
 at sea level); a run case that needs trim is
-trimmed with the polars (`ravl trim --polars` too). The strips' `cd`, `cdv` and `cm` columns and the totals then hold
+trimmed with the polars (`volar trim --polars` too). The strips' `cd`, `cdv` and `cm` columns and the totals then hold
 the polars' drag and moments; strips whose lookups go past a table's edge
 (lift coefficient, Reynolds or Mach number) are named in a warning on
 stderr:
@@ -395,29 +459,29 @@ WING, 2, tip.csv
 ```
 
 ```console
-$ ravl solve testcdcl-section.avl --run section.run --polars section.polars --strips --output section-polars.txt
+$ volar solve testcdcl-section.avl --run section.run --polars section.polars --strips --output section-polars.txt
 ```
 
 At alpha 13 the inner strips' lift coefficients pass the tables' last
 rows; the listing uses each table's edge row there and stderr names the
-strips (`ravl solve: warning: run case 1 of testcdcl-section.avl: section
+strips (`volar solve: warning: run case 1 of testcdcl-section.avl: section
 polars read past their tables' edges (lift coefficient on strips 1-7)`):
 
 ```console
-$ ravl solve testcdcl-section.avl --run section.run --polars section.polars --alpha 13
+$ volar solve testcdcl-section.avl --run section.run --polars section.polars --alpha 13
 ```
 
-`ravl grid --polars` solves every state of a grid with the polars (one
+`volar grid --polars` solves every state of a grid with the polars (one
 setup per Mach number and reference point; it can't go with `--fast`),
 so a drag polar with the section data is one command, the strips that
 read past a table at any state named once on stderr:
 
 ```console
-$ ravl grid testcdcl-section.avl --run section.run --polars section.polars --vary alpha=-2:10:7 -o section-polar.csv
+$ volar grid testcdcl-section.avl --run section.run --polars section.polars --vary alpha=-2:10:7 -o section-polar.csv
 ```
 
-The listings and the loads take `--polars` too (`ravl derivs`, `ravl
-hinge`, `ravl shear`, `ravl loads`): a trimmed case is trimmed with the
+The listings and the loads take `--polars` too (`volar derivs`, `volar
+hinge`, `volar shear`, `volar loads`): a trimmed case is trimmed with the
 polars first. Here a copy of test.avl, `test-polars.avl`, has a run file
 beside it (`test-polars.run`) that trims the elevator for zero pitching
 moment at 30 m/s; the section moments of the wing and stabilizer polars
@@ -434,9 +498,9 @@ H-stab, 2, root.csv
 ```
 
 ```console
-$ ravl derivs test-polars.avl --polars wing-stab.polars --alpha-dot
-$ ravl hinge test-polars.avl --polars wing-stab.polars
-$ ravl loads test-polars.avl --polars wing-stab.polars -o test-loads.csv
+$ volar derivs test-polars.avl --polars wing-stab.polars --alpha-dot
+$ volar hinge test-polars.avl --polars wing-stab.polars
+$ volar loads test-polars.avl --polars wing-stab.polars -o test-loads.csv
 ```
 
 `--resultant` sums the loads per kind (surface, viscous, body, couple) and in all,
@@ -444,10 +508,10 @@ with the moment about the reference point, on stderr: a check that the
 file adds up to the solve's forces. A last `coefficients` line gives the
 total as `CX CY CZ Cl Cm Cn` in AVL's body axes (force over q Sref plus
 the run case's `CDo` along the wind, moment over q Sref Bref or Cref), to
-read against `ravl solve` directly.
+read against `volar solve` directly.
 
 ```console
-$ ravl loads test-polars.avl --polars wing-stab.polars --resultant -o test-loads-summed.csv
+$ volar loads test-polars.avl --polars wing-stab.polars --resultant -o test-loads-summed.csv
 ```
 
 `--couples` adds each strip's section pitching moment as a `couple` line
@@ -455,7 +519,7 @@ $ ravl loads test-polars.avl --polars wing-stab.polars --resultant -o test-loads
 section moments too:
 
 ```console
-$ ravl loads test-polars.avl --polars wing-stab.polars --couples --resultant -o test-loads-couples.csv
+$ volar loads test-polars.avl --polars wing-stab.polars --couples --resultant -o test-loads-couples.csv
 ```
 
 The trim, the shear and bending moments, a whole run file, the side
@@ -464,13 +528,13 @@ the same flag (the last three build the system at the state trimmed with
 the polars):
 
 ```console
-$ ravl trim test-polars.avl --polars wing-stab.polars
-$ ravl shear test-polars.avl --polars wing-stab.polars
-$ ravl run test-polars.run --polars wing-stab.polars
-$ ravl check test-polars.avl --polars wing-stab.polars
-$ ravl modes test-polars.avl --polars wing-stab.polars
-$ ravl response test-polars.avl --polars wing-stab.polars --control elevator --step 1 --time 2
-$ ravl locus test-polars.avl --polars wing-stab.polars --speed 20:40:3
+$ volar trim test-polars.avl --polars wing-stab.polars
+$ volar shear test-polars.avl --polars wing-stab.polars
+$ volar run test-polars.run --polars wing-stab.polars
+$ volar check test-polars.avl --polars wing-stab.polars
+$ volar modes test-polars.avl --polars wing-stab.polars
+$ volar response test-polars.avl --polars wing-stab.polars --control elevator --step 1 --time 2
+$ volar locus test-polars.avl --polars wing-stab.polars --speed 20:40:3
 ```
 
 For a plot script, `--json` gives the time history and the root locus as
@@ -479,8 +543,8 @@ each column's values by name at full precision (see
 [cli-json.md](cli-json.md)):
 
 ```console
-$ ravl response test-polars.avl --control elevator --step 1 --time 1 --json -q
-$ ravl locus test-polars.avl --speed 20:40:3 --json -q
+$ volar response test-polars.avl --control elevator --step 1 --time 1 --json -q
+$ volar locus test-polars.avl --speed 20:40:3 --json -q
 ```
 
 In Python, `v = json.load(...)` then `plot(v["series"]["t"],
@@ -488,27 +552,27 @@ v["series"]["theta"])` draws the pitch angle, which is -0.0849 rad after
 1 s; the locus's first pair `v["series"]["re1"]`, `v["series"]["im1"]` is
 -86.88 +- 86.42i at 30 (the run case's speed units).
 
-`tools/plot/plot_json.py` (matplotlib, not part of RAVL's build) plots
+`tools/plot/plot_json.py` (matplotlib, not part of VOLAR's build) plots
 either file: a response's columns against `t` (every state by default),
 or a locus's modes in the complex plane (`--save FILE` writes the figure
 instead of showing it):
 
 ```text
-ravl response test-polars.avl --control elevator --step 1 --time 1 --json -q > r.json
+volar response test-polars.avl --control elevator --step 1 --time 1 --json -q > r.json
 python3 tools/plot/plot_json.py r.json theta q
-ravl locus test-polars.avl --speed 20:40:3 --json -q > l.json
+volar locus test-polars.avl --speed 20:40:3 --json -q > l.json
 python3 tools/plot/plot_json.py l.json
 python3 tools/plot/plot_json.py l.json --save locus.png
 ```
 
-`ravl polars` writes every strip's polar over an alpha sweep, about the
+`volar polars` writes every strip's polar over an alpha sweep, about the
 run case's state (trimmed with the polars when the case needs trim): each
 strip's Reynolds and Mach number, alpha, cl, cd and cm, and its section
 table's cd and cm at that cl. It reads the side file beside the .avl file,
 so here `wing-stab.polars` is copied to `test-polars.polars` first:
 
 ```console
-$ ravl polars test-polars.avl --alpha 0,4,8 -o test-strip-polars.csv
+$ volar polars test-polars.avl --alpha 0,4,8 -o test-strip-polars.csv
 ```
 
 Design variables (AVL's DELDES, which the geometry's DESIGN lines scale)
@@ -518,36 +582,36 @@ one. Here `test-design.avl` is `test-polars.avl` with a `DESIGN` line
 test-polars':
 
 ```console
-$ ravl polars test-design.avl --alpha 0,4,8 --design twist=2 -o test-design-polars.csv
+$ volar polars test-design.avl --alpha 0,4,8 --design twist=2 -o test-design-polars.csv
 ```
 
 The loads take `--design` too (here the trim is done with the twist):
 
 ```console
-$ ravl loads test-design.avl --design twist=2 -o test-design-loads.csv
+$ volar loads test-design.avl --design twist=2 -o test-design-loads.csv
 ```
 
 A whole run file solves every case with the same design variables:
 
 ```console
-$ ravl run test-design.run --design twist=2 --json --output test-design-run.json
+$ volar run test-design.run --design twist=2 --json --output test-design-run.json
 ```
 
 Past a table's edge (a cl, Reynolds or Mach number outside its range) a
 section polar holds its last row, so the drag there is a guess. Each
 command that solves with polars says which strips went past an edge: a
-warning on stderr, and with `--json` a `clamped` list per case (`ravl
-solve`, `trim`, `derivs`, `hinge`, `shear`) or per state (`ravl grid`),
+warning on stderr, and with `--json` a `clamped` list per case (`volar
+solve`, `trim`, `derivs`, `hinge`, `shear`) or per state (`volar grid`),
 one object per strip with what was outside. Here the grid's states up to
 6 degrees stay inside the section tables, and the higher ones do not;
-`ravl polars` names the strips at each alpha on stderr:
+`volar polars` names the strips at each alpha on stderr:
 
 ```console
-$ ravl grid testcdcl-section.avl --run section.run --polars section.polars --vary alpha=-2:30:5 --json -o section-clamps.json
-$ ravl polars test-polars.avl --alpha 0,20 -o test-strip-polars-20.csv
+$ volar grid testcdcl-section.avl --run section.run --polars section.polars --vary alpha=-2:30:5 --json -o section-clamps.json
+$ volar polars test-polars.avl --alpha 0,20 -o test-strip-polars-20.csv
 ```
 
-`ravl polars` takes the state's other variables from the run case; these
+`volar polars` takes the state's other variables from the run case; these
 change them for every point of the sweep: `--mach` (the strips' Mach
 numbers for the lookups, and the trim), `--beta`, and `--control
 NAME=DEG`. `--strips` keeps some strips' rows (here the wing root and tip
@@ -555,13 +619,13 @@ on the right side), and `--polars FILE` reads another side file than the
 one beside the .avl file:
 
 ```console
-$ ravl polars test-polars.avl --alpha 0,4,8 --strips 1,12 -o test-root-tip.csv
-$ ravl polars test-polars.avl --alpha 0,4,8 --mach 0.2 --beta 5 --control flap=5 -o test-flap.csv
-$ ravl polars test-polars.avl --alpha 0,4,8 --polars wing-stab.polars --json -o test-polars.json
+$ volar polars test-polars.avl --alpha 0,4,8 --strips 1,12 -o test-root-tip.csv
+$ volar polars test-polars.avl --alpha 0,4,8 --mach 0.2 --beta 5 --control flap=5 -o test-flap.csv
+$ volar polars test-polars.avl --alpha 0,4,8 --polars wing-stab.polars --json -o test-polars.json
 ```
 
 Polar tables measured at low speed (one Mach number, 0) can be read at a
-higher Mach number with the Karman-Tsien rule (RAVL's own, see
+higher Mach number with the Karman-Tsien rule (VOLAR's own, see
 [polars.md](polars.md)): `--karman-tsien` takes each strip's lift
 coefficient back to the table's Mach 0, looks cd and cm up there and
 corrects cm. Without it, a case at Mach 0.5 reads past the tables' Mach
@@ -570,35 +634,35 @@ as they are. Here the trimmed elevator moves from 9.867 to 9.737 degrees
 and CDvis from 0.01472 to 0.01469:
 
 ```console
-$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.5 --output test-mach-plain.txt
-$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.5 --karman-tsien --output test-mach-kt.txt
+$ volar solve test-polars.avl --polars wing-stab.polars --mach 0.5 --output test-mach-plain.txt
+$ volar solve test-polars.avl --polars wing-stab.polars --mach 0.5 --karman-tsien --output test-mach-kt.txt
 ```
 
 The rule holds for attached flow below the critical Mach number; past it
 the tables need data measured at that Mach number. Every command that
-takes `--polars` takes `--karman-tsien` too, and `ravl polars` takes it
+takes `--polars` takes `--karman-tsien` too, and `volar polars` takes it
 for the side file beside the .avl file.
 
-`--critical-mach` adds a last column `mcr` to `ravl polars`: each row's
+`--critical-mach` adds a last column `mcr` to `volar polars`: each row's
 critical Mach number from Korn's equation with simple sweep theory (the
 row's cl, the strip's thickness ratio from its sections' shapes and its
-quarter-chord sweep, a conventional section's kappa 0.87; RAVL's own, see
+quarter-chord sweep, a conventional section's kappa 0.87; VOLAR's own, see
 [polars.md](polars.md)). It is an estimate for flagging strips near drag
 rise. Here the inner wing, thick and highly loaded, has the lowest values,
 from 0.578 at alpha 0 down to 0.496 at alpha 8:
 
 ```console
-$ ravl polars test-polars.avl --alpha 0,4,8 --critical-mach -o test-mcr.csv
+$ volar polars test-polars.avl --alpha 0,4,8 --critical-mach -o test-mcr.csv
 ```
 
 With `--karman-tsien` a solve names the strips whose critical Mach number
 its own Mach number passes; at Mach 0.7 those are the wing's strips 1-24
-(`ravl solve: warning: run case 1 of test-polars.avl: Mach 0.7 passes
+(`volar solve: warning: run case 1 of test-polars.avl: Mach 0.7 passes
 Korn's critical Mach on strips 1-24 (the Karman-Tsien rule no longer
 holds there)`):
 
 ```console
-$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --output test-mach-07.txt
+$ volar solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --output test-mach-07.txt
 ```
 
 The check takes a conventional section's kappa 0.87; `--kappa 0.95`
@@ -608,37 +672,37 @@ Mach number and 12 and 24 near it; with `--kappa 0.95` strips 1-8 and
 13-20 are past and 9-10 and 21-22 near:
 
 ```console
-$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.6 --karman-tsien --output test-mach-06.txt
-$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.6 --karman-tsien --kappa 0.95 --output test-mach-06-sc.txt
+$ volar solve test-polars.avl --polars wing-stab.polars --mach 0.6 --karman-tsien --output test-mach-06.txt
+$ volar solve test-polars.avl --polars wing-stab.polars --mach 0.6 --karman-tsien --kappa 0.95 --output test-mach-06-sc.txt
 ```
 
 `--wave-drag KAPPA` adds Lock's wave drag, `20 (M - M_cr)^4`, to the
 profile drag of each strip past its critical Mach number (KAPPA is
 Korn's technology factor: 0.87 for a conventional section, 0.95 for a
-supercritical one; RAVL's own, an estimate of the drag rise, not a
+supercritical one; VOLAR's own, an estimate of the drag rise, not a
 transonic solution). Here at Mach 0.7, where the inner wing is past its
 critical Mach, CDvis goes from 0.01469 to 0.04423 and the trimmed
 elevator from 11.469 to 11.815 degrees:
 
 ```console
-$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --output test-mach-07-kt.txt
-$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --wave-drag 0.87 --output test-mach-07-wave.txt
+$ volar solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --output test-mach-07-kt.txt
+$ volar solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --wave-drag 0.87 --output test-mach-07-wave.txt
 ```
 
 With `--json`, the case's `cdw` says how much of the CDvis is wave drag
 at the trimmed state: 0.02953 of the 0.04423.
 
-Every command that takes `--polars` takes `--wave-drag` too, and `ravl
+Every command that takes `--polars` takes `--wave-drag` too, and `volar
 polars` takes it for the side file beside the .avl file.
 
-With `--critical-mach` as well, `ravl polars` adds a column `cdw` after
+With `--critical-mach` as well, `volar polars` adds a column `cdw` after
 `mcr`: each row's wave drag, the part of its cd the rule added. At alpha
 4 and Mach 0.7 the rows with a nonzero cdw are the wing's strips 1-24 and
 the fin's strips 28 and 34 (the fin's only 8e-10); the inner wing's strip
 1 has the most, 0.0422:
 
 ```console
-$ ravl polars test-polars.avl --alpha 4 --mach 0.7 --critical-mach --wave-drag 0.87 -o test-cdw.csv
+$ volar polars test-polars.avl --alpha 4 --mach 0.7 --critical-mach --wave-drag 0.87 -o test-cdw.csv
 ```
 
 With `--json` (no `--critical-mach` needed), the alpha's own `cdw` is
@@ -649,7 +713,7 @@ CD is the plain grid's at Mach 0.5 and rises faster with each step past
 the critical Mach:
 
 ```console
-$ ravl grid test-polars.avl --polars wing-stab.polars --karman-tsien --wave-drag 0.87 --vary mach=0.5:0.8:7 -o test-drag-rise.csv
+$ volar grid test-polars.avl --polars wing-stab.polars --karman-tsien --wave-drag 0.87 --vary mach=0.5:0.8:7 -o test-drag-rise.csv
 ```
 
 On the swept b737 wing (every wing section with `root.csv`) the drag
@@ -669,8 +733,8 @@ Wing, 7, root.csv
 ```
 
 ```console
-$ ravl grid b737.avl --polars b737-wing.polars --karman-tsien --vary mach=0.70:0.82:7 -o b737-mach.csv
-$ ravl grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 --vary mach=0.70:0.82:7 -o b737-drag-rise.csv
+$ volar grid b737.avl --polars b737-wing.polars --karman-tsien --vary mach=0.70:0.82:7 -o b737-mach.csv
+$ volar grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 --vary mach=0.70:0.82:7 -o b737-drag-rise.csv
 ```
 
 With `--json` each row also holds its `mach` and `critical_mach_strips`,
@@ -681,5 +745,5 @@ the wave drag's share of CD there, the rise above without the second grid:
 0 at Mach 0.70 and 0.72, 9e-8 at 0.74 and 0.00084 at 0.82:
 
 ```console
-$ ravl grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 --vary mach=0.70:0.82:7 --json -o b737-drag-rise.json
+$ volar grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 --vary mach=0.70:0.82:7 --json -o b737-drag-rise.json
 ```

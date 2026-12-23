@@ -1,7 +1,7 @@
 # EISPACK RG probe data (T1018)
 
 `matrices.txt`: 54 matrices of 12 by 12, one row per line (Rust's
-shortest round-trip numbers). The first 30 are the systems RAVL's MODE
+shortest round-trip numbers). The first 30 are the systems VOLAR's MODE
 `N` built in the recorded sessions of `tests/data/modenc` (plane, supra,
 bd2, bdc, in the order `mode_nc.rs` replays them, one matrix per listing);
 the last 24 are random matrices (seed 1018): dense, sparse (so `BALANC`
@@ -14,5 +14,5 @@ by `tools/probes/rg/run.sh` against the reference build's
 `WI` of each of the 12 eigenvalues in RG's order, to 18 significant
 digits (they read back to the same bits).
 
-`crates/ravl-dyn/tests/eispack_rg.rs` checks `ravl_dyn::eispack::rg_eigenvalues`
+`crates/volar-dyn/tests/eispack_rg.rs` checks `volar_dyn::eispack::rg_eigenvalues`
 against it bit for bit.

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/grid.schema.json",
-  "title": "ravl grid --json",
-  "description": "Every state of a ravl grid sweep about a run case's state: the inputs (angles in radians, the rotation rate in geometry axes, the control deflections in degrees), the totals and Trefftz-plane values, the derivatives with --derivatives, or the state's error. Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/grid.schema.json",
+  "title": "volar grid --json",
+  "description": "Every state of a volar grid sweep about a run case's state: the inputs (angles in radians, the rotation rate in geometry axes, the control deflections in degrees), the totals and Trefftz-plane values, the derivatives with --derivatives, or the state's error. Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
   "type": "object",
   "properties": {
     "file": {
@@ -30,14 +30,14 @@
     "polars": {
       "type": "string",
       "minLength": 1,
-      "description": "ravl grid --polars FILE: the side file as given (T1113)."
+      "description": "volar grid --polars FILE: the side file as given (T1113)."
     },
     "swept": {
       "description": "Only with --polars (T1459): whether the side file has the swept line, so the strips were solved with simple sweep theory (T1456)",
       "type": "boolean"
     },
     "re_range": {
-      "description": "Only with --polars (T1486): the smallest and largest Reynolds number of the strips that have a section polar (null when none has one), the same at every row: the run case's velocity and density set it and no --vary quantity moves it; as ravl solve --json's re_range",
+      "description": "Only with --polars (T1486): the smallest and largest Reynolds number of the strips that have a section polar (null when none has one), the same at every row: the run case's velocity and density set it and no --vary quantity moves it; as volar solve --json's re_range",
       "oneOf": [
         {
           "type": "array",
@@ -138,6 +138,17 @@
             }
           ]
         },
+        "printed_moments": {
+          "description": "Only with --printed-moments (T2596): the roll and yaw moments with the signs AVL prints, Cl_std and Cn_std in body axes (Cltot, Cntot), Cl_stab and Cn_stab in stability axes (Cl'tot, Cn'tot); null for a failed state",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/printed_moments"
+            }
+          ]
+        },
         "error": {
           "type": [
             "string",
@@ -203,6 +214,30 @@
         "outputs",
         "derivatives",
         "error"
+      ],
+      "additionalProperties": false
+    },
+    "printed_moments": {
+      "type": "object",
+      "properties": {
+        "Cl_std": {
+          "$ref": "#/$defs/float"
+        },
+        "Cl_stab": {
+          "$ref": "#/$defs/float"
+        },
+        "Cn_std": {
+          "$ref": "#/$defs/float"
+        },
+        "Cn_stab": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "Cl_std",
+        "Cl_stab",
+        "Cn_std",
+        "Cn_stab"
       ],
       "additionalProperties": false
     },

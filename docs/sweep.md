@@ -1,7 +1,7 @@
 # Sweep files
 
 A sweep file describes a parametric sweep in TOML (improvement plan B4,
-the format Kaishi chose in T794). `ravl_io::sweep::parse_sweep` reads it. AVL has no such file: this is a RAVL addition.
+the format Kaishi chose in T794). `volar_io::sweep::parse_sweep` reads it. AVL has no such file: this is a VOLAR addition.
 
 ```toml
 [sweep]
@@ -39,10 +39,10 @@ CSV header: `alpha,beta,Wing.section2.chord,CL,CD,Cm,iterations,trim(elevator),e
 
 ## Command line
 
-`ravl sweep FILE.toml` (T801) runs a sweep file: the CSV goes to
+`volar sweep FILE.toml` (T801) runs a sweep file: the CSV goes to
 `--output FILE`, else to the file's `csv` key (beside the sweep file),
 else to standard output; an existing file needs `--force`. `--fast` or
-`--exact` override the file's `fast` key, `--progress` prints `ravl
+`--exact` override the file's `fast` key, `--progress` prints `volar
 sweep: N of M points` on stderr as it runs, and a summary follows on
 stderr (points solved and failed, the failed rows when any failed (the
 first ten, T1784), then each output column's least and greatest value with
@@ -51,48 +51,48 @@ such as `2 at level 1, 1 worse` (T1915; `level_counts` in the JSON),
 its least and greatest level with their meaning, such as `1 (satisfactory)`
 (T1985; numbers in the JSON);
 `--no-summary` leaves it out). The model's `.avl` and `.run`
-warnings come first on stderr, as `ravl solve` prints them; `-q`
+warnings come first on stderr, as `volar solve` prints them; `-q`
 (`--quiet`) leaves them out (T1555). Exit code 1
 for a sweep the library refuses or a file that can't be written; rows
-that fail are in the CSV and the summary. `ravl sweep --dry-run FILE`
+that fail are in the CSV and the summary. `volar sweep --dry-run FILE`
 (T1767) makes the same checks as a run before its first solve, then
-prints the points as CSV (a header of the parameter paths, one row per
-point) on stdout and `ravl sweep: N points; model M, mass X, run R` on
+prints the points as CSV (the table's first columns: the parameters and,
+since T2593, the derived values, one row per point) on stdout and `volar sweep: N points; model M, mass X, run R` on
 stderr (`none` for a companion file that does not exist), then (T1556)
-`ravl sweep: G geometries from P` when model paths are swept and `ravl
+`volar sweep: G geometries from P` when model paths are swept or derived and `volar
 sweep: D design sets from X` when design variables are, solving
 nothing (T2206: a `Mach` parameter value outside 0 <= Mach < 1 gets
-`ravl sweep: warning: point N: Mach ...` on stderr, as the run would
+`volar sweep: warning: point N: Mach ...` on stderr, as the run would
 fail that point; T2213: a real run prints the same warnings before solving,
 unless `--quiet`, and writes those points as failed rows; T2218: past ten
-such points both print the first ten and `ravl sweep: warning: N of M
+such points both print the first ten and `volar sweep: warning: N of M
 points are outside the subsonic range 0 <= Mach < 1 (the first 10
 shown)`); with `--json` (T1769) one JSON object instead
-(`docs/schema/sweep-dry-run.schema.json`). `ravl sweep --summary CSV`
+(`docs/schema/sweep-dry-run.schema.json`). `volar sweep --summary CSV`
 (T1307) prints the summary of a CSV a sweep wrote without solving again,
 on standard output; with `--json` as one object
 (`docs/schema/sweep-summary.schema.json`, T1309). `--summary CSV --failed`
 (T1785) prints only the CSV's header line and its failed rows' lines, as
-in the file. `ravl sweep FILE --rerun-failed CSV` (T1787) solves only
+in the file. `volar sweep FILE --rerun-failed CSV` (T1787) solves only
 the failed rows of a CSV that FILE wrote (its parameter columns and points
 must be FILE's) and writes the whole table with those lines replaced, the
 others as in the file, where a sweep writes its CSV (`--output`, the csv
 key with `--force` to replace it in place, or standard output). With exact
 solves (the default) the result equals a fresh sweep's CSV byte for byte. Its stderr
-first names the rerun (`ravl sweep: 2 failed points run again: 2 solved,
+first names the rerun (`volar sweep: 2 failed points run again: 2 solved,
 0 still failed`, T1790), then the merged table's summary.
-`ravl sweep FILE --failed-parameters CSV` (T1803) solves nothing: it
+`volar sweep FILE --failed-parameters CSV` (T1803) solves nothing: it
 prints the CSV's failed points as `[[parameter]]` tables (one value list
 per parameter, for `sampling = "zip"`) to paste into a sweep file, with
 the same checks and refusals (example below). Tests:
-`crates/ravl-cli/tests/sweep_cmd.rs`.
+`crates/volar-cli/tests/sweep_cmd.rs`.
 
-Example (T1804, run by `crates/ravl-cli/tests/sweep_cmd.rs`): for the
+Example (T1804, run by `crates/volar-cli/tests/sweep_cmd.rs`): for the
 sweep of `tests/data/sweepfile/sweep.toml` (alpha -2, 0, 4 by rudder 0, 3)
 with rows 2 and 5 of its CSV `out.csv` failed,
 
 ```sh
-ravl sweep sweep.toml --failed-parameters out.csv
+volar sweep sweep.toml --failed-parameters out.csv
 ```
 
 prints
@@ -108,24 +108,24 @@ values = [3, 0]
 ```
 
 Put these tables in a copy of `sweep.toml` in place of its own
-`[[parameter]]` tables and add `sampling = "zip"` under `[sweep]`: `ravl
+`[[parameter]]` tables and add `sampling = "zip"` under `[sweep]`: `volar
 sweep` on that copy solves only those two points, and its two rows equal
 rows 2 and 5 of a fresh sweep byte for byte.
 
 `--parquet FILE` (T800) also writes the table as one Parquet file
-(`ravl_cli::sweep_parquet`): one column per CSV column under the CSV's
+(`volar_cli::sweep_parquet`): one column per CSV column under the CSV's
 names, parameters `REQUIRED DOUBLE`, outputs `OPTIONAL DOUBLE` (null in a
 failed row) and `error` an optional UTF-8 string with the failed row's
 message; values equal the CSV's bit for bit, pages are plain and
 uncompressed. An existing file needs `--force`. Tests:
-`crates/ravl-cli/tests/sweep_parquet.rs`.
+`crates/volar-cli/tests/sweep_parquet.rs`.
 
 ### Checks before the first solve
 
-`ravl sweep`, `ravl sweep --dry-run` and `ravl check FILE.toml` (T2223,
+`volar sweep`, `volar sweep --dry-run` and `volar check FILE.toml` (T2223,
 which prints `FILE: sweep file OK, N points` instead of the points) refuse
 a sweep file, before the model is built, at the first of these checks that
-fails, in this order (T1941). Each message below is what a dry run prints after `ravl sweep: `
+fails, in this order (T1941). Each message below is what a dry run prints after `volar sweep: `
 for the sweep over `tests/data/sweepfile` (one parameter, `alpha` over
 -2, 0 and 4, and one column) with one thing changed; `...` stands for
 the system's own message, which differs between systems.
@@ -154,7 +154,7 @@ print, for the sweep above with a `Mach` parameter over 0.5 and 1.2,
 as `mach_warnings`, the VS Code editor marks the parameter's line and
 offers to remove the values, the Sweeps tree shows a warning, and Python's
 `sweep`, `sweep_csv` and `sweep_points` give a `UserWarning`. Test:
-`crates/ravl-cli/tests/sweep_checks_doc.rs`.
+`crates/volar-cli/tests/sweep_checks_doc.rs`.
 
 ## Rules
 
@@ -169,25 +169,28 @@ offers to remove the values, the Sweeps tree shows a warning, and Python's
   k-th values together and needs equal counts; `"lhs"` (a Latin
   hypercube) needs `samples` and `seed`, and each parameter gives only
   `start` and `stop` (`stop` greater).
-- `max_points`, when given, is a positive integer: `ravl_aero::sweep::run_sweep_file`
+- `max_points`, when given, is a positive integer: `volar_aero::sweep::run_sweep_file`
   refuses a sweep with more points (`SweepFile::point_count`) before
   loading the model, naming the count and the key's line.
 - `fast`, when given, is `true` or `false`: the solve path
   `run_sweep_file` takes when its caller leaves it open (default `false`).
 - A parameter's `path` is swept once; an output column is listed once.
 - `hq_category` and `hq_class` (T1905) come together, with the names
-  `ravl modes --levels` takes (upper case).
+  `volar modes --levels` takes (upper case).
+- `approximate` and `rate_terms` (T1603) are `true` or `false`; `lag` is
+  `"x"` or `"along"` and needs `rate_terms = true`, as `volar modes --lag`
+  needs `--rate-terms`.
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
   keep the TOML parser's message.
 
 ## Writing
 
-`ravl_io::sweep::write_sweep` writes a `SweepFile` back in the layout
+`volar_io::sweep::write_sweep` writes a `SweepFile` back in the layout
 above (`sampling` always written, one blank line before each table, all
 columns on one line), with numbers in Rust's shortest round-trip form, so
 `parse_sweep` reads every value back bit for bit. The line numbers a read
 gives are the written file's; writing the read-back file again gives the
-same bytes. Tests: `crates/ravl-io/tests/sweep_write.rs`.
+same bytes. Tests: `crates/volar-io/tests/sweep_write.rs`.
 
 ## Points
 
@@ -199,13 +202,13 @@ file order:
 - `lhs`: a Latin hypercube of `samples` points: each parameter's range is
   cut into `samples` equal strata with one point in each (at a random
   place in it), the strata shuffled per parameter (Fisher-Yates). The
-  random numbers come from SplitMix64 (`ravl_io::sweep::SplitMix64`)
+  random numbers come from SplitMix64 (`volar_io::sweep::SplitMix64`)
   seeded with `seed`, so a seed gives the same points on every system.
 
 `SweepFile::point_count` gives the number of points without building
 them (`None` when it does not fit in a `usize`), so a caller can show
 progress or refuse a sweep too large before solving. Tests:
-`crates/ravl-io/tests/sweep_point_count.rs`.
+`crates/volar-io/tests/sweep_point_count.rs`.
 
 ### Sampling examples
 
@@ -295,12 +298,12 @@ columns = ["CL", "Cn"]
 CSV header: `alpha,rudder,CL,Cn,error`
 
 Its first point is alpha = 0.3743954395421172, rudder = 0.15533992101751776
-(the same on every system). Test: `crates/ravl-aero/tests/sweep_doc_example.rs`.
+(the same on every system). Test: `crates/volar-aero/tests/sweep_doc_example.rs`.
 
 ## Run-case parameters
 
-`ravl_aero::sweep::bind_points` sets each point's values on a base run
-case (`ravl_aero::exec::CaseValues`, in the run file's units) and the
+`volar_aero::sweep::bind_points` sets each point's values on a base run
+case (`volar_aero::exec::CaseValues`, in the run file's units) and the
 design changes: the names `alpha`, `beta` (degrees), `pb2V`, `qc2V`,
 `rb2V`, `Mach` and `CDo` (`RUN_CASE_NAMES`), then the `.avl` file's
 control names, then its design names. Any other name is refused with its
@@ -308,13 +311,38 @@ parameter's line. `CaseValues::point` gives the operating point, as
 `operating_point` does for a run case.
 
 A base run case that needs trim (`alpha -> CL`, `elevator -> Cm
-pitchmom`) is trimmed at every point instead (T1553), as `ravl trim`
+pitchmom`) is trimmed at every point instead (T1553), as `volar trim`
 trims it: a run-case variable or control that is a parameter is set
 directly at the point's value, the other driven variables are trimmed,
 and the CSV gains the columns `iterations` (the Newton steps) and
 `trim(VARIABLE)` for each variable still trimmed (degrees, `pb/2V`, ...,
 deflections, as the run file gives them). A point whose trim fails keeps
 AVL's message in `error` (`Cannot trim.  Alpha too large. ...`).
+
+A parameter of such a sweep may also be a trim target of the base case
+(T1560): `CL`, `CY`, `Cl`, `Cm` or `Cn` (the run file's `CL`, `CY`, `Cl
+roll mom`, `Cm pitchmom` and `Cn yaw  mom`). Each point then trims the
+variable the base case drives to it to the point's value, as `volar trim
+--cl` does for the lift coefficient:
+
+```toml
+[[parameter]]
+path = "CL"
+values = [0.3, 0.5]
+```
+
+Its CSV column is `target(CL)`, so that it can't be mistaken for the
+output column `CL`. The `Cl` and `Cn` targets are the run file's: in
+stability axes and with the signs AVL prints, while the output columns
+`Cl` and `Cn` are about the geometry's axes (x aft, z up), so a target
+`Cn` of 0.001 at a small angle of attack gives a `Cn` column of about
+-0.001. The output columns `Cl_std`, `Cl_stab`, `Cn_std` and `Cn_stab` (T2595)
+hold the moments as AVL's total forces listing prints them (`Cltot`,
+`Cl'tot`, `Cntot` and `Cn'tot`); the `_stab` ones equal the targets. A target is refused with its line when the base case
+trims no variable to it, or when the sweep also sets that variable
+directly (`alpha` beside `CL`). A control or design variable of the model
+with such a name comes first.
+
 Sensitivities of a trimmed sweep are refused for now (T1557).
 
 On the sub sample (as the sampling examples above), run case 2 trims
@@ -339,17 +367,17 @@ CSV header: `rudder,CL,Cm,iterations,trim(alpha),trim(elevator),error`
 
 Sweeping a variable the base case trims drops that trim, so the sweep
 says so before solving (T2354): with `path = "alpha"` in place of the
-rudder above, `ravl sweep --dry-run` prints on stderr
+rudder above, `volar sweep --dry-run` prints on stderr
 
 ```text
-ravl sweep: note: Run case 2 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped.
+volar sweep: note: Run case 2 trims alpha; at each point the sweep sets alpha directly instead, so that trim is dropped.
 ```
 
 and its `--json` lists it in `dropped_trims`. A real run and a
 `--rerun-failed` run print the same note before solving (the rerun's
-`--json` lists it in `dropped_trims` instead), `ravl check FILE.toml`
-prints it as `ravl check: note: ...` (its `--json` lists `dropped_trims`
-too), and the Python `ravl.sweep_points` and `ravl.check_sweep` dicts
+`--json` lists it in `dropped_trims` instead), `volar check FILE.toml`
+prints it as `volar check: note: ...` (its `--json` lists `dropped_trims`
+too), and the Python `volar.sweep_points` and `volar.check_sweep` dicts
 carry the same `dropped_trims` list. The VS Code editor gives
 the same words when hovering the parameter's path, in the Problems view
 (as information), under the path on the form and in the Sweeps view's
@@ -362,7 +390,7 @@ plan B5a): `MODE.QUANTITY`, MODE one of `short_period`, `phugoid`,
 `dutch_roll`, `roll`, `spiral` and QUANTITY one of `re` and `im` (the
 eigenvalue, 1/s), `zeta` (damping ratio), `wn` (natural frequency,
 rad/s) and `cond` (T1888: the eigenvalue's condition number, as
-`ravl modes --json --conditions` gives it; a large value means the
+`volar modes --json --conditions` gives it; a large value means the
 eigenvalue moves a lot for a small change of the system). Two
 handling-qualities columns come from the same system (T1283): `n_alpha`,
 the load factor per angle of attack in level flight (`CL_alpha / CL`, g
@@ -372,9 +400,9 @@ period) behind MIL-F-8785C's short-period frequency limits. A third,
 `sp_level` (T1905), is the short period's MIL-F-8785C level for the
 flight phase category and aircraft class `[output]` names as
 `hq_category` (`"A"`, `"B"` or `"C"`) and `hq_class` (`"I"`, `"IIL"`,
-`"IIC"`, `"III"` or `"IV"`), both or neither, as `ravl modes --levels
+`"IIC"`, `"III"` or `"IV"`), both or neither, as `volar modes --levels
 CAT,CLASS` takes them: the worse of its damping level and its CAP
-frequency level (`ravl modes --json --levels`'s `pair_level`), written
+frequency level (`volar modes --json --levels`'s `pair_level`), written
 as 1, 2 or 3, and 4 for worse than Level 3 (`NaN` without a short
 period). The column without the two keys is refused before any point
 runs:
@@ -391,12 +419,26 @@ hq_category = "A"
 hq_class = "IIL"
 ```
 
-Every point then goes through EXEC as `ravl modes` takes a run file
+Three more keys build every point's system as `volar modes` does with the
+option of the same name (T1603), for all the mode columns: `approximate`
+(Etkin's approximate expressions, `--approximate`), `rate_terms` (the
+alpha-dot and beta-dot terms, `--rate-terms`) and `lag` (how those take
+the wake lag, `--lag`: `"x"`, the default, or `"along"` the freestream).
+Without them the full system is used, as before:
+
+```toml
+[output]
+columns = ["short_period.zeta", "dutch_roll.zeta"]
+rate_terms = true
+lag = "along"
+```
+
+Every point then goes through EXEC as `volar modes` takes a run file
 holding that case alone (also when the base case needs no trim): OPER's
 `X` (the trim above, which gives the other columns), MODE's own EXEC
 from the state `X` left, and the system built with the run case's
 velocity, density, mass and inertia in the mass file's units. The
-modes are listed and named as `ravl modes --json` lists them; a mode's
+modes are listed and named as `volar modes --json` lists them; a mode's
 cells come from the first of its name with a non-negative imaginary
 part, and are `NaN` when the point has no mode of that name. The mode
 columns follow the `iterations` and `trim(...)` columns, in the order
@@ -407,8 +449,8 @@ mass or inertia) gets `modes: ` and AVL's message in `error`. A point
 that fails (its trim, solve or system) leaves its mode cells empty, like
 its other value cells, with the reason in `error` (T1897): `NaN` only
 means the point solved and has no mode of that name. Tests:
-`crates/ravl-cli/tests/sweep_modes.rs` (every row of plane and b737
-sweeps equals `ravl modes --json` of an edited run file to 1e-12).
+`crates/volar-cli/tests/sweep_modes.rs` (every row of plane and b737
+sweeps equals `volar modes --json` of an edited run file to 1e-12).
 
 b737 (beside its mass and run files, as the first example) at two
 angles of attack, each point trimmed in the elevator:
@@ -432,7 +474,7 @@ CSV header: `alpha,CL,iterations,trim(elevator),short_period.zeta,short_period.w
 
 bd's run case 4 (a 30 degree bank, trimmed in alpha, elevator and
 rudder) has no mode named spiral: in the bank the longitudinal and
-lateral motions couple, and `ravl modes` names its slow real root a
+lateral motions couple, and `volar modes` names its slow real root a
 phugoid root. Both points' `spiral.re` cells are then `NaN` while
 `roll.re` has numbers (T1901). The summary counts
 them: its `spiral.re` line reads `no values; 2 rows NaN`.
@@ -455,7 +497,7 @@ CSV header: `beta,CL,iterations,trim(alpha),trim(elevator),trim(rudder),spiral.r
 ## Model paths
 
 A parameter can also name a number of the `.avl` file itself
-(`ravl_io::avl::bind`, T796): `ravl_io::avl::set_model_value(avl, path,
+(`volar_io::avl::bind`, T796): `volar_io::avl::set_model_value(avl, path,
 value)` sets it in a parsed file as editing that number by hand would
 (`write_avl` then gives the hand-edited file), and `model_value` reads
 it. The paths, with names as written in the file:
@@ -473,13 +515,13 @@ For example `WING.section2.chord`, `STAB.translate_x` or
 blocks' names can start is refused as ambiguous; every refusal names the
 path and what is wrong. `is_model_path` tells a model path (a header key
 or anything with a dot) from a run-case, control or design name, and
-`ravl_io::avl::key_meaning(path)` (T2278) says what the path's key sets
+`volar_io::avl::key_meaning(path)` (T2278) says what the path's key sets
 (`ainc`: the section's incidence angle, in degrees, and so on); the
 editor's hover on a model path's `values` line shows it with the model
-file's own value (T2277). Tests: `crates/ravl-io/tests/avl_bind.rs`
+file's own value (T2277). Tests: `crates/volar-io/tests/avl_bind.rs`
 (tests/data/sweepbind holds the hand-edited files).
 
-`ravl_aero::sweep::run_sweep_file` (through
+`volar_aero::sweep::run_sweep_file` (through
 `sweep_file_csv_models_with`, T798) sweeps the geometry with them: a
 parameter that is not a run-case, control or design name but a model
 path edits the `.avl` file. The points are grouped by their model values;
@@ -489,11 +531,11 @@ group's edited file bit for bit. `Mach` stays the run case's Mach number
 (run-case names come first), and a run case's own values (its `X_cg`)
 still win over the header's, as in AVL. A geometry that can't be built
 gives its rows the error `geometry: <message>` on one line. Tests:
-`crates/ravl-aero/tests/sweep_geometry.rs`.
+`crates/volar-aero/tests/sweep_geometry.rs`.
 
-The sweep-file and run-case binding tests are `crates/ravl-io/tests/sweep_file.rs`,
-`crates/ravl-io/tests/sweep_points.rs` and
-`crates/ravl-aero/tests/sweep_bind.rs`.
+The sweep-file and run-case binding tests are `crates/volar-io/tests/sweep_file.rs`,
+`crates/volar-io/tests/sweep_points.rs` and
+`crates/volar-aero/tests/sweep_bind.rs`.
 
 ## Derived values
 
@@ -513,7 +555,7 @@ expr = "0.45 * WING.section1.chord + 0.02"
 
 `expr` holds numbers, the sweep's parameter paths (matched as written,
 the longest first), `+ - * /`, unary minus and parentheses, with the
-usual precedence (`ravl_io::sweep::Expr`). The path must be a model
+usual precedence (`volar_io::sweep::Expr`). The path must be a model
 path: a run-case, control or design name is refused, so is a path the
 file has no value for, a path that is also a parameter or is derived
 twice, and an expression that does not parse (with its column). A point
@@ -521,15 +563,16 @@ whose expression divides by zero stops the sweep with the
 `[[derived]]` line, before the model is built (T1936,
 `SweepFile::derived_error`; `--dry-run` refuses it too). Each derived value is set with `set_model_value`
 exactly as a parameter would be, so a derived chord gives the rows a
-zip sweep over the same values by hand gives, bit for bit; the CSV has
-no column for it. Derived values work in plain and trimmed sweeps.
-Tests: `crates/ravl-io/tests/sweep_derived.rs` and
-`crates/ravl-aero/tests/sweep_derived.rs`.
+zip sweep over the same values by hand gives, bit for bit, and has its
+own CSV column after the parameters' (T1602), named by its path, so the
+table shows the tip chord each row used. Derived values work in plain and trimmed sweeps.
+Tests: `crates/volar-io/tests/sweep_derived.rs` and
+`crates/volar-aero/tests/sweep_derived.rs`.
 
 On the sub sample (as the sampling examples above), a span sweep that
 keeps the reference area at 0.05 times the span gives the rows of a zip
 sweep over `Bref` and `Sref` by hand, bit for bit (test:
-`crates/ravl-aero/tests/sweep_doc_example.rs`):
+`crates/volar-aero/tests/sweep_doc_example.rs`):
 
 ```toml
 [sweep]
@@ -549,11 +592,11 @@ expr = "0.05 * Bref"
 columns = ["CL", "Cn"]
 ```
 
-CSV header: `Bref,CL,Cn,error`
+CSV header: `Bref,Sref,CL,Cn,error`
 
 ## Sensitivities
 
-`ravl_aero::geomsens::sensitivities` (T802, plan B6a) gives the
+`volar_aero::geomsens::sensitivities` (T802, plan B6a) gives the
 derivative of every output column (`OUTPUTS`, then `DERIVATIVES`) with
 respect to model paths by central differences: the `.avl` file edited to
 `x + h` and `x - h` (`set_model_value`), each meshed and solved at the
@@ -562,7 +605,7 @@ is the caller's, or `default_step(x) = 1e-4 max(|x|, 1)`; the paths run in
 parallel and equal a serial run bit for bit. A path that names no value,
 or a step that is not positive, is refused; a side whose geometry or
 solve fails gives that path its message. `geomsens::outputs` is the
-single evaluation behind it. Tests: `crates/ravl-aero/tests/geomsens.rs`
+single evaluation behind it. Tests: `crates/volar-aero/tests/geomsens.rs`
 (the 1/Sref scaling analytically, and a Richardson-extrapolated fine
 reference on plane to 1e-6).
 
@@ -582,8 +625,8 @@ for each path and each output column, path by path. Each cell is
 that row's state; a failed row leaves them empty.
 `read_sweep_file_csv` reads them back as outputs, and
 `sweep::sensitivity_column` names them. They need the model's folder, so
-`sweep_file_csv` refuses them; `run_sweep_file` and `ravl sweep` take
-them (`crates/ravl-aero/tests/sweep_sensitivity_columns.rs`,
+`sweep_file_csv` refuses them; `run_sweep_file` and `volar sweep` take
+them (`crates/volar-aero/tests/sweep_sensitivity_columns.rs`,
 tests/data/sweepsens).
 
 On the sub sample (as the sampling examples above), CL and Cn with their
@@ -608,7 +651,7 @@ CSV header: `alpha,CL,Cn,d(CL)/d(Sref),d(Cn)/d(Sref),error`. A
 coefficient is a force over `q Sref`, so its derivative with respect to
 `Sref` is the coefficient over `-Sref`: on row 1 (alpha 2 degrees),
 d(CL)/d(Sref) = -0.381562 (Sref = 0.25; test:
-`crates/ravl-aero/tests/sweep_doc_example.rs`).
+`crates/volar-aero/tests/sweep_doc_example.rs`).
 
 ## In the editor
 
@@ -631,5 +674,5 @@ helps write sweep files in its text editor:
 - **Outline, folding and links**: the Outline view lists the tables, each
   table folds, and the file names open their files with Ctrl+click.
 
-Errors and warnings are the ones `ravl sweep` and `ravl check` give, on
+Errors and warnings are the ones `volar sweep` and `volar check` give, on
 the lines they concern.

@@ -29,7 +29,7 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> bdc < <here>/bdc-n.keys > <here>/bdc
   samples with a fuselage body (bd2's cases change Mach): AVL's body
   setup follows the session (SETUP messages only where it rebuilds).
 
-`crates/ravl-aero/tests/mode_nc.rs` replays them with `mode_session` and
+`crates/volar-aero/tests/mode_nc.rs` replays them with `mode_session` and
 OPER's solver.
 
 - `plane-plots` (T1055): MODE's plot commands before and after `N`:
@@ -41,4 +41,4 @@ OPER's solver.
   `GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-plots.keys > <here>/plane-plots.log`.
   (`H` after `N` prints "Writing   PostScript to file  plot.ps ..." and
   writes that file; `X`, `B`, `Z` and `A` on a plot wait for the cursor or
-  annotation. RAVL stops its replay at those as unsupported.)
+  annotation. VOLAR stops its replay at those as unsupported.)

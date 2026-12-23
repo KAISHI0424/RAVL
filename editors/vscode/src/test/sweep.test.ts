@@ -1,6 +1,6 @@
 // T1616: the sweep editor in a real VS Code: a *.sweep.toml file opens in
 // it and its form is drawn; a form change edits the document exactly as
-// ravl/sweepEdit says; a change the parser refuses changes nothing and
+// volar/sweepEdit says; a change the parser refuses changes nothing and
 // returns its message. T1741: the "..." file pickers set their key.
 
 import * as assert from "assert";
@@ -8,7 +8,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import type { RavlApi } from "../extension";
+import type { VolarApi } from "../extension";
 import type { SweepReport } from "../panels/sweep";
 
 const TEXT = `# a sweep (this comment stays)
@@ -20,8 +20,8 @@ path = "alpha"
 values = [0, 2, 4]
 `;
 
-async function api(): Promise<RavlApi> {
-  const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+async function api(): Promise<VolarApi> {
+  const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
   assert.ok(ext);
   return ext.activate();
 }
@@ -56,13 +56,13 @@ suite("sweep editor", () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
     const editor = a.sweepEditor;
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-"));
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(file.fsPath, TEXT);
     const doc = await vscode.workspace.openTextDocument(file);
-    assert.strictEqual(doc.languageId, "ravl-sweep");
+    assert.strictEqual(doc.languageId, "volar-sweep");
     const drawn = next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === file.toString());
-    await vscode.commands.executeCommand("ravl.openSweepEditor", file);
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
     const r = await drawn;
     assert.ok(r.type === "drawn" && r.fields > 5, JSON.stringify(r));
 
@@ -87,7 +87,7 @@ suite("sweep editor", () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
     const editor = a.sweepEditor;
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-pick-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-pick-"));
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(file.fsPath, TEXT);
     const doc = await vscode.workspace.openTextDocument(file);
@@ -108,7 +108,7 @@ suite("sweep editor", () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
     const editor = a.sweepEditor;
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-csv-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-csv-"));
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(file.fsPath, TEXT);
     const doc = await vscode.workspace.openTextDocument(file);
@@ -122,7 +122,7 @@ suite("sweep editor", () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
     const editor = a.sweepEditor;
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-open-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-open-"));
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(file.fsPath, TEXT);
     fs.mkdirSync(path.join(dir, "sub"));
@@ -143,7 +143,7 @@ suite("sweep editor", () => {
   test("T1748: Preview points asks the server for the first points", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-points-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-points-"));
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(file.fsPath, TEXT);
     const doc = await vscode.workspace.openTextDocument(file);
@@ -159,7 +159,7 @@ suite("sweep editor", () => {
   test("T1771: Show summary says why there is none until the CSV is written", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-summary-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-summary-"));
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
     const doc = await vscode.workspace.openTextDocument(file);
@@ -187,7 +187,7 @@ suite("sweep editor", () => {
     const editor = a.sweepEditor;
     // The long name of the temporary folder (Windows runners give an 8.3
     // short one, which file events do not use).
-    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-refresh-")));
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-refresh-")));
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
     const doc = await vscode.workspace.openTextDocument(file);
@@ -198,7 +198,7 @@ suite("sweep editor", () => {
       30000,
       "the form drawn",
     );
-    await vscode.commands.executeCommand("ravl.openSweepEditor", file);
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
     await drawn;
     const waiting = "No summary: out.csv is not written yet: run the sweep";
     const first = next(
@@ -231,7 +231,7 @@ suite("sweep editor", () => {
   test("T1774: Open CSV opens the summary's CSV beside the form", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-open-csv-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-open-csv-"));
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
     const doc = await vscode.workspace.openTextDocument(file);
@@ -250,7 +250,7 @@ suite("sweep editor", () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
     const editor = a.sweepEditor;
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-rerun-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-rerun-"));
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
     const doc = await vscode.workspace.openTextDocument(file);
@@ -278,15 +278,15 @@ suite("sweep editor", () => {
   test("T1805: Copy Failed Points as Parameters puts the failed points on the clipboard", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-copy-failed-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-copy-failed-"));
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
     // No CSV yet: a warning and nothing copied.
     await vscode.env.clipboard.writeText("before");
-    assert.strictEqual(await vscode.commands.executeCommand("ravl.copyFailedParameters", file), undefined);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.copyFailedParameters", file), undefined);
     assert.strictEqual(await vscode.env.clipboard.readText(), "before");
     fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL,error\n0,0.1,\n2,,singular\n4,,no, trim\n");
-    const text = await vscode.commands.executeCommand<string>("ravl.copyFailedParameters", file);
+    const text = await vscode.commands.executeCommand<string>("volar.copyFailedParameters", file);
     const want = '[[parameter]]\npath = "alpha"\nvalues = [2, 4]\n';
     assert.strictEqual(text, want);
     assert.strictEqual(await vscode.env.clipboard.readText(), want);
@@ -294,16 +294,16 @@ suite("sweep editor", () => {
   test("T1808: Rerun Failed Sweep Points writes a sweep of the failed points from the tree", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-tree-rerun-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-tree-rerun-"));
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
     // No CSV yet: the editor's refusal.
     assert.strictEqual(
-      await vscode.commands.executeCommand("ravl.rerunFailedSweep", file, "file"),
+      await vscode.commands.executeCommand("volar.rerunFailedSweep", file, "file"),
       "out.csv is not written yet: run the sweep",
     );
     fs.writeFileSync(path.join(dir, "out.csv"), "alpha,CL,error\n0,0.1,\n2,,singular\n4,,no, trim\n");
-    const made = await vscode.commands.executeCommand<vscode.Uri>("ravl.rerunFailedSweep", file, "file");
+    const made = await vscode.commands.executeCommand<vscode.Uri>("volar.rerunFailedSweep", file, "file");
     assert.ok(made instanceof vscode.Uri, String(made));
     assert.strictEqual(path.basename(made.fsPath), "t-failed.sweep.toml");
     assert.ok(fs.readFileSync(made.fsPath, "utf8").includes("values = [2, 4]"));
@@ -311,7 +311,7 @@ suite("sweep editor", () => {
   test("T1788: Complete the CSV passes the server's refusals on", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-complete-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-complete-"));
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(file.fsPath, `${TEXT}\n[output]\ncsv = "out.csv"\n`);
     const doc = await vscode.workspace.openTextDocument(file);
@@ -320,7 +320,7 @@ suite("sweep editor", () => {
   test("T1760: an absolute companion path opens", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-companion-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-companion-"));
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(file.fsPath, TEXT);
     const run = path.join(dir, "vanilla.run");
@@ -331,16 +331,16 @@ suite("sweep editor", () => {
   });
   test("T1762: New Sweep File writes a starter beside the .avl file and never overwrites", async () => {
     await api();
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-new-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-new-"));
     const avl = vscode.Uri.file(path.join(dir, "vanilla.avl"));
     fs.writeFileSync(avl.fsPath, "Vanilla\n");
-    const first = await vscode.commands.executeCommand<vscode.Uri>("ravl.newSweepFile", avl);
+    const first = await vscode.commands.executeCommand<vscode.Uri>("volar.newSweepFile", avl);
     assert.ok(first);
     assert.strictEqual(path.basename(first.fsPath), "vanilla.sweep.toml");
     const text = fs.readFileSync(first.fsPath, "utf8");
     assert.ok(text.includes('model = "vanilla.avl"'), text);
     fs.writeFileSync(first.fsPath, "# mine\n");
-    const second = await vscode.commands.executeCommand<vscode.Uri>("ravl.newSweepFile", avl);
+    const second = await vscode.commands.executeCommand<vscode.Uri>("volar.newSweepFile", avl);
     assert.ok(second);
     assert.strictEqual(path.basename(second.fsPath), "vanilla-2.sweep.toml");
     assert.strictEqual(fs.readFileSync(first.fsPath, "utf8"), "# mine\n");
@@ -348,20 +348,20 @@ suite("sweep editor", () => {
 
   // T2478: Rename Symbol from a sweep path (T2476), on copies.
   test("renaming a sweep path's control edits the model, run and sweep copies", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-sweep-rename-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-rename-"));
     for (const f of ["bd.avl", "bd.run"]) {
       fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
     }
     const uri = vscode.Uri.file(path.join(dir, "r.sweep.toml"));
     fs.writeFileSync(uri.fsPath, '[sweep]\nmodel = "bd.avl"\n\n[[parameter]]\npath = "rudder"\nvalues = [0, 2]\n');
     const doc = await vscode.workspace.openTextDocument(uri);
-    assert.strictEqual(doc.languageId, "ravl-sweep");
+    assert.strictEqual(doc.languageId, "volar-sweep");
     const end = Date.now() + 20000;
     let edit: vscode.WorkspaceEdit | undefined;
     while (edit === undefined && Date.now() < end) {

@@ -1,6 +1,6 @@
 # Ground effect (image method)
 
-AVL models the ground as a `Z` image plane (`iZsym = 1`, `Zsym` the plane's height below the geometry's z origin, in the `.avl` header's third line): every vortex gets a mirror image of opposite sign there. RAVL ports the same images. As a check of the method against itself and against AVL (T1287), the Hershey wing of AVL's sample hers-zsym05.avl (span 2, chord 0.2 at the root, 5 deg incidence, alpha 0) was run by AVL 3.52 at three heights and in free air (`tools/run_avl_ground.sh`, outputs in `tests/data/ground-effect/`). RAVL gives AVL's CLtot and CDind to 1e-10 at every height, and every strip's cl to 1e-10 of the largest (crates/ravl-aero/tests/ground_effect.rs, which also reads this table).
+AVL models the ground as a `Z` image plane (`iZsym = 1`, `Zsym` the plane's height below the geometry's z origin, in the `.avl` header's third line): every vortex gets a mirror image of opposite sign there. VOLAR ports the same images. As a check of the method against itself and against AVL (T1287), the Hershey wing of AVL's sample hers-zsym05.avl (span 2, chord 0.2 at the root, 5 deg incidence, alpha 0) was run by AVL 3.52 at three heights and in free air (`tools/run_avl_ground.sh`, outputs in `tests/data/ground-effect/`). VOLAR gives AVL's CLtot and CDind to 1e-10 at every height, and every strip's cl to 1e-10 of the largest (crates/volar-aero/tests/ground_effect.rs, which also reads this table).
 
 | Zsym | height / span | CLtot | CDind | CL / CL free | CDind / CDind free |
 | --- | --- | --- | --- | --- | --- |

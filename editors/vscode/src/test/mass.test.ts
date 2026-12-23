@@ -5,7 +5,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import type { RavlApi } from "../extension";
+import type { VolarApi } from "../extension";
 
 suite("mass checks", () => {
   teardown(async () => {
@@ -13,10 +13,10 @@ suite("mass checks", () => {
   });
 
   test("a bad table line in a .mass document gets a warning", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const doc = await vscode.workspace.openTextDocument({
       language: "avl-mass",
       content: "Lunit = 1 m\n1.0 2.0 3.0 4.0\n1.0 2.0 x 4.0\n",
@@ -30,7 +30,7 @@ suite("mass checks", () => {
     }
     assert.deepStrictEqual(
       got.map((d) => [d.range.start.line, d.severity, d.source, d.message]),
-      [[2, vscode.DiagnosticSeverity.Warning, "ravl", "bad data line ignored: expected a number, found 'x'"]],
+      [[2, vscode.DiagnosticSeverity.Warning, "volar", "bad data line ignored: expected a number, found 'x'"]],
     );
   });
 });
@@ -41,7 +41,7 @@ suite("mass hover and hints", () => {
   });
 
   test("table columns are named in hovers and hints", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
     const doc = await vscode.workspace.openTextDocument({
@@ -78,10 +78,10 @@ suite("mass hover and hints", () => {
   // T2443: on b737.mass in the workspace: the Outline (T2439), the total
   // after the last row (T2409) and a row label's hover (T2441).
   test("b737.mass: Outline, total hint and row-label hover", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "b737.mass"));
@@ -136,11 +136,11 @@ suite("mass hover and hints", () => {
   // T2448: on a copy outside the workspace: the short-row quick fix
   // (T2446) and the missing parameter lines (T2444).
   test("a short .mass row gets a fix and missing parameters complete", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-mass-fix-"));
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-mass-fix-"));
     const uri = vscode.Uri.file(path.join(dir, "short.mass"));
     fs.writeFileSync(uri.fsPath, "Lunit = 1 m\nrho = 1.2\n 5 1 ! nose\nM\n");
     const doc = await vscode.workspace.openTextDocument(uri);
@@ -180,11 +180,11 @@ suite("mass hover and hints", () => {
   // T2454: a parameter set twice: the fix removing the dropped line
   // (T2452) and the value hover (T2449).
   test("a repeated .mass parameter gets a removal fix and a value hover", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-mass-twice-"));
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-mass-twice-"));
     const uri = vscode.Uri.file(path.join(dir, "twice.mass"));
     fs.writeFileSync(uri.fsPath, "Lunit = 0.3048 m\n 1 0 0 0\nLunit = 2 ft\n");
     const doc = await vscode.workspace.openTextDocument(uri);
@@ -225,10 +225,10 @@ suite("mass hover and hints", () => {
   // T2461: on b737.mass: the * block folds (T2459) and the * and + lines
   // end with their row counts (T2457).
   test("b737.mass: * block folding and row-count hints", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "b737.mass"));
@@ -264,10 +264,10 @@ suite("mass hover and hints", () => {
   // T2465: on b737.mass: a row's Go to Definition (T2462) and a * line's
   // references (T2464).
   test("b737.mass: row definition and * line references", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "b737.mass"));
@@ -298,13 +298,13 @@ suite("mass hover and hints", () => {
 
   // T2488: Rename Symbol on a label of a copy of b737.mass (T2487).
   test("renaming a .mass label edits every row with it", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-mass-rename-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-mass-rename-"));
     const uri = vscode.Uri.file(path.join(dir, "b737.mass"));
     fs.copyFileSync(path.join(folder.uri.fsPath, "b737.mass"), uri.fsPath);
     const doc = await vscode.workspace.openTextDocument(uri);
@@ -338,7 +338,7 @@ suite("mass hover and hints", () => {
 
   // T2515: SI hints after plane.mass's ft and slug lines (T2513).
   test("plane.mass's ft and slug lines get SI hints", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
     const folder = vscode.workspace.workspaceFolders?.[0];
@@ -366,7 +366,7 @@ suite("mass hover and hints", () => {
 
   // T2522: the row SI hover on plane.mass (T2516) and the * line's kept value on b737.mass (T2520).
   test("mass hovers give SI values and the first row's kept value", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
     const folder = vscode.workspace.workspaceFolders?.[0];
@@ -399,7 +399,7 @@ suite("mass hover and hints", () => {
 
   // T2527: the total tooltip's SI values on plane.mass (T2523).
   test("plane.mass's total tooltip gives SI values", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
     const folder = vscode.workspace.workspaceFolders?.[0];
@@ -426,7 +426,7 @@ suite("mass hover and hints", () => {
 
   // T2533: the g and rho SI hints on plane.mass (T2531).
   test("plane.mass's g and rho lines end with SI values", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
     const folder = vscode.workspace.workspaceFolders?.[0];
@@ -451,7 +451,7 @@ suite("mass hover and hints", () => {
 
   // T2535: unit names after a unit line's number (T2534).
   test("unit names complete after Lunit's number", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
     const doc = await vscode.workspace.openTextDocument({ language: "avl-mass", content: "Lunit = 0.3048 \n" });
@@ -476,7 +476,7 @@ suite("mass hover and hints", () => {
 
   // T2538: the unit mix-up note and its quick fix (T2536).
   test("Lunit = 0.3048 ft gets a note and a fix", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
     const doc = await vscode.workspace.openTextDocument({ language: "avl-mass", content: "Lunit = 0.3048 ft\n" });

@@ -23,4 +23,4 @@ recognized); blank lines out of `O`, OPER and AVL.
 `testcdcl-*-entry`: OPER, `O` and out: these files carry `CDCL` polars,
 so profile drag starts on.
 
-`crates/ravl-aero/tests/oper_options.rs` replays them.
+`crates/volar-aero/tests/oper_options.rs` replays them.

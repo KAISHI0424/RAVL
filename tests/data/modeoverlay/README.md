@@ -15,4 +15,4 @@ missing file ("File OPEN error"), a blank answer (the last name is kept:
 OPEN error again), `supra.eig` (enabled), off.
 
 `bad.eig` holds three header lines, one good eigenvalue and a bad line.
-`crates/ravl-dyn/tests/mode_overlay.rs` replays the session.
+`crates/volar-dyn/tests/mode_overlay.rs` replays the session.

@@ -1,0 +1,30 @@
+# VOLAR's Python module (T805, improvement plan B7a), built with maturin:
+#   cd python/volar-py && maturin develop --release && pytest tests
+# Its own workspace, outside the root one, so `cargo test --workspace`
+# and the root CI jobs do not need a Python installation (T808 adds the
+# wheels' CI).
+[package]
+name = "volar-py"
+version = "0.0.1"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/KAISHI0424/VOLAR"
+publish = false
+
+[lib]
+name = "volar"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+volar-aero = { path = "../../crates/volar-aero" }
+# The modes JSON of `volar modes --json`, without the program's Parquet writer.
+volar-cli = { path = "../../crates/volar-cli", default-features = false }
+volar-dyn = { path = "../../crates/volar-dyn" }
+volar-geom = { path = "../../crates/volar-geom" }
+volar-io = { path = "../../crates/volar-io" }
+rayon = "1.11"
+numpy = "0.30"
+serde_json = "1"
+
+[workspace]

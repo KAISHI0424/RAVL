@@ -1,7 +1,7 @@
 ! needs:
 ! T395: gfortran's list-directed output of a REAL after a character item, as
 ! OUTVM writes '    2Ymin/Bref = ' and the value with WRITE(LU,*); the reference
-! for ravl_io::fortran_fmt::fortran_list_real. Each value prints on two lines:
+! for volar_io::fortran_fmt::fortran_list_real. Each value prints on two lines:
 ! the value in ES25.16E3 (so Rust reads it back exactly), then a list-directed
 ! record of the character '|' and the value.
 program list_real

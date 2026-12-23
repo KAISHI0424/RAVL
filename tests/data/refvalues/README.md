@@ -30,5 +30,5 @@ AVL replaces a value of zero or less by 1 (INPUT: `IF(SREF .LE. 0.) SREF = 1.`)
 and prints the listing with it. A NaN is kept: `Sref = NaN` gives NaN
 coefficients without a warning. An infinite `Bref` gives NaN trim steps and
 "Cannot trim.  Pitch rate too large." (the rates are divided by it).
-`crates/ravl-aero/tests/reference_values.rs` checks RAVL against the logs;
-RAVL refuses NaN and infinite values (`SolveError::Reference`).
+`crates/volar-aero/tests/reference_values.rs` checks VOLAR against the logs;
+VOLAR refuses NaN and infinite values (`SolveError::Reference`).

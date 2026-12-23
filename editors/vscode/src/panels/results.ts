@@ -32,7 +32,7 @@ import {
 
 import { RunHistory, comparedCases, withPinned } from "./history";
 
-export const RESULTS_VIEW_TYPE = "ravl.results";
+export const RESULTS_VIEW_TYPE = "volar.results";
 
 /** What the webview reports back (tests wait on it). */
 export type ResultsReport =
@@ -285,7 +285,7 @@ export class ResultsPanel implements vscode.Disposable {
     const media = vscode.Uri.joinPath(this.extensionUri, "media");
     const panel = vscode.window.createWebviewPanel(
       RESULTS_VIEW_TYPE,
-      "RAVL Results",
+      "VOLAR Results",
       { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
       { enableScripts: true, localResourceRoots: [media], retainContextWhenHidden: true },
     );
@@ -441,7 +441,7 @@ export class ResultsPanel implements vscode.Disposable {
           const mode: DifferenceMode = m.mode === "relative" ? "relative" : "absolute";
           if (this.showDifferencesAs(mode)) {
             void vscode.workspace
-              .getConfiguration("ravl")
+              .getConfiguration("volar")
               .update("differences", mode, vscode.ConfigurationTarget.Global)
               .then(undefined, () => undefined);
           }
@@ -619,7 +619,7 @@ export class ResultsPanel implements vscode.Disposable {
 
   /**
    * T1684: show the comparison shown in difference mode `mode` without a
-   * re-run (the toolbar's switch, which also writes `ravl.differences`);
+   * re-run (the toolbar's switch, which also writes `volar.differences`);
    * false when no comparison is shown.
    */
   showDifferencesAs(mode: DifferenceMode): boolean {
@@ -690,17 +690,17 @@ export class ResultsPanel implements vscode.Disposable {
    * user picks (offered beside the .avl file); the file written, if any.
    */
   async exportCsv(target?: vscode.Uri): Promise<vscode.Uri | undefined> {
-    return this.save(target, "csv", resultsCsv, "Export the RAVL results as CSV");
+    return this.save(target, "csv", resultsCsv, "Export the VOLAR results as CSV");
   }
 
   /** T1645: write the Markdown report (Save report) to `target`, or to a file the user picks; the file written, if any. */
   async saveReport(target?: vscode.Uri): Promise<vscode.Uri | undefined> {
-    return this.save(target, "md", resultsMarkdown, "Save the RAVL results report");
+    return this.save(target, "md", resultsMarkdown, "Save the VOLAR results report");
   }
 
   /**
    * T1818: write the shown run's JSON answer to `target`, or to a file the
-   * user picks (offered beside the .avl file as NAME-case-N.ravl-solve.json,
+   * user picks (offered beside the .avl file as NAME-case-N.volar-solve.json,
    * which VS Code checks against the solve schema), and (T1819) the run's
    * derivatives and modes beside it; the solve file written, if any.
    */
@@ -716,7 +716,7 @@ export class ResultsPanel implements vscode.Disposable {
       const avl = vscode.Uri.parse(all.uri);
       return this.writeJson(
         target,
-        vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, null, "ravl-solve.json")),
+        vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, null, "volar-solve.json")),
         doc,
       );
     }
@@ -730,7 +730,7 @@ export class ResultsPanel implements vscode.Disposable {
       (await vscode.window.showSaveDialog({
         defaultUri: vscode.Uri.joinPath(avl, "..", solveJsonFileName(avl.path, last.case)),
         filters: { JSON: ["json"] },
-        title: "Save the RAVL run as JSON",
+        title: "Save the VOLAR run as JSON",
       }));
     if (uri === undefined) {
       return undefined;
@@ -750,7 +750,7 @@ export class ResultsPanel implements vscode.Disposable {
       (await vscode.window.showSaveDialog({
         defaultUri: offered,
         filters: { JSON: ["json"] },
-        title: "Save the RAVL runs as JSON",
+        title: "Save the VOLAR runs as JSON",
       }));
     if (uri !== undefined) {
       await vscode.workspace.fs.writeFile(uri, Buffer.from(text, "utf8"));
@@ -873,7 +873,7 @@ export class ResultsPanel implements vscode.Disposable {
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RAVL Results</title>
+<title>VOLAR Results</title>
 <style>
   body { color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 8px 16px; }
   h1 { font-size: 1.2em; font-weight: 600; margin: 4px 0 8px; }
@@ -928,12 +928,12 @@ export class ResultsPanel implements vscode.Disposable {
 </style>
 </head>
 <body>
-<h1 id="heading">Run a case from the RAVL Model tree.</h1>
+<h1 id="heading">Run a case from the VOLAR Model tree.</h1>
 <div id="actions" role="toolbar" aria-label="Results">
 <button id="back" hidden title="Show the All cases table again, without running anything">Back to all cases</button>
 <button id="report" hidden title="Copy all tables as one Markdown report">Copy report</button>
 <button id="save-report" hidden title="Save all tables as one Markdown file">Save report</button>
-<button id="save-json" hidden title="Save the answer as JSON (NAME-case-N.ravl-solve.json, or NAME-all-cases.ravl-solve.json for the All cases table; checked against the solve schema)">Save JSON</button>
+<button id="save-json" hidden title="Save the answer as JSON (NAME-case-N.volar-solve.json, or NAME-all-cases.volar-solve.json for the All cases table; checked against the solve schema)">Save JSON</button>
 <button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>
 <span id="sep" class="sep" hidden aria-hidden="true"></span>
 <button id="pin" hidden title="Compare later runs of this case with this run">Pin</button>

@@ -13,4 +13,4 @@ OPER, then `zz`, `c 3` and `c1x` (not `C1`: `TRMSET` takes the two
 characters after `C`), each "* Option not recognized" and the menu; a
 blank line out of OPER, `quit`.
 
-`crates/ravl-aero/tests/oper_i.rs` replays it with `oper_session`.
+`crates/volar-aero/tests/oper_i.rs` replays it with `oper_session`.

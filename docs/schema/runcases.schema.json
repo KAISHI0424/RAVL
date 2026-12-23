@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/runcases.schema.json",
-  "title": "ravl runcases --json",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/runcases.schema.json",
+  "title": "volar runcases --json",
   "description": "The run cases of a .run file as AVL reads them (status \"read\", exit code 0), or why they could not be read (status \"error\", exit code 1). Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
   "oneOf": [
     {

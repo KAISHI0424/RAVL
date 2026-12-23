@@ -16,5 +16,5 @@ OPER, `F` with `machs.run`, `XX` (each case's Mach differs from the
 last, so `EXEC` resets all three setup flags and `SETUP` prints all five
 lines each time; the FT listings show case 1's title), `2`, `X` (Mach
 0.3 after case 3's 0: all five lines), `X` again (nothing), a blank line
-out of OPER, `quit`. `crates/ravl-aero/tests/oper_mach_setup.rs` replays
+out of OPER, `quit`. `crates/volar-aero/tests/oper_mach_setup.rs` replays
 it with `oper_session`.

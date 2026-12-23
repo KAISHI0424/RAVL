@@ -15,5 +15,5 @@ The aileron's column of the Newton system is zero, so AVL's `LUDCMP`
 divides by zero: the first step prints NaN for alpha, beta and the rates
 and -Infinity for the aileron, the state turns NaN, and after 20 NaN steps
 AVL prints "Trim convergence failed" (with `IEEE_DIVIDE_BY_ZERO`
-signalling). `crates/ravl-aero/tests/trim_singular.rs` pins this log and
-RAVL's outcome.
+signalling). `crates/volar-aero/tests/trim_singular.rs` pins this log and
+VOLAR's outcome.

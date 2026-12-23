@@ -42,9 +42,9 @@ A straight bound vortex induces no velocity along itself and only normal velocit
 - `atpforc.f` `TPFORC` puts the Trefftz plane normal to body x and takes `CLff = 2 Σ Γ Δy / Sref` over the wake trace, with the full trace width.
 - AVL's documentation recommends the Trefftz-plane drag for induced drag.
 
-## In RAVL
+## In VOLAR
 
-- [`ravl_aero::vortex_forces`](../../crates/ravl-aero/src/sfforc.rs) (SFFORC's bound-leg forces) and [`ravl_aero::tpforc`](../../crates/ravl-aero/src/tpforc.rs) (the Trefftz plane) port these routines; [`ravl_aero::solve`](../../crates/ravl-aero/src/exec.rs) returns both sets.
+- [`volar_aero::vortex_forces`](../../crates/volar-aero/src/sfforc.rs) (SFFORC's bound-leg forces) and [`volar_aero::tpforc`](../../crates/volar-aero/src/tpforc.rs) (the Trefftz plane) port these routines; [`volar_aero::solve`](../../crates/volar-aero/src/exec.rs) returns both sets.
 - The tests below run the public chain (`normalwash_aic`, `unit_solutions`, `gamsum`, `velocity_matrices`, `velsum`) to split each leg's force by velocity part.
 
 ## Checks
@@ -58,7 +58,7 @@ A straight bound vortex induces no velocity along itself and only normal velocit
 | `gull_fz` | -6.686e-4 | Fz of the gull wing (10° to y 0.3, then −5°) | `anhedral_gull.rs` (T2001) |
 | `tee_net` | -4.253e-4 | Fz of a plate on a fin at β 0.1 | `tee_junction.rs` (T2002) |
 
-`crates/ravl-theory/tests/induced_force_page.rs` (T2003) recomputes each value in this table and checks it to the digits shown. The other claims:
+`crates/volar-theory/tests/induced_force_page.rs` (T2003) recomputes each value in this table and checks it to the digits shown. The other claims:
 
 - `induced_force_3d.rs` (T491): near-field remainder `CL − A sin α = −CD_ff sin α` on the rectangle to a constant 3.7e-5 (its near/Trefftz drag gap), cubic in sin α to 1e-13.
 - `swept_remainder.rs` (T492) and `camber_remainder.rs` (T493): the remainder equals `−CD tan α` to 1e-11 on the 30° swept wing and on a NACA 2412 wing (circulation `A sin α + B cos α` exactly).
@@ -69,7 +69,7 @@ A straight bound vortex induces no velocity along itself and only normal velocit
 
 ## Differences found
 
-- AVL's Trefftz CL at sideslip is high by 1/cos β (0.5% at β 0.1, 2.0% at 0.2, 8.6% at 0.4), because its Trefftz plane is normal to body x rather than to the free stream; a plane normal to the free stream would see the span shortened by cos β. The drag is not affected. RAVL keeps AVL's value (logged as AVL behaviour).
+- AVL's Trefftz CL at sideslip is high by 1/cos β (0.5% at β 0.1, 2.0% at 0.2, 8.6% at 0.4), because its Trefftz plane is normal to body x rather than to the free stream; a plane normal to the free stream would see the span shortened by cos β. The drag is not affected. VOLAR keeps AVL's value (logged as AVL behaviour).
 - AVL's `CD` is a stability-axis force (rotated by α only): the wind-axis drag at sideslip is `CD cos β − CY sin β`.
 - On non-planar wings the near-field lift exceeds the free-stream lift by `Fz / cos α`, a force that depends on the chordwise lattice (k / Γ from 0.093 at one chordwise vortex to 0.050 converged), so one-vortex "lifting line" models overstate it by about 85%.
 

@@ -1,6 +1,6 @@
 # The CD(CL) profile-drag polar
 
-AVL's vortex lattice gives only induced drag. Profile (skin-friction and pressure) drag comes from an optional `CDCL` line that defines a simple drag polar per section: two parabolas joined at the drag minimum, with a steep quadratic rise beyond two "stall" points. RAVL ports it exactly, and the plot below is drawn from the port.
+AVL's vortex lattice gives only induced drag. Profile (skin-friction and pressure) drag comes from an optional `CDCL` line that defines a simple drag polar per section: two parabolas joined at the drag minimum, with a steep quadratic rise beyond two "stall" points. VOLAR ports it exactly, and the plot below is drawn from the port.
 
 ## In short
 
@@ -31,15 +31,15 @@ The plot shows every `CDCL` polar in AVL's sample files: two in `testcdcl-sectio
 - Documentation: the `CDCL` keyword takes `CL1 CD1 CL2 CD2 CL3 CD3` (documentation [3], lines 612 to 613); "the function is parabolic between CL1..CL2 and CL2..CL3, with rapid increases in CD below CL1 and above CL3" (lines 618 to 619). Polars are interpolated between sections, so a surface must give `CDCL` for all sections or none (lines 1005 to 1007).
 - `cdcl.f` `CDCL` (line 21) evaluates CD and dCD/dCL. The stall constants are on line 59. The "matching parameters that make the slopes smooth at the stall joins" (line 76) are `cdx1` and `cdx2` (lines 77 and 78); the stall-side slopes use them on lines 88 and 111.
 
-## In RAVL
+## In VOLAR
 
-- [`ravl_aero::cdcl::cdcl`](../../crates/ravl-aero/src/cdcl.rs): the port, bit-identical to AVL on 432 probe rows (T127). Out-of-order points give `Err(PolarOrderError)` where AVL prints its message and returns zero drag.
-- [`ravl_io::avl::CdCl`](../../crates/ravl-io/src/avl/model.rs): the parsed `CDCL` line, ordered as AVL orders it.
-- [`ravl_theory::plots`](../../crates/ravl-theory/src/plots.rs) and the `theory-plots` binary write the plot above from the port.
+- [`volar_aero::cdcl::cdcl`](../../crates/volar-aero/src/cdcl.rs): the port, bit-identical to AVL on 432 probe rows (T127). Out-of-order points give `Err(PolarOrderError)` where AVL prints its message and returns zero drag.
+- [`volar_io::avl::CdCl`](../../crates/volar-io/src/avl/model.rs): the parsed `CDCL` line, ordered as AVL orders it.
+- [`volar_theory::plots`](../../crates/volar-theory/src/plots.rs) and the `theory-plots` binary write the plot above from the port.
 
 ## Checks
 
-In [`crates/ravl-theory/tests/plots.rs`](../../crates/ravl-theory/tests/plots.rs):
+In [`crates/volar-theory/tests/plots.rs`](../../crates/volar-theory/tests/plots.rs):
 
 - The committed plot equals what `theory-plots` writes, so it cannot drift from the code.
 - Every drawn point equals `cdcl` at its CL to the SVG's rounding.
@@ -60,7 +60,7 @@ In [`crates/ravl-theory/tests/plots.rs`](../../crates/ravl-theory/tests/plots.rs
     | testcdcl_surface.avl, WING (surface default) | CLneg | -0.5 | -0.1312500000000 | -0.1050000000000 | 0.0262500000000 | 0.8 |
     | testcdcl_surface.avl, WING (surface default) | CLpos | 1.5 | 0.0700000000000 | 0.0583333333333 | -0.0116666666667 | 1.2 |
 
-    When |CLx − CL0| is above 1 the drag slope even drops as the section enters stall (section 1 at CLpos). A smooth join would use `cdx2 = 2(CDpos − CD0)/(CLpos − CL0)` without the extra division; RAVL keeps AVL's behaviour so its numbers match.
+    When |CLx − CL0| is above 1 the drag slope even drops as the section enters stall (section 1 at CLpos). A smooth join would use `cdx2 = 2(CDpos − CD0)/(CLpos − CL0)` without the extra division; VOLAR keeps AVL's behaviour so its numbers match.
 2. The stall rise is empirical (`cdinc`, `clinc`), not from theory; AVL's documentation calls it a "rapid increase" without giving the rule.
 
 ## References

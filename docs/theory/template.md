@@ -18,7 +18,7 @@ CL = L / (q Sref),   q = 0.5 rho V^2
 
 What AVL 3.52 computes, with the file, routine and line, for example `atpforc.f` TPFORC line 348. Quote AVL's documentation (`reference/avl-3.52/avl_doc-AVL350-04242025.txt`) with its line number.
 
-## In RAVL
+## In VOLAR
 
 The Rust items that implement it, with their paths.
 

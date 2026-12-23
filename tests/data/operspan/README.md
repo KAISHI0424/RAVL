@@ -11,6 +11,6 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-s.keys > <here>
 
 OPER, `O` with `S 0.5` (the spanwise axis at half chord; AVL runs
 `ENCALC` again), back to OPER, `X`, `FS` to the screen, a blank line out
-of OPER, `quit`. `crates/ravl-aero/tests/oper_span_axis.rs` replays it
+of OPER, `quit`. `crates/volar-aero/tests/oper_span_axis.rs` replays it
 with `oper_session`; the C.P. of the 12 strips whose loads print as zero
 (round-off over round-off) is masked on both sides.

@@ -1,5 +1,5 @@
 // The status bar text for an AVL model (T518). Kept free of the vscode API
-// so the unit tests can run it on the ravl/model snapshots.
+// so the unit tests can run it on the volar/model snapshots.
 
 import type { Model } from "../tree/model";
 
@@ -20,12 +20,16 @@ export function statusText(model: Model | undefined): StatusText | undefined {
   if (model.status === "error" || model.summary === null) {
     const line = model.error === null ? "" : ` on line ${model.error.line + 1}`;
     return {
-      text: `$(error) RAVL: error${line}`,
-      tooltip: model.error?.message ?? "RAVL could not load this file",
+      text: `$(error) VOLAR: error${line}`,
+      tooltip: model.error?.message ?? "VOLAR could not load this file",
     };
   }
   const s = model.summary;
-  const parts = [plural(s.surfaces, "surface"), plural(s.bodies, "body", "bodies"), plural(s.strips, "strip")];
+  // T2558: the file's surfaces, as the tree counts them, and with their
+  // YDUPLICATE images when there are any, as the 3D view words it.
+  const own = model.surfaces.length;
+  const surfaces = plural(own, "surface") + (s.surfaces === own ? "" : ` (${s.surfaces} with images)`);
+  const parts = [surfaces, plural(s.bodies, "body", "bodies"), plural(s.strips, "strip")];
   let text = `$(symbol-structure) ${parts.join(", ")}`;
   if (model.warnings > 0) {
     text += ` $(warning) ${model.warnings}`;
@@ -51,7 +55,7 @@ export function progressText(k: number, n: number, file: string, waiting: readon
         ? `; then case ${waiting[0]}`
         : `; then cases ${waiting.slice(0, -1).join(", ")} and ${waiting[waiting.length - 1]}`;
   return {
-    text: `$(sync~spin) RAVL: case ${k} of ${n}`,
+    text: `$(sync~spin) VOLAR: case ${k} of ${n}`,
     tooltip: `Running the cases of ${file}${then}; click to stop`,
   };
 }

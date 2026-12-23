@@ -3,7 +3,7 @@
 #
 # Usage: tools/probes/run.sh [avl-version]      (default: 3.52)
 #
-# The outputs are committed: Rust tests compare RAVL's ports with them. The
+# The outputs are committed: Rust tests compare VOLAR's ports with them. The
 # reference CI job reruns this script and fails if any output changes.
 set -euo pipefail
 

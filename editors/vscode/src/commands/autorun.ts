@@ -8,7 +8,7 @@ export const AUTORUN_DELAY_MS = 300;
 /**
  * AVL's companion file of the `.avl` file `avl` (a path): the file name up
  * to and including its first `.`, then `ext` (`.ext` added to a name
- * without a `.`), as `ravl_io::case::companion_path` names it.
+ * without a `.`), as `volar_io::case::companion_path` names it.
  */
 export function companionPath(avl: string, ext: string): string {
   const cut = Math.max(avl.lastIndexOf("/"), avl.lastIndexOf("\\")) + 1;
@@ -33,6 +33,38 @@ export function affects(saved: string, avl: string, links: readonly string[], wi
   return [avl, companionPath(avl, "run"), companionPath(avl, "mass"), ...links].some((p) =>
     samePath(saved, p, windows),
   );
+}
+
+/**
+ * T2554: the `.avl` file whose run cases the `.run` file `run` holds: the
+ * `known` one (the VOLAR Model tree's) when `run` is its companion, else the
+ * `.avl` file of the same name beside it, when `exists` finds it.
+ */
+export function avlOfRun(
+  run: string,
+  known: string | undefined,
+  exists: (path: string) => boolean,
+  windows: boolean,
+): string | undefined {
+  if (known !== undefined && samePath(run, companionPath(known, "run"), windows)) {
+    return known;
+  }
+  const beside = companionPath(run, "avl");
+  return samePath(run, companionPath(beside, "run"), windows) && exists(beside) ? beside : undefined;
+}
+
+/**
+ * T2554: the number of the run case that line `line` (from 0) of a `.run`
+ * file is in: its nearest `Run case N:` header at or above it.
+ */
+export function caseAtLine(lines: readonly string[], line: number): number | undefined {
+  for (let i = Math.min(line, lines.length - 1); i >= 0; i--) {
+    const m = /^\s*Run case\s+(\d+)\s*:/.exec(lines[i]);
+    if (m !== null) {
+      return Number(m[1]);
+    }
+  }
+  return undefined;
 }
 
 /** Timers as `setTimeout` gives them (replaceable in tests). */

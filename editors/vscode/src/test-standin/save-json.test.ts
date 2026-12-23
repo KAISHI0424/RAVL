@@ -1,5 +1,5 @@
-// T1833: Save JSON end to end, with a stand-in `ravl` program (see
-// .vscode-test.mjs) that answers bd.avl's cases 1 and 2 from the ravl-lsp
+// T1833: Save JSON end to end, with a stand-in `volar` program (see
+// .vscode-test.mjs) that answers bd.avl's cases 1 and 2 from the volar-lsp
 // fixtures and fails the others.
 
 import * as assert from "assert";
@@ -7,11 +7,11 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import type { RavlApi } from "../extension";
+import type { VolarApi } from "../extension";
 import type { ColouredReport } from "../panels/geometry";
 import { MODES_TABLE } from "../panels/results-tables";
 
-const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run");
+const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run");
 
 function fixture(name: string): { result: unknown; derivatives: unknown } {
   return JSON.parse(fs.readFileSync(path.join(FIXTURES, `${name}.json`), "utf8"));
@@ -31,9 +31,9 @@ async function until<T>(what: string, get: () => T | undefined, ms = 20000): Pro
   }
 }
 
-suite("stand-in ravl", () => {
+suite("stand-in volar", () => {
   test("Save JSON: the All cases table and a single run of bd", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const a = await ext.activate();
     assert.ok(a.tree && a.results);
@@ -49,13 +49,13 @@ suite("stand-in ravl", () => {
         ? tree.getChildren().find((n) => n.id === "runcases")
         : undefined,
     );
-    const summary = await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
-    assert.strictEqual(summary, "RAVL: 7 cases run, 5 failed (cases 3, 4, 5, 6, 7).");
+    const summary = await vscode.commands.executeCommand<string>("volar.runAllCases", node);
+    assert.strictEqual(summary, "VOLAR: 7 cases run, 5 failed (cases 3, 4, 5, 6, 7).");
     assert.strictEqual(rp.current?.tables[0]?.title, "All cases");
     assert.strictEqual(rp.current?.json, true);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-standin-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-standin-"));
     // The All cases table: one document of cases 1 and 2, the others skipped.
-    const all = vscode.Uri.file(path.join(dir, "bd-all-cases.ravl-solve.json"));
+    const all = vscode.Uri.file(path.join(dir, "bd-all-cases.volar-solve.json"));
     assert.strictEqual((await rp.saveJson(all))?.fsPath, all.fsPath);
     const doc = JSON.parse(fs.readFileSync(all.fsPath, "utf8"));
     const one = fixture("bd").result as { file: string; cases: unknown[] };
@@ -67,21 +67,21 @@ suite("stand-in ravl", () => {
       [3, 4, 5, 6, 7],
     );
     // A single run: its answer, and its derivatives beside it.
-    await vscode.commands.executeCommand("ravl.runCase", uri, 2);
+    await vscode.commands.executeCommand("volar.runCase", uri, 2);
     assert.strictEqual(rp.last?.case, 2);
     assert.strictEqual(rp.current?.json, true);
-    const single = vscode.Uri.file(path.join(dir, "bd-case-2.ravl-solve.json"));
+    const single = vscode.Uri.file(path.join(dir, "bd-case-2.volar-solve.json"));
     assert.strictEqual((await rp.saveJson(single))?.fsPath, single.fsPath);
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(single.fsPath, "utf8")), JSON.parse(JSON.stringify(two)));
     assert.deepStrictEqual(
-      JSON.parse(fs.readFileSync(path.join(dir, "bd-case-2.ravl-derivs.json"), "utf8")),
+      JSON.parse(fs.readFileSync(path.join(dir, "bd-case-2.volar-derivs.json"), "utf8")),
       JSON.parse(JSON.stringify(fixture("bd-2").derivatives)),
     );
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
   test("T1834: Show Modes on bd case 1, and its modes saved beside the run", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const a = await ext.activate();
     assert.ok(a.results);
@@ -89,24 +89,24 @@ suite("stand-in ravl", () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
-    await vscode.commands.executeCommand("ravl.showModes", uri, 1);
+    await vscode.commands.executeCommand("volar.showModes", uri, 1);
     assert.strictEqual(rp.last?.case, 1);
     const modes = rp.current?.tables.find((t) => t.title === MODES_TABLE);
     assert.ok(modes, (rp.current?.tables ?? []).map((t) => t.title).join(", "));
     assert.strictEqual(modes.rows.length, 8);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-standin-"));
-    const single = vscode.Uri.file(path.join(dir, "bd-case-1.ravl-solve.json"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-standin-"));
+    const single = vscode.Uri.file(path.join(dir, "bd-case-1.volar-solve.json"));
     assert.strictEqual((await rp.saveJson(single))?.fsPath, single.fsPath);
     const want = JSON.parse(fs.readFileSync(path.join(FIXTURES, "bd-modes.json"), "utf8")).modes;
     assert.deepStrictEqual(
-      JSON.parse(fs.readFileSync(path.join(dir, "bd-case-1.ravl-modes.json"), "utf8")),
+      JSON.parse(fs.readFileSync(path.join(dir, "bd-case-1.volar-modes.json"), "utf8")),
       JSON.parse(JSON.stringify(want)),
     );
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
   test("T1835: Trim bd case 1 to CL 0.5: the heading names the target", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const a = await ext.activate();
     assert.ok(a.results);
@@ -114,7 +114,7 @@ suite("stand-in ravl", () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
-    const answer = await vscode.commands.executeCommand<{ ok: boolean } | null>("ravl.trim", uri, 1, 0.5);
+    const answer = await vscode.commands.executeCommand<{ ok: boolean } | null>("volar.trim", uri, 1, 0.5);
     assert.strictEqual(answer?.ok, true);
     assert.strictEqual(rp.last?.case, 1);
     assert.strictEqual(rp.last?.trimCl, 0.5);
@@ -126,7 +126,7 @@ suite("stand-in ravl", () => {
   });
 
   test("T1836: Compare with Case 2 on bd case 1 shows the differences", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const a = await ext.activate();
     assert.ok(a.results);
@@ -134,9 +134,9 @@ suite("stand-in ravl", () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
-    await vscode.commands.executeCommand("ravl.runCase", uri, 1);
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
     assert.strictEqual(rp.last?.case, 1);
-    assert.strictEqual(await vscode.commands.executeCommand("ravl.compareCase", 2), true);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.compareCase", 2), true);
     assert.strictEqual(rp.current?.comparedWith, 2);
     assert.strictEqual(rp.current?.compared, true);
     const changed = (rp.current?.tables ?? [])
@@ -147,7 +147,7 @@ suite("stand-in ravl", () => {
   });
 
   test("T1837: a run of vanilla colours the 3D view by strip cl", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const a = await ext.activate();
     assert.ok(a.geometry && a.tree);
@@ -165,7 +165,7 @@ suite("stand-in ravl", () => {
         }
       });
     });
-    await vscode.commands.executeCommand("ravl.showGeometry");
+    await vscode.commands.executeCommand("volar.showGeometry");
     await drawn;
     const coloured = new Promise<ColouredReport>((resolve) => {
       const d = geometry.onDidColour((c) => {
@@ -173,7 +173,7 @@ suite("stand-in ravl", () => {
         resolve(c);
       });
     });
-    const answer = await vscode.commands.executeCommand<{ ok: boolean } | null>("ravl.runCase", uri, 1);
+    const answer = await vscode.commands.executeCommand<{ ok: boolean } | null>("volar.runCase", uri, 1);
     assert.strictEqual(answer?.ok, true);
     const c = await coloured;
     // As geometry.test.ts's T138 test, from the same fixture, now through the program.
@@ -184,7 +184,7 @@ suite("stand-in ravl", () => {
   });
 
   test("T1841: a Run Case queued during Run All Cases answers with the program's answer", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const a = await ext.activate();
     assert.ok(a.tree && a.results && a.runner);
@@ -205,11 +205,11 @@ suite("stand-in ravl", () => {
     const sub = a.runner.onDidRun((e) => {
       ran.push(e.case);
       if (ran.length === 1) {
-        queued = vscode.commands.executeCommand("ravl.runCase", uri, 2);
+        queued = vscode.commands.executeCommand("volar.runCase", uri, 2);
       }
     });
     try {
-      await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
+      await vscode.commands.executeCommand<string>("volar.runAllCases", node);
       assert.strictEqual((await queued)?.ok, true);
     } finally {
       sub.dispose();
@@ -240,7 +240,7 @@ suite("stand-in ravl", () => {
   });
 
   test("T1842: Run Failed Cases reruns only bd's failed cases and keeps the rest", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const a = await ext.activate();
     assert.ok(a.results && a.runner);
@@ -255,7 +255,7 @@ suite("stand-in ravl", () => {
     const ran: number[] = [];
     const sub = a.runner.onDidRun((e) => ran.push(e.case));
     try {
-      await vscode.commands.executeCommand<string>("ravl.runFailedCases", vscode.Uri.parse(of));
+      await vscode.commands.executeCommand<string>("volar.runFailedCases", vscode.Uri.parse(of));
     } finally {
       sub.dispose();
     }
@@ -270,12 +270,12 @@ suite("stand-in ravl", () => {
   });
 
   test("T1839: Show summary draws the stand-in's summary and its failed rows", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const a = await ext.activate();
     assert.ok(a.sweepEditor, "the server is running");
     const editor = a.sweepEditor;
-    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ravl-standin-sweep-")));
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-standin-sweep-")));
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(
       file.fsPath,
@@ -293,7 +293,7 @@ suite("stand-in ravl", () => {
         });
       });
     const drawn = report("drawn");
-    await vscode.commands.executeCommand("ravl.openSweepEditor", file);
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
     await drawn;
     const summarised = report("summarised");
     assert.strictEqual(await editor.showSummary(doc), true);
@@ -306,5 +306,93 @@ suite("stand-in ravl", () => {
     const after = (await editor.sweepSummary(doc)) as { summary: { failed: number; failed_rows: number[] } };
     assert.deepStrictEqual([after.summary.failed, after.summary.failed_rows], [0, []]);
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+  });
+
+  // T2570: after Run Sweep's terminal command, one message with the points
+  // solved and failed and a button that opens the CSV; the exit code of a
+  // run that fails. The program in the terminal writes the CSV, and the
+  // stand-in answers its summary.
+  test("Run Sweep says when it is done", async function () {
+    if (process.platform !== "linux") {
+      this.skip();
+    }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-done-"));
+    const program = path.join(dir, "volar");
+    const write = (body: string) =>
+      fs.writeFileSync(
+        program,
+        `#!/bin/sh\n[ "$2" = --summary ] && exec "$VOLAR_CLI" "$@"\necho "$@" > args.txt\n${body}\n`,
+        {
+          mode: 0o755,
+        },
+      );
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(
+      file.fsPath,
+      '[sweep]\nmodel = "vanilla.avl"\n\n[[parameter]]\npath = "alpha"\nvalues = [0, 2]\n\n[output]\ncsv = "stand-in.csv"\n',
+    );
+    const config = vscode.workspace.getConfiguration("volar");
+    const before = vscode.window.terminals.length;
+    const said: string[][] = [];
+    const { showInformationMessage, showWarningMessage, showErrorMessage } = vscode.window;
+    const asked: unknown[][] = [];
+    const question = ["VOLAR: stand-in.csv exists already. Replace it?", { modal: true }, "Replace"];
+    let answer: string | undefined;
+    let replace: string | undefined = "Replace";
+    const say =
+      (kind: string) =>
+      (...words: unknown[]) => {
+        // T2573: the question before a run, apart from the message after it.
+        if (typeof words[1] === "object") {
+          asked.push(words);
+          return Promise.resolve(replace);
+        }
+        said.push([kind, ...words.map(String)]);
+        return Promise.resolve(answer);
+      };
+    Object.assign(vscode.window, {
+      showInformationMessage: say("info"),
+      showWarningMessage: say("warning"),
+      showErrorMessage: say("error"),
+    });
+    const run = async () => {
+      assert.strictEqual(await vscode.commands.executeCommand("volar.runSweep", file), true);
+      return until("the message", () => (said.length > 0 ? said.splice(0) : undefined));
+    };
+    try {
+      await config.update("cliPath", program, vscode.ConfigurationTarget.Global);
+      write("printf 'alpha,CL,error\\n' > stand-in.csv");
+      assert.deepStrictEqual(await run(), [
+        ["warning", "VOLAR: 6 points: 4 solved, 2 failed; wrote stand-in.csv.", "Open CSV"],
+      ]);
+      assert.deepStrictEqual(asked, [], "no question without a CSV");
+      assert.strictEqual(fs.readFileSync(path.join(dir, "args.txt"), "utf8"), `sweep ${file.fsPath}\n`);
+      write("printf 'alpha,CL,error\\n# rerun\\n' > stand-in.csv");
+      answer = "Open CSV";
+      assert.deepStrictEqual(await run(), [
+        ["info", "VOLAR: 6 points: 6 solved, 0 failed; wrote stand-in.csv.", "Open CSV"],
+      ]);
+      await until("the CSV's editor", () =>
+        vscode.window.activeTextEditor?.document.uri.fsPath === path.join(dir, "stand-in.csv") ? true : undefined,
+      );
+      // T2573: the CSV is there now: asked, and replaced with --force.
+      assert.deepStrictEqual(asked.splice(0), [question]);
+      assert.strictEqual(fs.readFileSync(path.join(dir, "args.txt"), "utf8"), `sweep ${file.fsPath} --force\n`);
+      write("exit 4");
+      assert.deepStrictEqual(await run(), [["error", "VOLAR: Run Sweep failed (exit code 4); its terminal says why."]]);
+      assert.deepStrictEqual(asked.splice(0), [question]);
+      // Not replaced: no terminal.
+      replace = undefined;
+      const count = vscode.window.terminals.length;
+      assert.strictEqual(await vscode.commands.executeCommand("volar.runSweep", file), false);
+      assert.deepStrictEqual(asked, [question]);
+      assert.strictEqual(vscode.window.terminals.length, count);
+    } finally {
+      Object.assign(vscode.window, { showInformationMessage, showWarningMessage, showErrorMessage });
+      await config.update("cliPath", undefined, vscode.ConfigurationTarget.Global);
+      vscode.window.terminals.slice(before).forEach((t) => t.dispose());
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
   });
 });

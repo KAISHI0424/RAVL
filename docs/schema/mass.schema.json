@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/mass.schema.json",
-  "title": "ravl mass --json",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/mass.schema.json",
+  "title": "volar mass --json",
   "description": "The mass summary of a .mass file (status \"loaded\", exit code 0), or why it could not be made (status \"error\", exit code 1). Numbers that are not finite are null. See docs/cli-json.md.",
   "oneOf": [
     {

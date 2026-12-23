@@ -19,6 +19,6 @@ OPER, `X`, then:
 - `ft nodir/x.txt`: "* Filename error *" (no such folder);
 - a blank line out of OPER, `quit`.
 
-`crates/ravl-aero/tests/oper_listing_files.rs` replays it with
+`crates/volar-aero/tests/oper_listing_files.rs` replays it with
 `oper_session` in a scratch folder and compares both files with AVL's,
 apart from round-off numbers.

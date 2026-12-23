@@ -25,5 +25,5 @@ The `.sys` files are what AVL left in the folder, renamed:
   `S` with `   plane.sys  ` answered `y` ("File  plane.sys  exists."):
   `STRIP` drops the blanks (`plane-sblank.sys`).
 
-`crates/ravl-aero/tests/mode_s.rs` replays them with
+`crates/volar-aero/tests/mode_s.rs` replays them with
 `mode_session_with_files` and OPER's solver.

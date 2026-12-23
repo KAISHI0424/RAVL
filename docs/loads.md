@@ -1,12 +1,12 @@
 # Element loads for a structural model
 
-RAVL can hand the aerodynamic load of each vortex to a structural (FEM)
-model. This is RAVL's own feature; AVL computes the same forces inside
+VOLAR can hand the aerodynamic load of each vortex to a structural (FEM)
+model. This is VOLAR's own feature; AVL computes the same forces inside
 `SFFORC` but only prints their sums.
 
 ## What a load is
 
-For each vortex of the lattice, `ravl_aero::loads::element_loads` returns
+For each vortex of the lattice, `volar_aero::loads::element_loads` returns
 an `ElementLoad`:
 
 - `force`: SFFORC's `FGAM = 2 GAM (VEFF x G)`, the bound leg's force per
@@ -16,9 +16,9 @@ an `ElementLoad`:
 - `surface`, `strip`, `vortex`: where it sits in the mesh (from 0, image
   surfaces included).
 
-`ravl_aero::loads::scaled` multiplies the forces by a dynamic pressure
+`volar_aero::loads::scaled` multiplies the forces by a dynamic pressure
 `q` (newtons with `q` in pascals and the mesh in metres) and refuses a
-negative or non-finite `q` (`ScaleError`). `ravl_aero::loads::resultant`
+negative or non-finite `q` (`ScaleError`). `volar_aero::loads::resultant`
 sums loads and their moment about a point.
 
 The forces come from `Prepared::vortex_forces` (AVL's numbers bit for
@@ -32,7 +32,7 @@ A surface's totals (`CFSURF`, `CMSURF`) are its element loads summed,
 plus:
 
 - the viscous drag of strips with a `CDCL` polar:
-  `ravl_aero::loads::viscous_loads` gives it as one `ViscousLoad` per such
+  `volar_aero::loads::viscous_loads` gives it as one `ViscousLoad` per such
   strip, at the strip's quarter-chord point, along the onset velocity
   there; `ElementLoad::from` turns it into an `ElementLoad` (with
   `vortex` set to `usize::MAX`) so both kinds sum together;
@@ -48,19 +48,19 @@ the segment's midpoint); each body's loads sum to its totals.
 viscous and body `Load`s, in that order); the totals add only the
 baseline drag `CDo` and, with `IYSYM = 1`, the mirror half.
 `Prepared::loads_with_polars` does the same with each strip's profile
-drag from RAVL's section polars (`viscous_loads_with`, every strip asked,
+drag from VOLAR's section polars (`viscous_loads_with`, every strip asked,
 none for a strip the polars do not cover) instead of `CDCL`;
 `PolarSession::loads` calls it with a session's polars (docs/polars.md).
 Section pitching moments are couples, so they give no load there.
 
-`ravl loads --polars FILE --couples` (T1118) adds one `couple` load per
-strip with a section moment, after every other load: RAVL's own CSV
+`volar loads --polars FILE --couples` (T1118) adds one `couple` load per
+strip with a section moment, after every other load: VOLAR's own CSV
 kind (`Load::Couple`, `CoupleLoad`), not one AVL has. Its point is the
 strip's quarter-chord point (at the leading edge's y and z) and the
 three force columns hold the couple's moment per unit dynamic pressure
 (times `--q`): the section's `cm |V_eff|^2` about the strip's spanwise
 axis times the strip's area and chord, the term the solve adds to the
-strip's moments (`ravl_aero::sfforc::section_moment`). A couple's moment
+strip's moments (`volar_aero::sfforc::section_moment`). A couple's moment
 is the same about every point, so a structural model applies it at the
 node it likes. With the couples the loads' moment about the reference
 point (`--resultant` sums each couple's moment, with no force; T1271:
@@ -75,18 +75,18 @@ along the wind (`CX`, `CY`, `CZ`; `CDo` is no load) and over
 listing prints.
 
 ```console
-$ ravl loads test.avl --polars test.polars --couples --resultant > loads.csv
-ravl loads: case 1: surface force -3.9175805645651496e-1 -1.574202182590433e-16 1.0105153120816567e1 moment -4.335590669619626e-15 1.6298823347495356e-1 -5.584883479624615e-16
-ravl loads: case 1: viscous force 1.172472087203621e-1 0e0 8.198723515090274e-3 moment 1.0503208545953324e-18 4.660052290111051e-2 1.713039432527097e-17
-ravl loads: case 1: couple force 0e0 0e0 0e0 moment -2.303929616531697e-19 -2.0958875637606414e-1 -7.047314121155779e-19
-ravl loads: case 1: total force -2.7451084773615286e-1 -1.574202182590433e-16 1.0113351844331657e1 moment -4.335738040296688e-15 3.290553593493506e-17 -5.384690089649258e-16
-ravl loads: case 1: coefficients CX 3.431385596701911e-2 CY -1.9677527282380413e-17 CZ -1.264168980541457e0 Cl 5.41967255037086e-17 Cm 4.1131919918668824e-18 Cn 6.730862612061572e-18
+$ volar loads test.avl --polars test.polars --couples --resultant > loads.csv
+volar loads: case 1: surface force -3.9175805645651496e-1 -1.574202182590433e-16 1.0105153120816567e1 moment -4.335590669619626e-15 1.6298823347495356e-1 -5.584883479624615e-16
+volar loads: case 1: viscous force 1.172472087203621e-1 0e0 8.198723515090274e-3 moment 1.0503208545953324e-18 4.660052290111051e-2 1.713039432527097e-17
+volar loads: case 1: couple force 0e0 0e0 0e0 moment -2.303929616531697e-19 -2.0958875637606414e-1 -7.047314121155779e-19
+volar loads: case 1: total force -2.7451084773615286e-1 -1.574202182590433e-16 1.0113351844331657e1 moment -4.335738040296688e-15 3.290553593493506e-17 -5.384690089649258e-16
+volar loads: case 1: coefficients CX 3.431385596701911e-2 CY -1.9677527282380413e-17 CZ -1.264168980541457e0 Cl 5.41967255037086e-17 Cm 4.1131919918668824e-18 Cn 6.730862612061572e-18
 ```
 
 ### A worked example (T1505)
 
 The run above is test.avl with tests/data/polars' test.run and
-test.polars (test.avl's sd7037.dat beside it). `ravl solve test.avl
+test.polars (test.avl's sd7037.dat beside it). `volar solve test.avl
 --polars test.polars --json` prints the same case's totals, the numbers
 of the FT listing: `CX` 0.03431385596701909 and `CZ` -1.2641689805414573,
 and `CY`, `Cl`, `Cm` and `Cn` at round-off (below 1e-16). The
@@ -107,28 +107,28 @@ alpha 6.421272104175518 degrees, no polars):
 | `CDo` along the wind: `-CDo cos(alpha)`, `-CDo sin(alpha)` | -0.01689334991851277 | -0.0019012439429711896 |
 | `coefficients` (`CX`, `CZ`) | 0.049962826754651496 | -0.6987961851972492 |
 
-`ravl solve bd.avl --json` gives `CX` 0.04996282675465158 and `CZ`
--0.6987961851972504, the same to round-off. crates/ravl-cli/tests/loads_resultant.rs
+`volar solve bd.avl --json` gives `CX` 0.04996282675465158 and `CZ`
+-0.6987961851972504, the same to round-off. crates/volar-cli/tests/loads_resultant.rs
 (`docs_worked_example_holds`) runs both examples and checks every
 number here against the run and the solve's JSON to 1e-12.
 
 ## Writing a file
 
-`ravl_aero::loads::write_csv` writes loads of every kind as CSV
+`volar_aero::loads::write_csv` writes loads of every kind as CSV
 (`CSV_HEADER`, then one line per `Load`: `surface`, `viscous`, `body` or
 `couple`,
 its indices, point and force, numbers that read back to the same bits)
-and `ravl_aero::loads::read_csv` reads them back (`CsvError`).
+and `volar_aero::loads::read_csv` reads them back (`CsvError`).
 
 ```rust
-use ravl_aero::loads::{Load, element_loads, read_csv, resultant, scaled, write_csv};
-use ravl_aero::{OperatingPoint, Prepared, references};
-use ravl_geom::{Vec3, mesh::Mesh};
+use volar_aero::loads::{Load, element_loads, read_csv, resultant, scaled, write_csv};
+use volar_aero::{OperatingPoint, Prepared, references};
+use volar_geom::{Vec3, mesh::Mesh};
 
-let dir = ravl_testdata::runs_dir();
+let dir = volar_testdata::runs_dir();
 let path = dir.join("plane.avl");
-let case = ravl_io::case::load(&path).unwrap();
-let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+let case = volar_io::case::load(&path).unwrap();
+let latin1 = volar_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
 let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
 let h = &case.avl.header;
 let prep = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
@@ -175,9 +175,9 @@ assert!((f.z - want).abs() <= 1e-12 * want.abs());
 
 ## From the command line
 
-`ravl loads FILE.avl [--case N] [--q PA] [-o OUT.csv [--force]]` solves
+`volar loads FILE.avl [--case N] [--q PA] [-o OUT.csv [--force]]` solves
 run case `N` (default 1) of the `.run` file beside `FILE.avl`, trimming
-it from a fresh session when it needs trim as `ravl solve` does, and
+it from a fresh session when it needs trim as `volar solve` does, and
 writes `Prepared::loads` of that state as `write_csv` does. `--q` (default
 1) multiplies every force; a negative, NaN or infinite value is refused
 with exit code 2.

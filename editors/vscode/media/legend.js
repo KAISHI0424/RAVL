@@ -81,9 +81,15 @@ function label(v, decimals) {
   return /^-0(\.0*)?$/.test(s) ? s.slice(1) : s;
 }
 
-/** A number for the min and max labels: 4 significant digits. */
-export function endLabel(v) {
-  return Number.isFinite(v) ? String(Number(v.toPrecision(4))) : String(v);
+/**
+ * A number for the min and max labels: 4 significant digits. T2556: rounding
+ * noise, below 1e-12 of `scale` (the range's largest magnitude), reads 0.
+ */
+export function endLabel(v, scale = 0) {
+  if (!Number.isFinite(v)) {
+    return String(v);
+  }
+  return Math.abs(v) < 1e-12 * scale ? "0" : String(Number(v.toPrecision(4)));
 }
 
 /**
@@ -108,14 +114,15 @@ export function legendSvg({ title, min, max, map = "rainbow", height = 200 }) {
       `<line x1="${bar.x + bar.w}" x2="${bar.x + bar.w + 4}" y1="${y(k.value)}" y2="${y(k.value)}" stroke="currentColor"/>` +
       `<text x="${tx}" y="${y(k.value)}" dominant-baseline="middle" fill="currentColor">${k.label}</text>`,
   );
+  const scale = Math.max(Math.abs(min), Math.abs(max));
   const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" class="ravl-legend" width="150" height="${top + height + 22}" font-size="11">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" class="volar-legend" width="150" height="${top + height + 22}" font-size="11">` +
     `<text x="${bar.x}" y="14" fill="currentColor" font-weight="600">${esc(title)}</text>` +
     rects.join("") +
     `<rect x="${bar.x}" y="${top}" width="${bar.w}" height="${height}" fill="none" stroke="currentColor" stroke-opacity="0.5"/>` +
     tickMarks.join("") +
-    `<text x="${bar.x}" y="${top + height + 16}" fill="currentColor">min ${esc(endLabel(min))}  max ${esc(endLabel(max))}</text>` +
+    `<text x="${bar.x}" y="${top + height + 16}" fill="currentColor">min ${esc(endLabel(min, scale))}  max ${esc(endLabel(max, scale))}</text>` +
     `</svg>`
   );
 }

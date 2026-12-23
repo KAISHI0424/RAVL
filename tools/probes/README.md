@@ -1,7 +1,7 @@
 # Fortran probes
 
 Small Fortran programs that call individual AVL routines and print their results
-with 17 significant digits, so RAVL's Rust ports can be compared with the Fortran
+with 17 significant digits, so VOLAR's Rust ports can be compared with the Fortran
 itself on many inputs, including edge cases.
 
 - `src/<name>.f90`: one probe (or `src/<name>.f` in fixed form, for probes that
@@ -20,7 +20,7 @@ itself on many inputs, including edge cases.
   `reference/avl-<version>/runs/`, so probes can open sample files by name),
   writing `tests/data/probes/<name>.txt`.
   These outputs are committed; Rust tests read them with
-  `ravl_testdata::probe_rows`.
+  `volar_testdata::probe_rows`.
 
 The reference CI job reruns `run.sh` and fails if any committed output changes.
 
@@ -44,7 +44,7 @@ under `reference/outputs/<case>/probe/`.
   `fsb/patch.py` edits the copy's `aoutput.f`; `fsb/run.sh vanilla plane bd
   b737 testdes supra` builds it in `reference/build/avl-fsb-<version>/`
   (git-ignored) and writes `reference/outputs/<case>/probe/fsb-1.txt`.
-  `crates/ravl-aero/tests/fsb_probe.rs` checks that its numbers, rounded as
+  `crates/volar-aero/tests/fsb_probe.rs` checks that its numbers, rounded as
   OUTSTRPB prints them, give AVL's `text/fsb-1.txt` byte for byte.
 - `exec/` (T334): EXEC's Newton system. Unlike `fsb/`, `exec/patch.py` adds
   print statements (no FORMAT is changed) to the copy's `aoper.f`: before each
@@ -53,7 +53,7 @@ under `reference/outputs/<case>/probe/`.
   builds it in `reference/build/avl-exec-<version>/` and runs OPER, 1, X; the
   printed lines go to `tests/data/probes/exec/<case>-1.txt` (not under
   `reference/`, since they are a probe's output, not a listing of AVL's).
-  `crates/ravl-aero/tests/newton_system.rs` rebuilds every iteration's system.
+  `crates/volar-aero/tests/newton_system.rs` rebuilds every iteration's system.
   `--opt r` (T754) and `--opt a` (T755) first toggle OPER's option R (rates in
   body axes) or A (geometric axes) and write `<case>-1-r.txt` or `<case>-1-a.txt`.
   `--deldes "v1 v2 ..."` (T765) first gives the design variables those changes
@@ -67,7 +67,7 @@ own build, like tools/solverdump) and prints AVL's wall and CPU seconds per
 solver stage of `<case>`: the AIC, its factoring, the bodies' setup, the
 velocity matrices, the unit solutions, and GAMSUM, VELSUM, AERO per call.
 `b737.txt` beside it holds one run; docs/performance.md sets it next to
-RAVL's `solve_chain_b737` benchmark.
+VOLAR's `solve_chain_b737` benchmark.
 
 ## rg (T1018)
 
@@ -76,5 +76,5 @@ RAVL's `solve_chain_b737` benchmark.
 -fomit-frame-pointer`, double precision) and runs AVL's EISPACK `RG` on
 the matrices of `tests/data/probes/rg/matrices.txt`, writing their
 eigenvalues in RG's order to `tests/data/probes/rg/rg.txt` (see its
-README). `crates/ravl-dyn/tests/eispack_rg.rs` checks RAVL's port of
+README). `crates/volar-dyn/tests/eispack_rg.rs` checks VOLAR's port of
 `BALANC`, `ELMHES` and `HQR` against it bit for bit.

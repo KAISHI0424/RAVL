@@ -1,6 +1,6 @@
 # Wall and tunnel corrections
 
-A wing tested between walls, over the ground or under a free surface sees the walls' images, and AVL can model those images: two of them as its own symmetry planes (`iYsym`, `iZsym`) and the rest as explicit copies of the wing. This page collects what RAVL's checks found when they used that to reach two-dimensional flow and classic tunnel corrections. The result to take away: the lattice reproduces the 2D image references to 0.1% or better, but only once the far side wall has enough image pairs. The gap closes as `1/N` in the number of pairs `N`, at about `0.25/N` between plain side walls, so Richardson extrapolation in `1/N` is the cheap way to the limit.
+A wing tested between walls, over the ground or under a free surface sees the walls' images, and AVL can model those images: two of them as its own symmetry planes (`iYsym`, `iZsym`) and the rest as explicit copies of the wing. This page collects what VOLAR's checks found when they used that to reach two-dimensional flow and classic tunnel corrections. The result to take away: the lattice reproduces the 2D image references to 0.1% or better, but only once the far side wall has enough image pairs. The gap closes as `1/N` in the number of pairs `N`, at about `0.25/N` between plain side walls, so Richardson extrapolation in `1/N` is the cheap way to the limit.
 
 ## In short
 
@@ -24,7 +24,7 @@ Between side walls only, a wing of chord 1 from the symmetry plane to a wall at 
 
 ![cl_α/2π against 1/N for side walls, a closed tunnel and a free surface](tunnel-corrections.svg)
 
-The plot shows the T460 plate (4 chordwise vortices, incidence ±0.5° at α = 0) with `N` = 1, 2, 4, 8, 16 image pairs. Every point is a fresh RAVL solve. The dashed lines are the 2D image references: 1 for side walls, 1.036 for a closed tunnel of `c/H` 0.3 (floor as AVL's `iZsym = 1` plane, ceiling as 3 explicit image rows), 0.947 for a free surface one chord above the plate (AVL's `iZsym = −1` plane). Floor and ceiling images cancel most of the trailing legs' downwash, so the closed tunnel reaches its value by `N` 4. Under a free surface the trailing legs' images add their downwash instead, and the gap doubles.
+The plot shows the T460 plate (4 chordwise vortices, incidence ±0.5° at α = 0) with `N` = 1, 2, 4, 8, 16 image pairs. Every point is a fresh VOLAR solve. The dashed lines are the 2D image references: 1 for side walls, 1.036 for a closed tunnel of `c/H` 0.3 (floor as AVL's `iZsym = 1` plane, ceiling as 3 explicit image rows), 0.947 for a free surface one chord above the plate (AVL's `iZsym = −1` plane). Floor and ceiling images cancel most of the trailing legs' downwash, so the closed tunnel reaches its value by `N` 4. Under a free surface the trailing legs' images add their downwash instead, and the gap doubles.
 
 ## How AVL does it
 
@@ -33,15 +33,15 @@ The plot shows the T460 plate (4 chordwise vortices, incidence ±0.5° at α = 0
 - Explicit image surfaces must share the real wing's `COMPONENT`. Otherwise `VVOR` gives them the larger cross-component core (lines 96 to 106) and the images are no longer exact (T417).
 - A flat untwisted wing between walls mirrors into itself, so the `N` image pairs of the far wall are one more surface from `y = 1` to `y = 1 + 2N` with `2N` strips.
 
-## In RAVL
+## In VOLAR
 
-- [`ravl_aero::influence::vvor`](../../crates/ravl-aero/src/influence.rs): the image planes, as on the image-planes page.
-- [`ravl_theory::analytic`](../../crates/ravl-theory/src/analytic.rs): the 2D references `ground_flat_plate_2d`, `free_surface_flat_plate_2d`, `channel_flat_plate_2d`, `floor_and_surface_flat_plate_2d`, `plates_flat_2d`, `plates_with_image_2d` and `plates_incidence_2d` (plates at a finite angle), the thin-airfoil `thin_airfoil` and `flap_effectiveness`, and the 3D `channel_wall_upwash`.
-- [`ravl_theory::plots`](../../crates/ravl-theory/src/plots.rs) (`wall_plate`, `wall_rows`, `wall_svg`) and the `theory-plots` binary write the plot above.
+- [`volar_aero::influence::vvor`](../../crates/volar-aero/src/influence.rs): the image planes, as on the image-planes page.
+- [`volar_theory::analytic`](../../crates/volar-theory/src/analytic.rs): the 2D references `ground_flat_plate_2d`, `free_surface_flat_plate_2d`, `channel_flat_plate_2d`, `floor_and_surface_flat_plate_2d`, `plates_flat_2d`, `plates_with_image_2d` and `plates_incidence_2d` (plates at a finite angle), the thin-airfoil `thin_airfoil` and `flap_effectiveness`, and the 3D `channel_wall_upwash`.
+- [`volar_theory::plots`](../../crates/volar-theory/src/plots.rs) (`wall_plate`, `wall_rows`, `wall_svg`) and the `theory-plots` binary write the plot above.
 
 ## Checks
 
-- `crates/ravl-theory/tests/tunnel_corrections_plot.rs` (T469): the committed plot is current; every plotted point equals a fresh solve to the SVG's rounding; the dashed lines are the 2D references; the side-wall gap times `N` is 0.19 to 0.26.
+- `crates/volar-theory/tests/tunnel_corrections_plot.rs` (T469): the committed plot is current; every plotted point equals a fresh solve to the SVG's rounding; the dashed lines are the 2D references; the side-wall gap times `N` is 0.19 to 0.26.
 - `tunnel_2d.rs` (T460): side walls only; `cl/(2π sin α)` is 0.968, 0.984, 0.992 at `N` 8, 16, 32 (gap about `0.25/N`); Richardson from 16 and 32 within 1e-4.
 - `tunnel_camber.rs` (T461): NACA 2412 and 4412 between walls; `α_L0` 0.1% to 0.4% beyond thin-airfoil theory, `cm_c/4` within 0.2%.
 - `tunnel_flap.rs` (T462): plain flaps hinged at 0.7 and 0.8 chord; effectiveness 1.6% and 2.3% short with 32 chordwise vortices, `cm_δ` within 0.9%.

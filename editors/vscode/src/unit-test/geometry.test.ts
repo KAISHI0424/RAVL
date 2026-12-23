@@ -1,5 +1,5 @@
 // T513: the 3D panel's data side (media/geometry-scene.js) on the server's
-// ravl/geometry snapshot for vanilla (crates/ravl-lsp/tests/geometry/), and
+// volar/geometry snapshot for vanilla (crates/volar-lsp/tests/geometry/), and
 // the tree-id selection rule shared with src/panels/geometry.ts.
 
 import * as assert from "assert";
@@ -32,7 +32,7 @@ interface SceneModule {
 }
 
 const ROOT = path.resolve(__dirname, "..", "..");
-const SNAP = path.resolve(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "geometry", "vanilla.avl.json");
+const SNAP = path.resolve(ROOT, "..", "..", "crates", "volar-lsp", "tests", "geometry", "vanilla.avl.json");
 
 async function scene(): Promise<SceneModule> {
   const url = pathToFileURL(path.join(ROOT, "media", "geometry-scene.js")).href;

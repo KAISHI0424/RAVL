@@ -14,4 +14,4 @@ plane.run's density (0.5846E-03). `MSET` again: `x` is not a number, so
 it asks again; `7` is past the one run case, so nothing happens. `MSET`
 once more: a blank answer keeps the 0 the question offers, so every case
 takes plane.mass's values; OPER `M` shows its density (0.2378E-02).
-`crates/ravl-cli/tests/replay.rs` replays it byte for byte.
+`crates/volar-cli/tests/replay.rs` replays it byte for byte.

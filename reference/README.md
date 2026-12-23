@@ -1,6 +1,6 @@
 # Reference AVL
 
-This folder holds the pinned upstream AVL that RAVL is ported from and checked against.
+This folder holds the pinned upstream AVL that VOLAR is ported from and checked against.
 Do not edit anything here except in a task that says so (see `CLAUDE.md`).
 
 ## `avl-3.52/`
@@ -14,7 +14,7 @@ Do not edit anything here except in a task that says so (see `CLAUDE.md`).
   including editor leftovers such as `src/#aero.f#`.
 - **License:** AVL is distributed under the GNU General Public License, version 2 or later
   (see `avl-3.52/src/gpl.txt`). The plot library in `avl-3.52/plotlib/` is under the
-  GNU Library General Public License (see `avl-3.52/plotlib/GPL-library`). RAVL as a whole
+  GNU Library General Public License (see `avl-3.52/plotlib/GPL-library`). VOLAR as a whole
   is GPL-3.0; see the top-level `LICENSE`.
 
 ## `standards/`
@@ -22,7 +22,7 @@ Do not edit anything here except in a task that says so (see `CLAUDE.md`).
 - **`MIL-F-8785C.pdf`:** *Military Specification, Flying Qualities of Piloted Airplanes*
   (MIL-F-8785C, 5 November 1980), a US Government specification. This is a 40-page retyped
   copy (Microsoft Word, 1997), not a scan of the 1980 print, so its page numbers differ.
-  Kaishi supplied it on 2026-12-20 (T883). `crates/ravl-dyn/src/hq.rs` cites its limits by
+  Kaishi supplied it on 2026-12-20 (T883). `crates/volar-dyn/src/hq.rs` cites its limits by
   section, table and this copy's printed page.
 
 ## Updating to a new AVL version

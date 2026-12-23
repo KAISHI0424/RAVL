@@ -1,5 +1,5 @@
 # cargo-deny configuration (task T128): every dependency's licence must be
-# compatible with RAVL's GPL-3.0-or-later, and no dependency may have a
+# compatible with VOLAR's GPL-3.0-or-later, and no dependency may have a
 # known security advisory. CI runs `cargo deny check licenses bans` (blocking
 # everywhere) and `.github/scripts/deny-advisories.sh` (T814: advisories and
 # yanked crates warn on pull requests, block on main and in the weekly run).
@@ -18,7 +18,7 @@ ignore = [
     # through faer (gemm, pulp), which has no release without it yet.
     { id = "RUSTSEC-2024-0436", reason = "paste: unmaintained, no vulnerability; only via faer" },
     # chrono is flagged unmaintained (no security issue). It comes only
-    # through parquet (ravl sweep --parquet, T800); Kaishi allowed it on
+    # through parquet (volar sweep --parquet, T800); Kaishi allowed it on
     # 2026-12-20 like paste.
     { id = "RUSTSEC-2026-0543", reason = "chrono: unmaintained, no vulnerability; only via parquet (T800, Kaishi OK 2026-12-20)" },
 ]

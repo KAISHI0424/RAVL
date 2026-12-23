@@ -18,4 +18,4 @@ GFORTRAN_UNBUFFERED_ALL=y <avl> bd.avl < ../../../tests/data/optreset/bd-m-cw.ke
   (`tests/data/refreset/bd-m`); `CW` sets `LAIC`, `LSRD` and `LVEL` false,
   so the second ST's body terms are about 3.0.
 
-`crates/ravl-aero/tests/trim_option_reset.rs` replays both sessions.
+`crates/volar-aero/tests/trim_option_reset.rs` replays both sessions.

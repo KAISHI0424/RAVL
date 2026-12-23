@@ -2,17 +2,17 @@
 
 AVL writes a machine-readable ("MRF") version of each force and
 derivative listing when its `MRF` option is on (`aoutmrf.f` and the
-`USEMRF` branches of `aoutput.f` and `getvm.f`). RAVL writes the same
+`USEMRF` branches of `aoutput.f` and `getvm.f`). VOLAR writes the same
 files, byte for byte, so the two can be compared with `diff` or with
-RAVL's `diff-mrf` command (T718). This page describes every MRF file
-RAVL writes.
+VOLAR's `diff-mrf` command (T718). This page describes every MRF file
+VOLAR writes.
 
 The same rules hold in every file:
 
 - Every real number is `ES23.15`: a blank or a minus sign, one digit, the
   point, 15 digits and a two-digit exponent (`E+03`), so 16 significant
   digits in 23 characters. Past `E+99` gfortran drops the `E` and writes
-  three digits (`1.000000000000000+100`). RAVL's `ravl_io::fortran_fmt::fortran_es`
+  three digits (`1.000000000000000+100`). VOLAR's `volar_io::fortran_fmt::fortran_es`
   does the same, and the probe `es_format` checks it against gfortran.
 - Each numeric line ends with a `|` and a label naming its numbers in
   order. The text before the `|` holds numbers only.
@@ -24,13 +24,13 @@ In the layouts below, `N` stands for one `ES23.15` number together with
 the blanks before it. Trailing blanks are not shown. Each layout was taken
 from AVL's own file of the sample named above it (in
 `reference/outputs/<sample>/`), and the test
-`crates/ravl-aero/tests/mrf_format_doc.rs` checks that every line of every
-layout appears in that file. RAVL's writers fed with AVL's numbers give
+`crates/volar-aero/tests/mrf_format_doc.rs` checks that every line of every
+layout appears in that file. VOLAR's writers fed with AVL's numbers give
 these files byte for byte (the `out*_text.rs` and `mrf_ft_st.rs` tests).
 
 ## FT: total forces (`MRFTOT`)
 
-`ravl_aero::total_forces_mrf`. The first line is the file id: `TOT` for the
+`volar_aero::total_forces_mrf`. The first line is the file id: `TOT` for the
 `FT` command. The same head starts the ST, SM and SB files, with their own
 ids.
 
@@ -82,7 +82,7 @@ signs of the chosen axes.
 
 ## ST: stability-axis derivatives (`DERMATS`)
 
-`ravl_aero::stability_derivatives_mrf`, after the head with id `DERMATS`.
+`volar_aero::stability_derivatives_mrf`, after the head with id `DERMATS`.
 The derivative lines are numbers, two blanks and the label:
 
 ```mrf vanilla st-1.txt
@@ -138,7 +138,7 @@ The spiral line holds -1.0E30 when AVL finds no spiral parameter (T098).
 
 ## SM: forces in stability axes, moments about the body axes (`DERMATM`)
 
-`ravl_aero::body_moment_derivatives_mrf`, after the head with id `DERMATM`:
+`volar_aero::body_moment_derivatives_mrf`, after the head with id `DERMATM`:
 
 ```mrf vanilla sm-1.txt
 DERMATM
@@ -177,7 +177,7 @@ SM's spiral line uses the body-axis moments, so its value differs from ST's.
 
 ## SB: body-axis derivatives (`DERMATB`)
 
-`ravl_aero::body_axis_derivatives_mrf`, after the head with id `DERMATB`.
+`volar_aero::body_axis_derivatives_mrf`, after the head with id `DERMATB`.
 Derivatives are by the body velocities u, v, w and the rates; there is no
 Trefftz-plane or neutral-point line:
 
@@ -203,7 +203,7 @@ AVL quirk kept: the label of the `CX` rate row reads `CXp, CXq ,CXr`.
 
 ## FN: surface forces (`MRFSURF`)
 
-`ravl_aero::surface_forces_mrf`. Its head has the axes and references but
+`volar_aero::surface_forces_mrf`. Its head has the axes and references but
 no title or state. Per surface: `SURFACE`, the name with its trailing
 blanks stripped, and two lines in `(I3,1X,n(ES23.15),1X,A)`:
 
@@ -223,7 +223,7 @@ Wing (YDUP)
 
 ## FS: strip forces (`MRFSTRP`)
 
-`ravl_aero::strip_forces_mrf`. Per surface the name in all 40 bytes, a head
+`volar_aero::strip_forces_mrf`. Per surface the name in all 40 bytes, a head
 of four `I4,1X` counts, its loads, then one line per strip, `(I4,14(ES23.15))`,
 with no label:
 
@@ -249,7 +249,7 @@ listing applies (`StripForceRow::xcp_raw`).
 
 ## FE: element forces (`MRFELE`)
 
-`ravl_aero::element_forces_mrf`. Per surface its name in 40 bytes, counts
+`volar_aero::element_forces_mrf`. Per surface its name in 40 bytes, counts
 and loads; per strip its head, geometry and loads; per vortex one line:
 
 ```mrf vanilla fe-1.txt
@@ -280,7 +280,7 @@ fields, so a four-digit vortex number runs into the chordwise count (strip
 
 ## FB: body forces (`MRFBODY`)
 
-`ravl_aero::body_forces_mrf`. One name line and one line of numbers per
+`volar_aero::body_forces_mrf`. One name line and one line of numbers per
 body, `(I4,1X,9(ES23.15),1X,A)`:
 
 ```mrf bd fb-1.txt
@@ -291,12 +291,12 @@ VERSION 1.0
 ```
 
 AVL quirk not kept: AVL's name line holds 40 NUL bytes (`MRFBODY` writes
-`BTITLE(N)` with `N` not yet set). RAVL writes the body's name there,
+`BTITLE(N)` with `N` not yet set). VOLAR writes the body's name there,
 stripped of trailing blanks.
 
 ## HM: hinge moments (`MRFHINGE`)
 
-`ravl_aero::hinge_moments_mrf`. One line per control: its hinge moment, two
+`volar_aero::hinge_moments_mrf`. One line per control: its hinge moment, two
 blanks and the name in 16 bytes (the deflection is not written):
 
 ```mrf vanilla hm-1.txt
@@ -310,7 +310,7 @@ Standard axis orientation,  X fwd, Z down
 
 ## CN: spanloading (`MRFCNC`)
 
-`ravl_aero::spanload_mrf`. One line of eight numbers per strip, without a
+`volar_aero::spanload_mrf`. One line of eight numbers per strip, without a
 label: the first vortex's bound-leg midpoint (x, y, z), `cnc`, the local
 `cl`, the chord, the strip width and the strip area.
 
@@ -324,7 +324,7 @@ Strip Loadings:  XM, YM, ZM, CNCM, CLM, CHM, DYM, ASM
 
 ## VM: shear and bending moment (`MRFVM`)
 
-`ravl_aero::shear_bending_mrf`. The state, then per surface its name in 40
+`volar_aero::shear_bending_mrf`. The state, then per surface its name in 40
 bytes, number and strip count `(2(I4,1X),3X,A)`, its y range and its curve
 from the root to the tip:
 

@@ -1,4 +1,4 @@
- RAVL decambering: stall margins at alpha 4.0000 deg
+ VOLAR decambering: stall margins at alpha 4.0000 deg
      j      Yle        cl    alpha_eff  alpha_stall    margin
      1    6.1404   0.55990       3.7026      14.0000   10.2974
      2    6.6004   0.58095       3.9276      14.0000   10.0724
@@ -137,8 +137,8 @@
    135  -12.2680   0.15909      -0.4119      14.0000   14.4119
    136  -13.2680   0.21754       0.1766      14.0000   13.8234
    137  -15.0000   0.30516       1.0594      14.0000   12.9406
- RAVL: 0 of 137 strips stalled
- RAVL decambering: stall margins at alpha 8.0000 deg
+ VOLAR: 0 of 137 strips stalled
+ VOLAR decambering: stall margins at alpha 8.0000 deg
      j      Yle        cl    alpha_eff  alpha_stall    margin
      1    6.1404   0.84045       6.9844      14.0000    7.0156
      2    6.6004   0.86248       7.2868      14.0000    6.7132
@@ -277,8 +277,8 @@
    135  -12.2680   0.20903       0.0909      14.0000   13.9091
    136  -13.2680   0.31679       1.1776      14.0000   12.8224
    137  -15.0000   0.46570       2.7051      14.0000   11.2949
- RAVL: 2 of 137 strips stalled
- RAVL decambering: stall margins at alpha 9.0000 deg
+ VOLAR: 2 of 137 strips stalled
+ VOLAR decambering: stall margins at alpha 9.0000 deg
      j      Yle        cl    alpha_eff  alpha_stall    margin
      1    6.1404   0.89564       7.7440      14.0000    6.2560
      2    6.6004   0.91743       8.0497      14.0000    5.9503
@@ -417,4 +417,4 @@
    135  -12.2680   0.21283       0.1292      14.0000   13.8708
    136  -13.2680   0.33216       1.3338      14.0000   12.6662
    137  -15.0000   0.49437       3.0024      14.0000   10.9976
- RAVL: 12 of 137 strips stalled
+ VOLAR: 12 of 137 strips stalled

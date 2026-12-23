@@ -1,7 +1,7 @@
 // T138: the 3D panel coloured by a run (media/geometry-scene.js): vanilla's
 // per-panel colours by strip cl (geometry snapshot
-// crates/ravl-lsp/tests/geometry/vanilla.avl.json, run fixture
-// crates/ravl-lsp/tests/run/vanilla-strips.json), and the orientation
+// crates/volar-lsp/tests/geometry/vanilla.avl.json, run fixture
+// crates/volar-lsp/tests/run/vanilla-strips.json), and the orientation
 // triad against the camera's own basis.
 
 import * as assert from "assert";
@@ -53,7 +53,7 @@ interface Surface {
 }
 
 const ROOT = path.resolve(__dirname, "..", "..");
-const CRATE = path.resolve(ROOT, "..", "..", "crates", "ravl-lsp", "tests");
+const CRATE = path.resolve(ROOT, "..", "..", "crates", "volar-lsp", "tests");
 const json = (p: string) => JSON.parse(fs.readFileSync(p, "utf8"));
 
 async function scene(): Promise<Scene> {
@@ -96,7 +96,7 @@ test("vanilla coloured by strip cl, exact", async () => {
   ]);
 });
 
-// T1691: Delta Cp per panel (crates/ravl-lsp/tests/run/vanilla-dcp.json):
+// T1691: Delta Cp per panel (crates/volar-lsp/tests/run/vanilla-dcp.json):
 // each panel takes its own vortex's value, on the blue-white-red map over a
 // range symmetric about zero.
 test("vanilla coloured by Delta Cp per panel, exact", async () => {

@@ -8,7 +8,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import type { RavlApi } from "../extension";
+import type { VolarApi } from "../extension";
 
 // A hover's text as plain words: VS Code shows a plain-text hover as
 // escaped Markdown (spaces as &nbsp;, some marks after a backslash).
@@ -27,10 +27,10 @@ suite(".run file hovers", () => {
   });
 
   test("bd.run: header trims, trim count, constraint and parameter words", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.run"));
@@ -70,10 +70,10 @@ suite(".run file hovers", () => {
 
   // T2438: the Outline (T2429) and folding (T2430) of bd.run.
   test("bd.run: the Outline lists the seven run cases, each folds", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.run"));
@@ -107,10 +107,10 @@ suite(".run file hovers", () => {
 
   // T2468: Go to Definition from bd.run's rudder line (T2466).
   test("bd.run: a control name goes to its CONTROL lines in bd.avl", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.run"));
@@ -147,10 +147,10 @@ suite(".run file hovers", () => {
   // T2470: Find All References on bd.avl's rudder lists bd.run's rudder
   // lines (T2469).
   test("bd.avl: a CONTROL name's references include bd.run's lines", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
     const run = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(folder.uri.fsPath, "bd.run")));
@@ -181,13 +181,13 @@ suite(".run file hovers", () => {
 
   // T2472: Rename Symbol on a copy of bd.avl and bd.run (T2471).
   test("renaming a control edits the .avl and .run copies", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-rename-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-rename-"));
     for (const f of ["bd.avl", "bd.run"]) {
       fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
     }
@@ -235,10 +235,10 @@ suite(".run file hovers", () => {
 
   // T2480: Find All References from bd.run's rudder line (T2479).
   test("bd.run: a control name's references list bd.avl and bd.run lines", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.run"));
@@ -267,10 +267,10 @@ suite(".run file hovers", () => {
 
   // T2484: highlights on bd.run's rudder (T2481) and bd.avl's rudder (T2483).
   test("rudder highlights in bd.run and bd.avl", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
     const highlights = async (uri: vscode.Uri, pos: vscode.Position) => {
@@ -311,13 +311,13 @@ suite(".run file hovers", () => {
 
   // T2490: Rename Symbol on a run case title of a copy of bd.run (T2489).
   test("renaming a run case title on a bd.run copy", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-title-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-title-"));
     for (const f of ["bd.avl", "bd.run"]) {
       fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
     }
@@ -354,13 +354,13 @@ suite(".run file hovers", () => {
 
   // T2493: the copy-case action on a copy of bd.run (T2491).
   test("copying run case 1 of a bd.run copy adds case 8", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-copy-case-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-copy-case-"));
     for (const f of ["bd.avl", "bd.run"]) {
       fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
     }
@@ -397,13 +397,13 @@ suite(".run file hovers", () => {
 
   // T2496: the remove-case action on a copy of bd.run (T2494).
   test("removing run case 3 of a bd.run copy leaves cases 1 to 6", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-remove-case-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-remove-case-"));
     for (const f of ["bd.avl", "bd.run"]) {
       fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
     }
@@ -444,13 +444,13 @@ suite(".run file hovers", () => {
 
   // T2498: the move-case action on a copy of bd.run (T2497).
   test("moving run case 2 of a bd.run copy down", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-move-case-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-move-case-"));
     for (const f of ["bd.avl", "bd.run"]) {
       fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
     }
@@ -490,13 +490,13 @@ suite(".run file hovers", () => {
 
   // T2501: the reset-constraint action on a copy of bd.run (T2499).
   test("resetting bd.run's alpha line to AVL's default", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-reset-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-reset-"));
     for (const f of ["bd.avl", "bd.run"]) {
       fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
     }
@@ -531,13 +531,13 @@ suite(".run file hovers", () => {
 
   // T2506: the parameter reset action on a copy of bd.run (T2504).
   test("setting bd.run's alpha back to AVL's starting value", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-param-reset-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-param-reset-"));
     for (const f of ["bd.avl", "bd.run"]) {
       fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
     }
@@ -570,13 +570,13 @@ suite(".run file hovers", () => {
 
   // T2510: the missing-unit quick fix on a copy of bd.run (T2509).
   test("writing bd.run's missing X_cg unit", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-unit-fix-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-unit-fix-"));
     for (const f of ["bd.avl", "bd.run", "bd.mass"]) {
       fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
     }
@@ -608,13 +608,13 @@ suite(".run file hovers", () => {
 
   // T2515: "Write all missing units" on a copy of bd.run (T2511).
   test("writing all of bd.run's missing units", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-all-units-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-all-units-"));
     for (const f of ["bd.avl", "bd.run", "bd.mass"]) {
       fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
     }
@@ -651,7 +651,7 @@ suite(".run file hovers", () => {
 
   // T2527: the parameter hover's SI value on plane.run (T2525).
   test("plane.run's velocity hover gives m/s", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
     const folder = vscode.workspace.workspaceFolders?.[0];
@@ -674,7 +674,7 @@ suite(".run file hovers", () => {
 
   // T2530: the SI-value hints on plane.run (T2528).
   test("plane.run's velocity line ends with its m/s hint", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
     const folder = vscode.workspace.workspaceFolders?.[0];
@@ -703,13 +703,13 @@ suite(".run file hovers", () => {
 
   // T2541: the unit rewrite quick fix on a copy of bd.run (T2539).
   test("rewriting bd.run's density unit to AVL's", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-unit-rewrite-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-unit-rewrite-"));
     for (const f of ["bd.avl", "bd.mass"]) {
       fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
     }
@@ -743,7 +743,7 @@ suite(".run file hovers", () => {
 
   // T2546: supergee.run's X_cg names m where AVL writes Lunit (T2544).
   test("supergee.run's X_cg unit is marked with a fix", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
     const folder = vscode.workspace.workspaceFolders?.[0];
@@ -772,5 +772,65 @@ suite(".run file hovers", () => {
         new vscode.Range(row, 3, row, 3),
       )) ?? [];
     assert.ok(actions.some((a) => a.title === "Write the unit Lunit in place of m, as AVL 3.52 does"));
+  });
+
+  // T2550: vanilla.run holds NUL bytes where AVL writes the unit (T2548).
+  test("vanilla.run's unprintable units get a hint and a fix", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-nul-unit-"));
+    for (const f of ["vanilla.avl", "vanilla.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "vanilla.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const lines = doc.getText().split(/\r?\n/);
+    const row = lines.findIndex((l) => l.startsWith(" alpha     ="));
+    assert.strictEqual(lines[row], ` alpha     =   8.24035     ${"\0".repeat(32)}`);
+    const range = new vscode.Range(row, 0, row + 1, 0);
+    const hints = async () =>
+      ((await vscode.commands.executeCommand<vscode.InlayHint[]>("vscode.executeInlayHintProvider", uri, range)) ?? [])
+        .filter((h) => h.position.line === row)
+        .map((h) => `${h.position.character} ${typeof h.label === "string" ? h.label : ""}`);
+    const end = Date.now() + 20000;
+    let got = await hints();
+    while (got.length === 0 && Date.now() < end) {
+      await new Promise((r) => setTimeout(r, 100));
+      got = await hints();
+    }
+    // Right after the value.
+    assert.deepStrictEqual(got, [`${" alpha     =   8.24035".length} deg`]);
+    const actions =
+      (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+        "vscode.executeCodeActionProvider",
+        uri,
+        new vscode.Range(row, 3, row, 3),
+      )) ?? [];
+    const fix = actions.find((a) => a.title === "Write the unit deg as AVL 3.52 does");
+    assert.ok(fix, actions.map((a) => a.title).join("\n"));
+    assert.ok(fix.edit);
+    assert.ok(await vscode.workspace.applyEdit(fix.edit));
+    assert.strictEqual(doc.lineAt(row).text.trimEnd(), " alpha     =   8.24035     deg");
+    // The other lines keep their bytes, and the hint is gone.
+    assert.deepStrictEqual(
+      doc
+        .getText()
+        .split(/\r?\n/)
+        .filter((_, i) => i !== row),
+      lines.filter((_, i) => i !== row),
+    );
+    const gone = Date.now() + 20000;
+    got = await hints();
+    while (got.length > 0 && Date.now() < gone) {
+      await new Promise((r) => setTimeout(r, 100));
+      got = await hints();
+    }
+    assert.deepStrictEqual(got, []);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 });

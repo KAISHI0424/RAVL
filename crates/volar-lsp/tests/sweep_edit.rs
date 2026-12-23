@@ -1,0 +1,447 @@
+//! T1615: `volar/sweepEdit`: each form change gives exactly the text a
+//! hand edit would (comments, order and untouched lines byte for byte),
+//! sent as the smallest single `TextEdit`; a result the parser refuses is
+//! refused with its message; random edit sequences always parse to the
+//! changed form.
+
+use lsp_server::{Notification, Request, RequestId};
+use lsp_types::notification::{DidOpenTextDocument, Notification as _};
+use lsp_types::{DidOpenTextDocumentParams, TextDocumentItem, WorkspaceEdit};
+use proptest::prelude::*;
+use serde_json::json;
+use volar_lsp::sweep::sweep_form;
+use volar_lsp::sweep_edit::{Change, ValuesForm, apply, minimal_edit};
+use volar_lsp::{SWEEP_LANGUAGE, Server};
+
+const BASE: &str = r#"# Plane, alpha and chord (a comment that must stay)
+[sweep]
+model = "plane.avl"   # the model
+case = 1
+
+# first parameter
+[[parameter]]
+path = "alpha"
+values = [0, 2, 4]
+
+[[parameter]]
+path = "WING.section2.chord"
+start = 0.5
+stop = 0.7
+count = 3
+
+[output]
+columns = ["CL", "Cm"]
+"#;
+
+fn ch(v: serde_json::Value) -> Change {
+    serde_json::from_value(v).unwrap()
+}
+
+/// `BASE` with `from` replaced by `to` (once).
+fn hand(from: &str, to: &str) -> String {
+    assert_eq!(BASE.matches(from).count(), 1, "{from}");
+    BASE.replacen(from, to, 1)
+}
+
+#[test]
+fn each_change_is_the_hand_edit() {
+    let cases: Vec<(serde_json::Value, String)> = vec![
+        (
+            json!({"op": "set", "table": "sweep", "key": "model", "value": "b737.avl"}),
+            hand("\"plane.avl\"   # the model", "\"b737.avl\"   # the model"),
+        ),
+        (
+            json!({"op": "set", "table": "sweep", "key": "case", "value": 3}),
+            hand("case = 1\n", "case = 3\n"),
+        ),
+        (
+            json!({"op": "set", "table": "sweep", "key": "case", "value": null}),
+            hand("case = 1\n", ""),
+        ),
+        (
+            json!({"op": "set", "table": "sweep", "key": "fast", "value": true}),
+            hand("case = 1\n", "case = 1\nfast = true\n"),
+        ),
+        (
+            json!({"op": "set", "table": "output", "key": "columns", "value": ["CL", "CD"]}),
+            hand("[\"CL\", \"Cm\"]", "[\"CL\", \"CD\"]"),
+        ),
+        (
+            json!({"op": "set", "table": "output", "key": "csv", "value": "out.csv"}),
+            format!("{BASE}csv = \"out.csv\"\n"),
+        ),
+        (
+            json!({"op": "setParameterPath", "index": 0, "path": "beta"}),
+            hand("path = \"alpha\"", "path = \"beta\""),
+        ),
+        (
+            json!({"op": "setParameterValues", "index": 0,
+                   "values": {"kind": "list", "values": [-2, 0.5, 4]}}),
+            hand("values = [0, 2, 4]", "values = [-2, 0.5, 4]"),
+        ),
+        (
+            json!({"op": "setParameterValues", "index": 1,
+                   "values": {"kind": "list", "values": [0.5, 0.6]}}),
+            hand(
+                "start = 0.5\nstop = 0.7\ncount = 3\n",
+                "values = [0.5, 0.6]\n",
+            ),
+        ),
+        (
+            json!({"op": "addParameter", "path": "Mach",
+                   "values": {"kind": "step", "start": 0, "stop": 0.3, "step": 0.1}}),
+            hand(
+                "count = 3\n",
+                "count = 3\n\n[[parameter]]\npath = \"Mach\"\nstart = 0\nstop = 0.3\nstep = 0.1\n",
+            ),
+        ),
+        (
+            json!({"op": "removeParameter", "index": 0}),
+            hand(
+                "# first parameter\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2, 4]\n\n",
+                "",
+            ),
+        ),
+        (
+            json!({"op": "addDerived", "path": "Sref", "expr": "2 * alpha"}),
+            format!("{BASE}\n[[derived]]\npath = \"Sref\"\nexpr = \"2 * alpha\"\n").replacen(
+                "[[derived]]",
+                "[[derived]]",
+                1,
+            ),
+        ),
+    ];
+    for (c, want) in cases {
+        let got = apply(BASE, &ch(c.clone())).unwrap_or_else(|e| panic!("{c}: {e}"));
+        assert_eq!(got, want, "{c}");
+        // The edit replaces only the changed span.
+        let e = minimal_edit(BASE, &got).unwrap();
+        assert!(e.new_text.len() <= got.len());
+    }
+}
+
+#[test]
+fn moving_a_parameter_keeps_its_text() {
+    let got = apply(
+        BASE,
+        &ch(json!({"op": "moveParameter", "from": 1, "to": 0})),
+    )
+    .unwrap();
+    let f = sweep_form(&got);
+    assert_eq!(f["sweep"]["parameters"][0]["path"], "WING.section2.chord");
+    assert_eq!(f["sweep"]["parameters"][1]["path"], "alpha");
+    assert!(got.starts_with("# Plane, alpha and chord"));
+    assert!(
+        got.contains("# first parameter\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2, 4]\n")
+    );
+    assert!(got.contains(
+        "[[parameter]]\npath = \"WING.section2.chord\"\nstart = 0.5\nstop = 0.7\ncount = 3\n"
+    ));
+    assert!(got.ends_with("[output]\ncolumns = [\"CL\", \"Cm\"]\n"));
+    // And back again: the original text.
+    let back = apply(
+        &got,
+        &ch(json!({"op": "moveParameter", "from": 1, "to": 0})),
+    )
+    .unwrap();
+    assert_eq!(back, BASE);
+}
+
+#[test]
+fn refused_changes_name_why() {
+    let cases = [
+        (
+            json!({"op": "setParameterValues", "index": 0, "values": {"kind": "list", "values": []}}),
+            volar_io::sweep::parse_sweep(&hand("values = [0, 2, 4]", "values = []"))
+                .unwrap_err()
+                .to_string(),
+        ),
+        (
+            json!({"op": "removeParameter", "index": 5}),
+            "no parameter 5".to_string(),
+        ),
+        (
+            json!({"op": "set", "table": "units", "key": "x", "value": 1}),
+            "no table `units` in a sweep file".to_string(),
+        ),
+        (
+            json!({"op": "set", "table": "sweep", "key": "model", "value": {"a": 1}}),
+            "a value must be a string, number, boolean or array".to_string(),
+        ),
+        (
+            json!({"op": "set", "table": "sweep", "key": "bogus", "value": 1}),
+            volar_io::sweep::parse_sweep(&hand("case = 1\n", "case = 1\nbogus = 1\n"))
+                .unwrap_err()
+                .to_string(),
+        ),
+    ];
+    for (c, want) in cases {
+        assert_eq!(apply(BASE, &ch(c.clone())).unwrap_err(), want, "{c}");
+    }
+    assert_eq!(
+        apply(
+            "not = = toml",
+            &ch(json!({"op": "removeParameter", "index": 0}))
+        )
+        .unwrap_err(),
+        "the file is not valid TOML; fix it in the text first"
+    );
+}
+
+#[test]
+fn the_edit_is_the_smallest_span_in_utf16() {
+    let old = "a = \"\u{e9}\u{1f600}x\"\nb = 1\n";
+    let new = "a = \"\u{e9}\u{1f600}y\"\nb = 1\n";
+    let e = minimal_edit(old, new).unwrap();
+    // e-acute is 1 UTF-16 unit, the emoji 2.
+    assert_eq!(e.range.start, lsp_types::Position::new(0, 8));
+    assert_eq!(e.range.end, lsp_types::Position::new(0, 9));
+    assert_eq!(e.new_text, "y");
+    assert_eq!(minimal_edit(old, old), None);
+    let e = minimal_edit("x\n", "x\ny\n").unwrap();
+    assert_eq!(e.range.start, lsp_types::Position::new(1, 0));
+    assert_eq!(e.new_text, "y\n");
+}
+
+#[test]
+fn the_request_answers_a_workspace_edit() {
+    let uri = "file:///tmp/e.sweep.toml";
+    let mut s = Server::new();
+    s.handle_notification(Notification::new(
+        DidOpenTextDocument::METHOD.to_string(),
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri.parse().unwrap(),
+                language_id: SWEEP_LANGUAGE.into(),
+                version: 1,
+                text: BASE.into(),
+            },
+        },
+    ));
+    let ask = |s: &mut Server, change: serde_json::Value| {
+        s.handle_request(Request::new(
+            RequestId::from(1),
+            volar_lsp::sweep_edit::METHOD.to_string(),
+            json!({"textDocument": {"uri": uri}, "change": change}),
+        ))
+        .response_result
+    };
+    let r = ask(
+        &mut s,
+        json!({"op": "set", "table": "sweep", "key": "case", "value": 2}),
+    )
+    .unwrap();
+    let w: WorkspaceEdit = serde_json::from_value(r).unwrap();
+    let edits = &w.changes.unwrap()[&uri.parse().unwrap()];
+    assert_eq!(edits.len(), 1);
+    assert_eq!(edits[0].range.start, lsp_types::Position::new(3, 7));
+    assert_eq!(edits[0].range.end, lsp_types::Position::new(3, 8));
+    assert_eq!(edits[0].new_text, "2");
+    // No change: no edits.
+    let r = ask(
+        &mut s,
+        json!({"op": "set", "table": "sweep", "key": "case", "value": 1}),
+    )
+    .unwrap();
+    let w: WorkspaceEdit = serde_json::from_value(r).unwrap();
+    assert!(w.changes.unwrap()[&uri.parse().unwrap()].is_empty());
+    let e = ask(&mut s, json!({"op": "removeParameter", "index": 9})).unwrap_err();
+    assert_eq!(e.message, "no parameter 9");
+    let e = ask(&mut s, json!({"op": "explode"})).unwrap_err();
+    assert_eq!(e.message, "bad volar/sweepEdit parameters");
+}
+
+fn values() -> impl Strategy<Value = ValuesForm> {
+    prop_oneof![
+        prop::collection::vec(-50i32..50, 1..5).prop_map(|v| ValuesForm::List {
+            values: v.into_iter().map(|x| f64::from(x) / 4.0).collect()
+        }),
+        (-20i32..0, 1i32..20, 2i64..6).prop_map(|(a, b, n)| ValuesForm::Count {
+            start: f64::from(a),
+            stop: f64::from(b),
+            count: n
+        }),
+        (-20i32..0, 1i32..20, 1i32..4).prop_map(|(a, b, k)| ValuesForm::Step {
+            start: f64::from(a),
+            stop: f64::from(b),
+            step: f64::from(k)
+        }),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(200))]
+    #[test]
+    fn random_edits_parse_to_the_changed_form(
+        ops in prop::collection::vec((0u8..4, 0usize..4, values(), 0usize..3), 1..8)
+    ) {
+        let mut text = BASE.to_string();
+        for (step, (op, k, v, to)) in ops.into_iter().enumerate() {
+            let n = sweep_form(&text)["sweep"]["parameters"].as_array().unwrap().len();
+            let change = match op {
+                // A path no parameter has yet.
+                0 => Change::AddParameter { path: format!("P{step}"), values: v.clone() },
+                1 if n > 1 => Change::RemoveParameter { index: k % n },
+                2 => Change::SetParameterValues { index: k % n, values: v.clone() },
+                _ => Change::MoveParameter { from: k % n, to: to % n },
+            };
+            let before = sweep_form(&text)["sweep"]["parameters"].clone();
+            let new = apply(&text, &change).unwrap_or_else(|e| panic!("{change:?}: {e}\n{text}"));
+            let after = sweep_form(&new);
+            prop_assert!(after["error"].is_null());
+            let ps = after["sweep"]["parameters"].as_array().unwrap();
+            let strip = |p: &serde_json::Value| (p["path"].clone(), p["values"].clone());
+            let mut want: Vec<_> = before.as_array().unwrap().iter().map(strip).collect();
+            match &change {
+                Change::AddParameter { path, values } => {
+                    want.push((json!(path), serde_json::to_value(form(values)).unwrap()));
+                }
+                Change::RemoveParameter { index } => {
+                    want.remove(*index);
+                }
+                Change::SetParameterValues { index, values } => {
+                    want[*index].1 = serde_json::to_value(form(values)).unwrap();
+                }
+                Change::MoveParameter { from, to } => {
+                    let p = want.remove(*from);
+                    want.insert(*to, p);
+                }
+                _ => unreachable!(),
+            }
+            let got: Vec<_> = ps.iter().map(strip).collect();
+            prop_assert_eq!(got, want);
+            // The comments and the other tables stay.
+            prop_assert!(new.starts_with("# Plane, alpha and chord (a comment that must stay)\n[sweep]\nmodel = \"plane.avl\"   # the model\ncase = 1\n"));
+            prop_assert!(new.contains("[output]\ncolumns = [\"CL\", \"Cm\"]\n"));
+            text = new;
+        }
+    }
+}
+
+/// The form's `values` object of `v`.
+fn form(v: &ValuesForm) -> serde_json::Value {
+    match v {
+        ValuesForm::List { values } => json!({"kind": "list", "values": values}),
+        ValuesForm::Count { start, stop, count } => {
+            json!({"kind": "count", "start": start, "stop": stop, "count": count})
+        }
+        ValuesForm::Step { start, stop, step } => {
+            json!({"kind": "step", "start": start, "stop": stop, "step": step})
+        }
+        ValuesForm::Bounds { start, stop } => {
+            json!({"kind": "bounds", "start": start, "stop": stop})
+        }
+    }
+}
+
+/// T1801: pasted `[[parameter]]` tables replace the parameters where the
+/// first stood (its comment kept), the sampling becomes zip (an lhs
+/// sweep's samples and seed go); no parameters is refused.
+#[test]
+fn pasted_parameters_replace_the_parameters() {
+    let paste = ch(json!({"op": "replaceParameters", "parameters": [
+        {"path": "alpha", "values": {"kind": "list", "values": [1, -2.5]}},
+        {"path": "WING.section2.chord", "values": {"kind": "list", "values": [0.55, 0.6]}},
+    ]}));
+    let got = apply(BASE, &paste).unwrap();
+    let want = hand(
+        "case = 1\n",
+        "case = 1\nsampling = \"zip\"\n",
+    )
+    .replacen(
+        "path = \"alpha\"\nvalues = [0, 2, 4]\n\n[[parameter]]\npath = \"WING.section2.chord\"\nstart = 0.5\nstop = 0.7\ncount = 3\n",
+        "path = \"alpha\"\nvalues = [1, -2.5]\n\n[[parameter]]\npath = \"WING.section2.chord\"\nvalues = [0.55, 0.6]\n",
+        1,
+    );
+    assert_eq!(got, want);
+    let f = sweep_form(&got);
+    assert_eq!(f["sweep"]["sampling"], json!({"kind": "zip"}), "{f}");
+    // An lhs sweep: samples and seed go.
+    let lhs = BASE.replacen(
+        "case = 1\n",
+        "case = 1\nsampling = \"lhs\"\nsamples = 5\nseed = 7\n",
+        1,
+    );
+    let lhs = lhs
+        .replacen("values = [0, 2, 4]", "start = 0\nstop = 4", 1)
+        .replacen("count = 3\n", "", 1);
+    let got = apply(&lhs, &paste).unwrap();
+    assert!(
+        got.contains("case = 1\nsampling = \"zip\"\n\n# first parameter\n"),
+        "{got}"
+    );
+    assert!(!got.contains("samples") && !got.contains("seed"), "{got}");
+    // No parameters, or one the parser refuses.
+    let none = ch(json!({"op": "replaceParameters", "parameters": []}));
+    assert_eq!(apply(BASE, &none), Err("no parameters to paste".into()));
+    let uneven = ch(json!({"op": "replaceParameters", "parameters": [
+        {"path": "alpha", "values": {"kind": "list", "values": [1, 2]}},
+        {"path": "beta", "values": {"kind": "list", "values": [1]}},
+    ]}));
+    assert!(apply(BASE, &uneven).is_err());
+    // A file without parameters gets them at the end.
+    let bare = "[sweep]\nmodel = \"plane.avl\"\n";
+    let one = ch(json!({"op": "replaceParameters", "parameters": [
+        {"path": "alpha", "values": {"kind": "list", "values": [1, 2]}},
+    ]}));
+    {
+        let got = apply(bare, &one).unwrap();
+        assert_eq!(
+            got,
+            "[sweep]\nmodel = \"plane.avl\"\nsampling = \"zip\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [1, 2]\n"
+        );
+    }
+}
+
+/// T1913: `setLevels` writes `hq_category` and `hq_class` together at the
+/// end of `[output]` (a hand edit), changes them in place, and removes
+/// both with null; the parser reads them back. One key alone, which the
+/// parser refuses, can't be written this way.
+#[test]
+fn set_levels_writes_both_keys() {
+    let set = |text: &str, levels: serde_json::Value| {
+        apply(text, &ch(json!({"op": "setLevels", "levels": levels}))).unwrap()
+    };
+    let with = set(BASE, json!(["A", "IIL"]));
+    assert_eq!(
+        with,
+        hand(
+            "columns = [\"CL\", \"Cm\"]\n",
+            "columns = [\"CL\", \"Cm\"]\nhq_category = \"A\"\nhq_class = \"IIL\"\n"
+        )
+    );
+    assert_eq!(
+        volar_io::sweep::parse_sweep(&with).unwrap().hq,
+        Some(("A".to_string(), "IIL".to_string()))
+    );
+    let changed = set(&with, json!(["C", "IV"]));
+    assert_eq!(
+        changed,
+        with.replace("\"A\"", "\"C\"").replace("\"IIL\"", "\"IV\"")
+    );
+    assert_eq!(set(&with, serde_json::Value::Null), BASE);
+    assert_eq!(set(BASE, serde_json::Value::Null), BASE);
+    // Without [output], the table is added.
+    let bare = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    assert_eq!(
+        set(bare, json!(["B", "I"])),
+        format!("{bare}\n[output]\nhq_category = \"B\"\nhq_class = \"I\"\n")
+    );
+    // A name the parser refuses is refused with its message.
+    assert_eq!(
+        apply(
+            BASE,
+            &ch(json!({"op": "setLevels", "levels": ["D", "IIL"]}))
+        )
+        .unwrap_err(),
+        volar_io::sweep::parse_sweep(&with.replace("\"A\"", "\"D\""))
+            .unwrap_err()
+            .to_string()
+    );
+    // The form answer names them.
+    assert_eq!(
+        sweep_form(&with)["sweep"]["hq"],
+        json!({"category": "A", "class": "IIL"})
+    );
+    assert_eq!(sweep_form(BASE)["sweep"]["hq"], serde_json::Value::Null);
+}

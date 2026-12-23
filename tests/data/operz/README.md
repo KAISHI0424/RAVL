@@ -13,5 +13,5 @@ OPER, `A A 3`, `O` with `Z`, `1`, `-0.5` (a ground plane at z = -0.5),
 back to OPER, `X`, `FT`, then `O` with `CW 0.5`, back, `X`, a blank line
 out of OPER, `quit`. Both `X` commands build a new setup ("Building ..."
 lines), and the forces carry the ground plane (CLtot 0.26650).
-`crates/ravl-aero/tests/oper_options_x.rs` replays it with
+`crates/volar-aero/tests/oper_options_x.rs` replays it with
 `oper_session`.

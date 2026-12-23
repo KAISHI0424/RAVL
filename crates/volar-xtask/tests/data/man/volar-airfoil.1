@@ -1,0 +1,40 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH volar-airfoil 1  "volar-airfoil 0.0.1" 
+.SH NAME
+volar\-airfoil \- Write a NACA 4\- or 5\-digit airfoil\*(Aqs coordinates, for an AFILE line of a .avl file (AVL\*(Aqs own NACA line knows 4 digits only) (a VOLAR addition)
+.SH SYNOPSIS
+\fBvolar airfoil\fR [\fB\-\-thickness\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-points\fR] [\fB\-\-closed\-te\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIDIGITS\fR> 
+.SH DESCRIPTION
+Write a NACA 4\- or 5\-digit airfoil\*(Aqs coordinates, for an AFILE line of a .avl file (AVL\*(Aqs own NACA line knows 4 digits only) (a VOLAR addition)
+.SH OPTIONS
+.TP
+\fB\-\-thickness\fR \fI<PERCENT>\fR
+Thickness in percent of the chord (above 0, at most 40), in place of the last two digits\*(Aq, for a section between two numbered ones
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
+Write the coordinates into this file instead of standard output
+.TP
+\fB\-\-points\fR \fI<N>\fR [default: 100]
+Points on each of the upper and lower surfaces, cosine\-spaced (2 to 150: AVL reads at most 300 in all)
+.TP
+\fB\-\-closed\-te\fR
+Close the trailing edge; the published sections are open there, by 0.25 % of the chord for a 12 % section
+.TP
+\fB\-\-force\fR
+Replace an existing output file
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIDIGITS\fR>
+The section\*(Aqs digits: 2412, 23012, or 23112 (reflexed)
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

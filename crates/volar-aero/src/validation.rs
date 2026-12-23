@@ -1,0 +1,221 @@
+//! The validation runner (T1048, improvement plan V2): solves every case
+//! of `reference/theory/validation/` ([`volar_io::validation`]) and writes
+//! the page `docs/theory/validation.md`. A VOLAR addition, not in AVL.
+//!
+//! Each case is solved at its angles of attack (other state values zero,
+//! controls at zero, Mach from the `.avl` file, reference point and
+//! lengths from its header). From the first two angles: `CLa` and `Cma`
+//! (per radian, the moment about the header's reference point), `Xnp =
+//! Xref - Cref Cma / CLa`; at the last angle `e`, the Trefftz-plane span
+//! efficiency. "AVL mode" is the default solve; "improved mode" adds the
+//! improved-model options a case asks for (none of the present cases
+//! does, so it repeats AVL mode and the page says so).
+
+use std::path::Path;
+
+use volar_io::validation::{Kind, ValidationCase, parse_case};
+
+use crate::exec::{OperatingPoint, solve};
+
+/// One checked quantity of a case.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outcome {
+    /// The quantity's name.
+    pub quantity: String,
+    /// The expected value.
+    pub expected: f64,
+    /// The relative band.
+    pub band: f64,
+    /// VOLAR's value in AVL mode.
+    pub avl_mode: f64,
+}
+
+impl Outcome {
+    /// The relative deviation from the expected value.
+    #[must_use]
+    pub fn deviation(&self) -> f64 {
+        (self.avl_mode - self.expected) / self.expected.abs()
+    }
+
+    /// Whether the deviation lies inside the band.
+    #[must_use]
+    pub fn within(&self) -> bool {
+        self.deviation().abs() <= self.band
+    }
+}
+
+/// A case file's results.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CaseResult {
+    /// The file name (without folder).
+    pub file: String,
+    /// The parsed case.
+    pub case: ValidationCase,
+    /// One per `[[expect]]`, in file order.
+    pub outcomes: Vec<Outcome>,
+}
+
+/// Solves one case file.
+///
+/// # Errors
+/// A message naming the file when it cannot be read or parsed, its model
+/// cannot be loaded, or a solve fails.
+pub fn run_case(path: &Path) -> Result<CaseResult, String> {
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let fail = |e: &dyn std::fmt::Display| format!("{name}: {e}");
+    let text = std::fs::read_to_string(path).map_err(|e| fail(&e))?;
+    let case = parse_case(&text.replace("\r\n", "\n")).map_err(|e| fail(&e))?;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let bytes = std::fs::read(dir.join(&case.model)).map_err(|e| fail(&e))?;
+    let latin1 = volar_io::text::decode(&bytes).latin1;
+    let file = volar_geom::input::load_avl_bytes(&bytes, dir).map_err(|e| fail(&e))?;
+    let mesh = volar_geom::mesh::Mesh::from_avl(&file, dir, latin1).map_err(|e| fail(&e))?;
+    let h = &file.header;
+    let solved = case
+        .alpha
+        .iter()
+        .map(|a| {
+            let p = OperatingPoint {
+                alpha: a.to_radians(),
+                beta: 0.0,
+                wrot: volar_geom::Vec3::ZERO,
+                delcon: vec![0.0; mesh.n_controls],
+                mach: h.mach,
+                xyz_ref: h.xyz_ref,
+                cdref: 0.0,
+            };
+            solve(&file, &mesh, &p, &vec![0.0; mesh.n_designs]).map_err(|e| fail(&e))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let da = (case.alpha[1] - case.alpha[0]).to_radians();
+    let (s0, s1) = (&solved[0], &solved[1]);
+    let cla = (s1.totals.loads.cl - s0.totals.loads.cl) / da;
+    let cma = (s1.totals.loads.cm.y - s0.totals.loads.cm.y) / da;
+    let last = &solved[solved.len() - 1];
+    let value = |q: &str| match q {
+        "CLa" => cla,
+        "Cma" => cma,
+        "e" => last.far_field.value.spanef,
+        _ => h.xyz_ref[0] - h.cref_used() * cma / cla,
+    };
+    let outcomes = case
+        .expect
+        .iter()
+        .map(|e| Outcome {
+            quantity: e.quantity.clone(),
+            expected: e.value,
+            band: e.band,
+            avl_mode: value(&e.quantity),
+        })
+        .collect();
+    Ok(CaseResult {
+        file: name,
+        case,
+        outcomes,
+    })
+}
+
+/// Every `*.toml` case of `dir`, in file-name order.
+///
+/// # Errors
+/// As [`run_case`], and a folder that cannot be read.
+pub fn run_all(dir: &Path) -> Result<Vec<CaseResult>, String> {
+    let mut paths: Vec<_> = std::fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+        .collect();
+    paths.sort();
+    paths.iter().map(|p| run_case(p)).collect()
+}
+
+/// The validation page (Markdown) for `results`, in the layout of
+/// `docs/theory/template.md`.
+#[must_use]
+pub fn page(results: &[CaseResult]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::from(
+        "# Validation against theory and data\n\n\
+         VOLAR solves every case of `reference/theory/validation/` and compares \
+         the results with the case's published values. This page is generated \
+         by `volar_aero::validation` (T1048); a test checks that it equals a fresh run.\n\n\
+         ## In short\n\n\
+         Each case is a wing with a known answer: a formula (analytic) or wind-tunnel \
+         data (measured). VOLAR computes the same quantity and the table says how far \
+         apart the two are and whether that is inside the band the case allows.\n\n\
+         ## Theory\n\n\
+         `CLa` and `Cma` are per radian, from the first two angles of attack \
+         (finite difference of the solves); `Xnp = Xref - Cref Cma / CLa`; `e` is the \
+         Trefftz-plane span efficiency at the last angle. Each case names the \
+         source of its expected values.\n\n\
+         ## How AVL does it\n\n\
+         AVL has no validation set; its `ST` command gives `CLa`, `Cma` and `Xnp` \
+         from the unit solutions (`aoutput.f` OUTDERIV) and `FT` gives `e` \
+         (`atpforc.f` TPFORC).\n\n\
+         ## In VOLAR\n\n\
+         `volar_io::validation::parse_case` reads a case file; \
+         `volar_aero::validation::{run_case, run_all, page}` solves the cases and \
+         writes this page. \"AVL mode\" is the default solve; \"improved mode\" adds \
+         the improved-model options a case asks for. No case asks for one yet, so \
+         it equals AVL mode.\n\n\
+         ## Checks\n\n\
+         crates/volar-aero/tests/validation_page.rs checks that this page equals a \
+         fresh run (`VOLAR_UPDATE_SNAPSHOTS=1` rewrites it).\n",
+    );
+    let (mut n, mut inside) = (0, 0);
+    let mut refs = Vec::new();
+    for r in results {
+        let kind = match r.case.kind {
+            Kind::Analytic => "analytic",
+            Kind::Measured => "measured",
+        };
+        refs.push(r.case.source.clone());
+        let _ = write!(
+            out,
+            "\n### {}\n\n`{}` ({kind}, model `{}`, alpha {} deg). Source: [{}].\n\n\
+             | Quantity | Expected | Band | AVL mode | Deviation | Improved mode | Within band |\n\
+             | --- | --- | --- | --- | --- | --- | --- |\n",
+            r.case.name,
+            r.file,
+            r.case.model,
+            r.case
+                .alpha
+                .iter()
+                .map(|a| format!("{a}"))
+                .collect::<Vec<_>>()
+                .join(", "),
+            refs.len()
+        );
+        let mut notes = String::new();
+        for (o, e) in r.outcomes.iter().zip(&r.case.expect) {
+            n += 1;
+            inside += usize::from(o.within());
+            let _ = writeln!(
+                out,
+                "| {} | {:.4} | {:.1} % | {:.4} | {:+.2} % | as AVL mode | {} |",
+                o.quantity,
+                o.expected,
+                o.band * 100.0,
+                o.avl_mode,
+                o.deviation() * 100.0,
+                if o.within() { "yes" } else { "no" }
+            );
+            if let Some(s) = &e.source {
+                refs.push(s.clone());
+                let _ = write!(notes, "\n{}: source [{}].\n", o.quantity, refs.len());
+            }
+        }
+        out.push_str(&notes);
+    }
+    let _ = write!(
+        out,
+        "\n{inside} of {n} quantities lie within their bands.\n\n\
+         ## Differences found\n\nNone found.\n\n## References\n\n"
+    );
+    for (k, r) in refs.iter().enumerate() {
+        let _ = writeln!(out, "{}. {r}", k + 1);
+    }
+    out
+}

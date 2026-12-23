@@ -16,4 +16,4 @@ on), `?`, `z` ("No plot to zoom": the prompt without the menu), `xyz 3`
 number: unknown), `0` (all), `d` (overlay off), `m` with `-` (deletes run
 case 1; IRUNE moves to 1), a blank line (leaves MODE), and AVL's menu.
 
-`crates/ravl-dyn/tests/mode_session.rs` replays it with `mode_session`.
+`crates/volar-dyn/tests/mode_session.rs` replays it with `mode_session`.

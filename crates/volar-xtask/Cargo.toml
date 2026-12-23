@@ -1,0 +1,22 @@
+[package]
+name = "volar-xtask"
+description = "Build helper for VOLAR: writes the shell completions and man pages of `volar`."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[[bin]]
+name = "xtask"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true, features = ["string"] }
+clap_complete = { workspace = true }
+clap_mangen = { workspace = true }
+volar-cli = { path = "../volar-cli" }
+
+[lints]
+workspace = true

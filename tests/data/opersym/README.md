@@ -15,4 +15,4 @@ OPER, `X` (its FT listing), `FT` to the screen, `FT f.txt`, `W` with
 after `# Vortices` when the listing is on the screen, alone (on the
 prompt's line, or after `W`'s question) when it goes to a file. `ft.txt`
 and `w.txt` are the files AVL wrote; they hold no symmetry line.
-`crates/ravl-aero/tests/oper_symmetry.rs` replays it with `oper_session`.
+`crates/volar-aero/tests/oper_symmetry.rs` replays it with `oper_session`.

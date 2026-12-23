@@ -1,5 +1,5 @@
 # Cost budget of the fast paths (T793, improvement plan B3d), read by
-# `cargo run --release -p ravl-aero --example budget`. Each line is
+# `cargo run --release -p volar-aero --example budget`. Each line is
 # `sample.ratio = limit`; the run fails when a measured ratio passes its
 # limit. Ratios of two timings from the same run on the same machine, so
 # they hold across runners. Measured 2026-12-11 (4 cores; b737, plane):

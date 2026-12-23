@@ -1,6 +1,6 @@
 # Sections and strips: how MAKESURF builds a surface
 
-A surface in an `.avl` file is a list of sections (leading edge, chord, incidence), moved by `SCALE`, `TRANSLATE` and `ANGLE`. AVL's `MAKESURF` (`amake.f`) turns that list into spanwise strips, each carrying a chord, an incidence and a row of chordwise vortices. This page explains where the strip edges go, what is interpolated between sections and how, and two places where the code differs from the documentation. The plot below is drawn from RAVL's port.
+A surface in an `.avl` file is a list of sections (leading edge, chord, incidence), moved by `SCALE`, `TRANSLATE` and `ANGLE`. AVL's `MAKESURF` (`amake.f`) turns that list into spanwise strips, each carrying a chord, an incidence and a row of chordwise vortices. This page explains where the strip edges go, what is interpolated between sections and how, and two places where the code differs from the documentation. The plot below is drawn from VOLAR's port.
 
 ## In short
 
@@ -27,28 +27,28 @@ chord         c(f) = (1 − f) cL + f cR
 
 The plot shows the b737 sample's wing (`Nspanwise` 26, `Sspace` −1.1, seven sections). Bold lines are the sections; every one of them carries a strip edge. Dots mark each strip's spanwise control point, drawn at mid-chord.
 
-## In RAVL
+## In VOLAR
 
-- [`ravl_geom::placement`](../../crates/ravl-geom/src/placement.rs): `SCALE`, `TRANSLATE` and `ANGLE` (`place_interval`, `surface_intervals`).
-- [`ravl_geom::span`](../../crates/ravl-geom/src/span.rs): the arc lengths and both spacing modes (`span_nodes_by_section`, `span_nodes_uniform`) with AVL's stop.
-- [`ravl_geom::strips`](../../crates/ravl-geom/src/strips.rs): the strips (`surface_strips`, `interval_strips`). Their porting-map rows are under `amake.f` in [`docs/porting-map.md`](../porting-map.md).
-- [`ravl_theory::plots::strips_svg`](../../crates/ravl-theory/src/plots.rs) draws the plot above.
+- [`volar_geom::placement`](../../crates/volar-geom/src/placement.rs): `SCALE`, `TRANSLATE` and `ANGLE` (`place_interval`, `surface_intervals`).
+- [`volar_geom::span`](../../crates/volar-geom/src/span.rs): the arc lengths and both spacing modes (`span_nodes_by_section`, `span_nodes_uniform`) with AVL's stop.
+- [`volar_geom::strips`](../../crates/volar-geom/src/strips.rs): the strips (`surface_strips`, `interval_strips`). Their porting-map rows are under `amake.f` in [`docs/porting-map.md`](../porting-map.md).
+- [`volar_theory::plots::strips_svg`](../../crates/volar-theory/src/plots.rs) draws the plot above.
 
 ## Checks
 
-In [`crates/ravl-theory/tests/strips_plot.rs`](../../crates/ravl-theory/tests/strips_plot.rs) (T281):
+In [`crates/volar-theory/tests/strips_plot.rs`](../../crates/volar-theory/tests/strips_plot.rs) (T281):
 
 - The committed plot equals what `theory-plots` writes, and its edges and control points are `surface_strips` bit for bit.
 - On b737, plane, bd, supra and vanilla, every interval's first strip starts exactly at its section (bit for bit) and the strip widths add up to the interval's width (1e-12).
 - Changing the wing's z `SCALE` leaves every strip fraction unchanged, while folding the same scale into the sections changes them by more than 1e-3.
 - The incidence at each strip is the `atan2` of the interpolated `chord·sin` and `chord·cos` (1e-15); on the b737 wing it differs from linear interpolation by up to 0.2506 degrees.
 
-Also [`strip_symmetry.rs`](../../crates/ravl-theory/tests/strip_symmetry.rs) and [`planform.rs`](../../crates/ravl-theory/tests/planform.rs) (T407, T408) check span, area and mirror symmetry of the strips.
+Also [`strip_symmetry.rs`](../../crates/volar-theory/tests/strip_symmetry.rs) and [`planform.rs`](../../crates/volar-theory/tests/planform.rs) (T407, T408) check span, area and mirror symmetry of the strips.
 
 ## Differences found
 
-1. **Incidence is not interpolated linearly.** The documentation says "the local chord and incidence angle are linearly interpolated between defining sections" (lines 672 to 673). The code interpolates `chord·sin(Ainc)` and `chord·cos(Ainc)` and takes `atan2`, which weights the incidence by chord. The two agree at the sections and when chord and incidence are constant. On the b737 wing (chord 21 to 18.3, incidence 5 to 0 degrees at the root) the gap reaches 0.25 degrees. RAVL keeps AVL's way.
-2. **Strip spacing ignores `SCALE`.** The documentation says `SCALE` applies "to all x,y,z coordinates" (line 524). The arc lengths that place the strip edges use the sections as written, before `SCALE` (lines 101 to 107), while the strips themselves are then placed on the scaled wing. With unequal y and z scales, as on the b737 wing (z scale 0.07), the strips are spaced for a different dihedral than the one flown. Forces are not wrong, only the strip layout differs from what a pre-scaled file would give. RAVL keeps AVL's way.
+1. **Incidence is not interpolated linearly.** The documentation says "the local chord and incidence angle are linearly interpolated between defining sections" (lines 672 to 673). The code interpolates `chord·sin(Ainc)` and `chord·cos(Ainc)` and takes `atan2`, which weights the incidence by chord. The two agree at the sections and when chord and incidence are constant. On the b737 wing (chord 21 to 18.3, incidence 5 to 0 degrees at the root) the gap reaches 0.25 degrees. VOLAR keeps AVL's way.
+2. **Strip spacing ignores `SCALE`.** The documentation says `SCALE` applies "to all x,y,z coordinates" (line 524). The arc lengths that place the strip edges use the sections as written, before `SCALE` (lines 101 to 107), while the strips themselves are then placed on the scaled wing. With unequal y and z scales, as on the b737 wing (z scale 0.07), the strips are spaced for a different dihedral than the one flown. Forces are not wrong, only the strip layout differs from what a pre-scaled file would give. VOLAR keeps AVL's way.
 
 ## References
 

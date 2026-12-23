@@ -16,4 +16,4 @@ asked, `0.05`; `cd 0.012`; `cd` asked, `,` (null: kept); `q` (not
 recognized); a blank line back to OPER, `l` (the run cases), a blank line
 out of OPER, `quit`.
 
-`crates/ravl-aero/tests/oper_ref.rs` replays it with `oper_session`.
+`crates/volar-aero/tests/oper_ref.rs` replays it with `oper_session`.

@@ -17,4 +17,4 @@ APPSHO), OPER and a blank line out, `MSHO` again, `quit`.
 has no mass file ("Internal mass defaults used"), then `MSHO` and `quit`:
 mass 1 at the origin, unit inertias, no apparent mass.
 
-`crates/ravl-cli/tests/replay.rs` replays all three byte for byte.
+`crates/volar-cli/tests/replay.rs` replays all three byte for byte.

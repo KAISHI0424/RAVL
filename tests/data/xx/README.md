@@ -11,4 +11,4 @@ for n in vanilla bd supra b737; do
 done
 ```
 
-`crates/ravl-aero/tests/xx.rs` compares `Session::execute_all` with the logs.
+`crates/volar-aero/tests/xx.rs` compares `Session::execute_all` with the logs.

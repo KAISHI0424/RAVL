@@ -44,5 +44,5 @@ The `.eig` files are what AVL left in the folder, renamed:
 - `plane-wblank.eig` (T1194): `my file.eig` after `plane-wblank`: MODE
   `N`, `W my file.eig`, `W` again answered `y` ("File  my  exists.").
 
-`crates/ravl-aero/tests/mode_w.rs` replays them with
+`crates/volar-aero/tests/mode_w.rs` replays them with
 `mode_session_with_files` and OPER's solver.

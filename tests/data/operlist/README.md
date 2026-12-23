@@ -14,4 +14,4 @@ then `FT`, `FN`, `FS`, `FSB`, `FE`, `FB`, `HM`, `ST`, `SM`, `SB`, `VM`,
 `CN`, each asked for a file name and answered with a blank line (screen
 output); `I`, `ST` (no solution now), a blank line out of OPER, `quit`.
 
-`crates/ravl-aero/tests/oper_listings.rs` replays it with `oper_session`.
+`crates/volar-aero/tests/oper_listings.rs` replays it with `oper_session`.

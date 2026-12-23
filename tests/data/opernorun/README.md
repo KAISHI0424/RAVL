@@ -11,4 +11,4 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-norun-x.keys > 
 
 OPER, `M`, `v 20`, a blank line out of PARMOD, `X` (the all-zero default
 case: alpha 0), `FT` to the screen, blank lines out of OPER, `quit`.
-`crates/ravl-aero/tests/oper_norun.rs` replays it from `startup_tables`.
+`crates/volar-aero/tests/oper_norun.rs` replays it from `startup_tables`.

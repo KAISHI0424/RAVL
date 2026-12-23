@@ -1,4 +1,4 @@
-// The extension's settings (T131, `ravl.*` in package.json): read with a
+// The extension's settings (T131, `volar.*` in package.json): read with a
 // fallback to the default for a missing or invalid value. Free of the
 // vscode module so unit tests can load it.
 
@@ -51,11 +51,13 @@ export interface Settings {
   readonly allCasesColumns: readonly string[];
   /** T1907: the MIL-F-8785C category and class for the modes' levels (`A,IIL`); empty: none. */
   readonly levels: string;
-  /** T1890: the Modes table's condition-number column (`ravl modes --conditions`). */
+  /** T1890: the Modes table's condition-number column (`volar modes --conditions`). */
   readonly conditionNumbers: boolean;
+  /** T2565: the thickness Export STL gives flat surfaces (`volar stl --flat-thickness`); 0 leaves them out. */
+  readonly stlFlatThickness: number;
 }
 
-/** T1907: a category and class `ravl modes --levels` takes (upper case, no spaces). */
+/** T1907: a category and class `volar modes --levels` takes (upper case, no spaces). */
 export const LEVELS_PATTERN = "^[ABC],(I|IIL|IIC|III|IV)$";
 
 export const DEFAULTS: Settings = {
@@ -67,9 +69,10 @@ export const DEFAULTS: Settings = {
   allCasesColumns: ["alpha", "CL", "CD", "Cm", "e"],
   levels: "",
   conditionNumbers: false,
+  stlFlatThickness: 0,
 };
 
-/** The settings from `get` (VS Code's `getConfiguration("ravl").get`), each checked. */
+/** The settings from `get` (VS Code's `getConfiguration("volar").get`), each checked. */
 export function readSettings(get: (key: string) => unknown): Settings {
   const n = get("defaultRunCase");
   const auto = get("autoRun");
@@ -80,6 +83,7 @@ export function readSettings(get: (key: string) => unknown): Settings {
   const cols = get("allCasesColumns");
   const levels = get("levels");
   const conditions = get("conditionNumbers");
+  const flat = get("stlFlatThickness");
   const known: readonly string[] = ALL_CASES_QUANTITIES;
   const columns = Array.isArray(cols)
     ? [...new Set(cols.filter((c): c is string => typeof c === "string" && known.includes(c)))]
@@ -93,5 +97,6 @@ export function readSettings(get: (key: string) => unknown): Settings {
     allCasesColumns: columns.length > 0 ? columns : DEFAULTS.allCasesColumns,
     levels: typeof levels === "string" && new RegExp(LEVELS_PATTERN).test(levels) ? levels : DEFAULTS.levels,
     conditionNumbers: typeof conditions === "boolean" ? conditions : DEFAULTS.conditionNumbers,
+    stlFlatThickness: typeof flat === "number" && flat >= 0 && flat <= 1 ? flat : DEFAULTS.stlFlatThickness,
   };
 }

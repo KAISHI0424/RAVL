@@ -1,19 +1,19 @@
-# STL export (`ravl stl`)
+# STL export (`volar stl`)
 
-`ravl stl` writes the surfaces and bodies of a configuration (`.avl`) as
+`volar stl` writes the surfaces and bodies of a configuration (`.avl`) as
 closed solids in one STL file (or OBJ or VTK with `--format`), for CFD
 meshers such as OpenFOAM's `snappyHexMesh` and viewers such as ParaView. Unlike AVL's own geometry, the solids keep the airfoils'
 real thickness.
 
 ```sh
-ravl stl vanilla.avl                 # writes vanilla.stl beside the file
-ravl stl b737.avl -o b737.stl --scale m --info
-ravl stl bd.avl -o bd.stl --ascii --chord-points 41 --body-points 32 --sharp-te 0.01
-ravl stl supra.avl --format vtk      # writes supra.vtk for ParaView
+volar stl vanilla.avl                 # writes vanilla.stl beside the file
+volar stl b737.avl -o b737.stl --scale m --info
+volar stl bd.avl -o bd.stl --ascii --chord-points 41 --body-points 32 --sharp-te 0.01
+volar stl supra.avl --format vtk      # writes supra.vtk for ParaView
 ```
 
-The file is loaded exactly as `ravl check` loads it, and its warnings are
-printed the same way. Everything `ravl stl` reports goes to standard error;
+The file is loaded exactly as `volar check` loads it, and its warnings are
+printed the same way. Everything `volar stl` reports goes to standard error;
 standard output stays empty.
 
 ## Surfaces
@@ -23,6 +23,15 @@ Each surface is lofted through its sections in file order:
 - Every section's airfoil (`NACA`, `AIRFOIL`, `AFILE`, or the flat default)
   is placed as AVL places it: scaled to the chord, turned by the
   incidence, moved to the leading edge.
+- Sections stand parallel to the x-z plane, as in AVL, unless the surface
+  is steep somewhere (more than 45 degrees from level: a fin, a V-tail, a
+  winglet). Then every section of that surface stands across the surface,
+  so a vertical fin with `NACA 0009` is as thick in y as a level tail is
+  in z. A root section on the `YDUPLICATE` plane stays in that plane.
+- A `NACA` section has the published shape. AVL's own outline of a cambered
+  one is wrong ahead of the maximum camber (a NACA 4412's nose hangs under
+  its chord line); AVL's forces use only the slope of the camber line, which
+  is right, so they are not affected.
 - Neighbouring sections are joined by straight (ruled) panels, station by
   station, which is the linear blend of their shapes. Both ends are closed
   by flat tip caps split at the stations.
@@ -31,8 +40,28 @@ Each surface is lofted through its sections in file order:
   wider gap is a blunt edge and gets a strip of its own. Gaps of rounding
   noise would otherwise leave slivers that single-precision STL flattens to
   nothing.
-- A surface with no thickness (only flat default sections) can't be a solid
-  and is skipped with a note, as is a surface whose outline folds over.
+- A surface with a section of no thickness (AVL's flat default, or an
+  airfoil that is only a camber line) can't be a solid and is skipped with a
+  note, as is a surface whose outline folds over. Many models have flat
+  tails and fins; `--flat-thickness` writes them too (below).
+
+### Flat tails and fins
+
+`--flat-thickness FRACTION` gives every section without a thickness that of
+a NACA 4-digit section, FRACTION of the chord at its thickest (0.12 makes a
+flat section a NACA 0012). A camber line is kept, with half the thickness on
+each side. The thickness is measured off the surface, so a fin gets thick in
+y and a V-tail across its own plane. Sections that have a thickness, and
+the surfaces written without the option, stay exactly as they were.
+
+The flat surfaces of a model are not always tails: `b737.avl` also draws its
+fuselage as crossed flat surfaces, which become thick slabs of the same
+FRACTION. Leave them out by name:
+
+```sh
+volar stl b737.avl --flat-thickness 0.12 --skip "Fuselage H" \
+    --skip "Fuselage V Top" --skip "Fuselage V Bottom" --info
+```
 
 With `YDUPLICATE`, the surface's mirror image is a solid of its own. When
 the surface's root section lies on the mirror plane, the surface and its
@@ -56,7 +85,7 @@ other character becomes `_`, runs of `_` are joined and trimmed
 (`Wing (YDUP)` becomes `Wing_YDUP`), and repeated names get `_2`, `_3`, ...
 
 A binary STL holds one list of triangles, so the names go in its 80-byte
-header after `RAVL binary STL: `, joined by commas. Names that don't fit end
+header after `VOLAR binary STL: `, joined by commas. Names that don't fit end
 the list as `+K` (the number left out). ASCII STL has a `solid NAME` block
 per solid.
 
@@ -69,9 +98,11 @@ per solid.
 | `--ascii` | binary | ASCII STL: a `solid NAME` block per solid, numbers that read back exactly (STL only) |
 | `--chord-points N` | each airfoil's own points | Resample every wing section to N points on each of the upper and lower surfaces (cosine spacing, dense at both edges); N is at least 2 |
 | `--sharp-te FRACTION` | keep every edge | Close each blunt trailing edge whose gap is at most FRACTION of the chord: both edge points move to their midpoint, so the edge strip of sliver triangles goes away. FRACTION is a number from 0 up |
+| `--flat-thickness FRACTION` | leave them out | Write the surfaces whose sections have no thickness too, with a NACA 4-digit thickness of FRACTION of the chord. FRACTION is above 0 and at most 1 |
+| `--skip NAME` | write everything | Leave out the surface or body NAME, as the `.avl` file names it (in any case), and its image; give it once per name. A name the file does not have is an error that lists its names |
 | `--body-points N` | 24 | Points around each body ring; N is at least 3 |
 | `--scale K` or `--scale m` | no scaling | Multiply every coordinate by K, or convert to metres with the `Lunit` of the `.mass` file beside the `.avl` file (same name, extension `.mass`; units `m`, `cm`, `mm`, `ft`, `in`, as written) |
-| `--info` | off | After writing, print one line per solid: its triangle count, area, enclosed volume and the x, y and z ranges of its corners, after any scaling |
+| `--info` | off | After writing, print one line per solid: its triangle count, area, enclosed volume and the x, y and z ranges of its corners, after any scaling. Then a note names each pair of solids that overlap, since a CFD mesher wants them apart or merged |
 | `-q`, `--quiet` | off | Leave out the `.avl` file's warnings on stderr; errors, skipped surfaces and the summary are still printed |
 
 A bad count, fraction or factor is a usage error (exit code 2). A file
@@ -81,13 +112,22 @@ written gives exit code 1, and no file is written.
 
 ## Notes and checks
 
-- `ravl stl: skipped surface NAME: REASON` (or `body`) names each item that
+- `volar stl: skipped surface NAME: REASON` (or `body`) names each item that
   is not written.
-- `ravl stl: warning: N triangles of NAME collapse in the STL's f32
+- `volar stl: warning: N triangles of NAME collapse in the STL's f32
   coordinates` means some triangles have two corners that round to the same
   single-precision point; binary STL stores single precision, so use
   `--ascii`, `--format obj` or `--format vtk`, or fewer points there. OBJ
   and VTK output gives no such note.
-- Every solid RAVL writes is closed and outward facing: RAVL's tests read
+- Every solid VOLAR writes is closed and outward facing: VOLAR's tests read
   each sample's STL back and check that every edge is shared by exactly two
   triangles and that the enclosed volume is positive.
+- OpenFOAM's own `surfaceCheck` (v1912, 2026-12-22) agrees on `b737.avl`
+  (with `--scale m`) and `bd.avl`: "Surface is closed. All edges connected
+  to two faces.", no illegal triangles, and one connected part per solid.
+  It rates many triangles as thin (quality below 0.05), because a panel is
+  as long as the span between two sections; `snappyHexMesh` only needs the
+  surface closed, not its triangles even.
+  It says the same (2026-12-23) of `bd.avl` and `plane.avl` with
+  `--flat-thickness 0.12`: closed, no illegal triangles, and 4 and 3
+  connected parts for their 4 and 3 solids.

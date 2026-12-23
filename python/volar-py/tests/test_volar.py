@@ -1,0 +1,1569 @@
+"""T805: the `volar` Python module (load, prepare, evaluate).
+
+Every state of a `volar grid` table (the `volar` program's exact solves)
+evaluated from Python equals the table's numbers bit for bit, one by one
+and as a batch; errors name what was wrong.
+
+Run with `maturin develop --release` then `pytest tests` in
+python/volar-py; the `volar` program is taken from VOLAR_BIN or the
+workspace's target/release/volar.
+"""
+
+import csv
+import json
+import io
+import math
+import os
+import pathlib
+import subprocess
+
+import pytest
+
+import volar
+
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+RUNS = ROOT / "reference" / "avl-3.52" / "runs"
+VOLAR = os.environ.get("VOLAR_BIN", str(ROOT / "target" / "release" / "volar"))
+
+# Samples with controls, with a fuselage body (bd), and with y symmetry.
+SAMPLES = ["plane", "supra", "bd", "b737"]
+
+
+def grid(sample, *vary, fast=False):
+    args = [VOLAR, "grid", str(RUNS / f"{sample}.avl"), "-q"] + (["--fast"] if fast else [])
+    for v in vary:
+        args += ["--vary", v]
+    out = subprocess.run(args, check=True, capture_output=True, text=True).stdout
+    return list(csv.DictReader(io.StringIO(out)))
+
+
+def state(row, n_controls):
+    return {
+        "alpha": float(row["alpha"]),
+        "beta": float(row["beta"]),
+        "wrot": [float(row["wx"]), float(row["wy"]), float(row["wz"])],
+        "delcon": [float(row[f"d{i + 1}"]) for i in range(n_controls)],
+    }
+
+
+def same(a, b):
+    """Bit for bit (NaN equals NaN)."""
+    return a == b or (math.isnan(a) and math.isnan(b))
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_states_equal_volar_grid_bit_for_bit(sample):
+    rows = grid(sample, "alpha=-2:6:3", "beta=0:4:2")
+    assert len(rows) == 6
+    model = volar.load(RUNS / f"{sample}.avl")
+    setup = model.prepare(case=1)
+    n = len(model.controls)
+    states = [state(r, n) for r in rows]
+    batch = setup.evaluate_batch(states)
+    assert len(batch) == len(rows)
+    for k, (row, s, b) in enumerate(zip(rows, states, batch)):
+        assert row["error"] == ""
+        one = setup.evaluate(**s)
+        assert list(one) == volar.OUTPUTS
+        for name in volar.OUTPUTS:
+            want = float(row[name])
+            assert same(one[name], want), (sample, k, name, one[name], want)
+            assert same(b[name], one[name]), (sample, k, name)
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_fast_states_equal_volar_grid_fast_bit_for_bit(sample):
+    rows = grid(sample, "alpha=-2:6:3", "beta=0:4:2", fast=True)
+    model = volar.load(RUNS / f"{sample}.avl")
+    setup = model.prepare(case=1)
+    states = [state(r, len(model.controls)) for r in rows]
+    batch = setup.evaluate_batch(states, fast=True)
+    for k, (row, s, b) in enumerate(zip(rows, states, batch)):
+        one = setup.evaluate(**s, fast=True)
+        for name in volar.OUTPUTS:
+            want = float(row[name])
+            assert same(b[name], want), (sample, k, name, b[name], want)
+            assert same(one[name], want), (sample, k, name)
+
+
+def test_model_and_setup_attributes():
+    model = volar.load(RUNS / "plane.avl")
+    assert model.n_cases >= 1
+    assert len(model.controls) == 3
+    setup = model.prepare(case=1, mach=0.3, xyz_ref=[1.0, 0.0, 0.0], cdref=0.01)
+    assert setup.mach == 0.3
+    assert setup.xyz_ref == [1.0, 0.0, 0.0]
+    assert setup.cdref == 0.01
+    # CDo adds to CD only.
+    plain = model.prepare(case=1, mach=0.3, xyz_ref=[1.0, 0.0, 0.0], cdref=0.0)
+    a, b = setup.evaluate(alpha=0.05), plain.evaluate(alpha=0.05)
+    assert a["CD"] != b["CD"]
+    assert a["CL"] == b["CL"]
+
+
+def test_errors_name_the_problem():
+    model = volar.load(RUNS / "plane.avl")
+    with pytest.raises(IndexError, match="count from 1"):
+        model.prepare(case=0)
+    with pytest.raises(IndexError):
+        model.prepare(case=99)
+    setup = model.prepare()
+    with pytest.raises(ValueError, match="delcon holds 1 values; the configuration has 3 controls"):
+        setup.evaluate(delcon=[1.0])
+    with pytest.raises(ValueError, match='state 1: unknown key "alfa"'):
+        setup.evaluate_batch([{"alpha": 0.0}, {"alfa": 0.1}])
+    with pytest.raises(ValueError, match="state 0: delcon holds 0 values"):
+        setup.evaluate_batch([{"delcon": []}])
+    with pytest.raises(OSError):
+        volar.load(RUNS / "no-such-file.avl")
+    assert setup.evaluate_batch([]) == []
+
+
+# T806: numpy arrays of a solved state.
+
+STRIP_KEYS = ["chord", "area", "c_cl", "ai", "cl_norm", "cl", "cd", "cdv", "cm_c4", "cm_LE", "xcp"]
+
+
+def no_run_copy(tmp_path):
+    """The sample folder without its .run files: AVL's one default case,
+    which `volar solve --alpha/--beta/--control` sets directly."""
+    import shutil
+
+    d = tmp_path / "runs"
+    shutil.copytree(RUNS, d)
+    for f in d.glob("*.run"):
+        f.unlink()
+    return d
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+def test_arrays_equal_volar_solve_json_bit_for_bit(sample, tmp_path):
+    import numpy as np
+
+    d = no_run_copy(tmp_path)
+    avl = d / f"{sample}.avl"
+    model = volar.load(avl)
+    controls = model.controls
+    defl = {name: 3.0 for name in controls[:1]}
+    args = [VOLAR, "solve", str(avl), "-q", "--json", "--alpha", "4", "--beta", "2"]
+    for name, v in defl.items():
+        args += ["--control", f"{name}={v}"]
+    out = json.loads(subprocess.run(args, check=True, capture_output=True, text=True).stdout)
+    case = out["cases"][0] if "cases" in out else out
+    setup = model.prepare(case=1)
+    a = setup.evaluate_arrays(
+        alpha=math.radians(4.0),
+        beta=math.radians(2.0),
+        delcon=[defl.get(name, 0.0) for name in controls],
+    )
+    n = case["counts"]["strips"]
+    assert a["le"].shape == (n, 3)
+    assert a["le"].dtype == np.float64
+    for key in STRIP_KEYS:
+        assert a[key].shape == (n,), key
+    assert a["surface"].shape == (n,)
+    assert a["dcp"].shape == (case["counts"]["vortices"],)
+    assert np.any(a["dcp"] != 0.0)
+    # The totals first: the same state. `outputs` are in geometry axes, as
+    # `volar grid` writes them; the JSON's Cl and Cn are in AVL's standard
+    # axes (x and z reversed).
+    for name in ["CL", "CD", "CY", "Cl", "Cm", "Cn", "CLff", "CDff", "CYff", "e"]:
+        want = case["totals"][name]
+        if name in ("Cl", "Cn"):
+            want = -want
+        assert same(a["outputs"][name], want), (sample, name)
+    seen = 0
+    for k, surface in enumerate(case["surfaces"]):
+        for strip in surface["strips"]:
+            j = strip["number"] - 1
+            assert a["surface"][j] == k
+            assert list(a["le"][j]) == [strip["Xle"], strip["Yle"], strip["Zle"]], (sample, j)
+            for key in STRIP_KEYS:
+                assert same(float(a[key][j]), strip[key]), (sample, j, key, a[key][j], strip[key])
+            seen += 1
+    assert seen == n
+
+
+# T807: sweep files from Python.
+
+SWEEPS = ROOT / "tests" / "data" / "sweepfile"
+
+
+def sweep_folder(tmp_path, extra=""):
+    import shutil
+
+    d = tmp_path / "sweep"
+    shutil.copytree(SWEEPS, d)
+    text = (d / "sweep.toml").read_text()
+    (d / "sweep.toml").write_text(text + extra)
+    return d / "sweep.toml"
+
+
+def cli_sweep(path, *more):
+    out = path.parent / "cli.csv"
+    subprocess.run(
+        [VOLAR, "sweep", str(path), "--output", str(out), "--no-summary", *more],
+        check=True,
+        capture_output=True,
+    )
+    return out.read_text()
+
+
+@pytest.mark.parametrize("fast", [None, True])
+def test_sweep_csv_equals_volar_sweep(tmp_path, fast):
+    path = sweep_folder(tmp_path)
+    more = ["--fast"] if fast else []
+    assert volar.sweep_csv(path, fast=fast) == cli_sweep(path, *more)
+
+
+def test_sweep_columns_equal_the_csv(tmp_path):
+    import numpy as np
+
+    path = sweep_folder(tmp_path)
+    text = cli_sweep(path)
+    rows = list(csv.reader(io.StringIO(text)))
+    header, body = rows[0], rows[1:]
+    cols = volar.sweep(path)
+    assert list(cols) == header
+    assert len(body) == 6
+    for k, name in enumerate(header):
+        if name == "error":
+            assert cols[name] == [None if r[k] == "" else r[k] for r in body]
+            continue
+        assert cols[name].dtype == np.float64
+        assert [float(x) for x in cols[name]] == [float(r[k]) for r in body], name
+    pd = pytest.importorskip("pandas")
+    frame = pd.DataFrame(cols)
+    assert list(frame.columns) == header
+    assert frame.shape == (6, len(header))
+
+
+def test_failed_points_hold_nan_and_their_message(tmp_path):
+    import numpy as np
+
+    # plane's case 1 needs trim; at Sref 1200 the trim needs an alpha past
+    # AVL's limit (as crates/volar-aero/tests/sweep_trimmed.rs has it).
+    path = tmp_path / "sweep.toml"
+    path.write_text(
+        "[sweep]\n"
+        f"model = {json.dumps(str(RUNS / 'plane.avl'))}\n"
+        "case = 1\n\n"
+        "[[parameter]]\npath = \"Sref\"\nvalues = [12, 1200]\n\n"
+        "[[parameter]]\npath = \"Mach\"\nvalues = [0.0, 0.2]\n\n"
+        "[output]\ncolumns = [\"CL\", \"Cm\"]\n"
+    )
+    cols = volar.sweep(path)
+    failed = [e is not None for e in cols["error"]]
+    assert failed == [False, False, True, True]
+    for k, bad in enumerate(failed):
+        assert np.isnan(cols["CL"][k]) == bad
+        if bad:
+            assert cols["error"][k].startswith("Cannot trim.  Alpha too large.")
+    assert volar.sweep_csv(path) == cli_sweep(path)
+
+
+def test_sweep_errors_raise():
+    with pytest.raises(ValueError):
+        volar.sweep(ROOT / "no-such-sweep.toml")
+
+
+def test_sweep_points_equal_the_dry_run(tmp_path):
+    import numpy as np
+
+    path = sweep_folder(tmp_path)
+    got = volar.sweep_points(path)
+    assert got["parameters"] == ["alpha", "rudder"]
+    assert got["points"].dtype == np.float64
+    assert got["points"].shape == (6, 2)
+    assert got["points"].tolist() == [[-2, 0], [-2, 3], [0, 0], [0, 3], [4, 0], [4, 3]]
+    assert got["model"] == path.parent / "sub.avl"
+    assert got["mass"] is None
+    assert got["run"] == path.parent / "sub.run"
+    dry = subprocess.run([VOLAR, "sweep", str(path), "--dry-run"], check=True, capture_output=True, text=True)
+    rows = list(csv.reader(io.StringIO(dry.stdout)))
+    assert rows[0] == got["parameters"]
+    assert [[float(x) for x in r] for r in rows[1:]] == got["points"].tolist()
+
+
+def test_sweep_points_groups_equal_the_dry_run(tmp_path):
+    """T1891: `geometries` and `design_sets` as `volar sweep --dry-run --json` gives them."""
+    import shutil
+
+    path = sweep_folder(tmp_path)
+    got = volar.sweep_points(path)
+    assert (got["geometries"], got["design_sets"]) == (1, 1)
+    sref = path.parent / "g.toml"
+    sref.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Sref"\nvalues = [10, 12]\n'
+                    '[[parameter]]\npath = "alpha"\nvalues = [0, 2]\n')
+    shutil.copy(RUNS / "testdes.avl", path.parent / "testdes.avl")
+    des = path.parent / "d.toml"
+    des.write_text('[sweep]\nmodel = "testdes.avl"\ncase = 1\n[[parameter]]\npath = "Des1"\nvalues = [0, 1]\n'
+                   '[[parameter]]\npath = "Des2"\nvalues = [0, 1, 2]\n')
+    for p, want in [(path, (1, 1)), (sref, (2, 1)), (des, (1, 6))]:
+        got = volar.sweep_points(p)
+        cli = json.loads(subprocess.run([VOLAR, "sweep", str(p), "--dry-run", "--json"], check=True,
+                                        capture_output=True, text=True).stdout)
+        assert (got["geometries"], got["design_sets"]) == want, p
+        assert (cli["geometries"], cli["design_sets"]) == want, p
+
+
+def test_sweep_points_warn_of_supersonic_mach(tmp_path):
+    """Each point whose Mach value the solve refuses is a UserWarning with
+    the dry run's message; subsonic values warn of nothing."""
+    import warnings
+
+    path = sweep_folder(tmp_path)
+    mach = path.parent / "m.toml"
+    mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [0.5, 1.2, -0.1]\n')
+    with pytest.warns(UserWarning) as got:
+        points = volar.sweep_points(mach)
+    cli = json.loads(subprocess.run([VOLAR, "sweep", str(mach), "--dry-run", "--json"], check=True,
+                                    capture_output=True, text=True).stdout)
+    # The dict lists them as the dry run's JSON does.
+    assert points["mach_warnings"] == cli["mach_warnings"]
+    assert [w["point"] for w in points["mach_warnings"]] == [2, 3]
+    want = [f"point {w['point']}: {w['message']}" for w in cli["mach_warnings"]]
+    assert [str(w.message) for w in got] == want
+    assert want == [
+        "point 2: Mach 1.2 is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs",
+        "point 3: Mach -0.1 is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs",
+    ]
+    mach.write_text(mach.read_text().replace("[0.5, 1.2, -0.1]", "[0, 0.5, 0.99]"))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        clean = volar.sweep_points(mach)
+        assert clean["points"].tolist() == [[0], [0.5], [0.99]]
+        assert clean["mach_warnings"] == []
+
+
+def test_sweep_points_dropped_trims_equal_the_dry_run(tmp_path):
+    """T2362: `dropped_trims` lists the swept paths whose base-case trim the
+    sweep drops, as `volar sweep --dry-run --json` does, with the stub's
+    _DroppedTrim keys."""
+    import ast
+
+    path = sweep_folder(tmp_path)
+    assert volar.sweep_points(path)["dropped_trims"] == []
+    path.write_text(path.read_text().replace("case = 1", "case = 2"))
+    points = volar.sweep_points(path)
+    cli = json.loads(subprocess.run([VOLAR, "sweep", str(path), "--dry-run", "--json"], check=True,
+                                    capture_output=True, text=True).stdout)
+    assert points["dropped_trims"] == cli["dropped_trims"]
+    assert points["dropped_trims"] == [{
+        "path": "alpha",
+        "message": "Run case 2 trims alpha; at each point the sweep sets alpha directly instead, "
+                   "so that trim is dropped.",
+    }]
+    tree = ast.parse((ROOT / "python" / "volar-py" / "volar.pyi").read_text())
+    (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_DroppedTrim"]
+    assert list(points["dropped_trims"][0]) == [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
+    # Without hq_category/hq_class: the base keys (levels is optional).
+    (sweep_points_cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_SweepPointsBase"]
+    assert list(points) == [n.target.id for n in sweep_points_cls.body if isinstance(n, ast.AnnAssign)]
+
+
+def test_sweep_warns_of_supersonic_mach(tmp_path):
+    """A real sweep warns of the refused Mach points once each, before
+    solving, and those rows fail with the same message."""
+    path = sweep_folder(tmp_path)
+    mach = path.parent / "m.toml"
+    mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [0.5, 1.2]\n')
+    tail = "is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs"
+    with pytest.warns(UserWarning) as got:
+        cols = volar.sweep(mach)
+    assert [str(w.message) for w in got] == [f"point 2: Mach 1.2 {tail}"]
+    assert cols["error"][0] is None
+    assert cols["error"][1] == f"Mach 1.2 {tail}"
+    with pytest.warns(UserWarning) as got:
+        volar.sweep_csv(mach)
+    assert len(got) == 1
+    # Chosen points run without the warning: the caller picked them.
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        volar.sweep_csv(mach, points=[[1.2]])
+
+
+def test_run_case_names(tmp_path):
+    """T1894: `volar.RUN_CASE_NAMES` are the names a sweep parameter may set
+    without the model's controls or design variables: a sweep of each alone
+    dry-runs, and an unknown name in the same place is refused by the run."""
+    assert volar.RUN_CASE_NAMES == ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"]
+    model = json.dumps(str(RUNS / "plane.avl"))
+    for name in volar.RUN_CASE_NAMES + ["Alpha"]:
+        path = tmp_path / f"{name}.toml"
+        path.write_text(f'[sweep]\nmodel = {model}\ncase = 1\n[[parameter]]\npath = "{name}"\nvalues = [0]\n')
+        # The dry run does not bind names, so it passes for each; only the
+        # run refuses the unknown one.
+        dry = json.loads(subprocess.run([VOLAR, "sweep", str(path), "--dry-run", "--json"], check=True,
+                                        capture_output=True, text=True).stdout)
+        assert (dry["geometries"], dry["design_sets"]) == (1, 1), name
+        run = subprocess.run([VOLAR, "sweep", str(path), "-q", "--no-summary"], capture_output=True, text=True)
+        assert (run.returncode == 0) == (name in volar.RUN_CASE_NAMES), (name, run.stderr)
+
+
+def test_mode_columns(tmp_path):
+    """T1895: `volar.MODE_COLUMNS` are the mode columns the CLI's
+    unknown-column message names, in order, with each mode's `cond`."""
+    path = tmp_path / "s.toml"
+    path.write_text(f'[sweep]\nmodel = {json.dumps(str(RUNS / "plane.avl"))}\ncase = 1\n'
+                    '[[parameter]]\npath = "alpha"\nvalues = [0]\n[output]\ncolumns = ["Lift"]\n')
+    run = subprocess.run([VOLAR, "sweep", str(path)], capture_output=True, text=True)
+    assert run.returncode == 1
+    listed = run.stderr.split("and the mode columns ", 1)[1].strip().split(", ")
+    assert volar.MODE_COLUMNS == listed
+    assert len(volar.MODE_COLUMNS) == 28  # T1283 added n_alpha and cap, T1905 sp_level
+    assert "short_period.cond" in volar.MODE_COLUMNS
+
+
+def test_printed_moments(tmp_path):
+    """T2598: a sweep's `volar.PRINTED_MOMENTS` columns are `volar solve
+    --json`'s (`volar trim --json`'s for the trimmed plane) Cl, Cl', Cn
+    and Cn' at each point, bit for bit, and `Cl` and `Cn` the opposite of
+    the body-axis ones; the README lists them in order."""
+    data = ROOT / "tests" / "data" / "sweepfile"
+    cases = [(data / "sub.avl", "solve", [-4, 0.5, 5]), (RUNS / "plane.avl", "trim", [-3, 6])]
+    columns = json.dumps(["Cl", "Cn", *volar.PRINTED_MOMENTS])
+    for model, command, betas in cases:
+        path = tmp_path / "s.toml"
+        path.write_text(
+            f"[sweep]\nmodel = {json.dumps(str(model))}\ncase = 1\n"
+            f'[[parameter]]\npath = "beta"\nvalues = {betas}\n'
+            f'[[parameter]]\npath = "rudder"\nvalues = [2.5]\n[output]\ncolumns = {columns}\n'
+        )
+        got = volar.sweep(path)
+        assert got["error"] == [None] * len(betas)
+        for k, beta in enumerate(betas):
+            args = [VOLAR, command, str(model), "--case", "1", "--json", "-q"]
+            args += [f"--beta={beta}", "--control=rudder=2.5"]
+            run = subprocess.run(args, check=True, capture_output=True, text=True)
+            totals = json.loads(run.stdout)["cases"][0]["totals"]
+            want = [totals[n] for n in ("Cl", "Cl'", "Cn", "Cn'")]
+            assert abs(want[2]) > 1e-6, (model.name, beta, want)
+            for name, w in zip(volar.PRINTED_MOMENTS, want):
+                assert float(got[name][k]) == w, (model.name, beta, name)
+            assert float(got["Cl"][k]) == -want[0]
+            assert float(got["Cn"][k]) == -want[2]
+    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
+    listed = readme.split("`volar.PRINTED_MOMENTS`", 1)[1].split("(", 1)[1].split(")", 1)[0]
+    assert volar.PRINTED_MOMENTS == [n.strip("` ") for n in listed.split(",")]
+
+
+def test_sweep_mode_columns_hold_nan_where_the_csv_does(tmp_path):
+    """T1896: mode columns come back as float64 arrays, NaN where the CLI's
+    CSV cell is empty (a failed point: at Sref 1200 plane's trim fails) or
+    `NaN` (a mode not found), and equal bit for bit elsewhere."""
+    import numpy as np
+
+    path = tmp_path / "sweep.toml"
+    path.write_text(
+        "[sweep]\n"
+        f"model = {json.dumps(str(RUNS / 'plane.avl'))}\n"
+        "case = 1\n\n"
+        "[[parameter]]\npath = \"Sref\"\nvalues = [12, 1200]\n\n"
+        "[output]\ncolumns = [\"CL\", \"spiral.cond\", \"phugoid.zeta\"]\n"
+    )
+    text = cli_sweep(path)
+    rows = list(csv.reader(io.StringIO(text)))
+    header, body = rows[0], rows[1:]
+    cols = volar.sweep(path)
+    for name in ["spiral.cond", "phugoid.zeta"]:
+        k = header.index(name)
+        assert cols[name].dtype == np.float64
+        want = [float(r[k]) if r[k] != "" else math.nan for r in body]
+        got = [float(x) for x in cols[name]]
+        assert [r[k] == "" for r in body] == [False, True], name
+        assert [math.isnan(x) for x in got] == [math.isnan(x) for x in want] == [False, True], name
+        assert got[0] == want[0], name
+    assert cols["error"][0] is None and cols["error"][1] is not None
+
+
+def test_sweep_points_refusal(tmp_path):
+    path = tmp_path / "s.toml"
+    path.write_text('[sweep]\nmodel = "nope.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n')
+    with pytest.raises(ValueError, match=r"^line 2: model file .*nope\.avl: "):
+        volar.sweep_points(path)
+
+
+def test_sweep_points_refuse_a_division_by_zero(tmp_path):
+    """T1934: a derived expression dividing by zero raises the message the text `--dry-run` gives."""
+    path = sweep_folder(tmp_path)
+    text = path.read_text() + '\n[[derived]]\npath = "Cref"\nexpr = "1 / alpha"\n'
+    path.write_text(text, newline="\n")
+    line = len(text.splitlines()) - 2
+    with pytest.raises(ValueError) as e:
+        volar.sweep_points(path)
+    assert str(e.value) == f"line {line}: `expr` of `Cref` divides by zero"
+    dry = subprocess.run([VOLAR, "sweep", str(path), "--dry-run"], capture_output=True, text=True)
+    assert dry.returncode == 1
+    assert dry.stderr == f"volar sweep: {e.value}\n"
+    path.write_text(text.replace("1 / alpha", "1 / (alpha + 10)"), newline="\n")
+    assert volar.sweep_points(path)["points"].shape == (6, 2)
+
+
+def test_sweep_refuses_a_division_by_zero_as_the_cli(tmp_path):
+    """T1937: volar.sweep raises the run's message for a dividing derived expression."""
+    path = sweep_folder(tmp_path)
+    text = path.read_text() + '\n[[derived]]\npath = "Cref"\nexpr = "1 / alpha"\n'
+    path.write_text(text, newline="\n")
+    with pytest.raises(ValueError) as e:
+        volar.sweep(path)
+    run = subprocess.run([VOLAR, "sweep", str(path)], capture_output=True, text=True)
+    assert run.returncode == 1
+    assert run.stderr == f"volar sweep: {e.value}\n"
+    assert str(e.value) == f"line {len(text.splitlines()) - 2}: `expr` of `Cref` divides by zero"
+
+
+def cli_summary(csv_path):
+    out = subprocess.run([VOLAR, "sweep", "--summary", str(csv_path), "--json"], check=True, capture_output=True, text=True)
+    s = json.loads(out.stdout)
+    # JSON arrays are lists; the binding gives (value, row) tuples.
+    for c in s["columns"]:
+        for k in ("least", "greatest"):
+            c[k] = tuple(c[k]) if c[k] is not None else None
+    return s
+
+
+def test_sweep_summary_equals_the_cli(tmp_path):
+    path = sweep_folder(tmp_path)
+    out = tmp_path / "out.csv"
+    subprocess.run([VOLAR, "sweep", str(path), "--output", str(out)], check=True, capture_output=True)
+    got = volar.sweep_summary(out)
+    assert got == cli_summary(out)
+    assert (got["solved"], got["failed"], got["failed_rows"]) == (6, 0, [])
+    # Failed rows and a column without values.
+    bad = tmp_path / "bad.csv"
+    bad.write_text("alpha,CL,CD,error\n0,0.1,NaN,\n2,,,singular\n4,0.3,NaN,\n6,,,singular\n")
+    got = volar.sweep_summary(bad)
+    assert got == cli_summary(bad)
+    assert got["failed_rows"] == [2, 4]
+    assert got["columns"] == [
+        {"name": "CL", "least": (0.1, 1), "greatest": (0.3, 3)},
+        # T1898: the solved rows' NaN cells counted, as the CLI counts them.
+        {"name": "CD", "least": None, "greatest": None, "missing": 2},
+    ]
+    # T1915: an sp_level column counts its rows at each level, as the CLI does.
+    levels = tmp_path / "levels.csv"
+    levels.write_text("alpha,sp_level,error\n0,1,\n2,3,\n4,1,\n6,,singular\n")
+    got = volar.sweep_summary(levels)
+    assert got == cli_summary(levels)
+    assert got["columns"] == [{"name": "sp_level", "least": (1.0, 1), "greatest": (3.0, 2), "level_counts": [2, 0, 1, 0]}]
+
+
+def test_sweep_summary_errors(tmp_path):
+    bad = tmp_path / "x.csv"
+    bad.write_text("not a sweep\n")
+    cli = subprocess.run([VOLAR, "sweep", "--summary", str(bad), "--json"], capture_output=True, text=True)
+    assert cli.returncode == 1
+    message = cli.stderr.strip().removeprefix("volar sweep: ")
+    with pytest.raises(ValueError) as e:
+        volar.sweep_summary(bad)
+    assert str(e.value) == message
+    with pytest.raises(OSError, match=r"^can't read .*missing\.csv: "):
+        volar.sweep_summary(tmp_path / "missing.csv")
+
+
+def test_sweep_summary_of_text(tmp_path):
+    path = sweep_folder(tmp_path)
+    text = volar.sweep_csv(path)
+    out = tmp_path / "out.csv"
+    out.write_text(text)
+    assert volar.sweep_summary(text=text) == volar.sweep_summary(out)
+    with pytest.raises(TypeError) as e:
+        volar.sweep_summary(out, text=text)
+    assert str(e.value) == "give a CSV path or text=, not both"
+    with pytest.raises(TypeError) as e:
+        volar.sweep_summary()
+    assert str(e.value) == "give a CSV path or text="
+    # A text error has no path in front.
+    with pytest.raises(ValueError) as e:
+        volar.sweep_summary(text="not a sweep\n")
+    bad = tmp_path / "x.csv"
+    bad.write_text("not a sweep\n")
+    with pytest.raises(ValueError) as from_file:
+        volar.sweep_summary(bad)
+    assert str(from_file.value) == f"{bad}: {e.value}"
+
+
+@pytest.mark.parametrize("extra", ["", "\n[[parameter]]\npath = 'Mach'\nvalues = [0, 1]\n"])
+def test_sweep_with_summary(tmp_path, extra):
+    import numpy as np
+
+    import contextlib
+
+    path = sweep_folder(tmp_path, extra)
+
+    def warned():
+        # The Mach 1 points warn on each run (rows 2, 4, ..., 12).
+        if not extra:
+            return contextlib.nullcontext([])
+        return pytest.warns(UserWarning, match=r"^point \d+: Mach 1 is outside the subsonic range")
+
+    with warned() as w:
+        columns, summary = volar.sweep(path, summary=True)
+    want = [f"point {n}" for n in range(2, 13, 2)] if extra else []
+    assert [str(x.message).split(":")[0] for x in w] == want
+    with warned():
+        text = volar.sweep_csv(path)
+    assert summary == volar.sweep_summary(text=text)
+    with warned():
+        plain = volar.sweep(path)
+    assert columns.keys() == plain.keys()
+    for k, v in plain.items():
+        if k == "error":
+            assert columns[k] == v
+        else:
+            assert np.array_equal(columns[k], v, equal_nan=True)
+    if extra:
+        # Mach 1 points fail: every second row.
+        assert summary["failed_rows"] == [2, 4, 6, 8, 10, 12]
+    else:
+        assert summary["failed_rows"] == []
+
+
+def test_stubs_cover_the_module():
+    """T1779: volar.pyi has a stub for every public name of the module
+    (and each class's public members), and no stub for anything else;
+    names with a leading underscore are stub-only types."""
+    import ast
+    import inspect
+
+    tree = ast.parse((ROOT / "python" / "volar-py" / "volar.pyi").read_text())
+    stubs = {}
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            members = {n.name for n in node.body if isinstance(n, ast.FunctionDef)}
+            members |= {n.target.id for n in node.body if isinstance(n, ast.AnnAssign)}
+            stubs[node.name] = members
+        elif isinstance(node, ast.FunctionDef):
+            stubs[node.name] = None
+        elif isinstance(node, ast.AnnAssign):
+            stubs[node.target.id] = None
+    public = {n for n in stubs if not n.startswith("_")}
+    module = {n for n in dir(volar) if not n.startswith("_") and not inspect.ismodule(getattr(volar, n))}
+    assert public == module
+    for name in public:
+        obj = getattr(volar, name)
+        if inspect.isclass(obj):
+            assert stubs[name] == {m for m in dir(obj) if not m.startswith("_")}, name
+
+
+def test_docstrings():
+    """T1780: help(volar.X) shows a docstring for every public function,
+    class and member, without the project's task numbers."""
+    import inspect
+    import re
+
+    seen = 0
+    for name in dir(volar):
+        obj = getattr(volar, name)
+        if name.startswith("_") or inspect.ismodule(obj) or name in ("OUTPUTS", "RUN_CASE_NAMES", "MODE_COLUMNS", "PRINTED_MOMENTS", "LEVELS", "REQUIREMENTS"):
+            continue
+        members = [(name, obj)]
+        if inspect.isclass(obj):
+            members += [(f"{name}.{m}", getattr(obj, m)) for m in dir(obj) if not m.startswith("_")]
+        for label, x in members:
+            doc = (x.__doc__ or "").strip()
+            assert doc, f"{label} has no docstring"
+            assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
+            seen += 1
+    assert seen == 21  # check_sweep, modes added
+
+
+def test_arrays_stub_keys():
+    """T1781: the stub's _Arrays TypedDict names exactly evaluate_arrays'
+    keys."""
+    import ast
+
+    tree = ast.parse((ROOT / "python" / "volar-py" / "volar.pyi").read_text())
+    (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_Arrays"]
+    keys = [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
+    got = volar.load(RUNS / "plane.avl").prepare().evaluate_arrays(0.1)
+    assert keys == list(got.keys())
+
+
+def test_rerun_failed_and_points(tmp_path):
+    """T1789: rerun_failed equals volar sweep --rerun-failed, and points=
+    gives the CLI's rows for those points."""
+    path = sweep_folder(tmp_path)
+    fresh = volar.sweep_csv(path)
+    lines = fresh.splitlines()
+    width = len(lines[0].split(","))
+    broken = list(lines)
+    for k in (2, 5):
+        cells = lines[k].split(",")
+        broken[k] = f"{cells[0]},{cells[1]}," + "," * (width - 4) + ",singular"
+    bad = tmp_path / "bad.csv"
+    # LF on every system (the rerun keeps each kept line's own end).
+    bad.write_text("\n".join(broken) + "\n", newline="\n")
+    cli = subprocess.run(
+        [VOLAR, "sweep", str(path), "--rerun-failed", str(bad), "--no-summary"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert volar.rerun_failed(path, bad) == cli.stdout == fresh
+    # points=: the rows of those points, as the full sweep has them.
+    got = volar.sweep_csv(path, points=[[-2, 3], [4, 0]])
+    assert got.splitlines() == [lines[0], lines[2], lines[5]]
+    with pytest.raises(ValueError) as e:
+        volar.sweep_csv(path, points=[[1.0]])
+    assert str(e.value) == "points: point 1 has 1 values, the sweep file has 2 parameters"
+    with pytest.raises(ValueError) as e:
+        volar.sweep_csv(path, points=[])
+    assert str(e.value) == "points: give at least one point"
+    # Refusals: the CLI's message without its "volar sweep: " prefix.
+    other = tmp_path / "other.csv"
+    other.write_text(fresh.replace("rudder", "elevator", 1))
+    cli = subprocess.run([VOLAR, "sweep", str(path), "--rerun-failed", str(other)], capture_output=True, text=True)
+    assert cli.returncode == 1
+    with pytest.raises(ValueError) as e:
+        volar.rerun_failed(path, other)
+    assert str(e.value) == cli.stderr.strip().removeprefix("volar sweep: ")
+    with pytest.raises(OSError):
+        volar.rerun_failed(path, tmp_path / "missing.csv")
+
+
+def test_failed_parameters(tmp_path):
+    """T1802: failed_parameters gives the failed points as the [[parameter]]
+    tables the VS Code editor's "Copy as parameters" copies (its
+    parameterBlocks format), from a CSV path or the csv key."""
+    path = sweep_folder(tmp_path)
+    fresh = volar.sweep_csv(path)
+    lines = fresh.splitlines()
+    width = len(lines[0].split(","))
+    broken = list(lines)
+    for k in (2, 5):
+        cells = lines[k].split(",")
+        broken[k] = f"{cells[0]},{cells[1]}," + "," * (width - 4) + ",singular"
+    bad = tmp_path / "bad.csv"
+    # LF on every system (the rerun keeps each kept line's own end).
+    bad.write_text("\n".join(broken) + "\n", newline="\n")
+    want = '[[parameter]]\npath = "alpha"\nvalues = [-2, 4]\n\n[[parameter]]\npath = "rudder"\nvalues = [3, 0]\n'
+    assert volar.failed_parameters(path, bad) == want
+    good = tmp_path / "good.csv"
+    good.write_text(fresh)
+    assert volar.failed_parameters(path, good) == ""
+    # Without csv: the sweep file's csv key, or a refusal without one.
+    with pytest.raises(ValueError) as e:
+        volar.failed_parameters(path)
+    assert str(e.value).endswith("the sweep file has no csv key")
+    keyed = path.with_name("keyed.sweep.toml")
+    keyed.write_text(path.read_text().replace("[output]\n", '[output]\ncsv = "../bad.csv"\n'))
+    assert volar.failed_parameters(keyed) == want
+    other = tmp_path / "other.csv"
+    other.write_text(fresh.replace("rudder", "elevator", 1))
+    with pytest.raises(ValueError):
+        volar.failed_parameters(path, other)
+    with pytest.raises(OSError):
+        volar.failed_parameters(path, tmp_path / "missing.csv")
+
+
+def test_readme_example_runs(tmp_path, monkeypatch):
+    """T1865: the README's Python example runs as written in a folder
+    holding plane.avl, plane.run and plane.mass, and gives what its
+    comments say."""
+    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
+    blocks = readme.replace("\r\n", "\n").split("```python\n")[1:]
+    assert len(blocks) == 5  # T2202 added the levels example, T2215 the Mach one, T2243 the modes one, T2373 dropped trims
+    code = blocks[0].split("```")[0]
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    monkeypatch.chdir(tmp_path)
+    scope = {}
+    exec(compile(code, "README.md", "exec"), scope)
+    out = scope["out"]
+    assert set(out) == set(volar.OUTPUTS)
+    # The comment's list of outputs is volar.OUTPUTS, in order.
+    listed = code.split("# volar.OUTPUTS:")[1].split("\n")[0].split()
+    assert list(volar.OUTPUTS) == listed
+    setup = scope["setup"]
+    batch = setup.evaluate_batch([{"alpha": a} for a in (0.0, 0.05, 0.1)])
+    assert len(batch) == 3
+    # The batch's middle state is the example's single evaluation.
+    assert batch[1]["CL"] == out["CL"]
+    assert out["CL"] > 0.0
+
+
+def test_sweep_mode_condition_columns(tmp_path):
+    """T1889: the mode columns' `cond` (T1888) from Python equal the CLI's CSV."""
+    path = tmp_path / "sweep.toml"
+    path.write_text(
+        "[sweep]\n"
+        f"model = {json.dumps(str(RUNS / 'plane.avl'))}\n"
+        "case = 1\n\n"
+        "[[parameter]]\npath = \"beta\"\nvalues = [0.0, 2.0]\n\n"
+        "[output]\ncolumns = [\"CL\", \"short_period.cond\", \"dutch_roll.cond\", \"spiral.cond\"]\n"
+    )
+    text = cli_sweep(path)
+    assert volar.sweep_csv(path) == text
+    rows = list(csv.reader(io.StringIO(text)))
+    header, body = rows[0], rows[1:]
+    cols = volar.sweep(path)
+    assert len(body) == 2
+    for name in ["short_period.cond", "dutch_roll.cond", "spiral.cond"]:
+        k = header.index(name)
+        got = [float(x) for x in cols[name]]
+        assert got == [float(r[k]) for r in body], name
+        # |l| |r| / |l . r| >= 1 for every eigenvalue.
+        assert all(math.isfinite(x) and x >= 1.0 for x in got), (name, got)
+
+
+def test_summary_docs_name_the_levels():
+    """sweep_summary's docstring and the stub name the four level meanings."""
+    import pathlib
+
+    doc = " ".join(volar.sweep_summary.__doc__.split())
+    stub = (pathlib.Path(__file__).parent.parent / "volar.pyi").read_text()
+    for words in ("1 satisfactory", "2 acceptable", "3 controllable", "4 worse than Level 3"):
+        assert words in doc, words
+    for words in ("1 (satisfactory)", "2 (acceptable)", "3 (controllable)", "4 (worse than Level 3)"):
+        assert words in stub, words
+
+
+def test_levels_are_the_cli_words(tmp_path):
+    """volar.LEVELS gives each sp_level number the words `volar sweep
+    --summary` prints after it."""
+    assert sorted(volar.LEVELS) == [1, 2, 3, 4]
+    for lo, hi in ((1, 2), (3, 4)):
+        f = tmp_path / f"l{lo}.csv"
+        f.write_text(f"alpha,sp_level,error\n0,{lo},\n2,{hi},\n", newline="\n")
+        out = subprocess.run([VOLAR, "sweep", "--summary", str(f)], check=True, capture_output=True, text=True).stdout
+        line = [x for x in out.splitlines() if x.strip().startswith("sp_level")][0]
+        assert f"{lo} ({volar.LEVELS[lo]}) (row 1) to {hi} ({volar.LEVELS[hi]}) (row 2)" in line, line
+    assert volar.LEVELS[4] == "worse than Level 3"
+
+
+def test_requirements_are_the_cli_words():
+    """volar.REQUIREMENTS gives each mode the requirement `volar modes
+    --table --levels` ends its level line with."""
+    assert sorted(volar.REQUIREMENTS) == ["dutch_roll", "phugoid", "roll", "short_period", "spiral"]
+    out = subprocess.run(
+        [VOLAR, "modes", str(RUNS / "plane.avl"), "--table", "--levels", "A,IIL", "--case", "1", "-q"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    labels = {"short_period": "short period", "dutch_roll": "Dutch roll", "phugoid": "phugoid", "roll": "roll", "spiral": "spiral"}
+    block = out[out.index("MIL-F-8785C levels, category") :].splitlines()[1:]
+    for key, req in volar.REQUIREMENTS.items():
+        line = [x for x in block if x.strip().lower().startswith(labels[key].lower() + " ")]
+        assert line, key
+        assert line[0].endswith(f"by {req})"), line[0]
+
+
+def test_sp_level_is_an_ordered_categorical(tmp_path):
+    """With summary=True and pandas, the sp_level column is an ordered
+    categorical of the levels 1 to 4 whose counts are the summary's."""
+    pd = pytest.importorskip("pandas")
+    f = tmp_path / "hq.sweep.toml"
+    f.write_text(
+        f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n'
+        '[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4, 6]\n'
+        '[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
+    )
+    columns, summary = volar.sweep(f, summary=True)
+    col = columns["sp_level"]
+    assert isinstance(col, pd.Categorical)
+    assert col.ordered and list(col.categories) == [1.0, 2.0, 3.0, 4.0]
+    counts = pd.DataFrame(columns)["sp_level"].value_counts(sort=False)
+    level = [c for c in summary["columns"] if c["name"] == "sp_level"][0]
+    assert list(counts) == level["level_counts"]
+    # Without summary=True the column stays a float array.
+    assert not isinstance(volar.sweep(f)["sp_level"], pd.Categorical)
+
+
+def test_sweep_points_levels_follow_the_dry_run(tmp_path):
+    """`sweep_points` gives the dry run's `levels` dict exactly when the
+    sweep file has hq_category and hq_class, with the CLI's values."""
+    model = (RUNS / "plane.avl").as_posix()
+    base = f'[sweep]\nmodel = "{model}"\n[[parameter]]\npath = "alpha"\nvalues = [0, 2]\n'
+    for cat, cls in [("A", "IIL"), ("C", "IV"), ("B", "I")]:
+        f = tmp_path / f"hq-{cat}-{cls}.toml"
+        f.write_text(
+            base + f'[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "{cat}"\nhq_class = "{cls}"\n',
+            encoding="utf-8",
+        )
+        cli = subprocess.run([VOLAR, "sweep", str(f), "--dry-run", "--json"], capture_output=True, text=True)
+        assert cli.returncode == 0, cli.stderr
+        want = json.loads(cli.stdout)["levels"]
+        assert want == {"category": cat, "class": cls}
+        got = volar.sweep_points(f)
+        assert got["levels"] == want
+    f = tmp_path / "plain.toml"
+    f.write_text(base, encoding="utf-8")
+    cli = json.loads(subprocess.run([VOLAR, "sweep", str(f), "--dry-run", "--json"], capture_output=True, text=True).stdout)
+    assert "levels" not in cli
+    assert "levels" not in volar.sweep_points(f)
+
+
+def test_sweep_points_derived_follow_the_dry_run(tmp_path):
+    """T2593: `sweep_points` gives the dry run's `derived` paths and values,
+    bit for bit the CSV's columns after the parameters."""
+    path = sweep_folder(tmp_path)
+    assert "derived" not in volar.sweep_points(path)
+    text = path.read_text() + '\n[[derived]]\npath = "Sref"\nexpr = "0.3 + alpha * alpha"\n'
+    path.write_text(text)
+    cli = json.loads(subprocess.run([VOLAR, "sweep", str(path), "--dry-run", "--json"], check=True,
+                                    capture_output=True, text=True).stdout)
+    got = volar.sweep_points(path)
+    assert got["derived"]["paths"] == cli["derived"]["paths"] == ["Sref"]
+    assert got["derived"]["points"].tolist() == cli["derived"]["points"]
+    assert got["geometries"] == cli["geometries"] == len({p[0] ** 2 for p in cli["points"]})
+    table = volar.sweep(path)
+    assert table["Sref"].tolist() == [p[0] for p in cli["derived"]["points"]]
+    assert table["Sref"].tolist() == [0.3 + a * a for a in table["alpha"]]
+
+
+def test_readme_names_the_sweep_points_levels():
+    """The README's `sweep_points` sentence names the `levels` key."""
+    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
+    text = " ".join(readme.split())
+    assert "and (T2435) the `levels` dict when `[output]` has `hq_category` and `hq_class`, solving nothing;" in text
+
+
+def test_readme_levels_example_runs(tmp_path, monkeypatch):
+    """T2202: the README's levels example runs on a plane sweep with
+    hq A,IIL and counts the levels the summary counts."""
+    pytest.importorskip("pandas")
+    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
+    code = readme.replace("\r\n", "\n").split("```python\n")[3].split("```")[0]
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    (tmp_path / "hq.sweep.toml").write_text(
+        '[sweep]\nmodel = "plane.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4, 6]\n'
+        '[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    scope = {"volar": volar}
+    exec(compile(code, "README.md", "exec"), scope)
+    level = [c for c in scope["summary"]["columns"] if c["name"] == "sp_level"][0]
+    assert scope["named"] == dict(zip(volar.LEVELS.values(), level["level_counts"]))
+    assert list(scope["named"])[0] == "satisfactory"
+
+
+def test_readme_mach_example_runs(tmp_path, monkeypatch):
+    """The README's Mach example runs without a warning escaping, and its
+    comment's failed row is the one that fails."""
+    import warnings
+
+    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
+    code = readme.replace("\r\n", "\n").split("```python\n")[4].split("```")[0]
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    (tmp_path / "mach.sweep.toml").write_text(
+        '[sweep]\nmodel = "plane.avl"\n[[parameter]]\npath = "Mach"\nvalues = [0.5, 1.2]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    # Without the README's filter the sweep warns.
+    with pytest.warns(UserWarning, match=r"^point 2: Mach 1\.2 is outside the subsonic range"):
+        volar.sweep("mach.sweep.toml")
+    scope = {"volar": volar}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        exec(compile(code, "README.md", "exec"), scope)
+    errors = scope["columns"]["error"]
+    assert errors[0] is None and errors[1].startswith("Mach 1.2 is outside")
+    assert "row 2 fails" in code
+
+
+def test_readme_dropped_trims_example_runs(tmp_path, monkeypatch, capsys):
+    """T2373: the README's dropped-trim example prints what its comment
+    says, for the sweep its comment describes."""
+    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
+    code = readme.replace("\r\n", "\n").split("```python\n")[5].split("```")[0]
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    (tmp_path / "alpha.sweep.toml").write_text(
+        '[sweep]\nmodel = "plane.avl"\ncase = 1\n[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    exec(compile(code, "README.md", "exec"), {})
+    printed = capsys.readouterr().out.splitlines()
+    comment = [line[2:] for line in code.splitlines() if line.startswith("# ")]
+    assert printed == comment
+    cli = json.loads(subprocess.run([VOLAR, "sweep", "alpha.sweep.toml", "--dry-run", "--json"], check=True,
+                                    capture_output=True, text=True).stdout)
+    assert [f"{d['path']} - {d['message']}" for d in cli["dropped_trims"]] == printed
+
+
+def test_sp_level_stays_floats_without_pandas(tmp_path, monkeypatch):
+    """Without pandas, summary=True leaves the sp_level column a float64
+    array equal to the CSV's numbers."""
+    import sys
+
+    import numpy as np
+
+    f = tmp_path / "hq.sweep.toml"
+    f.write_text(
+        f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n'
+        '[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4, 6]\n'
+        '[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
+    )
+    want = [float(r["sp_level"]) for r in csv.DictReader(io.StringIO(volar.sweep_csv(f)))]
+    monkeypatch.setitem(sys.modules, "pandas", None)
+    columns, _ = volar.sweep(f, summary=True)
+    col = columns["sp_level"]
+    assert isinstance(col, np.ndarray) and col.dtype == np.float64
+    assert list(col) == want
+    assert "without pandas it stays a float64 array" in " ".join(volar.sweep.__doc__.split())
+
+
+def test_error_column_of_a_clean_sweep(tmp_path):
+    """A sweep with no failed point gives `error` as a list of None, one
+    per point, which pandas keeps as an object column."""
+    pd = pytest.importorskip("pandas")
+    f = tmp_path / "s.sweep.toml"
+    f.write_text(
+        f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n'
+        '[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4]\n'
+        '[output]\ncolumns = ["CL"]\n'
+    )
+    columns = volar.sweep(f)
+    assert columns["error"] == [None, None, None]
+    frame = pd.DataFrame(columns)
+    assert frame["error"].dtype == object
+    assert frame["error"].isna().all()
+    assert len(frame) == 3
+
+
+def test_failed_point_error_is_the_csv_message(tmp_path):
+    """A failed point's `error` is the CSV's message exactly, and its
+    outputs are NaN."""
+    import math
+
+    f = tmp_path / "m.sweep.toml"
+    f.write_text(
+        f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n'
+        '[[parameter]]\npath = "Mach"\nvalues = [0, 1.2]\n'
+        '[output]\ncolumns = ["CL"]\n'
+    )
+    with pytest.warns(UserWarning, match=r"^point 2: Mach 1\.2 is outside"):
+        rows = list(csv.DictReader(io.StringIO(volar.sweep_csv(f))))
+    with pytest.warns(UserWarning, match=r"^point 2: Mach 1\.2 is outside"):
+        columns = volar.sweep(f)
+    assert columns["error"][0] is None
+    assert columns["error"][1] == rows[1]["error"]
+    assert columns["error"][1] == (
+        "Mach 1.2 is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs"
+    )
+    assert math.isnan(columns["CL"][1]) and not math.isnan(columns["CL"][0])
+
+
+def test_ci_fails_on_unasserted_warnings():
+    """CI's pytest step turns a UserWarning no test asserts into a failure."""
+    workflow = (ROOT / ".github" / "workflows" / "python.yml").read_text(encoding="utf-8")
+    steps = [line for line in workflow.splitlines() if "python -m pytest" in line]
+    assert steps and all("-W error::UserWarning" in s for s in steps), steps
+
+
+def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
+    """`volar.check_sweep` is `volar check --json FILE.toml`'s object, for a
+    clean sweep, one with refused Mach values and refused ones."""
+    path = sweep_folder(tmp_path)
+    base = path.read_text()
+    cases = {
+        "ok.toml": base,
+        "mach.toml": '[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [0.5, 1.2]\n',
+        "gone.toml": base.replace("sub.avl", "gone.avl"),
+        "parse.toml": "[sweep]\nnope = 1\n",
+        "derived.toml": base + '\n[[derived]]\npath = "Cref"\nexpr = "1 / 0"\n',
+    }
+    seen = set()
+    for name, text in cases.items():
+        f = path.parent / name
+        f.write_text(text)
+        cli = subprocess.run([VOLAR, "check", "--json", name], cwd=path.parent, capture_output=True, text=True)
+        want = json.loads(cli.stdout)
+        monkeypatch.chdir(path.parent)
+        got = volar.check_sweep(name)
+        assert got == want, name
+        assert (cli.returncode == 0) == (got["status"] == "ok"), name
+        seen.add(got["status"])
+    assert seen == {"ok", "error"}
+    mach = volar.check_sweep(path.parent / "mach.toml")
+    assert [w["point"] for w in mach["mach_warnings"]] == [2]
+    # T2364: base case 2 trims alpha: listed as the CLI lists it.
+    (path.parent / "trim.toml").write_text(path.read_text().replace("case = 1", "case = 2"))
+    trim = volar.check_sweep("trim.toml")  # the cwd is path.parent here
+    cli = json.loads(subprocess.run([VOLAR, "check", "--json", "trim.toml"], cwd=path.parent,
+                                    capture_output=True, text=True).stdout)
+    assert trim == cli
+    assert [w["path"] for w in trim["dropped_trims"]] == ["alpha"]
+
+
+def test_readme_names_every_public_name():
+    """Each public name of the module is named in the README as
+    volar.NAME, so a new function can't go undocumented."""
+    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
+    import inspect
+    import re
+
+    # The compiled extension module shows up as an attribute too.
+    public = [n for n in dir(volar) if not n.startswith("_") and not inspect.ismodule(getattr(volar, n))]
+    assert len(public) >= 15
+    missing = [n for n in public if not re.search(rf"\bvolar\.{n}\b", readme)]
+    assert missing == []
+
+
+def test_check_sweep_stub_keys(tmp_path):
+    """The stub's _CheckSweep, _CheckError and _MachWarning TypedDicts
+    name exactly check_sweep's keys, for a passing sweep with a Mach
+    warning and a refused one."""
+    import ast
+
+    tree = ast.parse((ROOT / "python" / "volar-py" / "volar.pyi").read_text())
+
+    def keys(name):
+        (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == name]
+        return {n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)}
+
+    path = sweep_folder(tmp_path)
+    mach = path.parent / "m.toml"
+    mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [1.2]\n')
+    ok = volar.check_sweep(mach)
+    assert set(ok) == keys("_CheckSweep")
+    assert ok["status"] == "ok"
+    assert set(ok["mach_warnings"][0]) == keys("_MachWarning")
+    bad = path.parent / "b.toml"
+    bad.write_text("[sweep]\nnope = 1\n")
+    refused = volar.check_sweep(bad)
+    assert set(refused) == keys("_CheckSweep")
+    assert set(refused["error"]) == keys("_CheckError")
+
+
+def test_sweep_points_stub_keys(tmp_path):
+    """The stub's _SweepPoints TypedDict names exactly sweep_points' keys,
+    in order: its base's, then (with hq_category and hq_class) `levels`."""
+    import ast
+
+    tree = ast.parse((ROOT / "python" / "volar-py" / "volar.pyi").read_text())
+    fields = {
+        n.name: [f.target.id for f in n.body if isinstance(f, ast.AnnAssign)]
+        for n in tree.body
+        if isinstance(n, ast.ClassDef)
+    }
+    keys = fields["_SweepPointsBase"]
+    path = sweep_folder(tmp_path)
+    assert list(volar.sweep_points(path).keys()) == keys
+    assert fields["_SweepPoints"] == ["levels", "derived"]
+    hq = path.parent / "hq.toml"
+    hq.write_text(
+        f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n'
+        '[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "A"\nhq_class = "I"\n'
+    )
+    assert list(volar.sweep_points(hq).keys()) == keys + ["levels"]
+
+
+def test_sweep_summary_stub_keys(tmp_path, monkeypatch):
+    """The stub's _SweepSummary names exactly sweep_summary's keys, and
+    each column holds _SweepColumnRange's required keys plus only the
+    optional ones of _SweepColumnCounts (`level_counts` for sp_level)."""
+    import ast
+
+    tree = ast.parse((ROOT / "python" / "volar-py" / "volar.pyi").read_text())
+
+    def keys(name):
+        (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == name]
+        return [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign)]
+
+    summary = volar.sweep_summary(text=volar.sweep_csv(sweep_folder(tmp_path)))
+    assert list(summary.keys()) == keys("_SweepSummary")
+    required, optional = keys("_SweepColumnRange"), set(keys("_SweepColumnCounts"))
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    (tmp_path / "hq.sweep.toml").write_text(
+        '[sweep]\nmodel = "plane.avl"\n[[parameter]]\npath = "alpha"\nvalues = [0, 2]\n'
+        '[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    levels = volar.sweep_summary(text=volar.sweep_csv("hq.sweep.toml"))
+    seen = set()
+    for c in summary["columns"] + levels["columns"]:
+        assert list(c.keys())[: len(required)] == required, c
+        extra = set(c) - set(required)
+        assert extra <= optional, c
+        seen |= extra
+    assert "level_counts" in seen
+
+
+@pytest.mark.parametrize(
+    "kwargs, flags",
+    [
+        ({}, []),
+        ({"levels": "A,I", "mass_sensitivities": True, "conditions": True},
+         ["--levels", "A,I", "--mass-sensitivities", "--conditions"]),
+        ({"eispack": True}, ["--order", "eispack"]),
+    ],
+)
+def test_modes_equal_the_cli(kwargs, flags):
+    """`volar.modes` is `volar modes --json -q --case N`'s case, bit for bit
+    (JSON numbers read back to the same floats)."""
+    for sample, case in [("plane", 1), ("bd", 2), ("b737", 1)]:
+        path = RUNS / f"{sample}.avl"
+        cli = subprocess.run([VOLAR, "modes", str(path), "--json", "-q", "--case", str(case), *flags],
+                             check=True, capture_output=True, text=True)
+        want = json.loads(cli.stdout)["cases"][0]
+        got = volar.modes(path, case, **kwargs)
+        assert got == want, (sample, kwargs)
+        # T2259: the options' keys are there (so the equality covers them).
+        mode_keys = set().union(*(m.keys() for m in got["modes"]))
+        assert ("level" in mode_keys) == ("levels" in kwargs), (sample, mode_keys)
+        assert ("mass_sensitivities" in mode_keys) == ("mass_sensitivities" in kwargs), (sample, mode_keys)
+
+
+def test_modes_refusals():
+    with pytest.raises(ValueError, match="^can't read "):
+        volar.modes(RUNS / "gone.avl")
+    with pytest.raises(ValueError, match="expected CAT,CLASS"):
+        volar.modes(RUNS / "plane.avl", levels="Z,I")
+
+
+def test_modes_of_every_case():
+    """`case=None` lists every case's dict, as `volar modes --json` without
+    `--case` lists `cases`."""
+    path = RUNS / "bd.avl"
+    cli = subprocess.run([VOLAR, "modes", str(path), "--json", "-q"], check=True, capture_output=True, text=True)
+    want = json.loads(cli.stdout)["cases"]
+    got = volar.modes(path, None)
+    assert got == want
+    assert len(got) > 1
+    with pytest.raises(ValueError, match="has 1 run case, not 2$"):
+        volar.modes(RUNS / "plane.avl", 2)
+
+
+def test_readme_modes_example_runs(tmp_path, monkeypatch):
+    """The README's modes example runs on the plane sample and gives what
+    its comment says."""
+    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
+    code = readme.replace("\r\n", "\n").split("```python\n")[2].split("```")[0]
+    assert "volar.modes(" in code
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    monkeypatch.chdir(tmp_path)
+    scope = {"volar": volar}
+    exec(compile(code, "README.md", "exec"), scope)
+    sp = scope["sp"]
+    assert sp["level"] == "one"
+    # T2355: and the level's meaning (T2238).
+    assert sp["level_words"] == "satisfactory"
+    assert f"{sp['damping_ratio']:.4f}" == "0.7233"
+    assert '(0.7233..., "one", "satisfactory")' in code
+
+
+def test_modes_of_a_case_list():
+    """`case=[3, 1]` gives those cases' dicts in run-file order, as
+    `volar modes --case 1,3` lists them; an empty list is refused."""
+    path = RUNS / "bd.avl"
+    cli = subprocess.run(
+        [VOLAR, "modes", str(path), "--json", "-q", "--case", "3,1"], check=True, capture_output=True, text=True
+    )
+    want = json.loads(cli.stdout)["cases"]
+    got = volar.modes(path, [3, 1])
+    assert got == want
+    assert [c["case"] for c in got] == [1, 3]
+    assert len(got) == 2
+    with pytest.raises(ValueError, match="^the list of run cases is empty$"):
+        volar.modes(path, [])
+
+
+def test_modes_refuses_other_case_types():
+    """A `case` that is not an int, a list of ints or None is a TypeError
+    naming `case`."""
+    path = RUNS / "bd.avl"
+    for bad, kind in [("1", "str"), (1.0, "float"), (["1"], "list"), (-1, "int")]:
+        with pytest.raises(TypeError) as e:
+            volar.modes(path, bad)
+        assert str(e.value) == (
+            "argument 'case': expected a run case number (an int from 1 up), a list of them or None, not " + kind
+        )
+
+
+def test_readme_names_the_case_forms():
+    """The README says `volar.modes` takes a list of cases and None."""
+    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
+    text = " ".join(readme.split())
+    assert "`case=[1, 3]` returns a list" in text
+    assert "`case=None` one for every run case" in text
+    assert "each case once, in run-file order" in text
+
+
+def test_modes_of_a_case_range_or_tuple():
+    """A range or tuple of cases works like a list."""
+    path = RUNS / "bd.avl"
+    cli = subprocess.run(
+        [VOLAR, "modes", str(path), "--json", "-q", "--case", "1,2"], check=True, capture_output=True, text=True
+    )
+    want = json.loads(cli.stdout)["cases"]
+    assert len(want) == 2
+    assert volar.modes(path, range(1, 3)) == want
+    assert volar.modes(path, (1, 2)) == want
+    assert volar.modes(path, (2, 1)) == volar.modes(path, [2, 1])
+
+
+def test_modes_lists_each_case_once_in_file_order():
+    """Repeated and unordered cases come once each, in run-file order, as
+    `volar modes --case 2,1,2` lists them."""
+    path = RUNS / "bd.avl"
+    cli = subprocess.run(
+        [VOLAR, "modes", str(path), "--json", "-q", "--case", "2,1,2"], check=True, capture_output=True, text=True
+    )
+    want = json.loads(cli.stdout)["cases"]
+    assert [c["case"] for c in want] == [1, 2]
+    assert volar.modes(path, [2, 1, 2]) == want
+
+
+def test_modes_refuses_list_cases_as_the_cli_does():
+    """Case 0 and a case past the run file inside a list are refused with
+    the words `volar modes --case` uses."""
+    path = RUNS / "bd.avl"
+    for given, cli_case, lead in [([1, 0], "1,0", "'--case <N|all>': "), ([1, 9], "1,9", "volar modes: ")]:
+        cli = subprocess.run([VOLAR, "modes", str(path), "--json", "-q", "--case", cli_case], capture_output=True, text=True)
+        assert cli.returncode != 0
+        line = cli.stderr.splitlines()[0]
+        want = line[line.index(lead) + len(lead) :]
+        with pytest.raises(ValueError) as e:
+            volar.modes(path, given)
+        assert str(e.value) == want
+
+
+def test_modes_refuses_case_zero_alone():
+    """Case 0 on its own is refused as it is inside a list."""
+    path = RUNS / "bd.avl"
+    with pytest.raises(ValueError) as one:
+        volar.modes(path, 0)
+    with pytest.raises(ValueError) as listed:
+        volar.modes(path, [0])
+    assert str(one.value) == str(listed.value) == '"0" is not a run case number: must be a whole number from 1 up'
+
+
+def test_modes_without_a_run_file(tmp_path):
+    """Without a `.run` file beside the `.avl`, the error is the one
+    `volar modes` prints."""
+    path = tmp_path / "plane.avl"
+    path.write_bytes((RUNS / "plane.avl").read_bytes())
+    cli = subprocess.run([VOLAR, "modes", str(path), "--json", "-q"], capture_output=True, text=True)
+    assert cli.returncode == 1
+    lead = "volar modes: "
+    want = cli.stderr.splitlines()[0]
+    assert want.startswith(lead)
+    want = want[len(lead) :]
+    assert want.endswith("can't be read; the eigenvalues need its run cases (mass, inertia, velocity)")
+    with pytest.raises(ValueError) as e:
+        volar.modes(path)
+    assert str(e.value) == want
+
+
+def test_modes_of_a_missing_file(tmp_path):
+    """A missing `.avl` file gives `volar modes`'s message."""
+    path = tmp_path / "nope.avl"
+    cli = subprocess.run([VOLAR, "modes", str(path), "--json", "-q"], capture_output=True, text=True)
+    assert cli.returncode == 1
+    lead = "volar modes: "
+    want = cli.stderr.splitlines()[0]
+    assert want.startswith(lead + "can't read ")
+    with pytest.raises(ValueError) as e:
+        volar.modes(path)
+    assert str(e.value) == want[len(lead) :]
+
+
+def test_modes_refuses_bad_levels_as_the_cli_does():
+    """A bad `levels` string gives `volar modes --levels`'s words."""
+    path = RUNS / "bd.avl"
+    lead = "'--levels <CAT,CLASS>': "
+    for bad in ["X", "A", "D,I", "A,V", "A,I,I", ""]:
+        cli = subprocess.run(
+            [VOLAR, "modes", str(path), "--json", "-q", "--levels=" + bad], capture_output=True, text=True
+        )
+        assert cli.returncode == 2, bad
+        line = cli.stderr.splitlines()[0]
+        want = line[line.index(lead) + len(lead) :]
+        with pytest.raises(ValueError) as e:
+            volar.modes(path, levels=bad)
+        assert str(e.value) == want, bad
+
+
+def _stub_dicts():
+    """volar.pyi's TypedDicts: name -> (required keys, optional keys, the
+    Literal values of each key typed with one)."""
+    import ast
+
+    tree = ast.parse((ROOT / "python" / "volar-py" / "volar.pyi").read_text(encoding="utf-8"))
+    aliases = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Subscript):
+            aliases[node.targets[0].id] = node.value
+    dicts = {}
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        total = all(not (k.arg == "total" and k.value.value is False) for k in node.keywords)
+        req, opt, lits = set(), set(), {}
+        for base in node.bases:
+            if isinstance(base, ast.Name) and base.id in dicts:
+                r, o, b_lits = dicts[base.id]
+                req |= r
+                opt |= o
+                lits.update(b_lits)
+        for item in node.body:
+            if isinstance(item, ast.AnnAssign):
+                key = item.target.id
+                (req if total else opt).add(key)
+                ann = item.annotation
+                if isinstance(ann, ast.Name) and ann.id in aliases:
+                    ann = aliases[ann.id]
+                if isinstance(ann, ast.Subscript) and getattr(ann.value, "id", "") == "Literal":
+                    elts = ann.slice.elts if isinstance(ann.slice, ast.Tuple) else [ann.slice]
+                    lits[key] = [e.value for e in elts]
+        dicts[node.name] = (req, opt, lits)
+    return dicts
+
+
+def test_modes_stubs_follow_the_schema():
+    """`volar.modes`'s TypedDicts have the schema's required and optional
+    keys and enum values, and the returned dicts fit them."""
+    schema = json.loads((ROOT / "docs" / "schema" / "modes.schema.json").read_text(encoding="utf-8"))
+    defs = schema["$defs"]
+    dicts = _stub_dicts()
+    for stub, name in [
+        ("_Mode", "mode"),
+        ("_Component", "component"),
+        ("_ModeState", "state"),
+        ("_Complex", "eigenvalue"),
+        ("_MassSensitivities", None),
+    ]:
+        d = defs["mode"]["properties"]["mass_sensitivities"] if name is None else defs[name]
+        req, opt, lits = dicts[stub]
+        assert req == set(d["required"]), stub
+        assert req | opt == set(d["properties"]), stub
+        for key, values in lits.items():
+            assert values == d["properties"][key]["enum"], (stub, key)
+    # The library's case objects: the schema's required keys only (the
+    # polar keys come from the CLI's polar options, which volar.modes lacks).
+    req, opt, _ = dicts["_ModesCase"]
+    assert req == set(defs["case"]["required"]) and not opt
+
+    def fits(value, stub):
+        req, opt, _ = dicts[stub]
+        assert req <= set(value) <= req | opt, (stub, set(value))
+
+    every_option = {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "eispack": True}
+    for sample in ["bd", "b737"]:
+        for case in volar.modes(RUNS / f"{sample}.avl", None, **every_option):
+            # T2266: never the CLI's polar keys.
+            assert set(case) == {"case", "state", "eigenvalues", "modes"}, (sample, set(case))
+    for kwargs in [{}, {"levels": "A,I", "mass_sensitivities": True, "conditions": True}]:
+        case = volar.modes(RUNS / "plane.avl", 1, **kwargs)
+        fits(case, "_ModesCase")
+        fits(case["state"], "_ModeState")
+        for v in case["eigenvalues"]:
+            fits(v, "_Complex")
+        for m in case["modes"]:
+            fits(m, "_Mode")
+            for c in m["vector"]:
+                fits(c, "_Component")
+            if "mass_sensitivities" in m:
+                fits(m["mass_sensitivities"], "_MassSensitivities")
+        names = set().union(*(m.keys() for m in case["modes"]))
+        assert ("level" in names) == bool(kwargs), names
+
+
+def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
+    """`volar.check_sweep`'s and `volar.sweep_points`' TypedDicts, nested
+    ones too, have the keys and enum values of check-sweep.schema.json and
+    sweep-dry-run.schema.json (`sweep_points` leaves out only the dry
+    run's optional `levels` and `derived_error`), and the dicts returned
+    fit them."""
+    folder = ROOT / "docs" / "schema"
+    dicts = _stub_dicts()
+
+    def one_object(prop):
+        # An object property, or the object branch of a nullable oneOf.
+        if "oneOf" in prop:
+            return next(b for b in prop["oneOf"] if b.get("type") == "object")
+        return prop["items"] if prop.get("type") == "array" else prop
+
+    check = json.loads((folder / "check-sweep.schema.json").read_text(encoding="utf-8"))
+    req, opt, lits = dicts["_CheckSweep"]
+    assert req == set(check["required"]) == set(check["properties"]) and not opt
+    assert lits["status"] == check["properties"]["status"]["enum"]
+    dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
+    req, opt, _ = dicts["_SweepPoints"]
+    assert req == set(dry["required"]) and opt == {"levels", "derived"}
+    # derived_error is a ValueError in Python (T1934), never a key.
+    assert set(dry["properties"]) - req - opt == {"derived_error"}
+    for schema, key, stub in [
+        (check, "error", "_CheckError"),
+        (check, "mach_warnings", "_MachWarning"),
+        (check, "dropped_trims", "_DroppedTrim"),
+        (dry, "mach_warnings", "_MachWarning"),
+        (dry, "dropped_trims", "_DroppedTrim"),
+        (dry, "derived", "_SweepDerived"),
+    ]:
+        item = one_object(schema["properties"][key])
+        req, opt, _ = dicts[stub]
+        assert req == set(item["required"]) == set(item["properties"]) and not opt, (key, stub)
+
+    def fits(value, stub):
+        req, opt, _ = dicts[stub]
+        assert req <= set(value) <= req | opt, (stub, set(value))
+
+    data = ROOT / "tests" / "data" / "sweepfile"
+    files = sorted(data.glob("*.toml"))
+    # A refused file, and one whose alpha sweep drops the case's alpha trim.
+    model = (RUNS / "plane.avl").as_posix()
+    (tmp_path / "bad.toml").write_text(f'[sweep]\nmodel = "{model}"\nbogus = 1\n', encoding="utf-8")
+    (tmp_path / "trim.toml").write_text(
+        f'[sweep]\nmodel = "{model}"\ncase = 1\n\n[[parameter]]\npath = "alpha"\nvalues = [0, 2]\n',
+        encoding="utf-8",
+    )
+    files += [tmp_path / "bad.toml", tmp_path / "trim.toml"]
+    seen = set()
+    for path in files:
+        got = volar.check_sweep(path)
+        seen.add((got["status"], bool(got["dropped_trims"])))
+        fits(got, "_CheckSweep")
+        if got["error"] is not None:
+            fits(got["error"], "_CheckError")
+        for w in got["mach_warnings"]:
+            fits(w, "_MachWarning")
+        for d in got["dropped_trims"]:
+            fits(d, "_DroppedTrim")
+        if got["status"] == "ok":
+            points = volar.sweep_points(path)
+            fits(points, "_SweepPoints")
+            for w in points["mach_warnings"]:
+                fits(w, "_MachWarning")
+            for d in points["dropped_trims"]:
+                fits(d, "_DroppedTrim")
+    assert {("error", False), ("ok", True)} <= seen, seen
+
+
+def test_typing_wrong_lines_are_all_expected():
+    """Every statement after the imports in tests/typing/wrong.py (but the
+    `# setup, not wrong` ones) has its line in wrong.expected (one mypy
+    error each), and nothing else does."""
+    folder = ROOT / "python" / "volar-py" / "tests" / "typing"
+    lines = (folder / "wrong.py").read_text(encoding="utf-8").splitlines()
+    start = next(i for i, l in enumerate(lines) if l.startswith("import volar")) + 1
+    wrong = [
+        i + 1
+        for i in range(start, len(lines))
+        if lines[i].strip() and not lines[i].startswith("#") and not lines[i].endswith("# setup, not wrong")
+    ]
+    expected = (folder / "wrong.expected").read_text(encoding="utf-8").split("\n")
+    rows = [r.split() for r in expected if r.strip()]
+    assert all(len(r) == 2 and r[0].isdigit() for r in rows), rows
+    assert [int(r[0]) for r in rows] == wrong
+
+
+def test_readme_names_the_typed_modes_dicts():
+    """The README's type-stub note names `volar.modes`'s typed dicts and the
+    wrong-use check, and the files it names exist."""
+    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
+    text = " ".join(readme.split())
+    assert "`volar.modes` gives typed case dicts whose option keys" in text
+    assert "(`tests/typing/wrong.py`)" in text
+    assert (ROOT / "python" / "volar-py" / "tests" / "typing" / "wrong.py").is_file()
+    assert (ROOT / "docs" / "schema" / "modes.schema.json").is_file()

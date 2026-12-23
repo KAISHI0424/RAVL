@@ -1,0 +1,30 @@
+[package]
+name = "volar-theory"
+description = "VOLAR theory cross-check: textbook formulas and the tests that compare VOLAR with them (Phase 8b). Test-only."
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+volar-aero = { path = "../volar-aero" }
+volar-geom = { path = "../volar-geom" }
+volar-io = { path = "../volar-io" }
+volar-testdata = { path = "../volar-testdata" }
+
+[dev-dependencies]
+proptest = { workspace = true }
+
+[features]
+# Slow theory checks (mesh refinement, the big samples): run nightly with
+# `cargo test --release -p volar-theory --features theory-slow`, not on PRs.
+theory-slow = []
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "theory-plots"
+path = "src/bin/theory-plots.rs"

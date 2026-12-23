@@ -1,4 +1,4 @@
-// T135: the RAVL commands in the manifest (palette, editor title bar, tree
+// T135: the VOLAR commands in the manifest (palette, editor title bar, tree
 // context menus, codicons) and their fixed texts.
 
 import * as assert from "assert";
@@ -15,9 +15,13 @@ import {
   quoted,
   rerunNote,
   stopNote,
+  replaceQuestion,
   runAllSummary,
   stlCommand,
+  stlDone,
+  stlFile,
   sweepCommand,
+  sweepDone,
   checkSweepCommand,
 } from "../commands/messages";
 import { ALL_CASES_QUANTITIES } from "../settings";
@@ -26,147 +30,204 @@ const PKG = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "pack
 
 test("the commands, their titles and codicons, exact", () => {
   assert.deepStrictEqual(PKG.contributes.commands, [
-    { command: "ravl.showVersion", title: "RAVL: Show Version" },
-    { command: "ravl.showGeometry", title: "RAVL: Show 3D Geometry", icon: "$(globe)" },
-    { command: "ravl.openSweepEditor", title: "RAVL: Open Sweep Editor", icon: "$(list-tree)" },
+    { command: "volar.showVersion", title: "VOLAR: Show Version" },
+    { command: "volar.showGeometry", title: "VOLAR: Show 3D Geometry", icon: "$(globe)" },
+    { command: "volar.openSweepEditor", title: "VOLAR: Open Sweep Editor", icon: "$(list-tree)" },
     // T1762: a starter sweep file beside the .avl file.
-    { command: "ravl.newSweepFile", title: "RAVL: New Sweep File", icon: "$(new-file)" },
-    { command: "ravl.runCase", title: "RAVL: Run Case", icon: "$(play)" },
-    { command: "ravl.trim", title: "RAVL: Trim", icon: "$(target)" },
-    { command: "ravl.trimToCl", title: "RAVL: Trim to This CL...", icon: "$(target)" },
-    { command: "ravl.showModes", title: "RAVL: Show Modes", icon: "$(pulse)" },
-    { command: "ravl.runAllCases", title: "RAVL: Run All Cases", icon: "$(run-all)" },
-    { command: "ravl.runFailedCases", title: "RAVL: Run Failed Cases", icon: "$(debug-rerun)" },
+    { command: "volar.newSweepFile", title: "VOLAR: New Sweep File", icon: "$(new-file)" },
+    // T2581: a NACA section's coordinates beside the .avl file.
+    { command: "volar.newAirfoilFile", title: "VOLAR: New Airfoil File...", icon: "$(new-file)" },
+    { command: "volar.runCase", title: "VOLAR: Run Case", icon: "$(play)" },
+    { command: "volar.trim", title: "VOLAR: Trim", icon: "$(target)" },
+    { command: "volar.trimToCl", title: "VOLAR: Trim to This CL...", icon: "$(target)" },
+    { command: "volar.showModes", title: "VOLAR: Show Modes", icon: "$(pulse)" },
+    { command: "volar.runAllCases", title: "VOLAR: Run All Cases", icon: "$(run-all)" },
+    { command: "volar.runFailedCases", title: "VOLAR: Run Failed Cases", icon: "$(debug-rerun)" },
     // T1814: stops a running Run All Cases (the status bar item while cases run).
-    { command: "ravl.cancelRuns", title: "RAVL: Stop Running Cases", icon: "$(debug-stop)" },
-    { command: "ravl.compareCase", title: "RAVL: Compare with Case...", icon: "$(diff)" },
-    { command: "ravl.allCasesColumns", title: "RAVL: All Cases Columns...", icon: "$(list-selection)" },
-    { command: "ravl.runSweep", title: "RAVL: Run Sweep", icon: "$(run-all)" },
-    // T2226: `ravl check FILE.toml` in a terminal.
-    { command: "ravl.checkSweep", title: "RAVL: Check Sweep File", icon: "$(checklist)" },
+    { command: "volar.cancelRuns", title: "VOLAR: Stop Running Cases", icon: "$(debug-stop)" },
+    { command: "volar.compareCase", title: "VOLAR: Compare with Case...", icon: "$(diff)" },
+    { command: "volar.allCasesColumns", title: "VOLAR: All Cases Columns...", icon: "$(list-selection)" },
+    { command: "volar.runSweep", title: "VOLAR: Run Sweep", icon: "$(run-all)" },
+    // T2226: `volar check FILE.toml` in a terminal.
+    { command: "volar.checkSweep", title: "VOLAR: Check Sweep File", icon: "$(checklist)" },
     // T1805: the failed points of a sweep's CSV as [[parameter]] tables.
-    { command: "ravl.copyFailedParameters", title: "RAVL: Copy Failed Points as Parameters", icon: "$(clippy)" },
+    { command: "volar.copyFailedParameters", title: "VOLAR: Copy Failed Points as Parameters", icon: "$(clippy)" },
     // T1808: the sweep editor's Rerun failed, from the tree or the palette.
-    { command: "ravl.rerunFailedSweep", title: "RAVL: Rerun Failed Sweep Points", icon: "$(debug-rerun)" },
-    { command: "ravl.exportStl", title: "RAVL: Export STL", icon: "$(export)" },
-    { command: "ravl.openSettings", title: "RAVL: Open Settings", icon: "$(gear)" },
+    { command: "volar.rerunFailedSweep", title: "VOLAR: Rerun Failed Sweep Points", icon: "$(debug-rerun)" },
+    { command: "volar.exportStl", title: "VOLAR: Export STL", icon: "$(export)" },
+    { command: "volar.openSettings", title: "VOLAR: Open Settings", icon: "$(gear)" },
   ]);
   assert.deepStrictEqual(Object.values(COMMANDS), [
-    "ravl.runCase",
-    "ravl.trim",
-    "ravl.trimToCl",
-    "ravl.showModes",
-    "ravl.runAllCases",
-    "ravl.runFailedCases",
-    "ravl.cancelRuns",
-    "ravl.compareCase",
-    "ravl.allCasesColumns",
-    "ravl.runSweep",
-    "ravl.checkSweep",
-    "ravl.exportStl",
-    "ravl.openSettings",
+    "volar.runCase",
+    "volar.trim",
+    "volar.trimToCl",
+    "volar.showModes",
+    "volar.runAllCases",
+    "volar.runFailedCases",
+    "volar.cancelRuns",
+    "volar.compareCase",
+    "volar.allCasesColumns",
+    "volar.runSweep",
+    "volar.checkSweep",
+    "volar.exportStl",
+    "volar.openSettings",
   ]);
-  // T1625: the Settings editor's search for RAVL's own settings.
-  assert.strictEqual(SETTINGS_QUERY, "@ext:ravl.ravl");
+  // T1625: the Settings editor's search for VOLAR's own settings.
+  assert.strictEqual(SETTINGS_QUERY, "@ext:volar.volar");
   assert.strictEqual(`@ext:${PKG.publisher}.${PKG.name}`, SETTINGS_QUERY);
 });
 
 test("menus and when clauses, exact", () => {
   const m = PKG.contributes.menus;
   assert.deepStrictEqual(m["editor/title"], [
-    { command: "ravl.runCase", when: "resourceLangId == avl", group: "navigation" },
-    { command: "ravl.showGeometry", when: "resourceLangId == avl", group: "navigation" },
-    { command: "ravl.openSweepEditor", when: "resourceLangId == ravl-sweep", group: "navigation" },
-    { command: "ravl.runSweep", when: "resourceLangId == ravl-sweep", group: "navigation" },
-    { command: "ravl.exportStl", when: "resourceLangId == avl", group: "1_ravl" },
-    { command: "ravl.trim", when: "resourceLangId == avl", group: "1_ravl" },
-    { command: "ravl.showModes", when: "resourceLangId == avl", group: "1_ravl" },
-    { command: "ravl.newSweepFile", when: "resourceLangId == avl", group: "1_ravl" },
-    { command: "ravl.checkSweep", when: "resourceLangId == ravl-sweep", group: "1_ravl" },
+    { command: "volar.runCase", when: "resourceLangId == avl || resourceLangId == avl-run", group: "navigation" },
+    { command: "volar.showGeometry", when: "resourceLangId == avl", group: "navigation" },
+    { command: "volar.openSweepEditor", when: "resourceLangId == volar-sweep", group: "navigation" },
+    { command: "volar.runSweep", when: "resourceLangId == volar-sweep", group: "navigation" },
+    { command: "volar.exportStl", when: "resourceLangId == avl", group: "1_volar" },
+    { command: "volar.trim", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_volar" },
+    { command: "volar.showModes", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_volar" },
+    { command: "volar.newSweepFile", when: "resourceLangId == avl", group: "1_volar" },
+    { command: "volar.newAirfoilFile", when: "resourceLangId == avl", group: "1_volar" },
+    { command: "volar.checkSweep", when: "resourceLangId == volar-sweep", group: "1_volar" },
   ]);
-  const runCase = "view == ravl.model && viewItem == runCase";
-  const config = "view == ravl.model && viewItem == configuration";
+  const runCase = "view == volar.model && viewItem == runCase";
+  const config = "view == volar.model && viewItem == configuration";
   assert.deepStrictEqual(m["view/item/context"], [
-    { command: "ravl.runCase", when: runCase, group: "inline" },
-    { command: "ravl.runCase", when: runCase, group: "1_run@1" },
-    { command: "ravl.trim", when: runCase, group: "1_run@2" },
-    { command: "ravl.trimToCl", when: runCase, group: "1_run@3" },
-    { command: "ravl.showModes", when: runCase, group: "1_run@4" },
+    { command: "volar.runCase", when: runCase, group: "inline" },
+    { command: "volar.runCase", when: runCase, group: "1_run@1" },
+    { command: "volar.trim", when: runCase, group: "1_run@2" },
+    { command: "volar.trimToCl", when: runCase, group: "1_run@3" },
+    { command: "volar.showModes", when: runCase, group: "1_run@4" },
     // T1721: the Run cases node runs them all.
-    { command: "ravl.runAllCases", when: "view == ravl.model && viewItem == runCases", group: "inline" },
-    { command: "ravl.runAllCases", when: "view == ravl.model && viewItem == runCases", group: "1_run@1" },
-    { command: "ravl.runFailedCases", when: "view == ravl.model && viewItem == runCases", group: "1_run@2" },
+    { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "inline" },
+    { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "1_run@1" },
+    { command: "volar.runFailedCases", when: "view == volar.model && viewItem == runCases", group: "1_run@2" },
     // T1764: a Sweeps item runs its sweep file.
-    { command: "ravl.runSweep", when: "view == ravl.model && viewItem =~ /^sweepFile/", group: "inline" },
-    { command: "ravl.runSweep", when: "view == ravl.model && viewItem =~ /^sweepFile/", group: "1_run@1" },
+    { command: "volar.runSweep", when: "view == volar.model && viewItem =~ /^sweepFile/", group: "inline" },
+    { command: "volar.runSweep", when: "view == volar.model && viewItem =~ /^sweepFile/", group: "1_run@1" },
     {
-      command: "ravl.copyFailedParameters",
-      when: "view == ravl.model && viewItem =~ /^sweepFile/",
+      command: "volar.copyFailedParameters",
+      when: "view == volar.model && viewItem =~ /^sweepFile/",
       group: "1_run@2",
     },
     // T1807: inline beside Run when the sweep's CSV has failed rows.
     {
-      command: "ravl.copyFailedParameters",
-      when: "view == ravl.model && viewItem == sweepFileFailed",
+      command: "volar.copyFailedParameters",
+      when: "view == volar.model && viewItem == sweepFileFailed",
       group: "inline",
     },
-    { command: "ravl.rerunFailedSweep", when: "view == ravl.model && viewItem == sweepFileFailed", group: "1_run@3" },
-    { command: "ravl.checkSweep", when: "view == ravl.model && viewItem =~ /^sweepFile/", group: "1_run@4" },
-    { command: "ravl.exportStl", when: config, group: "1_export" },
-    { command: "ravl.showGeometry", when: config, group: "1_export" },
+    { command: "volar.rerunFailedSweep", when: "view == volar.model && viewItem == sweepFileFailed", group: "1_run@3" },
+    { command: "volar.checkSweep", when: "view == volar.model && viewItem =~ /^sweepFile/", group: "1_run@4" },
+    { command: "volar.exportStl", when: config, group: "1_export" },
+    { command: "volar.showGeometry", when: config, group: "1_export" },
   ]);
-  const avl = "editorLangId == avl || view == ravl.model";
+  const avl = "editorLangId == avl || view == volar.model";
+  // T2554: the run-case commands also from the .run file itself.
+  const run = "editorLangId == avl || editorLangId == avl-run || view == volar.model";
   assert.deepStrictEqual(m.commandPalette, [
-    { command: "ravl.newSweepFile", when: "editorLangId == avl" },
+    { command: "volar.newSweepFile", when: "editorLangId == avl" },
+    { command: "volar.newAirfoilFile", when: "editorLangId == avl" },
     {
-      command: "ravl.showGeometry",
-      when: "editorLangId == avl || view == ravl.model || activeWebviewPanelId == ravl.geometry",
+      command: "volar.showGeometry",
+      when: "editorLangId == avl || view == volar.model || activeWebviewPanelId == volar.geometry",
     },
-    { command: "ravl.openSweepEditor", when: "editorLangId == ravl-sweep" },
-    { command: "ravl.runCase", when: avl },
-    { command: "ravl.trim", when: avl },
+    { command: "volar.openSweepEditor", when: "editorLangId == volar-sweep" },
+    { command: "volar.runCase", when: run },
+    { command: "volar.trim", when: run },
     // T1679: a run case's own CL needs the case: the tree's menu only.
-    { command: "ravl.trimToCl", when: "false" },
-    { command: "ravl.showModes", when: avl },
-    { command: "ravl.runAllCases", when: avl },
-    { command: "ravl.runFailedCases", when: avl },
-    { command: "ravl.cancelRuns", when: "ravl.runningCases" },
-    { command: "ravl.compareCase", when: "activeWebviewPanelId == ravl.results" },
-    { command: "ravl.allCasesColumns", when: "activeWebviewPanelId == ravl.results" },
-    { command: "ravl.runSweep", when: "editorLangId == ravl-sweep" },
-    { command: "ravl.checkSweep", when: "editorLangId == ravl-sweep" },
-    { command: "ravl.copyFailedParameters", when: "editorLangId == ravl-sweep" },
-    { command: "ravl.rerunFailedSweep", when: "editorLangId == ravl-sweep" },
-    { command: "ravl.exportStl", when: avl },
+    { command: "volar.trimToCl", when: "false" },
+    { command: "volar.showModes", when: run },
+    { command: "volar.runAllCases", when: run },
+    { command: "volar.runFailedCases", when: run },
+    { command: "volar.cancelRuns", when: "volar.runningCases" },
+    { command: "volar.compareCase", when: "activeWebviewPanelId == volar.results" },
+    { command: "volar.allCasesColumns", when: "activeWebviewPanelId == volar.results" },
+    { command: "volar.runSweep", when: "editorLangId == volar-sweep" },
+    { command: "volar.checkSweep", when: "editorLangId == volar-sweep" },
+    { command: "volar.copyFailedParameters", when: "editorLangId == volar-sweep" },
+    { command: "volar.rerunFailedSweep", when: "editorLangId == volar-sweep" },
+    { command: "volar.exportStl", when: avl },
   ]);
 });
 
 test("terminal command lines and messages, exact", () => {
-  assert.strictEqual(stlCommand("/r/b737.avl"), 'ravl stl "/r/b737.avl" -o "/r/b737.stl"');
+  assert.strictEqual(stlCommand("/r/b737.avl"), 'volar stl "/r/b737.avl" -o "/r/b737.stl"');
   assert.strictEqual(
     stlCommand("C:\\dev\\My Planes\\w.AVL"),
-    'ravl stl "C:\\\\dev\\\\My Planes\\\\w.AVL" -o "C:\\\\dev\\\\My Planes\\\\w.stl"',
+    'volar stl "C:\\\\dev\\\\My Planes\\\\w.AVL" -o "C:\\\\dev\\\\My Planes\\\\w.stl"',
   );
-  assert.strictEqual(sweepCommand("/r/fin.sweep.toml"), 'ravl sweep "/r/fin.sweep.toml"');
+  // T2565: volar.stlFlatThickness.
+  assert.strictEqual(stlCommand("/r/bd.avl", 0), 'volar stl "/r/bd.avl" -o "/r/bd.stl"');
+  assert.strictEqual(stlCommand("/r/bd.avl", 0.12), 'volar stl "/r/bd.avl" -o "/r/bd.stl" --flat-thickness 0.12');
+  // T2567: the message once the export ended.
+  assert.strictEqual(stlFile("/r/My.avl/b737.AVL"), "/r/My.avl/b737.stl");
+  assert.strictEqual(stlDone("/r/bd.stl", 0), "VOLAR: wrote bd.stl.");
+  assert.strictEqual(stlDone("C:\\My Planes\\bd.stl", 0), "VOLAR: wrote bd.stl.");
+  assert.strictEqual(stlDone("/r/bd.stl", 1), "VOLAR: Export STL failed (exit code 1); its terminal says why.");
+  assert.strictEqual(stlDone("/r/bd.stl", 127), "VOLAR: Export STL failed (exit code 127); its terminal says why.");
+  assert.strictEqual(sweepCommand("/r/fin.sweep.toml"), 'volar sweep "/r/fin.sweep.toml"');
+  // T2573: replacing the CSV, once asked.
+  assert.strictEqual(sweepCommand("/r/fin.sweep.toml", true), 'volar sweep "/r/fin.sweep.toml" --force');
+  assert.strictEqual(replaceQuestion("out/a.csv"), "VOLAR: out/a.csv exists already. Replace it?");
   // T2226: the check's line, quoted the same way.
-  assert.strictEqual(checkSweepCommand("/r/fin.sweep.toml"), 'ravl check "/r/fin.sweep.toml"');
-  assert.strictEqual(checkSweepCommand("C:\\My Planes\\f.toml"), 'ravl check "C:\\\\My Planes\\\\f.toml"');
+  assert.strictEqual(checkSweepCommand("/r/fin.sweep.toml"), 'volar check "/r/fin.sweep.toml"');
+  assert.strictEqual(checkSweepCommand("C:\\My Planes\\f.toml"), 'volar check "C:\\\\My Planes\\\\f.toml"');
   assert.strictEqual(quoted('a "b"'), '"a \\"b\\""');
-  assert.strictEqual(MESSAGES.noCases, "RAVL: this file has no run cases.");
-  assert.strictEqual(MESSAGES.busy, "RAVL: cases are running already; stop them first (RAVL: Stop Running Cases).");
+  assert.strictEqual(MESSAGES.noCases, "VOLAR: this file has no run cases.");
+  assert.strictEqual(MESSAGES.busy, "VOLAR: cases are running already; stop them first (VOLAR: Stop Running Cases).");
+});
+
+// T2570: what Run Sweep says once its terminal's command ended.
+test("Run Sweep's last message, exact", () => {
+  const counts = (solved: number, failed: number, csv = "/r/out.csv") => ({
+    csv,
+    summary: { solved, failed },
+    error: null,
+  });
+  const csv = "/r/out.csv";
+  assert.deepStrictEqual(sweepDone(0, counts(6, 0)), {
+    text: "VOLAR: 6 points: 6 solved, 0 failed; wrote out.csv.",
+    csv,
+    failed: false,
+  });
+  assert.deepStrictEqual(sweepDone(0, counts(4, 2, "C:\\My Planes\\out.csv")), {
+    text: "VOLAR: 6 points: 4 solved, 2 failed; wrote out.csv.",
+    csv: "C:\\My Planes\\out.csv",
+    failed: true,
+  });
+  assert.strictEqual(sweepDone(0, counts(1, 0)).text, "VOLAR: 1 point: 1 solved, 0 failed; wrote out.csv.");
+  // No volar program for the summary: the file, without counts.
+  assert.deepStrictEqual(sweepDone(0, { csv, summary: null, error: "no program" }), {
+    text: "VOLAR: the sweep is done; wrote out.csv.",
+    csv,
+    failed: false,
+  });
+  // No csv key, or no answer.
+  for (const none of [{ csv: null, summary: null, error: "the sweep file has no csv key" }, null, undefined]) {
+    assert.deepStrictEqual(sweepDone(0, none), {
+      text: "VOLAR: the sweep is done; its CSV is in the terminal.",
+      failed: false,
+    });
+  }
+  // A failed run never speaks of an older CSV.
+  assert.deepStrictEqual(sweepDone(1, counts(6, 0)), {
+    text: "VOLAR: Run Sweep failed (exit code 1); its terminal says why.",
+    failed: true,
+  });
 });
 
 // T1721: what Run All Cases says when done.
 test("Run All Cases' summary, exact", () => {
-  assert.strictEqual(runAllSummary([true, true, true, true, true], [1, 2, 3, 4, 5]), "RAVL: 5 cases run.");
+  assert.strictEqual(runAllSummary([true, true, true, true, true], [1, 2, 3, 4, 5]), "VOLAR: 5 cases run.");
   assert.strictEqual(
     runAllSummary([true, true, false, true, true], [1, 2, 3, 4, 5]),
-    "RAVL: 5 cases run, 1 failed (case 3).",
+    "VOLAR: 5 cases run, 1 failed (case 3).",
   );
-  assert.strictEqual(runAllSummary([false, true, false], [2, 4, 7]), "RAVL: 3 cases run, 2 failed (cases 2, 7).");
-  assert.strictEqual(runAllSummary([true], [1]), "RAVL: 1 case run.");
-  assert.strictEqual(runAllSummary([true, true], [1, 2, 3], true), "RAVL: 2 cases run, then cancelled.");
-  assert.strictEqual(runAllSummary([], [1, 2], true), "RAVL: 0 cases run, then cancelled.");
+  assert.strictEqual(runAllSummary([false, true, false], [2, 4, 7]), "VOLAR: 3 cases run, 2 failed (cases 2, 7).");
+  assert.strictEqual(runAllSummary([true], [1]), "VOLAR: 1 case run.");
+  assert.strictEqual(runAllSummary([true, true], [1, 2, 3], true), "VOLAR: 2 cases run, then cancelled.");
+  assert.strictEqual(runAllSummary([], [1, 2], true), "VOLAR: 0 cases run, then cancelled.");
 });
 
 test("T1733: the All cases Columns... items and the columns picked, exact", () => {
@@ -204,6 +265,6 @@ test("T1812: how many rerun failed cases solved", () => {
 
 test("T1823: Stop Running Cases counts the queued runs that still follow", () => {
   assert.strictEqual(stopNote(0), undefined);
-  assert.strictEqual(stopNote(1), "RAVL: Run All Cases stops after the case that runs; 1 queued run still follows.");
-  assert.strictEqual(stopNote(3), "RAVL: Run All Cases stops after the case that runs; 3 queued runs still follow.");
+  assert.strictEqual(stopNote(1), "VOLAR: Run All Cases stops after the case that runs; 1 queued run still follows.");
+  assert.strictEqual(stopNote(3), "VOLAR: Run All Cases stops after the case that runs; 3 queued runs still follow.");
 });

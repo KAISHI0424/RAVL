@@ -1,4 +1,4 @@
-// T119: the output channel's report of a `ravl/run` answer.
+// T119: the output channel's report of a `volar/run` answer.
 
 import * as assert from "assert";
 import * as fs from "fs";
@@ -58,8 +58,8 @@ test("no answer", () => {
   ]);
 });
 
-// T1629, T1630: the ravl/run parameters a run sends, exact.
-test("ravl/run parameters for each kind of run", () => {
+// T1629, T1630: the volar/run parameters a run sends, exact.
+test("volar/run parameters for each kind of run", () => {
   const u = "file:///r/b737.avl";
   assert.deepStrictEqual(runParams(u, 1), { textDocument: { uri: u }, case: 1, derivatives: true, elements: true });
   assert.deepStrictEqual(runParams(u, 2, { modes: true }), {
@@ -246,7 +246,7 @@ test("Trim's typed target", () => {
 test("a CL that needs a high alpha warns, from the case's last answer", () => {
   const bd = JSON.parse(
     fs.readFileSync(
-      path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run", "bd.json"),
+      path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run", "bd.json"),
       "utf8",
     ),
   ) as RunAnswer;
@@ -279,7 +279,7 @@ test("a CL that needs a high alpha warns, from the case's last answer", () => {
 
 // T1717: Trim's velocity box warns when the level-flight CL needs a high alpha.
 test("a velocity whose level-flight CL needs a high alpha warns", () => {
-  const root = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests");
+  const root = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests");
   const bd = JSON.parse(fs.readFileSync(path.join(root, "run", "bd.json"), "utf8")) as RunAnswer;
   const cases = JSON.parse(fs.readFileSync(path.join(root, "runcases", "bd.json"), "utf8")) as {
     cases: { number: number; level?: { CL: number; velocity: number; velocityUnit?: string } }[];

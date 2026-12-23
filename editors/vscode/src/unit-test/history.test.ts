@@ -9,7 +9,7 @@ import type { RunAnswer } from "../commands/report";
 import { RunHistory, comparedCases, withPinned } from "../panels/history";
 import { resultTables, withDifferences, type Results } from "../panels/results-tables";
 
-const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run");
+const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run");
 
 /** bd case 1's tables with alpha set to `alpha`. */
 function bd(alpha: number): Results {
@@ -64,7 +64,7 @@ test("another case drops the pin; a failed run keeps the last tables", () => {
 });
 
 // T1642: bd case 1 compared with case 2 (10 degrees of bank;
-// crates/ravl-lsp/tests/run/bd-2.json): each number's difference from
+// crates/volar-lsp/tests/run/bd-2.json): each number's difference from
 // case 2's, marked with the other case.
 test("one run case compared with another", () => {
   const read = (f: string, n: number) =>

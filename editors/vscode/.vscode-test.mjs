@@ -14,18 +14,28 @@ export default defineConfig([
     launchArgs: ["--disable-extensions"],
     mocha: { ui: "tdd", timeout: 60000 },
     // T510: CI sets this when the server is bundled in server/.
-    env: { RAVL_EXPECT_BUNDLED: process.env.RAVL_EXPECT_BUNDLED ?? "" },
+    env: { VOLAR_EXPECT_BUNDLED: process.env.VOLAR_EXPECT_BUNDLED ?? "" },
   },
   {
-    // T1833: the same, with a stand-in `ravl` program (test/stand-in) that
-    // answers bd.avl's cases 1 and 2 from the ravl-lsp test fixtures.
+    // T1833: the same, with a stand-in `volar` program (test/stand-in) that
+    // answers bd.avl's cases 1 and 2 from the volar-lsp test fixtures.
     label: "stand-in",
     files: "out/test-standin/**/*.test.js",
     workspaceFolder: "../../reference/avl-3.52/runs",
     launchArgs: ["--disable-extensions"],
     mocha: { ui: "tdd", timeout: 60000 },
     env: {
-      RAVL_CLI: path.join(here, "test", "stand-in", process.platform === "win32" ? "ravl.cmd" : "ravl.js"),
+      VOLAR_CLI: path.join(here, "test", "stand-in", process.platform === "win32" ? "volar.cmd" : "volar.js"),
     },
+  },
+  {
+    // T2586: the tests that run cases, with a `volar` program that is not
+    // there, so that every run fails (T1618 bundles a real one for "main").
+    label: "no-program",
+    files: ["commands", "results", "tree"].map((f) => `out/test/${f}.test.js`),
+    workspaceFolder: "../../reference/avl-3.52/runs",
+    launchArgs: ["--disable-extensions"],
+    mocha: { ui: "tdd", timeout: 60000 },
+    env: { VOLAR_CLI: path.join(here, "no-such-volar"), VOLAR_EXPECT_BUNDLED: "" },
   },
 ]);

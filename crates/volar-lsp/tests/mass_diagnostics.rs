@@ -1,0 +1,375 @@
+//! T514: error checks for `.mass` files.
+
+use lsp_server::Notification;
+use lsp_types::notification::{DidCloseTextDocument, DidOpenTextDocument, Notification as _};
+use lsp_types::{
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, PublishDiagnosticsParams,
+    TextDocumentIdentifier, TextDocumentItem,
+};
+use volar_lsp::Server;
+use volar_lsp::diagnostics::{SOURCE, mass_diagnostics, path_to_uri};
+use volar_testdata::{runs_dir, workspace_root};
+
+/// Every `.mass` file under `dir`, recursively, sorted.
+fn mass_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            out.extend(mass_files(&p));
+        } else if p.extension().and_then(|x| x.to_str()) == Some("mass") {
+            out.push(p);
+        }
+    }
+    out.sort();
+    out
+}
+
+fn open(s: &mut Server, uri: &str, language: &str, text: &str) -> Vec<Notification> {
+    s.handle_notification(Notification::new(
+        DidOpenTextDocument::METHOD.to_string(),
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri.parse().unwrap(),
+                language_id: language.into(),
+                version: 1,
+                text: text.into(),
+            },
+        },
+    ));
+    s.take_outbox()
+}
+
+#[test]
+fn every_sample_and_quirk_file_gets_exactly_the_parsers_warnings() {
+    let samples = mass_files(&runs_dir());
+    let quirks = mass_files(&workspace_root().join("tests/data/avl-quirks"));
+    assert_eq!(samples.len(), 10);
+    assert!(quirks.len() >= 10, "{}", quirks.len());
+    let mut warned = 0;
+    let mut quirk_warnings = 0;
+    for p in samples.iter().chain(&quirks) {
+        let in_runs = p.starts_with(runs_dir());
+        let bytes = std::fs::read(p).unwrap();
+        let text = volar_io::text::decode(&bytes).text.into_owned();
+        let want: Vec<(u32, String)> = volar_io::mass::parse_mass_bytes(&bytes)
+            .warnings
+            .iter()
+            .map(|w| (w.line.saturating_sub(1) as u32, w.message.clone()))
+            .collect();
+        if in_runs {
+            warned += usize::from(!want.is_empty());
+        } else {
+            quirk_warnings += want.len();
+        }
+        // Through the server, as the editor opens it.
+        let uri = path_to_uri(p).unwrap();
+        let mut s = Server::new();
+        let out = open(&mut s, uri.as_str(), "avl-mass", &text);
+        assert_eq!(out.len(), 1, "{p:?}");
+        let got: PublishDiagnosticsParams = serde_json::from_value(out[0].params.clone()).unwrap();
+        let got: Vec<(u32, String)> = got
+            .diagnostics
+            .iter()
+            .map(|d| {
+                assert_eq!(d.source.as_deref(), Some(SOURCE));
+                assert_eq!(d.severity, Some(lsp_types::DiagnosticSeverity::WARNING));
+                assert_eq!(d.range.start.character, 0);
+                (d.range.start.line, d.message.clone())
+            })
+            .collect();
+        assert_eq!(got, want, "{p:?}");
+    }
+    // AVL's own samples are all clean; the quirk files are not.
+    assert_eq!(warned, 0);
+    assert!(quirk_warnings >= 5, "{quirk_warnings}");
+}
+
+#[test]
+fn three_bad_lines_get_three_exact_diagnostics() {
+    let text = "Lunit = 0.0254 m\nMunit = 0.4536 kg\n#  mass x y z\n  1.0  2.0  3.0  4.0\n  1.0  2.0  x  4.0\n  oops\n  2.0  1.0  0.0  0.0  1 2 3 abc\n";
+    let got: Vec<String> = mass_diagnostics(text, None)
+        .iter()
+        .map(|d| {
+            format!(
+                "{}:{}-{}:{} {}",
+                d.range.start.line,
+                d.range.start.character,
+                d.range.end.line,
+                d.range.end.character,
+                d.message
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            "4:0-4:18 bad data line ignored: expected a number, found 'x'",
+            "5:0-5:6 bad data line ignored: expected a number, found 'oops'",
+            "6:0-6:31 bad data line ignored: expected a number, found 'abc'",
+        ]
+    );
+}
+
+#[test]
+fn closing_a_mass_file_clears_its_diagnostics_and_other_files_get_none() {
+    let mut s = Server::new();
+    let out = open(
+        &mut s,
+        "file:///nowhere/x.mass",
+        "avl-mass",
+        "1 2 3 4\nbad\n",
+    );
+    let p: PublishDiagnosticsParams = serde_json::from_value(out[0].params.clone()).unwrap();
+    assert_eq!(p.diagnostics.len(), 1);
+    s.handle_notification(Notification::new(
+        DidCloseTextDocument::METHOD.to_string(),
+        DidCloseTextDocumentParams {
+            text_document: TextDocumentIdentifier {
+                uri: "file:///nowhere/x.mass".parse().unwrap(),
+            },
+        },
+    ));
+    let out = s.take_outbox();
+    let p: PublishDiagnosticsParams = serde_json::from_value(out[0].params.clone()).unwrap();
+    assert!(p.diagnostics.is_empty());
+    // T2424: a .run file now publishes, but with no model beside it, nothing.
+    let out = open(&mut s, "file:///nowhere/x.run", "avl-run", "bad\n");
+    assert_eq!(out.len(), 1);
+    let p: PublishDiagnosticsParams = serde_json::from_value(out[0].params.clone()).unwrap();
+    assert!(p.diagnostics.is_empty());
+    assert!(open(&mut s, "file:///nowhere/x.txt", "plaintext", "bad\n").is_empty());
+}
+
+/// T2446: a row giving only 1 to 3 of mass, x, y, z gets a quick fix that
+/// writes AVL's zeros before the label; after it the file reads the same
+/// items with no such warning.
+#[test]
+fn short_rows_get_a_zero_padding_fix() {
+    use volar_lsp::mass::mass_pad_fixes;
+    let uri: lsp_types::Uri = "file:///m.mass".parse().unwrap();
+    let text = "Lunit = 1 m\n 5 1 ! nose\n 2 1 1  ! three\n 1 2 3 4\n 7\t\n";
+    let apply = |text: &str, fixes: &[lsp_types::CodeAction]| -> String {
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        for f in fixes {
+            let e = &f.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+            assert_eq!(e.range.start, e.range.end);
+            let l = &mut lines[e.range.start.line as usize];
+            l.insert_str(e.range.start.character as usize, &e.new_text);
+        }
+        lines.join("\n") + "\n"
+    };
+    let fixes = mass_pad_fixes(text, &uri, (0, 10));
+    let titles: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "Write the 2 zero(s) AVL reads here",
+            "Write the 1 zero(s) AVL reads here",
+            "Write the 3 zero(s) AVL reads here"
+        ]
+    );
+    assert!(
+        fixes
+            .iter()
+            .all(|f| f.kind == Some(lsp_types::CodeActionKind::QUICKFIX))
+    );
+    let fixed = apply(text, &fixes);
+    assert_eq!(
+        fixed,
+        "Lunit = 1 m\n 5 1 0 0 ! nose\n 2 1 1 0  ! three\n 1 2 3 4\n 7 0 0 0\t\n"
+    );
+    let before = volar_io::mass::parse_mass(text);
+    let after = volar_io::mass::parse_mass(&fixed);
+    assert!(after.warnings.is_empty(), "{:?}", after.warnings);
+    assert_eq!(before.items.len(), after.items.len());
+    for (a, b) in before.items.iter().zip(&after.items) {
+        assert_eq!(
+            (a.mass, a.xyz, a.inertia, &a.label),
+            (b.mass, b.xyz, b.inertia, &b.label)
+        );
+    }
+    // Only rows inside the asked range.
+    assert_eq!(mass_pad_fixes(text, &uri, (2, 2)).len(), 1);
+    assert!(mass_pad_fixes(text, &uri, (3, 3)).is_empty());
+    // No sample row needs one.
+    for p in mass_files(&runs_dir()) {
+        let t = std::fs::read_to_string(&p).unwrap();
+        assert!(mass_pad_fixes(&t, &uri, (0, u32::MAX)).is_empty(), "{p:?}");
+    }
+}
+
+/// A mark: its line, message and related (line, message) pairs.
+type Mark = (u32, String, Vec<(u32, String)>);
+
+/// T2451: a parameter set again points at the line whose value it replaces.
+#[test]
+fn a_parameter_set_again_points_at_the_earlier_line() {
+    let dir = std::env::temp_dir().join(format!("volar-t2451-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("twice.mass");
+    let text = "Lunit = 0.3048 m\ng = 9.81\n 1 0 0 0\nLunit = 1 m\ng = 1\nLunit = 2 ft\n";
+    std::fs::write(&path, text).unwrap();
+    let marks = mass_diagnostics(text, Some(&path));
+    let uri = path_to_uri(&path).unwrap();
+    let got: Vec<Mark> = marks
+        .iter()
+        .map(|d| {
+            (
+                d.range.start.line,
+                d.message.clone(),
+                d.related_information
+                    .iter()
+                    .flatten()
+                    .map(|r| {
+                        assert_eq!(r.location.uri, uri);
+                        assert_eq!(r.location.range.start.character, 0);
+                        (r.location.range.start.line, r.message.clone())
+                    })
+                    .collect(),
+            )
+        })
+        .collect();
+    let rel = |l: u32, n: &str| vec![(l, format!("{n} set before here; AVL drops this value"))];
+    assert_eq!(
+        got,
+        [
+            (
+                3,
+                "Lunit is set again (before on line 1); AVL keeps this value".to_string(),
+                rel(0, "Lunit")
+            ),
+            (
+                4,
+                "g is set again (before on line 2); AVL keeps this value".to_string(),
+                rel(1, "g")
+            ),
+            (
+                5,
+                "Lunit is set again (before on line 4); AVL keeps this value".to_string(),
+                rel(3, "Lunit")
+            ),
+        ]
+    );
+    // Without a path there is nowhere to point: the same marks, no links.
+    let bare = mass_diagnostics(text, None);
+    assert_eq!(bare.len(), 3);
+    assert!(bare.iter().all(|d| d.related_information.is_none()));
+    // Other warnings carry none.
+    let other = mass_diagnostics(" 5 1\n", Some(&path));
+    assert!(other.iter().all(|d| d.related_information.is_none()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2452: a parameter set again gets a fix that removes the earlier line;
+/// after all of them the file reads the same units, with no repeats.
+#[test]
+fn a_parameter_set_again_gets_a_removal_fix() {
+    use volar_lsp::mass::mass_repeat_fixes;
+    let uri: lsp_types::Uri = "file:///m.mass".parse().unwrap();
+    let text = "Lunit = 0.3048 m\ng = 9.81\n 1 0 0 0\nLunit = 1 m\ng = 1\nLunit = 2 ft";
+    let fixes = mass_repeat_fixes(text, &uri, (0, 10));
+    let titles: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "Remove line 1, whose Lunit AVL drops",
+            "Remove line 2, whose g AVL drops",
+            "Remove line 4, whose Lunit AVL drops"
+        ]
+    );
+    let mut edits: Vec<lsp_types::TextEdit> = fixes
+        .iter()
+        .map(|f| f.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0].clone())
+        .collect();
+    // Each removes one whole line with its line break.
+    for e in &edits {
+        assert_eq!((e.range.start.character, e.range.end.character), (0, 0));
+        assert_eq!(e.range.end.line, e.range.start.line + 1);
+        assert_eq!(e.new_text, "");
+    }
+    edits.sort_by_key(|e| std::cmp::Reverse(e.range.start.line));
+    let mut lines: Vec<&str> = text.lines().collect();
+    for e in &edits {
+        lines.remove(e.range.start.line as usize);
+    }
+    let fixed = lines.join("\n");
+    assert_eq!(fixed, " 1 0 0 0\ng = 1\nLunit = 2 ft");
+    let (a, b) = (
+        volar_io::mass::parse_mass(text),
+        volar_io::mass::parse_mass(&fixed),
+    );
+    assert_eq!((a.length_unit, a.gravity), (b.length_unit, b.gravity));
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    // Only lines inside the asked range; none on the samples.
+    assert_eq!(mass_repeat_fixes(text, &uri, (4, 4)).len(), 1);
+    assert!(mass_repeat_fixes(text, &uri, (0, 2)).is_empty());
+    for p in mass_files(&runs_dir()) {
+        let t = std::fs::read_to_string(&p).unwrap();
+        assert!(
+            mass_repeat_fixes(&t, &uri, (0, u32::MAX)).is_empty(),
+            "{p:?}"
+        );
+    }
+}
+
+/// T2536: a unit line whose value is its own unit's SI size gets a note
+/// and two quick fixes; no sample has one.
+#[test]
+fn unit_value_mixups() {
+    use volar_lsp::mass::{unit_mixup_fixes, unit_mixups};
+    let uri: lsp_types::Uri = "file:///m.mass".parse().unwrap();
+    let t = "Lunit = 0.3048 ft\nMunit = 14.59 slug\nTunit = 60 min\nLunit = 1 ft\nMunit = 0.4536 lb ! x\n";
+    let found: Vec<(u32, &str, &str)> = unit_mixups(t)
+        .iter()
+        .map(|m| (m.row, m.name, m.unit))
+        .collect();
+    // 14.59 is 3e-4 off 14.5939 (within 1e-3); "lb ! x" is no known name.
+    assert_eq!(
+        found,
+        [
+            (0, "Lunit", "ft"),
+            (1, "Munit", "slug"),
+            (2, "Tunit", "min")
+        ]
+    );
+    let d = volar_lsp::diagnostics::mass_diagnostics(t, None);
+    let notes: Vec<(u32, String)> = d
+        .iter()
+        .filter(|d| d.severity == Some(lsp_types::DiagnosticSeverity::INFORMATION))
+        .map(|d| (d.range.start.line, d.message.clone()))
+        .collect();
+    assert_eq!(
+        notes[0],
+        (
+            0,
+            "Lunit = 0.3048 ft makes one unit 0.3048 ft (0.092903 m); if the file is in ft, write 1 ft or 0.3048 m."
+                .to_string()
+        )
+    );
+    assert_eq!(notes.len(), 3);
+    // The fixes on line 0: value and unit replaced, nothing else.
+    let fixes = unit_mixup_fixes(t, &uri, (0, 0));
+    let titles: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(titles, ["Write Lunit = 1 ft", "Write Lunit = 0.3048 m"]);
+    let edit = &fixes[1].edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+    assert_eq!(
+        edit.range,
+        lsp_types::Range::new(
+            lsp_types::Position::new(0, 8),
+            lsp_types::Position::new(0, 17)
+        )
+    );
+    assert_eq!(edit.new_text, "0.3048 m");
+    // Only lines inside the asked range.
+    assert_eq!(unit_mixup_fixes(t, &uri, (3, 4)).len(), 0);
+    assert_eq!(unit_mixup_fixes(t, &uri, (0, 2)).len(), 6);
+    // Every sample: none.
+    for entry in std::fs::read_dir(volar_testdata::runs_dir()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) == Some("mass") {
+            let text = std::fs::read_to_string(&p).unwrap();
+            assert!(unit_mixups(&text).is_empty(), "{p:?}");
+        }
+    }
+}

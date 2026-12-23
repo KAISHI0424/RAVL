@@ -4,7 +4,7 @@
 ! (which builds the strips and vortices with MAKESURF, the images with
 ! SDUPL, and the bodies with MAKEBODY/BDUPL) and ENCALC, as AVL's LOAD
 ! command does, and prints AVL's geometry arrays with 17 significant
-! digits (ES25.16E3), every row, for RAVL's geometry comparison (T044).
+! digits (ES25.16E3), every row, for VOLAR's geometry comparison (T044).
 ! SAXFR is 0.25, as AVL's main program sets it.
 !
 ! Usage, from the folder of the file (so AFILE/BFILE names resolve):

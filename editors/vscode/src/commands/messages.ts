@@ -2,37 +2,37 @@
 // module so unit tests can load them.
 
 export const COMMANDS = {
-  runCase: "ravl.runCase",
-  trim: "ravl.trim",
-  trimToCl: "ravl.trimToCl",
-  showModes: "ravl.showModes",
-  runAllCases: "ravl.runAllCases",
-  runFailedCases: "ravl.runFailedCases",
+  runCase: "volar.runCase",
+  trim: "volar.trim",
+  trimToCl: "volar.trimToCl",
+  showModes: "volar.showModes",
+  runAllCases: "volar.runAllCases",
+  runFailedCases: "volar.runFailedCases",
   // T1814: stop a running Run All Cases (or Run Failed Cases).
-  cancelRuns: "ravl.cancelRuns",
-  compareCase: "ravl.compareCase",
-  allCasesColumns: "ravl.allCasesColumns",
-  runSweep: "ravl.runSweep",
-  // T2226: `ravl check FILE.toml` in a terminal.
-  checkSweep: "ravl.checkSweep",
-  exportStl: "ravl.exportStl",
-  openSettings: "ravl.openSettings",
+  cancelRuns: "volar.cancelRuns",
+  compareCase: "volar.compareCase",
+  allCasesColumns: "volar.allCasesColumns",
+  runSweep: "volar.runSweep",
+  // T2226: `volar check FILE.toml` in a terminal.
+  checkSweep: "volar.checkSweep",
+  exportStl: "volar.exportStl",
+  openSettings: "volar.openSettings",
 } as const;
 
-/** T1625: the Settings editor's search that shows RAVL's settings only. */
-export const SETTINGS_QUERY = "@ext:ravl.ravl";
+/** T1625: the Settings editor's search that shows VOLAR's settings only. */
+export const SETTINGS_QUERY = "@ext:volar.volar";
 
 /** What a command says when it can't do its job yet or here. */
 export const MESSAGES = {
-  noAvl: "RAVL: open an .avl file first.",
-  noSweep: "RAVL: open a .sweep.toml file first.",
-  untrusted: "RAVL: trust this folder to run the ravl program from it.",
-  noCases: "RAVL: this file has no run cases.",
-  noResults: "RAVL: run a case first; Compare with Case compares the results panel's case with another.",
-  noAllCases: "RAVL: run all cases first; Run Failed Cases runs again the ones that failed then.",
-  noFailed: "RAVL: no case failed in the last Run All Cases.",
+  noAvl: "VOLAR: open an .avl file first.",
+  noSweep: "VOLAR: open a .sweep.toml file first.",
+  untrusted: "VOLAR: trust this folder to run the volar program from it.",
+  noCases: "VOLAR: this file has no run cases.",
+  noResults: "VOLAR: run a case first; Compare with Case compares the results panel's case with another.",
+  noAllCases: "VOLAR: run all cases first; Run Failed Cases runs again the ones that failed then.",
+  noFailed: "VOLAR: no case failed in the last Run All Cases.",
   // T1815: one Run All Cases (or Run Failed Cases) at a time.
-  busy: "RAVL: cases are running already; stop them first (RAVL: Stop Running Cases).",
+  busy: "VOLAR: cases are running already; stop them first (VOLAR: Stop Running Cases).",
 } as const;
 
 /** A path quoted for a terminal command line (bash, zsh, PowerShell and cmd read double quotes). */
@@ -40,20 +40,67 @@ export function quoted(path: string): string {
   return JSON.stringify(path);
 }
 
-/** The terminal command that writes the STL file of `avl` (the `.avl` path) beside it. */
-export function stlCommand(avl: string): string {
-  const out = avl.replace(/\.avl$/i, "") + ".stl";
-  return `ravl stl ${quoted(avl)} -o ${quoted(out)}`;
+/** The STL file Export STL writes for `avl` (the `.avl` path): beside it, with its name. */
+export function stlFile(avl: string): string {
+  return avl.replace(/\.avl$/i, "") + ".stl";
 }
 
-/** The terminal command that runs the sweep file `file`. */
-export function sweepCommand(file: string): string {
-  return `ravl sweep ${quoted(file)}`;
+/** T2567: the button that shows the written STL file in its folder. */
+export const SHOW_FILE = "Show in Folder";
+
+/** T2567: what Export STL says once `volar stl` ended with the exit code `code`. */
+export function stlDone(out: string, code: number): string {
+  return code === 0
+    ? `VOLAR: wrote ${out.replace(/^.*[\\/]/, "")}.`
+    : `VOLAR: Export STL failed (exit code ${code}); its terminal says why.`;
 }
 
-/** T2226: the terminal line that checks a sweep file (`ravl check`, T2223). */
+/** T2570: the button that opens the CSV a sweep wrote. */
+export const OPEN_CSV = "Open CSV";
+
+/**
+ * T2570: what Run Sweep says once `volar sweep` ended with the exit code
+ * `code`: `summary` is the `volar/sweepSummary` answer after it. `csv` is
+ * the written file, `failed` whether points failed (a warning).
+ */
+export function sweepDone(code: number, summary: unknown): { text: string; csv?: string; failed: boolean } {
+  if (code !== 0) {
+    return { text: `VOLAR: Run Sweep failed (exit code ${code}); its terminal says why.`, failed: true };
+  }
+  const s = summary as { csv?: unknown; summary?: { solved?: unknown; failed?: unknown } | null } | null | undefined;
+  if (typeof s?.csv !== "string") {
+    return { text: "VOLAR: the sweep is done; its CSV is in the terminal.", failed: false };
+  }
+  const wrote = `wrote ${s.csv.replace(/^.*[\\/]/, "")}`;
+  const { solved, failed } = s.summary ?? {};
+  if (typeof solved !== "number" || typeof failed !== "number") {
+    return { text: `VOLAR: the sweep is done; ${wrote}.`, csv: s.csv, failed: false };
+  }
+  const points = `${solved + failed} point${solved + failed === 1 ? "" : "s"}`;
+  return { text: `VOLAR: ${points}: ${solved} solved, ${failed} failed; ${wrote}.`, csv: s.csv, failed: failed > 0 };
+}
+
+/**
+ * The terminal command that writes the STL file of `avl` (the `.avl` path)
+ * beside it; T2565: flat surfaces get the thickness `flat` (0: left out).
+ */
+export function stlCommand(avl: string, flat = 0): string {
+  const thickness = flat > 0 ? ` --flat-thickness ${flat}` : "";
+  return `volar stl ${quoted(avl)} -o ${quoted(stlFile(avl))}${thickness}`;
+}
+
+/** The terminal command that runs the sweep file `file`; T2573: with `replace` it may replace the CSV. */
+export function sweepCommand(file: string, replace = false): string {
+  return `volar sweep ${quoted(file)}${replace ? " --force" : ""}`;
+}
+
+/** T2573: Run Sweep's question when the sweep's CSV `name` exists already, and its button. */
+export const replaceQuestion = (name: string): string => `VOLAR: ${name} exists already. Replace it?`;
+export const REPLACE = "Replace";
+
+/** T2226: the terminal line that checks a sweep file (`volar check`, T2223). */
 export function checkSweepCommand(file: string): string {
-  return `ravl check ${quoted(file)}`;
+  return `volar check ${quoted(file)}`;
 }
 
 /**
@@ -66,7 +113,7 @@ export function runAllSummary(solved: readonly boolean[], cases: readonly number
   const ran = `${solved.length} case${solved.length === 1 ? "" : "s"} run`;
   const bad =
     failed.length === 0 ? "" : `, ${failed.length} failed (case${failed.length === 1 ? "" : "s"} ${failed.join(", ")})`;
-  return `RAVL: ${ran}${bad}${cancelled ? ", then cancelled" : ""}.`;
+  return `VOLAR: ${ran}${bad}${cancelled ? ", then cancelled" : ""}.`;
 }
 
 /**
@@ -135,5 +182,5 @@ export function stopNote(queued: number): string | undefined {
   if (queued <= 0) {
     return undefined;
   }
-  return `RAVL: Run All Cases stops after the case that runs; ${queued} queued run${queued === 1 ? " still follows" : "s still follow"}.`;
+  return `VOLAR: Run All Cases stops after the case that runs; ${queued} queued run${queued === 1 ? " still follows" : "s still follow"}.`;
 }

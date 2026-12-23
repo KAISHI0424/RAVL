@@ -1,4 +1,4 @@
-// T135: every RAVL command is registered and runs, or answers with its
+// T135: every VOLAR command is registered and runs, or answers with its
 // exact "not yet" message. T1629: Show Modes runs the case with its modes;
 // T1630: Trim trims it to a CL target.
 
@@ -9,7 +9,8 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
-import type { RavlApi } from "../extension";
+import type { VolarApi } from "../extension";
+import { solved } from "./bundled";
 
 suite("commands", () => {
   teardown(async () => {
@@ -17,7 +18,7 @@ suite("commands", () => {
   });
 
   test("all registered; Show Modes and Trim run; Export STL, Run Sweep and Check Sweep File start a terminal", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const a = await ext.activate();
     assert.ok(a.client, "the server is running");
@@ -25,8 +26,8 @@ suite("commands", () => {
     for (const c of Object.values(COMMANDS)) {
       assert.ok(all.includes(c), c);
     }
-    // Show Modes answers as ravl/run does (ok: false in CI, which has no
-    // ravl program), and the results panel shows the run.
+    // Show Modes answers as volar/run does (ok: false without a volar
+    // program), and the results panel shows the run.
     const vanilla = vscode.Uri.file(path.join(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "", "vanilla.avl"));
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vanilla));
     const ran: RunEvent[] = [];
@@ -38,17 +39,17 @@ suite("commands", () => {
       ran.map((e) => [e.case, e.modes]),
       [[1, true]],
     );
-    if (modes.ok) {
+    if (solved(modes)) {
       assert.ok(modes.modes !== null && modes.modes !== undefined, "the modes JSON");
     }
     // T1630: Trim with a CL target (given, so no input box) answers as
-    // ravl/run does and fires one run that remembers the target.
+    // volar/run does and fires one run that remembers the target.
     const sub2 = a.runner?.onDidRun((e) => ran.push(e));
     const trimmed = (await vscode.commands.executeCommand(COMMANDS.trim, vanilla, 1, 0.8)) as RunAnswer | null;
     sub2?.dispose();
     assert.ok(trimmed !== null && trimmed !== undefined && trimmed.schema === 1, JSON.stringify(trimmed));
     assert.deepStrictEqual(ran[1], { uri: vanilla.toString(), case: 1, answer: trimmed, trimCl: 0.8 });
-    if (trimmed.ok) {
+    if (solved(trimmed)) {
       const cl = (trimmed.result as { cases: { totals: { CL: number } }[] }).cases[0].totals.CL;
       assert.ok(Math.abs(cl - 0.8) < 1e-10, String(cl));
     }
@@ -71,7 +72,7 @@ suite("commands", () => {
       zeroMoments: { roll: ["aileron"] },
       modes: true,
     });
-    if (level.ok) {
+    if (solved(level)) {
       assert.ok(level.modes !== null && level.modes !== undefined, "the trimmed modes JSON");
     }
     // T1679: Trim to This CL with a given CL runs the trim as Trim does.
@@ -80,13 +81,17 @@ suite("commands", () => {
     sub4?.dispose();
     assert.ok(atCl !== null && atCl !== undefined && atCl.schema === 1, JSON.stringify(atCl));
     assert.deepStrictEqual(ran[3], { uri: vanilla.toString(), case: 1, answer: atCl, trimCl: 0.9 });
-    // T1625: Open Settings searches VS Code's settings for RAVL's own.
-    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.openSettings), "@ext:ravl.ravl");
+    if (solved(atCl)) {
+      const cl = (atCl.result as { cases: { totals: { CL: number } }[] }).cases[0].totals.CL;
+      assert.ok(Math.abs(cl - 0.9) < 1e-10, String(cl));
+    }
+    // T1625: Open Settings searches VS Code's settings for VOLAR's own.
+    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.openSettings), "@ext:volar.volar");
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     // Copies, so nothing is written next to the samples.
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-commands-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-commands-"));
     fs.copyFileSync(path.join(folder.uri.fsPath, "vanilla.avl"), path.join(dir, "vanilla.avl"));
     fs.writeFileSync(path.join(dir, "v.sweep.toml"), 'schema = 1\nmodel = "vanilla.avl"\n');
     const trusted = vscode.workspace.isTrusted;
@@ -106,7 +111,7 @@ suite("commands", () => {
     );
     if (trusted) {
       const names = vscode.window.terminals.slice(before).map((t) => t.name);
-      assert.deepStrictEqual(names, ["RAVL STL", "RAVL sweep", "RAVL check"]);
+      assert.deepStrictEqual(names, ["VOLAR STL", "VOLAR sweep", "VOLAR check"]);
     }
     // Without a sweep file (no argument, no sweep editor) it warns and starts nothing.
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
@@ -117,8 +122,91 @@ suite("commands", () => {
     // Run Case with a case number runs it (the results panel shows it).
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl"));
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
-    const answer = await vscode.commands.executeCommand<{ schema: number } | null>(COMMANDS.runCase, uri, 3);
+    const answer = await vscode.commands.executeCommand<RunAnswer | null>(COMMANDS.runCase, uri, 3);
     assert.strictEqual(answer?.schema, 1);
+    solved(answer);
     assert.strictEqual(a.results?.last?.case, 3);
+  });
+
+  // T2566: the terminal finds the program volar.cliPath names, not PATH's.
+  test("Export STL's terminal runs the volar program of volar.cliPath", async function () {
+    if (!vscode.workspace.isTrusted) {
+      this.skip();
+    }
+    const windows = process.platform === "win32";
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar cli "));
+    fs.copyFileSync(path.join(folder.uri.fsPath, "bd.avl"), path.join(dir, "bd.avl"));
+    const program = path.join(dir, windows ? "volar.cmd" : "volar");
+    const args = path.join(dir, "args.txt");
+    fs.writeFileSync(program, windows ? "@echo %*> args.txt\r\n" : '#!/bin/sh\nprintf "%s\\n" "$@" > args.txt\n', {
+      mode: 0o755,
+    });
+    const config = vscode.workspace.getConfiguration("volar");
+    const before = vscode.window.terminals.length;
+    const said: string[][] = [];
+    const { showInformationMessage: info, showErrorMessage: error } = vscode.window;
+    const say =
+      (kind: string) =>
+      (...words: string[]) => {
+        said.push([kind, ...words]);
+        return Promise.resolve(undefined);
+      };
+    Object.assign(vscode.window, { showInformationMessage: say("info"), showErrorMessage: say("error") });
+    try {
+      await config.update("cliPath", program, vscode.ConfigurationTarget.Global);
+      await config.update("stlFlatThickness", 0.12, vscode.ConfigurationTarget.Global);
+      const avl = vscode.Uri.file(path.join(dir, "bd.avl"));
+      assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.exportStl, avl), true);
+      const options = vscode.window.terminals[before].creationOptions as vscode.TerminalOptions;
+      const value = Object.values(options.env ?? {})[0];
+      assert.ok(value?.startsWith(dir + path.delimiter), String(value));
+      // The shells of the CI's Linux and macOS read the line; Windows' take their own time.
+      if (!windows) {
+        const end = Date.now() + 20000;
+        while (!fs.existsSync(args) && Date.now() < end) {
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        await new Promise((r) => setTimeout(r, 200));
+        assert.deepStrictEqual(fs.readFileSync(args, "utf8").trimEnd().split("\n"), [
+          "stl",
+          avl.fsPath,
+          "-o",
+          path.join(path.dirname(avl.fsPath), "bd.stl"),
+          "--flat-thickness",
+          "0.12",
+        ]);
+      }
+      // T2567: where the terminal tells when a command ends, one message with the
+      // file's name comes after a good export and one with the exit code after a bad one.
+      const tells = async (avlFile: vscode.Uri, at: number) => {
+        assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.exportStl, avlFile), true);
+        const term = vscode.window.terminals[at];
+        const end = Date.now() + 20000;
+        while (said.length === 0 && Date.now() < end) {
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        assert.ok(term.shellIntegration !== undefined, "no shell integration");
+        return said.splice(0);
+      };
+      if (process.platform === "linux") {
+        said.length = 0;
+        assert.deepStrictEqual(await tells(avl, before + 1), [["info", "VOLAR: wrote bd.stl.", "Show in Folder"]]);
+        fs.writeFileSync(program, "#!/bin/sh\nexit 3\n", { mode: 0o755 });
+        assert.deepStrictEqual(await tells(avl, before + 2), [
+          ["error", "VOLAR: Export STL failed (exit code 3); its terminal says why."],
+        ]);
+      }
+    } finally {
+      Object.assign(vscode.window, { showInformationMessage: info, showErrorMessage: error });
+      await config.update("cliPath", undefined, vscode.ConfigurationTarget.Global);
+      await config.update("stlFlatThickness", undefined, vscode.ConfigurationTarget.Global);
+      vscode.window.terminals.slice(before).forEach((t) => t.dispose());
+      // Windows can't remove a folder a closing shell still stands in.
+      if (!windows) {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      }
+    }
   });
 });

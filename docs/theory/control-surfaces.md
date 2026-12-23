@@ -33,24 +33,24 @@ So flow tangency at a control point is V·(n + θ (h × n)) = 0 with θ = DTR·D
 | 20° | 19.24° |
 | 30° | 27.64° |
 
-## In RAVL
+## In VOLAR
 
-- [`ravl_geom::strips::surface_controls`](../../crates/ravl-geom/src/strips.rs) (`StripControl`, `StripControls`): gains, hinge limits, `VHINGE`, `PHINGE`, `VREFL` and `DCONTROL`; [`image_controls`](../../crates/ravl-geom/src/strips.rs) for `YDUPLICATE` images.
-- [`ravl_geom::normals::normal_derivatives`](../../crates/ravl-geom/src/normals.rs): `ENC_D`, `ENV_D`.
+- [`volar_geom::strips::surface_controls`](../../crates/volar-geom/src/strips.rs) (`StripControl`, `StripControls`): gains, hinge limits, `VHINGE`, `PHINGE`, `VREFL` and `DCONTROL`; [`image_controls`](../../crates/volar-geom/src/strips.rs) for `YDUPLICATE` images.
+- [`volar_geom::normals::normal_derivatives`](../../crates/volar-geom/src/normals.rs): `ENC_D`, `ENV_D`.
 - Porting-map rows: `MAKESURF`, `SDUPL` and `ENCALC` in [`docs/porting-map.md`](../porting-map.md).
 
 ## Checks
 
-In [`crates/ravl-theory/tests/controls.rs`](../../crates/ravl-theory/tests/controls.rs) (T282), on the plane, b737, bd and supra samples:
+In [`crates/volar-theory/tests/controls.rs`](../../crates/volar-theory/tests/controls.rs) (T282), on the plane, b737, bd and supra samples:
 
 - Every `ENC_D` and `ENV_D` equals DTR·DCONTROL·(h × n) (1e-16), is perpendicular to the normal and to the hinge axis (1e-16), and equals a central difference of Rodrigues' formula (1e-12). Every hinge axis is a unit vector, and off the control both are exactly zero.
 - `DCONTROL` never exceeds the largest gain in the file.
 - Each image has the mirrored hinge axis, the same `SgnDup`, `DCONTROL` times −`SgnDup` exactly, and `ENC_D` equal to `SgnDup` times the mirrored original (1e-15).
 - The normalized linear normal equals Rodrigues' rotation by atan(θ) (1e-15) wherever n·h = 0, at 10, 20 and 30 degrees.
 - On plane and bd, CL, CY and the roll and pitch moments are exactly quadratic in each deflection: their third difference over 0, 10, 20 and 30 degrees is below 1e-12 of their size. (The aileron's CL step is purely quadratic, since its first-order lift cancels.)
-- `flap_ground.rs` (T2055): a 2D plate with a flap hinged at 0.7 chord over AVL's ground plane equals [`analytic::plate_flap_2d`](../../crates/ravl-theory/src/analytic.rs) (circulation linear in δ, local-velocity force) within 1e-4 with 16 side pairs; in free air its lift is exactly linear in δ at α = 0.
+- `flap_ground.rs` (T2055): a 2D plate with a flap hinged at 0.7 chord over AVL's ground plane equals [`analytic::plate_flap_2d`](../../crates/volar-theory/src/analytic.rs) (circulation linear in δ, local-velocity force) within 1e-4 with 16 side pairs; in free air its lift is exactly linear in δ at α = 0.
 - `wing_flap_ground.rs` (T2057): on an AR 8 wing the effectiveness `CL_δ/CL_α` is the 2D plate's ×1.017 to ×1.022 at every height over the ground and in free air.
-- `hinge_ground.rs` (T2059): the 2D flap plate's hinge moment (`CHINGE`) over the ground equals the moment about the hinge of [`analytic::plate_flap_2d_loads`](../../crates/ravl-theory/src/analytic.rs) within 5e-5.
+- `hinge_ground.rs` (T2059): the 2D flap plate's hinge moment (`CHINGE`) over the ground equals the moment about the hinge of [`analytic::plate_flap_2d_loads`](../../crates/volar-theory/src/analytic.rs) within 5e-5.
 - `hinge_thin_airfoil.rs` (T2061): in free air the 2D plate's hinge moment equals the lumped plate within 2e-4 once the side-wall gap is extrapolated; the lumped plate converges on Glauert's thin-airfoil hinge moments, `ch_α` within 0.3% from 64 panels and `ch_δ` as 1/n from above (Richardson from 128 and 256 panels within 0.15%).
 - `hinge_surface.rs` (T2063): under a free surface the 2D plate's hinge moment, extrapolated in `1/N` from 16 and 32 side pairs, equals the lumped plate with a `+1` image within 3e-4.
 - `flap_cm_ground.rs` (T2065): the 2D flap plate's `cm` about c/4 over the ground equals the moment of `plate_flap_2d_loads` within 5e-5.
@@ -79,9 +79,9 @@ In [`crates/ravl-theory/tests/controls.rs`](../../crates/ravl-theory/tests/contr
 
 ## Differences found
 
-1. **Deflections are linearized, not rotations.** A deflection of δ behaves as a rotation by atan(δ): 1% less effective at 10 degrees, 3.8% at 20 and 7.9% at 30, with no geometry change. This is consistent with thin-airfoil theory and is how AVL 3.52 is meant to work (the rotation code is commented out). RAVL keeps it. A full rotation would be an option for the improved models.
-2. **The default hinge vector scales the chords twice in x.** It adds the hinge distances `CHORDR·Xhinge` (chords already times `Xscale`) to the leading edges as written, then multiplies the x difference by `Xscale` again (`amake.f` lines 436 to 443). With an x `SCALE` of 1 this changes nothing. Otherwise the default hinge axis is not quite along the drawn hinge line. RAVL copies it (T246).
-3. **Only the left section's hinge vector is used.** If two sections give different `XYZhvec` for the same control, the interval uses the first section's (line 430). The documentation does not say which applies. RAVL copies it.
+1. **Deflections are linearized, not rotations.** A deflection of δ behaves as a rotation by atan(δ): 1% less effective at 10 degrees, 3.8% at 20 and 7.9% at 30, with no geometry change. This is consistent with thin-airfoil theory and is how AVL 3.52 is meant to work (the rotation code is commented out). VOLAR keeps it. A full rotation would be an option for the improved models.
+2. **The default hinge vector scales the chords twice in x.** It adds the hinge distances `CHORDR·Xhinge` (chords already times `Xscale`) to the leading edges as written, then multiplies the x difference by `Xscale` again (`amake.f` lines 436 to 443). With an x `SCALE` of 1 this changes nothing. Otherwise the default hinge axis is not quite along the drawn hinge line. VOLAR copies it (T246).
+3. **Only the left section's hinge vector is used.** If two sections give different `XYZhvec` for the same control, the interval uses the first section's (line 430). The documentation does not say which applies. VOLAR copies it.
 4. **Near an image plane the flap's lift is not linear, and not like a turned flap's.** The images' streamwise velocity enters the force, so the flap lift has a δ² part and an α-δ part; but because the circulation stays linear in δ, the δ² part is only 0.60 of a really turned flap's at `h/c` 0.1 (T2055). The cross term makes the flap's lift slope fall by 29% from α = 0 to 3° at `h/c` 0.1 in 2D and 25% on an AR 8 wing (T2057). The ground moves the flap's linear load aft (0.421 c at `h/c` 0.1, 0.413 c at 1), and the δ² load acts close to it, at 0.412 to 0.413 c (T2065).
 5. **Near the ground the flap is loaded more by α than by δ** (T2059): at `h/c` 0.1 the hinge moment's α secant from 0 to 3° is ×2.87 of free air while the lift's is ×2.16, and `ch_δ` is ×1.96 while `cl_δ` is ×2.14. The hinge moment at δ = −2° is 7.5% larger than at +2°. A free surface does the opposite (T2063): at `h/c` 0.1 it cuts `ch_δ` to ×0.685 and the α secant to ×0.599 of free air.
 6. **A flap's span load is tip-heavy** (T2071): a lifting line gives the same load for a uniform flap and for α, but AVL's flap effectiveness grows towards the tip, so the flap's lift costs more induced drag (span efficiency 0.956 against 0.972 on an AR 8 wing, T2069). It is the converged behaviour of the vortex lattice, not a coarse-mesh effect (T2073).

@@ -1,0 +1,85 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH volar-locus 1  "volar-locus 0.0.1" 
+.SH NAME
+volar\-locus \- Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
+.SH SYNOPSIS
+\fBvolar locus\fR [\fB\-\-case\fR] [\fB\-\-speed\fR] [\fB\-\-level\fR] [\fB\-\-mass\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+.SH DESCRIPTION
+Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
+.PP
+A row prints \- for a mode with no eigenvalue in it (a complex pair split, or the value was dropped); \-\-json writes null there
+.SH OPTIONS
+.TP
+\fB\-\-case\fR \fI<N>\fR [default: 1]
+The run case, from 1; every case before it is still trimmed in order, as the session does
+.TP
+\fB\-\-speed\fR \fI<FROM:TO:COUNT>\fR
+Sweep the flight speed (the run case\*(Aqs velocity units) at the case\*(Aqs density, or in level flight with \-\-level
+.TP
+\fB\-\-level\fR
+Sweep the speed in level flight: each row\*(Aqs density makes lift equal weight at the run case\*(Aqs trimmed CL
+.TP
+\fB\-\-mass\fR \fI<FROM:TO:COUNT>\fR
+Instead, sweep the mass (the .mass file\*(Aqs units), scaling the inertias with it (the radii of gyration kept)
+.TP
+\fB\-\-approximate\fR
+Use the dynamics by Etkin\*(Aqs approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu\*(Aqs C command builds them
+.TP
+\fB\-\-rate\-terms\fR
+Add VOLAR\*(Aqs alpha\-dot and beta\-dot terms (from the lagged wake; not in AVL, those of the run case\*(Aqs trimmed state) to each row\*(Aqs system
+.TP
+\fB\-\-lag\fR \fI<AXIS>\fR [default: x]
+How \-\-rate\-terms measures the wake lag: x (Etkin\*(Aqs tail lag, the default) or along the freestream at the case\*(Aqs alpha and beta
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+x
+.IP \(bu 2
+along
+.RE
+.TP
+\fB\-\-lag\-pairs\fR \fI<UP:DOWN,...>\fR
+With \-\-rate\-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma\-separated, as for volar derivs), whatever their COMPONENTs (lags in x; VOLAR\*(Aqs own)
+.TP
+\fB\-\-polars\fR \fI<FILE>\fR
+Trim the run case with section polar tables (as volar trim \-\-polars reads them and trims, from a fresh session) before its system is built, as volar modes \-\-polars does
+.TP
+\fB\-\-karman\-tsien\fR
+With \-\-polars: the polar tables were measured at Mach 0; read them with the Karman\-Tsien rule at the case\*(Aqs Mach number (each strip\*(Aqs cl taken back to Mach 0, cm corrected; VOLAR\*(Aqs own)
+.TP
+\fB\-\-wave\-drag\fR \fI<KAPPA>\fR
+Add Lock\*(Aqs wave drag, 20 (M \- M_cr)^4 above each strip\*(Aqs Korn critical Mach number, to its profile drag (with \-\-polars); KAPPA is Korn\*(Aqs technology factor, 0.87 conventional, 0.95 supercritical (VOLAR\*(Aqs own); with \-\-json, cdw is its share of CD
+.TP
+\fB\-\-kappa\fR \fI<KAPPA>\fR
+With \-\-karman\-tsien: the technology factor of the critical Mach checks (the warnings and the JSON\*(Aqs strip lists) without \-\-wave\-drag (default 0.87, a conventional section; VOLAR\*(Aqs own)
+.TP
+\fB\-\-json\fR
+Print one JSON object instead of the table: the file, run file, case and swept parameter, the column names in order (columns) and each column\*(Aqs values at full precision (series; null where the table prints \-), and with \-\-polars the side file and the strips clamped at the trimmed state (clamped)
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
+Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless \-\-force
+.TP
+\fB\-\-force\fR
+Replace an existing \-\-output file
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFILE\fR>
+The .avl file (with the .run file, and the .mass file for the length unit and the mass, beside it)
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

@@ -52,21 +52,21 @@ A coefficient is a ratio of two quantities with the same units, so it is the sam
 - **Span efficiency.** `atpforc.f` TPFORC sets AR = BREF^2/SREF (line 348) and e = (CLff^2 + CYff^2)/(pi·AR·CDff) (line 365).
 - **Mass table columns.** `amass.f` reads the columns as mass, x, y, z, Ixx, Iyy, Izz, Ixy, Ixz, Iyz (lines 237 to 246).
 
-## In RAVL
+## In VOLAR
 
-- Header values (Mach, symmetry flags, Sref, Cref, Bref, XYZref, CDp): [`ravl_io::avl::header::Header`](../../crates/ravl-io/src/avl/header.rs).
-- Mass file, units, g and rho: [`ravl_io::mass::MassFile`](../../crates/ravl-io/src/mass.rs), with the columns in the order Ixx, Iyy, Izz, Ixy, Ixz, Iyz as AVL's code reads them.
+- Header values (Mach, symmetry flags, Sref, Cref, Bref, XYZref, CDp): [`volar_io::avl::header::Header`](../../crates/volar-io/src/avl/header.rs).
+- Mass file, units, g and rho: [`volar_io::mass::MassFile`](../../crates/volar-io/src/mass.rs), with the columns in the order Ixx, Iyy, Izz, Ixy, Ixz, Iyz as AVL's code reads them.
 - Coefficients, dimensional reference values and span efficiency are not ported yet (Phase 3, tasks T087 and T088).
 
 ## Checks
 
-- The `.avl` header and `.mass` readers are checked against AVL for every sample file by the Phase 1 tests in `crates/ravl-io/tests/`.
+- The `.avl` header and `.mass` readers are checked against AVL for every sample file by the Phase 1 tests in `crates/volar-io/tests/`.
 - Scale invariance of coefficients (scale every length by k, coefficients unchanged): none yet; added with the force checks once the solver produces forces (Phase 3).
 - Span efficiency e = 1 for an elliptic wing: none yet; check S3 of the plan, after T087.
 
 ## Differences found
 
-Three places where AVL's documentation disagrees with its own code. RAVL follows the code.
+Three places where AVL's documentation disagrees with its own code. VOLAR follows the code.
 
 1. Documentation line 1751 gives the aspect ratio in the span-efficiency formula as `A = Bref / Sref`. The code uses `AR = BREF**2 / SREF` (`atpforc.f` line 348), which is the textbook definition.
 2. Documentation lines 1290 and 1291 define `Ixz = int x y dm` and `Iyz = int x y dm`. The textbook definitions are `int x z dm` and `int y z dm`; this is a copying slip in the documentation.

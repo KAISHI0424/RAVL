@@ -17,5 +17,5 @@ on entry and after each item. What it stores (aoper.f, `OPTGET`):
 A NaN becomes the upper limit (gfortran's `MIN(5.0, NaN)` is 5), and `CS`
 takes the NaN's sign (`cs -nan` stores -5). The log ends with gfortran's
 note that the invalid-operation flag is set.
-`crates/ravl-aero/tests/core_clamp.rs` checks `ravl_aero::clamp_core`
+`crates/volar-aero/tests/core_clamp.rs` checks `volar_aero::clamp_core`
 against every listed value.

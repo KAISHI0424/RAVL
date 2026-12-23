@@ -1,24 +1,24 @@
-# `ravl` exit codes
+# `volar` exit codes
 
-Every `ravl` subcommand ends with one of three exit codes:
+Every `volar` subcommand ends with one of three exit codes:
 
 | Code | Meaning |
 |------|---------|
 | 0 | Done: the input was read and the job was done (warnings don't change this) |
-| 1 | An input problem: a file that can't be read or written, a file AVL refuses, nothing to do with it, (`ravl fmt --check`) a file that isn't in RAVL's layout, or (`ravl diff-mrf`) files that differ |
-| 2 | A usage error: a missing or unknown argument, an option value that isn't allowed, or options that don't go together. Nothing is read or written. Also (`ravl replay`) a keystroke that RAVL's menu replays don't handle, named on standard error after the text before it |
+| 1 | An input problem: a file that can't be read or written, a file AVL refuses, nothing to do with it, (`volar fmt --check`) a file that isn't in VOLAR's layout, or (`volar diff-mrf`) files that differ |
+| 2 | A usage error: a missing or unknown argument, an option value that isn't allowed, or options that don't go together. Nothing is read or written. Also (`volar replay`) a keystroke that VOLAR's menu replays don't handle, named on standard error after the text before it |
 
-`ravl`, `ravl help` and `--help`/`--version` print help or the version
-and exit with 0; `ravl` with no command prints the help on standard error
+`volar`, `volar help` and `--help`/`--version` print help or the version
+and exit with 0; `volar` with no command prints the help on standard error
 and exits with 2.
 
 ## Every case
 
-Each row below is run by a test (`crates/ravl-cli/tests/exit_codes.rs`),
+Each row below is run by a test (`crates/volar-cli/tests/exit_codes.rs`),
 in order, in a copy of AVL's sample folder (`reference/avl-3.52/runs`) with
 eleven extra files: `refused.avl`, whose only line is a title, so AVL
 refuses it; `kept.avl`, a copy of `vanilla.avl`; `kept.avl.bak`, so
-`ravl fmt --write` can't keep its backup; and `stops.avl`, a copy of
+`volar fmt --write` can't keep its backup; and `stops.avl`, a copy of
 `vanilla.avl` whose run-case file `stops.run` has a blank value, on which
 AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
 `vanilla` (`reference/outputs/vanilla/mrf/fs-1.txt`); and `oper.keys`,
@@ -31,177 +31,181 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 
 | Command line | What happens | Code |
 |--------------|--------------|------|
-| `ravl --help` | Prints the help | 0 |
-| `ravl --version` | Prints the version | 0 |
-| `ravl help stl` | Prints the help of `ravl stl` | 0 |
-| `ravl` | No command: the help, on standard error | 2 |
-| `ravl frobnicate` | Unknown command | 2 |
-| `ravl check vanilla.avl` | Loads, with warnings or without | 0 |
-| `ravl check --json --controls --limits vanilla.avl` | Loads, as JSON | 0 |
-| `ravl check missing.avl` | The file can't be read | 1 |
-| `ravl check refused.avl` | AVL refuses the file | 1 |
-| `ravl check --json refused.avl` | AVL refuses the file (the JSON says so) | 1 |
-| `ravl check stops.avl` | Loads, but AVL stops on the blank value in `stops.run` | 1 |
-| `ravl check --json stops.avl` | Loads; the JSON output doesn't read the `.run` file | 0 |
-| `ravl check` | No file given | 2 |
-| `ravl check --frobnicate vanilla.avl` | Unknown option | 2 |
-| `ravl mass bd.mass` | Prints the mass summary | 0 |
-| `ravl mass --json bd.mass` | The summary as JSON | 0 |
-| `ravl mass missing.mass` | The file can't be read | 1 |
-| `ravl mass bd.mass b737.mass` | Two files | 2 |
-| `ravl fmt vanilla.avl` | Prints the file in RAVL's layout | 0 |
-| `ravl fmt --check vanilla.avl` | The file isn't in RAVL's layout | 1 |
-| `ravl fmt --write vanilla.avl` | Rewrites the file, keeping `vanilla.avl.bak` | 0 |
-| `ravl fmt --check vanilla.avl` | The file is now in RAVL's layout | 0 |
-| `ravl fmt --write vanilla.avl` | Nothing to change | 0 |
-| `ravl fmt --write kept.avl` | Refused: `kept.avl.bak` already exists | 1 |
-| `ravl fmt refused.avl` | AVL refuses the file | 1 |
-| `ravl fmt --check --write vanilla.avl` | Options that don't go together | 2 |
-| `ravl runcases b737.run` | Lists b737's run cases | 0 |
-| `ravl runcases vanilla.run --avl b737.avl` | `vanilla.run` names controls `b737.avl` doesn't have: warnings, still listed | 0 |
-| `ravl runcases missing.run` | The `.run` file can't be read | 1 |
-| `ravl runcases refused.run` | AVL refuses `refused.avl`, the configuration it is read with | 1 |
-| `ravl runcases` | No file given | 2 |
-| `ravl stl vanilla.avl -o vanilla.stl` | Writes the STL | 0 |
-| `ravl stl vanilla.avl --format vtk --scale 0.0254 --info` | Writes `vanilla.vtk` | 0 |
-| `ravl stl plane.avl` | Nothing in the file can be meshed | 1 |
-| `ravl stl vanilla.avl --scale m` | No `vanilla.mass` for the scale | 1 |
-| `ravl stl refused.avl` | AVL refuses the file | 1 |
-| `ravl stl missing.avl` | The file can't be read | 1 |
-| `ravl stl vanilla.avl -o no-folder/vanilla.stl` | The output can't be written | 1 |
-| `ravl stl vanilla.avl --chord-points 1` | Too few chord points | 2 |
-| `ravl stl vanilla.avl --body-points 2` | Too few body points | 2 |
-| `ravl stl vanilla.avl --sharp-te=-1` | A negative fraction | 2 |
-| `ravl stl vanilla.avl --scale 0` | A scale that isn't positive | 2 |
-| `ravl stl vanilla.avl --format ply` | Unknown format | 2 |
-| `ravl stl vanilla.avl --ascii --format obj` | `--ascii` is for STL only | 2 |
-| `ravl diff-mrf fs.txt fs.txt` | The files agree | 0 |
-| `ravl diff-mrf fs.txt vanilla.avl` | The files differ (here in their line counts) | 1 |
-| `ravl diff-mrf fs.txt missing.txt` | A file can't be read | 1 |
-| `ravl diff-mrf fs.txt` | Only one file given | 2 |
-| `ravl diff-mrf fs.txt fs.txt --tol=-1` | A negative tolerance | 2 |
-| `ravl diff-mrf fs.txt fs.txt --tol 1e-10 --tol 1e-6` | `--tol` given twice | 2 |
-| `ravl solve testdes.avl` | Prints the total forces of run case 1 | 0 |
-| `ravl solve vanilla.avl` | Trims run case 1 and prints its total forces | 0 |
-| `ravl solve testdes.avl --case 2` | No run case 2 | 1 |
-| `ravl solve stops.avl` | AVL stops on the blank value in `stops.run` | 1 |
-| `ravl solve testdes.avl --case 0` | Run cases count from 1 | 2 |
-| `ravl solve circle.avl --case all` | Every run case is solved | 0 |
-| `ravl solve bd.avl --case all` | Trims and prints every run case | 0 |
-| `ravl solve circle.avl --alpha 3 --mach 0.2` | Solves run case 1 at alpha 3 and Mach 0.2 | 0 |
-| `ravl solve circle.avl --control flap=2` | `circle.avl` has no control named `flap` | 1 |
-| `ravl solve circle.avl --alpha nan` | Not a finite number | 2 |
-| `ravl solve test.avl --json` | Prints run case 1 as JSON | 0 |
-| `ravl solve vanilla.avl --json` | Prints trimmed run case 1 as JSON | 0 |
-| `ravl solve test.avl --json --strips` | `--json` replaces the text listings | 2 |
-| `ravl solve testdes.avl --mrf testdes.avl` | The folder for the MRF files can't be made (a file has that name) | 1 |
-| `ravl derivs testdes.avl --body` | Prints the total forces and geometry-axis derivatives of run case 1 | 0 |
-| `ravl derivs vanilla.avl --case 6` | No run case 6 | 1 |
-| `ravl derivs testdes.avl --case 0` | Run cases count from 1 | 2 |
-| `ravl hinge testdes.avl` | Prints AVL's (empty) hinge-moment table of run case 1 | 0 |
-| `ravl hinge b737.avl --case 2` | No run case 2 | 1 |
-| `ravl hinge testdes.avl --case 0` | Run cases count from 1 | 2 |
-| `ravl modes plane.avl` | Prints the eigenvalues of every run case | 0 |
-| `ravl modes plane.avl --case 2` | No run case 2 | 1 |
-| `ravl modes plane.avl --case 0` | Run cases count from 1 | 2 |
-| `ravl trim plane.avl` | Trims run case 1 and prints the iteration listing and total forces | 0 |
-| `ravl trim plane.avl --case 3` | No run case 3 | 1 |
-| `ravl trim plane.avl --case 0` | Run cases count from 1 | 2 |
-| `ravl shear testdes.avl` | Prints AVL's shear and bending-moment listing of run case 1 | 0 |
-| `ravl shear b737.avl --case 2` | No run case 2 | 1 |
-| `ravl shear testdes.avl --case 0` | Run cases count from 1 | 2 |
-| `ravl run vanilla.run` | Prints the total forces of each of vanilla's run cases | 0 |
-| `ravl run nosuch.run --avl vanilla.avl` | The run-case file can't be read | 1 |
-| `ravl run` | The .run file is missing | 2 |
-| `ravl loads test.avl` | Writes the load of every vortex of test's run case 1 as CSV | 0 |
-| `ravl loads test.avl --case 9` | test.run has no run case 9 | 1 |
-| `ravl loads test.avl --q=-1` | A negative dynamic pressure | 2 |
-| `ravl loads vanilla.avl --json --case all` | Several run cases need `--output DIR` for their JSON files | 1 |
-| `ravl loads vanilla.avl --resultant --case all` | Several run cases need `--output DIR` | 1 |
-| `ravl loads polar.avl --json --polars missing.polars` | The side file can't be read | 1 |
-| `ravl loads polar.avl --design twist=1` | polar.avl has no design variables | 1 |
-| `ravl loads design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
-| `ravl run polar.run --design twist=1` | polar.avl has no design variables | 1 |
-| `ravl run design.run --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
-| `ravl solve polar.avl --design twist=1` | polar.avl has no design variables | 1 |
-| `ravl solve design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
-| `ravl derivs polar.avl --design twist=1` | polar.avl has no design variables | 1 |
-| `ravl derivs design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
-| `ravl hinge polar.avl --design twist=1` | polar.avl has no design variables | 1 |
-| `ravl hinge design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
-| `ravl trim polar.avl --design twist=1` | polar.avl has no design variables | 1 |
-| `ravl trim design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
-| `ravl shear polar.avl --design twist=1` | polar.avl has no design variables | 1 |
-| `ravl shear design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
-| `ravl grid polar.avl --vary alpha=0:2:2 --design twist=1` | polar.avl has no design variables | 1 |
-| `ravl grid design.avl --vary alpha=0:2:2 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
-| `ravl grid test.avl --vary alpha=0:4:3` | Prints the forces of test's run case 1 at three angles of attack | 0 |
-| `ravl grid test.avl --vary nosuch=0:1:2` | test.avl has no control named nosuch | 1 |
-| `ravl grid test.avl --vary alpha=0:4` | The range needs a count | 2 |
-| `ravl response plane.avl --control elevator --step 1` | Prints run case 1's time history after an elevator step, as CSV | 0 |
-| `ravl response plane.avl --control flap --step 1` | plane.avl has no control named flap | 1 |
-| `ravl response plane.avl --gust w` | --step is missing | 2 |
-| `ravl locus plane.avl --speed 10:30:5` | Prints run case 1's eigenvalues at five speeds | 0 |
-| `ravl locus plane.avl --mass 0:1:2` | SYSMAT refuses a zero mass | 1 |
-| `ravl locus plane.avl --speed 10:30` | The sweep needs a count | 2 |
-| `ravl polars polar.avl --alpha 0,2` | Writes every strip's polar at alpha 0 and 2 as CSV | 0 |
-| `ravl polars vanilla.avl --alpha 1` | vanilla.avl has no `vanilla.polars` beside it | 1 |
-| `ravl polars vanilla.avl` | The sweep needs `--alpha` | 2 |
-| `ravl polars polar.avl --alpha 0 --case all` | Several run cases need `--output DIR` | 1 |
-| `ravl polars polar.avl --alpha 0 --run missing.run` | The `--run` file can't be read | 1 |
-| `ravl polars polar.avl --alpha 0 --strips 99` | polar.avl has 41 strips, not 99 | 1 |
-| `ravl polars polar.avl --alpha 0 --strips 3-1` | The strip range goes down | 2 |
-| `ravl polars polar.avl --alpha 0 --control slat=1` | polar.avl has no control named slat | 1 |
-| `ravl polars polar.avl --alpha 0 --polars missing.polars` | The `--polars` side file can't be read | 1 |
-| `ravl polars polar.avl --alpha 0 --design twist=1` | polar.avl has no design variables | 1 |
-| `ravl polars design.avl --alpha 0 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
-| `ravl polars polar.avl --alpha 0 --design twist` | `--design` needs NAME=VAL | 2 |
-| `ravl replay plane.avl oper.keys` | Prints OPER's text for the keystrokes | 0 |
-| `ravl replay plane.avl missing.keys` | The keystroke file can't be read | 1 |
-| `ravl replay plane.avl` | The keystroke file is missing | 2 |
-| `ravl replay plane.avl w.keys --dir wfiles --check w.log --round-off` | AVL's log of the same keystrokes matches apart from round-off numbers | 0 |
-| `ravl replay plane.avl w.keys --dir wfiles --check w.log` | The same log, byte for byte: the trim steps' round-off numbers differ | 1 |
-| `ravl replay plane.avl oper.keys --round-off` | `--round-off` without `--check` | 2 |
-| `ravl replay plane.avl w.keys --dir wfiles --check w.log --round-off --skip-mode-shapes` | The same log with MODE's eigenvector numbers left out too | 0 |
-| `ravl replay plane.avl oper.keys --skip-mode-shapes` | `--skip-mode-shapes` without `--check` | 2 |
-| `ravl replay plane.avl oper.keys --json` | `--json` without `--check` | 2 |
-| `ravl completions bash` | Prints the bash completion script | 0 |
-| `ravl completions tcsh` | Not a shell it knows | 2 |
-| `ravl grid polar.avl --polars polar.polars --fast --vary alpha=0:2:2` | `--polars` needs the full solve, not `--fast` | 2 |
-| `ravl solve polar.avl --polars missing.polars` | The side file can't be read | 1 |
-| `ravl trim polar.avl --polars missing.polars` | The side file can't be read | 1 |
-| `ravl modes polar.avl --polars polar.polars` | Trims each run case with the polars, then prints its eigenvalues | 0 |
-| `ravl modes polar.avl --polars missing.polars` | The side file can't be read | 1 |
-| `ravl modes untrim.avl --polars untrim.polars` | Run case 1's trim with the polars fails (its CL of 50 needs alpha past 90 degrees) | 1 |
-| `ravl modes polar.avl --polars polar.polars --approximate` | `--polars` builds the full system only | 2 |
-| `ravl response polar.avl --polars polar.polars --control elevator --step 1` | Trims each run case with the polars, then prints its time response | 0 |
-| `ravl response polar.avl --polars missing.polars --control elevator --step 1` | The side file can't be read | 1 |
-| `ravl response untrim.avl --polars untrim.polars --control elevator --step 1` | Run case 1's trim with the polars fails | 1 |
-| `ravl response polar.avl --polars polar.polars --control elevator --step 1 --approximate` | `--polars` builds the full system only | 2 |
-| `ravl locus polar.avl --polars polar.polars --speed 10:20:5` | Trims each speed's state with the polars, then prints the root locus | 0 |
-| `ravl locus polar.avl --polars missing.polars --speed 10:20:5` | The side file can't be read | 1 |
-| `ravl locus untrim.avl --polars untrim.polars --speed 10:20:5` | Run case 1's trim with the polars fails | 1 |
-| `ravl locus polar.avl --polars polar.polars --speed 10:20:5 --approximate` | `--polars` builds the full system only | 2 |
-| `ravl derivs polar.avl --polars missing.polars` | The side file can't be read | 1 |
-| `ravl hinge polar.avl --polars missing.polars` | The side file can't be read | 1 |
-| `ravl shear polar.avl --polars missing.polars` | The side file can't be read | 1 |
-| `ravl loads polar.avl --polars missing.polars` | The side file can't be read | 1 |
-| `ravl loads polar.avl --polars polar.polars -q` | Writes the loads without the files' warnings | 0 |
-| `ravl run polar.avl --polars missing.polars` | The side file can't be read | 1 |
-| `ravl grid polar.avl --polars missing.polars --vary alpha=0:2:2` | The side file can't be read | 1 |
-| `ravl fmt vanilla.avl -q` | Prints the file in RAVL's layout without its warnings | 0 |
-| `ravl fmt refused.avl -q` | AVL refuses the file; `-q` keeps the error | 1 |
-| `ravl stl vanilla.avl -q` | Writes vanilla.stl without the file's warnings | 0 |
-| `ravl solve vanilla.avl -q` | Solves without the files' warnings | 0 |
-| `ravl solve refused.avl -q` | AVL refuses the file; `-q` keeps the error | 1 |
-| `ravl derivs vanilla.avl -q` | Prints the derivatives without the files' warnings | 0 |
-| `ravl hinge vanilla.avl -q` | Prints the hinge moments without the files' warnings | 0 |
-| `ravl modes vanilla.avl -q` | Prints the eigenvalues without the files' warnings | 0 |
-| `ravl trim vanilla.avl -q` | Trims without the files' warnings | 0 |
-| `ravl shear vanilla.avl -q` | Prints the shear and bending moments without the files' warnings | 0 |
-| `ravl run vanilla.run -q` | Runs every case without the files' warnings | 0 |
-| `ravl grid vanilla.avl --vary alpha=0:2:2 -q` | Solves the grid without the files' warnings | 0 |
-| `ravl response vanilla.avl --control elevator --step 1 -q` | Prints the time response without the files' warnings | 0 |
-| `ravl locus vanilla.avl --speed 10:20:5 -q` | Prints the root locus without the files' warnings | 0 |
-| `ravl polars polar.avl --alpha 0 -q` | Writes the strips' polars without the files' warnings | 0 |
-| `ravl sweep plane.sweep.toml -q --no-summary` | Prints the sweep's CSV without the model's warnings (`plane.sweep.toml` sweeps plane's alpha over 0 and 2) | 0 |
+| `volar --help` | Prints the help | 0 |
+| `volar --version` | Prints the version | 0 |
+| `volar help stl` | Prints the help of `volar stl` | 0 |
+| `volar` | No command: the help, on standard error | 2 |
+| `volar frobnicate` | Unknown command | 2 |
+| `volar check vanilla.avl` | Loads, with warnings or without | 0 |
+| `volar check --json --controls --limits vanilla.avl` | Loads, as JSON | 0 |
+| `volar check missing.avl` | The file can't be read | 1 |
+| `volar check refused.avl` | AVL refuses the file | 1 |
+| `volar check --json refused.avl` | AVL refuses the file (the JSON says so) | 1 |
+| `volar check stops.avl` | Loads, but AVL stops on the blank value in `stops.run` | 1 |
+| `volar check --json stops.avl` | Loads; the JSON output doesn't read the `.run` file | 0 |
+| `volar check` | No file given | 2 |
+| `volar check --frobnicate vanilla.avl` | Unknown option | 2 |
+| `volar mass bd.mass` | Prints the mass summary | 0 |
+| `volar mass --json bd.mass` | The summary as JSON | 0 |
+| `volar mass missing.mass` | The file can't be read | 1 |
+| `volar mass bd.mass b737.mass` | Two files | 2 |
+| `volar fmt vanilla.avl` | Prints the file in VOLAR's layout | 0 |
+| `volar fmt --check vanilla.avl` | The file isn't in VOLAR's layout | 1 |
+| `volar fmt --write vanilla.avl` | Rewrites the file, keeping `vanilla.avl.bak` | 0 |
+| `volar fmt --check vanilla.avl` | The file is now in VOLAR's layout | 0 |
+| `volar fmt --write vanilla.avl` | Nothing to change | 0 |
+| `volar fmt --write kept.avl` | Refused: `kept.avl.bak` already exists | 1 |
+| `volar fmt refused.avl` | AVL refuses the file | 1 |
+| `volar fmt --check --write vanilla.avl` | Options that don't go together | 2 |
+| `volar runcases b737.run` | Lists b737's run cases | 0 |
+| `volar runcases vanilla.run --avl b737.avl` | `vanilla.run` names controls `b737.avl` doesn't have: warnings, still listed | 0 |
+| `volar runcases missing.run` | The `.run` file can't be read | 1 |
+| `volar runcases refused.run` | AVL refuses `refused.avl`, the configuration it is read with | 1 |
+| `volar runcases` | No file given | 2 |
+| `volar stl vanilla.avl -o vanilla.stl` | Writes the STL | 0 |
+| `volar stl vanilla.avl --format vtk --scale 0.0254 --info` | Writes `vanilla.vtk` | 0 |
+| `volar stl plane.avl` | Nothing in the file can be meshed | 1 |
+| `volar stl vanilla.avl --scale m` | No `vanilla.mass` for the scale | 1 |
+| `volar stl refused.avl` | AVL refuses the file | 1 |
+| `volar stl missing.avl` | The file can't be read | 1 |
+| `volar stl vanilla.avl -o no-folder/vanilla.stl` | The output can't be written | 1 |
+| `volar stl vanilla.avl --chord-points 1` | Too few chord points | 2 |
+| `volar stl vanilla.avl --body-points 2` | Too few body points | 2 |
+| `volar stl vanilla.avl --sharp-te=-1` | A negative fraction | 2 |
+| `volar stl vanilla.avl --scale 0` | A scale that isn't positive | 2 |
+| `volar stl vanilla.avl --format ply` | Unknown format | 2 |
+| `volar stl vanilla.avl --ascii --format obj` | `--ascii` is for STL only | 2 |
+| `volar diff-mrf fs.txt fs.txt` | The files agree | 0 |
+| `volar diff-mrf fs.txt vanilla.avl` | The files differ (here in their line counts) | 1 |
+| `volar diff-mrf fs.txt missing.txt` | A file can't be read | 1 |
+| `volar diff-mrf fs.txt` | Only one file given | 2 |
+| `volar diff-mrf fs.txt fs.txt --tol=-1` | A negative tolerance | 2 |
+| `volar diff-mrf fs.txt fs.txt --tol 1e-10 --tol 1e-6` | `--tol` given twice | 2 |
+| `volar solve testdes.avl` | Prints the total forces of run case 1 | 0 |
+| `volar solve vanilla.avl` | Trims run case 1 and prints its total forces | 0 |
+| `volar solve testdes.avl --case 2` | No run case 2 | 1 |
+| `volar solve stops.avl` | AVL stops on the blank value in `stops.run` | 1 |
+| `volar solve testdes.avl --case 0` | Run cases count from 1 | 2 |
+| `volar solve circle.avl --case all` | Every run case is solved | 0 |
+| `volar solve bd.avl --case all` | Trims and prints every run case | 0 |
+| `volar solve circle.avl --alpha 3 --mach 0.2` | Solves run case 1 at alpha 3 and Mach 0.2 | 0 |
+| `volar solve circle.avl --control flap=2` | `circle.avl` has no control named `flap` | 1 |
+| `volar solve circle.avl --alpha nan` | Not a finite number | 2 |
+| `volar solve test.avl --json` | Prints run case 1 as JSON | 0 |
+| `volar solve vanilla.avl --json` | Prints trimmed run case 1 as JSON | 0 |
+| `volar solve test.avl --json --strips` | `--json` replaces the text listings | 2 |
+| `volar solve testdes.avl --mrf testdes.avl` | The folder for the MRF files can't be made (a file has that name) | 1 |
+| `volar derivs testdes.avl --body` | Prints the total forces and geometry-axis derivatives of run case 1 | 0 |
+| `volar derivs vanilla.avl --case 6` | No run case 6 | 1 |
+| `volar derivs testdes.avl --case 0` | Run cases count from 1 | 2 |
+| `volar hinge testdes.avl` | Prints AVL's (empty) hinge-moment table of run case 1 | 0 |
+| `volar hinge b737.avl --case 2` | No run case 2 | 1 |
+| `volar hinge testdes.avl --case 0` | Run cases count from 1 | 2 |
+| `volar modes plane.avl` | Prints the eigenvalues of every run case | 0 |
+| `volar modes plane.avl --case 2` | No run case 2 | 1 |
+| `volar modes plane.avl --case 0` | Run cases count from 1 | 2 |
+| `volar trim plane.avl` | Trims run case 1 and prints the iteration listing and total forces | 0 |
+| `volar trim plane.avl --case 3` | No run case 3 | 1 |
+| `volar trim plane.avl --case 0` | Run cases count from 1 | 2 |
+| `volar shear testdes.avl` | Prints AVL's shear and bending-moment listing of run case 1 | 0 |
+| `volar shear b737.avl --case 2` | No run case 2 | 1 |
+| `volar shear testdes.avl --case 0` | Run cases count from 1 | 2 |
+| `volar run vanilla.run` | Prints the total forces of each of vanilla's run cases | 0 |
+| `volar run nosuch.run --avl vanilla.avl` | The run-case file can't be read | 1 |
+| `volar run` | The .run file is missing | 2 |
+| `volar loads test.avl` | Writes the load of every vortex of test's run case 1 as CSV | 0 |
+| `volar loads test.avl --case 9` | test.run has no run case 9 | 1 |
+| `volar loads test.avl --q=-1` | A negative dynamic pressure | 2 |
+| `volar loads vanilla.avl --json --case all` | Several run cases need `--output DIR` for their JSON files | 1 |
+| `volar loads vanilla.avl --resultant --case all` | Several run cases need `--output DIR` | 1 |
+| `volar loads polar.avl --json --polars missing.polars` | The side file can't be read | 1 |
+| `volar loads polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `volar loads design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `volar run polar.run --design twist=1` | polar.avl has no design variables | 1 |
+| `volar run design.run --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `volar solve polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `volar solve design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `volar derivs polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `volar derivs design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `volar hinge polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `volar hinge design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `volar trim polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `volar trim design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `volar shear polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `volar shear design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `volar grid polar.avl --vary alpha=0:2:2 --design twist=1` | polar.avl has no design variables | 1 |
+| `volar grid design.avl --vary alpha=0:2:2 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `volar grid test.avl --vary alpha=0:4:3` | Prints the forces of test's run case 1 at three angles of attack | 0 |
+| `volar grid test.avl --vary nosuch=0:1:2` | test.avl has no control named nosuch | 1 |
+| `volar grid test.avl --vary alpha=0:4` | The range needs a count | 2 |
+| `volar response plane.avl --control elevator --step 1` | Prints run case 1's time history after an elevator step, as CSV | 0 |
+| `volar response plane.avl --control flap --step 1` | plane.avl has no control named flap | 1 |
+| `volar response plane.avl --gust w` | --step is missing | 2 |
+| `volar locus plane.avl --speed 10:30:5` | Prints run case 1's eigenvalues at five speeds | 0 |
+| `volar locus plane.avl --mass 0:1:2` | SYSMAT refuses a zero mass | 1 |
+| `volar locus plane.avl --speed 10:30` | The sweep needs a count | 2 |
+| `volar polars polar.avl --alpha 0,2` | Writes every strip's polar at alpha 0 and 2 as CSV | 0 |
+| `volar polars vanilla.avl --alpha 1` | vanilla.avl has no `vanilla.polars` beside it | 1 |
+| `volar polars vanilla.avl` | The sweep needs `--alpha` | 2 |
+| `volar polars polar.avl --alpha 0 --case all` | Several run cases need `--output DIR` | 1 |
+| `volar polars polar.avl --alpha 0 --run missing.run` | The `--run` file can't be read | 1 |
+| `volar polars polar.avl --alpha 0 --strips 99` | polar.avl has 41 strips, not 99 | 1 |
+| `volar polars polar.avl --alpha 0 --strips 3-1` | The strip range goes down | 2 |
+| `volar polars polar.avl --alpha 0 --control slat=1` | polar.avl has no control named slat | 1 |
+| `volar polars polar.avl --alpha 0 --polars missing.polars` | The `--polars` side file can't be read | 1 |
+| `volar polars polar.avl --alpha 0 --design twist=1` | polar.avl has no design variables | 1 |
+| `volar polars design.avl --alpha 0 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `volar polars polar.avl --alpha 0 --design twist` | `--design` needs NAME=VAL | 2 |
+| `volar replay plane.avl oper.keys` | Prints OPER's text for the keystrokes | 0 |
+| `volar replay plane.avl missing.keys` | The keystroke file can't be read | 1 |
+| `volar replay plane.avl` | The keystroke file is missing | 2 |
+| `volar replay plane.avl w.keys --dir wfiles --check w.log --round-off` | AVL's log of the same keystrokes matches apart from round-off numbers | 0 |
+| `volar replay plane.avl w.keys --dir wfiles --check w.log` | The same log, byte for byte: the trim steps' round-off numbers differ | 1 |
+| `volar replay plane.avl oper.keys --round-off` | `--round-off` without `--check` | 2 |
+| `volar replay plane.avl w.keys --dir wfiles --check w.log --round-off --skip-mode-shapes` | The same log with MODE's eigenvector numbers left out too | 0 |
+| `volar replay plane.avl oper.keys --skip-mode-shapes` | `--skip-mode-shapes` without `--check` | 2 |
+| `volar replay plane.avl oper.keys --json` | `--json` without `--check` | 2 |
+| `volar airfoil 23012` | Prints NACA 23012's coordinates | 0 |
+| `volar airfoil 4012` | No such section: a camber without its position | 1 |
+| `volar airfoil 23012 -o plane.avl` | `plane.avl` exists and there is no `--force` | 1 |
+| `volar airfoil 23012 --points 151` | More points than AVL reads | 2 |
+| `volar completions bash` | Prints the bash completion script | 0 |
+| `volar completions tcsh` | Not a shell it knows | 2 |
+| `volar grid polar.avl --polars polar.polars --fast --vary alpha=0:2:2` | `--polars` needs the full solve, not `--fast` | 2 |
+| `volar solve polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `volar trim polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `volar modes polar.avl --polars polar.polars` | Trims each run case with the polars, then prints its eigenvalues | 0 |
+| `volar modes polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `volar modes untrim.avl --polars untrim.polars` | Run case 1's trim with the polars fails (its CL of 50 needs alpha past 90 degrees) | 1 |
+| `volar modes polar.avl --polars polar.polars --approximate` | `--polars` builds the full system only | 2 |
+| `volar response polar.avl --polars polar.polars --control elevator --step 1` | Trims each run case with the polars, then prints its time response | 0 |
+| `volar response polar.avl --polars missing.polars --control elevator --step 1` | The side file can't be read | 1 |
+| `volar response untrim.avl --polars untrim.polars --control elevator --step 1` | Run case 1's trim with the polars fails | 1 |
+| `volar response polar.avl --polars polar.polars --control elevator --step 1 --approximate` | `--polars` builds the full system only | 2 |
+| `volar locus polar.avl --polars polar.polars --speed 10:20:5` | Trims each speed's state with the polars, then prints the root locus | 0 |
+| `volar locus polar.avl --polars missing.polars --speed 10:20:5` | The side file can't be read | 1 |
+| `volar locus untrim.avl --polars untrim.polars --speed 10:20:5` | Run case 1's trim with the polars fails | 1 |
+| `volar locus polar.avl --polars polar.polars --speed 10:20:5 --approximate` | `--polars` builds the full system only | 2 |
+| `volar derivs polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `volar hinge polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `volar shear polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `volar loads polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `volar loads polar.avl --polars polar.polars -q` | Writes the loads without the files' warnings | 0 |
+| `volar run polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `volar grid polar.avl --polars missing.polars --vary alpha=0:2:2` | The side file can't be read | 1 |
+| `volar fmt vanilla.avl -q` | Prints the file in VOLAR's layout without its warnings | 0 |
+| `volar fmt refused.avl -q` | AVL refuses the file; `-q` keeps the error | 1 |
+| `volar stl vanilla.avl -q` | Writes vanilla.stl without the file's warnings | 0 |
+| `volar solve vanilla.avl -q` | Solves without the files' warnings | 0 |
+| `volar solve refused.avl -q` | AVL refuses the file; `-q` keeps the error | 1 |
+| `volar derivs vanilla.avl -q` | Prints the derivatives without the files' warnings | 0 |
+| `volar hinge vanilla.avl -q` | Prints the hinge moments without the files' warnings | 0 |
+| `volar modes vanilla.avl -q` | Prints the eigenvalues without the files' warnings | 0 |
+| `volar trim vanilla.avl -q` | Trims without the files' warnings | 0 |
+| `volar shear vanilla.avl -q` | Prints the shear and bending moments without the files' warnings | 0 |
+| `volar run vanilla.run -q` | Runs every case without the files' warnings | 0 |
+| `volar grid vanilla.avl --vary alpha=0:2:2 -q` | Solves the grid without the files' warnings | 0 |
+| `volar response vanilla.avl --control elevator --step 1 -q` | Prints the time response without the files' warnings | 0 |
+| `volar locus vanilla.avl --speed 10:20:5 -q` | Prints the root locus without the files' warnings | 0 |
+| `volar polars polar.avl --alpha 0 -q` | Writes the strips' polars without the files' warnings | 0 |
+| `volar sweep plane.sweep.toml -q --no-summary` | Prints the sweep's CSV without the model's warnings (`plane.sweep.toml` sweeps plane's alpha over 0 and 2) | 0 |

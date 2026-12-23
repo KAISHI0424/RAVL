@@ -2,13 +2,13 @@
 # Write the solver dump (tools/solverdump, T077) of the solver samples to
 # reference/outputs/<case>/solver.txt: AVL 3.52's normalwash AIC matrix as
 # SETUP assembles it and GUCALC's unit-solution circulations, 17 digits.
-# The samples are ravl_testdata::SOLVER_CASES, VISCOUS_CASES and
+# The samples are volar_testdata::SOLVER_CASES, VISCOUS_CASES and
 # EXTRA_SOLVER_CASES.
 #
 # Usage: tools/gen_solver_dumps.sh [avl-version]    (default: 3.52)
 # Needs gfortran (tools/build_avl.sh installs it). A sample whose dump fails
 # is listed on stderr and makes the script exit 1. The dumps' sizes are pinned
-# in crates/ravl-testdata/tests/reference_sizes.rs (T824): update them there.
+# in crates/volar-testdata/tests/reference_sizes.rs (T824): update them there.
 set -euo pipefail
 
 VER="${1:-3.52}"

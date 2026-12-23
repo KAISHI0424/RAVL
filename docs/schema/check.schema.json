@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/check.schema.json",
-  "title": "ravl check --json",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/check.schema.json",
+  "title": "volar check --json",
   "description": "One object per run: the file loads (status \"loaded\", exit code 0) or does not (status \"error\", exit code 1). See docs/cli-json.md.",
   "oneOf": [
     {
@@ -12,6 +12,27 @@
     }
   ],
   "$defs": {
+    "airfoil_peak": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "value",
+        "x"
+      ],
+      "additionalProperties": false
+    },
     "polar_range": {
       "type": "array",
       "items": {
@@ -72,8 +93,67 @@
             "$ref": "#/$defs/control"
           }
         },
+        "airfoils": {
+          "description": "volar check --airfoils --json (T2582): the airfoil of each section in file order: where it comes from (null for a flat section), the part of it that is used, and its largest thickness and camber as fractions of the chord with their chord fraction x (null for none)",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "surface_name": {
+                "type": "string"
+              },
+              "section": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "keyword": {
+                "enum": [
+                  "NACA",
+                  "AIRFOIL",
+                  "AFILE",
+                  null
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "x_range": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "thickness": {
+                "$ref": "#/$defs/airfoil_peak"
+              },
+              "camber": {
+                "$ref": "#/$defs/airfoil_peak"
+              }
+            },
+            "required": [
+              "surface",
+              "surface_name",
+              "section",
+              "keyword",
+              "name",
+              "x_range",
+              "thickness",
+              "camber"
+            ],
+            "additionalProperties": false
+          }
+        },
         "designs_used": {
-          "description": "ravl check --designs --json (T1269): each DESIGN line of the file in order: the design variable's name, the surface's number (from 1, in the file, images not counted) and name, the section's number in its surface (from 1) and the line's weight",
+          "description": "volar check --designs --json (T1269): each DESIGN line of the file in order: the design variable's name, the surface's number (from 1, in the file, images not counted) and name, the section's number in its surface (from 1) and the line's weight",
           "type": "array",
           "items": {
             "type": "object",
@@ -115,11 +195,11 @@
           "maxItems": 7
         },
         "mass": {
-          "description": "The mass file NAME.mass beside the .avl file, if there is one (T298): what ravl mass --json prints for it, with this .avl file's reference point.",
+          "description": "The mass file NAME.mass beside the .avl file, if there is one (T298): what volar mass --json prints for it, with this .avl file's reference point.",
           "$ref": "#/$defs/mass_loaded"
         },
         "polars": {
-          "description": "ravl check --polars FILE --json (T1161): the side file as given and its sections with a polar, sections and polar tables, or where it stops (line null when it can't be read).",
+          "description": "volar check --polars FILE --json (T1161): the side file as given and its sections with a polar, sections and polar tables, or where it stops (line null when it can't be read).",
           "oneOf": [
             {
               "type": "object",
@@ -190,7 +270,7 @@
                   }
                 },
                 "swept": {
-                  "description": "T1437: whether the side file holds the swept line (simple sweep theory, as ravl polars uses it for the case).",
+                  "description": "T1437: whether the side file holds the swept line (simple sweep theory, as volar polars uses it for the case).",
                   "type": "boolean"
                 },
                 "symmetry_plane_warnings": {

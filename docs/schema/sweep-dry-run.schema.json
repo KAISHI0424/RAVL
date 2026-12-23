@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/sweep-dry-run.schema.json",
-  "title": "ravl sweep --dry-run --json",
-  "description": "A sweep file's points and the files ravl sweep reads (T1769), after the checks a run makes before its first solve; nothing is solved. See docs/cli-json.md.",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/sweep-dry-run.schema.json",
+  "title": "volar sweep --dry-run --json",
+  "description": "A sweep file's points and the files volar sweep reads (T1769), after the checks a run makes before its first solve; nothing is solved. See docs/cli-json.md.",
   "type": "object",
   "properties": {
     "parameters": {
@@ -83,6 +83,35 @@
       "required": [
         "category",
         "class"
+      ],
+      "additionalProperties": false
+    },
+    "derived": {
+      "type": "object",
+      "description": "T2593: only when the sweep has [[derived]] tables (and none divides by zero): their paths in file order, and one row per point with each one's value there.",
+      "properties": {
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 1
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "paths",
+        "points"
       ],
       "additionalProperties": false
     },

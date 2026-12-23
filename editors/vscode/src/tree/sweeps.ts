@@ -1,4 +1,4 @@
-// T1763: the RAVL Model tree's "Sweeps" node: the sweep files beside the
+// T1763: the VOLAR Model tree's "Sweeps" node: the sweep files beside the
 // `.avl` file whose `model` key names it. Pure functions (no vscode
 // import), so the unit tests load them in Node.
 
@@ -80,7 +80,7 @@ export interface SweepDescription {
 }
 
 /**
- * T1766: a Sweeps item's description from its `ravl/sweep` answer: "N
+ * T1766: a Sweeps item's description from its `volar/sweep` answer: "N
  * points, SAMPLING" ("1 point", "too many points" without a count), or
  * "does not parse" (`error` true); undefined without an answer.
  */
@@ -132,7 +132,7 @@ export function sweepDescription(answer: unknown, summary?: unknown): SweepDescr
   const t = (Array.isArray(a.dropped_trims) ? a.dropped_trims : []) as { message?: unknown }[];
   const notes = t.map((x) => x.message).filter((x): x is string => typeof x === "string");
   const trims = notes.length > 0 ? { trims: notes.join("\n") } : {};
-  // T1782: the written CSV's counts (`ravl/sweepSummary`), when there is one.
+  // T1782: the written CSV's counts (`volar/sweepSummary`), when there is one.
   const s = (
     summary as { summary?: { solved?: unknown; failed?: unknown; failed_rows?: unknown } | null } | null | undefined
   )?.summary;

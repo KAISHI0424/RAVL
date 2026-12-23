@@ -1,6 +1,6 @@
-// T120: the results panel's tables for the b737 and bd `ravl/run` answers
-// (crates/ravl-lsp/tests/run/*.json, checked against `ravl solve --json`
-// and `ravl derivs --json` in crates/ravl-cli/tests/lsp_run.rs).
+// T120: the results panel's tables for the b737 and bd `volar/run` answers
+// (crates/volar-lsp/tests/run/*.json, checked against `volar solve --json`
+// and `volar derivs --json` in crates/volar-cli/tests/lsp_run.rs).
 
 import * as assert from "assert";
 import * as fs from "fs";
@@ -55,7 +55,7 @@ import {
   type Results,
 } from "../panels/results-tables";
 
-const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run");
+const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run");
 
 function load(name: string): RunAnswer {
   return JSON.parse(fs.readFileSync(path.join(FIXTURES, `${name}.json`), "utf8")) as RunAnswer;
@@ -97,8 +97,8 @@ test("AVL's F format", () => {
 });
 
 test("a failed run: the error, no tables; no derivatives: FT tables only", () => {
-  const r = resultTables({ schema: 1, ok: false, result: null, error: "ravl solve: x", stale: true }, 9);
-  assert.deepStrictEqual(r, { heading: "run case 9", tables: [], error: "ravl solve: x", stale: true });
+  const r = resultTables({ schema: 1, ok: false, result: null, error: "volar solve: x", stale: true }, 9);
+  assert.deepStrictEqual(r, { heading: "run case 9", tables: [], error: "volar solve: x", stale: true });
   const b = load("b737");
   const only = resultTables({ ...b, derivatives: null }, 1);
   assert.deepStrictEqual(
@@ -107,9 +107,9 @@ test("a failed run: the error, no tables; no derivatives: FT tables only", () =>
   );
 });
 
-// T1629: bd case 1's modes (crates/ravl-lsp/tests/run/bd-modes.json, checked
-// against `ravl modes --json` in crates/ravl-cli/tests/lsp_run.rs) after its
-// FT and ST tables, as `ravl modes --table` names and orders them.
+// T1629: bd case 1's modes (crates/volar-lsp/tests/run/bd-modes.json, checked
+// against `volar modes --json` in crates/volar-cli/tests/lsp_run.rs) after its
+// FT and ST tables, as `volar modes --table` names and orders them.
 test("bd modes table, exact", () => {
   const a = { ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer;
   const r = resultTables(a, 1);
@@ -119,7 +119,7 @@ test("bd modes table, exact", () => {
   assert.deepStrictEqual(only.tables, []);
 });
 
-// T1890: with `ravl modes --conditions`, a condition column after the
+// T1890: with `volar modes --conditions`, a condition column after the
 // times (before T1907's level columns); bd-modes.json has none.
 test("modes table with condition numbers", () => {
   const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
@@ -144,7 +144,7 @@ test("modes table with condition numbers", () => {
 });
 
 // T1904: the modes table's note when no mode is named spiral or phugoid, as
-// `ravl modes --table` prints it (crates/ravl-cli/tests/modes_coupled_names.rs);
+// `volar modes --table` prints it (crates/volar-cli/tests/modes_coupled_names.rs);
 // bd case 1 names both, so its table has none.
 // T1911: a table's caption goes with Copy, MD and the report, after the rows;
 // bd case 1's modes table has none, so its copies end with the last row.
@@ -213,7 +213,7 @@ test("modes table notes a missing spiral or phugoid", () => {
   assert.strictEqual(table(["spiral"])?.rows.length, (table([])?.rows.length ?? 0) - 1);
 });
 
-// T1907: with `ravl modes --levels`, the modes table adds each mode's level
+// T1907: with `volar modes --levels`, the modes table adds each mode's level
 // and the short period's CAP; without levels it keeps its 8 columns.
 test("modes table with levels", () => {
   const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
@@ -288,9 +288,9 @@ test("mode names", () => {
   ]);
 });
 
-// T1626: vanilla case 1's strip tables (crates/ravl-lsp/tests/run/
-// vanilla-strip-table.json, checked against `ravl solve --json` in
-// crates/ravl-cli/tests/lsp_run.rs; it has no x_cp, so that column is blank).
+// T1626: vanilla case 1's strip tables (crates/volar-lsp/tests/run/
+// vanilla-strip-table.json, checked against `volar solve --json` in
+// crates/volar-cli/tests/lsp_run.rs; it has no x_cp, so that column is blank).
 test("vanilla strip tables, exact", () => {
   const r = resultTables(load("vanilla-strip-table"), 1);
   // The fixture holds only the surfaces, so the other tables are blank.
@@ -397,21 +397,21 @@ test("CSV quoting and the export's file name", () => {
   assert.strictEqual(csv, 'h\r\n\r\n"T, 1"\r\n,v\r\n"a,b",1\r\n');
   assert.strictEqual(csvFileName("/x/y/bd.avl", 1), "bd-case-1.csv");
   assert.strictEqual(csvFileName("C:\\x\\b737.avl", 12), "b737-case-12.csv");
-  assert.strictEqual(csvFileName("", 2), "ravl-case-2.csv");
+  assert.strictEqual(csvFileName("", 2), "volar-case-2.csv");
   // T1645: the report's file name.
   assert.strictEqual(csvFileName("/x/bd.avl", 2, "md"), "bd-case-2.md");
   // T1729: the All cases table.
   assert.strictEqual(csvFileName("/x/bd.avl", null), "bd-all-cases.csv");
-  assert.strictEqual(csvFileName("", null, "md"), "ravl-all-cases.md");
+  assert.strictEqual(csvFileName("", null, "md"), "volar-all-cases.md");
 });
 
 test("T1818: Save JSON's file name and text match the solve schema", () => {
-  assert.strictEqual(solveJsonFileName("/x/y/bd.avl", 2), "bd-case-2.ravl-solve.json");
-  assert.strictEqual(solveJsonFileName("C:\\x\\b737.avl", 12), "b737-case-12.ravl-solve.json");
+  assert.strictEqual(solveJsonFileName("/x/y/bd.avl", 2), "bd-case-2.volar-solve.json");
+  assert.strictEqual(solveJsonFileName("C:\\x\\b737.avl", 12), "b737-case-12.volar-solve.json");
   // The name matches package.json's jsonValidation pattern for the solve schema.
   const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf8"));
   const solve = pkg.contributes.jsonValidation.find((v: { url: string }) => v.url.endsWith("/solve.schema.json"));
-  assert.strictEqual(solve.fileMatch, "*.ravl-solve.json");
+  assert.strictEqual(solve.fileMatch, "*.volar-solve.json");
   const schema = JSON.parse(
     fs.readFileSync(path.resolve(FIXTURES, "..", "..", "..", "..", "docs", "schema", "solve.schema.json"), "utf8"),
   );
@@ -446,30 +446,30 @@ test("T1819: Save JSON's derivatives and modes files, each for its schema", () =
       fs.readFileSync(path.resolve(FIXTURES, "..", "..", "..", "..", "docs", "schema", `${n}.schema.json`), "utf8"),
     ) as { required: string[] };
   const bd = load("bd");
-  const files = extraJsonFiles(bd, "/x/bd-case-1.ravl-solve.json");
+  const files = extraJsonFiles(bd, "/x/bd-case-1.volar-solve.json");
   assert.deepStrictEqual(
     files.map((f) => f.path),
-    ["/x/bd-case-1.ravl-derivs.json"],
+    ["/x/bd-case-1.volar-derivs.json"],
   );
-  assert.deepStrictEqual(matches("bd-case-1.ravl-derivs.json"), ["*.ravl-derivs.json"]);
+  assert.deepStrictEqual(matches("bd-case-1.volar-derivs.json"), ["*.volar-derivs.json"]);
   const derivs = JSON.parse(files[0].text) as Record<string, unknown>;
   assert.deepStrictEqual(derivs, JSON.parse(JSON.stringify(bd.derivatives)));
   for (const key of schemaOf("derivs").required) {
     assert.ok(key in derivs, key);
   }
   // A run with modes: its modes file too (the fixture holds only the
-  // modes table; the CLI tests check ravl modes --json against its schema).
+  // modes table; the CLI tests check volar modes --json against its schema).
   const modes = { ...bd, modes: load("bd-modes").modes };
   const both = extraJsonFiles(modes, "C:/y/plane.json");
   assert.deepStrictEqual(
     both.map((f) => f.path),
-    ["C:/y/plane.ravl-derivs.json", "C:/y/plane.ravl-modes.json"],
+    ["C:/y/plane.volar-derivs.json", "C:/y/plane.volar-modes.json"],
   );
-  assert.deepStrictEqual(matches("plane.ravl-modes.json"), ["*.ravl-modes.json"]);
+  assert.deepStrictEqual(matches("plane.volar-modes.json"), ["*.volar-modes.json"]);
   assert.deepStrictEqual(JSON.parse(both[1].text), modes.modes);
   // Neither: nothing more to write.
-  assert.deepStrictEqual(extraJsonFiles({ ...bd, derivatives: undefined }, "/x/a.ravl-solve.json"), []);
-  assert.deepStrictEqual(extraJsonFiles(null, "/x/a.ravl-solve.json"), []);
+  assert.deepStrictEqual(extraJsonFiles({ ...bd, derivatives: undefined }, "/x/a.volar-solve.json"), []);
+  assert.deepStrictEqual(extraJsonFiles(null, "/x/a.volar-solve.json"), []);
 });
 
 // T1621: a re-run of bd case 1 with a changed state, compared with the run
@@ -584,8 +584,8 @@ test("vanilla Strips table, exact and as AVL printed it", () => {
   );
 });
 
-// T1634: bd case 1's mode shapes (crates/ravl-lsp/tests/run/bd-mode-shapes.json,
-// checked against `ravl modes --json` in crates/ravl-cli/tests/lsp_run.rs),
+// T1634: bd case 1's mode shapes (crates/volar-lsp/tests/run/bd-mode-shapes.json,
+// checked against `volar modes --json` in crates/volar-cli/tests/lsp_run.rs),
 // folded under the modes table, each normalised to its largest angle state.
 test("bd short-period and Dutch-roll shapes, exact", () => {
   const shapes = load("bd-mode-shapes") as unknown as { modes: { cases: { modes: Record<string, unknown>[] }[] } };
@@ -849,7 +849,7 @@ test("relative differences", () => {
   assert.ok(ft.diffs?.flat().every((d) => d === "" || d === "n/a" || /^[+-]\d.*%$/.test(d)));
 });
 
-// T1694: each surface's Delta Cp (crates/ravl-lsp/tests/run/vanilla-dcp.json,
+// T1694: each surface's Delta Cp (crates/volar-lsp/tests/run/vanilla-dcp.json,
 // the run's `dcp` with --elements), folded, after the strip tables.
 test("vanilla's Delta Cp tables: one row per strip, one column per vortex", () => {
   const result = JSON.parse(fs.readFileSync(path.join(FIXTURES, "vanilla-dcp.json"), "utf8"));
@@ -926,7 +926,7 @@ test("the All cases table from five answers, one failed, exact", () => {
     schema: 1,
     ok: false,
     result: null,
-    error: "\nravl trim: trim convergence failed\nmore",
+    error: "\nvolar trim: trim convergence failed\nmore",
     stale: false,
   };
   const r = allCasesTables([
@@ -954,7 +954,7 @@ test("the All cases table from five answers, one failed, exact", () => {
   assert.deepStrictEqual(r.tables[0].rows, [
     ["1", ...t(bd)],
     ["2", ...t(bd2)],
-    ["3", "failed: ravl trim: trim convergence failed", "", "", "", "", ""],
+    ["3", "failed: volar trim: trim convergence failed", "", "", "", "", ""],
     ["4", "failed: the server gave no answer", "", "", "", "", ""],
     ["5", ...t(bd)],
   ]);
@@ -973,7 +973,7 @@ test("the All cases table from five answers, one failed, exact", () => {
   assert.deepStrictEqual(r.tables[0].notes, [
     null,
     null,
-    "ravl trim: trim convergence failed\nmore",
+    "volar trim: trim convergence failed\nmore",
     "the server gave no answer",
     null,
   ]);
@@ -1214,12 +1214,12 @@ test("T1798: the failed cases' errors as text", () => {
   const failed = (error: string): RunAnswer => ({ schema: 1, ok: false, result: null, error, stale: false });
   const r = allCasesTables([
     { n: 1, answer: bd },
-    { n: 3, answer: failed("\nravl trim: trim convergence failed\r\nafter 20 steps\n") },
+    { n: 3, answer: failed("\nvolar trim: trim convergence failed\r\nafter 20 steps\n") },
     { n: 7, answer: null },
   ]);
   assert.strictEqual(
     errorsText(r.tables[0]),
-    "case 3: ravl trim: trim convergence failed\n  after 20 steps\ncase 7: the server gave no answer\n",
+    "case 3: volar trim: trim convergence failed\n  after 20 steps\ncase 7: the server gave no answer\n",
   );
   assert.strictEqual(errorsText(allCasesTables([{ n: 1, answer: bd }]).tables[0]), "");
 });
@@ -1239,7 +1239,7 @@ test("T1832: the All cases table's Save JSON is one solve document of its runs",
   ) as { required: string[]; properties: Record<string, unknown> };
   const one = load("bd");
   const two = load("bd-2");
-  const failed: RunAnswer = { schema: 1, ok: false, result: null, error: "ravl: trim failed", stale: false };
+  const failed: RunAnswer = { schema: 1, ok: false, result: null, error: "volar: trim failed", stale: false };
   // Runs in any order: the cases come out in case order.
   const text = allCasesSolveJson([
     { n: 3, answer: failed },
@@ -1261,7 +1261,7 @@ test("T1832: the All cases table's Save JSON is one solve document of its runs",
   assert.strictEqual(doc.run, r1.run);
   assert.deepStrictEqual(doc.cases, JSON.parse(JSON.stringify([...r1.cases, ...r2.cases])));
   assert.deepStrictEqual(doc.skipped, [
-    { case: 3, message: "ravl: trim failed" },
+    { case: 3, message: "volar: trim failed" },
     { case: 4, message: "the server gave no answer" },
   ]);
   // No run gave JSON: nothing to save.
@@ -1270,7 +1270,7 @@ test("T1832: the All cases table's Save JSON is one solve document of its runs",
 });
 
 // T1917: with levels, a hover on a named mode's row names the MIL-F-8785C
-// requirement its level was judged by, the words of ravl_dyn::hq::requirement.
+// requirement its level was judged by, the words of volar_dyn::hq::requirement.
 test("modes table rows name their level's requirement on hover", () => {
   const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
   const modes = plain.modes.cases[0].modes.map((m) => ({ ...m, level: "two" }));
@@ -1306,8 +1306,8 @@ test("modes table rows name their level's requirement on hover", () => {
   // Without levels, no hovers.
   const before = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
   assert.strictEqual(before.tables.find((x) => x.title === MODES_TABLE)?.notes, undefined);
-  // The same words as the Rust function (crates/ravl-dyn/src/hq.rs, pinned by handling_levels.rs).
-  const rust = fs.readFileSync(path.join(__dirname, "..", "..", "..", "..", "crates", "ravl-dyn", "src", "hq.rs"), "utf8");
+  // The same words as the Rust function (crates/volar-dyn/src/hq.rs, pinned by handling_levels.rs).
+  const rust = fs.readFileSync(path.join(__dirname, "..", "..", "..", "..", "crates", "volar-dyn", "src", "hq.rs"), "utf8");
   for (const req of Object.values(MODE_REQUIREMENTS)) {
     assert.ok(rust.replace(/"\s*\n\s*"/g, "").includes(`"${req}"`), req);
   }

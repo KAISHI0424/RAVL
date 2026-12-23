@@ -1,4 +1,4 @@
-# Solver time per stage: AVL 3.52 and RAVL on b737
+# Solver time per stage: AVL 3.52 and VOLAR on b737
 
 AVL's `b737` sample (1,505 vortices, 5 controls, no bodies) on one
 machine (Intel Xeon 2.30 GHz, 4 cores), 2026-12-12 (task T996):
@@ -8,10 +8,10 @@ machine (Intel Xeon 2.30 GHz, 4 cores), 2026-12-12 (task T996):
   GAMSUM, VELSUM, AERO) with a clock around each, built with the reference
   flags (`-O -fomit-frame-pointer -fdefault-real-8`). AVL runs on one
   core. Output: `tools/probes/stagetime/b737.txt`.
-- RAVL: `cargo bench -p ravl-aero --bench kernels -- solve_chain_b737`
+- VOLAR: `cargo bench -p volar-aero --bench kernels -- solve_chain_b737`
   (criterion medians, release build).
 
-| Stage | AVL routine | AVL | RAVL serial | RAVL parallel |
+| Stage | AVL routine | AVL | VOLAR serial | VOLAR parallel |
 |---|---|---:|---:|---:|
 | Normalwash AIC | SETUP: VVOR + AICN | 173 ms | 168 ms | 80 ms |
 | Factor the AIC | LUDCMP | 583 ms | 96 ms | 96 ms |
@@ -30,12 +30,12 @@ run on a shared machine (AVL's AIC took 173-306 ms in three runs).
 What the table shows:
 
 - **VELSUM** is AVL's most expensive stage per state (0.84 s): it sums
-  the velocity matrices with the circulations at every call. RAVL's
-  VELSUM is 22 times faster, and RAVL's fast path skips it for a state on a stored setup
+  the velocity matrices with the circulations at every call. VOLAR's
+  VELSUM is 22 times faster, and VOLAR's fast path skips it for a state on a stored setup
   (`Prepared`, about 1 ms per state; tools/bench/budget.txt).
-- **LU**: RAVL's factoring (faer, blocked) is 6 times faster than AVL's
+- **LU**: VOLAR's factoring (faer, blocked) is 6 times faster than AVL's
   LUDCMP.
-- **Unit solutions**: RAVL's separate functions (`unit_solutions`,
+- **Unit solutions**: VOLAR's separate functions (`unit_solutions`,
   `control_unit_solutions`) each factor the matrix again (360 ms, the
   serial column, benchmark `unit_solutions/separate`). A setup
   (`Prepared`) back-substitutes every right-hand side with the factors
@@ -44,15 +44,15 @@ What the table shows:
   benchmark `unit_solutions`), bit for bit the separate functions'
   vectors on any number of threads (`unit_solutions_once.rs`).
 - **Decambering's strip camber solutions** (T1034, `Prepared::strip_camber`,
-  RAVL's own): six right-hand sides per strip, back-substituted with the
+  VOLAR's own): six right-hand sides per strip, back-substituted with the
   setup's factors and refined once, in parallel. b737 (137 strips, 822
   right-hand sides, 1505 vortices): 0.67 s on 4 cores once per geometry
-  (`crates/ravl-aero/tests/decamber_sensitivity.rs::b737_cost`,
+  (`crates/volar-aero/tests/decamber_sensitivity.rs::b737_cost`,
   2026-12-20); the sensitivity matrix at a flight state then takes
   0.5 ms. A whole decambered state (strip lift, matrix and a warm-started
   Newton solve) takes 0.77 ms on b737, 0.027 of an exact state, under
   the plan's 5 ms (T1042; budgeted as `decamber_vs_exact` in
-  `tools/bench/budget.txt`, run by `cargo run --release -p ravl-aero
+  `tools/bench/budget.txt`, run by `cargo run --release -p volar-aero
   --example budget`).
 - **A moved surface** (T1604, T1605): `update_aic` recomputes only the
   moved vortices' AIC rows and columns, bit for bit the full matrix;
@@ -77,5 +77,5 @@ What the table shows:
   block: a 20-point fast sweep of b737's fin position takes 2.3 s
   against 7.6 s for 20 fresh setups (`moved_sweep_vs_fresh` 0.31 in the
   budget); exact, 3.6 s against 6.2 s.
-- **Velocity matrices** serial are slower in RAVL than AVL's VVOR; RAVL
+- **Velocity matrices** serial are slower in VOLAR than AVL's VVOR; VOLAR
   builds them in parallel, which brings them level.

@@ -1,65 +1,67 @@
-# `ravl` command-line reference
+# `volar` command-line reference
 
 <!-- Generated from the program's own argument definitions by
-     `cargo run -p ravl-xtask -- cli-docs docs/cli.md`; do not edit by hand. -->
+     `cargo run -p volar-xtask -- cli-docs docs/cli.md`; do not edit by hand. -->
 
-RAVL: a Rust port of MIT's AVL (Drela and Youngren)
+VOLAR (VOrtex LAttice in Rust): a port of MIT's AVL (Drela and Youngren)
 
-Usage: `ravl <COMMAND>`
+Usage: `volar <COMMAND>`
 
 | Command | What it does |
 |---------|--------------|
-| [`ravl check`](#ravl-check) | Load a configuration (.avl) as AVL does and report its problems |
-| [`ravl mass`](#ravl-mass) | Print the mass summary of a mass file (.mass), as AVL's MASS command does |
-| [`ravl fmt`](#ravl-fmt) | Print a configuration (.avl) rewritten in RAVL's layout (every value AVL reads is kept; comments and spacing are not) |
-| [`ravl runcases`](#ravl-runcases) | List the run cases of a run-case file (.run) as AVL reads them, in the layout AVL saves them in (OPER, S) |
-| [`ravl stl`](#ravl-stl) | Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each |
-| [`ravl diff-mrf`](#ravl-diff-mrf) | Compare two MRF files (AVL's machine-readable output) as RAVL's tests do: equal text and layout, numbers within a tolerance |
-| [`ravl solve`](#ravl-solve) | Run one run case of a configuration (.avl, with the .run file beside it) and print AVL's total forces (the FT listing) |
-| [`ravl derivs`](#ravl-derivs) | Run one run case of a configuration and print AVL's total forces and stability-axis derivatives (the ST listing), or the geometry-axis derivatives (SB) with --body |
-| [`ravl hinge`](#ravl-hinge) | Run one run case of a configuration and print AVL's control hinge moment table (the HM listing) |
-| [`ravl modes`](#ravl-modes) | Trim every run case of a configuration as AVL's session does before its MODE menu, and print the eigenvalues of each case's dynamics as AVL's eigenvalue file (eig.txt) holds them |
-| [`ravl trim`](#ravl-trim) | Trim one run case of a configuration with AVL's Newton loop (EXEC, as OPER's X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT) |
-| [`ravl shear`](#ravl-shear) | Run one run case of a configuration and print AVL's shear force and bending moment along the span of each surface (the VM listing) |
-| [`ravl run`](#ravl-run) | Run every run case of a run-case file (.run) on its configuration and print AVL's total forces (FT) of each, as `ravl solve --case all --run FILE` does (cases whose trim fails are named on stderr) |
-| [`ravl loads`](#ravl-loads) | Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case's solved (or trimmed) state as CSV, for a structural model (see docs/loads.md) |
-| [`ravl grid`](#ravl-grid) | Solve a full-factorial grid of states about a run case's state (a RAVL addition): every combination of the --vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz-plane values |
-| [`ravl response`](#ravl-response) | Print the time history of a run case's linear dynamics (the state-space system `ravl modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states |
-| [`ravl locus`](#ravl-locus) | Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode |
-| [`ravl polars`](#ravl-polars) | Write each strip's polar over an alpha sweep (a RAVL addition): the run case's state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip's Reynolds and Mach number, alpha, cl, cd and cm with its table's cd and cm at that cl, as CSV |
-| [`ravl sweep`](#ravl-sweep) | Run a sweep file (a RAVL addition, docs/sweep.md): every point of its parameters (run-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column |
-| [`ravl replay`](#ravl-replay) | Feed an AVL keystroke file (what one types after starting avl FILE) through RAVL's replays of AVL's OPER and MODE menus and print their terminal text (a RAVL addition); a command RAVL does not replay stops it with exit code 2 |
-| [`ravl completions`](#ravl-completions) | Print a completion script for ravl's subcommands and options in the given shell's language (install it as the shell's docs say) |
+| [`volar check`](#volar-check) | Load a configuration (.avl) as AVL does and report its problems |
+| [`volar mass`](#volar-mass) | Print the mass summary of a mass file (.mass), as AVL's MASS command does |
+| [`volar fmt`](#volar-fmt) | Print a configuration (.avl) rewritten in VOLAR's layout (every value AVL reads is kept; comments and spacing are not) |
+| [`volar runcases`](#volar-runcases) | List the run cases of a run-case file (.run) as AVL reads them, in the layout AVL saves them in (OPER, S) |
+| [`volar stl`](#volar-stl) | Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each |
+| [`volar diff-mrf`](#volar-diff-mrf) | Compare two MRF files (AVL's machine-readable output) as VOLAR's tests do: equal text and layout, numbers within a tolerance |
+| [`volar solve`](#volar-solve) | Run one run case of a configuration (.avl, with the .run file beside it) and print AVL's total forces (the FT listing) |
+| [`volar derivs`](#volar-derivs) | Run one run case of a configuration and print AVL's total forces and stability-axis derivatives (the ST listing), or the geometry-axis derivatives (SB) with --body |
+| [`volar hinge`](#volar-hinge) | Run one run case of a configuration and print AVL's control hinge moment table (the HM listing) |
+| [`volar modes`](#volar-modes) | Trim every run case of a configuration as AVL's session does before its MODE menu, and print the eigenvalues of each case's dynamics as AVL's eigenvalue file (eig.txt) holds them |
+| [`volar trim`](#volar-trim) | Trim one run case of a configuration with AVL's Newton loop (EXEC, as OPER's X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT) |
+| [`volar shear`](#volar-shear) | Run one run case of a configuration and print AVL's shear force and bending moment along the span of each surface (the VM listing) |
+| [`volar run`](#volar-run) | Run every run case of a run-case file (.run) on its configuration and print AVL's total forces (FT) of each, as `volar solve --case all --run FILE` does (cases whose trim fails are named on stderr) |
+| [`volar loads`](#volar-loads) | Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case's solved (or trimmed) state as CSV, for a structural model (see docs/loads.md) |
+| [`volar grid`](#volar-grid) | Solve a full-factorial grid of states about a run case's state (a VOLAR addition): every combination of the --vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz-plane values |
+| [`volar response`](#volar-response) | Print the time history of a run case's linear dynamics (the state-space system `volar modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states |
+| [`volar locus`](#volar-locus) | Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode |
+| [`volar polars`](#volar-polars) | Write each strip's polar over an alpha sweep (a VOLAR addition): the run case's state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip's Reynolds and Mach number, alpha, cl, cd and cm with its table's cd and cm at that cl, as CSV |
+| [`volar sweep`](#volar-sweep) | Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column |
+| [`volar replay`](#volar-replay) | Feed an AVL keystroke file (what one types after starting avl FILE) through VOLAR's replays of AVL's OPER and MODE menus and print their terminal text (a VOLAR addition); a command VOLAR does not replay stops it with exit code 2 |
+| [`volar airfoil`](#volar-airfoil) | Write a NACA 4- or 5-digit airfoil's coordinates, for an AFILE line of a .avl file (AVL's own NACA line knows 4 digits only) (a VOLAR addition) |
+| [`volar completions`](#volar-completions) | Print a completion script for volar's subcommands and options in the given shell's language (install it as the shell's docs say) |
 
 ## Warnings and `-q`
 
-These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `ravl polars`, `ravl fmt` and `ravl stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `ravl fmt`, `ravl stl`, `ravl solve`, `ravl derivs`, `ravl hinge`, `ravl modes`, `ravl trim`, `ravl shear`, `ravl run`, `ravl loads`, `ravl grid`, `ravl response`, `ravl locus`, `ravl polars`, `ravl sweep`. Their `-q, --quiet` leaves out only those warnings. Errors, the solve's own warnings (such as polar lookups past a table's edges) and notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
+These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `volar polars`, `volar fmt` and `volar stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `volar fmt`, `volar stl`, `volar solve`, `volar derivs`, `volar hinge`, `volar modes`, `volar trim`, `volar shear`, `volar run`, `volar loads`, `volar grid`, `volar response`, `volar locus`, `volar polars`, `volar sweep`. Their `-q, --quiet` leaves out only those warnings. Errors, the solve's own warnings (such as polar lookups past a table's edges) and notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
 
-## `ravl check`
+## `volar check`
 
 Load a configuration (.avl) as AVL does and report its problems
 
-Usage: `ravl check [OPTIONS] <FILE>`
+Usage: `volar check [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
-| `<FILE>` | The .avl file, or - to read it from standard input (AFILE and BFILE files are then found from the current folder); a .toml sweep file gets the checks `ravl sweep` makes before solving, and takes no other option but --json |
+| `<FILE>` | The .avl file, or - to read it from standard input (AFILE and BFILE files are then found from the current folder); a .toml sweep file gets the checks `volar sweep` makes before solving, and takes no other option but --json |
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--json` |  |  | Print the result as one JSON object (see docs/cli-json.md) |
 | `--controls` |  |  | After the report, print AVL's variable/constraint table with the D1 ... Dn control variables, as OPER first shows it (with --json: a "controls" list) |
 | `--designs` |  |  | After the report, list each DESIGN line: its design variable, surface, section and weight (with --json: a "designs_used" list) |
+| `--airfoils` |  |  | After the report, list each section's airfoil: its NACA number or file, and its largest thickness and camber with their places along the chord (with --json: an "airfoils" list) |
 | `--limits` |  |  | After the report, print the file's counts against AVL 3.52's array limits (with --json: a "limits" list) |
 | `--names` |  |  | Before the report, list the surfaces and bodies (and their YDUPLICATE images) as AVL's LOAD prints them ("Building surface: ..."); text output only |
-| `--solve` |  |  | Then also solve every run case as `ravl solve --case all` does (trimmed from a fresh session) and report a failed trim (exit code 1) or a solver warning as a diagnostic line, with a summary line (text output only) |
-| `--polars` | `<FILE>` |  | Also check a section-polar side file against the .avl file (its lines and polar CSVs, as ravl solve --polars reads them): an error as a diagnostic line (exit code 1), else how many sections have a polar and each section's table; with --solve the run cases are solved with the polars (swept when the side file has the swept line, which the summary line then names); with --json, a polars object [default: NAME.polars beside the .avl file, if any] |
+| `--solve` |  |  | Then also solve every run case as `volar solve --case all` does (trimmed from a fresh session) and report a failed trim (exit code 1) or a solver warning as a diagnostic line, with a summary line (text output only) |
+| `--polars` | `<FILE>` |  | Also check a section-polar side file against the .avl file (its lines and polar CSVs, as volar solve --polars reads them): an error as a diagnostic line (exit code 1), else how many sections have a polar and each section's table; with --solve the run cases are solved with the polars (swept when the side file has the swept line, which the summary line then names); with --json, a polars object [default: NAME.polars beside the .avl file, if any] |
 
-## `ravl mass`
+## `volar mass`
 
 Print the mass summary of a mass file (.mass), as AVL's MASS command does
 
-Usage: `ravl mass [OPTIONS] <FILE>`
+Usage: `volar mass [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -71,11 +73,11 @@ Usage: `ravl mass [OPTIONS] <FILE>`
 | `--json` |  |  | Print the summary as one JSON object (see docs/cli-json.md) |
 | `--apparent` |  |  | Also print the apparent mass and inertia of the air around the .avl file's configuration after the summary, as AVL's start-up does (text output only) |
 
-## `ravl fmt`
+## `volar fmt`
 
-Print a configuration (.avl) rewritten in RAVL's layout (every value AVL reads is kept; comments and spacing are not)
+Print a configuration (.avl) rewritten in VOLAR's layout (every value AVL reads is kept; comments and spacing are not)
 
-Usage: `ravl fmt [OPTIONS] <FILE>`
+Usage: `volar fmt [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -87,11 +89,11 @@ Usage: `ravl fmt [OPTIONS] <FILE>`
 | `--write` |  |  | Rewrite the file in place, first saving the original as FILE.bak (refused if that exists); an unchanged file is left alone |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
-## `ravl runcases`
+## `volar runcases`
 
 List the run cases of a run-case file (.run) as AVL reads them, in the layout AVL saves them in (OPER, S)
 
-Usage: `ravl runcases [OPTIONS] <FILE>`
+Usage: `volar runcases [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -104,11 +106,11 @@ Usage: `ravl runcases [OPTIONS] <FILE>`
 | `--needs-trim` |  |  | Also note on stderr each run case that needs trim, with the constraints that drive its variables (JSON always lists them) |
 | `--case` | `<N\|all>` | `all` | The run cases to print, from 1, or all (the default), or a list of cases and ranges such as 1,3 or 2-4 |
 
-## `ravl stl`
+## `volar stl`
 
 Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each
 
-Usage: `ravl stl [OPTIONS] <FILE>`
+Usage: `volar stl [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -121,16 +123,18 @@ Usage: `ravl stl [OPTIONS] <FILE>`
 | `--ascii` |  |  | Write ASCII STL (a `solid NAME` block per solid, numbers that read back exactly) instead of binary |
 | `--chord-points` | `<N>` |  | Resample every wing section to N points along the chord, on each of the upper and lower surfaces (cosine spacing, dense at the edges) [default: each airfoil's own points] |
 | `--sharp-te` | `<FRACTION>` |  | Close every blunt trailing edge whose gap is at most FRACTION of the chord (both edge points move to their midpoint), so the thin edge strip of sliver triangles goes away [default: keep every edge as the airfoil gives it] |
+| `--flat-thickness` | `<FRACTION>` |  | Give sections that have no thickness (no airfoil in the .avl file, or only a camber line) the thickness of a NACA 4-digit section, FRACTION of the chord at its thickest, so flat tails and fins are written too [default: leave such surfaces out] |
+| `--skip` | `<NAME>` |  | Leave out the surface or body NAME (as the .avl file names it, in any case) and its YDUPLICATE image; may be given again |
 | `--body-points` | `<N>` | `24` | Points around each body ring |
 | `--scale` | `<K\|m>` |  | Multiply every coordinate by K, or give m to convert to metres with the Lunit of FILE's .mass file (FILE with the extension .mass; units m, cm, mm, ft, in) |
-| `--info` |  |  | Also print each solid's triangle count, area, enclosed volume and bounding box (after any scaling) on stderr |
+| `--info` |  |  | Also print each solid's triangle count, area, enclosed volume and bounding box (after any scaling) on stderr, and name the pairs of solids that overlap |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
-## `ravl diff-mrf`
+## `volar diff-mrf`
 
-Compare two MRF files (AVL's machine-readable output) as RAVL's tests do: equal text and layout, numbers within a tolerance
+Compare two MRF files (AVL's machine-readable output) as VOLAR's tests do: equal text and layout, numbers within a tolerance
 
-Usage: `ravl diff-mrf [OPTIONS] <A> <B>`
+Usage: `volar diff-mrf [OPTIONS] <A> <B>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -141,11 +145,11 @@ Usage: `ravl diff-mrf [OPTIONS] <A> <B>`
 |--------|-------|---------|---------|
 | `--tol` | `<X>` | `0.000001` | The largest difference allowed between two numbers, relative to the largest number on B's line (at least 1) |
 
-## `ravl solve`
+## `volar solve`
 
 Run one run case of a configuration (.avl, with the .run file beside it) and print AVL's total forces (the FT listing)
 
-Usage: `ravl solve [OPTIONS] <FILE>`
+Usage: `volar solve [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -161,10 +165,10 @@ Usage: `ravl solve [OPTIONS] <FILE>`
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
-| `--polars` | `<FILE>` |  | Take each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own): FILE has one `surface, section, polar.csv` line per section with a polar, the CSV paths relative to FILE; the strips' Reynolds numbers come from the run case's velocity and its density's ISA altitude. Strips read past a table's edge are named on stderr. Run cases that need trim are trimmed with the polars |
-| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
-| `--wave-drag` | `<KAPPA>` |  | With --polars: add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number (its cl, thickness ratio and quarter-chord sweep), to its profile drag; KAPPA is Korn's technology factor, 0.87 for a conventional section and 0.95 for a supercritical one (RAVL's own); with --json, cdw is its share of CD |
-| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
+| `--polars` | `<FILE>` |  | Take each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (VOLAR's own): FILE has one `surface, section, polar.csv` line per section with a polar, the CSV paths relative to FILE; the strips' Reynolds numbers come from the run case's velocity and its density's ISA altitude. Strips read past a table's edge are named on stderr. Run cases that need trim are trimmed with the polars |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
+| `--wave-drag` | `<KAPPA>` |  | With --polars: add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number (its cl, thickness ratio and quarter-chord sweep), to its profile drag; KAPPA is Korn's technology factor, 0.87 for a conventional section and 0.95 for a supercritical one (VOLAR's own); with --json, cdw is its share of CD |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--surfaces` |  |  | Also print the forces of each surface (AVL's FN listing) |
 | `--strips` |  |  | Also print the forces of each strip (AVL's FS listing) |
 | `--elements` |  |  | Also print the vortex strengths and loads of each element (AVL's FE listing); with --json, each strip gains its vortices' Delta Cp as "dcp" and their places along the chord as "x_c" |
@@ -178,11 +182,11 @@ Usage: `ravl solve [OPTIONS] <FILE>`
 | `--force` |  |  | Replace an existing --output file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
-## `ravl derivs`
+## `volar derivs`
 
 Run one run case of a configuration and print AVL's total forces and stability-axis derivatives (the ST listing), or the geometry-axis derivatives (SB) with --body
 
-Usage: `ravl derivs [OPTIONS] <FILE>`
+Usage: `volar derivs [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -200,28 +204,28 @@ Usage: `ravl derivs [OPTIONS] <FILE>`
 | `--pitch-rate` | `<Q>` |  | Set the pitch rate qc/2V directly, as a .run file's `qc/2V -> qc/2V = Q` line does (a run case of a .run file) |
 | `--yaw-rate` | `<R>` |  | Set the yaw rate r'b/2V (stability axes) directly, as a .run file's `rb/2V -> rb/2V = R` line does (a run case of a .run file) |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
-| `--state-from` | `<FILE>` |  | Run at the state that `ravl trim --json` wrote to this file for the --case (one case): its alpha, beta, nonzero rates p'b/2V, qc/2V, r'b/2V and every control deflection, as the options of those names set them |
+| `--state-from` | `<FILE>` |  | Run at the state that `volar trim --json` wrote to this file for the --case (one case): its alpha, beta, nonzero rates p'b/2V, qc/2V, r'b/2V and every control deflection, as the options of those names set them |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--body` |  |  | Print the geometry-axis derivatives (AVL's SB listing) instead of the stability-axis ones (ST) |
 | `--mixed` |  |  | Print the stability-axis forces with body-axis moments (AVL's SM listing) instead of the stability-axis derivatives (ST) |
-| `--alpha-dot` |  |  | Also print RAVL's alpha-dot and beta-dot derivatives (CL, CY, CD, Cl', Cm, Cn' per alpha-dot Cref/2V and per beta-dot Bref/2V, from the lagged wake; not in AVL) after the ST listing, as OPER's ST prints them with the O menu's AD switch on (with --json, each case's alpha_dot object) |
+| `--alpha-dot` |  |  | Also print VOLAR's alpha-dot and beta-dot derivatives (CL, CY, CD, Cl', Cm, Cn' per alpha-dot Cref/2V and per beta-dot Bref/2V, from the lagged wake; not in AVL) after the ST listing, as OPER's ST prints them with the O menu's AD switch on (with --json, each case's alpha_dot object) |
 | `--lag` | `x, along` | `x` | How --alpha-dot measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |
-| `--lag-pairs` | `<UP:DOWN,...>` |  | With --alpha-dot: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, each name's YDUPLICATE image included), whatever their COMPONENTs, instead of every surface behind those of other components (lags in x; RAVL's own) |
+| `--lag-pairs` | `<UP:DOWN,...>` |  | With --alpha-dot: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, each name's YDUPLICATE image included), whatever their COMPONENTs, instead of every surface behind those of other components (lags in x; VOLAR's own) |
 | `--mrf` | `<FILE>` |  | Also write AVL's machine-readable file of the listing printed (ST, SB or SM) into this file (with --case all, every case's in order) |
-| `--polars` | `<FILE>` |  | Solve (and trim) with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own), as ravl solve --polars reads them |
-| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
-| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own); with --json, cdw is its share of CD |
-| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
+| `--polars` | `<FILE>` |  | Solve (and trim) with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (VOLAR's own), as volar solve --polars reads them |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
+| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--json` |  |  | Print the derivatives of each case as one JSON object instead (see docs/cli-json.md) |
 | `-o`, `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
-## `ravl hinge`
+## `volar hinge`
 
 Run one run case of a configuration and print AVL's control hinge moment table (the HM listing)
 
-Usage: `ravl hinge [OPTIONS] <FILE>`
+Usage: `volar hinge [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -238,20 +242,20 @@ Usage: `ravl hinge [OPTIONS] <FILE>`
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--mrf` | `<FILE>` |  | Also write AVL's machine-readable HM file into this file (with --case all, every case's in order) |
-| `--polars` | `<FILE>` |  | Solve (and trim) with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own), as ravl solve --polars reads them |
-| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
-| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own); with --json, cdw is its share of CD |
-| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
+| `--polars` | `<FILE>` |  | Solve (and trim) with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (VOLAR's own), as volar solve --polars reads them |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
+| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--json` |  |  | Print the hinge moments of each case as one JSON object instead (see docs/cli-json.md) |
 | `-o`, `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
-## `ravl modes`
+## `volar modes`
 
 Trim every run case of a configuration as AVL's session does before its MODE menu, and print the eigenvalues of each case's dynamics as AVL's eigenvalue file (eig.txt) holds them
 
-Usage: `ravl modes [OPTIONS] <FILE>`
+Usage: `volar modes [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -264,37 +268,37 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 | `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--json` |  |  | Print each case's eigenvalues and state as one JSON object instead (see docs/cli-json.md) |
 | `--eig` | `<FILE>` |  | Also write AVL's eigenvalue file (what the MODE menu's W command writes; the text output) into this file |
-| `--locus` | `<FILE>` |  | Also write the root-locus points the MODE menu's plot draws after N into this file, as CSV (case, sigma, omega): each case's eigenvalues with omega >= -1e-4, in the listing's order (a RAVL addition, for plotting elsewhere) |
-| `--table` |  |  | Print each case's modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a RAVL addition); with --polars a footer names the side file and the strips clamped at the trimmed state |
-| `--conditions` |  |  | With --table or --json: each mode's eigenvalue condition number (how far the eigenvalue can move per unit change of the system matrix; a RAVL addition), as a table column or a JSON field |
-| `--levels` | `<CAT,CLASS>` |  | With --table or --json: each named mode's MIL-F-8785C level for a flight-phase category and aircraft class (CAT,CLASS such as A,IIL: CAT A, B or C; CLASS I, IIL, IIC, III or IV), and the short period's control anticipation parameter, n/alpha and pair level (a RAVL addition) |
-| `--mass-sensitivities` |  |  | With --json: each mode's eigenvalue change per unit of the mass, the principal inertias and the products of inertia (a RAVL addition, ravl_dyn::eigen::mass_sensitivities), in the mass file's units |
+| `--locus` | `<FILE>` |  | Also write the root-locus points the MODE menu's plot draws after N into this file, as CSV (case, sigma, omega): each case's eigenvalues with omega >= -1e-4, in the listing's order (a VOLAR addition, for plotting elsewhere) |
+| `--table` |  |  | Print each case's modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a VOLAR addition); with --polars a footer names the side file and the strips clamped at the trimmed state |
+| `--conditions` |  |  | With --table or --json: each mode's eigenvalue condition number (how far the eigenvalue can move per unit change of the system matrix; a VOLAR addition), as a table column or a JSON field |
+| `--levels` | `<CAT,CLASS>` |  | With --table or --json: each named mode's MIL-F-8785C level for a flight-phase category and aircraft class (CAT,CLASS such as A,IIL: CAT A, B or C; CLASS I, IIL, IIC, III or IV), and the short period's control anticipation parameter, n/alpha and pair level (a VOLAR addition) |
+| `--mass-sensitivities` |  |  | With --json: each mode's eigenvalue change per unit of the mass, the principal inertias and the products of inertia (a VOLAR addition, volar_dyn::eigen::mass_sensitivities), in the mass file's units |
 | `--order` | `real, eispack` | `real` | The order of each case's eigenvalues (in the text, --table and --json): real (by real part, then imaginary part from the top; the default) or eispack (EISPACK RG's order, as AVL's MODE menu lists them after N) |
 | `--approximate` |  |  | Take each case's dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them, instead of the full system of its N command |
-| `--rate-terms` |  |  | Add RAVL's alpha-dot and beta-dot terms (from the lagged wake; not in AVL) to each case's system, as the MODE menu's N and C build it with the O menu's RT switch on |
+| `--rate-terms` |  |  | Add VOLAR's alpha-dot and beta-dot terms (from the lagged wake; not in AVL) to each case's system, as the MODE menu's N and C build it with the O menu's RT switch on |
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at each case's alpha and beta |
-| `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for ravl derivs), whatever their COMPONENTs (lags in x; RAVL's own) |
-| `--polars` | `<FILE>` |  | Trim each run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, so the polars' drag and moments shape the modes |
-| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
-| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own); with --json, cdw is its share of CD |
-| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
-| `--cl` | `<X>` |  | Trim alpha of each case to this lift coefficient (CL) instead of its alpha constraint, as ravl trim --cl does, before its system is built |
-| `--velocity` | `<V>` |  | Trim each case for level flight at this velocity (in the .mass file's units), as ravl trim --velocity does (OPER's C1, then V) |
-| `--cm-zero` | `<CONTROL>` |  | Trim this control of each case to zero pitching moment (Cm), as ravl trim --cm-zero does; may be repeated |
-| `--roll-zero` | `<CONTROL>` |  | Trim this control of each case to zero rolling moment, as ravl trim --roll-zero does; may be repeated |
-| `--yaw-zero` | `<CONTROL>` |  | Trim this control of each case to zero yawing moment, as ravl trim --yaw-zero does; may be repeated |
-| `--animate` | `<DIR>` |  | Instead, write each mode's animation frames of the one run case asked for (time, position and angles, as CSV for a viewer) into DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed from a fresh session as MODE's N does, and list the files with each mode's name (a RAVL addition) |
+| `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for volar derivs), whatever their COMPONENTs (lags in x; VOLAR's own) |
+| `--polars` | `<FILE>` |  | Trim each run case with section polar tables (as volar trim --polars reads them and trims, from a fresh session) before its system is built, so the polars' drag and moments shape the modes |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
+| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
+| `--cl` | `<X>` |  | Trim alpha of each case to this lift coefficient (CL) instead of its alpha constraint, as volar trim --cl does, before its system is built |
+| `--velocity` | `<V>` |  | Trim each case for level flight at this velocity (in the .mass file's units), as volar trim --velocity does (OPER's C1, then V) |
+| `--cm-zero` | `<CONTROL>` |  | Trim this control of each case to zero pitching moment (Cm), as volar trim --cm-zero does; may be repeated |
+| `--roll-zero` | `<CONTROL>` |  | Trim this control of each case to zero rolling moment, as volar trim --roll-zero does; may be repeated |
+| `--yaw-zero` | `<CONTROL>` |  | Trim this control of each case to zero yawing moment, as volar trim --yaw-zero does; may be repeated |
+| `--animate` | `<DIR>` |  | Instead, write each mode's animation frames of the one run case asked for (time, position and angles, as CSV for a viewer) into DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed from a fresh session as MODE's N does, and list the files with each mode's name (a VOLAR addition) |
 | `--dt-frame` | `<SECONDS>` | `0.05` | With --animate: the time between two frames, seconds (the MODE menu's T value DTMOVIE) |
 | `--movie-time` | `<SECONDS>` | `10` | With --animate: the length of the animation, seconds (the MODE menu's T value TMOVIE) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output, --eig or --locus file (AVL's W command asks before it overwrites one) |
 
-## `ravl trim`
+## `volar trim`
 
 Trim one run case of a configuration with AVL's Newton loop (EXEC, as OPER's X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT)
 
-Usage: `ravl trim [OPTIONS] <FILE>`
+Usage: `volar trim [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -311,27 +315,27 @@ Usage: `ravl trim [OPTIONS] <FILE>`
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--max-iterations` | `<N>` |  | The most Newton iterations EXEC may take before it gives up (AVL's 20 by default) |
-| `--polars` | `<FILE>` |  | Trim with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own), as ravl solve --polars reads them |
-| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
-| `--wave-drag` | `<KAPPA>` |  | With --polars: add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number (its cl, thickness ratio and quarter-chord sweep), to its profile drag; KAPPA is Korn's technology factor, 0.87 for a conventional section and 0.95 for a supercritical one (RAVL's own); with --json, cdw is its share of CD |
-| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
+| `--polars` | `<FILE>` |  | Trim with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (VOLAR's own), as volar solve --polars reads them |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
+| `--wave-drag` | `<KAPPA>` |  | With --polars: add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number (its cl, thickness ratio and quarter-chord sweep), to its profile drag; KAPPA is Korn's technology factor, 0.87 for a conventional section and 0.95 for a supercritical one (VOLAR's own); with --json, cdw is its share of CD |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--cl` | `<X>` |  | Trim alpha to this lift coefficient (CL) instead of the run case's alpha constraint |
 | `--velocity` | `<V>` |  | Trim for level flight at this velocity (in the .mass file's units), as OPER's C1 menu does after V: the CL from the run case's mass, gravity and density, the rates zero (a run case of a .run file) |
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
 | `--elements` |  |  | Also print the vortex strengths and loads of each element (AVL's FE listing) after each trimmed case; with --json, each strip gains its vortices' Delta Cp as "dcp" and their places along the chord as "x_c" |
-| `--mrf` | `<DIR>` |  | Also write AVL's machine-readable files of each trimmed case (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and fs-N.txt for run case N) into this folder, made if missing, as `ravl solve --mrf` does |
-| `--json` |  |  | Print each trimmed case (its state, Newton steps, totals and forces) as one JSON object instead, as `ravl solve --json` does (see docs/cli-json.md) |
+| `--mrf` | `<DIR>` |  | Also write AVL's machine-readable files of each trimmed case (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and fs-N.txt for run case N) into this folder, made if missing, as `volar solve --mrf` does |
+| `--json` |  |  | Print each trimmed case (its state, Newton steps, totals and forces) as one JSON object instead, as `volar solve --json` does (see docs/cli-json.md) |
 | `-o`, `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
-## `ravl shear`
+## `volar shear`
 
 Run one run case of a configuration and print AVL's shear force and bending moment along the span of each surface (the VM listing)
 
-Usage: `ravl shear [OPTIONS] <FILE>`
+Usage: `volar shear [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -348,20 +352,20 @@ Usage: `ravl shear [OPTIONS] <FILE>`
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--mrf` | `<FILE>` |  | Also write AVL's machine-readable VM file into this file (with --case all, every case's in order) |
-| `--polars` | `<FILE>` |  | Solve (and trim) with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own), as ravl solve --polars reads them |
-| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
-| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own); with --json, cdw is its share of CD |
-| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
+| `--polars` | `<FILE>` |  | Solve (and trim) with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (VOLAR's own), as volar solve --polars reads them |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
+| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--json` |  |  | Print each case's shear and bending-moment curves as one JSON object instead (see docs/cli-json.md) |
 | `-o`, `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
-## `ravl run`
+## `volar run`
 
-Run every run case of a run-case file (.run) on its configuration and print AVL's total forces (FT) of each, as `ravl solve --case all --run FILE` does (cases whose trim fails are named on stderr)
+Run every run case of a run-case file (.run) on its configuration and print AVL's total forces (FT) of each, as `volar solve --case all --run FILE` does (cases whose trim fails are named on stderr)
 
-Usage: `ravl run [OPTIONS] <FILE>`
+Usage: `volar run [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -370,21 +374,21 @@ Usage: `ravl run [OPTIONS] <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--avl` | `<AVL>` |  | The configuration [default: NAME.avl for the run-case file NAME.run] |
-| `--json` |  |  | Print the run cases' forces as one JSON object instead (as `ravl solve --json`; see docs/cli-json.md) |
-| `--polars` | `<FILE>` |  | Solve (and trim) each run case with section polar tables, as ravl solve --polars reads them |
-| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
-| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own); with --json, cdw is its share of CD |
-| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
+| `--json` |  |  | Print the run cases' forces as one JSON object instead (as `volar solve --json`; see docs/cli-json.md) |
+| `--polars` | `<FILE>` |  | Solve (and trim) each run case with section polar tables, as volar solve --polars reads them |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
+| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale) for every run case; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `-o`, `--output` | `<FILE>` |  | Write the output into this file instead of standard output |
 | `--force` |  |  | Replace an existing --output file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
-## `ravl loads`
+## `volar loads`
 
 Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case's solved (or trimmed) state as CSV, for a structural model (see docs/loads.md)
 
-Usage: `ravl loads [OPTIONS] <FILE>`
+Usage: `volar loads [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -396,10 +400,10 @@ Usage: `ravl loads [OPTIONS] <FILE>`
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--q` | `<PA>` | `1` | The dynamic pressure that multiplies each force [default: 1, the forces per unit dynamic pressure]; in pascals with the geometry in metres the forces are in newtons |
-| `--polars` | `<FILE>` |  | Solve (and trim) with section polar tables (as ravl solve --polars reads them): the viscous loads then hold each strip's polar drag |
-| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
-| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own); with --json, cdw is its share of CD |
-| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
+| `--polars` | `<FILE>` |  | Solve (and trim) with section polar tables (as volar solve --polars reads them): the viscous loads then hold each strip's polar drag |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
+| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale); may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--json` |  |  | Print the loads as one JSON object instead of the CSV (see docs/cli-json.md); with several run cases, NAME_caseK.json files |
 | `--resultant` |  |  | Also print on stderr the summed force of each kind of load (surface, viscous, body; with --polars the section couples too) and in all, with its moment about the run case's reference point, then the total as coefficients (`CX CY CZ Cl Cm Cn`, AVL's body axes, with the run case's `CDo`) |
@@ -408,11 +412,11 @@ Usage: `ravl loads [OPTIONS] <FILE>`
 | `--force` |  |  | Replace an existing --output file (or case files in the folder) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
-## `ravl grid`
+## `volar grid`
 
-Solve a full-factorial grid of states about a run case's state (a RAVL addition): every combination of the --vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz-plane values
+Solve a full-factorial grid of states about a run case's state (a VOLAR addition): every combination of the --vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz-plane values
 
-Usage: `ravl grid [OPTIONS] <FILE>`
+Usage: `volar grid [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -425,26 +429,27 @@ Usage: `ravl grid [OPTIONS] <FILE>`
 | `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES) for the case's state and every state of the grid; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--vary` | `<VAR=FROM:TO:COUNT>` |  | A variable and its values: alpha or beta (degrees), wx, wy or wz (the rotation rate in geometry axes, per unit speed and length), mach, xref, or a control's name (degrees); give one --vary per variable, the first changing slowest |
-| `--states` | `<TABLE.csv>` |  | Instead of --vary, solve the states a table written by ravl grid lists (their alpha, beta, rotation rate and deflections, and their Mach numbers if the table has a mach column; else the Mach number is the run case's, as is the reference point) |
+| `--states` | `<TABLE.csv>` |  | Instead of --vary, solve the states a table written by volar grid lists (their alpha, beta, rotation rate and deflections, and their Mach numbers if the table has a mach column; else the Mach number is the run case's, as is the reference point) |
 | `--fast` |  |  | Solve the states in batches with a shared setup (equal to round-off) instead of each alone; not with --polars, whose states each get their own exact solve |
-| `--polars` | `<FILE>` |  | Solve each state with the section polars this side file names (its lines and polar CSVs, as ravl solve --polars reads them): their drag and moments at each strip's Reynolds number; with --json each row also holds clamped, critical_mach_strips, near_critical_strips and, with --wave-drag, cdw |
-| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
-| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own); with --json, cdw is its share of CD |
-| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
+| `--polars` | `<FILE>` |  | Solve each state with the section polars this side file names (its lines and polar CSVs, as volar solve --polars reads them): their drag and moments at each strip's Reynolds number; with --json each row also holds clamped, critical_mach_strips, near_critical_strips and, with --wave-drag, cdw |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
+| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--derivatives` |  |  | Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma |
+| `--printed-moments` |  |  | Add the roll and yaw moments with the signs AVL prints: Cl_std and Cn_std in body axes (Cltot, Cntot), Cl_stab and Cn_stab in stability axes (Cl'tot, Cn'tot); the table's Cl and Cn have the opposite sign |
 | `--json` |  |  | Print the table as one JSON object instead (see docs/cli-json.md) |
 | `--timing` |  |  | Print on stderr how many states and factorized setups the grid took, and how long each stage took |
 | `-o`, `--output` | `<FILE>` |  | Write the table into this file instead of standard output |
 | `--force` |  |  | Replace an existing --output file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
-## `ravl response`
+## `volar response`
 
-Print the time history of a run case's linear dynamics (the state-space system `ravl modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states
+Print the time history of a run case's linear dynamics (the state-space system `volar modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states
 
 With --json the series are the CSV's numbers bit for bit, and with --degrees the angle and rate columns carry _deg in columns too
 
-Usage: `ravl response [OPTIONS] --step <SIZE> <FILE>`
+Usage: `volar response [OPTIONS] --step <SIZE> <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -461,25 +466,25 @@ Usage: `ravl response [OPTIONS] --step <SIZE> <FILE>`
 | `--dt` | `<DT>` | `0.1` | The time step, seconds |
 | `--degrees` |  |  | Write the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians |
 | `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
-| `--rate-terms` |  |  | Add RAVL's alpha-dot and beta-dot terms (from the lagged wake; not in AVL) to the system, as the MODE menu's N and C build it with the O menu's RT switch on |
+| `--rate-terms` |  |  | Add VOLAR's alpha-dot and beta-dot terms (from the lagged wake; not in AVL) to the system, as the MODE menu's N and C build it with the O menu's RT switch on |
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |
-| `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for ravl derivs), whatever their COMPONENTs (lags in x; RAVL's own) |
-| `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, as ravl modes --polars does |
-| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
-| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own); with --json, cdw is its share of CD |
-| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
+| `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for volar derivs), whatever their COMPONENTs (lags in x; VOLAR's own) |
+| `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as volar trim --polars reads them and trims, from a fresh session) before its system is built, as volar modes --polars does |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
+| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--json` |  |  | Print one JSON object instead of the CSV: the file, run file and case, the CSV's column names in order (columns) and each column's values (series), and with --polars the side file and the strips clamped at the trimmed state (clamped) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
 
-## `ravl locus`
+## `volar locus`
 
-Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
+Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
 
 A row prints - for a mode with no eigenvalue in it (a complex pair split, or the value was dropped); --json writes null there
 
-Usage: `ravl locus [OPTIONS] <FILE>`
+Usage: `volar locus [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -492,23 +497,23 @@ Usage: `ravl locus [OPTIONS] <FILE>`
 | `--level` |  |  | Sweep the speed in level flight: each row's density makes lift equal weight at the run case's trimmed CL |
 | `--mass` | `<FROM:TO:COUNT>` |  | Instead, sweep the mass (the .mass file's units), scaling the inertias with it (the radii of gyration kept) |
 | `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
-| `--rate-terms` |  |  | Add RAVL's alpha-dot and beta-dot terms (from the lagged wake; not in AVL, those of the run case's trimmed state) to each row's system |
+| `--rate-terms` |  |  | Add VOLAR's alpha-dot and beta-dot terms (from the lagged wake; not in AVL, those of the run case's trimmed state) to each row's system |
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |
-| `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for ravl derivs), whatever their COMPONENTs (lags in x; RAVL's own) |
-| `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, as ravl modes --polars does |
-| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
-| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own); with --json, cdw is its share of CD |
-| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
+| `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for volar derivs), whatever their COMPONENTs (lags in x; VOLAR's own) |
+| `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as volar trim --polars reads them and trims, from a fresh session) before its system is built, as volar modes --polars does |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
+| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--json` |  |  | Print one JSON object instead of the table: the file, run file, case and swept parameter, the column names in order (columns) and each column's values at full precision (series; null where the table prints -), and with --polars the side file and the strips clamped at the trimmed state (clamped) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
 
-## `ravl polars`
+## `volar polars`
 
-Write each strip's polar over an alpha sweep (a RAVL addition): the run case's state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip's Reynolds and Mach number, alpha, cl, cd and cm with its table's cd and cm at that cl, as CSV
+Write each strip's polar over an alpha sweep (a VOLAR addition): the run case's state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip's Reynolds and Mach number, alpha, cl, cd and cm with its table's cd and cm at that cl, as CSV
 
-Usage: `ravl polars [OPTIONS] --alpha <DEG,...> <FILE>`
+Usage: `volar polars [OPTIONS] --alpha <DEG,...> <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -520,10 +525,10 @@ Usage: `ravl polars [OPTIONS] --alpha <DEG,...> <FILE>`
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--polars` | `<FILE>` |  | Read the section polars from this side file instead of NAME.polars beside the .avl file |
-| `--karman-tsien` |  |  | Read the section polars (the side file beside the .avl file or --polars FILE) with the Karman-Tsien rule at each strip's Mach number: the tables were measured at Mach 0 (RAVL's own) |
-| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag; KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own); with --json, each alpha's cdw is its share of CD |
-| `--critical-mach` |  |  | Add a last column mcr: each row's critical Mach number from Korn's equation (its cl, the strip's thickness ratio and quarter-chord sweep, a conventional section or --wave-drag's kappa; RAVL's own); with --wave-drag also a column cdw, each row's Lock wave drag |
-| `--kappa` | `<KAPPA>` |  | The technology factor of --critical-mach's mcr column without --wave-drag (default 0.87, a conventional section; 0.95 for a supercritical one; RAVL's own) |
+| `--karman-tsien` |  |  | Read the section polars (the side file beside the .avl file or --polars FILE) with the Karman-Tsien rule at each strip's Mach number: the tables were measured at Mach 0 (VOLAR's own) |
+| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag; KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, each alpha's cdw is its share of CD |
+| `--critical-mach` |  |  | Add a last column mcr: each row's critical Mach number from Korn's equation (its cl, the strip's thickness ratio and quarter-chord sweep, a conventional section or --wave-drag's kappa; VOLAR's own); with --wave-drag also a column cdw, each row's Lock wave drag |
+| `--kappa` | `<KAPPA>` |  | The technology factor of --critical-mach's mcr column without --wave-drag (default 0.87, a conventional section; 0.95 for a supercritical one; VOLAR's own) |
 | `--strips` | `<LIST>` |  | Only these strips' rows (numbers from 1 and ranges, such as 1-3,7), in the order given |
 | `--alpha` | `<DEG,...>` |  | The angles of attack (degrees), comma-separated |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's (the strips' Mach numbers for the polar lookups, and the trim) |
@@ -536,13 +541,13 @@ Usage: `ravl polars [OPTIONS] --alpha <DEG,...> <FILE>`
 | `--json` |  |  | Write the sweep as JSON instead of CSV: one object per alpha with its strips (docs/schema/polars.schema.json) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
-## `ravl sweep`
+## `volar sweep`
 
-Run a sweep file (a RAVL addition, docs/sweep.md): every point of its parameters (run-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column
+Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column
 
 The CSV goes to --output, else to the sweep file's csv key (beside the sweep file), else to standard output. A summary (points solved and failed, each column's range) follows on stderr. The sweep file's mass key names the mass file (there is no --mass here).
 
-Usage: `ravl sweep [OPTIONS] [FILE]`
+Usage: `volar sweep [OPTIONS] [FILE]`
 
 | Argument | Meaning |
 |----------|---------|
@@ -554,7 +559,7 @@ Usage: `ravl sweep [OPTIONS] [FILE]`
 | `--json` |  |  | With --summary, --dry-run or --rerun-failed (whose CSV then goes to a file): print it as one JSON object (see docs/cli-json.md) |
 | `--failed` |  |  | With --summary: print only the CSV's failed rows (its header line and those lines, as in the file) instead of the summary |
 | `--fast` |  |  | Solve each geometry's states in batches with a shared setup (equal to round-off) instead of each alone; overrides the file's fast key |
-| `--exact` |  |  | Solve each state alone (bit for bit ravl solve's); overrides the file's fast key |
+| `--exact` |  |  | Solve each state alone (bit for bit volar solve's); overrides the file's fast key |
 | `--progress` |  |  | Print the points solved so far on stderr as the sweep runs |
 | `-o`, `--output` | `<FILE>` |  | Write the CSV into this file instead of the sweep file's csv key or standard output |
 | `--parquet` | `<FILE>` |  | Also write the results as a Parquet file (one column per CSV column, null outputs in failed rows, an error column) |
@@ -565,13 +570,13 @@ Usage: `ravl sweep [OPTIONS] [FILE]`
 | `--rerun-failed` | `<CSV>` |  | Solve again only the failed rows of a CSV this sweep file wrote and write the whole table with those rows replaced (to --output, the csv key with --force, or standard output) |
 | `--failed-parameters` | `<CSV>` |  | Print the failed points of a CSV this sweep file wrote as `[[parameter]]` tables (zip value lists) to paste into a sweep file, without solving |
 
-## `ravl replay`
+## `volar replay`
 
-Feed an AVL keystroke file (what one types after starting avl FILE) through RAVL's replays of AVL's OPER and MODE menus and print their terminal text (a RAVL addition); a command RAVL does not replay stops it with exit code 2
+Feed an AVL keystroke file (what one types after starting avl FILE) through VOLAR's replays of AVL's OPER and MODE menus and print their terminal text (a VOLAR addition); a command VOLAR does not replay stops it with exit code 2
 
 The mass file is the one beside the .avl file; the keystrokes' MASS command reads another, as in AVL (there is no --mass here).
 
-Usage: `ravl replay [OPTIONS] <FILE> <KEYS>`
+Usage: `volar replay [OPTIONS] <FILE> <KEYS>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -586,11 +591,29 @@ Usage: `ravl replay [OPTIONS] <FILE> <KEYS>`
 | `--skip-mode-shapes` |  |  | With --check: let the numbers of MODE's eigenvector lines (the four lines after each "mode N:" line) differ, since an eigenvector's scale and sign are not unique; their labels stay exact. Eigenvalue lines stay exact, so two real modes listed in the other order (bd2 and bdc's later run cases) still differ |
 | `--json` |  |  | With --check: print the verdict as one JSON object on standard output instead of the menus' text (docs/schema/replay.schema.json) |
 
-## `ravl completions`
+## `volar airfoil`
 
-Print a completion script for ravl's subcommands and options in the given shell's language (install it as the shell's docs say)
+Write a NACA 4- or 5-digit airfoil's coordinates, for an AFILE line of a .avl file (AVL's own NACA line knows 4 digits only) (a VOLAR addition)
 
-Usage: `ravl completions <SHELL>`
+Usage: `volar airfoil [OPTIONS] <DIGITS>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<DIGITS>` | The section's digits: 2412, 23012, or 23112 (reflexed) |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--thickness` | `<PERCENT>` |  | Thickness in percent of the chord (above 0, at most 40), in place of the last two digits', for a section between two numbered ones |
+| `-o`, `--output` | `<FILE>` |  | Write the coordinates into this file instead of standard output |
+| `--points` | `<N>` | `100` | Points on each of the upper and lower surfaces, cosine-spaced (2 to 150: AVL reads at most 300 in all) |
+| `--closed-te` |  |  | Close the trailing edge; the published sections are open there, by 0.25 % of the chord for a 12 % section |
+| `--force` |  |  | Replace an existing output file |
+
+## `volar completions`
+
+Print a completion script for volar's subcommands and options in the given shell's language (install it as the shell's docs say)
+
+Usage: `volar completions <SHELL>`
 
 | Argument | Meaning |
 |----------|---------|

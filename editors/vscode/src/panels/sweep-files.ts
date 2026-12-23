@@ -1,6 +1,6 @@
 // T1741: the name the sweep editor writes for a file picked with a model,
 // mass or run field's "..." button: relative to the sweep file's folder
-// (where `ravl sweep` resolves it), with "/" between folders so the file
+// (where `volar sweep` resolves it), with "/" between folders so the file
 // works on every system. No vscode import: the unit tests load it in Node.
 
 import * as path from "path";
@@ -41,14 +41,14 @@ export function relativeName(
 }
 
 /**
- * T1762: the starter sweep file "RAVL: New Sweep File" writes for the
+ * T1762: the starter sweep file "VOLAR: New Sweep File" writes for the
  * model `avlName` (a file name beside it): alpha from -4 to 10 by 2 and
- * the columns CL, CD, Cm (crates/ravl-lsp/tests/sweep/starter.sweep.toml
+ * the columns CL, CD, Cm (crates/volar-lsp/tests/sweep/starter.sweep.toml
  * is the one for vanilla.avl, which the sweep parser's test reads).
  */
 export function starterSweep(avlName: string): string {
-  return `# A sweep of ${avlName} (made by RAVL: New Sweep File). Run it with
-# RAVL: Run Sweep or \`ravl sweep FILE\`; docs/sweep.md lists every key.
+  return `# A sweep of ${avlName} (made by VOLAR: New Sweep File). Run it with
+# VOLAR: Run Sweep or \`volar sweep FILE\`; docs/sweep.md lists every key.
 [sweep]
 model = ${JSON.stringify(avlName)}
 
@@ -79,7 +79,7 @@ export function freeSweepName(stem: string, exists: (name: string) => boolean): 
 
 /**
  * T1772: what to watch for the summary of a sweep: the folder and file
- * name of the `csv` path a `ravl/sweepSummary` answer names; undefined when
+ * name of the `csv` path a `volar/sweepSummary` answer names; undefined when
  * the answer names none (no csv key, no answer).
  */
 export function summaryWatch(
@@ -98,7 +98,7 @@ export function summaryWatch(
 
 /**
  * T1786: the parameter values of the failed rows of a sweep CSV (`text`,
- * as `ravl sweep` writes it): the first `parameters` columns of each row
+ * as `volar sweep` writes it): the first `parameters` columns of each row
  * whose last column (`error`, which may hold commas) is not empty, in file
  * order. A message instead for a CSV that does not fit.
  */
@@ -129,7 +129,7 @@ export function failedPoints(text: string, parameters: number): number[][] | str
   return out;
 }
 
-/** The parsed sweep of a `ravl/sweep` answer, as far as T1786 reads it. */
+/** The parsed sweep of a `volar/sweep` answer, as far as T1786 reads it. */
 export interface SweepForm {
   readonly model: string;
   readonly mass: string | null;
@@ -144,6 +144,12 @@ export interface SweepForm {
   readonly csv: string | null;
   /** T1913: the `sp_level` column's category and class (absent from an older server). */
   readonly hq?: { readonly category: string; readonly class: string } | null;
+  /** T1603: how the mode columns' system is built; null without the keys. */
+  readonly mode_system?: {
+    readonly approximate: boolean | null;
+    readonly rate_terms: boolean | null;
+    readonly lag: string | null;
+  } | null;
 }
 
 /**
@@ -171,7 +177,7 @@ export function parameterBlocks(sweep: Pick<SweepForm, "parameters">, points: re
 
 export function rerunSweepText(sweep: SweepForm, points: readonly (readonly number[])[], from: string): string {
   const str = (v: string) => JSON.stringify(v);
-  const out = [`# The failed points of ${from}, to run again (RAVL: Rerun failed).`, "[sweep]"];
+  const out = [`# The failed points of ${from}, to run again (VOLAR: Rerun failed).`, "[sweep]"];
   out.push(`model = ${str(sweep.model)}`);
   if (sweep.mass !== null) {
     out.push(`mass = ${str(sweep.mass)}`);
@@ -197,7 +203,14 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
   }
   const list = (xs: readonly { readonly name: string }[]) => `[${xs.map((x) => str(x.name)).join(", ")}]`;
   const hq = sweep.hq ?? null;
-  if (sweep.columns.length > 0 || sweep.sensitivities.length > 0 || sweep.csv !== null || hq !== null) {
+  const modes = sweep.mode_system ?? null;
+  if (
+    sweep.columns.length > 0 ||
+    sweep.sensitivities.length > 0 ||
+    sweep.csv !== null ||
+    hq !== null ||
+    modes !== null
+  ) {
     out.push("", "[output]");
     if (sweep.columns.length > 0) {
       out.push(`columns = ${list(sweep.columns)}`);
@@ -208,6 +221,17 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
     // T1913: the levels' category and class go with the sp_level column.
     if (hq !== null) {
       out.push(`hq_category = ${str(hq.category)}`, `hq_class = ${str(hq.class)}`);
+    }
+    // T1603: and the options the mode columns' system is built with.
+    if (modes !== null) {
+      for (const key of ["approximate", "rate_terms"] as const) {
+        if (modes[key] !== null) {
+          out.push(`${key} = ${modes[key]}`);
+        }
+      }
+      if (modes.lag !== null) {
+        out.push(`lag = ${str(modes.lag)}`);
+      }
     }
     if (sweep.csv !== null) {
       const csv = sweep.csv.toLowerCase().endsWith(".csv") ? sweep.csv.slice(0, -4) : sweep.csv;
@@ -226,7 +250,7 @@ export const RERUN_CHOICES: readonly {
   {
     id: "csv",
     label: "Complete the CSV",
-    detail: "Solve the failed points again and replace their rows in the CSV (ravl sweep --rerun-failed)",
+    detail: "Solve the failed points again and replace their rows in the CSV (volar sweep --rerun-failed)",
   },
   {
     id: "file",
@@ -237,7 +261,7 @@ export const RERUN_CHOICES: readonly {
 
 /**
  * T1791: the notification after "Complete the CSV", from the
- * `ravl/sweepRerun` answer's failed counts; undefined without them.
+ * `volar/sweepRerun` answer's failed counts; undefined without them.
  */
 export function rerunNotice(
   answer: { before?: unknown; after?: unknown; stillFailed?: unknown } | null,
@@ -248,8 +272,8 @@ export function rerunNotice(
     return undefined;
   }
   const solved = Math.max(before - after, 0);
-  let notice = `RAVL: ${before} failed point${before === 1 ? "" : "s"} run again: ${solved} solved, ${after} still failed`;
-  // T1794: which rows still fail (the first ten, as `ravl sweep` lists them).
+  let notice = `VOLAR: ${before} failed point${before === 1 ? "" : "s"} run again: ${solved} solved, ${after} still failed`;
+  // T1794: which rows still fail (the first ten, as `volar sweep` lists them).
   const rows = answer?.stillFailed;
   if (Array.isArray(rows) && rows.length > 0 && rows.every((r) => typeof r === "number")) {
     const more = rows.length - 10;
@@ -259,7 +283,7 @@ export function rerunNotice(
 }
 
 /**
- * T1795: where row `row` (from 1, as `ravl sweep` numbers failed rows) of
+ * T1795: where row `row` (from 1, as `volar sweep` numbers failed rows) of
  * a sweep CSV's text sits: line `row` (the header is line 0), from column 0
  * to the line's end without its `\r`; `undefined` past the last line.
  */
@@ -276,7 +300,7 @@ export function csvRowRange(text: string, row: number): { line: number; end: num
 
 /**
  * T1799: a sweep CSV's header line and its failed rows' lines (row r is
- * line r, from 1), each as in the file with its line end, as `ravl sweep
+ * line r, from 1), each as in the file with its line end, as `volar sweep
  * --summary CSV --failed` prints them.
  */
 export function failedLinesText(text: string, rows: readonly number[]): string {

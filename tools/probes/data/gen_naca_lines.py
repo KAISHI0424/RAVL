@@ -10,7 +10,7 @@ nulls, '/', repeat counts, the limits of a 4-byte integer, tabs, text),
 then pseudo-random lines (fixed seed) built from the same pieces. ASCII
 only. No line is exactly "EOF", and no line holds only tabs and blanks:
 AVL's READ stops the program on such a line ("End of file"), which would
-end the probe (RAVL's own test covers that case). The output is committed; this script
+end the probe (VOLAR's own test covers that case). The output is committed; this script
 documents how it was made.
 """
 import random

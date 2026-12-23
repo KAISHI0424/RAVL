@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/loads.schema.json",
-  "title": "ravl loads --json",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/loads.schema.json",
+  "title": "volar loads --json",
   "description": "Every load of a run case's solved state for a structural model, times the dynamic pressure q: the surface elements' forces at their bound vortex midpoints, the strips' viscous forces and the body segments' forces, in geometry axes. Indices are from 0. Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
   "type": "object",
   "properties": {
@@ -75,11 +75,11 @@
       }
     },
     "cdw": {
-      "description": "Only with --polars and --wave-drag (T1417): Lock's wave drag's share of CD at the case's state, as ravl solve --json gives it (T1412)",
+      "description": "Only with --polars and --wave-drag (T1417): Lock's wave drag's share of CD at the case's state, as volar solve --json gives it (T1412)",
       "type": "number"
     },
     "critical_mach_strips": {
-      "description": "Only with --karman-tsien (T1387): the strips (from 1, increasing) past their Korn critical Mach number at the case's solved state, as `ravl solve --json` gives them",
+      "description": "Only with --karman-tsien (T1387): the strips (from 1, increasing) past their Korn critical Mach number at the case's solved state, as `volar solve --json` gives them",
       "type": "array",
       "items": {
         "type": "integer",
@@ -87,7 +87,7 @@
       }
     },
     "near_critical_strips": {
-      "description": "Only with --karman-tsien (T1387): the strips (from 1, increasing) within 0.05 below their Korn critical Mach number (drag rise is near), as `ravl solve --json` gives them",
+      "description": "Only with --karman-tsien (T1387): the strips (from 1, increasing) within 0.05 below their Korn critical Mach number (drag rise is near), as `volar solve --json` gives them",
       "type": "array",
       "items": {
         "type": "integer",

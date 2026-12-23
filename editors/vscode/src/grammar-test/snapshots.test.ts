@@ -1,5 +1,5 @@
 // T501: snapshot of the colours of every AVL sample `.avl`, `.mass` and `.run`
-// file. Run `npm run test:grammar -- --update` (sets RAVL_UPDATE_SNAPSHOTS)
+// file. Run `npm run test:grammar -- --update` (sets VOLAR_UPDATE_SNAPSHOTS)
 // to rewrite them after an intended grammar change, then review the diff.
 
 import * as assert from "assert";
@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { EXTENSION_DIR, SAMPLES_DIR, snapshot, tokenize } from "./tokenize";
 
 const SNAP_DIR = path.join(EXTENSION_DIR, "test", "grammar", "snapshots");
-const UPDATE = process.env.RAVL_UPDATE_SNAPSHOTS === "1";
+const UPDATE = process.env.VOLAR_UPDATE_SNAPSHOTS === "1";
 
 const SCOPES: Record<string, string> = {
   ".avl": "source.avl",
@@ -47,7 +47,7 @@ for (const name of samples) {
       fs.writeFileSync(file, got);
       return;
     }
-    assert.ok(fs.existsSync(file), `missing snapshot ${file}: run with RAVL_UPDATE_SNAPSHOTS=1`);
+    assert.ok(fs.existsSync(file), `missing snapshot ${file}: run with VOLAR_UPDATE_SNAPSHOTS=1`);
     assert.strictEqual(got, fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n"), name);
   });
 }

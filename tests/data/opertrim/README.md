@@ -21,4 +21,4 @@ in C2), `c 1.0`, `v 30`, `mm 40` (every case), `3` (case 3 set up
 again), a blank line back to OPER, `l` (the run cases), a blank line
 out of OPER, `quit`.
 
-`crates/ravl-aero/tests/oper_trim.rs` replays it with `oper_session`.
+`crates/volar-aero/tests/oper_trim.rs` replays it with `oper_session`.

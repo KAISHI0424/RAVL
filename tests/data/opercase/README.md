@@ -15,4 +15,4 @@ arg title`, `l` (RUNSAV to the terminal), `+` (5/6), `-` six times (down
 to 1/1, then "Cannot delete"), `n` with a blank answer (name kept), a
 blank line out of OPER, one out of AVL.
 
-`crates/ravl-aero/tests/oper_cases.rs` replays it with `oper_session`.
+`crates/volar-aero/tests/oper_cases.rs` replays it with `oper_session`.

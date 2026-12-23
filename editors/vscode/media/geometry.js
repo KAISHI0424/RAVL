@@ -63,6 +63,7 @@ import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
 
 const vscode = acquireVsCodeApi();
 const status = document.getElementById("status");
+const head = document.getElementById("head");
 
 const COLORS = {
   surface: 0x4f8fd0,
@@ -141,7 +142,8 @@ function render() {
     return;
   }
   const w = window.innerWidth;
-  const h = Math.max(window.innerHeight - status.offsetHeight, 1);
+  const h = Math.max(window.innerHeight - head.offsetHeight, 1);
+  document.body.style.setProperty("--head", `${head.offsetHeight}px`);
   renderer.setSize(w, h);
   drawTriad();
   camera.aspect = w / h;

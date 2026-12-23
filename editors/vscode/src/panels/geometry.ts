@@ -1,6 +1,6 @@
 // The 3D geometry panel (T513): a webview beside the editor that draws the
 // active AVL file's surfaces and bodies with three.js (media/geometry.js),
-// from the server's `ravl/geometry` answer (docs/vscode-model.md). It
+// from the server's `volar/geometry` answer (docs/vscode-model.md). It
 // redraws when the model tree refreshes (after edits), highlights the tree
 // selection, and a click on a surface jumps to its SURFACE line.
 
@@ -14,8 +14,8 @@ import { selectionOf, type Selection } from "./selection";
 
 export { selectionOf, type Selection };
 
-export const SHOW_GEOMETRY_COMMAND = "ravl.showGeometry";
-export const VIEW_TYPE = "ravl.geometry";
+export const SHOW_GEOMETRY_COMMAND = "volar.showGeometry";
+export const VIEW_TYPE = "volar.geometry";
 
 /** The panel's report after drawing (see media/geometry-scene.js `summary`). */
 export interface DrawnReport {
@@ -120,6 +120,8 @@ export class GeometryPanel implements vscode.Disposable {
   readonly onDidHover = this.hovered.event;
   private readonly subscriptions: vscode.Disposable[] = [];
   private shownUri: string | undefined;
+  /** T2559: each file's last solved run (by URI), for a panel opened or turned to the file after it. */
+  private readonly runs = new Map<string, RunEvent>();
   /** Fires after each drawing (tests wait on it). */
   readonly onDidDraw = this.drawn.event;
   /** Fires after each selection is shown. */
@@ -150,7 +152,7 @@ export class GeometryPanel implements vscode.Disposable {
       this.attach(
         vscode.window.createWebviewPanel(
           VIEW_TYPE,
-          "RAVL 3D Geometry",
+          "VOLAR 3D Geometry",
           { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
           { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: this.roots() },
         ),
@@ -198,23 +200,34 @@ export class GeometryPanel implements vscode.Disposable {
     if (this.panel === undefined || uri === undefined) {
       return;
     }
-    const geometry = await this.client.sendRequest<unknown>("ravl/geometry", {
+    const geometry = await this.client.sendRequest<unknown>("volar/geometry", {
       textDocument: { uri: uri.toString() },
     });
-    if (uri.toString() !== this.shownUri) {
+    const turned = uri.toString() !== this.shownUri;
+    if (turned) {
       this.selection = null;
     }
     this.shownUri = uri.toString();
-    this.panel.title = `RAVL 3D: ${uri.path.split("/").pop() ?? ""}`;
+    this.panel.title = `VOLAR 3D: ${uri.path.split("/").pop() ?? ""}`;
     this.post({ type: "geometry", uri: uri.toString(), geometry, selection: this.selection });
+    // T2559: a new panel, or one that turns to this file, takes the file's last run.
+    const run = this.runs.get(uri.toString());
+    if (turned && run !== undefined) {
+      this.colour(run);
+    }
   }
 
   /**
    * T138: colour the surfaces by run `e`'s strip lift coefficients, when
-   * the panel shows its file and the run succeeded.
+   * the panel shows its file and the run succeeded. T2559: otherwise the
+   * panel colours by it once it shows the file.
    */
   colour(e: RunEvent): void {
-    if (this.panel === undefined || e.uri !== this.shownUri || e.answer?.ok !== true) {
+    if (e.answer?.ok !== true) {
+      return;
+    }
+    this.runs.set(e.uri, e);
+    if (this.panel === undefined || e.uri !== this.shownUri) {
       return;
     }
     this.post({ type: "run", uri: e.uri, result: e.answer.result, map: this.colourMap() });
@@ -383,27 +396,29 @@ export class GeometryPanel implements vscode.Disposable {
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RAVL 3D Geometry</title>
+<title>VOLAR 3D Geometry</title>
 <style>
   html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
   body { background: var(--vscode-editor-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); }
   canvas { display: block; }
   #tip { position: fixed; pointer-events: none; padding: 3px 8px; font-size: 12px; white-space: nowrap; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); z-index: 3; }
-  #status { padding: 4px 8px; font-size: 12px; opacity: 0.8; }
-  #toolbar { position: absolute; top: 4px; right: 8px; }
+  /* T2557: one row when both fit, else the counts under the toolbar. */
+  #head { display: flex; flex-wrap: wrap-reverse; align-items: center; padding: 4px 8px; gap: 2px 8px; }
+  #status { flex: 1 1 auto; font-size: 12px; opacity: 0.8; }
+  #toolbar { display: flex; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
   #toolbar button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; margin-left: 4px; cursor: pointer; font-family: inherit; }
-  #legend { position: absolute; top: 36px; right: 8px; pointer-events: none; }
+  #legend { position: absolute; top: calc(var(--head, 28px) + 8px); right: 8px; pointer-events: none; }
   #range { width: 9em; margin-left: 8px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 1px 4px; }
   #quantity { margin-left: 8px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; }
   #range.bad { border-color: var(--vscode-inputValidation-errorBorder); }
-  #keys-help { position: absolute; top: 32px; right: 8px; max-width: 26em; padding: 4px 8px; font-size: 12px; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); z-index: 2; }
+  #keys-help { position: absolute; top: calc(var(--head, 28px) + 4px); right: 8px; max-width: 26em; padding: 4px 8px; font-size: 12px; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); z-index: 2; }
   #triad { position: absolute; left: 8px; bottom: 8px; pointer-events: none; }
 </style>
 <script type="importmap" nonce="${nonce}">{"imports": {"three": "${three.toString()}"}}</script>
 </head>
 <body>
-<div id="status">Loading…</div>
-<div id="toolbar"><button data-view="front" title="Front view (1)">Front</button><button data-view="top" title="Top view (2)">Top</button><button data-view="side" title="Side view (3)">Side</button><button data-view="iso" title="Iso view (4); 0 frames the whole model">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"><button id="keys" title="Keyboard shortcuts" aria-expanded="false">?</button></div>
+<div id="head"><div id="status">Loading…</div>
+<div id="toolbar"><button data-view="front" title="Front view (1)">Front</button><button data-view="top" title="Top view (2)">Top</button><button data-view="side" title="Side view (3)">Side</button><button data-view="iso" title="Iso view (4); 0 frames the whole model">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"><button id="keys" title="Keyboard shortcuts" aria-expanded="false">?</button></div></div>
 <div id="keys-help" hidden></div>
 <div id="legend" hidden></div>
 <div id="tip" hidden role="tooltip"></div>

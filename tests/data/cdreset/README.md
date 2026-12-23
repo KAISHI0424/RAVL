@@ -17,5 +17,5 @@ prompt "Added CD0 profile drag") and does the same.
 The `CD` item sets only `PARVAL(IPCD0)`; AVL resets no setup (unlike the
 `X`, `Y` and `Z` items, `tests/data/refreset/`). Only CXtot, CZtot, CDtot
 and CDvis change in the STs. Each later X takes one Newton step from the
-converged state. `crates/ravl-aero/tests/trim_cdref.rs` replays the session
+converged state. `crates/volar-aero/tests/trim_cdref.rs` replays the session
 with `Session::set_cdref`.

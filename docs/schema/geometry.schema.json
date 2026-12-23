@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/geometry.schema.json",
-  "title": "RAVL geometry JSON (ravl_geom::json, schema 1)",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/geometry.schema.json",
+  "title": "VOLAR geometry JSON (volar_geom::json, schema 1)",
   "description": "The whole mesh AVL builds from an .avl file: surfaces, strips, horseshoe vortices, bodies and body nodes. Vectors are [x, y, z] in AVL's geometry axes; indices are 0-based. A float that is not finite is the string \"NaN\", \"Infinity\" or \"-Infinity\".",
   "type": "object",
   "properties": {

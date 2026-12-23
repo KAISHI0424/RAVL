@@ -1,0 +1,144 @@
+{
+  "cases": [],
+  "columns": [
+    "CL",
+    "CD",
+    "CY",
+    "Cl",
+    "Cm",
+    "Cn",
+    "CLff",
+    "CDff",
+    "CYff",
+    "e",
+    "CLa",
+    "CYb",
+    "Clp",
+    "Cmq",
+    "Cnr",
+    "Cma",
+    "Cl_std",
+    "Cl_stab",
+    "Cn_std",
+    "Cn_stab",
+    "short_period.re",
+    "short_period.im",
+    "short_period.zeta",
+    "short_period.wn",
+    "short_period.cond",
+    "phugoid.re",
+    "phugoid.im",
+    "phugoid.zeta",
+    "phugoid.wn",
+    "phugoid.cond",
+    "dutch_roll.re",
+    "dutch_roll.im",
+    "dutch_roll.zeta",
+    "dutch_roll.wn",
+    "dutch_roll.cond",
+    "roll.re",
+    "roll.im",
+    "roll.zeta",
+    "roll.wn",
+    "roll.cond",
+    "spiral.re",
+    "spiral.im",
+    "spiral.zeta",
+    "spiral.wn",
+    "spiral.cond",
+    "n_alpha",
+    "cap",
+    "sp_level"
+  ],
+  "companion_notes": {
+    "mass": null,
+    "run": null
+  },
+  "derived_error": null,
+  "dropped_trims": [],
+  "error": null,
+  "files": {
+    "mass": null,
+    "model": null,
+    "run": null
+  },
+  "mach_warnings": [],
+  "paths": [
+    "alpha",
+    "beta",
+    "pb2V",
+    "qc2V",
+    "rb2V",
+    "Mach",
+    "CDo"
+  ],
+  "points": 5,
+  "schema": 1,
+  "sweep": {
+    "case": 2,
+    "columns": [
+      {
+        "line": 28,
+        "name": "CL"
+      },
+      {
+        "line": 28,
+        "name": "Cm"
+      }
+    ],
+    "csv": "out.csv",
+    "derived": [
+      {
+        "expr": "2 * WING.section2.chord",
+        "line": 23,
+        "path": "Sref"
+      }
+    ],
+    "fast": true,
+    "hq": {
+      "category": "A",
+      "class": "IIL"
+    },
+    "mass": "plane.mass",
+    "max_points": 100,
+    "mode_system": {
+      "approximate": false,
+      "lag": "along",
+      "rate_terms": true
+    },
+    "model": "plane.avl",
+    "parameters": [
+      {
+        "line": 13,
+        "path": "alpha",
+        "values": {
+          "kind": "bounds",
+          "start": -2.0,
+          "stop": 8.0
+        }
+      },
+      {
+        "line": 18,
+        "path": "WING.section2.chord",
+        "values": {
+          "kind": "bounds",
+          "start": 0.5,
+          "stop": 0.7
+        }
+      }
+    ],
+    "run": "plane.run",
+    "sampling": {
+      "kind": "lhs",
+      "samples": 5,
+      "seed": "9007199254740993"
+    },
+    "sensitivities": [
+      {
+        "line": 29,
+        "name": "Sref"
+      }
+    ]
+  },
+  "uses": null
+}

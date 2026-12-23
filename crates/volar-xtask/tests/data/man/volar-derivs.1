@@ -1,0 +1,123 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH volar-derivs 1  "volar-derivs 0.0.1" 
+.SH NAME
+volar\-derivs \- Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
+.SH SYNOPSIS
+\fBvolar derivs\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-roll\-rate\fR] [\fB\-\-pitch\-rate\fR] [\fB\-\-yaw\-rate\fR] [\fB\-\-control\fR] [\fB\-\-state\-from\fR] [\fB\-\-design\fR] [\fB\-\-body\fR] [\fB\-\-mixed\fR] [\fB\-\-alpha\-dot\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-mrf\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+.SH DESCRIPTION
+Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
+.SH OPTIONS
+.TP
+\fB\-\-case\fR \fI<N|all>\fR [default: 1]
+The run case to run, from 1 (without a .run file, AVL\*(Aqs one default case), or all: every run case in order, skipping (and naming) those whose trim fails; or a list of cases and ranges such as 1,3 or 2\-4, run in that order
+.TP
+\fB\-\-run\fR \fI<FILE>\fR
+Read the run cases from this .run file instead of the one beside the .avl file
+.TP
+\fB\-\-mass\fR \fI<FILE>\fR
+Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file
+.TP
+\fB\-\-alpha\fR \fI<DEG>\fR
+Set alpha directly to this angle (degrees)
+.TP
+\fB\-\-beta\fR \fI<DEG>\fR
+Set beta directly to this angle (degrees)
+.TP
+\fB\-\-mach\fR \fI<M>\fR
+Use this Mach number instead of the run case\*(Aqs
+.TP
+\fB\-\-roll\-rate\fR \fI<P>\fR
+Set the roll rate p\*(Aqb/2V (stability axes) directly, as a .run file\*(Aqs `pb/2V \-> pb/2V = P` line does (a run case of a .run file)
+.TP
+\fB\-\-pitch\-rate\fR \fI<Q>\fR
+Set the pitch rate qc/2V directly, as a .run file\*(Aqs `qc/2V \-> qc/2V = Q` line does (a run case of a .run file)
+.TP
+\fB\-\-yaw\-rate\fR \fI<R>\fR
+Set the yaw rate r\*(Aqb/2V (stability axes) directly, as a .run file\*(Aqs `rb/2V \-> rb/2V = R` line does (a run case of a .run file)
+.TP
+\fB\-\-control\fR \fI<NAME=DEG>\fR
+Set a control\*(Aqs deflection directly (degrees); may be given once per control
+.TP
+\fB\-\-state\-from\fR \fI<FILE>\fR
+Run at the state that `volar trim \-\-json` wrote to this file for the \-\-case (one case): its alpha, beta, nonzero rates p\*(Aqb/2V, qc/2V, r\*(Aqb/2V and every control deflection, as the options of those names set them
+.TP
+\fB\-\-design\fR \fI<NAME=VAL>\fR
+Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL)
+.TP
+\fB\-\-body\fR
+Print the geometry\-axis derivatives (AVL\*(Aqs SB listing) instead of the stability\-axis ones (ST)
+.TP
+\fB\-\-mixed\fR
+Print the stability\-axis forces with body\-axis moments (AVL\*(Aqs SM listing) instead of the stability\-axis derivatives (ST)
+.TP
+\fB\-\-alpha\-dot\fR
+Also print VOLAR\*(Aqs alpha\-dot and beta\-dot derivatives (CL, CY, CD, Cl\*(Aq, Cm, Cn\*(Aq per alpha\-dot Cref/2V and per beta\-dot Bref/2V, from the lagged wake; not in AVL) after the ST listing, as OPER\*(Aqs ST prints them with the O menu\*(Aqs AD switch on (with \-\-json, each case\*(Aqs alpha_dot object)
+.TP
+\fB\-\-lag\fR \fI<AXIS>\fR [default: x]
+How \-\-alpha\-dot measures the wake lag: x (Etkin\*(Aqs tail lag, the default) or along the freestream at the case\*(Aqs alpha and beta
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+x
+.IP \(bu 2
+along
+.RE
+.TP
+\fB\-\-lag\-pairs\fR \fI<UP:DOWN,...>\fR
+With \-\-alpha\-dot: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma\-separated, each name\*(Aqs YDUPLICATE image included), whatever their COMPONENTs, instead of every surface behind those of other components (lags in x; VOLAR\*(Aqs own)
+.TP
+\fB\-\-mrf\fR \fI<FILE>\fR
+Also write AVL\*(Aqs machine\-readable file of the listing printed (ST, SB or SM) into this file (with \-\-case all, every case\*(Aqs in order)
+.TP
+\fB\-\-polars\fR \fI<FILE>\fR
+Solve (and trim) with each strip\*(Aqs profile drag and section moment from section polar tables instead of the .avl file\*(Aqs CDCL (VOLAR\*(Aqs own), as volar solve \-\-polars reads them
+.TP
+\fB\-\-karman\-tsien\fR
+With \-\-polars: the polar tables were measured at Mach 0; read them with the Karman\-Tsien rule at the case\*(Aqs Mach number (each strip\*(Aqs cl taken back to Mach 0, cm corrected; VOLAR\*(Aqs own)
+.TP
+\fB\-\-wave\-drag\fR \fI<KAPPA>\fR
+Add Lock\*(Aqs wave drag, 20 (M \- M_cr)^4 above each strip\*(Aqs Korn critical Mach number, to its profile drag (with \-\-polars); KAPPA is Korn\*(Aqs technology factor, 0.87 conventional, 0.95 supercritical (VOLAR\*(Aqs own); with \-\-json, cdw is its share of CD
+.TP
+\fB\-\-kappa\fR \fI<KAPPA>\fR
+With \-\-karman\-tsien: the technology factor of the critical Mach checks (the warnings and the JSON\*(Aqs strip lists) without \-\-wave\-drag (default 0.87, a conventional section; VOLAR\*(Aqs own)
+.TP
+\fB\-\-json\fR
+Print the derivatives of each case as one JSON object instead (see docs/cli\-json.md)
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
+Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless \-\-force
+.TP
+\fB\-\-force\fR
+Replace an existing \-\-output file
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFILE\fR>
+The .avl file
+.SH EXAMPLES
+.TP
+\fBvolar derivs vanilla.avl\fR
+The stability\-axis derivatives (ST) of run case 1
+.TP
+\fBvolar derivs vanilla.avl \-\-body \-\-case 2,3\fR
+The body\-axis derivatives (SB) of run cases 2 and 3
+.TP
+\fBvolar derivs test.avl \-\-json\fR
+The derivatives as JSON
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

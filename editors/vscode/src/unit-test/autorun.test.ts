@@ -2,14 +2,23 @@
 
 import * as assert from "assert";
 import { test } from "node:test";
-import { AUTORUN_DELAY_MS, Debouncer, affects, companionPath, samePath, type Timers } from "../commands/autorun";
+import {
+  AUTORUN_DELAY_MS,
+  Debouncer,
+  affects,
+  avlOfRun,
+  caseAtLine,
+  companionPath,
+  samePath,
+  type Timers,
+} from "../commands/autorun";
 
 test("companion files as AVL names them", () => {
   assert.strictEqual(companionPath("/r/b737.avl", "run"), "/r/b737.run");
   assert.strictEqual(companionPath("/r/b737.avl", "mass"), "/r/b737.mass");
   assert.strictEqual(companionPath("/r/a.b.avl", "run"), "/r/a.run");
   assert.strictEqual(companionPath("/r.d/plane", "mass"), "/r.d/plane.mass");
-  assert.strictEqual(companionPath("C:\\dev\\RAVL\\bd.avl", "run"), "C:\\dev\\RAVL\\bd.run");
+  assert.strictEqual(companionPath("C:\\dev\\VOLAR\\bd.avl", "run"), "C:\\dev\\VOLAR\\bd.run");
 });
 
 test("saves that change the case", () => {
@@ -22,9 +31,48 @@ test("saves that change the case", () => {
     assert.ok(!affects(p, avl, links, false), p);
   }
   // Windows: drive letters and slashes as VS Code gives them.
-  assert.ok(affects("c:\\dev\\RAVL\\Vanilla.RUN", "C:\\dev\\RAVL\\vanilla.avl", [], true));
+  assert.ok(affects("c:\\dev\\VOLAR\\Vanilla.RUN", "C:\\dev\\VOLAR\\vanilla.avl", [], true));
   assert.ok(samePath("d:/x/a.dat", "D:\\x\\A.dat", true));
   assert.ok(!samePath("d:/x/a.dat", "D:\\x\\A.dat", false));
+});
+
+test("T2554: the .avl file of a .run file", () => {
+  const only =
+    (...files: string[]) =>
+    (p: string) =>
+      files.includes(p);
+  // The tree's file when the .run is its companion, though another .avl has its exact name.
+  assert.strictEqual(avlOfRun("/r/w.run", "/r/w.two.avl", only("/r/w.avl"), false), "/r/w.two.avl");
+  // Else the one beside it, if there is one.
+  assert.strictEqual(avlOfRun("/r/bd.run", "/r/b737.avl", only("/r/bd.avl"), false), "/r/bd.avl");
+  assert.strictEqual(avlOfRun("/r/bd.run", undefined, only("/r/bd.avl"), false), "/r/bd.avl");
+  assert.strictEqual(avlOfRun("/r/bd.run", "/r/b737.avl", only("/r/b737.avl"), false), undefined);
+  // AVL never reads a.b.run (a.b.avl's companion is a.run).
+  assert.strictEqual(
+    avlOfRun("/r/a.b.run", undefined, () => true, false),
+    undefined,
+  );
+  // Windows ignores case.
+  assert.strictEqual(avlOfRun("c:\\r\\BD.run", "C:\\r\\bd.avl", only(), true), "C:\\r\\bd.avl");
+  assert.strictEqual(avlOfRun("/r/BD.run", "/r/bd.avl", only(), false), undefined);
+});
+
+test("T2554: the run case a line is in", () => {
+  const lines = [
+    "",
+    " ------",
+    " Run case  1:  a",
+    " alpha -> CL = 1",
+    " ------",
+    " Run case 12:  Run case 5: b",
+    " x",
+  ];
+  assert.deepStrictEqual(
+    lines.map((_, i) => caseAtLine(lines, i)),
+    [undefined, undefined, 1, 1, 1, 12, 12],
+  );
+  assert.strictEqual(caseAtLine(lines, 99), 12, "past the end");
+  assert.strictEqual(caseAtLine([], 0), undefined);
 });
 
 /** Timers driven by hand: `advance(ms)` runs what is due. */

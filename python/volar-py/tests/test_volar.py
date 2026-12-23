@@ -318,6 +318,85 @@ def test_a_refused_trim_names_the_case_and_the_reason(tmp_path):
     assert reason.endswith(str(refused.value).removeprefix("run case 1: "))
 
 
+# T2651: the one-case functions with section polars.
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_polars_in_every_listing_equal_the_programs(tmp_path, direct):
+    """test.avl trimmed as its run file says, and with every variable set
+    directly (testcdcl-section's run case, which sets them)."""
+    sample = "testcdcl-section" if direct else "test"
+    polar_folder(tmp_path, sample)
+    avl, side = tmp_path / f"{sample}.avl", tmp_path / f"{sample}.polars"
+    # The Reynolds numbers go past the tables at a low speed.
+    run = tmp_path / f"{sample}.run"
+    slow = tmp_path / "slow"
+    slow.mkdir()
+    polar_folder(slow, sample)
+    lines = run.read_text().splitlines()
+    at = next(k for k, x in enumerate(lines) if x.strip().startswith("velocity"))
+    lines[at] = " velocity  =   1.50000     m/s"
+    (slow / f"{sample}.run").write_text("\n".join(lines) + "\n")
+    clamped = []
+    for where in [avl, slow / avl.name]:
+        polars = where.with_suffix(".polars")
+        for name, command, kwargs, options in [
+            ("solve", "solve", {}, []),
+            ("solve", "solve", {"alpha": 3.0, "elements": True}, ["--alpha=3", "--elements"]),
+            ("derivatives", "derivs", {}, []),
+            ("derivatives", "derivs", {"axes": "body"}, ["--body"]),
+            ("derivatives", "derivs", {"axes": "mixed"}, ["--mixed"]),
+            ("hinge_moments", "hinge", {}, []),
+            ("shear", "shear", {}, []),
+        ]:
+            out = subprocess.run(
+                [VOLAR, command, str(where), "--json", "-q", f"--polars={polars}", *options],
+                capture_output=True,
+                text=True,
+            )
+            assert out.returncode == 0, out.stderr
+            want = json.loads(out.stdout)["cases"][0]
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                got = getattr(volar, name)(where, polars=polars, **kwargs)
+            head = f"volar {command}: warning: "
+            printed = [x.removeprefix(head) for x in out.stderr.splitlines() if x.startswith(head)]
+            assert [str(w.message) for w in caught] == printed, (name, kwargs)
+            assert all(w.category is UserWarning for w in caught)
+            for surface in got["surfaces"] if name == "shear" else []:
+                columns = {k: v.tolist() for k, v in surface["stations"].items()}
+                rows = zip(*columns.values())
+                surface["stations"] = [dict(zip(columns, row)) for row in rows]
+            assert got == want, (name, kwargs)
+            assert {"clamped", "re_range"} <= set(got)
+            assert got["re_range"][0] <= got["re_range"][1]
+            clamped.append(len(got["clamped"]))
+        # The polars took part, and without them neither key is there.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            table = volar.solve_table(where, None, polars=polars)
+            solved = volar.solve(where, polars=polars)
+        plain = volar.solve(where)
+        assert not {"clamped", "re_range"} & set(plain)
+        assert plain["totals"]["CD"] != solved["totals"]["CD"]
+        assert table["CD"].tolist()[0] == solved["totals"]["CD"]
+        assert table["alpha"].tolist()[0] == solved["state"]["alpha"]
+    assert any(clamped)
+
+
+def test_polars_the_listings_refuse(tmp_path):
+    polar_folder(tmp_path, "test")
+    avl, bad = tmp_path / "test.avl", tmp_path / "bad.polars"
+    bad.write_text("Wing 1\n")
+    names = [("solve", "solve"), ("derivatives", "derivs"), ("hinge_moments", "hinge"), ("shear", "shear")]
+    for name, command in names:
+        for side, kind in [(tmp_path / "missing.polars", OSError), (bad, ValueError)]:
+            with pytest.raises(kind) as e:
+                getattr(volar, name)(avl, polars=side)
+            printed = derivs_json(avl, f"--polars={side}", code=1, command=command)
+            assert printed == f"volar {command}: {e.value}\n"
+
+
 # T2630: trimming with section polars.
 
 

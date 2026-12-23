@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use volar_aero::exec::exec_with_polars;
 use volar_aero::polar::{
-    PolarSession, PolarSolveError, SpanPolars, StripClamps, UnitScales, polar_drag, polar_moment,
-    strip_weights,
+    PolarSession, PolarSolveError, SpanPolars, StripClamps, StripWeight, UnitScales, polar_drag,
+    polar_moment, strip_weights,
 };
 use volar_aero::{
     AxisOptions, DirectError, OperatingPoint, Prepared, RunConstraints, Session, TRIM_ITERATIONS,
@@ -109,6 +109,27 @@ pub fn case_reynolds(
     volar_aero::polar::strip_conditions_in_units(mesh, &parval, scales)
         .map(|c| c.reynolds)
         .map_err(|e| format!("an ISA density: {e}"))
+}
+
+/// T1485: the smallest and largest of `reynolds` (each strip's) over the
+/// strips one of whose two sections has a polar in `span` (`weights`
+/// name them); `None` when none has one.
+pub fn covered_re_range(
+    span: &SpanPolars,
+    weights: &[StripWeight],
+    reynolds: &[f64],
+) -> Option<(f64, f64)> {
+    weights
+        .iter()
+        .zip(reynolds)
+        .filter(|(w, _)| {
+            let secs = &span.sections[w.surface];
+            secs[w.section].is_some() || secs[w.section + 1].is_some()
+        })
+        .map(|(_, &re)| re)
+        .fold(None, |r: Option<(f64, f64)>, x| {
+            Some(r.map_or((x, x), |(lo, hi)| (lo.min(x), hi.max(x))))
+        })
 }
 
 /// Why [`exec_with_side_polars`] gives no trim.

@@ -50,13 +50,19 @@ class _ClampedStrip(TypedDict):
     reynolds: bool
     mach: bool
 
+# What a side file's section polars add to a case's dict (T2651; only with
+# `polars=`).
+class _PolarKeys(TypedDict, total=False):
+    clamped: list[_ClampedStrip]
+    re_range: Optional[list[float]]
+
 class _PolarTrimmed(_Trimmed):
     clamped: list[_ClampedStrip]
 
 # `volar.derivatives`'s dicts (T2624): `volar derivs --json`'s case objects,
 # as docs/schema/derivs.schema.json describes them. A control's or design
 # variable's dict holds its `name` and its derivatives by AVL's names.
-class _StabilityDerivatives(TypedDict):
+class _StabilityDerivatives(_PolarKeys):
     case: int
     listing: Literal["ST", "SM"]
     derivatives: dict[str, float]
@@ -65,7 +71,7 @@ class _StabilityDerivatives(TypedDict):
     neutral_point: Optional[float]
     spiral: Optional[float]
 
-class _BodyDerivatives(TypedDict):
+class _BodyDerivatives(_PolarKeys):
     case: int
     listing: Literal["SB"]
     derivatives: dict[str, float]
@@ -132,7 +138,7 @@ class _TrimStep(TypedDict):
     residuals: list[float]
     largest_residual: float
 
-class _Solved(TypedDict):
+class _Solved(_PolarKeys):
     case: int
     title: str
     configuration: str
@@ -155,7 +161,7 @@ class _Hinge(TypedDict):
     deflection: float
     moment: Optional[float]
 
-class _HingeMoments(TypedDict):
+class _HingeMoments(_PolarKeys):
     case: int
     Sref: float
     Cref: float
@@ -327,7 +333,7 @@ class _ShearSurface(TypedDict):
     y_max: float
     stations: _Stations
 
-class _Shear(TypedDict):
+class _Shear(_PolarKeys):
     case: int
     title: str
     Mach: float
@@ -485,6 +491,7 @@ def derivatives(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
 ) -> _StabilityDerivatives: ...
 @overload
 def derivatives(
@@ -496,6 +503,7 @@ def derivatives(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
 ) -> _BodyDerivatives: ...
 @overload
 def derivatives(
@@ -507,6 +515,7 @@ def derivatives(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
 ) -> list[_StabilityDerivatives]: ...
 @overload
 def derivatives(
@@ -518,6 +527,7 @@ def derivatives(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
 ) -> list[_BodyDerivatives]: ...
 @overload
 def solve(
@@ -529,6 +539,7 @@ def solve(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
 ) -> _Solved: ...
 @overload
 def solve(
@@ -540,6 +551,7 @@ def solve(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
 ) -> list[_Solved]: ...
 def solve_table(
     path: _Path,
@@ -550,6 +562,7 @@ def solve_table(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
 ) -> dict[str, npt.NDArray[Any]]: ...
 @overload
 def hinge_moments(
@@ -560,6 +573,7 @@ def hinge_moments(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
 ) -> _HingeMoments: ...
 @overload
 def hinge_moments(
@@ -570,6 +584,7 @@ def hinge_moments(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
 ) -> list[_HingeMoments]: ...
 @overload
 def shear(
@@ -580,6 +595,7 @@ def shear(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
 ) -> _Shear: ...
 @overload
 def shear(
@@ -590,6 +606,7 @@ def shear(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
 ) -> list[_Shear]: ...
 @overload
 def loads(

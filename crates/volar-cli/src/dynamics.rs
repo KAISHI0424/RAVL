@@ -86,27 +86,6 @@ pub struct CaseSystem {
     pub re_range: Option<(f64, f64)>,
 }
 
-/// T1485: the smallest and largest of `reynolds` (each strip's) over the
-/// strips one of whose two sections has a polar in `span` (`weights`
-/// name them); `None` when none has one.
-fn covered_re_range(
-    span: &volar_aero::polar::SpanPolars,
-    weights: &[volar_aero::polar::StripWeight],
-    reynolds: &[f64],
-) -> Option<(f64, f64)> {
-    weights
-        .iter()
-        .zip(reynolds)
-        .filter(|(w, _)| {
-            let secs = &span.sections[w.surface];
-            secs[w.section].is_some() || secs[w.section + 1].is_some()
-        })
-        .map(|(_, &re)| re)
-        .fold(None, |r: Option<(f64, f64)>, x| {
-            Some(r.map_or((x, x), |(lo, hi)| (lo.min(x), hi.max(x))))
-        })
-}
-
 /// What a run case asked for got.
 #[derive(Debug, Clone)]
 pub enum Outcome {
@@ -306,7 +285,7 @@ pub fn polar_systems(
                         clamped: Some(clamps),
                         strip_cl: Some((strip_cl, trimmed.point.mach)),
                         cdw,
-                        re_range: covered_re_range(span, &weights, &reynolds),
+                        re_range: crate::strip_polars::covered_re_range(span, &weights, &reynolds),
                     })),
                 ));
             }

@@ -19,6 +19,7 @@
 
 pub mod cli;
 pub mod critical;
+pub mod decambered;
 pub mod derivs_json;
 pub mod dynamics;
 pub mod grid_table;

@@ -1,0 +1,229 @@
+//! T1592: `volar solve --polars FILE --decamber`, the strips that stall.
+//!
+//! On b737 with the section polar of `decamber_stall_listing.rs` (T1041) on
+//! every section, read from a side file: at 8 deg the listings before the
+//! block are byte for byte those without the option, and the block is the
+//! library's (tests/data/decamber-stall/b737.txt), with and without stalled
+//! strips, for `--strips` and for `--listing fs`. docs/decambering.md quotes
+//! it. A strip without a polar, a state outside a polar and the options that
+//! don't go together.
+
+use std::fmt::Write;
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use volar_testdata::{GLIBC_MATH, runs_dir, workspace_root};
+
+const DASHES: &str = " ---------------------------------------------------------------\n";
+
+/// A folder with b737 and side files: `full` with the polar on every
+/// section, `wing` on the first surface's only.
+fn scratch(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!(
+        "volar-decamber-{tag}-{}",
+        volar_testdata::test_id()
+    ));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let p = e.unwrap().path();
+        let name = p.file_name().unwrap().to_str().unwrap().to_string();
+        if name.starts_with("b737") || name.ends_with(".dat") {
+            std::fs::copy(&p, d.join(name)).unwrap();
+        }
+    }
+    let mut csv = String::from("re,mach,alpha,cl,cd,cm\n");
+    for a in -15..=25 {
+        let r = f64::from(a).to_radians();
+        let cl = 0.2 + 5.7 * r - 30.0 * r * r * r;
+        writeln!(csv, "1e6,0,{a},{cl},0.01,0").unwrap();
+    }
+    std::fs::write(d.join("stall.csv"), csv).unwrap();
+    let case = volar_io::case::load(&d.join("b737.avl")).unwrap();
+    let (mut full, mut wing) = (String::new(), String::new());
+    let mut named = std::collections::BTreeSet::new();
+    for (k, s) in case.avl.surfaces.iter().enumerate() {
+        let name = s.name.trim().to_string();
+        // A side file's line covers every surface of its name.
+        if !named.insert(name.clone()) {
+            continue;
+        }
+        for section in 1..=s.sections.len() {
+            writeln!(full, "{name}, {section}, stall.csv").unwrap();
+            if k == 0 {
+                writeln!(wing, "{name}, {section}, stall.csv").unwrap();
+            }
+        }
+    }
+    std::fs::write(d.join("full.polars"), full).unwrap();
+    std::fs::write(d.join("wing.polars"), wing).unwrap();
+    d
+}
+
+fn run(dir: &Path, args: &[&str]) -> (Option<i32>, String, String) {
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(dir)
+        .args(["solve", "b737.avl"])
+        .args(args)
+        .output()
+        .unwrap();
+    let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
+    (out.status.code(), text(out.stdout), text(out.stderr))
+}
+
+/// The library's block at `deg` degrees.
+fn pinned(deg: u32) -> String {
+    let path = workspace_root().join("tests/data/decamber-stall/b737.txt");
+    let text = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    let head = format!(" VOLAR decambering: stall margins at alpha {deg}.0000 deg\n");
+    let start = text.find(&head).unwrap();
+    let end = text[start..].find("strips stalled\n").unwrap() + "strips stalled\n".len();
+    text[start..start + end].to_string()
+}
+
+#[test]
+fn the_block_follows_unchanged_listings() {
+    let dir = scratch("block");
+    // The block's state: the header's Mach number, the elevator not trimming.
+    let state = [
+        "--mach=0.78",
+        "--control=elevator=0",
+        "--polars=full.polars",
+    ];
+    for (deg, stalled) in [(4, 0), (8, 2), (9, 12)] {
+        let alpha = format!("--alpha={deg}");
+        for listing in [&["--strips"][..], &["--listing", "fs"]] {
+            let args = [&state[..], &[&alpha], listing].concat();
+            let (code, plain, quiet) = run(&dir, &args);
+            assert_eq!(code, Some(0), "{quiet}");
+            assert!(!plain.contains("decambering") && !quiet.contains("decamber"));
+            let (code, with, err) = run(&dir, &[&args[..], &["--decamber"]].concat());
+            assert_eq!(code, Some(0), "{err}");
+            let block = with.strip_prefix(&plain).expect("the listings unchanged");
+            let block = block.strip_prefix(DASHES).expect("a line of dashes");
+            let want = pinned(deg);
+            if GLIBC_MATH {
+                assert_eq!(block, want, "{deg} deg");
+            } else {
+                assert_eq!(block.lines().count(), want.lines().count());
+                for (a, b) in block.lines().zip(want.lines()) {
+                    assert_eq!(a.ends_with("stalled"), b.ends_with("stalled"), "{a}\n{b}");
+                }
+            }
+            // Past stall, the branch on stderr; the other lines the same.
+            let said: Vec<&str> = err.lines().filter(|l| l.contains("--decamber")).collect();
+            if stalled == 0 {
+                assert_eq!(said, [""; 0]);
+            } else {
+                let want = format!(
+                    "volar solve: warning: run case 1 of b737.avl: --decamber: alpha \
+                     {deg}.000 deg: {stalled} of 137 strips past their section's CLmax; \
+                     post-stall solutions are not unique, this one continues the branch \
+                     from alpha {}.000 deg",
+                    deg - 1
+                );
+                assert_eq!(said, [want]);
+            }
+            let rest: String = err.lines().filter(|l| !l.contains("--decamber")).fold(
+                String::new(),
+                |mut s, l| {
+                    s += l;
+                    s.push('\n');
+                    s
+                },
+            );
+            assert_eq!(rest, quiet);
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// docs/decambering.md's block is the pinned one's first lines, strips 13 to
+/// 15 and last line, and the page names every column.
+#[test]
+fn the_page_quotes_the_block() {
+    let page = std::fs::read_to_string(workspace_root().join("docs/decambering.md")).unwrap();
+    let page = page.replace("\r\n", "\n");
+    let block = pinned(8);
+    let lines: Vec<&str> = block.lines().collect();
+    let quoted: Vec<&str> = [&lines[..2], &lines[14..17], &lines[lines.len() - 1..]].concat();
+    assert!(page.contains(&format!("```\n{}\n```", quoted.join("\n"))));
+    for column in [
+        "cl",
+        "alpha_eff",
+        "alpha_stall",
+        "margin",
+        "stalled",
+        "no polar",
+    ] {
+        assert!(page.contains(&format!("`{column}`")), "{column}");
+    }
+}
+
+#[test]
+fn strips_without_a_polar_and_refusals() {
+    let dir = scratch("refused");
+    let args = [
+        "--control",
+        "elevator=0",
+        "--polars",
+        "wing.polars",
+        "--decamber",
+    ];
+    let (code, out, err) = run(&dir, &[&args[..], &["--alpha=8"]].concat());
+    assert_eq!(code, Some(0), "{err}");
+    let block = &out[out.find(" VOLAR decambering").unwrap()..];
+    let bare = block.lines().filter(|l| l.ends_with("  no polar")).count();
+    let strips = block.lines().count() - 3;
+    assert_eq!(strips, 137);
+    assert_eq!(
+        bare,
+        137 - 52,
+        "the wing's strips and their images have one"
+    );
+    assert!(
+        block
+            .lines()
+            .nth(2)
+            .unwrap()
+            .starts_with("     1    6.1404 ")
+    );
+
+    // The polar ends before the angle a strip sees.
+    let csv = std::fs::read_to_string(dir.join("stall.csv")).unwrap();
+    let short: String = csv
+        .lines()
+        .take(1 + 21)
+        .fold(String::new(), |s, l| s + l + "\n");
+    std::fs::write(dir.join("stall.csv"), short).unwrap();
+    let (code, out, err) = run(&dir, &[&args[..], &["--alpha=9"]].concat());
+    assert_eq!((code, out.as_str()), (Some(1), ""), "{err}");
+    let last = err.lines().last().unwrap();
+    assert!(
+        last.starts_with("volar solve: run case 1 of b737.avl: --decamber: at alpha ")
+            && last.ends_with(" deg is outside its polar's range -15 to 5 deg"),
+        "{last}"
+    );
+
+    for (extra, named) in [
+        (&["--decamber"][..], "--polars"),
+        (
+            &["--decamber", "--polars", "full.polars", "--json"],
+            "--json",
+        ),
+        (
+            &["--decamber", "--polars", "full.polars", "--karman-tsien"],
+            "--karman-tsien",
+        ),
+        (
+            &["--decamber", "--polars", "full.polars", "--design", "x=1"],
+            "--design",
+        ),
+    ] {
+        let (code, out, err) = run(&dir, extra);
+        assert_eq!((code, out.as_str()), (Some(2), ""), "{extra:?}");
+        assert!(err.contains(named) && err.contains("--decamber"), "{err}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

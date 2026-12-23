@@ -5,6 +5,8 @@ measured or computed polars (for example XFOIL's) instead of AVL's
 `CDCL` three-point drag curve. This is VOLAR's own feature (improvement
 plan P1-P7). Nothing changes unless you ask for it: without polars every
 solve and trim is AVL's, bit for bit.
+The same polars can also make the wing stall:
+[decambering.md](decambering.md).
 
 ## The two file formats (`volar_io::polar`)
 

@@ -629,6 +629,9 @@ pub struct Listings {
     /// `volar solve --critical-mach` (T1338): every strip's Korn critical
     /// Mach number after the listings, or in the JSON's strips.
     pub critical_mach: bool,
+    /// `volar solve --decamber` (T1592): the strips' stall margins by
+    /// decambering onto `polars`, after the listings.
+    pub decamber: bool,
     /// `volar derivs --alpha-dot` (T1106): VOLAR's alpha-dot block
     /// (`volar_aero::operx::alpha_dot_text`) after the ST listing.
     pub alpha_dot: bool,
@@ -1233,6 +1236,32 @@ impl Model<'_> {
             self.critical_kappa(),
         )
         .map_err(|e| Stop::Error(format!("run case {case} of {}: {e}", self.name)))
+    }
+
+    /// `volar solve --decamber` (T1592): the stall block of the state
+    /// `point` of run case `case` with its strips decambered, a line of
+    /// dashes above it; past stall, which branch it follows on stderr.
+    fn decambered_text(&self, case: usize, point: &OperatingPoint) -> Result<String, Stop> {
+        let run = format!("run case {case} of {}", self.name);
+        let fail = |e: String| Stop::Error(format!("{run}: --decamber: {e}"));
+        let polars = self.polars.as_ref().expect("clap: --polars");
+        let reynolds = self.strip_reynolds(case, polars.scales)?;
+        let (file, mesh, p) = (self.file, self.mesh, point);
+        let prep = volar_aero::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref)
+            .map_err(|e| fail(e.to_string()))?;
+        let state = volar_cli::decambered::decambered_state(
+            &prep,
+            (file, mesh),
+            &polars.span,
+            &reynolds,
+            point,
+        )
+        .map_err(fail)?;
+        if let Some(w) = &state.warning {
+            eprintln!("{}: warning: {run}: --decamber: {w}", self.command());
+        }
+        let block = state.listing(mesh, point.alpha);
+        Ok(format!(" {}\n{block}", "-".repeat(63)))
     }
 
     /// `volar solve --critical-mach` (T1338): the table of every strip's
@@ -2672,6 +2701,9 @@ impl Model<'_> {
             if l.critical_mach {
                 out += &self.critical_text(case, &point, &solution)?;
             }
+            if l.decamber {
+                out += &self.decambered_text(case, &point)?;
+            }
             return Ok(out);
         }
         if l.surfaces {
@@ -2749,6 +2781,9 @@ impl Model<'_> {
         }
         if l.critical_mach {
             out += &self.critical_text(case, &point, &solution)?;
+        }
+        if l.decamber {
+            out += &self.decambered_text(case, &point)?;
         }
         Ok(out)
     }

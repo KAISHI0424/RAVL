@@ -302,6 +302,12 @@ pub enum Command {
         /// below it; with --json, each strip gains "t_c", "sweep" and "mcr"
         #[arg(long = "critical-mach")]
         critical_mach: bool,
+        /// Also print which strips stall (VOLAR's own): each strip's lift by
+        /// decambering onto its section polar, its effective angle, its
+        /// section's stall angle and the margin left; the other listings
+        /// stay the lattice's (see docs/decambering.md)
+        #[arg(long, requires = "polars", conflicts_with_all = ["karman_tsien", "designs", "json"])]
+        decamber: bool,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]
         surfaces: bool,

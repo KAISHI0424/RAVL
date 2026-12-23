@@ -137,6 +137,7 @@ fn run(cli: Cli) -> ExitCode {
             wave_drag,
             kappa,
             critical_mach,
+            decamber,
         } => solve::run(
             &file,
             case,
@@ -171,6 +172,7 @@ fn run(cli: Cli) -> ExitCode {
                 wave_drag,
                 kappa,
                 critical_mach,
+                decamber,
                 alpha_dot: false,
                 lag_along: false,
                 lag_pairs: Vec::new(),

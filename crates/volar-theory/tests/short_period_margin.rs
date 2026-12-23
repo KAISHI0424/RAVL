@@ -16,9 +16,10 @@
 //!   damping ratio (the row's 5% holds).
 //! - The frequency is high because SYSMAT also carries AVL's apparent mass
 //!   (0.231 kg on 7.2) and inertia (0.043 kg m² on about 2.6). With them
-//!   in the formula it is 0.3% to
-//!   0.4% low, more at the smaller margins, where the mode is slow enough
-//!   for the speed and the pitch angle to take a small part.
+//!   in the formula it is 0.3% to 0.4% low, more at the smaller margins,
+//!   where the mode is slow enough for the speed and the pitch angle to
+//!   take a small part.
+
 use std::path::Path;
 
 use volar_aero::{

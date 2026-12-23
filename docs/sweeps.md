@@ -145,7 +145,8 @@ the geometries and design sets the points make (`PointGroups` from
 1 and 1 for a sweep of run-case names only), for the dry run, the
 Python `sweep_points` and the editor's preview. With the
 `[output]` key `sensitivities` it adds `d(COLUMN)/d(PATH)` columns
-(`sensitivity_column` names them), each cell `geomsens::sensitivities`
+(`sensitivity_column` names them, and `sensitivity_error_column` the
+error column that `sensitivity_tol` adds per path), each cell `geomsens::sensitivities`
 of the row's edited file at the row's state
 (`sweep_sensitivity_columns.rs`). `base_sensitivities` gives the base
 run case's own sensitivities with error bounds, and

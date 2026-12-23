@@ -84,6 +84,8 @@ hq_class = "IIL"
 approximate = false
 rate_terms = true
 lag = "along"
+sensitivity_steps = [2.5e-7]
+sensitivity_tol = 1e-5
 csv = "out.csv"
 "#;
 
@@ -132,6 +134,8 @@ fn the_form_of_a_file_with_every_key_is_exact() {
             "derived": [{"path": "Sref", "expr": "2 * WING.section2.chord", "line": 23}],
             "columns": [{"name": "CL", "line": 28}, {"name": "Cm", "line": 28}],
             "sensitivities": [{"name": "Sref", "line": 29}],
+            "sensitivity_steps": [2.5e-7],
+            "sensitivity_tol": 1e-5,
             "csv": "out.csv",
             "max_points": 100,
             "fast": true,
@@ -1405,6 +1409,8 @@ fn the_extensions_rerun_sweep_parses() {
     assert!(s.hq.is_some());
     // T1603: and how the mode columns' system is built.
     assert_eq!(s.mode_system, full.mode_system);
+    assert_eq!(s.sensitivity_control, full.sensitivity_control);
+    assert_eq!(s.sensitivity_control.tol, Some(1e-5));
     assert_eq!(s.mode_system.lag.as_deref(), Some("along"));
     assert_eq!(s.derived.len(), 1);
     assert_eq!(s.csv.as_deref(), Some("out-failed.csv"));

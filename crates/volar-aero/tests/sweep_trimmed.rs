@@ -329,3 +329,68 @@ fn an_unknown_sensitivity_path_is_refused() {
     let start = format!("line {line}: `WING.chord`: `chord` is not a SURFACE key (");
     assert!(e.to_string().starts_with(&start), "{e}");
 }
+
+/// T1559: a trimmed sweep takes its sensitivities with the file's steps
+/// and tolerance too, and says how good they are.
+#[test]
+fn chosen_steps_in_a_trimmed_sweep() {
+    use volar_aero::geomsens::{trimmed_columns, trimmed_sensitivities};
+    let sweep = head("[[parameter]]\npath = \"CL\"\nvalues = [0.4]\n", "\"CDff\"").replace(
+        "columns = [",
+        "sensitivities = [\"WING.section2.chord\", \"STAB.angle\"]\n\
+         sensitivity_steps = [0.01, 0.5]\nsensitivity_tol = 1e-5\ncolumns = [",
+    );
+    let d = folder("steps", &sweep);
+    let csv = run_sweep_file(&d.join("sweep.toml"), AxisOptions::default(), None).unwrap();
+    let _ = std::fs::remove_dir_all(&d);
+    let table = read_sweep_file_csv(&csv).unwrap();
+    let (w, s) = ("WING.section2.chord", "STAB.angle");
+    assert_eq!(
+        table.outputs[..5],
+        [
+            "CDff".to_string(),
+            format!("d(CDff)/d({w})"),
+            format!("error({w})"),
+            format!("d(CDff)/d({s})"),
+            format!("error({s})"),
+        ]
+    );
+    let row = table.rows[0].result.as_ref().unwrap();
+    let (case, mut c) = base();
+    c.conval[5] = 0.4;
+    let dir = plane().parent().unwrap().to_path_buf();
+    let names = trimmed_columns(&c, &case.avl.control_names());
+    let want = trimmed_sensitivities(
+        &case.avl,
+        &dir,
+        false,
+        &c,
+        &[],
+        &[(w.to_string(), Some(0.01)), (s.to_string(), Some(0.5))],
+        Some(1e-5),
+        AxisOptions::default(),
+    )
+    .unwrap();
+    let mut checked = 0;
+    for (column, x) in table.outputs.iter().zip(row) {
+        for sens in &want {
+            let y = if *column == format!("error({})", sens.path) {
+                assert!(sens.relative_error <= 1e-5 && sens.relative_error > 0.0);
+                sens.relative_error
+            } else if let Some(name) = column
+                .strip_prefix("d(")
+                .and_then(|c| c.strip_suffix(&format!(")/d({})", sens.path)))
+            {
+                let k = names.iter().position(|m| m == name).unwrap();
+                sens.derivatives.as_ref().unwrap()[k]
+            } else {
+                continue;
+            };
+            assert_eq!(x.to_bits(), y.to_bits(), "{column}: {x} {y}");
+            checked += 1;
+        }
+    }
+    // Two paths: CDff, the error and four trims.
+    let trims = names.iter().filter(|n| n.starts_with("trim(")).count();
+    assert_eq!(checked, 2 * (2 + trims));
+}

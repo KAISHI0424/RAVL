@@ -138,7 +138,11 @@
         "line": 29,
         "name": "Sref"
       }
-    ]
+    ],
+    "sensitivity_steps": [
+      2.5e-7
+    ],
+    "sensitivity_tol": 0.00001
   },
   "uses": null
 }

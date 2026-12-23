@@ -27,6 +27,7 @@ fn file(sampling: Sampling, values: Vec<Values>) -> SweepFile {
         column_lines: Vec::new(),
         sensitivities: Vec::new(),
         sensitivity_lines: Vec::new(),
+        sensitivity_control: volar_io::sweep::SensitivityControl::default(),
         csv: None,
         max_points: None,
         max_points_line: 0,

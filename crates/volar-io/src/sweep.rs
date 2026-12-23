@@ -56,6 +56,8 @@ pub struct SweepFile {
     pub sensitivities: Vec<String>,
     /// The line of each sensitivity path, from 1.
     pub sensitivity_lines: Vec<usize>,
+    /// T1559: the steps the sensitivities are taken with.
+    pub sensitivity_control: SensitivityControl,
     /// The CSV file to write, if given.
     pub csv: Option<String>,
     /// The most points the sweep may have (`max_points`), if given.
@@ -322,11 +324,25 @@ pub const PARAMETER_KEYS: [&str; 6] = ["path", "values", "start", "stop", "count
 /// The keys a `[[derived]]` table may hold (T2287).
 pub const DERIVED_KEYS: [&str; 2] = ["path", "expr"];
 
+/// How the sensitivity columns choose their steps (`[output]`, T1559).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SensitivityControl {
+    /// The step of each sensitivity path (`sensitivity_steps`; empty when
+    /// not given: the default step); with `tol` the step to start from.
+    pub steps: Vec<f64>,
+    /// `sensitivity_tol`: halve the steps until every error bound is
+    /// within this fraction of its output, and add a column with the
+    /// largest one per path, if given.
+    pub tol: Option<f64>,
+}
+
 /// The keys the `[output]` table may hold (T2287).
-pub const OUTPUT_KEYS: [&str; 8] = [
+pub const OUTPUT_KEYS: [&str; 10] = [
     "columns",
     "csv",
     "sensitivities",
+    "sensitivity_steps",
+    "sensitivity_tol",
     "hq_category",
     "hq_class",
     "approximate",
@@ -516,6 +532,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         column_lines: Vec::new(),
         sensitivities: Vec::new(),
         sensitivity_lines: Vec::new(),
+        sensitivity_control: SensitivityControl::default(),
         csv: None,
         max_points: None,
         max_points_line: 0,
@@ -769,6 +786,8 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         };
         let (mut category, mut class) = (None, None);
         let mut lag_at = None;
+        let mut control_at: Option<(String, usize)> = None;
+        let mut steps_at = None;
         for (k, v) in cx.items(t, "[output]", &OUTPUT_KEYS)? {
             let key = k.get_ref().as_ref();
             if key == "csv" {
@@ -819,6 +838,32 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
                 lag_at = Some(k.span().start);
                 continue;
             }
+            // T1559: the sensitivities' steps.
+            if key == "sensitivity_steps" || key == "sensitivity_tol" {
+                control_at.get_or_insert((key.to_string(), k.span().start));
+                let positive = |v: &Spanned<DeValue<'_>>| {
+                    let x = cx.number(key, v)?;
+                    if x > 0.0 {
+                        Ok(x)
+                    } else {
+                        cx.err(v.span().start, format!("`{key}` must be positive, not {x}"))
+                    }
+                };
+                if key == "sensitivity_tol" {
+                    file.sensitivity_control.tol = Some(positive(v)?);
+                    continue;
+                }
+                let DeValue::Array(a) = v.get_ref() else {
+                    return cx.err(
+                        v.span().start,
+                        "`sensitivity_steps` must be an array of numbers",
+                    );
+                };
+                file.sensitivity_control.steps =
+                    a.iter().map(positive).collect::<Result<_, _>>()?;
+                steps_at = Some(k.span().start);
+                continue;
+            }
             let DeValue::Array(a) = v.get_ref() else {
                 return cx.err(
                     v.span().start,
@@ -855,6 +900,24 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
             && file.mode_system.rate_terms != Some(true)
         {
             return cx.err(at, "`lag` needs `rate_terms = true`");
+        }
+        // T1559: a step for every path.
+        let n = file.sensitivities.len();
+        if let Some((key, at)) = control_at.filter(|_| n == 0) {
+            return cx.err(at, format!("`{key}` needs `sensitivities`"));
+        }
+        if let Some(at) = steps_at
+            && file.sensitivity_control.steps.len() != n
+        {
+            let m = file.sensitivity_control.steps.len();
+            return cx.err(
+                at,
+                format!(
+                    "`sensitivity_steps` has {m} step{} for {n} sensitivity path{}",
+                    if m == 1 { "" } else { "s" },
+                    if n == 1 { "" } else { "s" }
+                ),
+            );
         }
     }
     Ok(file)
@@ -945,6 +1008,7 @@ pub fn write_sweep(file: &SweepFile) -> String {
     if !file.columns.is_empty()
         || file.csv.is_some()
         || !file.sensitivities.is_empty()
+        || file.sensitivity_control != SensitivityControl::default()
         || file.hq.is_some()
         || file.mode_system != ModeSystem::default()
     {
@@ -956,6 +1020,14 @@ pub fn write_sweep(file: &SweepFile) -> String {
         if !file.sensitivities.is_empty() {
             let list: Vec<String> = file.sensitivities.iter().map(|c| toml_string(c)).collect();
             let _ = writeln!(out, "sensitivities = [{}]", list.join(", "));
+        }
+        let control = &file.sensitivity_control;
+        if !control.steps.is_empty() {
+            let list: Vec<String> = control.steps.iter().map(|&x| toml_float(x)).collect();
+            let _ = writeln!(out, "sensitivity_steps = [{}]", list.join(", "));
+        }
+        if let Some(tol) = control.tol {
+            let _ = writeln!(out, "sensitivity_tol = {}", toml_float(tol));
         }
         if let Some((a, b)) = &file.hq {
             let _ = writeln!(

@@ -153,6 +153,7 @@ fn small_files_exact() {
         column_lines: Vec::new(),
         sensitivities: Vec::new(),
         sensitivity_lines: Vec::new(),
+        sensitivity_control: volar_io::sweep::SensitivityControl::default(),
         csv: None,
         max_points: None,
         max_points_line: 0,
@@ -348,6 +349,7 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                     column_lines: vec![0; columns.len()],
                     sensitivities: Vec::new(),
                     sensitivity_lines: Vec::new(),
+                    sensitivity_control: volar_io::sweep::SensitivityControl::default(),
                     columns: columns.into_iter().collect(),
                     csv,
                     max_points,
@@ -391,6 +393,24 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                 rate_terms,
                 lag: lag.filter(|_| rate_terms == Some(true)).map(str::to_string),
             };
+            f
+        })
+        // T1559: steps for the sensitivity paths, a tolerance, or both.
+        .prop_flat_map(|f| {
+            let n = f.sensitivities.len();
+            (
+                Just(f),
+                prop::option::of(prop::collection::vec(1e-300..1e300f64, n)),
+                prop::option::of(prop::num::f64::POSITIVE | prop::num::f64::SUBNORMAL),
+            )
+        })
+        .prop_map(|(mut f, steps, tol)| {
+            if !f.sensitivities.is_empty() {
+                f.sensitivity_control = volar_io::sweep::SensitivityControl {
+                    steps: steps.unwrap_or_default(),
+                    tol: tol.map(f64::abs).filter(|t| t.is_finite() && *t > 0.0),
+                };
+            }
             f
         })
 }

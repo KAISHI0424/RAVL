@@ -72,6 +72,7 @@ struct Differences {
     step: f64,
     derivatives: Result<Vec<f64>, String>,
     error: Vec<f64>,
+    relative_error: f64,
     halvings: u32,
 }
 
@@ -136,6 +137,7 @@ fn differences(
                 step: h,
                 derivatives,
                 error: Vec::new(),
+                relative_error: f64::NAN,
                 halvings: 0,
             }
         })
@@ -180,6 +182,7 @@ fn estimated_differences(
                 step: h,
                 derivatives: Err(e),
                 error: Vec::new(),
+                relative_error: f64::NAN,
                 halvings: 0,
             };
             let center = match &center {
@@ -215,6 +218,7 @@ fn estimated_differences(
                         step: h,
                         derivatives: Ok(narrow.0.clone()),
                         error,
+                        relative_error: worst,
                         halvings,
                     };
                     best = Some((worst, this));
@@ -281,6 +285,10 @@ pub struct Estimated {
     /// difference's truncation error, `|D(2h) - D(h)| / 3`, plus a
     /// rounding term `4 eps max(|f(x ± 2h)|, |f(x ± h)|) / h`.
     pub error: [f64; COLUMNS],
+    /// The largest of [`Self::error`] over its column's scale, which the
+    /// step control compares with the tolerance (T1559; NaN for a path
+    /// whose sides could not be solved).
+    pub relative_error: f64,
     /// How many times the starting step was halved.
     pub halvings: u32,
 }
@@ -321,6 +329,7 @@ pub fn estimated_sensitivities(
             } else {
                 array(&d.error)
             },
+            relative_error: d.relative_error,
             halvings: d.halvings,
             sensitivity: d.into(),
         })
@@ -343,6 +352,8 @@ pub struct TrimmedSensitivity {
     /// Each column's error bound as [`Estimated::error`]; empty without a
     /// tolerance or when `derivatives` is an error.
     pub error: Vec<f64>,
+    /// As [`Estimated::relative_error`]; NaN where `error` is empty.
+    pub relative_error: f64,
     /// How many times the starting step was halved.
     pub halvings: u32,
 }
@@ -443,6 +454,7 @@ pub fn trimmed_sensitivities(
             step: d.step,
             derivatives: d.derivatives,
             error: d.error,
+            relative_error: d.relative_error,
             halvings: d.halvings,
         })
         .collect())

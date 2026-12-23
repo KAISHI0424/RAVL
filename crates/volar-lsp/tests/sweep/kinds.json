@@ -122,7 +122,9 @@
     "sampling": {
       "kind": "zip"
     },
-    "sensitivities": []
+    "sensitivities": [],
+    "sensitivity_steps": [],
+    "sensitivity_tol": null
   },
   "uses": null
 }

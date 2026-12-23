@@ -593,6 +593,12 @@ pub fn key_detail(table: &str, key: &str) -> &'static str {
         (_, "columns") => "the CSV's output columns",
         (_, "csv") => "the CSV file to write",
         (_, "sensitivities") => "the model paths to differentiate by central differences",
+        (_, "sensitivity_steps") => {
+            "one positive step per sensitivity path (where sensitivity_tol starts, with it)"
+        }
+        (_, "sensitivity_tol") => {
+            "halve the steps until the error bounds are within this fraction; adds an error(PATH) column per path"
+        }
         (_, "hq_category") => "the MIL-F-8785C flight phase category: \"A\", \"B\" or \"C\"",
         (_, "hq_class") => "the MIL-F-8785C class: \"I\", \"IIL\", \"IIC\", \"III\" or \"IV\"",
         (_, "approximate") => {
@@ -3601,6 +3607,10 @@ fn form(s: &SweepFile) -> Value {
         "derived": derived,
         "columns": lines(&s.columns, &s.column_lines),
         "sensitivities": lines(&s.sensitivities, &s.sensitivity_lines),
+        // T1559: the sensitivities' steps (empty when not given) and
+        // tolerance (or null).
+        "sensitivity_steps": s.sensitivity_control.steps,
+        "sensitivity_tol": s.sensitivity_control.tol,
         "csv": s.csv,
         "max_points": s.max_points,
         // T1913: the `sp_level` column's category and class, or null.

@@ -74,6 +74,7 @@ fn full_file() {
             column_lines: vec![26, 26, 26],
             sensitivities: Vec::new(),
             sensitivity_lines: Vec::new(),
+            sensitivity_control: volar_io::sweep::SensitivityControl::default(),
             csv: Some("out.csv".into()),
             max_points: None,
             max_points_line: 0,

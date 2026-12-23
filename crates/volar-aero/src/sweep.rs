@@ -907,24 +907,47 @@ pub fn sweep_file_csv_models_with(
             .iter()
             .enumerate()
             .map(|(j, (v, d))| {
-                let n = sens_paths.len() * pick.len();
+                let n = sens_paths.len() * per_path(sweep, &pick);
                 if n == 0 || !matches!(&results, Ok(r) if r[j].is_ok()) {
                     return vec![String::new(); n];
                 }
-                let all = crate::geomsens::sensitivities(
-                    &edited,
-                    model_dir,
-                    latin1,
-                    v,
-                    d,
-                    &sens_paths,
-                    axes,
-                    fast,
-                )
-                .expect("checked above");
+                // T1559: with a tolerance, estimated steps and each
+                // path's largest relative error bound.
+                let all: Vec<_> = match sweep.sensitivity_control.tol {
+                    Some(tol) => crate::geomsens::estimated_sensitivities(
+                        &edited,
+                        model_dir,
+                        latin1,
+                        v,
+                        d,
+                        &sens_paths,
+                        tol,
+                        axes,
+                        fast,
+                    )
+                    .expect("checked above")
+                    .into_iter()
+                    .map(|e| (e.sensitivity.derivatives, Some(e.relative_error)))
+                    .collect(),
+                    None => crate::geomsens::sensitivities(
+                        &edited,
+                        model_dir,
+                        latin1,
+                        v,
+                        d,
+                        &sens_paths,
+                        axes,
+                        fast,
+                    )
+                    .expect("checked above")
+                    .into_iter()
+                    .map(|s| (s.derivatives, None))
+                    .collect(),
+                };
                 all.iter()
-                    .flat_map(|s| {
-                        pick.iter().map(|&p| match &s.derivatives {
+                    .flat_map(|(derivatives, error)| {
+                        let points = &points;
+                        let cells = pick.iter().map(move |&p| match derivatives {
                             Ok(d) => match p {
                                 Pick::Output(k) => d[k],
                                 Pick::Derivative(k) => d[OUTPUTS.len() + k],
@@ -944,7 +967,8 @@ pub fn sweep_file_csv_models_with(
                             }
                             .to_string(),
                             Err(_) => String::new(),
-                        })
+                        });
+                        cells.chain(error.map(|e| error_cell(derivatives.is_ok(), e)))
                     })
                     .collect()
             })
@@ -1127,8 +1151,36 @@ fn sensitivity_paths(
         volar_io::avl::model_value(file, path)
             .map_err(|message| SweepFileError::Bind(BindError { line, message }))?;
     }
-    let default = |p: &String| (p.clone(), None);
-    Ok(sweep.sensitivities.iter().map(default).collect())
+    // T1559: the file's own steps.
+    let steps = &sweep.sensitivity_control.steps;
+    let step = |(k, p): (usize, &String)| (p.clone(), steps.get(k).copied());
+    Ok(sweep.sensitivities.iter().enumerate().map(step).collect())
+}
+
+/// The cells one sensitivity path adds to a row: the output columns and,
+/// with `sensitivity_tol` (T1559), [`sensitivity_error_column`].
+fn per_path(sweep: &volar_io::sweep::SweepFile, pick: &[Pick]) -> usize {
+    pick.len() + usize::from(sweep.sensitivity_control.tol.is_some())
+}
+
+/// The cell of a path's [`sensitivity_error_column`]: `error`, empty when
+/// the path has no derivatives.
+fn error_cell(solved: bool, error: f64) -> String {
+    if solved {
+        error.to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// The CSV name of the error column of the sensitivities to model path
+/// `path` (T1559, `sensitivity_tol`): `error(WING.section2.chord)`, the
+/// largest error bound of the path's derivatives as a fraction of its
+/// output ([`crate::geomsens::Estimated::relative_error`]), which is at
+/// most the tolerance where the step control reached it.
+#[must_use]
+pub fn sensitivity_error_column(path: &str) -> String {
+    format!("error({path})")
 }
 
 /// The derived values (T1551) of every row, after checking that each
@@ -1665,7 +1717,8 @@ pub fn sweep_file_csv_trimmed(
                 .map(|&v| sensitivity_column(&trim_column(variable(v)), path)),
         );
     }
-    let n_sens = sens_paths.len() * pick.len();
+    let tol = sweep.sensitivity_control.tol;
+    let n_sens = sens_paths.len() * per_path(sweep, &pick);
     let model: Vec<usize> = (0..slots.len())
         .filter(|&k| matches!(slots[k], Slot::Model))
         .collect();
@@ -1788,7 +1841,7 @@ pub fn sweep_file_csv_trimmed(
                                 &c,
                                 &deldes,
                                 &sens_paths,
-                                None,
+                                tol,
                                 axes,
                             )
                             .expect("checked above")
@@ -1799,7 +1852,13 @@ pub fn sweep_file_csv_trimmed(
                         };
                         let mut cells: Vec<String> = sens
                             .iter()
-                            .flat_map(|s| pick.iter().map(|&p| cell(&s.derivatives, p.index())))
+                            .flat_map(|s| {
+                                let error = tol
+                                    .map(|_| error_cell(s.derivatives.is_ok(), s.relative_error));
+                                pick.iter()
+                                    .map(|&p| cell(&s.derivatives, p.index()))
+                                    .chain(error)
+                            })
                             .collect();
                         cells.push(t.steps.len().to_string());
                         cells.extend(
@@ -2026,6 +2085,9 @@ fn csv_text<'a>(
     out.extend(columns.iter().cloned());
     for path in &sweep.sensitivities {
         out.extend(columns.iter().map(|c| sensitivity_column(c, path)));
+        if sweep.sensitivity_control.tol.is_some() {
+            out.push(sensitivity_error_column(path));
+        }
     }
     out.extend(extra.iter().cloned());
     out.push("error".to_string());
@@ -2172,16 +2234,19 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
     let output =
         |c: &str| OUTPUTS.contains(&c) || DERIVATIVES.contains(&c) || PRINTED_MOMENTS.contains(&c);
     // T804: `d(CL)/d(PATH)` sensitivity columns count as outputs, and
-    // T1553's `iterations` and `trim(VARIABLE)` columns (T2602: and theirs).
-    let trim = |c: &str| {
-        c.strip_prefix("trim(")
+    // T1553's `iterations` and `trim(VARIABLE)` columns (T2602: and
+    // theirs), and T1559's `error(PATH)`.
+    let named = |c: &str, prefix: &str| {
+        c.strip_prefix(prefix)
             .is_some_and(|v| v.len() > 1 && v.ends_with(')'))
     };
+    let trim = |c: &str| named(c, "trim(");
     let known = |c: &&&str| {
         output(c)
             || **c == ITERATIONS_COLUMN
             || MODE_COLUMNS.contains(*c)
             || trim(c)
+            || named(c, "error(")
             || c.strip_prefix("d(")
                 .and_then(|r| r.split_once(")/d("))
                 .is_some_and(|(o, p)| (output(o) || trim(o)) && p.ends_with(')') && p.len() > 1)
@@ -2864,6 +2929,7 @@ pub fn base_sensitivities(
             .map_err(RunSweepError::Sensitivity)?;
             let columns = OUTPUTS.iter().chain(&DERIVATIVES);
             let rows = all.into_iter().map(|e| TrimmedSensitivity {
+                relative_error: e.relative_error,
                 error: e
                     .sensitivity
                     .derivatives

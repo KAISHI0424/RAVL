@@ -191,6 +191,9 @@ export interface SweepForm {
   readonly derived: readonly { readonly path: string; readonly expr: string }[];
   readonly columns: readonly { readonly name: string }[];
   readonly sensitivities: readonly { readonly name: string }[];
+  /** T1559: the sensitivities' steps and tolerance (absent from an older server). */
+  readonly sensitivity_steps?: readonly number[];
+  readonly sensitivity_tol?: number | null;
   readonly csv: string | null;
   /** T1913: the `sp_level` column's category and class (absent from an older server). */
   readonly hq?: { readonly category: string; readonly class: string } | null;
@@ -267,6 +270,14 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
     }
     if (sweep.sensitivities.length > 0) {
       out.push(`sensitivities = ${list(sweep.sensitivities)}`);
+    }
+    // T1559: a step below 1e-6 prints as 1e-7, which TOML reads too.
+    const steps = sweep.sensitivity_steps ?? [];
+    if (steps.length > 0) {
+      out.push(`sensitivity_steps = [${steps.join(", ")}]`);
+    }
+    if (sweep.sensitivity_tol !== undefined && sweep.sensitivity_tol !== null) {
+      out.push(`sensitivity_tol = ${sweep.sensitivity_tol}`);
     }
     // T1913: the levels' category and class go with the sp_level column.
     if (hq !== null) {

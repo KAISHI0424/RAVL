@@ -177,6 +177,8 @@ offers to remove the values, the Sweeps tree shows a warning, and Python's
 - A parameter's `path` is swept once; an output column is listed once.
 - `hq_category` and `hq_class` (T1905) come together, with the names
   `volar modes --levels` takes (upper case).
+- `sensitivity_steps` and `sensitivity_tol` (T1559) need `sensitivities`;
+  each step and the tolerance must be positive, with one step per path.
 - `approximate` and `rate_terms` (T1603) are `true` or `false`; `lag` is
   `"x"` or `"along"` and needs `rate_terms = true`, as `volar modes --lag`
   needs `--rate-terms`.
@@ -646,6 +648,24 @@ When the base case trims, each side is trimmed again (T2602,
 the balanced airplane, and the trimmed variables get columns of their own,
 `d(trim(alpha))/d(PATH)`, after the last ones and before `error`
 (`crates/volar-aero/tests/sweep_trimmed.rs`).
+
+Two more keys choose the steps (T1559). `sensitivity_steps` lists one
+positive step per path, in the paths' order and units, instead of the
+default. `sensitivity_tol` turns on the step control above: every step is
+halved until each error bound is within that fraction of its output, and
+each path gets one more column, `error(PATH)`, after its `d(...)/d(PATH)`
+ones (`sweep::sensitivity_error_column`). It is the largest bound of the
+path as such a fraction, over all outputs and not only the printed ones,
+so a value above the tolerance says that the halvings ran out and the best
+step was kept. With both keys the steps are where the halving starts:
+
+```toml
+[output]
+columns = ["CL", "CD"]
+sensitivities = ["WING.section2.chord", "STAB.angle"]
+sensitivity_steps = [0.01, 0.5]
+sensitivity_tol = 1e-5
+```
 
 Without a sweep, `volar sweep FILE --sensitivities PATH,...` (T1558,
 `sweep::base_sensitivities`) prints them at the file's base run case as the

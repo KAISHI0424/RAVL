@@ -31,6 +31,17 @@ class _Component(TypedDict):
     re: float
     im: float
 
+class _State(TypedDict):
+    alpha: float
+    beta: float
+    wrot: list[float]
+    delcon: list[float]
+
+class _Trimmed(TypedDict):
+    state: _State
+    outputs: dict[str, float]
+    iterations: int
+
 class _MassSensitivities(TypedDict):
     mass: _Complex
     ixx: _Complex
@@ -210,6 +221,7 @@ class Prepared:
     def evaluate_batch(
         self, states: Sequence[dict[str, object]], *, fast: bool = False
     ) -> list[dict[str, float]]: ...
+    def trim(self, case: Optional[int] = None) -> _Trimmed: ...
 
 def load(path: _Path) -> Model: ...
 def sweep_csv(

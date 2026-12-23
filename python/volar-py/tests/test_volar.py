@@ -119,6 +119,154 @@ def test_errors_name_the_problem():
     assert setup.evaluate_batch([]) == []
 
 
+# T1581: trimming a run case.
+
+
+def solved(avl, case, *args, code=0):
+    """`volar solve --json`'s record of one run case, or its message."""
+    out = subprocess.run(
+        [VOLAR, "solve", "--json", str(avl), "--case", str(case), "-q", *args],
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == code, out.stderr
+    found = json.loads(out.stdout)
+    return found["cases"][0] if code == 0 else found["skipped"][0]
+
+
+def assert_trimmed_as(trimmed, setup, record):
+    """The trim equals the program's record of the same run case."""
+    state, outputs, totals = trimmed["state"], trimmed["outputs"], record["totals"]
+    assert list(trimmed) == ["state", "outputs", "iterations"]
+    # The program prints degrees, one rounding from the radians here.
+    for angle in ["alpha", "beta"]:
+        assert math.degrees(state[angle]) == pytest.approx(
+            record["state"][angle], rel=1e-15, abs=1e-300
+        )
+    assert state["delcon"] == [c["deflection"] for c in record["controls"]]
+    for name in ["CL", "CD", "CY", "Cm", "CLff", "CDff", "CYff", "e"]:
+        assert outputs[name] == totals[name], name
+    for name in ["Cl", "Cn"]:  # geometry axes here, AVL's signs there
+        assert outputs[name] == -totals[name], name
+    # The rates per span and chord, in AVL's signs: about the body's axes,
+    # then the stability axes' (primed), as the program names them.
+    half_b, half_c = record["reference"]["Bref"] / 2.0, record["reference"]["Cref"] / 2.0
+    ca, sa = math.cos(state["alpha"]), math.sin(state["alpha"])
+    wx, wy, wz = state["wrot"]
+    rates = {
+        "pb/2V": -wx * half_b,
+        "qc/2V": wy * half_c,
+        "rb/2V": -wz * half_b,
+        "p'b/2V": -(wx * ca + wz * sa) * half_b,
+        "r'b/2V": -(wz * ca - wx * sa) * half_b,
+    }
+    for name, rate in rates.items():
+        assert rate == pytest.approx(record["state"][name], rel=1e-14, abs=1e-17), name
+    # `trim` is the program's list of Newton steps.
+    assert trimmed["iterations"] == len(record["trim"])
+    # And the state solves again to the same numbers.
+    assert setup.evaluate(**state) == outputs
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+@pytest.mark.parametrize("case", [1, 2])
+def test_trim_equals_volar_solve_bit_for_bit(sample, case):
+    avl = RUNS / f"{sample}.avl"
+    model = volar.load(avl)
+    if case > model.n_cases:
+        with pytest.raises(IndexError):
+            model.prepare(1).trim(case)
+        return
+    setup = model.prepare(case)
+    trimmed = setup.trim()
+    assert_trimmed_as(trimmed, setup, solved(avl, case))
+    assert trimmed["iterations"] >= 1
+    # A fresh start each time: nothing is kept between trims.
+    assert setup.trim(case) == trimmed
+
+
+def run_with(folder, *edits):
+    """plane.avl in `folder` with run case 1's lines replaced."""
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (folder / name).write_bytes((RUNS / name).read_bytes())
+    run = folder / "plane.run"
+    lines = run.read_text().splitlines()
+    for variable, value in edits:
+        at = next(k for k, line in enumerate(lines) if line.startswith(f" {variable:<12} -> "))
+        lines[at] = f" {variable:<12} ->  {value}"
+    run.write_text("\n".join(lines) + "\n")
+    return folder / "plane.avl"
+
+
+def test_trim_with_rates_and_sideslip(tmp_path):
+    """Rolling, pitching, yawing and slipping, each at its asked value."""
+    avl = run_with(
+        tmp_path,
+        ("beta", "beta        =   3.00000"),
+        ("pb/2V", "pb/2V       =   0.03000"),
+        ("qc/2V", "qc/2V       =   0.00500"),
+        ("rb/2V", "rb/2V       =   0.02000"),
+    )
+    setup = volar.load(avl).prepare()
+    trimmed = setup.trim()
+    record = solved(avl, 1)
+    assert_trimmed_as(trimmed, setup, record)
+    assert math.degrees(trimmed["state"]["beta"]) == pytest.approx(3.0, abs=1e-12)
+    for name, value in [("p'b/2V", 0.03), ("qc/2V", 0.005), ("r'b/2V", 0.02)]:
+        assert record["state"][name] == pytest.approx(value, abs=1e-6)
+    # The constraints hold: the run case's CL and no moments.
+    out = trimmed["outputs"]
+    assert out["CL"] == pytest.approx(0.39051, abs=1e-6)
+    for name in ["Cl", "Cm", "Cn"]:
+        assert abs(out[name]) < 1e-6, name
+
+
+def test_trim_uses_the_setups_mach_reference_and_drag(tmp_path):
+    """`prepare`'s mach, xyz_ref and cdref hold in the trim, whichever run
+    case's constraints it takes."""
+    model = volar.load(RUNS / "b737.avl")
+    plain = model.prepare(1).trim()
+    changed = model.prepare(1, cdref=0.5).trim()
+    # CDo adds to CD and turns nothing else.
+    assert changed["outputs"]["CD"] - plain["outputs"]["CD"] == pytest.approx(
+        0.5 - model.prepare(1).cdref, rel=1e-12
+    )
+    assert changed["outputs"]["CL"] == pytest.approx(plain["outputs"]["CL"], abs=1e-6)
+    aft = model.prepare(1)
+    x, y, z = aft.xyz_ref
+    moved = model.prepare(1, xyz_ref=[x + 1.0, y, z])
+    trimmed = moved.trim()
+    assert trimmed["state"]["delcon"] != plain["state"]["delcon"]
+    assert abs(trimmed["outputs"]["Cm"]) < 1e-6
+    assert moved.evaluate(**trimmed["state"]) == trimmed["outputs"]
+    fast = model.prepare(1, mach=0.5)
+    assert fast.mach == 0.5
+    assert fast.trim()["state"]["alpha"] != plain["state"]["alpha"]
+
+
+def test_a_refused_trim_names_the_case_and_the_reason(tmp_path):
+    model = volar.load(RUNS / "plane.avl")
+    setup = model.prepare()
+    with pytest.raises(IndexError, match="count from 1"):
+        setup.trim(0)
+    with pytest.raises(IndexError):
+        setup.trim(model.n_cases + 1)
+    # A lift no wing gives: AVL's own words, as `volar solve` reports them.
+    avl = run_with(tmp_path, ("alpha", "CL          =   30.0000"))
+    reason = solved(avl, 1, code=1)["message"]
+    with pytest.raises(ValueError) as refused:
+        volar.load(avl).prepare().trim()
+    message = str(refused.value)
+    assert message.startswith("run case 1: Cannot trim.  Alpha too large.  a =")
+    assert reason.endswith(message.removeprefix("run case 1: "))
+    # Two variables on one constraint leave the system singular.
+    avl = run_with(tmp_path, ("beta", "CL          =  0.390510"))
+    reason = solved(avl, 1, code=1)["message"]
+    with pytest.raises(ValueError, match="^run case 1: matrix is singular") as refused:
+        volar.load(avl).prepare().trim()
+    assert reason.endswith(str(refused.value).removeprefix("run case 1: "))
+
+
 # T806: numpy arrays of a solved state.
 
 STRIP_KEYS = ["chord", "area", "c_cl", "ai", "cl_norm", "cl", "cd", "cdv", "cm_c4", "cm_LE", "xcp"]
@@ -668,7 +816,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 21  # check_sweep, modes added
+    assert seen == 22  # check_sweep, modes, Prepared.trim added
 
 
 def test_arrays_stub_keys():

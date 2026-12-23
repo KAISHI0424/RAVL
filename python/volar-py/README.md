@@ -20,6 +20,20 @@ numpy arrays: each strip's `le` (N, 3) and `chord`, `area`, `c_cl`, `ai`,
 --json` names them per strip, `surface` (the strip's surface, from 0),
 `dcp` (one per vortex) and `outputs` (`evaluate`'s dict).
 
+`setup.trim(case=2)` (T1581) trims a run case as `volar solve` does, bit
+for bit, at the setup's Mach number, reference point and CDo: it starts
+from a fresh state and moves alpha, beta, the rates and the controls until
+each of the run case's constraints holds. Without `case` it trims the run
+case the setup was prepared for. The dict it returns holds
+
+- `state`: the trimmed `alpha`, `beta`, `wrot` and `delcon`, so
+  `setup.evaluate(**setup.trim()["state"])` solves it again;
+- `outputs`: `evaluate`'s dict at that state;
+- `iterations`: how many Newton steps it took.
+
+A trim that stops raises `ValueError` with AVL's message, such as `run case
+1: Cannot trim.  Alpha too large.  a = ...`.
+
 Sweep files (T807, docs/sweep.md) run from Python too:
 `volar.sweep_csv("sweep.toml")` is the CSV `volar sweep` writes, byte for
 byte, and `volar.sweep("sweep.toml")` the same table as columns, ready for

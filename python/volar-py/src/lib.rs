@@ -20,7 +20,8 @@ use pyo3::exceptions::{PyIndexError, PyOSError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use volar_aero::exec::{
-    OperatingPoint, Prepared as RustPrepared, Solution, SolveError, case_constraints,
+    AxisOptions, OperatingPoint, Prepared as RustPrepared, RunConstraints, Session, Solution,
+    SolveError, TRIM_ITERATIONS, case_constraints, exec_with_setup,
 };
 use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
@@ -36,6 +37,19 @@ struct Loaded {
     mesh: Mesh,
 }
 
+impl Loaded {
+    /// Run case `case` (from 1): its constraints, Mach number, reference
+    /// point and `CDo`.
+    fn run_case(&self, case: usize) -> PyResult<RunConstraints> {
+        if case == 0 {
+            return Err(PyIndexError::new_err("run cases count from 1"));
+        }
+        let avl = &self.case.avl;
+        case_constraints(&self.case.run, &avl.header, self.mesh.n_controls, case - 1)
+            .map_err(|e| PyIndexError::new_err(e.to_string()))
+    }
+}
+
 /// A configuration loaded by `volar.load`.
 #[pyclass(frozen, module = "volar")]
 struct Model {
@@ -48,6 +62,8 @@ struct Model {
 struct Prepared {
     model: Arc<Loaded>,
     prepared: RustPrepared,
+    /// The run case (from 1) `Model.prepare` was given.
+    case: usize,
     mach: f64,
     xyz_ref: [f64; 3],
     cdref: f64,
@@ -111,11 +127,7 @@ impl Model {
         cdref: Option<f64>,
     ) -> PyResult<Prepared> {
         let m = &self.inner;
-        if case == 0 {
-            return Err(PyIndexError::new_err("run cases count from 1"));
-        }
-        let run = case_constraints(&m.case.run, &m.case.avl.header, m.mesh.n_controls, case - 1)
-            .map_err(|e| PyIndexError::new_err(e.to_string()))?;
+        let run = m.run_case(case)?;
         let mach = mach.unwrap_or(run.mach);
         let xyz_ref = xyz_ref.unwrap_or(run.xyz_ref);
         let prepared = RustPrepared::new(&m.case.avl, &m.mesh, mach, xyz_ref, xyz_ref)
@@ -123,6 +135,7 @@ impl Model {
         Ok(Prepared {
             model: Arc::clone(m),
             prepared,
+            case,
             mach,
             xyz_ref,
             cdref: cdref.unwrap_or(run.cdref),
@@ -252,6 +265,56 @@ impl Prepared {
             .map_err(|e| solve_err(&e))?;
         let d = arrays(py, &self.model, &s, self.xyz_ref)?;
         d.set_item("outputs", outputs(py, &s)?)?;
+        Ok(d)
+    }
+
+    // T1581.
+    /// Trim run case `case` (from 1; the setup's own when left out) from
+    /// a fresh state, as `volar solve` does: EXEC's Newton loop moves
+    /// alpha, beta, the rates and the controls until each constraint of
+    /// the run case holds, at the setup's Mach number, reference point
+    /// and CDo. Returns a dict of `state` (`alpha`, `beta`, `wrot` and
+    /// `delcon`, `evaluate`'s keywords), `outputs` (`evaluate`'s dict at
+    /// that state) and `iterations`, the Newton steps taken. A trim that
+    /// stops raises ValueError with AVL's message.
+    #[pyo3(signature = (case = None))]
+    fn trim<'py>(&self, py: Python<'py>, case: Option<usize>) -> PyResult<Bound<'py, PyDict>> {
+        let m = &self.model;
+        let case = case.unwrap_or(self.case);
+        let run = RunConstraints {
+            mach: self.mach,
+            xyz_ref: self.xyz_ref,
+            cdref: self.cdref,
+            ..m.run_case(case)?
+        };
+        let start = Session::new().start(&run, m.mesh.n_controls);
+        let t = py
+            .detach(|| {
+                exec_with_setup(
+                    &self.prepared,
+                    &m.case.avl,
+                    &m.mesh,
+                    &run.icon,
+                    &run.conval,
+                    &start,
+                    &self.deldes(),
+                    TRIM_ITERATIONS,
+                    AxisOptions::default(),
+                )
+            })
+            .map_err(|e| {
+                PyValueError::new_err(format!("run case {case}: {}", e.to_string().trim_end()))
+            })?;
+        let p = &t.point;
+        let state = PyDict::new(py);
+        state.set_item("alpha", p.alpha)?;
+        state.set_item("beta", p.beta)?;
+        state.set_item("wrot", [p.wrot.x, p.wrot.y, p.wrot.z])?;
+        state.set_item("delcon", &p.delcon)?;
+        let d = PyDict::new(py);
+        d.set_item("state", state)?;
+        d.set_item("outputs", outputs(py, &t.solution)?)?;
+        d.set_item("iterations", t.steps.len())?;
         Ok(d)
     }
 

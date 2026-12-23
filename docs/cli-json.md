@@ -727,7 +727,8 @@ into `DIR/NAME_caseK.json`.
 
 With `--per-strip` (T2664) `loads` has one object per strip instead:
 `kind` (`strip`, or `body` for a body segment), `surface_or_body`,
-`strip_or_segment`, `point` (the strip's quarter-chord point), `force`,
+`strip_or_segment`, `point` (the strip's quarter-chord point, or the
+`--at` fraction of its chord), `force`,
 and `moment` about that point (zero for a body segment).
 
 ## `volar replay --json <file.avl> <keys> --check <log>` (T1537)

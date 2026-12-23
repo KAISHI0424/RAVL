@@ -123,7 +123,8 @@ in numpy columns: `kind`, `surface_or_body`, `strip_or_segment`, `vortex`
 `re_range_at` (as `setup.trim`'s);
 `couples=True` adds each strip's section moment as a `couple` entry.
 `per_strip=True` (T2665) gives one force and one `moment` per strip instead,
-about the strip's quarter-chord point, for a beam model.
+about the strip's quarter-chord point (or the chord fraction `at=`), for a
+beam model.
 `volar.strip_polars("test.avl", [0, 4, 8])` (T2617) returns `volar polars`'
 table as numpy columns: each strip's Reynolds and Mach number, cl, cd and cm
 at each alpha (degrees), solved with the section polars of the side file

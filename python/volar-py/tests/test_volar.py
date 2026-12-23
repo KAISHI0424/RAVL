@@ -2699,6 +2699,26 @@ def test_loads_per_strip_equal_volar_loads(tmp_path, sample, case, more):
     assert got["force"].sum(axis=0) == pytest.approx(total, rel=1e-9, abs=1e-9 * abs(total).max())
 
 
+def test_loads_per_strip_about_another_point():
+    """T2666: `at=` as `volar loads --per-strip --at`, bit for bit."""
+    avl = RUNS / "bd.avl"
+    points = set()
+    for at in [0.25, 0, 0.4, 1.0, -0.5]:
+        want = derivs_json(avl, "--case=3", "--per-strip", f"--at={at}", command="loads")["loads"]
+        got = volar.loads(avl, 3, per_strip=True, at=at)
+        for name in ["kind", "strip_or_segment", "point", "force", "moment"]:
+            assert got[name].tolist() == [row[name] for row in want], (at, name)
+        points.add(got["point"][0, 0])
+    assert len(points) == 5
+    default = volar.loads(avl, 3, per_strip=True)
+    assert default["moment"].tolist() == volar.loads(avl, 3, per_strip=True, at=0.25)["moment"].tolist()
+    with pytest.raises(ValueError, match="^at needs per_strip$"):
+        volar.loads(avl, 3, at=0.4)
+    for bad in [math.nan, math.inf]:
+        with pytest.raises(ValueError, match="^at must be a finite number$"):
+            volar.loads(avl, 3, per_strip=True, at=bad)
+
+
 def test_loads_polars_that_are_refused(tmp_path):
     polar_folder(tmp_path, "test")
     avl, bad = tmp_path / "test.avl", tmp_path / "bad.polars"

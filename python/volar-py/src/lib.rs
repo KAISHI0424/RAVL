@@ -2026,8 +2026,8 @@ fn shear<'py>(
 /// follows, its section moment in the force column.
 /// `per_strip=True` sums the loads strip by strip for a beam model, as
 /// `volar loads --per-strip` does: one "strip" entry per strip with its
-/// `force` and its `moment` (N, 3) about `point`, the strip's quarter-chord
-/// point, the couples in the moment; then the "body" entries with a zero
+/// `force` and its `moment` (N, 3) about `point`, the fraction `at` of the
+/// strip's chord (0.25 unless given), the couples in the moment; then the "body" entries with a zero
 /// moment. The dict then has no `vortex`.
 /// With `polars` the dict has `clamped` too, a dict per strip read past a table's edge (`strip` from
 /// 1, `cl`, `reynolds`, `mach`: which edge), named in a UserWarning too,
@@ -2035,7 +2035,7 @@ fn shear<'py>(
 /// Reynolds number and whose tables they read, as `volar.solve` gives
 /// them).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0, alpha = None, beta = None, mach = None, controls = None, polars = None, couples = false, per_strip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0, alpha = None, beta = None, mach = None, controls = None, polars = None, couples = false, per_strip = false, at = None))]
 #[allow(clippy::too_many_arguments)]
 fn loads<'py>(
     py: Python<'py>,
@@ -2049,6 +2049,7 @@ fn loads<'py>(
     polars: Option<std::path::PathBuf>,
     couples: bool,
     per_strip: bool,
+    at: Option<f64>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::{PyArray1, PyArray2};
     use volar_aero::loads::{Load, strip_loads};
@@ -2059,6 +2060,13 @@ fn loads<'py>(
     }
     if couples && polars.is_none() {
         return Err(PyValueError::new_err("couples needs polars"));
+    }
+    if at.is_some() && !per_strip {
+        return Err(PyValueError::new_err("at needs per_strip"));
+    }
+    let at = at.unwrap_or(0.25);
+    if !at.is_finite() {
+        return Err(PyValueError::new_err("at must be a finite number"));
     }
     let overrides = Overrides::new(alpha, beta, mach, controls).with_polars(polars);
     of_cases(py, &path, case, &overrides, |m, case, r| {
@@ -2109,7 +2117,7 @@ fn loads<'py>(
             };
         let mut moments = Vec::new();
         if per_strip {
-            for s in strip_loads(&m.mesh, &found) {
+            for s in strip_loads(&m.mesh, &found, at) {
                 add("strip", [s.surface, s.strip], -1, s.point, s.force);
                 moments.push(vec![s.moment.x, s.moment.y, s.moment.z]);
             }

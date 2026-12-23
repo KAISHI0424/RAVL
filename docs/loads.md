@@ -141,7 +141,7 @@ its indices, point and force, numbers that read back to the same bits)
 and `volar_aero::loads::read_csv` reads them back (`CsvError`).
 
 `strip_loads` sums loads strip by strip for a beam model: one `StripLoad`
-per strip, its force and its moment about the strip's quarter-chord point
+per strip, its force and its moment about a chosen fraction of the strip's chord
 (a couple adds its moment). `write_strip_csv` writes them
 (`STRIP_CSV_HEADER`), with the body loads after them.
 
@@ -215,7 +215,9 @@ row per strip with its force `fx,fy,fz` and its moment `mx,my,mz` about
 `--couples` the section moments), then the `body` rows with a zero moment.
 Without `--couples` the section moments of `--polars` are not in the rows.
 `--json --per-strip` holds the same rows, and `--resultant` still sums
-every load.
+every load. `--at X/C` (T2666) takes the moments about that fraction of each
+strip's chord behind the leading edge instead of 0.25, such as where the
+beam's elastic axis runs; `x,y,z` is that point.
 
 ## From Python: one force and moment per strip
 
@@ -260,6 +262,7 @@ are the geometry's (x aft, y right, z up). Together the rows make the
 solve's total force and its moment about any point, less the run case's
 baseline drag `CDo`. `per_strip=True` (T2665) gives `--per-strip`'s rows:
 `strips["force"]` is `nodal_force`, and the moments differ only by the move
-from one node to the other. A configuration with bodies also has `body` loads,
+from one node to the other (`at=0.4` takes them about 40 % of the chord, as
+`--at`). A configuration with bodies also has `body` loads,
 whose `strip_or_segment` counts the body's segments: leave them out
 (`loads["kind"] != "body"`) or give them nodes of their own.

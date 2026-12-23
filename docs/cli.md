@@ -413,6 +413,7 @@ Usage: `volar loads [OPTIONS] <FILE>`
 | `--resultant` |  |  | Also print on stderr the summed force of each kind of load (surface, viscous, body; with --polars the section couples too) and in all, with its moment about the run case's reference point, then the total as coefficients (`CX CY CZ Cl Cm Cn`, AVL's body axes, with the run case's `CDo`) |
 | `--couples` |  |  | With --polars, also write one couple line per strip: its section pitching moment (at the quarter-chord point, the moment vector in the force columns; see docs/loads.md) |
 | `--per-strip` |  |  | Sum the loads strip by strip, for a beam model: one row per strip with its force and its moment about the strip's quarter-chord point (with --couples its section moment too), then the body loads |
+| `--at` | `<X/C>` |  | With --per-strip: take the moments about this fraction of each strip's chord behind its leading edge, such as a beam model's elastic axis [default: 0.25] |
 | `-o`, `--output` | `<FILE\|DIR>` |  | Write the CSV into this file instead of standard output; with several run cases, the folder for their files (made if missing) |
 | `--force` |  |  | Replace an existing --output file (or case files in the folder) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |

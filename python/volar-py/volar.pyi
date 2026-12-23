@@ -712,6 +712,7 @@ def loads(
     polars: None = None,
     couples: Literal[False] = False,
     per_strip: Literal[True],
+    at: Optional[float] = None,
 ) -> _StripLoads: ...
 @overload
 def loads(
@@ -726,6 +727,7 @@ def loads(
     polars: None = None,
     couples: Literal[False] = False,
     per_strip: Literal[True],
+    at: Optional[float] = None,
 ) -> list[_StripLoads]: ...
 @overload
 def loads(
@@ -740,6 +742,7 @@ def loads(
     polars: _Path,
     couples: bool = False,
     per_strip: Literal[True],
+    at: Optional[float] = None,
 ) -> _PolarStripLoads: ...
 @overload
 def loads(
@@ -754,6 +757,7 @@ def loads(
     polars: _Path,
     couples: bool = False,
     per_strip: Literal[True],
+    at: Optional[float] = None,
 ) -> list[_PolarStripLoads]: ...
 def sensitivities(
     path: _Path,

@@ -4,7 +4,7 @@
 .SH NAME
 volar\-loads \- Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case\*(Aqs solved (or trimmed) state as CSV, for a structural model (see docs/loads.md)
 .SH SYNOPSIS
-\fBvolar loads\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-q\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-json\fR] [\fB\-\-resultant\fR] [\fB\-\-couples\fR] [\fB\-\-per\-strip\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar loads\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-q\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-json\fR] [\fB\-\-resultant\fR] [\fB\-\-couples\fR] [\fB\-\-per\-strip\fR] [\fB\-\-at\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case\*(Aqs solved (or trimmed) state as CSV, for a structural model (see docs/loads.md)
 .SH OPTIONS
@@ -59,6 +59,9 @@ With \-\-polars, also write one couple line per strip: its section pitching mome
 .TP
 \fB\-\-per\-strip\fR
 Sum the loads strip by strip, for a beam model: one row per strip with its force and its moment about the strip\*(Aqs quarter\-chord point (with \-\-couples its section moment too), then the body loads
+.TP
+\fB\-\-at\fR \fI<X/C>\fR
+With \-\-per\-strip: take the moments about this fraction of each strip\*(Aqs chord behind its leading edge, such as a beam model\*(Aqs elastic axis [default: 0.25]
 .TP
 \fB\-o\fR, \fB\-\-output\fR \fI<FILE|DIR>\fR
 Write the CSV into this file instead of standard output; with several run cases, the folder for their files (made if missing)

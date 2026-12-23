@@ -60,7 +60,7 @@ fn each_strip_has_its_loads_force_and_moment() {
         assert_eq!(visc.is_empty(), name != "testcdcl-section");
         loads.extend(visc.iter().copied().map(Load::Viscous));
         each.extend(visc.iter().map(|v| ElementLoad::from(*v)));
-        let got = strip_loads(&mesh, &loads);
+        let got = strip_loads(&mesh, &loads, 0.25);
         assert_eq!(got.len(), mesh.strips.len(), "{name}");
         let peak = got
             .iter()
@@ -90,13 +90,36 @@ fn each_strip_has_its_loads_force_and_moment() {
                 }
             }
         }
+        // T2666: about another fraction of the chord, the same force and
+        // the moment the move makes.
+        for at in [-0.5, 0.0, 0.4, 1.0] {
+            let there = strip_loads(&mesh, &loads, at);
+            assert_eq!(there.len(), got.len());
+            let mut most = 0.0_f64;
+            for (a, b) in there.iter().zip(&got) {
+                let g = &mesh.strips[a.strip];
+                assert_eq!((a.surface, a.strip), (b.surface, b.strip));
+                assert_eq!(arr(a.point), [g.le.x + at * g.chord, g.le.y, g.le.z]);
+                assert_eq!(arr(a.force), arr(b.force));
+                // The point moves by d along x: M' = M - d x F.
+                let d = a.point.x - b.point.x;
+                let want = Vec3::new(
+                    b.moment.x,
+                    b.moment.y + d * b.force.z,
+                    b.moment.z - d * b.force.y,
+                );
+                close(a.moment, want, 1e-12 * peak * g.chord, name);
+                most = most.max((a.moment.y - b.moment.y).abs() / (peak * g.chord));
+            }
+            assert!(most > 0.1, "{name} {at}: {most}");
+        }
     }
 }
 
 #[test]
 fn couples_bodies_and_empty_strips() {
     let (_, mesh) = load_case("plane");
-    let none = strip_loads(&mesh, &[]);
+    let none = strip_loads(&mesh, &[], 0.25);
     assert_eq!(none.len(), mesh.strips.len());
     assert!(none.iter().all(|s| (s.force, s.moment) == (ZERO, ZERO)));
     let couple = Load::Couple(CoupleLoad {
@@ -121,7 +144,7 @@ fn couples_bodies_and_empty_strips() {
         force: Vec3::new(0.0, 0.1, 7.0),
     });
     let loads = [body, couple, lift, couple];
-    let got = strip_loads(&mesh, &loads);
+    let got = strip_loads(&mesh, &loads, 0.25);
     for s in &got {
         if s.strip != 2 {
             assert_eq!((s.force, s.moment), (ZERO, ZERO));

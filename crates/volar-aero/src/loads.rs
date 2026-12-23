@@ -291,7 +291,8 @@ pub struct StripLoad {
     pub surface: usize,
     /// The strip, over the whole mesh.
     pub strip: usize,
-    /// The strip's quarter-chord point at its leading edge's y and z.
+    /// The point `at` of the strip's chord behind its leading edge (`x`
+    /// aft, at the leading edge's y and z).
     pub point: Vec3,
     /// The strip's loads' forces summed, geometry axes.
     pub force: Vec3,
@@ -302,17 +303,19 @@ pub struct StripLoad {
 /// The surface, viscous and couple loads of `loads` summed strip by strip:
 /// one [`StripLoad`] per strip of `mesh` (surface by surface, with a zero
 /// force for a strip without loads). Body loads belong to no strip and are
-/// left out.
+/// left out. The moments are about the point `at` of each strip's chord:
+/// 0.25 for the quarter-chord point, or where a beam model's elastic axis
+/// lies (0 the leading edge, 1 the trailing edge).
 ///
 /// # Panics
 /// If a load names a strip `mesh` lacks.
 #[must_use]
-pub fn strip_loads(mesh: &Mesh, loads: &[Load]) -> Vec<StripLoad> {
+pub fn strip_loads(mesh: &Mesh, loads: &[Load], at: f64) -> Vec<StripLoad> {
     let zero = Vec3::new(0.0, 0.0, 0.0);
     let mut sums = vec![(zero, zero); mesh.strips.len()];
     let node = |j: usize| {
         let s = &mesh.strips[j];
-        Vec3::new(s.le.x + 0.25 * s.chord, s.le.y, s.le.z)
+        Vec3::new(s.le.x + at * s.chord, s.le.y, s.le.z)
     };
     let add = |a: &mut Vec3, b: Vec3| *a = Vec3::new(a.x + b.x, a.y + b.y, a.z + b.z);
     for l in loads {

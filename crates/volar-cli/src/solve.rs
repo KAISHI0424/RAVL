@@ -586,8 +586,9 @@ pub struct Listings {
     /// per strip with its section moment after the other loads.
     pub loads_couples: bool,
     /// `volar loads --per-strip` (T2664): one force and moment per strip
-    /// instead of one force per vortex.
-    pub loads_per_strip: bool,
+    /// instead of one force per vortex, the moment about this fraction of
+    /// the strip's chord (`--at`, T2666).
+    pub loads_per_strip: Option<f64>,
     /// `volar solve --timing` (T355): each case's stage times on stderr.
     pub timing: bool,
     /// `volar check --solve` (T941): solve every run case and print what
@@ -2151,9 +2152,9 @@ impl Model<'_> {
                 .filter(|l| !matches!(l, Load::Couple(_)))
                 .collect()
         };
-        let csv = if self.listings.loads_per_strip {
+        let csv = if let Some(at) = self.listings.loads_per_strip {
             use volar_aero::loads::{strip_loads, write_strip_csv};
-            write_strip_csv(&strip_loads(mesh, &loads), &loads)
+            write_strip_csv(&strip_loads(mesh, &loads, at), &loads)
         } else {
             write_csv(&loads)
         };
@@ -2203,7 +2204,7 @@ impl Model<'_> {
                 };
                 let num = |i: usize| number(f[i].parse::<f64>().expect("the CSV's own number"));
                 // T2664: `--per-strip`'s rows, with a moment and no vortex.
-                if self.listings.loads_per_strip {
+                if self.listings.loads_per_strip.is_some() {
                     return json!({
                         "kind": f[0],
                         "surface_or_body": int(1),

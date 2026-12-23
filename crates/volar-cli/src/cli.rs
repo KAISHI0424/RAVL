@@ -1005,6 +1005,17 @@ pub enum Command {
         /// loads
         #[arg(long = "per-strip")]
         per_strip: bool,
+        /// With --per-strip: take the moments about this fraction of each
+        /// strip's chord behind its leading edge, such as a beam model's
+        /// elastic axis [default: 0.25]
+        #[arg(
+            long,
+            value_name = "X/C",
+            requires = "per_strip",
+            value_parser = finite,
+            allow_negative_numbers = true
+        )]
+        at: Option<f64>,
         /// Write the CSV into this file instead of standard output; with
         /// several run cases, the folder for their files (made if missing)
         #[arg(short, long, value_name = "FILE|DIR")]

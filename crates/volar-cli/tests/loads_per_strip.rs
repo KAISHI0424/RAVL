@@ -241,3 +241,60 @@ fn strips_sum_their_loads() {
         }
     }
 }
+
+/// T2666: `--at` moves the points and moments, 0.25 is the default bit for
+/// bit, and what is no number, or no `--per-strip`, is refused (exit 2).
+#[test]
+fn moments_about_another_chord_fraction() {
+    let d = scratch("at");
+    let args = ["test.avl", "--polars", "test.polars", "--couples"];
+    let run = |more: &[&str]| stdout(&d, &[&args[..], more].concat());
+    let quarter = run(&["--per-strip"]);
+    assert_eq!(run(&["--per-strip", "--at", "0.25"]), quarter);
+    let quarter = rows(&quarter, 3);
+    let edge = rows(&run(&["--per-strip", "--at", "0"]), 3);
+    for at in ["0", "0.4", "1", "-0.5"] {
+        let got = rows(&run(&["--per-strip", "--at", at]), 3);
+        let f: f64 = at.parse().unwrap();
+        assert_eq!(got.len(), quarter.len());
+        let size = quarter
+            .iter()
+            .flat_map(|r| r.3[3..].iter())
+            .fold(0.0_f64, |a, x| a.max(x.abs()));
+        for ((a, b), e) in got.iter().zip(&quarter).zip(&edge) {
+            assert_eq!((&a.0, a.1, a.2), (&b.0, b.1, b.2));
+            assert_eq!((a.3[1..6]).to_vec(), b.3[1..6].to_vec(), "{at}");
+            // From the leading edge and the quarter chord, the chord.
+            let chord = 4.0 * (b.3[0] - e.3[0]);
+            assert!((a.3[0] - (e.3[0] + f * chord)).abs() <= 1e-12 * chord.max(1.0));
+            let step = a.3[0] - b.3[0];
+            assert!((a.3[6] - b.3[6]).abs() <= 1e-12 * size);
+            assert!((a.3[7] - (b.3[7] + step * b.3[5])).abs() <= 1e-12 * size);
+            assert!((a.3[8] - (b.3[8] - step * b.3[4])).abs() <= 1e-12 * size);
+        }
+        assert!(
+            got.iter()
+                .zip(&quarter)
+                .any(|(a, b)| (a.3[7] - b.3[7]).abs() > 1e-3 * size)
+        );
+    }
+    for (more, message) in [
+        (&["--per-strip", "--at", "nan"][..], "nan"),
+        (&["--per-strip", "--at", "inf"], "inf"),
+        (&["--per-strip", "--at", "tip"], "tip"),
+        (&["--at", "0.4"], "--per-strip"),
+    ] {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&d)
+            .arg("loads")
+            .args(args)
+            .args(more)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{more:?}");
+        assert!(out.stdout.is_empty());
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(err.contains(message), "{more:?}: {err}");
+    }
+}

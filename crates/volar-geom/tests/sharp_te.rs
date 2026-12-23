@@ -21,7 +21,7 @@ use volar_geom::loft::{
 };
 use volar_geom::placement::surface_intervals;
 use volar_geom::quality::mesh_quality;
-use volar_geom::section::{SectionShape, section_shape};
+use volar_geom::section::{SectionShape, solid_shape};
 use volar_geom::solids::{SolidKind, case_solids, stl_name};
 use volar_geom::watertight::check;
 use volar_io::avl::parse_avl_in;
@@ -33,7 +33,7 @@ fn naca0012() -> SectionShape {
         Path::new("."),
     )
     .unwrap();
-    section_shape(&file.surfaces[0].sections[0], Path::new(".")).unwrap()
+    solid_shape(&file.surfaces[0].sections[0], Path::new(".")).unwrap()
 }
 
 fn te_gap(s: &SectionShape) -> f64 {
@@ -166,7 +166,7 @@ fn every_sample() {
             let shapes: Vec<SectionShape> = s
                 .sections
                 .iter()
-                .map(|sec| section_shape(sec, &dir).unwrap())
+                .map(|sec| solid_shape(sec, &dir).unwrap())
                 .collect();
             // d81's first section is already sharp (gap 5e-17, closed by the
             // loft's own tolerance): count the blunt ones.

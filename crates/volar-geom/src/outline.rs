@@ -12,8 +12,9 @@
 //! surfaces meet is one point too, so no point appears twice.
 //!
 //! The points are AVL's (see [`SectionShape`]): a NACA section's camber
-//! height ahead of the maximum camber is AVL's, not the published one
-//! ([`crate::naca_shape`] has the published shape).
+//! height ahead of the maximum camber is AVL's, not the published one, unless
+//! the shape comes from [`crate::section::solid_shape`], as the exported
+//! solids' do (task T2571).
 
 use crate::section::SectionShape;
 

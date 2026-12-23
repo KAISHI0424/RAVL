@@ -16,7 +16,7 @@ use volar_geom::loft::{
     EDGE_TOLERANCE, IndexedMesh, WingMeshError, cosine_stations, resample_shape, wing_mesh,
     wing_mesh_with,
 };
-use volar_geom::section::{SectionShape, section_shape};
+use volar_geom::section::{SectionShape, solid_shape};
 use volar_io::avl::Surface;
 use volar_testdata::runs_dir;
 
@@ -105,7 +105,7 @@ fn placed_rings(s: &Surface, dir: &std::path::Path, n: usize) -> Vec<PlacedRing>
         .iter()
         .enumerate()
         .map(|(k, sec)| {
-            let shape = resample_shape(&section_shape(sec, dir).unwrap(), n);
+            let shape = resample_shape(&solid_shape(sec, dir).unwrap(), n);
             let at = match intervals.get(k) {
                 Some(i) => i.left,
                 None => intervals.last().unwrap().right,

@@ -73,6 +73,30 @@ pub fn naca4(designation: i32, x_range: [f64; 2]) -> NacaSection {
     section(c, p, t, x_range)
 }
 
+/// [`naca4`] with the published NACA mean line under the thickness
+/// ([`crate::naca_shape::mean_line`]) in place of AVL's camber height: the
+/// same stations, slopes, thickness and surface x, and the real section's
+/// surface z. For the solids VOLAR exports (task T2571): AVL's height is
+/// wrong ahead of the maximum camber (a NACA 4412's nose hangs 6 % of the
+/// chord below its chord line), which AVL's own forces never use.
+pub fn naca4_published(designation: i32, x_range: [f64; 2]) -> NacaSection {
+    let mut s = naca4(designation, x_range);
+    let (c, p, _) = crate::naca_shape::naca4_digits(designation);
+    for i in 0..NACA_STATIONS {
+        let xf = station_x(x_range, i);
+        let zf = crate::naca_shape::mean_line(c, p, xf).0;
+        let half = 0.5 * s.thickness[i] * s.slope[i].atan().cos();
+        s.z_lower[i] = zf - half;
+        s.z_upper[i] = zf + half;
+    }
+    s
+}
+
+/// The chord fraction of station `i` (from 0) of [`NACA_STATIONS`].
+fn station_x([xfmin, xfmax]: [f64; 2], i: usize) -> f64 {
+    xfmin + (xfmax - xfmin) * (i as f64) / ((NACA_STATIONS - 1) as f64)
+}
+
 /// The symmetric NACA 4-digit section of any thickness `t` (a fraction of
 /// the chord, not only whole percents), at the stations of [`naca4`]:
 /// `naca_symmetric(0.12)` is `naca4(12, [0.0, 1.0])` bit for bit. For
@@ -90,8 +114,6 @@ pub(crate) fn thickness_at(t: f64, x: f64) -> f64 {
 /// The section with maximum camber `c` at `p` and thickness `t`, as
 /// [`naca4`] samples it.
 fn section(c: f64, p: f64, t: f64, x_range: [f64; 2]) -> NacaSection {
-    let [xfmin, xfmax] = x_range;
-
     let n = NACA_STATIONS;
     let mut s = NacaSection {
         x: Vec::with_capacity(n),
@@ -103,7 +125,7 @@ fn section(c: f64, p: f64, t: f64, x_range: [f64; 2]) -> NacaSection {
         z_upper: Vec::with_capacity(n),
     };
     for i in 0..n {
-        let xf = xfmin + (xfmax - xfmin) * (i as f64) / ((n - 1) as f64);
+        let xf = station_x(x_range, i);
         let (slp, thk, zf) = station(c, p, t, xf);
         let th = slp.atan();
         s.x.push(xf);

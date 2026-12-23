@@ -156,7 +156,7 @@ pub fn plate_mesh(
     let normals = section_normals(&placed);
     let mut rings = Vec::with_capacity(placed.len());
     for (k, sec) in surface.sections.iter().enumerate() {
-        let shape = crate::section::section_shape(sec, dir).map_err(|_| PlateError::Shape {
+        let shape = crate::section::solid_shape(sec, dir).map_err(|_| PlateError::Shape {
             section: k,
             line: sec.line,
         })?;

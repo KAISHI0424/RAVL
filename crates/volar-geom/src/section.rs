@@ -200,6 +200,9 @@ impl SectionShape {
 /// # Errors
 /// [`crate::airfoil::section_airfoil`]'s, for coordinates AVL can't take a
 /// camber line from (files [`crate::input::load_avl_bytes`] refuses).
+///
+/// The surface points are AVL's too, with its wrong nose on a cambered NACA
+/// section; [`solid_shape`] has the real one.
 // Ported from AVL 3.52 ainput.f: INPUT (SECTION defaults; keywords NACA, AIRFOIL, AFILE)
 pub fn section_shape(
     section: &volar_io::avl::Section,
@@ -229,4 +232,23 @@ pub fn section_shape(
             }
         }
     }
+}
+
+/// The shape of `section` for the solids VOLAR exports: [`section_shape`],
+/// but a `NACA` section has the published camber line
+/// ([`crate::naca::naca4_published`]), not AVL's height (task T2571).
+/// Everything else, and a NACA section without camber, is the same.
+///
+/// # Errors
+/// As [`section_shape`].
+pub fn solid_shape(
+    section: &volar_io::avl::Section,
+    dir: &std::path::Path,
+) -> Result<SectionShape, crate::spline::SplineError> {
+    if let Some(spec) = &section.airfoil
+        && let volar_io::avl::Airfoil::Naca(d) = spec.shape
+    {
+        return Ok(crate::naca::naca4_published(d, spec.x_range_used()).into());
+    }
+    section_shape(section, dir)
 }

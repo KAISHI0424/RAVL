@@ -10,7 +10,7 @@ use volar_geom::loft::{
 };
 use volar_geom::outline::closed_outline;
 use volar_geom::placement::{PlacedSection, surface_intervals};
-use volar_geom::section::section_shape;
+use volar_geom::section::solid_shape;
 use volar_geom::solids::case_solids;
 use volar_geom::watertight::check;
 use volar_io::avl::{AvlFile, parse_avl_in};
@@ -66,7 +66,7 @@ proptest! {
         );
         let steep = c.abs() < std::f64::consts::FRAC_1_SQRT_2;
         prop_assert_eq!(steep_normals(&placed(&f), None).is_some(), steep);
-        let shape = section_shape(&f.surfaces[0].sections[0], Path::new(".")).unwrap();
+        let shape = solid_shape(&f.surfaces[0].sections[0], Path::new(".")).unwrap();
         let area = closed_outline(&shape).unwrap().signed_area();
         let w = if steep { span } else { span * c.abs() };
         let want = area * w * (c0 * c0 + c0 * c1 + c1 * c1) / 3.0;

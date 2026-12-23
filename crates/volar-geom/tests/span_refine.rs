@@ -29,7 +29,7 @@ use volar_geom::loft::{
 };
 use volar_geom::placement::surface_intervals;
 use volar_geom::quality::mesh_quality;
-use volar_geom::section::section_shape;
+use volar_geom::section::solid_shape;
 use volar_geom::solids::{case_solids, stl_name};
 use volar_geom::watertight::check;
 use volar_io::avl::parse_avl_in;
@@ -154,7 +154,7 @@ fn ruled_volume(surface: &volar_io::avl::Surface, dir: &Path) -> f64 {
         .iter()
         .enumerate()
         .map(|(k, sec)| {
-            let shape = section_shape(sec, dir).unwrap();
+            let shape = solid_shape(sec, dir).unwrap();
             let at = intervals
                 .get(k)
                 .map_or(intervals[intervals.len() - 1].right, |i| i.left);

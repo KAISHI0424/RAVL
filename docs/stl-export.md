@@ -28,6 +28,10 @@ Each surface is lofted through its sections in file order:
   winglet). Then every section of that surface stands across the surface,
   so a vertical fin with `NACA 0009` is as thick in y as a level tail is
   in z. A root section on the `YDUPLICATE` plane stays in that plane.
+- A `NACA` section has the published shape. AVL's own outline of a cambered
+  one is wrong ahead of the maximum camber (a NACA 4412's nose hangs under
+  its chord line); AVL's forces use only the slope of the camber line, which
+  is right, so they are not affected.
 - Neighbouring sections are joined by straight (ruled) panels, station by
   station, which is the linear blend of their shapes. Both ends are closed
   by flat tip caps split at the stations.

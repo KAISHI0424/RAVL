@@ -731,7 +731,7 @@ fn wing_mesh_options(
     };
     let mut rings = Vec::with_capacity(surface.sections.len());
     for (k, sec) in surface.sections.iter().enumerate() {
-        let shape = crate::section::section_shape(sec, dir).map_err(|_| WingMeshError::Shape {
+        let shape = crate::section::solid_shape(sec, dir).map_err(|_| WingMeshError::Shape {
             section: k,
             line: sec.line,
         })?;

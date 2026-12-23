@@ -451,20 +451,47 @@ def sweep_points(path: _Path) -> _SweepPoints: ...
 def check_sweep(path: _Path) -> _CheckSweep: ...
 @overload
 def derivatives(
-    path: _Path, case: int = 1, *, axes: Literal["stability", "mixed"] = "stability"
+    path: _Path,
+    case: int = 1,
+    *,
+    axes: Literal["stability", "mixed"] = "stability",
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
 ) -> _StabilityDerivatives: ...
 @overload
-def derivatives(path: _Path, case: int = 1, *, axes: Literal["body"]) -> _BodyDerivatives: ...
+def derivatives(
+    path: _Path,
+    case: int = 1,
+    *,
+    axes: Literal["body"],
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+) -> _BodyDerivatives: ...
 @overload
 def derivatives(
     path: _Path,
     case: Optional[Sequence[int]],
     *,
     axes: Literal["stability", "mixed"] = "stability",
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
 ) -> list[_StabilityDerivatives]: ...
 @overload
 def derivatives(
-    path: _Path, case: Optional[Sequence[int]], *, axes: Literal["body"]
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    axes: Literal["body"],
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
 ) -> list[_BodyDerivatives]: ...
 @overload
 def solve(
@@ -489,20 +516,77 @@ def solve(
     controls: Optional[dict[str, float]] = None,
 ) -> list[_Solved]: ...
 def solve_table(
-    path: _Path, case: Union[int, Sequence[int], None] = None
+    path: _Path,
+    case: Union[int,
+    Sequence[int], None] = None,
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
 ) -> dict[str, npt.NDArray[Any]]: ...
 @overload
-def hinge_moments(path: _Path, case: int = 1) -> _HingeMoments: ...
+def hinge_moments(
+    path: _Path,
+    case: int = 1,
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+) -> _HingeMoments: ...
 @overload
-def hinge_moments(path: _Path, case: Optional[Sequence[int]]) -> list[_HingeMoments]: ...
+def hinge_moments(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+) -> list[_HingeMoments]: ...
 @overload
-def shear(path: _Path, case: int = 1) -> _Shear: ...
+def shear(
+    path: _Path,
+    case: int = 1,
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+) -> _Shear: ...
 @overload
-def shear(path: _Path, case: Optional[Sequence[int]]) -> list[_Shear]: ...
+def shear(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+) -> list[_Shear]: ...
 @overload
-def loads(path: _Path, case: int = 1, *, q: float = 1.0) -> _Loads: ...
+def loads(
+    path: _Path,
+    case: int = 1,
+    *,
+    q: float = 1.0,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+) -> _Loads: ...
 @overload
-def loads(path: _Path, case: Optional[Sequence[int]], *, q: float = 1.0) -> list[_Loads]: ...
+def loads(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    q: float = 1.0,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+) -> list[_Loads]: ...
 def sensitivities(
     path: _Path,
     paths: Union[str, Sequence[str]],

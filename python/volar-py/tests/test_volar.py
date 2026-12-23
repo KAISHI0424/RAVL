@@ -2186,6 +2186,44 @@ def test_solve_overrides_of_several_cases_and_refusals():
         volar.solve(avl, 0, alpha=1)
 
 
+# T2647: the same overrides on the other functions.
+@pytest.mark.parametrize("sample, control", [("plane", "elevator"), ("bd", "rudder")])
+def test_overrides_of_the_other_functions(sample, control):
+    avl = RUNS / f"{sample}.avl"
+    overrides = {"alpha": 2.5, "beta": -1, "mach": 0.2, "controls": {control: 1.5}}
+    options = ["--alpha=2.5", "--beta=-1", "--mach=0.2", f"--control={control}=1.5"]
+    for kwargs, args in [
+        (overrides, options),
+        ({"alpha": 2.5}, options[:1]),
+        ({"controls": {control: 1.5}}, options[3:]),
+    ]:
+        for name, command in [("derivatives", "derivs"), ("hinge_moments", "hinge")]:
+            got = getattr(volar, name)(avl, **kwargs)
+            want = derivs_json(avl, *args, command=command)["cases"][0]
+            assert got == want != getattr(volar, name)(avl), (name, kwargs)
+        curves = volar.shear(avl, **kwargs)
+        want = derivs_json(avl, *args, command="shear")["cases"][0]
+        assert curves["CL"] == want["CL"]
+        for g, w in zip(curves["surfaces"], want["surfaces"]):
+            assert g["stations"]["moment"].tolist() == [x["moment"] for x in w["stations"]]
+        # `volar loads` has no such options: the forces add up to the CL.
+        solved = volar.solve(avl, **kwargs)
+        table = volar.solve_table(avl, 1, **kwargs)
+        assert table["CL"].tolist() == [solved["totals"]["CL"]]
+        assert table[f"deflection({control})"].tolist() == [
+            next(c["deflection"] for c in solved["controls"] if c["name"] == control)
+        ]
+        fx, _, fz = volar.loads(avl, **kwargs)["force"].sum(axis=0) / solved["reference"]["Sref"]
+        alpha = math.radians(solved["state"]["alpha"])
+        lift = fz * math.cos(alpha) - fx * math.sin(alpha)
+        assert lift == pytest.approx(solved["totals"]["CL"], rel=1e-9)
+    for name in ["derivatives", "hinge_moments", "shear", "loads", "solve_table"]:
+        with pytest.raises(ValueError, match="has no control named \"flop\""):
+            getattr(volar, name)(avl, controls={"flop": 1})
+        with pytest.raises(ValueError, match="^mach must be finite$"):
+            getattr(volar, name)(avl, mach=math.nan)
+
+
 # The stub's dicts hold the schema's keys, case object and strips alike.
 def test_solve_stub_matches_the_schema():
     dicts = _stub_dicts()

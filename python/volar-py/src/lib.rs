@@ -1362,6 +1362,20 @@ struct Overrides {
 }
 
 impl Overrides {
+    fn new(
+        alpha: Option<f64>,
+        beta: Option<f64>,
+        mach: Option<f64>,
+        controls: Option<std::collections::BTreeMap<String, f64>>,
+    ) -> Self {
+        Self {
+            alpha,
+            beta,
+            mach,
+            controls: controls.unwrap_or_default().into_iter().collect(),
+        }
+    }
+
     /// The overrides by control index, with the run file's cases `cases`
     /// of `model`, just read from `path`, edited for them.
     fn apply(
@@ -1500,12 +1514,7 @@ fn solve<'py>(
     controls: Option<std::collections::BTreeMap<String, f64>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
-    let overrides = Overrides {
-        alpha,
-        beta,
-        mach,
-        controls: controls.unwrap_or_default().into_iter().collect(),
-    };
+    let overrides = Overrides::new(alpha, beta, mach, controls);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let steps = r.steps(py).map_err(|e| {
             PyValueError::new_err(format!("run case {case}: {}", e.to_string().trim_end()))
@@ -1531,17 +1540,25 @@ fn solve<'py>(
 /// control. `case=None` (the default) takes every run case, a list those
 /// cases, each once in run-file order. A case that is not there or can't
 /// be solved raises ValueError with the message `volar solve` prints.
+/// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
+/// deflections in degrees by name) set those of each case directly, as
+/// `volar solve`'s options of those names.
 #[pyfunction]
-#[pyo3(signature = (path, case = None))]
+#[pyo3(signature = (path, case = None, *, alpha = None, beta = None, mach = None, controls = None))]
 fn solve_table<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
     case: Option<Cases>,
+    alpha: Option<f64>,
+    beta: Option<f64>,
+    mach: Option<f64>,
+    controls: Option<std::collections::BTreeMap<String, f64>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
     use volar_cli::solve_json::{SolvedCase, solve_json};
     let rows = std::cell::RefCell::new((Vec::<i64>::new(), Vec::<Vec<(String, f64)>>::new()));
-    of_cases(py, &path, case, &Overrides::default(), |m, case, r| {
+    let overrides = Overrides::new(alpha, beta, mach, controls);
+    of_cases(py, &path, case, &overrides, |m, case, r| {
         let solved = SolvedCase {
             case,
             title: "",
@@ -1590,15 +1607,23 @@ fn solve_table<'py>(
 /// `case=None` gives every run case's dict, in a list, and a list of cases
 /// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
 /// order; cases of one Mach number and reference point share one setup.
+/// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
+/// deflections in degrees by name) set those of each case directly, as
+/// `volar hinge`'s options of those names.
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1))))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None))]
 fn hinge_moments<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
     case: Option<Cases>,
+    alpha: Option<f64>,
+    beta: Option<f64>,
+    mach: Option<f64>,
+    controls: Option<std::collections::BTreeMap<String, f64>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::hinge_json::{density_velocity, hinge_json};
-    of_cases(py, &path, case, &Overrides::default(), |m, case, r| {
+    let overrides = Overrides::new(alpha, beta, mach, controls);
+    of_cases(py, &path, case, &overrides, |m, case, r| {
         let (c, t) = (&m.case, &r.solved);
         let air = density_velocity(&c.run, case);
         json_loads(py, &hinge_json(&c.avl, air, case, &t.point, &t.solution))
@@ -1617,16 +1642,24 @@ fn hinge_moments<'py>(
 /// `case=None` gives every run case's dict, in a list, and a list of cases
 /// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
 /// order; cases of one Mach number and reference point share one setup.
+/// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
+/// deflections in degrees by name) set those of each case directly, as
+/// `volar shear`'s options of those names.
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1))))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None))]
 fn shear<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
     case: Option<Cases>,
+    alpha: Option<f64>,
+    beta: Option<f64>,
+    mach: Option<f64>,
+    controls: Option<std::collections::BTreeMap<String, f64>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyArray1;
     use volar_cli::shear_json::shear_json;
-    of_cases(py, &path, case, &Overrides::default(), |m, case, r| {
+    let overrides = Overrides::new(alpha, beta, mach, controls);
+    of_cases(py, &path, case, &overrides, |m, case, r| {
         let t = &r.solved;
         let mut value = shear_json(&m.case.avl, &m.mesh, case, &t.point, &t.solution);
         let mut columns = Vec::new();
@@ -1661,13 +1694,21 @@ fn shear<'py>(
 /// `case=None` gives every run case's dict, in a list, and a list of cases
 /// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
 /// order; cases of one Mach number and reference point share one setup.
+/// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
+/// deflections in degrees by name) set those of each case directly, as
+/// `volar solve`'s options of those names (`volar loads` has none).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0, alpha = None, beta = None, mach = None, controls = None))]
+#[allow(clippy::too_many_arguments)]
 fn loads<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
     case: Option<Cases>,
     q: f64,
+    alpha: Option<f64>,
+    beta: Option<f64>,
+    mach: Option<f64>,
+    controls: Option<std::collections::BTreeMap<String, f64>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::{PyArray1, PyArray2};
     use volar_aero::loads::Load;
@@ -1676,7 +1717,8 @@ fn loads<'py>(
             "q must be a finite number of zero or more",
         ));
     }
-    of_cases(py, &path, case, &Overrides::default(), |m, case, r| {
+    let overrides = Overrides::new(alpha, beta, mach, controls);
+    of_cases(py, &path, case, &overrides, |m, case, r| {
         let found = r
             .setup
             .prepared
@@ -1753,17 +1795,26 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `case=None` gives every run case's dict, in a list, and a list of cases
 /// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
 /// order; cases of one Mach number and reference point share one setup.
+/// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
+/// deflections in degrees by name) set those of each case directly, as
+/// `volar derivs`'s options of those names.
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability"))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", alpha = None, beta = None, mach = None, controls = None))]
+#[allow(clippy::too_many_arguments)]
 fn derivatives<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
     case: Option<Cases>,
     axes: &str,
+    alpha: Option<f64>,
+    beta: Option<f64>,
+    mach: Option<f64>,
+    controls: Option<std::collections::BTreeMap<String, f64>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::derivs_json::derivs_json;
     let kind = derivative_axes(axes)?;
-    of_cases(py, &path, case, &Overrides::default(), |m, case, r| {
+    let overrides = Overrides::new(alpha, beta, mach, controls);
+    of_cases(py, &path, case, &overrides, |m, case, r| {
         let t = &r.solved;
         let value = derivs_json(&m.case.avl, kind, case, &t.point, &t.solution);
         json_loads(py, &value)

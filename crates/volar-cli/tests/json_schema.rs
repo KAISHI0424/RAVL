@@ -1673,6 +1673,84 @@ fn solve_decambered() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T2712: `volar stall --json` against `stall.schema.json`: a sweep past
+/// stall with an unsolved state, one with no state solved and one stalled
+/// from the start pass; a missing or extra key and wrong values don't.
+#[test]
+fn stall_output() {
+    let s = schema("stall.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-json-stall-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "test.run", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["stall.polars", "stall.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let stall = |alpha: &str, code: i32| -> Value {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["stall", "test.avl", "--polars", "stall.polars", "--json"])
+            .args(["--alpha", alpha])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(code), "{alpha}");
+        let v = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{alpha}");
+        v
+    };
+    let v = stall("0:20:11,24", 1);
+    let points = v["points"].as_array().unwrap();
+    assert_eq!(points.len(), 12);
+    assert!(points[0]["warning"].is_null() && points[10]["warning"].is_string());
+    assert!(points[11]["CL"].is_null() && points[11]["message"].is_string());
+    let nearest = points.iter().any(|p| p["on_branch"] == false);
+    assert!(nearest, "a state off the branch");
+    assert!(stall("60", 1)["CLmax"].is_null());
+    assert!(stall("0,4", 0)["onset"].is_null());
+    assert!(stall("14", 0)["onset"]["below"].is_null());
+    // Each object needs every one of its keys, and no other.
+    let mut checked = 0;
+    for at in ["", "/points/0", "/CLmax", "/onset", "/onset/at"] {
+        let object = v.pointer(at).unwrap().as_object().unwrap();
+        for key in object.keys() {
+            let mut bad = v.clone();
+            let o = bad.pointer_mut(at).unwrap().as_object_mut().unwrap();
+            o.remove(key).unwrap();
+            assert!(check_against(&bad, &s).is_some(), "{at} without {key}");
+            checked += 1;
+        }
+        let mut bad = v.clone();
+        bad.pointer_mut(at).unwrap()["more"] = json!(1);
+        assert!(check_against(&bad, &s).is_some(), "{at} with an extra key");
+    }
+    assert_eq!(checked, 9 + 7 + 2 + 4 + 3);
+    for (at, wrong) in [
+        ("/file", json!("")),
+        ("/case", json!(0)),
+        ("/Mach", json!(null)),
+        ("/points", json!([])),
+        ("/points/0/alpha", json!("0")),
+        ("/points/0/CL_lattice", json!(null)),
+        ("/points/0/stalled", json!([0])),
+        ("/points/0/on_branch", json!("yes")),
+        ("/points/11/message", json!("")),
+        ("/CLmax/CL", json!(null)),
+        ("/onset/alpha", json!(null)),
+        ("/onset/at", json!(null)),
+        ("/onset/at/strip", json!(0)),
+        ("/onset/message", json!(1)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(at).unwrap() = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "{at} {wrong}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T1172: `volar grid --json --polars` gives each row its clamped strips
 /// (`clamped`), exactly `solve_with_span_polars_clamps`' strips and kinds
 /// at that state; the low-alpha rows have none; the plain grid's rows

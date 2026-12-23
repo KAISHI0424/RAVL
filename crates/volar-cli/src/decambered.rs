@@ -6,11 +6,11 @@
 
 use serde_json::{Value, json};
 use volar_aero::decamber::{
-    DecamberOptions, Decambered, StallPoint, StripSection, stall_alpha, stall_listing,
+    DecamberOptions, Decambered, StallPoint, StripCamber, StripSection, stall_alpha, stall_listing,
     stall_margins, stall_sweep_while,
 };
 use volar_aero::polar::{SpanPolars, strip_weights};
-use volar_aero::strip_sections::strip_sections;
+use volar_aero::strip_sections::{StripSections, strip_sections};
 use volar_aero::{OperatingPoint, Prepared};
 use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
@@ -50,6 +50,25 @@ pub fn approach(alpha: f64) -> Vec<f64> {
     out
 }
 
+/// What decambering a state at the Mach number `mach` needs: each strip's
+/// section polar at the Reynolds number `reynolds[j]` (and which strips are
+/// outside a table), and the strips' camber solutions.
+///
+/// # Errors
+/// The message of polars that give a strip no lift curve.
+pub fn strips(
+    prep: &Prepared,
+    (file, mesh): (&AvlFile, &Mesh),
+    polars: &SpanPolars,
+    reynolds: &[f64],
+    mach: f64,
+) -> Result<(StripSections, StripCamber), String> {
+    let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
+    let sections = strip_sections(polars, &weights, reynolds, mach).map_err(|e| e.to_string())?;
+    let camber = prep.strip_camber(mesh).map_err(|e| e.to_string())?;
+    Ok((sections, camber))
+}
+
 /// `point` with every strip decambered onto its section polar at the
 /// Reynolds number `reynolds[j]`: the branch that comes from zero
 /// decambering at 0 deg, the angle of attack raised a degree at a time
@@ -67,11 +86,8 @@ pub fn decambered_state(
     reynolds: &[f64],
     point: &OperatingPoint,
 ) -> Result<DecamberedState, String> {
-    let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
-    let sections = strip_sections(polars, &weights, reynolds, point.mach)
-        .map_err(|e| e.to_string())?
-        .sections;
-    let camber = prep.strip_camber(mesh).map_err(|e| e.to_string())?;
+    let (sections, camber) = strips(prep, (file, mesh), polars, reynolds, point.mach)?;
+    let sections = sections.sections;
     let alphas = approach(point.alpha);
     // States Newton's steps don't reach from the last one, right at a peak or
     // inside a stall jump, come from paths through the polars (T2716).

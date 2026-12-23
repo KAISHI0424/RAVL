@@ -1476,6 +1476,74 @@ pub enum Command {
         #[arg(short, long)]
         quiet: bool,
     },
+    /// The lift curve past stall (a VOLAR addition, docs/decambering.md):
+    /// every strip's lift held to its section polar by decambering, at each
+    /// angle of attack in turn, as CSV: alpha, CL, the lattice's own CL and
+    /// the count of stalled strips
+    ///
+    /// The largest CL and the angle where stall starts, found to 0.01
+    /// degrees between the angles given, follow on stderr. Each state starts
+    /// from the one before, so angles that go up past stall and back down
+    /// follow the stalled wing on the way down.
+    Stall {
+        /// The .avl file (with NAME.polars, the .run file, and the .mass
+        /// file for the units, beside it)
+        file: PathBuf,
+        /// The run case, from 1; its other variables stay at its state
+        /// (trimmed from a fresh session when it needs trim)
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
+        case: usize,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
+        /// Read the section polars from this side file instead of
+        /// NAME.polars beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
+        /// The angles of attack (degrees) in the order solved: numbers and
+        /// ranges FROM:TO:COUNT, comma-separated, such as 0:20:21 or
+        /// 0:20:41,20:0:41 for up and back down; start below stall
+        #[arg(
+            long,
+            value_name = "LIST",
+            required = true,
+            value_parser = angles_arg,
+            allow_hyphen_values = true
+        )]
+        alpha: AngleList,
+        /// Use this Mach number instead of the run case's
+        #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
+        mach: Option<f64>,
+        /// Set the sideslip to this angle (degrees) instead of the run
+        /// case's
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        beta: Option<f64>,
+        /// Set a control's deflection (degrees) instead of the run case's;
+        /// may be given once per control
+        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
+        controls: Vec<(String, f64)>,
+        /// Write the table (or the JSON) into this file instead of standard
+        /// output
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
+        /// Write JSON instead of CSV, with each state's stalled strips, the
+        /// largest CL and the start of stall
+        /// (docs/schema/stall.schema.json)
+        #[arg(long)]
+        json: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
     /// Run a sweep file (a VOLAR addition, docs/sweep.md): every point of
     /// its parameters (run-case values, controls, design variables and
     /// model paths such as WING.section2.chord) solved about its base run
@@ -1780,6 +1848,26 @@ pub fn sweep_arg(s: &str) -> Result<Sweep, String> {
         format!("must be FROM:TO:COUNT: the count {count:?} must be a whole number from 2 up")
     })?;
     Ok(Sweep { from, to, count })
+}
+
+/// `volar stall --alpha`'s angles, in the order given.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AngleList(pub Vec<f64>);
+
+/// Numbers and ranges `FROM:TO:COUNT`, comma-separated, for `volar stall
+/// --alpha` (T2712).
+fn angles_arg(s: &str) -> Result<AngleList, String> {
+    let mut out = Vec::new();
+    for item in s.split(',') {
+        if item.contains(':') {
+            out.extend(sweep_arg(item)?.values());
+        } else {
+            out.push(finite(item).map_err(|_| {
+                format!("{item:?} is neither a finite number nor a range FROM:TO:COUNT")
+            })?);
+        }
+    }
+    Ok(AngleList(out))
 }
 
 /// `VAR=FROM:TO:COUNT`, for `volar grid --vary` (T950).
@@ -2109,7 +2197,8 @@ impl Command {
             | Self::Shear { mass, .. }
             | Self::Loads { mass, .. }
             | Self::Grid { mass, .. }
-            | Self::Polars { mass, .. } => mass.as_ref(),
+            | Self::Polars { mass, .. }
+            | Self::Stall { mass, .. } => mass.as_ref(),
             _ => None,
         }
     }
@@ -2134,6 +2223,7 @@ impl Command {
             | Command::Loads { .. }
             | Command::Locus { .. }
             | Command::Polars { .. }
+            | Command::Stall { .. }
             | Command::Grid { .. }
             | Command::Sweep { .. }
             | Command::Replay { .. }
@@ -2221,6 +2311,7 @@ mod tests {
                 "response",
                 "locus",
                 "polars",
+                "stall",
                 "sweep",
                 "replay",
                 "airfoil",
@@ -2354,7 +2445,8 @@ mod tests {
     }
 
     /// T1436: every subcommand with `--polars` (but `volar check`, which
-    /// only checks the side file) has `--karman-tsien`, `--wave-drag` and
+    /// only checks the side file, and `volar stall`, which uses the polars'
+    /// lift alone, T2712) has `--karman-tsien`, `--wave-drag` and
     /// `--kappa` with the shared help texts (T1433-T1435);
     /// `volar polars` (a sweep of the strips' polars, not a solve's) has its
     /// own texts.
@@ -2380,7 +2472,8 @@ mod tests {
                     if name == "polars" {
                         continue;
                     }
-                    // `volar check --polars` only checks the side file.
+                    // `volar check --polars` only checks the side file, and
+                    // `volar stall` has no drag to correct.
                     if help(c, "karman-tsien").is_none() {
                         side_file_only.push(name.to_string());
                         continue;
@@ -2404,7 +2497,7 @@ mod tests {
                         "{name}"
                     );
                 }
-                assert_eq!(side_file_only, ["check"]);
+                assert_eq!(side_file_only, ["check", "stall"]);
                 with.sort();
                 assert_eq!(
                     with,

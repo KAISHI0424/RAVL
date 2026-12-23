@@ -81,6 +81,9 @@ fn every_row_gives_its_code() {
         ("test.polars", "polar.polars"),
         ("root.csv", "root.csv"),
         ("tip.csv", "tip.csv"),
+        // T2712: a polar with rows past stall, for `volar stall`.
+        ("stall.polars", "stall.polars"),
+        ("stall.csv", "stall.csv"),
     ] {
         std::fs::copy(polars.join(from), dir.join(to)).unwrap();
     }
@@ -161,18 +164,18 @@ fn every_row_gives_its_code() {
         if [
             "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge",
             "modes", "trim", "shear", "run", "loads", "grid", "response", "locus", "polars",
-            "replay", "airfoil",
+            "stall", "replay", "airfoil",
         ]
         .contains(&sub)
         {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 178);
+    assert_eq!(rows.len(), 183);
     assert_eq!(untrim_rows, 2);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",
-        "trim", "shear", "run", "loads", "grid", "response", "locus", "polars", "replay",
+        "trim", "shear", "run", "loads", "grid", "response", "locus", "polars", "stall", "replay",
         "airfoil",
     ] {
         assert_eq!(
@@ -242,5 +245,5 @@ fn every_quiet_command_has_a_row() {
             "volar {sub} has -q but no row runs it"
         );
     }
-    assert_eq!(quiet, 15);
+    assert_eq!(quiet, 16);
 }

@@ -27,6 +27,7 @@ Usage: `volar <COMMAND>`
 | [`volar response`](#volar-response) | Print the time history of a run case's linear dynamics (the state-space system `volar modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states |
 | [`volar locus`](#volar-locus) | Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode |
 | [`volar polars`](#volar-polars) | Write each strip's polar over an alpha sweep (a VOLAR addition): the run case's state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip's Reynolds and Mach number, alpha, cl, cd and cm with its table's cd and cm at that cl, as CSV |
+| [`volar stall`](#volar-stall) | The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip's lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice's own CL and the count of stalled strips |
 | [`volar sweep`](#volar-sweep) | Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column |
 | [`volar replay`](#volar-replay) | Feed an AVL keystroke file (what one types after starting avl FILE) through VOLAR's replays of AVL's OPER and MODE menus and print their terminal text (a VOLAR addition); a command VOLAR does not replay stops it with exit code 2 |
 | [`volar airfoil`](#volar-airfoil) | Write a NACA 4- or 5-digit airfoil's coordinates, for an AFILE line of a .avl file (AVL's own NACA line knows 4 digits only) (a VOLAR addition) |
@@ -34,7 +35,7 @@ Usage: `volar <COMMAND>`
 
 ## Warnings and `-q`
 
-These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `volar polars`, `volar fmt` and `volar stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `volar fmt`, `volar stl`, `volar solve`, `volar derivs`, `volar hinge`, `volar modes`, `volar trim`, `volar shear`, `volar run`, `volar loads`, `volar grid`, `volar response`, `volar locus`, `volar polars`, `volar sweep`. Their `-q, --quiet` leaves out only those warnings. Errors, the solve's own warnings (such as polar lookups past a table's edges) and notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
+These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `volar polars`, `volar fmt` and `volar stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `volar fmt`, `volar stl`, `volar solve`, `volar derivs`, `volar hinge`, `volar modes`, `volar trim`, `volar shear`, `volar run`, `volar loads`, `volar grid`, `volar response`, `volar locus`, `volar polars`, `volar stall`, `volar sweep`. Their `-q, --quiet` leaves out only those warnings. Errors, the solve's own warnings (such as polar lookups past a table's edges) and notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
 
 ## `volar check`
 
@@ -552,6 +553,33 @@ Usage: `volar polars [OPTIONS] --alpha <DEG,...> <FILE>`
 | `--parquet` | `<FILE>` |  | Also write one run case's CSV as a Parquet file (one column per CSV column, null where its cell is empty) |
 | `--force` |  |  | Replace an existing --output or --parquet file (or case files in the folder) |
 | `--json` |  |  | Write the sweep as JSON instead of CSV: one object per alpha with its strips (docs/schema/polars.schema.json) |
+| `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
+
+## `volar stall`
+
+The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip's lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice's own CL and the count of stalled strips
+
+The largest CL and the angle where stall starts, found to 0.01 degrees between the angles given, follow on stderr. Each state starts from the one before, so angles that go up past stall and back down follow the stalled wing on the way down.
+
+Usage: `volar stall [OPTIONS] --alpha <LIST> <FILE>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FILE>` | The .avl file (with NAME.polars, the .run file, and the .mass file for the units, beside it) |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--case` | `<N>` | `1` | The run case, from 1; its other variables stay at its state (trimmed from a fresh session when it needs trim) |
+| `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
+| `--polars` | `<FILE>` |  | Read the section polars from this side file instead of NAME.polars beside the .avl file |
+| `--alpha` | `<LIST>` |  | The angles of attack (degrees) in the order solved: numbers and ranges FROM:TO:COUNT, comma-separated, such as 0:20:21 or 0:20:41,20:0:41 for up and back down; start below stall |
+| `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
+| `--beta` | `<DEG>` |  | Set the sideslip to this angle (degrees) instead of the run case's |
+| `--control` | `<NAME=DEG>` |  | Set a control's deflection (degrees) instead of the run case's; may be given once per control |
+| `-o`, `--output` | `<FILE>` |  | Write the table (or the JSON) into this file instead of standard output |
+| `--force` |  |  | Replace an existing --output file |
+| `--json` |  |  | Write JSON instead of CSV, with each state's stalled strips, the largest CL and the start of stall (docs/schema/stall.schema.json) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `volar sweep`

@@ -916,6 +916,16 @@ $ volar polars test-polars.avl --alpha 0,4,8 --mach 0.2 --beta 5 --control flap=
 $ volar polars test-polars.avl --alpha 0,4,8 --polars wing-stab.polars --json -o test-polars.json
 ```
 
+The lift curve past stall, with every strip's lift held to its section
+polar (VOLAR's own, see [decambering.md](decambering.md)). The polars need
+rows past their largest lift; `stall.polars` is a made-up one that stalls at
+19 degrees. The largest lift and the angle where stall starts are printed on
+stderr:
+
+```console
+$ volar stall test-polars.avl --polars stall.polars --alpha 0:16:17 --control elevator=0 -o test-stall.csv
+```
+
 Polar tables measured at low speed (one Mach number, 0) can be read at a
 higher Mach number with the Karman-Tsien rule (VOLAR's own, see
 [polars.md](polars.md)): `--karman-tsien` takes each strip's lift
@@ -932,7 +942,7 @@ $ volar solve test-polars.avl --polars wing-stab.polars --mach 0.5 --karman-tsie
 
 The rule holds for attached flow below the critical Mach number; past it
 the tables need data measured at that Mach number. Every command that
-takes `--polars` takes `--karman-tsien` too, and `volar polars` takes it
+takes `--polars` but `volar stall` takes `--karman-tsien` too, and `volar polars` takes it
 for the side file beside the .avl file.
 
 `--critical-mach` adds a last column `mcr` to `volar polars`: each row's

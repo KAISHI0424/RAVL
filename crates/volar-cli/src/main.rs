@@ -17,6 +17,7 @@ mod replay;
 mod response;
 mod runcases;
 mod solve;
+mod stall;
 mod state_from;
 mod stl;
 mod sweep;
@@ -391,6 +392,34 @@ fn run(cli: Cli) -> ExitCode {
                 critical_mach,
             },
             (output.as_deref(), parquet.as_deref(), force),
+            (json, quiet),
+        ),
+        Command::Stall {
+            // Read through volar_cli::mass_file.
+            mass: _,
+            file,
+            case,
+            run,
+            polars,
+            alpha,
+            mach,
+            beta,
+            controls,
+            output,
+            force,
+            json,
+            quiet,
+        } => stall::run(
+            &file,
+            (run.as_deref(), polars.as_deref()),
+            &stall::State {
+                case,
+                alphas: &alpha.0,
+                mach,
+                beta,
+                controls: &controls,
+            },
+            (output.as_deref(), force),
             (json, quiet),
         ),
         Command::Run {

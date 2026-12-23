@@ -135,6 +135,37 @@ fn polars_options_complete() {
     }
 }
 
+/// T2712: `volar stall`'s options are exactly these, and the completions
+/// of `volar stall` offer each (within its own part of the script).
+#[test]
+fn stall_options_complete() {
+    let want = [
+        "case", "run", "mass", "polars", "alpha", "mach", "beta", "control", "output", "force",
+        "json", "quiet",
+    ];
+    let cmd = Cli::command();
+    let stall = cmd
+        .get_subcommands()
+        .find(|s| s.get_name() == "stall")
+        .unwrap();
+    let longs: Vec<&str> = stall.get_arguments().filter_map(|a| a.get_long()).collect();
+    assert_eq!(longs, want);
+    let script = |shell: &str| String::from_utf8(volar(&["completions", shell]).stdout).unwrap();
+    let (bash, zsh, fish) = (script("bash"), script("zsh"), script("fish"));
+    let opts = part(&bash, "        volar__subcmd__stall)\n", "\n");
+    let zsh = part(&zsh, "\n(stall)\n", "\n(");
+    for long in want {
+        let flag = format!("--{long}");
+        assert!(opts.split(['"', ' ']).any(|w| w == flag), "bash: {opts}");
+        assert!(zsh.contains(&flag), "zsh: {long}");
+        assert!(
+            fish.lines()
+                .any(|l| l.contains("subcommand stall\"") && l.contains(&format!("-l {long}"))),
+            "fish: {long}"
+        );
+    }
+}
+
 /// T1264: the subcommands that take `--design` are exactly these, each
 /// help names it, and every shell's completion of each of them offers it
 /// (within that subcommand's own part of the script).

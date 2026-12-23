@@ -1,0 +1,63 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH volar-stall 1  "volar-stall 0.0.1" 
+.SH NAME
+volar\-stall \- The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip\*(Aqs lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice\*(Aqs own CL and the count of stalled strips
+.SH SYNOPSIS
+\fBvolar stall\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-polars\fR] [\fB\-\-mach\fR] [\fB\-\-beta\fR] [\fB\-\-control\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-alpha\fR> <\fIFILE\fR> 
+.SH DESCRIPTION
+The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip\*(Aqs lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice\*(Aqs own CL and the count of stalled strips
+.PP
+The largest CL and the angle where stall starts, found to 0.01 degrees between the angles given, follow on stderr. Each state starts from the one before, so angles that go up past stall and back down follow the stalled wing on the way down.
+.SH OPTIONS
+.TP
+\fB\-\-case\fR \fI<N>\fR [default: 1]
+The run case, from 1; its other variables stay at its state (trimmed from a fresh session when it needs trim)
+.TP
+\fB\-\-run\fR \fI<FILE>\fR
+Read the run cases from this .run file instead of the one beside the .avl file
+.TP
+\fB\-\-mass\fR \fI<FILE>\fR
+Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file
+.TP
+\fB\-\-polars\fR \fI<FILE>\fR
+Read the section polars from this side file instead of NAME.polars beside the .avl file
+.TP
+\fB\-\-alpha\fR \fI<LIST>\fR
+The angles of attack (degrees) in the order solved: numbers and ranges FROM:TO:COUNT, comma\-separated, such as 0:20:21 or 0:20:41,20:0:41 for up and back down; start below stall
+.TP
+\fB\-\-mach\fR \fI<M>\fR
+Use this Mach number instead of the run case\*(Aqs
+.TP
+\fB\-\-beta\fR \fI<DEG>\fR
+Set the sideslip to this angle (degrees) instead of the run case\*(Aqs
+.TP
+\fB\-\-control\fR \fI<NAME=DEG>\fR
+Set a control\*(Aqs deflection (degrees) instead of the run case\*(Aqs; may be given once per control
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
+Write the table (or the JSON) into this file instead of standard output
+.TP
+\fB\-\-force\fR
+Replace an existing \-\-output file
+.TP
+\fB\-\-json\fR
+Write JSON instead of CSV, with each state\*(Aqs stalled strips, the largest CL and the start of stall (docs/schema/stall.schema.json)
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFILE\fR>
+The .avl file (with NAME.polars, the .run file, and the .mass file for the units, beside it)
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

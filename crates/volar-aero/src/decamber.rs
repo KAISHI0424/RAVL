@@ -777,7 +777,7 @@ pub struct StallSweep {
     pub clmax: Option<(f64, f64)>,
     /// The first solved state with a strip past its section's stall angle
     /// ([`stall_alpha`]): its angle (radians) and the strip (from 0)
-    /// furthest past it. [`stall_onset`] finds the angle between two states.
+    /// furthest past it, the first of two sides that are as far. [`stall_onset`] finds the angle between two states.
     pub onset: Option<(f64, usize)>,
 }
 
@@ -785,9 +785,14 @@ pub struct StallSweep {
 struct PastStall {
     /// How many.
     count: usize,
-    /// The one furthest past, from 0.
+    /// The one furthest past, from 0; of several within [`AS_FAR`], the
+    /// first.
     worst: Option<usize>,
 }
+
+/// Strips this close (degrees) are as far past their CLmax as each other:
+/// the two sides of a symmetric wing differ by round-off only (T2712).
+const AS_FAR: f64 = 1e-7;
 
 impl PastStall {
     /// The strips of `d` whose effective angle passes [`stall_alpha`].
@@ -800,7 +805,7 @@ impl PastStall {
                 - stall_alpha(&sec.polar);
             if past > 0.0 {
                 count += 1;
-                if worst.is_none_or(|(w, _)| past > w) {
+                if worst.is_none_or(|(w, _)| past > w + AS_FAR) {
                     worst = Some((past, i));
                 }
             }

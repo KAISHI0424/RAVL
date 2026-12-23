@@ -1,0 +1,170 @@
+//! `volar stall FILE.avl --alpha 0:20:21` (T2712, a VOLAR addition): the lift
+//! curve past stall, every strip decambered onto its section polar
+//! (`volar_cli::stall_table`).
+
+use std::path::Path;
+use std::process::ExitCode;
+
+use serde_json::Value;
+use volar_aero::Prepared;
+use volar_io::case::{Case, RunFile, companion_path};
+use volar_io::run::tables::Parameter;
+
+use volar_cli::cli::CaseArg;
+use volar_cli::modes_json::number;
+use volar_cli::stall_table::stall_table;
+
+use crate::modes::{load_with_run, wanted_cases};
+use crate::solve::{emit, refuse_existing, warn_symmetry_plane};
+
+/// What `volar stall` sweeps.
+pub struct State<'a> {
+    /// `--case`, from 1.
+    pub case: usize,
+    /// `--alpha`, degrees, in the order given.
+    pub alphas: &'a [f64],
+    /// `--mach`.
+    pub mach: Option<f64>,
+    /// `--beta`, degrees.
+    pub beta: Option<f64>,
+    /// `--control NAME=DEG`.
+    pub controls: &'a [(String, f64)],
+}
+
+/// Runs `volar stall`: the table (or JSON) on stdout or into `output`, the
+/// largest lift and the start of stall on stderr; `quiet` leaves out the
+/// files' warnings. Exit code 1 when the files can't be read, the polars don't fit, or a state
+/// does not solve (its row then has the message).
+pub fn run(
+    path: &Path,
+    (run, given): (Option<&Path>, Option<&Path>),
+    state: &State<'_>,
+    (output, force): (Option<&Path>, bool),
+    (json, quiet): (bool, bool),
+) -> ExitCode {
+    match table(path, (run, given), state, (output, force), (json, quiet)) {
+        Ok(code) => code,
+        Err(Some(msg)) => {
+            eprintln!("volar stall: {msg}");
+            ExitCode::FAILURE
+        }
+        Err(None) => ExitCode::FAILURE,
+    }
+}
+
+/// [`run`] with the message of a refusal (`None` when it is printed).
+fn table(
+    path: &Path,
+    (run, given): (Option<&Path>, Option<&Path>),
+    state: &State<'_>,
+    (output, force): (Option<&Path>, bool),
+    (json, quiet): (bool, bool),
+) -> Result<ExitCode, Option<String>> {
+    let output = output.map(|o| (o, force));
+    if let Some(message) = refuse_existing(output) {
+        return Err(Some(message));
+    }
+    let side = given.map_or_else(|| companion_path(path, "polars"), Path::to_path_buf);
+    if given.is_none() && !side.is_file() {
+        return Err(Some(format!(
+            "{} has no side file {} beside it",
+            path.display(),
+            side.display()
+        )));
+    }
+    let mut loaded = load_with_run(path, run, quiet, "stall").map_err(|_| None)?;
+    let n = match &loaded.run {
+        RunFile::Read { tables, .. } => tables.nrun,
+        _ => 0,
+    };
+    let k = wanted_cases(CaseArg::One(state.case), n, &loaded.run_name)?[0];
+    let names = loaded.file.control_names();
+    let mut deflections = Vec::new();
+    for (wanted, deg) in state.controls {
+        let Some(i) = names.iter().position(|c| c == wanted) else {
+            let list = if names.is_empty() {
+                "it has none".to_string()
+            } else {
+                format!("its controls: {}", names.join(", "))
+            };
+            return Err(Some(format!(
+                "--control {wanted}={deg}: {} has no control named {wanted:?} ({list})",
+                path.display()
+            )));
+        };
+        deflections.push((i, *deg));
+    }
+    // `--mach` as the run case's line would set it, for the trim too.
+    if let (Some(m), RunFile::Read { tables, .. }) = (state.mach, &mut loaded.run) {
+        for case in 0..tables.nrun {
+            tables.parval[case][Parameter::Mach as usize] = m;
+        }
+    }
+    let mass_path = volar_cli::mass_file::path_for(path);
+    let case = Case {
+        avl_path: path.to_path_buf(),
+        avl: loaded.file,
+        mass: volar_io::mass::read_mass_file(&mass_path).ok(),
+        mass_path,
+        run_path: run.map_or_else(|| companion_path(path, "run"), Path::to_path_buf),
+        run: loaded.run,
+    };
+    let (file, mesh) = (&case.avl, &loaded.mesh);
+    let explicit = given
+        .map(|g| crate::solve::read_polars(g, file, path))
+        .transpose()?;
+    let session =
+        volar_cli::strip_polars::session(&case, mesh, k, &loaded.run_name, explicit.as_ref())?;
+    if !quiet {
+        warn_symmetry_plane("volar stall", &side, &session.polars, file);
+    }
+    let designs = vec![0.0; mesh.n_designs];
+    let (mut point, _) =
+        volar_cli::strip_polars::base_state(&case, mesh, k, &loaded.run_name, &designs)?;
+    if let Some(b) = state.beta {
+        point.beta = b.to_radians();
+    }
+    for (i, deg) in deflections {
+        point.delcon[i] = deg;
+    }
+    let in_case = |e: String| format!("run case {k} of {}: {e}", path.display());
+    let prep = Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
+        .map_err(|e| in_case(e.to_string()))?;
+    let reynolds = &session.conditions.reynolds;
+    let table = stall_table(
+        &prep,
+        (file, mesh),
+        &session.polars,
+        reynolds,
+        &point,
+        state.alphas,
+    )
+    .map_err(in_case)?;
+    let text = if json {
+        let mut v = table.json(mesh, state.alphas);
+        v["file"] = Value::String(path.display().to_string());
+        v["run"] = Value::String(loaded.run_name.clone());
+        v["case"] = k.into();
+        v["polars"] = Value::String(side.display().to_string());
+        v["Mach"] = number(point.mach);
+        v["beta"] = number(point.beta.to_degrees());
+        format!("{v}\n")
+    } else {
+        table.csv(state.alphas)
+    };
+    emit(&text, output)?;
+    if let Some(note) = table.clamp_note() {
+        eprintln!("volar stall: warning: {note}");
+    }
+    for line in table.summary(mesh) {
+        eprintln!("volar stall: {line}");
+    }
+    Ok(match table.failed() {
+        0 => ExitCode::SUCCESS,
+        failed => {
+            let total = state.alphas.len();
+            eprintln!("volar stall: {failed} of {total} states did not solve");
+            ExitCode::FAILURE
+        }
+    })
+}

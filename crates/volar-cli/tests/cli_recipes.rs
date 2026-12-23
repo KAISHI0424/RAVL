@@ -123,7 +123,7 @@ fn every_recipe_runs() {
         .unwrap()
         .replace("\r\n", "\n");
     let list = recipes(&page);
-    assert_eq!(list.len(), 106);
+    assert_eq!(list.len(), 107);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -145,6 +145,8 @@ fn every_recipe_runs() {
         "section.polars",
         "root.csv",
         "tip.csv",
+        "stall.polars",
+        "stall.csv",
         "plane-switches.keys",
         "plane-switches-la.keys",
     ] {

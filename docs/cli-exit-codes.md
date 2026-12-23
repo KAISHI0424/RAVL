@@ -156,6 +156,10 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar polars polar.avl --alpha 0 --design twist=1` | polar.avl has no design variables | 1 |
 | `volar polars design.avl --alpha 0 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar polars polar.avl --alpha 0 --design twist` | `--design` needs NAME=VAL | 2 |
+| `volar stall polar.avl --polars stall.polars --alpha 0:12:3` | Writes the lift curve past stall as CSV | 0 |
+| `volar stall polar.avl --polars stall.polars --alpha 0,24` | At alpha 24 a strip is past its polar's last row; the table is written | 1 |
+| `volar stall vanilla.avl --alpha 1` | vanilla.avl has no `vanilla.polars` beside it | 1 |
+| `volar stall polar.avl --polars stall.polars` | The sweep needs `--alpha` | 2 |
 | `volar replay plane.avl oper.keys` | Prints OPER's text for the keystrokes | 0 |
 | `volar replay plane.avl missing.keys` | The keystroke file can't be read | 1 |
 | `volar replay plane.avl` | The keystroke file is missing | 2 |
@@ -208,4 +212,5 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar response vanilla.avl --control elevator --step 1 -q` | Prints the time response without the files' warnings | 0 |
 | `volar locus vanilla.avl --speed 10:20:5 -q` | Prints the root locus without the files' warnings | 0 |
 | `volar polars polar.avl --alpha 0 -q` | Writes the strips' polars without the files' warnings | 0 |
+| `volar stall polar.avl --polars stall.polars --alpha 0 -q` | Writes the lift curve without the files' warnings | 0 |
 | `volar sweep plane.sweep.toml -q --no-summary` | Prints the sweep's CSV without the model's warnings (`plane.sweep.toml` sweeps plane's alpha over 0 and 2) | 0 |

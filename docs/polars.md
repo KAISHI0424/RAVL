@@ -275,8 +275,8 @@ SYSMAT's system bit for bit.
 ## Command line
 
 Every `volar` command that solves takes the side file with `--polars FILE`
-(see [docs/cli.md](cli.md)), and `volar check` and `volar polars` read
-NAME.polars beside the .avl file unless `--polars` names another:
+(see [docs/cli.md](cli.md)), and `volar check`, `volar polars` and
+`volar stall` read NAME.polars beside the .avl file unless `--polars` names another:
 
 - `volar solve`, `volar trim`, `volar run`: the totals, strips and trim with
   the polars' drag and moments; a case that needs trim is trimmed with
@@ -297,6 +297,9 @@ NAME.polars beside the .avl file unless `--polars` names another:
   table's cd and cm at that cl), as CSV or JSON, and with `--parquet FILE`
   as a Parquet file too (`strip` an integer, the rest doubles, null where
   the CSV's cell is empty).
+- `volar stall`: the lift curve past stall, every strip decambered onto its
+  polar (see [decambering.md](decambering.md)); it needs polars with rows
+  past their largest lift, such as `stall.polars` below.
 - `volar check`: the side file's sections and tables, the strips no section
   covers, and its errors with their line.
 
@@ -319,6 +322,7 @@ $ volar response test.avl --polars test.polars --control elevator --step 1 --tim
 $ volar locus test.avl --polars test.polars --speed 20:40:3
 $ volar grid test.avl --polars test.polars --vary alpha=0:8:3
 $ volar polars test.avl --alpha 0,4,8 --json
+$ volar stall test.avl --polars stall.polars --alpha 0:16:5
 ```
 
 ### When a case cannot be trimmed
@@ -343,11 +347,12 @@ volar response: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   
 volar locus: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
 volar grid: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
 volar polars: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.15604223096796
+volar stall: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.15604223096796
 ```
 
 `volar run` goes on with the file's other cases, so it also counts the
-skipped ones. `volar polars` trims without the polars (it looks its strips
-up at the trimmed state), so its last angle differs. With `--json`,
+skipped ones. `volar polars` and `volar stall` trim without the polars (they
+look their strips up at the trimmed state), so their last angle differs. With `--json`,
 `volar solve`, `trim`, `run` and `modes` put the message in the `skipped`
 list instead (see [docs/cli-json.md](cli-json.md)). A trim that runs out
 of steps says `Trim convergence failed` in the same place.

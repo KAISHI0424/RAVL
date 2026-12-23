@@ -62,7 +62,14 @@ fn scratch_named(tag: &str) -> PathBuf {
         std::fs::copy(runs_dir().join(f), d.join(f)).unwrap();
     }
     let data = workspace_root().join("tests/data/polars");
-    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+    for f in [
+        "test.run",
+        "test.polars",
+        "root.csv",
+        "tip.csv",
+        "stall.polars",
+        "stall.csv",
+    ] {
         std::fs::copy(data.join(f), d.join(f)).unwrap();
     }
     d
@@ -75,7 +82,7 @@ fn every_command_line_runs() {
         .lines()
         .filter_map(|l| l.strip_prefix("$ volar "))
         .collect();
-    assert_eq!(lines.len(), 13);
+    assert_eq!(lines.len(), 14);
     let dir = scratch();
     for line in lines {
         let out = Command::cargo_bin("volar")
@@ -135,7 +142,7 @@ fn the_failing_trim_block_is_every_commands_stderr() {
             .output()
             .unwrap()
     };
-    let commands: [&[&str]; 12] = [
+    let commands: [&[&str]; 13] = [
         &["solve", "untrim.avl"],
         &["trim", "untrim.avl"],
         &["run", "untrim.run"],
@@ -155,6 +162,7 @@ fn the_failing_trim_block_is_every_commands_stderr() {
         &["locus", "untrim.avl", "--speed", "20:40:3"],
         &["grid", "untrim.avl", "--vary", "alpha=0:8:3"],
         &["polars", "untrim.avl", "--alpha", "0,4,8"],
+        &["stall", "untrim.avl", "--alpha", "0,4,8"],
     ];
     let mut got = String::new();
     for args in commands {

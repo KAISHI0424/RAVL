@@ -102,6 +102,10 @@
         "url": "./out/schemas/solve.schema.json"
       },
       {
+        "fileMatch": "*.volar-stall.json",
+        "url": "./out/schemas/stall.schema.json"
+      },
+      {
         "fileMatch": "*.volar-sweep-best.json",
         "url": "./out/schemas/sweep-best.schema.json"
       },

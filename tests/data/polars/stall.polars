@@ -1,0 +1,5 @@
+# test.avl: a made-up polar that stalls at 19 deg (1.2 sin(4.775 alpha)) on the wing and the stabilizer
+Wing, 1, stall.csv
+Wing, 2, stall.csv
+H-stab, 1, stall.csv
+H-stab, 2, stall.csv

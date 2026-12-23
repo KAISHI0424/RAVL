@@ -153,10 +153,10 @@ fn the_onset_does_not_depend_on_the_step() {
             // A sweep that ends on the two states: the first unstalled, the
             // second stalled, on the strip named.
             let ends = wing.sweep(&[below - 1.0, below, alpha]);
-            // (or its mirror image: the two sides tie to round-off).
+            // The two sides tie to round-off: always the first, the right one.
             let (_, strip) = ends.onset.unwrap();
-            let (there, here) = (wing.station(strip), wing.station(got.strip));
-            assert!((there - here).abs() < 1e-12, "{name}: {there} {here}");
+            assert_eq!(strip, got.strip, "{name}");
+            assert!(wing.mesh.strips[strip].le.y > 0.0, "{name}: {strip}");
             let margin = |k: usize| {
                 let m = stall_margins(&wing.sections, ends.points[k].solution.as_ref().unwrap());
                 m.iter().flatten().copied().fold(f64::MAX, f64::min)

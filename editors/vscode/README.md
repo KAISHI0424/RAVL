@@ -539,15 +539,17 @@ Results panel:
 
 Every pull request's "VS Code extension" CI run uploads one `.vsix` per
 system (`volar-win32-x64`, `volar-darwin-arm64`, `volar-darwin-x64`,
-`volar-linux-x64`), with the `volar-lsp` server inside. Download the one for
-your computer from the run's Artifacts, unzip it, then in VS Code run
-**Extensions: Install from VSIX...** and pick the file.
+`volar-linux-x64`), with the `volar-lsp` server and the
+`volar` program that runs cases inside, so nothing else has to be installed.
+Download the one for your computer from the run's Artifacts, unzip it, then
+in VS Code run **Extensions: Install from VSIX...** and pick the file.
 
 ## Try it from source
 
 1. Install [Node.js](https://nodejs.org) (LTS) once.
-2. In this folder run `npm install`, and build the server once with
-   `cargo build -p volar-lsp` (from the repository root).
+2. In this folder run `npm install`, and build the server and the
+   `volar` program once with `cargo build -p volar-lsp -p volar-cli` (from
+   the repository root).
 3. Open the repository in VS Code and press F5 ("Run VOLAR extension"): a second
    VS Code window opens with the extension loaded from source.
 

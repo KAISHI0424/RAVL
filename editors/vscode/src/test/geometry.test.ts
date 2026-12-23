@@ -139,7 +139,9 @@ suite("3D geometry panel", () => {
       "vanilla-strips.json",
     );
     const result = JSON.parse(fs.readFileSync(fixture, "utf8"));
-    const coloured = next<ColouredReport>(geometry.onDidColour, "the colouring");
+    // Not the colours of an earlier test's run, which the new panel takes.
+    const lowest = -0.09183646212004226;
+    const coloured = next<ColouredReport>(geometry.onDidColour, "the colouring", (r) => r.min === lowest);
     geometry.colour({
       uri: uri.toString(),
       case: 1,
@@ -148,7 +150,7 @@ suite("3D geometry panel", () => {
     const c = await coloured;
     assert.strictEqual(c.quantity, "cl");
     assert.strictEqual(c.panels, 294);
-    assert.strictEqual(c.min, -0.09183646212004226);
+    assert.strictEqual(c.min, lowest);
     assert.strictEqual(c.max, 1.3234354070366574);
     assert.strictEqual(c.range, "auto");
     assert.strictEqual(c.rangeError, null);

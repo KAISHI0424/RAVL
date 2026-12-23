@@ -3,6 +3,7 @@
 
 import * as assert from "assert";
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
@@ -45,5 +46,32 @@ suite("server", () => {
     } finally {
       await config.update("serverPath", undefined, vscode.ConfigurationTarget.Global);
     }
+  });
+
+  // T1618: a fresh install runs cases, with no volar on PATH.
+  test("the bundled volar runs a case", async function () {
+    if (process.env.VOLAR_EXPECT_BUNDLED !== "1") {
+      this.skip();
+    }
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const api = await ext.activate();
+    const program = path.join(ext.extensionPath, "server", process.platform === "win32" ? "volar.exe" : "volar");
+    assert.ok(fs.existsSync(program), `${program} missing`);
+    assert.ok(api.runner);
+    const runs = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    assert.ok(runs);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-bundled-"));
+    for (const f of ["vanilla.avl", "vanilla.run", "vanilla.mass", "sd7037.dat"]) {
+      if (fs.existsSync(path.join(runs, f))) {
+        fs.copyFileSync(path.join(runs, f), path.join(dir, f));
+      }
+    }
+    const answer = await api.runner.run(vscode.Uri.file(path.join(dir, "vanilla.avl")), 1);
+    assert.strictEqual(answer?.ok, true, answer?.error ?? "no answer");
+    const cases = (answer.result as { cases: { totals: { CL: number } }[] }).cases;
+    assert.ok(cases[0].totals.CL > 0.1, JSON.stringify(cases[0].totals));
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 });

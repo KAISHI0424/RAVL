@@ -1,8 +1,7 @@
 // T120: the results panel opens beside vanilla.avl when a run case runs
-// from the tree, and draws the answer. CI's extension tests have only
-// volar-lsp (the `volar` program comes with T1618), so the panel shows the
-// server's "can't find the volar program" message there; with `volar` on
-// PATH it draws vanilla's tables.
+// from the tree, and draws the answer: vanilla's tables with the `volar`
+// program CI bundles (T1618) or one on PATH, else the server's "can't find
+// the volar program" message.
 
 import * as assert from "assert";
 import * as fs from "fs";
@@ -46,12 +45,29 @@ suite("results panel", () => {
     assert.ok(shown);
     if (results.last?.answer?.ok === true) {
       assert.strictEqual(r.heading, "Plane Vanilla, run case 1: -unnamed-");
-      // 7, the Strips table (T1632), then the 5 surfaces' strip tables
-      // (T1626), folded.
-      assert.strictEqual(r.tables, 13);
-      assert.strictEqual(r.folded, 5);
+      // 7, the Strips table (T1632), then each surface's strips (T1626) and
+      // Delta Cp (T1694), folded.
+      const surfaces = ["Wing", "Wing (YDUP)", "H-stab", "H-stab (YDUP)", "V-stab"];
+      assert.deepStrictEqual(
+        resultTables(results.last.answer, 1).tables.map((t) => t.title),
+        [
+          "Reference",
+          "Flight state",
+          "Control deflections",
+          "Forces and moments (FT)",
+          "Stability derivatives (ST)",
+          "Control derivatives (ST, per degree)",
+          "Stability",
+          "Strips",
+          ...surfaces.map((s) => `Strips: ${s}`),
+          ...surfaces.map((s) => `Delta Cp: ${s}`),
+        ],
+      );
+      assert.strictEqual(r.tables, 18);
+      assert.strictEqual(r.folded, 10);
       assert.strictEqual(shown.error, null);
     } else {
+      assert.notStrictEqual(process.env.VOLAR_EXPECT_BUNDLED, "1", String(shown.error));
       assert.strictEqual(r.heading, "run case 1");
       assert.strictEqual(r.tables, 0);
       assert.ok(shown.error?.startsWith("can't find the volar program"), String(shown.error));

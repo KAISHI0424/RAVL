@@ -343,7 +343,8 @@ trims no variable to it, or when the sweep also sets that variable
 directly (`alpha` beside `CL`). A control or design variable of the model
 with such a name comes first.
 
-Sensitivities of a trimmed sweep are refused for now (T1557).
+Sensitivities of a trimmed sweep are those of the balanced airplane: see
+[Sensitivities](#sensitivities).
 
 On the sub sample (as the sampling examples above), run case 2 trims
 alpha to CL = 0.2 and the elevator to Cm = 0; a rudder sweep keeps both
@@ -645,6 +646,17 @@ When the base case trims, each side is trimmed again (T2602,
 the balanced airplane, and the trimmed variables get columns of their own,
 `d(trim(alpha))/d(PATH)`, after the last ones and before `error`
 (`crates/volar-aero/tests/sweep_trimmed.rs`).
+
+Without a sweep, `volar sweep FILE --sensitivities PATH,...` (T1558,
+`sweep::base_sensitivities`) prints them at the file's base run case as the
+run file has it: the sweep file's parameters, `[[derived]]` values and
+output columns are left out. Each path is a row with its value and step,
+then for every column its derivative and error bound, `d(CL)` and
+`bound(CL)`: `estimated_sensitivities` to the tolerance `--tol` (1e-6
+without it), or `trimmed_sensitivities` when the case trims. A path whose
+sides can't be solved keeps its row, with the reason in `error`, and the
+command's exit code is 1
+(`crates/volar-cli/tests/sweep_sensitivities.rs`).
 
 On the sub sample (as the sampling examples above), CL and Cn with their
 derivatives with respect to the reference area at two angles of attack:

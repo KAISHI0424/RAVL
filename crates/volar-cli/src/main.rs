@@ -755,6 +755,21 @@ fn run(cli: Cli) -> ExitCode {
             ..
         } => sweep::failed_parameters(&file, &csv),
         Command::Sweep {
+            file: Some(file),
+            sensitivities,
+            tol,
+            output,
+            force,
+            quiet,
+            ..
+        } if !sensitivities.is_empty() => sweep::sensitivities(
+            &file,
+            &sensitivities,
+            tol,
+            (output.as_deref(), force),
+            quiet,
+        ),
+        Command::Sweep {
             file,
             fast,
             exact,

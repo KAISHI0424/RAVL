@@ -2393,6 +2393,9 @@ pub enum RunSweepError {
         /// The line of `max_points`, from 1.
         line: usize,
     },
+    /// A sensitivity path or tolerance is refused
+    /// ([`base_sensitivities`]): the message.
+    Sensitivity(String),
     /// The `csv` file could not be written ([`run_sweep_file_to`]): its
     /// resolved path and the system's message.
     Write {
@@ -2434,6 +2437,7 @@ impl std::fmt::Display for RunSweepError {
                     usize::MAX
                 ),
             },
+            Self::Sensitivity(message) => f.write_str(message),
             Self::Write { path, message } => {
                 write!(f, "csv file {}: {message}", path.display())
             }
@@ -2806,6 +2810,129 @@ pub fn checked_sweep_file(
 /// T1905: why `sp_level` is refused without `hq_category` and `hq_class`.
 const SP_LEVEL_NEEDS_HQ: &str = "mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")";
 
+/// A sweep's model with its mass and run files, and whether the `.avl`
+/// file's text is Latin-1.
+fn load_model(
+    model: &std::path::Path,
+    mass: &std::path::Path,
+    run: &std::path::Path,
+) -> Result<(volar_io::case::Case, bool), RunSweepError> {
+    let case = volar_io::case::load_with(model, mass, run).map_err(RunSweepError::Load)?;
+    let bytes = std::fs::read(model).map_err(|e| RunSweepError::Read {
+        what: "model",
+        line: 0,
+        path: model.to_path_buf(),
+        message: e.to_string(),
+    })?;
+    Ok((case, volar_io::text::decode(&bytes).latin1))
+}
+
+/// The sensitivities of the sweep file at `path`'s base run case, as the
+/// run file has it (its parameters and `[[derived]]` values left out), to
+/// the model paths `paths` (T1558): the column names, then per path
+/// [`crate::geomsens::estimated_sensitivities`] to the tolerance `tol`, or
+/// [`crate::geomsens::trimmed_sensitivities`] when the case trims.
+///
+/// # Errors
+/// As [`run_sweep_file`]; [`RunSweepError::Sensitivity`] for a path the
+/// model has no value for and a tolerance that is not positive.
+pub fn base_sensitivities(
+    path: &std::path::Path,
+    paths: &[String],
+    tol: f64,
+    axes: AxisOptions,
+) -> Result<(Vec<String>, Vec<crate::geomsens::TrimmedSensitivity>), RunSweepError> {
+    use crate::geomsens::{
+        TrimmedSensitivity, estimated_sensitivities, trimmed_columns, trimmed_sensitivities,
+    };
+    let (sweep, model, mass, run) = checked_sweep_file(path)?;
+    let (case, latin1) = load_model(&model, &mass, &run)?;
+    let model_dir = model.parent().unwrap_or(std::path::Path::new(""));
+    let controls = case.avl.control_names();
+    let deldes = vec![0.0; case.avl.design_names().len()];
+    let ir = sweep.case.unwrap_or(1);
+    let base_err = |e: crate::exec::DirectError| RunSweepError::Base {
+        case: ir,
+        message: base_message(&e),
+    };
+    let paths: Vec<(String, Option<f64>)> = paths.iter().map(|p| (p.clone(), None)).collect();
+    match crate::exec::case_values(&case.run, &case.avl.header, controls.len(), ir - 1) {
+        Ok(base) => {
+            let all = estimated_sensitivities(
+                &case.avl, model_dir, latin1, &base, &deldes, &paths, tol, axes, false,
+            )
+            .map_err(RunSweepError::Sensitivity)?;
+            let columns = OUTPUTS.iter().chain(&DERIVATIVES);
+            let rows = all.into_iter().map(|e| TrimmedSensitivity {
+                error: e
+                    .sensitivity
+                    .derivatives
+                    .as_ref()
+                    .map_or(Vec::new(), |_| e.error.to_vec()),
+                path: e.sensitivity.path,
+                value: e.sensitivity.value,
+                step: e.sensitivity.step,
+                derivatives: e.sensitivity.derivatives.map(|d| d.to_vec()),
+                halvings: e.halvings,
+            });
+            Ok((columns.map(|c| (*c).to_string()).collect(), rows.collect()))
+        }
+        Err(crate::exec::DirectError::Trimmed { .. }) => {
+            let c =
+                crate::exec::case_constraints(&case.run, &case.avl.header, controls.len(), ir - 1)
+                    .map_err(base_err)?;
+            let rows = trimmed_sensitivities(
+                &case.avl,
+                model_dir,
+                latin1,
+                &c,
+                &deldes,
+                &paths,
+                Some(tol),
+                axes,
+            )
+            .map_err(RunSweepError::Sensitivity)?;
+            Ok((trimmed_columns(&c, &controls), rows))
+        }
+        Err(e) => Err(base_err(e)),
+    }
+}
+
+/// [`base_sensitivities`]' result as CSV: `path,value,step`, then
+/// `d(COLUMN)` and `bound(COLUMN)` for each column, then `error` (a path
+/// whose sides can't be built or solved: its message, the numbers empty).
+#[must_use]
+pub fn base_sensitivities_csv(
+    columns: &[String],
+    rows: &[crate::geomsens::TrimmedSensitivity],
+) -> String {
+    let mut head = vec!["path".to_string(), "value".to_string(), "step".to_string()];
+    head.extend(
+        columns
+            .iter()
+            .flat_map(|c| [format!("d({c})"), format!("bound({c})")]),
+    );
+    head.push("error".to_string());
+    let mut out = head.join(",") + "\n";
+    for r in rows {
+        let mut cells = vec![r.path.clone(), r.value.to_string(), r.step.to_string()];
+        match &r.derivatives {
+            Ok(d) => {
+                let pairs = d.iter().zip(&r.error);
+                cells.extend(pairs.flat_map(|(d, e)| [d.to_string(), e.to_string()]));
+                cells.push(String::new());
+            }
+            Err(e) => {
+                cells.extend(std::iter::repeat_n(String::new(), 2 * columns.len()));
+                cells.push(e.replace(',', ";").replace(['\n', '\r'], " "));
+            }
+        }
+        out.push_str(&cells.join(","));
+        out.push('\n');
+    }
+    out
+}
+
 /// [`run_sweep_file`] keeping the parsed sweep file.
 fn run_parsed(
     path: &std::path::Path,
@@ -2814,12 +2941,6 @@ fn run_parsed(
     points: Option<&[Vec<f64>]>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<(volar_io::sweep::SweepFile, String), RunSweepError> {
-    let read_err = |what, p: &std::path::Path, e: std::io::Error| RunSweepError::Read {
-        what,
-        line: 0,
-        path: p.to_path_buf(),
-        message: e.to_string(),
-    };
     let (mut sweep, model, mass, run) = checked_sweep_file(path)?;
     // T1787: the given points as a zip sweep over lists.
     if let Some(points) = points {
@@ -2836,11 +2957,8 @@ fn run_parsed(
             message: e.message,
         })));
     }
-    let case = volar_io::case::load_with(&model, &mass, &run).map_err(RunSweepError::Load)?;
+    let (case, latin1) = load_model(&model, &mass, &run)?;
     let model_dir = model.parent().unwrap_or(std::path::Path::new(""));
-    let latin1 =
-        volar_io::text::decode(&std::fs::read(&model).map_err(|e| read_err("model", &model, e))?)
-            .latin1;
     let mesh = volar_geom::mesh::Mesh::from_avl(&case.avl, model_dir, latin1).map_err(|e| {
         RunSweepError::Mesh {
             path: model.clone(),

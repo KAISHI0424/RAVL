@@ -9,6 +9,57 @@ use std::process::ExitCode;
 use volar_aero::exec::AxisOptions;
 use volar_aero::sweep::{SweepSummary, run_sweep_file_with, sweep_summary};
 
+/// `volar sweep FILE --sensitivities PATH,...` (T1558): the base case's
+/// sensitivities (`volar_aero::sweep::base_sensitivities`) as CSV to
+/// `output` (an existing file refused unless `force`) or stdout. Exit
+/// code 1 when the file or a path is refused, and when a path's sides
+/// can't be solved (its row says why).
+pub fn sensitivities(
+    path: &Path,
+    paths: &[String],
+    tol: f64,
+    (output, force): (Option<&Path>, bool),
+    quiet: bool,
+) -> ExitCode {
+    let fail = |msg: String| {
+        eprintln!("volar sweep: {msg}");
+        ExitCode::FAILURE
+    };
+    if !quiet {
+        model_warnings(path);
+    }
+    if let Some(o) = output
+        && !force
+        && std::fs::symlink_metadata(o).is_ok()
+    {
+        return fail(format!("{} exists; add --force to replace it", o.display()));
+    }
+    let axes = AxisOptions::default();
+    let (columns, rows) = match volar_aero::sweep::base_sensitivities(path, paths, tol, axes) {
+        Ok(r) => r,
+        Err(e @ volar_aero::sweep::RunSweepError::Sensitivity(_)) => {
+            return fail(format!("--sensitivities: {e}"));
+        }
+        Err(e) => return fail(e.to_string()),
+    };
+    let text = volar_aero::sweep::base_sensitivities_csv(&columns, &rows);
+    let written = match output {
+        Some(o) => std::fs::write(o, text).map_err(|e| format!("can't write {}: {e}", o.display())),
+        None => std::io::stdout()
+            .lock()
+            .write_all(text.as_bytes())
+            .map_err(|e| format!("can't write the output: {e}")),
+    };
+    if let Err(e) = written {
+        return fail(e);
+    }
+    let failed = rows.iter().filter(|r| r.derivatives.is_err()).count();
+    if failed > 0 {
+        return fail(format!("{failed} of {} paths failed", rows.len()));
+    }
+    ExitCode::SUCCESS
+}
+
 /// Runs `path`. `fast` forces the solve path (`None`: the file's `fast`
 /// key); `progress` prints `volar sweep: N of M points` on stderr after
 /// each batch; the CSV goes to `output`, else to the sweep file's `csv`

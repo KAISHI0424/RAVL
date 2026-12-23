@@ -147,7 +147,10 @@ Python `sweep_points` and the editor's preview. With the
 `[output]` key `sensitivities` it adds `d(COLUMN)/d(PATH)` columns
 (`sensitivity_column` names them), each cell `geomsens::sensitivities`
 of the row's edited file at the row's state
-(`sweep_sensitivity_columns.rs`). A base case that needs trim
+(`sweep_sensitivity_columns.rs`). `base_sensitivities` gives the base
+run case's own sensitivities with error bounds, and
+`base_sensitivities_csv` their text (`volar sweep --sensitivities`,
+T1558). A base case that needs trim
 (`alpha -> CL`) gives `sweep_file_csv_trimmed`'s text instead (T1553):
 each point sets its parameters as `volar trim` sets its options (a
 run-case variable or control parameter becomes direct at the value) and

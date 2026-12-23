@@ -201,3 +201,42 @@ it from a fresh session when it needs trim as `volar solve` does, and
 writes `Prepared::loads` of that state as `write_csv` does. `--q` (default
 1) multiplies every force; a negative, NaN or infinite value is refused
 with exit code 2.
+
+## From Python: one force and moment per strip
+
+`volar.loads` (the `volar` Python module) gives the same loads as numpy
+columns. A beam model wants one force and one moment per strip instead of
+one force per vortex, and this adds them up, with section polars
+(`polars`) and their section moments (`couples`) taking part. It is run
+case 1 of AVL's `test.avl` at 30 m/s in sea-level air (`q` in pascals):
+
+```python
+import numpy as np
+import volar
+
+loads = volar.loads("test.avl", 1, q=551.25, polars="test.polars", couples=True)
+strip, point, force = loads["strip_or_segment"], loads["point"], loads["force"]
+is_vortex, is_couple = loads["kind"] == "surface", loads["kind"] == "couple"
+
+# One node per strip: the mean of its vortices' points.
+n = strip.max() + 1
+node = np.zeros((n, 3))
+np.add.at(node, strip[is_vortex], point[is_vortex])
+node /= np.bincount(strip[is_vortex])[:, None]
+
+# Each force moves to its strip's node with the moment it makes there; a
+# couple's three numbers are a moment already.
+nodal_force, nodal_moment = np.zeros((n, 3)), np.zeros((n, 3))
+np.add.at(nodal_force, strip[~is_couple], force[~is_couple])
+arm = point - node[strip]
+moment = np.where(is_couple[:, None], force, np.cross(arm, force))
+np.add.at(nodal_moment, strip, moment)
+```
+
+`strip` counts from 0 over the whole lattice, so row `j` of `node`,
+`nodal_force` and `nodal_moment` is strip `j + 1` of the listings; the axes
+are the geometry's (x aft, y right, z up). Together the rows make the
+solve's total force and its moment about any point, less the run case's
+baseline drag `CDo`. A configuration with bodies also has `body` loads,
+whose `strip_or_segment` counts the body's segments: leave them out
+(`loads["kind"] != "body"`) or give them nodes of their own.

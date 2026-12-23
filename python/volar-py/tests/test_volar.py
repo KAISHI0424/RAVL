@@ -2819,7 +2819,8 @@ def polars_csv(*args, code=0):
 
 @pytest.mark.parametrize("sample, empty", [("test", 5), ("testcdcl-section", 0)])
 def test_strip_polars_equal_volar_polars(tmp_path, monkeypatch, sample, empty):
-    np = pytest.importorskip("numpy")
+    import numpy as np
+
     polar_folder(tmp_path, sample)
     monkeypatch.chdir(tmp_path)
     name = f"{sample}.avl"
@@ -2885,3 +2886,49 @@ def test_strip_polars_that_are_refused(tmp_path, monkeypatch):
     (tmp_path / "test.polars").write_text("")
     want = printed("test.avl")
     assert want == f"volar polars: {message(ValueError, 'test.avl', 0)}"
+
+
+def test_loads_page_makes_nodal_loads(tmp_path, monkeypatch):
+    """T2652: docs/loads.md's Python block runs as written in a folder with
+    test.avl, its run file and section polars, and its nodal forces and
+    moments add to the solve's totals (1e-9); strip by strip they are the
+    loads' own sums."""
+    import numpy as np
+
+    page = (ROOT / "docs" / "loads.md").read_text(encoding="utf-8").replace("\r\n", "\n")
+    blocks = page.split("```python\n")[1:]
+    assert len(blocks) == 1
+    polar_folder(tmp_path, "test")
+    monkeypatch.chdir(tmp_path)
+    scope = {}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # strips read past the tables' edges
+        exec(compile(blocks[0].split("```")[0], "loads.md", "exec"), scope)
+        solved = volar.solve("test.avl", 1, polars="test.polars")
+    node, force, moment = scope["node"], scope["nodal_force"], scope["nodal_moment"]
+    assert node.shape == force.shape == moment.shape == (41, 3)
+    ref, totals = solved["reference"], solved["totals"]
+    total = force.sum(axis=0)
+    about = (np.cross(node - np.array(ref["xyz"]), force) + moment).sum(axis=0)
+    scale = 551.25 * ref["Sref"]
+    # AVL's body axes point forward and down: x and z change sign.
+    for got, name in [(-total[0], "CX"), (total[1], "CY"), (-total[2], "CZ")]:
+        assert got / scale == pytest.approx(totals[name], abs=1e-9), name
+    for got, name, length in [
+        (-about[0], "Cl", ref["Bref"]),
+        (about[1], "Cm", ref["Cref"]),
+        (-about[2], "Cn", ref["Bref"]),
+    ]:
+        assert got / (scale * length) == pytest.approx(totals[name], abs=1e-9), name
+    assert abs(totals["CZ"]) > 1.0
+    # The couples take part: without them the pitching moment is another.
+    loads = scope["loads"]
+    couple = loads["force"][loads["kind"] == "couple"].sum(axis=0)[1]
+    assert abs(couple / (scale * ref["Cref"])) > 1e-3
+    for j in range(41):
+        own = (loads["strip_or_segment"] == j) & (loads["kind"] != "couple")
+        assert force[j] == pytest.approx(loads["force"][own].sum(axis=0), rel=1e-12, abs=1e-12)
+        kind = (loads["strip_or_segment"] == j) & (loads["kind"] == "surface")
+        assert node[j] == pytest.approx(loads["point"][kind].mean(axis=0), rel=1e-12, abs=1e-12)
+    # Every node lies within the wing's span and aft of its nose.
+    assert (np.abs(node[:, 1]) < 5.0).all() and (node[:, 0] > 0.0).all()

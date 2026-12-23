@@ -3041,6 +3041,40 @@ pub fn pick_sensitivity_columns(
     Ok((wanted.to_vec(), rows))
 }
 
+/// [`base_sensitivities`]' rows with the strongest first (T2613): by the
+/// size of the change of `column` for the same relative change of each
+/// path's value, `|derivative * value|`, the largest first. Equal rows
+/// keep their order; a value of zero has no such change and comes after
+/// the others, then a derivative that is not a number, then the paths that
+/// failed. `top` keeps that many rows.
+///
+/// # Errors
+/// [`RunSweepError::Sensitivity`]: `column` is no column.
+pub fn sort_sensitivities(
+    columns: &[String],
+    mut rows: Vec<crate::geomsens::TrimmedSensitivity>,
+    column: &str,
+    top: Option<usize>,
+) -> Result<Vec<crate::geomsens::TrimmedSensitivity>, RunSweepError> {
+    let Some(k) = columns.iter().position(|c| c == column) else {
+        let known = columns.join(", ");
+        return Err(RunSweepError::Sensitivity(format!(
+            "`{column}` is not a column ({known})"
+        )));
+    };
+    // Below every size: not a number, then failed.
+    let size = |r: &crate::geomsens::TrimmedSensitivity| match &r.derivatives {
+        Ok(d) => {
+            let size = (d[k] * r.value).abs();
+            if size.is_nan() { -1.0 } else { size }
+        }
+        Err(_) => -2.0,
+    };
+    rows.sort_by(|a, b| size(b).total_cmp(&size(a)));
+    rows.truncate(top.unwrap_or(usize::MAX));
+    Ok(rows)
+}
+
 /// [`base_sensitivities`]' result as CSV: `path,value,step`, then
 /// `d(COLUMN)` and `bound(COLUMN)` for each column, then `error` (a path
 /// whose sides can't be built or solved: its message, the numbers empty).

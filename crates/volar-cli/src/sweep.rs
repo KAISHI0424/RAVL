@@ -11,7 +11,8 @@ use volar_aero::sweep::{SweepSummary, run_sweep_file_with, sweep_summary};
 
 /// `volar sweep FILE --sensitivities PATH,...` (T1558): the base case's
 /// sensitivities (`volar_aero::sweep::base_sensitivities`), only the
-/// columns `wanted` when there are any (T2609), as CSV to
+/// columns `wanted` when there are any (T2609), the `top` strongest rows by
+/// the column `sort` when it is given (T2613), as CSV to
 /// `output` (an existing file refused unless `force`) or stdout; with
 /// `json` (T2604) as one JSON object, and nothing on stderr for a file and
 /// paths that are not refused. Exit
@@ -20,6 +21,7 @@ use volar_aero::sweep::{SweepSummary, run_sweep_file_with, sweep_summary};
 pub fn sensitivities(
     path: &Path,
     (paths, wanted): (&[String], &[String]),
+    (sort, top): (Option<&str>, Option<usize>),
     tol: Option<f64>,
     (output, force): (Option<&Path>, bool),
     (quiet, json): (bool, bool),
@@ -38,12 +40,26 @@ pub fn sensitivities(
         return fail(format!("{} exists; add --force to replace it", o.display()));
     }
     let axes = AxisOptions::default();
+    // Sorted by a column that need not be printed.
+    let arrange = |columns: Vec<String>, rows| {
+        use volar_aero::sweep::{pick_sensitivity_columns, sort_sensitivities};
+        let rows = match sort {
+            Some(by) => {
+                sort_sensitivities(&columns, rows, by, top).map_err(|e| format!("--sort: {e}"))?
+            }
+            None => rows,
+        };
+        if wanted.is_empty() {
+            return Ok((columns, rows));
+        }
+        pick_sensitivity_columns(&columns, rows, wanted).map_err(|e| format!("--columns: {e}"))
+    };
     // Without paths only the columns: refuse a wrong name before the solves.
-    if !wanted.is_empty()
+    if (sort.is_some() || !wanted.is_empty())
         && let Ok((columns, rows)) = volar_aero::sweep::base_sensitivities(path, &[], tol, axes)
-        && let Err(e) = volar_aero::sweep::pick_sensitivity_columns(&columns, rows, wanted)
+        && let Err(e) = arrange(columns, rows)
     {
-        return fail(format!("--columns: {e}"));
+        return fail(e);
     }
     let (columns, rows) = match volar_aero::sweep::base_sensitivities(path, paths, tol, axes) {
         Ok(r) => r,
@@ -52,13 +68,12 @@ pub fn sensitivities(
         }
         Err(e) => return fail(e.to_string()),
     };
-    let (columns, rows) = if wanted.is_empty() {
-        (columns, rows)
-    } else {
-        match volar_aero::sweep::pick_sensitivity_columns(&columns, rows, wanted) {
-            Ok(r) => r,
-            Err(e) => return fail(format!("--columns: {e}")),
-        }
+    // The paths that failed count also when `top` leaves them out.
+    let total = rows.len();
+    let failed = rows.iter().filter(|r| r.derivatives.is_err()).count();
+    let (columns, rows) = match arrange(columns, rows) {
+        Ok(r) => r,
+        Err(e) => return fail(e),
     };
     let text = if json {
         format!("{}\n", sensitivities_json(path, &columns, &rows))
@@ -75,12 +90,11 @@ pub fn sensitivities(
     if let Err(e) = written {
         return fail(e);
     }
-    let failed = rows.iter().filter(|r| r.derivatives.is_err()).count();
     if failed > 0 && json {
         return ExitCode::FAILURE;
     }
     if failed > 0 {
-        return fail(format!("{failed} of {} paths failed", rows.len()));
+        return fail(format!("{failed} of {total} paths failed"));
     }
     ExitCode::SUCCESS
 }

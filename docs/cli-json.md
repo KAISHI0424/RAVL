@@ -792,7 +792,7 @@ file's base run case change with model paths (docs/sweep.md,
 |-----|------|---------|
 | `case` | integer | The base run case, from 1 |
 | `columns` | array | The outputs' names in the CSV's order; a case that trims ends them with its trimmed variables |
-| `paths` | array | One object per path, in the order given |
+| `paths` | array | One object per path, in the order given, or with `--sort` the strongest first |
 
 Each path has `path`, its `value` in the model and the `step` used, then
 `derivatives` and `bounds` (objects by output name), `relative_error` (the

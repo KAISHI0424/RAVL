@@ -346,6 +346,83 @@ fn every_path_and_chosen_columns() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// T2613: `--sort` orders the unsorted table's rows by the size of
+/// derivative times value, `--top` keeps the first of them, and the column
+/// sorted by need not be printed.
+#[test]
+fn the_strongest_paths_first() {
+    let d = folder("sort");
+    let base = ["sweep", "sweep.toml", "--sensitivities=all", "--tol=1e-3"];
+    let run = |args: &[&str]| volar(&d, &[&base, args].concat());
+    let (head, plain) = table(&run(&[]));
+    for column in ["CL", "Cma", "Cn"] {
+        let at = head
+            .iter()
+            .position(|h| *h == format!("d({column})"))
+            .unwrap();
+        let size = |r: &[String]| {
+            let x = |k: usize| r[k].parse::<f64>().unwrap();
+            (x(at) * x(1)).abs()
+        };
+        let mut want = plain.clone();
+        want.sort_by(|a, b| size(b).partial_cmp(&size(a)).unwrap());
+        assert_ne!(want, plain, "{column}");
+        let (h, sorted) = table(&run(&["--sort", column]));
+        assert_eq!(h, head);
+        assert_eq!(sorted, want, "{column}");
+        let (_, few) = table(&run(&["--sort", column, "--top=3"]));
+        assert_eq!(few, want[..3], "{column}");
+        // The rows of another column's table, in the same order.
+        let (h, cd) = table(&run(&["--sort", column, "--top=4", "--columns=CD"]));
+        assert_eq!(h, ["path", "value", "step", "d(CD)", "bound(CD)", "error"]);
+        let k = head.iter().position(|h| h == "d(CD)").unwrap();
+        for (r, w) in cd.iter().zip(&want) {
+            assert_eq!((&r[0], &r[3], &r[4]), (&w[0], &w[k], &w[k + 1]));
+        }
+        assert_eq!(cd.len(), 4);
+        let json = run(&["--sort", column, "--top=3", "--json"]);
+        let v: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+        let names: Vec<&str> = v["paths"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["path"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, want[..3].iter().map(|r| &r[0]).collect::<Vec<_>>());
+    }
+    // An unknown column, refused before any solve; `--top` needs `--sort`.
+    let known: Vec<&str> = OUTPUTS.iter().chain(&DERIVATIVES).copied().collect();
+    let out = run(&["--sort=Lift"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!(
+            "volar sweep: --sort: `Lift` is not a column ({})\n",
+            known.join(", ")
+        )
+    );
+    for (args, says) in [
+        (&["--top=3"][..], "--sort <NAME>"),
+        (
+            &["--sort=CL", "--top=0"],
+            "invalid value '0' for '--top <N>'",
+        ),
+        (
+            &["--sort=CL", "--top=x"],
+            "invalid value 'x' for '--top <N>'",
+        ),
+    ] {
+        let out = run(args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(err.contains(says), "{err}");
+    }
+    let out = volar(&d, &["sweep", "sweep.toml", "--sort=CL"]);
+    assert_eq!(out.status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn refusals_and_failed_paths() {
     let d = folder("refused");
@@ -399,5 +476,13 @@ fn refusals_and_failed_paths() {
     assert!(row.starts_with("Sref,"), "{row}");
     assert!(row.contains(&format!(",{}", ",".repeat(2 * 16))), "{row}");
     assert!(row.contains("Mach"), "{row}");
+    // T2613: `--top` leaves rows out, not the count of what failed.
+    let two = "--sensitivities=Sref,Cref";
+    let (out, err) = fails(
+        &["sweep", "sweep.toml", two, "--sort=CL", "--top=1", "-q"],
+        1,
+    );
+    assert_eq!(err, "volar sweep: 2 of 2 paths failed\n");
+    assert_eq!(String::from_utf8(out).unwrap().lines().count(), 2);
     let _ = std::fs::remove_dir_all(&d);
 }

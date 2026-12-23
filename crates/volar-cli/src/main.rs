@@ -761,6 +761,8 @@ fn run(cli: Cli) -> ExitCode {
             sensitivities,
             tol,
             columns,
+            sort,
+            top,
             output,
             force,
             quiet,
@@ -769,6 +771,7 @@ fn run(cli: Cli) -> ExitCode {
         } if !sensitivities.is_empty() => sweep::sensitivities(
             &file,
             (&sensitivities, &columns),
+            (sort.as_deref(), top.map(std::num::NonZeroUsize::get)),
             tol,
             (output.as_deref(), force),
             (quiet, json),

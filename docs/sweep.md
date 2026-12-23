@@ -682,8 +682,11 @@ command's exit code is 1
 (`crates/volar-cli/tests/sweep_sensitivities.rs`). `--sensitivities all`
 takes every model path of the `.avl` file (T2609), the reference values and
 the vortex spacings too, whose derivatives say nothing about the airplane's
-shape, and `--columns CL,CD` prints only those outputs. `--json` prints the
-table as one JSON object (docs/cli-json.md).
+shape, and `--columns CL,CD` prints only those outputs. `--sort CD` puts the
+path first whose value, changed by the same fraction, changes CD most (the
+size of the derivative times the value; a path at zero, then one that
+failed, come last), and `--top 5` prints only the first five (T2613).
+`--json` prints the table as one JSON object (docs/cli-json.md).
 
 On the sub sample (as the sampling examples above), CL and Cn with their
 derivatives with respect to the reference area at two angles of attack:

@@ -573,6 +573,8 @@ Usage: `volar sweep [OPTIONS] [FILE]`
 | `--sensitivities` | `<PATH,...>` |  | Instead of running the sweep, print how the base run case's outputs change with these model paths (WING.section2.chord), as CSV: each path's value and step, then every output's derivative and its error bound. A case that trims is trimmed again on each side, and its trimmed variables follow. The word all takes every path of the model |
 | `--tol` | `<TOL>` |  | With --sensitivities: halve each path's step until every error bound is within this fraction of its output (at most 8 times); without it the file's sensitivity_tol, or 1e-6 |
 | `--columns` | `<NAME,...>` |  | With --sensitivities: print only these outputs' derivatives and bounds, in this order |
+| `--sort` | `<NAME>` |  | With --sensitivities: the paths by how much this output changes for the same relative change of each path's value, the strongest first; a path at zero and one that failed come last |
+| `--top` | `<N>` |  | With --sort: print only the N strongest paths |
 
 ## `volar replay`
 

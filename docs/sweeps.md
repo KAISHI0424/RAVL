@@ -153,7 +153,8 @@ run case's own sensitivities with error bounds, and
 `base_sensitivities_csv` their text (`volar sweep --sensitivities`,
 T1558; the tolerance is `DEFAULT_SENSITIVITY_TOL` when nobody gives
 one, the path `ALL_PATHS` means every one, and
-`pick_sensitivity_columns` keeps some columns). A base case that needs trim
+`pick_sensitivity_columns` keeps some columns and `sort_sensitivities`
+puts the strongest paths first, `sensitivity_sort.rs`). A base case that needs trim
 (`alpha -> CL`) gives `sweep_file_csv_trimmed`'s text instead (T1553):
 each point sets its parameters as `volar trim` sets its options (a
 run-case variable or control parameter becomes direct at the value) and

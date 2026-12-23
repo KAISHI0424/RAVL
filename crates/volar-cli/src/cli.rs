@@ -1472,6 +1472,14 @@ pub enum Command {
             requires = "sensitivities"
         )]
         columns: Vec<String>,
+        /// With --sensitivities: the paths by how much this output changes
+        /// for the same relative change of each path's value, the
+        /// strongest first; a path at zero and one that failed come last
+        #[arg(long, value_name = "NAME", requires = "sensitivities")]
+        sort: Option<String>,
+        /// With --sort: print only the N strongest paths
+        #[arg(long, value_name = "N", requires = "sort")]
+        top: Option<std::num::NonZeroUsize>,
     },
     /// Feed an AVL keystroke file (what one types after starting avl
     /// FILE) through VOLAR's replays of AVL's OPER and MODE menus and print

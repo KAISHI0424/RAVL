@@ -69,11 +69,27 @@ class _PolarKeys(TypedDict, total=False):
     re_range_at: Optional[_RangeEnds]
     swept: bool
 
-class _PolarTrimmed(_Trimmed):
+# The same keys where `polars=` was given.
+class _PolarState(TypedDict):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
     swept: bool
+
+class _PolarTrimmed(_Trimmed, _PolarState): ...
+
+# `Prepared.evaluate`'s dict with `polars=` (T2653).
+class _PolarOutputs(_PolarState):
+    CL: float
+    CD: float
+    CY: float
+    Cl: float
+    Cm: float
+    Cn: float
+    CLff: float
+    CDff: float
+    CYff: float
+    e: float
 
 # `volar.derivatives`'s dicts (T2624): `volar derivs --json`'s case objects,
 # as docs/schema/derivs.schema.json describes them. A control's or design
@@ -477,6 +493,8 @@ class _Arrays(TypedDict):
     vortex_force: _Floats
     outputs: dict[str, float]
 
+class _PolarArrays(_Arrays, _PolarState): ...
+
 class Model:
     """A configuration loaded by `volar.load`."""
 
@@ -504,6 +522,7 @@ class Prepared:
     def xyz_ref(self) -> list[float]: ...
     @property
     def cdref(self) -> float: ...
+    @overload
     def evaluate(
         self,
         alpha: float = 0.0,
@@ -512,7 +531,19 @@ class Prepared:
         delcon: Optional[Sequence[float]] = None,
         *,
         fast: bool = False,
+        polars: None = None,
     ) -> dict[str, float]: ...
+    @overload
+    def evaluate(
+        self,
+        alpha: float = 0.0,
+        beta: float = 0.0,
+        wrot: Sequence[float] = ...,
+        delcon: Optional[Sequence[float]] = None,
+        *,
+        polars: _Path,
+    ) -> _PolarOutputs: ...
+    @overload
     def evaluate_arrays(
         self,
         alpha: float = 0.0,
@@ -521,7 +552,18 @@ class Prepared:
         delcon: Optional[Sequence[float]] = None,
         *,
         fast: bool = False,
+        polars: None = None,
     ) -> _Arrays: ...
+    @overload
+    def evaluate_arrays(
+        self,
+        alpha: float = 0.0,
+        beta: float = 0.0,
+        wrot: Sequence[float] = ...,
+        delcon: Optional[Sequence[float]] = None,
+        *,
+        polars: _Path,
+    ) -> _PolarArrays: ...
     @overload
     def derivatives(
         self,
@@ -544,9 +586,14 @@ class Prepared:
         axes: Literal["body"],
         fast: bool = False,
     ) -> _BodyDerivatives: ...
+    @overload
     def evaluate_batch(
-        self, states: Sequence[dict[str, object]], *, fast: bool = False
+        self, states: Sequence[dict[str, object]], *, fast: bool = False, polars: None = None
     ) -> list[dict[str, float]]: ...
+    @overload
+    def evaluate_batch(
+        self, states: Sequence[dict[str, object]], *, polars: _Path
+    ) -> list[_PolarOutputs]: ...
     @overload
     def trim(
         self,

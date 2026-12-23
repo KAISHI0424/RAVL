@@ -25,6 +25,12 @@ def main(folder: pathlib.Path) -> None:
     polar_trimmed = prepared.trim(cl=0.5, polars=folder / "test.polars")
     past_the_table: list[int] = [c["strip"] for c in polar_trimmed["clamped"] if c["reynolds"]]
     print(polar_trimmed["state"]["alpha"], past_the_table)
+    with_side = prepared.evaluate(**polar_trimmed["state"], polars=folder / "test.polars")
+    drag: float = with_side["CD"]
+    side_strips = prepared.evaluate_arrays(alpha=0.1, polars="test.polars")
+    print(drag, with_side["swept"], side_strips["cdv"].sum(), side_strips["clamped"])
+    for state in prepared.evaluate_batch([{"alpha": 0.1}], polars="test.polars"):
+        print(state["CL"], [c["strip"] for c in state["clamped"]])
     rows: int = arrays["le"].shape[0]
     first: float = float(arrays["chord"][0])
     print(outputs["CL"], rows, first, arrays["outputs"]["CL"], batch[0]["CD"])

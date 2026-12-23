@@ -45,7 +45,11 @@ at the Reynolds numbers of the run case's velocity and density. The dict
 then has `clamped` too: the strips that read their table past an edge
 (`strip` from 1, and whether in `cl`, `reynolds` or `mach`), which a
 `UserWarning` names as well; and `re_range` and `re_range_at` (T2661) and
-`swept` (T2670), as `volar.solve` gives them.
+`swept` (T2670), as `volar.solve` gives them. `setup.evaluate`,
+`evaluate_batch` and `evaluate_arrays` take `polars=` too (T2653), at the
+Reynolds numbers of the setup's run case, equal to `volar grid --polars`;
+each dict then has the same four keys, and a warning from `evaluate_batch`
+names the state's index.
 
 A trim that stops raises `ValueError` with AVL's message, such as `run case
 1: Cannot trim.  Alpha too large.  a = ...`.

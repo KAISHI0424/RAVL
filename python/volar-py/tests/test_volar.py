@@ -542,6 +542,101 @@ def test_polars_a_trim_refuses(tmp_path):
         setup.trim(cl=30.0, polars=side)
 
 
+# T2653: a prepared setup's own states with section polars.
+
+
+def test_evaluate_with_polars_equals_the_grid(tmp_path):
+    import numpy as np
+
+    polar_folder(tmp_path, "test")
+    avl, plain = tmp_path / "test.avl", tmp_path / "test.polars"
+    swept = tmp_path / "swept.polars"
+    swept.write_text("swept\n" + plain.read_text())
+    setup = volar.load(avl).prepare()
+
+    def said(call):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            got = call()
+        assert all(w.category is UserWarning for w in caught)
+        return got, [str(w.message) for w in caught]
+
+    past = 0
+    for side in [plain, swept]:
+        alphas = [0.0, 5.0, 30.0]
+        table, _ = said(lambda: volar.grid(avl, {"alpha": alphas}, polars=side))
+        # The grid's other values are those of the run case trimmed with the polars.
+        trimmed, _ = said(lambda: setup.trim(polars=side))
+        base = trimmed["state"]
+        states = [{**base, "alpha": math.radians(a)} for a in alphas]
+        batch, batch_said = said(lambda: setup.evaluate_batch(states, polars=side))
+        for k, state in enumerate(states):
+            got, one_said = said(lambda: setup.evaluate(**state, polars=side))
+            assert got == batch[k]
+            for name in ["CL", "CD", "CY", "Cl", "Cm", "Cn", "CLff", "CDff", "CYff", "e"]:
+                assert got[name] == table[name][k], (side.name, k, name)
+            assert got["swept"] is (side == swept)
+            arrays, arrays_said = said(lambda: setup.evaluate_arrays(**state, polars=side))
+            for key in ["clamped", "re_range", "re_range_at", "swept"]:
+                assert arrays[key] == got[key]
+            assert arrays["outputs"] == {k: v for k, v in got.items() if k in arrays["outputs"]}
+            assert len(arrays["outputs"]) == 10
+            without = setup.evaluate_arrays(**state)
+            assert (arrays["cdv"] != without["cdv"]).any()
+            # The circulations hold no section polars.
+            assert np.array_equal(arrays["gamma"], without["gamma"])
+            assert np.array_equal(arrays["vortex_force"], without["vortex_force"])
+            # The strips named are the dict's.
+            strips = [c["strip"] for c in got["clamped"]]
+            assert one_said == arrays_said and len(one_said) == bool(strips)
+            of_batch = [w for w in batch_said if w.startswith(f"state {k}: ")]
+            assert of_batch == [w.replace("state: ", f"state {k}: ", 1) for w in one_said]
+            past += len(strips)
+        assert len(batch_said) == sum(bool(s["clamped"]) for s in batch)
+        # The program's own strips and numbers at the trimmed state.
+        record = derivs_json(avl, f"--polars={side}", command="solve")["cases"][0]
+        got, _ = said(lambda: setup.evaluate(**trimmed["state"], polars=side))
+        assert got["CD"] == record["totals"]["CD"] and got["Cm"] == record["totals"]["Cm"]
+        for key in ["clamped", "re_range", "re_range_at"]:
+            assert got[key] == record[key]
+    assert past > 0
+    assert setup.evaluate_batch([], polars=plain) == []
+    # Without polars, no key more.
+    assert set(setup.evaluate(**base)) == set(volar.OUTPUTS)
+
+
+def test_evaluate_with_polars_refusals(tmp_path):
+    polar_folder(tmp_path, "test")
+    avl, side = tmp_path / "test.avl", tmp_path / "test.polars"
+    bad = tmp_path / "bad.polars"
+    bad.write_text("Wing 1\n")
+    setup = volar.load(avl).prepare()
+
+    def refused(setup, kind, **kwargs):
+        texts = set()
+        for call in [setup.evaluate, setup.evaluate_arrays, lambda **k: setup.evaluate_batch([{}], **k)]:
+            with pytest.raises(kind) as e:
+                call(**kwargs)
+            texts.add(str(e.value))
+        (text,) = texts
+        return text
+
+    for wrong, kind in [(tmp_path / "missing.polars", OSError), (bad, ValueError)]:
+        with pytest.raises(kind) as e:
+            setup.trim(polars=wrong)
+        assert refused(setup, kind, polars=wrong) == str(e.value)
+    assert refused(setup, ValueError, polars=side, fast=True) == "give either fast or polars"
+    # A state that fails keeps its index.
+    with pytest.raises(ValueError, match="^state 1: delcon holds 1 values; "):
+        setup.evaluate_batch([{}, {"delcon": [1.0]}], polars=side)
+    # No run file: no velocity for the Reynolds numbers.
+    (tmp_path / "test.run").unlink()
+    setup = volar.load(avl).prepare()
+    with pytest.raises(ValueError) as e:
+        setup.trim(polars=side)
+    assert refused(setup, ValueError, polars=side) == str(e.value)
+
+
 # T806: numpy arrays of a solved state.
 
 STRIP_KEYS = ["chord", "area", "c_cl", "ai", "cl_norm", "cl", "cd", "cdv", "cm_c4", "cm_LE", "xcp"]

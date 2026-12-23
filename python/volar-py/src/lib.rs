@@ -340,6 +340,24 @@ impl Prepared {
         })
     }
 
+    /// The side file `side` read for this setup, at the Reynolds numbers of
+    /// its run case; not with `fast`, which has no section polars (T2653).
+    fn side(&self, side: Option<std::path::PathBuf>, fast: bool) -> PyResult<Option<StateSide>> {
+        let Some(side) = side else { return Ok(None) };
+        if fast {
+            return Err(PyValueError::new_err("give either fast or polars"));
+        }
+        let m = &self.model;
+        let polars = read_side(m, &side)?;
+        let reynolds = side_reynolds(m, self.case, &polars)?;
+        let re = re_range(&m.case.avl, &polars, &reynolds)?;
+        Ok(Some(StateSide {
+            polars,
+            reynolds,
+            re,
+        }))
+    }
+
     /// One state, exact (`Prepared::solve`) or `fast` (`solve_fast`).
     fn solve(&self, p: &OperatingPoint, fast: bool) -> Result<Solution, SolveError> {
         let m = &self.model;
@@ -349,6 +367,33 @@ impl Prepared {
         } else {
             self.prepared.solve(&m.case.avl, &m.mesh, p, &deldes)
         }
+    }
+}
+
+/// A side file's section polars for states of one setup (T2653).
+struct StateSide {
+    polars: Polars,
+    /// Each strip's Reynolds number in the setup's run case.
+    reynolds: Vec<f64>,
+    re: ReRange,
+}
+
+impl StateSide {
+    /// Adds a state's `clamped`, `re_range`, `re_range_at` and `swept` to
+    /// its dict `d`, and names its strips read past a table's edge in a
+    /// UserWarning that starts with `head`.
+    fn add_to(
+        &self,
+        py: Python<'_>,
+        d: &Bound<'_, PyDict>,
+        clamps: &StripClamps,
+        head: &str,
+    ) -> PyResult<()> {
+        set_state(py, d, &self.polars, clamps, &self.re)?;
+        if clamps.is_empty() {
+            return Ok(());
+        }
+        warn(py, format!("{head}: {}", clamp_note(clamps)))
     }
 }
 
@@ -379,7 +424,14 @@ impl Prepared {
     /// moments in geometry axes, as `volar grid` writes them).
     /// With `fast`, the velocities come from the stored unit velocities
     /// (`Prepared::solve_fast`, equal to round-off, as `volar grid --fast`).
-    #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, fast = false))]
+    /// `polars` names a side file of section polars: the state is then
+    /// solved with their drag and moments, as `volar grid --polars` does,
+    /// at the Reynolds numbers of the setup's run case, and the dict also
+    /// has `clamped`, `re_range`, `re_range_at` and `swept`, as `trim` gives
+    /// them (the strips read past a table's edge are named in a UserWarning
+    /// too). Not with `fast`.
+    #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, fast = false, polars = None))]
+    #[allow(clippy::too_many_arguments)]
     fn evaluate<'py>(
         &self,
         py: Python<'py>,
@@ -388,8 +440,17 @@ impl Prepared {
         wrot: [f64; 3],
         delcon: Option<Vec<f64>>,
         fast: bool,
+        polars: Option<std::path::PathBuf>,
     ) -> PyResult<Bound<'py, PyDict>> {
         let p = self.point(alpha, beta, wrot, delcon)?;
+        if let Some(side) = self.side(polars, fast)? {
+            let (s, clamps) = self
+                .solve_with_polars(py, &p, &side.polars, &side.reynolds)
+                .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            let d = outputs(py, &s)?;
+            side.add_to(py, &d, &clamps, "state")?;
+            return Ok(d);
+        }
         let s = py
             .detach(|| self.solve(&p, fast))
             .map_err(|e| solve_err(&e))?;
@@ -405,7 +466,10 @@ impl Prepared {
     /// flight speed), `vortex_point` (N, 3), its bound leg's midpoint, and
     /// `vortex_force` (N, 3), the force there per unit dynamic pressure
     /// (`volar loads`' surface loads), plus `outputs`, `evaluate`'s dict.
-    #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, fast = false))]
+    /// `polars` as for `evaluate`: the strips' `cd`, `cdv` and moments then
+    /// hold the section polars', and the dict has the same four keys more.
+    #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, fast = false, polars = None))]
+    #[allow(clippy::too_many_arguments)]
     fn evaluate_arrays<'py>(
         &self,
         py: Python<'py>,
@@ -414,9 +478,18 @@ impl Prepared {
         wrot: [f64; 3],
         delcon: Option<Vec<f64>>,
         fast: bool,
+        polars: Option<std::path::PathBuf>,
     ) -> PyResult<Bound<'py, PyDict>> {
         let p = self.point(alpha, beta, wrot, delcon)?;
         let (mesh, deldes) = (&self.model.mesh, self.deldes());
+        let side = self.side(polars, fast)?;
+        let with_side = side
+            .as_ref()
+            .map(|side| self.solve_with_polars(py, &p, &side.polars, &side.reynolds))
+            .transpose()
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let (s, clamps) = with_side.unzip();
+        // The elements' circulations and forces hold no profile drag.
         let (s, gamma, forces) = py
             .detach(|| {
                 let forces = if fast {
@@ -425,7 +498,8 @@ impl Prepared {
                     self.prepared.vortex_forces(mesh, &p, &deldes)?
                 };
                 let gamma = self.prepared.circulations(mesh, &p, &deldes)?;
-                Ok((self.solve(&p, fast)?, gamma, forces))
+                let s = s.map_or_else(|| self.solve(&p, fast), Ok)?;
+                Ok((s, gamma, forces))
             })
             .map_err(|e| solve_err(&e))?;
         let d = arrays(py, &self.model, &s, self.xyz_ref)?;
@@ -441,6 +515,9 @@ impl Prepared {
             rows(forces.iter().map(|f| vec(f.force)).collect())?,
         )?;
         d.set_item("outputs", outputs(py, &s)?)?;
+        if let (Some(side), Some(clamps)) = (side, clamps) {
+            side.add_to(py, &d, &clamps, "state")?;
+        }
         Ok(d)
     }
 
@@ -569,13 +646,16 @@ impl Prepared {
     /// `evaluate` solves it (bit for bit; with `fast`, as
     /// `Prepared::solve_batch`): `states` is a list of dicts with any of
     /// `evaluate`'s state keywords. Returns one dict per state, in order;
-    /// a state that fails raises ValueError naming its index.
-    #[pyo3(signature = (states, *, fast = false))]
+    /// a state that fails raises ValueError naming its index. With `polars`
+    /// each is solved with the side file's section polars as `evaluate`
+    /// does, its warning naming its index.
+    #[pyo3(signature = (states, *, fast = false, polars = None))]
     fn evaluate_batch<'py>(
         &self,
         py: Python<'py>,
         states: Vec<Bound<'py, PyDict>>,
         fast: bool,
+        polars: Option<std::path::PathBuf>,
     ) -> PyResult<Vec<Bound<'py, PyDict>>> {
         let mut points = Vec::with_capacity(states.len());
         for (k, s) in states.iter().enumerate() {
@@ -606,6 +686,37 @@ impl Prepared {
                     .map_err(|e| PyValueError::new_err(format!("state {k}: {}", e.value(py))))?,
             );
         }
+        let failed = |k: usize, e: String| PyValueError::new_err(format!("state {k}: {e}"));
+        if let Some(side) = self.side(polars, fast)? {
+            use rayon::prelude::*;
+            let (m, deldes) = (&self.model, self.deldes());
+            let solved: Vec<_> = py.detach(|| {
+                points
+                    .par_iter()
+                    .map(|p| {
+                        solve_with_span_polars_clamps(
+                            &self.prepared,
+                            &m.case.avl,
+                            &m.mesh,
+                            p,
+                            &deldes,
+                            Some(&side.polars.span),
+                            &side.reynolds,
+                        )
+                    })
+                    .collect()
+            });
+            return solved
+                .iter()
+                .enumerate()
+                .map(|(k, r)| {
+                    let (s, clamps) = r.as_ref().map_err(|e| failed(k, e.to_string()))?;
+                    let d = outputs(py, s)?;
+                    side.add_to(py, &d, clamps, &format!("state {k}"))?;
+                    Ok(d)
+                })
+                .collect();
+        }
         let solved: Vec<Result<Solution, SolveError>> = py.detach(|| {
             if fast {
                 let m = &self.model;
@@ -621,7 +732,7 @@ impl Prepared {
             .enumerate()
             .map(|(k, r)| match r {
                 Ok(s) => outputs(py, s),
-                Err(e) => Err(PyValueError::new_err(format!("state {k}: {e}"))),
+                Err(e) => Err(failed(k, e.to_string())),
             })
             .collect()
     }

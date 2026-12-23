@@ -940,17 +940,58 @@ pub fn stall_sweep(
     }
 }
 
-/// The decambered lift's derivatives with respect to the angle of attack
-/// at a solved state (T1038).
+/// The decambered lift's derivatives with respect to one variable of a
+/// solved state (T1038, T1589).
 #[derive(Debug, Clone, PartialEq)]
-pub struct AlphaDerivative {
-    /// `d delta_i / d alpha`, per strip (zero for strips without a
-    /// section).
+pub struct StateDerivative {
+    /// `d delta_i / d x`, per strip (zero for strips without a section).
     pub delta: Vec<f64>,
-    /// `d cl_i / d alpha`, per strip (per radian).
+    /// `d cl_i / d x`, per strip (per radian for the angles).
     pub cl: Vec<f64>,
-    /// The wing's `d CL / d alpha` (area-weighted as in [`stall_sweep`]).
+    /// The wing's `d CL / d x` (area-weighted as in [`stall_sweep`]).
     pub wing: f64,
+}
+
+/// A variable of [`state_derivative`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateVariable {
+    /// The angle of attack, radians; the rotation (geometry axes) is held.
+    Alpha,
+    /// The sideslip angle, radians; the rotation is held.
+    Beta,
+    /// The rotation rate about the geometry's x axis
+    /// ([`crate::exec::OperatingPoint::wrot`], per unit speed and length):
+    /// roll.
+    RotationX,
+    /// About its y axis: pitch.
+    RotationY,
+    /// About its z axis: yaw.
+    RotationZ,
+}
+
+impl StateVariable {
+    /// Every variable.
+    pub const ALL: [Self; 5] = [
+        Self::Alpha,
+        Self::Beta,
+        Self::RotationX,
+        Self::RotationY,
+        Self::RotationZ,
+    ];
+
+    /// The change of the freestream and of the rotation at `point` per unit
+    /// of the variable ([`crate::vinfab`]'s derivatives).
+    fn flow(self, point: &crate::exec::OperatingPoint) -> (Vec3, Vec3) {
+        let v = crate::vinfab(point.alpha, point.beta);
+        let axis = |x, y, z| (Vec3::ZERO, Vec3::new(x, y, z));
+        match self {
+            Self::Alpha => (v.v_alpha, Vec3::ZERO),
+            Self::Beta => (v.v_beta, Vec3::ZERO),
+            Self::RotationX => axis(1.0, 0.0, 0.0),
+            Self::RotationY => axis(0.0, 1.0, 0.0),
+            Self::RotationZ => axis(0.0, 0.0, 1.0),
+        }
+    }
 }
 
 /// Each strip's lift coefficient from unit circulations `units` (`[u][i]`)
@@ -969,21 +1010,10 @@ fn strip_cl_units(mesh: &Mesh, units: &[Vec<f64>; UNITS], w: [f64; UNITS]) -> Ve
     strip_cl_gamma(mesh, &gam)
 }
 
-/// The derivatives with respect to alpha at a decambered state (T1038,
-/// plan D5), by the chain rule through the converged system: with
-/// `R(delta, alpha) = 0`, `d delta / d alpha = -J^-1 dR/d alpha` (`J` the
-/// Newton Jacobian at the solution, `dR/d alpha` at fixed decambering:
-/// the lattice lift's change `dcl0/d alpha + dS/d alpha delta` times
-/// `1 - cl_p' / slope`), then
-/// `d cl / d alpha = dcl0/d alpha + dS/d alpha delta + S d delta / d alpha`.
-/// The freestream's derivative is
-/// `(-sin alpha cos beta, 0, cos alpha cos beta)`; the rotation (geometry
-/// axes) is held.
+/// [`state_derivative`] with respect to the angle of attack (T1038).
 ///
 /// # Errors
-/// [`DecamberError::SingularJacobian`] (step 0) when `J` is singular, and
-/// [`residuals`]' error.
-#[allow(clippy::too_many_arguments)]
+/// As [`state_derivative`].
 pub fn alpha_derivative(
     prepared: &crate::exec::Prepared,
     mesh: &Mesh,
@@ -991,18 +1021,41 @@ pub fn alpha_derivative(
     point: &crate::exec::OperatingPoint,
     sections: &[Option<StripSection>],
     solution: &Decambered,
-) -> Result<AlphaDerivative, DecamberError> {
+) -> Result<StateDerivative, DecamberError> {
+    let alpha = StateVariable::Alpha;
+    state_derivative(prepared, mesh, camber, point, sections, solution, alpha)
+}
+
+/// The derivatives with respect to `variable` (`x` below) at a decambered
+/// state (T1038, T1589, plan D5), by the chain rule through the converged
+/// system: with `R(delta, x) = 0`, `d delta / d x = -J^-1 dR/d x` (`J` the
+/// Newton Jacobian at the solution, `dR/d x` at fixed decambering: the
+/// lattice lift's change `dcl0/d x + dS/d x delta` times
+/// `1 - cl_p' / slope`), then
+/// `d cl / d x = dcl0/d x + dS/d x delta + S d delta / d x`. The lattice's
+/// circulations are linear in the freestream and the rotation, so its
+/// changes are theirs at the freestream's or rotation's own derivative.
+///
+/// # Errors
+/// [`DecamberError::SingularJacobian`] (step 0) when `J` is singular, and
+/// [`residuals`]' error.
+#[allow(clippy::too_many_arguments)]
+pub fn state_derivative(
+    prepared: &crate::exec::Prepared,
+    mesh: &Mesh,
+    camber: &StripCamber,
+    point: &crate::exec::OperatingPoint,
+    sections: &[Option<StripSection>],
+    solution: &Decambered,
+    variable: StateVariable,
+) -> Result<StateDerivative, DecamberError> {
     let n = mesh.strips.len();
     let vinf = crate::vinfab(point.alpha, point.beta).v;
     let s = camber.matrix(mesh, vinf, point.wrot);
-    let dv = Vec3::new(
-        -point.alpha.sin() * point.beta.cos(),
-        0.0,
-        point.alpha.cos() * point.beta.cos(),
-    );
-    let ds = camber.matrix(mesh, dv, Vec3::ZERO);
+    let (dv, dw) = variable.flow(point);
+    let ds = camber.matrix(mesh, dv, dw);
     let units = prepared.unit_gammas_at(point, &vec![0.0; mesh.n_designs]);
-    let dcl0 = strip_cl_units(mesh, &units, [dv.x, dv.y, dv.z, 0.0, 0.0, 0.0]);
+    let dcl0 = strip_cl_units(mesh, &units, [dv.x, dv.y, dv.z, dw.x, dw.y, dw.z]);
     let active: Vec<usize> = (0..n).filter(|&i| sections[i].is_some()).collect();
     let delta = &solution.delta;
     // The lattice lift's change at fixed decambering.
@@ -1051,7 +1104,7 @@ pub fn alpha_derivative(
     let area: Vec<f64> = mesh.strips.iter().map(|s| s.chord * s.width).collect();
     let total: f64 = area.iter().sum();
     let wing = cl.iter().zip(&area).map(|(c, a)| c * a).sum::<f64>() / total;
-    Ok(AlphaDerivative {
+    Ok(StateDerivative {
         delta: ddelta,
         cl,
         wing,

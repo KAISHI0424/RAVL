@@ -1526,6 +1526,11 @@ pub enum Command {
             value_parser = crate::sweep_best::parse_first
         )]
         first: Option<(String, f64)>,
+        /// With --first: print the parameter's value where a straight line
+        /// from the row before meets the output's value, instead of the row
+        /// (as CSV; --json gives both); one parameter must vary
+        #[arg(long, requires = "first", conflicts_with = "best")]
+        between: bool,
         /// With --best or --first: one row for each value of this parameter
         /// column
         #[arg(long, value_name = "PARAMETER", requires = "picked")]

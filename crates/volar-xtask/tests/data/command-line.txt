@@ -16,7 +16,7 @@ grid --case --run --mass --design --vary --states --fast --polars --karman-tsien
 response --case --control --gust --step --doublet --time --dt --degrees --approximate --rate-terms --lag --lag-pairs --polars --karman-tsien --wave-drag --kappa --json -q --quiet -o --output --force
 locus --case --speed --level --mass --approximate --rate-terms --lag --lag-pairs --polars --karman-tsien --wave-drag --kappa --json -q --quiet -o --output --force
 polars --case --run --mass --polars --karman-tsien --wave-drag --critical-mach --kappa --strips --alpha --mach --beta --control --design --timing -o --output --parquet --force --json -q --quiet
-sweep --summary --json --failed --best --greatest --first --per --fast --exact --progress -o --output --parquet --force --no-summary -q --quiet --dry-run --rerun-failed --failed-parameters --sensitivities --tol --columns --sort --top
+sweep --summary --json --failed --best --greatest --first --between --per --fast --exact --progress -o --output --parquet --force --no-summary -q --quiet --dry-run --rerun-failed --failed-parameters --sensitivities --tol --columns --sort --top
 replay --dir --check --round-off --skip-mode-shapes --json
 airfoil --thickness -o --output --points --closed-te --force
 completions

@@ -2614,6 +2614,112 @@ pub fn first_rows(
     })
 }
 
+/// What [`between_rows`] gives.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BetweenRows {
+    /// The name of the one parameter column that varies.
+    pub parameter: String,
+    /// One for each of [`FirstRows::rows`], in their order.
+    pub points: Vec<Between>,
+}
+
+/// Where a straight line between two rows meets a value.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Between {
+    /// The parameter's value there; `NaN` when the output is infinite in
+    /// one of the two rows.
+    pub at: f64,
+    /// The row (from 0) the line starts from: the last one with a value
+    /// before the row found. `None` when the row found has the value itself.
+    pub before: Option<usize>,
+}
+
+/// For each row of `found` ([`first_rows`]' answer for `table`, `column`
+/// and `value`), the value of the varying parameter where a straight line
+/// from the row before it meets `value` (T2692), so that a coarse sweep
+/// gives a finer answer. The row before is the last solved one of the same
+/// `per` value whose output is not NaN.
+///
+/// # Errors
+/// The message when `column` is no output, or not exactly one parameter
+/// column besides `per` varies between rows with the same `per` value.
+///
+/// # Panics
+/// If `found` is not [`first_rows`]' answer for these arguments.
+pub fn between_rows(
+    table: &SweepFileTable,
+    column: &str,
+    value: f64,
+    found: &FirstRows,
+) -> Result<BetweenRows, String> {
+    let (k, per) = picked_columns(table, column, found.per.as_deref())?;
+    let same = |a: &SweepFileRow, b: &SweepFileRow| per.is_none_or(|p| a.values[p] == b.values[p]);
+    // Each group's first row, against which the others are compared.
+    let mut firsts: Vec<&SweepFileRow> = Vec::new();
+    let mut varies = vec![false; table.parameters.len()];
+    for row in &table.rows {
+        match firsts.iter().find(|f| same(f, row)) {
+            Some(f) => {
+                for (v, (a, b)) in varies.iter_mut().zip(f.values.iter().zip(&row.values)) {
+                    *v |= a != b;
+                }
+            }
+            None => firsts.push(row),
+        }
+    }
+    let varying: Vec<usize> = (0..varies.len()).filter(|&i| varies[i]).collect();
+    let [x] = varying[..] else {
+        let names: Vec<&str> = varying
+            .iter()
+            .map(|&i| table.parameters[i].as_str())
+            .collect();
+        return Err(if names.is_empty() {
+            "no parameter varies, so there is nothing between two rows".to_string()
+        } else {
+            format!(
+                "{} vary together: a value between two rows needs one varying parameter{}",
+                names.join(", "),
+                if per.is_none() {
+                    " (--per takes one)"
+                } else {
+                    ""
+                }
+            )
+        });
+    };
+    let output = |row: &SweepFileRow| row.result.as_ref().map_or(f64::NAN, |v| v[k]);
+    let points = found.rows.iter().map(|&at| {
+        let row = &table.rows[at];
+        let (x1, v1) = (row.values[x], output(row));
+        if v1 == value {
+            return Between {
+                at: x1,
+                before: None,
+            };
+        }
+        let before = (0..at)
+            .rev()
+            .find(|&b| same(&table.rows[b], row) && !output(&table.rows[b]).is_nan())
+            .expect("a row on the value's other side before the one found");
+        let (x0, v0) = (table.rows[before].values[x], output(&table.rows[before]));
+        let t = (value - v0) / (v1 - v0);
+        let line = x0 + t * (x1 - x0);
+        Between {
+            // Rounding must not leave the two rows; an infinite output is no line.
+            at: if v0.is_finite() && v1.is_finite() {
+                line.clamp(x0.min(x1), x0.max(x1))
+            } else {
+                f64::NAN
+            },
+            before: Some(before),
+        }
+    });
+    Ok(BetweenRows {
+        points: points.collect(),
+        parameter: table.parameters[x].clone(),
+    })
+}
+
 /// What [`sweep_summary`] gives.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

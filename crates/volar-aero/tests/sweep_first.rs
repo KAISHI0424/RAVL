@@ -4,7 +4,8 @@
 
 use proptest::prelude::*;
 use volar_aero::sweep::{
-    FirstRows, SweepFileRow, SweepFileTable, Unreached, first_rows, read_sweep_file_csv,
+    Between, BetweenRows, FirstRows, SweepFileRow, SweepFileTable, Unreached, between_rows,
+    first_rows, read_sweep_file_csv,
 };
 
 /// Lift by tip sweep: a falling count, a failed row, a NaN, a lift
@@ -100,7 +101,137 @@ fn refused_names_and_an_empty_table() {
     assert_eq!((got.rows, got.unreached), (vec![], vec![]));
 }
 
+/// T2692: `between_rows` for `first_rows`' own answer.
+fn line(
+    t: &SweepFileTable,
+    column: &str,
+    value: f64,
+    per: Option<&str>,
+) -> Result<BetweenRows, String> {
+    between_rows(t, column, value, &first_rows(t, column, value, per)?)
+}
+
+/// T2692: exact by hand: over a failed row and a NaN, downwards and
+/// upwards, a row with the value itself, and an infinite output.
+#[test]
+fn the_parameter_between_two_rows() {
+    let t = table();
+    let at = |at: f64, before: Option<usize>| Between { at, before };
+    for (column, value, per, points) in [
+        // From 4 at xle 0 to 0 at xle 2, past the NaN at xle 1.
+        ("past_mcr", 1.0, Some("CL"), vec![at(1.5, Some(0))]),
+        // 0.8's own rows, past its failed one.
+        (
+            "past_mcr",
+            4.0,
+            Some("CL"),
+            vec![at(0.0, None), at(1.6, Some(4))],
+        ),
+        // The value itself: that row's parameter.
+        ("past_mcr", 0.0, Some("CL"), vec![at(2.0, None)]),
+        ("past_mcr", -0.0, Some("CL"), vec![at(2.0, None)]),
+        ("past_mcr", 9.0, Some("CL"), vec![]),
+    ] {
+        let want = BetweenRows {
+            parameter: "xle".to_string(),
+            points,
+        };
+        assert_eq!(line(&t, column, value, per), Ok(want), "{column} {value}");
+    }
+    let t = read_sweep_file_csv("a,b,CD,error\n1,5,inf,\n2,5,1,\n3,5,-inf,\n").unwrap();
+    for (value, before) in [(2.0, 0), (0.5, 0)] {
+        let got = line(&t, "CD", value, None).unwrap();
+        assert_eq!(got.parameter, "a");
+        assert_eq!(got.points.len(), 1);
+        assert!(got.points[0].at.is_nan());
+        assert_eq!(
+            got.points[0].before,
+            Some(before + usize::from(value < 1.0))
+        );
+    }
+}
+
+#[test]
+fn not_one_varying_parameter() {
+    let two = "target(CL), xle vary together: a value between two rows needs one varying parameter";
+    assert_eq!(
+        line(&table(), "CD", 0.4, None),
+        Err(format!("{two} (--per takes one)"))
+    );
+    let zip = read_sweep_file_csv("a,b,c,CD,error\n1,1,1,1,\n1,2,2,2,\n2,1,5,5,\n").unwrap();
+    assert_eq!(
+        line(&zip, "CD", 1.5, Some("a")),
+        Err("b, c vary together: a value between two rows needs one varying parameter".to_string())
+    );
+    let none = Err("no parameter varies, so there is nothing between two rows".to_string());
+    let one = read_sweep_file_csv("a,CD,error\n1,1,\n2,3,\n").unwrap();
+    assert_eq!(line(&one, "CD", 1.0, Some("a")), none);
+    assert_eq!(
+        line(
+            &read_sweep_file_csv("a,CD,error\n1,1,\n").unwrap(),
+            "CD",
+            1.0,
+            None
+        ),
+        none
+    );
+    assert_eq!(
+        between_rows(&one, "a", 1.0, &first_rows(&one, "CD", 1.0, None).unwrap()),
+        Err("`a` is not an output column (CD)".to_string())
+    );
+}
+
 proptest! {
+    /// T2692: on a linear column the answer is the line's own parameter,
+    /// whatever the grid; on any column it lies between the two rows and
+    /// the straight line has the value there.
+    #[test]
+    fn a_linear_column_gives_the_line_itself(
+        xs in prop::collection::vec(-1000i32..1000, 2..12),
+        (slope, offset) in (prop_oneof![-50i32..0, 1i32..50], -100i32..100),
+        within in 0.0f64..1.0,
+        bent in any::<bool>(),
+    ) {
+        let xs: Vec<f64> = xs.into_iter().map(|x| f64::from(x) / 8.0).collect();
+        prop_assume!(xs.iter().any(|x| *x != xs[0]));
+        let (m, b) = (f64::from(slope) / 16.0, f64::from(offset) / 4.0);
+        let y = |x: f64| if bent { (m * x + b).powi(3) } else { m * x + b };
+        let t = SweepFileTable {
+            parameters: vec!["p".to_string(), "x".to_string()],
+            outputs: vec!["y".to_string()],
+            rows: xs
+                .iter()
+                .map(|&x| SweepFileRow { values: vec![7.0, x], result: Ok(vec![y(x)]) })
+                .collect(),
+        };
+        let other = *xs.iter().find(|x| **x != xs[0]).unwrap();
+        let target = xs[0] + within * (other - xs[0]);
+        let value = y(target);
+        let found = first_rows(&t, "y", value, None).unwrap();
+        prop_assume!(!found.rows.is_empty());
+        let got = between_rows(&t, "y", value, &found).unwrap();
+        prop_assert_eq!(&got.parameter, "x");
+        let (p, row) = (got.points[0], found.rows[0]);
+        let Some(before) = p.before else {
+            prop_assert_eq!(p.at.to_bits(), xs[row].to_bits());
+            prop_assert_eq!(y(xs[row]), value);
+            return Ok(());
+        };
+        prop_assert_eq!(before, row - 1);
+        let (x0, x1) = (xs[before], xs[row]);
+        prop_assert!(x0.min(x1) <= p.at && p.at <= x0.max(x1));
+        let scale = xs.iter().fold(b.abs() / m.abs() + 1.0, |s, x| s.max(x.abs()));
+        if bent {
+            let on_line = y(x0) + (p.at - x0) / (x1 - x0) * (y(x1) - y(x0));
+            let size = y(x0).abs().max(y(x1).abs());
+            // The parameter's own rounding, times the line's slope.
+            let slope = ((y(x1) - y(x0)) / (x1 - x0)).abs();
+            prop_assert!((on_line - value).abs() <= 1e-14 * (size + slope * scale));
+        } else {
+            prop_assert!((p.at - target).abs() <= 1e-13 * scale, "{} {target}", p.at);
+        }
+    }
+
     /// Any table: every parameter value is either found or unreached; the
     /// row found reaches the value and none of its group before it does; an
     /// unreached group's range holds the value strictly outside; and

@@ -975,6 +975,67 @@ fn first_prints_the_line_that_reaches_a_value() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T2692: `--first COLUMN=VALUE --between` prints the varying parameter's
+/// value on the straight line from the row before, one line for each `--per`
+/// value; the notes stay, and two varying parameters are refused.
+#[test]
+fn first_between_prints_the_parameter_there() {
+    let dir = folder(&sweep_text());
+    let csv = "flap,target(CL),CD,error\r\n0,1,4,\r\n0,2,0,\r\n5,1,8,\r\n5,1.5,,no trim\r\n5,2,3,\r\n7,1,2,\r\n";
+    std::fs::write(dir.join("b.csv"), csv).unwrap();
+    std::fs::write(
+        dir.join("one.csv"),
+        "alpha,CL,error\n-2,0.25,\n0,0.5,\n4,1.5,\n",
+    )
+    .unwrap();
+    let stays = "volar sweep: note: `CD` never reaches 3.5 at flap = 7 (it stays 2)\n";
+    let two = "volar sweep: b.csv: flap, target(CL) vary together: a value between two rows needs \
+               one varying parameter (--per takes one)\n";
+    let both = "volar sweep: b.csv: no parameter varies, so there is nothing between two rows\n";
+    for (args, code, want, err) in [
+        (&["one.csv", "--first=CL=1"][..], 0, "alpha,CL\n2,1\n", ""),
+        (
+            &["one.csv", "--first=CL=0.375"],
+            0,
+            "alpha,CL\n-1,0.375\n",
+            "",
+        ),
+        // A row with the value itself.
+        (&["one.csv", "--first=CL=0.5"], 0, "alpha,CL\n0,0.5\n", ""),
+        (
+            &["b.csv", "--first=CD=3.5", "--per=flap"],
+            0,
+            "flap,target(CL),CD\n0,1.125,3.5\n5,1.9,3.5\n",
+            stays,
+        ),
+        (&["b.csv", "--first=CD=3.5"], 1, "", two),
+        (
+            &["one.csv", "--first=CL=2"],
+            1,
+            "",
+            "volar sweep: one.csv: `CL` never reaches 2 (it goes from 0.25 to 1.5)\n",
+        ),
+        (&["one.csv", "--best=CL"], 2, "", "error: "),
+        (&["one.csv"], 2, "", "error: "),
+    ] {
+        let out = volar(&dir, &[&["--between", "--summary"], args].concat());
+        assert_eq!(out.status.code(), Some(code), "{args:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{args:?}");
+        let e = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            e.starts_with(err) && (code == 2 || e == err),
+            "{args:?}: {e}"
+        );
+    }
+    // Every group one row: nothing varies besides `--per`.
+    std::fs::write(dir.join("b.csv"), "a,CD,error\n1,4,\n2,3,\n").unwrap();
+    let args = ["--summary", "b.csv", "--first=CD=4", "--per=a", "--between"];
+    let out = volar(&dir, &args);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(String::from_utf8_lossy(&out.stderr), both);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1787: `--rerun-failed CSV` solves the failed rows again and writes the
 /// whole table: for the sweepfile sweep, a CSV whose rows 2 and 5 failed
 /// becomes the fresh sweep's CSV byte for byte (also through the csv key

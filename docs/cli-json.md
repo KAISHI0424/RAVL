@@ -893,7 +893,18 @@ JSON object (schema `docs/schema/sweep-first.schema.json`). For the
 | `rows` | array | The rows found, as `--best` gives them |
 | `unreached` | array | For each value of `per` whose rows never reach the value: `at` (that value), and `least` and `greatest`, the output's range there (null when no solved row has a value) |
 
-Without `--json` the unreached values are notes on standard error. When no row
+`--between` (T2692) adds to each row where a straight line from the row before
+it meets the value, for a coarse sweep:
+
+| Key of `between` | Type | Meaning |
+|-----|------|---------|
+| `parameter` | string | The one parameter that varies (with `--per`, besides that one); with two the command is refused |
+| `at` | number or null | Its value there; null when the output is infinite in one of the two rows |
+| `before` | integer or null | The row the line starts from, the last solved one before the row found; null when that row has the value itself |
+
+Without `--json`, `--between` prints these as a CSV of their own (the `--per`
+parameter, the varying parameter, the output) in place of the rows, and the
+unreached values are notes on standard error. When no row
 at all reaches the value, the message says so with the output's range,
 standard output stays empty and the exit code is 1.
 

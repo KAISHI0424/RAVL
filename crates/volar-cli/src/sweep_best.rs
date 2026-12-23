@@ -3,7 +3,7 @@
 //! `--first COLUMN=VALUE` (T2689).
 
 use serde_json::{Map, Value, json};
-use volar_aero::sweep::{BestRows, FirstRows, SweepFileTable};
+use volar_aero::sweep::{BestRows, BetweenRows, FirstRows, SweepFileTable};
 
 /// The rows `found` in `table` by the output `column` as one JSON object
 /// (docs/schema/sweep-best.schema.json). A NaN is null.
@@ -101,6 +101,51 @@ pub fn first_json(table: &SweepFileTable, column: &str, value: f64, found: &Firs
         "rows": rows_json(table, &found.rows),
         "unreached": unreached,
     })
+}
+
+/// Adds `between` to each row of `first` ([`first_json`]' object) (T2692):
+/// the varying parameter, its value where the output meets the value, and
+/// the row (from 1) the straight line starts from, null when the row found
+/// has the value itself.
+pub fn add_between_json(first: &mut Value, between: &BetweenRows) {
+    let rows = first["rows"].as_array_mut().into_iter().flatten();
+    for (row, p) in rows.zip(&between.points) {
+        row["between"] = json!({
+            "parameter": between.parameter,
+            "at": p.at,
+            "before": p.before.map(|b| b + 1),
+        });
+    }
+}
+
+/// The text of `--first COLUMN=VALUE --between` (T2692): a CSV with the
+/// `--per` parameter when there is one, the varying parameter where the
+/// output meets the value, and the value.
+///
+/// # Panics
+/// If `found` and `between` are not [`volar_aero::sweep`]'s answers for
+/// `table`.
+#[must_use]
+pub fn between_csv(
+    table: &SweepFileTable,
+    column: &str,
+    value: f64,
+    found: &FirstRows,
+    between: &BetweenRows,
+) -> String {
+    let per = found.per.as_ref().map(|name| {
+        let known = table.parameters.iter().position(|p| p == name);
+        (name, known.expect("a parameter column"))
+    });
+    let mut out = per.map_or(String::new(), |(name, _)| format!("{name},"));
+    out += &format!("{},{column}\n", between.parameter);
+    for (&row, p) in found.rows.iter().zip(&between.points) {
+        if let Some((_, k)) = per {
+            out += &format!("{},", table.rows[row].values[k]);
+        }
+        out += &format!("{},{value}\n", p.at);
+    }
+    out
 }
 
 /// One line for each group of rows that never reaches the value.

@@ -4221,6 +4221,39 @@ fn sweep_first_output() {
         assert_eq!(numbers, rows, "{args:?}");
         assert_csv_rows(got, &table, &s, "f.csv");
     }
+    // T2692: `--between` adds where the line from the row before meets the value.
+    let text = "a,CL,error\n1,0.5,\n2,,singular\n5,1.5,\n6,inf,\n";
+    std::fs::write(dir.join("g.csv"), text).unwrap();
+    for (first, row, at, before) in [
+        ("--first=CL=0.75", 3, json!(2.0), json!(1)),
+        ("--first=CL=1.5", 3, json!(5.0), Value::Null),
+        ("--first=CL=2", 4, Value::Null, json!(3)),
+    ] {
+        let run = |more: &[&str]| -> Value {
+            let out = Command::cargo_bin("volar")
+                .unwrap()
+                .current_dir(&dir)
+                .args(["sweep", "--summary", "g.csv", "--json", first])
+                .args(more)
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(0), "{first}");
+            serde_json::from_slice(&out.stdout).unwrap()
+        };
+        let mut v = run(&["--between"]);
+        assert_eq!(check_against(&v, &s), None, "{first}");
+        let rows = &s["properties"]["rows"]["items"];
+        let between = v["rows"][0]["between"].clone();
+        assert_mutations_fail(&between, &rows["properties"]["between"], "g.csv");
+        assert_eq!(
+            between,
+            json!({"parameter": "a", "at": at, "before": before})
+        );
+        assert_eq!(v["rows"][0]["row"], row);
+        // Nothing else changes.
+        v["rows"][0].as_object_mut().unwrap().remove("between");
+        assert_eq!(v, run(&[]));
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 

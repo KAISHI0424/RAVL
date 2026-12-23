@@ -772,10 +772,11 @@ fn run(cli: Cli) -> ExitCode {
         Command::Sweep {
             summary: Some(csv),
             first: Some((column, value)),
+            between,
             per,
             json,
             ..
-        } => sweep::first(&csv, (&column, value, per.as_deref()), json),
+        } => sweep::first(&csv, (&column, value, per.as_deref()), between, json),
         Command::Sweep {
             summary: Some(csv),
             json,

@@ -8,10 +8,13 @@ use std::process::ExitCode;
 
 use volar_aero::exec::AxisOptions;
 use volar_aero::sweep::{
-    SweepFileTable, SweepSummary, best_rows, read_sweep_file_csv, run_sweep_file_with,
-    sweep_summary,
+    SweepFileTable, SweepSummary, best_rows, between_rows, read_sweep_file_csv,
+    run_sweep_file_with, sweep_summary,
 };
 use volar_cli::sensitivities::{Options, Refused, table, table_json};
+use volar_cli::sweep_best::{
+    add_between_json, best_json, between_csv, first_found, first_json, unreached_lines,
+};
 
 /// `volar sweep FILE --sensitivities PATH,...` (T1558): the base case's
 /// sensitivities (`volar_cli::sensitivities::table`), only the
@@ -627,8 +630,11 @@ pub fn best(
 ) -> ExitCode {
     picked(csv, |table| {
         let found = best_rows(table, column, greatest, per)?;
-        let v = json.then(|| volar_cli::sweep_best::best_json(table, column, greatest, &found));
-        Ok((found.rows, v))
+        Ok(if json {
+            Picked::Json(best_json(table, column, greatest, &found))
+        } else {
+            Picked::Rows(found.rows)
+        })
     })
 }
 
@@ -636,25 +642,48 @@ pub fn best(
 /// [`volar_aero::sweep::first_rows`] picks, printed as [`best`] prints its own. Rows of one
 /// parameter value that never reach the value are named on stderr (with
 /// `json`, in the object); when no row at all reaches it, that is the
-/// error and the exit code is 1.
-pub fn first(csv: &Path, (column, value, per): (&str, f64, Option<&str>), json: bool) -> ExitCode {
+/// error and the exit code is 1. With `between` (T2692) the varying
+/// parameter's value on the straight line from the row before instead
+/// ([`between_rows`]), in the JSON beside each row.
+pub fn first(
+    csv: &Path,
+    (column, value, per): (&str, f64, Option<&str>),
+    between: bool,
+    json: bool,
+) -> ExitCode {
     picked(csv, |table| {
-        let found = volar_cli::sweep_best::first_found(table, column, value, per)?;
-        let v = json.then(|| volar_cli::sweep_best::first_json(table, column, value, &found));
-        if !json {
-            for l in volar_cli::sweep_best::unreached_lines(column, value, &found) {
-                eprintln!("volar sweep: note: {l}");
+        let found = first_found(table, column, value, per)?;
+        let line = between
+            .then(|| between_rows(table, column, value, &found))
+            .transpose()?;
+        if json {
+            let mut v = first_json(table, column, value, &found);
+            if let Some(b) = &line {
+                add_between_json(&mut v, b);
             }
+            return Ok(Picked::Json(v));
         }
-        Ok((found.rows, v))
+        for l in unreached_lines(column, value, &found) {
+            eprintln!("volar sweep: note: {l}");
+        }
+        Ok(match line {
+            Some(b) => Picked::Text(between_csv(table, column, value, &found, &b)),
+            None => Picked::Rows(found.rows),
+        })
     })
 }
 
-/// The rows (from 0) a search picks, and their JSON when it is wanted.
-type Picked = (Vec<usize>, Option<serde_json::Value>);
+/// What a search in a CSV prints.
+enum Picked {
+    /// The header line and these rows' lines (from 0), as in the file.
+    Rows(Vec<usize>),
+    /// This text.
+    Text(String),
+    /// This JSON on one line.
+    Json(serde_json::Value),
+}
 
-/// Reads `csv` and prints what `pick` finds in it: the JSON when it gives
-/// one, else the header line and the rows' lines as in the file.
+/// Reads `csv` and prints what `pick` finds in it.
 fn picked(csv: &Path, pick: impl Fn(&SweepFileTable) -> Result<Picked, String>) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("volar sweep: {msg}");
@@ -668,19 +697,18 @@ fn picked(csv: &Path, pick: impl Fn(&SweepFileTable) -> Result<Picked, String>) 
         Ok(t) => t,
         Err(e) => return fail(format!("{}: {e}", csv.display())),
     };
-    let (rows, json) = match pick(&table) {
-        Ok(p) => p,
+    let out = match pick(&table) {
+        Ok(Picked::Json(v)) => format!("{v}\n"),
+        Ok(Picked::Text(t)) => t,
+        Ok(Picked::Rows(rows)) => {
+            // Line k of the file (from 0) is row k (from 1; the header is 0).
+            let lines: Vec<&str> = text.split_inclusive('\n').collect();
+            std::iter::once(0)
+                .chain(rows.iter().map(|k| k + 1))
+                .map(|k| lines.get(k).copied().unwrap_or(""))
+                .collect()
+        }
         Err(e) => return fail(format!("{}: {e}", csv.display())),
-    };
-    let out = if let Some(v) = json {
-        format!("{v}\n")
-    } else {
-        // Line k of the file (from 0) is row k (from 1; the header is 0).
-        let lines: Vec<&str> = text.split_inclusive('\n').collect();
-        std::iter::once(0)
-            .chain(rows.iter().map(|k| k + 1))
-            .map(|k| lines.get(k).copied().unwrap_or(""))
-            .collect()
     };
     if let Err(e) = std::io::stdout().lock().write_all(out.as_bytes()) {
         return fail(format!("can't write the output: {e}"));

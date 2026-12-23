@@ -49,6 +49,38 @@
                 "null"
               ]
             }
+          },
+          "between": {
+            "type": "object",
+            "description": "With --between (T2692): where a straight line from the row before meets the value.",
+            "properties": {
+              "parameter": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The one parameter that varies."
+              },
+              "at": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Its value there, or null when the output is infinite in one of the two rows."
+              },
+              "before": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "description": "The row the line starts from, or null when the row found has the value itself."
+              }
+            },
+            "required": [
+              "parameter",
+              "at",
+              "before"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

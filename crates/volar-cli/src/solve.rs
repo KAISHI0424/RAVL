@@ -30,7 +30,7 @@ use volar_geom::mesh::Mesh;
 use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::names::RunNames;
 use volar_io::run::read::{RunGetError, RunTables, read_run_bytes};
-use volar_io::run::tables::{Constraint, Parameter};
+use volar_io::run::tables::Constraint;
 
 use serde_json::{Value, json};
 use volar_cli::cli::CaseArg;
@@ -38,7 +38,9 @@ use volar_cli::derivs_json::{Derivs, derivs_json, stability_parts};
 use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
 use volar_cli::shear_json::shear_json;
 use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
-pub(crate) use volar_cli::strip_polars::{Polars, clamp_note, read_polars, strip_runs};
+pub(crate) use volar_cli::strip_polars::{
+    Polars, clamp_note, clamped_json, read_polars, strip_runs,
+};
 use volar_cli::trim_edit::{control_index, edit_default_constraints, edit_default_point};
 use volar_io::avl::AvlFile;
 
@@ -1025,22 +1027,6 @@ fn polar_grid(
     Ok((results, groups.len(), clamped, each, shares))
 }
 
-/// `--polars --json` (T1171, T1172): one object per clamped strip (from
-/// 1) with what was outside its table.
-pub(crate) fn clamped_json(clamps: &volar_aero::polar::StripClamps) -> Value {
-    clamps
-        .iter()
-        .map(|&(j, c)| {
-            json!({
-                "strip": j + 1,
-                "cl": c.cl,
-                "reynolds": c.reynolds,
-                "mach": c.mach,
-            })
-        })
-        .collect()
-}
-
 /// `volar grid --polars`'s extras for the JSON rows: each state's clamped
 /// strips (T1172) and its strips past Korn's critical Mach (T1370) and in
 /// the band below it (T1375), and with `--wave-drag` its wave drag's
@@ -1582,30 +1568,14 @@ impl Model<'_> {
         case: usize,
         scales: volar_aero::polar::UnitScales,
     ) -> Result<Vec<f64>, Stop> {
-        let stop = |why: String| {
+        let edited = self.edited_run(case);
+        let run = edited.as_ref().unwrap_or(self.run);
+        volar_cli::strip_polars::case_reynolds(self.mesh, run, case, scales).map_err(|why| {
             Stop::Error(format!(
                 "run case {case} of {}: --polars needs {why}",
                 self.name
             ))
-        };
-        // Without a run file, RUNINI's velocity 0.
-        let edited = self.edited_run(case);
-        let parval = match edited.as_ref().unwrap_or(self.run) {
-            RunFile::Read { tables, .. } => Some(tables.parval[case - 1]),
-            _ => None,
-        };
-        let velocity = parval.map_or(0.0, |p| p[Parameter::Velocity as usize]);
-        let parval = match parval {
-            Some(p) if velocity.is_finite() && velocity > 0.0 => p,
-            _ => {
-                return Err(stop(format!(
-                    "a positive velocity for the strips' Reynolds numbers (it is {velocity})"
-                )));
-            }
-        };
-        volar_aero::polar::strip_conditions_in_units(self.mesh, &parval, scales)
-            .map(|c| c.reynolds)
-            .map_err(|e| stop(format!("an ISA density: {e}")))
+        })
     }
 
     /// The run case's density and velocity, which scale the HM table's
@@ -1663,32 +1633,29 @@ impl Model<'_> {
             // T1101: EXEC with the section polars' drag and moments
             // (a direct case's one step for the JSON's `trim`).
             Some(polars) => {
-                use volar_aero::polar::{polar_drag, polar_moment, strip_weights};
+                use volar_cli::strip_polars::{PolarTrimError, exec_with_side_polars};
                 let reynolds = self.strip_reynolds(case, polars.scales)?;
-                // The lattice was built from the same strips, so its stop
-                // came first.
-                let weights = strip_weights(file)
-                    .map_err(|e| Stop::Error(format!("{}: spanwise spacing: {e:?}", self.name)))?;
-                let drag = polar_drag(&polars.span, &weights, &reynolds, start.mach);
-                let moment = polar_moment(&polars.span, &weights, &reynolds, start.mach);
                 let prep = volar_aero::Prepared::new(file, mesh, start.mach, c.xyz_ref, c.xyz_ref)
                     .map_err(|e| {
                         Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
                     })?;
-                volar_aero::exec::exec_with_polars(
+                let trimmed = exec_with_side_polars(
                     &prep,
                     file,
                     mesh,
-                    &c.icon,
-                    &c.conval,
+                    &c,
                     &start,
                     &self.deldes,
                     niter,
-                    AxisOptions::default(),
-                    volar_aero::TrimOptions::default(),
-                    &drag,
-                    &moment,
-                )
+                    (&polars.span, &reynolds),
+                );
+                match trimmed {
+                    Err(PolarTrimError::Spacing(e)) => {
+                        return Err(Stop::Error(format!("{}: {e}", self.name)));
+                    }
+                    Err(PolarTrimError::Trim(e)) => Err(e),
+                    Ok(t) => Ok(t),
+                }
             }
             None => exec(
                 file,

@@ -318,6 +318,92 @@ def test_a_refused_trim_names_the_case_and_the_reason(tmp_path):
     assert reason.endswith(str(refused.value).removeprefix("run case 1: "))
 
 
+# T2630: trimming with section polars.
+
+
+def polar_trim(setup, **kwargs):
+    """The trim's dict without `clamped`, `clamped` and the warnings."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        trimmed = setup.trim(**kwargs)
+    assert all(w.category is UserWarning for w in caught)
+    return trimmed, trimmed.pop("clamped"), [str(w.message) for w in caught]
+
+
+def test_trim_with_polars_equals_volar_trim(tmp_path):
+    polar_folder(tmp_path, "test")
+    avl, side = tmp_path / "test.avl", tmp_path / "test.polars"
+    setup = volar.load(avl).prepare()
+    seen = []
+    for kwargs, args, command in [
+        ({}, [], "solve"),
+        ({"cl": 0.5}, ["--cl=0.5"], "trim"),
+        ({"cl": 1.4}, ["--cl=1.4"], "trim"),
+        ({"alpha": 0.03}, [f"--alpha={math.degrees(0.03)!r}"], "trim"),
+    ]:
+        record = solved(avl, 1, *args, f"--polars={side}", command=command)
+        trimmed, clamped, said = polar_trim(setup, polars=side, **kwargs)
+        assert clamped == record["clamped"], kwargs
+        state, outputs = trimmed["state"], trimmed["outputs"]
+        assert math.degrees(state["alpha"]) == pytest.approx(record["state"]["alpha"], rel=1e-15)
+        assert state["delcon"] == [c["deflection"] for c in record["controls"]]
+        for name in ["CL", "CD", "CY", "Cm", "CLff", "CDff", "CYff", "e"]:
+            assert outputs[name] == record["totals"][name], (kwargs, name)
+        assert trimmed["iterations"] == len(record["trim"])
+        # The polars took part: another drag, and moments that move the
+        # controls (the section moment) from the trim without them.
+        plain = setup.trim(**kwargs)
+        assert "clamped" not in plain
+        assert outputs["CD"] != plain["outputs"]["CD"]
+        # The warning is the program's (without `-q`, which only leaves out
+        # the files' warnings, it is the same line).
+        out = subprocess.run(
+            [VOLAR, command, str(avl), *args, f"--polars={side}", "-q"],
+            capture_output=True,
+            text=True,
+        )
+        head = f"volar {command}: warning: "
+        printed = [x.removeprefix(head) for x in out.stderr.splitlines() if x.startswith(head)]
+        assert said == printed
+        assert (said == []) == (clamped == [])
+        seen.append(len(clamped))
+    # Some state reads a table past its edge.
+    assert any(seen)
+
+
+def test_polars_a_trim_refuses(tmp_path):
+    polar_folder(tmp_path, "test")
+    avl = tmp_path / "test.avl"
+    setup = volar.load(avl).prepare()
+
+    def printed(side):
+        out = subprocess.run(
+            [VOLAR, "trim", str(avl), "--cl=0.5", f"--polars={side}", "-q"],
+            capture_output=True,
+            text=True,
+        )
+        assert out.returncode == 1
+        return out.stderr.removeprefix("volar trim: ").removesuffix("\n")
+
+    missing, bad = tmp_path / "missing.polars", tmp_path / "bad.polars"
+    bad.write_text("Wing 1\n")
+    with pytest.raises(OSError) as e:
+        setup.trim(cl=0.5, polars=missing)
+    assert str(e.value) == printed(missing)
+    with pytest.raises(ValueError) as e:
+        setup.trim(cl=0.5, polars=bad)
+    assert str(e.value) == printed(bad)
+    # No run file: no velocity for the Reynolds numbers.
+    (tmp_path / "test.run").unlink()
+    side = tmp_path / "test.polars"
+    with pytest.raises(ValueError) as e:
+        volar.load(avl).prepare().trim(polars=side)
+    assert str(e.value) == printed(side).replace("--polars needs", "polars needs")
+    # A trim that stops says so as without polars.
+    with pytest.raises(ValueError, match="^run case 1: Cannot trim.  Alpha too large."):
+        setup.trim(cl=30.0, polars=side)
+
+
 # T806: numpy arrays of a solved state.
 
 STRIP_KEYS = ["chord", "area", "c_cl", "ai", "cl_norm", "cl", "cd", "cdv", "cm_c4", "cm_LE", "xcp"]

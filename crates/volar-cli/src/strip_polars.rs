@@ -7,14 +7,19 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use volar_aero::polar::{PolarSession, StripClamps, UnitScales};
+use serde_json::{Value, json};
+use volar_aero::exec::exec_with_polars;
+use volar_aero::polar::{
+    PolarSession, SpanPolars, StripClamps, UnitScales, polar_drag, polar_moment, strip_weights,
+};
 use volar_aero::{
-    AxisOptions, DirectError, OperatingPoint, Prepared, Session, TRIM_ITERATIONS, case_constraints,
-    operating_point,
+    AxisOptions, DirectError, OperatingPoint, Prepared, RunConstraints, Session, TRIM_ITERATIONS,
+    TrimError, TrimOptions, Trimmed, case_constraints, operating_point,
 };
 use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 use volar_io::case::{Case, RunFile, companion_path};
+use volar_io::run::tables::Parameter;
 
 /// `--polars` (T1032): the section polars and the units of the run
 /// case's velocity and density and of the geometry (T1125:
@@ -66,6 +71,111 @@ pub fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Result<Polar
         scales,
         swept,
     })
+}
+
+/// Each strip's Reynolds number at run case `case`'s (from 1) velocity,
+/// the viscosity at its density's ISA altitude, the velocity, density and
+/// chords turned into SI with `scales` first (T1032, T1125;
+/// `volar_aero::polar::strip_conditions_in_units`). T2630 moved it from
+/// the binary.
+///
+/// # Errors
+/// What the section polars need that the run case doesn't give, to follow
+/// `run case N of FILE: --polars needs `.
+///
+/// # Panics
+/// When the file read holds fewer than `case` run cases.
+pub fn case_reynolds(
+    mesh: &Mesh,
+    run: &RunFile,
+    case: usize,
+    scales: UnitScales,
+) -> Result<Vec<f64>, String> {
+    // Without a run file, RUNINI's velocity 0.
+    let parval = match run {
+        RunFile::Read { tables, .. } => Some(tables.parval[case - 1]),
+        _ => None,
+    };
+    let velocity = parval.map_or(0.0, |p| p[Parameter::Velocity as usize]);
+    let parval = match parval {
+        Some(p) if velocity.is_finite() && velocity > 0.0 => p,
+        _ => {
+            return Err(format!(
+                "a positive velocity for the strips' Reynolds numbers (it is {velocity})"
+            ));
+        }
+    };
+    volar_aero::polar::strip_conditions_in_units(mesh, &parval, scales)
+        .map(|c| c.reynolds)
+        .map_err(|e| format!("an ISA density: {e}"))
+}
+
+/// Why [`exec_with_side_polars`] gives no trim.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PolarTrimError {
+    /// The strips' spacing (a lattice built from the same file stops on it
+    /// first).
+    Spacing(String),
+    /// EXEC's own stop.
+    Trim(TrimError),
+}
+
+/// EXEC with a side file's section polars (T1101; T2630 moved it from the
+/// binary): `volar_aero::exec::exec_with_polars` of the constraints `run`
+/// from `start`, with the drag and moment of the polars at each strip's
+/// Reynolds number and `start`'s Mach number.
+///
+/// # Errors
+/// [`PolarTrimError`].
+///
+/// # Panics
+/// When `prep` is for another Mach number or reference point.
+#[allow(clippy::too_many_arguments)]
+pub fn exec_with_side_polars(
+    prep: &Prepared,
+    file: &AvlFile,
+    mesh: &Mesh,
+    run: &RunConstraints,
+    start: &OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    (span, reynolds): (&SpanPolars, &[f64]),
+) -> Result<Trimmed, PolarTrimError> {
+    let weights = strip_weights(file)
+        .map_err(|e| PolarTrimError::Spacing(format!("spanwise spacing: {e:?}")))?;
+    let drag = polar_drag(span, &weights, reynolds, start.mach);
+    let moment = polar_moment(span, &weights, reynolds, start.mach);
+    exec_with_polars(
+        prep,
+        file,
+        mesh,
+        &run.icon,
+        &run.conval,
+        start,
+        deldes,
+        niter,
+        AxisOptions::default(),
+        TrimOptions::default(),
+        &drag,
+        &moment,
+    )
+    .map_err(PolarTrimError::Trim)
+}
+
+/// `--polars --json` (T1171, T1172): one object per clamped strip (from
+/// 1) with what was outside its table.
+pub fn clamped_json(clamps: &StripClamps) -> Value {
+    clamps
+        .iter()
+        .map(|&(j, c)| {
+            json!({
+                "strip": j + 1,
+                "cl": c.cl,
+                "reynolds": c.reynolds,
+                "mach": c.mach,
+            })
+        })
+        .collect()
 }
 
 /// The polar session of run case `k` (from 1) of `case`: with the side

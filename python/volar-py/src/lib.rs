@@ -211,6 +211,67 @@ impl Prepared {
         })
     }
 
+    /// [`Self::trimmed`] with the section polars of the side file `side`
+    /// at run case `case`'s Reynolds numbers (T2630), and the strips read
+    /// past a table's edge at the trimmed state.
+    fn trimmed_with_polars(
+        &self,
+        py: Python<'_>,
+        run: &RunConstraints,
+        case: usize,
+        side: &std::path::Path,
+        stopped: impl Fn(TrimError) -> PyErr,
+    ) -> PyResult<(Trimmed, volar_aero::polar::StripClamps)> {
+        use volar_cli::strip_polars::{
+            PolarTrimError, case_reynolds, exec_with_side_polars, read_polars,
+        };
+        let m = &self.model;
+        let (file, mesh) = (&m.case.avl, &m.mesh);
+        // A file that isn't there or can't be opened, apart from one whose
+        // contents are refused.
+        std::fs::File::open(side)
+            .map_err(|e| PyOSError::new_err(format!("can't read {}: {e}", side.display())))?;
+        let polars = read_polars(side, file, &m.case.avl_path)
+            .map_err(PyValueError::new_err)?
+            .with_mesh(mesh);
+        let name = m.case.avl_path.display();
+        let reynolds = case_reynolds(mesh, &m.case.run, case, polars.scales).map_err(|why| {
+            PyValueError::new_err(format!("run case {case} of {name}: polars needs {why}"))
+        })?;
+        let start = Session::new().start(run, mesh.n_controls);
+        let deldes = self.deldes();
+        let t = py
+            .detach(|| {
+                exec_with_side_polars(
+                    &self.prepared,
+                    file,
+                    mesh,
+                    run,
+                    &start,
+                    &deldes,
+                    TRIM_ITERATIONS,
+                    (&polars.span, &reynolds),
+                )
+            })
+            .map_err(|e| match e {
+                PolarTrimError::Trim(e) => stopped(e),
+                PolarTrimError::Spacing(e) => PyValueError::new_err(format!("{name}: {e}")),
+            })?;
+        let (_, clamps) = volar_aero::polar::solve_with_span_polars_clamps(
+            &self.prepared,
+            file,
+            mesh,
+            &t.point,
+            &deldes,
+            Some(&polars.span),
+            &reynolds,
+        )
+        .map_err(|e| {
+            PyValueError::new_err(format!("can't solve run case {case} of {name}: {e}"))
+        })?;
+        Ok((t, clamps))
+    }
+
     /// One state, exact (`Prepared::solve`) or `fast` (`solve_fast`).
     fn solve(&self, p: &OperatingPoint, fast: bool) -> Result<Solution, SolveError> {
         let m = &self.model;
@@ -303,13 +364,20 @@ impl Prepared {
     /// stops raises ValueError with AVL's message.
     /// `cl` or `alpha` (radians), one of them, replaces what the run case
     /// drives alpha by, as `volar trim --cl` does.
-    #[pyo3(signature = (case = None, *, cl = None, alpha = None))]
+    /// `polars` names a side file of section polars: the trim then
+    /// feels their drag and moments, as `volar trim --polars` trims, at
+    /// the Reynolds numbers of the run case's velocity and density, and
+    /// the dict has `clamped`, a dict per strip read past a table's edge
+    /// (`strip` from 1, `cl`, `reynolds`, `mach`: which edge), named in a
+    /// UserWarning too. A side file that can't be read raises OSError.
+    #[pyo3(signature = (case = None, *, cl = None, alpha = None, polars = None))]
     fn trim<'py>(
         &self,
         py: Python<'py>,
         case: Option<usize>,
         cl: Option<f64>,
         alpha: Option<f64>,
+        polars: Option<std::path::PathBuf>,
     ) -> PyResult<Bound<'py, PyDict>> {
         let m = &self.model;
         let case = case.unwrap_or(self.case);
@@ -335,9 +403,16 @@ impl Prepared {
             run.icon[Variable::Alpha as usize] = constraint.index();
             run.conval[constraint.index() - 1] = value;
         }
-        let t = self.trimmed(py, &run).map_err(|e| {
+        let stopped = |e: TrimError| {
             PyValueError::new_err(format!("run case {case}: {}", e.to_string().trim_end()))
-        })?;
+        };
+        let (t, clamps) = match &polars {
+            None => (self.trimmed(py, &run).map_err(stopped)?, None),
+            Some(side) => {
+                let (t, clamps) = self.trimmed_with_polars(py, &run, case, side, stopped)?;
+                (t, Some(clamps))
+            }
+        };
         let p = &t.point;
         let state = PyDict::new(py);
         state.set_item("alpha", p.alpha)?;
@@ -348,6 +423,15 @@ impl Prepared {
         d.set_item("state", state)?;
         d.set_item("outputs", outputs(py, &t.solution)?)?;
         d.set_item("iterations", t.steps.len())?;
+        if let Some(clamps) = clamps {
+            use volar_cli::strip_polars::{clamp_note, clamped_json};
+            d.set_item("clamped", json_loads(py, &clamped_json(&clamps))?)?;
+            if !clamps.is_empty() {
+                let path = m.case.avl_path.display();
+                let note = clamp_note(&clamps);
+                warn(py, format!("run case {case} of {path}: {note}"))?;
+            }
+        }
         Ok(d)
     }
 

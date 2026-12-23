@@ -36,6 +36,13 @@ case the setup was prepared for. The dict it returns holds
 the run case drives alpha by (T2615), as `volar trim --cl` and `--alpha` (in
 degrees) do; its other constraints stay.
 
+`setup.trim(polars="test.polars")` (T2630) trims with a side file's section
+polars, their drag and moments taking part, as `volar trim --polars` does,
+at the Reynolds numbers of the run case's velocity and density. The dict
+then has `clamped` too: the strips that read their table past an edge
+(`strip` from 1, and whether in `cl`, `reynolds` or `mach`), which a
+`UserWarning` names as well.
+
 A trim that stops raises `ValueError` with AVL's message, such as `run case
 1: Cannot trim.  Alpha too large.  a = ...`.
 

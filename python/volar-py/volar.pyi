@@ -42,6 +42,17 @@ class _Trimmed(TypedDict):
     outputs: dict[str, float]
     iterations: int
 
+# A strip that read its section polar past the table's edge (T2630), and
+# which: `volar trim --polars --json`'s `clamped`.
+class _ClampedStrip(TypedDict):
+    strip: int
+    cl: bool
+    reynolds: bool
+    mach: bool
+
+class _PolarTrimmed(_Trimmed):
+    clamped: list[_ClampedStrip]
+
 # `volar.derivatives`'s dicts (T2624): `volar derivs --json`'s case objects,
 # as docs/schema/derivs.schema.json describes them. A control's or design
 # variable's dict holds its `name` and its derivatives by AVL's names.
@@ -425,13 +436,24 @@ class Prepared:
     def evaluate_batch(
         self, states: Sequence[dict[str, object]], *, fast: bool = False
     ) -> list[dict[str, float]]: ...
+    @overload
     def trim(
         self,
         case: Optional[int] = None,
         *,
         cl: Optional[float] = None,
         alpha: Optional[float] = None,
+        polars: None = None,
     ) -> _Trimmed: ...
+    @overload
+    def trim(
+        self,
+        case: Optional[int] = None,
+        *,
+        cl: Optional[float] = None,
+        alpha: Optional[float] = None,
+        polars: _Path,
+    ) -> _PolarTrimmed: ...
 
 def load(path: _Path) -> Model: ...
 def sweep_csv(

@@ -20,6 +20,9 @@ def main(folder: pathlib.Path) -> None:
     solved: dict[str, float] = prepared.evaluate(**trimmed["state"])
     steps: int = trimmed["iterations"]
     print(trimmed["outputs"]["CD"] - solved["CD"], steps, prepared.trim(alpha=0.05)["state"]["delcon"][0])
+    polar_trimmed = prepared.trim(cl=0.5, polars=folder / "test.polars")
+    past_the_table: list[int] = [c["strip"] for c in polar_trimmed["clamped"] if c["reynolds"]]
+    print(polar_trimmed["state"]["alpha"], past_the_table)
     rows: int = arrays["le"].shape[0]
     first: float = float(arrays["chord"][0])
     print(outputs["CL"], rows, first, arrays["outputs"]["CL"], batch[0]["CD"])

@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use volar_aero::compress::state_critical_rows;
 use volar_aero::exec::{AxisOptions, SolveError};
 use volar_aero::polar::StripClamps;
 use volar_aero::sweep::{
@@ -12,7 +13,7 @@ use volar_aero::{OperatingPoint, Solution, references};
 use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 
-use crate::critical::{critical_bands, strip_criticals_with};
+use crate::critical::critical_bands;
 
 /// The strips past their critical Mach number at a state, and those in the
 /// band below theirs ([`critical_bands`]).
@@ -141,7 +142,7 @@ pub fn critical_lists(
             r.as_ref().map_or_else(
                 |_| CriticalLists::default(),
                 |s| {
-                    let rows = strip_criticals_with(mesh, t, p, s, kappa);
+                    let rows = state_critical_rows(mesh, p, s, t, kappa);
                     let machs: Vec<f64> = rows.iter().map(|r| r.mach).collect();
                     critical_bands(&machs, p.mach)
                 },

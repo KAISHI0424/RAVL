@@ -86,7 +86,7 @@ pub struct SweepRow {
 }
 
 /// The column of [`SweepRow::past_mcr`], the last before `error`.
-pub const PAST_MCR: &str = "past_mcr";
+pub use volar_io::sweep::PAST_MCR;
 
 /// The header of a table with `n_controls` controls: `alpha,beta,wx,wy,wz`,
 /// `d1` to `dN`, [`OUTPUTS`], [`DERIVATIVES`] when `derivatives`,
@@ -707,7 +707,7 @@ pub enum SweepFileError {
     /// A parameter name ([`bind_points`]).
     Bind(BindError),
     /// An `[output]` column that is none of [`OUTPUTS`], [`DERIVATIVES`],
-    /// [`PRINTED_MOMENTS`] and [`MODE_COLUMNS`], and its line.
+    /// [`PRINTED_MOMENTS`], [`PAST_MCR`] and [`MODE_COLUMNS`], and its line.
     Column {
         /// The column's name.
         name: String,
@@ -722,7 +722,7 @@ impl std::fmt::Display for SweepFileError {
             Self::Bind(e) => e.fmt(f),
             Self::Column { name, line } => write!(
                 f,
-                "line {line}: [output] column `{name}` is none of {}, {}, {} and the mode columns {}",
+                "line {line}: [output] column `{name}` is none of {}, {}, {}, {PAST_MCR} and the mode columns {}",
                 OUTPUTS.join(", "),
                 DERIVATIVES.join(", "),
                 PRINTED_MOMENTS.join(", "),
@@ -1636,6 +1636,10 @@ pub(crate) fn run_file_value(
 /// ...`) in its `error` cell. `fast` has no effect here: each trim is
 /// exact.
 ///
+/// The [`PAST_MCR`] column (T2680), how many strips are past Korn's
+/// critical Mach number at the point ([`crate::compress`], with `[output]`
+/// `kappa`, 0.87 without it), comes after those, before the mode columns.
+///
 /// With `[output]` `sensitivities` (T2602) each path adds, after the
 /// outputs, [`sensitivity_column`] of every output column, and at the end
 /// (before `error`) one of every [`trim_column`]:
@@ -1669,6 +1673,9 @@ pub fn sweep_file_csv_trimmed(
     rest.columns.clear();
     rest.column_lines.clear();
     let mut wanted_modes = Vec::new();
+    // T2680: the critical Mach count, from the same solved state.
+    let past_mcr = sweep.columns.iter().any(|c| c == PAST_MCR);
+    let kappa = sweep.kappa.unwrap_or(crate::compress::KAPPA_CONVENTIONAL);
     for (c, &line) in sweep.columns.iter().zip(&sweep.column_lines) {
         match MODE_COLUMNS.iter().position(|m| m == c) {
             Some(k) => {
@@ -1689,6 +1696,7 @@ pub fn sweep_file_csv_trimmed(
                 }
                 wanted_modes.push(k);
             }
+            None if c == PAST_MCR => {}
             None => {
                 rest.columns.push(c.clone());
                 rest.column_lines.push(line);
@@ -1763,6 +1771,9 @@ pub fn sweep_file_csv_trimmed(
     }
     let mut extra = vec![ITERATIONS_COLUMN.to_string()];
     extra.extend(trimmed.iter().map(|&v| trim_column(variable(v))));
+    if past_mcr {
+        extra.push(PAST_MCR.to_string());
+    }
     extra.extend(wanted_modes.iter().map(|&k| MODE_COLUMNS[k].to_string()));
     // T2602: the trimmed variables' own sensitivities, path by path.
     for (path, _) in &sens_paths {
@@ -1827,6 +1838,11 @@ pub fn sweep_file_csv_trimmed(
                 format!("geometry: {}", lines.join(" "))
             })
         };
+        // T2680: the strips' thickness ratios of this geometry.
+        let thickness = past_mcr.then(|| {
+            crate::compress::strip_thickness_ratios(&edited, model_dir)
+                .map_err(|e| format!("past_mcr: {e}"))
+        });
         // Setups by Mach number and reference point (bits).
         let mut setups: Vec<([u64; 4], Result<crate::Prepared, String>)> = Vec::new();
         members
@@ -1921,6 +1937,23 @@ pub fn sweep_file_csv_trimmed(
                                 run_file_value(&t.point, v, bref, cref, axes).to_string()
                             }),
                         );
+                        match &thickness {
+                            Some(Ok(tc)) => {
+                                let rows = crate::compress::state_critical_rows(
+                                    mesh,
+                                    &t.point,
+                                    &t.solution,
+                                    tc,
+                                    kappa,
+                                );
+                                let past = rows.iter().filter(|r| c.mach > r.mach).count();
+                                cells.push(past.to_string());
+                            }
+                            Some(Err(e)) => {
+                                return (i, (t.point, Err(e.clone()), refs, empty.clone()));
+                            }
+                            None => {}
+                        }
                         if let Some(m) = modes.filter(|_| !wanted_modes.is_empty()) {
                             use volar_io::run::tables::Parameter as P;
                             let mut parval = m.parval;
@@ -3289,6 +3322,8 @@ fn run_parsed(
         .columns
         .iter()
         .any(|c| MODE_COLUMNS.contains(&c.as_str()));
+    // T2680: and so does the critical Mach count.
+    let with_exec = with_modes || sweep.columns.iter().any(|c| c == PAST_MCR);
     let trimmed = |progress: &mut dyn FnMut(usize, usize)| -> Result<String, RunSweepError> {
         let c = crate::exec::case_constraints(&case.run, &case.avl.header, controls.len(), ir - 1)
             .map_err(|e| base_err(&e))?;
@@ -3314,7 +3349,7 @@ fn run_parsed(
         .map_err(RunSweepError::Sweep)
     };
     let base = match crate::exec::case_values(&case.run, &case.avl.header, controls.len(), ir - 1) {
-        Ok(_) if with_modes => {
+        Ok(_) if with_exec => {
             let text = trimmed(progress)?;
             return Ok((sweep, text));
         }

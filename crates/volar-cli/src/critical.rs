@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
-use volar_aero::compress::{StripCritical, strip_critical_rows, strip_thickness_ratios};
+use volar_aero::compress::{StripCritical, state_critical_rows, strip_thickness_ratios};
 use volar_aero::{OperatingPoint, Solution};
 use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
@@ -47,7 +47,7 @@ pub fn strip_criticals(
     kappa: f64,
 ) -> Result<Vec<StripCritical>, String> {
     let t = thickness_ratios(file, avl_path)?;
-    Ok(strip_criticals_with(mesh, &t, point, solution, kappa))
+    Ok(state_critical_rows(mesh, point, solution, &t, kappa))
 }
 
 /// Every strip's thickness ratio, the airfoils read beside `avl_path`.
@@ -56,23 +56,6 @@ pub fn strip_criticals(
 /// As [`strip_criticals`].
 pub fn thickness_ratios(file: &AvlFile, avl_path: &Path) -> Result<Vec<f64>, String> {
     strip_thickness_ratios(file, avl_path.parent().unwrap_or(Path::new("")))
-}
-
-/// [`strip_criticals`] with the strips' [`thickness_ratios`] `t` in hand,
-/// for many states of one model.
-#[must_use]
-pub fn strip_criticals_with(
-    mesh: &Mesh,
-    t: &[f64],
-    point: &OperatingPoint,
-    solution: &Solution,
-    kappa: f64,
-) -> Vec<StripCritical> {
-    let cl: Vec<f64> = volar_aero::outsurf::spanload_rows(mesh, solution, point.xyz_ref)
-        .iter()
-        .map(|r| r.cl)
-        .collect();
-    strip_critical_rows(mesh, &cl, t, kappa)
 }
 
 /// `t_c`, `sweep` (degrees) and `mcr` in each strip of `case`, an object of

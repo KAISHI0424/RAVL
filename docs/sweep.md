@@ -188,6 +188,8 @@ offers to remove the values, the Sweeps tree shows a warning, and Python's
 - `approximate` and `rate_terms` (T1603) are `true` or `false`; `lag` is
   `"x"` or `"along"` and needs `rate_terms = true`, as `volar modes --lag`
   needs `--rate-terms`.
+- `kappa` (T2680), a positive number, is the `past_mcr` column's
+  technology factor (0.87 without it).
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
   keep the TOML parser's message.
 
@@ -391,6 +393,18 @@ carry the same `dropped_trims` list. The VS Code editor gives
 the same words when hovering the parameter's path, in the Problems view
 (as information), under the path on the form and in the Sweeps view's
 tooltip.
+
+### Strips past their critical Mach number
+
+The `[output]` column `past_mcr` (T2680) counts the strips past their
+critical Mach number at each point, as `volar grid --critical-mach` counts
+them: Korn's equation with each strip's lift coefficient, thickness ratio and
+quarter-chord sweep at that point's geometry. `kappa` in `[output]` is the
+technology factor, 0.87 (a conventional section) without it and 0.95 for a
+supercritical one. A sweep over wing sweep or thickness at the cruise Mach
+number then shows where drag rise starts. Every point goes through EXEC,
+so the table also has the `iterations` column; `past_mcr` stands after the
+`trim(...)` columns and has no sensitivity columns.
 
 ### Mode columns
 

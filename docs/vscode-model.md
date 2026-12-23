@@ -133,6 +133,7 @@ the Sweeps view's tooltip shows; empty otherwise), and `S` is:
 | `sensitivity_steps` | array of numbers | T1559: `[output]` `sensitivity_steps`; empty when the file doesn't have it |
 | `sensitivity_tol` | number or `null` | T1559: `[output]` `sensitivity_tol` |
 | `mode_system` | object or `null` | T1603: `[output]` `approximate`, `rate_terms` and `lag` as `{"approximate", "rate_terms", "lag"}`, each `null` when the file doesn't have it; `null` with none of them |
+| `kappa` | number or `null` | T2680: `[output]` `kappa`, the `past_mcr` column's technology factor |
 | `fast` | boolean or `null` | `[sweep]` `fast` |
 | `sampling` | object | `{"kind": "factorial"}`, `{"kind": "zip"}` or `{"kind": "lhs", "samples", "seed"}`; `seed` is a string (a u64 does not fit a JavaScript number) |
 | `parameters` | array | In file order: `path`, `line` (of its `[[parameter]]` header, from 1) and `values`: `{"kind": "list", "values"}`, `{"kind": "count", "start", "stop", "count"}`, `{"kind": "step", "start", "stop", "step"}` or `{"kind": "bounds", "start", "stop"}` (Latin hypercube) |

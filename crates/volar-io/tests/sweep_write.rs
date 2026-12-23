@@ -164,6 +164,7 @@ fn small_files_exact() {
         derived: Vec::new(),
         hq: None,
         mode_system: volar_io::sweep::ModeSystem::default(),
+        kappa: None,
     };
     assert_eq!(
         write_sweep(&f),
@@ -361,6 +362,7 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                     derived: Vec::new(),
                     hq: None,
                     mode_system: volar_io::sweep::ModeSystem::default(),
+                    kappa: None,
                 }
             },
         )
@@ -393,6 +395,12 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                 rate_terms,
                 lag: lag.filter(|_| rate_terms == Some(true)).map(str::to_string),
             };
+            f
+        })
+        // T2680: a technology factor.
+        .prop_flat_map(|f| (Just(f), prop::option::of(1e-300..1e300f64)))
+        .prop_map(|(mut f, kappa)| {
+            f.kappa = kappa;
             f
         })
         // T1559: steps for the sensitivity paths, a tolerance, or both.

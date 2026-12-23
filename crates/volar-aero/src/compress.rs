@@ -164,6 +164,26 @@ pub fn strip_critical_rows(
         .collect()
 }
 
+/// [`strip_critical_rows`] at a solved state: each strip's cl from the
+/// spanloading (FS's `cl`).
+///
+/// # Panics
+/// If `t_over_c` does not hold one value per strip.
+#[must_use]
+pub fn state_critical_rows(
+    mesh: &Mesh,
+    point: &crate::OperatingPoint,
+    solution: &crate::Solution,
+    t_over_c: &[f64],
+    kappa: f64,
+) -> Vec<StripCritical> {
+    let cl: Vec<f64> = crate::outsurf::spanload_rows(mesh, solution, point.xyz_ref)
+        .iter()
+        .map(|r| r.cl)
+        .collect();
+    strip_critical_rows(mesh, &cl, t_over_c, kappa)
+}
+
 /// A section's thickness ratio for [`critical_mach`]: the largest of its
 /// shape's full thicknesses (`TASEC`, as a fraction of chord); 0 for a
 /// flat section.

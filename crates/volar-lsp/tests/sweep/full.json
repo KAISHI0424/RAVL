@@ -21,6 +21,7 @@
     "Cl_stab",
     "Cn_std",
     "Cn_stab",
+    "past_mcr",
     "short_period.re",
     "short_period.im",
     "short_period.zeta",
@@ -99,6 +100,7 @@
       "category": "A",
       "class": "IIL"
     },
+    "kappa": 0.95,
     "mass": "plane.mass",
     "max_points": 100,
     "mode_system": {

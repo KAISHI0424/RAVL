@@ -203,6 +203,8 @@ export interface SweepForm {
     readonly rate_terms: boolean | null;
     readonly lag: string | null;
   } | null;
+  /** T2680: the past_mcr column's technology factor (absent from an older server). */
+  readonly kappa?: number | null;
 }
 
 /**
@@ -257,12 +259,14 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
   const list = (xs: readonly { readonly name: string }[]) => `[${xs.map((x) => str(x.name)).join(", ")}]`;
   const hq = sweep.hq ?? null;
   const modes = sweep.mode_system ?? null;
+  const kappa = sweep.kappa ?? null;
   if (
     sweep.columns.length > 0 ||
     sweep.sensitivities.length > 0 ||
     sweep.csv !== null ||
     hq !== null ||
-    modes !== null
+    modes !== null ||
+    kappa !== null
   ) {
     out.push("", "[output]");
     if (sweep.columns.length > 0) {
@@ -293,6 +297,9 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
       if (modes.lag !== null) {
         out.push(`lag = ${str(modes.lag)}`);
       }
+    }
+    if (kappa !== null) {
+      out.push(`kappa = ${kappa}`);
     }
     if (sweep.csv !== null) {
       const csv = sweep.csv.toLowerCase().endsWith(".csv") ? sweep.csv.slice(0, -4) : sweep.csv;

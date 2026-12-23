@@ -610,6 +610,9 @@ pub fn key_detail(table: &str, key: &str) -> &'static str {
         (_, "lag") => {
             "how rate_terms takes the wake lag: \"x\" (default) or \"along\" (the freestream)"
         }
+        (_, "kappa") => {
+            "Korn's technology factor for past_mcr: 0.87 (default) or 0.95 for supercritical sections"
+        }
         _ => "",
     }
 }
@@ -2823,17 +2826,36 @@ fn all_cases(
 }
 
 /// How many of [`column_names`] come before the mode columns.
-const OTHER_COLUMNS: usize = 20;
+const OTHER_COLUMNS: usize = 21;
 
 /// The `[output]` column names `volar sweep` knows (T1753): its outputs and
 /// derivatives (`volar_aero::sweep::OUTPUTS`, `DERIVATIVES`), the moments as
-/// AVL prints them (T2595, `PRINTED_MOMENTS`), then the mode
+/// AVL prints them (T2595, `PRINTED_MOMENTS`), `past_mcr` (T2680), then the mode
 /// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha`, `cap` and `sp_level`); a test
 /// checks they are the CLI's.
 pub fn column_names() -> Vec<String> {
     const OUTPUTS: [&str; OTHER_COLUMNS] = [
-        "CL", "CD", "CY", "Cl", "Cm", "Cn", "CLff", "CDff", "CYff", "e", "CLa", "CYb", "Clp",
-        "Cmq", "Cnr", "Cma", "Cl_std", "Cl_stab", "Cn_std", "Cn_stab",
+        "CL",
+        "CD",
+        "CY",
+        "Cl",
+        "Cm",
+        "Cn",
+        "CLff",
+        "CDff",
+        "CYff",
+        "e",
+        "CLa",
+        "CYb",
+        "Clp",
+        "Cmq",
+        "Cnr",
+        "Cma",
+        "Cl_std",
+        "Cl_stab",
+        "Cn_std",
+        "Cn_stab",
+        volar_io::sweep::PAST_MCR,
     ];
     const MODES: [&str; 5] = ["short_period", "phugoid", "dutch_roll", "roll", "spiral"];
     const QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
@@ -2875,6 +2897,9 @@ pub fn column_meaning(column: &str) -> String {
         "Cn_std" => "the yawing-moment coefficient in body axes, z down (AVL's Cntot)",
         "Cn_stab" => {
             "the yawing-moment coefficient about the stability axes, which a run case trims (AVL's Cn'tot)"
+        }
+        volar_io::sweep::PAST_MCR => {
+            "how many strips are past their critical Mach number (Korn's equation, `kappa`)"
         }
         "n_alpha" => "the short period's load factor per angle of attack, g per radian",
         "cap" => "the short period's control anticipation parameter, (rad/s)^2 per g",
@@ -3624,6 +3649,8 @@ fn form(s: &SweepFile) -> Value {
                 "lag": s.mode_system.lag,
             })
         }),
+        // T2680: the past_mcr column's technology factor, or null.
+        "kappa": s.kappa,
         "fast": s.fast,
     })
 }

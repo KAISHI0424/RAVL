@@ -87,6 +87,7 @@ lag = "along"
 sensitivity_steps = [2.5e-7]
 sensitivity_tol = 1e-5
 csv = "out.csv"
+kappa = 0.95
 "#;
 
 #[test]
@@ -141,6 +142,7 @@ fn the_form_of_a_file_with_every_key_is_exact() {
             "fast": true,
             "hq": {"category": "A", "class": "IIL"},
             "mode_system": {"approximate": false, "rate_terms": true, "lag": "along"},
+            "kappa": 0.95,
         },
         // T1740: each named file's error, as the diagnostics give it.
         "files": {"model": d[0].message, "mass": d[1].message, "run": d[2].message},
@@ -1311,11 +1313,12 @@ fn the_paths_hold_the_base_cases_targets() {
 /// T1753: the column names are the CLI's own.
 #[test]
 fn the_column_names_are_the_clis() {
-    use volar_aero::sweep::{DERIVATIVES, MODE_COLUMNS, OUTPUTS, PRINTED_MOMENTS};
+    use volar_aero::sweep::{DERIVATIVES, MODE_COLUMNS, OUTPUTS, PAST_MCR, PRINTED_MOMENTS};
     let want: Vec<&str> = OUTPUTS
         .iter()
         .chain(&DERIVATIVES)
         .chain(&PRINTED_MOMENTS)
+        .chain(&[PAST_MCR])
         .chain(&MODE_COLUMNS)
         .copied()
         .collect();

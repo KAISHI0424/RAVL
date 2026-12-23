@@ -85,6 +85,7 @@ fn full_file() {
             derived: Vec::new(),
             hq: None,
             mode_system: volar_io::sweep::ModeSystem::default(),
+            kappa: None,
         }
     );
     let v: Vec<Vec<f64>> = f.parameters.iter().map(|p| p.values.values()).collect();
@@ -584,6 +585,36 @@ fn mode_system_keys() {
             msg,
             "{extra}"
         );
+    }
+}
+
+/// T2680: `[output]` `kappa`, a positive number, with or without the
+/// `past_mcr` column; a round trip keeps it.
+#[test]
+fn kappa_key() {
+    let text = |output: &str| {
+        format!(
+            "[sweep]\nmodel = 'a.avl'\n[[parameter]]\npath = 'alpha'\nvalues = [1]\n[output]\n{output}\n"
+        )
+    };
+    for (output, want) in [
+        ("columns = ['past_mcr']", None),
+        ("columns = ['past_mcr']\nkappa = 0.95", Some(0.95)),
+        ("kappa = 1", Some(1.0)),
+    ] {
+        let f = parse_sweep(&text(output)).unwrap();
+        assert_eq!(f.kappa, want, "{output}");
+        let back = parse_sweep(&volar_io::sweep::write_sweep(&f)).unwrap();
+        assert_eq!(back.kappa, want, "{output}");
+    }
+    for (value, msg) in [
+        ("0", "line 7: `kappa` must be positive, not 0"),
+        ("-0.9", "line 7: `kappa` must be positive, not -0.9"),
+        ("'a'", "line 7: `kappa` must be a finite number"),
+        ("nan", "line 7: `kappa` must be a finite number"),
+    ] {
+        let e = parse_sweep(&text(&format!("kappa = {value}"))).unwrap_err();
+        assert_eq!(e.to_string(), msg);
     }
 }
 

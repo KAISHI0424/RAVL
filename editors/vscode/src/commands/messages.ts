@@ -89,10 +89,14 @@ export function stlCommand(avl: string, flat = 0): string {
   return `volar stl ${quoted(avl)} -o ${quoted(stlFile(avl))}${thickness}`;
 }
 
-/** The terminal command that runs the sweep file `file`. */
-export function sweepCommand(file: string): string {
-  return `volar sweep ${quoted(file)}`;
+/** The terminal command that runs the sweep file `file`; T2573: with `replace` it may replace the CSV. */
+export function sweepCommand(file: string, replace = false): string {
+  return `volar sweep ${quoted(file)}${replace ? " --force" : ""}`;
 }
+
+/** T2573: Run Sweep's question when the sweep's CSV `name` exists already, and its button. */
+export const replaceQuestion = (name: string): string => `VOLAR: ${name} exists already. Replace it?`;
+export const REPLACE = "Replace";
 
 /** T2226: the terminal line that checks a sweep file (`volar check`, T2223). */
 export function checkSweepCommand(file: string): string {

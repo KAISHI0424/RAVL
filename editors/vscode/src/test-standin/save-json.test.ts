@@ -319,9 +319,13 @@ suite("stand-in volar", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-done-"));
     const program = path.join(dir, "volar");
     const write = (body: string) =>
-      fs.writeFileSync(program, `#!/bin/sh\n[ "$2" = --summary ] && exec "$VOLAR_CLI" "$@"\n${body}\n`, {
-        mode: 0o755,
-      });
+      fs.writeFileSync(
+        program,
+        `#!/bin/sh\n[ "$2" = --summary ] && exec "$VOLAR_CLI" "$@"\necho "$@" > args.txt\n${body}\n`,
+        {
+          mode: 0o755,
+        },
+      );
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(
       file.fsPath,
@@ -331,11 +335,19 @@ suite("stand-in volar", () => {
     const before = vscode.window.terminals.length;
     const said: string[][] = [];
     const { showInformationMessage, showWarningMessage, showErrorMessage } = vscode.window;
+    const asked: unknown[][] = [];
+    const question = ["VOLAR: stand-in.csv exists already. Replace it?", { modal: true }, "Replace"];
     let answer: string | undefined;
+    let replace: string | undefined = "Replace";
     const say =
       (kind: string) =>
-      (...words: string[]) => {
-        said.push([kind, ...words]);
+      (...words: unknown[]) => {
+        // T2573: the question before a run, apart from the message after it.
+        if (typeof words[1] === "object") {
+          asked.push(words);
+          return Promise.resolve(replace);
+        }
+        said.push([kind, ...words.map(String)]);
         return Promise.resolve(answer);
       };
     Object.assign(vscode.window, {
@@ -353,6 +365,8 @@ suite("stand-in volar", () => {
       assert.deepStrictEqual(await run(), [
         ["warning", "VOLAR: 6 points: 4 solved, 2 failed; wrote stand-in.csv.", "Open CSV"],
       ]);
+      assert.deepStrictEqual(asked, [], "no question without a CSV");
+      assert.strictEqual(fs.readFileSync(path.join(dir, "args.txt"), "utf8"), `sweep ${file.fsPath}\n`);
       write("printf 'alpha,CL,error\\n# rerun\\n' > stand-in.csv");
       answer = "Open CSV";
       assert.deepStrictEqual(await run(), [
@@ -361,8 +375,18 @@ suite("stand-in volar", () => {
       await until("the CSV's editor", () =>
         vscode.window.activeTextEditor?.document.uri.fsPath === path.join(dir, "stand-in.csv") ? true : undefined,
       );
+      // T2573: the CSV is there now: asked, and replaced with --force.
+      assert.deepStrictEqual(asked.splice(0), [question]);
+      assert.strictEqual(fs.readFileSync(path.join(dir, "args.txt"), "utf8"), `sweep ${file.fsPath} --force\n`);
       write("exit 4");
       assert.deepStrictEqual(await run(), [["error", "VOLAR: Run Sweep failed (exit code 4); its terminal says why."]]);
+      assert.deepStrictEqual(asked.splice(0), [question]);
+      // Not replaced: no terminal.
+      replace = undefined;
+      const count = vscode.window.terminals.length;
+      assert.strictEqual(await vscode.commands.executeCommand("volar.runSweep", file), false);
+      assert.deepStrictEqual(asked, [question]);
+      assert.strictEqual(vscode.window.terminals.length, count);
     } finally {
       Object.assign(vscode.window, { showInformationMessage, showWarningMessage, showErrorMessage });
       await config.update("cliPath", undefined, vscode.ConfigurationTarget.Global);

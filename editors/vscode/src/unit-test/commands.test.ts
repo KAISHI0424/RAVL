@@ -15,6 +15,7 @@ import {
   quoted,
   rerunNote,
   stopNote,
+  replaceQuestion,
   runAllSummary,
   stlCommand,
   stlDone,
@@ -162,6 +163,9 @@ test("terminal command lines and messages, exact", () => {
   assert.strictEqual(stlDone("/r/bd.stl", 1), "VOLAR: Export STL failed (exit code 1); its terminal says why.");
   assert.strictEqual(stlDone("/r/bd.stl", 127), "VOLAR: Export STL failed (exit code 127); its terminal says why.");
   assert.strictEqual(sweepCommand("/r/fin.sweep.toml"), 'volar sweep "/r/fin.sweep.toml"');
+  // T2573: replacing the CSV, once asked.
+  assert.strictEqual(sweepCommand("/r/fin.sweep.toml", true), 'volar sweep "/r/fin.sweep.toml" --force');
+  assert.strictEqual(replaceQuestion("out/a.csv"), "VOLAR: out/a.csv exists already. Replace it?");
   // T2226: the check's line, quoted the same way.
   assert.strictEqual(checkSweepCommand("/r/fin.sweep.toml"), 'volar check "/r/fin.sweep.toml"');
   assert.strictEqual(checkSweepCommand("C:\\My Planes\\f.toml"), 'volar check "C:\\\\My Planes\\\\f.toml"');

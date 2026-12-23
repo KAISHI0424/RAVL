@@ -5,6 +5,7 @@
 // `volar` program in a terminal need a trusted folder.
 
 import * as fs from "fs";
+import * as path from "path";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { Model, RunCases } from "../tree/model";
@@ -15,8 +16,10 @@ import {
   columnItems,
   pickedColumns,
   rerunNote,
+  replaceQuestion,
   runAllSummary,
   OPEN_CSV,
+  REPLACE,
   SHOW_FILE,
   stlCommand,
   stlDone,
@@ -151,6 +154,24 @@ async function tellSweepDone(client: LanguageClient, uri: vscode.Uri, code: numb
   if ((await say(text, OPEN_CSV)) === OPEN_CSV) {
     await vscode.window.showTextDocument(vscode.Uri.file(csv));
   }
+}
+
+/**
+ * T2573: whether Run Sweep on `uri` may replace the CSV its `csv` key names:
+ * false when there is none yet, asked when there is; undefined for "no".
+ */
+async function mayReplaceCsv(client: LanguageClient, uri: vscode.Uri): Promise<boolean | undefined> {
+  const answer = await vscode.workspace
+    .openTextDocument(uri)
+    .then(() => client.sendRequest<unknown>("volar/sweep", { textDocument: { uri: uri.toString() } }))
+    .then(undefined, () => undefined);
+  const csv = (answer as { sweep?: { csv?: unknown } | null } | null | undefined)?.sweep?.csv;
+  // `volar sweep` reads the path relative to the sweep file's folder.
+  if (typeof csv !== "string" || !fs.existsSync(path.resolve(path.dirname(uri.fsPath), csv))) {
+    return false;
+  }
+  const pick = await vscode.window.showWarningMessage(replaceQuestion(csv), { modal: true }, REPLACE);
+  return pick === REPLACE ? true : undefined;
 }
 
 /**
@@ -713,7 +734,7 @@ export function registerCommands(
       }
       return done;
     }),
-    vscode.commands.registerCommand(COMMANDS.runSweep, (arg?: unknown) => {
+    vscode.commands.registerCommand(COMMANDS.runSweep, async (arg?: unknown) => {
       // T1764: a Sweeps tree item names its file.
       const item = sweepItemFile(arg);
       const uri =
@@ -728,7 +749,11 @@ export function registerCommands(
         void vscode.window.showWarningMessage(MESSAGES.noSweep);
         return false;
       }
-      return runInTerminal("VOLAR sweep", sweepCommand(uri.fsPath), folderOf(uri), programEnv(), (code) => {
+      const replace = vscode.workspace.isTrusted ? await mayReplaceCsv(client, uri) : false;
+      if (replace === undefined) {
+        return false;
+      }
+      return runInTerminal("VOLAR sweep", sweepCommand(uri.fsPath, replace), folderOf(uri), programEnv(), (code) => {
         void tellSweepDone(client, uri, code);
       });
     }),

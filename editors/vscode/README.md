@@ -296,7 +296,8 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
   unless `volar.stlFlatThickness` gives them a thickness.
 - When Export STL is done, a message names the file, with a **Show in
   Folder** button. When Run Sweep is done, a message has the number of
-  points solved and failed, with an **Open CSV** button. A run that fails
+  points solved and failed, with an **Open CSV** button. A sweep whose CSV
+  exists already asks before it replaces the file. A run that fails
   gives its exit code. These messages need the
   terminal's shell integration, which VS Code sets up by itself for bash,
   zsh, fish and PowerShell.

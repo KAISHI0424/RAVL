@@ -1169,29 +1169,14 @@ fn failed_parameters(
     })
 }
 
-// T807; T1778 added `summary`.
-/// A sweep file's results as columns, ready for
-/// `pandas.DataFrame(...)`: each parameter and output column of
-/// `sweep_csv`'s table under its CSV name as a float64 numpy array (NaN
-/// in the outputs of a failed point), then `error`, a list holding each
-/// failed point's message and None for a solved one. The numbers equal
-/// the CSV's bit for bit. With `summary=True` it returns the pair
-/// `(columns, summary)`, `summary` being `sweep_summary`'s dict of the
-/// same points (the columns dict stays ready for pandas; with pandas
-/// installed an `sp_level` column is then an ordered `pandas.Categorical`
-/// of the levels 1 to 4; without pandas it stays a float64 array).
-#[pyfunction]
-#[pyo3(signature = (path, *, fast = None, summary = false))]
-fn sweep<'py>(
+/// A sweep's or grid's table as a dict of columns: each parameter and
+/// output under its CSV name as a float64 array (NaN in the outputs of a
+/// failed row), then `error`, a list.
+fn table_columns<'py>(
     py: Python<'py>,
-    path: std::path::PathBuf,
-    fast: Option<bool>,
-    summary: bool,
-) -> PyResult<Bound<'py, PyAny>> {
+    table: &volar_aero::sweep::SweepFileTable,
+) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
-    let text = sweep_csv(py, path, fast, None)?;
-    let table = volar_aero::sweep::read_sweep_file_csv(&text)
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
     let d = PyDict::new(py);
     for (k, name) in table.parameters.iter().enumerate() {
         let col: Vec<f64> = table.rows.iter().map(|r| r.values[k]).collect();
@@ -1211,6 +1196,32 @@ fn sweep<'py>(
         .map(|r| r.result.as_ref().err().cloned())
         .collect();
     d.set_item("error", errors)?;
+    Ok(d)
+}
+
+// T807; T1778 added `summary`.
+/// A sweep file's results as columns, ready for
+/// `pandas.DataFrame(...)`: each parameter and output column of
+/// `sweep_csv`'s table under its CSV name as a float64 numpy array (NaN
+/// in the outputs of a failed point), then `error`, a list holding each
+/// failed point's message and None for a solved one. The numbers equal
+/// the CSV's bit for bit. With `summary=True` it returns the pair
+/// `(columns, summary)`, `summary` being `sweep_summary`'s dict of the
+/// same points (the columns dict stays ready for pandas; with pandas
+/// installed an `sp_level` column is then an ordered `pandas.Categorical`
+/// of the levels 1 to 4; without pandas it stays a float64 array).
+#[pyfunction]
+#[pyo3(signature = (path, *, fast = None, summary = false))]
+fn sweep<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    fast: Option<bool>,
+    summary: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let text = sweep_csv(py, path, fast, None)?;
+    let table = volar_aero::sweep::read_sweep_file_csv(&text)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let d = table_columns(py, &table)?;
     if !summary {
         return Ok(d.into_any());
     }
@@ -1841,15 +1852,7 @@ fn solve<'py>(
     kappa: Option<f64>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
-    if kappa.is_some() && !critical_mach {
-        return Err(PyValueError::new_err("kappa needs critical_mach=True"));
-    }
-    let kappa = kappa.unwrap_or(volar_aero::compress::KAPPA_CONVENTIONAL);
-    if !(kappa.is_finite() && kappa > 0.0) {
-        return Err(PyValueError::new_err(
-            "kappa must be a finite number above zero",
-        ));
-    }
+    let kappa = critical_kappa(critical_mach, kappa)?;
     let overrides = Overrides::new(alpha, beta, mach, controls).with_polars(polars);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let steps = r.steps(py).map_err(|e| {
@@ -1878,6 +1881,104 @@ fn solve<'py>(
         }
         json_loads(py, &value)
     })
+}
+
+// T2599.
+/// What `volar grid` writes for run case `case` of the configuration at
+/// `path`, as columns (as `volar.sweep` gives a sweep file's): the states,
+/// the outputs and `error`, None for a state that solved. `vary` is a dict
+/// of values by variable (`alpha`, `beta` in degrees, `wx`, `wy`, `wz`,
+/// `mach`, `xref` or a control's name, in degrees) and the table holds
+/// every combination, the first name changing slowest; or `states` names a
+/// table `volar grid` wrote, whose states are solved. The table's own
+/// `alpha` and `beta` are in radians, as the CSV's. `derivatives`,
+/// `printed_moments`, `critical_mach` (with `kappa`) and `fast` are the
+/// program's options. The numbers equal the CSV's bit for bit.
+#[pyfunction]
+#[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false))]
+#[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
+fn grid<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    vary: Option<&Bound<'py, pyo3::types::PyMapping>>,
+    states: Option<std::path::PathBuf>,
+    case: usize,
+    derivatives: bool,
+    printed_moments: bool,
+    critical_mach: bool,
+    kappa: Option<f64>,
+    fast: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    use volar_cli::grid_table::{Columns, critical_lists, rows, table_states, vary_states};
+    let refuse = |e: String| PyValueError::new_err(e);
+    let kappa = critical_kappa(critical_mach, kappa)?;
+    let mut axes: Vec<(String, Vec<f64>)> = Vec::new();
+    // The dict's own order: its first name changes slowest.
+    let items = vary.map(PyMappingMethods::items).transpose()?;
+    for item in items.into_iter().flatten() {
+        let (name, values): (String, Vec<f64>) = item.extract()?;
+        if values.is_empty() || !values.iter().all(|v| v.is_finite()) {
+            return Err(refuse(format!(
+                "vary: {name} needs at least one value, each a finite number"
+            )));
+        }
+        axes.push((name, values));
+    }
+    if axes.is_empty() == states.is_none() {
+        return Err(refuse("give either vary or states".into()));
+    }
+    let model = load(path.clone())?;
+    let base = solved_case(py, &path, &model, case, None, &TrimTargets::default(), None)?;
+    let (m, point) = (&model.inner, &base.solved.point);
+    let name = path.display().to_string();
+    let named = (&m.case.avl, name.as_str());
+    let (points, table_mach) = match &states {
+        Some(table) => {
+            side_opens(table)?;
+            table_states(named, point, table).map_err(refuse)?
+        }
+        None => (
+            vary_states(named, point, &axes).map_err(|e| refuse(format!("vary: {e}")))?,
+            false,
+        ),
+    };
+    let deldes = base.setup.deldes();
+    let (results, _) =
+        py.detach(|| volar_aero::sweep::solve_grid(&m.case.avl, &m.mesh, &points, &deldes, fast));
+    let critical = if critical_mach {
+        let t = volar_cli::critical::thickness_ratios(&m.case.avl, &path)
+            .map_err(|e| refuse(format!("run case {case} of {name}: {e}")))?;
+        critical_lists((&m.mesh, &t), &points, &results, kappa)
+    } else {
+        Vec::new()
+    };
+    let columns = Columns {
+        mach: table_mach || axes.iter().any(|(name, _)| name == "mach"),
+        derivatives,
+        printed_moments,
+        past_mcr: critical_mach,
+    };
+    let rows = rows(&m.case.avl, &points, &results, &critical, columns);
+    let table = volar_aero::sweep::table_csv(&rows)
+        .map_err(|e| e.to_string())
+        .and_then(|csv| volar_aero::sweep::read_sweep_file_csv(&csv).map_err(|e| e.to_string()))
+        .map_err(refuse)?;
+    table_columns(py, &table)
+}
+
+/// The technology factor `kappa` of an option `critical_mach`, Korn's
+/// conventional one unless given.
+fn critical_kappa(critical_mach: bool, kappa: Option<f64>) -> PyResult<f64> {
+    if kappa.is_some() && !critical_mach {
+        return Err(PyValueError::new_err("kappa needs critical_mach=True"));
+    }
+    let kappa = kappa.unwrap_or(volar_aero::compress::KAPPA_CONVENTIONAL);
+    if !(kappa.is_finite() && kappa > 0.0) {
+        return Err(PyValueError::new_err(
+            "kappa must be a finite number above zero",
+        ));
+    }
+    Ok(kappa)
 }
 
 // T2644.
@@ -2305,6 +2406,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(derivatives, m)?)?;
     m.add_function(wrap_pyfunction!(solve, m)?)?;
     m.add_function(wrap_pyfunction!(solve_table, m)?)?;
+    m.add_function(wrap_pyfunction!(grid, m)?)?;
     m.add_function(wrap_pyfunction!(hinge_moments, m)?)?;
     m.add_function(wrap_pyfunction!(shear, m)?)?;
     m.add_function(wrap_pyfunction!(loads, m)?)?;

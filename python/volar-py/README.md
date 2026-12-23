@@ -147,6 +147,15 @@ the strips past it, as `volar solve --critical-mach` does.
 pandas, a row per case: numpy columns `case`, `alpha`, `Mach`, `CL`, `CD` and
 the rest of `solve`'s `state` and `totals`, and `deflection(elevator)` for
 each control.
+`volar.grid("plane.avl", {"alpha": [0, 2, 4], "elevator": [-2, 2]})`
+(T2599) solves every combination of those values (angles in degrees, the
+first name changing slowest) and returns `volar grid`'s table as numpy
+columns, as `volar.sweep` does: the states (`alpha` and `beta` in radians),
+`CL`, `CD` and the other outputs, and `error`. `case=` picks the run case the
+rest is taken from; `derivatives=True`, `printed_moments=True`,
+`critical_mach=True` (with `kappa=`) and `fast=True` are the program's
+options, and `states="table.csv"` solves the states of a table `volar grid`
+wrote instead.
 `volar.sensitivities("sweep.toml", "all", sort="CD", top=5)` (T2616) returns
 the dict `volar sweep FILE --sensitivities PATH,... --json` prints: how the
 outputs of the sweep file's base run case change with model paths (one, a

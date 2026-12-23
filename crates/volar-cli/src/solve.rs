@@ -1087,8 +1087,7 @@ pub(crate) fn warn_dynamics_critical(
     Ok(())
 }
 
-/// Past and near critical-Mach strip lists of one case.
-pub(crate) type CriticalLists = (Vec<usize>, Vec<usize>);
+pub(crate) use volar_cli::grid_table::CriticalLists;
 
 /// `volar modes --json --polars --karman-tsien` (T1385): a trimmed case's
 /// strips past Korn's critical Mach and within [`CRITICAL_BAND`] below
@@ -2293,47 +2292,15 @@ impl Model<'_> {
     /// table in radians, as the library writes them). A state that fails
     /// to solve has its error in the table.
     fn grid_csv(&self, case: usize, point: &OperatingPoint, g: &Grid) -> Result<String, Stop> {
-        use volar_aero::sweep::{
-            SweepAxis, SweepVariable, grid, printed_moments, row, row_with_derivatives, solve_grid,
-            table_csv,
-        };
+        use volar_aero::sweep::{solve_grid, table_csv};
+        use volar_cli::grid_table::{Columns, critical_lists, rows, table_states, vary_states};
         let file = self.file;
-        let control_names = file.control_names();
-        let dtr = std::f64::consts::PI / 180.0;
-        let axes: Vec<SweepAxis> = g
-            .axes
-            .iter()
-            .map(|(name, values)| {
-                let (variable, scale) = match name.as_str() {
-                    "alpha" => (SweepVariable::Alpha, dtr),
-                    "beta" => (SweepVariable::Beta, dtr),
-                    "mach" => (SweepVariable::Mach, 1.0),
-                    "xref" => (SweepVariable::Xref, 1.0),
-                    "wx" => (SweepVariable::P, 1.0),
-                    "wy" => (SweepVariable::Q, 1.0),
-                    "wz" => (SweepVariable::R, 1.0),
-                    c => (SweepVariable::Control(c.to_string()), 1.0),
-                };
-                SweepAxis {
-                    variable,
-                    values: values.iter().map(|v| v * scale).collect(),
-                }
-            })
-            .collect();
+        let model = (file, self.name);
         let (points, table_mach) = match &g.states {
-            Some(table) => self.table_states(point, table)?,
+            Some(table) => table_states(model, point, table).map_err(Stop::Error)?,
             None => (
-                grid(point, &axes, &control_names).map_err(|e| {
-            let list = if control_names.is_empty() {
-                "it has none".to_string()
-            } else {
-                format!("its controls: {}", control_names.join(", "))
-            };
-            Stop::Error(format!(
-                "--vary: {e}; vary alpha, beta, wx, wy, wz, mach, xref or a control of {} ({list})",
-                self.name
-            ))
-        })?,
+                vary_states(model, point, &g.axes)
+                    .map_err(|e| Stop::Error(format!("--vary: {e}")))?,
                 false,
             ),
         };
@@ -2374,20 +2341,7 @@ impl Model<'_> {
         let critical = if self.karman_tsien() || self.listings.critical_mach {
             let t = volar_cli::critical::thickness_ratios(file, self.path)
                 .map_err(|e| Stop::Error(format!("run case {case} of {}: {e}", self.name)))?;
-            let kappa = self.critical_kappa();
-            let lists = |p: &OperatingPoint, s: &volar_aero::Solution| {
-                let rows = volar_cli::critical::strip_criticals_with(self.mesh, &t, p, s, kappa);
-                let machs: Vec<f64> = rows.iter().map(|r| r.mach).collect();
-                critical_bands(&machs, p.mach)
-            };
-            points
-                .iter()
-                .zip(&results)
-                .map(|(p, r)| {
-                    r.as_ref()
-                        .map_or_else(|_| CriticalLists::default(), |s| lists(p, s))
-                })
-                .collect()
+            critical_lists((self.mesh, &t), &points, &results, self.critical_kappa())
         } else {
             vec![CriticalLists::default(); points.len()]
         };
@@ -2402,36 +2356,13 @@ impl Model<'_> {
         }
         let failed = results.iter().filter(|r| r.is_err()).count();
         self.grid_failed.set((failed, results.len()));
-        let refs = references(&file.header);
-        // T1368: each row's Mach number when the grid varies it, or the
-        // --states table carries it.
-        let with_mach = g.axes.iter().any(|(name, _)| name == "mach") || table_mach;
-        let rows: Vec<_> = points
-            .iter()
-            .zip(&results)
-            .zip(&critical)
-            .map(|((p, r), (past, _))| {
-                let mut row = if g.derivatives {
-                    row_with_derivatives(p, r, refs, AxisOptions::default())
-                } else {
-                    row(p, r)
-                };
-                if with_mach {
-                    row.mach = Some(p.mach);
-                }
-                // T2596: the moments as the FT listing prints them.
-                if g.printed_moments {
-                    row.printed_moments = r
-                        .as_ref()
-                        .ok()
-                        .map(|s| printed_moments(p, s, refs, AxisOptions::default()));
-                }
-                if self.listings.critical_mach && r.is_ok() {
-                    row.past_mcr = Some(past.len());
-                }
-                row
-            })
-            .collect();
+        let columns = Columns {
+            mach: g.axes.iter().any(|(name, _)| name == "mach") || table_mach,
+            derivatives: g.derivatives,
+            printed_moments: g.printed_moments,
+            past_mcr: self.listings.critical_mach,
+        };
+        let rows = rows(file, &points, &results, &critical, columns);
         let csv = table_csv(&rows)
             .map_err(|e| Stop::Error(format!("can't write the table of run case {case}: {e}")))?;
         // T1580: the CSV's columns and numbers, as `volar sweep --parquet`.
@@ -2447,50 +2378,6 @@ impl Model<'_> {
             return Ok(self.grid_json(case, &rows, g, (each.as_ref(), &critical), &re_range));
         }
         Ok(csv)
-    }
-
-    /// `volar grid --states TABLE` (T957): the states a sweep table lists
-    /// (alpha, beta, the rotation rate and the deflections, and the Mach
-    /// number where the table has a `mach` column, T1368), the rest
-    /// (Mach number, reference point, CDo) as the case's state `point`;
-    /// and whether the table has the column.
-    fn table_states(
-        &self,
-        point: &OperatingPoint,
-        table: &Path,
-    ) -> Result<(Vec<OperatingPoint>, bool), Stop> {
-        let name = table.display();
-        let text =
-            std::fs::read(table).map_err(|e| Stop::Error(format!("can't read {name}: {e}")))?;
-        let rows = volar_aero::sweep::read_table_csv(&String::from_utf8_lossy(&text))
-            .map_err(|e| Stop::Error(format!("{name}: {e}")))?;
-        let with_mach = rows.first().is_some_and(|r| r.mach.is_some());
-        let n = self.file.control_names().len();
-        rows.iter()
-            .enumerate()
-            .map(|(k, r)| {
-                if r.delcon.len() != n {
-                    return Err(Stop::Error(format!(
-                        "{name}: state {k} has {} control deflection{}, {} has {n} control{}",
-                        r.delcon.len(),
-                        if r.delcon.len() == 1 { "" } else { "s" },
-                        self.name,
-                        if n == 1 { "" } else { "s" }
-                    )));
-                }
-                let mut p = point.clone();
-                p.alpha = r.alpha;
-                p.beta = r.beta;
-                p.wrot = volar_geom::Vec3::new(r.wrot[0], r.wrot[1], r.wrot[2]);
-                p.delcon.clone_from(&r.delcon);
-                // T1368: the table's Mach number where it has the column.
-                if let Some(m) = r.mach {
-                    p.mach = m;
-                }
-                Ok(p)
-            })
-            .collect::<Result<Vec<_>, _>>()
-            .map(|points| (points, with_mach))
     }
 
     /// `volar grid --json` (T952): the table's rows as one JSON object

@@ -1140,7 +1140,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 32  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table added
+    assert seen == 33  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid added
 
 
 def test_arrays_stub_keys():
@@ -2606,6 +2606,108 @@ def test_solve_critical_mach_equals_the_cli(tmp_path):
         got = volar.solve(avl, polars=side, critical_mach=True)
     program = derivs_json(avl, f"--polars={side}", "--critical-mach", command="solve")
     assert got == {**program["cases"][0], "kappa": 0.87, "swept": False}
+
+
+def cli_grid(path, *args, code=0):
+    """`volar grid`'s CSV as a header and its rows' texts."""
+    r = subprocess.run([VOLAR, "grid", str(path), "-q", *args], capture_output=True, text=True)
+    assert r.returncode == code, r.stderr
+    head, *lines = r.stdout.splitlines()
+    names = head.split(",")
+    return names, [line.split(",", len(names) - 1) for line in lines]
+
+
+def same_table(columns, table):
+    """Every column, in order, equals the CSV's bit for bit."""
+    names, rows = table
+    assert list(columns) == names and rows
+    for k, name in enumerate(names[:-1]):
+        assert columns[name].dtype == float and len(columns[name]) == len(rows)
+        for got, row in zip(columns[name], rows):
+            assert same(got, float(row[k]) if row[k] else math.nan), (name, got, row[k])
+    assert columns["error"] == [row[-1] or None for row in rows]
+
+
+@pytest.mark.parametrize("sample", ["plane", "supra"])
+@pytest.mark.parametrize("fast", [False, True])
+def test_grid_equals_the_cli_bit_for_bit(sample, fast):
+    path = RUNS / f"{sample}.avl"
+    args = ["--vary", "alpha=-2:6:3", "--vary", "beta=0:4:2", "--vary", "elevator=-3:3:2"]
+    args += ["--derivatives", "--printed-moments"] + ["--fast"] * fast
+    got = volar.grid(
+        path,
+        {"alpha": [-2, 2, 6], "beta": (0.0, 4.0), "elevator": [-3, 3]},
+        derivatives=True,
+        printed_moments=True,
+        fast=fast,
+    )
+    assert len(got["CL"]) == 12 and set(volar.PRINTED_MOMENTS) < set(got) and "CLa" in got
+    same_table(got, cli_grid(path, *args))
+    # The first name changes slowest, whatever its place in the alphabet.
+    other = volar.grid(path, {"beta": [0, 4], "alpha": [-2, 2, 6]})
+    want = cli_grid(path, "--vary", "beta=0:4:2", "--vary", "alpha=-2:6:3")
+    same_table(other, want)
+    assert other["beta"].tolist() == sorted(other["beta"])
+    assert "CLa" not in other and "mach" not in other
+
+
+def test_grid_states_case_and_critical_mach(tmp_path):
+    np = pytest.importorskip("numpy")
+    path = RUNS / "b737.avl"
+    vary = {"mach": np.linspace(0.6, 1.2, 3), "alpha": [0, 1]}
+    args = ["--vary", "mach=0.6:1.2:3", "--vary", "alpha=0:1:2"]
+    got = volar.grid(path, vary, critical_mach=True, kappa=0.95)
+    # Mach 1.2 fails: its outputs are NaN and its error is the program's.
+    table = cli_grid(path, *args, "--critical-mach", "--kappa", "0.95", code=1)
+    same_table(got, table)
+    assert "outside" in got["error"][4] and math.isnan(got["CL"][4])
+    assert got["error"][:4] == [None] * 4
+    past = got["past_mcr"]
+    assert past[1] < past[3] and math.isnan(past[4])
+    assert (volar.grid(path, vary, critical_mach=True)["past_mcr"][:4] > past[:4]).any()
+    # The states of a table, solved about another run case.
+    names, rows = cli_grid(path, *args, code=1)
+    csv_file = tmp_path / "t.csv"
+    csv_file.write_text("\n".join(",".join(r) for r in [names] + rows[:4]) + "\n")
+    same_table(volar.grid(path, states=csv_file), cli_grid(path, "--states", str(csv_file)))
+    bd = RUNS / "bd.avl"
+    third = volar.grid(bd, {"alpha": [0, 3]}, case=3)
+    same_table(third, cli_grid(bd, "--vary", "alpha=0:3:2", "--case", "3"))
+    assert third["CL"].tolist() != volar.grid(bd, {"alpha": [0, 3]}, case=1)["CL"].tolist()
+
+
+def test_grid_refusals(tmp_path):
+    path = str(RUNS / "plane.avl")
+
+    def said(*args):
+        r = subprocess.run([VOLAR, "grid", path, "-q", *args], capture_output=True, text=True)
+        assert r.returncode != 0
+        return r.stderr.strip().removeprefix("volar grid: ").removeprefix("--")
+
+    def refused(kind, *args, **kwargs):
+        with pytest.raises(kind) as e:
+            volar.grid(path, *args, **kwargs)
+        return str(e.value)
+
+    want = said("--vary", "rudderr=0:1:2")
+    assert "rudderr" in want and refused(ValueError, {"rudderr": [0, 1]}) == want
+    supra = tmp_path / "s.csv"
+    names, rows = cli_grid(RUNS / "vanilla.avl", "--vary", "alpha=0:1:2")
+    supra.write_text("\n".join(",".join(r) for r in [names] + rows) + "\n")
+    want = said("--states", str(supra))
+    assert "control deflection" in want and refused(ValueError, states=supra) == want
+    missing = tmp_path / "none.csv"
+    assert refused(OSError, states=missing) == said("--states", str(missing))
+    both = "give either vary or states"
+    assert refused(ValueError) == both and refused(ValueError, {}) == both
+    assert refused(ValueError, {"alpha": [0]}, states=supra) == both
+    for bad in ([], [math.nan], [0, math.inf]):
+        assert "alpha needs at least one value" in refused(ValueError, {"alpha": bad})
+    refused(TypeError, {"alpha": 3})
+    refused(TypeError, [("alpha", [1])])
+    assert "critical_mach=True" in refused(ValueError, {"alpha": [0]}, kappa=0.9)
+    assert "run case" in refused(ValueError, {"alpha": [0]}, case=99)
+    assert "count from 1" in refused(ValueError, {"alpha": [0]}, case=0)
 
 
 def test_solve_kappa_refusals():

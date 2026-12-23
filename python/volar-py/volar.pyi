@@ -5,7 +5,7 @@
 
 from os import PathLike
 from pathlib import Path
-from typing import Any, Literal, Optional, Sequence, TypedDict, Union, overload
+from typing import Any, Literal, Mapping, Optional, Sequence, TypedDict, Union, overload
 
 import numpy as np
 import numpy.typing as npt
@@ -645,6 +645,18 @@ def solve_table(
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
 ) -> dict[str, npt.NDArray[Any]]: ...
+def grid(
+    path: _Path,
+    vary: Optional[Mapping[str, Union[Sequence[float], npt.NDArray[np.float64]]]] = None,
+    *,
+    states: Optional[_Path] = None,
+    case: int = 1,
+    derivatives: bool = False,
+    printed_moments: bool = False,
+    critical_mach: bool = False,
+    kappa: Optional[float] = None,
+    fast: bool = False,
+) -> dict[str, object]: ...
 @overload
 def hinge_moments(
     path: _Path,

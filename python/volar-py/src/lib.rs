@@ -616,7 +616,8 @@ fn modes<'py>(
     Ok(list.into_any())
 }
 
-/// `volar.sensitivities`'s `paths`: one model path (or "all") or a list.
+/// `volar.sensitivities`'s `paths`: one model path (or "all" or "shape")
+/// or a list.
 enum Paths {
     One(String),
     Many(Vec<String>),
@@ -640,9 +641,9 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Paths {
 }
 
 /// How the outputs of the sweep file at `path`'s base run case change with
-/// the model paths `paths` (one, a list, or "all" for every path of the
-/// model), as `volar sweep FILE --sensitivities PATH,... --json` gives
-/// them: a dict with `case`, `columns` (the outputs' names) and `paths`,
+/// the model paths `paths` (one, a list, "all" for every path of the
+/// model, or "shape" for those that change the airplane's shape), as
+/// `volar sweep FILE --sensitivities PATH,... --json` gives them: a dict with `case`, `columns` (the outputs' names) and `paths`,
 /// one dict per path with `path`, its `value` and the `step` used,
 /// `derivatives` and `bounds` (each output's derivative and its error
 /// bound, by name), `relative_error` and `error` (the message of a path

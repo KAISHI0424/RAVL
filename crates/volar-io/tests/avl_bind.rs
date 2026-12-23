@@ -4,7 +4,8 @@
 use proptest::prelude::*;
 use std::path::PathBuf;
 use volar_io::avl::{
-    AvlFile, is_model_path, model_paths, model_value, parse_avl, set_model_value, write_avl,
+    AvlFile, is_model_path, model_paths, model_value, parse_avl, set_model_value, shape_paths,
+    write_avl,
 };
 
 fn root() -> PathBuf {
@@ -416,4 +417,62 @@ fn everyday_words_name_the_key_meant() {
             assert!(model_value(&avl, &path).is_ok(), "{path}");
         }
     }
+}
+
+/// T2642: the shape paths are the model paths, in their order, without the
+/// header's values and the four keys that leave the shape as it is. The
+/// names of surfaces and controls have no part in it.
+#[test]
+fn shape_paths_leave_out_what_is_no_shape() {
+    let plane = shape_paths(&runs("plane.avl"));
+    let section = |s: &str, k: usize, control: &str| -> Vec<String> {
+        let mut v: Vec<String> = ["xle", "yle", "zle", "chord", "ainc"]
+            .iter()
+            .map(|key| format!("{s}.section{k}.{key}"))
+            .collect();
+        v.extend(
+            ["xhinge", "hinge_x", "hinge_y", "hinge_z"]
+                .iter()
+                .map(|key| format!("{s}.section{k}.{control}.{key}")),
+        );
+        v
+    };
+    let mut want = Vec::new();
+    for (s, duplicated, control) in [
+        ("WING", true, "aileron"),
+        ("STAB", true, "elevator"),
+        ("FIN", false, "rudder"),
+    ] {
+        want.push(format!("{s}.angle"));
+        want.extend(duplicated.then(|| format!("{s}.ydup")));
+        for key in ["scale", "translate"] {
+            want.extend(["x", "y", "z"].iter().map(|a| format!("{s}.{key}_{a}")));
+        }
+        want.extend(section(s, 1, control));
+        want.extend(section(s, 2, control));
+    }
+    assert_eq!(plane, want);
+
+    let mut claf = 0;
+    for name in ["bd.avl", "b737.avl", "supra.avl", "test.avl", "vanilla.avl"] {
+        let mut avl = runs(name);
+        // Names that look like keys change nothing.
+        let first = avl.surfaces[0].name.clone();
+        avl.surfaces[0].name = "gain".to_string();
+        let (all, shape) = (model_paths(&avl), shape_paths(&avl));
+        let left_out = |p: &String| {
+            let key = p.rsplit('.').next().unwrap();
+            !p.contains('.') || ["cspace", "claf", "gain", "sgndup"].contains(&key)
+        };
+        let kept: Vec<String> = all.iter().filter(|p| !left_out(p)).cloned().collect();
+        assert_eq!(shape, kept, "{name} ({first})");
+        assert!(shape.iter().any(|p| p == "gain.angle") && shape.len() < all.len());
+        assert_eq!(
+            shape.iter().filter(|p| p.contains(".scale_x")).count(),
+            avl.surfaces.len() + avl.bodies.len(),
+            "{name}"
+        );
+        claf += all.iter().filter(|p| p.ends_with(".claf")).count();
+    }
+    assert!(claf > 0, "a sample with CLAF lines");
 }

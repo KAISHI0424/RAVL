@@ -131,23 +131,45 @@ fn header_meaning(key: &str) -> Option<&'static str> {
 /// listed reads.
 #[must_use]
 pub fn model_paths(avl: &AvlFile) -> Vec<String> {
-    let mut all: Vec<String> = HEADER_KEYS.iter().map(|k| (*k).to_string()).collect();
+    paths_with(avl, |_| true)
+}
+
+/// The keys that leave the airplane's shape as it is: a surface's
+/// chordwise spacing, a section's lift-curve factor and a control's gain
+/// and its image's sign.
+const NOT_SHAPE: [&str; 4] = ["cspace", "claf", "gain", "sgndup"];
+
+/// The [`model_paths`] that change the airplane's shape (T2642): where its
+/// surfaces, sections, hinge lines and bodies are, and how long and how
+/// twisted. The header's values are left out (Mach, the references, Zsym,
+/// CDp), and so are `cspace`, `claf`, `gain` and `sgndup`.
+#[must_use]
+pub fn shape_paths(avl: &AvlFile) -> Vec<String> {
+    paths_with(avl, |key| {
+        !HEADER_KEYS.contains(&key) && !NOT_SHAPE.contains(&key)
+    })
+}
+
+/// The model paths of the keys `keep` wants.
+fn paths_with(avl: &AvlFile, keep: impl Fn(&str) -> bool) -> Vec<String> {
+    let kept = |keys: &[&'static str]| -> Vec<&'static str> {
+        keys.iter().copied().filter(|k| keep(k)).collect()
+    };
+    let mut all: Vec<String> = kept(&HEADER_KEYS).into_iter().map(String::from).collect();
+    let (surface, section) = (kept(&SURFACE_KEYS), kept(&SECTION_KEYS));
+    let (control, body) = (kept(&CONTROL_KEYS), kept(&BODY_KEYS));
     for s in &avl.surfaces {
-        all.extend(SURFACE_KEYS.iter().map(|k| format!("{}.{k}", s.name)));
+        all.extend(surface.iter().map(|k| format!("{}.{k}", s.name)));
         for (n, sec) in s.sections.iter().enumerate() {
             let head = format!("{}.section{}", s.name, n + 1);
-            all.extend(SECTION_KEYS.iter().map(|k| format!("{head}.{k}")));
+            all.extend(section.iter().map(|k| format!("{head}.{k}")));
             for c in &sec.controls {
-                all.extend(
-                    CONTROL_KEYS
-                        .iter()
-                        .map(|k| format!("{head}.{}.{k}", c.name)),
-                );
+                all.extend(control.iter().map(|k| format!("{head}.{}.{k}", c.name)));
             }
         }
     }
     for b in &avl.bodies {
-        all.extend(BODY_KEYS.iter().map(|k| format!("{}.{k}", b.name)));
+        all.extend(body.iter().map(|k| format!("{}.{k}", b.name)));
     }
     let mut seen = std::collections::HashSet::new();
     all.into_iter()

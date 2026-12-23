@@ -547,8 +547,9 @@ $ volar sweep drag-dimensions.toml --sensitivities Stab.translate_x,Stab.angle
 
 ## Find the dimensions that matter most
 
-When you don't know which dimension to ask about, `--sensitivities all`
-takes every number of the model, `--sort CD` puts first the one whose value,
+When you don't know which dimension to ask about, `--sensitivities shape`
+takes every number of the model that changes the airplane's shape (`all`
+takes the reference area and the vortex spacings too), `--sort CD` puts first the one whose value,
 changed by the same fraction, changes `CD` most, and `--top 5` keeps five
 rows. This sweep file is about the wing's span, but only its model and run
 case count here:
@@ -569,7 +570,7 @@ columns = ["CL", "CD"]
 ```
 
 ```console
-$ volar sweep wing-span.toml --sensitivities all --sort CD --top 5 --columns CD -o strongest.csv
+$ volar sweep wing-span.toml --sensitivities shape --sort CD --top 5 --columns CD -o strongest.csv
 ```
 
 With each row's `d(CD)` times one percent of its `value`, in millionths of
@@ -579,14 +580,12 @@ With each row's `d(CD)` times one percent of its `value`, in millionths of
 |------|-------|--------------------------------|
 | `WING.scale_y` | 1 | -223.9 |
 | `WING.section6.yle` | 58.3 | -168.9 |
-| `Sref` | 1000 | 115.6 |
 | `WING.section5.yle` | 57.64 | -26.5 |
 | `WING.section4.yle` | 55.75 | -14.6 |
+| `WING.section3.yle` | 41.66 | -12.2 |
 
-The first two say the same thing: a wider wing has less induced drag. The
-third is no dimension of the airplane, only the area that `CL` and `CD` are
-referred to, so skip such rows. The next step is a sweep over the strongest
-one, to see how far the slope holds:
+They all say the same thing: a wider wing has less induced drag. The next
+step is a sweep over the strongest one, to see how far the slope holds:
 
 ```console
 $ volar sweep wing-span.toml -o wing-span.csv

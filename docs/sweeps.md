@@ -152,7 +152,8 @@ of the row's edited file at the row's state
 run case's own sensitivities with error bounds, and
 `base_sensitivities_csv` their text (`volar sweep --sensitivities`,
 T1558; the tolerance is `DEFAULT_SENSITIVITY_TOL` when nobody gives
-one, the path `ALL_PATHS` means every one, and
+one, the path `ALL_PATHS` means every one and `SHAPE_PATHS` those that
+change the airplane's shape, and
 `pick_sensitivity_columns` keeps some columns and `sort_sensitivities`
 puts the strongest paths first, `sensitivity_sort.rs`). A base case that needs trim
 (`alpha -> CL`) gives `sweep_file_csv_trimmed`'s text instead (T1553):

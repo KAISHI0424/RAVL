@@ -1799,6 +1799,9 @@ def test_sensitivities_equal_the_programs_json(tmp_path):
     # Every path of the direct case, and sorted by an output not kept.
     every = volar.sensitivities(direct, "all", tol=1e-3)
     assert every == cli_sensitivities(direct, "all", "--tol=1e-3")
+    shape = volar.sensitivities(direct, "shape", tol=1e-3)
+    assert shape == cli_sensitivities(direct, "shape", "--tol=1e-3")
+    assert 0 < len(shape["paths"]) < len(every["paths"])
     assert len(every["paths"]) > 20
     strongest = volar.sensitivities(direct, "all", tol=1e-3, columns=["CL", "Cma"], sort="CD", top=3)
     assert strongest == cli_sensitivities(

@@ -2983,6 +2983,10 @@ pub const DEFAULT_SENSITIVITY_TOL: f64 = 1e-6;
 /// The word for every model path in [`base_sensitivities`]' paths.
 pub const ALL_PATHS: &str = "all";
 
+/// The word for every model path that changes the airplane's shape
+/// ([`volar_io::avl::shape_paths`]) in [`base_sensitivities`]' paths.
+pub const SHAPE_PATHS: &str = "shape";
+
 /// The sensitivities of the sweep file at `path`'s base run case, as the
 /// run file has it (its parameters and `[[derived]]` values left out), to
 /// the model paths `paths` (T1558): the column names, then per path
@@ -2992,7 +2996,8 @@ pub const ALL_PATHS: &str = "all";
 /// [`DEFAULT_SENSITIVITY_TOL`]; a path the file lists with a step
 /// (`sensitivity_steps`) starts from it (T2607). The single path
 /// [`ALL_PATHS`] stands for every model path of the model, in
-/// [`volar_io::avl::model_paths`]' order (T2609).
+/// [`volar_io::avl::model_paths`]' order (T2609), and [`SHAPE_PATHS`] for
+/// those that change the airplane's shape (T2642).
 ///
 /// # Errors
 /// As [`run_sweep_file`]; [`RunSweepError::Sensitivity`] for a path the
@@ -3026,6 +3031,9 @@ pub fn base_sensitivities(
     let every;
     let paths = if paths == [ALL_PATHS] {
         every = volar_io::avl::model_paths(&case.avl);
+        &every
+    } else if paths == [SHAPE_PATHS] {
+        every = volar_io::avl::shape_paths(&case.avl);
         &every
     } else {
         paths

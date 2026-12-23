@@ -252,6 +252,17 @@ fn every_path_and_chosen_columns() {
     let (head, rows) = table(&all);
     let names: Vec<&String> = rows.iter().map(|r| &r[0]).collect();
     assert_eq!(names, paths.iter().collect::<Vec<_>>());
+    // T2642: `shape` is those of them that change the airplane's shape.
+    let shape = volar(
+        &d,
+        &["sweep", "sweep.toml", "--sensitivities=shape", "--tol=1e-3"],
+    );
+    let (h, few) = table(&shape);
+    assert_eq!(h, head);
+    let want = volar_io::avl::shape_paths(&avl);
+    assert!(want.len() > 10 && want.len() + 9 < paths.len());
+    let want: Vec<&Vec<String>> = rows.iter().filter(|r| want.contains(&r[0])).collect();
+    assert_eq!(few.iter().collect::<Vec<_>>(), want);
     // Every third path by name.
     let some: Vec<&str> = paths.iter().step_by(3).map(String::as_str).collect();
     let list = format!("--sensitivities={}", some.join(","));
@@ -326,7 +337,15 @@ fn every_path_and_chosen_columns() {
             1,
             "volar sweep: --columns: column `CL` is given twice\n".to_string(),
         ),
-        // `all` stands alone.
+        // `all` and `shape` stand alone.
+        (
+            &["--sensitivities=shape,Sref"],
+            1,
+            format!(
+                "volar sweep: --sensitivities: {}\n",
+                volar_io::avl::model_value(&avl, "shape").unwrap_err()
+            ),
+        ),
         (
             &["--sensitivities=Sref,all"],
             1,

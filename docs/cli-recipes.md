@@ -545,6 +545,65 @@ error bound. It uses the run case as supra.run has it, without the sweep:
 $ volar sweep drag-dimensions.toml --sensitivities Stab.translate_x,Stab.angle
 ```
 
+## Find the dimensions that matter most
+
+When you don't know which dimension to ask about, `--sensitivities all`
+takes every number of the model, `--sort CD` puts first the one whose value,
+changed by the same fraction, changes `CD` most, and `--top 5` keeps five
+rows. This sweep file is about the wing's span, but only its model and run
+case count here:
+
+```toml
+# The Bubble Dancer's trimmed drag against the span of its wing: run case 1
+# trims alpha to CL 0.7 and the controls to zero moments at each point.
+[sweep]
+model = "bd.avl"
+case = 1
+
+[[parameter]]
+path = "WING.scale_y"
+values = [0.99, 1, 1.01, 1.05, 1.1]
+
+[output]
+columns = ["CL", "CD"]
+```
+
+```console
+$ volar sweep wing-span.toml --sensitivities all --sort CD --top 5 --columns CD -o strongest.csv
+```
+
+With each row's `d(CD)` times one percent of its `value`, in millionths of
+`CD`:
+
+| Path | Value | One percent more changes CD by |
+|------|-------|--------------------------------|
+| `WING.scale_y` | 1 | -223.9 |
+| `WING.section6.yle` | 58.3 | -168.9 |
+| `Sref` | 1000 | 115.6 |
+| `WING.section5.yle` | 57.64 | -26.5 |
+| `WING.section4.yle` | 55.75 | -14.6 |
+
+The first two say the same thing: a wider wing has less induced drag. The
+third is no dimension of the airplane, only the area that `CL` and `CD` are
+referred to, so skip such rows. The next step is a sweep over the strongest
+one, to see how far the slope holds:
+
+```console
+$ volar sweep wing-span.toml -o wing-span.csv
+```
+
+| Span scale | CD | Change, millionths | The slope's promise |
+|------------|----|--------------------|---------------------|
+| 0.99 | 0.028540 | 227.3 | 223.9 |
+| 1 | 0.028312 | 0.0 | 0.0 |
+| 1.01 | 0.028092 | -220.6 | -223.9 |
+| 1.05 | 0.027271 | -1040.9 | -1119.5 |
+| 1.1 | 0.026369 | -1943.1 | -2239.0 |
+
+One percent of span does what the slope says to within 2 percent. Ten percent
+gives 87 percent of it, because each further inch helps less. The two rows
+beside 1 give the slope back: half their difference is 223.9 too.
+
 ## Profile drag from section polars
 
 `volar solve --polars FILE` takes each strip's profile drag and section

@@ -1,0 +1,12 @@
+# The Bubble Dancer's trimmed drag against the span of its wing: run case 1
+# trims alpha to CL 0.7 and the controls to zero moments at each point.
+[sweep]
+model = "bd.avl"
+case = 1
+
+[[parameter]]
+path = "WING.scale_y"
+values = [0.99, 1, 1.01, 1.05, 1.1]
+
+[output]
+columns = ["CL", "CD"]

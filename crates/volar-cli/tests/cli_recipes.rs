@@ -67,7 +67,7 @@ fn every_recipe_runs() {
         .unwrap()
         .replace("\r\n", "\n");
     let list = recipes(&page);
-    assert_eq!(list.len(), 99);
+    assert_eq!(list.len(), 101);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -159,6 +159,12 @@ fn every_recipe_runs() {
             .replace("\r\n", "\n");
     assert!(page.contains(&format!("```toml\n{sweep}```\n")));
     std::fs::write(dir.join("drag-dimensions.toml"), sweep).unwrap();
+    // T2619: the strongest dimension's sweep.
+    let sweep = std::fs::read_to_string(workspace_root().join("tests/data/recipes/wing-span.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert!(page.contains(&format!("```toml\n{sweep}```\n")));
+    std::fs::write(dir.join("wing-span.toml"), sweep).unwrap();
     // The side files and keystrokes shown on the page are the ones used.
     // (Not test.polars: a side file beside test.avl would join its
     // `volar check` report, T1132.)
@@ -248,6 +254,7 @@ fn every_recipe_runs() {
     assert!(column(7).windows(2).all(|w| w[1] < w[0]));
     flap_polars(&page, &dir);
     drag_dimensions(&page, &dir);
+    strongest_dimension(&page, &dir);
     // T1215: the twist changes the strips' polars of the same sweep.
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
     let (plain, twisted) = (
@@ -690,4 +697,55 @@ fn drag_dimensions(page: &str, dir: &Path) {
     let got = cell(2, "d(CD)/d(Stab.translate_x)") * (up - down);
     assert!(want.abs() > 1e-8, "{want}");
     assert!((got - want).abs() < 1e-14, "{got} {want}");
+}
+
+/// T2619: the ranking's rows and the span sweep's changes are the page's,
+/// and the sweep's two rows beside the file's own span give the ranking's
+/// slope back within the curvature a 1 % step leaves.
+fn strongest_dimension(page: &str, dir: &Path) {
+    let csv = std::fs::read_to_string(dir.join("strongest.csv")).unwrap();
+    let mut lines = csv.lines();
+    assert_eq!(lines.next(), Some("path,value,step,d(CD),bound(CD),error"));
+    let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
+    assert_eq!(rows.len(), 5);
+    let number = |s: &str| s.parse::<f64>().unwrap();
+    let percents: Vec<f64> = rows
+        .iter()
+        .map(|r| 1e4 * number(r[3]) * number(r[1]))
+        .collect();
+    let table: String = rows
+        .iter()
+        .zip(&percents)
+        .map(|(r, p)| format!("| `{}` | {} | {p:.1} |\n", r[0], r[1]))
+        .collect();
+    assert!(page.contains(&table), "{table}");
+    assert!(
+        percents.windows(2).all(|p| p[0].abs() > p[1].abs()),
+        "{percents:?}"
+    );
+
+    let csv = std::fs::read_to_string(dir.join("wing-span.csv")).unwrap();
+    let t = volar_aero::sweep::read_sweep_file_csv(&csv).unwrap();
+    let at = t.outputs.iter().position(|o| o == "CD").unwrap();
+    let cd: Vec<f64> = t
+        .rows
+        .iter()
+        .map(|r| r.result.as_ref().unwrap()[at])
+        .collect();
+    let slope = number(rows[0][3]);
+    // "-0.0" reads as "0.0" on the page.
+    let millionths = |x: f64| format!("{:.1}", 1e6 * x + 0.0);
+    let mut table = String::new();
+    for (r, cd_at) in t.rows.iter().zip(&cd) {
+        let scale = r.values[0];
+        let (change, promise) = (millionths(cd_at - cd[1]), millionths(slope * (scale - 1.0)));
+        table += &format!("| {scale} | {cd_at:.6} | {change} | {promise} |\n");
+    }
+    assert!(page.contains(&table), "{table}");
+    let one = (cd[2] - cd[1]) / (0.01 * slope);
+    let ten = (cd[4] - cd[1]) / (0.1 * slope);
+    assert!((one - 1.0).abs() < 0.02, "{one}");
+    assert_eq!(format!("{:.0}", 100.0 * ten), "87");
+    let central = (cd[2] - cd[0]) / 0.02;
+    assert!((central / slope - 1.0).abs() < 3e-4, "{central} {slope}");
 }

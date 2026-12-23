@@ -369,7 +369,10 @@ impl Prepared {
     /// `le` (N, 3) and `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`,
     /// `cd`, `cdv`, `cm_c4`, `cm_LE`, `xcp` (N), as `volar solve --json`
     /// names them per strip, `surface` (N, the strip's surface from 0)
-    /// and `dcp` (one per vortex), plus `outputs`, `evaluate`'s dict.
+    /// and, one per vortex, `dcp`, `gamma` (the circulation over the
+    /// flight speed), `vortex_point` (N, 3), its bound leg's midpoint, and
+    /// `vortex_force` (N, 3), the force there per unit dynamic pressure
+    /// (`volar loads`' surface loads), plus `outputs`, `evaluate`'s dict.
     #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, fast = false))]
     fn evaluate_arrays<'py>(
         &self,
@@ -381,10 +384,30 @@ impl Prepared {
         fast: bool,
     ) -> PyResult<Bound<'py, PyDict>> {
         let p = self.point(alpha, beta, wrot, delcon)?;
-        let s = py
-            .detach(|| self.solve(&p, fast))
+        let (mesh, deldes) = (&self.model.mesh, self.deldes());
+        let (s, gamma, forces) = py
+            .detach(|| {
+                let forces = if fast {
+                    self.prepared.vortex_forces_fast(mesh, &p, &deldes)?
+                } else {
+                    self.prepared.vortex_forces(mesh, &p, &deldes)?
+                };
+                let gamma = self.prepared.circulations(mesh, &p, &deldes)?;
+                Ok((self.solve(&p, fast)?, gamma, forces))
+            })
             .map_err(|e| solve_err(&e))?;
         let d = arrays(py, &self.model, &s, self.xyz_ref)?;
+        let rows = |v: Vec<Vec<f64>>| {
+            numpy::PyArray2::from_vec2(py, &v).map_err(|e| PyValueError::new_err(e.to_string()))
+        };
+        let vec = |v: Vec3| vec![v.x, v.y, v.z];
+        let points = mesh.vortices.iter().map(|v| vec(v.center)).collect();
+        d.set_item("gamma", numpy::PyArray1::from_vec(py, gamma))?;
+        d.set_item("vortex_point", rows(points)?)?;
+        d.set_item(
+            "vortex_force",
+            rows(forces.iter().map(|f| vec(f.force)).collect())?,
+        )?;
         d.set_item("outputs", outputs(py, &s)?)?;
         Ok(d)
     }

@@ -2535,6 +2535,28 @@ impl Prepared {
         Ok(self.forces_at(mesh, point, deldes, true).1)
     }
 
+    /// Each vortex's circulation at `point` (GAMSUM's `GAM`, over the
+    /// freestream speed, in the geometry's length unit), in vortex order:
+    /// the one [`Prepared::vortex_forces`]' forces are `2 GAM (VEFF x G)`
+    /// of.
+    ///
+    /// # Errors
+    /// As [`Prepared::vortex_forces`].
+    // Ported from AVL 3.52 aoper.f: EXEC (GAMSUM)
+    pub fn circulations(
+        &self,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<Vec<f64>, SolveError> {
+        self.check_point(mesh, point, deldes)?;
+        let flow = Flow {
+            vinf: vinfab(point.alpha, point.beta).v,
+            wrot: point.wrot,
+        };
+        Ok(gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow).gam)
+    }
+
     /// Each body segment's force at `point` per unit dynamic pressure,
     /// with its point of application ([`crate::loads::BodyLoad`]), from
     /// this setup: the per-segment terms BDFORC sums into
@@ -2736,8 +2758,6 @@ impl Prepared {
         Ok(())
     }
 
-    /// GAMSUM, VELSUM (exact or fast) and the vortex forces at `point`:
-    /// the flow, the forces and the circulation.
     /// `GAM_U` at `point`'s control and design deflections: the unit
     /// solutions GAMSUM sums the state's circulation from (unit order as
     /// [`Prepared::unit_gamma`]).
@@ -2833,6 +2853,8 @@ impl Prepared {
         Ok((cf, cm))
     }
 
+    /// GAMSUM, VELSUM (exact or fast) and the vortex forces at `point`:
+    /// the flow, the forces and the circulation.
     fn forces_at(
         &self,
         mesh: &Mesh,

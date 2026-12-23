@@ -548,6 +548,55 @@ def test_arrays_equal_volar_solve_json_bit_for_bit(sample, tmp_path):
     assert seen == n
 
 
+# T1582: each vortex's circulation, force and position.
+
+
+@pytest.mark.parametrize("sample, case, fast", [("plane", 1, False), ("bd", 1, False), ("bd", 3, False), ("vanilla", 2, True)])
+def test_vortex_arrays_equal_volar_loads(sample, case, fast):
+    import numpy as np
+
+    avl = RUNS / f"{sample}.avl"
+    setup = volar.load(avl).prepare(case=case)
+    state = setup.trim()["state"]
+    a = setup.evaluate_arrays(**state, fast=fast)
+    n = len(a["dcp"])
+    assert a["gamma"].shape == (n,)
+    assert a["vortex_point"].shape == a["vortex_force"].shape == (n, 3)
+    # `volar loads`' surface loads, in vortex order, at a dynamic pressure.
+    q = 612.5
+    out = subprocess.run(
+        [VOLAR, "loads", str(avl), f"--case={case}", f"--q={q}", "-q"], capture_output=True, text=True
+    )
+    assert out.returncode == 0, out.stderr
+    rows = [r for r in csv.DictReader(io.StringIO(out.stdout)) if r["kind"] == "surface"]
+    assert len(rows) == n
+    names = list(rows[0])
+    for r in rows:
+        k = int(r["vortex"])
+        point, force = ([float(r[x]) for x in names[i : i + 3]] for i in (4, 7))
+        assert a["vortex_point"][k].tolist() == point
+        got = (q * a["vortex_force"][k]).tolist()
+        if fast:
+            assert got == pytest.approx(force, rel=1e-9, abs=1e-9 * q)
+        else:
+            assert got == force
+    # The vanilla's Trefftz-plane lift: 2 GAM dy over every vortex, dy its
+    # strip's width (area over chord) times the cosine of the surface's
+    # dihedral: the wing rises 1 over 5, the tail is flat, the fin upright.
+    if sample == "vanilla":
+        solved = volar.solve(avl, case, elements=True)
+        width = []
+        for surface in solved["surfaces"]:
+            rise = {"Wing": 5 / math.sqrt(26), "V-stab": 0.0}
+            cosine = next((c for name, c in rise.items() if surface["name"].startswith(name)), 1.0)
+            for strip in surface["strips"]:
+                dy = cosine * strip["area"] / strip["chord"]
+                width += [dy] * len(strip["dcp"])
+        assert 0.0 in width and len(width) == n
+        lift = 2 * (a["gamma"] * np.array(width)).sum() / solved["reference"]["Sref"]
+        assert lift == pytest.approx(a["outputs"]["CLff"], rel=1e-12)
+
+
 # T807: sweep files from Python.
 
 SWEEPS = ROOT / "tests" / "data" / "sweepfile"

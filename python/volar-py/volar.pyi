@@ -374,6 +374,9 @@ class _Arrays(TypedDict):
     xcp: _Floats
     surface: npt.NDArray[np.int64]
     dcp: _Floats
+    gamma: _Floats
+    vortex_point: _Floats
+    vortex_force: _Floats
     outputs: dict[str, float]
 
 class Model:

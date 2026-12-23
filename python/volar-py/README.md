@@ -18,7 +18,10 @@ setup.evaluate_batch([{"alpha": a} for a in (0.0, 0.05, 0.1)])
 numpy arrays: each strip's `le` (N, 3) and `chord`, `area`, `c_cl`, `ai`,
 `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`, `cm_LE`, `xcp` as `volar solve
 --json` names them per strip, `surface` (the strip's surface, from 0),
-`dcp` (one per vortex) and `outputs` (`evaluate`'s dict).
+one entry per vortex of `dcp`, `gamma` (T1582: the circulation over the
+flight speed), `vortex_point` and `vortex_force` (N, 3: the bound leg's
+midpoint and the force there per unit dynamic pressure, `volar loads`'
+surface loads), and `outputs` (`evaluate`'s dict).
 
 `setup.trim(case=2)` (T1581) trims a run case as `volar solve` does, bit
 for bit, at the setup's Mach number, reference point and CDo: it starts

@@ -618,6 +618,9 @@ pub struct Listings {
     /// `volar solve/trim/grid --karman-tsien --kappa KAPPA` (T1379): the
     /// critical Mach checks' technology factor without `--wave-drag`.
     pub kappa: Option<f64>,
+    /// `volar solve --critical-mach` (T1338): every strip's Korn critical
+    /// Mach number after the listings, or in the JSON's strips.
+    pub critical_mach: bool,
     /// `volar derivs --alpha-dot` (T1106): VOLAR's alpha-dot block
     /// (`volar_aero::operx::alpha_dot_text`) after the ST listing.
     pub alpha_dot: bool,
@@ -1403,41 +1406,111 @@ impl Model<'_> {
     }
 
     /// `--karman-tsien` (T1344): every strip's Korn critical Mach number
-    /// (conventional kappa, or `--wave-drag`'s (T1363), the strip's cl from the spanloading, its
-    /// thickness ratio and quarter-chord sweep); empty without the rule or
-    /// in `check --solve`.
+    /// ([`Self::strip_criticals`]); empty without the rule or in `check
+    /// --solve`.
     fn critical_machs(
         &self,
         case: usize,
         point: &volar_aero::OperatingPoint,
         solution: &volar_aero::Solution,
     ) -> Result<Vec<f64>, Stop> {
-        use volar_aero::compress::{
-            KAPPA_CONVENTIONAL, strip_critical_machs, strip_thickness_ratios,
-        };
-        let Some(polars) = &self.polars else {
-            return Ok(Vec::new());
-        };
-        if !polars.span.karman_tsien || self.listings.check_solve {
+        if !self.karman_tsien() || self.listings.check_solve {
             return Ok(Vec::new());
         }
+        let rows = self.strip_criticals(case, point, solution)?;
+        Ok(rows.iter().map(|r| r.mach).collect())
+    }
+
+    /// The technology factor of the critical Mach numbers: `--wave-drag`'s
+    /// where it is given (T1363), so the strips named are the ones the
+    /// rule adds drag to, else `--kappa`'s, else a conventional section's.
+    fn critical_kappa(&self) -> f64 {
+        self.listings
+            .wave_drag
+            .or(self.listings.kappa)
+            .unwrap_or(volar_aero::compress::KAPPA_CONVENTIONAL)
+    }
+
+    /// Every strip's Korn critical Mach number at the solved state: the
+    /// strip's cl from the spanloading, its thickness ratio and
+    /// quarter-chord sweep, and [`Self::critical_kappa`].
+    fn strip_criticals(
+        &self,
+        case: usize,
+        point: &volar_aero::OperatingPoint,
+        solution: &volar_aero::Solution,
+    ) -> Result<Vec<volar_aero::compress::StripCritical>, Stop> {
         let dir = self.path.parent().unwrap_or(Path::new(""));
-        let t = strip_thickness_ratios(self.file, dir)
+        let t = volar_aero::compress::strip_thickness_ratios(self.file, dir)
             .map_err(|e| Stop::Error(format!("run case {case} of {}: {e}", self.name)))?;
         let cl: Vec<f64> = volar_aero::outsurf::spanload_rows(self.mesh, solution, point.xyz_ref)
             .iter()
             .map(|r| r.cl)
             .collect();
-        // T1363: `--wave-drag`'s kappa where it is given, so the strips
-        // named are the ones the rule adds drag to.
-        let kappa = polars
-            .span
-            .wave_drag
-            .as_ref()
-            .map_or(self.listings.kappa.unwrap_or(KAPPA_CONVENTIONAL), |w| {
-                w.kappa
-            });
-        Ok(strip_critical_machs(self.mesh, &cl, &t, kappa))
+        Ok(volar_aero::compress::strip_critical_rows(
+            self.mesh,
+            &cl,
+            &t,
+            self.critical_kappa(),
+        ))
+    }
+
+    /// `volar solve --critical-mach` (T1338): the table of every strip's
+    /// critical Mach number, a line of dashes above it as AVL's listings
+    /// have; a strip the case's Mach number passes is marked `past`, one
+    /// within [`CRITICAL_BAND`] below its critical Mach number `near`.
+    fn critical_text(
+        &self,
+        case: usize,
+        point: &volar_aero::OperatingPoint,
+        solution: &volar_aero::Solution,
+    ) -> Result<String, Stop> {
+        use std::fmt::Write;
+        let rows = self.strip_criticals(case, point, solution)?;
+        let machs: Vec<f64> = rows.iter().map(|r| r.mach).collect();
+        let (past, near) = critical_bands(&machs, point.mach);
+        let mut out = format!(
+            " {}\n Critical Mach number of each strip (Korn's equation; not in AVL)\n\n  Mach = {:.4}    kappa = {:.4}\n",
+            "-".repeat(63),
+            point.mach,
+            self.critical_kappa()
+        );
+        for (n, surface) in self.mesh.surfaces.iter().enumerate() {
+            let _ = write!(
+                out,
+                "\n  Surface # {:2}     {}\n    strip      cl       t/c     sweep      Mcr    M-Mcr\n",
+                n + 1,
+                surface.name.trim_end()
+            );
+            for j in self.mesh.surface_strips(n) {
+                let r = &rows[j];
+                let mark = if past.contains(&(j + 1)) {
+                    "  past"
+                } else if near.contains(&(j + 1)) {
+                    "  near"
+                } else {
+                    ""
+                };
+                let _ = writeln!(
+                    out,
+                    "    {:5} {:9.4} {:9.4} {:9.3} {:8.4} {:8.4}{mark}",
+                    j + 1,
+                    r.cl,
+                    r.thickness_ratio,
+                    r.sweep.to_degrees(),
+                    r.mach,
+                    point.mach - r.mach,
+                );
+            }
+        }
+        let _ = writeln!(
+            out,
+            "\n  {} of {} strips past their critical Mach number, {} within {CRITICAL_BAND} below it",
+            past.len(),
+            rows.len(),
+            near.len()
+        );
+        Ok(out)
     }
 
     /// `volar grid --karman-tsien` (T1346): one warning naming the strips
@@ -1749,6 +1822,10 @@ impl Model<'_> {
         if let Some(k) = self.listings.wave_drag {
             out["wave_drag"] = number(k);
         }
+        // T1338: the critical Mach numbers' kappa, as `volar polars` has it.
+        if self.listings.critical_mach {
+            out["kappa"] = number(self.critical_kappa());
+        }
         // T1336: the alpha-dot block's lag model, as `volar modes` names it.
         if self.listings.alpha_dot {
             if !self.listings.lag_pairs.is_empty() {
@@ -1838,10 +1915,28 @@ impl Model<'_> {
     /// critical Mach (T1347, the warning's strips) and those within
     /// [`CRITICAL_BAND`] below theirs (T1376, the second warning's
     /// strips). `volar solve` and, from T1386, the derivs, hinge and shear
-    /// listings.
+    /// listings. `volar solve --critical-mach` (T1338) gives both lists
+    /// without the rule too.
     fn add_critical_json(&self, s: &Solved, case: &mut Value) -> Result<(), Stop> {
-        if self.karman_tsien() {
-            let machs = self.critical_machs(s.case, &s.point, &s.solution)?;
+        if self.karman_tsien() || self.listings.critical_mach {
+            let rows = self.strip_criticals(s.case, &s.point, &s.solution)?;
+            let machs: Vec<f64> = rows.iter().map(|r| r.mach).collect();
+            // T1338: `volar solve --critical-mach` gives each strip its own.
+            if self.listings.critical_mach {
+                let strips = case["surfaces"]
+                    .as_array_mut()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|s| s["strips"].as_array_mut())
+                    .flatten();
+                for strip in strips {
+                    let j = strip["number"].as_u64().map_or(0, |n| n as usize - 1);
+                    let r = &rows[j];
+                    strip["t_c"] = number(r.thickness_ratio);
+                    strip["sweep"] = number(r.sweep.to_degrees());
+                    strip["mcr"] = number(r.mach);
+                }
+            }
             let (past, near) = critical_bands(&machs, s.point.mach);
             case["critical_mach_strips"] = json!(past);
             case["near_critical_strips"] = json!(near);
@@ -2873,11 +2968,15 @@ impl Model<'_> {
             if let Some(at) = l.torsion {
                 return Ok(state.shear_torsion_text(at));
             }
-            return Ok(l
+            let mut out: String = l
                 .listing
                 .iter()
                 .map(|w| state.text_with_designs(*w, &self.deldes))
-                .collect());
+                .collect();
+            if l.critical_mach {
+                out += &self.critical_text(case, &point, &solution)?;
+            }
+            return Ok(out);
         }
         if l.surfaces {
             let rows = surface_force_rows(mesh, &solution, dir);
@@ -2951,6 +3050,9 @@ impl Model<'_> {
                 run_title: &run_title,
             };
             out += &body_forces_text(&head, &values, &rows);
+        }
+        if l.critical_mach {
+            out += &self.critical_text(case, &point, &solution)?;
         }
         Ok(out)
     }

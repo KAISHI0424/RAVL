@@ -136,6 +136,7 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            critical_mach,
         } => solve::run(
             &file,
             case,
@@ -169,6 +170,7 @@ fn run(cli: Cli) -> ExitCode {
                 karman_tsien,
                 wave_drag,
                 kappa,
+                critical_mach,
                 alpha_dot: false,
                 lag_along: false,
                 lag_pairs: Vec::new(),

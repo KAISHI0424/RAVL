@@ -313,6 +313,7 @@ The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
 | `skipped` | array | One `{"case", "message"}` per case whose trim fails (the text's message, AVL's "Cannot trim" or "Trim convergence failed"); exit code 1 when not empty |
 | `polars` | string | Only with `--polars FILE` (T1101): the side file as given; the totals and strips then hold the section polars' drag and moments |
 | `swept` | boolean | Only with `--polars FILE` (T1459): whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1456) |
+| `kappa` | number | Only with `volar solve --critical-mach` (T1338): Korn's technology factor of the strips' `mcr`, `--wave-drag`'s, else `--kappa`'s, else 0.87 |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1350): `true`; the polar tables were read with the Karman-Tsien rule at the case's Mach number. The JSON of trim, run, derivs, hinge, shear, loads, grid and modes holds it the same way |
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag; the other polar commands' JSON (and `volar polars --json`) holds it the same way |
 
@@ -358,10 +359,12 @@ Each case holds:
   `re_range` read, as `volar polars --json` names them (T1574): `low` and
   `high`, each a `strip` (from 1), its `surface` and the `sections` beside
   it that have a table; null when `re_range` is;
-- `critical_mach_strips` (T1347), only with `--karman-tsien`: the strips
+- `critical_mach_strips` (T1347), only with `--karman-tsien` or
+  `--critical-mach` (T1338): the strips
   (from 1) whose Korn critical Mach number the case's Mach number passes,
   the strips the stderr warning names; empty when none does;
-- `near_critical_strips` (T1376), only with `--karman-tsien`: the strips
+- `near_critical_strips` (T1376), only with `--karman-tsien` or
+  `--critical-mach`: the strips
   within 0.05 below their critical Mach number (drag rise is near), the
   strips the second stderr warning names; empty when none is;
 - `cdw` (T1412), only with `--polars` and `--wave-drag`: Lock's wave
@@ -375,7 +378,10 @@ Each case holds:
   (-1, 2)); with `--elements` (T1690) also `dcp`, each of its vortices'
   Delta Cp, front to back (the FE listing's `dCp`), and (T1698) `x_c`,
   each vortex's place along the chord (the FE listing's `X`, the bound
-  leg's midpoint, minus `Xle`, over `chord`).
+  leg's midpoint, minus `Xle`, over `chord`); with `--critical-mach`
+  (T1338) also `t_c`, its thickness ratio, `sweep`, the size of its
+  quarter-chord sweep in degrees, and `mcr`, its critical Mach number
+  from Korn's equation at its `cl` with the top-level `kappa`.
 
 Any other error (a file that can't be read or is refused, a run case that
 doesn't exist) prints the text's message on stderr, no JSON, and exit

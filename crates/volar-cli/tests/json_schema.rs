@@ -602,6 +602,23 @@ fn solve_outputs() {
             assert!(check_against(&bad, &s).is_some(), "{key} {wrong}");
         }
     }
+    // T1338: --critical-mach adds each strip's critical Mach number, the
+    // two lists and the kappa.
+    let v = volar(&dir, &["solve", "--json", "--critical-mach", "vanilla.avl"]);
+    if let Some(e) = check_against(&v, &s) {
+        panic!("vanilla --critical-mach: {e}");
+    }
+    for (ptr, wrong) in [
+        ("/kappa", json!("0.87")),
+        ("/cases/0/critical_mach_strips", json!([0])),
+        ("/cases/0/surfaces/0/strips/0/mcr", json!("high")),
+        ("/cases/0/surfaces/0/strips/0/t_c", json!(null)),
+        ("/cases/0/surfaces/0/strips/0/sweep", json!([0.0])),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap() = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "{ptr} {wrong}");
+    }
     for (ptr, wrong) in [
         ("/cases/0/case", json!(0)),
         ("/cases/0/state/alpha", json!("nan")),

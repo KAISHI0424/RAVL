@@ -126,6 +126,44 @@ pub fn strip_critical_machs(mesh: &Mesh, cl: &[f64], t_over_c: &[f64], kappa: f6
         .collect()
 }
 
+/// One strip's critical Mach number and what it comes from
+/// ([`strip_critical_rows`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StripCritical {
+    /// The lift coefficient given for the strip.
+    pub cl: f64,
+    /// Its thickness ratio.
+    pub thickness_ratio: f64,
+    /// Its [`quarter_chord_sweep`], radians.
+    pub sweep: f64,
+    /// Its [`critical_mach`].
+    pub mach: f64,
+}
+
+/// [`strip_critical_machs`] with each strip's inputs beside its value, for
+/// a table.
+///
+/// # Panics
+/// If `cl` or `t_over_c` does not hold one value per strip.
+#[must_use]
+pub fn strip_critical_rows(
+    mesh: &Mesh,
+    cl: &[f64],
+    t_over_c: &[f64],
+    kappa: f64,
+) -> Vec<StripCritical> {
+    strip_critical_machs(mesh, cl, t_over_c, kappa)
+        .into_iter()
+        .enumerate()
+        .map(|(j, mach)| StripCritical {
+            cl: cl[j],
+            thickness_ratio: t_over_c[j],
+            sweep: quarter_chord_sweep(&mesh.strips[j]),
+            mach,
+        })
+        .collect()
+}
+
 /// A section's thickness ratio for [`critical_mach`]: the largest of its
 /// shape's full thicknesses (`TASEC`, as a fraction of chord); 0 for a
 /// flat section.

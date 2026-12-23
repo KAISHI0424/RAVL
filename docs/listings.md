@@ -46,6 +46,15 @@ at=0.4)` gives it in Python. `crates/volar-aero/tests/torsion.rs` checks
 it by hand and `crates/volar-cli/tests/shear_torsion.rs` against the strips'
 loads.
 
+## Critical Mach number of each strip
+
+`volar solve --critical-mach` (T1338) prints a table AVL doesn't have after
+the other listings: each strip's cl, thickness ratio, quarter-chord sweep and
+critical Mach number from Korn's equation, with `past` beside the strips the
+case's Mach number passes and `near` beside those within 0.05 below. The
+equation and its technology factor (`--kappa`) are in
+[polars.md](polars.md#critical-mach-number-per-strip-volar_aerocompress).
+
 ## What the tests check
 
 - **AVL's numbers through each writer.** The numbers of AVL's MRF file, read back at full precision, go through VOLAR's text and MRF writers, and the result must be AVL's files byte for byte.

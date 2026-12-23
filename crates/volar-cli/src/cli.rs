@@ -38,6 +38,10 @@ const KARMAN_TSIEN_HELP: &str = "With --polars: the polar tables were measured a
 /// `--kappa`'s help on the commands with `--karman-tsien` (T1434).
 const KAPPA_HELP: &str = "With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own)";
 
+/// `--kappa`'s help on `volar solve`, which also has `--critical-mach`
+/// (T1338).
+const KAPPA_SOLVE_HELP: &str = "With --karman-tsien or --critical-mach: the technology factor of the critical Mach checks (the warnings, the table and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own)";
+
 /// `--wave-drag`'s longer help on `volar solve` and `volar trim`.
 const WAVE_DRAG_SOLVE_HELP: &str = "With --polars: add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number (its cl, thickness ratio and quarter-chord sweep), to its profile drag; KAPPA is Korn's technology factor, 0.87 for a conventional section and 0.95 for a supercritical one (VOLAR's own); with --json, cdw is its share of CD";
 
@@ -239,7 +243,7 @@ pub enum Command {
     },
     /// Run one run case of a configuration (.avl, with the .run file beside
     /// it) and print AVL's total forces (the FT listing)
-    #[command(after_help = SOLVE_EXAMPLES)]
+    #[command(after_help = SOLVE_EXAMPLES, group = clap::ArgGroup::new("critical_checks").args(["karman_tsien", "critical_mach"]).multiple(true))]
     Solve {
         /// The .avl file
         file: PathBuf,
@@ -289,8 +293,15 @@ pub enum Command {
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_SOLVE_HELP)]
         wave_drag: Option<f64>,
-        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag", help = KAPPA_HELP)]
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "critical_checks", conflicts_with = "wave_drag", help = KAPPA_SOLVE_HELP)]
         kappa: Option<f64>,
+        /// Also print each strip's critical Mach number from Korn's
+        /// equation (its cl, thickness ratio and quarter-chord sweep, a
+        /// conventional section or --kappa's or --wave-drag's factor;
+        /// VOLAR's own), marking the strips past it and those within 0.05
+        /// below it; with --json, each strip gains "t_c", "sweep" and "mcr"
+        #[arg(long = "critical-mach")]
+        critical_mach: bool,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]
         surfaces: bool,
@@ -2325,7 +2336,12 @@ mod tests {
                         WAVE_DRAG_HELP
                     };
                     assert_eq!(help(c, "wave-drag").as_deref(), Some(wave), "{name}");
-                    assert_eq!(help(c, "kappa").as_deref(), Some(KAPPA_HELP), "{name}");
+                    let kappa = if name == "solve" {
+                        KAPPA_SOLVE_HELP
+                    } else {
+                        KAPPA_HELP
+                    };
+                    assert_eq!(help(c, "kappa").as_deref(), Some(kappa), "{name}");
                     assert_eq!(
                         help(c, "karman-tsien").as_deref(),
                         Some(KARMAN_TSIEN_HELP),
@@ -2349,6 +2365,7 @@ mod tests {
                             WAVE_DRAG_HELP,
                             WAVE_DRAG_SOLVE_HELP,
                             KAPPA_HELP,
+                            KAPPA_SOLVE_HELP,
                             KARMAN_TSIEN_HELP
                         ]
                         .contains(&h.as_str()),

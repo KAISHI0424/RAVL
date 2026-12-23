@@ -48,10 +48,13 @@ export function stlFile(avl: string): string {
 /** T2567: the button that shows the written STL file in its folder. */
 export const SHOW_FILE = "Show in Folder";
 
-/** T2567: what Export STL says once `volar stl` ended with the exit code `code`. */
-export function stlDone(out: string, code: number): string {
+/**
+ * T2567: what Export STL says once `volar stl` ended with the exit code
+ * `code`; T2574: `replaced`: whether `out` was there before.
+ */
+export function stlDone(out: string, code: number, replaced: boolean): string {
   return code === 0
-    ? `VOLAR: wrote ${out.replace(/^.*[\\/]/, "")}.`
+    ? `VOLAR: ${replaced ? "replaced" : "wrote"} ${out.replace(/^.*[\\/]/, "")}.`
     : `VOLAR: Export STL failed (exit code ${code}); its terminal says why.`;
 }
 

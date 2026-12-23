@@ -122,8 +122,8 @@ function whenEnded(term: vscode.Terminal, command: string, done: (code: number) 
 }
 
 /** T2567: the message after Export STL; its button shows the written file in the system's file manager. */
-async function tellStlDone(out: string, code: number): Promise<void> {
-  const text = stlDone(out, code);
+async function tellStlDone(out: string, code: number, replaced: boolean): Promise<void> {
+  const text = stlDone(out, code, replaced);
   if (code !== 0) {
     void vscode.window.showErrorMessage(text);
     return;
@@ -781,8 +781,11 @@ export function registerCommands(
         return false;
       }
       const command = stlCommand(uri.fsPath, stlFlatThickness());
+      // T2574: `volar stl` replaces an existing file without asking.
+      const out = stlFile(uri.fsPath);
+      const replaced = fs.existsSync(out);
       return runInTerminal("VOLAR STL", command, folderOf(uri), programEnv(), (code) => {
-        void tellStlDone(stlFile(uri.fsPath), code);
+        void tellStlDone(out, code, replaced);
       });
     }),
   ];

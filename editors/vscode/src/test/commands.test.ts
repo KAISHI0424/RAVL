@@ -193,8 +193,11 @@ suite("commands", () => {
       if (process.platform === "linux") {
         said.length = 0;
         assert.deepStrictEqual(await tells(avl, before + 1), [["info", "VOLAR: wrote bd.stl.", "Show in Folder"]]);
+        // T2574: with the file there already.
+        fs.writeFileSync(path.join(dir, "bd.stl"), "solid old\nendsolid old\n");
+        assert.deepStrictEqual(await tells(avl, before + 2), [["info", "VOLAR: replaced bd.stl.", "Show in Folder"]]);
         fs.writeFileSync(program, "#!/bin/sh\nexit 3\n", { mode: 0o755 });
-        assert.deepStrictEqual(await tells(avl, before + 2), [
+        assert.deepStrictEqual(await tells(avl, before + 3), [
           ["error", "VOLAR: Export STL failed (exit code 3); its terminal says why."],
         ]);
       }

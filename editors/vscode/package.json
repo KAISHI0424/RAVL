@@ -110,6 +110,10 @@
         "url": "./out/schemas/sweep-dry-run.schema.json"
       },
       {
+        "fileMatch": "*.volar-sweep-first.json",
+        "url": "./out/schemas/sweep-first.schema.json"
+      },
+      {
         "fileMatch": "*.volar-sweep-rerun.json",
         "url": "./out/schemas/sweep-rerun.schema.json"
       },

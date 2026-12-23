@@ -162,10 +162,15 @@ test("terminal command lines and messages, exact", () => {
   assert.strictEqual(stlCommand("/r/bd.avl", 0.12), 'volar stl "/r/bd.avl" -o "/r/bd.stl" --flat-thickness 0.12');
   // T2567: the message once the export ended.
   assert.strictEqual(stlFile("/r/My.avl/b737.AVL"), "/r/My.avl/b737.stl");
-  assert.strictEqual(stlDone("/r/bd.stl", 0), "VOLAR: wrote bd.stl.");
-  assert.strictEqual(stlDone("C:\\My Planes\\bd.stl", 0), "VOLAR: wrote bd.stl.");
-  assert.strictEqual(stlDone("/r/bd.stl", 1), "VOLAR: Export STL failed (exit code 1); its terminal says why.");
-  assert.strictEqual(stlDone("/r/bd.stl", 127), "VOLAR: Export STL failed (exit code 127); its terminal says why.");
+  assert.strictEqual(stlDone("/r/bd.stl", 0, false), "VOLAR: wrote bd.stl.");
+  assert.strictEqual(stlDone("C:\\My Planes\\bd.stl", 0, false), "VOLAR: wrote bd.stl.");
+  // T2574: a file that was there before.
+  assert.strictEqual(stlDone("/r/bd.stl", 0, true), "VOLAR: replaced bd.stl.");
+  assert.strictEqual(stlDone("/r/bd.stl", 1, true), "VOLAR: Export STL failed (exit code 1); its terminal says why.");
+  assert.strictEqual(
+    stlDone("/r/bd.stl", 127, false),
+    "VOLAR: Export STL failed (exit code 127); its terminal says why.",
+  );
   assert.strictEqual(sweepCommand("/r/fin.sweep.toml"), 'volar sweep "/r/fin.sweep.toml"');
   // T2573: replacing the CSV, once asked.
   assert.strictEqual(sweepCommand("/r/fin.sweep.toml", true), 'volar sweep "/r/fin.sweep.toml" --force');

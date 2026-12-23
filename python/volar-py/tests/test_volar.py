@@ -2496,9 +2496,53 @@ def test_sweep_first_stubs_follow_the_schema():
     dicts = _stub_dicts()
     row = schema["properties"]["rows"]["items"]
     never = schema["properties"]["unreached"]["items"]
-    for part, name in [(schema, "_SweepFirst"), (row, "_BestRow"), (never, "_Unreached")]:
+    line = row["properties"]["between"]
+    for part, name, optional in [
+        (schema, "_SweepFirst", set()),
+        (row, "_FirstRow", {"between"}),
+        (never, "_Unreached", set()),
+        (line, "_Between", set()),
+    ]:
         req, opt, _ = dicts[name]
-        assert req == set(part["required"]) == set(part["properties"]) and not opt, name
+        assert req == set(part["required"]), name
+        assert opt == optional == set(part["properties"]) - set(part["required"]), name
+
+
+# T2701: where a straight line between two rows meets the value.
+def test_sweep_first_between_equals_the_cli(tmp_path):
+    path = sweep_folder(tmp_path)
+    out = tmp_path / "out.csv"
+    out.write_text(volar.sweep_csv(path))
+    per = volar.sweep_points(path)["parameters"][-1]
+    x = volar.sweep(path)["CL"].tolist()
+    value = (min(x) + max(x)) / 2
+    got = volar.sweep_first(out, "CL", value, per=per, between=True)
+    assert got == cli_best(out, f"--first=CL={value!r}", f"--per={per}", "--between")
+    assert got["rows"] and all(r["between"]["parameter"] == "alpha" for r in got["rows"])
+    # Without it the rows are the same but for `between`.
+    plain = volar.sweep_first(out, "CL", value, per=per, between=False)
+    assert plain == volar.sweep_first(out, "CL", value, per=per)
+    for r in got["rows"]:
+        line = r.pop("between")
+        assert -2 <= line["at"] <= 4 and line["before"] < r["row"]
+    assert got == plain
+    # By hand, from a text, with the value itself and an infinite output.
+    text = "a,CL,error\n1,0.5,\n2,,singular\n5,1.5,\n6,inf,\n"
+    csv_file = tmp_path / "g.csv"
+    csv_file.write_text(text)
+    for value, at, before in [(0.75, 2.0, 1), (1.5, 5.0, None), (2.0, None, 3)]:
+        got = volar.sweep_first(text=text, column="CL", value=value, between=True)
+        assert got == cli_best(csv_file, f"--first=CL={value}", "--between")
+        assert got["rows"][0]["between"] == {"parameter": "a", "at": at, "before": before}
+    # Two varying parameters, and none: the program's messages.
+    with pytest.raises(ValueError) as e:
+        volar.sweep_first(out, "CL", value=x[0], between=True)
+    assert str(e.value) == cli_best(out, f"--first=CL={x[0]!r}", "--between", code=1)
+    assert "vary together" in str(e.value)
+    csv_file.write_text("a,CL,error\n1,0.5,\n")
+    with pytest.raises(ValueError) as e:
+        volar.sweep_first(csv_file, "CL", 0.5, between=True)
+    assert str(e.value) == cli_best(csv_file, "--first=CL=0.5", "--between", code=1)
 
 
 # T2693: the elements' circulations and forces.

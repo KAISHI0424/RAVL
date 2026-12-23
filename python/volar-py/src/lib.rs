@@ -1519,12 +1519,17 @@ fn sweep_best<'py>(
 /// row for each of its values, and in `unreached` a dict for each value
 /// whose rows never reach it, with `at` (that value) and the output's
 /// `least` and `greatest` there (None without a solved row). Failed rows
-/// and NaN take no part. `text=` reads the CSV text itself instead of a
+/// and NaN take no part. With `between=True` (`--between`) each row also
+/// has `between`: a dict with `parameter`, the one that varies, `at`, its
+/// value where a straight line from the row before meets `value` (None when
+/// the output is infinite in one of the two), and `before`, that row (None
+/// when the row found has the value itself). `text=` reads the CSV text itself instead of a
 /// file. Raises OSError when the file can't be read, and ValueError with
 /// `volar sweep`'s message when no row at all reaches the value, for a file
-/// that is not a sweep CSV or a name that is no column of it.
+/// that is not a sweep CSV, a name that is no column of it, or `between`
+/// with more than one varying parameter.
 #[pyfunction]
-#[pyo3(signature = (path=None, column=None, value=None, *, text=None, per=None))]
+#[pyo3(signature = (path=None, column=None, value=None, *, text=None, per=None, between=false))]
 fn sweep_first<'py>(
     py: Python<'py>,
     path: Option<std::path::PathBuf>,
@@ -1532,6 +1537,7 @@ fn sweep_first<'py>(
     value: Option<f64>,
     text: Option<String>,
     per: Option<&str>,
+    between: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let (table, name) = csv_table(path, text)?;
     let (Some(column), Some(value)) = (column, value) else {
@@ -1544,10 +1550,17 @@ fn sweep_first<'py>(
             "`{value}` is not a finite number"
         )));
     }
-    let found = volar_cli::sweep_best::first_found(&table, column, value, per)
-        .map_err(|e| PyValueError::new_err(format!("{name}{e}")))?;
-    let json = volar_cli::sweep_best::first_json(&table, column, value, &found).to_string();
-    py.import("json")?.getattr("loads")?.call1((json,))
+    let refused = |e: String| PyValueError::new_err(format!("{name}{e}"));
+    let found = volar_cli::sweep_best::first_found(&table, column, value, per).map_err(refused)?;
+    let mut json = volar_cli::sweep_best::first_json(&table, column, value, &found);
+    if between {
+        let line =
+            volar_aero::sweep::between_rows(&table, column, value, &found).map_err(refused)?;
+        volar_cli::sweep_best::add_between_json(&mut json, &line);
+    }
+    py.import("json")?
+        .getattr("loads")?
+        .call1((json.to_string(),))
 }
 
 /// The table of a sweep's CSV, from its file or its text, and what goes in

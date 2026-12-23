@@ -74,7 +74,9 @@ column's `least` and `greatest` as `(value, row)` tuples, rows from 1);
 without a file, `volar.sweep_best("out.csv", "CD", per="CL")` (T2620)
 gives the row with the least CD for each CL, as `volar sweep --summary CSV
 --best` does, `volar.sweep_first("out.csv", "past_mcr", 0)` (T2690) the first
-row where an output reaches a value, as `--first past_mcr=0` does, and
+row where an output reaches a value, as `--first past_mcr=0` does (with
+`between=True` (T2701) also the parameter's value on the straight line from
+the row before, as `--between`), and
 `volar.sweep(path, summary=True)` (T1778) returns the
 pair `(columns, summary)`. `volar.sweep_csv(path, points=[[...], ...])`
 (T1789) runs only the given points, and `volar.rerun_failed(path, csv)`

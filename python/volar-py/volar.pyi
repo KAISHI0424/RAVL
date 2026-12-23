@@ -349,11 +349,20 @@ class _Unreached(TypedDict):
     least: Optional[float]
     greatest: Optional[float]
 
+class _Between(TypedDict):
+    parameter: str
+    at: Optional[float]
+    before: Optional[int]
+
+# `between` with `between=True` only.
+class _FirstRow(_BestRow, total=False):
+    between: _Between
+
 class _SweepFirst(TypedDict):
     column: str
     value: float
     per: Optional[str]
-    rows: list[_BestRow]
+    rows: list[_FirstRow]
     unreached: list[_Unreached]
 
 # `volar.strip_polars`'s columns (T2617), one entry per strip and alpha.
@@ -965,9 +974,19 @@ def sweep_best(
 ) -> _SweepBest: ...
 @overload
 def sweep_first(
-    path: _Path, column: str, value: float, *, per: Optional[str] = None
+    path: _Path,
+    column: str,
+    value: float,
+    *,
+    per: Optional[str] = None,
+    between: bool = False,
 ) -> _SweepFirst: ...
 @overload
 def sweep_first(
-    *, column: str, value: float, text: str, per: Optional[str] = None
+    *,
+    column: str,
+    value: float,
+    text: str,
+    per: Optional[str] = None,
+    between: bool = False,
 ) -> _SweepFirst: ...

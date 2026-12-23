@@ -42,6 +42,9 @@ def main(folder: pathlib.Path) -> None:
     print(best["rows"][0]["outputs"]["CD"], top["rows"][0]["parameters"]["CL"], top["per"])
     reached = volar.sweep_first(folder / "out.csv", "past_mcr", 0, per="CL")
     crossed = volar.sweep_first(text=text, column="CL", value=0.5)
+    line = volar.sweep_first(folder / "out.csv", "CL", 0.5, between=True)["rows"][0]["between"]
+    met: Optional[float] = line["at"]
+    print(line["parameter"], met, line["before"])
     print(reached["rows"][0]["row"], crossed["value"], [u["at"] for u in reached["unreached"]])
     strongest = volar.sensitivities(sweep_file, "all", sort="CD", top=5)
     volar.sensitivities(sweep_file, ["Sref"], tol=1e-3, columns=["CL"])

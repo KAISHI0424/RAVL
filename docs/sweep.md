@@ -122,7 +122,9 @@ message; values equal the CSV's bit for bit, pages are plain and
 uncompressed. An existing file needs `--force`. `volar grid --parquet FILE`
 (T1580) writes a grid's table by the same rules, and `volar polars --parquet
 FILE` (T2614) the strips' polars. Tests:
-`crates/volar-cli/tests/sweep_parquet.rs`.
+`crates/volar-cli/tests/sweep_parquet.rs`, and
+`python/volar-py/tests/test_parquet.py`, which reads the three commands'
+files with Apache Arrow's reader (pyarrow, T2618).
 
 ### Checks before the first solve
 

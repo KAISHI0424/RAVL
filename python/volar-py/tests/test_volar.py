@@ -2459,6 +2459,74 @@ def test_loads_equal_volar_loads_json(sample, cases):
     assert volar.loads(str(avl))["q"] == 1
 
 
+def test_loads_with_polars_equal_volar_loads(tmp_path):
+    """T2641: `polars=` and `couples=` as `volar loads --polars [--couples]`."""
+    polar_folder(tmp_path, "test")
+    # bd and b737 with the airfoil and body files they read.
+    names = ["bd.avl", "bd.run", "b737.avl", "b737.run", "b737.mass"]
+    for source in [RUNS / name for name in names] + sorted(RUNS.glob("*.dat")):
+        (tmp_path / source.name).write_bytes(source.read_bytes())
+    side = ROOT / "tests/data/polars-b737/b737.polars"
+    (tmp_path / "b737.polars").write_bytes(side.read_bytes())
+    (tmp_path / "bd.polars").write_text("Horizontal tail, 1, root.csv\nHorizontal tail, 2, tip.csv\n")
+    clamped = 0
+    for sample, case in [("test", 1), ("bd", 1), ("bd", 3), ("b737", 1)]:
+        avl, polars = tmp_path / f"{sample}.avl", tmp_path / f"{sample}.polars"
+        kinds = []
+        for couples in [False, True]:
+            args = [f"--case={case}", "--q=612.5", f"--polars={polars}"] + ["--couples"] * couples
+            out = subprocess.run(
+                [VOLAR, "loads", str(avl), "--json", "-q", *args], capture_output=True, text=True
+            )
+            assert out.returncode == 0, out.stderr
+            want = json.loads(out.stdout)
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                got = volar.loads(avl, case, q=612.5, polars=polars, couples=couples)
+            head = "volar loads: warning: "
+            printed = [x.removeprefix(head) for x in out.stderr.splitlines() if x.startswith(head)]
+            assert [str(w.message) for w in caught] == printed
+            for name in ["kind", "surface_or_body", "strip_or_segment", "vortex", "point", "force"]:
+                column = [-1 if load[name] is None else load[name] for load in want["loads"]]
+                assert got[name].tolist() == column, (sample, name)
+            assert got["clamped"] == want["clamped"]
+            clamped += len(got["clamped"])
+            kinds.append(got["kind"].tolist())
+        # The couples follow the other loads.
+        assert kinds[1][: len(kinds[0])] == kinds[0]
+        assert set(kinds[1][len(kinds[0]) :]) == {"couple"}
+        plain = volar.loads(avl, case, q=612.5)
+        assert "clamped" not in plain
+        assert ("body" in plain["kind"].tolist()) == (sample == "bd")
+    assert clamped > 0
+    # With an override, and as one of several cases.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        polars = tmp_path / "bd.polars"
+        some = volar.loads(tmp_path / "bd.avl", [3, 1], alpha=2, polars=polars)
+        one = volar.loads(tmp_path / "bd.avl", 3, alpha=2, polars=polars)
+    assert [x["case"] for x in some] == [1, 3]
+    want = derivs_json(
+        tmp_path / "bd.avl", "--case=3", "--alpha=2", f"--polars={polars}", command="loads"
+    )
+    for got in [some[1], one]:
+        assert got["force"].tolist() == [x["force"] for x in want["loads"]]
+        assert got["clamped"] == want["clamped"]
+
+
+def test_loads_polars_that_are_refused(tmp_path):
+    polar_folder(tmp_path, "test")
+    avl, bad = tmp_path / "test.avl", tmp_path / "bad.polars"
+    bad.write_text("Wing 1\n")
+    for side, kind in [(tmp_path / "missing.polars", OSError), (bad, ValueError)]:
+        with pytest.raises(kind) as e:
+            volar.loads(avl, polars=side)
+        printed = derivs_json(avl, f"--polars={side}", code=1, command="loads")
+        assert printed == f"volar loads: {e.value}\n"
+    with pytest.raises(ValueError, match="^couples needs polars$"):
+        volar.loads(avl, couples=True)
+
+
 def test_loads_that_are_refused(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     for name in ["plane.avl", "plane.run"]:

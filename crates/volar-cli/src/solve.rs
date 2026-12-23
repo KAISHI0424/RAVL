@@ -39,7 +39,7 @@ use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
 use volar_cli::shear_json::shear_json;
 use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
 pub(crate) use volar_cli::strip_polars::{
-    Polars, clamp_note, clamped_json, read_polars, strip_runs,
+    Polars, clamp_note, clamped_json, polar_loads, read_polars, strip_runs,
 };
 use volar_cli::trim_edit::{control_index, edit_default_constraints, edit_default_point};
 use volar_io::avl::AvlFile;
@@ -882,37 +882,6 @@ fn resultant_json(res: &[Resultant]) -> Value {
             .map(|(name, f, m)| ((*name).to_string(), json!({"force": v(f), "moment": v(m)})))
             .collect(),
     )
-}
-
-/// `volar loads --polars` (T1112): `Prepared::loads` with each strip's
-/// viscous load from the section polars' drag instead of its `CDCL`
-/// (`volar_aero::sfforc::strip_viscous_with` with `polar_drag`, every
-/// strip asked, as `solve_with_span_polars` adds the drag), in the same
-/// order: the element loads, the strips' viscous loads (as
-/// `volar_aero::loads::viscous_loads` places them), the body loads. The
-/// section moments are couples, not forces: with `couples` (T1118) each
-/// strip with a section moment adds a `couple` load at the end.
-fn polar_loads(
-    prep: &volar_aero::Prepared,
-    file: &AvlFile,
-    mesh: &volar_geom::mesh::Mesh,
-    point: &OperatingPoint,
-    deldes: &[f64],
-    span: &volar_aero::polar::SpanPolars,
-    reynolds: &[f64],
-    couples: bool,
-) -> Result<Vec<volar_aero::loads::Load>, volar_aero::polar::PolarSolveError> {
-    use volar_aero::polar::{PolarSolveError, polar_drag, polar_moment, strip_weights};
-    let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
-    let drag = polar_drag(span, &weights, reynolds, point.mach);
-    // T1300: the library's loops (T1118's couples after every other load).
-    if couples {
-        let moment = polar_moment(span, &weights, reynolds, point.mach);
-        prep.loads_with_polar_moments(mesh, point, deldes, &drag, &moment)
-    } else {
-        prep.loads_with_polars(mesh, point, deldes, &drag)
-    }
-    .map_err(PolarSolveError::Solve)
 }
 
 /// `volar grid --polars` (T1104): each state solved with the section

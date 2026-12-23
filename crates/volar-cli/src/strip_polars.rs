@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use volar_aero::exec::exec_with_polars;
 use volar_aero::polar::{
-    PolarSession, SpanPolars, StripClamps, UnitScales, polar_drag, polar_moment, strip_weights,
+    PolarSession, PolarSolveError, SpanPolars, StripClamps, UnitScales, polar_drag, polar_moment,
+    strip_weights,
 };
 use volar_aero::{
     AxisOptions, DirectError, OperatingPoint, Prepared, RunConstraints, Session, TRIM_ITERATIONS,
@@ -160,6 +161,41 @@ pub fn exec_with_side_polars(
         &moment,
     )
     .map_err(PolarTrimError::Trim)
+}
+
+/// `volar loads --polars` (T1112): `Prepared::loads` with each strip's
+/// viscous load from the section polars' drag instead of its `CDCL`
+/// (`volar_aero::sfforc::strip_viscous_with` with `polar_drag`, every
+/// strip asked, as `solve_with_span_polars` adds the drag), in the same
+/// order: the element loads, the strips' viscous loads (as
+/// `volar_aero::loads::viscous_loads` places them), the body loads. The
+/// section moments are couples, not forces: with `couples` (T1118) each
+/// strip with a section moment adds a `couple` load at the end. T2641
+/// moved it from the binary.
+///
+/// # Errors
+/// The strips' spacing, or a state the solve refuses.
+#[allow(clippy::too_many_arguments)]
+pub fn polar_loads(
+    prep: &Prepared,
+    file: &AvlFile,
+    mesh: &Mesh,
+    point: &OperatingPoint,
+    deldes: &[f64],
+    span: &SpanPolars,
+    reynolds: &[f64],
+    couples: bool,
+) -> Result<Vec<volar_aero::loads::Load>, PolarSolveError> {
+    let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
+    let drag = polar_drag(span, &weights, reynolds, point.mach);
+    // T1300: the library's loops (T1118's couples after every other load).
+    if couples {
+        let moment = polar_moment(span, &weights, reynolds, point.mach);
+        prep.loads_with_polar_moments(mesh, point, deldes, &drag, &moment)
+    } else {
+        prep.loads_with_polars(mesh, point, deldes, &drag)
+    }
+    .map_err(PolarSolveError::Solve)
 }
 
 /// `--polars --json` (T1171, T1172): one object per clamped strip (from

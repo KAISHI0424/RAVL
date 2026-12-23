@@ -349,6 +349,10 @@ class _Loads(TypedDict):
     point: _Floats
     force: _Floats
 
+# With `polars=` (T2641).
+class _PolarLoads(_Loads):
+    clamped: list[_ClampedStrip]
+
 class _Arrays(TypedDict):
     le: _Floats
     chord: _Floats
@@ -597,6 +601,8 @@ def loads(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    polars: None = None,
+    couples: Literal[False] = False,
 ) -> _Loads: ...
 @overload
 def loads(
@@ -608,7 +614,35 @@ def loads(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    polars: None = None,
+    couples: Literal[False] = False,
 ) -> list[_Loads]: ...
+@overload
+def loads(
+    path: _Path,
+    case: int = 1,
+    *,
+    q: float = 1.0,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: _Path,
+    couples: bool = False,
+) -> _PolarLoads: ...
+@overload
+def loads(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    q: float = 1.0,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: _Path,
+    couples: bool = False,
+) -> list[_PolarLoads]: ...
 def sensitivities(
     path: _Path,
     paths: Union[str, Sequence[str]],

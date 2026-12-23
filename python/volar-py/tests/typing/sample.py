@@ -102,6 +102,10 @@ def main(folder: pathlib.Path) -> None:
     print(volar.hinge_moments(folder / "bd.avl", None, mach=0.1)[1]["hinges"])
     print(volar.solve_table(folder / "bd.avl", controls={"rudder": 1.0})["Cn"][0])
     print(volar.loads(folder / "plane.avl", 1, q=2, beta=1)["q"])
+    polar_loads = volar.loads(folder / "test.avl", polars=folder / "test.polars", couples=True)
+    past_edges: list[bool] = [c["cl"] for c in polar_loads["clamped"]]
+    every_polar_case = volar.loads(folder / "test.avl", None, polars="test.polars")
+    print(polar_loads["force"].sum(), past_edges, every_polar_case[0]["clamped"])
     print(volar.shear(folder / "plane.avl", alpha=1)["alpha"])
     strips = volar.strip_polars(folder / "test.avl", [0.0, 4.0], polars=folder / "other.polars")
     second: float = float(strips["cd"][strips["strip"] == 2][0])

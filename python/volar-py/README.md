@@ -109,6 +109,9 @@ stations of each dict in `["surfaces"]` as numpy columns `y`, `shear` and
 vortex, strip drag polar and body segment as `volar loads --json` gives them,
 in numpy columns: `kind`, `surface_or_body`, `strip_or_segment`, `vortex`
 (-1 where the load has none), and `point` and `force` of shape (N, 3).
+`polars="test.polars"` (T2641) solves with a side file's section polars, as
+`volar loads --polars` does, and adds `clamped` (as `setup.trim`'s);
+`couples=True` adds each strip's section moment as a `couple` entry.
 `volar.strip_polars("test.avl", [0, 4, 8])` (T2617) returns `volar polars`'
 table as numpy columns: each strip's Reynolds and Mach number, cl, cd and cm
 at each alpha (degrees), solved with the section polars of the side file

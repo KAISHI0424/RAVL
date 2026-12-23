@@ -27,6 +27,10 @@
 #                   chained through the first one's bordered factors
 #                   (T1609), over 20 fresh one-point fast sweeps (b737
 #                   only: 2.3 of 7.6 s)                     0.31
+#   unit_solutions_vs_lu  every unit, control and design solution with the
+#                   stored factors (T1292, T1561; b737's 11 right-hand
+#                   sides, each refined once) over building the factors
+#                   (b737 only: 33-40 of 70-106 ms)         0.36-0.57
 # Limits leave about 3x room (plane's setup is ~1 ms, so it is noisy).
 b737.fast_vs_exact = 0.25
 b737.setup_with_fast = 2.0
@@ -45,3 +49,5 @@ b737.aic_update_vs_full = 0.2
 plane.aic_update_vs_full = 3.0
 # Fresh setups dominate both sides, so 0.5 leaves room for noise only.
 b737.moved_sweep_vs_fresh = 0.5
+# Factoring a second time in there would add 1 to the ratio.
+b737.unit_solutions_vs_lu = 1.0

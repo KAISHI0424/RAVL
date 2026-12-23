@@ -29,11 +29,21 @@ name and point count after it, and on its link's tooltip.
   its tooltip.
 - Hovering a `Lunit`, `Munit` or `Tunit` line lists the units AVL derives
   from them (force, area, velocity, acceleration, inertia and density).
+- A unit line naming a common non-SI unit (`ft`, `in`, `slug`, `lb`,
+  `min`, ...) shows its value in SI units as a hint, such as `= 0.3048 m`.
+  In such a file, hovering a table number also gives it in SI units, and
+  the total's tooltip gives the total, CG and inertia in SI units too.
+  The `g` and `rho` lines end with their values in SI units.
+- A unit line whose value is the SI size of the unit it names
+  (`Lunit = 0.3048 ft`) gets a note, with quick fixes that write `1 ft`
+  or `0.3048 m`.
 - The Outline view lists the unit lines and each mass item by its `!`
-  label, and hovering that label gives the item's mass, location and
-  inertia after the `*` and `+` lines.
+  label, with its mass and location in the file's units, and hovering that label gives the item's mass, location and
+  inertia after the `*` and `+` lines, scaled by `Munit` and `Lunit`.
 - Completion at the start of a line offers the unit and parameter lines
   (`Lunit`, `Munit`, `Tunit`, `g`, `rho`) the file does not set yet.
+  After a unit line's number it offers unit names (`m`, `ft`, `slug`,
+  ...), each with its size in SI units.
 - A row that gives only some of mass, x, y and z gets a quick fix that
   writes the zeros AVL reads for the rest, before the `!` label.
 - Hovering a parameter line's value says it as AVL reads it, such as
@@ -41,11 +51,15 @@ name and point count after it, and on its link's tooltip.
 - A parameter set twice is marked on the later line, with a link to the
   earlier one and a quick fix that removes the line AVL drops.
 - Hovering a number on a `*` or `+` line names the rows it applies to,
-  and each such line ends with how many rows that is.
+  and each such line ends with how many rows that is. The hover also
+  gives what the first of those rows keeps in that column.
 - Each `*` line folds with the rows it applies to, and runs of comment
   lines fold too.
 - Go to Definition on a row jumps to the `*` and `+` lines that apply to
   it, and Find All References on a `*` or `+` line lists its rows.
+- The cursor on a row's `!` label highlights the rows with the same label,
+  and on a `*` or `+` line it highlights the rows that line applies to.
+  Rename Symbol on a label renames it on every row with that label.
 
 **Run files:**
 
@@ -58,7 +72,19 @@ name and point count after it, and on its link's tooltip.
   constraint reaches the value.
 - Hovering a parameter's name (`velocity`, `CDo`, `X_cg`, ...) says what
   it is and its unit with the `.mass` file beside it, and when the line
-  says another unit.
+  says another unit. It also says when the value is the one AVL starts a
+  new run case with, and a code action sets the value back to it. When
+  the `.mass` file names `ft`, `slug`, ..., it gives the value in SI units,
+  and so does a hint at the end of the line (`= 19.6717 m/s`).
+- A parameter value with no unit after it, where AVL writes one, shows
+  that unit as a hint (`Lunit` after `X_cg`, `Y_cg` and `Z_cg`), as does
+  a value followed by unprintable bytes where the unit goes. A quick
+  fix writes it in AVL's unit column, and the source action "Write all
+  missing units" writes every one in the file. A line naming a different
+  unit than AVL writes gets a quick fix that rewrites the unit, and then
+  the source action "Write AVL 3.52's units everywhere" fixes both kinds
+  at once. With a `.mass` file beside it, the Problems view lists each
+  differing unit as information.
 - Between a constraint line's `->` and `=`, completion offers AVL's
   constraint names and the model's controls.
 - Lines AVL would skip or stop on are marked in `ravl check`'s words, and
@@ -66,13 +92,26 @@ name and point count after it, and on its link's tooltip.
   one; the marks follow changes to the `.avl` file on disk.
 - The Outline view lists each run case with its constraint and parameter
   lines, and each run case folds.
+- A code action on a `Run case N:` line copies that case to a new case,
+  numbered after the last one, at the end of the file, and another
+  removes the case, numbering the later cases down by one. Two more move
+  the case up or down one place, keeping the numbers in order.
+- A code action on a constraint line resets it to AVL's default for a new
+  run case, the variable constrained to itself at 0.
 - Go to Definition on a control name in a constraint line jumps to its
   `CONTROL` lines in the `.avl` file, and Find All References on a
-  `CONTROL` name in the `.avl` file lists those constraint lines too.
+  `CONTROL` name in the `.avl` file lists those constraint lines too. Find
+  All References on the control name in a constraint line lists both, and
+  the cursor on it highlights the file's other lines naming it. In the
+  `.avl` file the cursor on a `CONTROL` or `DESIGN` name highlights that
+  variable's other lines.
 - Rename Symbol on a control name, in either file, renames it in the
   `.avl` file's `CONTROL` lines and the `.run` file's constraint lines,
   keeping the `.run` columns. On a `DESIGN` name it renames that design's
-  lines, unless the new name would change how AVL groups them.
+  lines, unless the new name would change how AVL groups them. On a sweep
+  file's `path` value it renames the control or design in the model and in
+  every `path` of the sweep file. On a `Run case N:` title it renames
+  that title, refusing one longer than the 40 bytes AVL reads.
 
 **Sweep editor:**
 

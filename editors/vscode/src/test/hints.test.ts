@@ -94,7 +94,7 @@ suite("column hints", () => {
       await new Promise((r) => setTimeout(r, 100));
     }
     assert.deepStrictEqual(got, ["0:7 6 points", "3:13 3 values", "7:13 2 values"]);
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
   // T2375: the `case = N` line shows the run case's title (T2374).
   test("a sweep file's case line shows the run case title", async () => {
@@ -176,6 +176,6 @@ suite("column hints", () => {
     }
     assert.ok(got.includes("2 trimmed"), got.join("\n"));
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 });

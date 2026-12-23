@@ -514,6 +514,631 @@ pub fn run_case_hints(
     out
 }
 
+/// T2432: after the value of each parameter line inside `range` that
+/// names no unit where AVL 3.52's run file writer would write one (with
+/// the `.mass` file beside it, or `Lunit` for X_cg, Y_cg and Z_cg), that
+/// unit.
+pub fn run_unit_hints(
+    text: &str,
+    path: Option<&Path>,
+    range: lsp_types::Range,
+) -> Vec<lsp_types::InlayHint> {
+    use ravl_io::run::tables::{Parameter, UnitNames};
+    let units = path
+        .and_then(|p| ravl_io::mass::read_mass_file(&ravl_io::case::companion_path(p, "mass")).ok())
+        .map_or_else(UnitNames::default, |m| UnitNames::from_mass(&m));
+    let mut out = Vec::new();
+    for (row, line) in crate::layout::lsp_lines(text).into_iter().enumerate() {
+        if line.contains("->") {
+            continue;
+        }
+        let Some((name, rest)) = line.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        let Some(parameter) = Parameter::ALL
+            .into_iter()
+            .find(|p| String::from_utf8_lossy(&p.name()).trim_end() == name)
+        else {
+            continue;
+        };
+        let unit = parameter.unit(&units);
+        let mut words = rest.split_whitespace();
+        let Some(value) = words.next() else {
+            continue;
+        };
+        // T2548: unprintable bytes where the unit goes count as none.
+        if unit.is_empty()
+            || words
+                .next()
+                .is_some_and(|w| !w.chars().all(char::is_control))
+        {
+            continue;
+        }
+        let end = name_end(line, rest, value);
+        let pos = lsp_types::Position::new(row as u32, line[..end].encode_utf16().count() as u32);
+        if pos < range.start || pos >= range.end {
+            continue;
+        }
+        out.push(lsp_types::InlayHint {
+            position: pos,
+            label: lsp_types::InlayHintLabel::String(unit.to_string()),
+            kind: None,
+            text_edits: None,
+            tooltip: Some(lsp_types::InlayHintTooltip::String(format!(
+                "The line names no unit; AVL 3.52 writes `{unit}` here."
+            ))),
+            padding_left: Some(true),
+            padding_right: None,
+            data: None,
+        });
+    }
+    out
+}
+
+/// T2509: a code action on a parameter line that names no unit where
+/// AVL 3.52 writes one ([`run_unit_hints`]): write that unit in the
+/// column AVL's run file writer puts it (`=`, 14 value columns, a blank),
+/// keeping the line's length when the unit fits in its trailing blanks.
+pub fn run_write_unit(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    let lines = crate::layout::lsp_lines(text);
+    let l = *lines.get(line as usize)?;
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new(line, 0),
+        lsp_types::Position::new(line + 1, 0),
+    );
+    let hint = run_unit_hints(text, path, range).into_iter().next()?;
+    let lsp_types::InlayHintLabel::String(unit) = hint.label else {
+        return None;
+    };
+    let (name, rest) = l.split_once('=')?;
+    let end = name_end(l, rest, rest.split_whitespace().next()?);
+    let column = (name.len() + 1 + 14 + 1).max(end + 1);
+    let tail = l.len() - end;
+    let mut new = format!("{}{unit}", " ".repeat(column - end));
+    if new.len() < tail {
+        new = format!("{new:<tail$}");
+    }
+    let col = |b: usize| l[..b].encode_utf16().count() as u32;
+    let edit = lsp_types::TextEdit::new(
+        lsp_types::Range::new(
+            lsp_types::Position::new(line, col(end)),
+            lsp_types::Position::new(line, col(l.len())),
+        ),
+        new,
+    );
+    Some(lsp_types::CodeAction {
+        title: format!("Write the unit {unit} as AVL 3.52 does"),
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
+/// T2539: a quick fix on a parameter line naming a unit other than the
+/// one AVL 3.52 writes there with the `.mass` file beside it: write AVL's
+/// unit in place of that word (the value stays).
+pub fn run_fix_unit(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    use ravl_io::run::tables::{Parameter, UnitNames};
+    let lines = crate::layout::lsp_lines(text);
+    let l = *lines.get(line as usize)?;
+    if l.contains("->") {
+        return None;
+    }
+    let (name, rest) = l.split_once('=')?;
+    let name = name.trim();
+    let parameter = Parameter::ALL
+        .into_iter()
+        .find(|p| String::from_utf8_lossy(&p.name()).trim_end() == name)?;
+    let units = path
+        .and_then(|p| ravl_io::mass::read_mass_file(&ravl_io::case::companion_path(p, "mass")).ok())
+        .map_or_else(UnitNames::default, |m| UnitNames::from_mass(&m));
+    let unit = parameter.unit(&units);
+    let (start, written) = differing_unit(l, rest, &unit)?;
+    let col = |b: usize| l[..b].encode_utf16().count() as u32;
+    let edit = lsp_types::TextEdit::new(
+        lsp_types::Range::new(
+            lsp_types::Position::new(line, col(start)),
+            lsp_types::Position::new(line, col(start + written.len())),
+        ),
+        unit.to_string(),
+    );
+    Some(lsp_types::CodeAction {
+        title: format!("Write the unit {unit} in place of {written}, as AVL 3.52 does"),
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
+/// T2542: when some line names a unit AVL writes differently
+/// ([`run_fix_unit`]), a source action writing AVL's unit on every
+/// parameter line: those rewrites and the missing units
+/// ([`run_write_unit`]) in one edit.
+pub fn run_write_avl_units(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+) -> Option<lsp_types::CodeAction> {
+    let rows = crate::layout::lsp_lines(text).len() as u32;
+    let mut rewrites = 0;
+    let mut edits = Vec::new();
+    for row in 0..rows {
+        let action = match run_fix_unit(text, uri, path, row) {
+            Some(a) => {
+                rewrites += 1;
+                Some(a)
+            }
+            None => run_write_unit(text, uri, path, row),
+        };
+        if let Some(e) = action.and_then(|a| a.edit?.changes?.remove(uri)) {
+            edits.extend(e);
+        }
+    }
+    if rewrites == 0 {
+        return None;
+    }
+    Some(lsp_types::CodeAction {
+        title: format!(
+            "Write AVL 3.52's units everywhere ({} line{})",
+            edits.len(),
+            if edits.len() == 1 { "" } else { "s" }
+        ),
+        kind: Some(lsp_types::CodeActionKind::SOURCE),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), edits)).collect()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
+/// T2539: the byte where a parameter line `l` (`rest` after its `=`)
+/// names a unit other than AVL's `unit`, and that word; `None` when it
+/// names none, the same, or more than one word.
+fn differing_unit<'a>(l: &str, rest: &'a str, unit: &str) -> Option<(usize, &'a str)> {
+    let mut words = rest.split_whitespace();
+    let value = words.next()?;
+    let written = words.next()?;
+    // T2548: unprintable bytes are a missing unit (run_write_unit's).
+    if unit.is_empty()
+        || written == unit
+        || written.chars().all(char::is_control)
+        || words.next().is_some()
+    {
+        return None;
+    }
+    let after = name_end(l, rest, value);
+    Some((after + l[after..].find(written)?, written))
+}
+
+/// T2511: a source action writing every unit [`run_unit_hints`] shows
+/// ([`run_write_unit`] on each such line) in one edit.
+pub fn run_write_all_units(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&Path>,
+) -> Option<lsp_types::CodeAction> {
+    let all = lsp_types::Range::new(
+        lsp_types::Position::new(0, 0),
+        lsp_types::Position::new(u32::MAX, 0),
+    );
+    let edits: Vec<lsp_types::TextEdit> = run_unit_hints(text, path, all)
+        .into_iter()
+        .filter_map(|h| run_write_unit(text, uri, path, h.position.line))
+        .filter_map(|a| a.edit?.changes?.remove(uri))
+        .flatten()
+        .collect();
+    if edits.is_empty() {
+        return None;
+    }
+    Some(lsp_types::CodeAction {
+        title: format!(
+            "Write all missing units as AVL 3.52 does ({} line{})",
+            edits.len(),
+            if edits.len() == 1 { "" } else { "s" }
+        ),
+        kind: Some(lsp_types::CodeActionKind::SOURCE),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), edits)).collect()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
+/// The byte just past `value` (a word of `rest`, the text after `=`) in
+/// `line`.
+fn name_end(line: &str, rest: &str, value: &str) -> usize {
+    let start = line.len() - rest.len();
+    start + rest.find(value).unwrap_or(0) + value.len()
+}
+
+/// T2499: a code action on a constraint line that does not already say
+/// AVL's default: constrain the variable to itself at 0
+/// (`alpha -> alpha = 0`), the constraint AVL gives every variable before
+/// a run file sets one. The constraint name and the value keep their
+/// fields' widths.
+pub fn run_reset_constraint(
+    text: &str,
+    uri: &lsp_types::Uri,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    let lines = crate::layout::lsp_lines(text);
+    let l = *lines.get(line as usize)?;
+    let arrow = l.find("->")?;
+    let eq = arrow + l[arrow..].find('=')?;
+    let variable = l[..arrow].trim();
+    if variable.is_empty() {
+        return None;
+    }
+    let field = &l[arrow + 2..eq];
+    let cs = arrow + 2 + (field.len() - field.trim_start().len());
+    let value = &l[eq + 1..];
+    let ve = eq + 1 + value.trim_end().len();
+    let current: Option<f64> = value.trim().parse().ok();
+    if field.trim() == variable && current == Some(0.0) {
+        return None;
+    }
+    let name_width = eq - cs;
+    let new_name = if variable.len() < name_width {
+        format!("{variable:<name_width$}")
+    } else {
+        format!("{variable} ")
+    };
+    let value_width = ve - (eq + 1);
+    let zero = "0.00000";
+    let new_value = if value_width > zero.len() {
+        format!("{zero:>value_width$}")
+    } else {
+        format!(" {zero}")
+    };
+    let col = |b: usize| l[..b].encode_utf16().count() as u32;
+    let edit = lsp_types::TextEdit::new(
+        lsp_types::Range::new(
+            lsp_types::Position::new(line, col(cs)),
+            lsp_types::Position::new(line, col(ve)),
+        ),
+        format!("{new_name}={new_value}"),
+    );
+    Some(lsp_types::CodeAction {
+        title: format!("Reset to AVL's default: {variable} -> {variable} = 0"),
+        kind: Some(lsp_types::CodeActionKind::REFACTOR),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
+/// T2497: code actions on a `Run case N:` header line: move that case up
+/// (before the case above) or down (after the case below). The two blocks
+/// swap places and each header takes the other's number, so the numbers
+/// stay in file order. Only between neighbouring blocks.
+pub fn run_move_case(text: &str, uri: &lsp_types::Uri, line: u32) -> Vec<lsp_types::CodeAction> {
+    let lines = crate::layout::lsp_lines(text);
+    let at = line as usize;
+    let Some(number) = lines.get(at).and_then(|l| header_number(l)) else {
+        return Vec::new();
+    };
+    let headers: Vec<usize> = (0..lines.len())
+        .filter(|&k| header_number(lines[k]).is_some())
+        .collect();
+    let Some(me) = headers.iter().position(|&k| k == at) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (other, word) in [(me.checked_sub(1), "up"), (Some(me + 1), "down")] {
+        let Some(&o) = other.and_then(|j| headers.get(j)) else {
+            continue;
+        };
+        let (first, second) = if o < at { (o, at) } else { (at, o) };
+        let (a, a_end) = case_block(&lines, first);
+        let (b, b_end) = case_block(&lines, second);
+        if a_end != b {
+            continue;
+        }
+        let (Some(na), Some(nb)) = (header_number(lines[first]), header_number(lines[second]))
+        else {
+            continue;
+        };
+        let block = |s: usize, e: usize, h: usize, from: u64, to: u64| -> Option<Vec<String>> {
+            let mut v: Vec<String> = lines[s..e].iter().map(|l| (*l).to_string()).collect();
+            v[h - s] = renumber_header(lines[h], from, to)?;
+            Some(v)
+        };
+        let (Some(new_first), Some(new_second)) = (
+            block(b, b_end, second, nb, na),
+            block(a, a_end, first, na, nb),
+        ) else {
+            continue;
+        };
+        // Blank lines at the end of the last block stay at the end.
+        let trim = |mut v: Vec<String>| {
+            let mut tail = 0;
+            while v.last().is_some_and(|l| l.trim().is_empty()) {
+                v.pop();
+                tail += 1;
+            }
+            (v, tail)
+        };
+        let (nf, nf_tail) = trim(new_first);
+        let (ns, ns_tail) = trim(new_second);
+        let gap = nf_tail.max(1);
+        let mut joined = nf;
+        joined.extend(std::iter::repeat_n(String::new(), gap));
+        joined.extend(ns);
+        joined.extend(std::iter::repeat_n(String::new(), ns_tail.min(gap)));
+        let end_pos = if b_end < lines.len() {
+            lsp_types::Position::new(b_end as u32, 0)
+        } else {
+            let last = lines.len() - 1;
+            lsp_types::Position::new(last as u32, lines[last].encode_utf16().count() as u32)
+        };
+        let mut new_text = joined.join("\n");
+        if b_end < lines.len() {
+            new_text.push('\n');
+        }
+        out.push(lsp_types::CodeAction {
+            title: format!("Move run case {number} {word}"),
+            kind: Some(lsp_types::CodeActionKind::REFACTOR),
+            edit: Some(lsp_types::WorkspaceEdit {
+                changes: Some(
+                    std::iter::once((
+                        uri.clone(),
+                        vec![lsp_types::TextEdit::new(
+                            lsp_types::Range::new(lsp_types::Position::new(a as u32, 0), end_pos),
+                            new_text,
+                        )],
+                    ))
+                    .collect(),
+                ),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+    }
+    out
+}
+
+/// T2494: a code action on a `Run case N:` header line: remove that
+/// case's block (from its dashes line to the next case's dashes line, or
+/// the end) and number each later case down by one, so the cases stay
+/// 1, 2, 3, ... as AVL reads them. None off a header or for the only case.
+pub fn run_remove_case(
+    text: &str,
+    uri: &lsp_types::Uri,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    let lines = crate::layout::lsp_lines(text);
+    let at = line as usize;
+    let number = header_number(lines.get(at)?)?;
+    let headers: Vec<usize> = (0..lines.len())
+        .filter(|&k| header_number(lines[k]).is_some())
+        .collect();
+    if headers.len() < 2 {
+        return None;
+    }
+    let (start, end) = case_block(&lines, at);
+    let end_pos = if end < lines.len() {
+        lsp_types::Position::new(end as u32, 0)
+    } else {
+        let last = lines.len() - 1;
+        lsp_types::Position::new(last as u32, lines[last].encode_utf16().count() as u32)
+    };
+    let mut edits = vec![lsp_types::TextEdit::new(
+        lsp_types::Range::new(lsp_types::Position::new(start as u32, 0), end_pos),
+        String::new(),
+    )];
+    for &k in headers.iter().filter(|&&k| k > at) {
+        let n = header_number(lines[k])?;
+        if n <= number {
+            continue;
+        }
+        let renumbered = renumber_header(lines[k], n, n - 1)?;
+        let width = lines[k].encode_utf16().count() as u32;
+        edits.push(lsp_types::TextEdit::new(
+            lsp_types::Range::new(
+                lsp_types::Position::new(k as u32, 0),
+                lsp_types::Position::new(k as u32, width),
+            ),
+            renumbered,
+        ));
+    }
+    Some(lsp_types::CodeAction {
+        title: format!("Remove run case {number} (later cases move up one)"),
+        kind: Some(lsp_types::CodeActionKind::REFACTOR),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), edits)).collect()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
+/// The lines `[start, end)` of the case whose header is line `at`: from
+/// the dashes line above it (when there is one) to the dashes line of the
+/// next case (or the end).
+fn case_block(lines: &[&str], at: usize) -> (usize, usize) {
+    let is_dashes = |l: &str| {
+        let t = l.trim();
+        t.len() >= 10 && t.chars().all(|c| c == '-')
+    };
+    let start = (0..at)
+        .rev()
+        .take_while(|&k| header_number(lines[k]).is_none())
+        .find(|&k| is_dashes(lines[k]))
+        .unwrap_or(at);
+    let next = (at + 1..lines.len()).find(|&k| header_number(lines[k]).is_some());
+    let end = match next {
+        Some(n) => (at + 1..n)
+            .rev()
+            .find(|&k| is_dashes(lines[k]))
+            .unwrap_or(n),
+        None => lines.len(),
+    };
+    (start, end)
+}
+
+/// A header with its number `from` written as `to`, keeping the width
+/// where the blanks before the number allow.
+fn renumber_header(header: &str, from: u64, to: u64) -> Option<String> {
+    let colon = header.find(':')?;
+    let digits = format!("{from}");
+    let pos = header[..colon].rfind(&digits)?;
+    let new_digits = format!("{to}");
+    let mut out = header[..pos].to_string();
+    if new_digits.len() > digits.len() {
+        let pad = new_digits.len() - digits.len();
+        let spaces = out.len() - out.trim_end_matches(' ').len();
+        out.truncate(out.len() - spaces.min(pad));
+    } else {
+        out.push_str(&" ".repeat(digits.len() - new_digits.len()));
+    }
+    out.push_str(&new_digits);
+    out.push_str(&header[pos + digits.len()..]);
+    Some(out)
+}
+
+/// T2491: a code action on a `Run case N:` header line: copy that case's
+/// block (its dashes line through the line before the next case's dashes
+/// line, or the end) to the end of the file, numbered one past the
+/// highest case number. None off a header.
+pub fn run_copy_case(text: &str, uri: &lsp_types::Uri, line: u32) -> Option<lsp_types::CodeAction> {
+    let lines = crate::layout::lsp_lines(text);
+    let at = line as usize;
+    let number = header_number(lines.get(at)?)?;
+    let (start, end) = case_block(&lines, at);
+    let highest = (0..lines.len())
+        .filter_map(|k| header_number(lines[k]))
+        .max()
+        .unwrap_or(number);
+    let new_number = highest + 1;
+    let mut block: Vec<String> = lines[start..end].iter().map(|l| (*l).to_string()).collect();
+    while block.last().is_some_and(|l| l.is_empty()) {
+        block.pop();
+    }
+    let h = at - start;
+    block[h] = renumber_header(&block[h], number, new_number)?;
+    let last = lines.len() - 1;
+    let tail_empty = lines[last].is_empty();
+    let insert_at =
+        lsp_types::Position::new(last as u32, lines[last].encode_utf16().count() as u32);
+    let mut new_text = String::new();
+    if !tail_empty {
+        new_text.push('\n');
+    }
+    new_text.push('\n');
+    new_text.push_str(&block.join("\n"));
+    new_text.push('\n');
+    Some(lsp_types::CodeAction {
+        title: format!("Copy run case {number} to a new run case {new_number}"),
+        kind: Some(lsp_types::CodeActionKind::REFACTOR),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(
+                std::iter::once((
+                    uri.clone(),
+                    vec![lsp_types::TextEdit::new(
+                        lsp_types::Range::new(insert_at, insert_at),
+                        new_text,
+                    )],
+                ))
+                .collect(),
+            ),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
+/// T2489: the range of the title of a `Run case N:` header at `pos`:
+/// from the first non-blank after the colon to the last one, or the empty
+/// range after the colon's blanks for an untitled case. None when `pos` is
+/// not after the colon of a header.
+pub fn run_title_range(text: &str, pos: lsp_types::Position) -> Option<lsp_types::Range> {
+    let lines = crate::layout::lsp_lines(text);
+    let line = *lines.get(pos.line as usize)?;
+    header_number(line)?;
+    let colon = line.find(':')?;
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    if pos.character <= col(colon) {
+        return None;
+    }
+    let (s, e) = title_span(line, colon);
+    Some(lsp_types::Range::new(
+        lsp_types::Position::new(pos.line, col(s)),
+        lsp_types::Position::new(pos.line, col(e)),
+    ))
+}
+
+/// T2489: rename the title of the `Run case N:` header at `pos`. The title
+/// and the blanks after it are replaced by the new title padded to the
+/// same width (when it fits). Refused (Err) when the new title would pass
+/// the 40 bytes after the colon that AVL reads. `Ok(None)` off a title.
+pub fn run_title_rename(
+    text: &str,
+    uri: &lsp_types::Uri,
+    pos: lsp_types::Position,
+    new_title: &str,
+) -> Result<Option<lsp_types::WorkspaceEdit>, String> {
+    use ravl_io::run::lines::TITLE_LEN;
+    if run_title_range(text, pos).is_none() {
+        return Ok(None);
+    }
+    let lines = crate::layout::lsp_lines(text);
+    let line = lines[pos.line as usize];
+    let colon = line.find(':').unwrap_or(0);
+    let (s, _) = title_span(line, colon);
+    let new_title = new_title.trim();
+    if s - (colon + 1) + new_title.len() > TITLE_LEN {
+        return Err(format!(
+            "AVL reads only the {TITLE_LEN} bytes after the colon: `{new_title}` would be cut"
+        ));
+    }
+    let width = line.len() - s;
+    let new = if new_title.len() < width {
+        format!("{new_title:<width$}")
+    } else {
+        new_title.to_string()
+    };
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new(pos.line, col(s)),
+        lsp_types::Position::new(pos.line, col(line.len())),
+    );
+    Ok(Some(lsp_types::WorkspaceEdit {
+        changes: Some(
+            std::iter::once((uri.clone(), vec![lsp_types::TextEdit::new(range, new)])).collect(),
+        ),
+        ..Default::default()
+    }))
+}
+
+/// The byte span of a header's title after the colon at byte `colon`.
+fn title_span(line: &str, colon: usize) -> (usize, usize) {
+    let rest = &line[colon + 1..];
+    let s = colon + 1 + (rest.len() - rest.trim_start().len());
+    let e = colon + 1 + rest.trim_end().len();
+    (s, e.max(s))
+}
+
 /// T2473: the range of the CONTROL name at `pos` of an `.avl` file, for
 /// prepareRename; None off a control name.
 pub fn control_name_range_in_avl(
@@ -694,6 +1319,138 @@ fn constraint_word_at(line: &str, ch: u32) -> Option<(&str, usize)> {
         }
     }
     None
+}
+
+/// T2481: document highlights for the word of a constraint line at `pos`
+/// (the variable or the constraint name): every constraint line of the
+/// file naming it on either side of the `->`. Nothing off such a word or
+/// on a flight variable or a constraint AVL names itself (`alpha`, `CL`,
+/// ...), since those are on every case.
+pub fn run_highlights(text: &str, pos: lsp_types::Position) -> Vec<lsp_types::DocumentHighlight> {
+    const AVL_NAMES: [&str; 10] = [
+        "alpha",
+        "beta",
+        "pb/2V",
+        "qc/2V",
+        "rb/2V",
+        "CL",
+        "CY",
+        "Cl roll mom",
+        "Cm pitchmom",
+        "Cn yaw  mom",
+    ];
+    let lines = crate::layout::lsp_lines(text);
+    let Some(line) = lines.get(pos.line as usize) else {
+        return Vec::new();
+    };
+    let Some((name, _)) = constraint_word_at(line, pos.character) else {
+        return Vec::new();
+    };
+    if AVL_NAMES.contains(&name) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (k, l) in lines.iter().enumerate() {
+        let Some(arrow) = l.find("->") else {
+            continue;
+        };
+        let Some(eq) = l[arrow..].find('=').map(|e| arrow + e) else {
+            continue;
+        };
+        for (n, (from, to)) in [(0, arrow), (arrow + 2, eq)].into_iter().enumerate() {
+            let part = &l[from..to];
+            if part.trim() != name {
+                continue;
+            }
+            let s = from + (part.len() - part.trim_start().len());
+            let col = |b: usize| l[..b].encode_utf16().count() as u32;
+            out.push(lsp_types::DocumentHighlight {
+                range: lsp_types::Range::new(
+                    lsp_types::Position::new(k as u32, col(s)),
+                    lsp_types::Position::new(k as u32, col(s + name.len())),
+                ),
+                // The variable a case sets is written; a constraint read.
+                kind: Some(if n == 0 {
+                    lsp_types::DocumentHighlightKind::WRITE
+                } else {
+                    lsp_types::DocumentHighlightKind::READ
+                }),
+            });
+        }
+    }
+    out
+}
+
+/// T2479: Find All References on a control name of a `.run` constraint
+/// line: its CONTROL lines in the `.avl` file beside it (when
+/// `include_declaration`), then every constraint line of this `.run` text
+/// naming it. Empty when the word is not a control of the `.avl` file.
+pub fn run_control_references(
+    run_text: &str,
+    run_path: &Path,
+    pos: lsp_types::Position,
+    include_declaration: bool,
+) -> Vec<lsp_types::Location> {
+    use crate::variables::{Kind, occurrences};
+    let lines = crate::layout::lsp_lines(run_text);
+    let Some(line) = lines.get(pos.line as usize) else {
+        return Vec::new();
+    };
+    let Some((name, _)) = constraint_word_at(line, pos.character) else {
+        return Vec::new();
+    };
+    let avl_path = ravl_io::case::companion_path(run_path, "avl");
+    let Some(avl_text) = std::fs::read(&avl_path)
+        .ok()
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+    else {
+        return Vec::new();
+    };
+    let (Some(avl_uri), Some(run_uri)) = (
+        crate::diagnostics::path_to_uri(&avl_path),
+        crate::diagnostics::path_to_uri(run_path),
+    ) else {
+        return Vec::new();
+    };
+    let controls: Vec<_> = occurrences(&avl_text)
+        .into_iter()
+        .filter(|o| o.kind == Kind::Control && o.name == name)
+        .collect();
+    if controls.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<lsp_types::Location> = if include_declaration {
+        controls
+            .iter()
+            .map(|o| lsp_types::Location::new(avl_uri.clone(), o.range))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    for (k, l) in lines.iter().enumerate() {
+        let Some(arrow) = l.find("->") else {
+            continue;
+        };
+        let Some(eq) = l[arrow..].find('=').map(|e| arrow + e) else {
+            continue;
+        };
+        for (from, to) in [(0, arrow), (arrow + 2, eq)] {
+            let part = &l[from..to];
+            if part.trim() != name {
+                continue;
+            }
+            let s = from + (part.len() - part.trim_start().len());
+            let col = |b: usize| l[..b].encode_utf16().count() as u32;
+            out.push(lsp_types::Location::new(
+                run_uri.clone(),
+                lsp_types::Range::new(
+                    lsp_types::Position::new(k as u32, col(s)),
+                    lsp_types::Position::new(k as u32, col(s + name.len())),
+                ),
+            ));
+        }
+    }
+    out
 }
 
 /// T2469: for the CONTROL name at `pos` of the `.avl` file at `avl_path`,
@@ -896,11 +1653,18 @@ pub fn run_parameter_hover(
         .into_iter()
         .find(|p| String::from_utf8_lossy(&p.name()).trim_end() == name)?;
     let words = parameter_words(parameter);
-    let units = path
-        .and_then(|p| ravl_io::mass::read_mass_file(&ravl_io::case::companion_path(p, "mass")).ok())
-        .map_or_else(UnitNames::default, |m| UnitNames::from_mass(&m));
+    let mass_file = path.and_then(|p| {
+        ravl_io::mass::read_mass_file(&ravl_io::case::companion_path(p, "mass")).ok()
+    });
+    let units = mass_file
+        .as_ref()
+        .map_or_else(UnitNames::default, UnitNames::from_mass);
     let unit = parameter.unit(&units);
     let written = rest.split_whitespace().nth(1).unwrap_or("");
+    let si_words = mass_file
+        .as_ref()
+        .and_then(|m| si_value_words(parameter, m, rest))
+        .unwrap_or_default();
     let mut body = if unit.is_empty() {
         format!("{name}: {words}.")
     } else {
@@ -909,6 +1673,9 @@ pub fn run_parameter_hover(
     if written != unit {
         let said = if written.is_empty() {
             "no unit".to_string()
+        } else if written.chars().any(char::is_control) {
+            // T2547: NUL bytes where AVL wrote no unit (vanilla.run).
+            "unprintable bytes where the unit goes".to_string()
         } else {
             format!("`{written}`")
         };
@@ -921,6 +1688,20 @@ pub fn run_parameter_hover(
             }
         ));
     }
+    body.push_str(&si_words);
+    // T2502: when the value is the one AVL starts a new run case with.
+    if let (Some(p), Some(value)) = (
+        path,
+        rest.split_whitespace()
+            .next()
+            .and_then(|v| v.parse::<f64>().ok()),
+    ) && let Some((default, whence)) = parameter_default(parameter, p)
+        && (value - default).abs() <= 1e-6 * default.abs().max(1e-30)
+    {
+        body.push_str(&format!(
+            " This is the value AVL 3.52 starts a new run case with ({whence})."
+        ));
+    }
     let first = line.len() - line.trim_start().len();
     Some(lsp_types::Hover {
         contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
@@ -931,6 +1712,202 @@ pub fn run_parameter_hover(
             lsp_types::Position::new(pos.line, col(first)),
             lsp_types::Position::new(pos.line, col(first + name.len())),
         )),
+    })
+}
+
+/// T2525: " In SI units: 76.2 m/s." for a parameter whose unit the
+/// `.mass` file names in known non-SI units (ft, slug, ...): the value
+/// times [`crate::mass::named_si_scale`]; X_cg, Y_cg and Z_cg (in Lunit)
+/// also times the Lunit value.
+fn si_value_words(
+    parameter: ravl_io::run::tables::Parameter,
+    mass: &ravl_io::mass::MassFile,
+    rest: &str,
+) -> Option<String> {
+    let (value, si) = si_value(parameter, mass, rest)?;
+    Some(format!(
+        " In SI units: {} {si}.",
+        crate::mass::short_number(value)
+    ))
+}
+
+/// T2525: the value of a parameter line (`rest` is the text after `=`)
+/// in SI units, and that unit, as [`si_value_words`] says it.
+fn si_value(
+    parameter: ravl_io::run::tables::Parameter,
+    mass: &ravl_io::mass::MassFile,
+    rest: &str,
+) -> Option<(f64, &'static str)> {
+    use ravl_io::run::tables::Parameter::*;
+    let value: f64 = rest.split_whitespace().next()?.parse().ok()?;
+    let (l, m, t, si, lunit) = match parameter {
+        Velocity => (1, 0, -1, "m/s", 1.0),
+        Density => (-3, 1, 0, "kg/m^3", 1.0),
+        Gravity => (1, 0, -2, "m/s^2", 1.0),
+        TurnRadius => (1, 0, 0, "m", 1.0),
+        XCg | YCg | ZCg => (1, 0, 0, "m", mass.length_unit.value),
+        Mass => (0, 1, 0, "kg", 1.0),
+        Ixx | Iyy | Izz | Ixy | Iyz | Izx => (2, 1, 0, "kg-m^2", 1.0),
+        _ => return None,
+    };
+    let scale = crate::mass::named_si_scale(mass, l, m, t)?;
+    Some((value * lunit * scale, si))
+}
+
+/// T2528: at the end of each parameter line inside `range` whose value the
+/// parameter hover gives in SI units (a `.mass` file beside it naming
+/// `ft`, `slug`, ...), that value ("= 19.6717 m/s").
+pub fn run_si_hints(
+    text: &str,
+    path: Option<&Path>,
+    range: lsp_types::Range,
+) -> Vec<lsp_types::InlayHint> {
+    use ravl_io::run::tables::Parameter;
+    let Some(mass) = path.and_then(|p| {
+        ravl_io::mass::read_mass_file(&ravl_io::case::companion_path(p, "mass")).ok()
+    }) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (row, line) in crate::layout::lsp_lines(text).into_iter().enumerate() {
+        if line.contains("->") {
+            continue;
+        }
+        let Some((name, rest)) = line.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        let Some(parameter) = Parameter::ALL
+            .into_iter()
+            .find(|p| String::from_utf8_lossy(&p.name()).trim_end() == name)
+        else {
+            continue;
+        };
+        let Some((value, si)) = si_value(parameter, &mass, rest) else {
+            continue;
+        };
+        let pos =
+            lsp_types::Position::new(row as u32, line.trim_end().encode_utf16().count() as u32);
+        if pos < range.start || pos >= range.end {
+            continue;
+        }
+        out.push(lsp_types::InlayHint {
+            position: pos,
+            label: lsp_types::InlayHintLabel::String(format!(
+                "= {} {si}",
+                crate::mass::short_number(value)
+            )),
+            kind: None,
+            text_edits: None,
+            tooltip: Some(lsp_types::InlayHintTooltip::String(
+                "In SI units, from the unit names of the .mass file beside it.".to_string(),
+            )),
+            padding_left: Some(true),
+            padding_right: None,
+            data: None,
+        });
+    }
+    out
+}
+
+/// T2504: a code action on a parameter line whose value is not AVL's
+/// starting value (the one the parameter hover names): write that value as AVL's run
+/// file writer does (Fortran G14.6), in the value's field.
+pub fn run_reset_parameter(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: &Path,
+    line: u32,
+) -> Option<lsp_types::CodeAction> {
+    use ravl_io::run::tables::Parameter;
+    let lines = crate::layout::lsp_lines(text);
+    let l = *lines.get(line as usize)?;
+    if l.contains("->") {
+        return None;
+    }
+    let eq = l.find('=')?;
+    let name = l[..eq].trim();
+    let parameter = Parameter::ALL
+        .into_iter()
+        .find(|p| String::from_utf8_lossy(&p.name()).trim_end() == name)?;
+    let (default, whence) = parameter_default(parameter, path)?;
+    let rest = &l[eq + 1..];
+    let token = rest.split_whitespace().next()?;
+    let value: Option<f64> = token.parse().ok();
+    if value.is_some_and(|v| (v - default).abs() <= 1e-6 * default.abs().max(1e-30)) {
+        return None;
+    }
+    let end = eq + 1 + rest.find(token)? + token.len();
+    let width = end - (eq + 1);
+    let g = ravl_io::fortran_fmt::fortran_g(default, 14, 6);
+    let g = g.trim();
+    let new = if g.len() < width {
+        format!("{g:>width$}")
+    } else {
+        format!(" {g}")
+    };
+    let col = |b: usize| l[..b].encode_utf16().count() as u32;
+    let edit = lsp_types::TextEdit::new(
+        lsp_types::Range::new(
+            lsp_types::Position::new(line, col(eq + 1)),
+            lsp_types::Position::new(line, col(end)),
+        ),
+        new,
+    );
+    Some(lsp_types::CodeAction {
+        title: format!("Set {name} to AVL's starting value {g} ({whence})"),
+        kind: Some(lsp_types::CodeActionKind::REFACTOR),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
+/// T2502: the value AVL 3.52 (avl.f, run case initialisation) gives a
+/// parameter in a new run case, with where it comes from, for the run file
+/// at `path` (its `.avl` and `.mass` files beside it). None for the mass,
+/// the inertias and the viscous terms, which come from sums or inputs not
+/// checked here, and when a needed file does not read.
+fn parameter_default(
+    parameter: ravl_io::run::tables::Parameter,
+    path: &Path,
+) -> Option<(f64, &'static str)> {
+    use ravl_io::run::tables::Parameter as P;
+    let header = || {
+        let bytes = std::fs::read(ravl_io::case::companion_path(path, "avl")).ok()?;
+        ravl_io::avl::parse_header(&String::from_utf8_lossy(&bytes)).ok()
+    };
+    let mass = || {
+        let m = ravl_io::case::companion_path(path, "mass");
+        if m.exists() {
+            ravl_io::mass::read_mass_file(&m).ok()
+        } else {
+            Some(ravl_io::mass::MassFile::default())
+        }
+    };
+    Some(match parameter {
+        P::Alpha
+        | P::Beta
+        | P::RollRate
+        | P::PitchRate
+        | P::YawRate
+        | P::Cl
+        | P::Bank
+        | P::Elevation
+        | P::Heading
+        | P::Velocity
+        | P::TurnRadius
+        | P::LoadFactor => (0.0, "0"),
+        P::Mach => (header()?.mach, "the .avl file's Mach"),
+        P::Cd0 => (header()?.cdp.unwrap_or(0.0), "the .avl file's CDp"),
+        P::XCg => (header()?.xyz_ref[0], "the .avl file's Xref"),
+        P::YCg => (header()?.xyz_ref[1], "the .avl file's Yref"),
+        P::ZCg => (header()?.xyz_ref[2], "the .avl file's Zref"),
+        P::Gravity => (mass()?.gravity.value, "the .mass file's g, 1 without one"),
+        P::Density => (mass()?.density.value, "the .mass file's rho, 1 without one"),
+        _ => return None,
     })
 }
 
@@ -1096,6 +2073,55 @@ pub fn run_diagnostics(text: &str, path: Option<&Path>) -> Vec<lsp_types::Diagno
             "a blank value or run-case index; AVL 3.52 stops with \"Fortran runtime error: End of file\"",
         )),
         None => {}
+    }
+    // T2544: a unit AVL writes differently, as information.
+    out.extend(differing_unit_diagnostics(text, path));
+    out
+}
+
+/// T2544: an information diagnostic on each parameter line naming a unit
+/// other than the one AVL 3.52 writes there with the `.mass` file beside
+/// `path` (the lines [`run_fix_unit`] fixes). None without a `.mass` file:
+/// AVL's default unit names would mark every unit.
+fn differing_unit_diagnostics(text: &str, path: &Path) -> Vec<lsp_types::Diagnostic> {
+    use ravl_io::run::tables::{Parameter, UnitNames};
+    let Ok(mass) = ravl_io::mass::read_mass_file(&ravl_io::case::companion_path(path, "mass"))
+    else {
+        return Vec::new();
+    };
+    let units = UnitNames::from_mass(&mass);
+    let mut out = Vec::new();
+    for (row, l) in crate::layout::lsp_lines(text).into_iter().enumerate() {
+        if l.contains("->") {
+            continue;
+        }
+        let Some((name, rest)) = l.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        let Some(parameter) = Parameter::ALL
+            .into_iter()
+            .find(|p| String::from_utf8_lossy(&p.name()).trim_end() == name)
+        else {
+            continue;
+        };
+        let unit = parameter.unit(&units);
+        let Some((start, written)) = differing_unit(l, rest, &unit) else {
+            continue;
+        };
+        let col = |b: usize| l[..b].encode_utf16().count() as u32;
+        out.push(lsp_types::Diagnostic {
+            range: lsp_types::Range::new(
+                lsp_types::Position::new(row as u32, col(start)),
+                lsp_types::Position::new(row as u32, col(start + written.len())),
+            ),
+            severity: Some(lsp_types::DiagnosticSeverity::INFORMATION),
+            source: Some(crate::diagnostics::SOURCE.to_string()),
+            message: format!(
+                "{name} is in {unit} with the .mass file beside it; the line says {written}"
+            ),
+            ..Default::default()
+        });
     }
     out
 }

@@ -57,8 +57,9 @@ suite(".run file hovers", () => {
       new vscode.Range(0, 0, 44, 0),
     );
     assert.deepStrictEqual(
-      (hints ?? []).map((h) => `${h.position.line} ${typeof h.label === "string" ? h.label : ""}`),
-      ["2 4 trims"],
+      (hints ?? []).map((h) => `${h.position.line} ${typeof h.label === "string" ? h.label : ""}`).sort(),
+      // T2432: and Lunit after X_cg, Y_cg and Z_cg, which name no unit.
+      ["2 4 trims", "28 Lunit", "29 Lunit", "30 Lunit"],
     );
 
     const alpha = await hoverText(uri, new vscode.Position(at(" alpha "), 3));
@@ -229,6 +230,547 @@ suite(".run file hovers", () => {
         .filter((l) => l.startsWith("yaw_flap ")).length,
       3,
     );
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  // T2480: Find All References from bd.run's rudder line (T2479).
+  test("bd.run: a control name's references list bd.avl and bd.run lines", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const rows = doc
+      .getText()
+      .split(/\r?\n/)
+      .map((l, k) => [l, k] as [string, number])
+      .filter(([l]) => l.includes("->") && l.split("->")[0].trim() === "rudder")
+      .map(([, k]) => k);
+    const end = Date.now() + 20000;
+    let refs: vscode.Location[] = [];
+    while (refs.length === 0 && Date.now() < end) {
+      refs =
+        (await vscode.commands.executeCommand<vscode.Location[]>(
+          "vscode.executeReferenceProvider",
+          uri,
+          new vscode.Position(rows[0], 3),
+        )) ?? [];
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const got = refs.map((l) => `${path.basename(l.uri.fsPath)} ${l.range.start.line}`);
+    assert.deepStrictEqual(got, ["bd.avl 103", "bd.avl 109", "bd.avl 115", ...rows.map((k) => `bd.run ${k}`)]);
+  });
+
+  // T2484: highlights on bd.run's rudder (T2481) and bd.avl's rudder (T2483).
+  test("rudder highlights in bd.run and bd.avl", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const highlights = async (uri: vscode.Uri, pos: vscode.Position) => {
+      const end = Date.now() + 20000;
+      let hs: vscode.DocumentHighlight[] = [];
+      while (hs.length === 0 && Date.now() < end) {
+        hs =
+          (await vscode.commands.executeCommand<vscode.DocumentHighlight[]>(
+            "vscode.executeDocumentHighlights",
+            uri,
+            pos,
+          )) ?? [];
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return hs.map((h) => [h.range.start.line, h.kind] as [number, vscode.DocumentHighlightKind | undefined]);
+    };
+    const runUri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.run"));
+    const run = await vscode.workspace.openTextDocument(runUri);
+    await vscode.window.showTextDocument(run);
+    const rows = run
+      .getText()
+      .split(/\r?\n/)
+      .map((l, k) => [l, k] as [string, number])
+      .filter(([l]) => l.includes("->") && l.split("->")[0].trim() === "rudder")
+      .map(([, k]) => k);
+    assert.deepStrictEqual(
+      await highlights(runUri, new vscode.Position(rows[0], 3)),
+      rows.map((k) => [k, vscode.DocumentHighlightKind.Write]),
+    );
+    const avlUri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(avlUri));
+    assert.deepStrictEqual(await highlights(avlUri, new vscode.Position(103, 2)), [
+      [103, vscode.DocumentHighlightKind.Text],
+      [109, vscode.DocumentHighlightKind.Text],
+      [115, vscode.DocumentHighlightKind.Text],
+    ]);
+  });
+
+  // T2490: Rename Symbol on a run case title of a copy of bd.run (T2489).
+  test("renaming a run case title on a bd.run copy", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-title-"));
+    for (const f of ["bd.avl", "bd.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.includes("Run case  1:"));
+    const col = doc.lineAt(row).text.indexOf("0 deg") + 2;
+    const before = doc.lineAt(row).text.length;
+    const end = Date.now() + 20000;
+    let edit: vscode.WorkspaceEdit | undefined;
+    while (edit === undefined && Date.now() < end) {
+      try {
+        edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>(
+          "vscode.executeDocumentRenameProvider",
+          uri,
+          new vscode.Position(row, col),
+          "cruise",
+        );
+      } catch {
+        edit = undefined;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(edit);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    assert.strictEqual(doc.lineAt(row).text.trimEnd(), " Run case  1:  cruise");
+    assert.strictEqual(doc.lineAt(row).text.length, before);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  // T2493: the copy-case action on a copy of bd.run (T2491).
+  test("copying run case 1 of a bd.run copy adds case 8", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-copy-case-"));
+    for (const f of ["bd.avl", "bd.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.includes("Run case  1:"));
+    const end = Date.now() + 20000;
+    let copy: vscode.CodeAction | undefined;
+    while (copy === undefined && Date.now() < end) {
+      const actions =
+        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          uri,
+          new vscode.Range(row, 3, row, 3),
+        )) ?? [];
+      copy = actions.find((a) => a.title === "Copy run case 1 to a new run case 8");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(copy);
+    assert.ok(copy.edit);
+    assert.ok(await vscode.workspace.applyEdit(copy.edit));
+    const headers = doc
+      .getText()
+      .split(/\r?\n/)
+      .filter((l) => l.trimStart().startsWith("Run case"));
+    assert.strictEqual(headers.length, 8);
+    assert.ok(headers[7].startsWith(" Run case  8:  0 deg. bank"), headers[7]);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  // T2496: the remove-case action on a copy of bd.run (T2494).
+  test("removing run case 3 of a bd.run copy leaves cases 1 to 6", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-remove-case-"));
+    for (const f of ["bd.avl", "bd.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const lines = doc.getText().split(/\r?\n/);
+    const row = lines.findIndex((l) => l.includes("Run case  3:"));
+    const fourth = lines.find((l) => l.includes("Run case  4:"));
+    assert.ok(fourth);
+    const end = Date.now() + 20000;
+    let remove: vscode.CodeAction | undefined;
+    while (remove === undefined && Date.now() < end) {
+      const actions =
+        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          uri,
+          new vscode.Range(row, 3, row, 3),
+        )) ?? [];
+      remove = actions.find((a) => a.title === "Remove run case 3 (later cases move up one)");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(remove);
+    assert.ok(remove.edit);
+    assert.ok(await vscode.workspace.applyEdit(remove.edit));
+    const headers = doc
+      .getText()
+      .split(/\r?\n/)
+      .filter((l) => l.trimStart().startsWith("Run case"));
+    assert.deepStrictEqual(
+      headers.map((h) => h.slice(0, h.indexOf(":"))),
+      [1, 2, 3, 4, 5, 6].map((n) => ` Run case  ${n}`),
+    );
+    // The old case 4 is now case 3, with its own title.
+    assert.strictEqual(headers[2], fourth.replace("Run case  4:", "Run case  3:"));
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  // T2498: the move-case action on a copy of bd.run (T2497).
+  test("moving run case 2 of a bd.run copy down", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-move-case-"));
+    for (const f of ["bd.avl", "bd.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const titles = () =>
+      doc
+        .getText()
+        .split(/\r?\n/)
+        .filter((l) => l.trimStart().startsWith("Run case"))
+        .map((l) => l.slice(l.indexOf(":") + 1).trim());
+    const before = titles();
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.includes("Run case  2:"));
+    const end = Date.now() + 20000;
+    let move: vscode.CodeAction | undefined;
+    while (move === undefined && Date.now() < end) {
+      const actions =
+        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          uri,
+          new vscode.Range(row, 3, row, 3),
+        )) ?? [];
+      move = actions.find((a) => a.title === "Move run case 2 down");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(move);
+    assert.ok(move.edit);
+    assert.ok(await vscode.workspace.applyEdit(move.edit));
+    const after = titles();
+    assert.deepStrictEqual(after, [before[0], before[2], before[1], ...before.slice(3)]);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  // T2501: the reset-constraint action on a copy of bd.run (T2499).
+  test("resetting bd.run's alpha line to AVL's default", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-reset-"));
+    for (const f of ["bd.avl", "bd.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.trimStart().startsWith("alpha "));
+    const before = doc.lineAt(row).text;
+    const end = Date.now() + 20000;
+    let reset: vscode.CodeAction | undefined;
+    while (reset === undefined && Date.now() < end) {
+      const actions =
+        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          uri,
+          new vscode.Range(row, 3, row, 3),
+        )) ?? [];
+      reset = actions.find((a) => a.title === "Reset to AVL's default: alpha -> alpha = 0");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(reset);
+    assert.ok(reset.edit);
+    assert.ok(await vscode.workspace.applyEdit(reset.edit));
+    const after = doc.lineAt(row).text;
+    assert.deepStrictEqual(after.trim().split(/\s+/), ["alpha", "->", "alpha", "=", "0.00000"]);
+    assert.strictEqual(after.indexOf("="), before.indexOf("="));
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  // T2506: the parameter reset action on a copy of bd.run (T2504).
+  test("setting bd.run's alpha back to AVL's starting value", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-param-reset-"));
+    for (const f of ["bd.avl", "bd.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => !l.includes("->") && l.trimStart().startsWith("alpha "));
+    const before = doc.lineAt(row).text;
+    const end = Date.now() + 20000;
+    let reset: vscode.CodeAction | undefined;
+    while (reset === undefined && Date.now() < end) {
+      const actions =
+        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          uri,
+          new vscode.Range(row, 3, row, 3),
+        )) ?? [];
+      reset = actions.find((a) => a.title === "Set alpha to AVL's starting value 0.00000 (0)");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(reset);
+    assert.ok(reset.edit);
+    assert.ok(await vscode.workspace.applyEdit(reset.edit));
+    assert.strictEqual(doc.lineAt(row).text, before.replace("2.68832", "0.00000"));
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  // T2510: the missing-unit quick fix on a copy of bd.run (T2509).
+  test("writing bd.run's missing X_cg unit", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-unit-fix-"));
+    for (const f of ["bd.avl", "bd.run", "bd.mass"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.trimStart().startsWith("X_cg "));
+    const end = Date.now() + 20000;
+    let fix: vscode.CodeAction | undefined;
+    while (fix === undefined && Date.now() < end) {
+      const actions =
+        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          uri,
+          new vscode.Range(row, 3, row, 3),
+        )) ?? [];
+      fix = actions.find((a) => a.title === "Write the unit Lunit as AVL 3.52 does");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(fix);
+    assert.ok(fix.edit);
+    assert.ok(await vscode.workspace.applyEdit(fix.edit));
+    assert.strictEqual(doc.lineAt(row).text, " X_cg      =   3.40000     Lunit".padEnd(59));
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  // T2515: "Write all missing units" on a copy of bd.run (T2511).
+  test("writing all of bd.run's missing units", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-all-units-"));
+    for (const f of ["bd.avl", "bd.run", "bd.mass"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const lines = doc.getText().split(/\r?\n/);
+    const cases = lines.filter((l) => l.trimStart().startsWith("Run case")).length;
+    const end = Date.now() + 20000;
+    let action: vscode.CodeAction | undefined;
+    while (action === undefined && Date.now() < end) {
+      const actions =
+        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          uri,
+          new vscode.Range(0, 0, 0, 0),
+          vscode.CodeActionKind.Source.value,
+        )) ?? [];
+      action = actions.find((a) => a.title.startsWith("Write all missing units"));
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(action);
+    assert.strictEqual(action.title, `Write all missing units as AVL 3.52 does (${3 * cases} lines)`);
+    assert.ok(action.edit);
+    assert.ok(await vscode.workspace.applyEdit(action.edit));
+    const after = doc.getText().split(/\r?\n/);
+    const cg = after.filter((l) => /^ [XYZ]_cg /.test(l));
+    assert.strictEqual(cg.length, 3 * cases);
+    for (const l of cg) {
+      assert.strictEqual(l.slice(27).trimEnd(), "Lunit", l);
+    }
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  // T2527: the parameter hover's SI value on plane.run (T2525).
+  test("plane.run's velocity hover gives m/s", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "plane.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.trimStart().startsWith("velocity "));
+    const end = Date.now() + 20000;
+    let text = "";
+    while (!text.includes("In SI units") && Date.now() < end) {
+      text = await hoverText(uri, new vscode.Position(row, 3));
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(text.includes("In SI units: 19.6717 m/s."), text);
+  });
+
+  // T2530: the SI-value hints on plane.run (T2528).
+  test("plane.run's velocity line ends with its m/s hint", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "plane.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.trimStart().startsWith("velocity "));
+    const end = Date.now() + 20000;
+    let labels: string[] = [];
+    while (!labels.includes("= 19.6717 m/s") && Date.now() < end) {
+      const hints =
+        (await vscode.commands.executeCommand<vscode.InlayHint[]>(
+          "vscode.executeInlayHintProvider",
+          uri,
+          new vscode.Range(row, 0, row + 1, 0),
+        )) ?? [];
+      labels = hints.map((h) => (typeof h.label === "string" ? h.label : ""));
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.deepStrictEqual(labels, ["= 19.6717 m/s"]);
+  });
+
+  // T2541: the unit rewrite quick fix on a copy of bd.run (T2539).
+  test("rewriting bd.run's density unit to AVL's", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-unit-rewrite-"));
+    for (const f of ["bd.avl", "bd.mass"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const run = fs.readFileSync(path.join(folder.uri.fsPath, "bd.run"), "utf8").replace("kg/m^3   ", "slug/ft^3");
+    fs.writeFileSync(path.join(dir, "bd.run"), run);
+    const uri = vscode.Uri.file(path.join(dir, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.includes("slug/ft^3"));
+    const end = Date.now() + 20000;
+    let fix: vscode.CodeAction | undefined;
+    while (fix === undefined && Date.now() < end) {
+      const actions =
+        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          uri,
+          new vscode.Range(row, 3, row, 3),
+        )) ?? [];
+      fix = actions.find((a) => a.title === "Write the unit kg/m^3 in place of slug/ft^3, as AVL 3.52 does");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(fix);
+    assert.ok(fix.edit);
+    assert.ok(await vscode.workspace.applyEdit(fix.edit));
+    assert.ok(doc.lineAt(row).text.startsWith(" density   =   1.22500     kg/m^3"), doc.lineAt(row).text);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  // T2546: supergee.run's X_cg names m where AVL writes Lunit (T2544).
+  test("supergee.run's X_cg unit is marked with a fix", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "supergee.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.trimStart().startsWith("X_cg "));
+    const end = Date.now() + 20000;
+    let mark: vscode.Diagnostic | undefined;
+    while (mark === undefined && Date.now() < end) {
+      mark = vscode.languages
+        .getDiagnostics(uri)
+        .find((d) => d.severity === vscode.DiagnosticSeverity.Information && d.range.start.line === row);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(mark);
+    assert.strictEqual(mark.message, "X_cg is in Lunit with the .mass file beside it; the line says m");
+    const actions =
+      (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+        "vscode.executeCodeActionProvider",
+        uri,
+        new vscode.Range(row, 3, row, 3),
+      )) ?? [];
+    assert.ok(actions.some((a) => a.title === "Write the unit Lunit in place of m, as AVL 3.52 does"));
   });
 });

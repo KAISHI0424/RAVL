@@ -88,12 +88,13 @@ fn exact_hover_text_on_b737() {
             "17:0 0-5 | **g** - gravitational acceleration, the default for trim, in the units above; 1.0 if absent. (AVL takes any line with a lowercase g before the = as this one.)",
             "18:1 0-5 | **rho** - air density, the default for trim, in the units above; 1.0 if absent.",
             "28:5 none",
-            "30:2 2-6 | **mass** multiplier - applied to the mass column of every row after this line (until the next * line)\\n\\nApplies to 9 rows, on lines 32 to 40.",
+            "30:2 2-6 | **mass** multiplier - applied to the mass column of every row after this line (until the next * line)\\n\\nApplies to 9 rows, on lines 32 to 40. Line 32 (cockpit) keeps mass 1700.62 kg.",
             "31:3 2-8 | **mass** (Munit) - the item's mass\\n\\nmass table, column 1",
             "32:33 30-36 | **Ixx** (Munit Lunit^2) - moment of inertia int (y^2 + z^2) dm about the item's own CG [optional, default 0]\\n\\nmass table, column 5",
             // T2441: the row's label gives the item as AVL keeps it.
-            "32:60 58-64 | **wing**: mass 24275 kg at x 72.5, y 0, z -1.25 m; Ixx 10000000, Iyy 125000, Izz 10125000, Ixy 0, Ixz 0, Iyz 0 kg-m^2 (after the `*` and `+` lines)",
-            "43:10 10-14 | **x** adder (Lunit) - added to the x column of every row after this line (until the next + line)\\n\\nApplies to the row on line 45.",
+            // T2517: scaled by Lunit = 0.3048 m and Munit = 0.4535 kg.
+            "32:60 58-64 | **wing**: mass 11008.7 kg at x 22.098, y 0, z -0.381 m; Ixx 421315, Iyy 5266.44, Izz 426582, Ixy 0, Ixz 0, Iyz 0 kg-m^2 (after the `*` and `+` lines)",
+            "43:10 10-14 | **x** adder (Lunit) - added to the x column of every row after this line (until the next + line)\\n\\nApplies to the row on line 45. Line 45 (PAX) keeps x 20.1168 m.",
         ]
     );
 }
@@ -342,8 +343,10 @@ fn mass_file_outline() {
             (17, "g", "9.81"),
             (18, "rho", "0.38"),
             // The * line multiplies by 1.25: 3000 -> 3750, x 8 -> 10, z 5 -> 6.25.
-            (31, "cockpit", "mass 3750 at (10, 0, 6.25)"),
-            (32, "wing", "mass 24275 at (72.5, 0, -1.25)"),
+            // T2519: then scaled by Munit 0.4535 kg and Lunit 0.3048 m
+            // (3750 * 0.4535 is just below 1700.625 in binary).
+            (31, "cockpit", "1700.62 kg at (3.048, 0, 1.905) m"),
+            (32, "wing", "11008.7 kg at (22.098, 0, -0.381) m"),
         ]
     );
     assert_eq!(symbols[0].kind, lsp_types::SymbolKind::CONSTANT);
@@ -367,6 +370,35 @@ fn mass_file_outline() {
             .count();
         let symbols = ravl_lsp::mass::mass_symbols(&t);
         assert_eq!(symbols.len(), params + file.items.len(), "{p:?}");
+        // T2519: each item's detail starts with the label hover's mass.
+        for item in &file.items {
+            let s = symbols
+                .iter()
+                .find(|s| s.range.start.line as usize == item.line - 1)
+                .unwrap();
+            let mass: f64 = s
+                .detail
+                .as_deref()
+                .unwrap()
+                .split(' ')
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap();
+            let want = item.mass * file.mass_unit.value;
+            assert!(
+                (mass - want).abs() <= 5e-6 * want.abs(),
+                "{p:?}: {mass} vs {want}"
+            );
+            assert!(
+                s.detail
+                    .as_deref()
+                    .unwrap()
+                    .ends_with(&format!(") {}", file.length_unit.unit)),
+                "{p:?}: {:?}",
+                s.detail
+            );
+        }
         let rows: Vec<u32> = symbols.iter().map(|s| s.range.start.line).collect();
         let mut sorted = rows.clone();
         sorted.sort();
@@ -375,7 +407,8 @@ fn mass_file_outline() {
 }
 
 /// T2441: every labelled row of every sample: the label's hover names
-/// the label and the item's multiplied mass, to 6 digits.
+/// the label and the item's multiplied mass times the Munit value, to 6
+/// digits.
 #[test]
 fn row_labels_give_the_item() {
     let mut checked = 0;
@@ -406,10 +439,11 @@ fn row_labels_give_the_item() {
                 .unwrap()
                 .parse()
                 .unwrap();
+            // T2517: in the named unit, as MASGET scales it by Munit.
+            let want = item.mass * file.mass_unit.value;
             assert!(
-                (mass - item.mass).abs() <= 5e-6 * item.mass.abs(),
-                "{p:?}: {mass} vs {}",
-                item.mass
+                (mass - want).abs() <= 5e-6 * want.abs(),
+                "{p:?}: {mass} vs {want}"
             );
             checked += 1;
         }
@@ -542,7 +576,9 @@ fn factor_lines_name_their_rows() {
         let lsp_types::HoverContents::Markup(m) = h.contents else {
             panic!("markup")
         };
-        m.value.split("\n\n").last().unwrap().to_string()
+        // T2520: without the first row's value (checked below).
+        let last = m.value.split("\n\n").last().unwrap();
+        last.split(" Line ").next().unwrap().to_string()
     };
     let t = "* 2 1 1 1\n 1 0 0 0\n# note\n 2 0 0 0\n+ 0 1\n* 1\n 3 0 0 0\n+ 0 2\n";
     assert_eq!(tail(t, 0, 2), "Applies to 2 rows, on lines 2 to 4.");
@@ -553,6 +589,36 @@ fn factor_lines_name_their_rows() {
         tail("* 1\n* 2\n 1 0 0 0\n", 0, 2),
         "No row follows before the next * line."
     );
+    // T2520: the first row's value in that column as AVL keeps it: the
+    // * and + lines applied, then Munit and Lunit, with the unit names.
+    let full = |t: &str, line: u32, ch: u32| -> String {
+        let h = mass_hover(t, lsp_types::Position::new(line, ch)).unwrap();
+        let lsp_types::HoverContents::Markup(m) = h.contents else {
+            panic!("markup")
+        };
+        m.value.split("\n\n").last().unwrap().to_string()
+    };
+    let u = "Lunit = 0.5 m\nMunit = 2 kg\n* 3 2 1 1 4\n+ 0 1 0 0\n 1 2 0 0 1 ! fin\n 5 0 0 0\n";
+    assert_eq!(
+        full(u, 2, 2),
+        "Applies to 2 rows, on lines 5 to 6. Line 5 (fin) keeps mass 6 kg."
+    );
+    // x = (2 * 2 + 1) * 0.5.
+    assert_eq!(
+        full(u, 3, 4),
+        "Applies to 2 rows, on lines 5 to 6. Line 5 (fin) keeps x 2.5 m."
+    );
+    // Ixx = 1 * 4 * 2 * 0.5^2.
+    assert_eq!(
+        full(u, 2, 10),
+        "Applies to 2 rows, on lines 5 to 6. Line 5 (fin) keeps Ixx 2 kg-m^2."
+    );
+    // No label: just the line; no row: no value.
+    assert_eq!(
+        full("* 2\n 1 0 0 0\n", 0, 2),
+        "Applies to the row on line 2. Line 2 keeps mass 2 Munit."
+    );
+    assert_eq!(full(t, 7, 4), "No row follows before the next + line.");
 }
 
 /// T2457: the row count at the end of each `*` and `+` line, in range.
@@ -713,7 +779,9 @@ fn rows_go_to_their_factor_lines() {
                 let lsp_types::HoverContents::Markup(m) = h.contents else {
                     panic!("markup")
                 };
-                let words = m.value.split("\n\n").last().unwrap().to_string();
+                let words = m.value.split("\n\n").last().unwrap();
+                // T2520: without the first row's value.
+                let words = words.split(" Line ").next().unwrap().to_string();
                 let n = item.line;
                 let inside = if let Some(r) = words.split_once(" rows, on lines ") {
                     let (a, b) = r.1.trim_end_matches('.').split_once(" to ").unwrap();
@@ -776,4 +844,402 @@ fn factor_lines_reference_their_rows() {
             }
         }
     }
+}
+
+/// T2485: document highlights in a `.mass` file.
+#[test]
+fn mass_highlights_marks_labels_and_factor_rows() {
+    use lsp_types::DocumentHighlightKind as K;
+    use ravl_lsp::mass::mass_highlights;
+    let hl = |t: &str, line: u32, ch: u32| -> Vec<(u32, u32, Option<K>)> {
+        mass_highlights(t, lsp_types::Position::new(line, ch))
+            .into_iter()
+            .map(|h| (h.range.start.line, h.range.start.character, h.kind))
+            .collect()
+    };
+    let t = "* 2 1 1 1\n 1 0 0 0 ! tank\n 2 0 0 0 ! wing\n+ 0 1\n 3 0 0 0 !  tank \n 4 0 0 0\n";
+    assert_eq!(hl(t, 1, 11), [(1, 9, Some(K::TEXT)), (4, 9, Some(K::TEXT))]);
+    assert_eq!(hl(t, 2, 12), [(2, 9, Some(K::TEXT))]);
+    // Before the label, on a row without one, or on a parameter line: none.
+    assert!(hl(t, 1, 2).is_empty());
+    assert!(hl(t, 5, 2).is_empty());
+    assert!(hl("Lunit = 1 m\n", 0, 2).is_empty());
+    // A `*` line: itself, then its rows; a `+` line likewise.
+    assert_eq!(
+        hl(t, 0, 2),
+        [
+            (0, 0, Some(K::WRITE)),
+            (1, 0, Some(K::READ)),
+            (2, 0, Some(K::READ)),
+            (4, 0, Some(K::READ)),
+            (5, 0, Some(K::READ))
+        ]
+    );
+    assert_eq!(
+        hl(t, 3, 2),
+        [
+            (3, 0, Some(K::WRITE)),
+            (4, 0, Some(K::READ)),
+            (5, 0, Some(K::READ))
+        ]
+    );
+    // b737.mass: the `*` line 31 (1-based) and its 9 rows; the factor
+    // lines' reads equal their references.
+    let b = read(&runs_dir().join("b737.mass"));
+    let reads: Vec<u32> = hl(&b, 30, 2)
+        .into_iter()
+        .skip(1)
+        .map(|(l, _, _)| l + 1)
+        .collect();
+    assert_eq!(reads, (32..=40).collect::<Vec<u32>>());
+    let uri: lsp_types::Uri = "file:///m.mass".parse().unwrap();
+    for p in mass_files(&runs_dir()) {
+        let t = read(&p);
+        for (k, line) in t.lines().enumerate() {
+            if !matches!(mass_role(line), MassRole::Multipliers | MassRole::Adders) {
+                continue;
+            }
+            let refs: Vec<u32> = ravl_lsp::mass::mass_references(
+                &t,
+                &uri,
+                lsp_types::Position::new(k as u32, 1),
+                true,
+            )
+            .into_iter()
+            .map(|l| l.range.start.line)
+            .collect();
+            let lines: Vec<u32> = hl(&t, k as u32, 1).into_iter().map(|(l, _, _)| l).collect();
+            assert_eq!(lines, refs, "{p:?}:{k}");
+        }
+    }
+}
+
+/// T2487: Rename Symbol on a `.mass` row label.
+#[test]
+fn renaming_a_row_label() {
+    use ravl_lsp::mass::{mass_label_range, mass_label_rename};
+    let uri: lsp_types::Uri = "file:///m.mass".parse().unwrap();
+    let t = "Lunit = 1 m\n 1 0 0 0 ! tank\n 2 0 0 0 ! wing\n 3 0 0 0 !  tank \n 4 0 0 0\n";
+    let pos = |l: u32, c: u32| lsp_types::Position::new(l, c);
+    assert_eq!(
+        mass_label_range(t, pos(1, 12)),
+        Some(lsp_types::Range::new(pos(1, 11), pos(1, 15)))
+    );
+    assert_eq!(mass_label_range(t, pos(1, 3)), None);
+    assert_eq!(mass_label_range(t, pos(4, 3)), None);
+    assert_eq!(mass_label_range(t, pos(0, 3)), None);
+    let edit = mass_label_rename(t, &uri, pos(3, 13), "fuel tank")
+        .unwrap()
+        .unwrap();
+    let edits = edit.changes.unwrap().remove(&uri).unwrap();
+    let got: Vec<(u32, u32, u32, &str)> = edits
+        .iter()
+        .map(|e| {
+            (
+                e.range.start.line,
+                e.range.start.character,
+                e.range.end.character,
+                e.new_text.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(got, [(1, 11, 15, "fuel tank"), (3, 12, 16, "fuel tank")]);
+    // The renamed file reads the same items, with the new labels.
+    let mut lines: Vec<String> = t.lines().map(str::to_string).collect();
+    for e in edits.iter().rev() {
+        let l = &mut lines[e.range.start.line as usize];
+        l.replace_range(
+            e.range.start.character as usize..e.range.end.character as usize,
+            &e.new_text,
+        );
+    }
+    let renamed = lines.join("\n") + "\n";
+    let (a, b) = (
+        ravl_io::mass::parse_mass(t),
+        ravl_io::mass::parse_mass(&renamed),
+    );
+    assert_eq!(a.items.len(), b.items.len());
+    for (x, y) in a.items.iter().zip(&b.items) {
+        assert_eq!((x.mass, x.xyz, x.inertia), (y.mass, y.xyz, y.inertia));
+    }
+    let labels: Vec<Option<String>> = b
+        .items
+        .iter()
+        .map(|i| i.label.as_deref().map(|s| s.trim().to_string()))
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            Some("fuel tank".into()),
+            Some("wing".into()),
+            Some("fuel tank".into()),
+            None
+        ]
+    );
+    assert_eq!(
+        mass_label_rename(t, &uri, pos(1, 12), "  ").unwrap_err(),
+        "a label needs some text after the `!`"
+    );
+    assert!(
+        mass_label_rename(t, &uri, pos(1, 2), "x")
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// T2513: SI values after unit lines that name a non-SI unit.
+#[test]
+fn si_hints_after_non_si_unit_lines() {
+    use ravl_lsp::mass::mass_unit_si_hints;
+    let all = lsp_types::Range::new(
+        lsp_types::Position::new(0, 0),
+        lsp_types::Position::new(u32::MAX, 0),
+    );
+    let labels = |t: &str| -> Vec<(u32, u32, String)> {
+        mass_unit_si_hints(t, all)
+            .into_iter()
+            .map(|h| {
+                let lsp_types::InlayHintLabel::String(s) = h.label else {
+                    panic!("label parts")
+                };
+                (h.position.line, h.position.character, s)
+            })
+            .collect()
+    };
+    let runs =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&runs).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("mass") {
+            continue;
+        }
+        let t = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("\r\n", "\n");
+        let got = labels(&t);
+        if path.file_name().unwrap() == "plane.mass" {
+            assert_eq!(
+                got,
+                vec![
+                    (14, 14, "= 0.3048 m".to_string()),
+                    (15, 16, "= 14.5939 kg".to_string())
+                ]
+            );
+        } else {
+            // m, kg and s lines get none.
+            assert!(got.is_empty(), "{}: {got:?}", path.display());
+        }
+        seen += 1;
+    }
+    assert!(seen >= 5);
+    // AVL takes the whole rest of a unit line as the name, so "g ! grams"
+    // is no known unit.
+    let t = "Lunit = 2 in\nMunit = 3 g ! grams\nTunit = 2 min\nLunit = 1 slug\nMunit = 1 lbm\n  1 2 3 4 ft\n";
+    assert_eq!(
+        labels(t),
+        vec![
+            (0, 12, "= 0.0508 m".to_string()),
+            (2, 13, "= 120 s".to_string()),
+            (4, 13, "= 0.453592 kg".to_string()),
+        ]
+    );
+    let h = &mass_unit_si_hints(t, all)[0];
+    let Some(lsp_types::InlayHintTooltip::String(tip)) = &h.tooltip else {
+        panic!("no tooltip")
+    };
+    assert_eq!(
+        tip,
+        "1 in = 0.0254 m. AVL 3.52 uses the unit name only as a label."
+    );
+    // Only the hints inside the range.
+    let one = lsp_types::Range::new(
+        lsp_types::Position::new(2, 0),
+        lsp_types::Position::new(3, 0),
+    );
+    assert_eq!(mass_unit_si_hints(t, one).len(), 1);
+    assert_eq!(
+        labels("Munit = 3 g\n"),
+        vec![(0, 11, "= 0.003 kg".to_string())]
+    );
+}
+
+/// T2516: a row number's hover in a file with non-SI unit names adds the
+/// value in SI units, after the `*` and `+` lines.
+#[test]
+fn row_numbers_in_si_units() {
+    let tail = |t: &str, line: u32, ch: u32| -> String {
+        let h = mass_hover(t, Position::new(line, ch)).unwrap();
+        let s = text_of(&h);
+        s.split_once("\n\nIn SI units, after the `*` and `+` lines: ")
+            .map_or(String::new(), |(_, v)| v.to_string())
+    };
+    // plane.mass: ft and slug; the first row on line 24.
+    let t = read(&runs_dir().join("plane.mass"));
+    assert_eq!(tail(&t, 23, 2), "2.5875 kg");
+    assert_eq!(tail(&t, 23, 9), "0.00750722 m");
+    assert_eq!(tail(&t, 23, 30), "1.83035 kg-m^2");
+    // The same numbers from the factors (slug = 14.5939 kg, ft = 0.3048 m).
+    let slug: f64 = 0.45359237 * 9.80665 / 0.3048;
+    assert!((0.1773 * slug - 2.5875).abs() < 5e-5);
+    assert!((1.350 * slug * 0.3048 * 0.3048 - 1.83035).abs() < 5e-6);
+    // Files with m and kg names: nothing added.
+    for p in mass_files(&runs_dir()) {
+        if p.file_name().unwrap() == "plane.mass" {
+            continue;
+        }
+        let t = read(&p);
+        let file = ravl_io::mass::parse_mass(&t);
+        for item in &file.items {
+            if let Some(h) = mass_hover(&t, Position::new(item.line as u32 - 1, 1)) {
+                assert!(!text_of(&h).contains("In SI units"), "{p:?}");
+            }
+        }
+    }
+    // Mixed: lb with m; a * line doubles the mass first.
+    let t = "Lunit = 1 m\nMunit = 1 lb\n* 2 1 1 1 1 1 1\n 2 1 0 0 1 1 1\n";
+    assert_eq!(tail(t, 3, 1), "1.81437 kg");
+    assert_eq!(tail(t, 3, 3), "");
+    assert_eq!(tail(t, 3, 9), "0.453592 kg-m^2");
+    // An unknown name: nothing.
+    assert_eq!(tail("Lunit = 1 furlong\n 2 1 0 0\n", 1, 3), "");
+    // A * line's number: no SI words.
+    assert_eq!(tail(t, 2, 2), "");
+}
+
+/// T2523: the total hint's tooltip adds SI values in a non-SI file.
+#[test]
+fn total_tooltip_in_si_units() {
+    use ravl_lsp::mass::mass_total_hint;
+    let tip = |t: &str| match mass_total_hint(t, everything()).unwrap().tooltip {
+        Some(lsp_types::InlayHintTooltip::String(s)) => s,
+        _ => panic!("a plain tooltip"),
+    };
+    let slug: f64 = 0.45359237 * 9.80665 / 0.3048;
+    // 2 slug at x 1 ft and 2 slug at x 3 ft: 4 slug, CG x 2 ft;
+    // Iyy about the CG = 2 * 1 + 2 * 1 = 4 slug-ft^2.
+    let t = "Lunit = 1 ft\nMunit = 1 slug\n 2 1 0 0\n 2 3 0 0\n";
+    let s = tip(t);
+    let want = format!(
+        " In SI units: {} kg, CG x 0.6096 y 0 z 0 m; Ixx 0, Iyy {}, Izz {} kg-m^2.",
+        "58.3756", "5.42327", "5.42327"
+    );
+    assert!(s.ends_with(&want), "{s}");
+    assert!((4.0 * slug - 58.3756).abs() < 5e-5);
+    assert!((4.0 * slug * 0.3048 * 0.3048 - 5.42327).abs() < 5e-6);
+    // m and kg: nothing added; an unknown name: nothing added.
+    assert!(!tip("Lunit = 1 m\nMunit = 1 kg\n 2 1 0 0\n").contains("In SI units"));
+    assert!(!tip("Lunit = 1 furlong\nMunit = 1 slug\n 2 1 0 0\n").contains("In SI units"));
+    // plane.mass names ft and slug.
+    let plane = read(&runs_dir().join("plane.mass"));
+    assert!(tip(&plane).contains(". In SI units: "), "{}", tip(&plane));
+}
+
+/// T2531: SI values after g and rho in a file with non-SI unit names.
+#[test]
+fn g_and_rho_in_si_units() {
+    use ravl_lsp::mass::mass_g_rho_si_hints;
+    let all = lsp_types::Range::new(Position::new(0, 0), Position::new(u32::MAX, 0));
+    let labels = |t: &str| -> Vec<(u32, String)> {
+        mass_g_rho_si_hints(t, all)
+            .into_iter()
+            .map(|h| {
+                let lsp_types::InlayHintLabel::String(s) = h.label else {
+                    panic!("label parts")
+                };
+                (h.position.line, s)
+            })
+            .collect()
+    };
+    let (ft, slug): (f64, f64) = (0.3048, 0.45359237 * 9.80665 / 0.3048);
+    // plane.mass: g = 32.18 ft/s^2, rho = 0.002378 slug/ft^3.
+    let plane = read(&runs_dir().join("plane.mass"));
+    assert_eq!(
+        labels(&plane),
+        [
+            (18, "= 9.80846 m/s^2".to_string()),
+            (19, "= 1.22557 kg/m^3".to_string())
+        ]
+    );
+    assert!((32.18 * ft - 9.80846).abs() < 5e-6);
+    assert!((0.002378 * slug / ft.powi(3) - 1.22557).abs() < 5e-6);
+    // Every other sample names m, kg and s: none.
+    for p in mass_files(&runs_dir()) {
+        if p.file_name().unwrap() != "plane.mass" {
+            assert!(labels(&read(&p)).is_empty(), "{p:?}");
+        }
+    }
+    // Mixed names: g needs only length and time; without a Tunit line the
+    // time unit is named "Tunit", which is no known unit.
+    assert_eq!(
+        labels("Lunit = 1 in\nMunit = 1 kg\nTunit = 1 s\ng = 386.1\nrho = 1\n"),
+        [
+            (3, "= 9.80694 m/s^2".to_string()),
+            (4, "= 61023.7 kg/m^3".to_string())
+        ]
+    );
+    assert_eq!(
+        labels("Lunit = 1 in\nMunit = 1 kg\ng = 386.1\nrho = 1\n"),
+        [(3, "= 61023.7 kg/m^3".to_string())]
+    );
+    assert_eq!(
+        labels("Lunit = 1 m\nMunit = 1 lb\ng = 9.81\nrho = 2\n"),
+        [(3, "= 0.907185 kg/m^3".to_string())]
+    );
+    // An unknown name: none.
+    assert!(labels("Lunit = 1 furlong\ng = 1\n").is_empty());
+}
+
+/// T2534: completion after a unit line's number offers the unit names.
+#[test]
+fn unit_names_complete_after_the_number() {
+    use ravl_lsp::mass::mass_completion;
+    let items = |line: &str| -> Vec<(String, String, u32)> {
+        let pos = Position::new(0, line.encode_utf16().count() as u32);
+        mass_completion(line, pos)
+            .into_iter()
+            .map(|i| {
+                let Some(lsp_types::CompletionTextEdit::Edit(e)) = i.text_edit else {
+                    panic!("no edit")
+                };
+                assert_eq!(e.new_text, i.label);
+                assert_eq!(e.range.end, pos);
+                (i.label, i.detail.unwrap(), e.range.start.character)
+            })
+            .collect()
+    };
+    let s = |v: &[(&str, &str, u32)]| -> Vec<(String, String, u32)> {
+        v.iter().map(|&(a, b, c)| (a.into(), b.into(), c)).collect()
+    };
+    assert_eq!(
+        items("Lunit = 0.0254 "),
+        s(&[
+            ("m", "SI (m)", 15),
+            ("ft", "1 ft = 0.3048 m", 15),
+            ("in", "1 in = 0.0254 m", 15),
+            ("cm", "1 cm = 0.01 m", 15),
+            ("mm", "1 mm = 0.001 m", 15),
+            ("km", "1 km = 1000 m", 15),
+        ])
+    );
+    // Over the letters typed so far.
+    let partial = items("Munit = 1  sl");
+    assert_eq!(partial.len(), 4);
+    assert!(partial.iter().all(|(_, _, start)| *start == 11));
+    assert_eq!(
+        partial[1],
+        ("slug".into(), "1 slug = 14.5939 kg".into(), 11)
+    );
+    assert_eq!(
+        items("Tunit = 1 "),
+        s(&[("s", "SI (s)", 10), ("min", "1 min = 60 s", 10)])
+    );
+    // Not before the number ends, not after a non-number, not on g or
+    // a row; then the parameter-name completion applies as before.
+    assert!(items("Lunit = 1").is_empty());
+    assert!(items("Lunit = x ").is_empty());
+    assert!(items("g = 9.81 ").is_empty());
+    assert!(items(" 1 2 3 ").is_empty());
+    assert!(items("Lunit = 1 ft/").is_empty());
+    assert_eq!(mass_completion("Lu", Position::new(0, 2)).len(), 5);
 }

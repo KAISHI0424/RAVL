@@ -71,6 +71,8 @@ pub fn capabilities() -> ServerCapabilities {
         // T1946: quick fixes for unknown sweep columns.
         code_action_provider: Some(lsp_types::CodeActionProviderCapability::Simple(true)),
         // T2471: renaming a control in the .avl and .run files together.
+        // T2481: a .run control name's lines highlighted.
+        document_highlight_provider: Some(lsp_types::OneOf::Left(true)),
         // T2473: with a prepare step that names the control's range.
         rename_provider: Some(lsp_types::OneOf::Right(lsp_types::RenameOptions {
             prepare_provider: Some(true),
@@ -395,13 +397,22 @@ impl Server {
                 // T2415: trim counts on the run case header lines.
                 Some((doc, language)) if language == RUN_LANGUAGE => {
                     let path = diagnostics::uri_to_path(&p.text_document.uri);
-                    run::run_case_hints(doc.text(), path.as_deref(), p.range)
+                    let mut h = run::run_case_hints(doc.text(), path.as_deref(), p.range);
+                    // T2432: and the unit AVL writes where a line has none.
+                    h.extend(run::run_unit_hints(doc.text(), path.as_deref(), p.range));
+                    // T2528: and SI values with a ft/slug .mass file.
+                    h.extend(run::run_si_hints(doc.text(), path.as_deref(), p.range));
+                    h
                 }
                 Some((doc, language)) if language == MASS_LANGUAGE => {
                     let mut h = mass::mass_inlay_hints(doc.text(), p.range);
                     h.extend(mass::mass_total_hint(doc.text(), p.range));
                     // T2457: the row count after each `*` and `+` line.
                     h.extend(mass::mass_factor_hints(doc.text(), p.range));
+                    // T2513: SI values of named non-SI units.
+                    h.extend(mass::mass_unit_si_hints(doc.text(), p.range));
+                    // T2531: and of g and rho.
+                    h.extend(mass::mass_g_rho_si_hints(doc.text(), p.range));
                     h
                 }
                 // T2324: point and value counts.
@@ -494,6 +505,12 @@ impl Server {
                             uri,
                             (p.range.start.line, p.range.end.line),
                         ))
+                        // T2536: and a unit line's value/unit mix-up.
+                        .chain(mass::unit_mixup_fixes(
+                            doc.text(),
+                            uri,
+                            (p.range.start.line, p.range.end.line),
+                        ))
                         .map(lsp_types::CodeActionOrCommand::CodeAction)
                         .collect()
                 }
@@ -507,6 +524,40 @@ impl Server {
                         (p.range.start.line, p.range.end.line),
                     )
                     .into_iter()
+                    // T2491: and copying the case under the cursor.
+                    .chain(run::run_copy_case(doc.text(), uri, p.range.start.line))
+                    // T2494: and removing it.
+                    .chain(run::run_remove_case(doc.text(), uri, p.range.start.line))
+                    // T2497: and moving it up or down one place.
+                    .chain(run::run_move_case(doc.text(), uri, p.range.start.line))
+                    // T2499: and a constraint line back to AVL's default.
+                    .chain(run::run_reset_constraint(
+                        doc.text(),
+                        uri,
+                        p.range.start.line,
+                    ))
+                    // T2509: and the unit AVL writes on a line without one.
+                    .chain(run::run_write_unit(
+                        doc.text(),
+                        uri,
+                        path.as_deref(),
+                        p.range.start.line,
+                    ))
+                    // T2539: and a unit AVL writes differently.
+                    .chain(run::run_fix_unit(
+                        doc.text(),
+                        uri,
+                        path.as_deref(),
+                        p.range.start.line,
+                    ))
+                    // T2542: and every unit, missing or differing.
+                    .chain(run::run_write_avl_units(doc.text(), uri, path.as_deref()))
+                    // T2511: and every missing unit at once.
+                    .chain(run::run_write_all_units(doc.text(), uri, path.as_deref()))
+                    // T2504: and a parameter line back to AVL's starting value.
+                    .chain(path.as_deref().and_then(|path| {
+                        run::run_reset_parameter(doc.text(), uri, path, p.range.start.line)
+                    }))
                     .map(lsp_types::CodeActionOrCommand::CodeAction)
                     .collect()
                 }
@@ -618,6 +669,32 @@ impl Server {
             };
             return Response::new_ok(r.id, found);
         }
+        if r.method == lsp_types::request::DocumentHighlightRequest::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::DocumentHighlightParams>(r.params)
+            else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad documentHighlight parameters".to_string(),
+                );
+            };
+            let tp = p.text_document_position_params;
+            let found = match self.documents.get(&tp.text_document.uri) {
+                Some((doc, language)) if language == RUN_LANGUAGE => {
+                    run::run_highlights(doc.text(), tp.position)
+                }
+                // T2485: a .mass label's rows, or a `*`/`+` line's rows.
+                Some((doc, language)) if language == MASS_LANGUAGE => {
+                    mass::mass_highlights(doc.text(), tp.position)
+                }
+                // T2483: an .avl CONTROL or DESIGN name's lines.
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    variables::highlights(doc.text(), tp.position)
+                }
+                _ => Vec::new(),
+            };
+            return Response::new_ok(r.id, found);
+        }
         if r.method == lsp_types::request::PrepareRenameRequest::METHOD {
             let Ok(tp) = serde_json::from_value::<lsp_types::TextDocumentPositionParams>(r.params)
             else {
@@ -633,6 +710,12 @@ impl Server {
                     run::control_name_range_in_avl(doc.text(), tp.position)
                         .or_else(|| variables::design_name_range(doc.text(), tp.position))
                 }
+                (Some((doc, language)), _)
+                    if language == RUN_LANGUAGE
+                        && run::run_title_range(doc.text(), tp.position).is_some() =>
+                {
+                    run::run_title_range(doc.text(), tp.position)
+                }
                 (Some((doc, language)), Some(path)) if language == RUN_LANGUAGE => {
                     let avl = ravl_io::case::companion_path(&path, "avl");
                     let avl_text = diagnostics::path_to_uri(&avl)
@@ -644,6 +727,22 @@ impl Server {
                         });
                     avl_text
                         .and_then(|a| run::control_name_range_in_run(&a, doc.text(), tp.position))
+                }
+                // T2487: a .mass row label.
+                (Some((doc, language)), _) if language == MASS_LANGUAGE => {
+                    mass::mass_label_range(doc.text(), tp.position)
+                }
+                // T2476: a sweep path naming a control or design.
+                (Some((doc, language)), Some(path)) if language == SWEEP_LANGUAGE => {
+                    sweep::sweep_rename_range(doc.text(), &path, tp.position, |p| {
+                        let uri = diagnostics::path_to_uri(p)?;
+                        match self.documents.get(&uri) {
+                            Some((d, _)) => Some(d.text().to_string()),
+                            None => std::fs::read(p)
+                                .ok()
+                                .map(|b| String::from_utf8_lossy(&b).into_owned()),
+                        }
+                    })
                 }
                 _ => None,
             };
@@ -674,7 +773,20 @@ impl Server {
                         .map(|b| String::from_utf8_lossy(&b).into_owned()),
                 }
             };
-            let found = if language == RUN_LANGUAGE {
+            // T2489: a run case title first.
+            let title = (language == RUN_LANGUAGE)
+                .then(|| {
+                    run::run_title_rename(
+                        doc.text(),
+                        &tp.text_document.uri,
+                        tp.position,
+                        &p.new_name,
+                    )
+                })
+                .and_then(Result::transpose);
+            let found = if let Some(t) = title {
+                Some(t.map(Some))
+            } else if language == RUN_LANGUAGE {
                 let avl = ravl_io::case::companion_path(&path, "avl");
                 text_of(&avl).map(|a| {
                     run::control_rename_from_run(
@@ -684,6 +796,23 @@ impl Server {
                         &p.new_name,
                     )
                 })
+            } else if language == MASS_LANGUAGE {
+                // T2487: a row label, on every row with it.
+                Some(mass::mass_label_rename(
+                    doc.text(),
+                    &tp.text_document.uri,
+                    tp.position,
+                    &p.new_name,
+                ))
+            } else if language == SWEEP_LANGUAGE {
+                // T2476: a sweep path naming a control or design.
+                Some(sweep::sweep_rename(
+                    doc.text(),
+                    &path,
+                    tp.position,
+                    &p.new_name,
+                    text_of,
+                ))
             } else if language == AVL_LANGUAGE {
                 let run_path = ravl_io::case::companion_path(&path, "run");
                 let run_text = text_of(&run_path);
@@ -735,6 +864,18 @@ impl Server {
                         found.extend(run::control_uses_in_run(doc.text(), &path, tp.position));
                     }
                     found
+                }
+                // T2479: a .run control name: its CONTROL lines and .run lines.
+                Some((doc, language)) if language == RUN_LANGUAGE => {
+                    match diagnostics::uri_to_path(&tp.text_document.uri) {
+                        Some(path) => run::run_control_references(
+                            doc.text(),
+                            &path,
+                            tp.position,
+                            p.context.include_declaration,
+                        ),
+                        None => Vec::new(),
+                    }
                 }
                 // T2464: a .mass `*` or `+` line's rows.
                 Some((doc, language)) if language == MASS_LANGUAGE => mass::mass_references(

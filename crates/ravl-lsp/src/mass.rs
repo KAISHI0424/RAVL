@@ -266,14 +266,16 @@ pub fn mass_hover(text: &str, pos: Position) -> Option<Hover> {
             .iter()
             .find(|i| i.line == pos.line as usize + 1)?;
         let n = short_number;
-        let [x, y, z] = item.xyz;
-        let [ixx, iyy, izz, ixy, ixz, iyz] = item.inertia;
+        // T2517: scaled by the Lunit and Munit values, as MASGET keeps it.
+        let (um, ul) = (file.mass_unit.value, file.length_unit.value);
+        let [x, y, z] = item.xyz.map(|v| v * ul);
+        let [ixx, iyy, izz, ixy, ixz, iyz] = item.inertia.map(|v| v * um * ul * ul);
         let (m, l) = (&file.mass_unit.unit, &file.length_unit.unit);
         let label = item.label.as_deref().map_or("", str::trim);
         return Some(Hover {
             contents: HoverContents::Markup(markup(format!(
                 "**{label}**: mass {} {m} at x {}, y {}, z {} {l}; Ixx {}, Iyy {}, Izz {}, Ixy {}, Ixz {}, Iyz {} {m}-{l}^2 (after the `*` and `+` lines)",
-                n(item.mass),
+                n(item.mass * um),
                 n(x),
                 n(y),
                 n(z),
@@ -291,9 +293,18 @@ pub fn mass_hover(text: &str, pos: Position) -> Option<Hover> {
         .into_iter()
         .find(|(_, n)| n.start <= col && col < n.end)?;
     let mut doc = mass_column_markdown(role, i)?;
+    // T2516: on a row of a file with non-SI unit names, the number in SI
+    // units after the `*` and `+` lines.
+    if role == MassRole::Row {
+        doc.push_str(&row_si_words(text, pos.line as usize + 1, i));
+    }
     // T2455: on a `*` or `+` line, the rows it applies to.
     if matches!(role, MassRole::Multipliers | MassRole::Adders) {
         doc.push_str(&rows_applied(text, pos.line as usize, role));
+        // T2520: and what the first of them keeps in this column.
+        if let Some(&first) = rows_after(text, pos.line as usize, role).first() {
+            doc.push_str(&kept_value_words(text, first, i));
+        }
     }
     Some(Hover {
         contents: HoverContents::Markup(markup(doc)),
@@ -318,6 +329,35 @@ fn rows_applied(text: &str, at: usize, role: MassRole) -> String {
             rows.len()
         ),
     }
+}
+
+/// T2520: " Line 32 (wing) keeps mass 11008.7 kg." for
+/// column `i` of the row on 1-based line `line`: its value after the `*`
+/// and `+` lines, scaled by Munit and Lunit as MASGET keeps it.
+fn kept_value_words(text: &str, line: usize, i: usize) -> String {
+    let file = ravl_io::mass::parse_mass(text);
+    let Some(item) = file.items.iter().find(|it| it.line == line) else {
+        return String::new();
+    };
+    let (m, l) = (&file.mass_unit.unit, &file.length_unit.unit);
+    let (um, ul) = (file.mass_unit.value, file.length_unit.value);
+    let (value, unit) = match i {
+        0 => (item.mass * um, m.clone()),
+        1..=3 => (item.xyz[i - 1] * ul, l.clone()),
+        _ => (item.inertia[i - 4] * um * ul * ul, format!("{m}-{l}^2")),
+    };
+    let label = item
+        .label
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map_or_else(String::new, |s| format!(" ({s})"));
+    format!(
+        " Line {line}{label} keeps {} {} {unit}.",
+        MASS_TABLE[i].name,
+        short_number(value)
+    )
+    .replace(" .", ".")
 }
 
 /// T2457: at the end of each `*` and `+` line in `range`, how many rows it
@@ -369,6 +409,178 @@ fn rows_after(text: &str, at: usize, role: MassRole) -> Vec<usize> {
         .collect()
 }
 
+/// T2513: the size in SI units of a unit name AVL does not know but
+/// people write in `.mass` files: (name, SI unit, factor). Exact by
+/// definition (the slug from the pound, g0 and the foot).
+const NON_SI_UNITS: [(&str, &str, f64); 10] = [
+    ("ft", "m", 0.3048),
+    ("in", "m", 0.0254),
+    ("cm", "m", 0.01),
+    ("mm", "m", 0.001),
+    ("km", "m", 1000.0),
+    ("slug", "kg", 0.45359237 * 9.80665 / 0.3048),
+    ("lb", "kg", 0.45359237),
+    ("lbm", "kg", 0.45359237),
+    ("g", "kg", 0.001),
+    ("min", "s", 60.0),
+];
+
+/// T2516: the size in `si` of one `unit` (1 when `unit` is `si`), from
+/// [`NON_SI_UNITS`].
+fn si_factor(unit: &str, si: &str) -> Option<f64> {
+    if unit == si {
+        return Some(1.0);
+    }
+    NON_SI_UNITS
+        .iter()
+        .find(|(u, s, _)| *u == unit && *s == si)
+        .map(|&(_, _, f)| f)
+}
+
+/// T2525: the size in SI units of one `length^l mass^m time^t` in the
+/// file's named units (the Lunit, Munit and Tunit names, not their
+/// values), when every name it needs is known (ft, in, slug, lb, min, ...) and at
+/// least one of them is not SI already; `None` otherwise.
+pub fn named_si_scale(file: &ravl_io::mass::MassFile, l: i32, m: i32, t: i32) -> Option<f64> {
+    let parts = [
+        (&file.length_unit.unit, "m", l),
+        (&file.mass_unit.unit, "kg", m),
+        (&file.time_unit.unit, "s", t),
+    ];
+    let mut scale = 1.0;
+    let mut non_si = false;
+    for (name, si, e) in parts {
+        if e == 0 {
+            continue;
+        }
+        scale *= si_factor(name, si)?.powi(e);
+        non_si |= name.as_str() != si;
+    }
+    non_si.then_some(scale)
+}
+
+/// T2516: for column `i` of the row on 1-based line `line`, when its unit
+/// names are not all SI but all known: "In SI units, after the `*` and
+/// `+` lines: 0.36576 m" (the value MASGET keeps, times the factors).
+fn row_si_words(text: &str, line: usize, i: usize) -> String {
+    let file = ravl_io::mass::parse_mass(text);
+    let Some(item) = file.items.iter().find(|it| it.line == line) else {
+        return String::new();
+    };
+    let (m, l) = (&file.mass_unit.unit, &file.length_unit.unit);
+    let (um, ul) = (file.mass_unit.value, file.length_unit.value);
+    let (value, si, factor, si_names) = match i {
+        0 => (item.mass * um, "kg", si_factor(m, "kg"), m == "kg"),
+        1..=3 => (item.xyz[i - 1] * ul, "m", si_factor(l, "m"), l == "m"),
+        _ => (
+            item.inertia[i - 4] * um * ul * ul,
+            "kg-m^2",
+            si_factor(m, "kg")
+                .zip(si_factor(l, "m"))
+                .map(|(a, b)| a * b * b),
+            m == "kg" && l == "m",
+        ),
+    };
+    match factor {
+        Some(f) if !si_names => format!(
+            "\n\nIn SI units, after the `*` and `+` lines: {} {si}",
+            short_number(value * f)
+        ),
+        _ => String::new(),
+    }
+}
+
+/// T2513: at the end of each `Lunit`, `Munit` or `Tunit` line inside
+/// `range` whose unit name is a common non-SI one (ft, in, slug, lb, min, ...), the value in SI
+/// units ("= 0.3048 m"). AVL itself uses the name only as a label.
+pub fn mass_unit_si_hints(text: &str, range: Range) -> Vec<InlayHint> {
+    let mut out = Vec::new();
+    for (row, line) in lsp_lines(text).into_iter().enumerate() {
+        let Some((name, _)) = line.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        if !["Lunit", "Munit", "Tunit"].contains(&name) {
+            continue;
+        }
+        let own = ravl_io::mass::parse_mass(line);
+        let q = match name {
+            "Lunit" => own.length_unit,
+            "Munit" => own.mass_unit,
+            _ => own.time_unit,
+        };
+        let Some(&(unit, si, factor)) = NON_SI_UNITS.iter().find(|(u, _, _)| *u == q.unit) else {
+            continue;
+        };
+        let wanted_si = match name {
+            "Lunit" => "m",
+            "Munit" => "kg",
+            _ => "s",
+        };
+        if si != wanted_si {
+            continue;
+        }
+        let pos = Position::new(row as u32, utf16_column(line, line.trim_end().len()));
+        if pos < range.start || pos >= range.end {
+            continue;
+        }
+        let value = short_number(q.value * factor);
+        out.push(InlayHint {
+            position: pos,
+            label: InlayHintLabel::String(format!("= {value} {si}")),
+            kind: None,
+            text_edits: None,
+            tooltip: Some(InlayHintTooltip::String(format!(
+                "1 {unit} = {} {si}. AVL 3.52 uses the unit name only as a label.",
+                short_number(factor)
+            ))),
+            padding_left: Some(true),
+            padding_right: None,
+            data: None,
+        });
+    }
+    out
+}
+
+/// T2531: at the end of each `g` and `rho` line inside `range`, the value
+/// in SI units when the file's unit names are non-SI ones
+/// ([`named_si_scale`]): "= 9.80846 m/s^2", "= 1.22555 kg/m^3".
+pub fn mass_g_rho_si_hints(text: &str, range: Range) -> Vec<InlayHint> {
+    let file = ravl_io::mass::parse_mass(text);
+    let mut out = Vec::new();
+    for (row, line) in lsp_lines(text).into_iter().enumerate() {
+        let MassRole::Parameter(name) = mass_role(line) else {
+            continue;
+        };
+        let own = ravl_io::mass::parse_mass(line);
+        let (q, scale, si) = match name {
+            "g" => (own.gravity, named_si_scale(&file, 1, 0, -2), "m/s^2"),
+            "rho" => (own.density, named_si_scale(&file, -3, 1, 0), "kg/m^3"),
+            _ => continue,
+        };
+        let Some(scale) = scale else {
+            continue;
+        };
+        let pos = Position::new(row as u32, utf16_column(line, line.trim_end().len()));
+        if pos < range.start || pos >= range.end {
+            continue;
+        }
+        out.push(InlayHint {
+            position: pos,
+            label: InlayHintLabel::String(format!("= {} {si}", short_number(q.value * scale))),
+            kind: None,
+            text_edits: None,
+            tooltip: Some(InlayHintTooltip::String(
+                "In SI units, from the file's Lunit, Munit and Tunit names.".to_string(),
+            )),
+            padding_left: Some(true),
+            padding_right: None,
+            data: None,
+        });
+    }
+    out
+}
+
 /// Column hints before each number of the table rows and the `*` and `+`
 /// lines whose position lies in `range`.
 pub fn mass_inlay_hints(text: &str, range: Range) -> Vec<InlayHint> {
@@ -416,6 +628,20 @@ pub fn mass_total_hint(text: &str, range: Range) -> Option<InlayHint> {
     let [x, y, z] = p.cg;
     let [ixx, iyy, izz, ixy, ixz, iyz] = p.inertia;
     let items = file.items.len();
+    // T2523: in SI units too when the names are known non-SI ones.
+    let si = match (si_factor(m, "kg"), si_factor(l, "m")) {
+        (Some(fm), Some(fl)) if !(m == "kg" && l == "m") => format!(
+            " In SI units: {} kg, CG x {} y {} z {} m; Ixx {}, Iyy {}, Izz {} kg-m^2.",
+            n(p.mass * fm),
+            n(x * fl),
+            n(y * fl),
+            n(z * fl),
+            n(ixx * fm * fl * fl),
+            n(iyy * fm * fl * fl),
+            n(izz * fm * fl * fl)
+        ),
+        _ => String::new(),
+    };
     Some(InlayHint {
         position: pos,
         label: InlayHintLabel::String(format!(
@@ -428,7 +654,7 @@ pub fn mass_total_hint(text: &str, range: Range) -> Option<InlayHint> {
         kind: None,
         text_edits: None,
         tooltip: Some(InlayHintTooltip::String(format!(
-            "{items} mass item{}. About the CG, in {m}-{l}^2: Ixx {}, Iyy {}, Izz {}, Ixy {}, Ixz {}, Iyz {}.",
+            "{items} mass item{}. About the CG, in {m}-{l}^2: Ixx {}, Iyy {}, Izz {}, Ixy {}, Ixz {}, Iyz {}.{si}",
             if items == 1 { "" } else { "s" },
             n(ixx),
             n(iyy),
@@ -594,6 +820,10 @@ pub fn mass_completion(text: &str, pos: Position) -> Vec<lsp_types::CompletionIt
     };
     let units: Vec<u16> = line.encode_utf16().take(pos.character as usize).collect();
     let typed = String::from_utf16_lossy(&units);
+    // T2534: after a unit line's number, the unit names.
+    if let Some(items) = unit_name_completion(&typed, pos) {
+        return items;
+    }
     if !typed.chars().all(|c| c.is_ascii_alphabetic()) {
         return Vec::new();
     }
@@ -624,6 +854,289 @@ pub fn mass_completion(text: &str, pos: Position) -> Vec<lsp_types::CompletionIt
                 new_text: format!("{name} = "),
             })),
             ..Default::default()
+        })
+        .collect()
+}
+
+/// T2536: a unit line whose value is the SI size of the non-SI unit it
+/// names (`Lunit = 0.3048 ft`), within 1e-3: 0-based row, the line's
+/// name, unit name, that size and the SI unit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnitMixup {
+    /// 0-based line.
+    pub row: u32,
+    /// `Lunit`, `Munit` or `Tunit`.
+    pub name: &'static str,
+    /// The unit name on the line (`ft`).
+    pub unit: &'static str,
+    /// Its size in SI units (0.3048).
+    pub factor: f64,
+    /// The SI unit (`m`).
+    pub si: &'static str,
+}
+
+/// T2536: every [`UnitMixup`] of the file.
+pub fn unit_mixups(text: &str) -> Vec<UnitMixup> {
+    let mut out = Vec::new();
+    for (row, line) in lsp_lines(text).into_iter().enumerate() {
+        let MassRole::Parameter(name) = mass_role(line) else {
+            continue;
+        };
+        let own = ravl_io::mass::parse_mass(line);
+        let (q, si) = match name {
+            "Lunit" => (own.length_unit, "m"),
+            "Munit" => (own.mass_unit, "kg"),
+            "Tunit" => (own.time_unit, "s"),
+            _ => continue,
+        };
+        if let Some(&(unit, _, factor)) = NON_SI_UNITS
+            .iter()
+            .find(|(u, s, _)| *u == q.unit && *s == si)
+            && (q.value - factor).abs() <= 1e-3 * factor
+        {
+            out.push(UnitMixup {
+                row: row as u32,
+                name,
+                unit,
+                factor,
+                si,
+            });
+        }
+    }
+    out
+}
+
+/// T2536: the diagnostic's words for a [`UnitMixup`].
+pub fn unit_mixup_message(m: &UnitMixup) -> String {
+    let f = short_number(m.factor);
+    format!(
+        "{} = {f} {} makes one unit {f} {} ({} {}); if the file is in {}, write 1 {} or {f} {}.",
+        m.name,
+        m.unit,
+        m.unit,
+        short_number(m.factor * m.factor),
+        m.si,
+        m.unit,
+        m.unit,
+        m.si
+    )
+}
+
+/// T2536: quick fixes for the [`UnitMixup`]s between lines `first` and
+/// `last`: write `1 ft` or `0.3048 m` in place of the value and unit.
+pub fn unit_mixup_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    (first, last): (u32, u32),
+) -> Vec<lsp_types::CodeAction> {
+    let lines = lsp_lines(text);
+    let mut out = Vec::new();
+    for m in unit_mixups(text) {
+        if m.row < first || m.row > last {
+            continue;
+        }
+        let line = lines[m.row as usize];
+        let Some(eq) = line.find('=') else { continue };
+        let start = eq + 1 + (line[eq + 1..].len() - line[eq + 1..].trim_start().len());
+        let range = Range::new(
+            Position::new(m.row, utf16_column(line, start)),
+            Position::new(m.row, utf16_column(line, line.trim_end().len())),
+        );
+        for new in [
+            format!("1 {}", m.unit),
+            format!("{} {}", short_number(m.factor), m.si),
+        ] {
+            out.push(lsp_types::CodeAction {
+                title: format!("Write {} = {new}", m.name),
+                kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+                edit: Some(lsp_types::WorkspaceEdit {
+                    changes: Some(
+                        std::iter::once((uri.clone(), vec![lsp_types::TextEdit::new(range, new)]))
+                            .collect(),
+                    ),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            });
+        }
+    }
+    out
+}
+
+/// T2534: on an `Lunit`, `Munit` or `Tunit` line whose text up to the
+/// cursor (`typed`) is `NAME = number ` and then only letters, the unit
+/// names of that kind with a known SI size (the SI name first), each
+/// replacing those letters, with its size as detail.
+fn unit_name_completion(typed: &str, pos: Position) -> Option<Vec<lsp_types::CompletionItem>> {
+    let (name, rest) = typed.split_once('=')?;
+    let si = match name.trim() {
+        "Lunit" => "m",
+        "Munit" => "kg",
+        "Tunit" => "s",
+        _ => return None,
+    };
+    let rest = rest.trim_start();
+    let number_end = rest.find(char::is_whitespace)?;
+    rest[..number_end].parse::<f64>().ok()?;
+    let letters = rest[number_end..].trim_start();
+    if !letters.chars().all(|c| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    let start = pos.character - letters.encode_utf16().count() as u32;
+    let range = Range::new(Position::new(pos.line, start), pos);
+    let names = std::iter::once((si, 1.0)).chain(
+        NON_SI_UNITS
+            .iter()
+            .filter(|(u, s, _)| *s == si && *u != "lbm")
+            .map(|&(u, _, f)| (u, f)),
+    );
+    Some(
+        names
+            .enumerate()
+            .map(|(k, (unit, factor))| lsp_types::CompletionItem {
+                label: unit.to_string(),
+                kind: Some(lsp_types::CompletionItemKind::UNIT),
+                detail: Some(if unit == si {
+                    format!("SI ({si})")
+                } else {
+                    format!("1 {unit} = {} {si}", short_number(factor))
+                }),
+                sort_text: Some(format!("{k:02}")),
+                filter_text: Some(unit.to_string()),
+                text_edit: Some(lsp_types::CompletionTextEdit::Edit(lsp_types::TextEdit {
+                    range,
+                    new_text: unit.to_string(),
+                })),
+                ..Default::default()
+            })
+            .collect(),
+    )
+}
+
+/// T2487: the range of the label (trimmed, after the `!`) of the row at
+/// `pos` when the cursor is on it, for prepareRename.
+pub fn mass_label_range(text: &str, pos: Position) -> Option<Range> {
+    let lines = lsp_lines(text);
+    let line = *lines.get(pos.line as usize)?;
+    let (s, e) = label_span(line)?;
+    let col = |b: usize| line[..b].encode_utf16().count() as u32;
+    (mass_role(line) == MassRole::Row && col(s) <= pos.character && pos.character <= col(e)).then(
+        || {
+            Range::new(
+                Position::new(pos.line, col(s)),
+                Position::new(pos.line, col(e)),
+            )
+        },
+    )
+}
+
+/// T2487: rename the row label at `pos` on every row with the same label.
+/// Refused (Err) for an empty name. `Ok(None)` off a label.
+pub fn mass_label_rename(
+    text: &str,
+    uri: &lsp_types::Uri,
+    pos: Position,
+    new_name: &str,
+) -> Result<Option<lsp_types::WorkspaceEdit>, String> {
+    let Some(at) = mass_label_range(text, pos) else {
+        return Ok(None);
+    };
+    if new_name.trim().is_empty() {
+        return Err("a label needs some text after the `!`".to_string());
+    }
+    let lines = lsp_lines(text);
+    let label = {
+        let l = lines[at.start.line as usize];
+        let (s, e) = label_span(l).unwrap_or((0, 0));
+        &l[s..e]
+    };
+    let edits: Vec<lsp_types::TextEdit> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| mass_role(l) == MassRole::Row)
+        .filter_map(|(k, l)| {
+            let (s, e) = label_span(l)?;
+            (&l[s..e] == label).then(|| {
+                let col = |b: usize| l[..b].encode_utf16().count() as u32;
+                lsp_types::TextEdit::new(
+                    Range::new(
+                        Position::new(k as u32, col(s)),
+                        Position::new(k as u32, col(e)),
+                    ),
+                    new_name.trim().to_string(),
+                )
+            })
+        })
+        .collect();
+    Ok(Some(lsp_types::WorkspaceEdit {
+        changes: Some(std::iter::once((uri.clone(), edits)).collect()),
+        ..Default::default()
+    }))
+}
+
+/// The byte span of a row's label: the text after its `!`, trimmed.
+fn label_span(line: &str) -> Option<(usize, usize)> {
+    let bang = line.find('!')?;
+    let rest = &line[bang + 1..];
+    let s = bang + 1 + (rest.len() - rest.trim_start().len());
+    let e = bang + 1 + rest.trim_end().len();
+    (s < e).then_some((s, e))
+}
+
+/// T2485: document highlights. On a row's `!` label: the labels of every
+/// row with the same label (trimmed). On a `*` or `+` line: the line
+/// itself (as a write) and the rows it applies to (as reads).
+pub fn mass_highlights(text: &str, pos: Position) -> Vec<lsp_types::DocumentHighlight> {
+    use lsp_types::{DocumentHighlight, DocumentHighlightKind};
+    let lines = lsp_lines(text);
+    let at = pos.line as usize;
+    let Some(line) = lines.get(at) else {
+        return Vec::new();
+    };
+    let whole = |k: usize, kind| DocumentHighlight {
+        range: Range::new(
+            Position::new(k as u32, 0),
+            Position::new(k as u32, lines[k].encode_utf16().count() as u32),
+        ),
+        kind: Some(kind),
+    };
+    let role = mass_role(line);
+    if matches!(role, MassRole::Multipliers | MassRole::Adders) {
+        return std::iter::once(whole(at, DocumentHighlightKind::WRITE))
+            .chain(
+                rows_after(text, at, role)
+                    .into_iter()
+                    .map(|l| whole(l - 1, DocumentHighlightKind::READ)),
+            )
+            .collect();
+    }
+    if role != MassRole::Row {
+        return Vec::new();
+    }
+    let Some(bang) = line.find('!') else {
+        return Vec::new();
+    };
+    if pos.character < line[..bang].encode_utf16().count() as u32 {
+        return Vec::new();
+    }
+    let label = line[bang + 1..].trim();
+    if label.is_empty() {
+        return Vec::new();
+    }
+    ravl_io::mass::parse_mass(text)
+        .items
+        .iter()
+        .filter(|i| i.label.as_deref().map(str::trim) == Some(label))
+        .filter_map(|i| {
+            let l = lines.get(i.line - 1)?;
+            let b = l.find('!')?;
+            Some(DocumentHighlight {
+                range: Range::new(
+                    Position::new(i.line as u32 - 1, l[..b].encode_utf16().count() as u32),
+                    Position::new(i.line as u32 - 1, l.encode_utf16().count() as u32),
+                ),
+                kind: Some(DocumentHighlightKind::TEXT),
+            })
         })
         .collect()
 }
@@ -780,10 +1293,13 @@ pub fn mass_symbols(text: &str) -> Vec<lsp_types::DocumentSymbol> {
             .map(str::trim)
             .filter(|l| !l.is_empty())
             .map_or_else(|| format!("line {}", item.line), str::to_string);
-        let [x, y, z] = item.xyz;
+        // T2519: scaled by Munit and Lunit and named, as the label hover.
+        let (um, ul) = (file.mass_unit.value, file.length_unit.value);
+        let (m, l) = (&file.mass_unit.unit, &file.length_unit.unit);
+        let [x, y, z] = item.xyz.map(|v| v * ul);
         let detail = format!(
-            "mass {} at ({}, {}, {})",
-            short_number(item.mass),
+            "{} {m} at ({}, {}, {}) {l}",
+            short_number(item.mass * um),
             short_number(x),
             short_number(y),
             short_number(z)
@@ -819,7 +1335,7 @@ fn derived_units_markdown(text: &str) -> String {
 
 /// A number to 6 significant digits, without trailing zeros ("1234.57",
 /// "0.3", "0", "1.5e-7"); exponent form below 1e-4 or from 1e9.
-fn short_number(x: f64) -> String {
+pub fn short_number(x: f64) -> String {
     if x == 0.0 || !x.is_finite() {
         return if x == 0.0 { "0".into() } else { x.to_string() };
     }

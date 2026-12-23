@@ -62,7 +62,7 @@ suite("completion", () => {
     }
     assert.ok(alpha, "alpha was not offered");
     assert.strictEqual(alpha.detail, "the angle of attack, in degrees");
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   // T2317: a sweep file's model name offers the .avl files beside it (T2302).
@@ -92,7 +92,7 @@ suite("completion", () => {
       await new Promise((r) => setTimeout(r, 100));
     }
     assert.deepStrictEqual(labels, ["a.avl", "b.avl"]);
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   // T2298: a sweep file's outline (T2297).
@@ -119,6 +119,6 @@ suite("completion", () => {
       await new Promise((r) => setTimeout(r, 100));
     }
     assert.deepStrictEqual(names, ["[sweep]", "alpha", "[output]"]);
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 });

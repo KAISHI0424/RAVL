@@ -103,8 +103,8 @@ suite("mass hover and hints", () => {
         ["Tunit", "1.0 s"],
         ["g", "9.81"],
         ["rho", "0.38"],
-        ["cockpit", "mass 3750 at (10, 0, 6.25)"],
-        ["wing", "mass 24275 at (72.5, 0, -1.25)"],
+        ["cockpit", "1700.62 kg at (3.048, 0, 1.905) m"],
+        ["wing", "11008.7 kg at (22.098, 0, -0.381) m"],
       ],
     );
     const last = symbols[symbols.length - 1].range.start.line;
@@ -130,7 +130,7 @@ suite("mass hover and hints", () => {
     const text = (hs ?? [])
       .flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : "value" in c ? c.value : "")))
       .join("\n");
-    assert.ok(text.includes("**wing**: mass 24275 kg at x 72.5, y 0, z -1.25 m"), text);
+    assert.ok(text.includes("**wing**: mass 11008.7 kg at x 22.098, y 0, z -0.381 m"), text);
   });
 
   // T2448: on a copy outside the workspace: the short-row quick fix
@@ -174,7 +174,7 @@ suite("mass hover and hints", () => {
       .filter((i) => i.kind === vscode.CompletionItemKind.Property)
       .map((i) => (typeof i.label === "string" ? i.label : i.label.label));
     assert.deepStrictEqual(labels, ["Munit", "Tunit", "g"]);
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   // T2454: a parameter set twice: the fix removing the dropped line
@@ -219,7 +219,7 @@ suite("mass hover and hints", () => {
     assert.ok(edit);
     assert.ok(await vscode.workspace.applyEdit(edit));
     assert.strictEqual(doc.getText(), " 1 0 0 0\nLunit = 2 ft\n");
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   // T2461: on b737.mass: the * block folds (T2459) and the * and + lines
@@ -294,5 +294,213 @@ suite("mass hover and hints", () => {
       )) ?? [];
     const rows = refs.map((l) => l.range.start.line).filter((l) => l !== 30);
     assert.deepStrictEqual(rows, [31, 32, 33, 34, 35, 36, 37, 38, 39]);
+  });
+
+  // T2488: Rename Symbol on a label of a copy of b737.mass (T2487).
+  test("renaming a .mass label edits every row with it", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-mass-rename-"));
+    const uri = vscode.Uri.file(path.join(dir, "b737.mass"));
+    fs.copyFileSync(path.join(folder.uri.fsPath, "b737.mass"), uri.fsPath);
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const wing = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.includes("! wing"));
+    const col = doc.lineAt(wing).text.indexOf("! wing") + 3;
+    const end = Date.now() + 20000;
+    let edit: vscode.WorkspaceEdit | undefined;
+    while (edit === undefined && Date.now() < end) {
+      try {
+        edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>(
+          "vscode.executeDocumentRenameProvider",
+          uri,
+          new vscode.Position(wing, col),
+          "main wing",
+        );
+      } catch {
+        edit = undefined;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(edit);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    assert.ok(doc.lineAt(wing).text.endsWith("! main wing"), doc.lineAt(wing).text);
+    assert.ok(!doc.getText().includes("! wing"));
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  // T2515: SI hints after plane.mass's ft and slug lines (T2513).
+  test("plane.mass's ft and slug lines get SI hints", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "plane.mass"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let labels: string[] = [];
+    while (labels.length < 2 && Date.now() < end) {
+      const hints =
+        (await vscode.commands.executeCommand<vscode.InlayHint[]>(
+          "vscode.executeInlayHintProvider",
+          uri,
+          new vscode.Range(14, 0, 17, 0),
+        )) ?? [];
+      labels = hints
+        .map((h) => `${h.position.line} ${typeof h.label === "string" ? h.label : ""}`)
+        .filter((l) => l.includes("= "))
+        .sort();
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.deepStrictEqual(labels, ["14 = 0.3048 m", "15 = 14.5939 kg"]);
+  });
+
+  // T2522: the row SI hover on plane.mass (T2516) and the * line's kept value on b737.mass (T2520).
+  test("mass hovers give SI values and the first row's kept value", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const hoverAt = async (file: string, line: number, ch: number, want: string): Promise<string> => {
+      const uri = vscode.Uri.file(path.join(folder.uri.fsPath, file));
+      const doc = await vscode.workspace.openTextDocument(uri);
+      await vscode.window.showTextDocument(doc);
+      const end = Date.now() + 20000;
+      let text = "";
+      while (!text.includes(want) && Date.now() < end) {
+        const hs =
+          (await vscode.commands.executeCommand<vscode.Hover[]>(
+            "vscode.executeHoverProvider",
+            uri,
+            new vscode.Position(line, ch),
+          )) ?? [];
+        text = hs
+          .flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : "value" in c ? c.value : "")))
+          .join("\n");
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return text;
+    };
+    const si = await hoverAt("plane.mass", 23, 2, "In SI units");
+    assert.ok(si.includes("In SI units, after the `*` and `+` lines: 2.5875 kg"), si);
+    const kept = await hoverAt("b737.mass", 30, 2, "keeps");
+    assert.ok(kept.includes("Applies to 9 rows, on lines 32 to 40. Line 32 (cockpit) keeps mass 1700.62 kg."), kept);
+  });
+
+  // T2527: the total tooltip's SI values on plane.mass (T2523).
+  test("plane.mass's total tooltip gives SI values", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "plane.mass"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let tip = "";
+    while (!tip.includes("In SI units") && Date.now() < end) {
+      const hints =
+        (await vscode.commands.executeCommand<vscode.InlayHint[]>(
+          "vscode.executeInlayHintProvider",
+          uri,
+          new vscode.Range(0, 0, doc.lineCount, 0),
+        )) ?? [];
+      const total = hints.find((h) => typeof h.label === "string" && h.label.startsWith("total "));
+      tip = typeof total?.tooltip === "string" ? total.tooltip : (total?.tooltip?.value ?? "");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(/\. In SI units: [0-9.]+ kg, CG x /.test(tip), tip);
+    assert.ok(tip.endsWith("kg-m^2."), tip);
+  });
+
+  // T2533: the g and rho SI hints on plane.mass (T2531).
+  test("plane.mass's g and rho lines end with SI values", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "plane.mass"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let labels: string[] = [];
+    while (labels.length < 2 && Date.now() < end) {
+      const hints =
+        (await vscode.commands.executeCommand<vscode.InlayHint[]>(
+          "vscode.executeInlayHintProvider",
+          uri,
+          new vscode.Range(18, 0, 20, 0),
+        )) ?? [];
+      labels = hints.map((h) => `${h.position.line} ${typeof h.label === "string" ? h.label : ""}`).sort();
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.deepStrictEqual(labels, ["18 = 9.80846 m/s^2", "19 = 1.22557 kg/m^3"]);
+  });
+
+  // T2535: unit names after a unit line's number (T2534).
+  test("unit names complete after Lunit's number", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const doc = await vscode.workspace.openTextDocument({ language: "avl-mass", content: "Lunit = 0.3048 \n" });
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let items: vscode.CompletionItem[] = [];
+    while (!items.some((i) => i.label === "ft") && Date.now() < end) {
+      const list = await vscode.commands.executeCommand<vscode.CompletionList>(
+        "vscode.executeCompletionItemProvider",
+        doc.uri,
+        new vscode.Position(0, 15),
+      );
+      items = list?.items ?? [];
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    const ft = items.find((i) => i.label === "ft");
+    assert.ok(ft);
+    assert.strictEqual(ft.detail, "1 ft = 0.3048 m");
+    assert.ok(items.some((i) => i.label === "m" && i.detail === "SI (m)"));
+    assert.ok(!items.some((i) => i.label === "slug"));
+  });
+
+  // T2538: the unit mix-up note and its quick fix (T2536).
+  test("Lunit = 0.3048 ft gets a note and a fix", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    await ext.activate();
+    const doc = await vscode.workspace.openTextDocument({ language: "avl-mass", content: "Lunit = 0.3048 ft\n" });
+    await vscode.window.showTextDocument(doc);
+    const end = Date.now() + 20000;
+    let notes: vscode.Diagnostic[] = [];
+    while (notes.length === 0 && Date.now() < end) {
+      notes = vscode.languages
+        .getDiagnostics(doc.uri)
+        .filter((d) => d.severity === vscode.DiagnosticSeverity.Information);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.strictEqual(notes.length, 1);
+    assert.ok(notes[0].message.startsWith("Lunit = 0.3048 ft makes one unit 0.3048 ft"), notes[0].message);
+    const actions =
+      (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+        "vscode.executeCodeActionProvider",
+        doc.uri,
+        new vscode.Range(0, 2, 0, 2),
+      )) ?? [];
+    const fix = actions.find((a) => a.title === "Write Lunit = 1 ft");
+    assert.ok(fix);
+    assert.ok(fix.edit);
+    assert.ok(await vscode.workspace.applyEdit(fix.edit));
+    assert.strictEqual(doc.lineAt(0).text, "Lunit = 1 ft");
   });
 });

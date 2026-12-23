@@ -312,3 +312,64 @@ fn a_parameter_set_again_gets_a_removal_fix() {
         );
     }
 }
+
+/// T2536: a unit line whose value is its own unit's SI size gets a note
+/// and two quick fixes; no sample has one.
+#[test]
+fn unit_value_mixups() {
+    use ravl_lsp::mass::{unit_mixup_fixes, unit_mixups};
+    let uri: lsp_types::Uri = "file:///m.mass".parse().unwrap();
+    let t = "Lunit = 0.3048 ft\nMunit = 14.59 slug\nTunit = 60 min\nLunit = 1 ft\nMunit = 0.4536 lb ! x\n";
+    let found: Vec<(u32, &str, &str)> = unit_mixups(t)
+        .iter()
+        .map(|m| (m.row, m.name, m.unit))
+        .collect();
+    // 14.59 is 3e-4 off 14.5939 (within 1e-3); "lb ! x" is no known name.
+    assert_eq!(
+        found,
+        [
+            (0, "Lunit", "ft"),
+            (1, "Munit", "slug"),
+            (2, "Tunit", "min")
+        ]
+    );
+    let d = ravl_lsp::diagnostics::mass_diagnostics(t, None);
+    let notes: Vec<(u32, String)> = d
+        .iter()
+        .filter(|d| d.severity == Some(lsp_types::DiagnosticSeverity::INFORMATION))
+        .map(|d| (d.range.start.line, d.message.clone()))
+        .collect();
+    assert_eq!(
+        notes[0],
+        (
+            0,
+            "Lunit = 0.3048 ft makes one unit 0.3048 ft (0.092903 m); if the file is in ft, write 1 ft or 0.3048 m."
+                .to_string()
+        )
+    );
+    assert_eq!(notes.len(), 3);
+    // The fixes on line 0: value and unit replaced, nothing else.
+    let fixes = unit_mixup_fixes(t, &uri, (0, 0));
+    let titles: Vec<&str> = fixes.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(titles, ["Write Lunit = 1 ft", "Write Lunit = 0.3048 m"]);
+    let edit = &fixes[1].edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+    assert_eq!(
+        edit.range,
+        lsp_types::Range::new(
+            lsp_types::Position::new(0, 8),
+            lsp_types::Position::new(0, 17)
+        )
+    );
+    assert_eq!(edit.new_text, "0.3048 m");
+    // Only lines inside the asked range.
+    assert_eq!(unit_mixup_fixes(t, &uri, (3, 4)).len(), 0);
+    assert_eq!(unit_mixup_fixes(t, &uri, (0, 2)).len(), 6);
+    // Every sample: none.
+    for entry in std::fs::read_dir(ravl_testdata::runs_dir()).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().and_then(|e| e.to_str()) == Some("mass") {
+            let text = std::fs::read_to_string(&p).unwrap();
+            assert!(unit_mixups(&text).is_empty(), "{p:?}");
+        }
+    }
+}

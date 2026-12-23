@@ -229,3 +229,72 @@ fn afile_line_completes_dat_files() {
     assert_eq!(item.detail.as_deref(), Some("airfoil or body file"));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T2579: the line under NACA offers the common 4-digit sections, each
+/// with its hover's text (T2578); no other line does.
+#[test]
+fn naca_line_completes_common_sections() {
+    let head = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nNACA wing\n8 1 4 1\nSECTION\n0 0 0 1 0\n";
+    let items = |text: &str, line: u32, character: u32| {
+        volar_lsp::completion::avl_completion(text, lsp_types::Position::new(line, character))
+    };
+    let details = |v: Vec<lsp_types::CompletionItem>| -> Vec<String> {
+        v.into_iter()
+            .map(|i| format!("{} | {}", i.label, i.detail.unwrap_or_default()))
+            .collect()
+    };
+    let symmetric =
+        |t: u32| format!("00{t:02} | NACA 00{t:02}: symmetric (no camber), {t} % thickness");
+    let cambered = |c: u32, t: u32| {
+        format!("{c}4{t:02} | NACA {c}4{t:02}: {c} % camber at 40 % of the chord, {t} % thickness")
+    };
+    let mut want: Vec<String> = [6, 8, 9, 10, 12, 15, 18, 21, 24].map(symmetric).to_vec();
+    want.extend([(1, 8), (1, 10), (1, 12)].map(|(c, t)| cambered(c, t)));
+    want.extend([(2, 8), (2, 10), (2, 12), (2, 15)].map(|(c, t)| cambered(c, t)));
+    want.extend([(4, 12), (4, 15), (4, 18)].map(|(c, t)| cambered(c, t)));
+    // An empty line, a started and a whole number, an indented one, a
+    // keyword with its range, a comment between, and the end of the file.
+    for (tail, line, character) in [
+        ("NACA\n\nSECTION\n0 1 0 1 0\n", 11, 0),
+        ("NACA\n24\n", 11, 2),
+        ("NACA\n2412\n", 11, 4),
+        ("NACA\n  2\n", 11, 3),
+        ("naca 0.0 0.8\n\n", 11, 0),
+        ("NACA\n# note\n\n", 12, 0),
+        ("NACA\n", 11, 0),
+        ("NACA\r\n\r\nCLAF\r\n1.1\r\n", 11, 0),
+    ] {
+        let text = format!("{head}{tail}");
+        let got = items(&text, line, character);
+        assert!(
+            got.iter()
+                .all(|i| i.kind == Some(lsp_types::CompletionItemKind::VALUE))
+        );
+        assert_eq!(details(got), want, "{tail:?}");
+    }
+    // Each one is a section AVL reads as it is meant to be.
+    for n in volar_lsp::completion::NACA_SECTIONS {
+        let file = volar_geom::input::load_avl_bytes(
+            format!("{head}NACA\n{n}\nSECTION\n0 1 0 1 0\nNACA\n{n}\n").as_bytes(),
+            std::path::Path::new(""),
+        )
+        .unwrap();
+        assert!(file.warnings.is_empty(), "{n}: {:?}", file.warnings);
+    }
+    // After the number, in a comment, on the keyword's own line, on the
+    // next line, under a surface whose name starts with NACA, past EOF.
+    let none = |tail: &str, line: u32, character: u32| {
+        let got = items(&format!("{head}{tail}"), line, character);
+        assert!(
+            got.iter().all(|i| i.label != "2412"),
+            "{tail:?} {line}:{character}"
+        );
+    };
+    none("NACA\n2412 x\n", 11, 5);
+    none("NACA\n# 2\n", 11, 3);
+    none("NACA\n2412\n", 10, 0);
+    none("NACA\n2412\n\n", 12, 0);
+    none("", 7, 0);
+    none("EOF\nNACA\n\n", 12, 0);
+    none("NACA\n", 40, 0);
+}

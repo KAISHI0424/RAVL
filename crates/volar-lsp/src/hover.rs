@@ -215,7 +215,7 @@ pub fn column_markdown(data: Data, index: usize) -> Option<String> {
 /// takes from them and, for a 5-digit number, which AVL takes apart the
 /// same way (T2572), the section it really names. `None` for text that is
 /// no plain number of digits.
-fn naca_text(digits: &str) -> Option<String> {
+pub(crate) fn naca_text(digits: &str) -> Option<String> {
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }

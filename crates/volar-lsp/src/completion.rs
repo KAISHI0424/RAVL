@@ -13,7 +13,7 @@ use lsp_types::{
 };
 
 use crate::hover::{keyword_doc, keyword_markdown};
-use crate::layout::{KEYWORDS, Role, lsp_lines, roles, takes};
+use crate::layout::{Data, KEYWORDS, Role, lsp_lines, roles, takes};
 
 /// The snippet one line of `role` adds (`None` for a role with no line).
 fn line_snippet(role: Role, next: &mut usize) -> Option<String> {
@@ -133,7 +133,8 @@ pub fn avl_completion(text: &str, pos: Position) -> Vec<CompletionItem> {
 
 /// [`avl_completion`] of the `.avl` file at `path` (T2397): on the line
 /// after an `AFILE` or `BFILE` keyword (its file name line), the `.dat`
-/// files beside the file and one folder down, sorted, instead.
+/// files beside the file and one folder down, sorted, instead. On the line
+/// where a `NACA` keyword's number goes: [`NACA_SECTIONS`] (T2579).
 pub fn avl_completion_at(
     text: &str,
     path: Option<&std::path::Path>,
@@ -152,11 +153,57 @@ pub fn avl_completion_at(
             })
             .collect();
     }
+    if naca_number_line(text, pos) {
+        return naca_items();
+    }
     if keyword_allowed(text, pos) {
         keyword_items()
     } else {
         Vec::new()
     }
+}
+
+/// The 4-digit sections completion offers under `NACA` (T2579): the
+/// common ones, in order.
+pub const NACA_SECTIONS: [&str; 19] = [
+    "0006", "0008", "0009", "0010", "0012", "0015", "0018", "0021", "0024", "1408", "1410", "1412",
+    "2408", "2410", "2412", "2415", "4412", "4415", "4418",
+];
+
+/// One item per [`NACA_SECTIONS`] number, with its hover's text (T2578).
+fn naca_items() -> Vec<CompletionItem> {
+    NACA_SECTIONS
+        .iter()
+        .map(|&n| CompletionItem {
+            label: n.to_string(),
+            kind: Some(CompletionItemKind::VALUE),
+            detail: crate::hover::naca_text(n),
+            ..CompletionItem::default()
+        })
+        .collect()
+}
+
+/// T2579: whether a number at `pos` would be a `NACA` keyword's, with
+/// nothing but digits before it on the line.
+fn naca_number_line(text: &str, pos: Position) -> bool {
+    let mut lines = lsp_lines(text);
+    let at = pos.line as usize;
+    let Some(line) = lines.get_mut(at) else {
+        return false;
+    };
+    // Digits and blanks are one UTF-16 unit each, so characters do.
+    let mut before = line.chars().take(pos.character as usize);
+    if !before
+        .by_ref()
+        .skip_while(|c| matches!(c, ' ' | '\t'))
+        .all(|c| c.is_ascii_digit())
+    {
+        return false;
+    }
+    *line = "0012";
+    roles(&lines.join("\n"))
+        .iter()
+        .any(|r| r.line.number == at + 1 && r.role == Role::Data(Data::Naca))
 }
 
 /// T2397: whether line `at` (from 0) is where an `AFILE` or `BFILE`

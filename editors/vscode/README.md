@@ -23,7 +23,8 @@ quick fix to the nearest one. A file name that reads shows the shape's
 name and point count after it, and on its link's tooltip.
 A `NACA` number that AVL misreads, such as `23012`, gets a warning and a
 quick fix that writes the real section to a file and names it with `AFILE`.
-Hovering the number says which section it is.
+Hovering the number says which section it is, and completion under `NACA`
+lists the common ones.
 
 **Mass files:**
 

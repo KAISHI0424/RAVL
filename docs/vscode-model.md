@@ -245,6 +245,7 @@ again (T1961).
 | `setParameterValues` | `index`, `values` | Replaces `values`/`start`/`stop`/`count`/`step` (the kind may change) |
 | `addDerived`, `removeDerived`, `setDerived` | `path`, `expr`; `index`; `index`, `path`?, `expr`? | The same for `[[derived]]` |
 | `setLevels` (T1913) | `levels` (`[category, class]` or `null`) | Sets `[output]` `hq_category` and `hq_class` together (the parser takes them only together), or removes both; the editor's "Levels for" field sends it |
+| `setModeSystem` (T2597) | `approximate`, `rate_terms` (each a boolean or `null`), `lag` (`"x"`, `"along"` or `null`) | Sets the mode columns' options in `[output]` to exactly these (a missing one is `null`: removed), so `lag` can't stay without the `rate_terms = true` it needs; the editor's "Approximate modes", "Rate terms" and "Wake lag" fields send it |
 | `replaceParameters` (T1801) | `parameters` (`[{path, values}]`, at least one) | Every `[[parameter]]` replaced where the first stood (its comment kept); `[sweep]` gets `sampling = "zip"` and loses `samples` and `seed`. The editor's "Paste parameters" sends it with the clipboard's `[[parameter]]` tables |
 
 `values` is the `values` object of `volar/sweep` (`list`, `count`, `step`

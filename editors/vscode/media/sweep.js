@@ -72,7 +72,7 @@ function input(f) {
   if (f.kind === "choice") {
     const s = el("select", { id: f.id, onchange: (e) => send(f.id, e.target.value) });
     for (const c of f.choices) {
-      const o = el("option", { value: c }, c);
+      const o = el("option", { value: c }, c === "" ? "default" : c);
       if (c === f.value) {
         o.selected = true;
       }

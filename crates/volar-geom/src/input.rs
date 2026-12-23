@@ -314,6 +314,7 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
     body_warnings.extend(shapeless_body_warnings(&file, &shapes));
     body_warnings.extend(empty_body_warnings(&file));
     body_warnings.extend(thickness_leftover_warnings(&file, dir));
+    body_warnings.extend(naca_warnings(&file));
     body_warnings.extend(symmetry_warnings(&file, &shapes, &layout));
     body_warnings.extend(iconx_warnings(&file));
     body_warnings.extend(strips.warning);
@@ -1535,6 +1536,41 @@ pub fn thickness_leftover_warnings(file: &AvlFile, dir: &std::path::Path) -> Vec
                     ),
                 });
             }
+        }
+    }
+    out
+}
+
+/// A warning for each section whose `NACA` number is no 4-digit section
+/// (task T2572): AVL splits any number into thousands, hundreds and the
+/// rest, so `NACA 23012`, a real 5-digit section, becomes 23 % camber at
+/// the leading edge. A camber without a position (`NACA 4012`) is no
+/// section either. VOLAR copies AVL; the warning is on the section's
+/// `SECTION` line. AVL says nothing.
+pub fn naca_warnings(file: &AvlFile) -> Vec<Warning> {
+    let mut out = Vec::new();
+    for s in &file.surfaces {
+        for (k, sec) in s.sections.iter().enumerate() {
+            let Some(volar_io::avl::Airfoil::Naca(d)) = sec.airfoil.as_ref().map(|a| &a.shape)
+            else {
+                continue;
+            };
+            let (camber, at) = (d / 1000, d % 1000 / 100);
+            if (0..=9999).contains(d) && (camber == 0 || at > 0) {
+                continue;
+            }
+            out.push(Warning {
+                line: sec.line,
+                message: format!(
+                    "surface '{}' section {}: NACA {d:04} is not a 4-digit section; AVL 3.52 \
+                     reads it as {camber} % camber at {} % of the chord and {} % thickness, and \
+                     VOLAR does the same (give other airfoils as coordinates, with AFILE)",
+                    s.name,
+                    k + 1,
+                    10 * at,
+                    d % 100
+                ),
+            });
         }
     }
     out

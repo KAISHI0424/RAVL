@@ -289,6 +289,8 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
   bar has the play button; the rest are under `...`).
 - Run Sweep and Export STL start the `volar` program in a terminal (trusted
   folders only).
+- Export STL leaves out surfaces that have no airfoil, such as flat tails,
+  unless `volar.stlFlatThickness` gives them a thickness.
 - **VOLAR: Copy Failed Points as Parameters** (a sweep file's palette entry
   and its Sweeps item's menu) puts the failed points of the sweep's CSV on
   the clipboard as `[[parameter]]` tables to paste into a sweep file.
@@ -343,6 +345,7 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
 | `volar.differences` | `"absolute"` | a change from another run as a difference or in percent |
 | `volar.allCasesColumns` | `["alpha", "CL", "CD", "Cm", "e"]` | the All cases table's numbers, in order |
 | `volar.conditionNumbers` | `false` | the Modes table adds each eigenvalue's condition number |
+| `volar.stlFlatThickness` | `0` | Export STL gives flat surfaces this thickness, a fraction of the chord (0 leaves them out) |
 | `volar.levels` | `""` | a MIL-F-8785C category and class such as `A,IIL`: the Modes table adds each mode's level and the short period's CAP |
 
 The results and 3D panels come back after a reload, with their tables,

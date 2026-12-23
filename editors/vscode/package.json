@@ -412,6 +412,13 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "Add each eigenvalue's condition number to the VOLAR Results panel's Modes table (`volar modes --conditions`): near 1 the eigenvalue is well defined; a large one means a small change of the model can move it a lot."
+        },
+        "volar.stlFlatThickness": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "markdownDescription": "The thickness **VOLAR: Export STL** gives surfaces that have no airfoil, such as flat tails and fins, as a fraction of the chord (`volar stl --flat-thickness`): `0.12` makes them NACA 0012. `0` leaves them out of the file."
         }
       }
     },

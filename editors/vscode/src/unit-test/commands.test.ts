@@ -149,6 +149,9 @@ test("terminal command lines and messages, exact", () => {
     stlCommand("C:\\dev\\My Planes\\w.AVL"),
     'volar stl "C:\\\\dev\\\\My Planes\\\\w.AVL" -o "C:\\\\dev\\\\My Planes\\\\w.stl"',
   );
+  // T2565: volar.stlFlatThickness.
+  assert.strictEqual(stlCommand("/r/bd.avl", 0), 'volar stl "/r/bd.avl" -o "/r/bd.stl"');
+  assert.strictEqual(stlCommand("/r/bd.avl", 0.12), 'volar stl "/r/bd.avl" -o "/r/bd.stl" --flat-thickness 0.12');
   assert.strictEqual(sweepCommand("/r/fin.sweep.toml"), 'volar sweep "/r/fin.sweep.toml"');
   // T2226: the check's line, quoted the same way.
   assert.strictEqual(checkSweepCommand("/r/fin.sweep.toml"), 'volar check "/r/fin.sweep.toml"');

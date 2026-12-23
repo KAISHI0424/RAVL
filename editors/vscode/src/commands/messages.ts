@@ -40,10 +40,14 @@ export function quoted(path: string): string {
   return JSON.stringify(path);
 }
 
-/** The terminal command that writes the STL file of `avl` (the `.avl` path) beside it. */
-export function stlCommand(avl: string): string {
+/**
+ * The terminal command that writes the STL file of `avl` (the `.avl` path)
+ * beside it; T2565: flat surfaces get the thickness `flat` (0: left out).
+ */
+export function stlCommand(avl: string, flat = 0): string {
   const out = avl.replace(/\.avl$/i, "") + ".stl";
-  return `volar stl ${quoted(avl)} -o ${quoted(out)}`;
+  const thickness = flat > 0 ? ` --flat-thickness ${flat}` : "";
+  return `volar stl ${quoted(avl)} -o ${quoted(out)}${thickness}`;
 }
 
 /** The terminal command that runs the sweep file `file`. */

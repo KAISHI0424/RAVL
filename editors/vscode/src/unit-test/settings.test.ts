@@ -27,6 +27,7 @@ test("the settings schema, exact", () => {
     "volar.allCasesColumns",
     "volar.levels",
     "volar.conditionNumbers",
+    "volar.stlFlatThickness",
   ]);
   assert.deepStrictEqual(
     Object.fromEntries(
@@ -43,6 +44,7 @@ test("the settings schema, exact", () => {
       "volar.allCasesColumns": ["array", ["alpha", "CL", "CD", "Cm", "e"]],
       "volar.levels": ["string", ""],
       "volar.conditionNumbers": ["boolean", false],
+      "volar.stlFlatThickness": ["number", 0],
     },
   );
   assert.strictEqual(p["volar.defaultRunCase"].minimum, 0);
@@ -82,6 +84,7 @@ test("missing or invalid values fall back to the defaults", () => {
     allCasesColumns: ["cl", "nope", 3],
     levels: "a,iil",
     conditionNumbers: "yes",
+    stlFlatThickness: 1.5,
   };
   assert.deepStrictEqual(
     readSettings((k) => bad[k]),
@@ -97,6 +100,7 @@ test("missing or invalid values fall back to the defaults", () => {
     allCasesColumns: ["Xnp", "CL", "spiral"],
     levels: "B,IV",
     conditionNumbers: true,
+    stlFlatThickness: 0.12,
   };
   assert.deepStrictEqual(
     readSettings((k) => good[k]),
@@ -107,6 +111,11 @@ test("missing or invalid values fall back to the defaults", () => {
   assert.deepStrictEqual(cols(["e", "Cl", "bogus", "e", "CL", 1, null]), ["e", "Cl", "CL"]);
   assert.deepStrictEqual(cols([]), DEFAULTS.allCasesColumns);
   assert.deepStrictEqual(cols("CL"), DEFAULTS.allCasesColumns);
+  // T2565: a fraction of the chord, 0 to 1.
+  const flat = (v: unknown) => readSettings((k) => (k === "stlFlatThickness" ? v : undefined)).stlFlatThickness;
+  assert.deepStrictEqual([0, 0.09, 1, -0.1, NaN, Infinity, "0.1"].map(flat), [0, 0.09, 1, 0, 0, 0, 0]);
+  const schema = PKG.contributes.configuration.properties["volar.stlFlatThickness"];
+  assert.deepStrictEqual([schema.minimum, schema.maximum], [0, 1]);
   // T1907: the categories and classes volar modes --levels takes, and the manifest's pattern agrees.
   const lv = (v: unknown) => readSettings((k) => (k === "levels" ? v : undefined)).levels;
   const pattern = new RegExp(PKG.contributes.configuration.properties["volar.levels"].pattern);

@@ -110,6 +110,8 @@ export function registerCommands(
   results?: ResultsPanel,
   allCasesColumns: () => readonly string[] = () => DEFAULTS.allCasesColumns,
   progress: (t: StatusText | undefined) => void = () => undefined,
+  /** T2565: `volar.stlFlatThickness`. */
+  stlFlatThickness: () => number = () => DEFAULTS.stlFlatThickness,
 ): vscode.Disposable[] {
   /** T1813: the status bar's progress (named apart from withProgress's `progress`). */
   const showProgress = progress;
@@ -671,7 +673,7 @@ export function registerCommands(
         void vscode.window.showWarningMessage(MESSAGES.noAvl);
         return false;
       }
-      return runInTerminal("VOLAR STL", stlCommand(uri.fsPath), folderOf(uri));
+      return runInTerminal("VOLAR STL", stlCommand(uri.fsPath, stlFlatThickness()), folderOf(uri));
     }),
   ];
 }

@@ -93,7 +93,7 @@ per solid.
 
 | Option | Default | What it does |
 |--------|---------|--------------|
-| `-o`, `--output OUT` | the `.avl` file with the format's extension (`.stl`, `.obj`, `.vtk`) | The file to write |
+| `-o`, `--output OUT` | the `.avl` file with the format's extension (`.stl`, `.obj`, `.vtk`) | The file to write. An existing file is replaced without asking, and the last line then says `replaced` instead of `wrote` |
 | `--format stl`, `obj` or `vtk` | `stl` | STL; Wavefront OBJ (corners shared across the file, a group `g NAME` per solid); or VTK legacy PolyData for ParaView (shared points, the solid's number as the cell value `solid_id`, the names in the title line). OBJ and VTK keep every coordinate in full double precision |
 | `--ascii` | binary | ASCII STL: a `solid NAME` block per solid, numbers that read back exactly (STL only) |
 | `--chord-points N` | each airfoil's own points | Resample every wing section to N points on each of the upper and lower surfaces (cosine spacing, dense at both edges); N is at least 2 |

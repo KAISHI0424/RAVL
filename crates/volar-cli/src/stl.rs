@@ -291,12 +291,13 @@ pub fn overlap_lines(c: &CaseSolids) -> String {
 }
 
 /// The line `volar stl` prints after writing `out_name`.
-pub fn summary(out_name: &str, c: &CaseSolids) -> String {
+pub fn summary(out_name: &str, c: &CaseSolids, replaced: bool) -> String {
     let triangles: usize = c.solids.iter().map(|s| s.triangles.len()).sum();
     let plural =
         |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     format!(
-        "volar stl: wrote {out_name}: {}, {}\n",
+        "volar stl: {} {out_name}: {}, {}\n",
+        if replaced { "replaced" } else { "wrote" },
         plural(c.solids.len(), "solid", "solids"),
         plural(triangles, "triangle", "triangles")
     )
@@ -382,11 +383,13 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
     };
     let out = output_path(path, output, options.format);
     let out_name = out.display().to_string();
+    // T2695: an existing file is replaced without asking; the summary says so.
+    let replaced = std::fs::metadata(&out).is_ok_and(|m| m.is_file());
     if let Err(e) = std::fs::write(&out, &stl) {
         eprintln!("volar stl: can't write {out_name}: {e}");
         return ExitCode::FAILURE;
     }
-    eprint!("{}", summary(&out_name, &c));
+    eprint!("{}", summary(&out_name, &c, replaced));
     if options.info {
         let airfoils = airfoil_lines(&file, dir, &options.skip);
         eprint!("{}{airfoils}{}", info_lines(&c), overlap_lines(&c));

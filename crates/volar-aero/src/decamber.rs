@@ -947,6 +947,27 @@ pub fn stall_sweep(
     sections: &[Option<StripSection>],
     opts: DecamberOptions,
 ) -> StallSweep {
+    stall_sweep_while(prepared, mesh, camber, base, alphas, sections, opts, |_| {
+        true
+    })
+}
+
+/// [`stall_sweep`] that ends after the first state `go_on` says no to
+/// (T2717): with `|p| p.solution.is_ok()`, the first one that does not
+/// solve, whose search is the slow part of a sweep. The angles after it have
+/// no point.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn stall_sweep_while(
+    prepared: &crate::exec::Prepared,
+    mesh: &Mesh,
+    camber: &StripCamber,
+    base: &crate::exec::OperatingPoint,
+    alphas: &[f64],
+    sections: &[Option<StripSection>],
+    opts: DecamberOptions,
+    mut go_on: impl FnMut(&StallPoint) -> bool,
+) -> StallSweep {
     let area: Vec<f64> = mesh.strips.iter().map(|s| s.chord * s.width).collect();
     let total: f64 = area.iter().sum();
     let mut start = vec![0.0; mesh.strips.len()];
@@ -1003,6 +1024,9 @@ pub fn stall_sweep(
             warning,
             on_branch,
         });
+        if !points.last().is_some_and(&mut go_on) {
+            break;
+        }
     }
     StallSweep {
         points,

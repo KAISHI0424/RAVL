@@ -6,8 +6,8 @@
 
 use serde_json::{Value, json};
 use volar_aero::decamber::{
-    DecamberOptions, Decambered, StripSection, stall_alpha, stall_listing, stall_margins,
-    stall_sweep,
+    DecamberOptions, Decambered, StallPoint, StripSection, stall_alpha, stall_listing,
+    stall_margins, stall_sweep_while,
 };
 use volar_aero::polar::{SpanPolars, strip_weights};
 use volar_aero::strip_sections::strip_sections;
@@ -79,13 +79,14 @@ pub fn decambered_state(
         follow: true,
         ..DecamberOptions::default()
     };
-    let sweep = stall_sweep(prep, mesh, &camber, point, &alphas, &sections, opts);
-    for p in &sweep.points {
-        if let Err(e) = &p.solution {
-            return Err(format!("at alpha {:.3} deg: {e}", p.alpha.to_degrees()));
-        }
-    }
+    // The first state without a solution is the error: no need to look for
+    // the ones after it.
+    let solved = |p: &StallPoint| p.solution.is_ok();
+    let sweep = stall_sweep_while(prep, mesh, &camber, point, &alphas, &sections, opts, solved);
     let last = sweep.points.into_iter().next_back().expect("a state");
+    if let Err(e) = &last.solution {
+        return Err(format!("at alpha {:.3} deg: {e}", last.alpha.to_degrees()));
+    }
     Ok(DecamberedState {
         sections,
         solution: last.solution.expect("solved above"),

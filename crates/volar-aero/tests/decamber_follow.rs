@@ -18,7 +18,7 @@
 use proptest::prelude::*;
 use volar_aero::decamber::{
     DecamberError, DecamberOptions, LiftCurve, StallSweep, StripSection, branch_warning, decamber,
-    residuals, stall_alpha, stall_sweep,
+    residuals, stall_alpha, stall_sweep, stall_sweep_while,
 };
 use volar_aero::exec::{OperatingPoint, Prepared};
 use volar_geom::Vec3;
@@ -360,6 +360,60 @@ proptest! {
             .map(|x| x.iter().zip(&d.delta).fold(0.0_f64, |m, (a, b)| m.max((a - b).abs())))
             .fold(f64::INFINITY, f64::min);
         prop_assert!(off < 1e-8, "{:?} is none of {all:?}", d.delta);
+    }
+}
+
+/// T2717: a sweep that ends at its first unsolved state has the full
+/// sweep's points up to and with that one, whether the last angle solves,
+/// the middle one does not, or none is asked for.
+#[test]
+fn a_sweep_ends_where_it_is_told() {
+    let section = stalling(14, &[(15.0, 0.9), (20.0, 0.85), (30.0, 0.8), (40.0, 0.8)]);
+    let sections = |n| vec![Some(section.clone()); n];
+    let file = parse_avl(AVL).unwrap();
+    let mesh = Mesh::from_avl(&file, std::path::Path::new("."), false).unwrap();
+    let r = [0.25, 0.0, 0.0];
+    let prep = Prepared::new(&file, &mesh, 0.0, r, r).unwrap();
+    let camber = prep.strip_camber(&mesh).unwrap();
+    let base = OperatingPoint {
+        alpha: 0.0,
+        beta: 0.0,
+        wrot: Vec3::ZERO,
+        delcon: Vec::new(),
+        mach: 0.0,
+        xyz_ref: r,
+        cdref: 0.0,
+    };
+    let sections = sections(mesh.strips.len());
+    let opts = DecamberOptions::default();
+    // 17 deg does not solve without the option, 18.5 deg does.
+    for (degrees, points) in [
+        (&[4.0, 10.0, 16.5, 17.0, 17.5, 18.5][..], 4),
+        (&[4.0, 10.0, 16.5], 3),
+        (&[], 0),
+    ] {
+        let alphas: Vec<f64> = degrees.iter().map(|a: &f64| a.to_radians()).collect();
+        let full = stall_sweep(&prep, &mesh, &camber, &base, &alphas, &sections, opts);
+        assert_eq!(full.points.len(), degrees.len());
+        let mut asked = 0;
+        let part = stall_sweep_while(
+            &prep,
+            &mesh,
+            &camber,
+            &base,
+            &alphas,
+            &sections,
+            opts,
+            |p| {
+                asked += 1;
+                p.solution.is_ok()
+            },
+        );
+        assert_eq!((part.points.len(), asked), (points, points));
+        assert_eq!(part.points, full.points[..points]);
+        if points == 4 {
+            assert!(part.points[3].solution.is_err() && full.points[5].solution.is_ok());
+        }
     }
 }
 

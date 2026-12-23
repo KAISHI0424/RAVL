@@ -369,3 +369,52 @@ fn every_data_and_tools_path_named_exists() {
     assert!(named >= 800, "{named}");
     eprintln!("{named} tests/data and tools paths");
 }
+
+/// Every file under `dir` that is not built, fetched or git's own.
+fn source_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).unwrap() {
+        let e = e.unwrap();
+        let name = e.file_name().to_string_lossy().into_owned();
+        if e.file_type().unwrap().is_dir() {
+            let skipped = [
+                "target",
+                "node_modules",
+                "out",
+                ".git",
+                ".venv",
+                "reference",
+            ];
+            if !skipped.contains(&name.as_str()) {
+                source_files(&e.path(), out);
+            }
+        } else if e.file_type().unwrap().is_file() {
+            out.push(e.path());
+        }
+    }
+}
+
+/// T2691: the repository's address is `KAISHI0424/VOLAR` everywhere; its
+/// name before the rename only redirects. (`TASKS.md` tells the history.)
+#[test]
+fn the_repositorys_address_is_the_new_one() {
+    let root = workspace_root();
+    let mut files = Vec::new();
+    source_files(&root, &mut files);
+    let old = concat!("kaishi0424/", "ravl");
+    let (mut found, mut new) = (Vec::new(), 0);
+    for f in files {
+        if f == root.join("TASKS.md") {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&std::fs::read(&f).unwrap()).to_lowercase();
+        new += usize::from(text.contains("kaishi0424/volar"));
+        for (i, line) in text.lines().enumerate() {
+            if line.contains(old) {
+                found.push(format!("{}:{}", f.display(), i + 1));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+    // The scan saw the pages, manifests and schemas that name it.
+    assert!(new > 25, "{new}");
+}

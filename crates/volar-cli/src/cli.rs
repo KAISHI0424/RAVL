@@ -1453,9 +1453,10 @@ pub enum Command {
         #[arg(long, value_name = "PATH,...", value_delimiter = ',', conflicts_with_all = ["summary", "dry_run", "rerun_failed", "failed_parameters", "fast", "exact", "progress", "parquet", "no_summary", "json"])]
         sensitivities: Vec<String>,
         /// With --sensitivities: halve each path's step until every error
-        /// bound is within this fraction of its output (at most 8 times)
-        #[arg(long, value_name = "TOL", default_value_t = 1e-6, value_parser = positive, requires = "sensitivities")]
-        tol: f64,
+        /// bound is within this fraction of its output (at most 8 times);
+        /// without it the file's sensitivity_tol, or 1e-6
+        #[arg(long, value_name = "TOL", value_parser = positive, requires = "sensitivities")]
+        tol: Option<f64>,
     },
     /// Feed an AVL keystroke file (what one types after starting avl
     /// FILE) through VOLAR's replays of AVL's OPER and MODE menus and print

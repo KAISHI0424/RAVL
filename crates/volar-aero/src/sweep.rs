@@ -2906,11 +2906,18 @@ fn load_model(
     Ok((case, volar_io::text::decode(&bytes).latin1))
 }
 
+/// The tolerance [`base_sensitivities`] takes when neither its caller nor
+/// the sweep file (`sensitivity_tol`) gives one.
+pub const DEFAULT_SENSITIVITY_TOL: f64 = 1e-6;
+
 /// The sensitivities of the sweep file at `path`'s base run case, as the
 /// run file has it (its parameters and `[[derived]]` values left out), to
 /// the model paths `paths` (T1558): the column names, then per path
 /// [`crate::geomsens::estimated_sensitivities`] to the tolerance `tol`, or
-/// [`crate::geomsens::trimmed_sensitivities`] when the case trims.
+/// [`crate::geomsens::trimmed_sensitivities`] when the case trims. Without
+/// `tol` the file's `sensitivity_tol` counts, else
+/// [`DEFAULT_SENSITIVITY_TOL`]; a path the file lists with a step
+/// (`sensitivity_steps`) starts from it (T2607).
 ///
 /// # Errors
 /// As [`run_sweep_file`]; [`RunSweepError::Sensitivity`] for a path the
@@ -2918,7 +2925,7 @@ fn load_model(
 pub fn base_sensitivities(
     path: &std::path::Path,
     paths: &[String],
-    tol: f64,
+    tol: Option<f64>,
     axes: AxisOptions,
 ) -> Result<(Vec<String>, Vec<crate::geomsens::TrimmedSensitivity>), RunSweepError> {
     use crate::geomsens::{
@@ -2934,7 +2941,14 @@ pub fn base_sensitivities(
         case: ir,
         message: base_message(&e),
     };
-    let paths: Vec<(String, Option<f64>)> = paths.iter().map(|p| (p.clone(), None)).collect();
+    // T2607: the file's own steps and tolerance.
+    let control = &sweep.sensitivity_control;
+    let tol = tol.or(control.tol).unwrap_or(DEFAULT_SENSITIVITY_TOL);
+    let step = |p: &String| {
+        let at = sweep.sensitivities.iter().position(|s| s == p)?;
+        control.steps.get(at).copied()
+    };
+    let paths: Vec<(String, Option<f64>)> = paths.iter().map(|p| (p.clone(), step(p))).collect();
     match crate::exec::case_values(&case.run, &case.avl.header, controls.len(), ir - 1) {
         Ok(base) => {
             let all = estimated_sensitivities(

@@ -185,6 +185,58 @@ fn a_trimmed_case_is_trimmed_again_on_each_side() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// T2607: the file's `sensitivity_steps` and `sensitivity_tol` count for the
+/// paths it lists, in any order; `--tol` wins over the file's tolerance.
+#[test]
+fn the_files_steps_and_tolerance_count() {
+    let d = folder("control");
+    let text = std::fs::read_to_string(d.join("sweep.toml")).unwrap();
+    let text = text.replace("\r\n", "\n");
+    assert_eq!(text.matches("[output]\n").count(), 1);
+    let steps = text.replace(
+        "[output]\n",
+        "[output]\nsensitivities = [\"Cref\", \"Sref\"]\nsensitivity_steps = [0.25, 0.5]\n",
+    );
+    let both = steps.replace("[output]\n", "[output]\nsensitivity_tol = 0.05\n");
+    std::fs::write(d.join("steps.toml"), &steps).unwrap();
+    std::fs::write(d.join("both.toml"), &both).unwrap();
+    let case = volar_io::case::load(&d.join("sub.avl")).unwrap();
+    let n = case.avl.control_names().len();
+    let sweep = volar_io::sweep::parse_sweep(&both).unwrap();
+    let base = case_values(&case.run, &case.avl.header, n, sweep.case.unwrap_or(1) - 1).unwrap();
+    // Bref is not in the file: the default step.
+    let paths = [
+        ("Sref".to_string(), Some(0.5)),
+        ("Bref".to_string(), None),
+        ("Cref".to_string(), Some(0.25)),
+    ];
+    let mut texts = Vec::new();
+    for (file, flag, tol) in [
+        ("steps.toml", None, 1e-6),
+        ("both.toml", None, 0.05),
+        ("both.toml", Some("--tol=0.001"), 1e-3),
+    ] {
+        let mut args = vec!["sweep", file, "--sensitivities=Sref,Bref,Cref"];
+        args.extend(flag);
+        let out = volar(&d, &args);
+        assert_eq!(out.status.code(), Some(0), "{file} {flag:?}");
+        let (_, rows) = table(&out);
+        let axes = AxisOptions::default();
+        let want =
+            estimated_sensitivities(&case.avl, &d, false, &base, &[], &paths, tol, axes, false)
+                .unwrap();
+        assert_eq!(rows.len(), 3);
+        for (row, e) in rows.iter().zip(&want) {
+            let s = &e.sensitivity;
+            let v = s.derivatives.as_ref().unwrap();
+            check(row, &s.path, s.value, s.step, v, &e.error);
+        }
+        texts.push(out.stdout);
+    }
+    assert!(texts[0] != texts[1] && texts[1] != texts[2] && texts[0] != texts[2]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn refusals_and_failed_paths() {
     let d = folder("refused");

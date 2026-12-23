@@ -672,8 +672,10 @@ Without a sweep, `volar sweep FILE --sensitivities PATH,...` (T1558,
 run file has it: the sweep file's parameters, `[[derived]]` values and
 output columns are left out. Each path is a row with its value and step,
 then for every column its derivative and error bound, `d(CL)` and
-`bound(CL)`: `estimated_sensitivities` to the tolerance `--tol` (1e-6
-without it), or `trimmed_sensitivities` when the case trims. A path whose
+`bound(CL)`: `estimated_sensitivities` to the tolerance `--tol` (without
+it the file's `sensitivity_tol`, or 1e-6), or `trimmed_sensitivities` when
+the case trims. A path that the file lists with a step in
+`sensitivity_steps` starts from that step (T2607). A path whose
 sides can't be solved keeps its row, with the reason in `error`, and the
 command's exit code is 1
 (`crates/volar-cli/tests/sweep_sensitivities.rs`).

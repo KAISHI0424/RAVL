@@ -17,7 +17,7 @@ use volar_aero::sweep::{SweepSummary, run_sweep_file_with, sweep_summary};
 pub fn sensitivities(
     path: &Path,
     paths: &[String],
-    tol: f64,
+    tol: Option<f64>,
     (output, force): (Option<&Path>, bool),
     quiet: bool,
 ) -> ExitCode {

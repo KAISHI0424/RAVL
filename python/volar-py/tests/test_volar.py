@@ -867,7 +867,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 27  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments added
+    assert seen == 28  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear added
 
 
 def test_arrays_stub_keys():
@@ -2073,6 +2073,50 @@ def test_hinge_moments_without_units_and_refused(tmp_path, monkeypatch):
     assert [(s["case"], s["message"]) for s in skipped] == [(1, message(1))]
     with pytest.raises(OSError):
         volar.hinge_moments("missing.avl")
+
+
+# T2636: a run case's shear and bending curves.
+
+
+@pytest.mark.parametrize("sample, cases", [("plane", 1), ("b737", 1), ("bd", 7), ("supra", 5)])
+def test_shear_equals_volar_shear_json(sample, cases):
+    avl = RUNS / f"{sample}.avl"
+    want = derivs_json(avl, "--case", "all", command="shear")["cases"]
+    assert len(want) == cases
+    stations = 0
+    for record in want:
+        got = volar.shear(avl, record["case"])
+        assert list(got) == list(record)
+        assert len(got["surfaces"]) == len(record["surfaces"]) > 1
+        for g, w in zip(got["surfaces"], record["surfaces"]):
+            columns = g["stations"]
+            assert list(columns) == ["y", "shear", "moment"]
+            for name, column in columns.items():
+                assert column.dtype == "float64"
+                # Every number bit for bit, in the program's order.
+                assert column.tolist() == [s[name] for s in w["stations"]], name
+            stations += len(columns["y"])
+            # The program's rows again: the rest of the dict is equal too.
+            keys = zip(*columns.values())
+            g["stations"] = [dict(zip(columns, map(float, row))) for row in keys]
+        assert got == record
+    assert stations > 20 * cases
+    first = volar.shear(str(avl))
+    assert first["case"] == 1 and first["CL"] == want[0]["CL"]
+
+
+def test_shear_that_is_refused(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for name in ["plane.avl", "plane.run"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    with pytest.raises(ValueError) as e:
+        volar.shear("plane.avl", 9)
+    printed = derivs_json("plane.avl", "--case", "9", code=1, command="shear")
+    assert printed == f"volar shear: {e.value}\n"
+    with pytest.raises(ValueError, match="^run cases count from 1$"):
+        volar.shear("plane.avl", 0)
+    with pytest.raises(OSError):
+        volar.shear("missing.avl")
 
 
 # T2617: the strips' section polars.

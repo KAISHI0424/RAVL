@@ -22,7 +22,6 @@ use volar_aero::{Listing, SolvedState, body_moment_derivatives_text};
 use volar_aero::{
     Session, TRIM_ITERATIONS, TrimStep, Trimmed, case_constraints, exec, trim_listing,
 };
-use volar_aero::{ShearStation, shear_bending};
 use volar_aero::{
     body_axis_derivatives_mrf, body_moment_derivatives, body_moment_derivatives_mrf, image_planes,
     stability_derivatives_mrf, strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
@@ -37,6 +36,7 @@ use serde_json::{Value, json};
 use volar_cli::cli::CaseArg;
 use volar_cli::derivs_json::{Derivs, derivs_json, stability_parts};
 use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
+use volar_cli::shear_json::shear_json;
 pub(crate) use volar_cli::strip_polars::{Polars, clamp_note, read_polars, strip_runs};
 use volar_io::avl::AvlFile;
 
@@ -1659,47 +1659,6 @@ impl Model<'_> {
         Ok(())
     }
 
-    /// `volar shear --json` (T737): one case's shear and bending-moment
-    /// curves at full precision, each surface's stations from its root to
-    /// its tip, with the VM listing's header numbers.
-    fn shear_json(&self, s: &Solved) -> Value {
-        let (file, mesh) = (self.file, self.mesh);
-        let axes = AxisOptions::default();
-        let refs = references(&file.header);
-        let p = &s.point;
-        let cnc: Vec<f64> = s.solution.strips.iter().map(|x| x.cnc).collect();
-        let station = |x: &ShearStation| json!({"y": number(x.y), "shear": number(x.shear), "moment": number(x.moment)});
-        let surfaces: Vec<Value> = mesh
-            .surfaces
-            .iter()
-            .zip(shear_bending(mesh, &cnc, refs))
-            .map(|(surface, c)| {
-                let stations: Vec<Value> = std::iter::once(&c.root)
-                    .chain(&c.strips)
-                    .chain(std::iter::once(&c.tip))
-                    .map(station)
-                    .collect();
-                json!({
-                    "name": surface.name,
-                    "y_min": number(c.y_min),
-                    "y_max": number(c.y_max),
-                    "stations": stations,
-                })
-            })
-            .collect();
-        json!({
-            "case": s.case,
-            "title": file.header.title,
-            "Mach": number(p.mach),
-            "alpha": number(p.alpha.to_degrees()),
-            "beta": number(p.beta.to_degrees()),
-            "CL": number(total_force_values(p, &s.solution, refs, axes).cl),
-            "Sref": number(refs.sref),
-            "Bref": number(refs.bref),
-            "surfaces": surfaces,
-        })
-    }
-
     /// EXEC on run case `case` (from 1) with the overrides, from a fresh
     /// session's state (zero angles, rates and deflections), the bodies set
     /// up about the case's own reference point (T759, T396).
@@ -1840,7 +1799,13 @@ impl Model<'_> {
                         &s.solution,
                     ))
                 } else if self.listings.shear {
-                    with_clamps(self.shear_json(s))
+                    with_clamps(shear_json(
+                        self.file,
+                        self.mesh,
+                        s.case,
+                        &s.point,
+                        &s.solution,
+                    ))
                 } else if let Some(kind) = self.listings.derivs {
                     let mut v = derivs_json(self.file, kind, s.case, &s.point, &s.solution);
                     // T1115: the alpha-dot block's numbers.

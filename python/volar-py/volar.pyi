@@ -228,6 +228,30 @@ class _StripPolars(TypedDict):
     table_cd: _Floats
     table_cm: _Floats
 
+# `volar.shear`'s dict (T2636): `volar shear --json`'s case object
+# (docs/schema/shear.schema.json), the stations as columns.
+class _Stations(TypedDict):
+    y: _Floats
+    shear: _Floats
+    moment: _Floats
+
+class _ShearSurface(TypedDict):
+    name: str
+    y_min: float
+    y_max: float
+    stations: _Stations
+
+class _Shear(TypedDict):
+    case: int
+    title: str
+    Mach: float
+    alpha: float
+    beta: float
+    CL: float
+    Sref: float
+    Bref: float
+    surfaces: list[_ShearSurface]
+
 class _Arrays(TypedDict):
     le: _Floats
     chord: _Floats
@@ -324,6 +348,7 @@ def derivatives(
 @overload
 def derivatives(path: _Path, case: int = 1, *, axes: Literal["body"]) -> _BodyDerivatives: ...
 def hinge_moments(path: _Path, case: int = 1) -> _HingeMoments: ...
+def shear(path: _Path, case: int = 1) -> _Shear: ...
 def sensitivities(
     path: _Path,
     paths: Union[str, Sequence[str]],

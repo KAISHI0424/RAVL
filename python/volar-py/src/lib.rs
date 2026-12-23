@@ -1275,6 +1275,49 @@ fn hinge_moments<'py>(
     py.import("json")?.getattr("loads")?.call1((text,))
 }
 
+/// One run case's shear force and bending moment along each surface, as
+/// `volar shear FILE --json --case N` gives that case: the case (from 1)
+/// is trimmed from a fresh state, and the dict holds `case`, `title`,
+/// `Mach`, `alpha` and `beta` (degrees), `CL`, `Sref`, `Bref` and
+/// `surfaces`, one dict per surface (images included) with its `name`,
+/// `y_min`, `y_max` and `stations`: numpy columns `y` (2Y/Bref), `shear`
+/// (Vz/(q Sref)) and `moment` (Mx/(q Bref Sref)) from the root to the
+/// tip. A case that is not there or can't be trimmed raises ValueError
+/// with the message `volar shear` prints.
+#[pyfunction]
+#[pyo3(signature = (path, case = 1))]
+fn shear<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    case: usize,
+) -> PyResult<Bound<'py, PyAny>> {
+    use numpy::PyArray1;
+    let (model, t) = solved_case(py, &path, case)?;
+    let avl = &model.inner.case.avl;
+    let mut value =
+        volar_cli::shear_json::shear_json(avl, &model.inner.mesh, case, &t.point, &t.solution);
+    let mut columns = Vec::new();
+    for surface in value["surfaces"].as_array_mut().into_iter().flatten() {
+        let stations = surface["stations"].take();
+        let d = PyDict::new(py);
+        for name in ["y", "shear", "moment"] {
+            // A null is a number JSON can't hold: NaN in the array.
+            let column = stations.as_array().into_iter().flatten();
+            let column = column.map(|s| s[name].as_f64().unwrap_or(f64::NAN));
+            d.set_item(name, PyArray1::from_vec(py, column.collect()))?;
+        }
+        columns.push(d);
+    }
+    let loaded = py
+        .import("json")?
+        .getattr("loads")?
+        .call1((value.to_string(),))?;
+    for (surface, d) in loaded.get_item("surfaces")?.try_iter()?.zip(columns) {
+        surface?.set_item("stations", d)?;
+    }
+    Ok(loaded)
+}
+
 /// One run case's stability and control derivatives, as `volar derivs FILE
 /// --json --case N` gives that case: the case (from 1) is trimmed from a
 /// fresh state, and the dict holds `case`, `listing`, `derivatives` (AVL's
@@ -1320,6 +1363,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(modes, m)?)?;
     m.add_function(wrap_pyfunction!(derivatives, m)?)?;
     m.add_function(wrap_pyfunction!(hinge_moments, m)?)?;
+    m.add_function(wrap_pyfunction!(shear, m)?)?;
     m.add_function(wrap_pyfunction!(sensitivities, m)?)?;
     m.add_function(wrap_pyfunction!(strip_polars, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;

@@ -84,6 +84,10 @@ control. `axes="body"` gives AVL's body axis listing (SB) and
 hinge moments as `volar hinge --json` gives them: in `["hinges"]` a dict per
 control with its `chinge`, `deflection` (degrees) and `moment` (`None` where
 AVL prints no moments, with the density and velocity both 1).
+`volar.shear("plane.avl", 1)` (T2636) returns run case 1's shear force and
+bending moment along each surface as `volar shear --json` gives them, the
+stations of each dict in `["surfaces"]` as numpy columns `y`, `shear` and
+`moment` from the root to the tip.
 `volar.strip_polars("test.avl", [0, 4, 8])` (T2617) returns `volar polars`'
 table as numpy columns: each strip's Reynolds and Mach number, cl, cd and cm
 at each alpha (degrees), solved with the section polars of the side file

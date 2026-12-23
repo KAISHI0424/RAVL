@@ -12,7 +12,8 @@
 //! `volar sweep --summary --best` ([`sweep_best`]), and the per-case JSON
 //! of `volar derivs --json` ([`derivs_json`]), and the strip polars
 //! behind `volar polars` ([`strip_polars`]), and the per-case JSON of
-//! `volar hinge --json` ([`hinge_json`]).
+//! `volar hinge --json` ([`hinge_json`]) and `volar shear --json`
+//! ([`shear_json`]).
 
 pub mod cli;
 pub mod derivs_json;
@@ -23,6 +24,7 @@ pub mod mass_file;
 pub mod modes_json;
 pub mod mrf_diff;
 pub mod sensitivities;
+pub mod shear_json;
 pub mod strip_polars;
 pub mod sweep_best;
 #[cfg(feature = "parquet")]

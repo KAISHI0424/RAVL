@@ -61,9 +61,18 @@ class _RangeEnds(TypedDict):
     low: _RangeEnd
     high: _RangeEnd
 
+# The strips past their critical Mach number and those near it, with
+# `critical_mach=True` (T2677) or `karman_tsien=True` (T2704).
+class _CriticalLists(TypedDict, total=False):
+    critical_mach_strips: list[int]
+    near_critical_strips: list[int]
+
+class _KarmanKeys(_CriticalLists, total=False):
+    karman_tsien: bool
+
 # What a side file's section polars add to a case's dict (T2651; only with
 # `polars=`).
-class _PolarKeys(TypedDict, total=False):
+class _PolarKeys(_KarmanKeys, total=False):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
@@ -179,8 +188,6 @@ class _TrimStep(TypedDict):
 
 # Only with `critical_mach=True` (T2677).
 class _CriticalKeys(TypedDict, total=False):
-    critical_mach_strips: list[int]
-    near_critical_strips: list[int]
     kappa: float
 
 class _Solved(_PolarKeys, _CriticalKeys):
@@ -450,7 +457,7 @@ class _Loads(TypedDict):
     force: _Floats
 
 # With `polars=` (T2641).
-class _PolarLoads(_Loads):
+class _PolarLoads(_Loads, _KarmanKeys):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
@@ -467,7 +474,7 @@ class _StripLoads(TypedDict):
     force: _Floats
     moment: _Floats
 
-class _PolarStripLoads(_StripLoads):
+class _PolarStripLoads(_StripLoads, _KarmanKeys):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
@@ -640,6 +647,8 @@ def derivatives(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
 ) -> _StabilityDerivatives: ...
 @overload
 def derivatives(
@@ -652,6 +661,8 @@ def derivatives(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
 ) -> _BodyDerivatives: ...
 @overload
 def derivatives(
@@ -664,6 +675,8 @@ def derivatives(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
 ) -> list[_StabilityDerivatives]: ...
 @overload
 def derivatives(
@@ -676,6 +689,8 @@ def derivatives(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
 ) -> list[_BodyDerivatives]: ...
 @overload
 def solve(
@@ -688,6 +703,7 @@ def solve(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
     critical_mach: bool = False,
     kappa: Optional[float] = None,
 ) -> _Solved: ...
@@ -702,6 +718,7 @@ def solve(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
     critical_mach: bool = False,
     kappa: Optional[float] = None,
 ) -> list[_Solved]: ...
@@ -715,6 +732,7 @@ def solve_table(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
 ) -> dict[str, npt.NDArray[Any]]: ...
 def grid(
     path: _Path,
@@ -741,6 +759,8 @@ def hinge_moments(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
 ) -> _HingeMoments: ...
 @overload
 def hinge_moments(
@@ -752,6 +772,8 @@ def hinge_moments(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
 ) -> list[_HingeMoments]: ...
 @overload
 def shear(
@@ -763,6 +785,8 @@ def shear(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     torsion: Literal[False] = False,
 ) -> _Shear: ...
 @overload
@@ -775,6 +799,8 @@ def shear(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     torsion: Literal[False] = False,
 ) -> list[_Shear]: ...
 @overload
@@ -787,6 +813,8 @@ def shear(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     torsion: Literal[True],
     at: Optional[float] = None,
 ) -> _ShearTorsion: ...
@@ -800,6 +828,8 @@ def shear(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     torsion: Literal[True],
     at: Optional[float] = None,
 ) -> list[_ShearTorsion]: ...
@@ -842,6 +872,8 @@ def loads(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: _Path,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     couples: bool = False,
     per_strip: Literal[False] = False,
 ) -> _PolarLoads: ...
@@ -856,6 +888,8 @@ def loads(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: _Path,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     couples: bool = False,
     per_strip: Literal[False] = False,
 ) -> list[_PolarLoads]: ...
@@ -900,6 +934,8 @@ def loads(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: _Path,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     couples: bool = False,
     per_strip: Literal[True],
     at: Optional[float] = None,
@@ -915,6 +951,8 @@ def loads(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: _Path,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     couples: bool = False,
     per_strip: Literal[True],
     at: Optional[float] = None,

@@ -856,11 +856,9 @@ fn resultant_json(res: &[Resultant]) -> Value {
 /// (T1371).
 type GridPolarExtras = (Vec<volar_aero::polar::StripClamps>, Vec<Option<f64>>);
 
-/// `--karman-tsien` (T1344, T1045): the warning naming the strips whose
-/// critical Mach number (`critical`, one per strip) `mach` passes, and the
-/// one naming those within [`CRITICAL_BAND`] below theirs, each when it
-/// names any; `command` is the command's name (`volar solve`), `name` the
-/// .avl file's.
+/// `--karman-tsien` (T1344, T1045): a warning for each of
+/// [`volar_cli::critical::critical_notes`]; `command` is the command's name
+/// (`volar solve`), `name` the .avl file's.
 pub(crate) fn print_critical_lines(
     command: &str,
     case: usize,
@@ -868,19 +866,8 @@ pub(crate) fn print_critical_lines(
     mach: f64,
     critical: &[f64],
 ) {
-    let (past, near) = critical_bands(critical, mach);
-    if !past.is_empty() {
-        eprintln!(
-            "{command}: warning: run case {case} of {name}: Mach {mach} passes Korn's critical Mach on {} (the Karman-Tsien rule no longer holds there)",
-            strip_runs(&past)
-        );
-    }
-    // T1045 (plan C3): the strips within CRITICAL_BAND below theirs.
-    if !near.is_empty() {
-        eprintln!(
-            "{command}: warning: run case {case} of {name}: Mach {mach} is within {CRITICAL_BAND} of Korn's critical Mach on {} (drag rise is near)",
-            strip_runs(&near)
-        );
+    for note in volar_cli::critical::critical_notes(critical, mach) {
+        eprintln!("{command}: warning: run case {case} of {name}: {note}");
     }
 }
 

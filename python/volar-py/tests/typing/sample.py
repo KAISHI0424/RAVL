@@ -143,6 +143,10 @@ def main(folder: pathlib.Path) -> None:
     side = folder / "test.polars"
     polar_solved = volar.solve(folder / "test.avl", polars=side)
     strips_re: Optional[list[float]] = polar_solved["re_range"]
+    kt = volar.solve(folder / "test.avl", mach=0.7, polars=side, karman_tsien=True, kappa=0.95)
+    print(kt["karman_tsien"], kt["critical_mach_strips"], volar.solve_table("a.avl", polars=side, karman_tsien=True))
+    kt_loads = volar.loads(folder / "test.avl", polars=side, karman_tsien=True)
+    print(kt_loads["near_critical_strips"], volar.shear("a.avl", polars=side, karman_tsien=True)["karman_tsien"])
     polar_slopes = volar.derivatives(folder / "test.avl", None, axes="body", polars=side)
     polar_hinges = volar.hinge_moments(folder / "test.avl", 1, polars=side)
     polar_curves = volar.shear(folder / "test.avl", [1], polars=side)

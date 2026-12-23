@@ -445,6 +445,89 @@ def test_polars_the_listings_refuse(tmp_path):
             assert printed == f"volar {command}: {e.value}\n"
 
 
+# T2704: the Karman-Tsien rule for the section polars.
+
+
+def test_karman_tsien_in_every_listing_equals_the_programs(tmp_path):
+    """b737 with its side file: the program's numbers and critical strips bit
+    for bit, and its warnings, with and without `kappa`, below and past the
+    critical Mach numbers."""
+    data = ROOT / "tests" / "data"
+    for f in ["polars-b737/b737.polars", "polars/root.csv"]:
+        (tmp_path / pathlib.Path(f).name).write_bytes((data / f).read_bytes())
+    avl, side = RUNS / "b737.avl", tmp_path / "b737.polars"
+    past = {}
+    for mach, kappa in [(0.3, None), (0.78, None), (0.78, 0.95)]:
+        kwargs = {"mach": mach, "polars": side, "karman_tsien": True}
+        options = [f"--mach={mach}", f"--polars={side}", "--karman-tsien"]
+        if kappa is not None:
+            kwargs["kappa"] = kappa
+            options.append(f"--kappa={kappa}")
+        for name, command, more, flags in [
+            ("solve", "solve", {}, []),
+            ("solve", "solve", {"critical_mach": True}, ["--critical-mach"]),
+            ("derivatives", "derivs", {}, []),
+            ("derivatives", "derivs", {"axes": "body"}, ["--body"]),
+            ("hinge_moments", "hinge", {}, []),
+            ("shear", "shear", {}, []),
+            ("loads", "loads", {}, []),
+        ]:
+            out = subprocess.run(
+                [VOLAR, command, str(avl), "--json", "-q", *options, *flags],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            head = f"volar {command}: warning: "
+            printed = [x.removeprefix(head) for x in out.stderr.splitlines() if x.startswith(head)]
+            whole = json.loads(out.stdout)
+            want = whole if command == "loads" else whole["cases"][0]
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                got = getattr(volar, name)(avl, **kwargs, **more)
+            at = (mach, kappa, name, more)
+            assert [str(w.message) for w in caught] == printed, at
+            assert whole["karman_tsien"] is True and got["karman_tsien"] is True
+            for key in ["critical_mach_strips", "near_critical_strips", "clamped", "re_range"]:
+                assert got[key] == want[key], (at, key)
+            if name in ("solve", "derivatives", "hinge_moments"):
+                given = {k: v for k, v in got.items() if k not in ("karman_tsien", "swept", "kappa")}
+                assert given == want, at
+            elif name == "loads":
+                assert got["force"].tolist() == [x["force"] for x in want["loads"]]
+            else:
+                assert got["CL"] == want["CL"]
+            past[mach, kappa] = got["critical_mach_strips"]
+        # The rule took part, and the table has its numbers.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with_rule = volar.solve(avl, **kwargs)["totals"]["CD"]
+            table = volar.solve_table(avl, mach=mach, polars=side, karman_tsien=True)
+            assert with_rule == table["CD"][0]
+            plain = volar.solve(avl, mach=mach, polars=side)
+        assert plain["totals"]["CD"] != with_rule
+        assert not {"karman_tsien", "critical_mach_strips"} & set(plain)
+    assert past[0.3, None] == [] and len(past[0.78, 0.95]) < len(past[0.78, None])
+
+
+def test_karman_tsien_refusals(tmp_path):
+    polar_folder(tmp_path, "test")
+    avl, side = tmp_path / "test.avl", tmp_path / "test.polars"
+    for name in ["solve", "derivatives", "hinge_moments", "shear", "loads"]:
+        call = getattr(volar, name)
+        with pytest.raises(ValueError, match="^karman_tsien needs polars$"):
+            call(avl, karman_tsien=True)
+        needs = "kappa needs critical_mach=True or karman_tsien=True"
+        with pytest.raises(ValueError) as e:
+            call(avl, polars=side, kappa=0.9)
+        assert str(e.value) == (needs if name == "solve" else "kappa needs karman_tsien=True")
+        for bad in [0.0, -1.0, math.nan, math.inf]:
+            with pytest.raises(ValueError, match="^kappa must be a finite number above zero$"):
+                call(avl, polars=side, karman_tsien=True, kappa=bad)
+    with pytest.raises(ValueError, match="^karman_tsien needs polars$"):
+        volar.solve_table(avl, karman_tsien=True)
+
+
 # T2630: trimming with section polars.
 
 
@@ -3158,7 +3241,7 @@ def test_grid_refusals(tmp_path):
 
 
 def test_solve_kappa_refusals():
-    with pytest.raises(ValueError, match="^kappa needs critical_mach=True$"):
+    with pytest.raises(ValueError, match="^kappa needs critical_mach=True or karman_tsien=True$"):
         volar.solve(RUNS / "plane.avl", kappa=0.95)
     for bad in [0.0, -1.0, math.nan, math.inf]:
         with pytest.raises(ValueError, match="^kappa must be a finite number above zero$"):

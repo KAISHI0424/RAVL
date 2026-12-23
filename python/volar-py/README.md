@@ -127,7 +127,11 @@ all of them, as the program's `--polars` does: a case's dict then has
 too), `re_range`, the strips' smallest and largest Reynolds number,
 `re_range_at`, the strip, surface and sections whose tables those two read,
 and `swept` (T2670), true when the side file's `swept` line turned simple
-sweep theory on.
+sweep theory on. `karman_tsien=True` (T2704) reads the side file's tables as
+measured at Mach 0, with the Karman-Tsien rule at the case's Mach number, as
+`--karman-tsien` does, and lists the strips past their critical Mach number
+(`critical_mach_strips`) and near it (`near_critical_strips`), with the
+technology factor `kappa=` (0.87); a `UserWarning` names them.
 `volar.hinge_moments("plane.avl", 1)` (T2635) returns run case 1's control
 hinge moments as `volar hinge --json` gives them: in `["hinges"]` a dict per
 control with its `chinge`, `deflection` (degrees) and `moment` (`None` where

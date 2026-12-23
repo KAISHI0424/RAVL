@@ -11,6 +11,7 @@ use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 
 use crate::modes_json::number;
+use crate::strip_polars::strip_runs;
 
 /// T1045 (plan C3): how far below a strip's critical Mach number the
 /// solve's Mach number starts the "drag rise is near" warning.
@@ -31,6 +32,28 @@ pub fn critical_bands(critical: &[f64], mach: f64) -> (Vec<usize>, Vec<usize>) {
         }
     }
     (past, near)
+}
+
+/// `--karman-tsien` (T1344, T1045): what to say when `mach` passes some
+/// strips' critical Mach number (`critical`, one per strip), and when it
+/// lies within [`CRITICAL_BAND`] below others' ([`critical_bands`]).
+#[must_use]
+pub fn critical_notes(critical: &[f64], mach: f64) -> Vec<String> {
+    let (past, near) = critical_bands(critical, mach);
+    let mut notes = Vec::new();
+    if !past.is_empty() {
+        notes.push(format!(
+            "Mach {mach} passes Korn's critical Mach on {} (the Karman-Tsien rule no longer holds there)",
+            strip_runs(&past)
+        ));
+    }
+    if !near.is_empty() {
+        notes.push(format!(
+            "Mach {mach} is within {CRITICAL_BAND} of Korn's critical Mach on {} (drag rise is near)",
+            strip_runs(&near)
+        ));
+    }
+    notes
 }
 
 /// Every strip's critical Mach number at the solved state, from its cl in

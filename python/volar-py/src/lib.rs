@@ -1745,6 +1745,55 @@ struct SideRun {
     clamps: StripClamps,
 }
 
+/// `polars=` with `karman_tsien=` and `kappa=` (T2704), as `--polars
+/// FILE [--karman-tsien [--kappa]]`.
+#[derive(Default)]
+struct SideArgs {
+    file: Option<std::path::PathBuf>,
+    /// Read the tables with the Karman-Tsien rule at the case's Mach number.
+    karman_tsien: bool,
+    /// The technology factor of the critical Mach numbers listed then.
+    kappa: f64,
+}
+
+impl SideArgs {
+    /// `kappa` belongs to `karman_tsien`, or to `critical_mach` where the
+    /// function has one.
+    fn new(
+        file: Option<std::path::PathBuf>,
+        karman_tsien: bool,
+        kappa: Option<f64>,
+        critical_mach: Option<bool>,
+    ) -> PyResult<Self> {
+        if karman_tsien && file.is_none() {
+            return Err(PyValueError::new_err("karman_tsien needs polars"));
+        }
+        if kappa.is_some() && !karman_tsien && critical_mach != Some(true) {
+            return Err(PyValueError::new_err(match critical_mach {
+                Some(_) => "kappa needs critical_mach=True or karman_tsien=True",
+                None => "kappa needs karman_tsien=True",
+            }));
+        }
+        Ok(Self {
+            file,
+            karman_tsien,
+            kappa: critical_kappa(true, kappa)?,
+        })
+    }
+}
+
+/// Every strip's critical Mach number at `t`'s state in run case `case`.
+fn criticals(
+    m: &Loaded,
+    case: usize,
+    t: &Trimmed,
+    kappa: f64,
+) -> PyResult<Vec<volar_aero::compress::StripCritical>> {
+    let files = (&m.case.avl, &m.mesh, m.case.avl_path.as_path());
+    volar_cli::critical::strip_criticals(files, &t.point, &t.solution, kappa)
+        .map_err(|e| PyValueError::new_err(format!("run case {case}: {e}")))
+}
+
 impl SolvedRun {
     /// `volar solve --json`'s `trim`: EXEC's steps, a direct case's one
     /// step too.
@@ -1768,14 +1817,22 @@ impl SolvedRun {
     /// --polars --json` and its listings have it: `clamped`, `re_range`,
     /// the strips' Reynolds number range (null when no strip has a polar),
     /// and `re_range_at`, whose tables its ends read; and `swept`, which
-    /// the program gives once for the whole file.
-    fn add_side(&self, file: &AvlFile, value: &mut serde_json::Value) -> PyResult<()> {
+    /// the program gives once for the whole file. With the Karman-Tsien
+    /// rule also `karman_tsien`, true (once for the file too), and the
+    /// case's `critical_mach_strips` and `near_critical_strips`, with
+    /// `kappa` (T2704).
+    fn add_side(&self, m: &Loaded, kappa: f64, value: &mut serde_json::Value) -> PyResult<()> {
         let Some(side) = &self.side else {
             return Ok(());
         };
-        let re = re_range(file, &side.polars, &side.reynolds)?;
+        let re = re_range(&m.case.avl, &side.polars, &side.reynolds)?;
         add_state_json(value, &side.clamps, &re);
         value["swept"] = side.polars.swept.into();
+        if side.polars.span.karman_tsien {
+            let rows = criticals(m, self.setup.case, &self.solved, kappa)?;
+            volar_cli::critical::add_lists_json(value, &rows, self.solved.point.mach);
+            value["karman_tsien"] = true.into();
+        }
         Ok(())
     }
 }
@@ -1923,7 +1980,7 @@ struct Overrides {
     mach: Option<f64>,
     controls: Vec<(String, f64)>,
     /// T2641: `--polars`, a side file of section polars.
-    polars: Option<std::path::PathBuf>,
+    side: SideArgs,
 }
 
 impl Overrides {
@@ -1938,13 +1995,13 @@ impl Overrides {
             beta,
             mach,
             controls: controls.unwrap_or_default().into_iter().collect(),
-            polars: None,
+            side: SideArgs::default(),
         }
     }
 
-    /// These with the section polars of the side file `polars`.
-    fn with_polars(self, polars: Option<std::path::PathBuf>) -> Self {
-        Self { polars, ..self }
+    /// These with a side file's section polars.
+    fn with_side(self, side: SideArgs) -> Self {
+        Self { side, ..self }
     }
 
     /// The overrides by control index, with the run file's cases `cases`
@@ -1998,13 +2055,21 @@ impl Overrides {
     }
 }
 
-/// The UserWarning of a run case solved with section polars whose lookups
-/// went past a table's edge.
-fn warn_side(py: Python<'_>, m: &Loaded, case: usize, r: &SolvedRun) -> PyResult<()> {
-    match &r.side {
-        Some(side) => warn_clamped(py, m, case, &side.clamps),
-        None => Ok(()),
+/// The UserWarnings of a run case solved with section polars: the lookups
+/// that went past a table's edge, and with the Karman-Tsien rule the strips
+/// past their critical Mach number (at `kappa`) and near it.
+fn warn_side(py: Python<'_>, m: &Loaded, case: usize, r: &SolvedRun, kappa: f64) -> PyResult<()> {
+    let Some(side) = &r.side else { return Ok(()) };
+    warn_clamped(py, m, case, &side.clamps)?;
+    if side.polars.span.karman_tsien {
+        let rows = criticals(m, case, &r.solved, kappa)?;
+        let machs: Vec<f64> = rows.iter().map(|r| r.mach).collect();
+        let name = m.case.avl_path.display();
+        for note in volar_cli::critical::critical_notes(&machs, r.solved.point.mach) {
+            warn(py, format!("run case {case} of {name}: {note}"))?;
+        }
     }
+    Ok(())
 }
 
 // T2640.
@@ -2023,8 +2088,12 @@ fn of_cases<'py>(
         return Err(PyValueError::new_err("the list of run cases is empty"));
     }
     let mut model = load(path.to_path_buf())?;
-    let polars = match &overrides.polars {
-        Some(side) => Some(Arc::new(read_side(&model.inner, side)?)),
+    let polars = match &overrides.side.file {
+        Some(side) => {
+            let mut p = read_side(&model.inner, side)?;
+            p.span.karman_tsien = overrides.side.karman_tsien;
+            Some(Arc::new(p))
+        }
         None => None,
     };
     let polars = polars.as_ref();
@@ -2032,7 +2101,7 @@ fn of_cases<'py>(
         Some(Cases::One(case)) => {
             let targets = overrides.apply(&mut model, path, &[case])?;
             let r = solved_case(py, path, &model, case, None, &targets, polars)?;
-            warn_side(py, &model.inner, case, &r)?;
+            warn_side(py, &model.inner, case, &r, overrides.side.kappa)?;
             return answer(&model.inner, case, &r);
         }
         Some(Cases::Many(mut cs)) => {
@@ -2058,7 +2127,7 @@ fn of_cases<'py>(
     let mut earlier: Option<Prepared> = None;
     for case in wanted {
         let r = solved_case(py, path, &model, case, earlier.as_ref(), &targets, polars)?;
-        warn_side(py, &model.inner, case, &r)?;
+        warn_side(py, &model.inner, case, &r, overrides.side.kappa)?;
         list.append(answer(&model.inner, case, &r)?)?;
         earlier = Some(r.setup);
     }
@@ -2125,8 +2194,13 @@ impl ElementsArg {
 /// dict `critical_mach_strips` (the strips, from 1, whose critical Mach
 /// number the case passes), `near_critical_strips` (those within 0.05
 /// below it) and `kappa`, the technology factor used: `kappa=`, or 0.87.
+/// `karman_tsien=True` with `polars` reads the side file's tables as
+/// measured at Mach 0, with the Karman-Tsien rule at the case's Mach number
+/// (`--karman-tsien`), and adds `karman_tsien`, true, and the same two
+/// lists of strips; a UserWarning names each, as the rule no longer holds
+/// past a strip's critical Mach number.
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, polars = None, critical_mach = false, kappa = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false))]
 #[allow(clippy::too_many_arguments)]
 fn solve<'py>(
     py: Python<'py>,
@@ -2140,11 +2214,13 @@ fn solve<'py>(
     polars: Option<std::path::PathBuf>,
     critical_mach: bool,
     kappa: Option<f64>,
+    karman_tsien: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
-    let kappa = critical_kappa(critical_mach, kappa)?;
+    let side = SideArgs::new(polars, karman_tsien, kappa, Some(critical_mach))?;
+    let kappa = side.kappa;
     let elements = elements.wanted()?;
-    let overrides = Overrides::new(alpha, beta, mach, controls).with_polars(polars);
+    let overrides = Overrides::new(alpha, beta, mach, controls).with_side(side);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let steps = r.steps(py).map_err(|e| {
             PyValueError::new_err(format!("run case {case}: {}", e.to_string().trim_end()))
@@ -2165,15 +2241,12 @@ fn solve<'py>(
             volar_cli::solve_json::add_elements_json(&mut value, e, &m.mesh, prep, point, &deldes)
                 .map_err(|e| solve_err(&e))?;
         }
-        r.add_side(&m.case.avl, &mut value)?;
+        r.add_side(m, kappa, &mut value)?;
         if critical_mach {
-            use volar_cli::critical::{add_lists_json, add_strips_json, strip_criticals};
-            let point = &r.solved.point;
-            let files = (&m.case.avl, &m.mesh, m.case.avl_path.as_path());
-            let rows = strip_criticals(files, point, &r.solved.solution, kappa)
-                .map_err(|e| PyValueError::new_err(format!("run case {case}: {e}")))?;
+            use volar_cli::critical::{add_lists_json, add_strips_json};
+            let rows = criticals(m, case, &r.solved, kappa)?;
             add_strips_json(&mut value, &rows);
-            add_lists_json(&mut value, &rows, point.mach);
+            add_lists_json(&mut value, &rows, r.solved.point.mach);
             value["kappa"] = kappa.into();
         }
         json_loads(py, &value)
@@ -2347,9 +2420,10 @@ fn critical_kappa(critical_mach: bool, kappa: Option<f64>) -> PyResult<f64> {
 /// `volar solve`'s options of those names.
 /// `polars` names a side file of section polars: each case is solved (or
 /// trimmed) with their drag and moments, as `volar solve --polars` does, and
-/// a UserWarning names the strips read past a table's edge.
+/// a UserWarning names the strips read past a table's edge;
+/// `karman_tsien=True` reads its tables with the Karman-Tsien rule.
 #[pyfunction]
-#[pyo3(signature = (path, case = None, *, alpha = None, beta = None, mach = None, controls = None, polars = None))]
+#[pyo3(signature = (path, case = None, *, alpha = None, beta = None, mach = None, controls = None, polars = None, karman_tsien = false))]
 #[allow(clippy::too_many_arguments)]
 fn solve_table<'py>(
     py: Python<'py>,
@@ -2360,11 +2434,13 @@ fn solve_table<'py>(
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
     polars: Option<std::path::PathBuf>,
+    karman_tsien: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
     use volar_cli::solve_json::{SolvedCase, solve_json};
     let rows = std::cell::RefCell::new((Vec::<i64>::new(), Vec::<Vec<(String, f64)>>::new()));
-    let overrides = Overrides::new(alpha, beta, mach, controls).with_polars(polars);
+    let side = SideArgs::new(polars, karman_tsien, None, None)?;
+    let overrides = Overrides::new(alpha, beta, mach, controls).with_side(side);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let solved = SolvedCase {
             case,
@@ -2426,8 +2502,10 @@ fn solve_table<'py>(
 /// `high`, each a dict of `strip`, `surface` and `sections`, from 1), and
 /// `swept`, whether the side file has the `swept` line, so simple sweep
 /// theory was on; a UserWarning names the clamped strips too.
+/// `karman_tsien=True` (with `kappa=`) goes with `polars` as in
+/// `volar.solve`, adds the same keys and gives the same warnings.
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, polars = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, polars = None, karman_tsien = false, kappa = None))]
 #[allow(clippy::too_many_arguments)]
 fn hinge_moments<'py>(
     py: Python<'py>,
@@ -2438,14 +2516,18 @@ fn hinge_moments<'py>(
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
     polars: Option<std::path::PathBuf>,
+    karman_tsien: bool,
+    kappa: Option<f64>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::hinge_json::{density_velocity, hinge_json};
-    let overrides = Overrides::new(alpha, beta, mach, controls).with_polars(polars);
+    let side = SideArgs::new(polars, karman_tsien, kappa, None)?;
+    let kappa = side.kappa;
+    let overrides = Overrides::new(alpha, beta, mach, controls).with_side(side);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let (c, t) = (&m.case, &r.solved);
         let air = density_velocity(&c.run, case);
         let mut value = hinge_json(&c.avl, air, case, &t.point, &t.solution);
-        r.add_side(&c.avl, &mut value)?;
+        r.add_side(m, kappa, &mut value)?;
         json_loads(py, &value)
     })
 }
@@ -2477,8 +2559,10 @@ fn hinge_moments<'py>(
 /// `high`, each a dict of `strip`, `surface` and `sections`, from 1), and
 /// `swept`, whether the side file has the `swept` line, so simple sweep
 /// theory was on; a UserWarning names the clamped strips too.
+/// `karman_tsien=True` (with `kappa=`) goes with `polars` as in
+/// `volar.solve`, adds the same keys and gives the same warnings.
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, polars = None, torsion = false, at = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, polars = None, torsion = false, at = None, karman_tsien = false, kappa = None))]
 #[allow(clippy::too_many_arguments)]
 fn shear<'py>(
     py: Python<'py>,
@@ -2491,13 +2575,17 @@ fn shear<'py>(
     polars: Option<std::path::PathBuf>,
     torsion: bool,
     at: Option<f64>,
+    karman_tsien: bool,
+    kappa: Option<f64>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyArray1;
     use volar_cli::shear_json::shear_json;
     let at = chord_fraction(at, torsion, "torsion")?;
     let names = ["y", "shear", "moment", "torsion"];
     let names = &names[..if torsion { 4 } else { 3 }];
-    let overrides = Overrides::new(alpha, beta, mach, controls).with_polars(polars);
+    let side = SideArgs::new(polars, karman_tsien, kappa, None)?;
+    let kappa = side.kappa;
+    let overrides = Overrides::new(alpha, beta, mach, controls).with_side(side);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let t = &r.solved;
         let mut value = shear_json(
@@ -2508,7 +2596,7 @@ fn shear<'py>(
             &t.solution,
             torsion.then_some(at),
         );
-        r.add_side(&m.case.avl, &mut value)?;
+        r.add_side(m, kappa, &mut value)?;
         let mut columns = Vec::new();
         for surface in value["surfaces"].as_array_mut().into_iter().flatten() {
             let stations = surface["stations"].take();
@@ -2559,8 +2647,10 @@ fn shear<'py>(
 /// (the strips' smallest and largest Reynolds number, whose tables they
 /// read, and whether simple sweep theory was on, as `volar.solve` gives
 /// them).
+/// `karman_tsien=True` (with `kappa=`) goes with `polars` as in
+/// `volar.solve`, adds the same keys and gives the same warnings.
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0, alpha = None, beta = None, mach = None, controls = None, polars = None, couples = false, per_strip = false, at = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0, alpha = None, beta = None, mach = None, controls = None, polars = None, couples = false, per_strip = false, at = None, karman_tsien = false, kappa = None))]
 #[allow(clippy::too_many_arguments)]
 fn loads<'py>(
     py: Python<'py>,
@@ -2575,6 +2665,8 @@ fn loads<'py>(
     couples: bool,
     per_strip: bool,
     at: Option<f64>,
+    karman_tsien: bool,
+    kappa: Option<f64>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::{PyArray1, PyArray2};
     use volar_aero::loads::{Load, strip_loads};
@@ -2587,7 +2679,9 @@ fn loads<'py>(
         return Err(PyValueError::new_err("couples needs polars"));
     }
     let at = chord_fraction(at, per_strip, "per_strip")?;
-    let overrides = Overrides::new(alpha, beta, mach, controls).with_polars(polars);
+    let side = SideArgs::new(polars, karman_tsien, kappa, None)?;
+    let kappa = side.kappa;
+    let overrides = Overrides::new(alpha, beta, mach, controls).with_side(side);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let (prepared, point) = (&r.setup.prepared, &r.solved.point);
         let deldes = r.setup.deldes();
@@ -2677,9 +2771,10 @@ fn loads<'py>(
         if per_strip {
             d.set_item("moment", rows(&moments)?)?;
         }
-        if let Some(side) = &r.side {
-            let re = re_range(&m.case.avl, &side.polars, &side.reynolds)?;
-            set_state(py, &d, &side.polars, &side.clamps, &re)?;
+        let mut side = serde_json::json!({});
+        r.add_side(m, kappa, &mut side)?;
+        for (key, v) in side.as_object().into_iter().flatten() {
+            d.set_item(key, json_loads(py, v)?)?;
         }
         Ok(d.into_any())
     })
@@ -2723,8 +2818,10 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `high`, each a dict of `strip`, `surface` and `sections`, from 1), and
 /// `swept`, whether the side file has the `swept` line, so simple sweep
 /// theory was on; a UserWarning names the clamped strips too.
+/// `karman_tsien=True` (with `kappa=`) goes with `polars` as in
+/// `volar.solve`, adds the same keys and gives the same warnings.
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", alpha = None, beta = None, mach = None, controls = None, polars = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", alpha = None, beta = None, mach = None, controls = None, polars = None, karman_tsien = false, kappa = None))]
 #[allow(clippy::too_many_arguments)]
 fn derivatives<'py>(
     py: Python<'py>,
@@ -2736,14 +2833,18 @@ fn derivatives<'py>(
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
     polars: Option<std::path::PathBuf>,
+    karman_tsien: bool,
+    kappa: Option<f64>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::derivs_json::derivs_json;
     let kind = derivative_axes(axes)?;
-    let overrides = Overrides::new(alpha, beta, mach, controls).with_polars(polars);
+    let side = SideArgs::new(polars, karman_tsien, kappa, None)?;
+    let kappa = side.kappa;
+    let overrides = Overrides::new(alpha, beta, mach, controls).with_side(side);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let t = &r.solved;
         let mut value = derivs_json(&m.case.avl, kind, case, &t.point, &t.solution);
-        r.add_side(&m.case.avl, &mut value)?;
+        r.add_side(m, kappa, &mut value)?;
         json_loads(py, &value)
     })
 }

@@ -128,6 +128,7 @@ test("full.json: every field, in order, with its value", async () => {
       ["output.sensitivity_steps", "2.5e-7"],
       ["output.sensitivity_tol", "0.00001"],
       ["output.hq", "A,IIL"],
+      ["output.kappa", "0.95"],
       ["output.csv", "out.csv"],
       ["sweep.max_points", "100"],
       ["sweep.fast", "true"],
@@ -1382,6 +1383,10 @@ test("T1757: the explained fields carry their hints", async () => {
       "halve the steps until every error bound is within this fraction of its output, such as 1e-5; adds an error(PATH) column per path; empty: one step, no bounds",
     ],
     ["output.hq", HINT_T1983],
+    [
+      "output.kappa",
+      "Korn's technology factor for the past_mcr column: 0.87 (the default) for a conventional section, 0.95 for a supercritical one; a larger factor raises every strip's critical Mach number",
+    ],
     // T1979: the CSV file.
     ["output.csv", HINT_T1979],
     // T1930: with the point count of the answer.
@@ -1910,6 +1915,31 @@ test("T2608: the sensitivities' steps and tolerance fields", async () => {
   ];
   assert.deepStrictEqual(ids({ ...full.sweep, sensitivity_steps: [], sensitivity_tol: null }), empty);
   assert.deepStrictEqual(ids({ ...full.sweep, sensitivity_steps: undefined, sensitivity_tol: undefined }), empty);
+});
+
+test("T2687: the technology factor goes with the past_mcr column", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const set = (value: unknown) => ({ change: { op: "set", table: "output", key: "kappa", value } });
+  assert.deepStrictEqual(f.changeOf(full, "output.kappa", " 0.9 "), set(0.9));
+  assert.deepStrictEqual(f.changeOf(full, "output.kappa", " "), set(null));
+  assert.deepStrictEqual(f.changeOf(full, "output.kappa", "high"), {
+    error: 'Technology factor: "high" is not a number',
+  });
+  // The server's refusal is that field's note.
+  const msg = "line 10: `kappa` must be positive, not -1";
+  assert.strictEqual(f.refusedNote("output.kappa", msg), msg);
+  const field = (columns: string[], kappa: number | null | undefined) =>
+    f
+      .fieldsOf({ ...full, sweep: { ...full.sweep, columns: columns.map((name) => ({ name, line: 28 })), kappa } })
+      .fields.filter((x) => x.id === "output.kappa")
+      .map((x) => [x.label, x.value, x.placeholder]);
+  assert.deepStrictEqual(field(["CL"], null), []);
+  assert.deepStrictEqual(field(["CL"], undefined), [], "an older server");
+  assert.deepStrictEqual(field(["CL", "past_mcr"], null), [["Technology factor", "", "0.87"]]);
+  assert.deepStrictEqual(field(["past_mcr"], 0.95), [["Technology factor", "0.95", undefined]]);
+  // A factor the file holds shows without the column too, so it can be removed.
+  assert.deepStrictEqual(field(["CL"], 0.95), [["Technology factor", "0.95", undefined]]);
 });
 
 test("T2611: a path whose surface name holds a space stays one name", async () => {

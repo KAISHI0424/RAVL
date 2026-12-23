@@ -530,3 +530,32 @@ fn sensitivity_steps_follow_their_paths() {
         "line 10: `sensitivity_tol` needs `sensitivities`"
     );
 }
+
+/// T2687: the form's technology factor sets, changes and removes `[output]`
+/// `kappa`, every other byte kept, and a refused value changes nothing.
+#[test]
+fn the_technology_factor_is_an_output_key() {
+    let head = "# drag rise\n[sweep]\nmodel = \"a.avl\"\n\n[[parameter]]\npath = \"Mach\" # cruise\n\
+                values = [0.7]\n\n[output]\ncolumns = [\"past_mcr\"] # strips\n";
+    let set = |value| Change::Set {
+        table: "output".into(),
+        key: "kappa".into(),
+        value,
+    };
+    let with = apply(head, &set(json!(0.95))).unwrap();
+    assert_eq!(with, format!("{head}kappa = 0.95\n"));
+    let noted = format!("{head}kappa = 0.95 # supercritical\n");
+    assert_eq!(
+        apply(&noted, &set(json!(0.9))).unwrap(),
+        format!("{head}kappa = 0.9 # supercritical\n")
+    );
+    assert_eq!(apply(&with, &set(json!(null))).unwrap(), head);
+    assert_eq!(
+        apply(head, &set(json!(-1))).unwrap_err(),
+        "line 11: `kappa` must be positive, not -1"
+    );
+    assert_eq!(
+        apply(head, &set(json!("x"))).unwrap_err(),
+        "line 11: `kappa` must be a finite number"
+    );
+}

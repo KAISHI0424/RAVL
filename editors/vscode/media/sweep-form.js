@@ -532,6 +532,10 @@ export const FIELD_HINTS = {
   hq_category:
     "MIL-F-8785C category and class for the sp_level column, such as A,IIL; " +
     "the column holds the short period's level 1, 2 or 3, and 4 for worse than Level 3",
+  // T2687: the past_mcr column's technology factor.
+  kappa:
+    "Korn's technology factor for the past_mcr column: 0.87 (the default) for a conventional section, " +
+    "0.95 for a supercritical one; a larger factor raises every strip's critical Mach number",
 };
 
 /**
@@ -683,6 +687,14 @@ export function fieldsOf(answer) {
       ? { note: 'mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")' }
       : {}),
   });
+  // T2687: with the past_mcr column (or a factor left without it).
+  const kappa = s.kappa ?? null;
+  if (kappa !== null || s.columns.some((c) => c.name === "past_mcr")) {
+    add("output.kappa", "Technology factor", "text", numberText(kappa), 0, {
+      hint: FIELD_HINTS.kappa,
+      ...(kappa === null ? { placeholder: "0.87" } : {}),
+    });
+  }
   add("output.csv", "CSV file", "text", s.csv ?? "", 0, { hint: FIELD_HINTS.csv });
   const over = maxPointsNote(answer);
   add("sweep.max_points", "Most points", "integer", numberText(s.max_points), 0, {
@@ -866,11 +878,12 @@ export function changeOf(answer, id, text) {
       const n = parseList(t, "Sensitivity steps");
       return n.error !== undefined ? n : set("output", key, n.value);
     }
+    case "output.kappa":
     case "output.sensitivity_tol": {
       if (t === "") {
         return set("output", key, null);
       }
-      const n = parseNumber(t, "Sensitivity tolerance");
+      const n = parseNumber(t, id === "output.kappa" ? "Technology factor" : "Sensitivity tolerance");
       return n.error !== undefined ? n : set("output", key, n.value);
     }
     case "output.columns":

@@ -13,7 +13,9 @@ export function watchSweepFolders(client: LanguageClient): vscode.Disposable {
   const counts = new FolderWatches();
   const watchers = new Map<string, vscode.FileSystemWatcher>();
   const folderOf = (d: vscode.TextDocument): string | undefined =>
-    d.languageId === "ravl-sweep" && d.uri.scheme === "file" && vscode.workspace.getWorkspaceFolder(d.uri) === undefined
+    d.languageId === "volar-sweep" &&
+    d.uri.scheme === "file" &&
+    vscode.workspace.getWorkspaceFolder(d.uri) === undefined
       ? path.dirname(d.uri.fsPath)
       : undefined;
   const send = (uri: vscode.Uri, type: FileChangeType) =>

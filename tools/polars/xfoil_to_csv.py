@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Write a RAVL polar CSV (re,mach,alpha,cl,cd,cm) from XFOIL or NeuralFoil.
+"""Write a VOLAR polar CSV (re,mach,alpha,cl,cd,cm) from XFOIL or NeuralFoil.
 
-Kept outside the solver and not run in CI (T1033, plan P8). RAVL reads
+Kept outside the solver and not run in CI (T1033, plan P8). VOLAR reads
 XFOIL polar files directly too (a side-file line may name them); this
 script is for joining several runs into one table, or for NeuralFoil,
 which has no file format of its own.
@@ -16,7 +16,7 @@ coordinate file at the Reynolds numbers and alphas given:
     python3 tools/polars/xfoil_to_csv.py --neuralfoil naca2412.dat --re 5e5,1e6 --alpha -4:8:2 > naca2412.csv
 
 Each file's Reynolds and Mach number come from its `Mach = ... Re = ...`
-line; rows keep XFOIL's alpha order (RAVL wants alphas increasing within
+line; rows keep XFOIL's alpha order (VOLAR wants alphas increasing within
 a Reynolds and Mach number, and the script refuses rows that would break
 that, with read_polar_csv's message). The numbers are copied as XFOIL
 printed them.
@@ -47,7 +47,7 @@ def skipped(line):
 def xfoil_rows(path):
     """(re, mach, alpha, cl, cd, cm) text fields of one XFOIL polar file.
 
-    Refuses a file with the message `ravl_io::polar::read_xfoil_polar`
+    Refuses a file with the message `volar_io::polar::read_xfoil_polar`
     gives for it (line numbers from 1), and one without a Mach or
     Reynolds number with `XfoilPolar::to_set`'s.
     """
@@ -111,7 +111,7 @@ def xfoil_rows(path):
 
 
 def rust_number(text):
-    """A number as Rust's `{}` prints an f64 (RAVL's error messages)."""
+    """A number as Rust's `{}` prints an f64 (VOLAR's error messages)."""
     from decimal import Decimal
 
     out = format(Decimal(repr(float(text))), "f")
@@ -183,7 +183,7 @@ def main(argv):
         rows = [r for path in args for r in xfoil_rows(path)]
     error = refusal(rows)  # also a NeuralFoil --alpha range that goes down
     if error is not None:
-        print(f"xfoil_to_csv.py: {error}; RAVL would refuse the CSV", file=sys.stderr)
+        print(f"xfoil_to_csv.py: {error}; VOLAR would refuse the CSV", file=sys.stderr)
         return 1
     print("re,mach,alpha,cl,cd,cm")
     for r in rows:

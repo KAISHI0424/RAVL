@@ -19,6 +19,6 @@ OPER, then:
 - a blank line out of OPER, `quit`.
 
 `out.txt` and `out2.txt` are the files AVL wrote.
-`crates/ravl-aero/tests/oper_w.rs` replays it with `oper_session` in a
+`crates/volar-aero/tests/oper_w.rs` replays it with `oper_session` in a
 scratch folder and compares both files with AVL's apart from round-off
 numbers.

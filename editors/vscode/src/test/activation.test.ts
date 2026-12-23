@@ -4,9 +4,9 @@
 import * as assert from "assert";
 import * as path from "path";
 import * as vscode from "vscode";
-import type { RavlApi } from "../extension";
+import type { VolarApi } from "../extension";
 
-const EXTENSION_ID = "ravl.ravl";
+const EXTENSION_ID = "volar.volar";
 
 function sample(name: string): vscode.Uri {
   const folder = vscode.workspace.workspaceFolders?.[0];
@@ -16,14 +16,14 @@ function sample(name: string): vscode.Uri {
 
 suite("activation", () => {
   test("the extension is installed", () => {
-    const ext = vscode.extensions.getExtension<RavlApi>(EXTENSION_ID);
+    const ext = vscode.extensions.getExtension<VolarApi>(EXTENSION_ID);
     assert.ok(ext, `extension ${EXTENSION_ID} not found`);
   });
 
   test("opening vanilla.avl gives language avl and activates the extension", async () => {
     const doc = await vscode.workspace.openTextDocument(sample("vanilla.avl"));
     assert.strictEqual(doc.languageId, "avl");
-    const ext = vscode.extensions.getExtension<RavlApi>(EXTENSION_ID);
+    const ext = vscode.extensions.getExtension<VolarApi>(EXTENSION_ID);
     assert.ok(ext);
     const api = await ext.activate();
     assert.ok(ext.isActive);
@@ -48,6 +48,6 @@ suite("activation", () => {
 
   test("the show-version command is registered", async () => {
     const commands = await vscode.commands.getCommands(true);
-    assert.ok(commands.includes("ravl.showVersion"));
+    assert.ok(commands.includes("volar.showVersion"));
   });
 });

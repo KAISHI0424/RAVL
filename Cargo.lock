@@ -1502,127 +1502,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ravl-aero"
-version = "0.0.1"
-dependencies = [
- "criterion",
- "faer",
- "proptest",
- "ravl-dyn",
- "ravl-geom",
- "ravl-io",
- "ravl-testdata",
- "rayon",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "ravl-app"
-version = "0.0.1"
-
-[[package]]
-name = "ravl-cli"
-version = "0.0.1"
-dependencies = [
- "assert_cmd",
- "clap",
- "clap_complete",
- "insta",
- "lsp-server",
- "lsp-types",
- "miette",
- "parquet",
- "predicates",
- "proptest",
- "ravl-aero",
- "ravl-dyn",
- "ravl-geom",
- "ravl-io",
- "ravl-lsp",
- "ravl-testdata",
- "rayon",
- "serde_json",
-]
-
-[[package]]
-name = "ravl-dyn"
-version = "0.0.1"
-dependencies = [
- "faer",
- "proptest",
- "ravl-io",
- "ravl-testdata",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "ravl-geom"
-version = "0.0.1"
-dependencies = [
- "glam",
- "proptest",
- "ravl-io",
- "ravl-testdata",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "ravl-io"
-version = "0.0.1"
-dependencies = [
- "proptest",
- "ravl-testdata",
- "toml",
-]
-
-[[package]]
-name = "ravl-lsp"
-version = "0.0.1"
-dependencies = [
- "lsp-server",
- "lsp-types",
- "proptest",
- "ravl-aero",
- "ravl-geom",
- "ravl-io",
- "ravl-testdata",
- "serde",
- "serde_json",
- "toml_edit",
-]
-
-[[package]]
-name = "ravl-testdata"
-version = "0.0.1"
-dependencies = [
- "proptest",
-]
-
-[[package]]
-name = "ravl-theory"
-version = "0.0.1"
-dependencies = [
- "proptest",
- "ravl-aero",
- "ravl-geom",
- "ravl-io",
- "ravl-testdata",
-]
-
-[[package]]
-name = "ravl-xtask"
-version = "0.0.1"
-dependencies = [
- "clap",
- "clap_complete",
- "clap_mangen",
- "ravl-cli",
-]
-
-[[package]]
 name = "raw-cpuid"
 version = "11.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2113,6 +1992,127 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "volar-aero"
+version = "0.0.1"
+dependencies = [
+ "criterion",
+ "faer",
+ "proptest",
+ "rayon",
+ "serde",
+ "serde_json",
+ "volar-dyn",
+ "volar-geom",
+ "volar-io",
+ "volar-testdata",
+]
+
+[[package]]
+name = "volar-app"
+version = "0.0.1"
+
+[[package]]
+name = "volar-cli"
+version = "0.0.1"
+dependencies = [
+ "assert_cmd",
+ "clap",
+ "clap_complete",
+ "insta",
+ "lsp-server",
+ "lsp-types",
+ "miette",
+ "parquet",
+ "predicates",
+ "proptest",
+ "rayon",
+ "serde_json",
+ "volar-aero",
+ "volar-dyn",
+ "volar-geom",
+ "volar-io",
+ "volar-lsp",
+ "volar-testdata",
+]
+
+[[package]]
+name = "volar-dyn"
+version = "0.0.1"
+dependencies = [
+ "faer",
+ "proptest",
+ "serde",
+ "serde_json",
+ "volar-io",
+ "volar-testdata",
+]
+
+[[package]]
+name = "volar-geom"
+version = "0.0.1"
+dependencies = [
+ "glam",
+ "proptest",
+ "serde",
+ "serde_json",
+ "volar-io",
+ "volar-testdata",
+]
+
+[[package]]
+name = "volar-io"
+version = "0.0.1"
+dependencies = [
+ "proptest",
+ "toml",
+ "volar-testdata",
+]
+
+[[package]]
+name = "volar-lsp"
+version = "0.0.1"
+dependencies = [
+ "lsp-server",
+ "lsp-types",
+ "proptest",
+ "serde",
+ "serde_json",
+ "toml_edit",
+ "volar-aero",
+ "volar-geom",
+ "volar-io",
+ "volar-testdata",
+]
+
+[[package]]
+name = "volar-testdata"
+version = "0.0.1"
+dependencies = [
+ "proptest",
+]
+
+[[package]]
+name = "volar-theory"
+version = "0.0.1"
+dependencies = [
+ "proptest",
+ "volar-aero",
+ "volar-geom",
+ "volar-io",
+ "volar-testdata",
+]
+
+[[package]]
+name = "volar-xtask"
+version = "0.0.1"
+dependencies = [
+ "clap",
+ "clap_complete",
+ "clap_mangen",
+ "volar-cli",
+]
 
 [[package]]
 name = "wait-timeout"

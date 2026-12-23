@@ -1,4 +1,4 @@
-// The results panel's tables (T120), built from a `ravl/run` answer with
+// The results panel's tables (T120), built from a `volar/run` answer with
 // derivatives: the run case's state and totals as AVL's FT listing shows
 // them, and its stability and control derivatives as the ST listing does.
 // Free of the vscode module so unit tests can load it.
@@ -210,7 +210,7 @@ export function dcpPoints(strip: Json): [number, number][] {
   return out;
 }
 
-/** AVL's FS listing columns: label and `ravl solve --json` key. */
+/** AVL's FS listing columns: label and `volar solve --json` key. */
 const STRIP_COLUMNS = [
   ["Xle", "Xle"],
   ["Yle", "Yle"],
@@ -231,7 +231,7 @@ const STRIP_COLUMNS = [
 /** T1632: the title of the table with a row per surface, above the folded strip tables. */
 export const STRIPS_TABLE = "Strips";
 
-/** T1907: a mode's MIL-F-8785C level as `ravl modes --table` writes it ("1", "2", "3", "worse"; "-" for none). */
+/** T1907: a mode's MIL-F-8785C level as `volar modes --table` writes it ("1", "2", "3", "worse"; "-" for none). */
 export function levelLabel(level: unknown): string {
   const n: Record<string, string> = { one: "1", two: "2", three: "3", worse: "worse" };
   return typeof level === "string" ? (n[level] ?? level) : "-";
@@ -239,7 +239,7 @@ export function levelLabel(level: unknown): string {
 
 /**
  * T1989: what each level means, by `levelLabel`'s text, in the words of the
- * sweep summary's LEVEL_WORDS (media/sweep-form.js; `ravl_aero::sweep::LEVEL_WORDS`).
+ * sweep summary's LEVEL_WORDS (media/sweep-form.js; `volar_aero::sweep::LEVEL_WORDS`).
  */
 export const LEVEL_MEANINGS: Readonly<Record<string, string>> = {
   "1": "satisfactory",
@@ -250,7 +250,7 @@ export const LEVEL_MEANINGS: Readonly<Record<string, string>> = {
 
 /**
  * T1917: the MIL-F-8785C requirement each named mode's level is judged by
- * (`ravl_dyn::hq::requirement`, whose test pins the same words).
+ * (`volar_dyn::hq::requirement`, whose test pins the same words).
  */
 export const MODE_REQUIREMENTS: Readonly<Record<string, string>> = {
   short_period: "MIL-F-8785C 3.2.2.1.2, Table IV: short-period damping ratio",
@@ -263,7 +263,7 @@ export const MODE_REQUIREMENTS: Readonly<Record<string, string>> = {
 /**
  * T1917: a modes table row's hover with levels: "level 2 (acceptable) by MIL-F-8785C ...";
  * null for an unnamed mode. T1994: the mode's own `requirement` (the modes
- * JSON's, T1993) wins; the table serves an older ravl. T2356: so do its
+ * JSON's, T1993) wins; the table serves an older volar. T2356: so do its
  * `level_words` (T2238) over LEVEL_MEANINGS.
  */
 export function levelNote(name: unknown, level: unknown, requirement?: unknown, levelWords?: unknown): string | null {
@@ -283,7 +283,7 @@ export function levelNote(name: unknown, level: unknown, requirement?: unknown, 
 }
 
 /**
- * T1904: the note `ravl modes --table` prints when no mode is named
+ * T1904: the note `volar modes --table` prints when no mode is named
  * phugoid or spiral (the motions couple, as in a banked turn), or null.
  */
 export function missingModesNote(modes: readonly { name?: unknown }[]): string | null {
@@ -294,7 +294,7 @@ export function missingModesNote(modes: readonly { name?: unknown }[]): string |
 /** T1629: the title of the modes table (the tree's Modes node scrolls to it). */
 export const MODES_TABLE = "Modes (eigenvalues)";
 
-/** `ravl modes --json` mode names as `ravl modes --table` prints them. */
+/** `volar modes --json` mode names as `volar modes --table` prints them. */
 const MODE_LABELS: Readonly<Record<string, string>> = {
   short_period: "short period",
   phugoid: "phugoid",
@@ -308,7 +308,7 @@ export function modeShapeTitle(k: number, name: unknown): string {
   return `Mode ${k + 1} shape: ${modeLabel(name)}`;
 }
 
-/** T1634: `ravl modes --json` state names as the shape tables show them. */
+/** T1634: `volar modes --json` state names as the shape tables show them. */
 const STATE_LABELS: Readonly<Record<string, string>> = { the: "theta" };
 
 /** The angle states a shape is normalised to (theta, phi, psi). */
@@ -364,7 +364,7 @@ export function modeLabel(name: unknown): string {
 
 /** T1722: the All cases table's title and columns. */
 export const ALL_CASES_TABLE = "All cases";
-/** T1732: the quantity columns by default (the `ravl.allCasesColumns` setting). */
+/** T1732: the quantity columns by default (the `volar.allCasesColumns` setting). */
 const ALL_CASES_QUANTITIES = ["alpha", "CL", "CD", "Cm", "e"];
 
 /**
@@ -566,16 +566,16 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
   const m = obj((obj((a as unknown as Json).modes).cases as unknown[] | undefined)?.[0]);
   if (Array.isArray(m.modes)) {
     // A missing value (no period for a real eigenvalue, no time to double
-    // for a stable mode) prints as "-", as `ravl modes --table` does.
+    // for a stable mode) prints as "-", as `volar modes --table` does.
     const v = (x: unknown, d: number) => (x === null || x === undefined ? "-" : num(x, d));
-    // T1907: with `ravl modes --levels` (the ravl.levels setting), each
+    // T1907: with `volar modes --levels` (the volar.levels setting), each
     // mode's MIL-F-8785C level and the short period's CAP.
     const levels = (m.modes as Json[]).some((k) => typeof k.level === "string");
-    // T1890: with `ravl modes --conditions` (ravl.conditionNumbers), each eigenvalue's condition number.
+    // T1890: with `volar modes --conditions` (volar.conditionNumbers), each eigenvalue's condition number.
     const conditions = (m.modes as Json[]).some((k) => typeof k.condition === "number");
     // T1910: with levels, the short period's n/alpha and pair level under the table.
     const sp = (m.modes as Json[]).find((k) => k.name === "short_period" && typeof k.pair_level === "string");
-    // T1914: the category and class the levels are for, as `ravl modes --table` heads its levels block.
+    // T1914: the category and class the levels are for, as `volar modes --table` heads its levels block.
     const lv = obj(obj((a as unknown as Json).modes).levels);
     const named = (c: unknown) => (c === "IIL" ? "II-L" : c === "IIC" ? "II-C" : String(c));
     const notes = [
@@ -849,21 +849,21 @@ export function resultsCsv(r: Results): string {
 export function csvFileName(avlPath: string, n: number | null, ext = "csv"): string {
   const base = avlPath.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "");
   // T1729: the All cases table (no one case) of the file.
-  return `${base === "" ? "ravl" : base}-${n === null ? "all-cases" : `case-${n}`}.${ext}`;
+  return `${base === "" ? "volar" : base}-${n === null ? "all-cases" : `case-${n}`}.${ext}`;
 }
 
 /**
  * T1818: the Save JSON file name of run case `n` of the .avl file at
- * `avlPath` ("bd-case-2.ravl-solve.json"), which VS Code checks against
+ * `avlPath` ("bd-case-2.volar-solve.json"), which VS Code checks against
  * docs/schema/solve.schema.json (package.json's jsonValidation).
  */
 export function solveJsonFileName(avlPath: string, n: number): string {
-  return csvFileName(avlPath, n, "ravl-solve.json");
+  return csvFileName(avlPath, n, "volar-solve.json");
 }
 
 /**
- * T1818: the text Save JSON writes: the run's `ravl solve --json` (or
- * `ravl trim --json`) answer, indented, with a final newline (a negative
+ * T1818: the text Save JSON writes: the run's `volar solve --json` (or
+ * `volar trim --json`) answer, indented, with a final newline (a negative
  * zero is written 0, as JSON.stringify does); undefined when the run gave
  * no JSON object.
  */
@@ -872,7 +872,7 @@ export function solveJsonText(answer: RunAnswer | null | undefined): string | un
 }
 
 /**
- * T1832: the All cases table's Save JSON text: one `ravl solve --json`
+ * T1832: the All cases table's Save JSON text: one `volar solve --json`
  * document for every run of the table (`runs`, as Run All Cases answered
  * them): the first answer's file, run and option keys, every solved case in
  * case order, and the skipped cases (a run without an answer is skipped
@@ -910,17 +910,17 @@ export function allCasesSolveJson(runs: readonly { n: number; answer: RunAnswer 
 
 /**
  * T1819: the files Save JSON writes beside the solve file at `solvePath`:
- * the run's derivatives (`ravl derivs --json`) and modes (`ravl modes
+ * the run's derivatives (`volar derivs --json`) and modes (`volar modes
  * --json`) answers, when the run gave them, each named for its own schema
- * ("bd-case-2.ravl-derivs.json" beside "bd-case-2.ravl-solve.json"; a
- * solve file named otherwise, "x.json", gets "x.ravl-derivs.json").
+ * ("bd-case-2.volar-derivs.json" beside "bd-case-2.volar-solve.json"; a
+ * solve file named otherwise, "x.json", gets "x.volar-derivs.json").
  */
 export function extraJsonFiles(
   answer: RunAnswer | null | undefined,
   solvePath: string,
 ): { readonly path: string; readonly text: string }[] {
-  const stem = solvePath.endsWith(".ravl-solve.json")
-    ? solvePath.slice(0, -".ravl-solve.json".length)
+  const stem = solvePath.endsWith(".volar-solve.json")
+    ? solvePath.slice(0, -".volar-solve.json".length)
     : solvePath.replace(/\.json$/i, "");
   const files: { path: string; text: string }[] = [];
   for (const [command, value] of [
@@ -929,7 +929,7 @@ export function extraJsonFiles(
   ] as const) {
     const text = jsonObjectText(value);
     if (text !== undefined) {
-      files.push({ path: `${stem}.ravl-${command}.json`, text });
+      files.push({ path: `${stem}.volar-${command}.json`, text });
     }
   }
   return files;

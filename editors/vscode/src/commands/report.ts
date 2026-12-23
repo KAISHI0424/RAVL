@@ -1,7 +1,7 @@
-// The `ravl/run` answer and how the output channel shows it (T119); free of
+// The `volar/run` answer and how the output channel shows it (T119); free of
 // the vscode module so unit tests can load it.
 
-/** The `ravl/run` answer (docs/vscode-model.md). */
+/** The `volar/run` answer (docs/vscode-model.md). */
 export interface RunAnswer {
   readonly schema: number;
   readonly ok: boolean;
@@ -9,9 +9,9 @@ export interface RunAnswer {
   readonly error: string | null;
   /** The editor's text differs from the saved file, which is what ran. */
   readonly stale: boolean;
-  /** `ravl derivs --json` for the case (T120), when asked for. */
+  /** `volar derivs --json` for the case (T120), when asked for. */
   readonly derivatives?: unknown;
-  /** `ravl modes --json` for the case (T1629), when asked for. */
+  /** `volar modes --json` for the case (T1629), when asked for. */
   readonly modes?: unknown;
 }
 
@@ -37,7 +37,7 @@ export interface ZeroMoments {
   readonly yaw?: readonly string[];
 }
 
-/** The three moments a control can be trimmed to zero, as `ravl/run`'s `zeroMoments` keys name them. */
+/** The three moments a control can be trimmed to zero, as `volar/run`'s `zeroMoments` keys name them. */
 export const MOMENTS = [
   { key: "cm", coefficient: "Cm", moment: "pitching moment" },
   { key: "roll", coefficient: "Cl", moment: "rolling moment" },
@@ -46,11 +46,11 @@ export const MOMENTS = [
 
 /** What a run asks for besides the solve and its derivatives. */
 export interface RunOptions {
-  /** T1629: the case's modes (`ravl modes --json`). */
+  /** T1629: the case's modes (`volar modes --json`). */
   readonly modes?: boolean;
-  /** T1630: trim alpha to this CL (`ravl trim --cl`), not with `modes`. */
+  /** T1630: trim alpha to this CL (`volar trim --cl`), not with `modes`. */
   readonly trimCl?: number;
-  /** T1648: trim for level flight at this velocity (`ravl trim --velocity`), not with `trimCl` or `modes`. */
+  /** T1648: trim for level flight at this velocity (`volar trim --velocity`), not with `trimCl` or `modes`. */
   readonly trimVelocity?: number;
   /** T1648: controls to trim to zero moment (`--cm-zero`, `--roll-zero`, `--yaw-zero`), not with `modes`. */
   readonly zeroMoments?: ZeroMoments;
@@ -68,14 +68,14 @@ export function zeroMomentsParam(z: ZeroMoments | undefined): ZeroMoments | unde
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
-/** What the settings add to a run with modes: T1907's `ravl.levels`, T1890's `ravl.conditionNumbers`. */
+/** What the settings add to a run with modes: T1907's `volar.levels`, T1890's `volar.conditionNumbers`. */
 export interface ModesSettings {
   readonly levels?: string;
   readonly conditionNumbers?: boolean;
 }
 
 /**
- * The `ravl/run` parameters for case `n` of the document `uri` (docs/vscode-model.md);
+ * The `volar/run` parameters for case `n` of the document `uri` (docs/vscode-model.md);
  * with the modes, `levels` when not empty (T1907) and `conditions` when asked (T1890).
  */
 export function runParams(
@@ -135,7 +135,7 @@ export const TRIM_KINDS = [
 /** T1673: Trim's last question: whether to add the trimmed case's modes. */
 export const TRIM_MODES_ITEMS = [
   { label: "Forces only", description: "", modes: false },
-  { label: "Forces and the trimmed modes", description: "ravl modes at the same targets", modes: true },
+  { label: "Forces and the trimmed modes", description: "volar modes at the same targets", modes: true },
 ] as const;
 
 /** T1648: Trim's choices of controls to drive to zero moment: each control with each moment. */

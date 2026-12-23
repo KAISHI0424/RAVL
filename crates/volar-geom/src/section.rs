@@ -1,0 +1,187 @@
+//! One type for a section's airfoil, whatever the `.avl` file gave: AVL's
+//! default flat section, a NACA 4-digit section ([`crate::naca::naca4`]) or
+//! an airfoil outline from `AFILE` or `AIRFOIL`
+//! ([`crate::airfoil::section_airfoil`]).
+//!
+//! AVL keeps all three in the same arrays (`XASEC`, `SASEC`, `TASEC` and the
+//! `XLASEC`/`ZLASEC`/`XUASEC`/`ZUASEC` outline for CPOML); so does
+//! [`SectionShape`]. VOLAR keeps the thickness and outline (AVL's lattice only
+//! needs the slope) for the STL export later.
+
+use crate::airfoil::SectionAirfoil;
+use crate::interp::akima;
+use crate::naca::NacaSection;
+
+/// Where a [`SectionShape`] came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SectionKind {
+    /// No airfoil given: AVL's flat plate.
+    Flat,
+    /// The `NACA` keyword.
+    Naca,
+    /// The `AFILE` or `AIRFOIL` keyword.
+    Airfoil,
+}
+
+/// A section's airfoil, sampled at stations along its chord as AVL samples it.
+/// Every field has one value per station.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SectionShape {
+    /// Where the shape came from.
+    pub kind: SectionKind,
+    /// `XASEC`: the stations as chord fractions, 0 to 1.
+    pub x: Vec<f64>,
+    /// `SASEC`: camber-line slope dz/dx at each station.
+    pub slope: Vec<f64>,
+    /// `TASEC`: thickness at each station, as a fraction of chord.
+    pub thickness: Vec<f64>,
+    /// `XLASEC`: lower-surface x (before the stations were rescaled).
+    pub x_lower: Vec<f64>,
+    /// `ZLASEC`: lower-surface z.
+    pub z_lower: Vec<f64>,
+    /// `XUASEC`: upper-surface x (before the stations were rescaled).
+    pub x_upper: Vec<f64>,
+    /// `ZUASEC`: upper-surface z.
+    pub z_upper: Vec<f64>,
+}
+
+impl SectionShape {
+    /// AVL's default section, set at every `SECTION` before any `NACA`,
+    /// `AIRFOIL` or `AFILE`: a flat camber line at 2 stations, x = 0 and 1,
+    /// with zero slope and thickness. AVL's outline points are all 0, x
+    /// included; this keeps them so.
+    // Ported from AVL 3.52 ainput.f: INPUT (keyword SECTION, default section)
+    pub fn flat() -> Self {
+        SectionShape {
+            kind: SectionKind::Flat,
+            x: vec![0.0, 1.0],
+            slope: vec![0.0, 0.0],
+            thickness: vec![0.0, 0.0],
+            x_lower: vec![0.0, 0.0],
+            z_lower: vec![0.0, 0.0],
+            x_upper: vec![0.0, 0.0],
+            z_upper: vec![0.0, 0.0],
+        }
+    }
+
+    /// Number of stations (AVL's `NASEC`).
+    pub fn stations(&self) -> usize {
+        self.x.len()
+    }
+}
+
+impl From<NacaSection> for SectionShape {
+    fn from(s: NacaSection) -> Self {
+        SectionShape {
+            kind: SectionKind::Naca,
+            x: s.x,
+            slope: s.slope,
+            thickness: s.thickness,
+            x_lower: s.x_lower,
+            z_lower: s.z_lower,
+            x_upper: s.x_upper,
+            z_upper: s.z_upper,
+        }
+    }
+}
+
+/// The shape only: [`SectionAirfoil::le_found`] and
+/// [`SectionAirfoil::failed_inversions`] are for warnings and are dropped.
+impl From<SectionAirfoil> for SectionShape {
+    fn from(s: SectionAirfoil) -> Self {
+        SectionShape {
+            kind: SectionKind::Airfoil,
+            x: s.x,
+            slope: s.slope,
+            thickness: s.thickness,
+            x_lower: s.x_lower,
+            z_lower: s.z_lower,
+            x_upper: s.x_upper,
+            z_upper: s.z_upper,
+        }
+    }
+}
+
+/// The camber slope at chord fraction `xc` of a strip between two sections,
+/// as AVL's `MAKESURF` sets `SLOPEC` (at a control point) and `SLOPEV` (at a
+/// vortex): each section's slope at `xc` from [`akima`] on its stations,
+/// blended by the strip's span fraction `fc` (0 at `left`, 1 at `right`),
+/// each weighted by its chord over the strip's chord:
+///
+/// `(1 - fc) (c_left / c) s_left + fc (c_right / c) s_right`
+///
+/// with `chords = [c_left, c_right, c]`. Weighting by chord blends the
+/// camber *heights* linearly across the span, not the slopes.
+// Ported from AVL 3.52 amake.f: MAKESURF (lines 517-528)
+pub fn blended_slope(
+    left: &SectionShape,
+    right: &SectionShape,
+    xc: f64,
+    fc: f64,
+    chords: [f64; 3],
+) -> f64 {
+    let (slopel, _) = akima(&left.x, &left.slope, xc);
+    let (sloper, _) = akima(&right.x, &right.slope, xc);
+    let [chordl, chordr, chordc] = chords;
+    (1.0 - fc) * (chordl / chordc) * slopel + fc * (chordr / chordc) * sloper
+}
+
+impl SectionShape {
+    /// AVL's zero-camber airfoil for an `AFILE` it can't read ("Airfoil
+    /// file not found ... Using default zero-camber airfoil"): 50 equally
+    /// spaced stations with zero slope, thickness and outline points.
+    // Ported from AVL 3.52 ainput.f: INPUT (AFILE: IF(NBL.EQ.0) ... zero-camber airfoil)
+    pub fn zero_camber() -> Self {
+        let n = crate::airfoil::AIRFOIL_STATIONS;
+        let zeros = vec![0.0; n];
+        SectionShape {
+            kind: SectionKind::Flat,
+            x: (0..n).map(|i| i as f64 / (n - 1) as f64).collect(),
+            slope: zeros.clone(),
+            thickness: zeros.clone(),
+            x_lower: zeros.clone(),
+            z_lower: zeros.clone(),
+            x_upper: zeros.clone(),
+            z_upper: zeros,
+        }
+    }
+}
+
+/// The shape AVL builds for `section` of a file in folder `dir`: its last
+/// `NACA`, `AIRFOIL` or `AFILE` (with its x/c range), or AVL's flat section
+/// without one. An `AFILE` that can't be read, or has no points, gives
+/// [`SectionShape::zero_camber`], as in AVL.
+///
+/// # Errors
+/// [`crate::airfoil::section_airfoil`]'s, for coordinates AVL can't take a
+/// camber line from (files [`crate::input::load_avl_bytes`] refuses).
+// Ported from AVL 3.52 ainput.f: INPUT (SECTION defaults; keywords NACA, AIRFOIL, AFILE)
+pub fn section_shape(
+    section: &volar_io::avl::Section,
+    dir: &std::path::Path,
+) -> Result<SectionShape, crate::spline::SplineError> {
+    use volar_io::avl::Airfoil;
+    let Some(spec) = &section.airfoil else {
+        return Ok(SectionShape::flat());
+    };
+    let range = spec.x_range_used();
+    let from_points = |p: &[[f64; 2]]| {
+        let (x, y): (Vec<f64>, Vec<f64>) = p.iter().map(|q| (q[0], q[1])).unzip();
+        crate::airfoil::section_airfoil(&x, &y, range).map(SectionShape::from)
+    };
+    match &spec.shape {
+        Airfoil::Naca(d) => Ok(crate::naca::naca4(*d, range).into()),
+        Airfoil::Coordinates(p) => from_points(p),
+        Airfoil::File(name) => {
+            let points = volar_io::text::read_text(&dir.join(name))
+                .ok()
+                .and_then(|t| volar_io::coords::read_coordinates(&t).ok())
+                .map(|c| c.points)
+                .filter(|p| !p.is_empty());
+            match points {
+                Some(p) => from_points(&p),
+                None => Ok(SectionShape::zero_camber()),
+            }
+        }
+    }
+}

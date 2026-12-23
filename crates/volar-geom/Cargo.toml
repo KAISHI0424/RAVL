@@ -1,0 +1,28 @@
+[package]
+name = "volar-geom"
+description = "VOLAR geometry: surfaces, bodies, airfoils and the vortex-lattice mesh."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[features]
+default = ["json"]
+# Geometry export to JSON (T070): serde derives on the mesh types and
+# `volar_geom::json`.
+json = ["dep:serde", "dep:serde_json", "glam/serde"]
+
+[dependencies]
+volar-io = { path = "../volar-io" }
+glam = "0.34"
+serde = { version = "1.0", features = ["derive"], optional = true }
+serde_json = { workspace = true, optional = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+volar-testdata = { path = "../volar-testdata" }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

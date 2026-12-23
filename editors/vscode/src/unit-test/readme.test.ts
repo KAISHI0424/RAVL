@@ -23,8 +23,8 @@ test("T1825: README's Running cases section names every run command", () => {
   );
   const run = ["runCase", "runAllCases", "runFailedCases", "cancelRuns", "trim", "trimToCl", "showModes"];
   for (const id of run) {
-    const title = titles.get(`ravl.${id}`);
-    assert.ok(title !== undefined, `ravl.${id} has no title`);
+    const title = titles.get(`volar.${id}`);
+    assert.ok(title !== undefined, `volar.${id} has no title`);
     assert.ok(section.includes(`**${title}**`), `the section does not name **${title}**`);
   }
   // The queue, the stop and the status bar are explained.
@@ -125,7 +125,7 @@ test("T1829: README's Settings table lists every setting with its default", () =
     ...configs.map((c: { properties: object }) => c.properties),
   );
   const rows = new Map(
-    [...readme.matchAll(/^\| `(ravl\.[A-Za-z]+)` \| `([^`]*)` \| [^|]+ \|$/gm)].map((m) => [m[1], m[2]]),
+    [...readme.matchAll(/^\| `(volar\.[A-Za-z]+)` \| `([^`]*)` \| [^|]+ \|$/gm)].map((m) => [m[1], m[2]]),
   );
   assert.deepStrictEqual([...rows.keys()].sort(), Object.keys(properties).sort());
   for (const [key, p] of Object.entries(properties)) {
@@ -148,7 +148,7 @@ test("T1830: README's Commands table says where each command is, as package.json
       has("view/item/context", c.command),
     ].join(" | "),
   );
-  const got = [...readme.matchAll(/^\| (\*\*RAVL: [^|]+\*\* \|[^\n]*) \|$/gm)].map((m) =>
+  const got = [...readme.matchAll(/^\| (\*\*VOLAR: [^|]+\*\* \|[^\n]*) \|$/gm)].map((m) =>
     m[1]
       .split("|")
       .map((c) => c.trim())
@@ -180,7 +180,7 @@ test("T1981: README's field hints table equals the form's hints", async () => {
     .filter((l) => l.startsWith("| ") && !l.startsWith("| Field |"))
     .map((l) => l.slice(2, -2).split(" | "));
   const answer = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "sweep", "full.json"), "utf8"),
+    fs.readFileSync(path.join(ROOT, "..", "..", "crates", "volar-lsp", "tests", "sweep", "full.json"), "utf8"),
   );
   const seen = new Map<string, string>();
   for (const g of f.fieldsOf(answer).fields as { id: string; label: string; caption?: string; hint?: string }[]) {
@@ -208,15 +208,15 @@ test("T1997: README's Results panel section names the levels", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const start = readme.indexOf("\n## Results panel\n");
   const section = readme.slice(start, readme.indexOf("\n## ", start + 1)).replace(/\s+/g, " ");
-  for (const words of ["`ravl.levels`", "**level** column", "A hover on a mode's row names the requirement"]) {
+  for (const words of ["`volar.levels`", "**level** column", "A hover on a mode's row names the requirement"]) {
     assert.ok(section.includes(words), words);
   }
   // The list's name is the modes table's notesHeading.
   const plain = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "run", "bd-modes.json"), "utf8"),
+    fs.readFileSync(path.join(ROOT, "..", "..", "crates", "volar-lsp", "tests", "run", "bd-modes.json"), "utf8"),
   );
   const bd = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "run", "bd.json"), "utf8"),
+    fs.readFileSync(path.join(ROOT, "..", "..", "crates", "volar-lsp", "tests", "run", "bd.json"), "utf8"),
   );
   const modes = plain.modes.cases[0].modes.map((m: object) => ({ ...m, level: "one" }));
   const a = { ...bd, modes: { cases: [{ ...plain.modes.cases[0], modes }] } };
@@ -225,27 +225,27 @@ test("T1997: README's Results panel section names the levels", () => {
   assert.ok(section.includes(`**${t.notesHeading}**`), t.notesHeading);
 });
 
-// T1998: docs/vscode-model.md's ravl/run section names each mode's requirement.
-test("T1998: the ravl/run docs name the modes' requirement", () => {
+// T1998: docs/vscode-model.md's volar/run section names each mode's requirement.
+test("T1998: the volar/run docs name the modes' requirement", () => {
   const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "vscode-model.md"), "utf8").replace(/\r\n/g, "\n");
-  const start = docs.indexOf("# `ravl/run`");
+  const start = docs.indexOf("# `volar/run`");
   assert.ok(start >= 0);
   const section = docs.slice(start, docs.indexOf("\n# ", start + 1)).replace(/\s+/g, " ");
   assert.ok(section.includes("each mode has its `level` and `requirement`"), section.slice(0, 200));
   assert.ok(section.includes('"Levels judged by" list'));
 });
 
-// T2210: the ravl/sweep docs and the README's pre-run checks name the Mach warning.
+// T2210: the volar/sweep docs and the README's pre-run checks name the Mach warning.
 test("T2210: the docs name the sweep's Mach warnings", () => {
   const unix = (p: string) => fs.readFileSync(p, "utf8").replace(/\r\n/g, "\n");
   const docs = unix(path.join(ROOT, "..", "..", "docs", "vscode-model.md"));
-  const sweep = docs.slice(docs.indexOf("`ravl/sweep`"));
+  const sweep = docs.slice(docs.indexOf("`volar/sweep`"));
   assert.match(
     sweep,
     /`"mach_warnings"` \(T2209:\n`\{"line", "message"\}` for each `Mach` parameter value outside\n0 <= Mach < 1/,
   );
   const full = JSON.parse(
-    unix(path.join(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "sweep", "full.json")),
+    unix(path.join(ROOT, "..", "..", "crates", "volar-lsp", "tests", "sweep", "full.json")),
   ) as Record<string, unknown>;
   assert.ok("mach_warnings" in full, "the documented key is in the answer");
   const readme = unix(path.join(ROOT, "README.md"));
@@ -487,7 +487,7 @@ test("T2344: README names the run case note's words", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      'A run case the run file does not have gets a note under **Run case** in the words of `ravl sweep` and of the text editor\'s error on the `case` line, such as "run case 9: does not exist (7 read)".',
+      'A run case the run file does not have gets a note under **Run case** in the words of `volar sweep` and of the text editor\'s error on the `case` line, such as "run case 9: does not exist (7 read)".',
     ),
   );
 });
@@ -553,7 +553,7 @@ test("T2386: README says sweep hints follow the files on disk", () => {
 test("T2389: README says the form and the tree follow the files on disk", () => {
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8").replace(/\r\n/g, "\n");
   const text = readme.replace(/\s+/g, " ");
-  assert.ok(text.includes("; so do the sweep editor form and the RAVL Model tree's Sweeps node."));
+  assert.ok(text.includes("; so do the sweep editor form and the VOLAR Model tree's Sweeps node."));
 });
 
 // T2392: the README names the watched airfoil and body files (T2391).
@@ -975,7 +975,7 @@ test("T2433: README names the sweep companion note", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      "A `mass` or `run` name that is not the model's own file, while that one exists beside it, gets a note saying which one `ravl sweep` reads.",
+      "A `mass` or `run` name that is not the model's own file, while that one exists beside it, gets a note saying which one `volar sweep` reads.",
     ),
   );
 });
@@ -997,7 +997,7 @@ test("T2427: README names the run file marks and quick fix", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      "Lines AVL would skip or stop on are marked in `ravl check`'s words, and an unknown variable or constraint name gets a quick fix to the nearest one; the marks follow changes to the `.avl` file on disk.",
+      "Lines AVL would skip or stop on are marked in `volar check`'s words, and an unknown variable or constraint name gets a quick fix to the nearest one; the marks follow changes to the `.avl` file on disk.",
     ),
   );
 });
@@ -1104,7 +1104,7 @@ test("T2366: README names the dropped-trim notes", () => {
   const text = readme.replace(/\s+/g, " ");
   assert.ok(
     text.includes(
-      "The form notes the same under that parameter's path, the Sweeps view's tooltip lists it, and `ravl sweep --dry-run` prints it as a note.",
+      "The form notes the same under that parameter's path, the Sweeps view's tooltip lists it, and `volar sweep --dry-run` prints it as a note.",
     ),
   );
 });

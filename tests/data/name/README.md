@@ -15,4 +15,4 @@ cp plane.eig <here>/plane-name.eig
 My Plane"), blank lines out. `NAME` with no argument asks ("Enter new
 name"), answered `Other`. MODE `N`, `W` to `plane.eig` (its title line
 is `# Other`), a blank line out, `quit`.
-`crates/ravl-cli/tests/replay.rs` replays it.
+`crates/volar-cli/tests/replay.rs` replays it.

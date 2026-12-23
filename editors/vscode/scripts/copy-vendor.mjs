@@ -17,9 +17,9 @@ for (const [src, dst] of [
   copyFileSync(join(from, src), join(to, dst));
 }
 
-// T1409: the JSON schemas of the ravl program's --json outputs
+// T1409: the JSON schemas of the volar program's --json outputs
 // (docs/schema), for package.json's jsonValidation (files named
-// *.ravl-COMMAND.json).
+// *.volar-COMMAND.json).
 const schemas = join(root, "..", "..", "docs", "schema");
 const schemasTo = join(root, "out", "schemas");
 mkdirSync(schemasTo, { recursive: true });

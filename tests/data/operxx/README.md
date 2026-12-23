@@ -16,6 +16,6 @@ OPER, `quit`.
 
 AVL executes cases 1 and 2 (both FT listings show case 1's title, as
 `RTITLE(IRUN)` is printed) and prints the shared-constraint message for
-case 3. `crates/ravl-aero/tests/oper_xx.rs` replays it with
+case 3. `crates/volar-aero/tests/oper_xx.rs` replays it with
 `oper_session`, apart from round-off numbers, and checks the `L` listing
 of the stored values.

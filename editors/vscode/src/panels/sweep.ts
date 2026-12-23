@@ -1,9 +1,9 @@
 // The sweep editor (T1616, last part of T813): a custom editor for
-// `*.sweep.toml` files ("Open With: RAVL Sweep Editor") that shows the
-// server's `ravl/sweep` form (media/sweep.js, media/sweep-form.js) and
-// writes each form edit back to the file through `ravl/sweepEdit`, as the
+// `*.sweep.toml` files ("Open With: VOLAR Sweep Editor") that shows the
+// server's `volar/sweep` form (media/sweep.js, media/sweep-form.js) and
+// writes each form edit back to the file through `volar/sweepEdit`, as the
 // one text edit a hand edit would make (docs/vscode-model.md). The parser's
-// error shows above the form; "Run sweep" runs `ravl sweep` on the file in
+// error shows above the form; "Run sweep" runs `volar sweep` on the file in
 // a terminal (trusted folders only).
 
 import * as crypto from "crypto";
@@ -29,14 +29,14 @@ import {
   summaryWatch,
 } from "./sweep-files";
 
-export const SWEEP_EDITOR_VIEW_TYPE = "ravl.sweepEditor";
-export const OPEN_SWEEP_EDITOR_COMMAND = "ravl.openSweepEditor";
+export const SWEEP_EDITOR_VIEW_TYPE = "volar.sweepEditor";
+export const OPEN_SWEEP_EDITOR_COMMAND = "volar.openSweepEditor";
 /** T1762: write a starter sweep file beside an .avl file and open it. */
-export const NEW_SWEEP_FILE_COMMAND = "ravl.newSweepFile";
+export const NEW_SWEEP_FILE_COMMAND = "volar.newSweepFile";
 /** T1808: rerun a sweep file's failed points (complete the CSV or a new sweep file) without its editor. */
-export const RERUN_FAILED_SWEEP_COMMAND = "ravl.rerunFailedSweep";
+export const RERUN_FAILED_SWEEP_COMMAND = "volar.rerunFailedSweep";
 /** T1805: the failed points of a sweep file's CSV as [[parameter]] tables on the clipboard. */
-export const COPY_FAILED_PARAMETERS_COMMAND = "ravl.copyFailedParameters";
+export const COPY_FAILED_PARAMETERS_COMMAND = "volar.copyFailedParameters";
 
 /** What the webview reports back (tests wait on these). */
 export type SweepReport =
@@ -47,7 +47,7 @@ export type SweepReport =
   | { readonly type: "copied"; readonly uri: string; readonly text: string }
   | { readonly type: "row-shown"; readonly uri: string; readonly file: string; readonly row: number };
 
-/** A `ravl/sweepEdit` change (see docs/vscode-model.md). */
+/** A `volar/sweepEdit` change (see docs/vscode-model.md). */
 export type SweepChange = { readonly op: string } & Record<string, unknown>;
 
 export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vscode.Disposable {
@@ -72,7 +72,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       if (!ready) {
         return;
       }
-      const answer = await this.client.sendRequest<unknown>("ravl/sweep", { textDocument: { uri } });
+      const answer = await this.client.sendRequest<unknown>("volar/sweep", { textDocument: { uri } });
       // T1761: the file's name for the form's title line.
       const name = document.uri.path.split("/").pop() ?? "";
       void panel.webview.postMessage({ type: "form", answer, trusted: vscode.workspace.isTrusted, name });
@@ -161,7 +161,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             this.reports.fire({ type: "copied", uri, text: got.text });
           }
         } else if (m.type === "copy-failed") {
-          // T1799: the CSV's header and failed lines, as `ravl sweep --summary CSV --failed` prints them.
+          // T1799: the CSV's header and failed lines, as `volar sweep --summary CSV --failed` prints them.
           const file = path.resolve(path.dirname(document.uri.fsPath), String(m.name));
           const rows = Array.isArray(m.rows) ? m.rows.map(Number) : [];
           try {
@@ -218,17 +218,17 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   }
 
   /**
-   * Apply one form change to `document` through `ravl/sweepEdit`;
+   * Apply one form change to `document` through `volar/sweepEdit`;
    * the server's refusal message, if any.
    */
   async applyChange(document: vscode.TextDocument, change: SweepChange): Promise<string | undefined> {
     try {
-      const edit = await this.client.sendRequest<unknown>("ravl/sweepEdit", {
+      const edit = await this.client.sendRequest<unknown>("volar/sweepEdit", {
         textDocument: { uri: document.uri.toString() },
         change,
       });
       if (edit === null) {
-        return "not a RAVL sweep file";
+        return "not a VOLAR sweep file";
       }
       const we = await this.client.protocol2CodeConverter.asWorkspaceEdit(
         edit as Parameters<typeof this.client.protocol2CodeConverter.asWorkspaceEdit>[0],
@@ -309,10 +309,10 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     }
   }
 
-  /** T1748: the `ravl/sweepPoints` answer for `document` (null on failure). */
+  /** T1748: the `volar/sweepPoints` answer for `document` (null on failure). */
   async previewPoints(document: vscode.TextDocument): Promise<unknown> {
     try {
-      return await this.client.sendRequest<unknown>("ravl/sweepPoints", {
+      return await this.client.sendRequest<unknown>("volar/sweepPoints", {
         textDocument: { uri: document.uri.toString() },
       });
     } catch {
@@ -373,7 +373,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   private async failedOf(
     document: vscode.TextDocument,
   ): Promise<{ sweep: SweepForm; points: number[][]; dir: string } | string> {
-    const answer = await this.client.sendRequest<{ error: unknown; sweep: SweepForm | null } | null>("ravl/sweep", {
+    const answer = await this.client.sendRequest<{ error: unknown; sweep: SweepForm | null } | null>("volar/sweep", {
       textDocument: { uri: document.uri.toString() },
     });
     if (answer === null || answer.error !== null || answer.sweep === null) {
@@ -402,7 +402,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
 
   /**
    * T1788: solve the failed points of `document`'s CSV again into the CSV
-   * (`ravl/sweepRerun`); the refusal or the program's message, if any. The
+   * (`volar/sweepRerun`); the refusal or the program's message, if any. The
    * summary table follows the rewritten file by itself (T1772).
    */
   async completeCsv(document: vscode.TextDocument): Promise<string | undefined> {
@@ -414,11 +414,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         after?: number | null;
         stillFailed?: number[] | null;
         csv?: string | null;
-      } | null>("ravl/sweepRerun", {
+      } | null>("volar/sweepRerun", {
         textDocument: { uri: document.uri.toString() },
       });
       if (a === null) {
-        return "not a RAVL sweep file";
+        return "not a VOLAR sweep file";
       }
       if (!a.ok) {
         return a.error ?? "the rerun failed";
@@ -445,10 +445,10 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     }
   }
 
-  /** T1771: the `ravl/sweepSummary` answer for `document` (null on failure). */
+  /** T1771: the `volar/sweepSummary` answer for `document` (null on failure). */
   async sweepSummary(document: vscode.TextDocument): Promise<unknown> {
     try {
-      return await this.client.sendRequest<unknown>("ravl/sweepSummary", {
+      return await this.client.sendRequest<unknown>("volar/sweepSummary", {
         textDocument: { uri: document.uri.toString() },
       });
     } catch {
@@ -457,7 +457,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   }
 
   private run(document: vscode.TextDocument): void {
-    // T135: the same as RAVL: Run Sweep.
+    // T135: the same as VOLAR: Run Sweep.
     void vscode.commands.executeCommand(COMMANDS.runSweep, document.uri);
   }
 
@@ -475,7 +475,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RAVL Sweep Editor</title>
+<title>VOLAR Sweep Editor</title>
 <style>
   body { color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 8px 16px; }
   h2 { font-size: 1.1em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; }

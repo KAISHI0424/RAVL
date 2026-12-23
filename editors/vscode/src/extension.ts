@@ -1,4 +1,4 @@
-// RAVL extension entry point (T500, T506).
+// VOLAR extension entry point (T500, T506).
 //
 // Every feature registers itself here: commands live in `src/commands/`,
 // tree nodes in `src/tree/`, side panels in `src/panels/` (the 3D view, T513) (see the design plan,
@@ -38,16 +38,16 @@ export const LANGUAGE_IDS = {
   configuration: "avl",
   mass: "avl-mass",
   run: "avl-run",
-  sweep: "ravl-sweep",
+  sweep: "volar-sweep",
 } as const;
 
 /** What `activate` returns; tests use it to reach the extension's parts. */
-export interface RavlApi {
+export interface VolarApi {
   /** The extension's version from `package.json`. */
   readonly version: string;
   /** The language client, if the server was found and started. */
   readonly client: LanguageClient | undefined;
-  /** The RAVL Model tree, if the server is running. */
+  /** The VOLAR Model tree, if the server is running. */
   readonly tree: ModelTreeProvider | undefined;
   /** The server binary in use, if one was found. */
   readonly serverPath: string | undefined;
@@ -65,20 +65,20 @@ export interface RavlApi {
 
 let client: LanguageClient | undefined;
 
-/** The `ravl.*` settings now (T131). */
+/** The `volar.*` settings now (T131). */
 export function settings() {
-  const c = vscode.workspace.getConfiguration("ravl");
+  const c = vscode.workspace.getConfiguration("volar");
   return readSettings((k) => c.get(k));
 }
 
-export async function activate(context: vscode.ExtensionContext): Promise<RavlApi> {
+export async function activate(context: vscode.ExtensionContext): Promise<VolarApi> {
   const version: string = context.extension.packageJSON.version;
   context.subscriptions.push(
-    vscode.commands.registerCommand("ravl.showVersion", () =>
-      vscode.window.showInformationMessage(`RAVL ${version}`),
+    vscode.commands.registerCommand("volar.showVersion", () =>
+      vscode.window.showInformationMessage(`VOLAR ${version}`),
     ),
     vscode.commands.registerCommand(REVEAL_COMMAND, revealLine),
-    // T1625: VS Code's Settings editor filtered to RAVL's settings (the
+    // T1625: VS Code's Settings editor filtered to VOLAR's settings (the
     // query is returned, for tests).
     vscode.commands.registerCommand(COMMANDS.openSettings, async () => {
       await vscode.commands.executeCommand("workbench.action.openSettings", SETTINGS_QUERY);
@@ -120,7 +120,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       vscode.window.registerCustomEditorProvider(SWEEP_EDITOR_VIEW_TYPE, sweepEditor),
     );
     tree = new ModelTreeProvider(client);
-    const view = vscode.window.createTreeView("ravl.model", { treeDataProvider: tree, showCollapseAll: true });
+    const view = vscode.window.createTreeView("volar.model", { treeDataProvider: tree, showCollapseAll: true });
     tree.view = view;
     const t = tree;
     const isShownRun = (d: vscode.TextDocument) =>
@@ -221,7 +221,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
   context.subscriptions.push(
     vscode.commands.registerCommand(SHOW_GEOMETRY_COMMAND, async () => {
       if (geometry === undefined) {
-        void vscode.window.showWarningMessage("RAVL: the 3D view needs the ravl-lsp server, which is not running.");
+        void vscode.window.showWarningMessage("VOLAR: the 3D view needs the volar-lsp server, which is not running.");
         return;
       }
       await geometry.show();
@@ -234,7 +234,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
         return;
       }
       if (sweepEditor === undefined) {
-        void vscode.window.showWarningMessage("RAVL: the sweep editor needs the ravl-lsp server, which is not running.");
+        void vscode.window.showWarningMessage("VOLAR: the sweep editor needs the volar-lsp server, which is not running.");
         return;
       }
       await vscode.commands.executeCommand("vscode.openWith", target, SWEEP_EDITOR_VIEW_TYPE);
@@ -245,7 +245,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       // T1762: a starter sweep file beside the .avl file, never over one.
       const avl = uri ?? vscode.window.activeTextEditor?.document.uri;
       if (avl === undefined || avl.scheme !== "file" || !/\.avl$/i.test(avl.fsPath)) {
-        void vscode.window.showWarningMessage("RAVL: open an .avl file first.");
+        void vscode.window.showWarningMessage("VOLAR: open an .avl file first.");
         return undefined;
       }
       const dir = path.dirname(avl.fsPath);
@@ -264,19 +264,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       // T1805: a sweep file from the tree's Sweeps item, the argument or the active editor.
       const uri = sweepTarget(arg);
       if (uri === undefined) {
-        void vscode.window.showWarningMessage("RAVL: open a sweep file first.");
+        void vscode.window.showWarningMessage("VOLAR: open a sweep file first.");
         return undefined;
       }
       if (sweepEditor === undefined) {
-        void vscode.window.showWarningMessage("RAVL: this needs the ravl-lsp server, which is not running.");
+        void vscode.window.showWarningMessage("VOLAR: this needs the volar-lsp server, which is not running.");
         return undefined;
       }
       const got = await sweepEditor.copyFailedParameters(await vscode.workspace.openTextDocument(uri));
       if (typeof got === "string") {
-        void vscode.window.showWarningMessage(`RAVL: ${got}`);
+        void vscode.window.showWarningMessage(`VOLAR: ${got}`);
         return undefined;
       }
-      void vscode.window.showInformationMessage("RAVL: copied the failed points as [[parameter]] tables");
+      void vscode.window.showInformationMessage("VOLAR: copied the failed points as [[parameter]] tables");
       return got.text;
     }),
   );
@@ -285,11 +285,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       // T1808: the sweep editor's Rerun failed, from the tree (`choice` skips the QuickPick).
       const uri = sweepTarget(arg);
       if (uri === undefined) {
-        void vscode.window.showWarningMessage("RAVL: open a sweep file first.");
+        void vscode.window.showWarningMessage("VOLAR: open a sweep file first.");
         return undefined;
       }
       if (sweepEditor === undefined) {
-        void vscode.window.showWarningMessage("RAVL: this needs the ravl-lsp server, which is not running.");
+        void vscode.window.showWarningMessage("VOLAR: this needs the volar-lsp server, which is not running.");
         return undefined;
       }
       const id = choice ?? (await vscode.window.showQuickPick(RERUN_CHOICES, { title: "Rerun failed points" }))?.id;
@@ -299,7 +299,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
       const doc = await vscode.workspace.openTextDocument(uri);
       const got = id === "csv" ? await sweepEditor.completeCsv(doc) : await sweepEditor.rerunFailed(doc);
       if (typeof got === "string") {
-        void vscode.window.showWarningMessage(`RAVL: ${got}`);
+        void vscode.window.showWarningMessage(`VOLAR: ${got}`);
       }
       return got;
     }),
@@ -310,7 +310,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
 /**
  * T121: re-run the results panel's case when a file it reads is saved
  * (the `.avl` file, its `.run` and `.mass` files, its AFILE and BFILE
- * files), 300 ms after the last such save, while `ravl.autoRun` is on.
+ * files), 300 ms after the last such save, while `volar.autoRun` is on.
  */
 function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vscode.Disposable[] {
   const rerun = new Debouncer(() => {
@@ -357,7 +357,7 @@ function sweepTarget(arg: unknown): vscode.Uri | undefined {
     ? arg
     : item !== undefined
       ? vscode.Uri.file(item)
-      : active?.languageId === "ravl-sweep"
+      : active?.languageId === "volar-sweep"
         ? active.uri
         : undefined;
 }

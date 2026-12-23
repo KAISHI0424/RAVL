@@ -55,21 +55,21 @@ For one chordwise panel the lumped-vortex rule (Katz and Plotkin [2], chapter 11
 
 The plot shows six strips for each spanwise law (ticks are strip edges, rings the control points from the even `SPACER` nodes) and eight chordwise panels for equal and cosine `CSPACER` spacing with `CLAF` = 1 (dots are bound vortices, rings control points). On the cosine chord row the dots and rings alternate on one angle grid.
 
-## In RAVL
+## In VOLAR
 
-- [`ravl_geom::spacing::spacer`](../../crates/ravl-geom/src/spacing.rs) and [`ravl_geom::spacing::cspacer`](../../crates/ravl-geom/src/spacing.rs): the ports (porting-map rows for `SPACER` and `CSPACER` in [`docs/porting-map.md`](../porting-map.md)), matching the Fortran probes to 1e-15. `spacer` keeps AVL's truncated pi as `SPACER_PI`.
-- [`ravl_theory::plots::spacing_rows`](../../crates/ravl-theory/src/plots.rs) and the `theory-plots` binary draw the plot above from the ports.
+- [`volar_geom::spacing::spacer`](../../crates/volar-geom/src/spacing.rs) and [`volar_geom::spacing::cspacer`](../../crates/volar-geom/src/spacing.rs): the ports (porting-map rows for `SPACER` and `CSPACER` in [`docs/porting-map.md`](../porting-map.md)), matching the Fortran probes to 1e-15. `spacer` keeps AVL's truncated pi as `SPACER_PI`.
+- [`volar_theory::plots::spacing_rows`](../../crates/volar-theory/src/plots.rs) and the `theory-plots` binary draw the plot above from the ports.
 
 ## Checks
 
-In [`crates/ravl-theory/tests/spacing.rs`](../../crates/ravl-theory/tests/spacing.rs) (T404):
+In [`crates/volar-theory/tests/spacing.rs`](../../crates/volar-theory/tests/spacing.rs) (T404):
 
 - Integer parameters give the documented laws, and intermediate ones blend linearly.
 - Sine packs at the start and minus sine at the end; minus sine on a half span equals cosine on the whole span to 1e-10 (not to round-off, because of the truncated pi).
 - Equal `CSPACER` panels put vortices at the quarter chord and control points at the three-quarter chord; cosine points are equal steps in angle.
 - A flat plate on AVL's chordwise spacing gets thin-airfoil lift 2πα to 1e-12 for every panel count from 1 to 34 and every spacing; the moment is exact for blends of equal and cosine spacing and converges as 1/n² with a sine part.
 
-In [`crates/ravl-theory/tests/spacing_plot.rs`](../../crates/ravl-theory/tests/spacing_plot.rs) (T280):
+In [`crates/volar-theory/tests/spacing_plot.rs`](../../crates/volar-theory/tests/spacing_plot.rs) (T280):
 
 - The committed plot equals what `theory-plots` writes, and every mark carries the exact ported value (bit for bit) at its place on the axis.
 - All laws start at exactly 0; equal, cosine and minus sine end at exactly 1; plain sine ends 1 − cos(3.1415926535/2) = 1 − 4.49e-11 short of 1.
@@ -77,7 +77,7 @@ In [`crates/ravl-theory/tests/spacing_plot.rs`](../../crates/ravl-theory/tests/s
 
 ## Differences found
 
-1. `SPACER`'s pi is `3.1415926535`, 8.98e-11 short of π, while `CSPACER` uses the full value. Cosine and minus-sine end points still round to exactly 1, but sine spacing ends at 1 − 4.49e-11, so with a positive sine part MAKESURF's last strip edge falls 4.49e-11 of the interval short of the section it should reach, and cosine points are 4.5e-11 off symmetric. RAVL copies this (T220); it is far below any physical effect. Recorded in the [findings note](https://claude.ai/artifact/3kabA6xZBNEPXqg9E9UZcL) with a proposed exact-constants option (T410).
+1. `SPACER`'s pi is `3.1415926535`, 8.98e-11 short of π, while `CSPACER` uses the full value. Cosine and minus-sine end points still round to exactly 1, but sine spacing ends at 1 − 4.49e-11, so with a positive sine part MAKESURF's last strip edge falls 4.49e-11 of the interval short of the section it should reach, and cosine points are 4.5e-11 off symmetric. VOLAR copies this (T220); it is far below any physical effect. Recorded in the [findings note](https://claude.ai/artifact/3kabA6xZBNEPXqg9E9UZcL) with a proposed exact-constants option (T410).
 
 ## References
 

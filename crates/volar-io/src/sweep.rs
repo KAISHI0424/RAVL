@@ -1,0 +1,1200 @@
+//! Sweep files: a TOML description of a parametric sweep (improvement plan
+//! B4b; the format Kaishi chose in T794). A VOLAR addition: AVL has no such
+//! file. The layout is described in `docs/sweep.md`:
+//!
+//! ```toml
+//! [sweep]
+//! model = "b737.avl"      # required
+//! mass = "b737.mass"      # optional
+//! run = "b737.run"        # optional
+//! case = 1                # optional run case, from 1
+//! sampling = "factorial"  # "factorial" (default), "zip" or "lhs"
+//! samples = 20            # "lhs" only: number of samples
+//! seed = 7                # "lhs" only: random seed
+//! max_points = 10000      # optional: refuse larger sweeps
+//! fast = false            # optional: solve on the fast path
+//!
+//! [[parameter]]
+//! path = "alpha"
+//! values = [0, 2, 4]      # or start/stop with count or step
+//!
+//! [output]
+//! columns = ["CL", "CD", "Cm"]
+//! csv = "out.csv"
+//! ```
+
+use toml::Spanned;
+use toml::de::{DeTable, DeValue};
+
+/// A parsed sweep file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SweepFile {
+    /// The `.avl` file.
+    pub model: String,
+    /// The mass file, if given.
+    pub mass: Option<String>,
+    /// T1738: the line of `model`, from 1.
+    pub model_line: usize,
+    /// T1737: the line of `mass`, from 1 (0 when not given).
+    pub mass_line: usize,
+    /// T1737: the line of `run`, from 1 (0 when not given).
+    pub run_line: usize,
+    /// The run file, if given.
+    pub run: Option<String>,
+    /// The run case, from 1, if given.
+    pub case: Option<usize>,
+    /// How the parameters' values combine.
+    pub sampling: Sampling,
+    /// The swept parameters, in file order.
+    pub parameters: Vec<Parameter>,
+    /// The output columns (empty when not given).
+    pub columns: Vec<String>,
+    /// The line of each output column, from 1.
+    pub column_lines: Vec<usize>,
+    /// The model paths whose sensitivity columns follow the outputs
+    /// (`[output]` `sensitivities`, T804; empty when not given).
+    pub sensitivities: Vec<String>,
+    /// The line of each sensitivity path, from 1.
+    pub sensitivity_lines: Vec<usize>,
+    /// The CSV file to write, if given.
+    pub csv: Option<String>,
+    /// The most points the sweep may have (`max_points`), if given.
+    pub max_points: Option<usize>,
+    /// The line of `max_points`, from 1 (0 when not given).
+    pub max_points_line: usize,
+    /// Whether to solve on the fast path (`fast`), if given.
+    pub fast: Option<bool>,
+    /// Derived model values (`[[derived]]`, T1551), in file order.
+    pub derived: Vec<Derived>,
+    /// T1905: the MIL-F-8785C flight phase category (`A`, `B` or `C`) and
+    /// aircraft class (`I`, `IIL`, `IIC`, `III` or `IV`) for the
+    /// `sp_level` column (`[output]` `hq_category` and `hq_class`, given
+    /// together), if given.
+    pub hq: Option<(String, String)>,
+}
+
+/// T1905: the categories `[output]` `hq_category` takes, as `volar modes --levels` names them.
+pub const HQ_CATEGORIES: [&str; 3] = ["A", "B", "C"];
+/// T1905: the classes `[output]` `hq_class` takes, as `volar modes --levels` names them.
+pub const HQ_CLASSES: [&str; 5] = ["I", "IIL", "IIC", "III", "IV"];
+
+/// A derived model value (T1551, plan B4c): a model path set at each
+/// point from an expression of the sweep's parameters, after the
+/// parameters are set.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Derived {
+    /// The model path it sets.
+    pub path: String,
+    /// The expression as written.
+    pub text: String,
+    /// The parsed expression.
+    pub expr: Expr,
+    /// The line of its `[[derived]]` header, from 1.
+    pub line: usize,
+}
+
+/// An arithmetic expression of a [`Derived`] value: numbers, the sweep's
+/// parameters (by index), `+ - * /`, unary minus and parentheses.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expr {
+    /// A number.
+    Number(f64),
+    /// The value of parameter `k` (from 0, file order) at the point.
+    Parameter(usize),
+    /// `-x`.
+    Neg(Box<Expr>),
+    /// `a op b` with `op` one of `+ - * /`.
+    Binary(char, Box<Expr>, Box<Expr>),
+}
+
+impl Expr {
+    /// The value at a point whose parameters have the values `params`.
+    ///
+    /// # Errors
+    /// `"division by zero"` when a divisor is zero.
+    pub fn eval(&self, params: &[f64]) -> Result<f64, &'static str> {
+        Ok(match self {
+            Self::Number(x) => *x,
+            Self::Parameter(k) => params[*k],
+            Self::Neg(a) => -a.eval(params)?,
+            Self::Binary(op, a, b) => {
+                let (a, b) = (a.eval(params)?, b.eval(params)?);
+                match op {
+                    '+' => a + b,
+                    '-' => a - b,
+                    '*' => a * b,
+                    _ => {
+                        if b == 0.0 {
+                            return Err("division by zero");
+                        }
+                        a / b
+                    }
+                }
+            }
+        })
+    }
+
+    /// Parses `text` with the parameter paths `params` (a path is matched
+    /// as written, the longest first).
+    ///
+    /// # Errors
+    /// The reason, with the 1-based character column where it was found.
+    pub fn parse(text: &str, params: &[&str]) -> Result<Self, String> {
+        let chars: Vec<char> = text.chars().collect();
+        let mut order: Vec<usize> = (0..params.len()).collect();
+        order.sort_by_key(|&k| std::cmp::Reverse(params[k].chars().count()));
+        let mut p = ExprParser {
+            chars: &chars,
+            at: 0,
+            params,
+            order,
+        };
+        let e = p.sum()?;
+        p.skip();
+        if p.at < chars.len() {
+            return Err(format!(
+                "unexpected `{}` at column {}",
+                chars[p.at],
+                p.at + 1
+            ));
+        }
+        Ok(e)
+    }
+}
+
+struct ExprParser<'a> {
+    chars: &'a [char],
+    at: usize,
+    params: &'a [&'a str],
+    order: Vec<usize>,
+}
+
+impl ExprParser<'_> {
+    fn skip(&mut self) {
+        while self.at < self.chars.len() && self.chars[self.at].is_whitespace() {
+            self.at += 1;
+        }
+    }
+
+    fn peek(&mut self) -> Option<char> {
+        self.skip();
+        self.chars.get(self.at).copied()
+    }
+
+    fn sum(&mut self) -> Result<Expr, String> {
+        let mut e = self.product()?;
+        while let Some(op @ ('+' | '-')) = self.peek() {
+            self.at += 1;
+            e = Expr::Binary(op, Box::new(e), Box::new(self.product()?));
+        }
+        Ok(e)
+    }
+
+    fn product(&mut self) -> Result<Expr, String> {
+        let mut e = self.factor()?;
+        while let Some(op @ ('*' | '/')) = self.peek() {
+            self.at += 1;
+            e = Expr::Binary(op, Box::new(e), Box::new(self.factor()?));
+        }
+        Ok(e)
+    }
+
+    fn factor(&mut self) -> Result<Expr, String> {
+        let Some(c) = self.peek() else {
+            return Err(format!("expression ends early at column {}", self.at + 1));
+        };
+        if c == '-' {
+            self.at += 1;
+            return Ok(Expr::Neg(Box::new(self.factor()?)));
+        }
+        if c == '(' {
+            let open = self.at;
+            self.at += 1;
+            let e = self.sum()?;
+            if self.peek() != Some(')') {
+                return Err(format!("`(` at column {} is not closed", open + 1));
+            }
+            self.at += 1;
+            return Ok(e);
+        }
+        if c.is_ascii_digit() || c == '.' {
+            let start = self.at;
+            let mut end = start;
+            while end < self.chars.len() {
+                let d = self.chars[end];
+                let exp_sign = (d == '+' || d == '-')
+                    && end > start
+                    && matches!(self.chars[end - 1], 'e' | 'E');
+                if d.is_ascii_digit() || d == '.' || d == 'e' || d == 'E' || exp_sign {
+                    end += 1;
+                } else {
+                    break;
+                }
+            }
+            let word: String = self.chars[start..end].iter().collect();
+            return match word.parse::<f64>() {
+                Ok(x) if x.is_finite() => {
+                    self.at = end;
+                    Ok(Expr::Number(x))
+                }
+                _ => Err(format!("bad number `{word}` at column {}", start + 1)),
+            };
+        }
+        for &k in &self.order {
+            let path: Vec<char> = self.params[k].chars().collect();
+            if self.chars[self.at..].starts_with(&path) {
+                self.at += path.len();
+                return Ok(Expr::Parameter(k));
+            }
+        }
+        Err(format!(
+            "`{c}` at column {} starts no number, parameter path or `(`",
+            self.at + 1
+        ))
+    }
+}
+
+/// How a sweep combines its parameters' values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sampling {
+    /// Every combination (the default).
+    Factorial,
+    /// The k-th values of all parameters together (equal counts).
+    Zip,
+    /// A Latin hypercube over each parameter's `start`..`stop`.
+    Lhs {
+        /// Number of samples.
+        samples: usize,
+        /// Random seed.
+        seed: u64,
+    },
+}
+
+/// One swept parameter.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Parameter {
+    /// What it sets (a run-case variable or a model path, bound in T796).
+    pub path: String,
+    /// Its values.
+    pub values: Values,
+    /// The line of its `[[parameter]]` header, from 1.
+    pub line: usize,
+}
+
+/// The tables a sweep file may hold (T2295), as the parser lists them.
+pub const TABLES: [&str; 4] = ["sweep", "parameter", "output", "derived"];
+
+/// The keys a `[sweep]` table may hold (T2287), in the parser's order.
+pub const SWEEP_KEYS: [&str; 9] = [
+    "model",
+    "mass",
+    "run",
+    "case",
+    "sampling",
+    "samples",
+    "seed",
+    "max_points",
+    "fast",
+];
+
+/// The keys a `[[parameter]]` table may hold (T2287).
+pub const PARAMETER_KEYS: [&str; 6] = ["path", "values", "start", "stop", "count", "step"];
+
+/// The keys a `[[derived]]` table may hold (T2287).
+pub const DERIVED_KEYS: [&str; 2] = ["path", "expr"];
+
+/// The keys the `[output]` table may hold (T2287).
+pub const OUTPUT_KEYS: [&str; 5] = ["columns", "csv", "sensitivities", "hq_category", "hq_class"];
+
+/// A parameter's values.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Values {
+    /// An explicit list.
+    List(Vec<f64>),
+    /// `count` evenly spaced values from `start` to `stop`, both included.
+    Count {
+        /// First value.
+        start: f64,
+        /// Last value.
+        stop: f64,
+        /// Number of values, at least 2.
+        count: usize,
+    },
+    /// From `start` by `step` while not past `stop`.
+    Step {
+        /// First value.
+        start: f64,
+        /// Bound (included when reached).
+        stop: f64,
+        /// Increment, nonzero, of the sign of `stop - start`.
+        step: f64,
+    },
+    /// The bounds of a Latin-hypercube parameter.
+    Bounds {
+        /// Lower end.
+        start: f64,
+        /// Upper end.
+        stop: f64,
+    },
+}
+
+/// Why [`parse_sweep`] refused a file: the line (from 1) and what was
+/// wrong there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SweepError {
+    /// The line, from 1.
+    pub line: usize,
+    /// What was wrong.
+    pub message: String,
+}
+
+impl std::fmt::Display for SweepError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "line {}: {}", self.line, self.message)
+    }
+}
+
+impl std::error::Error for SweepError {}
+
+type Item<'i> = (
+    &'i Spanned<std::borrow::Cow<'i, str>>,
+    &'i Spanned<DeValue<'i>>,
+);
+
+struct Ctx<'t> {
+    text: &'t str,
+}
+
+impl Ctx<'_> {
+    fn line(&self, offset: usize) -> usize {
+        1 + self.text.as_bytes()[..offset.min(self.text.len())]
+            .iter()
+            .filter(|&&b| b == b'\n')
+            .count()
+    }
+
+    fn err<T>(&self, offset: usize, message: impl Into<String>) -> Result<T, SweepError> {
+        Err(SweepError {
+            line: self.line(offset),
+            message: message.into(),
+        })
+    }
+
+    /// The keys of a table in file order, unknown keys refused.
+    fn items<'i>(
+        &self,
+        table: &'i DeTable<'i>,
+        name: &str,
+        known: &[&str],
+    ) -> Result<Vec<Item<'i>>, SweepError> {
+        let mut items: Vec<Item<'i>> = table.iter().collect();
+        items.sort_by_key(|(k, _)| k.span().start);
+        for (k, _) in &items {
+            if !known.contains(&k.get_ref().as_ref()) {
+                return self.err(
+                    k.span().start,
+                    format!("unknown key `{}` in {name}", k.get_ref()),
+                );
+            }
+        }
+        Ok(items)
+    }
+
+    fn string(&self, key: &str, v: &Spanned<DeValue<'_>>) -> Result<String, SweepError> {
+        match v.get_ref() {
+            DeValue::String(s) if !s.is_empty() => Ok(s.to_string()),
+            _ => self.err(
+                v.span().start,
+                format!("`{key}` must be a non-empty string"),
+            ),
+        }
+    }
+
+    fn integer(&self, key: &str, v: &Spanned<DeValue<'_>>, min: i64) -> Result<i64, SweepError> {
+        let what = if min > 0 {
+            "a positive integer"
+        } else {
+            "an integer of at least 0"
+        };
+        match v.get_ref() {
+            DeValue::Integer(i) => {
+                let digits = i.as_str().replace('_', "");
+                match i64::from_str_radix(&digits, i.radix()) {
+                    Ok(n) if n >= min => Ok(n),
+                    _ => self.err(v.span().start, format!("`{key}` must be {what}")),
+                }
+            }
+            _ => self.err(v.span().start, format!("`{key}` must be {what}")),
+        }
+    }
+
+    fn number(&self, key: &str, v: &Spanned<DeValue<'_>>) -> Result<f64, SweepError> {
+        let x = match v.get_ref() {
+            DeValue::Integer(i) => i64::from_str_radix(&i.as_str().replace('_', ""), i.radix())
+                .ok()
+                .map(|n| n as f64),
+            DeValue::Float(f) => f.as_str().replace('_', "").parse::<f64>().ok(),
+            _ => None,
+        };
+        match x {
+            Some(x) if x.is_finite() => Ok(x),
+            _ => self.err(v.span().start, format!("`{key}` must be a finite number")),
+        }
+    }
+}
+
+/// Reads a sweep file.
+///
+/// # Errors
+/// [`SweepError`]: TOML syntax errors (the parser's message), unknown
+/// tables or keys, missing or ill-typed values, and inconsistent
+/// parameters, each with its line.
+pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
+    let cx = Ctx { text };
+    let doc = DeTable::parse(text).map_err(|e| SweepError {
+        line: cx.line(e.span().map_or(0, |s| s.start)),
+        message: e.message().to_string(),
+    })?;
+    let top = cx.items(doc.get_ref(), "the file", &TABLES)?;
+    let mut sweep = None;
+    let mut params = None;
+    let mut output = None;
+    let mut derived = None;
+    for (k, v) in top {
+        match k.get_ref().as_ref() {
+            "sweep" => sweep = Some((k, v)),
+            "parameter" => params = Some((k, v)),
+            "derived" => derived = Some((k, v)),
+            _ => output = Some((k, v)),
+        }
+    }
+    let Some((sk, sv)) = sweep else {
+        return cx.err(0, "missing [sweep] table");
+    };
+    let DeValue::Table(st) = sv.get_ref() else {
+        return cx.err(sk.span().start, "`sweep` must be a table");
+    };
+    let mut file = SweepFile {
+        model: String::new(),
+        mass: None,
+        model_line: 0,
+        mass_line: 0,
+        run_line: 0,
+        run: None,
+        case: None,
+        sampling: Sampling::Factorial,
+        parameters: Vec::new(),
+        columns: Vec::new(),
+        column_lines: Vec::new(),
+        sensitivities: Vec::new(),
+        sensitivity_lines: Vec::new(),
+        csv: None,
+        max_points: None,
+        max_points_line: 0,
+        fast: None,
+        derived: Vec::new(),
+        hq: None,
+    };
+    let (mut sampling, mut samples, mut seed) = (None, None, None);
+    let mut model = None;
+    for (k, v) in cx.items(st, "[sweep]", &SWEEP_KEYS)? {
+        let key = k.get_ref().as_ref();
+        match key {
+            "model" => {
+                model = Some(cx.string(key, v)?);
+                file.model_line = cx.line(k.span().start);
+            }
+            "mass" => {
+                file.mass = Some(cx.string(key, v)?);
+                file.mass_line = cx.line(k.span().start);
+            }
+            "run" => {
+                file.run = Some(cx.string(key, v)?);
+                file.run_line = cx.line(k.span().start);
+            }
+            "case" => file.case = Some(cx.integer(key, v, 1)? as usize),
+            "sampling" => {
+                let s = cx.string(key, v)?;
+                if !["factorial", "zip", "lhs"].contains(&s.as_str()) {
+                    return cx.err(
+                        v.span().start,
+                        format!(
+                            "`sampling` must be \"factorial\", \"zip\" or \"lhs\", not \"{s}\""
+                        ),
+                    );
+                }
+                sampling = Some((s, v.span().start));
+            }
+            "samples" => samples = Some((cx.integer(key, v, 1)? as usize, k.span().start)),
+            "fast" => match v.get_ref() {
+                DeValue::Boolean(b) => file.fast = Some(*b),
+                _ => return cx.err(v.span().start, "`fast` must be true or false"),
+            },
+            "max_points" => {
+                file.max_points = Some(cx.integer(key, v, 1)? as usize);
+                file.max_points_line = cx.line(k.span().start);
+            }
+            _ => seed = Some((cx.integer(key, v, 0)? as u64, k.span().start)),
+        }
+    }
+    let Some(model) = model else {
+        return cx.err(sk.span().start, "[sweep] needs `model`");
+    };
+    file.model = model;
+    let lhs = matches!(&sampling, Some((s, _)) if s == "lhs");
+    if let (false, Some((_, at))) = (lhs, samples.or(seed.map(|(s, at)| (s as usize, at)))) {
+        return cx.err(at, "`samples` and `seed` go with sampling = \"lhs\" only");
+    }
+    file.sampling = match sampling.as_ref().map(|(s, _)| s.as_str()) {
+        None | Some("factorial") => Sampling::Factorial,
+        Some("zip") => Sampling::Zip,
+        _ => {
+            let at = sampling.as_ref().map_or(0, |(_, at)| *at);
+            let Some((samples, _)) = samples else {
+                return cx.err(at, "sampling = \"lhs\" needs `samples`");
+            };
+            let Some((seed, _)) = seed else {
+                return cx.err(at, "sampling = \"lhs\" needs `seed`");
+            };
+            Sampling::Lhs { samples, seed }
+        }
+    };
+
+    // Parameters.
+    let Some((pk, pv)) = params else {
+        return cx.err(sk.span().start, "no [[parameter]] tables");
+    };
+    let DeValue::Array(list) = pv.get_ref() else {
+        return cx.err(
+            pk.span().start,
+            "`parameter` must be an array of tables ([[parameter]])",
+        );
+    };
+    for item in list {
+        let DeValue::Table(t) = item.get_ref() else {
+            return cx.err(
+                item.span().start,
+                "`parameter` must be an array of tables ([[parameter]])",
+            );
+        };
+        let at = item.span().start;
+        let (mut path, mut values, mut start, mut stop, mut count, mut step) =
+            (None, None, None, None, None, None);
+        for (k, v) in cx.items(t, "[[parameter]]", &PARAMETER_KEYS)? {
+            let key = k.get_ref().as_ref();
+            match key {
+                "path" => path = Some(cx.string(key, v)?),
+                "values" => {
+                    let DeValue::Array(a) = v.get_ref() else {
+                        return cx.err(v.span().start, "`values` must be an array of numbers");
+                    };
+                    if a.is_empty() {
+                        return cx.err(v.span().start, "`values` is empty");
+                    }
+                    let xs = a
+                        .iter()
+                        .map(|x| cx.number("values", x))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    values = Some((xs, k.span().start));
+                }
+                "start" => start = Some((cx.number(key, v)?, k.span().start)),
+                "stop" => stop = Some((cx.number(key, v)?, k.span().start)),
+                "count" => count = Some((cx.integer(key, v, 2)? as usize, k.span().start)),
+                _ => step = Some((cx.number(key, v)?, k.span().start)),
+            }
+        }
+        let Some(path) = path else {
+            return cx.err(at, "[[parameter]] needs `path`");
+        };
+        if file.parameters.iter().any(|p| p.path == path) {
+            return cx.err(at, format!("parameter `{path}` is swept twice"));
+        }
+        let values = if lhs {
+            let extra = [
+                values.as_ref().map(|(_, k)| *k),
+                count.map(|(_, k)| k),
+                step.map(|(_, k)| k),
+            ];
+            if let Some(k) = extra.into_iter().flatten().min() {
+                return cx.err(k, "sampling = \"lhs\" takes `start` and `stop` only");
+            }
+            match (start, stop) {
+                (Some((a, _)), Some((b, _))) if a < b => Values::Bounds { start: a, stop: b },
+                (Some(_), Some((_, kb))) => {
+                    return cx.err(kb, "`stop` must be greater than `start`");
+                }
+                _ => return cx.err(at, "sampling = \"lhs\" needs `start` and `stop`"),
+            }
+        } else {
+            match (values, start, stop, count, step) {
+                (Some((xs, _)), None, None, None, None) => Values::List(xs),
+                (Some((_, k)), ..) => {
+                    let other = [start, stop, count.map(|(c, k)| (c as f64, k)), step]
+                        .into_iter()
+                        .flatten()
+                        .map(|(_, k)| k)
+                        .min()
+                        .unwrap_or(k);
+                    return cx.err(other.max(k), "give `values` or `start`/`stop`, not both");
+                }
+                (None, Some((a, _)), Some((b, _)), Some((n, _)), None) => Values::Count {
+                    start: a,
+                    stop: b,
+                    count: n,
+                },
+                (None, Some((a, _)), Some((b, _)), None, Some((h, kh))) => {
+                    if h == 0.0 || (b - a) * h < 0.0 {
+                        return cx.err(
+                            kh,
+                            "`step` must be nonzero and point from `start` to `stop`",
+                        );
+                    }
+                    Values::Step {
+                        start: a,
+                        stop: b,
+                        step: h,
+                    }
+                }
+                (None, _, _, Some(_), Some((_, kh))) => {
+                    return cx.err(kh, "give `count` or `step`, not both");
+                }
+                _ => {
+                    return cx.err(at, "[[parameter]] needs `values`, or `start` and `stop` with `count` or `step`");
+                }
+            }
+        };
+        file.parameters.push(Parameter {
+            path,
+            values,
+            line: cx.line(at),
+        });
+    }
+    if file.sampling == Sampling::Zip {
+        let n = |p: &Parameter| p.values.len();
+        if let Some(p) = file
+            .parameters
+            .iter()
+            .find(|p| n(p) != n(&file.parameters[0]))
+        {
+            return Err(SweepError {
+                line: p.line,
+                message: format!(
+                    "sampling = \"zip\" needs equal counts: `{}` has {}, `{}` has {}",
+                    p.path,
+                    n(p),
+                    file.parameters[0].path,
+                    n(&file.parameters[0])
+                ),
+            });
+        }
+    }
+
+    // Derived values (T1551).
+    if let Some((dk, dv)) = derived {
+        let DeValue::Array(list) = dv.get_ref() else {
+            return cx.err(dk.span().start, "`derived` must be [[derived]] tables");
+        };
+        let names: Vec<&str> = file.parameters.iter().map(|p| p.path.as_str()).collect();
+        for item in list {
+            let DeValue::Table(t) = item.get_ref() else {
+                return cx.err(item.span().start, "`derived` must be [[derived]] tables");
+            };
+            let at = item.span().start;
+            let (mut path, mut expr) = (None, None);
+            for (k, v) in cx.items(t, "[[derived]]", &DERIVED_KEYS)? {
+                let key = k.get_ref().as_ref();
+                let text = cx.string(key, v)?;
+                if key == "path" {
+                    path = Some(text);
+                } else {
+                    expr = Some((text, v.span().start));
+                }
+            }
+            let Some(path) = path else {
+                return cx.err(at, "[[derived]] needs `path`");
+            };
+            let Some((text, ex)) = expr else {
+                return cx.err(at, "[[derived]] needs `expr`");
+            };
+            if names.contains(&path.as_str()) {
+                return cx.err(at, format!("derived path `{path}` is also a parameter"));
+            }
+            if file.derived.iter().any(|d| d.path == path) {
+                return cx.err(at, format!("path `{path}` is derived twice"));
+            }
+            let parsed =
+                Expr::parse(&text, &names).or_else(|m| cx.err(ex, format!("`expr`: {m}")))?;
+            file.derived.push(Derived {
+                path,
+                text,
+                expr: parsed,
+                line: cx.line(at),
+            });
+        }
+    }
+
+    // Output.
+    if let Some((ok, ov)) = output {
+        let DeValue::Table(t) = ov.get_ref() else {
+            return cx.err(ok.span().start, "`output` must be a table");
+        };
+        let (mut category, mut class) = (None, None);
+        for (k, v) in cx.items(t, "[output]", &OUTPUT_KEYS)? {
+            let key = k.get_ref().as_ref();
+            if key == "csv" {
+                file.csv = Some(cx.string(key, v)?);
+                continue;
+            }
+            // T1905: the category and class of the `sp_level` column.
+            if key == "hq_category" || key == "hq_class" {
+                let (known, slot, what): (&[&str], _, _) = if key == "hq_category" {
+                    (&HQ_CATEGORIES, &mut category, "category")
+                } else {
+                    (&HQ_CLASSES, &mut class, "class")
+                };
+                let s = cx.string(key, v)?;
+                if !known.contains(&s.as_str()) {
+                    return cx.err(
+                        v.span().start,
+                        format!(
+                            "`{key}` must be a MIL-F-8785C {what}: {}, not `{s}`",
+                            known.join(", ")
+                        ),
+                    );
+                }
+                *slot = Some((s, v.span().start));
+                continue;
+            }
+            let DeValue::Array(a) = v.get_ref() else {
+                return cx.err(
+                    v.span().start,
+                    format!("`{key}` must be an array of strings"),
+                );
+            };
+            for c in a {
+                let name = cx.string(key, c)?;
+                let line = cx.line(c.span().start);
+                let (list, lines, what) = if key == "columns" {
+                    (&mut file.columns, &mut file.column_lines, "column")
+                } else {
+                    (
+                        &mut file.sensitivities,
+                        &mut file.sensitivity_lines,
+                        "sensitivity path",
+                    )
+                };
+                if list.contains(&name) {
+                    return cx.err(c.span().start, format!("{what} `{name}` is listed twice"));
+                }
+                list.push(name);
+                lines.push(line);
+            }
+        }
+        file.hq = match (category, class) {
+            (Some((a, _)), Some((b, _))) => Some((a, b)),
+            (Some((_, at)), None) => return cx.err(at, "`hq_category` needs `hq_class`"),
+            (None, Some((_, at))) => return cx.err(at, "`hq_class` needs `hq_category`"),
+            (None, None) => None,
+        };
+    }
+    Ok(file)
+}
+
+/// Writes a sweep file in `docs/sweep.md`'s layout: `[sweep]` (`model`,
+/// then `mass`, `run`, `case` when given, `sampling` always, `samples`
+/// and `seed` for `lhs`, `max_points` and `fast` when given), one
+/// `[[parameter]]` table per parameter (`path` then `values`, or
+/// `start`/`stop` with `count` or `step`, or the bounds alone), each
+/// table after a blank line, and `[output]` when there are columns, sensitivities, a
+/// `csv` or (T1905) `hq_category` and `hq_class` (all columns on one line). Numbers in Rust's shortest round-trip form, so
+/// [`parse_sweep`] reads every value back bit for bit; strings as TOML
+/// basic strings with escapes.
+///
+/// [`parse_sweep`] gives back the same file apart from the line fields
+/// (`Parameter::line`, `SweepFile::column_lines`,
+/// `SweepFile::max_points_line`), which are the written file's. A file
+/// `parse_sweep` would refuse (an empty name, a seed above `i64::MAX`,
+/// bounds without `lhs`) is written as it is and refused when read.
+#[must_use]
+pub fn write_sweep(file: &SweepFile) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::from("[sweep]\n");
+    let _ = writeln!(out, "model = {}", toml_string(&file.model));
+    if let Some(m) = &file.mass {
+        let _ = writeln!(out, "mass = {}", toml_string(m));
+    }
+    if let Some(r) = &file.run {
+        let _ = writeln!(out, "run = {}", toml_string(r));
+    }
+    if let Some(c) = file.case {
+        let _ = writeln!(out, "case = {c}");
+    }
+    match file.sampling {
+        Sampling::Factorial => out.push_str("sampling = \"factorial\"\n"),
+        Sampling::Zip => out.push_str("sampling = \"zip\"\n"),
+        Sampling::Lhs { samples, seed } => {
+            let _ = writeln!(
+                out,
+                "sampling = \"lhs\"\nsamples = {samples}\nseed = {seed}"
+            );
+        }
+    }
+    if let Some(m) = file.max_points {
+        let _ = writeln!(out, "max_points = {m}");
+    }
+    if let Some(b) = file.fast {
+        let _ = writeln!(out, "fast = {b}");
+    }
+    for p in &file.parameters {
+        let _ = writeln!(out, "\n[[parameter]]\npath = {}", toml_string(&p.path));
+        let _ = match &p.values {
+            Values::List(xs) => {
+                let list: Vec<String> = xs.iter().map(|x| toml_float(*x)).collect();
+                writeln!(out, "values = [{}]", list.join(", "))
+            }
+            Values::Count { start, stop, count } => writeln!(
+                out,
+                "start = {}\nstop = {}\ncount = {count}",
+                toml_float(*start),
+                toml_float(*stop)
+            ),
+            Values::Step { start, stop, step } => writeln!(
+                out,
+                "start = {}\nstop = {}\nstep = {}",
+                toml_float(*start),
+                toml_float(*stop),
+                toml_float(*step)
+            ),
+            Values::Bounds { start, stop } => writeln!(
+                out,
+                "start = {}\nstop = {}",
+                toml_float(*start),
+                toml_float(*stop)
+            ),
+        };
+    }
+    for d in &file.derived {
+        let _ = writeln!(
+            out,
+            "\n[[derived]]\npath = {}\nexpr = {}",
+            toml_string(&d.path),
+            toml_string(&d.text)
+        );
+    }
+    if !file.columns.is_empty()
+        || file.csv.is_some()
+        || !file.sensitivities.is_empty()
+        || file.hq.is_some()
+    {
+        out.push_str("\n[output]\n");
+        if !file.columns.is_empty() {
+            let list: Vec<String> = file.columns.iter().map(|c| toml_string(c)).collect();
+            let _ = writeln!(out, "columns = [{}]", list.join(", "));
+        }
+        if !file.sensitivities.is_empty() {
+            let list: Vec<String> = file.sensitivities.iter().map(|c| toml_string(c)).collect();
+            let _ = writeln!(out, "sensitivities = [{}]", list.join(", "));
+        }
+        if let Some((a, b)) = &file.hq {
+            let _ = writeln!(
+                out,
+                "hq_category = {}\nhq_class = {}",
+                toml_string(a),
+                toml_string(b)
+            );
+        }
+        if let Some(c) = &file.csv {
+            let _ = writeln!(out, "csv = {}", toml_string(c));
+        }
+    }
+    out
+}
+
+/// A TOML float in Rust's shortest round-trip form (`1.0`, `1e-7`,
+/// `-0.0`); non-finite values as TOML's `inf`/`nan`, which
+/// [`parse_sweep`] refuses.
+fn toml_float(x: f64) -> String {
+    if x.is_nan() {
+        "nan".to_string()
+    } else if x.is_infinite() {
+        if x > 0.0 { "inf" } else { "-inf" }.to_string()
+    } else {
+        format!("{x:?}")
+    }
+}
+
+/// A TOML basic string: `"` and `\\` escaped, control characters as
+/// `\\b`, `\\t`, `\\n`, `\\f`, `\\r` or `\\uXXXX`.
+fn toml_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{8}' => out.push_str("\\b"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\u{c}' => out.push_str("\\f"),
+            '\r' => out.push_str("\\r"),
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
+                out.push_str(&format!("\\u{:04X}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+impl Values {
+    /// The number of values (a Latin-hypercube parameter's is its sweep's
+    /// sample count, so it gives 0 here).
+    #[must_use]
+    pub fn len(&self) -> usize {
+        match self {
+            Self::List(v) => v.len(),
+            Self::Count { count, .. } => *count,
+            Self::Step { start, stop, step } => step_count(*start, *stop, *step),
+            Self::Bounds { .. } => 0,
+        }
+    }
+
+    /// True when [`Values::len`] is 0.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The values (empty for [`Values::Bounds`]).
+    #[must_use]
+    pub fn values(&self) -> Vec<f64> {
+        match self {
+            Self::List(v) => v.clone(),
+            Self::Count { start, stop, count } => (0..*count)
+                .map(|i| {
+                    if i + 1 == *count {
+                        *stop
+                    } else {
+                        start + (stop - start) * i as f64 / (*count - 1) as f64
+                    }
+                })
+                .collect(),
+            Self::Step { start, stop, step } => (0..step_count(*start, *stop, *step))
+                .map(|i| start + step * i as f64)
+                .collect(),
+            Self::Bounds { .. } => Vec::new(),
+        }
+    }
+}
+
+/// [`Values::len`] with `None` where it does not fit in a `usize`.
+fn checked_len(v: &Values) -> Option<usize> {
+    match *v {
+        Values::Step { start, stop, step } => {
+            let n = ((stop - start) / step + 1e-9).floor();
+            // usize::MAX as f64 rounds up to 2^64, which no usize reaches.
+            if n.is_finite() && n >= 0.0 && n < usize::MAX as f64 {
+                (n as usize).checked_add(1)
+            } else {
+                None
+            }
+        }
+        _ => Some(v.len()),
+    }
+}
+
+/// Values from `start` by `step` up to `stop`, with a relative slack of
+/// 1e-9 of a step so a bound reached by rounding counts.
+fn step_count(start: f64, stop: f64, step: f64) -> usize {
+    ((stop - start) / step + 1e-9).floor() as usize + 1
+}
+
+impl SweepFile {
+    /// The derived values (T1551) at a point whose parameters have the
+    /// values `row`, in [`SweepFile::derived`] order.
+    ///
+    /// # Errors
+    /// The derived value's line and `"`expr` divides by zero"`.
+    pub fn derived_values(&self, row: &[f64]) -> Result<Vec<f64>, SweepError> {
+        self.derived
+            .iter()
+            .map(|d| {
+                d.expr.eval(row).map_err(|_| SweepError {
+                    line: d.line,
+                    message: format!("`expr` of `{}` divides by zero", d.path),
+                })
+            })
+            .collect()
+    }
+
+    /// T1935: the first derived value (T1551) that divides by zero at a
+    /// point of [`SweepFile::points`], in point order then
+    /// [`SweepFile::derived`] order, with
+    /// [`SweepFile::derived_values`]' error; `None` when none does (and
+    /// without derived values, without building the points).
+    #[must_use]
+    pub fn derived_error(&self) -> Option<SweepError> {
+        if self.derived.is_empty() {
+            return None;
+        }
+        self.points()
+            .iter()
+            .find_map(|row| self.derived_values(row).err())
+    }
+
+    /// The number of points [`SweepFile::points`] gives, without building
+    /// them: the product of the parameters' counts for `factorial`, the
+    /// first parameter's count for `zip` (the counts are equal in a file
+    /// [`parse_sweep`] accepts), `samples` for `lhs`. `None` when the
+    /// count does not fit in a `usize` (a factorial product, or a `step`
+    /// too small for its range), so a caller can refuse a sweep too large
+    /// before solving.
+    #[must_use]
+    pub fn point_count(&self) -> Option<usize> {
+        match self.sampling {
+            Sampling::Factorial => self
+                .parameters
+                .iter()
+                .try_fold(1usize, |n, p| n.checked_mul(checked_len(&p.values)?)),
+            Sampling::Zip => self
+                .parameters
+                .first()
+                .map_or(Some(0), |p| checked_len(&p.values)),
+            Sampling::Lhs { samples, .. } => Some(samples),
+        }
+    }
+
+    /// The sweep's points: one row per point, one value per parameter (in
+    /// file order). `factorial` takes every combination, the last
+    /// parameter varying fastest; `zip` the k-th values together; `lhs` a
+    /// Latin hypercube of `samples` points, each parameter's range cut into
+    /// `samples` equal strata with one point in each, at a random place,
+    /// strata shuffled per parameter, all from [`SplitMix64`] seeded with
+    /// `seed`, so a seed gives the same points on every system.
+    #[must_use]
+    pub fn points(&self) -> Vec<Vec<f64>> {
+        let lists: Vec<Vec<f64>> = self.parameters.iter().map(|p| p.values.values()).collect();
+        match self.sampling {
+            Sampling::Factorial => {
+                let total: usize = lists.iter().map(Vec::len).product();
+                (0..total)
+                    .map(|mut i| {
+                        let mut row = vec![0.0; lists.len()];
+                        for (k, l) in lists.iter().enumerate().rev() {
+                            row[k] = l[i % l.len()];
+                            i /= l.len();
+                        }
+                        row
+                    })
+                    .collect()
+            }
+            Sampling::Zip => {
+                let n = lists.first().map_or(0, Vec::len);
+                (0..n)
+                    .map(|i| lists.iter().map(|l| l[i]).collect())
+                    .collect()
+            }
+            Sampling::Lhs { samples, seed } => {
+                let mut rng = SplitMix64(seed);
+                let mut rows = vec![vec![0.0; self.parameters.len()]; samples];
+                for (k, p) in self.parameters.iter().enumerate() {
+                    let Values::Bounds { start, stop } = p.values else {
+                        continue;
+                    };
+                    let mut strata: Vec<usize> = (0..samples).collect();
+                    // Fisher-Yates.
+                    for i in (1..samples).rev() {
+                        let j = (rng.next_u64() % (i as u64 + 1)) as usize;
+                        strata.swap(i, j);
+                    }
+                    for (row, s) in rows.iter_mut().zip(strata) {
+                        let u = (s as f64 + rng.next_f64()) / samples as f64;
+                        row[k] = start + (stop - start) * u;
+                    }
+                }
+                rows
+            }
+        }
+    }
+}
+
+/// The SplitMix64 generator (Steele, Lea and Flood, 2014): a 64-bit state
+/// advanced by a fixed odd constant and mixed, the same numbers on every
+/// system. Used by [`SweepFile::points`] for Latin hypercubes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SplitMix64(pub u64);
+
+impl SplitMix64 {
+    /// The next 64 random bits.
+    pub fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// A number in [0, 1) from the top 53 bits.
+    pub fn next_f64(&mut self) -> f64 {
+        (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// The run-case names a sweep file's parameters may set, in the run file's
+/// units: `alpha`, `beta` (degrees), `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`.
+/// Control and design names (`AvlFile`'s) come after them. (Moved here
+/// from `volar_aero::sweep` by T1892, which re-exports it.)
+pub const RUN_CASE_NAMES: [&str; 7] = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
+
+/// The geometries and design sets a sweep's points make (T1556), as
+/// `volar sweep --dry-run` reports them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PointGroups {
+    /// The parameters that are model paths, in the file's order.
+    pub model_paths: Vec<String>,
+    /// How many geometries the points build: their distinct model-path
+    /// values (bit for bit), 1 without model paths.
+    pub geometries: usize,
+    /// The parameters that are design variables, in the file's order.
+    pub designs: Vec<String>,
+    /// How many distinct design-variable settings the points hold (bit
+    /// for bit), 1 without design parameters.
+    pub design_sets: usize,
+}
+
+/// The [`PointGroups`] of `sweep` over the model `file`: a parameter is a
+/// design variable when `file` names it, a model path when it is no
+/// run-case, control or design name and [`crate::avl::is_model_path`]
+/// says so (as `volar_aero::sweep::sweep_file_csv_models_with` splits them); the points
+/// are those of [`SweepFile::points`].
+#[must_use]
+pub fn point_groups(sweep: &SweepFile, file: &crate::avl::AvlFile) -> PointGroups {
+    let controls = file.control_names();
+    let designs = file.design_names();
+    let paths: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();
+    let is_design =
+        |p: &str| !RUN_CASE_NAMES.contains(&p) && !controls.contains(&p) && designs.contains(&p);
+    let is_model = |p: &str| {
+        !RUN_CASE_NAMES.contains(&p)
+            && !controls.contains(&p)
+            && !designs.contains(&p)
+            && crate::avl::is_model_path(p)
+    };
+    let model: Vec<usize> = (0..paths.len()).filter(|&k| is_model(paths[k])).collect();
+    let design: Vec<usize> = (0..paths.len()).filter(|&k| is_design(paths[k])).collect();
+    let points = sweep.points();
+    let distinct = |cols: &[usize]| {
+        let seen: std::collections::HashSet<Vec<u64>> = points
+            .iter()
+            .map(|p| cols.iter().map(|&k| p[k].to_bits()).collect())
+            .collect();
+        seen.len().max(1)
+    };
+    PointGroups {
+        model_paths: model.iter().map(|&k| paths[k].to_string()).collect(),
+        geometries: distinct(&model),
+        designs: design.iter().map(|&k| paths[k].to_string()).collect(),
+        design_sets: distinct(&design),
+    }
+}

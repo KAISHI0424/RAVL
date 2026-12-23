@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/sweep-summary.schema.json",
-  "title": "ravl sweep --summary CSV --json",
-  "description": "The summary of a CSV ravl sweep wrote (T1309): how many points were solved and how many failed, and each output column's least and greatest value with its row. See docs/cli-json.md.",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/sweep-summary.schema.json",
+  "title": "volar sweep --summary CSV --json",
+  "description": "The summary of a CSV volar sweep wrote (T1309): how many points were solved and how many failed, and each output column's least and greatest value with its row. See docs/cli-json.md.",
   "type": "object",
   "properties": {
     "solved": {

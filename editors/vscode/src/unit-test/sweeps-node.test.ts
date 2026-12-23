@@ -1,4 +1,4 @@
-// T1763: the RAVL Model tree's Sweeps node: which sweep files name a
+// T1763: the VOLAR Model tree's Sweeps node: which sweep files name a
 // model, and the node built from them.
 
 import * as assert from "assert";
@@ -43,7 +43,7 @@ test("T1763: the Sweeps node", () => {
         label: "alpha.sweep.toml",
         tooltip: "/w/planes/alpha.sweep.toml",
         icon: "list-tree",
-        command: "ravl.openSweepEditor",
+        command: "volar.openSweepEditor",
         commandUri: "/w/planes/alpha.sweep.toml",
         children: [],
       },
@@ -52,7 +52,7 @@ test("T1763: the Sweeps node", () => {
         label: "chord.sweep.toml",
         tooltip: "/w/planes/chord.sweep.toml",
         icon: "list-tree",
-        command: "ravl.openSweepEditor",
+        command: "volar.openSweepEditor",
         commandUri: "/w/planes/chord.sweep.toml",
         children: [],
       },

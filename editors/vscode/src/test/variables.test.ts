@@ -3,7 +3,7 @@
 import * as assert from "assert";
 import * as path from "path";
 import * as vscode from "vscode";
-import type { RavlApi } from "../extension";
+import type { VolarApi } from "../extension";
 
 suite("control names", () => {
   teardown(async () => {
@@ -11,7 +11,7 @@ suite("control names", () => {
   });
 
   test("vanilla.avl: aileron's definition and references", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
     const folder = vscode.workspace.workspaceFolders?.[0];

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/derivs.schema.json",
-  "title": "ravl derivs --json",
-  "description": "The derivatives of each run case ravl derivs solved (AVL's ST listing; SB with --body; SM with --mixed), at full precision and keyed by AVL's names, and the cases it skipped because their trim failed (exit code 1). Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/derivs.schema.json",
+  "title": "volar derivs --json",
+  "description": "The derivatives of each run case volar derivs solved (AVL's ST listing; SB with --body; SM with --mixed), at full precision and keyed by AVL's names, and the cases it skipped because their trim failed (exit code 1). Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
   "type": "object",
   "properties": {
     "file": {
@@ -17,7 +17,7 @@
     "polars": {
       "type": "string",
       "minLength": 1,
-      "description": "ravl derivs --polars FILE: the side file as given (T1111)."
+      "description": "volar derivs --polars FILE: the side file as given (T1111)."
     },
     "swept": {
       "description": "Only with --polars (T1459): whether the side file has the swept line, so the strips were solved with simple sweep theory (T1456)",
@@ -36,7 +36,7 @@
         "along",
         "pairs"
       ],
-      "description": "ravl derivs --alpha-dot --lag along: the alpha-dot block's wake lags are measured along the freestream; --lag-pairs: they come from the named surface pairs (T1336)."
+      "description": "volar derivs --alpha-dot --lag along: the alpha-dot block's wake lags are measured along the freestream; --lag-pairs: they come from the named surface pairs (T1336)."
     },
     "lag_pairs": {
       "type": "array",
@@ -50,7 +50,7 @@
         "minItems": 2,
         "maxItems": 2
       },
-      "description": "ravl derivs --alpha-dot --lag-pairs: each [upstream, downstream] surface name pair as given (T1336)."
+      "description": "volar derivs --alpha-dot --lag-pairs: each [upstream, downstream] surface name pair as given (T1336)."
     },
     "cases": {
       "type": "array",
@@ -143,7 +143,7 @@
           ]
         },
         "alpha_dot": {
-          "description": "ravl derivs --alpha-dot --json (T1115): RAVL's alpha-dot (per alpha-dot Cref/2V) and beta-dot (per beta-dot Bref/2V) derivatives in ST's axes, as the text's block prints them.",
+          "description": "volar derivs --alpha-dot --json (T1115): VOLAR's alpha-dot (per alpha-dot Cref/2V) and beta-dot (per beta-dot Bref/2V) derivatives in ST's axes, as the text's block prints them.",
           "type": "object",
           "properties": {
             "CLad": {
@@ -229,7 +229,7 @@
           }
         },
         "re_range": {
-          "description": "Only with --polars (T1484): the smallest and largest Reynolds number of the strips that have a section polar at the case's state (null when none has one), as ravl polars --json's re_range; run the tables over it so no lookup clamps",
+          "description": "Only with --polars (T1484): the smallest and largest Reynolds number of the strips that have a section polar at the case's state (null when none has one), as volar polars --json's re_range; run the tables over it so no lookup clamps",
           "oneOf": [
             {
               "type": "array",
@@ -245,11 +245,11 @@
           ]
         },
         "cdw": {
-          "description": "Only with --polars and --wave-drag (T1415): Lock's wave drag's share of CD at the case's state, as ravl solve --json gives it (T1412)",
+          "description": "Only with --polars and --wave-drag (T1415): Lock's wave drag's share of CD at the case's state, as volar solve --json gives it (T1412)",
           "type": "number"
         },
         "critical_mach_strips": {
-          "description": "Only with --karman-tsien (T1386): the strips (from 1, increasing) past their Korn critical Mach number at the case's solved state, as `ravl solve --json` gives them",
+          "description": "Only with --karman-tsien (T1386): the strips (from 1, increasing) past their Korn critical Mach number at the case's solved state, as `volar solve --json` gives them",
           "type": "array",
           "items": {
             "type": "integer",
@@ -257,7 +257,7 @@
           }
         },
         "near_critical_strips": {
-          "description": "Only with --karman-tsien (T1386): the strips (from 1, increasing) within 0.05 below their Korn critical Mach number (drag rise is near), as `ravl solve --json` gives them",
+          "description": "Only with --karman-tsien (T1386): the strips (from 1, increasing) within 0.05 below their Korn critical Mach number (drag rise is near), as `volar solve --json` gives them",
           "type": "array",
           "items": {
             "type": "integer",
@@ -331,7 +331,7 @@
           }
         },
         "re_range": {
-          "description": "Only with --polars (T1484): the smallest and largest Reynolds number of the strips that have a section polar at the case's state (null when none has one), as ravl polars --json's re_range; run the tables over it so no lookup clamps",
+          "description": "Only with --polars (T1484): the smallest and largest Reynolds number of the strips that have a section polar at the case's state (null when none has one), as volar polars --json's re_range; run the tables over it so no lookup clamps",
           "oneOf": [
             {
               "type": "array",
@@ -347,11 +347,11 @@
           ]
         },
         "cdw": {
-          "description": "Only with --polars and --wave-drag (T1415): Lock's wave drag's share of CD at the case's state, as ravl solve --json gives it (T1412)",
+          "description": "Only with --polars and --wave-drag (T1415): Lock's wave drag's share of CD at the case's state, as volar solve --json gives it (T1412)",
           "type": "number"
         },
         "critical_mach_strips": {
-          "description": "Only with --karman-tsien (T1386): the strips (from 1, increasing) past their Korn critical Mach number at the case's solved state, as `ravl solve --json` gives them",
+          "description": "Only with --karman-tsien (T1386): the strips (from 1, increasing) past their Korn critical Mach number at the case's solved state, as `volar solve --json` gives them",
           "type": "array",
           "items": {
             "type": "integer",
@@ -359,7 +359,7 @@
           }
         },
         "near_critical_strips": {
-          "description": "Only with --karman-tsien (T1386): the strips (from 1, increasing) within 0.05 below their Korn critical Mach number (drag rise is near), as `ravl solve --json` gives them",
+          "description": "Only with --karman-tsien (T1386): the strips (from 1, increasing) within 0.05 below their Korn critical Mach number (drag rise is near), as `volar solve --json` gives them",
           "type": "array",
           "items": {
             "type": "integer",

@@ -1,7 +1,7 @@
 // T120: the results panel opens beside vanilla.avl when a run case runs
 // from the tree, and draws the answer. CI's extension tests have only
-// ravl-lsp (the `ravl` program comes with T1618), so the panel shows the
-// server's "can't find the ravl program" message there; with `ravl` on
+// volar-lsp (the `volar` program comes with T1618), so the panel shows the
+// server's "can't find the volar program" message there; with `volar` on
 // PATH it draws vanilla's tables.
 
 import * as assert from "assert";
@@ -9,7 +9,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import type { RavlApi } from "../extension";
+import type { VolarApi } from "../extension";
 import { COMMANDS } from "../commands/messages";
 import type { RunEvent } from "../commands/report";
 import type { ResultsReport } from "../panels/results";
@@ -25,7 +25,7 @@ suite("results panel", () => {
     assert.ok(folder);
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl"));
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const a = await ext.activate();
     assert.ok(a.results && a.runner, "the server is running");
@@ -38,7 +38,7 @@ suite("results panel", () => {
         }
       });
     });
-    await vscode.commands.executeCommand("ravl.runCase", uri, 1);
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
     const r = await drawn;
     assert.strictEqual(results.last?.case, 1);
     assert.strictEqual(results.last?.uri, uri.toString());
@@ -54,7 +54,7 @@ suite("results panel", () => {
     } else {
       assert.strictEqual(r.heading, "run case 1");
       assert.strictEqual(r.tables, 0);
-      assert.ok(shown.error?.startsWith("can't find the ravl program"), String(shown.error));
+      assert.ok(shown.error?.startsWith("can't find the volar program"), String(shown.error));
     }
     // T1626: a strip node scrolls the panel to its row (only after a run
     // that gave the strips; another case or no strips: nothing).
@@ -80,13 +80,13 @@ suite("results panel", () => {
       assert.strictEqual(results.revealStrip(1, 0, 0), false, "no strips");
     }
   });
-  // T1620: with bd's answer shown (crates/ravl-lsp/tests/run/bd.json, so
-  // this runs without the `ravl` program), the Copy button puts its table
+  // T1620: with bd's answer shown (crates/volar-lsp/tests/run/bd.json, so
+  // this runs without the `volar` program), the Copy button puts its table
   // on the clipboard and Export CSV writes every table.
   test("the Copy button copies a table; Export CSV writes them all", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const a = await ext.activate();
     assert.ok(a.results);
@@ -100,7 +100,7 @@ suite("results panel", () => {
           }
         });
       });
-    const fixture = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run", "bd.json");
+    const fixture = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run", "bd.json");
     const answer = JSON.parse(fs.readFileSync(fixture, "utf8")) as RunEvent["answer"];
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl")).toString();
     const drawn = next("drawn");
@@ -135,7 +135,7 @@ suite("results panel", () => {
     assert.deepStrictEqual(await reported, { type: "reported", copied: true });
     assert.strictEqual(await vscode.env.clipboard.readText(), resultsMarkdown(shown));
     // The export, to a file given here (the button opens a save dialog).
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-csv-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-csv-"));
     const target = vscode.Uri.file(path.join(dir, "bd-case-1.csv"));
     assert.strictEqual((await results.exportCsv(target))?.fsPath, target.fsPath);
     assert.strictEqual(fs.readFileSync(target.fsPath, "utf8"), resultsCsv(shown));
@@ -144,19 +144,19 @@ suite("results panel", () => {
     assert.strictEqual((await results.saveReport(mdFile))?.fsPath, mdFile.fsPath);
     assert.strictEqual(fs.readFileSync(mdFile.fsPath, "utf8"), resultsMarkdown(shown));
     // T1818: Save JSON, the run's answer as it came.
-    const jsonFile = vscode.Uri.file(path.join(dir, "bd-case-1.ravl-solve.json"));
+    const jsonFile = vscode.Uri.file(path.join(dir, "bd-case-1.volar-solve.json"));
     assert.strictEqual((await results.saveJson(jsonFile))?.fsPath, jsonFile.fsPath);
     assert.deepStrictEqual(
       JSON.parse(fs.readFileSync(jsonFile.fsPath, "utf8")),
       JSON.parse(JSON.stringify(answer?.result)),
     );
     // T1819: and the run's derivatives beside it (this run asked for no modes).
-    const derivs = path.join(dir, "bd-case-1.ravl-derivs.json");
+    const derivs = path.join(dir, "bd-case-1.volar-derivs.json");
     assert.deepStrictEqual(
       JSON.parse(fs.readFileSync(derivs, "utf8")),
       JSON.parse(JSON.stringify(answer?.derivatives)),
     );
-    assert.ok(!fs.existsSync(path.join(dir, "bd-case-1.ravl-modes.json")));
+    assert.ok(!fs.existsSync(path.join(dir, "bd-case-1.volar-modes.json")));
     // T1669: a re-run keeps the table at the top of the view there.
     const scrolledSt = next("scrolled");
     assert.strictEqual(results.reveal("Stability derivatives (ST)"), true);
@@ -323,7 +323,7 @@ suite("results panel", () => {
   test("a re-run shows the differences; Clear removes them", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const a = await ext.activate();
     assert.ok(a.results);
@@ -337,7 +337,7 @@ suite("results panel", () => {
           }
         });
       });
-    const fixture = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "run", "bd.json");
+    const fixture = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run", "bd.json");
     const answer = () => JSON.parse(fs.readFileSync(fixture, "utf8")) as NonNullable<RunEvent["answer"]>;
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl")).toString();
     let next = drawn();
@@ -365,11 +365,11 @@ suite("results panel", () => {
     ]);
     assert.strictEqual(results.current?.compared, true);
     // T1684: the switch shows the same comparison in percent, then back,
-    // without a re-run, and keeps the choice in ravl.differences.
+    // without a re-run, and keeps the choice in volar.differences.
     const diffCells = () =>
       (results.current?.tables ?? []).flatMap((t) => (t.diffs ?? []).flat()).filter((d) => d !== "");
     const setting = async (want: string) => {
-      const get = () => vscode.workspace.getConfiguration("ravl").get("differences");
+      const get = () => vscode.workspace.getConfiguration("volar").get("differences");
       for (let i = 0; i < 100 && get() !== want; i++) {
         await new Promise((r) => setTimeout(r, 20));
       }
@@ -459,7 +459,7 @@ suite("results panel", () => {
     ]);
     assert.strictEqual(results.current?.comparedWith, 2);
     // T1654: Save report of the compared panel names the comparison and holds the differences.
-    const compareDir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-compare-"));
+    const compareDir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-compare-"));
     const comparedFile = vscode.Uri.file(path.join(compareDir, "case-4.md"));
     assert.strictEqual((await results.saveReport(comparedFile))?.fsPath, comparedFile.fsPath);
     const saved = fs.readFileSync(comparedFile.fsPath, "utf8");
@@ -474,7 +474,7 @@ suite("results panel", () => {
       copiedFt ?? "",
       /^### Forces and moments \(FT\)\n\nDifferences from run case 2\.\n\n\| {2}\| value \| value change \|\n/,
     );
-    // T1653: a re-run of case 4 asks for case 2 again (no ravl program
+    // T1653: a re-run of case 4 asks for case 2 again (no volar program
     // here, so its answer is given as the extension's handler would).
     const needed = new Promise<{ uri: string; case: number }>((resolve) => {
       const d = results.onDidNeedComparison((c) => {
@@ -528,12 +528,12 @@ suite("results panel", () => {
     );
   });
   // T1632: the strip tables start folded; a strip node opens its table
-  // (vanilla's answer from crates/ravl-lsp/tests/run/vanilla-strip-table.json,
-  // so this runs without the `ravl` program).
+  // (vanilla's answer from crates/volar-lsp/tests/run/vanilla-strip-table.json,
+  // so this runs without the `volar` program).
   test("strip tables start folded; a strip opens its table", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const a = await ext.activate();
     assert.ok(a.results);
@@ -554,7 +554,7 @@ suite("results panel", () => {
       "..",
       "..",
       "crates",
-      "ravl-lsp",
+      "volar-lsp",
       "tests",
       "run",
       "vanilla-strip-table.json",
@@ -727,27 +727,27 @@ suite("results panel", () => {
     assert.strictEqual(results.key("Enter", "Strips", 2), true);
     assert.deepStrictEqual(await scrolled, { type: "scrolled", title: "Strips: H-stab", found: true, unfolded: true });
   });
-  test("saving the .avl file re-runs the shown case, unless ravl.autoRun is off", async () => {
+  test("saving the .avl file re-runs the shown case, unless volar.autoRun is off", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
     // A copy, so the samples stay as they are.
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-autorun-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-autorun-"));
     // vanilla has no .mass file.
     for (const ext of ["avl", "run"]) {
       fs.copyFileSync(path.join(folder.uri.fsPath, `vanilla.${ext}`), path.join(dir, `vanilla.${ext}`));
     }
     const uri = vscode.Uri.file(path.join(dir, "vanilla.avl"));
     const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const a = await ext.activate();
     assert.ok(a.results && a.runner);
     const runner = a.runner;
     const runs: RunEvent[] = [];
     const sub = runner.onDidRun((e) => runs.push(e));
-    const config = vscode.workspace.getConfiguration("ravl");
+    const config = vscode.workspace.getConfiguration("volar");
     try {
-      await vscode.commands.executeCommand("ravl.runCase", uri, 2);
+      await vscode.commands.executeCommand("volar.runCase", uri, 2);
       assert.strictEqual(runs.length, 1);
       const cl = (e: RunEvent) =>
         (e.answer?.result as { cases?: { totals?: { CL?: number } }[] } | null)?.cases?.[0]?.totals?.CL;
@@ -778,7 +778,7 @@ suite("results panel", () => {
       await editor.edit((e) => e.replace(editor.document.lineAt(25).range, line.text));
       await editor.document.save();
       await new Promise((r) => setTimeout(r, 1000));
-      assert.strictEqual(runs.length, 2, "no re-run with ravl.autoRun off");
+      assert.strictEqual(runs.length, 2, "no re-run with volar.autoRun off");
     } finally {
       sub.dispose();
       await config.update("autoRun", undefined, vscode.ConfigurationTarget.Global);

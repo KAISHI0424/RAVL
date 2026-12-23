@@ -12,7 +12,7 @@ on:
   pull_request:
     paths:
       - "tools/bench/**"
-      - "crates/ravl-aero/examples/budget.rs"
+      - "crates/volar-aero/examples/budget.rs"
       - ".github/workflows/bench.yml"
   workflow_dispatch:
 
@@ -32,10 +32,10 @@ jobs:
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - name: Within budget
-        run: cargo run --release -p ravl-aero --example budget
+        run: cargo run --release -p volar-aero --example budget
       - name: An injected slowdown fails the gate
         run: |
-          if RAVL_BUDGET_SLOWDOWN_MS=2 cargo run --release -p ravl-aero --example budget; then
+          if VOLAR_BUDGET_SLOWDOWN_MS=2 cargo run --release -p volar-aero --example budget; then
             echo "the gate passed a 2 ms slowdown per state" >&2
             exit 1
           fi

@@ -15,4 +15,4 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-menu.keys > <he
   units.
 
 MODE prints `3 Ixx <inertia unit>` on entry: a debugging `write` left in
-AVL 3.52's amode.f. `crates/ravl-dyn/tests/mode_menu.rs` replays both.
+AVL 3.52's amode.f. `crates/volar-dyn/tests/mode_menu.rs` replays both.

@@ -1,14 +1,15 @@
-# RAVL
+# VOLAR
 
-Modern Rust rewrite of the AVL vortex-lattice aerodynamics and flight-dynamics program.
+VOLAR (**VO**rtex **LA**ttice in **R**ust) is a modern Rust rewrite of the AVL vortex-lattice
+aerodynamics and flight-dynamics program. Until December 2026 it was called RAVL.
 
-RAVL is a port of [AVL](https://web.mit.edu/drela/Public/web/avl/) 3.52 by Mark Drela and
+It is a port of [AVL](https://web.mit.edu/drela/Public/web/avl/) 3.52 by Mark Drela and
 Harold Youngren (MIT).
 
 ## Status
 
 Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
-`cargo run -p ravl-testdata --bin readme-status` after changing `TASKS.md`
+`cargo run -p volar-testdata --bin readme-status` after changing `TASKS.md`
 (a test fails while this table is out of date).
 
 <!-- status:start -->
@@ -27,13 +28,13 @@ Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
 | Phase 9: Bridge to CFD and FEM (STL export) | 41 | 0 | 0 | 2 | 43 |
 | Phase 10: Fast iteration (improvement plan, Wave B) | 25 | 1 | 0 | 4 | 30 |
 | Phase 11: Accuracy (improvement plan, Wave A) | 843 | 32 | 2 | 6 | 883 |
-| Phase 12: Follow-ups | 302 | 58 | 0 | 2 | 362 |
+| Phase 12: Follow-ups | 303 | 58 | 0 | 2 | 363 |
 | Things only Kaishi can provide | 6 | 0 | 0 | 0 | 6 |
-| **All** | **2217** | **97** | **3** | **40** | **2357** |
+| **All** | **2218** | **97** | **3** | **40** | **2358** |
 <!-- status:end -->
 
 ## License
 
-RAVL is free software, licensed under the GNU General Public License, version 3 (GPL-3.0).
+VOLAR is free software, licensed under the GNU General Public License, version 3 (GPL-3.0).
 See [`LICENSE`](LICENSE). AVL itself is released under the GNU GPL (version 2 or later),
 which allows this GPL-3.0 port.

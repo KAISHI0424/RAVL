@@ -1,7 +1,7 @@
-// The RAVL Model tree view (T506): asks the server for `ravl/model` for the
+// The VOLAR Model tree view (T506): asks the server for `volar/model` for the
 // active AVL editor, rebuilds the tree after each edit (debounced), and jumps
 // to an item's line when it is clicked. T119: it also lists the run cases
-// of the companion `.run` file (`ravl/runCases`); clicking one runs it.
+// of the companion `.run` file (`volar/runCases`); clicking one runs it.
 // T1763: and the sweep files beside it that sweep it.
 
 import * as fs from "fs";
@@ -17,12 +17,12 @@ import { badgeCount, buildNodes, failedRun, runSummary, type Node, type RunSumma
 import { TREE_WATCH_GLOB } from "../watched";
 
 /** T136: the command that shows a results panel table. */
-export const SHOW_RESULTS_COMMAND = "ravl.showResults";
+export const SHOW_RESULTS_COMMAND = "volar.showResults";
 
 /** Delay after the last edit before the tree is rebuilt. */
 export const REFRESH_DELAY_MS = 300;
 
-export const REVEAL_COMMAND = "ravl.revealLine";
+export const REVEAL_COMMAND = "volar.revealLine";
 
 export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.Disposable {
   private readonly changed = new vscode.EventEmitter<Node | undefined>();
@@ -166,12 +166,12 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     let model: Model | undefined;
     let runCases: RunCases | undefined;
     if (this.uri !== undefined) {
-      const answer = await this.client.sendRequest<Model | null>("ravl/model", {
+      const answer = await this.client.sendRequest<Model | null>("volar/model", {
         textDocument: { uri: this.uri.toString() },
       });
       model = answer !== null && answer.schema === SCHEMA ? answer : undefined;
       if (model !== undefined) {
-        const rc = await this.client.sendRequest<RunCases | null>("ravl/runCases", {
+        const rc = await this.client.sendRequest<RunCases | null>("volar/runCases", {
           textDocument: { uri: this.uri.toString() },
         });
         runCases = rc !== null && rc.schema === SCHEMA ? rc : undefined;
@@ -196,7 +196,7 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   }
 
   /**
-   * T1766: each sweep file's `ravl/sweep` answer as a description (T1782:
+   * T1766: each sweep file's `volar/sweep` answer as a description (T1782:
    * with its written CSV's counts).
    */
   private async describeSweeps(files: readonly string[]): Promise<Map<string, SweepDescription>> {
@@ -205,14 +205,14 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
       try {
         // Opening the document (no editor) lets the server answer for it.
         const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(f));
-        const answer = await this.client.sendRequest<unknown>("ravl/sweep", {
+        const answer = await this.client.sendRequest<unknown>("volar/sweep", {
           textDocument: { uri: doc.uri.toString() },
         });
         // T1782: with a csv key, the written CSV's counts.
         const csv = (answer as { sweep?: { csv?: unknown } } | null)?.sweep?.csv;
         const summary =
           typeof csv === "string"
-            ? await this.client.sendRequest<unknown>("ravl/sweepSummary", {
+            ? await this.client.sendRequest<unknown>("volar/sweepSummary", {
                 textDocument: { uri: doc.uri.toString() },
               })
             : undefined;

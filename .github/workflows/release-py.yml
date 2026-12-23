@@ -1,7 +1,7 @@
 name: Python release
 
 # T2551 (a CI-change task, for T809): on a tag `py-vX.Y.Z` that matches the
-# version in python/ravl-py/Cargo.toml, build the wheels (Linux, Windows,
+# version in python/volar-py/Cargo.toml, build the wheels (Linux, Windows,
 # macOS) and the source archive of volar and publish them to PyPI
 # by trusted publishing: PyPI trusts this file in the `pypi` environment, so
 # no password or token exists. A pull request that changes this file (or a
@@ -13,7 +13,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/release-py.yml"
-      - "python/ravl-py/pyproject.toml"
+      - "python/volar-py/pyproject.toml"
   workflow_dispatch:
 
 concurrency:
@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: Check the tag against the package's version
         run: |
-          version=$(python3 -c 'import tomllib; print(tomllib.load(open("python/ravl-py/Cargo.toml","rb"))["package"]["version"])')
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("python/volar-py/Cargo.toml","rb"))["package"]["version"])')
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             if [ "$GITHUB_REF_NAME" != "py-v$version" ]; then
               echo "::error::tag $GITHUB_REF_NAME does not match the package's version, py-v$version"
@@ -71,16 +71,16 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install "maturin[zig]>=1.5,<2" pytest numpy pandas
       - name: Build the wheel
-        run: maturin build --release --locked --manifest-path python/ravl-py/Cargo.toml --out dist ${{ matrix.args }}
+        run: maturin build --release --locked --manifest-path python/volar-py/Cargo.toml --out dist ${{ matrix.args }}
       - name: Install it
         run: python -m pip install --no-index --find-links dist volar
-      - name: The ravl program the tests compare with
-        run: cargo build --release --locked -p ravl-cli
+      - name: The volar program the tests compare with
+        run: cargo build --release --locked -p volar-cli
       - name: Python tests
         run: |
-          exe=target/release/ravl
+          exe=target/release/volar
           if [ "$RUNNER_OS" = "Windows" ]; then exe="$exe.exe"; fi
-          RAVL_BIN="$PWD/$exe" python -m pytest -q -W error::UserWarning python/ravl-py/tests
+          VOLAR_BIN="$PWD/$exe" python -m pytest -q -W error::UserWarning python/volar-py/tests
       - uses: actions/upload-artifact@v4
         with:
           name: release-wheel-${{ matrix.os }}
@@ -98,12 +98,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install "maturin>=1.5,<2" numpy
-      - run: maturin sdist --manifest-path python/ravl-py/Cargo.toml --out dist
+      - run: maturin sdist --manifest-path python/volar-py/Cargo.toml --out dist
       - name: It builds and imports from the archive alone
         run: |
           python -m pip wheel --no-deps -w /tmp/from-sdist dist/*.tar.gz
           python -m pip install --no-index /tmp/from-sdist/*.whl
-          cd /tmp && python -c 'import ravl; print(ravl.OUTPUTS)'
+          cd /tmp && python -c 'import volar; print(volar.OUTPUTS)'
       - uses: actions/upload-artifact@v4
         with:
           name: release-sdist

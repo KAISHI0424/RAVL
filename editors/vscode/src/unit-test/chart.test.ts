@@ -1,5 +1,5 @@
 // T1699: the results panel's chordwise Delta Cp chart (media/chart.js):
-// vanilla's Wing strip 1 from crates/ravl-lsp/tests/run/vanilla-dcp.json.
+// vanilla's Wing strip 1 from crates/volar-lsp/tests/run/vanilla-dcp.json.
 
 import * as assert from "assert";
 import * as fs from "fs";
@@ -17,7 +17,7 @@ interface Chart {
 }
 
 const ROOT = path.resolve(__dirname, "..", "..");
-const FIXTURE = path.resolve(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "run", "vanilla-dcp.json");
+const FIXTURE = path.resolve(ROOT, "..", "..", "crates", "volar-lsp", "tests", "run", "vanilla-dcp.json");
 
 async function chart(): Promise<Chart> {
   return (await import(pathToFileURL(path.join(ROOT, "media", "chart.js")).href)) as Chart;

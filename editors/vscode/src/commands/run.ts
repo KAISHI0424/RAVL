@@ -1,7 +1,7 @@
-// Running a run case from the RAVL Model tree (T119): the click sends
-// `ravl/run` for the case (with its derivatives, T120). The results panel
-// shows the answer (it listens to onDidRun); the "RAVL Results" output
-// channel keeps the JSON `ravl solve --json` and `ravl derivs --json`
+// Running a run case from the VOLAR Model tree (T119): the click sends
+// `volar/run` for the case (with its derivatives, T120). The results panel
+// shows the answer (it listens to onDidRun); the "VOLAR Results" output
+// channel keeps the JSON `volar solve --json` and `volar derivs --json`
 // print.
 
 import * as vscode from "vscode";
@@ -18,7 +18,7 @@ import {
 
 export type { RunAnswer, RunEvent } from "./report";
 
-export const RUN_CASE_COMMAND = "ravl.runCase";
+export const RUN_CASE_COMMAND = "volar.runCase";
 
 /**
  * T2554: the server answers for open documents only, and a command from a
@@ -55,11 +55,14 @@ export class CaseRunner implements vscode.Disposable {
   async answer(uri: vscode.Uri, n: number, opts: RunOptions = {}): Promise<RunAnswer | null> {
     const name = uri.path.split("/").pop() ?? uri.toString();
     return vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Window, title: `RAVL: ${runDescription(opts)} ${name} case ${n} to compare` },
+      {
+        location: vscode.ProgressLocation.Window,
+        title: `VOLAR: ${runDescription(opts)} ${name} case ${n} to compare`,
+      },
       async () => {
         await openForServer(uri);
         return this.client.sendRequest<RunAnswer | null>(
-          "ravl/run",
+          "volar/run",
           runParams(uri.toString(), n, opts, this.modesSettings()),
         );
       },
@@ -75,23 +78,23 @@ export class CaseRunner implements vscode.Disposable {
     const answer = await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Window,
-        title: `RAVL: ${runDescription(opts)} ${name} case ${n}`,
+        title: `VOLAR: ${runDescription(opts)} ${name} case ${n}`,
       },
       async () => {
         await openForServer(uri);
         return this.client.sendRequest<RunAnswer | null>(
-          "ravl/run",
+          "volar/run",
           runParams(uri.toString(), n, opts, this.modesSettings()),
         );
       },
     );
-    this.channel ??= vscode.window.createOutputChannel("RAVL Results");
+    this.channel ??= vscode.window.createOutputChannel("VOLAR Results");
     this.channel.clear();
     for (const line of runReport(name, n, answer)) {
       this.channel.appendLine(line);
     }
     if (answer !== null && !answer.ok) {
-      void vscode.window.showErrorMessage(`RAVL: ${name} case ${n} failed: ${answer.error ?? "no message"}`);
+      void vscode.window.showErrorMessage(`VOLAR: ${name} case ${n} failed: ${answer.error ?? "no message"}`);
     }
     this.answers.set(`${uri.toString()}#${n}`, answer);
     this.ran.fire({ uri: uri.toString(), case: n, answer, ...opts });

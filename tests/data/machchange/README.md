@@ -16,4 +16,4 @@ and does it a third time. `EXEC` notices each change (`MACH` against
 `AMACH`) and rebuilds the influence matrices, the bodies' setup and the
 velocity matrices (`LAIC`, `LSRD`, `LVEL`). The first and third FT and ST
 are the same but for the signs of round-off zeros.
-`crates/ravl-aero/tests/trim_mach_change.rs` replays the session.
+`crates/volar-aero/tests/trim_mach_change.rs` replays the session.

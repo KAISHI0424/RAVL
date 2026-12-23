@@ -14,4 +14,4 @@ the setup messages, three steps, FT); `O` with `p t t` (totals and
 surfaces printed); `+` (case 2, a copy) and `a a 4`; `X` (one step, FT
 and FN); a blank line out of OPER, `quit`.
 
-`crates/ravl-aero/tests/oper_x.rs` replays it with `oper_session`.
+`crates/volar-aero/tests/oper_x.rs` replays it with `oper_session`.

@@ -5,7 +5,7 @@
 import * as assert from "assert";
 import * as path from "path";
 import * as vscode from "vscode";
-import type { RavlApi } from "../extension";
+import type { VolarApi } from "../extension";
 import type { ColouredReport, DrawnReport, GeometryPanel, SelectedReport } from "../panels/geometry";
 import * as fs from "fs";
 import { STRIPS_TABLE } from "../panels/results-tables";
@@ -16,8 +16,8 @@ function sample(name: string): vscode.Uri {
   return vscode.Uri.file(path.join(folder.uri.fsPath, name));
 }
 
-async function api(): Promise<RavlApi> {
-  const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+async function api(): Promise<VolarApi> {
+  const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
   assert.ok(ext);
   return ext.activate();
 }
@@ -53,20 +53,20 @@ suite("3D geometry panel", () => {
     const uri = sample("vanilla.avl");
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
     const { tree, geometry, client } = await api();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     assert.ok(tree && geometry);
     await tree.refresh();
     assert.strictEqual(tree.document?.toString(), uri.toString());
 
     const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
-    await vscode.commands.executeCommand("ravl.showGeometry");
+    await vscode.commands.executeCommand("volar.showGeometry");
     const report = await drawn;
     assert.ok(geometry.visible);
     assert.deepStrictEqual(report.summary, { surfaces: 5, sources: 3, bodies: 0, panels: 294, triangles: 588 });
     // The panel is a webview tab beside the editor.
     const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs);
     assert.ok(
-      tabs.some((t) => t.input instanceof vscode.TabInputWebview && t.label === "RAVL 3D: vanilla.avl"),
+      tabs.some((t) => t.input instanceof vscode.TabInputWebview && t.label === "VOLAR 3D: vanilla.avl"),
       tabs.map((t) => t.label).join(", "),
     );
 
@@ -89,11 +89,11 @@ suite("3D geometry panel", () => {
 
     // Running the command again keeps one panel and redraws.
     const again = next<DrawnReport>(geometry.onDidDraw, "the redraw");
-    await vscode.commands.executeCommand("ravl.showGeometry");
+    await vscode.commands.executeCommand("volar.showGeometry");
     assert.deepStrictEqual((await again).summary.sources, 3);
     const panels = vscode.window.tabGroups.all
       .flatMap((g) => g.tabs)
-      .filter((t) => t.input instanceof vscode.TabInputWebview && t.label.startsWith("RAVL 3D"));
+      .filter((t) => t.input instanceof vscode.TabInputWebview && t.label.startsWith("VOLAR 3D"));
     assert.strictEqual(panels.length, 1);
   });
 
@@ -104,7 +104,7 @@ suite("3D geometry panel", () => {
     assert.ok(tree && geometry);
     await tree.refresh();
     const first = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.summary.sources === 3);
-    await vscode.commands.executeCommand("ravl.showGeometry");
+    await vscode.commands.executeCommand("volar.showGeometry");
     await first;
     // A bad Mach number (line 3, 0-based 2): the file no longer loads.
     const broken = next<DrawnReport>(geometry.onDidDraw, "the broken drawing", (r) => r.summary.surfaces === 0);
@@ -122,10 +122,10 @@ suite("3D geometry panel", () => {
     assert.ok(tree && geometry);
     await tree.refresh();
     const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
-    await vscode.commands.executeCommand("ravl.showGeometry");
+    await vscode.commands.executeCommand("volar.showGeometry");
     await drawn;
-    // The run's strips (the fixture checked against `ravl solve --json` in
-    // crates/ravl-cli/tests/lsp_run.rs; CI's extension tests have no ravl program).
+    // The run's strips (the fixture checked against `volar solve --json` in
+    // crates/volar-cli/tests/lsp_run.rs; CI's extension tests have no volar program).
     const fixture = path.resolve(
       __dirname,
       "..",
@@ -133,7 +133,7 @@ suite("3D geometry panel", () => {
       "..",
       "..",
       "crates",
-      "ravl-lsp",
+      "volar-lsp",
       "tests",
       "run",
       "vanilla-strips.json",
@@ -441,10 +441,10 @@ suite("3D geometry panel", () => {
     const panels = () =>
       vscode.window.tabGroups.all
         .flatMap((g) => g.tabs)
-        .filter((t) => t.input instanceof vscode.TabInputWebview && t.label.startsWith("RAVL 3D"));
+        .filter((t) => t.input instanceof vscode.TabInputWebview && t.label.startsWith("VOLAR 3D"));
     await vscode.window.tabGroups.close(panels());
     assert.strictEqual(geometry.visible, false, "no 3D view is open");
-    const runs = path.resolve(__dirname, ...Array<string>(4).fill(".."), "crates", "ravl-lsp", "tests", "run");
+    const runs = path.resolve(__dirname, ...Array<string>(4).fill(".."), "crates", "volar-lsp", "tests", "run");
     const result = JSON.parse(fs.readFileSync(path.join(runs, "vanilla-strips.json"), "utf8"));
     const answer = { schema: 1, ok: true, result, error: null, stale: false };
     geometry.colour({ uri: uri.toString(), case: 1, answer });
@@ -453,7 +453,7 @@ suite("3D geometry panel", () => {
     // Another file's run is not this one's.
     geometry.colour({ uri: sample("bd.avl").toString(), case: 1, answer: { ...answer, result: {} } });
     const coloured = next<ColouredReport>(geometry.onDidColour, "the colouring", (r) => r.panels > 0);
-    await vscode.commands.executeCommand("ravl.showGeometry");
+    await vscode.commands.executeCommand("volar.showGeometry");
     const c = await coloured;
     assert.deepStrictEqual([c.quantity, c.panels, c.max], ["cl", 294, 1.3234354070366574]);
   });

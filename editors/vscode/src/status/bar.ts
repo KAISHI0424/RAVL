@@ -1,5 +1,5 @@
-// The RAVL status bar item (T518): AVL's counts for the active .avl file,
-// from the RAVL Model tree's ravl/model answer. Click to show the tree.
+// The VOLAR status bar item (T518): AVL's counts for the active .avl file,
+// from the VOLAR Model tree's volar/model answer. Click to show the tree.
 
 import * as vscode from "vscode";
 import type { Model } from "../tree/model";
@@ -11,9 +11,9 @@ export class ModelStatusBar implements vscode.Disposable {
   private readonly subscriptions: vscode.Disposable[] = [];
 
   constructor(private readonly tree: ModelTreeProvider) {
-    this.item = vscode.window.createStatusBarItem("ravl.model.status", vscode.StatusBarAlignment.Left, 50);
-    this.item.name = "RAVL model";
-    this.item.command = "ravl.model.focus";
+    this.item = vscode.window.createStatusBarItem("volar.model.status", vscode.StatusBarAlignment.Left, 50);
+    this.item.name = "VOLAR model";
+    this.item.command = "volar.model.focus";
     this.onDidChangeProgress = this.changed.event;
     this.subscriptions.push(
       tree.onDidRefresh((m) => this.update(m)),
@@ -44,7 +44,7 @@ export class ModelStatusBar implements vscode.Disposable {
   /** Show `model`'s counts while an .avl editor showing it is active. */
   update(model: Model | undefined): void {
     // T1814: while cases run, a click stops them.
-    this.item.command = this.progress !== undefined ? "ravl.cancelRuns" : "ravl.model.focus";
+    this.item.command = this.progress !== undefined ? "volar.cancelRuns" : "volar.model.focus";
     if (this.progress !== undefined) {
       this.shown = true;
       this.item.text = this.progress.text;

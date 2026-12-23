@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/sweep-rerun.schema.json",
-  "title": "ravl sweep FILE --rerun-failed CSV --json",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/sweep-rerun.schema.json",
+  "title": "volar sweep FILE --rerun-failed CSV --json",
   "description": "What a rerun of a CSV's failed points did (T1792): the failed rows before and after it, and the merged table's summary. The CSV itself goes to --output or the sweep file's csv key. See docs/cli-json.md.",
   "type": "object",
   "properties": {
@@ -27,7 +27,7 @@
       "additionalProperties": false
     },
     "summary": {
-      "description": "The merged table's summary, as ravl sweep --summary CSV --json prints it (docs/schema/sweep-summary.schema.json).",
+      "description": "The merged table's summary, as volar sweep --summary CSV --json prints it (docs/schema/sweep-summary.schema.json).",
       "type": "object",
       "properties": {
         "solved": {
@@ -66,7 +66,7 @@
     },
     "dropped_trims": {
       "type": "array",
-      "description": "T2370: each swept path whose trim in the base run case the sweep drops, as ravl sweep --dry-run --json lists them (docs/schema/sweep-dry-run.schema.json); always there, empty when none is.",
+      "description": "T2370: each swept path whose trim in the base run case the sweep drops, as volar sweep --dry-run --json lists them (docs/schema/sweep-dry-run.schema.json); always there, empty when none is.",
       "items": {
         "type": "object",
         "properties": {

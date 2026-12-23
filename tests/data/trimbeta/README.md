@@ -26,5 +26,5 @@ GFORTRAN_UNBUFFERED_ALL=y ../../build/avl-exec-3.52/bin/avl vanilla.avl \
 (the probe's first `XSTATE` of each X follows the OPER prompt on the same
 line, so the lines are cut out of each line rather than matched at its
 start). bd converges only linearly in step 2: its Jacobian misses the
-`CDREF` term of the side-force row (T334). `crates/ravl-aero/tests/trim_sideslip.rs`
+`CDREF` term of the side-force row (T334). `crates/volar-aero/tests/trim_sideslip.rs`
 replays both sessions.

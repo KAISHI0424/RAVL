@@ -7,8 +7,8 @@
 
 Notes for Phase 7 (GUI), from Kaishi's answer to T050 on 2026-12-06.
 
-Kaishi wants RAVL's app to look like **Siemens CFD tools** (Simcenter FloEFD for
-NX was the example). What that means for RAVL:
+Kaishi wants VOLAR's app to look like **Siemens CFD tools** (Simcenter FloEFD for
+NX was the example). What that means for VOLAR:
 
 - **Ribbon toolbar** at the top: tabs (File, Geometry, Analysis, Results, View)
   with grouped, labelled icon buttons (for example *Run*, *Trim*, *Modes*,

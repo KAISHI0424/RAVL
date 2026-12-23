@@ -1,0 +1,1120 @@
+//! `volar check <file.avl>`: load a configuration as AVL does and report it.
+
+use std::path::Path;
+use std::process::ExitCode;
+
+use volar_io::avl::AvlFile;
+
+/// The note `volar check` prints for a file it read as Latin-1.
+pub const LATIN1_NOTE: &str = "read as Latin-1: the file is not UTF-8";
+
+/// Text that came from the file, in the bytes `volar check` prints: for a
+/// file read as Latin-1, each character as its Latin-1 byte, as AVL prints
+/// the bytes it read (T236); otherwise UTF-8. A message with a character
+/// past U+00FF (VOLAR's own text) stays UTF-8.
+pub fn file_text(text: &str, latin1: bool) -> Vec<u8> {
+    volar_io::text::latin1_bytes(text)
+        .filter(|_| latin1)
+        .unwrap_or_else(|| text.as_bytes().to_vec())
+}
+
+/// What `volar check` prints for a file that loads: one line per warning, in
+/// the order AVL meets them, a note if the file was read as Latin-1 (it is
+/// not UTF-8; see `volar_io::text`), AVL's own summary after `LOAD` (Mach,
+/// bodies, surfaces, strips, vortices, control and design variables,
+/// symmetry planes; `volar_geom::input::LoadSummary`), then VOLAR's one-line
+/// summary. `name` is the file name as the user gave it, written as UTF-8;
+/// the warnings quote the file's text, written as the file's own bytes
+/// ([`file_text`]).
+pub fn report(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
+    let mut out = warning_lines(name, file, latin1);
+    let mut tail = String::new();
+    if latin1 {
+        tail.push_str(&format!("{name}: note: {LATIN1_NOTE}\n"));
+    }
+    // AVL's own summary after LOAD, as it prints it.
+    if let Ok(summary) = volar_geom::input::LoadSummary::of(file) {
+        tail.push_str(&summary.avl_text());
+    }
+    let (surfaces, bodies) = counts(file);
+    let plural =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    tail.push_str(&format!(
+        "{name}: loaded, {} and {} (images included), {}\n",
+        plural(surfaces, "surface", "surfaces"),
+        plural(bodies, "body", "bodies"),
+        plural(file.warnings.len(), "warning", "warnings"),
+    ));
+    out.extend_from_slice(tail.as_bytes());
+    out
+}
+
+/// The lines AVL's `LOAD` prints for each surface and body it starts
+/// building, and for each `YDUPLICATE` image, in the order it prints them
+/// (`volar check --names`, task T609):
+///
+/// ```text
+///   Building surface: <name>
+///   Building duplicate image-surface: <name> (YDUP)
+///   Building body: <name>
+///   Building duplicate image-body: <name> (YDUP)
+/// ```
+///
+/// Names are AVL's 40-byte titles (an image's ` (YDUP)` is cut there too),
+/// as the file's bytes (Latin-1 bytes for a file read as Latin-1), with
+/// AVL's padding blanks removed. A body AVL dropped for an unusable
+/// `BFILE` still has its line, but no image.
+// Ported from AVL 3.52 ainput.f: INPUT ('Building surface: ', 'Building body: ')
+// and amake.f: SDUPL, BDUPL ('Building duplicate image-...')
+pub fn building_lines(file: &AvlFile, latin1: bool) -> Vec<u8> {
+    // (file line, what, name, image): surfaces, bodies and dropped bodies
+    // in file order.
+    let mut blocks: Vec<(usize, &str, &str, bool)> = Vec::new();
+    for s in &file.surfaces {
+        blocks.push((s.line, "surface", &s.name, s.y_duplicate.is_some()));
+    }
+    for b in &file.bodies {
+        blocks.push((b.line, "body", &b.name, b.y_duplicate.is_some()));
+    }
+    for b in &file.dropped_bodies {
+        blocks.push((b.line, "body", &b.name, false));
+    }
+    blocks.sort_by_key(|b| b.0);
+    let bytes = |text: &str| match volar_io::text::latin1_bytes(text).filter(|_| latin1) {
+        Some(b) => b,
+        None => text.as_bytes().to_vec(),
+    };
+    let mut out = Vec::new();
+    for (_, what, name, image) in blocks {
+        out.extend_from_slice(format!("  Building {what}: ").as_bytes());
+        out.extend(bytes(name.trim_end_matches(' ')));
+        out.push(b'\n');
+        if image {
+            // SDUPL and BDUPL name the image alike (STITLE, BTITLE: 40 bytes).
+            let image_name = volar_geom::strips::image_surface_name(name, latin1);
+            out.extend_from_slice(format!("  Building duplicate image-{what}: ").as_bytes());
+            out.extend(bytes(&image_name));
+            out.push(b'\n');
+        }
+    }
+    out
+}
+
+/// The surfaces and bodies AVL builds: the file's own plus the images
+/// `YDUPLICATE` adds.
+fn counts(file: &AvlFile) -> (usize, usize) {
+    let surfaces = file
+        .surfaces
+        .iter()
+        .map(|s| 1 + usize::from(s.y_duplicate.is_some()))
+        .sum();
+    let bodies = file
+        .bodies
+        .iter()
+        .map(|b| 1 + usize::from(b.y_duplicate.is_some()))
+        .sum();
+    (surfaces, bodies)
+}
+
+/// How `volar check` ended for a file.
+#[derive(Debug)]
+pub enum Outcome<'a> {
+    /// The file loads; `latin1` when it was read as Latin-1; `controls` to
+    /// add AVL's control variable list (`--controls`).
+    Loaded {
+        file: &'a AvlFile,
+        latin1: bool,
+        controls: bool,
+        /// With `--designs` (T1269): add [`json_designs`]' list.
+        designs: bool,
+        /// With `--limits`: the file's counts against AVL's array limits.
+        limits: Option<Vec<volar_geom::input::LimitUse>>,
+        /// `<name>.mass` beside the file, if any (T298): `volar mass --json`'s
+        /// object for it.
+        mass: Option<serde_json::Value>,
+        /// With `--polars FILE` (T1161): [`polars_json`]'s object.
+        polars: Option<serde_json::Value>,
+    },
+    /// AVL would refuse the file, or stop while building it.
+    Refused(&'a volar_io::lexer::LexError),
+    /// The file can't be read (the message says why).
+    Unreadable(String),
+}
+
+/// AVL's summary after `LOAD` as a JSON object (`summary` in
+/// `docs/cli-json.md`): the numbers of [`volar_geom::input::LoadSummary`],
+/// with AVL's names. A number that is not finite (a `NaN` Mach) is `null`.
+pub fn json_summary(s: &volar_geom::input::LoadSummary) -> serde_json::Value {
+    serde_json::json!({
+        "mach": s.mach,
+        "bodies": s.bodies,
+        "surfaces": s.surfaces,
+        "strips": s.strips,
+        "vortices": s.vortices,
+        "controls": s.controls,
+        "designs": s.designs,
+        "iysym": s.iysym,
+        "izsym": s.izsym,
+        // AVL 3.52 always prints Ysym = 0.
+        "ysym": 0.0,
+        "zsym": s.zsym,
+    })
+}
+
+/// AVL's control variables as `volar check --controls --json` lists them
+/// (`controls` in `docs/cli-json.md`): per `D<n>` line of the table
+/// ([`volar_geom::input::control_rows`]), its number, key and constraint
+/// name as text (trailing blanks dropped; a file read as Latin-1 decoded
+/// as Latin-1; a UTF-8 character AVL cut dropped, as VOLAR drops it from
+/// names), and the name's bytes as AVL stored them.
+pub fn json_controls(file: &AvlFile, latin1: bool) -> serde_json::Value {
+    let text = |b: &[u8]| -> String {
+        let s = if latin1 {
+            b.iter().map(|&c| char::from(c)).collect()
+        } else {
+            match std::str::from_utf8(b) {
+                Ok(t) => t.to_string(),
+                // Cut inside its last character: drop it, as VOLAR's names do.
+                Err(e) if e.error_len().is_none() => {
+                    String::from_utf8_lossy(&b[..e.valid_up_to()]).into_owned()
+                }
+                Err(_) => String::from_utf8_lossy(b).into_owned(),
+            }
+        };
+        s.trim_end_matches(' ').to_string()
+    };
+    volar_geom::input::control_rows(file)
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "number": r.number,
+                "key": text(&r.key),
+                "constraint": text(&r.constraint),
+                "name": text(&r.dname),
+                "bytes": r.dname,
+            })
+        })
+        .collect()
+}
+
+/// Each DESIGN line of `file` in file order (T1269): the design
+/// variable's name, the surface's number (from 1, in the file, images not
+/// counted) and name, the section's number in its surface (from 1) and the
+/// line's weight.
+pub fn design_uses(file: &AvlFile) -> Vec<(&str, usize, &str, usize, f64)> {
+    let mut out = Vec::new();
+    for (i, surface) in file.surfaces.iter().enumerate() {
+        for (j, section) in surface.sections.iter().enumerate() {
+            for d in &section.designs {
+                out.push((
+                    d.name.as_str(),
+                    i + 1,
+                    surface.name.as_str(),
+                    j + 1,
+                    d.weight,
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// `volar check --designs --json`'s `designs_used` list (T1269): one
+/// object per DESIGN line ([`design_uses`]).
+pub fn json_designs(file: &AvlFile) -> serde_json::Value {
+    design_uses(file)
+        .into_iter()
+        .map(|(name, surface, surface_name, section, weight)| {
+            serde_json::json!({
+                "name": name,
+                "surface": surface,
+                "surface_name": surface_name,
+                "section": section,
+                "weight": weight,
+            })
+        })
+        .collect()
+}
+
+/// `volar check --designs`' text (T1269): one line per DESIGN line
+/// ([`design_uses`]), nothing for a file without design variables.
+pub fn designs_text(name: &str, file: &AvlFile) -> String {
+    design_uses(file)
+        .into_iter()
+        .map(|(d, surface, surface_name, section, weight)| {
+            format!(
+                "{name}: design {d}: surface {surface} ({surface_name}), section {section}, weight {weight}\n"
+            )
+        })
+        .collect()
+}
+
+/// What `volar check --json` prints: one JSON object on one line, keys in
+/// alphabetical order (schema in `docs/cli-json.md`).
+pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
+    use serde_json::json;
+    let v = match outcome {
+        Outcome::Loaded {
+            file,
+            latin1,
+            controls,
+            designs,
+            limits,
+            mass,
+            polars,
+        } => {
+            let (surfaces, bodies) = counts(file);
+            let warnings: Vec<_> = file
+                .warnings
+                .iter()
+                .map(|w| json!({"line": w.line, "message": w.message}))
+                .collect();
+            // AVL's summary after LOAD (T271); a file that loads always has one.
+            let summary = match volar_geom::input::LoadSummary::of(file) {
+                Ok(s) => json_summary(&s),
+                Err(_) => serde_json::Value::Null,
+            };
+            let mut v = json!({
+                "file": name,
+                "status": "loaded",
+                "latin1": latin1,
+                "warnings": warnings,
+                "surfaces": surfaces,
+                "bodies": bodies,
+                "summary": summary,
+            });
+            if *controls {
+                v["controls"] = json_controls(file, *latin1);
+            }
+            if *designs {
+                v["designs_used"] = json_designs(file);
+            }
+            if let Some(m) = mass {
+                v["mass"] = m.clone();
+            }
+            if let Some(p) = polars {
+                v["polars"] = p.clone();
+            }
+            if let Some(uses) = limits {
+                v["limits"] = uses
+                    .iter()
+                    .map(|u| json!({"what": u.what, "avl": u.avl_name, "used": u.used, "limit": u.limit}))
+                    .collect();
+            }
+            v
+        }
+        Outcome::Refused(e) => json!({
+            "file": name,
+            "status": "error",
+            "error": {"line": e.line, "column": e.column, "message": e.message},
+        }),
+        Outcome::Unreadable(msg) => json!({
+            "file": name,
+            "status": "error",
+            "error": {"line": null, "column": null, "message": msg},
+        }),
+    };
+    format!("{v}\n")
+}
+
+/// Run `volar check` on `path`: exit code 0 when the file loads, 1 when it
+/// can't be read or AVL would refuse it (or stop while building it). With
+/// `json`, the result goes to standard output as one JSON object
+/// ([`json_report`]), errors included. With `controls`, a file that loads
+/// is followed by AVL's variable/constraint table
+/// ([`volar_geom::input::variable_table`]), written as AVL's bytes, or with
+/// `json` gets a `controls` list ([`json_controls`]). With `limits`, the
+/// file's counts against AVL's array limits follow the report
+/// ([`volar_geom::input::limits_text`]), or with `json` a `limits` list.
+/// With `designs` (T1269), each DESIGN line follows ([`designs_text`]), or
+/// with `json` a `designs_used` list ([`json_designs`]).
+/// With `names` (text only), AVL's "Building ..." lines
+/// ([`building_lines`]) come before the report.
+pub fn run(
+    path: &Path,
+    json: bool,
+    (controls, designs): (bool, bool),
+    limits: bool,
+    names: bool,
+    polars: Option<&Path>,
+) -> ExitCode {
+    // With `json`, `controls` adds the list to the JSON object instead.
+    // T1132: without --polars, NAME.polars beside the .avl file, if any.
+    let beside = volar_io::case::companion_path(path, "polars");
+    let polars =
+        polars.or_else(|| (!crate::input::is_stdin(path) && beside.is_file()).then_some(&*beside));
+    let name = path.display().to_string();
+    let bytes = match crate::input::read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            let msg = format!("can't read {name}: {e}");
+            if json {
+                print!("{}", json_report(&name, &Outcome::Unreadable(msg)));
+            } else {
+                eprintln!("volar check: {msg}");
+            }
+            return ExitCode::FAILURE;
+        }
+    };
+    let dir = path.parent().unwrap_or(Path::new(""));
+    // AVL reads bytes (text that is not UTF-8 is read as Latin-1), samples
+    // each airfoil and body shape at its line, and stops while placing the
+    // strips of a surface whose Nspanwise is too few for its sections.
+    let result = volar_geom::input::load_avl_bytes(&bytes, dir);
+    let latin1 = volar_io::text::decode(&bytes).latin1;
+    if json {
+        // T1161: the side file's counts, or its stop (exit code 1).
+        let side = match (&result, polars) {
+            (Ok(file), Some(side)) => Some(polars_json(side, file)),
+            _ => None,
+        };
+        let polars_failed = side.as_ref().is_some_and(|(_, failed)| *failed);
+        let outcome = match &result {
+            Ok(file) => Outcome::Loaded {
+                polars: side.map(|(v, _)| v),
+                file,
+                latin1,
+                controls,
+                designs,
+                mass: if crate::input::is_stdin(path) {
+                    None
+                } else {
+                    beside_mass(path).map(|(mass_name, m)| {
+                        serde_json::from_str(&crate::mass::json_report(
+                            &mass_name,
+                            &m,
+                            Some(&name),
+                            file.header.xyz_ref,
+                        ))
+                        .expect("volar mass --json is JSON")
+                    })
+                },
+                limits: if limits {
+                    volar_geom::input::limit_uses(file, dir)
+                } else {
+                    None
+                },
+            },
+            Err(e) => Outcome::Refused(e),
+        };
+        print!("{}", json_report(&name, &outcome));
+        return if result.is_ok() && !polars_failed {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
+    match result {
+        Ok(file) => {
+            if names {
+                use std::io::Write;
+                let mut out = std::io::stdout().lock();
+                // Names are the file's bytes (Latin-1 stays Latin-1).
+                if out
+                    .write_all(&building_lines(&file, latin1))
+                    .and_then(|()| out.flush())
+                    .is_err()
+                {
+                    return ExitCode::FAILURE;
+                }
+            }
+            {
+                use std::io::Write;
+                let mut out = std::io::stdout().lock();
+                if out
+                    .write_all(&report(&name, &file, latin1))
+                    .and_then(|()| out.flush())
+                    .is_err()
+                {
+                    return ExitCode::FAILURE;
+                }
+            }
+            // T818: reference values AVL changes or keeps silently.
+            let (refs_text, refs_error) = reference_lines(&name, &bytes, &file);
+            print!("{refs_text}");
+            // The .mass file AVL's start-up reads beside the .avl file
+            // (T298), before the .run file.
+            if !crate::input::is_stdin(path)
+                && let Some((mass_name, m)) = beside_mass(path)
+            {
+                use std::io::Write;
+                let text = mass_lines(&mass_name, &m);
+                let bytes = match volar_io::text::latin1_bytes(&text).filter(|_| m.latin1) {
+                    Some(b) => b,
+                    None => text.into_bytes(),
+                };
+                let mut out = std::io::stdout().lock();
+                if out.write_all(&bytes).and_then(|()| out.flush()).is_err() {
+                    return ExitCode::FAILURE;
+                }
+            }
+            // The .run file AVL's start-up reads beside the .avl file
+            // (task T628).
+            let run_crashed = if crate::input::is_stdin(path) {
+                false
+            } else {
+                let (text, crashed) = run_file_text(path, &file);
+                print!("{text}");
+                crashed
+            };
+            // T1102: the section-polar side file.
+            let polars_failed = match polars {
+                Some(side) => match polars_text(side, &file) {
+                    Ok((text, failed)) => {
+                        print!("{text}");
+                        failed
+                    }
+                    Err(msg) => {
+                        eprintln!("volar check: {msg}");
+                        true
+                    }
+                },
+                None => false,
+            };
+            if limits && let Some(uses) = volar_geom::input::limit_uses(&file, dir) {
+                print!("{}", volar_geom::input::limits_text(&name, &uses));
+            }
+            if designs {
+                print!("{}", designs_text(&name, &file));
+            }
+            if controls {
+                use std::io::Write;
+                let mut out = std::io::stdout().lock();
+                // Names are AVL's bytes, which may cut a UTF-8 character.
+                if out
+                    .write_all(&volar_geom::input::variable_table(&file))
+                    .and_then(|()| out.flush())
+                    .is_err()
+                {
+                    return ExitCode::FAILURE;
+                }
+            }
+            if run_crashed || refs_error || polars_failed {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+        Err(e) => {
+            use std::io::Write;
+            let _ = std::io::stderr()
+                .lock()
+                .write_all(&error_text(&name, &bytes, latin1, &e));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The side file `side` of `file` as `volar check --polars` reads it
+/// (T1102, T1161).
+enum SideReport {
+    /// It reads: `with` of `total` sections have a polar, from `tables`
+    /// polar tables; `summary` per section (T1132).
+    Counts {
+        with: usize,
+        total: usize,
+        tables: usize,
+        summary: Vec<volar_aero::polar::SectionPolarSummary>,
+        /// The strips (from 1, in the lattice's order) neither of whose
+        /// sections has a polar (T1173).
+        uncovered: Vec<usize>,
+        /// The polars that would roll and yaw a symmetric airplane
+        /// (`volar_aero::polar::symmetry_plane_warnings`, T1181).
+        symmetry: Vec<volar_aero::polar::SymmetryPlaneWarning>,
+    },
+    /// It stops at `line` with `message`.
+    Stop { line: usize, message: String },
+}
+
+/// Reads `side` for `file`; `Err` when it can't be read.
+fn side_report(side: &Path, file: &AvlFile) -> Result<SideReport, String> {
+    use volar_aero::polar::SideFileError;
+    let name = side.display().to_string();
+    let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {name}: {e}"))?;
+    let dir = side.parent().unwrap_or(Path::new(""));
+    Ok(match volar_aero::polar::read_side_file(&text, file, dir) {
+        Ok(p) => SideReport::Counts {
+            with: p.sections.iter().flatten().filter(|s| s.is_some()).count(),
+            total: p.sections.iter().map(Vec::len).sum(),
+            tables: p.tables.len(),
+            summary: volar_aero::polar::polar_summary(&p, file),
+            uncovered: uncovered_strips(&p, file),
+            symmetry: volar_aero::polar::symmetry_plane_warnings(&p, file),
+        },
+        Err(e) => {
+            let line = match &e {
+                SideFileError::Syntax { line }
+                | SideFileError::UnknownSurface { line, .. }
+                | SideFileError::BadSection { line, .. }
+                | SideFileError::Repeated { line, .. }
+                | SideFileError::Csv { line, .. } => *line,
+            };
+            let full = e.to_string();
+            let prefix = format!("line {line}: ");
+            let message = full.strip_prefix(&prefix).unwrap_or(&full).to_string();
+            SideReport::Stop { line, message }
+        }
+    })
+}
+
+/// The strips (from 1, in the lattice's order: each surface, then its
+/// `YDUPLICATE` image) neither of whose sections has a polar in `polars`,
+/// so they keep the `CDCL` or zero profile drag (T1173); none when the
+/// spanwise spacing stops (the lattice reports that).
+pub(crate) fn uncovered_strips(
+    polars: &volar_aero::polar::SpanPolars,
+    file: &AvlFile,
+) -> Vec<usize> {
+    let Ok(weights) = volar_aero::polar::strip_weights(file) else {
+        return Vec::new();
+    };
+    weights
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| {
+            let secs = &polars.sections[w.surface];
+            secs[w.section].is_none() && secs[w.section + 1].is_none()
+        })
+        .map(|(j, _)| j + 1)
+        .collect()
+}
+
+/// `strips` (increasing) as runs: `1-3, 7`.
+fn strip_runs(strips: &[usize]) -> String {
+    let mut runs: Vec<String> = Vec::new();
+    let mut k = 0;
+    while k < strips.len() {
+        let mut e = k;
+        while e + 1 < strips.len() && strips[e + 1] == strips[e] + 1 {
+            e += 1;
+        }
+        runs.push(if e == k {
+            strips[k].to_string()
+        } else {
+            format!("{}-{}", strips[k], strips[e])
+        });
+        k = e + 1;
+    }
+    runs.join(", ")
+}
+
+/// What `volar check --polars FILE` (T1102) prints for the side file
+/// `side` of `file`: a stopping problem as `FILE:LINE: error: ...`
+/// (`true`: exit code 1), else `FILE: K of N sections have a polar (T
+/// polar tables)`, the line `FILE: simple sweep theory on (swept)` when
+/// the side file has the `swept` line (T1438), followed by one line per section
+/// (`volar_aero::polar::polar_summary_text`, T1132) and, when some strips
+/// have no section polar, a note naming them (T1173), then one
+/// `FILE: warning: ...` line per polar that would roll and yaw a
+/// symmetric airplane (T1181). `Err` when the side file can't be read.
+pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String> {
+    let name = side.display().to_string();
+    Ok(match side_report(side, file)? {
+        SideReport::Counts {
+            with,
+            total,
+            tables,
+            summary,
+            uncovered,
+            symmetry,
+        } => {
+            // T1438: a side file with the `swept` line says so.
+            let swept = if std::fs::read(side)
+                .is_ok_and(|b| volar_aero::polar::side_file_swept(&String::from_utf8_lossy(&b)))
+            {
+                format!("{name}: simple sweep theory on (swept)\n")
+            } else {
+                String::new()
+            };
+            let mut text = format!(
+                "{name}: {with} of {total} sections have a polar ({tables} polar table{})\n{swept}{}",
+                if tables == 1 { "" } else { "s" },
+                volar_aero::polar::polar_summary_text(&summary)
+            );
+            // T1173: the strips no section polar covers.
+            if !uncovered.is_empty() {
+                text.push_str(&format!(
+                    "{name}: note: no section polar covers strip{} {} (they keep the CDCL or zero profile drag)\n",
+                    if uncovered.len() == 1 { "" } else { "s" },
+                    strip_runs(&uncovered)
+                ));
+            }
+            // T1181: the polars that roll and yaw a symmetric airplane.
+            for w in &symmetry {
+                text.push_str(&format!("{name}: warning: {w}\n"));
+            }
+            (text, false)
+        }
+        SideReport::Stop { line, message } => (format!("{name}:{line}: error: {message}\n"), true),
+    })
+}
+
+/// `volar check --polars FILE --json`'s `polars` object (T1161): the file
+/// as given and the counts of [`polars_text`]'s line (`sections_with_polar`,
+/// `sections`, `tables`) with the per-section `summary` (T1132:
+/// `volar_aero::polar::SectionPolarSummary` as serde writes it) and the
+/// `uncovered_strips` of the text's note (T1176), its
+/// `symmetry_plane_warnings` (T1181: surface, table from 1, cm, message)
+/// and whether it has the
+/// `swept` line (T1437), or its stop
+/// as `error` (`line`, `message`; a file that can't be read has line
+/// `null`). `true` when it stops (exit code 1).
+pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
+    use serde_json::json;
+    let name = side.display().to_string();
+    match side_report(side, file) {
+        Ok(SideReport::Counts {
+            with,
+            total,
+            tables,
+            summary,
+            uncovered,
+            symmetry,
+        }) => (
+            json!({
+                "file": name,
+                "sections_with_polar": with,
+                "sections": total,
+                "tables": tables,
+                "summary": serde_json::to_value(&summary).expect("the summary serializes"),
+                // T1176: the strips no section polar covers (T1173).
+                "uncovered_strips": uncovered,
+                // T1181: the text's warnings, one object each.
+                "symmetry_plane_warnings": symmetry
+                    .iter()
+                    .map(|w| json!({
+                        "surface": w.name.trim(),
+                        "table": w.table + 1,
+                        "cm": w.cm,
+                        "message": w.to_string(),
+                    }))
+                    .collect::<Vec<_>>(),
+                // T1437: the side file's `swept` line.
+                "swept": std::fs::read(side).is_ok_and(|b| {
+                    volar_aero::polar::side_file_swept(&String::from_utf8_lossy(&b))
+                }),
+            }),
+            false,
+        ),
+        Ok(SideReport::Stop { line, message }) => (
+            json!({"file": name, "error": {"line": line, "message": message}}),
+            true,
+        ),
+        Err(message) => (
+            json!({"file": name, "error": {"line": null, "message": message}}),
+            true,
+        ),
+    }
+}
+
+/// `<name>.mass` beside the `.avl` file at `path`, read as AVL's `LOAD`
+/// reads it, with its name as messages print it; `None` when there is no
+/// such file (AVL then goes on without one).
+pub fn beside_mass(path: &Path) -> Option<(String, volar_io::mass::MassFile)> {
+    let p = volar_io::case::companion_path(path, "mass");
+    let bytes = std::fs::read(&p).ok()?;
+    Some((
+        p.display().to_string(),
+        volar_io::mass::parse_mass_bytes(&bytes),
+    ))
+}
+
+/// What `volar check` prints for the mass file beside the `.avl` file
+/// (T298): its warnings (`<mass>:<line>: warning: ...`, as `volar mass`
+/// prints them), then one summary line: `<mass>: mass M <unit>, C.G. X Y Z
+/// <unit>, N items, W warnings` (the numbers in the named units, to six
+/// significant digits), or, when the masses sum to zero, `<mass>: mass 0,
+/// so AVL gets no C.G. (N items, W warnings)`.
+pub fn mass_lines(mass_name: &str, m: &volar_io::mass::MassFile) -> String {
+    let mut out = String::new();
+    for w in &m.warnings {
+        out.push_str(&format!("{mass_name}:{}: warning: {}\n", w.line, w.message));
+    }
+    let plural =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let counts = format!(
+        "{}, {}",
+        plural(m.items.len(), "item", "items"),
+        plural(m.warnings.len(), "warning", "warnings")
+    );
+    // Six significant digits, in the shortest form that shows them.
+    let short = |v: f64| -> String {
+        let r: f64 = format!("{v:.5e}").parse().unwrap_or(v);
+        if r == 0.0 {
+            "0".to_string()
+        } else if (1e-4..1e15).contains(&r.abs()) {
+            format!("{r}")
+        } else {
+            format!("{r:e}")
+        }
+    };
+    let unit = |u: &str, default: &str| {
+        if u.is_empty() {
+            default.to_string()
+        } else {
+            u.to_string()
+        }
+    };
+    match m.properties() {
+        Some(p) => out.push_str(&format!(
+            "{mass_name}: mass {} {}, C.G. {} {} {} {}, {counts}\n",
+            short(p.mass),
+            unit(&m.mass_unit.unit, "Munit"),
+            short(p.cg[0]),
+            short(p.cg[1]),
+            short(p.cg[2]),
+            unit(&m.length_unit.unit, "Lunit"),
+        )),
+        None => out.push_str(&format!(
+            "{mass_name}: mass 0, so AVL gets no C.G. ({counts})\n"
+        )),
+    }
+    out
+}
+
+/// What `volar check` says about the reference values `Sref Cref Bref`
+/// (the fourth significant line; T818), and whether any is an error:
+///
+/// - zero or less: `<name>:<line>:<col>: warning: Sref is 0, not positive;
+///   AVL uses 1 instead` (AVL's INPUT sets it to 1 without a word);
+/// - NaN or infinite: `<name>:<line>:<col>: error: Sref is NaN, not a
+///   finite number; AVL keeps it and its results are NaN (VOLAR's solver
+///   refuses it)`.
+///
+/// The column is the value's own on that line.
+pub fn reference_lines(name: &str, bytes: &[u8], file: &AvlFile) -> (String, bool) {
+    let h = &file.header;
+    let values = [("Sref", h.sref), ("Cref", h.cref), ("Bref", h.bref)];
+    if values.iter().all(|(_, v)| v.is_finite() && *v > 0.0) {
+        return (String::new(), false);
+    }
+    let decoded = volar_io::text::decode(bytes);
+    let line = volar_io::lexer::significant_lines_in(&decoded.text, decoded.latin1).nth(3);
+    // The byte offsets in the line of its first three fields (separated by
+    // blanks, tabs or commas, as a list-directed READ takes them).
+    let starts: Vec<usize> = line.map_or_else(Vec::new, |l| {
+        let mut out = Vec::new();
+        let mut inside = false;
+        for (i, c) in l.full.char_indices() {
+            let sep = matches!(c, ' ' | '\t' | ',');
+            if !sep && !inside {
+                out.push(i);
+            }
+            inside = !sep;
+        }
+        out
+    });
+    let mut text = String::new();
+    let mut error = false;
+    // Short: 0, -12, 0.5; 1e300, 1e-9 in exponent form.
+    let show = |v: f64| {
+        if v == 0.0 || !v.is_finite() || (1e-4..1e16).contains(&v.abs()) {
+            format!("{v}")
+        } else {
+            format!("{v:e}")
+        }
+    };
+    for (k, (label, v)) in values.iter().enumerate() {
+        let shown = show(*v);
+        let at = match (line, starts.get(k)) {
+            (Some(l), Some(&b)) => format!("{}:{}", l.number, l.column_at(b + 1)),
+            (Some(l), None) => format!("{}:{}", l.number, l.column),
+            _ => "0:0".to_string(),
+        };
+        if !v.is_finite() {
+            error = true;
+            text.push_str(&format!(
+                "{name}:{at}: error: {label} is {shown}, not a finite number; AVL keeps it and its \
+                 results are NaN (VOLAR's solver refuses it)\n"
+            ));
+        } else if *v <= 0.0 {
+            text.push_str(&format!(
+                "{name}:{at}: warning: {label} is {shown}, not positive; AVL uses 1 instead\n"
+            ));
+        }
+    }
+    (text, error)
+}
+
+/// What `volar check` prints after the report about the run-case file AVL's
+/// start-up reads beside `path` (`<name>.run`, task T628), and whether AVL
+/// would stop on it: nothing when there is no such file; else its
+/// warnings (`<run>:<line>: warning: ...`) and one summary line, the run
+/// cases read (`<run>: 2 run cases, 1 warning`), or the error that makes
+/// AVL use its default run cases or stop. Text output only.
+pub fn run_file_text(path: &Path, file: &AvlFile) -> (String, bool) {
+    let run = volar_io::case::companion_path(path, "run");
+    let Ok(bytes) = std::fs::read(&run) else {
+        return (String::new(), false);
+    };
+    let name = run.display().to_string();
+    let controls = file.control_name_bytes();
+    let mut tables = volar_io::run::read::RunTables::zeroed(controls.len());
+    let report = volar_io::run::read::read_run_bytes(
+        &bytes,
+        &volar_io::run::names::RunNames::new(&controls),
+        &mut tables,
+    );
+    let mut text = String::new();
+    for w in &report.warnings {
+        text.push_str(&format!("{name}:{}: warning: {}\n", w.line, w.message()));
+    }
+    let plural =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let warnings = plural(report.warnings.len(), "warning", "warnings");
+    match &report.error {
+        None => {
+            text.push_str(&format!(
+                "{name}: {}, {warnings}\n",
+                plural(tables.nrun, "run case", "run cases")
+            ));
+            (text, false)
+        }
+        Some(volar_io::run::read::RunGetError::ReadError { line, text: l }) => {
+            text.push_str(&format!(
+                "{name}:{line}: error: not a number: {l}; AVL 3.52 reads no run cases from the \
+                 file and uses its default ones\n"
+            ));
+            (text, false)
+        }
+        Some(volar_io::run::read::RunGetError::AvlCrash { line }) => {
+            text.push_str(&format!(
+                "{name}:{line}: error: a blank value or run-case index; AVL 3.52 stops with \
+                 \"Fortran runtime error: End of file\"\n"
+            ));
+            (text, true)
+        }
+    }
+}
+
+/// What `volar check` (and `volar fmt`) print on stderr for a file AVL
+/// refuses: `<name>:<line>:<col>: error: <message>`, then the source lines
+/// with a marker under the column (T610). The header names the file as the
+/// user gave it (UTF-8); the message and lines are the file's own bytes.
+pub fn error_text(
+    name: &str,
+    bytes: &[u8],
+    latin1: bool,
+    e: &volar_io::lexer::LexError,
+) -> Vec<u8> {
+    let mut line = format!("{name}:{}:{}: error: ", e.line, e.column).into_bytes();
+    line.extend(file_text(&e.message, latin1));
+    line.push(b'\n');
+    let text = volar_io::text::decode(bytes).text;
+    let snippet = crate::diagnostic::snippet(name, &text, e);
+    let (header, lines) = snippet.split_once('\n').unwrap_or((&snippet, ""));
+    line.extend_from_slice(header.as_bytes());
+    line.push(b'\n');
+    line.extend(file_text(lines, latin1));
+    line
+}
+
+/// One `<name>:<line>: warning: <message>` line per warning of `file`, in
+/// the order AVL meets them, the message in the file's own bytes.
+pub fn warning_lines(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    for w in &file.warnings {
+        out.extend_from_slice(format!("{name}:{}: warning: ", w.line).as_bytes());
+        out.extend(file_text(&w.message, latin1));
+        out.push(b'\n');
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use volar_io::avl::parse_avl;
+
+    #[test]
+    fn latin1_files_print_their_own_bytes() {
+        // A misplaced line quoting a Latin-1 name: the file's byte 0xE9.
+        let f = parse_avl("T\n0\n0 0 0\n1 1 1\n0 0 0\nAil\u{e9}ron\n").unwrap();
+        let utf8 = report("é.avl", &f, false);
+        let latin1 = report("é.avl", &f, true);
+        let line = b": warning: line ignored: Ail";
+        assert!(utf8.windows(line.len()).any(|w| w == line));
+        // The file's text in its own byte; the file name stays UTF-8.
+        assert!(latin1.starts_with("é.avl:6: warning: line ignored: Ail".as_bytes()));
+        assert!(latin1.windows(6).any(|w| w == b"Ail\xe9ro"));
+        assert!(!latin1.windows(2).any(|w| w == "é".as_bytes() && false));
+        assert!(utf8.windows(5).any(|w| w == "Ailé".as_bytes()));
+        // VOLAR's own text past U+00FF stays UTF-8.
+        assert_eq!(file_text("a \u{2264} b", true), "a \u{2264} b".as_bytes());
+        assert_eq!(file_text("\u{e9}", true), [0xe9]);
+        assert_eq!(file_text("\u{e9}", false), [0xc3, 0xa9]);
+    }
+
+    #[test]
+    fn report_counts_images_and_warnings() {
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1\nYDUPLICATE\n0\n\
+                   SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\nBSEC\n1 2 3 4\n";
+        let f = parse_avl(src).unwrap();
+        assert_eq!(
+            String::from_utf8(report("w.avl", &f, false)).unwrap(),
+            "w.avl:15: warning: misplaced line 'BSEC': no active body for this section\n\
+             w.avl:16: warning: line ignored: 1 2 3 4\n \
+             Mach =    0.0000\n\n    0 Bodies\n    2 Solid surfaces\n    0 Strips\n    0 Vortices\n\n    \
+             0 Control variables\n    0 Design parameters\n\
+             w.avl: loaded, 2 surfaces and 0 bodies (images included), 2 warnings\n"
+        );
+        let f = parse_avl("T\n0\n0 0 0\n1 1 1\n0 0 0\nBODY\nB\n4 1\n").unwrap();
+        let avl = format!(
+            " Mach ={:>10}\n\n    1 Bodies\n    0 Solid surfaces\n    0 Strips\n    0 Vortices\n\n{}",
+            "0.0000", "    0 Control variables\n    0 Design parameters\n"
+        );
+        assert_eq!(
+            String::from_utf8(report("b.avl", &f, false)).unwrap(),
+            format!("{avl}b.avl: loaded, 0 surfaces and 1 body (images included), 0 warnings\n")
+        );
+        assert_eq!(
+            String::from_utf8(report("b.avl", &f, true)).unwrap(),
+            format!(
+                "b.avl: note: read as Latin-1: the file is not UTF-8\n{avl}\
+                 b.avl: loaded, 0 surfaces and 1 body (images included), 0 warnings\n"
+            )
+        );
+    }
+
+    #[test]
+    fn json_report_exact() {
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1\nYDUPLICATE\n0\n\
+                   SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\nBSEC\n1 2 3 4\n";
+        let f = parse_avl(src).unwrap();
+        assert_eq!(
+            json_report(
+                "w.avl",
+                &Outcome::Loaded {
+                    file: &f,
+                    latin1: false,
+                    controls: false,
+                    designs: false,
+                    limits: None,
+                    mass: None,
+                    polars: None,
+                }
+            ),
+            "{\"bodies\":0,\"file\":\"w.avl\",\"latin1\":false,\"status\":\"loaded\",\
+             \"summary\":{\"bodies\":0,\"controls\":0,\"designs\":0,\"iysym\":0,\"izsym\":0,\
+             \"mach\":0.0,\"strips\":0,\"surfaces\":2,\"vortices\":0,\"ysym\":0.0,\"zsym\":0.0},\
+             \"surfaces\":2,\"warnings\":[{\"line\":15,\"message\":\"misplaced line 'BSEC': \
+             no active body for this section\"},{\"line\":16,\"message\":\"line ignored: 1 2 3 \
+             4\"}]}\n"
+        );
+        let e = volar_io::lexer::LexError {
+            line: 3,
+            column: 7,
+            message: "bad \"number\"\t\u{e9}".into(),
+        };
+        assert_eq!(
+            json_report("a b.avl", &Outcome::Refused(&e)),
+            "{\"error\":{\"column\":7,\"line\":3,\"message\":\"bad \\\"number\\\"\\t\u{e9}\"},\
+             \"file\":\"a b.avl\",\"status\":\"error\"}\n"
+        );
+        assert_eq!(
+            json_report("x", &Outcome::Unreadable("can't read x".into())),
+            "{\"error\":{\"column\":null,\"line\":null,\"message\":\"can't read x\"},\
+             \"file\":\"x\",\"status\":\"error\"}\n"
+        );
+    }
+
+    #[test]
+    fn json_summary_exact() {
+        let s = volar_geom::input::LoadSummary {
+            mach: -0.25,
+            bodies: 3,
+            surfaces: 101,
+            strips: 9999,
+            vortices: 10000,
+            controls: 30,
+            designs: 20,
+            iysym: -1,
+            izsym: 1,
+            zsym: -0.05,
+        };
+        assert_eq!(
+            json_summary(&s).to_string(),
+            "{\"bodies\":3,\"controls\":30,\"designs\":20,\"iysym\":-1,\"izsym\":1,\
+             \"mach\":-0.25,\"strips\":9999,\"surfaces\":101,\"vortices\":10000,\
+             \"ysym\":0.0,\"zsym\":-0.05}"
+        );
+        let nan = volar_geom::input::LoadSummary {
+            mach: f64::NAN,
+            zsym: f64::INFINITY,
+            ..s
+        };
+        let v = json_summary(&nan);
+        assert!(v["mach"].is_null() && v["zsym"].is_null());
+    }
+
+    proptest::proptest! {
+        /// The JSON summary holds exactly the numbers of `LoadSummary`.
+        #[test]
+        fn json_summary_counts_equal_load_summary(
+            counts in proptest::array::uniform5(0usize..usize::MAX),
+            designs in 0usize..=20,
+            iysym in -1i32..=1,
+            izsym in -1i32..=1,
+            mach in proptest::num::f64::NORMAL | proptest::num::f64::ZERO | proptest::num::f64::SUBNORMAL,
+            zsym in proptest::num::f64::NORMAL | proptest::num::f64::ZERO,
+        ) {
+            let s = volar_geom::input::LoadSummary {
+                mach,
+                bodies: counts[0],
+                surfaces: counts[1],
+                strips: counts[2],
+                vortices: counts[3],
+                controls: counts[4] % 31,
+                designs,
+                iysym,
+                izsym,
+                zsym,
+            };
+            let out = json_summary(&s).to_string();
+            let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+            let n = |k: &str| v[k].as_u64().map(|x| x as usize);
+            proptest::prop_assert_eq!(v.as_object().unwrap().len(), 11);
+            proptest::prop_assert_eq!(n("bodies"), Some(s.bodies));
+            proptest::prop_assert_eq!(n("surfaces"), Some(s.surfaces));
+            proptest::prop_assert_eq!(n("strips"), Some(s.strips));
+            proptest::prop_assert_eq!(n("vortices"), Some(s.vortices));
+            proptest::prop_assert_eq!(n("controls"), Some(s.controls));
+            proptest::prop_assert_eq!(n("designs"), Some(s.designs));
+            proptest::prop_assert_eq!(v["iysym"].as_i64(), Some(i64::from(iysym)));
+            proptest::prop_assert_eq!(v["izsym"].as_i64(), Some(i64::from(izsym)));
+            // Bit for bit: serde_json writes the shortest round-trip decimal.
+            proptest::prop_assert_eq!(v["mach"].as_f64().map(f64::to_bits), Some(mach.to_bits()));
+            proptest::prop_assert_eq!(v["zsym"].as_f64().map(f64::to_bits), Some(zsym.to_bits()));
+            proptest::prop_assert_eq!(v["ysym"].as_f64(), Some(0.0));
+        }
+
+        /// Any warnings and file name survive the JSON round trip, on one line.
+        #[test]
+        fn json_round_trips(
+            name in "\\PC{0,20}",
+            ws in proptest::collection::vec((0usize..100_000, "\\PC{0,40}|[\\x00-\\x1f\"\\\\]{0,5}"), 0..6),
+            latin1: bool,
+        ) {
+            let f = AvlFile {
+                header: parse_avl("T\n0\n0 0 0\n1 1 1\n0 0 0\n").unwrap().header,
+                surfaces: Vec::new(),
+                bodies: Vec::new(),
+                dropped_bodies: Vec::new(),
+                warnings: ws.iter().map(|(l, m)| volar_io::Warning::new(*l, m.clone())).collect(),
+            };
+            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, designs: false, limits: None, mass: None, polars: None });
+            proptest::prop_assert!(out.ends_with('\n'));
+            proptest::prop_assert_eq!(out.matches('\n').count(), 1);
+            let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+            proptest::prop_assert_eq!(v["file"].as_str(), Some(name.as_str()));
+            proptest::prop_assert_eq!(v["latin1"].as_bool(), Some(latin1));
+            let got: Vec<(usize, String)> = v["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|w| (w["line"].as_u64().unwrap() as usize, w["message"].as_str().unwrap().to_string()))
+                .collect();
+            proptest::prop_assert_eq!(got, ws);
+        }
+    }
+}

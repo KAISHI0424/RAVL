@@ -21,11 +21,11 @@ X_cg to 3.0, execute again and print the ST again.
 
 The second STs differ in the rate derivatives (CLq, CDq, Cmq by about 1e-3,
 Clr, Cnr) and the spiral parameter only.
-`crates/ravl-aero/tests/trim_reference_reset.rs` replays the sessions.
+`crates/volar-aero/tests/trim_reference_reset.rs` replays the sessions.
 
 - `bd-re-y`: OPER's `RE` menu given `y 0.1`, `y 0.2`, then `x 3.0`, each
   followed by AVL's reference table. AVL slip (aoper.f, `RE`): the `Y`
   item given with its value on the line reads it into `ZREF` and stores
   the routine's unset local `YREF` as the run case's Y, so the table shows
-  `Y ref: 0.68995-309` (stack garbage) and `Z ref` unchanged. RAVL's
+  `Y ref: 0.68995-309` (stack garbage) and `Z ref` unchanged. VOLAR's
   `Session::set_reference` takes the point as given and does not copy this.

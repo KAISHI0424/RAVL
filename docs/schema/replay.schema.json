@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/replay.schema.json",
-  "title": "ravl replay --check LOG --json",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/replay.schema.json",
+  "title": "volar replay --check LOG --json",
   "description": "The verdict of comparing a replay's text with AVL's terminal log (T1537): a match, with how many numbers --round-off and --skip-mode-shapes let through, or why it failed (the first differing line, the log ending early, or a log with no top-level prompt). See docs/cli-json.md.",
   "oneOf": [
     {
@@ -94,9 +94,9 @@
           "type": "string",
           "description": "AVL's line."
         },
-        "ravl": {
+        "volar": {
           "type": "string",
-          "description": "RAVL's line."
+          "description": "VOLAR's line."
         }
       },
       "required": [
@@ -109,7 +109,7 @@
         "line",
         "command",
         "avl",
-        "ravl"
+        "volar"
       ],
       "additionalProperties": false
     },

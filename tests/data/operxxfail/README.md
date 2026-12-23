@@ -15,5 +15,5 @@ back to case 1, `XX`, `L`, a blank line out of OPER, `quit`.
 AVL executes case 1, prints case 2's three steps and "Cannot trim.
 Alpha too large.  a =   99.601578818148298" (case 2 starts from case
 1's state), then executes case 3 from the state case 2 left. The FT
-listings show case 1's title. `crates/ravl-aero/tests/oper_xx_fail.rs`
+listings show case 1's title. `crates/volar-aero/tests/oper_xx_fail.rs`
 replays it with `oper_session`.

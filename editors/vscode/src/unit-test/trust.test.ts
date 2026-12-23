@@ -11,33 +11,33 @@ const PKG = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "pack
 test("the extension runs in Restricted Mode with the server path restricted", () => {
   const u = PKG.capabilities.untrustedWorkspaces;
   assert.strictEqual(u.supported, "limited");
-  assert.match(u.description, /ravl\.serverPath/);
-  assert.match(u.description, /ravl\.cliPath/);
+  assert.match(u.description, /volar\.serverPath/);
+  assert.match(u.description, /volar\.cliPath/);
   // Every setting is restricted unless it is known to be safe in an
-  // untrusted folder; ravl.serverPath names a program to run. T121's
-  // ravl.autoRun only re-runs a case the user ran (the `ravl` program
-  // comes from RAVL_CLI, beside ravl-lsp or PATH, never from the folder);
+  // untrusted folder; volar.serverPath names a program to run. T121's
+  // volar.autoRun only re-runs a case the user ran (the `volar` program
+  // comes from VOLAR_CLI, beside volar-lsp or PATH, never from the folder);
   // T131's other settings only choose a case, colours and number format
   // (T1665: and how changes are written).
   const settings = Object.keys(PKG.contributes.configuration.properties).sort();
   const SAFE: string[] = [
-    "ravl.autoRun",
-    "ravl.allCasesColumns",
-    "ravl.defaultRunCase",
-    "ravl.colourMap",
-    "ravl.numberFormat",
-    "ravl.differences",
+    "volar.autoRun",
+    "volar.allCasesColumns",
+    "volar.defaultRunCase",
+    "volar.colourMap",
+    "volar.numberFormat",
+    "volar.differences",
     // T1907: a category and class for the modes' levels.
-    "ravl.levels",
+    "volar.levels",
     // T1890: a column of the modes table.
-    "ravl.conditionNumbers",
+    "volar.conditionNumbers",
   ];
   assert.deepStrictEqual(
     [...u.restrictedConfigurations].sort(),
     settings.filter((s) => !SAFE.includes(s)),
   );
-  // T1633: ravl.cliPath names a program to run too.
-  assert.deepStrictEqual(u.restrictedConfigurations, ["ravl.serverPath", "ravl.cliPath"]);
+  // T1633: volar.cliPath names a program to run too.
+  assert.deepStrictEqual(u.restrictedConfigurations, ["volar.serverPath", "volar.cliPath"]);
 });
 
 test("activation needs no trust-only event", () => {
@@ -45,10 +45,10 @@ test("activation needs no trust-only event", () => {
     "onLanguage:avl",
     "onLanguage:avl-mass",
     "onLanguage:avl-run",
-    "onLanguage:ravl-sweep",
+    "onLanguage:volar-sweep",
     // T131: the results and 3D panels come back after a reload.
-    "onWebviewPanel:ravl.results",
-    "onWebviewPanel:ravl.geometry",
+    "onWebviewPanel:volar.results",
+    "onWebviewPanel:volar.geometry",
   ]);
 });
 
@@ -59,26 +59,26 @@ test("the 3D view command is on the .avl editor title bar, the tree title bar an
       (menus[menu] as object[]).some((e) => JSON.stringify(e) === JSON.stringify(entry)),
       `${menu}: ${JSON.stringify(entry)}`,
     );
-  has("editor/title", { command: "ravl.showGeometry", when: "resourceLangId == avl", group: "navigation" });
-  has("editor/title", { command: "ravl.openSweepEditor", when: "resourceLangId == ravl-sweep", group: "navigation" });
+  has("editor/title", { command: "volar.showGeometry", when: "resourceLangId == avl", group: "navigation" });
+  has("editor/title", { command: "volar.openSweepEditor", when: "resourceLangId == volar-sweep", group: "navigation" });
   assert.deepStrictEqual(menus["view/title"], [
-    { command: "ravl.showGeometry", when: "view == ravl.model", group: "navigation" },
-    { command: "ravl.openSettings", when: "view == ravl.model", group: "navigation" },
+    { command: "volar.showGeometry", when: "view == volar.model", group: "navigation" },
+    { command: "volar.openSettings", when: "view == volar.model", group: "navigation" },
   ]);
   has("commandPalette", {
-    command: "ravl.showGeometry",
-    when: "editorLangId == avl || view == ravl.model || activeWebviewPanelId == ravl.geometry",
+    command: "volar.showGeometry",
+    when: "editorLangId == avl || view == volar.model || activeWebviewPanelId == volar.geometry",
   });
-  has("commandPalette", { command: "ravl.openSweepEditor", when: "editorLangId == ravl-sweep" });
+  has("commandPalette", { command: "volar.openSweepEditor", when: "editorLangId == volar-sweep" });
   // The whole menus are checked in commands.test.ts (T135).
-  const cmd = PKG.contributes.commands.find((c: { command: string }) => c.command === "ravl.showGeometry");
-  assert.deepStrictEqual(cmd, { command: "ravl.showGeometry", title: "RAVL: Show 3D Geometry", icon: "$(globe)" });
+  const cmd = PKG.contributes.commands.find((c: { command: string }) => c.command === "volar.showGeometry");
+  assert.deepStrictEqual(cmd, { command: "volar.showGeometry", title: "VOLAR: Show 3D Geometry", icon: "$(globe)" });
 });
 
-test("trusted folders use the most specific ravl.serverPath", () => {
+test("trusted folders use the most specific volar.serverPath", () => {
   assert.strictEqual(serverPathSetting(undefined, true), "");
   assert.strictEqual(serverPathSetting({}, true), "");
-  assert.strictEqual(serverPathSetting({ globalValue: " /u/ravl-lsp " }, true), "/u/ravl-lsp");
+  assert.strictEqual(serverPathSetting({ globalValue: " /u/volar-lsp " }, true), "/u/volar-lsp");
   assert.strictEqual(serverPathSetting({ globalValue: "/u", workspaceValue: "/w" }, true), "/w");
   assert.strictEqual(
     serverPathSetting({ globalValue: "/u", workspaceValue: "/w", workspaceFolderValue: "/f" }, true),
@@ -88,28 +88,28 @@ test("trusted folders use the most specific ravl.serverPath", () => {
   assert.strictEqual(serverPathSetting({ globalValue: "/u", workspaceValue: "" }, true), "");
 });
 
-test("untrusted folders use only the user's own ravl.serverPath", () => {
+test("untrusted folders use only the user's own volar.serverPath", () => {
   assert.strictEqual(serverPathSetting(undefined, false), "");
   assert.strictEqual(serverPathSetting({ workspaceValue: "./evil" }, false), "");
   assert.strictEqual(serverPathSetting({ workspaceFolderValue: "./evil" }, false), "");
   assert.strictEqual(
-    serverPathSetting({ globalValue: "/u/ravl-lsp", workspaceValue: "./evil", workspaceFolderValue: "./evil" }, false),
-    "/u/ravl-lsp",
+    serverPathSetting({ globalValue: "/u/volar-lsp", workspaceValue: "./evil", workspaceFolderValue: "./evil" }, false),
+    "/u/volar-lsp",
   );
   assert.strictEqual(serverPathSetting({ globalValue: "  " }, false), "");
 });
 
-// T1633: ravl.cliPath reaches the server as RAVL_CLI; an untrusted folder's
-// own value is ignored (the same pick as ravl.serverPath).
-test("the server's environment for ravl.cliPath", () => {
+// T1633: volar.cliPath reaches the server as VOLAR_CLI; an untrusted folder's
+// own value is ignored (the same pick as volar.serverPath).
+test("the server's environment for volar.cliPath", () => {
   const base = { PATH: "/usr/bin", HOME: "/h" };
   assert.strictEqual(serverEnv("", base), undefined);
-  assert.deepStrictEqual(serverEnv("/u/ravl", base), { PATH: "/usr/bin", HOME: "/h", RAVL_CLI: "/u/ravl" });
-  assert.deepStrictEqual(serverEnv("C:\\dev\\RAVL\\ravl.exe", { RAVL_CLI: "/old" }), {
-    RAVL_CLI: "C:\\dev\\RAVL\\ravl.exe",
+  assert.deepStrictEqual(serverEnv("/u/volar", base), { PATH: "/usr/bin", HOME: "/h", VOLAR_CLI: "/u/volar" });
+  assert.deepStrictEqual(serverEnv("C:\\dev\\VOLAR\\volar.exe", { VOLAR_CLI: "/old" }), {
+    VOLAR_CLI: "C:\\dev\\VOLAR\\volar.exe",
   });
   assert.deepStrictEqual(base, { PATH: "/usr/bin", HOME: "/h" }, "base unchanged");
-  const untrusted = serverPathSetting({ globalValue: "/u/ravl", workspaceValue: "./evil" }, false);
-  assert.deepStrictEqual(serverEnv(untrusted, base), { ...base, RAVL_CLI: "/u/ravl" });
+  const untrusted = serverPathSetting({ globalValue: "/u/volar", workspaceValue: "./evil" }, false);
+  assert.deepStrictEqual(serverEnv(untrusted, base), { ...base, VOLAR_CLI: "/u/volar" });
   assert.strictEqual(serverEnv(serverPathSetting({ workspaceValue: "./evil" }, false), base), undefined);
 });

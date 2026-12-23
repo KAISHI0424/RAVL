@@ -27,4 +27,4 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> <sample> < <here>/<name>.keys > <her
 - `plane-de`: plane has no design parameters ("* No design parameters
   are declared").
 
-`crates/ravl-aero/tests/oper_de.rs` replays them with `oper_session`.
+`crates/volar-aero/tests/oper_de.rs` replays them with `oper_session`.

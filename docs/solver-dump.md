@@ -5,14 +5,14 @@
 the solver computes: the influence matrix, the unit solutions, and GAMSUM,
 VELSUM, AERO, SFFORC, BDFORC and TPFORC at a few flight states.
 `tools/gen_solver_dumps.sh` writes `reference/outputs/<case>/solver.txt` for
-the samples of `ravl_testdata::SOLVER_CASES`, `VISCOUS_CASES` and
-`EXTRA_SOLVER_CASES`, and `ravl_testdata::parse_solver` reads it, refusing
-rows out of order with an exact message. `ravl_testdata::write_solver`
+the samples of `volar_testdata::SOLVER_CASES`, `VISCOUS_CASES` and
+`EXTRA_SOLVER_CASES`, and `volar_testdata::parse_solver` reads it, refusing
+rows out of order with an exact message. `volar_testdata::write_solver`
 prints a parsed dump back in the driver's format (`ES25.16E3` numbers,
-`ravl_testdata::es25_16e3`), comments and AVL's messages in place
+`volar_testdata::es25_16e3`), comments and AVL's messages in place
 (`SolverDump::other_lines`); every dump reads and writes back byte for byte
-(T838, `crates/ravl-testdata/tests/solver_write.rs`). Their sizes are pinned in
-`crates/ravl-testdata/tests/reference_sizes.rs`.
+(T838, `crates/volar-testdata/tests/solver_write.rs`). Their sizes are pinned in
+`crates/volar-testdata/tests/reference_sizes.rs`.
 
 The flight states (every state keeps `DELCON(n)` = 0.5 n - 1, `DELDES(n)` =
 0.25 n, the file's Mach number and `XYZREF`):
@@ -24,7 +24,7 @@ The flight states (every state keeps `DELCON(n)` = 0.5 n - 1, `DELDES(n)` =
 
 **Sampled rows:** all vortices when `NVOR` <= 100, else vortices 1, 1 + K,
 1 + 2K, ... and `NVOR`, with K = (`NVOR` + 39) / 40
-(`ravl_testdata::solver_rows`).
+(`volar_testdata::solver_rows`).
 
 Rows come in the order of this table. Lines that start with none of these
 keys are AVL's own messages.

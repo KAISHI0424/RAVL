@@ -1,8 +1,8 @@
-// The RAVL commands in the VS Code style (T135, replaces the Siemens
+// The VOLAR commands in the VS Code style (T135, replaces the Siemens
 // ribbon of the old GUI plan): Run Case, Trim, Show Modes, Run Sweep and
-// Export STL, in the command palette, the editor title bar and the RAVL
+// Export STL, in the command palette, the editor title bar and the VOLAR
 // Model tree's context menus (package.json). Commands that start the
-// `ravl` program in a terminal need a trusted folder.
+// `volar` program in a terminal need a trusted folder.
 
 import * as fs from "fs";
 import * as vscode from "vscode";
@@ -88,7 +88,7 @@ function caseAtCursor(arg: unknown): number | undefined {
   return caseAtLine(editor.document.getText().split(/\r?\n/), editor.selection.active.line);
 }
 
-/** Runs `command` in the RAVL terminal, in `cwd`; refused in untrusted folders. */
+/** Runs `command` in the VOLAR terminal, in `cwd`; refused in untrusted folders. */
 export function runInTerminal(name: string, command: string, cwd: vscode.Uri): boolean {
   if (!vscode.workspace.isTrusted) {
     void vscode.window.showWarningMessage(MESSAGES.untrusted);
@@ -113,7 +113,7 @@ export function registerCommands(
 ): vscode.Disposable[] {
   /** T1813: the status bar's progress (named apart from withProgress's `progress`). */
   const showProgress = progress;
-  /** T1814: the running Run All Cases' own cancel (ravl.cancelRuns), if one runs. */
+  /** T1814: the running Run All Cases' own cancel (volar.cancelRuns), if one runs. */
   let running: vscode.CancellationTokenSource | undefined;
   /**
    * T1816: the runs of Run All Cases and a Run Case started meanwhile go
@@ -276,10 +276,10 @@ export function registerCommands(
     table(before.length === 0 ? cases : []);
     const own = new vscode.CancellationTokenSource();
     running = own;
-    void vscode.commands.executeCommand("setContext", "ravl.runningCases", true);
+    void vscode.commands.executeCommand("setContext", "volar.runningCases", true);
     try {
       await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, title: `RAVL: running ${name}`, cancellable: true },
+        { location: vscode.ProgressLocation.Notification, title: `VOLAR: running ${name}`, cancellable: true },
         async (progress, token) => {
           for (const n of cases) {
             if (token.isCancellationRequested || own.token.isCancellationRequested) {
@@ -305,7 +305,7 @@ export function registerCommands(
       showProgress(undefined);
       if (running === own) {
         running = undefined;
-        void vscode.commands.executeCommand("setContext", "ravl.runningCases", false);
+        void vscode.commands.executeCommand("setContext", "volar.runningCases", false);
       }
       own.dispose();
     }
@@ -342,7 +342,7 @@ export function registerCommands(
     // T2554: from a .run file, the case the cursor is in (read before asking the server).
     const here = caseAtCursor(arg);
     await openForServer(uri);
-    const rc = await client.sendRequest<RunCases | null>("ravl/runCases", { textDocument: { uri: uri.toString() } });
+    const rc = await client.sendRequest<RunCases | null>("volar/runCases", { textDocument: { uri: uri.toString() } });
     const cases = rc?.cases ?? [];
     if (cases.length === 0) {
       void vscode.window.showWarningMessage(rc?.error ?? MESSAGES.noCases);
@@ -372,7 +372,7 @@ export function registerCommands(
       return tree.currentRunCases;
     }
     await openForServer(uri);
-    return client.sendRequest<RunCases | null>("ravl/runCases", { textDocument: { uri: uri.toString() } });
+    return client.sendRequest<RunCases | null>("volar/runCases", { textDocument: { uri: uri.toString() } });
   }
 
   /**
@@ -385,7 +385,7 @@ export function registerCommands(
         ? { target: "cl" as const }
         : await vscode.window.showQuickPick(
             TRIM_KINDS.map((k) => ({ ...k })),
-            { title: `RAVL: Trim case ${n}`, placeHolder: "What sets the lift?" },
+            { title: `VOLAR: Trim case ${n}`, placeHolder: "What sets the lift?" },
           );
     if (kind === undefined) {
       return undefined;
@@ -393,7 +393,7 @@ export function registerCommands(
     let lift: RunOptions = {};
     if (kind.target === "cl") {
       const typed = await vscode.window.showInputBox({
-        title: `RAVL: Trim case ${n}`,
+        title: `VOLAR: Trim case ${n}`,
         prompt: "Trim alpha to this lift coefficient CL (the run case's other constraints stay)",
         placeHolder: "blank: the run case's own constraints",
         value: cl,
@@ -418,7 +418,7 @@ export function registerCommands(
       // T1717: the case's level-flight CL and velocity, for the warning.
       const level = (await runCasesOf(uri))?.cases.find((c) => c.number === n)?.level;
       const typed = await vscode.window.showInputBox({
-        title: `RAVL: Trim case ${n}`,
+        title: `VOLAR: Trim case ${n}`,
         prompt: "Trim for level flight at this velocity (in the .mass file's units)",
         validateInput: (t) => {
           const r = velocityTarget(t);
@@ -437,12 +437,12 @@ export function registerCommands(
       const r = velocityTarget(typed);
       lift = "velocity" in r ? { trimVelocity: r.velocity } : {};
     }
-    const model = await client.sendRequest<Model | null>("ravl/model", { textDocument: { uri: uri.toString() } });
+    const model = await client.sendRequest<Model | null>("volar/model", { textDocument: { uri: uri.toString() } });
     const controls = (model?.controls ?? []).map((c) => c.name);
     let opts = lift;
     if (controls.length > 0) {
       const picked = await vscode.window.showQuickPick(zeroMomentItems(controls), {
-        title: `RAVL: Trim case ${n}`,
+        title: `VOLAR: Trim case ${n}`,
         placeHolder: "Controls to trim to zero moment (none: the run case's own)",
         canPickMany: true,
       });
@@ -452,10 +452,10 @@ export function registerCommands(
       const zeroMoments = zeroMomentsParam(zeroMomentsOf(picked));
       opts = zeroMoments === undefined ? lift : { ...lift, zeroMoments };
     }
-    // T1673: the trimmed case's modes too (ravl modes at the same targets).
+    // T1673: the trimmed case's modes too (volar modes at the same targets).
     const shown = await vscode.window.showQuickPick(
       TRIM_MODES_ITEMS.map((k) => ({ ...k })),
-      { title: `RAVL: Trim case ${n}`, placeHolder: "Show the trimmed modes too?" },
+      { title: `VOLAR: Trim case ${n}`, placeHolder: "Show the trimmed modes too?" },
     );
     if (shown === undefined) {
       return undefined;
@@ -558,14 +558,14 @@ export function registerCommands(
       return runInTable(uri, failed, before);
     }),
     // T1733: the All cases table's quantities, picked (or given, for tests),
-    // saved in ravl.allCasesColumns; the table shown redraws with them.
+    // saved in volar.allCasesColumns; the table shown redraws with them.
     vscode.commands.registerCommand(COMMANDS.allCasesColumns, async (given?: readonly string[]) => {
       const current = allCasesColumns();
       let chosen: readonly string[] | undefined = given;
       if (chosen === undefined) {
         const items = await vscode.window.showQuickPick(columnItems(ALL_CASES_QUANTITIES, current), {
           canPickMany: true,
-          title: "RAVL: All Cases Columns",
+          title: "VOLAR: All Cases Columns",
           placeHolder: "The numbers the All cases table shows for each run case",
         });
         chosen = items?.map((i) => i.label);
@@ -575,7 +575,7 @@ export function registerCommands(
       }
       const columns = pickedColumns(ALL_CASES_QUANTITIES, current, chosen);
       await vscode.workspace
-        .getConfiguration("ravl")
+        .getConfiguration("volar")
         .update("allCasesColumns", columns, vscode.ConfigurationTarget.Global);
       results?.redrawAllCases();
       return columns;
@@ -598,12 +598,12 @@ export function registerCommands(
       const uri = vscode.Uri.parse(last.uri);
       let other = typeof n === "number" ? n : undefined;
       if (other === undefined) {
-        const rc = await client.sendRequest<RunCases | null>("ravl/runCases", {
+        const rc = await client.sendRequest<RunCases | null>("volar/runCases", {
           textDocument: { uri: uri.toString() },
         });
         const cases = (rc?.cases ?? []).filter((c) => c.number !== last.case);
         if (cases.length === 0) {
-          void vscode.window.showWarningMessage(rc?.error ?? "RAVL: this file has no other run case to compare with.");
+          void vscode.window.showWarningMessage(rc?.error ?? "VOLAR: this file has no other run case to compare with.");
           return false;
         }
         const pick = await vscode.window.showQuickPick(
@@ -626,7 +626,7 @@ export function registerCommands(
       const done = results.compareWith(other, answer);
       if (!done) {
         void vscode.window.showErrorMessage(
-          `RAVL: case ${other} gave no tables to compare with: ${answer?.error ?? "no answer"}`,
+          `VOLAR: case ${other} gave no tables to compare with: ${answer?.error ?? "no answer"}`,
         );
       }
       return done;
@@ -639,16 +639,16 @@ export function registerCommands(
           ? arg
           : item !== undefined
             ? vscode.Uri.file(item)
-            : vscode.window.activeTextEditor?.document.languageId === "ravl-sweep"
+            : vscode.window.activeTextEditor?.document.languageId === "volar-sweep"
               ? vscode.window.activeTextEditor.document.uri
               : undefined;
       if (uri === undefined) {
         void vscode.window.showWarningMessage(MESSAGES.noSweep);
         return false;
       }
-      return runInTerminal("RAVL sweep", sweepCommand(uri.fsPath), folderOf(uri));
+      return runInTerminal("VOLAR sweep", sweepCommand(uri.fsPath), folderOf(uri));
     }),
-    // T2226: the same targets, checked with `ravl check` (T2223).
+    // T2226: the same targets, checked with `volar check` (T2223).
     vscode.commands.registerCommand(COMMANDS.checkSweep, (arg?: unknown) => {
       const item = sweepItemFile(arg);
       const uri =
@@ -656,14 +656,14 @@ export function registerCommands(
           ? arg
           : item !== undefined
             ? vscode.Uri.file(item)
-            : vscode.window.activeTextEditor?.document.languageId === "ravl-sweep"
+            : vscode.window.activeTextEditor?.document.languageId === "volar-sweep"
               ? vscode.window.activeTextEditor.document.uri
               : undefined;
       if (uri === undefined) {
         void vscode.window.showWarningMessage(MESSAGES.noSweep);
         return false;
       }
-      return runInTerminal("RAVL check", checkSweepCommand(uri.fsPath), folderOf(uri));
+      return runInTerminal("VOLAR check", checkSweepCommand(uri.fsPath), folderOf(uri));
     }),
     vscode.commands.registerCommand(COMMANDS.exportStl, (arg?: unknown) => {
       const uri = avlTarget(arg, tree);
@@ -671,7 +671,7 @@ export function registerCommands(
         void vscode.window.showWarningMessage(MESSAGES.noAvl);
         return false;
       }
-      return runInTerminal("RAVL STL", stlCommand(uri.fsPath), folderOf(uri));
+      return runInTerminal("VOLAR STL", stlCommand(uri.fsPath), folderOf(uri));
     }),
   ];
 }

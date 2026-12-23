@@ -1,13 +1,13 @@
-# RAVL for VS Code
+# VOLAR for VS Code
 
-Work with AVL files (`.avl`, `.mass`, `.run`) in VS Code, powered by RAVL, a
+Work with AVL files (`.avl`, `.mass`, `.run`) in VS Code, powered by VOLAR, a
 GPL-3.0 Rust port of MIT's AVL 3.52 (Mark Drela and Harold Youngren).
 
 Status: early development (Phase 7a in `TASKS.md`). The first milestone adds
 syntax colours, error checks and a model tree of the airplane.
 
 **3D view:** click the globe button at the top right of an open `.avl` file
-(or on the RAVL Model tree, or run **RAVL: Show 3D Geometry**) to draw the open `.avl` file's surfaces, panels and bodies beside
+(or on the VOLAR Model tree, or run **VOLAR: Show 3D Geometry**) to draw the open `.avl` file's surfaces, panels and bodies beside
 the editor. Drag to orbit, Shift+drag or right-drag to pan, scroll to zoom,
 double-click to frame the whole model. Selecting a tree item highlights its
 surface (and its `YDUPLICATE` image); clicking a surface jumps to its
@@ -87,7 +87,7 @@ name and point count after it, and on its link's tooltip.
   differing unit as information.
 - Between a constraint line's `->` and `=`, completion offers AVL's
   constraint names and the model's controls.
-- Lines AVL would skip or stop on are marked in `ravl check`'s words, and
+- Lines AVL would skip or stop on are marked in `volar check`'s words, and
   an unknown variable or constraint name gets a quick fix to the nearest
   one; the marks follow changes to the `.avl` file on disk.
 - The Outline view lists each run case with its constraint and parameter
@@ -115,12 +115,12 @@ name and point count after it, and on its link's tooltip.
 
 **Sweep editor:**
 
-- **RAVL: New Sweep File** (on an `.avl` file) writes a starter
+- **VOLAR: New Sweep File** (on an `.avl` file) writes a starter
   `NAME.sweep.toml` beside it (an alpha sweep; never over an existing file)
-  and opens it here; the RAVL Model tree's **Sweeps** node lists the sweep
+  and opens it here; the VOLAR Model tree's **Sweeps** node lists the sweep
   files beside the `.avl` file that sweep it.
-- Name a `ravl sweep` file `*.sweep.toml` and click the tree button at the
-  top right (or run **RAVL: Open Sweep Editor**, or use **Open With...**) to
+- Name a `volar sweep` file `*.sweep.toml` and click the tree button at the
+  top right (or run **VOLAR: Open Sweep Editor**, or use **Open With...**) to
   edit it as a form: model files, sampling, one group per parameter (a list,
   a count, a step or bounds; the path field suggests the run-case names and
   the model's controls and paths, and notes a name the model does not have),
@@ -132,7 +132,7 @@ name and point count after it, and on its link's tooltip.
   field until you edit the field again), and a model, mass or run key whose file is missing
   gets an error on its line in the text editor and a note under its field in
   the form.
-- The text editor also marks, each on its line, what `ravl sweep` would
+- The text editor also marks, each on its line, what `volar sweep` would
   refuse: an output column or sensitivity it does not know, a parameter
   path the model does not have, more points than max_points, and a derived
   expression that divides by zero at a point (Run sweep stays off and the
@@ -178,7 +178,7 @@ name and point count after it, and on its link's tooltip.
   says the sweep sets it directly at each point, dropping that trim, and
   the Problems view lists it as information. The form notes the same
   under that parameter's path, the Sweeps view's tooltip lists it, and
-  `ravl sweep --dry-run` prints it as a note. Hints after the `[sweep]`
+  `volar sweep --dry-run` prints it as a note. Hints after the `[sweep]`
   header and each `[[parameter]]` header count the sweep's points and the parameter's values; their
   tooltips show how the points come about and the first values. A
   `[[derived]]` header shows its value at the sweep's first point, and its
@@ -188,16 +188,16 @@ name and point count after it, and on its link's tooltip.
   run cases of the file they name, and the `[output]` `csv` line the rows
   of a written file. A `mass` or `run` name that is not the model's own
   file, while that one exists beside it, gets a note saying which one
-  `ravl sweep` reads. Hints and error marks follow changes
+  `volar sweep` reads. Hints and error marks follow changes
   to the model, mass and run files on disk, also for a sweep file outside
-  the workspace; so do the sweep editor form and the RAVL Model tree's
+  the workspace; so do the sweep editor form and the VOLAR Model tree's
   Sweeps node. Error marks in `.avl` files follow their airfoil and body
   files (`.dat`) on disk the same way.
 - The **...** button beside the model, mass and run fields (and the CSV
   file, with a save dialog) picks the file and writes its name relative to
   the sweep file, and **Open** opens the named file beside the form; a name
   that leaves the sweep file's folder gets a grey hint under its field.
-- **Run sweep** runs `ravl sweep` on the file in a terminal (trusted folders
+- **Run sweep** runs `volar sweep` on the file in a terminal (trusted folders
   only; it is off while a named file is missing or the sweep has more points
   than max_points); beside it the form says how many points the sweep runs,
   and **Preview points** lists the first 20 of them (**Copy** puts them on
@@ -205,27 +205,27 @@ name and point count after it, and on its link's tooltip.
 
 **Run cases and results:**
 
-- The RAVL Model tree lists the run cases of the `.run` file beside the
+- The VOLAR Model tree lists the run cases of the `.run` file beside the
   `.avl` file (or AVL's one default case).
-- Click one to solve it with the `ravl` program (from `RAVL_CLI`, beside
-  `ravl-lsp`, or on `PATH`): the RAVL Results panel opens beside the editor
+- Click one to solve it with the `volar` program (from `VOLAR_CLI`, beside
+  `volar-lsp`, or on `PATH`): the VOLAR Results panel opens beside the editor
   with the reference values, flight state, deflections and totals as AVL's
   FT listing prints them and the stability and control derivatives as its ST
   listing does.
 - Saving the `.avl`, `.run` or `.mass` file, or an airfoil or body file it
-  reads, re-runs the case shown (setting `ravl.autoRun`, on by default).
+  reads, re-runs the case shown (setting `volar.autoRun`, on by default).
 - Each table's **Copy** button copies it as tab-separated text (pastes into
   a spreadsheet as columns), **MD** copies it as a Markdown table, **Copy
   report** copies every table as one Markdown report (**Save report** writes
   it to a `.md` file), **Save JSON** saves the run's answer as
-  `NAME-case-N.ravl-solve.json` (checked against the solve schema, below;
+  `NAME-case-N.volar-solve.json` (checked against the solve schema, below;
   its derivatives and modes, when the run gave them, go beside it as
-  `.ravl-derivs.json` and `.ravl-modes.json`), and **Export CSV** saves all
+  `.volar-derivs.json` and `.volar-modes.json`), and **Export CSV** saves all
   tables in one CSV file.
 - When the same case runs again (after a save, for example), each changed
   number shows its change since the run before; **Percent** (or
   **Absolute**) shows the same changes as percentages (or plain changes)
-  without a re-run and keeps the choice in `ravl.differences`; **Clear
+  without a re-run and keeps the choice in `volar.differences`; **Clear
   differences** hides them, and **Pin** keeps comparing later runs with this
   one until **Unpin**.
 - A report or CSV file saved (or a table copied) while differences show
@@ -250,9 +250,9 @@ row in the panel's strip tables (each surface's strips as AVL's FS listing
 prints them, folded under a Strips table with each surface's CL; click a
 heading or a surface's name to open its table; Open all and Fold all
 act on all of them). Modes (or
-**RAVL: Show Modes**) runs the case again with its dynamic modes and adds an
+**VOLAR: Show Modes**) runs the case again with its dynamic modes and adds an
 eigenvalue table (name, eigenvalue, natural frequency, damping, period and
-time to half or double amplitude, as `ravl modes --table` prints them),
+time to half or double amplitude, as `volar modes --table` prints them),
 with each mode's shape folded under it (every state's magnitude and phase,
 relative to the mode's largest angle).
 
@@ -287,12 +287,12 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
 
 - The Commands table below says where each command is (the editor's title
   bar has the play button; the rest are under `...`).
-- Run Sweep and Export STL start the `ravl` program in a terminal (trusted
+- Run Sweep and Export STL start the `volar` program in a terminal (trusted
   folders only).
-- **RAVL: Copy Failed Points as Parameters** (a sweep file's palette entry
+- **VOLAR: Copy Failed Points as Parameters** (a sweep file's palette entry
   and its Sweeps item's menu) puts the failed points of the sweep's CSV on
   the clipboard as `[[parameter]]` tables to paste into a sweep file.
-- **RAVL: Rerun Failed Sweep Points** (also on such an item's menu) asks, as
+- **VOLAR: Rerun Failed Sweep Points** (also on such an item's menu) asks, as
   the editor's Rerun failed does, whether to complete the CSV or write a
   sweep file of the failed points.
 - Trim asks what sets the lift (a lift coefficient to trim alpha to, a
@@ -305,9 +305,9 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
   be past 20 degrees gets a warning under the box; the trim still runs.
 - A velocity gets the same warning for its level-flight CL (the case's own
   CL scaled by the square of its velocity over the one typed).
-- A run case's right-click menu also has **RAVL: Trim to This CL...**, which
+- A run case's right-click menu also has **VOLAR: Trim to This CL...**, which
   asks for the CL starting from the case's own target.
-- **RAVL: Compare with Case...** (also the results panel's Compare...
+- **VOLAR: Compare with Case...** (also the results panel's Compare...
   button) runs another case of the same file in the background (trimmed to
   the same targets when the shown run is trimmed) and shows each number's
   difference from it; Clear differences removes them.
@@ -316,7 +316,7 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
 
 - **Run All Cases** runs each case in turn (also on the Run cases node).
 - The results panel shows an "All cases" table, filled in as the cases run,
-  with each case's alpha, CL, CD, Cm and e (the `ravl.allCasesColumns`
+  with each case's alpha, CL, CD, Cm and e (the `volar.allCasesColumns`
   setting picks others: beta, Mach, rates, CDind, CDvis, Cl, Cn, Xnp,
   spiral, ...; the table's **Columns...** button picks them in a list and
   redraws the table), or its failure.
@@ -334,59 +334,59 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `ravl.serverPath` | `""` | the `ravl-lsp` server; empty: the bundled copy |
-| `ravl.cliPath` | `""` | the `ravl` program that runs cases; empty: `RAVL_CLI`, beside the server, or on `PATH` |
-| `ravl.autoRun` | `true` | re-run the case shown when its files are saved |
-| `ravl.defaultRunCase` | `0` | the case Run Case runs without asking (0 asks) |
-| `ravl.colourMap` | `"rainbow"` | the 3D view's colours after a run (`rainbow` or `blue-white-red`) |
-| `ravl.numberFormat` | `"avl"` | the results panel's numbers (AVL's decimals or 6 significant digits) |
-| `ravl.differences` | `"absolute"` | a change from another run as a difference or in percent |
-| `ravl.allCasesColumns` | `["alpha", "CL", "CD", "Cm", "e"]` | the All cases table's numbers, in order |
-| `ravl.conditionNumbers` | `false` | the Modes table adds each eigenvalue's condition number |
-| `ravl.levels` | `""` | a MIL-F-8785C category and class such as `A,IIL`: the Modes table adds each mode's level and the short period's CAP |
+| `volar.serverPath` | `""` | the `volar-lsp` server; empty: the bundled copy |
+| `volar.cliPath` | `""` | the `volar` program that runs cases; empty: `VOLAR_CLI`, beside the server, or on `PATH` |
+| `volar.autoRun` | `true` | re-run the case shown when its files are saved |
+| `volar.defaultRunCase` | `0` | the case Run Case runs without asking (0 asks) |
+| `volar.colourMap` | `"rainbow"` | the 3D view's colours after a run (`rainbow` or `blue-white-red`) |
+| `volar.numberFormat` | `"avl"` | the results panel's numbers (AVL's decimals or 6 significant digits) |
+| `volar.differences` | `"absolute"` | a change from another run as a difference or in percent |
+| `volar.allCasesColumns` | `["alpha", "CL", "CD", "Cm", "e"]` | the All cases table's numbers, in order |
+| `volar.conditionNumbers` | `false` | the Modes table adds each eigenvalue's condition number |
+| `volar.levels` | `""` | a MIL-F-8785C category and class such as `A,IIL`: the Modes table adds each mode's level and the short period's CAP |
 
 The results and 3D panels come back after a reload, with their tables,
-camera and selection. The gear button on the RAVL Model tree (or **RAVL:
+camera and selection. The gear button on the VOLAR Model tree (or **VOLAR:
 Open Settings**) opens the settings in the Settings editor.
 
 **Restricted Mode:** the extension also works in folders you have not
 trusted, because it only reads AVL files. The one difference: a folder's own
-`ravl.serverPath` setting is ignored until you trust the folder (your user
+`volar.serverPath` setting is ignored until you trust the folder (your user
 setting still applies), so an untrusted folder cannot make VS Code run a
 program of its choosing.
 
-**JSON outputs:** a file named `NAME.ravl-COMMAND.json` (for example
-`b737.ravl-solve.json` from `ravl solve b737.avl --json`, or
-`out.ravl-sweep-summary.json` from `ravl sweep --summary out.csv --json`)
+**JSON outputs:** a file named `NAME.volar-COMMAND.json` (for example
+`b737.volar-solve.json` from `volar solve b737.avl --json`, or
+`out.volar-sweep-summary.json` from `volar sweep --summary out.csv --json`)
 is checked against that command's JSON schema from `docs/schema`, with
 hovers and completion from it.
 
 ## Commands
 
 Where each command is: the command palette, the editor's title bar, the
-RAVL Model tree's title bar, and the right-click menu of a tree item.
+VOLAR Model tree's title bar, and the right-click menu of a tree item.
 
 | Command | Palette | Editor title | Tree title | Tree item menu |
 | --- | --- | --- | --- | --- |
-| **RAVL: Show Version** | yes |  |  |  |
-| **RAVL: Show 3D Geometry** | yes | yes | yes | yes |
-| **RAVL: Open Sweep Editor** | yes | yes |  |  |
-| **RAVL: New Sweep File** | yes | yes |  |  |
-| **RAVL: Run Case** | yes | yes |  | yes |
-| **RAVL: Trim** | yes | yes |  | yes |
-| **RAVL: Trim to This CL...** |  |  |  | yes |
-| **RAVL: Show Modes** | yes | yes |  | yes |
-| **RAVL: Run All Cases** | yes |  |  | yes |
-| **RAVL: Run Failed Cases** | yes |  |  | yes |
-| **RAVL: Stop Running Cases** | yes |  |  |  |
-| **RAVL: Compare with Case...** | yes |  |  |  |
-| **RAVL: All Cases Columns...** | yes |  |  |  |
-| **RAVL: Run Sweep** | yes | yes |  | yes |
-| **RAVL: Check Sweep File** | yes | yes |  | yes |
-| **RAVL: Copy Failed Points as Parameters** | yes |  |  | yes |
-| **RAVL: Rerun Failed Sweep Points** | yes |  |  | yes |
-| **RAVL: Export STL** | yes | yes |  | yes |
-| **RAVL: Open Settings** | yes |  | yes |  |
+| **VOLAR: Show Version** | yes |  |  |  |
+| **VOLAR: Show 3D Geometry** | yes | yes | yes | yes |
+| **VOLAR: Open Sweep Editor** | yes | yes |  |  |
+| **VOLAR: New Sweep File** | yes | yes |  |  |
+| **VOLAR: Run Case** | yes | yes |  | yes |
+| **VOLAR: Trim** | yes | yes |  | yes |
+| **VOLAR: Trim to This CL...** |  |  |  | yes |
+| **VOLAR: Show Modes** | yes | yes |  | yes |
+| **VOLAR: Run All Cases** | yes |  |  | yes |
+| **VOLAR: Run Failed Cases** | yes |  |  | yes |
+| **VOLAR: Stop Running Cases** | yes |  |  |  |
+| **VOLAR: Compare with Case...** | yes |  |  |  |
+| **VOLAR: All Cases Columns...** | yes |  |  |  |
+| **VOLAR: Run Sweep** | yes | yes |  | yes |
+| **VOLAR: Check Sweep File** | yes | yes |  | yes |
+| **VOLAR: Copy Failed Points as Parameters** | yes |  |  | yes |
+| **VOLAR: Rerun Failed Sweep Points** | yes |  |  | yes |
+| **VOLAR: Export STL** | yes | yes |  | yes |
+| **VOLAR: Open Settings** | yes |  | yes |  |
 
 ## Results panel
 
@@ -396,9 +396,9 @@ applies):
 - **Back to all cases**: the All cases table again, without running anything.
 - **Copy report**: every table as one Markdown report on the clipboard.
 - **Save report**: the same report saved to a `.md` file.
-- **Save JSON**: the run's answer as `NAME-case-N.ravl-solve.json` (with its
+- **Save JSON**: the run's answer as `NAME-case-N.volar-solve.json` (with its
   derivatives and modes beside it), or the All cases table's runs as one
-  `NAME-all-cases.ravl-solve.json`, checked against the JSON schemas.
+  `NAME-all-cases.volar-solve.json`, checked against the JSON schemas.
 - **Export CSV**: every table in one CSV file.
 - **Pin** (then **Unpin**): compare later runs of the case with this run.
 - **Compare...**: each number's difference from another run case of the file.
@@ -409,7 +409,7 @@ applies):
   (`>0.5`, `alpha>0.5`); recent filters are in the list beside it.
 - **?**: the keyboard shortcuts.
 
-With the `ravl.levels` setting (such as `A,IIL`), the Modes table adds a
+With the `volar.levels` setting (such as `A,IIL`), the Modes table adds a
 **level** column (MIL-F-8785C, 1 to 3 or worse) and the short period's CAP.
 A hover on a mode's row names the requirement its level was judged by, and
 the **Levels judged by** list under the table (click to open) holds them
@@ -421,15 +421,15 @@ The form a `*.sweep.toml` file opens in (see **Sweep editor** above), by
 its buttons:
 
 - **...** beside a file field picks the file; **Open** opens it (an empty
-  mass or run field opens the file `ravl sweep` reads by default).
+  mass or run field opens the file `volar sweep` reads by default).
 - **↑** moves a parameter up; **✕** removes it; **Add parameter** adds one.
 - **Paste parameters** replaces the parameters with `[[parameter]]` tables
   from the clipboard (sampling becomes `zip`).
-- **Run sweep** runs `ravl sweep` in a terminal (trusted folders only;
+- **Run sweep** runs `volar sweep` in a terminal (trusted folders only;
   disabled while a named file is missing).
 - **Preview points** lists the first points under the form; its **Copy**
   copies them as tab-separated text.
-- **Show summary** reads the written CSV (`ravl sweep --summary`): **Copy**
+- **Show summary** reads the written CSV (`volar sweep --summary`): **Copy**
   copies the table, **Open CSV** opens the file, and when points failed,
   **Rerun failed** writes a sweep file of the failed points (or reruns them
   in place), **Copy failed** copies the CSV's header and failed lines, and
@@ -438,7 +438,7 @@ its buttons:
   has a **Show rows** button for the rows still failing.
 
 A run case the run file does not have gets a note under **Run case** in
-the words of `ravl sweep` and of the text editor's error on the `case`
+the words of `volar sweep` and of the text editor's error on the `case`
 line, such as "run case 9: does not exist (7 read)".
 
 ### Field hints
@@ -463,17 +463,17 @@ The line under each field while it has no note (T1981):
 | Columns | a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia) |
 | Sensitivities | model paths: adds a d(COLUMN)/d(PATH) column per path and output column |
 | Levels for | MIL-F-8785C category and class for the sp_level column, such as A,IIL; the column holds the short period's level 1, 2 or 3, and 4 for worse than Level 3 |
-| CSV file | where ravl sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one |
+| CSV file | where volar sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one |
 
 ## Running cases
 
-- **RAVL: Run Case** runs one run case of the `.avl` file (a click on a run
-  case in the RAVL Model tree does the same) and shows its results. From the
+- **VOLAR: Run Case** runs one run case of the `.avl` file (a click on a run
+  case in the VOLAR Model tree does the same) and shows its results. From the
   `.run` file it runs the case the cursor is in, on the `.avl` file of the
   same name.
-  **RAVL: Trim** and **RAVL: Trim to This CL...** trim the case first;
-  **RAVL: Show Modes** adds its eigenvalues and mode shapes.
-- **RAVL: Run All Cases** runs every case in turn and fills the All cases
+  **VOLAR: Trim** and **VOLAR: Trim to This CL...** trim the case first;
+  **VOLAR: Show Modes** adds its eigenvalues and mode shapes.
+- **VOLAR: Run All Cases** runs every case in turn and fills the All cases
   table as they run. While it runs, the status bar shows "case k of n";
   only one Run All Cases (or Run Failed Cases) runs at a time.
 - **The run queue:** a Run Case, Trim or Show Modes started while Run All
@@ -481,10 +481,10 @@ The line under each field while it has no note (T1981):
   status bar's tooltip names the cases waiting ("then case 4"), and the
   answer of the last one shows once the table is done (**Back to all cases**
   returns to the table).
-- **RAVL: Stop Running Cases** (or a click on the status bar) stops Run All
+- **VOLAR: Stop Running Cases** (or a click on the status bar) stops Run All
   Cases after the case that runs. Runs already waiting in the queue still
   follow, and the stop says how many.
-- **RAVL: Run Failed Cases** (or the table's **Run N failed** button) runs
+- **VOLAR: Run Failed Cases** (or the table's **Run N failed** button) runs
   again only the cases that failed in the last Run All Cases and keeps the
   other rows; the table's heading then says how many of them solved.
 
@@ -512,8 +512,8 @@ Results panel:
 ## Install a build from CI
 
 Every pull request's "VS Code extension" CI run uploads one `.vsix` per
-system (`ravl-win32-x64`, `ravl-darwin-arm64`, `ravl-darwin-x64`,
-`ravl-linux-x64`), with the `ravl-lsp` server inside. Download the one for
+system (`volar-win32-x64`, `volar-darwin-arm64`, `volar-darwin-x64`,
+`volar-linux-x64`), with the `volar-lsp` server inside. Download the one for
 your computer from the run's Artifacts, unzip it, then in VS Code run
 **Extensions: Install from VSIX...** and pick the file.
 
@@ -521,8 +521,8 @@ your computer from the run's Artifacts, unzip it, then in VS Code run
 
 1. Install [Node.js](https://nodejs.org) (LTS) once.
 2. In this folder run `npm install`, and build the server once with
-   `cargo build -p ravl-lsp` (from the repository root).
-3. Open the repository in VS Code and press F5 ("Run RAVL extension"): a second
+   `cargo build -p volar-lsp` (from the repository root).
+3. Open the repository in VS Code and press F5 ("Run VOLAR extension"): a second
    VS Code window opens with the extension loaded from source.
 
 ## Checks
@@ -532,6 +532,6 @@ npm run lint
 npm run test:unit       # colours of every AVL sample file, tree nodes (no VS Code needed)
 npm run update:grammar  # rewrite the colour snapshots after an intended change
 npm test        # runs the tests inside a real VS Code (build the server first:
-                # cargo build -p ravl-lsp)
-npm run package # builds ravl.vsix
+                # cargo build -p volar-lsp)
+npm run package # builds volar.vsix
 ```

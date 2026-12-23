@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/polars.schema.json",
-  "title": "ravl polars --json",
-  "description": "Every strip's polar over a ravl polars alpha sweep about a run case's state, solved with the section polars beside the .avl file: per alpha (degrees), each strip's Reynolds and Mach number, cl, cd and cm, and its section table's cd and cm at that cl (null without a table). Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/polars.schema.json",
+  "title": "volar polars --json",
+  "description": "Every strip's polar over a volar polars alpha sweep about a run case's state, solved with the section polars beside the .avl file: per alpha (degrees), each strip's Reynolds and Mach number, cl, cd and cm, and its section table's cd and cm at that cl (null without a table). Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
   "type": "object",
   "properties": {
     "file": {

@@ -6,8 +6,8 @@ members = ["crates/*"]
 version = "0.0.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/KAISHI0424/RAVL"
-authors = ["RAVL contributors"]
+repository = "https://github.com/KAISHI0424/VOLAR"
+authors = ["VOLAR contributors"]
 
 [workspace.dependencies]
 # Property tests (CLAUDE.md rule 4).
@@ -24,7 +24,7 @@ assert_cmd = "2.2"
 # JSON output of the command-line program (T193).
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 predicates = "3.1"
-# Shell completions and man pages for `ravl` (T132, crates/ravl-xtask).
+# Shell completions and man pages for `volar` (T132, crates/volar-xtask).
 clap_complete = "4.6"
 clap_mangen = "0.3"
 # Friendly error reports with the source line (T610).
@@ -49,16 +49,16 @@ dbg_macro = "warn"
 todo = "warn"
 
 # Faster CLI tests (T908): the solver crates run optimised even in debug
-# and test builds, so the trims in ravl-cli's tests take seconds. LLVM
+# and test builds, so the trims in volar-cli's tests take seconds. LLVM
 # keeps IEEE semantics at every opt-level (no fast-math, no FMA
 # contraction), so the numbers stay bit for bit the same.
-[profile.dev.package.ravl-aero]
+[profile.dev.package.volar-aero]
 opt-level = 2
-[profile.dev.package.ravl-geom]
+[profile.dev.package.volar-geom]
 opt-level = 2
-[profile.dev.package.ravl-io]
+[profile.dev.package.volar-io]
 opt-level = 2
-[profile.dev.package.ravl-dyn]
+[profile.dev.package.volar-dyn]
 opt-level = 2
 [profile.dev.package.faer]
 opt-level = 2

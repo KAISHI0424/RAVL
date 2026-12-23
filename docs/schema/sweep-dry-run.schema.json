@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/sweep-dry-run.schema.json",
-  "title": "ravl sweep --dry-run --json",
-  "description": "A sweep file's points and the files ravl sweep reads (T1769), after the checks a run makes before its first solve; nothing is solved. See docs/cli-json.md.",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/sweep-dry-run.schema.json",
+  "title": "volar sweep --dry-run --json",
+  "description": "A sweep file's points and the files volar sweep reads (T1769), after the checks a run makes before its first solve; nothing is solved. See docs/cli-json.md.",
   "type": "object",
   "properties": {
     "parameters": {

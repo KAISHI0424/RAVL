@@ -17,53 +17,53 @@ const media = async <T>(name: string) => (await import(pathToFileURL(path.join(R
 test("the settings schema, exact", () => {
   const p = PKG.contributes.configuration.properties;
   assert.deepStrictEqual(Object.keys(p), [
-    "ravl.serverPath",
-    "ravl.cliPath",
-    "ravl.autoRun",
-    "ravl.defaultRunCase",
-    "ravl.colourMap",
-    "ravl.numberFormat",
-    "ravl.differences",
-    "ravl.allCasesColumns",
-    "ravl.levels",
-    "ravl.conditionNumbers",
+    "volar.serverPath",
+    "volar.cliPath",
+    "volar.autoRun",
+    "volar.defaultRunCase",
+    "volar.colourMap",
+    "volar.numberFormat",
+    "volar.differences",
+    "volar.allCasesColumns",
+    "volar.levels",
+    "volar.conditionNumbers",
   ]);
   assert.deepStrictEqual(
     Object.fromEntries(
       Object.entries(p).map(([k, v]) => [k, [(v as { type: string }).type, (v as { default: unknown }).default]]),
     ),
     {
-      "ravl.serverPath": ["string", ""],
-      "ravl.cliPath": ["string", ""],
-      "ravl.autoRun": ["boolean", true],
-      "ravl.defaultRunCase": ["integer", 0],
-      "ravl.colourMap": ["string", "rainbow"],
-      "ravl.numberFormat": ["string", "avl"],
-      "ravl.differences": ["string", "absolute"],
-      "ravl.allCasesColumns": ["array", ["alpha", "CL", "CD", "Cm", "e"]],
-      "ravl.levels": ["string", ""],
-      "ravl.conditionNumbers": ["boolean", false],
+      "volar.serverPath": ["string", ""],
+      "volar.cliPath": ["string", ""],
+      "volar.autoRun": ["boolean", true],
+      "volar.defaultRunCase": ["integer", 0],
+      "volar.colourMap": ["string", "rainbow"],
+      "volar.numberFormat": ["string", "avl"],
+      "volar.differences": ["string", "absolute"],
+      "volar.allCasesColumns": ["array", ["alpha", "CL", "CD", "Cm", "e"]],
+      "volar.levels": ["string", ""],
+      "volar.conditionNumbers": ["boolean", false],
     },
   );
-  assert.strictEqual(p["ravl.defaultRunCase"].minimum, 0);
-  assert.deepStrictEqual(p["ravl.colourMap"].enum, ["rainbow", "blue-white-red"]);
-  assert.deepStrictEqual(p["ravl.numberFormat"].enum, ["avl", "significant"]);
-  assert.deepStrictEqual(p["ravl.differences"].enum, ["absolute", "relative"]);
+  assert.strictEqual(p["volar.defaultRunCase"].minimum, 0);
+  assert.deepStrictEqual(p["volar.colourMap"].enum, ["rainbow", "blue-white-red"]);
+  assert.deepStrictEqual(p["volar.numberFormat"].enum, ["avl", "significant"]);
+  assert.deepStrictEqual(p["volar.differences"].enum, ["absolute", "relative"]);
   // T1732: the names the setting offers are the ones the code reads.
-  assert.deepStrictEqual(p["ravl.allCasesColumns"].items?.enum, [...ALL_CASES_QUANTITIES]);
+  assert.deepStrictEqual(p["volar.allCasesColumns"].items?.enum, [...ALL_CASES_QUANTITIES]);
   assert.strictEqual(
-    p["ravl.defaultRunCase"].markdownDescription,
-    "The run case **RAVL: Run Case** runs from the command palette and the editor title bar (from 1). `0` asks which case when the file has more than one.",
+    p["volar.defaultRunCase"].markdownDescription,
+    "The run case **VOLAR: Run Case** runs from the command palette and the editor title bar (from 1). `0` asks which case when the file has more than one.",
   );
-  assert.strictEqual(p["ravl.colourMap"].markdownDescription, "The colour map of the 3D view after a run.");
+  assert.strictEqual(p["volar.colourMap"].markdownDescription, "The colour map of the 3D view after a run.");
   assert.strictEqual(
-    p["ravl.cliPath"].markdownDescription,
-    "Path to the `ravl` program that runs cases, trims and modes. Empty: the `RAVL_CLI` environment variable, else `ravl` beside the `ravl-lsp` server, else the first `ravl` on `PATH`. Takes effect when VS Code reloads the window.",
+    p["volar.cliPath"].markdownDescription,
+    "Path to the `volar` program that runs cases, trims and modes. Empty: the `VOLAR_CLI` environment variable, else `volar` beside the `volar-lsp` server, else the first `volar` on `PATH`. Takes effect when VS Code reloads the window.",
   );
-  assert.strictEqual(p["ravl.numberFormat"].markdownDescription, "How the RAVL Results panel writes numbers.");
+  assert.strictEqual(p["volar.numberFormat"].markdownDescription, "How the VOLAR Results panel writes numbers.");
   // The manifest's defaults are the code's.
   assert.deepStrictEqual(
-    readSettings((k) => p[`ravl.${k}`]?.default),
+    readSettings((k) => p[`volar.${k}`]?.default),
     DEFAULTS,
   );
 });
@@ -107,9 +107,9 @@ test("missing or invalid values fall back to the defaults", () => {
   assert.deepStrictEqual(cols(["e", "Cl", "bogus", "e", "CL", 1, null]), ["e", "Cl", "CL"]);
   assert.deepStrictEqual(cols([]), DEFAULTS.allCasesColumns);
   assert.deepStrictEqual(cols("CL"), DEFAULTS.allCasesColumns);
-  // T1907: the categories and classes ravl modes --levels takes, and the manifest's pattern agrees.
+  // T1907: the categories and classes volar modes --levels takes, and the manifest's pattern agrees.
   const lv = (v: unknown) => readSettings((k) => (k === "levels" ? v : undefined)).levels;
-  const pattern = new RegExp(PKG.contributes.configuration.properties["ravl.levels"].pattern);
+  const pattern = new RegExp(PKG.contributes.configuration.properties["volar.levels"].pattern);
   for (const c of ["A", "B", "C"]) {
     for (const k of ["I", "IIL", "IIC", "III", "IV"]) {
       assert.strictEqual(lv(`${c},${k}`), `${c},${k}`);
@@ -130,7 +130,7 @@ test("6 significant digits", () => {
   assert.strictEqual(formatNumber(1.16647, 5, "avl"), "1.16647");
   assert.strictEqual(formatNumber("NaN", 5, "significant"), "NaN");
   const b737 = JSON.parse(
-    fs.readFileSync(path.resolve(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "run", "b737.json"), "utf8"),
+    fs.readFileSync(path.resolve(ROOT, "..", "..", "crates", "volar-lsp", "tests", "run", "b737.json"), "utf8"),
   ) as RunAnswer;
   const ft = resultTables(b737, 1, "significant").tables.find((t) => t.title === "Forces and moments (FT)");
   const avl = resultTables(b737, 1).tables.find((t) => t.title === "Forces and moments (FT)");
@@ -162,7 +162,7 @@ interface ViewState {
 test("the results panel's state round trip", async () => {
   const m = await media<ResultsState>("results-state.js");
   const b737 = JSON.parse(
-    fs.readFileSync(path.resolve(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "run", "b737.json"), "utf8"),
+    fs.readFileSync(path.resolve(ROOT, "..", "..", "crates", "volar-lsp", "tests", "run", "b737.json"), "utf8"),
   ) as RunAnswer;
   const r = resultTables(b737, 1);
   assert.deepStrictEqual(m.restoredResults(JSON.parse(JSON.stringify(m.stateOf(r)))), r);

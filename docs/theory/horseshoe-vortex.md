@@ -1,10 +1,10 @@
 # The horseshoe vortex and the Biot-Savart law
 
-AVL represents each lifting panel by a horseshoe vortex: a bound vortex across the panel and two trailing vortices that run straight downstream to infinity. Its kernel `VORVELC` is the textbook Biot-Savart law for those three straight lines, with two additions: a small vortex core that removes the singularity on the lines, and the Prandtl-Glauert stretch for compressibility. RAVL's port matches the textbook formula to 4e-14 once AVL's rounded 1/(4π) is taken out.
+AVL represents each lifting panel by a horseshoe vortex: a bound vortex across the panel and two trailing vortices that run straight downstream to infinity. Its kernel `VORVELC` is the textbook Biot-Savart law for those three straight lines, with two additions: a small vortex core that removes the singularity on the lines, and the Prandtl-Glauert stretch for compressibility. VOLAR's port matches the textbook formula to 4e-14 once AVL's rounded 1/(4π) is taken out.
 
 ## In short
 
-A spinning line of air (a vortex) makes the air around it move, faster when you are closer. The Biot-Savart law gives that speed for any straight piece of vortex. A wing is modelled as a grid of horseshoe-shaped vortices; adding up the speed each one causes at every panel is the first step of the whole solver. RAVL's tests check this step against the textbook formula, against the flat 2-D vortex it must turn into for a very long line, against the far field of a small vortex ring, and against the symmetries the physics must have.
+A spinning line of air (a vortex) makes the air around it move, faster when you are closer. The Biot-Savart law gives that speed for any straight piece of vortex. A wing is modelled as a grid of horseshoe-shaped vortices; adding up the speed each one causes at every panel is the first step of the whole solver. VOLAR's tests check this step against the textbook formula, against the flat 2-D vortex it must turn into for a very long line, against the far field of a small vortex ring, and against the symmetries the physics must have.
 
 ## Theory
 
@@ -48,15 +48,15 @@ All in `aic.f` [4]:
 - 1/(4π) is the constant `PI4INV = 0.079577472` (line 523).
 - `VVOR` (line 22) calls `VORVELC` for every control point and vortex. It always uses a core: `RCORE = 0.0001·DSYZ`, a ten-thousandth of the vortex's spanwise width (line 99), or `MAX(VRCOREC·chord, VRCOREW·DSYZ)` between different components (line 103), with defaults VRCOREC = 0 and VRCOREW = 2 from the CORE keyword. Image vortices for Y symmetry are traversed from b′ to a′ (lines 138 to 140), which mirrors the velocity.
 
-## In RAVL
+## In VOLAR
 
-- [`ravl_aero::vortex::vorvelc`](../../crates/ravl-aero/src/vortex.rs): the port of `VORVELC`, bit-identical to AVL on the probe data, keeping `PI4INV`.
-- [`ravl_aero::influence::vvor`](../../crates/ravl-aero/src/influence.rs): the port of `VVOR`.
-- [`ravl_theory::analytic`](../../crates/ravl-theory/src/analytic.rs): the textbook formulas above, written independently of the port.
+- [`volar_aero::vortex::vorvelc`](../../crates/volar-aero/src/vortex.rs): the port of `VORVELC`, bit-identical to AVL on the probe data, keeping `PI4INV`.
+- [`volar_aero::influence::vvor`](../../crates/volar-aero/src/influence.rs): the port of `VVOR`.
+- [`volar_theory::analytic`](../../crates/volar-theory/src/analytic.rs): the textbook formulas above, written independently of the port.
 
 ## Checks
 
-All in [`crates/ravl-theory/tests/kernel.rs`](../../crates/ravl-theory/tests/kernel.rs):
+All in [`crates/volar-theory/tests/kernel.rs`](../../crates/volar-theory/tests/kernel.rs):
 
 - K1 (T401): `vorvelc` against the closed-form horseshoe on 1000 random cases, with the bound leg on and off: within 1e-12 of the legs' summed speed (worst 4e-14) after dividing out AVL's constant. A second test pins that the only remaining difference is that constant.
 - K2 (T402): the bound leg tends to the 2-D vortex, following the finite-segment value to 1e-13 and the −h²/(2L²) error term, for L/h from 10 to 1e5.
@@ -66,7 +66,7 @@ All in [`crates/ravl-theory/tests/kernel.rs`](../../crates/ravl-theory/tests/ker
 
 ## Differences found
 
-1. AVL's 1/(4π) is `PI4INV = 0.079577472` (`aic.f` line 523), the true value rounded to 9 digits: every induced velocity in AVL is 5.7e-9 too large in relative terms. This is far below any physical tolerance, and RAVL keeps it so its numbers match AVL; T401's test pins it.
+1. AVL's 1/(4π) is `PI4INV = 0.079577472` (`aic.f` line 523), the true value rounded to 9 digits: every induced velocity in AVL is 5.7e-9 too large in relative terms. This is far below any physical tolerance, and VOLAR keeps it so its numbers match AVL; T401's test pins it.
 2. AVL never uses the pure Biot-Savart law inside `VVOR`: the smallest core it applies is 1e-4 of the vortex's spanwise width (line 99). At one panel width from a line this changes the speed by about 5e-17 relative, so it has no visible effect, but it means "no core" never happens in a real AVL run.
 3. Near-cancellation: far upstream, the trailing-leg factor `1 − ADX/AMAG` subtracts two nearly equal numbers, so the relative accuracy of the velocity there falls as the distance squared. This is a round-off property of the formula, not an error; T403 records where it shows (1000 ring sizes upstream in the ring's plane).
 

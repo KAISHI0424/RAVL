@@ -1,4 +1,4 @@
-// ESLint flat config for the RAVL extension (T500).
+// ESLint flat config for the VOLAR extension (T500).
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(

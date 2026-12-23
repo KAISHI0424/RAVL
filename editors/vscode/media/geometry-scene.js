@@ -1,5 +1,5 @@
 // The 3D geometry panel's data side (T513): turns the server's
-// `ravl/geometry` answer (docs/vscode-model.md) into flat vertex arrays for
+// `volar/geometry` answer (docs/vscode-model.md) into flat vertex arrays for
 // three.js, maps model-tree items to what they select, and frames the
 // camera. No three.js and no DOM here, so Node's test runner checks it
 // (src/unit-test/geometry.test.ts); media/geometry.js draws the arrays.
@@ -9,7 +9,7 @@
 
 import { colourAt, fraction, isRange } from "./legend.js";
 
-/** The `ravl/geometry` shape this panel reads. */
+/** The `volar/geometry` shape this panel reads. */
 export const SCHEMA = 1;
 
 /**
@@ -96,7 +96,7 @@ export function bodyLines(nodes, sides = 16) {
 }
 
 /**
- * The scene for a `ravl/geometry` answer: per surface the filled panels
+ * The scene for a `volar/geometry` answer: per surface the filled panels
  * (triangles) and the panel grid (lines), per body its lines. Returns
  * `null` for an answer this panel cannot read (`null`, or another schema).
  */
@@ -187,7 +187,7 @@ export function orbitPosition(target, distance, azimuth, elevation) {
 }
 
 /**
- * The quantities the panel can colour by (T138): `ravl solve --json` strip
+ * The quantities the panel can colour by (T138): `volar solve --json` strip
  * keys, and (T1691) `dcp`, each vortex's Delta Cp (`--elements`).
  */
 export const QUANTITIES = {
@@ -207,7 +207,7 @@ export const DCP_MAP = "blue-white-red";
 
 /**
  * Per-panel values of strip quantity `quantity` for `geometry` (the
- * `ravl/geometry` answer) from a run's `result` (`ravl solve --json`):
+ * `volar/geometry` answer) from a run's `result` (`volar solve --json`):
  * each panel takes its strip's value (the panels of a strip are
  * consecutive, `chordwise` of them), or for `dcp` (T1691) its own vortex's
  * value from the strip's `dcp` list (front to back, as the panels are).
@@ -462,7 +462,7 @@ export function panelOfTriangle(panels, face) {
  * T1644: the hover label of panel `panel` of geometry surface `index`:
  * the surface's name and its strip's number (the run's strip `number`
  * when it has one, else the strip's place on the surface from 1), and,
- * when `result` (`ravl solve --json`) matches the geometry, the coloured
+ * when `result` (`volar solve --json`) matches the geometry, the coloured
  * quantity's value to 5 significant digits; T1693: for Delta Cp also the
  * panel's chordwise vortex, from 1 at the leading edge. `null` for no such
  * panel.

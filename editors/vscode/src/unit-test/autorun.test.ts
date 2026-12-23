@@ -18,7 +18,7 @@ test("companion files as AVL names them", () => {
   assert.strictEqual(companionPath("/r/b737.avl", "mass"), "/r/b737.mass");
   assert.strictEqual(companionPath("/r/a.b.avl", "run"), "/r/a.run");
   assert.strictEqual(companionPath("/r.d/plane", "mass"), "/r.d/plane.mass");
-  assert.strictEqual(companionPath("C:\\dev\\RAVL\\bd.avl", "run"), "C:\\dev\\RAVL\\bd.run");
+  assert.strictEqual(companionPath("C:\\dev\\VOLAR\\bd.avl", "run"), "C:\\dev\\VOLAR\\bd.run");
 });
 
 test("saves that change the case", () => {
@@ -31,7 +31,7 @@ test("saves that change the case", () => {
     assert.ok(!affects(p, avl, links, false), p);
   }
   // Windows: drive letters and slashes as VS Code gives them.
-  assert.ok(affects("c:\\dev\\RAVL\\Vanilla.RUN", "C:\\dev\\RAVL\\vanilla.avl", [], true));
+  assert.ok(affects("c:\\dev\\VOLAR\\Vanilla.RUN", "C:\\dev\\VOLAR\\vanilla.avl", [], true));
   assert.ok(samePath("d:/x/a.dat", "D:\\x\\A.dat", true));
   assert.ok(!samePath("d:/x/a.dat", "D:\\x\\A.dat", false));
 });

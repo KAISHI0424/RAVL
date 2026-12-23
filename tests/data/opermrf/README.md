@@ -19,6 +19,6 @@ Every listing but `FSB` comes out in machine-readable format, and
 `MRFTOT` prints a debug line `mrftot: fileid = <id>` on the screen each
 time it writes (`FT`, `W`'s totals, and the `ST`, `SM`, `SB` heads).
 `out.txt` and `ft.txt` are the files AVL wrote.
-`crates/ravl-aero/tests/oper_mrf.rs` replays both entries with
+`crates/volar-aero/tests/oper_mrf.rs` replays both entries with
 `oper_session`, apart from round-off numbers (full-precision numbers to
 1e-12 relative).

@@ -1,19 +1,19 @@
-# STL export (`ravl stl`)
+# STL export (`volar stl`)
 
-`ravl stl` writes the surfaces and bodies of a configuration (`.avl`) as
+`volar stl` writes the surfaces and bodies of a configuration (`.avl`) as
 closed solids in one STL file (or OBJ or VTK with `--format`), for CFD
 meshers such as OpenFOAM's `snappyHexMesh` and viewers such as ParaView. Unlike AVL's own geometry, the solids keep the airfoils'
 real thickness.
 
 ```sh
-ravl stl vanilla.avl                 # writes vanilla.stl beside the file
-ravl stl b737.avl -o b737.stl --scale m --info
-ravl stl bd.avl -o bd.stl --ascii --chord-points 41 --body-points 32 --sharp-te 0.01
-ravl stl supra.avl --format vtk      # writes supra.vtk for ParaView
+volar stl vanilla.avl                 # writes vanilla.stl beside the file
+volar stl b737.avl -o b737.stl --scale m --info
+volar stl bd.avl -o bd.stl --ascii --chord-points 41 --body-points 32 --sharp-te 0.01
+volar stl supra.avl --format vtk      # writes supra.vtk for ParaView
 ```
 
-The file is loaded exactly as `ravl check` loads it, and its warnings are
-printed the same way. Everything `ravl stl` reports goes to standard error;
+The file is loaded exactly as `volar check` loads it, and its warnings are
+printed the same way. Everything `volar stl` reports goes to standard error;
 standard output stays empty.
 
 ## Surfaces
@@ -56,7 +56,7 @@ other character becomes `_`, runs of `_` are joined and trimmed
 (`Wing (YDUP)` becomes `Wing_YDUP`), and repeated names get `_2`, `_3`, ...
 
 A binary STL holds one list of triangles, so the names go in its 80-byte
-header after `RAVL binary STL: `, joined by commas. Names that don't fit end
+header after `VOLAR binary STL: `, joined by commas. Names that don't fit end
 the list as `+K` (the number left out). ASCII STL has a `solid NAME` block
 per solid.
 
@@ -81,14 +81,14 @@ written gives exit code 1, and no file is written.
 
 ## Notes and checks
 
-- `ravl stl: skipped surface NAME: REASON` (or `body`) names each item that
+- `volar stl: skipped surface NAME: REASON` (or `body`) names each item that
   is not written.
-- `ravl stl: warning: N triangles of NAME collapse in the STL's f32
+- `volar stl: warning: N triangles of NAME collapse in the STL's f32
   coordinates` means some triangles have two corners that round to the same
   single-precision point; binary STL stores single precision, so use
   `--ascii`, `--format obj` or `--format vtk`, or fewer points there. OBJ
   and VTK output gives no such note.
-- Every solid RAVL writes is closed and outward facing: RAVL's tests read
+- Every solid VOLAR writes is closed and outward facing: VOLAR's tests read
   each sample's STL back and check that every edge is shared by exactly two
   triangles and that the enclosed volume is positive.
 - OpenFOAM's own `surfaceCheck` (v1912, 2026-12-22) agrees on `b737.avl`

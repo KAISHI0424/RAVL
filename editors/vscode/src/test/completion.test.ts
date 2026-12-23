@@ -1,11 +1,11 @@
-// T516: keyword completion from ravl-lsp in a real VS Code.
+// T516: keyword completion from volar-lsp in a real VS Code.
 
 import * as assert from "assert";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import type { RavlApi } from "../extension";
+import type { VolarApi } from "../extension";
 
 suite("completion", () => {
   teardown(async () => {
@@ -13,7 +13,7 @@ suite("completion", () => {
   });
 
   test("SECTION is offered after a surface, with its data line as a snippet", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
     const doc = await vscode.workspace.openTextDocument({
@@ -40,14 +40,14 @@ suite("completion", () => {
 
   // T2281: a sweep file's parameter path (T2280).
   test("a sweep parameter's path offers alpha with what it sets", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-path-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-path-"));
     const uri = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(uri.fsPath, '[sweep]\nmodel = "none.avl"\n\n[[parameter]]\npath = "al"\nvalues = [0]\n');
     const doc = await vscode.workspace.openTextDocument(uri);
-    assert.strictEqual(doc.languageId, "ravl-sweep");
+    assert.strictEqual(doc.languageId, "volar-sweep");
     await vscode.window.showTextDocument(doc);
     const end = Date.now() + 20000;
     let alpha: vscode.CompletionItem | undefined;
@@ -67,10 +67,10 @@ suite("completion", () => {
 
   // T2317: a sweep file's model name offers the .avl files beside it (T2302).
   test("a sweep file's model name offers the .avl files beside it", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-files-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-files-"));
     for (const f of ["b.avl", "a.avl", "a.mass"]) {
       fs.writeFileSync(path.join(dir, f), "x\n");
     }
@@ -97,10 +97,10 @@ suite("completion", () => {
 
   // T2298: a sweep file's outline (T2297).
   test("a sweep file's outline lists its tables by path", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-outline-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-outline-"));
     const uri = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(
       uri.fsPath,

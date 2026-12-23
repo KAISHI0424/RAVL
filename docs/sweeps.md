@@ -1,7 +1,7 @@
 # Parametric sweeps
 
-RAVL solves many states of one geometry quickly (improvement plan Wave
-B). This page shows the library path and `ravl grid`, its command line
+VOLAR solves many states of one geometry quickly (improvement plan Wave
+B). This page shows the library path and `volar grid`, its command line
 (below); a sweep file comes later.
 
 ## The pieces
@@ -14,42 +14,42 @@ B). This page shows the library path and `ravl grid`, its command line
   `Prepared::solve_fast` uses the unit solutions' velocities (about 1 ms,
   equal to round-off); `Prepared::solve_batch` runs `solve_fast` over many
   states in parallel.
-- `ravl_aero::sweep::row` turns a state and its result into a `SweepRow`
+- `volar_aero::sweep::row` turns a state and its result into a `SweepRow`
   (inputs, then the `OUTPUTS` columns: CL, CD, CY, Cl, Cm, Cn, CLff,
-  CDff, CYff, e); `ravl_aero::sweep::row_with_derivatives` adds the
+  CDff, CYff, e); `volar_aero::sweep::row_with_derivatives` adds the
   `DERIVATIVES` columns (CLa, CYb, Clp, Cmq, Cnr, Cma, as `ST` prints them,
-  from `ravl_aero::sweep::derivative_values`).
-- `ravl_aero::sweep::table_csv` writes the rows as CSV (`header` or
+  from `volar_aero::sweep::derivative_values`).
+- `volar_aero::sweep::table_csv` writes the rows as CSV (`header` or
   `header_with`, one line per state, numbers that read back to the same
   bits, a failed state with empty outputs and its error text) and
-  `ravl_aero::sweep::read_table_csv` reads it back (`TableError`).
+  `volar_aero::sweep::read_table_csv` reads it back (`TableError`).
 - A row may carry its Mach number (`SweepRow::mach`): when every row
   does, the table has a `mach` column after `wz` (`header_full`), and
   `read_table_csv` reads tables with or without it (`sweep_mach.rs`).
-- `ravl_aero::sweep::grid` builds a full-factorial set of states from a
+- `volar_aero::sweep::grid` builds a full-factorial set of states from a
   base state and `SweepAxis` lists (a `SweepVariable`: alpha, beta, a
   rate component or a control by name; the first axis changes slowest;
   `GridError` for an unknown control).
-- `ravl_aero::sweep::solve_grid` solves any set of states, building one
+- `volar_aero::sweep::solve_grid` solves any set of states, building one
   `Prepared` per (Mach number, reference point) pair, so `Mach` and
   `Xref` axes work too; on the fast path (with or without bodies) it factors once
   per Mach number and moves that setup to each reference point
   (`Prepared::moved_to`).
-- `ravl_aero::listings::batch_mrf` writes one of AVL's MRF files per
+- `volar_aero::listings::batch_mrf` writes one of AVL's MRF files per
   state, and `Prepared::loads` gives each state's element loads
   (`docs/loads.md`).
 
 ## Example
 
 ```rust
-use ravl_aero::sweep::{read_table_csv, row_with_derivatives, table_csv};
-use ravl_aero::{AxisOptions, OperatingPoint, Prepared, references, solve};
-use ravl_geom::{Vec3, mesh::Mesh};
+use volar_aero::sweep::{read_table_csv, row_with_derivatives, table_csv};
+use volar_aero::{AxisOptions, OperatingPoint, Prepared, references, solve};
+use volar_geom::{Vec3, mesh::Mesh};
 
-let dir = ravl_testdata::runs_dir();
+let dir = volar_testdata::runs_dir();
 let path = dir.join("plane.avl");
-let case = ravl_io::case::load(&path).unwrap();
-let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+let case = volar_io::case::load(&path).unwrap();
+let latin1 = volar_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
 let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
 let h = &case.avl.header;
 let prep = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
@@ -91,7 +91,7 @@ for (p, r) in points.iter().zip(&back) {
 
 A sweep file (TOML, described in docs/sweep.md) lists parameters by name.
 `bind_points` sets each point's values on a base run case
-(`ravl_aero::exec::CaseValues`) by the names of `RUN_CASE_NAMES`
+(`volar_aero::exec::CaseValues`) by the names of `RUN_CASE_NAMES`
 (`alpha`, `beta` in degrees, `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`), then
 the file's control and design names; any other name gives a `BindError`
 with the parameter's line. `sweep_file_csv` solves the bound points
@@ -103,7 +103,7 @@ column gives a `SweepFileError`.
 `run_sweep_file` does it all from the sweep file's path: it loads the
 `model` with its `mass` and `run` files (relative to the sweep file's
 folder; the `.avl` file's companions when not named), takes run case
-`case` (or 1) as the base (`ravl_aero::exec::case_values`) and returns
+`case` (or 1) as the base (`volar_aero::exec::case_values`) and returns
 `sweep_file_csv_models_with`'s text: `sweep_file_csv`'s, and with model
 paths (`WING.section2.chord`, `Sref`, ...; docs/sweep.md) the geometry
 swept too, one mesh per geometry group, the groups in parallel, each row
@@ -113,14 +113,14 @@ sensitivities are asked for) the groups' setups form a chain instead
 (T1606, T1609), each moved from the previous one: `Prepared::into_moved`
 updates the AIC's moved rows and columns (rows byte for byte the
 edited file's own sweep, one full assembly for the whole sweep:
-`ravl_aero::full_assemblies`, `sweep_chain_count.rs`); with `fast`,
+`volar_aero::full_assemblies`, `sweep_chain_count.rs`); with `fast`,
 `Prepared::into_moved_fast` solves through the first setup's bordered
 factors (rows to 1e-10 of each column's peak, `sweep_chain.rs`), and a
 design-change set of at least `CHAIN_BATCH_MIN` states takes the fast
 path, a smaller one exact solves. A move of more than half the lattice
 gets fresh setups. `run_sweep_file_points` runs the same file at
-given points only (one value per axis, in the axes' order; `ravl sweep
---rerun-failed`, tested in ravl-cli);
+given points only (one value per axis, in the axes' order; `volar sweep
+--rerun-failed`, tested in volar-cli);
 `rerun_failed_csv` reruns a CSV's failed rows that way and returns the
 table with those rows replaced, or a `RerunError` when the CSV is
 unreadable or its columns don't match the file. `failed_parameters` makes the
@@ -128,9 +128,9 @@ same checks and returns the failed points as `[[parameter]]` tables, as
 the editor's "Copy as parameters" copies them
 (`sweep_failed_parameters.rs`). `checked_sweep_file` makes the same reads and checks
 without solving and returns the parsed file with its model, mass and run
-paths (`ravl sweep --dry-run`). `dry_run_groups` (T1556, T1892) counts
+paths (`volar sweep --dry-run`). `dry_run_groups` (T1556, T1892) counts
 the geometries and design sets the points make (`PointGroups` from
-`point_groups`, re-exported from `ravl_io::sweep` with `RUN_CASE_NAMES`;
+`point_groups`, re-exported from `volar_io::sweep` with `RUN_CASE_NAMES`;
 1 and 1 for a sweep of run-case names only), for the dry run, the
 Python `sweep_points` and the editor's preview. With the
 `[output]` key `sensitivities` it adds `d(COLUMN)/d(PATH)` columns
@@ -138,10 +138,10 @@ Python `sweep_points` and the editor's preview. With the
 of the row's edited file at the row's state
 (`sweep_sensitivity_columns.rs`). A base case that needs trim
 (`alpha -> CL`) gives `sweep_file_csv_trimmed`'s text instead (T1553):
-each point sets its parameters as `ravl trim` sets its options (a
+each point sets its parameters as `volar trim` sets its options (a
 run-case variable or control parameter becomes direct at the value) and
 is trimmed with EXEC from a fresh session's state, bit for bit what
-`ravl_aero::exec::exec` gives (`sweep_trimmed.rs`), points of one
+`volar_aero::exec::exec` gives (`sweep_trimmed.rs`), points of one
 geometry, Mach number and reference point sharing their setup; after the
 outputs come `ITERATIONS_COLUMN` (`iterations`, the Newton steps) and a
 `trim_column` (`trim(alpha)`, `trim(elevator)`) per variable still
@@ -149,9 +149,9 @@ trimmed, in the run file's units, and a failed trim leaves AVL's message
 (`Cannot trim.  Alpha too large. ...`) in `error`. With any of
 the `MODE_COLUMNS` in `[output]` (T1554) every point goes this way, and
 its `ModeBase` (the base case's `PARVAL` and the mass file's length
-unit) builds each point's system as `ravl modes` does (docs/sweep.md,
+unit) builds each point's system as `volar modes` does (docs/sweep.md,
 "Mode columns"); `LEVEL_WORDS` says what each `sp_level` number 1 to 4
-means, as `ravl sweep --summary` and Python's `ravl.LEVELS` give it
+means, as `volar sweep --summary` and Python's `volar.LEVELS` give it
 (T1987). A `RunSweepError`
 names an unreadable file by its resolved path and a run case that does
 not exist. A sweep with more points than its `max_points`
@@ -163,7 +163,7 @@ no `csv` is named; nothing is written when the sweep fails.
 `sweep_file_csv_with` and `run_sweep_file_with` take a
 `progress(done, total)` callback, called after each set of design changes
 is solved (the last call is `(total, total)`; none for a refused sweep).
-The `ravl sweep` command only wires it up. `read_sweep_file_csv` reads the
+The `volar sweep` command only wires it up. `read_sweep_file_csv` reads the
 text back into a `SweepFileTable` (parameter paths, output columns, a
 `SweepFileRow` per row with its values and outputs bit for bit or its error text), for scripts and
 the sweep editor; a ragged row or a bad header is a `SweepCsvError` with
@@ -175,7 +175,7 @@ column without one as `null`, for the sweep editor.
 
 ## How close the fast path is
 
-`solve_fast` and `solve_batch` reuse the setup's unit velocities, so their totals equal a fresh solve's to round-off rather than bit for bit. On every sample with a solver dump, at three states each (alpha, beta, rates at the file's Mach number and reference point), the largest gap in the totals over the fresh solve's peak is below 1e-15 on Linux; each sample's bound below is ten times its measured gap (at least 1e-17), as a power of ten; the deflected columns are the same at states with every control at 3 degrees and every design variable at 0.5, and the derivative columns bound the largest gap in the totals' derivatives (u, d and g columns of CF, CM, CL, CD and CY) over their peak, at the undeflected and at the deflected states, and the surface columns bound the largest gap in every surface's loads (images included) over their peak across the surfaces at the undeflected states, and the strip columns the same for every strip's force, moments and spanloading CNC, and the hinge columns the same for the hinge moments and their derivatives at the deflected states (none: the sample has no control). The Trefftz-plane forces and their derivatives need no column: they come from the circulation alone, which the fast path shares, and the test finds them bit for bit equal on every sample; so are the bodies' loads (forces, panel loads and unit derivatives) on the four samples with bodies (bd, supra, sub, supra-big), which come from the source strengths and the freestream (`fast_path_bound.rs` in crates/ravl-aero/tests). `gap` and `h`, whose off-glibc results move most against AVL, are no worse than the others here. The bounds were measured with glibc's libm; with another one (Windows, macOS, the musl CI job) the test allows ten times each and at least 1e-15 (btest's totals measured 1.2e-16 under musl against its 1e-16; Kaishi's choice, 2026-12-20, T1330).
+`solve_fast` and `solve_batch` reuse the setup's unit velocities, so their totals equal a fresh solve's to round-off rather than bit for bit. On every sample with a solver dump, at three states each (alpha, beta, rates at the file's Mach number and reference point), the largest gap in the totals over the fresh solve's peak is below 1e-15 on Linux; each sample's bound below is ten times its measured gap (at least 1e-17), as a power of ten; the deflected columns are the same at states with every control at 3 degrees and every design variable at 0.5, and the derivative columns bound the largest gap in the totals' derivatives (u, d and g columns of CF, CM, CL, CD and CY) over their peak, at the undeflected and at the deflected states, and the surface columns bound the largest gap in every surface's loads (images included) over their peak across the surfaces at the undeflected states, and the strip columns the same for every strip's force, moments and spanloading CNC, and the hinge columns the same for the hinge moments and their derivatives at the deflected states (none: the sample has no control). The Trefftz-plane forces and their derivatives need no column: they come from the circulation alone, which the fast path shares, and the test finds them bit for bit equal on every sample; so are the bodies' loads (forces, panel loads and unit derivatives) on the four samples with bodies (bd, supra, sub, supra-big), which come from the source strengths and the freestream (`fast_path_bound.rs` in crates/volar-aero/tests). `gap` and `h`, whose off-glibc results move most against AVL, are no worse than the others here. The bounds were measured with glibc's libm; with another one (Windows, macOS, the musl CI job) the test allows ten times each and at least 1e-15 (btest's totals measured 1.2e-16 under musl against its 1e-16; Kaishi's choice, 2026-12-20, T1330).
 
 | Sample | Bound | Largest gap on Linux | Bound, deflected | Largest gap deflected | Bound, derivatives | Largest gap derivatives | Bound, derivatives deflected | Largest gap derivatives deflected | Bound, surfaces | Largest gap surfaces | Bound, strips | Largest gap strips | Bound, hinges | Largest gap hinges |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -294,9 +294,9 @@ Under musl 8 of the 334 gaps are above their Linux bound (the furthest, har's to
 
 ## From the command line
 
-`ravl grid FILE.avl --vary VAR=FROM:TO:COUNT ...` runs `grid` and
+`volar grid FILE.avl --vary VAR=FROM:TO:COUNT ...` runs `grid` and
 `solve_grid` about a run case's state (trimmed first when the case needs
-it, as `ravl solve` trims) and prints `table_csv`. The variables are
+it, as `volar solve` trims) and prints `table_csv`. The variables are
 `alpha` and `beta` (degrees), the rotation rate `wx`, `wy`, `wz` (geometry
 axes, per unit speed and length), `mach`, `xref` and the controls by name
 (degrees); `--fast` takes the fast path, `--derivatives` adds the

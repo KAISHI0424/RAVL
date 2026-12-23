@@ -1,13 +1,13 @@
 {
-  "name": "ravl",
-  "displayName": "RAVL",
-  "description": "AVL (Athena Vortex Lattice) files in VS Code: model tree, error checks and 3D view, powered by RAVL, a Rust port of MIT's AVL 3.52.",
+  "name": "volar",
+  "displayName": "VOLAR (Vortex Lattice)",
+  "description": "AVL (Athena Vortex Lattice) files in VS Code: model tree, error checks and 3D view, powered by VOLAR, a Rust port of MIT's AVL 3.52.",
   "version": "0.0.1",
-  "publisher": "ravl",
+  "publisher": "volar",
   "license": "GPL-3.0-or-later",
   "repository": {
     "type": "git",
-    "url": "https://github.com/KAISHI0424/RAVL"
+    "url": "https://github.com/KAISHI0424/VOLAR"
   },
   "engines": {
     "vscode": "^1.95.0"
@@ -21,96 +21,96 @@
     "onLanguage:avl",
     "onLanguage:avl-mass",
     "onLanguage:avl-run",
-    "onLanguage:ravl-sweep",
-    "onWebviewPanel:ravl.results",
-    "onWebviewPanel:ravl.geometry"
+    "onLanguage:volar-sweep",
+    "onWebviewPanel:volar.results",
+    "onWebviewPanel:volar.geometry"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "RAVL only reads AVL files, so it works in Restricted Mode. A folder's own `ravl.serverPath` and `ravl.cliPath` settings are ignored until you trust the folder; your user settings still apply.",
+      "description": "VOLAR only reads AVL files, so it works in Restricted Mode. A folder's own `volar.serverPath` and `volar.cliPath` settings are ignored until you trust the folder; your user settings still apply.",
       "restrictedConfigurations": [
-        "ravl.serverPath",
-        "ravl.cliPath"
+        "volar.serverPath",
+        "volar.cliPath"
       ]
     }
   },
   "contributes": {
     "jsonValidation": [
       {
-        "fileMatch": "*.ravl-check.json",
+        "fileMatch": "*.volar-check.json",
         "url": "./out/schemas/check.schema.json"
       },
       {
-        "fileMatch": "*.ravl-check-sweep.json",
+        "fileMatch": "*.volar-check-sweep.json",
         "url": "./out/schemas/check-sweep.schema.json"
       },
       {
-        "fileMatch": "*.ravl-derivs.json",
+        "fileMatch": "*.volar-derivs.json",
         "url": "./out/schemas/derivs.schema.json"
       },
       {
-        "fileMatch": "*.ravl-geometry.json",
+        "fileMatch": "*.volar-geometry.json",
         "url": "./out/schemas/geometry.schema.json"
       },
       {
-        "fileMatch": "*.ravl-grid.json",
+        "fileMatch": "*.volar-grid.json",
         "url": "./out/schemas/grid.schema.json"
       },
       {
-        "fileMatch": "*.ravl-hinge.json",
+        "fileMatch": "*.volar-hinge.json",
         "url": "./out/schemas/hinge.schema.json"
       },
       {
-        "fileMatch": "*.ravl-loads.json",
+        "fileMatch": "*.volar-loads.json",
         "url": "./out/schemas/loads.schema.json"
       },
       {
-        "fileMatch": "*.ravl-locus.json",
+        "fileMatch": "*.volar-locus.json",
         "url": "./out/schemas/locus.schema.json"
       },
       {
-        "fileMatch": "*.ravl-mass.json",
+        "fileMatch": "*.volar-mass.json",
         "url": "./out/schemas/mass.schema.json"
       },
       {
-        "fileMatch": "*.ravl-modes.json",
+        "fileMatch": "*.volar-modes.json",
         "url": "./out/schemas/modes.schema.json"
       },
       {
-        "fileMatch": "*.ravl-polars.json",
+        "fileMatch": "*.volar-polars.json",
         "url": "./out/schemas/polars.schema.json"
       },
       {
-        "fileMatch": "*.ravl-replay.json",
+        "fileMatch": "*.volar-replay.json",
         "url": "./out/schemas/replay.schema.json"
       },
       {
-        "fileMatch": "*.ravl-response.json",
+        "fileMatch": "*.volar-response.json",
         "url": "./out/schemas/response.schema.json"
       },
       {
-        "fileMatch": "*.ravl-runcases.json",
+        "fileMatch": "*.volar-runcases.json",
         "url": "./out/schemas/runcases.schema.json"
       },
       {
-        "fileMatch": "*.ravl-shear.json",
+        "fileMatch": "*.volar-shear.json",
         "url": "./out/schemas/shear.schema.json"
       },
       {
-        "fileMatch": "*.ravl-solve.json",
+        "fileMatch": "*.volar-solve.json",
         "url": "./out/schemas/solve.schema.json"
       },
       {
-        "fileMatch": "*.ravl-sweep-dry-run.json",
+        "fileMatch": "*.volar-sweep-dry-run.json",
         "url": "./out/schemas/sweep-dry-run.schema.json"
       },
       {
-        "fileMatch": "*.ravl-sweep-rerun.json",
+        "fileMatch": "*.volar-sweep-rerun.json",
         "url": "./out/schemas/sweep-rerun.schema.json"
       },
       {
-        "fileMatch": "*.ravl-sweep-summary.json",
+        "fileMatch": "*.volar-sweep-summary.json",
         "url": "./out/schemas/sweep-summary.schema.json"
       }
     ],
@@ -147,9 +147,9 @@
         "configuration": "./language-configuration.json"
       },
       {
-        "id": "ravl-sweep",
+        "id": "volar-sweep",
         "aliases": [
-          "RAVL sweep file"
+          "VOLAR sweep file"
         ],
         "filenamePatterns": [
           "*.sweep.toml"
@@ -158,104 +158,104 @@
     ],
     "commands": [
       {
-        "command": "ravl.showVersion",
-        "title": "RAVL: Show Version"
+        "command": "volar.showVersion",
+        "title": "VOLAR: Show Version"
       },
       {
-        "command": "ravl.showGeometry",
-        "title": "RAVL: Show 3D Geometry",
+        "command": "volar.showGeometry",
+        "title": "VOLAR: Show 3D Geometry",
         "icon": "$(globe)"
       },
       {
-        "command": "ravl.openSweepEditor",
-        "title": "RAVL: Open Sweep Editor",
+        "command": "volar.openSweepEditor",
+        "title": "VOLAR: Open Sweep Editor",
         "icon": "$(list-tree)"
       },
       {
-        "command": "ravl.newSweepFile",
-        "title": "RAVL: New Sweep File",
+        "command": "volar.newSweepFile",
+        "title": "VOLAR: New Sweep File",
         "icon": "$(new-file)"
       },
       {
-        "command": "ravl.runCase",
-        "title": "RAVL: Run Case",
+        "command": "volar.runCase",
+        "title": "VOLAR: Run Case",
         "icon": "$(play)"
       },
       {
-        "command": "ravl.trim",
-        "title": "RAVL: Trim",
+        "command": "volar.trim",
+        "title": "VOLAR: Trim",
         "icon": "$(target)"
       },
       {
-        "command": "ravl.trimToCl",
-        "title": "RAVL: Trim to This CL...",
+        "command": "volar.trimToCl",
+        "title": "VOLAR: Trim to This CL...",
         "icon": "$(target)"
       },
       {
-        "command": "ravl.showModes",
-        "title": "RAVL: Show Modes",
+        "command": "volar.showModes",
+        "title": "VOLAR: Show Modes",
         "icon": "$(pulse)"
       },
       {
-        "command": "ravl.runAllCases",
-        "title": "RAVL: Run All Cases",
+        "command": "volar.runAllCases",
+        "title": "VOLAR: Run All Cases",
         "icon": "$(run-all)"
       },
       {
-        "command": "ravl.runFailedCases",
-        "title": "RAVL: Run Failed Cases",
+        "command": "volar.runFailedCases",
+        "title": "VOLAR: Run Failed Cases",
         "icon": "$(debug-rerun)"
       },
       {
-        "command": "ravl.cancelRuns",
-        "title": "RAVL: Stop Running Cases",
+        "command": "volar.cancelRuns",
+        "title": "VOLAR: Stop Running Cases",
         "icon": "$(debug-stop)"
       },
       {
-        "command": "ravl.compareCase",
-        "title": "RAVL: Compare with Case...",
+        "command": "volar.compareCase",
+        "title": "VOLAR: Compare with Case...",
         "icon": "$(diff)"
       },
       {
-        "command": "ravl.allCasesColumns",
-        "title": "RAVL: All Cases Columns...",
+        "command": "volar.allCasesColumns",
+        "title": "VOLAR: All Cases Columns...",
         "icon": "$(list-selection)"
       },
       {
-        "command": "ravl.runSweep",
-        "title": "RAVL: Run Sweep",
+        "command": "volar.runSweep",
+        "title": "VOLAR: Run Sweep",
         "icon": "$(run-all)"
       },
       {
-        "command": "ravl.checkSweep",
-        "title": "RAVL: Check Sweep File",
+        "command": "volar.checkSweep",
+        "title": "VOLAR: Check Sweep File",
         "icon": "$(checklist)"
       },
       {
-        "command": "ravl.copyFailedParameters",
-        "title": "RAVL: Copy Failed Points as Parameters",
+        "command": "volar.copyFailedParameters",
+        "title": "VOLAR: Copy Failed Points as Parameters",
         "icon": "$(clippy)"
       },
       {
-        "command": "ravl.rerunFailedSweep",
-        "title": "RAVL: Rerun Failed Sweep Points",
+        "command": "volar.rerunFailedSweep",
+        "title": "VOLAR: Rerun Failed Sweep Points",
         "icon": "$(debug-rerun)"
       },
       {
-        "command": "ravl.exportStl",
-        "title": "RAVL: Export STL",
+        "command": "volar.exportStl",
+        "title": "VOLAR: Export STL",
         "icon": "$(export)"
       },
       {
-        "command": "ravl.openSettings",
-        "title": "RAVL: Open Settings",
+        "command": "volar.openSettings",
+        "title": "VOLAR: Open Settings",
         "icon": "$(gear)"
       }
     ],
     "customEditors": [
       {
-        "viewType": "ravl.sweepEditor",
-        "displayName": "RAVL Sweep Editor",
+        "viewType": "volar.sweepEditor",
+        "displayName": "VOLAR Sweep Editor",
         "selector": [
           {
             "filenamePattern": "*.sweep.toml"
@@ -284,46 +284,46 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "ravl",
-          "title": "RAVL",
+          "id": "volar",
+          "title": "VOLAR",
           "icon": "$(symbol-structure)"
         }
       ]
     },
     "views": {
-      "ravl": [
+      "volar": [
         {
-          "id": "ravl.model",
-          "name": "RAVL Model",
+          "id": "volar.model",
+          "name": "VOLAR Model",
           "icon": "$(symbol-structure)"
         }
       ]
     },
     "configuration": {
-      "title": "RAVL",
+      "title": "VOLAR",
       "properties": {
-        "ravl.serverPath": {
+        "volar.serverPath": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Path to the `ravl-lsp` server. Empty: use the copy bundled with the extension, or `target/debug/ravl-lsp` when running from the RAVL repository."
+          "markdownDescription": "Path to the `volar-lsp` server. Empty: use the copy bundled with the extension, or `target/debug/volar-lsp` when running from the VOLAR repository."
         },
-        "ravl.cliPath": {
+        "volar.cliPath": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Path to the `ravl` program that runs cases, trims and modes. Empty: the `RAVL_CLI` environment variable, else `ravl` beside the `ravl-lsp` server, else the first `ravl` on `PATH`. Takes effect when VS Code reloads the window."
+          "markdownDescription": "Path to the `volar` program that runs cases, trims and modes. Empty: the `VOLAR_CLI` environment variable, else `volar` beside the `volar-lsp` server, else the first `volar` on `PATH`. Takes effect when VS Code reloads the window."
         },
-        "ravl.autoRun": {
+        "volar.autoRun": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Re-run the case shown in the RAVL Results panel when its `.avl` file, its `.run` or `.mass` file, or an airfoil or body file it reads is saved."
+          "markdownDescription": "Re-run the case shown in the VOLAR Results panel when its `.avl` file, its `.run` or `.mass` file, or an airfoil or body file it reads is saved."
         },
-        "ravl.defaultRunCase": {
+        "volar.defaultRunCase": {
           "type": "integer",
           "default": 0,
           "minimum": 0,
-          "markdownDescription": "The run case **RAVL: Run Case** runs from the command palette and the editor title bar (from 1). `0` asks which case when the file has more than one."
+          "markdownDescription": "The run case **VOLAR: Run Case** runs from the command palette and the editor title bar (from 1). `0` asks which case when the file has more than one."
         },
-        "ravl.colourMap": {
+        "volar.colourMap": {
           "type": "string",
           "default": "rainbow",
           "enum": [
@@ -336,7 +336,7 @@
           ],
           "markdownDescription": "The colour map of the 3D view after a run."
         },
-        "ravl.numberFormat": {
+        "volar.numberFormat": {
           "type": "string",
           "default": "avl",
           "enum": [
@@ -347,9 +347,9 @@
             "Fixed decimals as AVL's listings print them (5 for totals, 6 for derivatives).",
             "6 significant digits."
           ],
-          "markdownDescription": "How the RAVL Results panel writes numbers."
+          "markdownDescription": "How the VOLAR Results panel writes numbers."
         },
-        "ravl.differences": {
+        "volar.differences": {
           "type": "string",
           "default": "absolute",
           "enum": [
@@ -360,9 +360,9 @@
             "The difference itself, with the number's decimals.",
             "In percent of the other value (3 significant digits; n/a where that value is zero)."
           ],
-          "markdownDescription": "How the RAVL Results panel writes a number's change from another run (its differences, Copy, the report and the CSV)."
+          "markdownDescription": "How the VOLAR Results panel writes a number's change from another run (its differences, Copy, the report and the CSV)."
         },
-        "ravl.allCasesColumns": {
+        "volar.allCasesColumns": {
           "type": "array",
           "default": [
             "alpha",
@@ -401,229 +401,229 @@
           "uniqueItems": true,
           "markdownDescription": "The numbers the **All cases** table shows for each run case, in order: flight state (`alpha`, `beta`, `Mach`, rates), totals (`CL`, `CD`, `CDind`, `CDvis`, `Cl`, `Cm`, `Cn`, `e`, ...), the neutral point `Xnp` and the `spiral` stability parameter. Unknown names are ignored; none left gives the default."
         },
-        "ravl.levels": {
+        "volar.levels": {
           "type": "string",
           "default": "",
           "pattern": "^$|^[ABC],(I|IIL|IIC|III|IV)$",
           "patternErrorMessage": "A category and class such as A,IIL: A, B or C, a comma, then I, IIL, IIC, III or IV.",
-          "markdownDescription": "The MIL-F-8785C flight phase category and airplane class for the modes' flying-quality levels, such as `A,IIL` (`ravl modes --levels`). With it the RAVL Results panel's Modes table shows each mode's level and the short period's CAP. Empty: no levels."
+          "markdownDescription": "The MIL-F-8785C flight phase category and airplane class for the modes' flying-quality levels, such as `A,IIL` (`volar modes --levels`). With it the VOLAR Results panel's Modes table shows each mode's level and the short period's CAP. Empty: no levels."
         },
-        "ravl.conditionNumbers": {
+        "volar.conditionNumbers": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "Add each eigenvalue's condition number to the RAVL Results panel's Modes table (`ravl modes --conditions`): near 1 the eigenvalue is well defined; a large one means a small change of the model can move it a lot."
+          "markdownDescription": "Add each eigenvalue's condition number to the VOLAR Results panel's Modes table (`volar modes --conditions`): near 1 the eigenvalue is well defined; a large one means a small change of the model can move it a lot."
         }
       }
     },
     "menus": {
       "view/title": [
         {
-          "command": "ravl.showGeometry",
-          "when": "view == ravl.model",
+          "command": "volar.showGeometry",
+          "when": "view == volar.model",
           "group": "navigation"
         },
         {
-          "command": "ravl.openSettings",
-          "when": "view == ravl.model",
+          "command": "volar.openSettings",
+          "when": "view == volar.model",
           "group": "navigation"
         }
       ],
       "editor/title": [
         {
-          "command": "ravl.runCase",
+          "command": "volar.runCase",
           "when": "resourceLangId == avl || resourceLangId == avl-run",
           "group": "navigation"
         },
         {
-          "command": "ravl.showGeometry",
+          "command": "volar.showGeometry",
           "when": "resourceLangId == avl",
           "group": "navigation"
         },
         {
-          "command": "ravl.openSweepEditor",
-          "when": "resourceLangId == ravl-sweep",
+          "command": "volar.openSweepEditor",
+          "when": "resourceLangId == volar-sweep",
           "group": "navigation"
         },
         {
-          "command": "ravl.runSweep",
-          "when": "resourceLangId == ravl-sweep",
+          "command": "volar.runSweep",
+          "when": "resourceLangId == volar-sweep",
           "group": "navigation"
         },
         {
-          "command": "ravl.exportStl",
+          "command": "volar.exportStl",
           "when": "resourceLangId == avl",
-          "group": "1_ravl"
+          "group": "1_volar"
         },
         {
-          "command": "ravl.trim",
+          "command": "volar.trim",
           "when": "resourceLangId == avl || resourceLangId == avl-run",
-          "group": "1_ravl"
+          "group": "1_volar"
         },
         {
-          "command": "ravl.showModes",
+          "command": "volar.showModes",
           "when": "resourceLangId == avl || resourceLangId == avl-run",
-          "group": "1_ravl"
+          "group": "1_volar"
         },
         {
-          "command": "ravl.newSweepFile",
+          "command": "volar.newSweepFile",
           "when": "resourceLangId == avl",
-          "group": "1_ravl"
+          "group": "1_volar"
         },
         {
-          "command": "ravl.checkSweep",
-          "when": "resourceLangId == ravl-sweep",
-          "group": "1_ravl"
+          "command": "volar.checkSweep",
+          "when": "resourceLangId == volar-sweep",
+          "group": "1_volar"
         }
       ],
       "commandPalette": [
         {
-          "command": "ravl.newSweepFile",
+          "command": "volar.newSweepFile",
           "when": "editorLangId == avl"
         },
         {
-          "command": "ravl.showGeometry",
-          "when": "editorLangId == avl || view == ravl.model || activeWebviewPanelId == ravl.geometry"
+          "command": "volar.showGeometry",
+          "when": "editorLangId == avl || view == volar.model || activeWebviewPanelId == volar.geometry"
         },
         {
-          "command": "ravl.openSweepEditor",
-          "when": "editorLangId == ravl-sweep"
+          "command": "volar.openSweepEditor",
+          "when": "editorLangId == volar-sweep"
         },
         {
-          "command": "ravl.runCase",
-          "when": "editorLangId == avl || editorLangId == avl-run || view == ravl.model"
+          "command": "volar.runCase",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
         {
-          "command": "ravl.trim",
-          "when": "editorLangId == avl || editorLangId == avl-run || view == ravl.model"
+          "command": "volar.trim",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
         {
-          "command": "ravl.trimToCl",
+          "command": "volar.trimToCl",
           "when": "false"
         },
         {
-          "command": "ravl.showModes",
-          "when": "editorLangId == avl || editorLangId == avl-run || view == ravl.model"
+          "command": "volar.showModes",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
         {
-          "command": "ravl.runAllCases",
-          "when": "editorLangId == avl || editorLangId == avl-run || view == ravl.model"
+          "command": "volar.runAllCases",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
         {
-          "command": "ravl.runFailedCases",
-          "when": "editorLangId == avl || editorLangId == avl-run || view == ravl.model"
+          "command": "volar.runFailedCases",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
         {
-          "command": "ravl.cancelRuns",
-          "when": "ravl.runningCases"
+          "command": "volar.cancelRuns",
+          "when": "volar.runningCases"
         },
         {
-          "command": "ravl.compareCase",
-          "when": "activeWebviewPanelId == ravl.results"
+          "command": "volar.compareCase",
+          "when": "activeWebviewPanelId == volar.results"
         },
         {
-          "command": "ravl.allCasesColumns",
-          "when": "activeWebviewPanelId == ravl.results"
+          "command": "volar.allCasesColumns",
+          "when": "activeWebviewPanelId == volar.results"
         },
         {
-          "command": "ravl.runSweep",
-          "when": "editorLangId == ravl-sweep"
+          "command": "volar.runSweep",
+          "when": "editorLangId == volar-sweep"
         },
         {
-          "command": "ravl.checkSweep",
-          "when": "editorLangId == ravl-sweep"
+          "command": "volar.checkSweep",
+          "when": "editorLangId == volar-sweep"
         },
         {
-          "command": "ravl.copyFailedParameters",
-          "when": "editorLangId == ravl-sweep"
+          "command": "volar.copyFailedParameters",
+          "when": "editorLangId == volar-sweep"
         },
         {
-          "command": "ravl.rerunFailedSweep",
-          "when": "editorLangId == ravl-sweep"
+          "command": "volar.rerunFailedSweep",
+          "when": "editorLangId == volar-sweep"
         },
         {
-          "command": "ravl.exportStl",
-          "when": "editorLangId == avl || view == ravl.model"
+          "command": "volar.exportStl",
+          "when": "editorLangId == avl || view == volar.model"
         }
       ],
       "view/item/context": [
         {
-          "command": "ravl.runCase",
-          "when": "view == ravl.model && viewItem == runCase",
+          "command": "volar.runCase",
+          "when": "view == volar.model && viewItem == runCase",
           "group": "inline"
         },
         {
-          "command": "ravl.runCase",
-          "when": "view == ravl.model && viewItem == runCase",
+          "command": "volar.runCase",
+          "when": "view == volar.model && viewItem == runCase",
           "group": "1_run@1"
         },
         {
-          "command": "ravl.trim",
-          "when": "view == ravl.model && viewItem == runCase",
+          "command": "volar.trim",
+          "when": "view == volar.model && viewItem == runCase",
           "group": "1_run@2"
         },
         {
-          "command": "ravl.trimToCl",
-          "when": "view == ravl.model && viewItem == runCase",
+          "command": "volar.trimToCl",
+          "when": "view == volar.model && viewItem == runCase",
           "group": "1_run@3"
         },
         {
-          "command": "ravl.showModes",
-          "when": "view == ravl.model && viewItem == runCase",
+          "command": "volar.showModes",
+          "when": "view == volar.model && viewItem == runCase",
           "group": "1_run@4"
         },
         {
-          "command": "ravl.runAllCases",
-          "when": "view == ravl.model && viewItem == runCases",
+          "command": "volar.runAllCases",
+          "when": "view == volar.model && viewItem == runCases",
           "group": "inline"
         },
         {
-          "command": "ravl.runAllCases",
-          "when": "view == ravl.model && viewItem == runCases",
+          "command": "volar.runAllCases",
+          "when": "view == volar.model && viewItem == runCases",
           "group": "1_run@1"
         },
         {
-          "command": "ravl.runFailedCases",
-          "when": "view == ravl.model && viewItem == runCases",
+          "command": "volar.runFailedCases",
+          "when": "view == volar.model && viewItem == runCases",
           "group": "1_run@2"
         },
         {
-          "command": "ravl.runSweep",
-          "when": "view == ravl.model && viewItem =~ /^sweepFile/",
+          "command": "volar.runSweep",
+          "when": "view == volar.model && viewItem =~ /^sweepFile/",
           "group": "inline"
         },
         {
-          "command": "ravl.runSweep",
-          "when": "view == ravl.model && viewItem =~ /^sweepFile/",
+          "command": "volar.runSweep",
+          "when": "view == volar.model && viewItem =~ /^sweepFile/",
           "group": "1_run@1"
         },
         {
-          "command": "ravl.copyFailedParameters",
-          "when": "view == ravl.model && viewItem =~ /^sweepFile/",
+          "command": "volar.copyFailedParameters",
+          "when": "view == volar.model && viewItem =~ /^sweepFile/",
           "group": "1_run@2"
         },
         {
-          "command": "ravl.copyFailedParameters",
-          "when": "view == ravl.model && viewItem == sweepFileFailed",
+          "command": "volar.copyFailedParameters",
+          "when": "view == volar.model && viewItem == sweepFileFailed",
           "group": "inline"
         },
         {
-          "command": "ravl.rerunFailedSweep",
-          "when": "view == ravl.model && viewItem == sweepFileFailed",
+          "command": "volar.rerunFailedSweep",
+          "when": "view == volar.model && viewItem == sweepFileFailed",
           "group": "1_run@3"
         },
         {
-          "command": "ravl.checkSweep",
-          "when": "view == ravl.model && viewItem =~ /^sweepFile/",
+          "command": "volar.checkSweep",
+          "when": "view == volar.model && viewItem =~ /^sweepFile/",
           "group": "1_run@4"
         },
         {
-          "command": "ravl.exportStl",
-          "when": "view == ravl.model && viewItem == configuration",
+          "command": "volar.exportStl",
+          "when": "view == volar.model && viewItem == configuration",
           "group": "1_export"
         },
         {
-          "command": "ravl.showGeometry",
-          "when": "view == ravl.model && viewItem == configuration",
+          "command": "volar.showGeometry",
+          "when": "view == volar.model && viewItem == configuration",
           "group": "1_export"
         }
       ]
@@ -635,9 +635,9 @@
     "lint": "eslint src",
     "pretest": "npm run compile",
     "test": "vscode-test",
-    "package": "vsce package --out ravl.vsix",
+    "package": "vsce package --out volar.vsix",
     "test:grammar": "npm run compile && node --test \"out/grammar-test/**/*.test.js\"",
-    "update:grammar": "npm run compile && node -e \"process.env.RAVL_UPDATE_SNAPSHOTS='1';require('child_process').execFileSync(process.execPath,['--test','out/grammar-test/snapshots.test.js'],{stdio:'inherit'})\"",
+    "update:grammar": "npm run compile && node -e \"process.env.VOLAR_UPDATE_SNAPSHOTS='1';require('child_process').execFileSync(process.execPath,['--test','out/grammar-test/snapshots.test.js'],{stdio:'inherit'})\"",
     "test:unit": "npm run compile && node --test \"out/grammar-test/**/*.test.js\" \"out/unit-test/**/*.test.js\""
   },
   "devDependencies": {

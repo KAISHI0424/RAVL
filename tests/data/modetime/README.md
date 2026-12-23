@@ -21,4 +21,4 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-settings.keys >
   before it (asked), a word starting with `I`, leading blanks, `1e40`
   (`0.10000E+41`), `-0` (`-0.0000`), blank answer lines skipped.
 
-`crates/ravl-dyn/tests/mode_time.rs` replays both.
+`crates/volar-dyn/tests/mode_time.rs` replays both.

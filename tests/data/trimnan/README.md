@@ -20,5 +20,5 @@ done
 Every X prints 20 steps of NaN and "Trim convergence failed": the NaN
 target makes the Newton system NaN, and once the state is NaN it stays NaN
 (EXEC sets only the five flight variables directly, so a NaN deflection
-never leaves the Newton update). `crates/ravl-aero/tests/trim_nan.rs`
+never leaves the Newton update). `crates/volar-aero/tests/trim_nan.rs`
 replays the sessions.

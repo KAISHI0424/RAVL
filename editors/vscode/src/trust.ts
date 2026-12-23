@@ -1,10 +1,10 @@
-// Restricted Mode (T519): which `ravl.serverPath` value may be used (and,
-// T1633, which `ravl.cliPath` value: the same rule).
+// Restricted Mode (T519): which `volar.serverPath` value may be used (and,
+// T1633, which `volar.cliPath` value: the same rule).
 //
 // The extension declares `untrustedWorkspaces: { supported: "limited" }`, so
 // it runs in folders the user has not trusted. Everything it does there only
 // reads files, except starting the server: a folder's own settings could
-// point `ravl.serverPath` at a program inside that folder. So in an untrusted
+// point `volar.serverPath` at a program inside that folder. So in an untrusted
 // folder only the user's own setting counts (VS Code also enforces this
 // through `restrictedConfigurations`); workspace and folder values are ignored.
 
@@ -15,7 +15,7 @@ export interface SettingValues {
   readonly workspaceFolderValue?: string;
 }
 
-/** The `ravl.serverPath` to use, or `""` for "find the server yourself". */
+/** The `volar.serverPath` to use, or `""` for "find the server yourself". */
 export function serverPathSetting(values: SettingValues | undefined, trusted: boolean): string {
   if (values === undefined) {
     return "";
@@ -27,8 +27,8 @@ export function serverPathSetting(values: SettingValues | undefined, trusted: bo
 }
 
 /**
- * T1633: the server's environment for a `ravl.cliPath` value (already
- * picked by {@link serverPathSetting}): `base` with `RAVL_CLI` set to it, or
+ * T1633: the server's environment for a `volar.cliPath` value (already
+ * picked by {@link serverPathSetting}): `base` with `VOLAR_CLI` set to it, or
  * `undefined` (the server inherits the extension host's environment) when
  * it is empty.
  */
@@ -36,5 +36,5 @@ export function serverEnv(
   cliPath: string,
   base: Readonly<Record<string, string | undefined>>,
 ): Record<string, string | undefined> | undefined {
-  return cliPath === "" ? undefined : { ...base, RAVL_CLI: cliPath };
+  return cliPath === "" ? undefined : { ...base, VOLAR_CLI: cliPath };
 }

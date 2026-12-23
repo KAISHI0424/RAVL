@@ -1,5 +1,5 @@
 // T1616: the sweep editor's form model (media/sweep-form.js) on the
-// server's ravl/sweep answers (crates/ravl-lsp/tests/sweep/*.json): the
+// server's volar/sweep answers (crates/volar-lsp/tests/sweep/*.json): the
 // fields shown, the change each edit sends, the messages for text the
 // form refuses, and the manifest's custom editor.
 
@@ -84,7 +84,7 @@ interface FormModule {
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const FILE_IDS = ["sweep.model", "sweep.mass", "sweep.run"];
-const SNAPS = path.resolve(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "sweep");
+const SNAPS = path.resolve(ROOT, "..", "..", "crates", "volar-lsp", "tests", "sweep");
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
 
 async function form(): Promise<FormModule> {
@@ -162,7 +162,7 @@ test("error.json: only the parser's error", async () => {
   const got = f.fieldsOf(a);
   assert.deepStrictEqual(got, { error: a.error, fields: [] });
   assert.strictEqual(got.error?.line, 5);
-  assert.deepStrictEqual(f.fieldsOf(null).error, { line: 0, message: "not a RAVL sweep file" });
+  assert.deepStrictEqual(f.fieldsOf(null).error, { line: 0, message: "not a VOLAR sweep file" });
 });
 
 test("each edit sends its change", async () => {
@@ -237,18 +237,22 @@ test("text the form cannot take gets an exact message", async () => {
 test("the manifest offers the sweep editor for *.sweep.toml", () => {
   assert.deepStrictEqual(PKG.contributes.customEditors, [
     {
-      viewType: "ravl.sweepEditor",
-      displayName: "RAVL Sweep Editor",
+      viewType: "volar.sweepEditor",
+      displayName: "VOLAR Sweep Editor",
       selector: [{ filenamePattern: "*.sweep.toml" }],
       priority: "option",
     },
   ]);
-  const lang = PKG.contributes.languages.find((l: { id: string }) => l.id === "ravl-sweep");
-  assert.deepStrictEqual(lang, { id: "ravl-sweep", aliases: ["RAVL sweep file"], filenamePatterns: ["*.sweep.toml"] });
-  const cmd = PKG.contributes.commands.find((c: { command: string }) => c.command === "ravl.openSweepEditor");
+  const lang = PKG.contributes.languages.find((l: { id: string }) => l.id === "volar-sweep");
+  assert.deepStrictEqual(lang, {
+    id: "volar-sweep",
+    aliases: ["VOLAR sweep file"],
+    filenamePatterns: ["*.sweep.toml"],
+  });
+  const cmd = PKG.contributes.commands.find((c: { command: string }) => c.command === "volar.openSweepEditor");
   assert.deepStrictEqual(cmd, {
-    command: "ravl.openSweepEditor",
-    title: "RAVL: Open Sweep Editor",
+    command: "volar.openSweepEditor",
+    title: "VOLAR: Open Sweep Editor",
     icon: "$(list-tree)",
   });
 });
@@ -298,8 +302,8 @@ test("T1741: a picked file's name is relative to the sweep file, with / between 
 test("T2434: the mass and run fields show the server's companion note as their hint", async () => {
   const f = await form();
   const full = answer("full") as Answer & { files: Record<string, string | null> };
-  const massNote = "`ravl sweep` reads heavy.mass here, not the model's own plane.mass beside it";
-  const runNote = "`ravl sweep` reads sub/cruise.run here, not the model's own plane.run beside it";
+  const massNote = "`volar sweep` reads heavy.mass here, not the model's own plane.mass beside it";
+  const runNote = "`volar sweep` reads sub/cruise.run here, not the model's own plane.run beside it";
   const shown = (a: unknown) =>
     f
       .fieldsOf(a as Answer)
@@ -384,7 +388,7 @@ test("T1743: a name that leaves the sweep file's folder gets a hint, a missing f
 test("T1745: Run sweep is off while a named file is missing or the folder is untrusted", async () => {
   const f = await form();
   const full = answer("full") as Answer & { files: Record<string, string | null> };
-  assert.deepStrictEqual(f.runState(full, true), { disabled: false, title: "Run ravl sweep on this file" });
+  assert.deepStrictEqual(f.runState(full, true), { disabled: false, title: "Run volar sweep on this file" });
   assert.deepStrictEqual(f.runState(full, false), { disabled: true, title: "Trust this folder to run sweeps" });
   const mass = "mass file /w/plane.mass: No such file or directory (os error 2)";
   const run = "run file /w/plane.run: No such file or directory (os error 2)";
@@ -402,7 +406,7 @@ test("T1745: Run sweep is off while a named file is missing or the folder is unt
   });
   const old: Record<string, unknown> = { ...full };
   delete old.files;
-  assert.deepStrictEqual(f.runState(old, true), { disabled: false, title: "Run ravl sweep on this file" });
+  assert.deepStrictEqual(f.runState(old, true), { disabled: false, title: "Run volar sweep on this file" });
 });
 
 test("T1746: the point count beside Run sweep", async () => {
@@ -468,7 +472,7 @@ test("T1931: a derived expression that divides by zero gets the refusal as its n
 test("T1938: Run sweep is off while a derived expression divides by zero", async () => {
   const f = await form();
   const full = answer("full") as Answer & { derived_error: unknown };
-  const on = { disabled: false, title: "Run ravl sweep on this file" };
+  const on = { disabled: false, title: "Run volar sweep on this file" };
   assert.deepStrictEqual(f.runState(full, true), on);
   const zero = { ...full, derived_error: { line: 23, message: "`expr` of `Sref` divides by zero" } };
   assert.deepStrictEqual(f.runState(zero, true), {
@@ -482,7 +486,7 @@ test("T1938: Run sweep is off while a derived expression divides by zero", async
 test("T1747: Run sweep is off over max_points", async () => {
   const f = await form();
   const full = answer("full") as Answer & { points: number | null; sweep: Record<string, unknown> };
-  const on = { disabled: false, title: "Run ravl sweep on this file" };
+  const on = { disabled: false, title: "Run volar sweep on this file" };
   assert.deepStrictEqual(f.runState({ ...full, points: 100 }, true), on);
   assert.deepStrictEqual(f.runState({ ...full, points: 101 }, true), {
     disabled: true,
@@ -685,7 +689,7 @@ test("T1754: unknown columns and sensitivities get a note", async () => {
     },
   };
   assert.deepStrictEqual(notes(bad), [
-    ["output.columns", "`CLtot` is not a column ravl sweep knows"],
+    ["output.columns", "`CLtot` is not a column volar sweep knows"],
     // T1955: with the nearest model path of each.
     ["output.sensitivities", "`flap`, `Bref` are not model paths of the model; for `Bref` did you mean `Sref`?"],
   ]);
@@ -694,7 +698,7 @@ test("T1754: unknown columns and sensitivities get a note", async () => {
 test("T1953: an unknown column's note names the nearest known columns", async () => {
   const f = await form();
   const full = answer("full") as Answer & { sweep: Record<string, unknown>; columns: string[] };
-  // The rule of ravl-lsp's quick fixes (crates/ravl-lsp/tests/sweep.rs).
+  // The rule of volar-lsp's quick fixes (crates/volar-lsp/tests/sweep.rs).
   assert.deepStrictEqual(f.nearestNames("Cmm", full.columns), ["Cm", "Cmq", "Cma"]);
   assert.deepStrictEqual(f.nearestNames("CLtot", full.columns), []);
   assert.deepStrictEqual(f.nearestNames("rol.re", full.columns), ["roll.re"]);
@@ -705,11 +709,11 @@ test("T1953: an unknown column's note names the nearest known columns", async ()
   const note = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "output.columns")?.note;
   assert.strictEqual(
     note(cols(["CL", "Cmm"])),
-    "`Cmm` is not a column ravl sweep knows; for `Cmm` did you mean `Cm`, `Cmq` or `Cma`?",
+    "`Cmm` is not a column volar sweep knows; for `Cmm` did you mean `Cm`, `Cmq` or `Cma`?",
   );
   assert.strictEqual(
     note(cols(["rol.re", "CLtot"])),
-    "`rol.re`, `CLtot` are not columns ravl sweep knows; for `rol.re` did you mean `roll.re`?",
+    "`rol.re`, `CLtot` are not columns volar sweep knows; for `rol.re` did you mean `roll.re`?",
   );
 });
 
@@ -803,7 +807,7 @@ test("T1958: a derived expression suggests the parameter names", async () => {
 
 test("T1959: a refused derived value's message is its field's note", async () => {
   const f = await form();
-  // `ravl sweep --dry-run` on tests/data/sweepfile/sweep.toml with
+  // `volar sweep --dry-run` on tests/data/sweepfile/sweep.toml with
   // [[derived]] path = "Bref", expr = "2 * chord" appended.
   const msg = "line 20: `expr`: `c` at column 5 starts no number, parameter path or `(`";
   assert.strictEqual(f.refusedNote("derived.0.expr", msg), msg);
@@ -817,7 +821,7 @@ test("T1959: a refused derived value's message is its field's note", async () =>
 
 test("T1960: a refused parameter change's message is its field's note", async () => {
   const f = await form();
-  // `ravl sweep --dry-run` on a sweep file whose parameter has `values = []`.
+  // `volar sweep --dry-run` on a sweep file whose parameter has `values = []`.
   const msg = "line 6: `values` is empty";
   assert.strictEqual(f.refusedNote("parameter.0.values", msg), msg);
   assert.strictEqual(f.refusedNote("parameter.1.path", msg), msg);
@@ -845,7 +849,7 @@ test("T1961: a new input clears that field's refused note", async () => {
 test("T1962: the docs say where a refused form change's message shows", async () => {
   const f = await form();
   const docs = fs.readFileSync(path.resolve(ROOT, "..", "..", "docs", "vscode-model.md"), "utf8");
-  const section = docs.slice(docs.indexOf("# `ravl/sweepEdit`"), docs.indexOf("# `ravl/run`"));
+  const section = docs.slice(docs.indexOf("# `volar/sweepEdit`"), docs.indexOf("# `volar/run`"));
   const flat = section.replace(/\s+/g, " ");
   assert.ok(flat.includes("The sweep editor shows that message above the form"), flat);
   // Every field kind the docs name gets the note, and only those.
@@ -866,7 +870,7 @@ test("T1962: the docs say where a refused form change's message shows", async ()
 
 test("T1963: a refused columns or sensitivities change is that field's note", async () => {
   const f = await form();
-  // `ravl sweep --dry-run` on a sweep file with `columns = ["CL", "CL"]`.
+  // `volar sweep --dry-run` on a sweep file with `columns = ["CL", "CL"]`.
   const msg = "line 9: column `CL` is listed twice";
   assert.strictEqual(f.refusedNote("output.columns", msg), msg);
   assert.strictEqual(f.refusedNote("output.sensitivities", msg), msg);
@@ -875,7 +879,7 @@ test("T1963: a refused columns or sensitivities change is that field's note", as
 
 test("T1964: a refused sampling, samples or seed change is that field's note", async () => {
   const f = await form();
-  // `ravl sweep --dry-run` on lhs sweep files with `samples = 0` and `seed = -1`.
+  // `volar sweep --dry-run` on lhs sweep files with `samples = 0` and `seed = -1`.
   const samples = "line 5: `samples` must be a positive integer";
   const seed = "line 6: `seed` must be an integer of at least 0";
   assert.strictEqual(f.refusedNote("sweep.samples", samples), samples);
@@ -885,7 +889,7 @@ test("T1964: a refused sampling, samples or seed change is that field's note", a
 
 test("T1965: a refused run case change is the case field's note", async () => {
   const f = await form();
-  // `ravl sweep --dry-run` on a sweep file with `case = 0`.
+  // `volar sweep --dry-run` on a sweep file with `case = 0`.
   const msg = "line 4: `case` must be a positive integer";
   assert.strictEqual(f.refusedNote("sweep.case", msg), msg);
   assert.deepStrictEqual(f.nextRefusedNotes({}, { type: "refused", id: "sweep.case", message: msg }), {
@@ -898,7 +902,7 @@ test("T1965: a refused run case change is the case field's note", async () => {
 
 test("T1966: a refused CSV file change is the CSV field's note", async () => {
   const f = await form();
-  // `ravl sweep --dry-run` on a sweep file with [output] `csv = ""`.
+  // `volar sweep --dry-run` on a sweep file with [output] `csv = ""`.
   const msg = "line 10: `csv` must be a non-empty string";
   assert.strictEqual(f.refusedNote("output.csv", msg), msg);
   assert.strictEqual(f.refusedNote("output.csvs", msg), null);
@@ -906,7 +910,7 @@ test("T1966: a refused CSV file change is the CSV field's note", async () => {
 
 test("T1967: a refused Levels for change is that field's note", async () => {
   const f = await form();
-  // `ravl sweep --dry-run` on a sweep file with `hq_category = "D"`.
+  // `volar sweep --dry-run` on a sweep file with `hq_category = "D"`.
   const msg = "line 10: `hq_category` must be a MIL-F-8785C category: A, B, C, not `D`";
   assert.strictEqual(f.refusedNote("output.hq", msg), msg);
   assert.strictEqual(f.refusedNote("output.hqs", msg), null);
@@ -914,7 +918,7 @@ test("T1967: a refused Levels for change is that field's note", async () => {
 
 test("T1968: a refused model, mass or run change is that field's note", async () => {
   const f = await form();
-  // `ravl sweep --dry-run` on a sweep file with `mass = ""`.
+  // `volar sweep --dry-run` on a sweep file with `mass = ""`.
   const msg = "line 3: `mass` must be a non-empty string";
   for (const id of ["sweep.model", "sweep.mass", "sweep.run"]) {
     assert.strictEqual(f.refusedNote(id, msg), msg, id);
@@ -1001,13 +1005,13 @@ test("T1972: numbered fields keep a short visible caption", async () => {
 
 test("T1973: the columns hint matches the lsp's mass file diagnostic", async () => {
   const f = await form();
-  // crates/ravl-lsp/src/sweep.rs: "mode column `X` needs a mass file (the system's mass and inertia)".
-  const lsp = fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-lsp", "src", "sweep.rs"), "utf8");
+  // crates/volar-lsp/src/sweep.rs: "mode column `X` needs a mass file (the system's mass and inertia)".
+  const lsp = fs.readFileSync(path.join(ROOT, "..", "..", "crates", "volar-lsp", "src", "sweep.rs"), "utf8");
   const tail = "needs a mass file (the system's mass and inertia)";
   assert.ok(lsp.includes(`"mode column \`{}\` ${tail}"`));
   assert.ok(f.FIELD_HINTS.columns.endsWith(tail));
   // Its example is a real mode column.
-  const aero = fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-aero", "src", "sweep.rs"), "utf8");
+  const aero = fs.readFileSync(path.join(ROOT, "..", "..", "crates", "volar-aero", "src", "sweep.rs"), "utf8");
   assert.ok(aero.includes('"short_period.zeta",'));
 });
 
@@ -1059,7 +1063,7 @@ test("T1977: the run case hint gives way to the case note", async () => {
     { number: 2, title: "Climb" },
   ];
   const missing = field({ ...full, cases, sweep: { ...full.sweep, case: 3 } });
-  // T2342: the words of `ravl sweep` and the text editor's diagnostic.
+  // T2342: the words of `volar sweep` and the text editor's diagnostic.
   assert.strictEqual(missing?.note, "run case 3: does not exist (2 read)");
   assert.strictEqual(field({ ...full, cases, sweep: { ...full.sweep, case: 2 } })?.note, undefined);
   const docs = fs.readFileSync(path.join(ROOT, "..", "..", "docs", "sweep.md"), "utf8");
@@ -1151,9 +1155,9 @@ test("T1984: the summary shows sp_level values with their meaning, Copy the numb
   assert.ok(f.previewText(t).includes("sp_level\t1\t2\t4\t5"));
 });
 
-test("T1988: the form's level words are ravl_aero::sweep::LEVEL_WORDS", async () => {
+test("T1988: the form's level words are volar_aero::sweep::LEVEL_WORDS", async () => {
   const f = await form();
-  const rust = fs.readFileSync(path.join(ROOT, "..", "..", "crates", "ravl-aero", "src", "sweep.rs"), "utf8");
+  const rust = fs.readFileSync(path.join(ROOT, "..", "..", "crates", "volar-aero", "src", "sweep.rs"), "utf8");
   const m = /pub const LEVEL_WORDS: \[&str; 4\] = \[([^\]]*)\];/.exec(rust);
   assert.ok(m !== null, "sweep.rs defines LEVEL_WORDS");
   const words = [...m[1].matchAll(/"([^"]*)"/g)].map((x) => x[1]);
@@ -1190,7 +1194,7 @@ test("T2365: a dropped trim is the parameter path's note", async () => {
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with
-// sp_level as a column and no levels, the field carries ravl sweep's note.
+// sp_level as a column and no levels, the field carries volar sweep's note.
 test("T1913: the Levels for field", async () => {
   const f = await form();
   const full = answer("full") as Answer & { sweep: Record<string, unknown> };
@@ -1231,7 +1235,7 @@ test("T1913: the Levels for field", async () => {
   assert.strictEqual(field({ ...full, sweep: { ...full.sweep, hq: null } })?.note, undefined);
 });
 
-test("T1756: a mode column without a mass file gets ravl sweep's note", async () => {
+test("T1756: a mode column without a mass file gets volar sweep's note", async () => {
   const f = await form();
   const full = answer("full") as Answer & { sweep: Record<string, unknown> };
   const note = (a: unknown) => f.fieldsOf(a).fields.find((x) => x.id === "output.columns")?.note;
@@ -1283,7 +1287,7 @@ const HINT_T1976 =
   "step (start, stop, step): from start while not past stop; bounds (start, stop): a range for lhs sampling";
 
 const HINT_T1979 =
-  "where ravl sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one";
+  "where volar sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one";
 
 const HINT_T1983 =
   "MIL-F-8785C category and class for the sp_level column, such as A,IIL; " +
@@ -1416,8 +1420,8 @@ test("T1762: the starter sweep file and its free name", () => {
     freeSweepName("b737", (n) => taken.has(n)),
     "b737.sweep.toml",
   );
-  const cmd = PKG.contributes.commands.find((c: { command: string }) => c.command === "ravl.newSweepFile");
-  assert.deepStrictEqual(cmd, { command: "ravl.newSweepFile", title: "RAVL: New Sweep File", icon: "$(new-file)" });
+  const cmd = PKG.contributes.commands.find((c: { command: string }) => c.command === "volar.newSweepFile");
+  assert.deepStrictEqual(cmd, { command: "volar.newSweepFile", title: "VOLAR: New Sweep File", icon: "$(new-file)" });
 });
 
 test("T1770: the preview names the files the sweep reads", async () => {
@@ -1437,7 +1441,7 @@ test("T1770: the preview names the files the sweep reads", async () => {
 
 test("T1771: the summary table of the CSV the sweep wrote", async () => {
   const f = await form();
-  // What `ravl sweep --summary CSV --json` prints for tests/data/sweepfile
+  // What `volar sweep --summary CSV --json` prints for tests/data/sweepfile
   // (docs/cli-json.md), plus a column without values.
   const summary = {
     solved: 6,
@@ -1471,7 +1475,7 @@ test("T1771: the summary table of the CSV the sweep wrote", async () => {
     ],
   });
   // T1919: a "Levels" column once an sp_level column has level counts, as
-  // the CLI's text summary writes them (crates/ravl-cli/tests/sweep_cmd.rs).
+  // the CLI's text summary writes them (crates/volar-cli/tests/sweep_cmd.rs).
   const withLevels = {
     ...summary,
     columns: [
@@ -1558,7 +1562,7 @@ test("T1774: Open CSV opens the written file", async () => {
   const summary = { solved: 1, failed: 0, columns: [] };
   assert.strictEqual(f.summaryCsv({ csv: "/w/out.csv", summary, error: null }), "/w/out.csv");
   assert.strictEqual(
-    f.summaryCsv({ csv: "/w/out.csv", summary: null, error: "ravl sweep: /w/out.csv: not a sweep CSV" }),
+    f.summaryCsv({ csv: "/w/out.csv", summary: null, error: "volar sweep: /w/out.csv: not a sweep CSV" }),
     "/w/out.csv",
     "a file the program refuses still opens",
   );
@@ -1607,7 +1611,7 @@ test("T1786: the failed points of a CSV and the sweep file that reruns them", as
     "line 2 of the CSV: a parameter value is not a number",
   );
   // The full form (every key): its rerun file, which the language server's
-  // test parses (crates/ravl-lsp/tests/sweep/rerun.sweep.toml).
+  // test parses (crates/volar-lsp/tests/sweep/rerun.sweep.toml).
   const full = answer("full") as unknown as { sweep: Parameters<typeof rerunSweepText>[0] };
   const points = failedPoints(csv, 2);
   assert.ok(Array.isArray(points));
@@ -1636,7 +1640,7 @@ test("T1786: the failed points of a CSV and the sweep file that reruns them", as
       [[3], [1e-7]],
       "s.toml",
     ),
-    '# The failed points of s.toml, to run again (RAVL: Rerun failed).\n[sweep]\nmodel = "a.avl"\nsampling = "zip"\n\n[[parameter]]\npath = "alpha"\nvalues = [3, 1e-7]\n',
+    '# The failed points of s.toml, to run again (VOLAR: Rerun failed).\n[sweep]\nmodel = "a.avl"\nsampling = "zip"\n\n[[parameter]]\npath = "alpha"\nvalues = [3, 1e-7]\n',
   );
 });
 
@@ -1645,7 +1649,7 @@ test("T1788: Rerun failed offers completing the CSV or a new sweep file", () => 
     {
       id: "csv",
       label: "Complete the CSV",
-      detail: "Solve the failed points again and replace their rows in the CSV (ravl sweep --rerun-failed)",
+      detail: "Solve the failed points again and replace their rows in the CSV (volar sweep --rerun-failed)",
     },
     {
       id: "file",
@@ -1656,26 +1660,29 @@ test("T1788: Rerun failed offers completing the CSV or a new sweep file", () => 
 });
 
 test("T1791: the notification after Complete the CSV", () => {
-  assert.strictEqual(rerunNotice({ before: 2, after: 0 }), "RAVL: 2 failed points run again: 2 solved, 0 still failed");
-  assert.strictEqual(rerunNotice({ before: 1, after: 1 }), "RAVL: 1 failed point run again: 0 solved, 1 still failed");
+  assert.strictEqual(
+    rerunNotice({ before: 2, after: 0 }),
+    "VOLAR: 2 failed points run again: 2 solved, 0 still failed",
+  );
+  assert.strictEqual(rerunNotice({ before: 1, after: 1 }), "VOLAR: 1 failed point run again: 0 solved, 1 still failed");
   assert.strictEqual(rerunNotice({ before: null, after: null }), undefined);
   assert.strictEqual(rerunNotice(null), undefined);
   // T1794: the rows that still fail.
   assert.strictEqual(
     rerunNotice({ before: 2, after: 1, stillFailed: [6] }),
-    "RAVL: 2 failed points run again: 1 solved, 1 still failed (row 6)",
+    "VOLAR: 2 failed points run again: 1 solved, 1 still failed (row 6)",
   );
   assert.strictEqual(
     rerunNotice({ before: 12, after: 12, stillFailed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }),
-    "RAVL: 12 failed points run again: 0 solved, 12 still failed (rows 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more)",
+    "VOLAR: 12 failed points run again: 0 solved, 12 still failed (rows 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more)",
   );
   assert.strictEqual(
     rerunNotice({ before: 2, after: 0, stillFailed: [] }),
-    "RAVL: 2 failed points run again: 2 solved, 0 still failed",
+    "VOLAR: 2 failed points run again: 2 solved, 0 still failed",
   );
   assert.strictEqual(
     rerunNotice({ before: 1, after: 1, stillFailed: null }),
-    "RAVL: 1 failed point run again: 0 solved, 1 still failed",
+    "VOLAR: 1 failed point run again: 0 solved, 1 still failed",
   );
 });
 
@@ -1725,8 +1732,8 @@ test("T1796: the caption's failed row numbers", async () => {
   assert.strictEqual(f.captionLinks(null), null);
 });
 
-test("T1799: the failed lines as ravl sweep --summary --failed prints them", () => {
-  // The inputs and outputs of crates/ravl-cli/tests/sweep_cmd.rs failed_prints_the_failed_lines.
+test("T1799: the failed lines as volar sweep --summary --failed prints them", () => {
+  // The inputs and outputs of crates/volar-cli/tests/sweep_cmd.rs failed_prints_the_failed_lines.
   const csv = 'alpha,CL,error\r\n0,0.5,\r\n1,,singular\r\n2,0.7,\r\n3,,no "trim"\r\n';
   assert.strictEqual(failedLinesText(csv, [2, 4]), 'alpha,CL,error\r\n1,,singular\r\n3,,no "trim"\r\n');
   assert.strictEqual(failedLinesText("alpha,CL,error\n0,0.5,", []), "alpha,CL,error\n");

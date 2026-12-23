@@ -11,7 +11,7 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-norun.keys > <h
 ```
 
 OPER, `M` (PARMOD's list of the one run case), blank lines out of
-PARMOD, OPER and AVL. `crates/ravl-aero/tests/case_sys_inputs.rs` prints
+PARMOD, OPER and AVL. `crates/volar-aero/tests/case_sys_inputs.rs` prints
 `case_parameters`' list with `parameter_listing` and compares it with
 the log byte for byte.
 

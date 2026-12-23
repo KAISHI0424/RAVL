@@ -1,5 +1,5 @@
 // T506: the model tree's nodes for the server's answers on AVL samples
-// (the `ravl/model` snapshots of crates/ravl-lsp/tests/model/).
+// (the `volar/model` snapshots of crates/volar-lsp/tests/model/).
 
 import * as assert from "assert";
 import * as fs from "fs";
@@ -21,7 +21,7 @@ import {
   type Node,
 } from "../tree/nodes";
 
-const SNAPS = path.resolve(__dirname, "..", "..", "..", "..", "crates", "ravl-lsp", "tests", "model");
+const SNAPS = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "model");
 
 const RUN_SNAPS = path.resolve(SNAPS, "..", "runcases");
 
@@ -140,8 +140,8 @@ test("warnings show on the configuration node and the badge", () => {
   assert.strictEqual(buildNodes({ ...m, warnings: 1 })[0].description, "Mach 0, Sref 9, 1 warning");
 });
 
-// T119: the run-case nodes for the `ravl/runCases` snapshots of
-// crates/ravl-lsp/tests/runcases/.
+// T119: the run-case nodes for the `volar/runCases` snapshots of
+// crates/volar-lsp/tests/runcases/.
 const runDump = (n: Node) => dump([n]) + n.children.map((c) => `${c.id} runs ${c.runCase}`).join("\n");
 
 test("vanilla run cases, exact", () => {
@@ -216,7 +216,7 @@ test("a run-case error shows on the node, with no children", () => {
   // A titled case, and a Windows path for the file name.
   const w = runCasesNode({
     schema: 1,
-    run: "C:\\dev\\RAVL\\a.run",
+    run: "C:\\dev\\VOLAR\\a.run",
     cases: [{ number: 2, title: "Cruise", trim: [] }],
     error: null,
   });
@@ -226,7 +226,7 @@ test("a run-case error shows on the node, with no children", () => {
 });
 
 // T136: the results nodes under a case that has run (vanilla case 1's
-// strips: crates/ravl-lsp/tests/run/vanilla-strips.json).
+// strips: crates/volar-lsp/tests/run/vanilla-strips.json).
 test("results nodes after a run of vanilla, exact", () => {
   const strips = JSON.parse(fs.readFileSync(path.resolve(SNAPS, "..", "run", "vanilla-strips.json"), "utf8"));
   const run = runSummary(strips);
@@ -238,7 +238,7 @@ test("results nodes after a run of vanilla, exact", () => {
       ["runcase/1/forces", "Forces", "", "Forces and moments (FT)"],
       ["runcase/1/derivatives", "Derivatives", "", "Stability derivatives (ST)"],
       ["runcase/1/strips", "Strips", "41 strips", "Strips"],
-      ["runcase/1/modes", "Modes", "eigenvalues", "ravl.showModes"],
+      ["runcase/1/modes", "Modes", "eigenvalues", "volar.showModes"],
     ],
   );
   assert.strictEqual(nodes[3].commandCase, 1);
@@ -288,7 +288,7 @@ test("the .run file beside an .avl file, and same-file checks", () => {
 });
 
 // T1676: Compare with Case lists each case with what it trims, from the
-// ravl/runCases snapshots.
+// volar/runCases snapshots.
 test("each run case's constraint summary", () => {
   const bd = loadRunCases("bd");
   assert.strictEqual(bd.cases.length, 7);

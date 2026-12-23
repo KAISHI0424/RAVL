@@ -8,7 +8,7 @@ export const AUTORUN_DELAY_MS = 300;
 /**
  * AVL's companion file of the `.avl` file `avl` (a path): the file name up
  * to and including its first `.`, then `ext` (`.ext` added to a name
- * without a `.`), as `ravl_io::case::companion_path` names it.
+ * without a `.`), as `volar_io::case::companion_path` names it.
  */
 export function companionPath(avl: string, ext: string): string {
   const cut = Math.max(avl.lastIndexOf("/"), avl.lastIndexOf("\\")) + 1;
@@ -37,7 +37,7 @@ export function affects(saved: string, avl: string, links: readonly string[], wi
 
 /**
  * T2554: the `.avl` file whose run cases the `.run` file `run` holds: the
- * `known` one (the RAVL Model tree's) when `run` is its companion, else the
+ * `known` one (the VOLAR Model tree's) when `run` is its companion, else the
  * `.avl` file of the same name beside it, when `exists` finds it.
  */
 export function avlOfRun(

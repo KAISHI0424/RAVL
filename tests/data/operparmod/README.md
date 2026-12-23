@@ -14,6 +14,6 @@ OPER, run case 3, `M`: `v 9`, `+` (copy as case 4 of 6), `x 2`, `-`
 (names case 4), a blank line; OPER's menu for case 3 of 5; `M` again (the
 list of case 3 with V = 9), blank lines out of PARMOD, OPER and AVL.
 
-`crates/ravl-dyn/tests/oper_parmod.rs` replays both `M` sessions.
-`crates/ravl-aero/tests/oper_m.rs` replays the whole OPER session with
+`crates/volar-dyn/tests/oper_parmod.rs` replays both `M` sessions.
+`crates/volar-aero/tests/oper_m.rs` replays the whole OPER session with
 `oper_session` (T937).

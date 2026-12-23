@@ -1,4 +1,4 @@
-// T135: every RAVL command is registered and runs, or answers with its
+// T135: every VOLAR command is registered and runs, or answers with its
 // exact "not yet" message. T1629: Show Modes runs the case with its modes;
 // T1630: Trim trims it to a CL target.
 
@@ -9,7 +9,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
-import type { RavlApi } from "../extension";
+import type { VolarApi } from "../extension";
 
 suite("commands", () => {
   teardown(async () => {
@@ -17,7 +17,7 @@ suite("commands", () => {
   });
 
   test("all registered; Show Modes and Trim run; Export STL, Run Sweep and Check Sweep File start a terminal", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const a = await ext.activate();
     assert.ok(a.client, "the server is running");
@@ -25,8 +25,8 @@ suite("commands", () => {
     for (const c of Object.values(COMMANDS)) {
       assert.ok(all.includes(c), c);
     }
-    // Show Modes answers as ravl/run does (ok: false in CI, which has no
-    // ravl program), and the results panel shows the run.
+    // Show Modes answers as volar/run does (ok: false in CI, which has no
+    // volar program), and the results panel shows the run.
     const vanilla = vscode.Uri.file(path.join(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "", "vanilla.avl"));
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vanilla));
     const ran: RunEvent[] = [];
@@ -42,7 +42,7 @@ suite("commands", () => {
       assert.ok(modes.modes !== null && modes.modes !== undefined, "the modes JSON");
     }
     // T1630: Trim with a CL target (given, so no input box) answers as
-    // ravl/run does and fires one run that remembers the target.
+    // volar/run does and fires one run that remembers the target.
     const sub2 = a.runner?.onDidRun((e) => ran.push(e));
     const trimmed = (await vscode.commands.executeCommand(COMMANDS.trim, vanilla, 1, 0.8)) as RunAnswer | null;
     sub2?.dispose();
@@ -80,13 +80,13 @@ suite("commands", () => {
     sub4?.dispose();
     assert.ok(atCl !== null && atCl !== undefined && atCl.schema === 1, JSON.stringify(atCl));
     assert.deepStrictEqual(ran[3], { uri: vanilla.toString(), case: 1, answer: atCl, trimCl: 0.9 });
-    // T1625: Open Settings searches VS Code's settings for RAVL's own.
-    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.openSettings), "@ext:ravl.ravl");
+    // T1625: Open Settings searches VS Code's settings for VOLAR's own.
+    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.openSettings), "@ext:volar.volar");
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     // Copies, so nothing is written next to the samples.
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-commands-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-commands-"));
     fs.copyFileSync(path.join(folder.uri.fsPath, "vanilla.avl"), path.join(dir, "vanilla.avl"));
     fs.writeFileSync(path.join(dir, "v.sweep.toml"), 'schema = 1\nmodel = "vanilla.avl"\n');
     const trusted = vscode.workspace.isTrusted;
@@ -106,7 +106,7 @@ suite("commands", () => {
     );
     if (trusted) {
       const names = vscode.window.terminals.slice(before).map((t) => t.name);
-      assert.deepStrictEqual(names, ["RAVL STL", "RAVL sweep", "RAVL check"]);
+      assert.deepStrictEqual(names, ["VOLAR STL", "VOLAR sweep", "VOLAR check"]);
     }
     // Without a sweep file (no argument, no sweep editor) it warns and starts nothing.
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");

@@ -15,4 +15,4 @@ Case 1 converges in 3 steps. Case 2 starts from case 1's state, its first
 step takes alpha to 590 degrees and EXEC stops with "Cannot trim.  Alpha
 too large."; MODE still builds the system at the state EXEC left (case 1's
 trim) and prints the same eight modes again.
-`crates/ravl-aero/tests/mode_trim_failure.rs` replays it.
+`crates/volar-aero/tests/mode_trim_failure.rs` replays it.

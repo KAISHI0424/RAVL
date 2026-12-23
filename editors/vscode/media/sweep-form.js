@@ -1,7 +1,7 @@
 // The sweep editor's form model (T1616): pure functions, run in the
 // webview (media/sweep.js) and in node unit tests. `fieldsOf` turns the
-// server's `ravl/sweep` answer (docs/vscode-model.md) into the form's
-// fields; `changeOf` turns a field's new text into one `ravl/sweepEdit`
+// server's `volar/sweep` answer (docs/vscode-model.md) into the form's
+// fields; `changeOf` turns a field's new text into one `volar/sweepEdit`
 // change, or an error message for text the form cannot take.
 
 export const SCHEMA = 1;
@@ -64,17 +64,17 @@ export function runState(answer, trusted) {
   if (zero && typeof zero.message === "string") {
     return { disabled: true, title: `line ${zero.line}: ${zero.message}` };
   }
-  // T1747: ravl sweep refuses more points than max_points at once.
+  // T1747: volar sweep refuses more points than max_points at once.
   const max = answer?.sweep?.max_points;
   if (typeof max === "number" && answer !== null && "points" in answer && (answer.points === null || answer.points > max)) {
     return { disabled: true, title: pointsText(answer) };
   }
-  return { disabled: false, title: "Run ravl sweep on this file" };
+  return { disabled: false, title: "Run volar sweep on this file" };
 }
 
 /**
  * T1930: the `max_points` field's note when the sweep has more points
- * than `max_points`, with `ravl sweep`'s refusal (as the editor's
+ * than `max_points`, with `volar sweep`'s refusal (as the editor's
  * diagnostic on that line says, T1929); "" otherwise, and without a count.
  */
 export function maxPointsNote(answer) {
@@ -103,7 +103,7 @@ export function maxPointsHint(answer) {
 
 /**
  * T1746: the text beside "Run sweep": how many points the sweep runs, and
- * the max_points refusal `ravl sweep` would give; "" without a count
+ * the max_points refusal `volar sweep` would give; "" without a count
  * (an older server, or a file that does not parse).
  */
 export function pointsText(answer) {
@@ -120,7 +120,7 @@ export function pointsText(answer) {
 }
 
 /**
- * T1748: the preview of a `ravl/sweepPoints` answer: `{caption, header,
+ * T1748: the preview of a `volar/sweepPoints` answer: `{caption, header,
  * rows}` with one row of value texts per point (numbers as JavaScript
  * prints them) under a header of "#" and the parameter paths; `rows` is
  * empty with a caption saying why when there is nothing to list. T1892:
@@ -178,7 +178,7 @@ export function listCompletions(text, names) {
  * T1959: the note a refused change leaves under the derived field `id`
  * it came from (`derived.N.path` or `derived.N.expr`; T1960: or a
  * parameter's field, `parameter.N.KEY`): the server's
- * message as `ravl sweep` prints it ("line N: ..."); null for any other
+ * message as `volar sweep` prints it ("line N: ..."); null for any other
  * field (their refusals show above the form only).
  */
 export function refusedNote(id, message) {
@@ -274,7 +274,7 @@ export function namesFor(answer, id) {
 
 /**
  * T1754: `{note}` naming the entries of a columns or sensitivities field
- * that `ravl sweep` would refuse: a column not in the answer's `columns`,
+ * that `volar sweep` would refuse: a column not in the answer's `columns`,
  * a sensitivity not among the model's paths (only when the model read,
  * so its paths are known); `{}` when all are known.
  */
@@ -288,8 +288,8 @@ export function unknownNames(answer, id, names) {
   }
   const unknown = names.filter((n) => !known.includes(n));
   if (unknown.length === 0) {
-    // T1756: mode columns need the sweep's mass file, as ravl sweep says.
-    // T1758: the mass file ravl sweep reads may be the model's companion,
+    // T1756: mode columns need the sweep's mass file, as volar sweep says.
+    // T1758: the mass file volar sweep reads may be the model's companion,
     // so only an answer that names the files used can tell.
     const noMass = answer.uses?.mass === null;
     const mode = id === "output.columns" && noMass ? names.find((n) => n.includes(".")) : undefined;
@@ -301,10 +301,10 @@ export function unknownNames(answer, id, names) {
   const one = unknown.length === 1;
   const what =
     id === "output.columns"
-      ? one ? "is not a column ravl sweep knows" : "are not columns ravl sweep knows"
+      ? one ? "is not a column volar sweep knows" : "are not columns volar sweep knows"
       : one ? "is not a model path of the model" : "are not model paths of the model";
   // T1953: the nearest known names of each unknown column, as the editor's
-  // quick fix offers them (ravl-lsp's sweep_fixes rule).
+  // quick fix offers them (volar-lsp's sweep_fixes rule).
   // T1955: and of each unknown sensitivity path, among the model paths.
   const hints =
     id === "output.columns" || id === "output.sensitivities"
@@ -319,7 +319,7 @@ export function unknownNames(answer, id, names) {
 
 /**
  * T1953: the entries of `known` at most 2 edits from `name` (Levenshtein),
- * nearest first, then in `known` order, at most 3: the rule of ravl-lsp's
+ * nearest first, then in `known` order, at most 3: the rule of volar-lsp's
  * quick fixes (T1946).
  */
 export function nearestNames(name, known) {
@@ -348,7 +348,7 @@ function orList(items) {
 }
 
 /**
- * T1758: the run cases of the run file ravl sweep reads (`{number,
+ * T1758: the run cases of the run file volar sweep reads (`{number,
  * title}`), [] when unknown.
  */
 export function casesOf(answer) {
@@ -357,7 +357,7 @@ export function casesOf(answer) {
 
 /**
  * T1758: `{note}` for a run case the run file does not have, else `{}`;
- * T2342: in the words `ravl sweep` refuses it with (and the text editor's
+ * T2342: in the words `volar sweep` refuses it with (and the text editor's
  * diagnostic, T2340): "run case 9: does not exist (7 read)".
  */
 export function caseNote(answer, n) {
@@ -370,7 +370,7 @@ export function caseNote(answer, n) {
 
 /**
  * T1759: `{placeholder}` for an empty mass or run key: the model's
- * companion file ravl sweep reads then ("sub.run beside the model"), or
+ * companion file volar sweep reads then ("sub.run beside the model"), or
  * that none reads; `{}` when the key is set or the files are unknown.
  */
 export function companion(answer, key) {
@@ -388,7 +388,7 @@ export function companion(answer, key) {
 /**
  * T1760: the file Open opens for a model, mass or run field holding
  * `value`: the value itself, or for an empty mass or run key the
- * companion file ravl sweep reads (`uses`); null when there is none.
+ * companion file volar sweep reads (`uses`); null when there is none.
  */
 export function openTarget(answer, key, value) {
   if (value.trim() !== "") {
@@ -437,7 +437,7 @@ export function unknownPath(answer, path) {
  * T1956: `{note}` for a `[[derived]]` path that is none of the model's
  * paths (known only when the model read), with the nearest model paths;
  * `{}` otherwise. Run-case, control and design names are not model values
- * (`ravl sweep` refuses them as derived paths).
+ * (`volar sweep` refuses them as derived paths).
  */
 export function unknownDerived(answer, path) {
   const model = namesFor(answer, "output.sensitivities");
@@ -511,7 +511,7 @@ export const FIELD_HINTS = {
   mass: "the mass file, relative to the sweep file's folder; empty: the model's companion .mass file",
   run: "the run file, relative to the sweep file's folder; empty: the model's companion .run file",
   // T1979: the CSV file.
-  csv: "where ravl sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one",
+  csv: "where volar sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one",
   // T1978: an lhs sweep's samples and seed.
   samples: "points of the Latin hypercube, at least 1",
   seed: "the random seed: the same seed gives the same points on every system",
@@ -534,7 +534,7 @@ export const FIELD_HINTS = {
 export const PARAMETER_PATH_HINT =
   "a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable or a model path";
 
-/** T1913: a category and class the Levels for field takes ("A,IIL"), as `ravl modes --levels` names them. */
+/** T1913: a category and class the Levels for field takes ("A,IIL"), as `volar modes --levels` names them. */
 export const LEVELS_TEXT = /^([ABC]),(I|IIL|IIC|III|IV)$/;
 
 /** T1918: every category and class the Levels for field suggests, in order. */
@@ -558,7 +558,7 @@ export function outsideFolder(name) {
 }
 
 /**
- * The form's fields of a `ravl/sweep` answer: `{error, fields}`. `error`
+ * The form's fields of a `volar/sweep` answer: `{error, fields}`. `error`
  * is `{line, message}` when the file does not parse (the form then shows
  * only that). Each field is `{id, label, kind, value, line}` (T1972: and
  * a short visible `caption` where `label` is numbered) with `kind`
@@ -571,7 +571,7 @@ export function outsideFolder(name) {
  */
 export function fieldsOf(answer) {
   if (answer === null || answer === undefined || answer.schema !== SCHEMA) {
-    return { error: { line: 0, message: "not a RAVL sweep file" }, fields: [] };
+    return { error: { line: 0, message: "not a VOLAR sweep file" }, fields: [] };
   }
   if (answer.error !== null) {
     return { error: answer.error, fields: [] };
@@ -749,9 +749,9 @@ function valuesWith(p, key, text) {
 }
 
 /**
- * The `ravl/sweepEdit` change for field `id` given `text`, as
+ * The `volar/sweepEdit` change for field `id` given `text`, as
  * `{change}`, or `{error}` for text the field cannot take; `answer` is
- * the `ravl/sweep` answer the form shows.
+ * the `volar/sweep` answer the form shows.
  */
 export function changeOf(answer, id, text) {
   const s = answer.sweep;
@@ -828,8 +828,8 @@ export function addParameter(answer) {
 }
 
 /**
- * T1771: the summary of the CSV a sweep wrote, from the `ravl/sweepSummary`
- * answer (`{csv, summary, error}`, summary as `ravl sweep --summary CSV
+ * T1771: the summary of the CSV a sweep wrote, from the `volar/sweepSummary`
+ * answer (`{csv, summary, error}`, summary as `volar sweep --summary CSV
  * --json` prints it): a caption and one row per column, its least and
  * greatest values with their rows (from 1; "" for a column with no values),
  * and (T1899) a "NaN rows" cell when any column counts `missing` rows.
@@ -866,7 +866,7 @@ export function summaryOf(reply) {
   };
 }
 
-/** T1984: what each sp_level value means (MIL-F-8785C, `ravl_dyn::hq::Level`). */
+/** T1984: what each sp_level value means (MIL-F-8785C, `volar_dyn::hq::Level`). */
 export const LEVEL_WORDS = { 1: "satisfactory", 2: "acceptable", 3: "controllable", 4: "worse than Level 3" };
 
 /**
@@ -884,7 +884,7 @@ export function summaryCells(t) {
 }
 
 /**
- * T1919: an sp_level column's `level_counts` as `ravl sweep`'s summary
+ * T1919: an sp_level column's `level_counts` as `volar sweep`'s summary
  * writes them ("2 at level 1, 1 worse"; levels without rows left out), or
  * "" for a column without counts.
  */

@@ -1,0 +1,28 @@
+# The failed points of plane.sweep.toml, to run again (VOLAR: Rerun failed).
+[sweep]
+model = "plane.avl"
+mass = "plane.mass"
+run = "plane.run"
+case = 2
+sampling = "zip"
+max_points = 100
+fast = true
+
+[[parameter]]
+path = "alpha"
+values = [1.25, 7.5]
+
+[[parameter]]
+path = "WING.section2.chord"
+values = [0.6125, 0.55]
+
+[[derived]]
+path = "Sref"
+expr = "2 * WING.section2.chord"
+
+[output]
+columns = ["CL", "Cm"]
+sensitivities = ["Sref"]
+hq_category = "A"
+hq_class = "IIL"
+csv = "out-failed.csv"

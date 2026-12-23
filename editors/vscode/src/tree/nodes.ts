@@ -1,4 +1,4 @@
-// The RAVL Model tree's nodes, built from a `ravl/model` answer (T506).
+// The VOLAR Model tree's nodes, built from a `volar/model` answer (T506).
 // Pure functions of the model, so they can be tested without a server.
 
 import type { Model, RunCases, Variable } from "./model";
@@ -53,7 +53,7 @@ function variableNodes(kind: string, vars: readonly Variable[]): Node[] {
 export const UNNAMED = "-unnamed-";
 
 /**
- * The "Run cases" node (T119) for a `ravl/runCases` answer: one child per
+ * The "Run cases" node (T119) for a `volar/runCases` answer: one child per
  * case, which runs it when clicked; the reason on the node when there are
  * none.
  */
@@ -76,7 +76,7 @@ export function failedRun(error: string | null): RunSummary {
   return { surfaces: [], failed: first ?? "no message" };
 }
 
-/** The run summary of a `ravl solve --json` result, or undefined. */
+/** The run summary of a `volar solve --json` result, or undefined. */
 export function runSummary(result: unknown): RunSummary | undefined {
   const c = (
     result as { cases?: { surfaces?: unknown; totals?: { CL?: unknown }; state?: { alpha?: unknown } }[] } | null
@@ -135,7 +135,7 @@ export function resultNodes(n: number, run: RunSummary): Node[] {
       label: "Modes",
       description: "eigenvalues",
       icon: "pulse",
-      command: "ravl.showModes",
+      command: "volar.showModes",
       commandCase: n,
       children: [],
     },
@@ -266,7 +266,7 @@ export function sweepsNode(
         ...(descriptions.get(f)?.error === true ? { error: true } : {}),
         // T1807: failed rows offer Copy Failed Points as Parameters.
         ...(descriptions.get(f)?.failed !== undefined ? { contextValue: "sweepFileFailed" } : {}),
-        command: "ravl.openSweepEditor",
+        command: "volar.openSweepEditor",
         commandUri: f,
         children: [],
       };
@@ -384,7 +384,7 @@ export function badgeCount(m: Model): number {
 /**
  * T1619: the `.run` file beside the `.avl` file at `avl` (a path with `/`
  * or `\\` separators), named as AVL names it: the file name up to its
- * first dot, then `.run` (`ravl_io::case::companion_path`).
+ * first dot, then `.run` (`volar_io::case::companion_path`).
  */
 export function runFileOf(avl: string): string {
   const cut = Math.max(avl.lastIndexOf("/"), avl.lastIndexOf("\\"));

@@ -1,4 +1,4 @@
-// The `ravl/model` answer, as documented in docs/vscode-model.md (T505).
+// The `volar/model` answer, as documented in docs/vscode-model.md (T505).
 
 export interface Use {
   readonly surface: string;
@@ -70,7 +70,7 @@ export interface Model {
 /** The schema version this extension reads. */
 export const SCHEMA = 1;
 
-/** One run case of a `ravl/runCases` answer (T119). */
+/** One run case of a `volar/runCases` answer (T119). */
 export interface RunCase {
   readonly number: number;
   readonly title: string;
@@ -85,7 +85,7 @@ export interface RunCase {
   readonly level?: { readonly CL: number; readonly velocity: number; readonly velocityUnit?: string };
 }
 
-/** The `ravl/runCases` answer (T119, docs/vscode-model.md). */
+/** The `volar/runCases` answer (T119, docs/vscode-model.md). */
 export interface RunCases {
   readonly schema: number;
   /** The `.run` file read, or null without one (AVL's default case). */

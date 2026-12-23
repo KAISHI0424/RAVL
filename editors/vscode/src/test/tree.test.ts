@@ -1,12 +1,12 @@
-// T506: the RAVL Model tree in a real VS Code, with the ravl-lsp server
-// (built by `cargo build -p ravl-lsp` before the tests run).
+// T506: the VOLAR Model tree in a real VS Code, with the volar-lsp server
+// (built by `cargo build -p volar-lsp` before the tests run).
 
 import * as assert from "assert";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import type { RavlApi } from "../extension";
+import type { VolarApi } from "../extension";
 import type { RunEvent } from "../commands/report";
 import type { Node } from "../tree/nodes";
 
@@ -30,8 +30,8 @@ async function until<T>(what: string | (() => string), get: () => T | undefined,
   }
 }
 
-async function api(): Promise<RavlApi> {
-  const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+async function api(): Promise<VolarApi> {
+  const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
   assert.ok(ext);
   return ext.activate();
 }
@@ -45,7 +45,7 @@ suite("model tree", () => {
     const uri = sample("vanilla.avl");
     const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
     const { tree, client } = await api();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     assert.ok(tree);
     await tree.refresh();
     const top = await until("the model", () =>
@@ -104,9 +104,9 @@ suite("model tree", () => {
     assert.strictEqual(diags.length, 1);
     assert.strictEqual(diags[0].severity, vscode.DiagnosticSeverity.Error);
     assert.strictEqual(diags[0].range.start.line, 4);
-    assert.strictEqual(diags[0].source, "ravl");
+    assert.strictEqual(diags[0].source, "volar");
   });
-  test("run cases: vanilla and b737 list theirs; a click sends ravl/run with the case number", async () => {
+  test("run cases: vanilla and b737 list theirs; a click sends volar/run with the case number", async () => {
     const a = await api();
     assert.ok(a.tree && a.runner, "the server is running");
     const tree = a.tree;
@@ -131,7 +131,7 @@ suite("model tree", () => {
         cases.map((n) => `${n.label} | ${n.description}`),
         labels,
       );
-      // The click: the item's command runs the case through ravl/run.
+      // The click: the item's command runs the case through volar/run.
       const last = cases[cases.length - 1];
       const item = tree.getTreeItem(last);
       // T1718: the item's tooltip ends with the case's level-flight pair.
@@ -144,7 +144,7 @@ suite("model tree", () => {
         String(item.tooltip),
       );
       assert.ok(item.command);
-      assert.strictEqual(item.command.command, "ravl.runCase");
+      assert.strictEqual(item.command.command, "volar.runCase");
       assert.deepStrictEqual(item.command.arguments?.[1], labels.length);
       const ran = new Promise<RunEvent>((resolve) => {
         const d = runner.onDidRun((e) => {
@@ -156,7 +156,7 @@ suite("model tree", () => {
       const e = await ran;
       assert.strictEqual(e.uri, uri.toString());
       assert.strictEqual(e.case, labels.length);
-      // With or without the ravl program on this machine, the server answers.
+      // With or without the volar program on this machine, the server answers.
       assert.ok(e.answer);
       assert.strictEqual(e.answer.schema, 1);
       assert.strictEqual(e.answer.stale, false);
@@ -218,14 +218,14 @@ suite("model tree", () => {
     // T1813: the status bar counts the cases as they run.
     const statusTexts: string[] = [];
     const statusSub = a.status?.onDidChangeProgress((t) => statusTexts.push(t));
-    const summary = await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
+    const summary = await vscode.commands.executeCommand<string>("volar.runAllCases", node);
     sub.dispose();
     statusSub?.dispose();
     assert.deepStrictEqual(ran, [1, 2, 3, 4, 5]);
     if (a.status !== undefined) {
       assert.deepStrictEqual(
         statusTexts.slice(0, 5),
-        [1, 2, 3, 4, 5].map((k) => `$(sync~spin) RAVL: case ${k} of 5`),
+        [1, 2, 3, 4, 5].map((k) => `$(sync~spin) VOLAR: case ${k} of 5`),
       );
       assert.ok(!statusTexts[statusTexts.length - 1]?.includes("sync~spin"), statusTexts.join("\n"));
     }
@@ -239,7 +239,7 @@ suite("model tree", () => {
       headings.join("\n"),
     );
     assert.ok(!headings.some((h) => /run case [0-9]/.test(h)), headings.join("\n"));
-    assert.match(summary, /^RAVL: 5 cases run/);
+    assert.match(summary, /^VOLAR: 5 cases run/);
     // Each case now ends its tooltip with its last run, or its failure.
     const cases = tree.getChildren(tree.getChildren().find((n) => n.id === "runcases"));
     assert.strictEqual(cases.length, 5);
@@ -346,7 +346,7 @@ suite("model tree", () => {
       numbers,
       [...numbers].sort((x, y) => y - x),
     );
-    const csv = vscode.Uri.file(path.join(os.tmpdir(), `ravl-all-cases-${process.pid}.csv`));
+    const csv = vscode.Uri.file(path.join(os.tmpdir(), `volar-all-cases-${process.pid}.csv`));
     assert.strictEqual((await rp.exportCsv(csv))?.fsPath, csv.fsPath);
     assert.match(fs.readFileSync(csv.fsPath, "utf8"), /\r\nAll cases\r\ncase,title,alpha,CL,CD,Cm,e\r\n/);
     fs.rmSync(csv.fsPath);
@@ -355,13 +355,13 @@ suite("model tree", () => {
     const failedNow = cases.filter((c) => /\nlast run failed: /.test(c.tooltip ?? "")).map((c) => c.runCase);
     const rerun: number[] = [];
     const rerunSub = a.runner.onDidRun((e) => rerun.push(e.case));
-    const failedSummary = await vscode.commands.executeCommand<string>("ravl.runFailedCases", node);
+    const failedSummary = await vscode.commands.executeCommand<string>("volar.runFailedCases", node);
     rerunSub.dispose();
     assert.deepStrictEqual(rerun, failedNow);
     if (failedNow.length === 0) {
-      assert.strictEqual(failedSummary, "RAVL: no case failed in the last Run All Cases.");
+      assert.strictEqual(failedSummary, "VOLAR: no case failed in the last Run All Cases.");
     } else {
-      assert.match(failedSummary, new RegExp(`^RAVL: ${failedNow.length} cases? run`));
+      assert.match(failedSummary, new RegExp(`^VOLAR: ${failedNow.length} cases? run`));
       // T1812: the heading says how many of them solved now.
       assert.match(
         rp.current?.heading ?? "",
@@ -375,7 +375,7 @@ suite("model tree", () => {
       ["1", "2", "3", "4", "5"],
     );
     // T1809: the table's Run failed button runs the failed cases again (it
-    // shows only when some case failed, as without the ravl program).
+    // shows only when some case failed, as without the volar program).
     const stillFailed = (rp.current?.tables[0]?.notes ?? []).flatMap((n, i) =>
       typeof n === "string" ? [Number(rp.current?.tables[0]?.rows[i]?.[0])] : [],
     );
@@ -400,7 +400,7 @@ suite("model tree", () => {
       }
     }
     // T1814: Stop Running Cases stops Run All Cases after the case that runs.
-    assert.strictEqual(await vscode.commands.executeCommand("ravl.cancelRuns"), false, "nothing runs");
+    assert.strictEqual(await vscode.commands.executeCommand("volar.cancelRuns"), false, "nothing runs");
     const stopped: number[] = [];
     // T1815: a second Run All Cases meanwhile is refused.
     let second: Thenable<string> | undefined;
@@ -409,16 +409,19 @@ suite("model tree", () => {
       stopped.push(e.case);
       if (stopped.length === 1) {
         // T1823: a Run Case queued before the stop still runs.
-        queuedBeforeStop = vscode.commands.executeCommand("ravl.runCase", uri, 2);
-        void vscode.commands.executeCommand("ravl.cancelRuns");
+        queuedBeforeStop = vscode.commands.executeCommand("volar.runCase", uri, 2);
+        void vscode.commands.executeCommand("volar.cancelRuns");
         // Still running until the case ends, so refused.
-        second = vscode.commands.executeCommand<string>("ravl.runAllCases", node);
+        second = vscode.commands.executeCommand<string>("volar.runAllCases", node);
       }
     });
     try {
-      const stopSummary = await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
-      assert.strictEqual(await second, "RAVL: cases are running already; stop them first (RAVL: Stop Running Cases).");
-      assert.match(stopSummary, /^RAVL: 1 case run.*, then cancelled\.$/);
+      const stopSummary = await vscode.commands.executeCommand<string>("volar.runAllCases", node);
+      assert.strictEqual(
+        await second,
+        "VOLAR: cases are running already; stop them first (VOLAR: Stop Running Cases).",
+      );
+      assert.match(stopSummary, /^VOLAR: 1 case run.*, then cancelled\.$/);
       assert.notStrictEqual(await queuedBeforeStop, undefined);
       assert.deepStrictEqual(stopped, [1, 2]);
     } finally {
@@ -437,13 +440,13 @@ suite("model tree", () => {
         tipDuringFour = a.status?.tooltip;
       }
       if (queuedRuns.length === 1) {
-        single = vscode.commands.executeCommand("ravl.runCase", uri, 4);
+        single = vscode.commands.executeCommand("volar.runCase", uri, 4);
         // T1821: a Trim with its targets given (the case's own constraints) waits its turn too.
-        trimmed = vscode.commands.executeCommand("ravl.trim", uri, 3, null);
+        trimmed = vscode.commands.executeCommand("volar.trim", uri, 3, null);
       }
     });
     try {
-      await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
+      await vscode.commands.executeCommand<string>("volar.runAllCases", node);
       await single;
       await trimmed;
       assert.deepStrictEqual(queuedRuns, [1, 4, 3, 2, 3, 4, 5]);
@@ -475,11 +478,11 @@ suite("model tree", () => {
     } finally {
       queueSub.dispose();
     }
-    // T1732: the ravl.allCasesColumns setting picks the table's numbers on the next Run All Cases.
-    const config = vscode.workspace.getConfiguration("ravl");
+    // T1732: the volar.allCasesColumns setting picks the table's numbers on the next Run All Cases.
+    const config = vscode.workspace.getConfiguration("volar");
     await config.update("allCasesColumns", ["Xnp", "CL"], vscode.ConfigurationTarget.Global);
     try {
-      await vscode.commands.executeCommand<string>("ravl.runAllCases", node);
+      await vscode.commands.executeCommand<string>("volar.runAllCases", node);
       assert.deepStrictEqual(rp.current?.tables[0]?.columns, ["case", "title", "Xnp", "CL"]);
       assert.strictEqual(rp.current?.tables[0]?.rows.length, 5);
     } finally {
@@ -499,9 +502,9 @@ suite("model tree", () => {
     let runsAfter = 0;
     const noRuns = a.runner.onDidRun(() => runsAfter++);
     try {
-      const picked = await vscode.commands.executeCommand<string[]>("ravl.allCasesColumns", ["spiral", "alpha"]);
+      const picked = await vscode.commands.executeCommand<string[]>("volar.allCasesColumns", ["spiral", "alpha"]);
       assert.deepStrictEqual(picked, ["alpha", "spiral"]);
-      assert.deepStrictEqual(vscode.workspace.getConfiguration("ravl").get("allCasesColumns"), ["alpha", "spiral"]);
+      assert.deepStrictEqual(vscode.workspace.getConfiguration("volar").get("allCasesColumns"), ["alpha", "spiral"]);
       assert.deepStrictEqual(rp.current?.tables[0]?.columns, ["case", "title", "alpha", "spiral"]);
       assert.strictEqual(rp.current?.tables[0]?.rows.length, 5);
       assert.strictEqual(runsAfter, 0);
@@ -555,8 +558,8 @@ suite("model tree", () => {
     const runcases = await until("the run cases", () =>
       tree.document?.toString() === uri.toString() ? tree.getChildren().find((n) => n.id === "runcases") : undefined,
     );
-    // The run's answer (CI has no ravl program): vanilla case 1's strips,
-    // checked against `ravl solve --json` in crates/ravl-cli/tests/lsp_run.rs.
+    // The run's answer (CI has no volar program): vanilla case 1's strips,
+    // checked against `volar solve --json` in crates/volar-cli/tests/lsp_run.rs.
     const fixture = path.resolve(
       __dirname,
       "..",
@@ -564,7 +567,7 @@ suite("model tree", () => {
       "..",
       "..",
       "crates",
-      "ravl-lsp",
+      "volar-lsp",
       "tests",
       "run",
       "vanilla-strips.json",
@@ -577,7 +580,7 @@ suite("model tree", () => {
       ["Forces", "Derivatives", "Strips", "Modes"],
     );
     const forces = tree.getTreeItem(tree.getChildren(case1)[0]);
-    assert.deepStrictEqual(forces.command?.command, "ravl.showResults");
+    assert.deepStrictEqual(forces.command?.command, "volar.showResults");
     assert.deepStrictEqual(forces.command?.arguments, ["Forces and moments (FT)"]);
     // Selecting a strip outlines it in the 3D panel.
     const drawn = new Promise<void>((resolve) => {
@@ -586,7 +589,7 @@ suite("model tree", () => {
         resolve();
       });
     });
-    await vscode.commands.executeCommand("ravl.showGeometry");
+    await vscode.commands.executeCommand("volar.showGeometry");
     await drawn;
     const selected = new Promise<number>((resolve) => {
       const d = geometry.onDidSelect((r) => {
@@ -601,7 +604,7 @@ suite("model tree", () => {
   test("T1763: a Sweeps node lists the sweep files that sweep the model", async () => {
     // The long name of the temporary folder (Windows runners give an 8.3
     // short one, which file events do not use).
-    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ravl-tree-sweeps-")));
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-tree-sweeps-")));
     fs.copyFileSync(sample("vanilla.avl").fsPath, path.join(dir, "vanilla.avl"));
     fs.writeFileSync(
       path.join(dir, "alpha.sweep.toml"),
@@ -624,12 +627,12 @@ suite("model tree", () => {
     const same = (p: string | undefined) => (process.platform === "win32" ? p?.toLowerCase() : p);
     assert.deepStrictEqual(
       tree.getChildren(sweeps).map((n) => [n.label, n.command, same(n.commandUri)]),
-      [["alpha.sweep.toml", "ravl.openSweepEditor", same(path.join(dir, "alpha.sweep.toml"))]],
+      [["alpha.sweep.toml", "volar.openSweepEditor", same(path.join(dir, "alpha.sweep.toml"))]],
     );
     // T1766: the sweep's size.
     assert.strictEqual(tree.getChildren(sweeps)[0].description, "3 points, factorial");
     const item = tree.getTreeItem(tree.getChildren(sweeps)[0]);
-    assert.strictEqual(item.command?.command, "ravl.openSweepEditor");
+    assert.strictEqual(item.command?.command, "volar.openSweepEditor");
     // T1764: its menu runs the sweep.
     assert.strictEqual(item.contextValue, "sweepFile");
     // T1765: the node follows the folder's sweep files.

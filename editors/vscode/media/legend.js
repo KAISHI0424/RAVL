@@ -117,7 +117,7 @@ export function legendSvg({ title, min, max, map = "rainbow", height = 200 }) {
   const scale = Math.max(Math.abs(min), Math.abs(max));
   const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" class="ravl-legend" width="150" height="${top + height + 22}" font-size="11">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" class="volar-legend" width="150" height="${top + height + 22}" font-size="11">` +
     `<text x="${bar.x}" y="14" fill="currentColor" font-weight="600">${esc(title)}</text>` +
     rects.join("") +
     `<rect x="${bar.x}" y="${top}" width="${bar.w}" height="${height}" fill="none" stroke="currentColor" stroke-opacity="0.5"/>` +

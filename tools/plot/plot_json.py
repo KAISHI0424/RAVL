@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Plot `ravl response --json` or `ravl locus --json` output with matplotlib.
+"""Plot `volar response --json` or `volar locus --json` output with matplotlib.
 
 Not run in CI. Usage (the lines docs/cli-recipes.md shows):
 
-    ravl response test-polars.avl --control elevator --step 1 --time 1 --json -q > r.json
+    volar response test-polars.avl --control elevator --step 1 --time 1 --json -q > r.json
     python3 tools/plot/plot_json.py r.json theta q
-    ravl locus test-polars.avl --speed 20:40:3 --json -q > l.json
+    volar locus test-polars.avl --speed 20:40:3 --json -q > l.json
     python3 tools/plot/plot_json.py l.json
     python3 tools/plot/plot_json.py l.json --save locus.png
 

@@ -1,0 +1,336 @@
+//! T1613: `volar modes --levels CAT,CLASS` adds each named mode's
+//! MIL-F-8785C level (`volar_dyn::hq::mode_level`) and the short period's
+//! control anticipation parameter, n/alpha and pair level to `--table` (a
+//! block under the table) and `--json` (fields per mode).
+//!
+//! - plane and b737 run case 1, every category with a class each: the JSON
+//!   fields equal the library's from `lift_and_slope` and `mode_infos` of
+//!   the case's own system (bit for bit), and each table line holds the
+//!   same levels.
+//! - A bad category or class is refused with clap's exact message; the
+//!   option needs `--table` or `--json`.
+
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use volar_cli::dynamics::{CaseSystem, Loaded, Outcome, session_systems};
+use volar_dyn::eigen::{Mode, eigenmodes};
+use volar_dyn::names::mode_infos;
+use volar_dyn::sysmat::ip;
+use volar_geom::mesh::Mesh;
+use volar_io::case::{RunFile, companion_path};
+use volar_io::run::names::RunNames;
+use volar_io::run::read::{RunTables, read_run_bytes};
+use volar_testdata::runs_dir;
+
+fn sample(name: &str) -> PathBuf {
+    runs_dir().join(name)
+}
+
+fn loaded(path: &Path) -> Loaded {
+    let bytes = std::fs::read(path).unwrap();
+    let dir = path.parent().unwrap();
+    let latin1 = volar_io::text::decode(&bytes).latin1;
+    let file = volar_geom::input::load_avl_bytes(&bytes, dir).unwrap();
+    let run_path = companion_path(path, "run");
+    let controls = file.control_name_bytes();
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(
+        &std::fs::read(&run_path).unwrap(),
+        &RunNames::new(&controls),
+        &mut tables,
+    );
+    assert!(report.error.is_none());
+    let mesh = Mesh::from_avl(&file, dir, latin1).unwrap();
+    Loaded {
+        file,
+        mesh,
+        run: RunFile::Read { tables, report },
+        run_name: run_path.display().to_string(),
+        unitl: Loaded::unitl_for(path),
+    }
+}
+
+fn case_system(path: &Path, case: usize) -> CaseSystem {
+    let l = loaded(path);
+    let mut out = session_systems(&l, &[case]).unwrap();
+    match out.remove(0) {
+        (_, Outcome::System(cs)) => *cs,
+        (_, Outcome::Skipped(lines)) => panic!("{lines:?}"),
+    }
+}
+
+fn volar(args: &[&str]) -> std::process::Output {
+    Command::cargo_bin("volar")
+        .unwrap()
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// Case 1's modes in the text order.
+fn library(path: &Path) -> (CaseSystem, Vec<Mode>) {
+    let cs = case_system(path, 1);
+    let vee = cs.inputs.parval[ip::VEE];
+    let mut modes = eigenmodes(&cs.system.a, vee, cs.inputs.bref, cs.inputs.unitl).unwrap();
+    modes.sort_by(|a, b| {
+        a.value
+            .re
+            .total_cmp(&b.value.re)
+            .then(b.value.im.total_cmp(&a.value.im))
+    });
+    (cs, modes)
+}
+
+use volar_dyn::ModeName;
+use volar_dyn::hq::{
+    AircraftClass, Category, Level, control_anticipation, lift_and_slope, load_factor_per_alpha,
+    mode_level, short_period_pair_level,
+};
+
+fn level_json(l: Level) -> serde_json::Value {
+    serde_json::to_value(l).unwrap()
+}
+
+fn level_text(l: Level) -> &'static str {
+    match l {
+        Level::One => "1",
+        Level::Two => "2",
+        Level::Three => "3",
+        Level::Worse => "worse",
+    }
+}
+
+/// T2236: what each level means, as the sweep summary words it.
+fn meaning(l: Level) -> &'static str {
+    match l {
+        Level::One => "satisfactory",
+        Level::Two => "acceptable",
+        Level::Three => "controllable",
+        Level::Worse => "worse than Level 3",
+    }
+}
+
+#[test]
+fn level_meanings_are_the_sweep_words() {
+    let words: Vec<&str> = [Level::One, Level::Two, Level::Three, Level::Worse]
+        .into_iter()
+        .map(meaning)
+        .collect();
+    assert_eq!(words, volar_aero::sweep::LEVEL_WORDS);
+}
+
+#[test]
+fn levels_equal_the_library() {
+    for (name, class, arg_class) in [
+        ("plane", AircraftClass::I, "I"),
+        ("b737", AircraftClass::III, "III"),
+    ] {
+        let path = sample(&format!("{name}.avl"));
+        let p = path.to_str().unwrap();
+        let (cs, modes) = library(&path);
+        let vee = cs.inputs.parval[ip::VEE];
+        let infos = mode_infos(&modes, vee);
+        let (cl, cl_a) = lift_and_slope(&cs.inputs);
+        let n_alpha = load_factor_per_alpha(cl, cl_a);
+        for (cat, arg_cat) in [(Category::A, "A"), (Category::B, "B"), (Category::C, "C")] {
+            let arg = format!("{arg_cat},{arg_class}");
+            let out = volar(&["modes", p, "--json", "--levels", &arg, "--case", "1", "-q"]);
+            assert_eq!(out.status.code(), Some(0), "{name} {arg}");
+            let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+            let js = v["cases"][0]["modes"].as_array().unwrap();
+            assert_eq!(js.len(), modes.len());
+            let mut short = 0;
+            for (m, info) in js.iter().zip(&infos) {
+                assert_eq!(
+                    m["level"],
+                    level_json(mode_level(info, cat, class)),
+                    "{name} {arg}"
+                );
+                // T2238: the level's meaning, as the table prints it.
+                let words = match mode_level(info, cat, class) {
+                    Level::One => "satisfactory",
+                    Level::Two => "acceptable",
+                    Level::Three => "controllable",
+                    Level::Worse => "worse than Level 3",
+                };
+                assert_eq!(m["level_words"].as_str(), Some(words), "{name} {arg}");
+                // T1993: the requirement the level was judged by.
+                assert_eq!(
+                    m["requirement"].as_str(),
+                    Some(volar_dyn::hq::requirement(info.name))
+                );
+                if info.name == ModeName::ShortPeriod {
+                    let w = info.natural_frequency;
+                    assert_eq!(m["cap"].as_f64().unwrap(), control_anticipation(w, n_alpha));
+                    assert_eq!(m["n_alpha"].as_f64().unwrap(), n_alpha);
+                    assert_eq!(
+                        m["pair_level"],
+                        level_json(short_period_pair_level(
+                            info.damping_ratio,
+                            w,
+                            n_alpha,
+                            cat,
+                            class
+                        ))
+                    );
+                    short += 1;
+                } else {
+                    assert!(m.get("cap").is_none() && m.get("pair_level").is_none());
+                }
+            }
+            assert_eq!(short, 2, "{name}");
+            // The table: one line per named mode, a pair once.
+            let out = volar(&["modes", p, "--table", "--levels", &arg, "--case", "1", "-q"]);
+            assert_eq!(out.status.code(), Some(0));
+            let text = String::from_utf8(out.stdout).unwrap();
+            let at = text
+                .find("   MIL-F-8785C levels, category ")
+                .expect("the block");
+            let block: Vec<&str> = text[at..].lines().collect();
+            let class_name = serde_json::to_value(class).unwrap();
+            assert_eq!(
+                block[0],
+                format!(
+                    "   MIL-F-8785C levels, category {arg_cat}, class {}:",
+                    class_name.as_str().unwrap()
+                )
+            );
+            let want: Vec<String> = modes
+                .iter()
+                .zip(&infos)
+                .filter(|(m, _)| m.value.im >= 0.0)
+                .map(|(_, info)| {
+                    // T2236: the level with what it means.
+                    let l = mode_level(info, cat, class);
+                    format!(
+                        "   {:<14}  level {} ({})",
+                        info.name.label(),
+                        level_text(l),
+                        meaning(l)
+                    )
+                })
+                .collect();
+            assert_eq!(block.len(), want.len() + 1, "{text}");
+            for ((line, w), info) in block[1..]
+                .iter()
+                .zip(&want)
+                .zip(infos.iter().zip(&modes).filter(|(_, m)| m.value.im >= 0.0))
+            {
+                assert!(line.starts_with(w.as_str()), "{line} vs {w}");
+                // T1990: each line ends with the requirement it was judged by.
+                let req = volar_dyn::hq::requirement(info.0.name);
+                let tail = if info.0.name == ModeName::ShortPeriod {
+                    format!(" (level by {req})")
+                } else {
+                    format!(" (by {req})")
+                };
+                assert!(line.ends_with(&tail), "{line}");
+            }
+        }
+    }
+}
+
+#[test]
+fn bad_levels_are_refused() {
+    let path = sample("plane.avl");
+    let p = path.to_str().unwrap();
+    for bad in ["D,IIL", "A", "A,II", "a,I"] {
+        let out = volar(&["modes", p, "--json", "--levels", bad]);
+        assert_eq!(out.status.code(), Some(2), "{bad}");
+        assert!(out.stdout.is_empty());
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            err.starts_with(&format!(
+                "error: invalid value '{bad}' for '--levels <CAT,CLASS>': expected CAT,CLASS such as A,IIL \
+                 (CAT A, B or C; CLASS I, IIL, IIC, III or IV), not `{bad}`\n"
+            )),
+            "{err}"
+        );
+    }
+    let out = volar(&["modes", p, "--levels", "A,IIL"]);
+    assert_eq!(out.status.code(), Some(2));
+    // II-L and II-C as the JSON writes them are accepted too.
+    let out = volar(&["modes", p, "--json", "--levels", "C,II-C", "-q"]);
+    assert_eq!(out.status.code(), Some(0));
+}
+
+/// T1914: `--json --levels` names the category and class at the top, as
+/// the option names them (`II-L` given reads as `IIL`); without the option
+/// the key is absent.
+#[test]
+fn json_names_the_levels() {
+    let path = sample("plane.avl");
+    let p = path.to_str().unwrap();
+    let json = |extra: &[&str]| {
+        let mut args = vec!["modes", p, "--json", "--case", "1", "-q"];
+        args.extend(extra);
+        let out = volar(&args);
+        assert_eq!(out.status.code(), Some(0), "{extra:?}");
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    for cat in ["A", "B", "C"] {
+        for class in ["I", "IIL", "IIC", "III", "IV"] {
+            let v = json(&["--levels", &format!("{cat},{class}")]);
+            assert_eq!(
+                v["levels"],
+                serde_json::json!({"category": cat, "class": class}),
+                "{cat},{class}"
+            );
+        }
+    }
+    assert_eq!(
+        json(&["--levels", "C,II-C"])["levels"],
+        serde_json::json!({"category": "C", "class": "IIC"})
+    );
+    assert!(json(&[]).get("levels").is_none());
+}
+
+/// T2237: docs/dynamics.md's levels example is `volar modes --table
+/// --levels A,I` for plane case 1, exactly with glibc's math (the printed
+/// numbers are pinned there, as the reference outputs are); off glibc the
+/// words and the count of numbers are exact.
+#[test]
+fn the_docs_example_is_the_output() {
+    let page = std::fs::read_to_string(volar_testdata::workspace_root().join("docs/dynamics.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let at = page
+        .find("```text\n   MIL-F-8785C levels")
+        .expect("the example")
+        + "```text\n".len();
+    let doc = &page[at..at + page[at..].find("```").unwrap()];
+    let p = sample("plane.avl");
+    let out = volar(&[
+        "modes",
+        p.to_str().unwrap(),
+        "--table",
+        "--levels",
+        "A,I",
+        "--case",
+        "1",
+        "-q",
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = String::from_utf8(out.stdout).unwrap();
+    let got = &text[text.find("   MIL-F-8785C levels").unwrap()..];
+    if volar_testdata::GLIBC_MATH {
+        assert_eq!(got, doc);
+        return;
+    }
+    let split = |s: &str| -> (Vec<String>, Vec<f64>) {
+        let mut words = Vec::new();
+        let mut nums = Vec::new();
+        for w in s.split_whitespace() {
+            match w.trim_end_matches([',', ';']).parse::<f64>() {
+                Ok(x) if w.contains('e') => nums.push(x),
+                _ => words.push(w.to_string()),
+            }
+        }
+        (words, nums)
+    };
+    let (gw, gn) = split(got);
+    let (dw, dn) = split(doc);
+    assert_eq!(gw, dw);
+    assert_eq!(gn.len(), dn.len());
+}

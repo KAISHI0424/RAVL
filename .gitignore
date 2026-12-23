@@ -16,8 +16,8 @@
 ._*
 Thumbs.db
 
-# The Python module's own build output and caches (python/ravl-py, T805)
-/python/ravl-py/target/
+# The Python module's own build output and caches (python/volar-py, T805)
+/python/volar-py/target/
 __pycache__/
 .pytest_cache/
 *.so

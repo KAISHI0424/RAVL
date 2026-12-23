@@ -1,6 +1,6 @@
 // The sweep editor's webview (T1616): draws the form of media/sweep-form.js
 // in VS Code's theme colours and sends each edit to the extension as a
-// `ravl/sweepEdit` change (src/panels/sweep.ts applies it to the file).
+// `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
 import { LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 
@@ -131,7 +131,7 @@ function input(f) {
   }
   // T1751: a parameter's path suggests the names it may take.
   if (/^parameter\.\d+\.path$/.test(f.id)) {
-    i.setAttribute("list", "ravl-paths");
+    i.setAttribute("list", "volar-paths");
   }
   i.value = f.value;
   // T1759: an empty mass or run key shows the companion file it means.
@@ -167,7 +167,7 @@ function control(f) {
   const children = [input(f), pick];
   if (key !== "csv") {
     // T1744: open the named file beside the form.
-    // T1760: an empty mass or run key opens the companion ravl sweep reads.
+    // T1760: an empty mass or run key opens the companion volar sweep reads.
     const open = el("button", {
       class: "open-file",
       title: `Open the ${key} file`,
@@ -193,7 +193,7 @@ function row(f) {
   for (const [k, v] of Object.entries(inputAttributes(f))) {
     i?.setAttribute(k, v);
   }
-  // T1740: why ravl sweep would stop at this file.
+  // T1740: why volar sweep would stop at this file.
   if (typeof f.note === "string") {
     r.append(el("div", { class: "note", role: "status" }, f.note));
   } else if (typeof f.hint === "string") {
@@ -332,7 +332,7 @@ function draw() {
     root.append(s);
     return s;
   };
-  root.append(el("datalist", { id: "ravl-paths" }, ...pathOptions(answer).map((p) => el("option", { value: p }))));
+  root.append(el("datalist", { id: "volar-paths" }, ...pathOptions(answer).map((p) => el("option", { value: p }))));
   const files = section("Model");
   const params = section("Parameters");
   const derived = section("Derived values");

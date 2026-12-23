@@ -19,7 +19,7 @@ then solves alpha 0 from the state the failure left (CLtot 0.40520)
 and trims to CL 0.5. (Trimming to CL 0.5 straight from the failed
 state fails too in AVL, at alpha near 150 degrees, with steps whose
 round-off parts are too noisy to compare; hence the `a a 0` case.)
-`crates/ravl-aero/tests/oper_x_fail.rs` replays it with `oper_session`.
+`crates/volar-aero/tests/oper_x_fail.rs` replays it with `oper_session`.
 
 ## Trim convergence failed (T1017)
 

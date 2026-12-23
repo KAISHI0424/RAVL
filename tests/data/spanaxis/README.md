@@ -22,4 +22,4 @@ differ. `clamp-s.keys` types -1, 2, NaN of each sign, the infinities and
 invalid-operation note). Vanilla's straight strips show no change at all,
 so it is not used for the axis itself.
 
-`crates/ravl-aero/tests/span_axis.rs` checks RAVL against these logs.
+`crates/volar-aero/tests/span_axis.rs` checks VOLAR against these logs.

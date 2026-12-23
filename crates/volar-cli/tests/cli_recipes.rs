@@ -1,0 +1,515 @@
+//! T919: every command in `docs/cli-recipes.md` runs. The ```console
+//! blocks are read in order: a line starting `$ ` is a command, the lines
+//! after it (up to the next command or the block's end) its shown stdout.
+//! Each command runs, in a copy of the sample folder (the recipes write
+//! files there), with exit code 0; where output is shown it equals the
+//! real stdout. The replay recipe's keystroke file (T948) is copied
+//! in from `tests/data/operxfail`, the polar recipe's files (T1103) from
+//! `tests/data/polars`. T1520: a command with `-q` leaves stderr empty,
+//! and with `--json` its stdout is JSON. T1536: the `--check` recipe
+//! (keystrokes and log from `tests/data/modew`) reports a match.
+
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use volar_testdata::{runs_dir, workspace_root};
+
+/// The page's commands, each with its shown output (possibly empty).
+fn recipes(page: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut in_block = false;
+    for line in page.lines() {
+        if line == "```console" {
+            in_block = true;
+        } else if line == "```" {
+            in_block = false;
+        } else if in_block {
+            if let Some(cmd) = line.strip_prefix("$ ") {
+                out.push((cmd.to_string(), String::new()));
+            } else {
+                let last = out.last_mut().expect("output after a command");
+                last.1 += line;
+                last.1.push('\n');
+            }
+        }
+    }
+    out
+}
+
+fn sample_copy() -> PathBuf {
+    let d = std::env::temp_dir().join(format!("volar-cli-recipes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let e = e.unwrap();
+        if e.file_type().unwrap().is_file() {
+            std::fs::copy(e.path(), d.join(e.file_name())).unwrap();
+        }
+    }
+    d
+}
+
+fn run(dir: &Path, line: &str) -> std::process::Output {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    assert_eq!(words[0], "volar", "{line}");
+    Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(dir)
+        .args(&words[1..])
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn every_recipe_runs() {
+    // Windows checks text files out with CRLF line ends.
+    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let list = recipes(&page);
+    assert_eq!(list.len(), 91);
+    let dir = sample_copy();
+    // T948: the replay recipe's keystrokes.
+    std::fs::copy(
+        workspace_root().join("tests/data/operxfail/plane-xfail.keys"),
+        dir.join("plane-xfail.keys"),
+    )
+    .unwrap();
+    // T1536: the --check recipe's keystrokes and AVL's log.
+    for f in ["plane-w.keys", "plane-w.log"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/modew").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
+    // T1103: the polar recipe's run case, side file and polars.
+    for f in [
+        "section.run",
+        "section.polars",
+        "root.csv",
+        "tip.csv",
+        "plane-switches.keys",
+        "plane-switches-la.keys",
+    ] {
+        std::fs::copy(
+            workspace_root().join("tests/data/polars").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
+    // T1119: the listings recipe's copy of test.avl with its run case
+    // beside it, and the side file.
+    std::fs::copy(dir.join("test.avl"), dir.join("test-polars.avl")).unwrap();
+    std::fs::copy(
+        workspace_root().join("tests/data/polars/test.run"),
+        dir.join("test-polars.run"),
+    )
+    .unwrap();
+    std::fs::copy(
+        workspace_root().join("tests/data/polars/test.polars"),
+        dir.join("wing-stab.polars"),
+    )
+    .unwrap();
+    // T1167: `volar polars` reads the side file beside the .avl file.
+    std::fs::copy(dir.join("wing-stab.polars"), dir.join("test-polars.polars")).unwrap();
+    // T1215: test-polars.avl with a design variable on the wing tip.
+    // Windows checks the samples out with CRLF line ends.
+    let avl = std::fs::read_to_string(dir.join("test-polars.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let tip = "0.2     5.0    1.0     0.6     0.0   0          0\n";
+    assert_eq!(avl.matches(tip).count(), 1);
+    std::fs::write(
+        dir.join("test-design.avl"),
+        avl.replace(tip, &format!("{tip}DESIGN\ntwist 1.0\n")),
+    )
+    .unwrap();
+    for ext in ["run", "polars"] {
+        std::fs::copy(
+            dir.join(format!("test-polars.{ext}")),
+            dir.join(format!("test-design.{ext}")),
+        )
+        .unwrap();
+    }
+    // T1365: the b737 drag-rise recipe's side file (not b737.polars: a
+    // side file beside b737.avl would join its `volar check` report).
+    std::fs::copy(
+        workspace_root().join("tests/data/polars-b737/b737.polars"),
+        dir.join("b737-wing.polars"),
+    )
+    .unwrap();
+    // The side files and keystrokes shown on the page are the ones used.
+    // (Not test.polars: a side file beside test.avl would join its
+    // `volar check` report, T1132.)
+    for f in [
+        "section.polars",
+        "plane-switches.keys",
+        "plane-switches-la.keys",
+        "wing-stab.polars",
+        "b737-wing.polars",
+    ] {
+        let shown = std::fs::read_to_string(dir.join(f)).unwrap();
+        assert!(page.contains(&format!("```text\n{shown}```\n")), "{f}");
+    }
+    let mut shown = 0;
+    let mut quiet = 0;
+    let mut checked = 0;
+    for (line, want) in &list {
+        let out = run(&dir, line);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{line}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // T1520: the quiet recipes.
+        let words: Vec<&str> = line.split_whitespace().collect();
+        // T1536: the check recipe passes with its numbers let through.
+        if words.contains(&"--check") && words.contains(&"--round-off") {
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                err.contains("the text matches AVL's log (1 top-level command, apart from ")
+                    && err.contains(" round-off or mode-shape numbers)"),
+                "{line}: {err}"
+            );
+            checked += 1;
+        }
+        if words.contains(&"-q") {
+            assert_eq!(String::from_utf8_lossy(&out.stderr), "", "{line}");
+            if words.contains(&"--json") {
+                let _: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+            }
+            quiet += 1;
+        }
+        if !want.is_empty() {
+            // Windows prints the folder's separator as a backslash.
+            assert_eq!(
+                String::from_utf8_lossy(&out.stdout).replace('\\', "/"),
+                *want,
+                "{line}"
+            );
+            shown += 1;
+        }
+    }
+    assert_eq!(shown, 5);
+    assert_eq!(quiet, 4);
+    assert_eq!(checked, 1);
+    // T1215: the twist changes the strips' polars of the same sweep.
+    let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
+    let (plain, twisted) = (
+        read("test-strip-polars.csv"),
+        read("test-design-polars.csv"),
+    );
+    assert_eq!(plain.lines().count(), twisted.lines().count());
+    assert_ne!(plain, twisted);
+    // T1260: the loads with the twist, one line per load after the header.
+    let loads = read("test-design-loads.csv");
+    assert_eq!(loads.lines().next(), Some(volar_aero::loads::CSV_HEADER));
+    assert!(loads.lines().count() > 1);
+    // T1268: the summed loads name each kind present, then the total
+    // (T1271: with the polars, the section couples' line too).
+    let out = run(
+        &dir,
+        "volar loads test-polars.avl --polars wing-stab.polars --resultant -o test-loads-again.csv",
+    );
+    let kinds: Vec<String> = String::from_utf8(out.stderr)
+        .unwrap()
+        .lines()
+        .filter_map(|l| l.strip_prefix("volar loads: case 1: "))
+        .map(|l| l.split(' ').next().unwrap().to_string())
+        .collect();
+    // T1301: then the total as coefficients.
+    assert_eq!(
+        kinds,
+        ["surface", "viscous", "couple", "total", "coefficients"]
+    );
+    // T1263: the run file's cases with the twist set.
+    let cases: serde_json::Value = serde_json::from_str(&read("test-design-run.json")).unwrap();
+    assert!(!cases["cases"].as_array().unwrap().is_empty());
+    for file in [
+        "plane-cl.json",
+        "alpha-4.json",
+        "cases.json",
+        "supra-eig.txt",
+        "b737-loads.csv",
+        "loads/vanilla_case5.csv",
+        "frames/plane_mode8.csv",
+        "carpet.csv",
+        "mach.csv",
+        "carpet-fast.csv",
+        "pitch.csv",
+        "designs.csv",
+        "carpet.json",
+        "pitch-derivatives.csv",
+        "section-polars.txt",
+        "section-polar.csv",
+        "test-loads.csv",
+        "test-strip-polars.csv",
+        "section-clamps.json",
+        "test-strip-polars-20.csv",
+        "test-root-tip.csv",
+        "test-flap.csv",
+        "test-polars.json",
+        "vanilla-loads.json",
+    ] {
+        assert!(dir.join(file).is_file(), "{file}");
+    }
+    // T1114: the polar grid's rows are the polar solves': its CD column
+    // differs from the CDCL grid's at every state.
+    let polar = std::fs::read_to_string(dir.join("section-polar.csv")).unwrap();
+    let plain = run(
+        &dir,
+        "volar grid testcdcl-section.avl --run section.run --vary alpha=-2:10:7",
+    );
+    let plain = String::from_utf8(plain.stdout).unwrap();
+    let cd = |t: &str| -> Vec<String> {
+        let mut lines = t.lines();
+        let k = lines
+            .next()
+            .unwrap()
+            .split(',')
+            .position(|h| h == "CD")
+            .unwrap();
+        lines
+            .map(|l| l.split(',').nth(k).unwrap().to_string())
+            .collect()
+    };
+    let (a, b) = (cd(&polar), cd(&plain));
+    assert_eq!(a.len(), 7);
+    assert!(a.iter().zip(&b).all(|(x, y)| x != y), "{a:?} {b:?}");
+    // T1119: the trimmed elevator the page names, with and without the
+    // polars.
+    let elevator = |line: &str| {
+        let out = String::from_utf8(run(&dir, line).stdout).unwrap();
+        let row = out
+            .lines()
+            .find(|l| l.trim_start().starts_with("elevator"))
+            .unwrap()
+            .to_string();
+        row.split_whitespace().nth(2).unwrap().to_string()
+    };
+    assert_eq!(
+        elevator("volar hinge test-polars.avl --polars wing-stab.polars"),
+        "8.565"
+    );
+    assert_eq!(elevator("volar hinge test-polars.avl"), "9.286");
+    // T1167: the strip polar sweep holds every strip at each of the three
+    // alphas, in order.
+    let csv = std::fs::read_to_string(dir.join("test-strip-polars.csv")).unwrap();
+    let mut lines = csv.lines();
+    assert_eq!(
+        lines.next(),
+        Some("strip,re,mach,alpha,cl,cd,cm,table_cd,table_cm")
+    );
+    let alphas: Vec<&str> = lines.map(|l| l.split(',').nth(3).unwrap()).collect();
+    assert_eq!(alphas.len() % 3, 0);
+    let strips = alphas.len() / 3;
+    assert!(strips > 0);
+    for (k, a) in alphas.iter().enumerate() {
+        assert_eq!(*a, ["0", "4", "8"][k % 3], "row {k}");
+    }
+    // T1175: the grid's states up to 6 degrees have no clamped strips,
+    // the higher ones (14, 22, 30 degrees) do, as the page says; `volar
+    // polars` notes the strips on stderr.
+    let grid: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("section-clamps.json")).unwrap())
+            .unwrap();
+    let counts: Vec<usize> = grid["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["clamped"].as_array().unwrap().len())
+        .collect();
+    assert_eq!(counts.len(), 5);
+    assert!(counts[..2].iter().all(|&n| n == 0), "{counts:?}");
+    assert!(counts[2..].iter().all(|&n| n > 0), "{counts:?}");
+    let out = run(
+        &dir,
+        "volar polars test-polars.avl --alpha 0,20 -o test-strip-polars-21.csv",
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.lines().any(|l| l.starts_with(
+            "volar polars: warning: run case 1 of test-polars.avl at alpha 20: section polars read past their tables' edges (lift coefficient on strips"
+        )),
+        "{err}"
+    );
+    // T1204: the root and tip rows are the full sweep's rows of strips 1
+    // and 12, three alphas each; the JSON's numbers are the CSV's.
+    let full = std::fs::read_to_string(dir.join("test-strip-polars.csv")).unwrap();
+    let picked = std::fs::read_to_string(dir.join("test-root-tip.csv")).unwrap();
+    let rows_of = |j: &str| -> Vec<&str> {
+        full.lines()
+            .skip(1)
+            .filter(|l| l.split(',').next() == Some(j))
+            .collect()
+    };
+    let mut want = vec![full.lines().next().unwrap()];
+    want.extend(rows_of("1"));
+    want.extend(rows_of("12"));
+    assert_eq!(picked.lines().collect::<Vec<_>>(), want);
+    assert_eq!(want.len(), 7);
+    let flap = std::fs::read_to_string(dir.join("test-flap.csv")).unwrap();
+    assert!(
+        flap.lines()
+            .skip(1)
+            .all(|l| l.split(',').nth(2) == Some("0.2"))
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("test-polars.json")).unwrap())
+            .unwrap();
+    assert_eq!(json["polars"], "wing-stab.polars");
+    assert_eq!(json["alphas"].as_array().unwrap().len(), 3);
+    // T1212: the loads JSON holds the CSV's loads of run case 5.
+    let loads: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("vanilla-loads.json")).unwrap())
+            .unwrap();
+    assert_eq!(loads["case"], 5);
+    let csv = std::fs::read_to_string(dir.join("loads/vanilla_case5.csv")).unwrap();
+    assert_eq!(
+        loads["loads"].as_array().unwrap().len(),
+        csv.lines().count() - 1
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_reader() {
+    let page = "text\n```console\n$ volar a\nout 1\nout 2\n$ volar b\n```\n```sh\n$ no\n```\n";
+    assert_eq!(
+        recipes(page),
+        [
+            ("volar a".to_string(), "out 1\nout 2\n".to_string()),
+            ("volar b".to_string(), String::new()),
+        ]
+    );
+}
+
+/// T1209: every subcommand docs/cli.md lists with a `--polars` option has
+/// a recipe that uses it (`volar polars` reads the side file beside the
+/// .avl file, so any of its recipes counts).
+#[test]
+fn every_polars_subcommand_has_a_recipe() {
+    let cli = std::fs::read_to_string(workspace_root().join("docs/cli.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut current = String::new();
+    let mut with = Vec::new();
+    for line in cli.lines() {
+        if let Some(h) = line.strip_prefix("## `volar ") {
+            current = h.trim_end_matches('`').to_string();
+        } else if line.starts_with("| `--polars` |") {
+            with.push(current.clone());
+        }
+    }
+    assert!(with.len() >= 10, "{with:?}");
+    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
+    let list = recipes(&page);
+    for sub in &with {
+        let head = format!("volar {sub} ");
+        assert!(
+            list.iter().any(|(line, _)| line.starts_with(&head)
+                && (sub == "polars" || line.contains(" --polars "))),
+            "no --polars recipe for volar {sub}"
+        );
+    }
+}
+
+/// T1395: the numbers the JSON plot recipe quotes: theta after 1 s of the
+/// elevator step and the first eigenvalue pair at speed 30, to the
+/// printed digits.
+#[test]
+fn json_plot_recipe_numbers() {
+    let dir = std::env::temp_dir().join(format!("volar-cli-recipes-json-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("test-polars.avl")).unwrap();
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    std::fs::copy(
+        workspace_root().join("tests/data/polars/test.run"),
+        dir.join("test-polars.run"),
+    )
+    .unwrap();
+    let json = |line: &str| -> serde_json::Value {
+        let out = run(&dir, line);
+        assert_eq!(out.status.code(), Some(0), "{line}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let r = json("volar response test-polars.avl --control elevator --step 1 --time 1 --json -q");
+    let t = r["series"]["t"].as_array().unwrap();
+    assert_eq!(t.last().unwrap().as_f64(), Some(1.0));
+    let theta = r["series"]["theta"].as_array().unwrap().last().unwrap();
+    assert_eq!(format!("{:.4}", theta.as_f64().unwrap()), "-0.0849");
+    let l = json("volar locus test-polars.avl --speed 20:40:3 --json -q");
+    assert_eq!(l["series"]["velocity"][1].as_f64(), Some(30.0));
+    assert_eq!(
+        format!("{:.2}", l["series"]["re1"][1].as_f64().unwrap()),
+        "-86.88"
+    );
+    assert_eq!(
+        format!("{:.2}", l["series"]["im1"][1].as_f64().unwrap()),
+        "86.42"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1411: every `tools/...` path docs/cli-recipes.md names exists, and the
+/// JSON plot recipe names tools/plot/plot_json.py with a response and a
+/// locus command line.
+#[test]
+fn recipe_tools_paths_exist() {
+    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut paths: Vec<&str> = Vec::new();
+    for (k, _) in page.match_indices("tools/") {
+        if k > 0 && page.as_bytes()[k - 1].is_ascii_alphanumeric() {
+            continue;
+        }
+        let end = page[k..]
+            .find(|c: char| !(c.is_ascii_alphanumeric() || "/_.-".contains(c)))
+            .map_or(page.len(), |e| k + e);
+        paths.push(page[k..end].trim_end_matches('.'));
+    }
+    assert!(paths.contains(&"tools/plot/plot_json.py"), "{paths:?}");
+    for p in &paths {
+        assert!(workspace_root().join(p).exists(), "{p} is missing");
+    }
+    let runs = |args: &str| {
+        page.lines()
+            .any(|l| l == format!("python3 tools/plot/plot_json.py {args}"))
+    };
+    assert!(runs("r.json theta q") && runs("l.json"));
+    assert!(page.contains("--json -q > r.json") && page.contains("--json -q > l.json"));
+}
+
+/// T1414: tools/plot/plot_json.py's usage text shows the same command
+/// lines, in the same order, as docs/cli-recipes.md's plot block (the
+/// ```text block that runs the script), `--save` among them.
+#[test]
+fn plot_script_usage_matches_the_recipe() {
+    let read = |rel: &str| {
+        std::fs::read_to_string(workspace_root().join(rel))
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    let page = read("docs/cli-recipes.md");
+    let block: Vec<&str> = page
+        .split("```text\n")
+        .skip(1)
+        .map(|b| &b[..b.find("```").unwrap()])
+        .find(|b| b.contains("tools/plot/plot_json.py"))
+        .expect("the plot block")
+        .lines()
+        .collect();
+    let script = read("tools/plot/plot_json.py");
+    let doc = &script[..script[3..].find("\"\"\"\n").unwrap()];
+    let usage: Vec<&str> = doc
+        .lines()
+        .filter_map(|l| l.strip_prefix("    "))
+        .filter(|l| l.starts_with("volar ") || l.starts_with("python3 "))
+        .collect();
+    assert_eq!(usage, block);
+    assert!(block.iter().any(|l| l.contains(" --save ")));
+}

@@ -179,7 +179,7 @@ def main():
     # T621: lines RUNGET skips or cuts without a message. Value lines before
     # the first header and after an out-of-range one, text past column 80
     # (a value cut short, an `=` past it, a long title), and the printed
-    # unknown names and NRMAX index, each of which RAVL warns about with a
+    # unknown names and NRMAX index, each of which VOLAR warns about with a
     # line number.
     out += section("w01_silent", "flap", [
         " alpha -> CL = 1.25",

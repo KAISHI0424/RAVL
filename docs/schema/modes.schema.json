@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/modes.schema.json",
-  "title": "ravl modes --json",
-  "description": "The eigenvalues of each run case ravl modes asked for, at full precision, and their unit-norm eigenvectors, with the case's state, and the cases that got none (exit code 1). Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/modes.schema.json",
+  "title": "volar modes --json",
+  "description": "The eigenvalues of each run case volar modes asked for, at full precision, and their unit-norm eigenvectors, with the case's state, and the cases that got none (exit code 1). Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
   "type": "object",
   "properties": {
     "file": {
@@ -31,7 +31,7 @@
     },
     "levels": {
       "type": "object",
-      "description": "ravl modes --levels CAT,CLASS: the MIL-F-8785C category and class of each mode's level (T1914).",
+      "description": "volar modes --levels CAT,CLASS: the MIL-F-8785C category and class of each mode's level (T1914).",
       "properties": {
         "category": {
           "enum": [
@@ -58,14 +58,14 @@
     },
     "rate_terms": {
       "const": true,
-      "description": "ravl modes --rate-terms: the systems hold the alpha-dot and beta-dot terms (T1107)."
+      "description": "volar modes --rate-terms: the systems hold the alpha-dot and beta-dot terms (T1107)."
     },
     "lag": {
       "enum": [
         "along",
         "pairs"
       ],
-      "description": "ravl modes --rate-terms --lag along: the rate terms' wake lags are measured along the freestream (T1316); --lag-pairs: they come from the named surface pairs (T1332)."
+      "description": "volar modes --rate-terms --lag along: the rate terms' wake lags are measured along the freestream (T1316); --lag-pairs: they come from the named surface pairs (T1332)."
     },
     "lag_pairs": {
       "type": "array",
@@ -79,12 +79,12 @@
         "minItems": 2,
         "maxItems": 2
       },
-      "description": "ravl modes --rate-terms --lag-pairs: each [upstream, downstream] surface name pair as given (T1332)."
+      "description": "volar modes --rate-terms --lag-pairs: each [upstream, downstream] surface name pair as given (T1332)."
     },
     "polars": {
       "type": "string",
       "minLength": 1,
-      "description": "ravl modes --polars FILE: the side file as given (T1274)."
+      "description": "volar modes --polars FILE: the side file as given (T1274)."
     },
     "swept": {
       "description": "Only with --polars (T1459): whether the side file has the swept line, so the strips were solved with simple sweep theory (T1456)",
@@ -164,11 +164,11 @@
           }
         },
         "cdw": {
-          "description": "Only with --polars and --wave-drag (T1418): Lock's wave drag's share of CD at the trimmed state, as ravl trim --json gives it (T1412)",
+          "description": "Only with --polars and --wave-drag (T1418): Lock's wave drag's share of CD at the trimmed state, as volar trim --json gives it (T1412)",
           "type": "number"
         },
         "critical_mach_strips": {
-          "description": "Only with --polars --karman-tsien (T1385): the strips (from 1) past Korn's critical Mach number at the case's trimmed state, as ravl solve --json names them",
+          "description": "Only with --polars --karman-tsien (T1385): the strips (from 1) past Korn's critical Mach number at the case's trimmed state, as volar solve --json names them",
           "type": "array",
           "items": {
             "type": "integer",
@@ -213,7 +213,7 @@
           }
         },
         "re_range": {
-          "description": "Only with --polars (T1485): the smallest and largest Reynolds number of the strips that have a section polar at the trimmed case (null when none has one), as ravl solve --json's re_range",
+          "description": "Only with --polars (T1485): the smallest and largest Reynolds number of the strips that have a section polar at the trimmed case (null when none has one), as volar solve --json's re_range",
           "oneOf": [
             {
               "type": "array",
@@ -319,19 +319,19 @@
           "$ref": "#/$defs/optional_float"
         },
         "condition": {
-          "description": "Only with --conditions (T1191): the eigenvalue's condition number (ravl_dyn::eigen::condition_numbers; a RAVL addition)",
+          "description": "Only with --conditions (T1191): the eigenvalue's condition number (volar_dyn::eigen::condition_numbers; a VOLAR addition)",
           "$ref": "#/$defs/float"
         },
         "level": {
-          "description": "Only with --levels (T1613): the mode's MIL-F-8785C level for the category and class (ravl_dyn::hq::mode_level)",
+          "description": "Only with --levels (T1613): the mode's MIL-F-8785C level for the category and class (volar_dyn::hq::mode_level)",
           "enum": ["one", "two", "three", "worse"]
         },
         "level_words": {
-          "description": "Only with --levels (T2238): the level's meaning, as ravl modes --table --levels prints it (ravl_aero::sweep::LEVEL_WORDS)",
+          "description": "Only with --levels (T2238): the level's meaning, as volar modes --table --levels prints it (volar_aero::sweep::LEVEL_WORDS)",
           "enum": ["satisfactory", "acceptable", "controllable", "worse than Level 3"]
         },
         "requirement": {
-          "description": "Only with --levels (T1993): the MIL-F-8785C requirement the level was judged by (ravl_dyn::hq::requirement)",
+          "description": "Only with --levels (T1993): the MIL-F-8785C requirement the level was judged by (volar_dyn::hq::requirement)",
           "type": "string"
         },
         "cap": {
@@ -347,7 +347,7 @@
           "enum": ["one", "two", "three", "worse"]
         },
         "mass_sensitivities": {
-          "description": "Only with --mass-sensitivities (T1906): the eigenvalue's change per unit of each mass property (ravl_dyn::eigen::mass_sensitivities), in the mass file's units",
+          "description": "Only with --mass-sensitivities (T1906): the eigenvalue's change per unit of each mass property (volar_dyn::eigen::mass_sensitivities), in the mass file's units",
           "type": "object",
           "properties": {
             "mass": {"$ref": "#/$defs/complex"},

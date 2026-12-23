@@ -1,12 +1,12 @@
-# RAVL theory pages
+# VOLAR theory pages
 
-These pages explain the physics behind RAVL and check it against textbook theory, not only against AVL's own output. They are part of the Phase 8b theory cross-check ([plan](https://claude.ai/artifact/LKEdop9YB3QNMyMJRbh3Zr)).
+These pages explain the physics behind VOLAR and check it against textbook theory, not only against AVL's own output. They are part of the Phase 8b theory cross-check ([plan](https://claude.ai/artifact/LKEdop9YB3QNMyMJRbh3Zr)).
 
-Every page follows [the page template](template.md). The test `crates/ravl-testdata/tests/theory_docs.rs` checks that each page has the template's sections in order and that every relative link points to a file that exists.
+Every page follows [the page template](template.md). The test `crates/volar-testdata/tests/theory_docs.rs` checks that each page has the template's sections in order and that every relative link points to a file that exists.
 
 ## Code
 
-The textbook formulas live in the test-only crate [`ravl-theory`](../../crates/ravl-theory/src/analytic.rs), each citing its source. Its tests compare RAVL's ported routines with those formulas.
+The textbook formulas live in the test-only crate [`volar-theory`](../../crates/volar-theory/src/analytic.rs), each citing its source. Its tests compare VOLAR's ported routines with those formulas.
 
 ## Pages
 
@@ -24,12 +24,12 @@ The textbook formulas live in the test-only crate [`ravl-theory`](../../crates/r
 | [Interference between two-dimensional plates](plate-interference.md) | Biplane, stagger, tandem, ground and free surface for two plates against a lumped-vortex reference, with a plot of the lift split against stagger from fresh solves | `aic.f` (VVOR), `aero.f` (SFFORC) |
 | [AVL's near-field force: free stream, induced drag and the bend force](induced-force.md) | Near-field force split by velocity part, body-x induced drag, the 1/cos β Trefftz CL at sideslip, the normal force at bends and junctions | `aero.f` (SFFORC), `atpforc.f` (TPFORC) |
 | [The flow a body induces at the wing: slender-body theory](body-field.md) | AVL's source and doublet line against integrated slender-body theory at the bd and supra surfaces, the 2D cylinder and point-doublet limits, body velocity left out of the surface forces | `aic.f` (SRDSET, SRDVELC), `asetup.f` |
-| [Validation against theory and data](validation.md) | Generated page: every case of `reference/theory/validation/` solved and compared with its published value and band (T1048) | none (RAVL's own runner) |
+| [Validation against theory and data](validation.md) | Generated page: every case of `reference/theory/validation/` solved and compared with its published value and band (T1048) | none (VOLAR's own runner) |
 
-Plots (`*.svg`) are written by `cargo run -p ravl-theory --bin theory-plots`; a test fails if a committed plot is out of date.
+Plots (`*.svg`) are written by `cargo run -p volar-theory --bin theory-plots`; a test fails if a committed plot is out of date.
 
 ## Rules for a page
 
 - Start each formula with the source that gives it (book, edition, equation) and the AVL routine and line that uses it.
-- When RAVL matches AVL but not the theory, record it under "Differences found" as AVL behaviour. RAVL keeps matching AVL; the page explains the gap.
+- When VOLAR matches AVL but not the theory, record it under "Differences found" as AVL behaviour. VOLAR keeps matching AVL; the page explains the gap.
 - Every claim a test can check names that test under "Checks".

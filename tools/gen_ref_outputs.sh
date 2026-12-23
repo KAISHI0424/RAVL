@@ -35,7 +35,7 @@ grep -c ': ok$' "$STATUS" | xargs echo "ok:"
 grep ': fail' "$STATUS" || true
 
 # The other OPER output commands of the first run case (T360), for the solver
-# samples (ravl_testdata::SOLVER_CASES): a second AVL session per sample, written
+# samples (volar_testdata::SOLVER_CASES): a second AVL session per sample, written
 # to <case>/text and <case>/mrf, so the files above stay as they are. These six
 # all run, so a failure here is an error of the tooling.
 status=0

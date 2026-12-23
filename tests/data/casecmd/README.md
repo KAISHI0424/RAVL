@@ -21,4 +21,4 @@ and out, `quit`.
 answer keeps it; `CASE` asked again, answered `machs.run`; `CASE` with a
 blank answer reads `machs.run` again; OPER and out, `quit`.
 
-`crates/ravl-cli/tests/replay.rs` replays both byte for byte.
+`crates/volar-cli/tests/replay.rs` replays both byte for byte.

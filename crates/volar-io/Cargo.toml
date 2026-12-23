@@ -1,0 +1,18 @@
+[package]
+name = "volar-io"
+description = "VOLAR input/output: AVL input file parsers and writers."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+toml = { version = "1", default-features = false, features = ["parse", "std"] }
+
+[dev-dependencies]
+proptest = { workspace = true }
+volar-testdata = { path = "../volar-testdata" }
+
+[lints]
+workspace = true

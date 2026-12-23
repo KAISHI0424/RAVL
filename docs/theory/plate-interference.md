@@ -1,6 +1,6 @@
 # Interference between two-dimensional plates
 
-Two lifting surfaces close together change each other's lift: a biplane's planes, a tandem wing, a canard and its wing, or a hydrofoil pair under the water surface. This page collects RAVL's checks of two flat plates in two-dimensional flow (between side walls, as on the [tunnel-corrections page](tunnel-corrections.md)) against a lumped-vortex reference with two plates. The result to take away: AVL's lattice gets the split of lift between the plates right to 1e-4 even where each plate's own lift still carries the side walls' span gap, because the gap scales both plates alike.
+Two lifting surfaces close together change each other's lift: a biplane's planes, a tandem wing, a canard and its wing, or a hydrofoil pair under the water surface. This page collects VOLAR's checks of two flat plates in two-dimensional flow (between side walls, as on the [tunnel-corrections page](tunnel-corrections.md)) against a lumped-vortex reference with two plates. The result to take away: AVL's lattice gets the split of lift between the plates right to 1e-4 even where each plate's own lift still carries the side walls' span gap, because the gap scales both plates alike.
 
 ## In short
 
@@ -25,7 +25,7 @@ Munk's stagger theorem (Munk [2]) concerns the total induced drag of a 3D system
 
 ![The upper plate's share of the pair's cl_α against stagger](plate-interference.svg)
 
-The plot shows two plates of chord 1, the lower one `gap` below and `stagger` behind the upper one, from `analytic::plates_flat_2d` (lines, 50 panels per plate) and from RAVL at `N` 32 image pairs of the side wall (circles, fresh solves, 4 chordwise vortices). Reversing the stagger swaps the plates, so the curves are point-symmetric about 0.5.
+The plot shows two plates of chord 1, the lower one `gap` below and `stagger` behind the upper one, from `analytic::plates_flat_2d` (lines, 50 panels per plate) and from VOLAR at `N` 32 image pairs of the side wall (circles, fresh solves, 4 chordwise vortices). Reversing the stagger swaps the plates, so the curves are point-symmetric about 0.5.
 
 ## How AVL does it
 
@@ -33,15 +33,15 @@ The plot shows two plates of chord 1, the lower one `gap` below and `stagger` be
 - Surface forces (`aero.f` `SFFORC`) are summed per surface, so each plate's `CL` is printed on its own.
 - The ground and the free surface are AVL's `iZsym = +1` and `−1` planes (documentation [4], lines 296 to 298 and 318).
 
-## In RAVL
+## In VOLAR
 
-- [`ravl_aero::solve`](../../crates/ravl-aero/src/exec.rs) returns per-surface coefficients (`Solution::surfaces`).
-- [`ravl_theory::analytic`](../../crates/ravl-theory/src/analytic.rs): `plates_flat_2d` (several plates, optional free surface) and `plates_with_image_2d` (any image plane and sign).
-- [`ravl_theory::plots`](../../crates/ravl-theory/src/plots.rs) (`two_plate_lattice`, `interference_share`, `interference_rows`, `interference_svg`) and the `theory-plots` binary write the plot above.
+- [`volar_aero::solve`](../../crates/volar-aero/src/exec.rs) returns per-surface coefficients (`Solution::surfaces`).
+- [`volar_theory::analytic`](../../crates/volar-theory/src/analytic.rs): `plates_flat_2d` (several plates, optional free surface) and `plates_with_image_2d` (any image plane and sign).
+- [`volar_theory::plots`](../../crates/volar-theory/src/plots.rs) (`two_plate_lattice`, `interference_share`, `interference_rows`, `interference_svg`) and the `theory-plots` binary write the plot above.
 
 ## Checks
 
-- `crates/ravl-theory/tests/plate_interference_plot.rs` (T477): the committed plot is current, every point equals a fresh solve or the reference; the lattice share is within 1e-4 of the reference (largest 4.6e-5 at gap 0.5, stagger ±0.25); reversing the stagger swaps the shares to 1e-9.
+- `crates/volar-theory/tests/plate_interference_plot.rs` (T477): the committed plot is current, every point equals a fresh solve or the reference; the lattice share is within 1e-4 of the reference (largest 4.6e-5 at gap 0.5, stagger ±0.25); reversing the stagger swaps the shares to 1e-9.
 - `surface_biplane.rs` (T467): an unstaggered pair under a free surface; the surface cuts the nearer plate most (3.62 against 4.28 at depth 0.5 c, gap 0.5 c); Richardson in `1/N` from 16 and 32 within 0.17%.
 - `staggered_biplane.rs` (T474): staggered pairs in free air; Richardson from 16 and 32 within 0.03% for each plate.
 - `tandem_plates.rs` (T475): plates in one plane, stagger 1.5 to 5 c; the front plate's `cl_α` is 8.52 and the rear's 4.05 at 1.5 c; `(1 − cl_2/cl_1) s` is 0.79 to 0.91 and tends to 1 (0.976 at 20 c).

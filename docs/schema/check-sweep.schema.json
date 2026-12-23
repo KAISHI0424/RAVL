@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/check-sweep.schema.json",
-  "title": "ravl check FILE.toml --json",
-  "description": "A sweep file's checks before solving (T2225), as ravl sweep --dry-run makes them. See docs/cli-json.md.",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/check-sweep.schema.json",
+  "title": "volar check FILE.toml --json",
+  "description": "A sweep file's checks before solving (T2225), as volar sweep --dry-run makes them. See docs/cli-json.md.",
   "type": "object",
   "properties": {
     "file": {
@@ -50,7 +50,7 @@
             "message": {
               "type": "string",
               "minLength": 1,
-              "description": "ravl sweep's message, without its line prefix."
+              "description": "volar sweep's message, without its line prefix."
             }
           },
           "required": [
@@ -90,7 +90,7 @@
     },
     "dropped_trims": {
       "type": "array",
-      "description": "T2364: each swept path whose trim in the base run case the sweep drops, as ravl sweep --dry-run --json lists them; always there, empty when none is or the sweep is refused.",
+      "description": "T2364: each swept path whose trim in the base run case the sweep drops, as volar sweep --dry-run --json lists them; always there, empty when none is or the sweep is refused.",
       "items": {
         "type": "object",
         "properties": {

@@ -6,7 +6,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import type { RavlApi } from "../extension";
+import type { VolarApi } from "../extension";
 
 const TEXT = `[sweep]
 model = "vanilla.avl"
@@ -18,17 +18,17 @@ values = [0, 2]
 
 suite("sweep file-name hover", () => {
   test("the model name shows the title and counts", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-hover-file-"));
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-hover-file-"));
     const vanilla = path.resolve(__dirname, "..", "..", "..", "..", "reference", "avl-3.52", "runs", "vanilla.avl");
     fs.copyFileSync(vanilla, path.join(dir, "vanilla.avl"));
     const uri = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(uri.fsPath, TEXT);
     const doc = await vscode.workspace.openTextDocument(uri);
-    assert.strictEqual(doc.languageId, "ravl-sweep");
+    assert.strictEqual(doc.languageId, "volar-sweep");
     const want = "Plane Vanilla: 3 surfaces, 0 bodies.";
     // The client may still be starting: retry until the hover comes back.
     const end = Date.now() + 20000;

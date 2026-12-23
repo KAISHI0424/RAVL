@@ -20,5 +20,5 @@ shows `2/6`); `F` of `new1.run` (five cases); a blank line out of OPER,
 `quit`.
 
 `new1-avl.run` and `new2-avl.run` are the files AVL saved.
-`crates/ravl-aero/tests/oper_files.rs` replays the session with
+`crates/volar-aero/tests/oper_files.rs` replays the session with
 `oper_session` in a scratch folder and compares the saved files.

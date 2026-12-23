@@ -1,6 +1,6 @@
 // The 3D geometry panel (T513): a webview beside the editor that draws the
 // active AVL file's surfaces and bodies with three.js (media/geometry.js),
-// from the server's `ravl/geometry` answer (docs/vscode-model.md). It
+// from the server's `volar/geometry` answer (docs/vscode-model.md). It
 // redraws when the model tree refreshes (after edits), highlights the tree
 // selection, and a click on a surface jumps to its SURFACE line.
 
@@ -14,8 +14,8 @@ import { selectionOf, type Selection } from "./selection";
 
 export { selectionOf, type Selection };
 
-export const SHOW_GEOMETRY_COMMAND = "ravl.showGeometry";
-export const VIEW_TYPE = "ravl.geometry";
+export const SHOW_GEOMETRY_COMMAND = "volar.showGeometry";
+export const VIEW_TYPE = "volar.geometry";
 
 /** The panel's report after drawing (see media/geometry-scene.js `summary`). */
 export interface DrawnReport {
@@ -152,7 +152,7 @@ export class GeometryPanel implements vscode.Disposable {
       this.attach(
         vscode.window.createWebviewPanel(
           VIEW_TYPE,
-          "RAVL 3D Geometry",
+          "VOLAR 3D Geometry",
           { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
           { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: this.roots() },
         ),
@@ -200,7 +200,7 @@ export class GeometryPanel implements vscode.Disposable {
     if (this.panel === undefined || uri === undefined) {
       return;
     }
-    const geometry = await this.client.sendRequest<unknown>("ravl/geometry", {
+    const geometry = await this.client.sendRequest<unknown>("volar/geometry", {
       textDocument: { uri: uri.toString() },
     });
     const turned = uri.toString() !== this.shownUri;
@@ -208,7 +208,7 @@ export class GeometryPanel implements vscode.Disposable {
       this.selection = null;
     }
     this.shownUri = uri.toString();
-    this.panel.title = `RAVL 3D: ${uri.path.split("/").pop() ?? ""}`;
+    this.panel.title = `VOLAR 3D: ${uri.path.split("/").pop() ?? ""}`;
     this.post({ type: "geometry", uri: uri.toString(), geometry, selection: this.selection });
     // T2559: a new panel, or one that turns to this file, takes the file's last run.
     const run = this.runs.get(uri.toString());
@@ -396,7 +396,7 @@ export class GeometryPanel implements vscode.Disposable {
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RAVL 3D Geometry</title>
+<title>VOLAR 3D Geometry</title>
 <style>
   html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
   body { background: var(--vscode-editor-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); }

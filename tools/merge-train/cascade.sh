@@ -24,7 +24,7 @@ cd "${WT:-.}" || exit 1
 trailer="${TRAILER:-}"
 readme() {
   [ -n "${NOREADME:-}" ] && return 0
-  cargo run -q -p ravl-testdata --bin readme-status >/dev/null
+  cargo run -q -p volar-testdata --bin readme-status >/dev/null
 }
 prev=${2:-origin/main}
 while IFS=$'\t' read -r pr _base head _rest; do

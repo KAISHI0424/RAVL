@@ -11,4 +11,4 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-menu.keys > <he
 ```
 
 Samples: plane, supra, b737 (controls), circle (no controls), bd (bodies).
-`crates/ravl-aero/tests/oper_menu.rs` replays all five.
+`crates/volar-aero/tests/oper_menu.rs` replays all five.

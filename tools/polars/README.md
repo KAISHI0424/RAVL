@@ -1,8 +1,8 @@
 # tools/polars
 
-`xfoil_to_csv.py` writes a RAVL polar CSV (`re,mach,alpha,cl,cd,cm`, the
-format `ravl_io::polar::read_polar_csv` reads) from airfoil analysis runs.
-It stays outside the solver and is not run in CI; RAVL itself never calls
+`xfoil_to_csv.py` writes a VOLAR polar CSV (`re,mach,alpha,cl,cd,cm`, the
+format `volar_io::polar::read_polar_csv` reads) from airfoil analysis runs.
+It stays outside the solver and is not run in CI; VOLAR itself never calls
 XFOIL or NeuralFoil.
 
 - **XFOIL polar files** (XFOIL's `PACC` output), one per Reynolds and Mach
@@ -11,7 +11,7 @@ XFOIL or NeuralFoil.
       python3 tools/polars/xfoil_to_csv.py naca2412_re5e5.pol naca2412_re1e6.pol > naca2412.csv
 
   The numbers are copied as XFOIL printed them, so the CSV gives the same
-  values as reading each `.pol` file with `ravl_io::polar::read_xfoil_polar`.
+  values as reading each `.pol` file with `volar_io::polar::read_xfoil_polar`.
   Files with CRLF line endings (XFOIL on Windows) work the same
   (`naca2412_re5e5_crlf.pol` in the sample).
 - **NeuralFoil**, for an airfoil coordinate file at the Reynolds numbers and
@@ -21,28 +21,28 @@ XFOIL or NeuralFoil.
 
 The sample run is in `tests/data/polars-xfoil/`: two XFOIL-format files and
 the CSV the script wrote from them. The test
-`crates/ravl-io/tests/polar_xfoil_csv.rs` checks that the CSV reads into the
+`crates/volar-io/tests/polar_xfoil_csv.rs` checks that the CSV reads into the
 same sets as the two files.
 
 ## Which Reynolds numbers to run
 
 Run XFOIL (or NeuralFoil) over the Reynolds numbers the strips see, so no
-lookup clamps. `ravl polars CASE.avl --polars SIDE --json` gives each
+lookup clamps. `volar polars CASE.avl --polars SIDE --json` gives each
 strip's `re` and, as `re_range`, the smallest and largest of them over
 the strips with a polar; for test.avl with its run file (docs/polars.md's
 walk-through) the strips that have a polar run from Re 872386 to
 Re 2050270, so the sample's 500000 and 1000000 sets cover the low end only
 and a third set at about 2.1e6 would cover the rest.
 Without `--json`, a run in which any lookup clamps in Reynolds number
-(`ravl polars`, and `ravl solve`, `derivs`, `hinge` or `shear` with
+(`volar polars`, and `volar solve`, `derivs`, `hinge` or `shear` with
 `--polars`) prints the same range on stderr after the clamp warning, as a note ending "re_range: Re LO
 to Re HI over the strips with a polar".
-`ravl check --polars SIDE --solve` prints it on stdout per such run case,
+`volar check --polars SIDE --solve` prints it on stdout per such run case,
 before its summary line.
 
 ## Refused rows
 
-RAVL wants alpha to increase within each Reynolds and Mach number, so the
+VOLAR wants alpha to increase within each Reynolds and Mach number, so the
 script checks the rows before it writes anything. Rows that `read_polar_csv`
 would refuse, such as these (an XFOIL file whose last alpha goes back):
 
@@ -57,12 +57,12 @@ make it write no CSV, exit with status 1 and print `read_polar_csv`'s own
 message:
 
 ```text
-xfoil_to_csv.py: line 4: alpha 1 does not increase from 2 (Re 500000, Mach 0); RAVL would refuse the CSV
+xfoil_to_csv.py: line 4: alpha 1 does not increase from 2 (Re 500000, Mach 0); VOLAR would refuse the CSV
 ```
 
 ## XFOIL files cut short or damaged
 
-The script reads an XFOIL file the way `ravl_io::polar::read_xfoil_polar`
+The script reads an XFOIL file the way `volar_io::polar::read_xfoil_polar`
 does and refuses one with the same message, after
 `xfoil_to_csv.py: FILE: `, exit status 1 and no CSV. The sample files are
 in `tests/data/polars-xfoil/edge/`. Blank lines between rows are skipped,
@@ -102,7 +102,7 @@ alphas -4 to 8) followed by a copy of it written `Re = 500000` gives
 lines 2 to 8 of `naca2412.csv` and then, on line 9, alpha -4 again:
 
 ```text
-xfoil_to_csv.py: line 9: alpha -4 does not increase from 8 (Re 500000, Mach 0); RAVL would refuse the CSV
+xfoil_to_csv.py: line 9: alpha -4 does not increase from 8 (Re 500000, Mach 0); VOLAR would refuse the CSV
 ```
 
 ## NeuralFoil ranges
@@ -119,7 +119,7 @@ which the check above refuses; give alphas from low to high.
 
 ## Licences
 
-The script only reads the tools' output; neither tool is copied into RAVL.
+The script only reads the tools' output; neither tool is copied into VOLAR.
 
 - XFOIL (Mark Drela, MIT): GPL-2 (GNU General Public License, version 2).
 - NeuralFoil (Peter Sharpe): MIT licence.

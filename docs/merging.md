@@ -1,6 +1,6 @@
 # Merging pull requests into main
 
-RAVL's work runs as one branch and one pull request per task, and tasks
+VOLAR's work runs as one branch and one pull request per task, and tasks
 often build on each other, so pull requests form *stacks*: each one's
 base is the head of the one below it. Kaishi's rules (CLAUDE.md,
 "Reviews"):
@@ -67,5 +67,5 @@ mechanical part; each answers `--help`.
 `tools/merge-train/selftest.sh` runs every script's `--help`, checks
 `stacks.py` on `fixtures/prs.tsv`, and runs `cascade.sh` on a scratch
 repository whose `TASKS.md` edits conflict (no network, no push, no
-cargo). `crates/ravl-xtask/tests/merge_train.rs` runs it (and
+cargo). `crates/volar-xtask/tests/merge_train.rs` runs it (and
 `shellcheck` when installed) on Linux.

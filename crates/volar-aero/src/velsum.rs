@@ -1,0 +1,364 @@
+//! Velocities at the control points and bound-vortex midpoints at a flight
+//! state (AVL's `VELSUM`, T082).
+//!
+//! `SETUP` keeps two velocity matrices: `WC_GAM`, the velocity each unit
+//! horseshoe induces at each control point `RC` (the matrix the normalwash
+//! AIC is dotted from), and `WV_GAM`, the same at each bound-leg midpoint
+//! `RV` (the second `VVOR` call, which skips a horseshoe's own bound leg).
+//! `VELSUM` sums them against the circulation of [`crate::gamsum()`]:
+//!
+//! - `VC = WC_GAM . GAM`, `VV = WV_GAM . GAM` (horseshoe velocities), and
+//!   the same sums over `GAM_U`, `GAM_D`, `GAM_G`;
+//! - `WCSRD`, `WVSRD`: the bodies' velocities at the state, from their unit
+//!   velocities `WCSRD_U`, `WVSRD_U` ([`crate::body_setup::body_velocities`]);
+//! - `WC = VC + WCSRD`, `WV = VV + WVSRD`; the unit sensitivities add the
+//!   bodies' unit velocities, the control and design ones do not.
+//!
+//! Every sum runs over `j` in order from zero, as AVL's loops do.
+
+use rayon::prelude::*;
+use volar_geom::Vec3;
+use volar_geom::mesh::Mesh;
+
+use crate::body_setup::BodyVelocities;
+use crate::gamsum::{Circulation, Flow};
+use crate::influence::{CoreSize, ImagePlanes, vvor_par};
+use crate::lattice::{bound_points, control_points, horseshoes};
+use crate::unit::{UNITS, UnitSolutions};
+
+/// `SETUP`'s velocity matrices: entry `i * n + j` is the velocity unit
+/// horseshoe `j` induces at field point `i`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VelocityMatrices {
+    /// The number of vortex elements (`NVOR`).
+    pub n: usize,
+    /// `WC_GAM`: at the control points `RC`.
+    pub at_control: Vec<Vec3>,
+    /// `WV_GAM`: at the bound-leg midpoints `RV`.
+    pub at_bound: Vec<Vec3>,
+}
+
+/// The [`VelocityMatrices`] of `mesh` at Prandtl-Glauert factor `beta`
+/// (rows in parallel, bit-identical to a serial run).
+// Ported from AVL 3.52 asetup.f: SETUP (the VVOR calls for WC_GAM and WV_GAM)
+pub fn velocity_matrices(
+    mesh: &Mesh,
+    beta: f64,
+    planes: &ImagePlanes,
+    core: &CoreSize,
+) -> VelocityMatrices {
+    let hs = horseshoes(mesh);
+    VelocityMatrices {
+        n: hs.len(),
+        at_control: vvor_par(beta, planes, core, &hs, &control_points(mesh), false),
+        at_bound: vvor_par(beta, planes, core, &hs, &bound_points(mesh), true),
+    }
+}
+
+/// `mats`, the velocity matrices of another mesh with the layout of
+/// `mesh`, brought up to `mesh` by recomputing only the rows and columns
+/// of the vortices `changed` (T1608, as [`crate::aic::update_aic`] does
+/// for the AIC matrix): bit for bit [`velocity_matrices`] of `mesh`.
+///
+/// # Panics
+/// When `mats` is not `mesh`'s size or an index is out of range.
+pub fn update_velocity_matrices(
+    mats: &mut VelocityMatrices,
+    mesh: &Mesh,
+    beta: f64,
+    planes: &ImagePlanes,
+    core: &CoreSize,
+    changed: &[usize],
+) {
+    let n = mats.n;
+    assert_eq!(n, mesh.vortices.len(), "update_velocity_matrices: size");
+    if changed.is_empty() {
+        return;
+    }
+    let hs = horseshoes(mesh);
+    let mut whole = vec![false; n];
+    for &i in changed {
+        whole[i] = true;
+    }
+    for (points, self_test, out) in [
+        (control_points(mesh), false, &mut mats.at_control),
+        (bound_points(mesh), true, &mut mats.at_bound),
+    ] {
+        let parts = crate::influence::vvor_rows_cols(
+            beta, planes, core, &hs, &points, self_test, changed, changed,
+        );
+        for (i, part) in parts.into_iter().enumerate() {
+            let row = &mut out[i * n..(i + 1) * n];
+            if whole[i] {
+                row.copy_from_slice(&part);
+            } else {
+                for (&j, w) in changed.iter().zip(part) {
+                    row[j] = w;
+                }
+            }
+        }
+    }
+}
+
+/// One velocity at the control point (`WC...`) and one at the bound-leg
+/// midpoint (`WV...`) per vortex element.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PointVelocities {
+    /// At the control points `RC`.
+    pub control: Vec<Vec3>,
+    /// At the bound-leg midpoints `RV`.
+    pub bound: Vec<Vec3>,
+}
+
+/// `VELSUM`'s results.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Velocities {
+    /// `WC`, `WV`: the total velocity, horseshoes plus bodies.
+    pub total: PointVelocities,
+    /// `WCSRD`, `WVSRD`: the bodies' part (zero without bodies).
+    pub bodies: PointVelocities,
+    /// `WC_U`, `WV_U` per unit (freestream x, y, z, rotation x, y, z).
+    pub unit: [PointVelocities; UNITS],
+    /// `WC_D`, `WV_D` per control variable.
+    pub control: Vec<PointVelocities>,
+    /// `WC_G`, `WV_G` per design variable.
+    pub design: Vec<PointVelocities>,
+    /// `VC`, `VV`: the horseshoes' part alone (SFFORC's far-field forces
+    /// use `VV`).
+    pub horseshoes: PointVelocities,
+    /// `VC_U`, `VV_U`: the horseshoes' part per unit.
+    pub horseshoes_unit: [PointVelocities; UNITS],
+}
+
+/// `sum_j W(i, j) * g(j)` per field point `i`, component by component from
+/// zero in `j` order.
+fn sum_rows(w: &[Vec3], n: usize, g: &[f64]) -> Vec<Vec3> {
+    assert_eq!(g.len(), n, "one circulation per vortex");
+    if n == 0 {
+        return Vec::new();
+    }
+    w.par_chunks(n)
+        .map(|row| {
+            let (mut x, mut y, mut z) = (0.0, 0.0, 0.0);
+            for (a, c) in row.iter().zip(g) {
+                x += a.x * c;
+                y += a.y * c;
+                z += a.z * c;
+            }
+            Vec3::new(x, y, z)
+        })
+        .collect()
+}
+
+/// `WCSRD_U(K,I,1)*VINF(1) + ... + WCSRD_U(K,I,6)*WROT(3)`, left to right.
+fn at_state(units: &[Vec3], flow: &Flow) -> Vec3 {
+    let w = [
+        flow.vinf.x,
+        flow.vinf.y,
+        flow.vinf.z,
+        flow.wrot.x,
+        flow.wrot.y,
+        flow.wrot.z,
+    ];
+    let comp = |f: fn(&Vec3) -> f64| {
+        let mut s = f(&units[0]) * w[0];
+        for u in 1..UNITS {
+            s += f(&units[u]) * w[u];
+        }
+        s
+    };
+    Vec3::new(comp(|v| v.x), comp(|v| v.y), comp(|v| v.z))
+}
+
+fn add(a: &[Vec3], b: &[Vec3]) -> Vec<Vec3> {
+    a.iter()
+        .zip(b)
+        .map(|(p, q)| Vec3::new(p.x + q.x, p.y + q.y, p.z + q.z))
+        .collect()
+}
+
+/// AVL's `VELSUM`: the velocities at the circulation `circ` and flow `flow`
+/// (the state [`crate::gamsum::gamsum`] was summed at). `bodies` holds the
+/// bodies' unit velocities, or `None` without bodies (AVL's are then zero,
+/// and are added all the same).
+///
+/// # Panics
+/// If the matrices and the circulation disagree on the vortex count, or
+/// `bodies` does not hold six entries per vortex.
+// Ported from AVL 3.52 asetup.f: VELSUM
+pub fn velsum(
+    m: &VelocityMatrices,
+    circ: &Circulation,
+    bodies: Option<&BodyVelocities>,
+    flow: &Flow,
+) -> Velocities {
+    let n = m.n;
+    let hv = |g: &[f64]| PointVelocities {
+        control: sum_rows(&m.at_control, n, g),
+        bound: sum_rows(&m.at_bound, n, g),
+    };
+    let v = hv(&circ.gam);
+    let hv_unit: [PointVelocities; UNITS] = std::array::from_fn(|u| hv(&circ.gam_u[u]));
+    let control = circ.gam_d.iter().map(|g| hv(g)).collect();
+    let design = circ.gam_g.iter().map(|g| hv(g)).collect();
+    with_bodies(n, v, hv_unit, control, design, bodies, flow)
+}
+
+/// `VELSUM`'s results from the horseshoe velocities: the bodies' part at
+/// the state, the totals and the unit sensitivities with the bodies' unit
+/// velocities added.
+fn with_bodies(
+    n: usize,
+    v: PointVelocities,
+    hv_unit: [PointVelocities; UNITS],
+    control: Vec<PointVelocities>,
+    design: Vec<PointVelocities>,
+    bodies: Option<&BodyVelocities>,
+    flow: &Flow,
+) -> Velocities {
+    let zeros = BodyVelocities {
+        at_control: vec![Vec3::ZERO; n * UNITS],
+        at_bound: vec![Vec3::ZERO; n * UNITS],
+    };
+    let b = bodies.unwrap_or(&zeros);
+    assert_eq!(b.at_control.len(), n * UNITS, "six WCSRD_U per vortex");
+    assert_eq!(b.at_bound.len(), n * UNITS, "six WVSRD_U per vortex");
+    let srd = PointVelocities {
+        control: b
+            .at_control
+            .chunks(UNITS)
+            .map(|u| at_state(u, flow))
+            .collect(),
+        bound: b
+            .at_bound
+            .chunks(UNITS)
+            .map(|u| at_state(u, flow))
+            .collect(),
+    };
+    let total = PointVelocities {
+        control: add(&v.control, &srd.control),
+        bound: add(&v.bound, &srd.bound),
+    };
+    let unit = std::array::from_fn(|u| {
+        let vu = &hv_unit[u];
+        let pick = |all: &[Vec3]| -> Vec<Vec3> { (0..n).map(|i| all[i * UNITS + u]).collect() };
+        PointVelocities {
+            control: add(&vu.control, &pick(&b.at_control)),
+            bound: add(&vu.bound, &pick(&b.at_bound)),
+        }
+    });
+    Velocities {
+        total,
+        bodies: srd,
+        unit,
+        control,
+        design,
+        horseshoes: v,
+        horseshoes_unit: hv_unit,
+    }
+}
+
+/// The velocities of the unit solutions, summed once per geometry: entry
+/// `unit[u]` is `WC_GAM . GAM_U_0(u)` at the control points and
+/// `WV_GAM . GAM_U_0(u)` at the bound-leg midpoints, and `control[n][u]`,
+/// `design[n][u]` the same for `GAM_U_D`, `GAM_U_G`. Velocity is linear
+/// in circulation, so `VELSUM`'s horseshoe velocities at any state are
+/// sums of these with the deflections and the flow (improvement plan B2a;
+/// not in AVL, which sums `WC_GAM` against the state's circulation each
+/// time).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnitVelocities {
+    /// Per unit, from `GAM_U_0`.
+    pub unit: [PointVelocities; UNITS],
+    /// Per control variable and unit, from `GAM_U_D`.
+    pub control: Vec<[PointVelocities; UNITS]>,
+    /// Per design variable and unit, from `GAM_U_G`.
+    pub design: Vec<[PointVelocities; UNITS]>,
+}
+
+/// [`UnitVelocities`] of the velocity matrices `m` and the unit solutions
+/// `sol` (each sum as [`velsum`]'s, rows in parallel).
+///
+/// # Panics
+/// If the matrices and the solutions disagree on the vortex count.
+#[must_use]
+pub fn unit_velocities(m: &VelocityMatrices, sol: &UnitSolutions) -> UnitVelocities {
+    let n = m.n;
+    let hv = |g: &[f64]| PointVelocities {
+        control: sum_rows(&m.at_control, n, g),
+        bound: sum_rows(&m.at_bound, n, g),
+    };
+    let per_unit =
+        |g: &[Vec<f64>; UNITS]| -> [PointVelocities; UNITS] { std::array::from_fn(|u| hv(&g[u])) };
+    UnitVelocities {
+        unit: per_unit(&sol.g0),
+        control: sol.gd.iter().map(per_unit).collect(),
+        design: sol.gg.iter().map(per_unit).collect(),
+    }
+}
+
+/// `sum_k parts[k].1 * parts[k].0`, point by point, the terms in order.
+fn combine(parts: &[(&PointVelocities, f64)], n: usize) -> PointVelocities {
+    let sum = |pick: fn(&PointVelocities) -> &[Vec3]| -> Vec<Vec3> {
+        let mut out = vec![Vec3::ZERO; n];
+        for (p, w) in parts {
+            for (o, a) in out.iter_mut().zip(pick(p)) {
+                o.x += a.x * w;
+                o.y += a.y * w;
+                o.z += a.z * w;
+            }
+        }
+        out
+    };
+    PointVelocities {
+        control: sum(|p| &p.control),
+        bound: sum(|p| &p.bound),
+    }
+}
+
+/// [`velsum`]'s results at deflections `delcon`, `deldes` and flow `flow`
+/// from the [`UnitVelocities`] of the geometry, in O(N) per state
+/// (improvement plan B2b): the horseshoe velocities per unit are
+/// `unit[u] + sum_n delcon[n] * control[n][u] + sum_n deldes[n] *
+/// design[n][u]` (the [`crate::gamsum()`] sum moved through the linear
+/// `WC_GAM`, `WV_GAM`), the state's and the control and design ones their
+/// sums with the flow. Equal to [`velsum`] at [`crate::gamsum()`]'s
+/// circulation to round-off, not bit for bit (the sums run in another
+/// order), so the AVL-compatible solve keeps [`velsum`].
+///
+/// # Panics
+/// If `delcon` / `deldes` are shorter than the control / design parts,
+/// or `bodies` does not hold six entries per vortex.
+#[must_use]
+pub fn velsum_fast(
+    uv: &UnitVelocities,
+    bodies: Option<&BodyVelocities>,
+    delcon: &[f64],
+    deldes: &[f64],
+    flow: &Flow,
+) -> Velocities {
+    assert!(delcon.len() >= uv.control.len(), "one DELCON per control");
+    assert!(deldes.len() >= uv.design.len(), "one DELDES per design");
+    let n = uv.unit[0].control.len();
+    let w = [
+        flow.vinf.x,
+        flow.vinf.y,
+        flow.vinf.z,
+        flow.wrot.x,
+        flow.wrot.y,
+        flow.wrot.z,
+    ];
+    let hv_unit: [PointVelocities; UNITS] = std::array::from_fn(|u| {
+        let mut parts = vec![(&uv.unit[u], 1.0)];
+        parts.extend(uv.control.iter().zip(delcon).map(|(c, d)| (&c[u], *d)));
+        parts.extend(uv.design.iter().zip(deldes).map(|(g, d)| (&g[u], *d)));
+        combine(&parts, n)
+    });
+    let with_flow = |p: &[PointVelocities; UNITS]| -> PointVelocities {
+        combine(&p.iter().zip(w).collect::<Vec<_>>(), n)
+    };
+    let v = with_flow(&hv_unit);
+    let control = uv.control.iter().map(with_flow).collect();
+    let design = uv.design.iter().map(with_flow).collect();
+    with_bodies(n, v, hv_unit, control, design, bodies, flow)
+}

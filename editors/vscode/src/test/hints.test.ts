@@ -1,11 +1,11 @@
-// T508: column hints (inlay hints) from ravl-lsp in a real VS Code.
+// T508: column hints (inlay hints) from volar-lsp in a real VS Code.
 
 import * as assert from "assert";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import type { RavlApi } from "../extension";
+import type { VolarApi } from "../extension";
 
 function label(h: vscode.InlayHint): string {
   return typeof h.label === "string" ? h.label : h.label.map((p) => p.value).join("");
@@ -17,10 +17,10 @@ suite("column hints", () => {
   });
 
   test("vanilla.avl: header and SECTION numbers are named", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl"));
@@ -69,10 +69,10 @@ suite("column hints", () => {
 
   // T2326: a sweep file's point and value counts (T2324).
   test("a sweep file counts its points and values", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-count-hints-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-count-hints-"));
     const uri = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(
       uri.fsPath,
@@ -98,11 +98,11 @@ suite("column hints", () => {
   });
   // T2375: the `case = N` line shows the run case's title (T2374).
   test("a sweep file's case line shows the run case title", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
     const data = path.resolve(__dirname, "..", "..", "..", "..", "tests", "data", "sweepfile");
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-case-hint-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-case-hint-"));
     for (const f of ["sub.avl", "sub.dat", "sub.run"]) {
       fs.copyFileSync(path.join(data, f), path.join(dir, f));
     }
@@ -133,11 +133,11 @@ suite("column hints", () => {
   // T2385: a sweep file outside the workspace: its run file changed on
   // disk updates the case hint (T2383, T2384).
   test("a sweep file's case hint follows its run file on disk", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     await ext.activate();
     const data = path.resolve(__dirname, "..", "..", "..", "..", "tests", "data", "sweepfile");
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ravl-case-watch-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-case-watch-"));
     for (const f of ["sub.avl", "sub.dat"]) {
       fs.copyFileSync(path.join(data, f), path.join(dir, f));
     }

@@ -1,5 +1,5 @@
 # vtk DataFile Version 3.0
-RAVL solids: 0 Wing, 1 Wing_YDUP
+VOLAR solids: 0 Wing, 1 Wing_YDUP
 ASCII
 DATASET POLYDATA
 POINTS 21 double

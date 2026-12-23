@@ -15,4 +15,4 @@ constraint menu), with a key that names no constraint (the menu again),
 with a value that is not a number (asked again) and with blank answers
 (the constraint is kept), for alpha, beta, the rates and the controls.
 
-`crates/ravl-aero/tests/oper_conset.rs` replays it with `oper_session`.
+`crates/volar-aero/tests/oper_conset.rs` replays it with `oper_session`.

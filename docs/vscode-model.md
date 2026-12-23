@@ -1,8 +1,8 @@
-# `ravl/model`: the model tree JSON
+# `volar/model`: the model tree JSON
 
-The RAVL language server (`crates/ravl-lsp`) answers the custom request
-`ravl/model` with a JSON view of an open `.avl` document. The VS Code
-extension's RAVL Model tree is built from it (T505, T506).
+The VOLAR language server (`crates/volar-lsp`) answers the custom request
+`volar/model` with a JSON view of an open `.avl` document. The VS Code
+extension's VOLAR Model tree is built from it (T505, T506).
 
 **Request:** `{"textDocument": {"uri": "<document uri>"}}`.
 **Answer:** the object below, or `null` when the document is not open or is
@@ -16,7 +16,7 @@ All `line` and `endLine` values are 0-based (LSP convention).
 | Field | Type | Meaning |
 |---|---|---|
 | `schema` | number | Version of this shape, now `1`; bumped on any incompatible change |
-| `status` | `"loaded"` or `"error"` | Whether RAVL loads the file (as `ravl check` does) |
+| `status` | `"loaded"` or `"error"` | Whether VOLAR loads the file (as `volar check` does) |
 | `error` | object or `null` | For `"error"`: `line` (0-based), `column` (1-based character), `message` |
 | `warnings` | number | How many warnings the load gave (0 on error) |
 | `title` | object or `null` | The configuration header block: `name` (the title line), `line`, `endLine` |
@@ -48,13 +48,13 @@ Example (shortened, AVL's `vanilla.avl`):
 ```
 
 The full answers for `vanilla.avl`, `bd.avl` and `testdes.avl` are in
-`crates/ravl-lsp/tests/model/`.
+`crates/volar-lsp/tests/model/`.
 
-# `ravl/geometry`: the 3D view JSON
+# `volar/geometry`: the 3D view JSON
 
-The server also answers `ravl/geometry` (T512) with the points the
+The server also answers `volar/geometry` (T512) with the points the
 extension's 3D view draws for an open `.avl` document. It is built from the
-same vortex-lattice mesh as the geometry JSON export (`ravl_geom::json`,
+same vortex-lattice mesh as the geometry JSON export (`volar_geom::json`,
 T070), and draws what AVL's own geometry plot (`aplotvl.f`) draws.
 
 **Request:** `{"textDocument": {"uri": "<document uri>"}}`.
@@ -77,38 +77,38 @@ y right, z up), in the file's length unit.
 | `surfaces[].controlPoints` | array | Per vortex element, `RC` |
 | `bodies` | array | One per AVL body, images included: `name`, `source` (0-based `BODY` index in the file), `image`, `nodes` (each `[x, y, z, radius]` of the source line, `RL` and `RADL`) |
 
-# `ravl/sweep`: the sweep editor's form JSON (T1614)
+# `volar/sweep`: the sweep editor's form JSON (T1614)
 
-The form of an open sweep file (language `ravl-sweep`: files named
+The form of an open sweep file (language `volar-sweep`: files named
 `*.sweep.toml`), for the sweep editor. Parameters: `{"textDocument":
 {"uri": ...}}`. The answer is `null` for a document that is not a sweep
 file; otherwise `{"schema": 1, "error": E, "sweep": S}`. When
-`ravl_io::sweep::parse_sweep` refuses the file, `E` is `{"line",
+`volar_io::sweep::parse_sweep` refuses the file, `E` is `{"line",
 "message"}` (the same message the editor shows as an error over that
 line) and `S` is `null`; otherwise `E` is `null`, the answer also has
 `"files": {"model", "mass", "run"}` (T1740: each key's error when the file
 it names, beside the sweep file, does not read, as the editor's
 diagnostic on that line says; else `null`; T1922: the editor also marks an
 `sp_level` column without `hq_category` and `hq_class` on its line, with
-`ravl sweep`'s message, when the mass file reads, T1923 each
+`volar sweep`'s message, when the mass file reads, T1923 each
 mode column when no mass file reads, T1924 each column
-`ravl sweep` does not know (T1943: every one, not only the first), with its "is none of" message, T1925 each
-parameter `ravl sweep` can't bind (T1945: every one, and every bad
+`volar sweep` does not know (T1943: every one, not only the first), with its "is none of" message, T1925 each
+parameter `volar sweep` can't bind (T1945: every one, and every bad
 derived path), with its message, when the model
 reads, T1926 an `[output]` sensitivity path the model does not
 have (T1944: each one), T1927 a `[[derived]]` path that is not a model value, T1928 a
 derived expression that divides by zero at a point, up to
 `DERIVED_CHECK_POINTS` points, which T1942 reports first and without the
-model, as `ravl sweep` refuses it first; T1929: more points than
+model, as `volar sweep` refuses it first; T1929: more points than
 `max_points` is marked on that line, with or without the files), `"points"` (T1746: the
-number of points the sweep runs, the count `ravl sweep` checks against
+number of points the sweep runs, the count `volar sweep` checks against
 `max_points`; `null` when it is too large to count), `"paths"` (T1751:
-the names a parameter may set, in the order `ravl sweep` binds them: the
+the names a parameter may set, in the order `volar sweep` binds them: the
 run-case names `alpha`, `beta`, `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`,
 then, when the model beside the sweep file reads, its control and design
 names and its model paths, each once), `"columns"` (T1753: the `[output]`
-column names `ravl sweep` knows: its outputs, derivatives and mode
-columns), `"uses"` (T1758: `{"mass", "run"}`, the files `ravl sweep`
+column names `volar sweep` knows: its outputs, derivatives and mode
+columns), `"uses"` (T1758: `{"mass", "run"}`, the files `volar sweep`
 reads: the named file beside the sweep file, or else the model's
 companion, when it reads; `null` when none does; `uses` itself is `null`
 for a document without a file path), `"cases"` (T1758: the run cases of
@@ -120,7 +120,7 @@ shows under that expression; `null` otherwise), `"mach_warnings"` (T2209:
 0 <= Mach < 1, naming the points that take it, which the form shows under
 that parameter's values; empty otherwise), `"dropped_trims"` (T2363:
 `{"path", "message"}` for each swept path whose trim in the base run
-case the sweep drops, as `ravl sweep --dry-run --json` lists them, which
+case the sweep drops, as `volar sweep --dry-run --json` lists them, which
 the Sweeps view's tooltip shows; empty otherwise), and `S` is:
 
 | Key | Type | Meaning |
@@ -134,7 +134,7 @@ the Sweeps view's tooltip shows; empty otherwise), and `S` is:
 | `derived` | array | `[[derived]]` values: `path`, `expr` (as written), `line` |
 | `columns`, `sensitivities` | array | `[output]` entries: `name`, `line` |
 
-`ravl/sweepPoints` (T1748) takes the same parameters and answers the
+`volar/sweepPoints` (T1748) takes the same parameters and answers the
 first points the sweep runs, for the editor's "Preview points": `null` for
 a document that is not a sweep file or does not parse; otherwise
 `{"parameters": [path...], "total": n, "points": [[value...]...]}`, the
@@ -142,21 +142,21 @@ first 20 rows of `SweepFile::points` (one value per parameter, in file
 order). `total` is the point count (`null` when too large to count);
 `points` is `null` when the sweep has more than 100 000 points.
 
-`ravl/sweepSummary` (T1771) takes the same parameters and answers the
+`volar/sweepSummary` (T1771) takes the same parameters and answers the
 summary behind the editor's "Show summary" button: `null` for a document
 that is not a sweep file; otherwise `{"csv", "summary", "error"}`. `csv`
 is the full path of the file's `csv` key (beside the sweep file, where
-`ravl sweep` writes it; `null` without the key), and `summary` is what
-`ravl sweep --summary CSV --json` prints (`docs/cli-json.md`), run by the
-server with the program `ravl/run` uses. Without a summary, `summary` is
+`volar sweep` writes it; `null` without the key), and `summary` is what
+`volar sweep --summary CSV --json` prints (`docs/cli-json.md`), run by the
+server with the program `volar/run` uses. Without a summary, `summary` is
 `null` and `error` says why: `the sweep file does not parse`, `the sweep
 file has no csv key`, `NAME is not written yet: run the sweep`, the
-missing-program message of `ravl/run`, or the program's own message.
+missing-program message of `volar/run`, or the program's own message.
 Once asked, the editor watches that CSV file and asks again whenever it
 is written, replaced or deleted (T1772), so a finished run shows its
 summary without a click.
 
-`ravl/sweepRerun` (T1788) takes the same parameters and runs `ravl sweep
+`volar/sweepRerun` (T1788) takes the same parameters and runs `volar sweep
 FILE --rerun-failed CSV --output CSV --force --json` for the file's `csv` key
 (the editor's "Rerun failed", "Complete the CSV"): `null` for a document
 that is not a sweep file; otherwise `{"csv", "ok", "error"}`. It refuses
@@ -168,14 +168,14 @@ program's message when it fails.
 a run, `null` without one: from the program's JSON answer's `rerun`
 object (T1793), or, when a program older than T1792 refuses `--json`
 there (a usage error, exit code 2), from a second run without it and its
-`ravl sweep: N failed points run again: ...` line. `stillFailed` (T1794) lists
+`volar sweep: N failed points run again: ...` line. `stillFailed` (T1794) lists
 the rows (from 1) that still fail, from the JSON answer's
 `summary.failed_rows` (`null` from an older program); the editor's
 notice names the first ten, and its "Show rows" button (T1795) opens the
 CSV with the first of them selected (row r is line r; the header is line 0). The
 summary table's caption links each failed row number it lists (T1796): a
 click opens the CSV at that row the same way. "Copy failed" (T1799) copies the CSV's
-header and failed lines as `ravl sweep --summary CSV --failed` prints
+header and failed lines as `volar sweep --summary CSV --failed` prints
 them, read by the extension (no program needed). "Copy as parameters" (T1800)
 copies the failed points as the `[[parameter]]` tables Rerun failed
 writes.
@@ -184,9 +184,9 @@ T1946: on a sweep file the server also answers `textDocument/codeAction`
 with quick fixes for each unknown `[output]` column in the range: the
 known column names at most 2 edits away (nearest first, then in the
 `columns` order above, at most 3), each replacing the name inside its
-quotes (`ravl_lsp::sweep::column_fixes`). T1947: also for each
+quotes (`volar_lsp::sweep::column_fixes`). T1947: also for each
 `[[parameter]]` `path` that is none of `paths`, the nearest of `paths`
-by the same rule, on its `path = ` line (`ravl_lsp::sweep::sweep_fixes`);
+by the same rule, on its `path = ` line (`volar_lsp::sweep::sweep_fixes`);
 T1948: with the model, each sensitivity or `[[derived]]` path that names
 no value of it gets the nearest of its model paths. T1949: each fix
 names the published diagnostic it fixes (`diagnostics`), and a lone
@@ -196,7 +196,7 @@ line for each `.mass` file beside the sweep file (at most 3, by name).
 T1951: `sp_level` without `hq_category`/`hq_class` offers both keys
 after `[output]` for category A, B or C with class IIL.
 
-# `ravl/sweepEdit`: form changes as text edits (T1615)
+# `volar/sweepEdit`: form changes as text edits (T1615)
 
 Applies one change of the sweep editor's form to an open sweep file.
 Parameters: `{"textDocument": {"uri": ...}, "change": C}`. The file is
@@ -229,18 +229,18 @@ again (T1961).
 | `setLevels` (T1913) | `levels` (`[category, class]` or `null`) | Sets `[output]` `hq_category` and `hq_class` together (the parser takes them only together), or removes both; the editor's "Levels for" field sends it |
 | `replaceParameters` (T1801) | `parameters` (`[{path, values}]`, at least one) | Every `[[parameter]]` replaced where the first stood (its comment kept); `[sweep]` gets `sampling = "zip"` and loses `samples` and `seed`. The editor's "Paste parameters" sends it with the clipboard's `[[parameter]]` tables |
 
-`values` is the `values` object of `ravl/sweep` (`list`, `count`, `step`
+`values` is the `values` object of `volar/sweep` (`list`, `count`, `step`
 or `bounds`); whole numbers are written as integers, as by hand.
 
-# `ravl/run`: run a case (T118)
+# `volar/run`: run a case (T118)
 
 Runs run case `case` (from 1) of an open `.avl` file. Parameters:
 `{"textDocument": {"uri": ...}, "case": N}`, and optionally
 `"derivatives": true` or `false` and `"modes": true` or `false` (both default
-`false`), and `"trimCl"`: a finite number (T1630, RAVL: Trim), which runs
-`ravl trim FILE --case N --json --quiet --cl X` in
+`false`), and `"trimCl"`: a finite number (T1630, VOLAR: Trim), which runs
+`volar trim FILE --case N --json --quiet --cl X` in
 the solve's place (the same JSON, with the Newton steps under `trim`) and
-takes the derivatives at the trimmed state (T1662: `ravl derivs
+takes the derivatives at the trimmed state (T1662: `volar derivs
 --state-from FILE`, FILE the trim's JSON written to the temporary folder and
 removed after the run, which sets alpha, beta, every control the trim reached
 and its nonzero stability-axis rates as `--alpha`, `--beta`, `--control`,
@@ -249,63 +249,63 @@ positive finite number (not with `trimCl`), trims for level flight at that
 velocity (`--velocity V`), and `"zeroMoments"`, an object whose optional
 `cm`, `roll` and `yaw` are lists of control names (no other key), trims
 those controls to zero Cm, Cl or Cn (`--cm-zero`, `--roll-zero`,
-`--yaw-zero`, in that order); either one makes the run a `ravl trim` as
-`trimCl` does. With a trim, `modes` runs `ravl modes` with the same targets
+`--yaw-zero`, in that order); either one makes the run a `volar trim` as
+`trimCl` does. With a trim, `modes` runs `volar modes` with the same targets
 (T1663). Empty lists ask for nothing. T1691: `"elements": true` (default
 `false`) adds `--elements` to the solve or trim, so each strip of `result`
 also has `dcp`, its vortices' Delta Cp front to back (docs/cli-json.md);
 the 3D panel colours each panel by it. T1907: `"levels"`, a MIL-F-8785C
 category and class such as `"A,IIL"` (`A`, `B` or `C`, a comma, then `I`,
-`IIL`, `IIC`, `III` or `IV`; the `ravl.levels` setting), adds `--levels` to
-`ravl modes`, so each mode has its `level` and `requirement` (T1993, the
+`IIL`, `IIC`, `III` or `IV`; the `volar.levels` setting), adds `--levels` to
+`volar modes`, so each mode has its `level` and `requirement` (T1993, the
 MIL-F-8785C requirement it was judged by; the Modes table's row hover and
 its "Levels judged by" list show it, T1994-T1996) and the short period its
 `cap`.
-T1890: `"conditions": true` (default `false`) adds `--conditions` to `ravl
+T1890: `"conditions": true` (default `false`) adds `--conditions` to `volar
 modes`, so each mode has its eigenvalue's `condition` number.
-Bad parameters get the InvalidParams error `bad ravl/run parameters (...)`.
-The server runs the `ravl`
-program, `ravl solve FILE --case N --json --quiet` in the file's folder,
+Bad parameters get the InvalidParams error `bad volar/run parameters (...)`.
+The server runs the `volar`
+program, `volar solve FILE --case N --json --quiet` in the file's folder,
 on the file **as saved** (with its companion `.run` and `.mass` files), so
-`result` is exactly `ravl solve --json`'s object (docs/cli-json.md). The
-program is `RAVL_CLI` when set, else `ravl` beside the `ravl-lsp`
-executable, else the first `ravl` on `PATH`. `null` for a document that is
+`result` is exactly `volar solve --json`'s object (docs/cli-json.md). The
+program is `VOLAR_CLI` when set, else `volar` beside the `volar-lsp`
+executable, else the first `volar` on `PATH`. `null` for a document that is
 not an open `.avl` file.
 
 | Key | Type | Meaning |
 |---|---|---|
 | `schema` | number | 1 |
-| `ok` | boolean | Whether `ravl solve` succeeded |
+| `ok` | boolean | Whether `volar solve` succeeded |
 | `result` | object or `null` | Its JSON (also when it fails after printing some) |
-| `error` | string or `null` | Its error output, or why it could not run (`can't find the ravl program: ...`, `can't run PATH: ...`) |
+| `error` | string or `null` | Its error output, or why it could not run (`can't find the volar program: ...`, `can't run PATH: ...`) |
 | `stale` | boolean | Whether the editor's text differs from the file on disk (the disk file is what ran) |
-| `derivatives` | object or `null` | Only when the request has `"derivatives": true` (T120, the results panel): `ravl derivs FILE --case N --json --quiet` once the solve succeeded (docs/cli-json.md), else `null`; a failure's output goes to `error` as `ravl derivs: ...` |
-| `modes` | object or `null` | Only when the request has `"modes": true` (T1629, RAVL: Show Modes): `ravl modes FILE --case N --json --quiet` once the solve succeeded (it trims the run cases before N in order, as AVL's session does before its MODE menu), else `null`; a failure's output goes to `error` as `ravl modes: ...` |
+| `derivatives` | object or `null` | Only when the request has `"derivatives": true` (T120, the results panel): `volar derivs FILE --case N --json --quiet` once the solve succeeded (docs/cli-json.md), else `null`; a failure's output goes to `error` as `volar derivs: ...` |
+| `modes` | object or `null` | Only when the request has `"modes": true` (T1629, VOLAR: Show Modes): `volar modes FILE --case N --json --quiet` once the solve succeeded (it trims the run cases before N in order, as AVL's session does before its MODE menu), else `null`; a failure's output goes to `error` as `volar modes: ...` |
 
-# `ravl/runCases`: the run cases in the tree (T119)
+# `volar/runCases`: the run cases in the tree (T119)
 
-Lists the run cases of an open `.avl` file for the RAVL Model tree's "Run
+Lists the run cases of an open `.avl` file for the VOLAR Model tree's "Run
 cases" node. Parameters: `{"textDocument": {"uri": ...}}`. The server reads
 the companion `.run` file (the `.avl` name up to its first `.`, then
 `run`) itself, with the editor's configuration for the control names, as
-`ravl runcases FILE.run --json` reads it. When the `.run` file is open in
+`volar runcases FILE.run --json` reads it. When the `.run` file is open in
 an editor (language `avl-run`), its editor text is read instead, saved or
-not (T1619); T1639: `ravl/run` reads it too, from a temporary copy beside
-the `.avl` file (`.ravl-unsaved-*.run`, passed to every command as `--run`
+not (T1619); T1639: `volar/run` reads it too, from a temporary copy beside
+the `.avl` file (`.volar-unsaved-*.run`, passed to every command as `--run`
 and removed after the run) when it differs from the file on disk, and its
 answer is then stale. T1671: an open `.mass` editor (language `avl-mass`)
 that differs from the `.mass` file on disk is read the same way
-(`.ravl-unsaved-*.mass`, passed as `--mass`). Without a `.run` file, or when
+(`.volar-unsaved-*.mass`, passed as `--mass`). Without a `.run` file, or when
 AVL reads no case from it (a value that is not a number), the list is
-AVL's one default case, as `ravl solve` uses it. `null` for a document
+AVL's one default case, as `volar solve` uses it. `null` for a document
 that is not an open `.avl` file. Clicking a case in the tree sends
-[`ravl/run`](#ravlrun-run-a-case-t118) with its number.
+[`volar/run`](#volarrun-run-a-case-t118) with its number.
 
 | Key | Type | Meaning |
 |---|---|---|
 | `schema` | number | 1 |
 | `run` | string or `null` | The `.run` file read, or `null` when it can't be opened |
-| `cases` | array | One `{"number", "title", "trim", "constraints", "level"}` per case: number from 1, title (`-unnamed-` when the file gives none), the variables a constraint other than their own value drives (the case needs trim), and (T1676) for each of them `{"variable", "constraint", "value"}`: the constraint's name as the `.run` file writes it (`CL`, `Cm pitchmom`, a control's name) and its target; and (T1717) `"level": {"CL", "velocity", "velocityUnit"}`, the case's `CL =` and `velocity =` values (AVL's level-flight pair; absent for AVL's default case) and (T1718) the velocity's unit as `ravl runcases` names it from the `.mass` file (`Lunit/Tunit` without one) |
+| `cases` | array | One `{"number", "title", "trim", "constraints", "level"}` per case: number from 1, title (`-unnamed-` when the file gives none), the variables a constraint other than their own value drives (the case needs trim), and (T1676) for each of them `{"variable", "constraint", "value"}`: the constraint's name as the `.run` file writes it (`CL`, `Cm pitchmom`, a control's name) and its target; and (T1717) `"level": {"CL", "velocity", "velocityUnit"}`, the case's `CL =` and `velocity =` values (AVL's level-flight pair; absent for AVL's default case) and (T1718) the velocity's unit as `volar runcases` names it from the `.mass` file (`Lunit/Tunit` without one) |
 | `error` | string or `null` | Why there are no cases: `the .avl file doesn't load: ...`, or `RUN:LINE: a blank value or run-case index; AVL 3.52 stops with ...` |
 
 # Files changed on disk (T2383)

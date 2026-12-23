@@ -1,10 +1,10 @@
-// T509: AFILE/BFILE links and SURFACE/BODY/SECTION folding from ravl-lsp
+// T509: AFILE/BFILE links and SURFACE/BODY/SECTION folding from volar-lsp
 // in a real VS Code.
 
 import * as assert from "assert";
 import * as path from "path";
 import * as vscode from "vscode";
-import type { RavlApi } from "../extension";
+import type { VolarApi } from "../extension";
 
 async function retry<T>(get: () => Thenable<T[] | undefined>): Promise<T[]> {
   const end = Date.now() + 20000;
@@ -23,10 +23,10 @@ suite("links and folding", () => {
   });
 
   test("vanilla.avl: sd7037.dat links and the wing folds", async () => {
-    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
     const { client } = await ext.activate();
-    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl"));

@@ -1,5 +1,5 @@
 ! needs:
-! T713: gfortran's ES edit descriptor, the reference for ravl_io::fortran_fmt::fortran_es.
+! T713: gfortran's ES edit descriptor, the reference for volar_io::fortran_fmt::fortran_es.
 ! Each row: the value in ES25.16E3 (so Rust reads it back exactly), then the value
 ! in ES23.15, ES12.4 and ES9.2, each field closed by '|'.
 program es_format

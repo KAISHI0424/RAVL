@@ -17,4 +17,4 @@ done
 
 The third X of `plane-x-i-x` prints the same steps and FT as `plane-fresh`,
 byte for byte; its second X takes other steps to the same state.
-`crates/ravl-aero/tests/trim_clear_state.rs` replays the sessions.
+`crates/volar-aero/tests/trim_clear_state.rs` replays the sessions.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Porting map helper for RAVL.
+"""Porting map helper for VOLAR.
 
   tools/porting_map.py init   [avl-version]  write docs/porting-map.md (refuses to overwrite)
   tools/porting_map.py check  [avl-version]  check every Fortran routine is listed in the map
@@ -120,7 +120,7 @@ def init(ver):
     if MAP.exists():
         sys.exit(f"{MAP.relative_to(ROOT)} exists; edit it by hand (init never overwrites)")
     o = []
-    o.append("# Porting map: AVL Fortran to RAVL Rust\n")
+    o.append("# Porting map: AVL Fortran to VOLAR Rust\n")
     o.append(
         f"Every subroutine and function of AVL {ver} (`reference/avl-{ver}/src/`) and the EISPACK "
         "routines it uses, with the Rust item it became. Update the row when you port a routine, "
@@ -175,7 +175,7 @@ def init(ver):
     for r in used:
         o.append(f"| `{r}` | {lines[r]} | | todo | |")
     o.append("")
-    o.append("The plot library (`plotlib/`) is not ported: RAVL's GUI replaces it.")
+    o.append("The plot library (`plotlib/`) is not ported: VOLAR's GUI replaces it.")
     MAP.parent.mkdir(exist_ok=True)
     MAP.write_text("\n".join(o) + "\n")
     print(f"wrote {MAP.relative_to(ROOT)}")

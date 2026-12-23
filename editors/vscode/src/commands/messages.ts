@@ -2,37 +2,37 @@
 // module so unit tests can load them.
 
 export const COMMANDS = {
-  runCase: "ravl.runCase",
-  trim: "ravl.trim",
-  trimToCl: "ravl.trimToCl",
-  showModes: "ravl.showModes",
-  runAllCases: "ravl.runAllCases",
-  runFailedCases: "ravl.runFailedCases",
+  runCase: "volar.runCase",
+  trim: "volar.trim",
+  trimToCl: "volar.trimToCl",
+  showModes: "volar.showModes",
+  runAllCases: "volar.runAllCases",
+  runFailedCases: "volar.runFailedCases",
   // T1814: stop a running Run All Cases (or Run Failed Cases).
-  cancelRuns: "ravl.cancelRuns",
-  compareCase: "ravl.compareCase",
-  allCasesColumns: "ravl.allCasesColumns",
-  runSweep: "ravl.runSweep",
-  // T2226: `ravl check FILE.toml` in a terminal.
-  checkSweep: "ravl.checkSweep",
-  exportStl: "ravl.exportStl",
-  openSettings: "ravl.openSettings",
+  cancelRuns: "volar.cancelRuns",
+  compareCase: "volar.compareCase",
+  allCasesColumns: "volar.allCasesColumns",
+  runSweep: "volar.runSweep",
+  // T2226: `volar check FILE.toml` in a terminal.
+  checkSweep: "volar.checkSweep",
+  exportStl: "volar.exportStl",
+  openSettings: "volar.openSettings",
 } as const;
 
-/** T1625: the Settings editor's search that shows RAVL's settings only. */
-export const SETTINGS_QUERY = "@ext:ravl.ravl";
+/** T1625: the Settings editor's search that shows VOLAR's settings only. */
+export const SETTINGS_QUERY = "@ext:volar.volar";
 
 /** What a command says when it can't do its job yet or here. */
 export const MESSAGES = {
-  noAvl: "RAVL: open an .avl file first.",
-  noSweep: "RAVL: open a .sweep.toml file first.",
-  untrusted: "RAVL: trust this folder to run the ravl program from it.",
-  noCases: "RAVL: this file has no run cases.",
-  noResults: "RAVL: run a case first; Compare with Case compares the results panel's case with another.",
-  noAllCases: "RAVL: run all cases first; Run Failed Cases runs again the ones that failed then.",
-  noFailed: "RAVL: no case failed in the last Run All Cases.",
+  noAvl: "VOLAR: open an .avl file first.",
+  noSweep: "VOLAR: open a .sweep.toml file first.",
+  untrusted: "VOLAR: trust this folder to run the volar program from it.",
+  noCases: "VOLAR: this file has no run cases.",
+  noResults: "VOLAR: run a case first; Compare with Case compares the results panel's case with another.",
+  noAllCases: "VOLAR: run all cases first; Run Failed Cases runs again the ones that failed then.",
+  noFailed: "VOLAR: no case failed in the last Run All Cases.",
   // T1815: one Run All Cases (or Run Failed Cases) at a time.
-  busy: "RAVL: cases are running already; stop them first (RAVL: Stop Running Cases).",
+  busy: "VOLAR: cases are running already; stop them first (VOLAR: Stop Running Cases).",
 } as const;
 
 /** A path quoted for a terminal command line (bash, zsh, PowerShell and cmd read double quotes). */
@@ -43,17 +43,17 @@ export function quoted(path: string): string {
 /** The terminal command that writes the STL file of `avl` (the `.avl` path) beside it. */
 export function stlCommand(avl: string): string {
   const out = avl.replace(/\.avl$/i, "") + ".stl";
-  return `ravl stl ${quoted(avl)} -o ${quoted(out)}`;
+  return `volar stl ${quoted(avl)} -o ${quoted(out)}`;
 }
 
 /** The terminal command that runs the sweep file `file`. */
 export function sweepCommand(file: string): string {
-  return `ravl sweep ${quoted(file)}`;
+  return `volar sweep ${quoted(file)}`;
 }
 
-/** T2226: the terminal line that checks a sweep file (`ravl check`, T2223). */
+/** T2226: the terminal line that checks a sweep file (`volar check`, T2223). */
 export function checkSweepCommand(file: string): string {
-  return `ravl check ${quoted(file)}`;
+  return `volar check ${quoted(file)}`;
 }
 
 /**
@@ -66,7 +66,7 @@ export function runAllSummary(solved: readonly boolean[], cases: readonly number
   const ran = `${solved.length} case${solved.length === 1 ? "" : "s"} run`;
   const bad =
     failed.length === 0 ? "" : `, ${failed.length} failed (case${failed.length === 1 ? "" : "s"} ${failed.join(", ")})`;
-  return `RAVL: ${ran}${bad}${cancelled ? ", then cancelled" : ""}.`;
+  return `VOLAR: ${ran}${bad}${cancelled ? ", then cancelled" : ""}.`;
 }
 
 /**
@@ -135,5 +135,5 @@ export function stopNote(queued: number): string | undefined {
   if (queued <= 0) {
     return undefined;
   }
-  return `RAVL: Run All Cases stops after the case that runs; ${queued} queued run${queued === 1 ? " still follows" : "s still follow"}.`;
+  return `VOLAR: Run All Cases stops after the case that runs; ${queued} queued run${queued === 1 ? " still follows" : "s still follow"}.`;
 }

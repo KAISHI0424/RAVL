@@ -1,6 +1,6 @@
 name: Release
 
-# T117: on a version tag (v0.1.0, ...), build the `ravl` binary for Windows,
+# T117: on a version tag (v0.1.0, ...), build the `volar` binary for Windows,
 # macOS and Linux and attach the archives to a GitHub Release. A pull request
 # that changes this file (or a manual run) does a dry run: the same builds,
 # checks and archives, uploaded as workflow artifacts, with no Release.
@@ -29,11 +29,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, exe: ravl, archive: tar.gz, run: true }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, exe: ravl.exe, archive: zip, run: true }
-          - { os: macos-latest, target: aarch64-apple-darwin, exe: ravl, archive: tar.gz, run: true }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, exe: volar, archive: tar.gz, run: true }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, exe: volar.exe, archive: zip, run: true }
+          - { os: macos-latest, target: aarch64-apple-darwin, exe: volar, archive: tar.gz, run: true }
           # Built on the Apple-silicon runner for Intel Macs; not run there.
-          - { os: macos-latest, target: x86_64-apple-darwin, exe: ravl, archive: tar.gz, run: false }
+          - { os: macos-latest, target: x86_64-apple-darwin, exe: volar, archive: tar.gz, run: false }
     defaults:
       run:
         shell: bash
@@ -46,7 +46,7 @@ jobs:
         id: version
         run: |
           version=$(cargo metadata --no-deps --format-version 1 \
-            | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="ravl-cli"))')
+            | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="volar-cli"))')
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             if [ "$GITHUB_REF_NAME" != "v$version" ]; then
@@ -57,7 +57,7 @@ jobs:
             echo "Dry run: would release v$version"
           fi
 
-      - run: cargo build --release --locked -p ravl-cli --target ${{ matrix.target }}
+      - run: cargo build --release --locked -p volar-cli --target ${{ matrix.target }}
 
       - name: Smoke-test the binary
         if: matrix.run
@@ -70,7 +70,7 @@ jobs:
           echo "$out"
           line1=$(printf '%s\n' "$out" | sed -n 1p)
           line2=$(printf '%s\n' "$out" | sed -n 2p)
-          want1="ravl ${{ steps.version.outputs.version }}"
+          want1="volar ${{ steps.version.outputs.version }}"
           want2="Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)"
           if [ "$line1" != "$want1" ] || [ "$line2" != "$want2" ]; then
             echo "::error::expected '$want1' then '$want2', got '$line1' then '$line2'"
@@ -86,7 +86,7 @@ jobs:
       - name: Package
         id: package
         run: |
-          name=ravl-v${{ steps.version.outputs.version }}-${{ matrix.target }}
+          name=volar-v${{ steps.version.outputs.version }}-${{ matrix.target }}
           mkdir -p "dist/$name"
           cp "target/${{ matrix.target }}/release/${{ matrix.exe }}" "dist/$name/"
           cp LICENSE README.md "dist/$name/"
@@ -108,7 +108,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ravl-${{ matrix.target }}
+          name: volar-${{ matrix.target }}
           path: |
             dist/${{ steps.package.outputs.file }}
             dist/${{ steps.package.outputs.file }}.sha256
@@ -134,7 +134,7 @@ jobs:
         run: |
           gh release create "$TAG" dist/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "RAVL $TAG" \
+            --title "VOLAR $TAG" \
             --generate-notes \
             --verify-tag
 
@@ -155,6 +155,6 @@ jobs:
           test "$(ls *.tar.gz | wc -l)" -eq 3
           test "$(ls *.zip | wc -l)" -eq 1
           sha256sum -c *.sha256
-          for f in *.tar.gz; do tar tzf "$f" | grep -E '/ravl$'; tar tzf "$f" | grep -E '/LICENSE$'; done
-          unzip -l *.zip | grep -E '/ravl\.exe$'
+          for f in *.tar.gz; do tar tzf "$f" | grep -E '/volar$'; tar tzf "$f" | grep -E '/LICENSE$'; done
+          unzip -l *.zip | grep -E '/volar\.exe$'
           echo "Dry run passed: no release published." >> "$GITHUB_STEP_SUMMARY"

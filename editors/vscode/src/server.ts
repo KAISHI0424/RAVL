@@ -1,9 +1,9 @@
-// Starting the RAVL language server, ravl-lsp (T506).
+// Starting the VOLAR language server, volar-lsp (T506).
 //
-// The server is found, in order: the `ravl.serverPath` setting; a copy
+// The server is found, in order: the `volar.serverPath` setting; a copy
 // bundled in the extension's `server/` folder (T510); the debug build in the
-// repository (`target/debug/ravl-lsp`), for running the extension from source.
-// In an untrusted folder only the user's own `ravl.serverPath` counts (T519).
+// repository (`target/debug/volar-lsp`), for running the extension from source.
+// In an untrusted folder only the user's own `volar.serverPath` counts (T519).
 
 import * as fs from "fs";
 import * as path from "path";
@@ -13,12 +13,12 @@ import { serverEnv, serverPathSetting } from "./trust";
 import { WATCHED_FILES } from "./watched";
 
 /** The server's file name on this system. */
-export const EXE = process.platform === "win32" ? "ravl-lsp.exe" : "ravl-lsp";
+export const EXE = process.platform === "win32" ? "volar-lsp.exe" : "volar-lsp";
 
 /** Where the server binary is, or `undefined` if none is found. */
 export function findServer(extensionPath: string): string | undefined {
   const configured = serverPathSetting(
-    vscode.workspace.getConfiguration("ravl").inspect<string>("serverPath"),
+    vscode.workspace.getConfiguration("volar").inspect<string>("serverPath"),
     vscode.workspace.isTrusted,
   );
   if (configured !== "") {
@@ -42,14 +42,17 @@ export async function startClient(context: vscode.ExtensionContext): Promise<Sta
   const command = findServer(context.extensionPath);
   if (command === undefined) {
     void vscode.window.showWarningMessage(
-      "RAVL: the ravl-lsp server was not found, so error checks and the model tree are off. " +
-        "Set 'ravl.serverPath' or build it with 'cargo build -p ravl-lsp'.",
+      "VOLAR: the volar-lsp server was not found, so error checks and the model tree are off. " +
+        "Set 'volar.serverPath' or build it with 'cargo build -p volar-lsp'.",
     );
     return undefined;
   }
-  // T1633: `ravl.cliPath` names the `ravl` program the server runs.
+  // T1633: `volar.cliPath` names the `volar` program the server runs.
   const env = serverEnv(
-    serverPathSetting(vscode.workspace.getConfiguration("ravl").inspect<string>("cliPath"), vscode.workspace.isTrusted),
+    serverPathSetting(
+      vscode.workspace.getConfiguration("volar").inspect<string>("cliPath"),
+      vscode.workspace.isTrusted,
+    ),
     process.env,
   );
   const options = env === undefined ? undefined : { env };
@@ -64,13 +67,13 @@ export async function startClient(context: vscode.ExtensionContext): Promise<Sta
       { scheme: "untitled", language: "avl" },
       { scheme: "file", language: "avl-mass" },
       { scheme: "untitled", language: "avl-mass" },
-      { scheme: "file", language: "ravl-sweep" },
-      { scheme: "untitled", language: "ravl-sweep" },
+      { scheme: "file", language: "volar-sweep" },
+      { scheme: "untitled", language: "volar-sweep" },
       // T1619: open .run editors, so the run cases follow unsaved edits.
       { scheme: "file", language: "avl-run" },
     ],
   };
-  const client = new LanguageClient("ravl", "RAVL", serverOptions, clientOptions);
+  const client = new LanguageClient("volar", "VOLAR", serverOptions, clientOptions);
   await client.start();
   return { client, serverPath: command };
 }

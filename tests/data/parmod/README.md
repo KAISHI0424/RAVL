@@ -21,7 +21,7 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-commands.keys >
   and `-` down to the last case ("Cannot delete"), `ixxx`/`ixxixx`.
 
 Not recorded: `mn 1.2` (Mach out of range given on the command line)
-makes AVL print "* Must have 0 < Mach < 0.999" forever; RAVL stops there
+makes AVL print "* Must have 0 < Mach < 0.999" forever; VOLAR stops there
 with `ParmodStop::MachLoop`.
 
-`crates/ravl-dyn/tests/parmod.rs` replays all five.
+`crates/volar-dyn/tests/parmod.rs` replays all five.

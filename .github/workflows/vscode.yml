@@ -1,7 +1,7 @@
 name: VS Code extension
 
 # T500, T510: build, lint, test and pack the extension in editors/vscode, with
-# the ravl-lsp server bundled, as one .vsix per platform. Tests run inside a
+# the volar-lsp server bundled, as one .vsix per platform. Tests run inside a
 # real VS Code (downloaded by @vscode/test-electron) with the bundled server.
 
 # Runs only when the extension, its server or what they build from changes
@@ -11,9 +11,9 @@ on:
     branches: [main]
     paths:
       - "editors/vscode/**"
-      - "crates/ravl-lsp/**"
-      - "crates/ravl-io/**"
-      - "crates/ravl-geom/**"
+      - "crates/volar-lsp/**"
+      - "crates/volar-io/**"
+      - "crates/volar-geom/**"
       - "reference/avl-3.52/runs/**"
       - "docs/schema/**"
       - "Cargo.toml"
@@ -23,9 +23,9 @@ on:
   pull_request:
     paths:
       - "editors/vscode/**"
-      - "crates/ravl-lsp/**"
-      - "crates/ravl-io/**"
-      - "crates/ravl-geom/**"
+      - "crates/volar-lsp/**"
+      - "crates/volar-io/**"
+      - "crates/volar-geom/**"
       - "reference/avl-3.52/runs/**"
       - "docs/schema/**"
       - "Cargo.toml"
@@ -46,11 +46,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, vsce: linux-x64, exe: ravl-lsp, test: true }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, vsce: win32-x64, exe: ravl-lsp.exe, test: true }
-          - { os: macos-latest, target: aarch64-apple-darwin, vsce: darwin-arm64, exe: ravl-lsp, test: true }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, vsce: linux-x64, exe: volar-lsp, test: true }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, vsce: win32-x64, exe: volar-lsp.exe, test: true }
+          - { os: macos-latest, target: aarch64-apple-darwin, vsce: darwin-arm64, exe: volar-lsp, test: true }
           # Built on the Apple-silicon runner for Intel Macs; not run there.
-          - { os: macos-latest, target: x86_64-apple-darwin, vsce: darwin-x64, exe: ravl-lsp, test: false }
+          - { os: macos-latest, target: x86_64-apple-darwin, vsce: darwin-x64, exe: volar-lsp, test: false }
     defaults:
       run:
         working-directory: editors/vscode
@@ -62,12 +62,12 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: editors/vscode/package-lock.json
-      - name: Build the ravl-lsp server and bundle it
+      - name: Build the volar-lsp server and bundle it
         working-directory: .
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup target add ${{ matrix.target }}
-          cargo build --release -p ravl-lsp --target ${{ matrix.target }}
+          cargo build --release -p volar-lsp --target ${{ matrix.target }}
           mkdir -p editors/vscode/server
           cp target/${{ matrix.target }}/release/${{ matrix.exe }} editors/vscode/server/
       - run: npm ci
@@ -78,19 +78,19 @@ jobs:
         if: matrix.test && runner.os == 'Linux'
         run: xvfb-run -a npm test
         env:
-          RAVL_EXPECT_BUNDLED: "1"
+          VOLAR_EXPECT_BUNDLED: "1"
       - name: Test
         if: matrix.test && runner.os != 'Linux'
         run: npm test
         env:
-          RAVL_EXPECT_BUNDLED: "1"
-      - run: npx vsce package --target ${{ matrix.vsce }} --out ravl-${{ matrix.vsce }}.vsix
+          VOLAR_EXPECT_BUNDLED: "1"
+      - run: npx vsce package --target ${{ matrix.vsce }} --out volar-${{ matrix.vsce }}.vsix
       - name: The package holds the server
         # Zip entry names are stored as plain bytes; node is on every runner
         # (unzip is not on windows-latest since Dec 2026).
         run: |
-          node -e "process.exit(require('fs').readFileSync(process.argv[1]).includes('extension/server/' + process.argv[2]) ? 0 : 1)" ravl-${{ matrix.vsce }}.vsix "${{ matrix.exe }}"
+          node -e "process.exit(require('fs').readFileSync(process.argv[1]).includes('extension/server/' + process.argv[2]) ? 0 : 1)" volar-${{ matrix.vsce }}.vsix "${{ matrix.exe }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: ravl-${{ matrix.vsce }}
-          path: editors/vscode/ravl-${{ matrix.vsce }}.vsix
+          name: volar-${{ matrix.vsce }}
+          path: editors/vscode/volar-${{ matrix.vsce }}.vsix

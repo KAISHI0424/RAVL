@@ -12,4 +12,4 @@ GFORTRAN_UNBUFFERED_ALL=y <avl> plane < ../../../tests/data/conset/plane-shared.
 The session drives beta by CL (alpha already is), so the run case shares
 a constraint. `X` still executes (AVL never sets the `LCERR` flag it
 tests) and fails to trim; `XX` refuses the case with its three-line
-message. `crates/ravl-geom/tests/constraint_check.rs` reads the log.
+message. `crates/volar-geom/tests/constraint_check.rs` reads the log.

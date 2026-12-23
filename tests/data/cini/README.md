@@ -14,4 +14,4 @@ out of PARMOD and OPER. `CINI`: RUNINI prints "Initializing run cases..."
 and leaves one default case (title `-unnamed-` with its three blanks,
 plane.mass's values) as case 1. OPER `M` shows it (case 1/1, velocity 0),
 blank lines out. `?` prints the top-level menu. `quit`.
-`crates/ravl-cli/tests/replay.rs` replays it byte for byte.
+`crates/volar-cli/tests/replay.rs` replays it byte for byte.

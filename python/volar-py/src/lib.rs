@@ -1,0 +1,942 @@
+//! `volar`, VOLAR from Python (T805, improvement plan B7a): load a
+//! configuration, prepare a setup (one factorization per Mach number and
+//! reference point), evaluate states on it one by one or as a batch.
+//!
+//! ```python
+//! import volar
+//! model = volar.load("plane.avl")          # with plane.run beside it
+//! setup = model.prepare(case=1)            # the run case's Mach, CG, CDo
+//! out = setup.evaluate(alpha=0.05)         # radians
+//! out["CL"], out["Cm"]
+//! ```
+//!
+//! The numbers are `volar_aero::Prepared::solve`'s (`solve_batch`'s for a
+//! batch) bit for bit: the same calls the `volar` program makes, so
+//! `volar grid`'s table holds the same values.
+
+use std::sync::Arc;
+
+use pyo3::exceptions::{PyIndexError, PyOSError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::PyDict;
+use volar_aero::exec::{
+    OperatingPoint, Prepared as RustPrepared, Solution, SolveError, case_constraints,
+};
+use volar_geom::Vec3;
+use volar_geom::mesh::Mesh;
+use volar_io::case::{Case, RunFile};
+
+/// The names of a solved state's outputs, in [`outputs`]' order (as
+/// `volar_aero::sweep::OUTPUTS` and `volar grid`'s columns).
+const OUTPUTS: [&str; 10] = volar_aero::sweep::OUTPUTS;
+
+/// A loaded configuration: the .avl file, its mesh and its run cases.
+struct Loaded {
+    case: Case,
+    mesh: Mesh,
+}
+
+/// A configuration loaded by `volar.load`.
+#[pyclass(frozen, module = "volar")]
+struct Model {
+    inner: Arc<Loaded>,
+}
+
+/// A setup about one Mach number and reference point
+/// (`volar_aero::Prepared`), made by `Model.prepare`.
+#[pyclass(frozen, module = "volar")]
+struct Prepared {
+    model: Arc<Loaded>,
+    prepared: RustPrepared,
+    mach: f64,
+    xyz_ref: [f64; 3],
+    cdref: f64,
+}
+
+fn solve_err(e: &SolveError) -> PyErr {
+    PyValueError::new_err(e.to_string())
+}
+
+/// Load `path` (an .avl file) with the .run and .mass files beside it, as
+/// the `volar` program does, and build its mesh.
+#[pyfunction]
+fn load(path: std::path::PathBuf) -> PyResult<Model> {
+    let case = volar_io::case::load(&path).map_err(|e| PyOSError::new_err(e.to_string()))?;
+    let dir = path.parent().unwrap_or_else(|| std::path::Path::new(""));
+    let mesh =
+        Mesh::from_avl(&case.avl, dir, false).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    Ok(Model {
+        inner: Arc::new(Loaded { case, mesh }),
+    })
+}
+
+#[pymethods]
+impl Model {
+    /// The configuration's title (the .avl file's first line).
+    #[getter]
+    fn title(&self) -> String {
+        self.inner.case.avl.header.title.clone()
+    }
+
+    /// The control variables' names, in the order `delcon` takes them.
+    #[getter]
+    fn controls(&self) -> Vec<String> {
+        self.inner
+            .case
+            .avl
+            .control_names()
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect()
+    }
+
+    /// How many run cases the .run file holds (0 without one).
+    #[getter]
+    fn n_cases(&self) -> usize {
+        match &self.inner.case.run {
+            RunFile::Read { tables, .. } => tables.nrun,
+            _ => 0,
+        }
+    }
+
+    /// A setup about run case `case`'s (from 1) Mach number, reference
+    /// point and CDo, each of which `mach`, `xyz_ref` and `cdref` replace
+    /// when given.
+    #[pyo3(signature = (case = 1, *, mach = None, xyz_ref = None, cdref = None))]
+    fn prepare(
+        &self,
+        case: usize,
+        mach: Option<f64>,
+        xyz_ref: Option<[f64; 3]>,
+        cdref: Option<f64>,
+    ) -> PyResult<Prepared> {
+        let m = &self.inner;
+        if case == 0 {
+            return Err(PyIndexError::new_err("run cases count from 1"));
+        }
+        let run = case_constraints(&m.case.run, &m.case.avl.header, m.mesh.n_controls, case - 1)
+            .map_err(|e| PyIndexError::new_err(e.to_string()))?;
+        let mach = mach.unwrap_or(run.mach);
+        let xyz_ref = xyz_ref.unwrap_or(run.xyz_ref);
+        let prepared = RustPrepared::new(&m.case.avl, &m.mesh, mach, xyz_ref, xyz_ref)
+            .map_err(|e| solve_err(&e))?;
+        Ok(Prepared {
+            model: Arc::clone(m),
+            prepared,
+            mach,
+            xyz_ref,
+            cdref: cdref.unwrap_or(run.cdref),
+        })
+    }
+}
+
+/// A state's outputs (`OUTPUTS`) as a dict of floats.
+fn outputs<'py>(py: Python<'py>, s: &Solution) -> PyResult<Bound<'py, PyDict>> {
+    let (t, ff) = (&s.totals.loads, &s.far_field.value);
+    let values = [
+        t.cl, t.cd, t.cy, t.cm.x, t.cm.y, t.cm.z, ff.cl, ff.cd, ff.cy, ff.spanef,
+    ];
+    let d = PyDict::new(py);
+    for (k, v) in OUTPUTS.iter().zip(values) {
+        d.set_item(*k, v)?;
+    }
+    Ok(d)
+}
+
+impl Prepared {
+    fn point(
+        &self,
+        alpha: f64,
+        beta: f64,
+        wrot: [f64; 3],
+        delcon: Option<Vec<f64>>,
+    ) -> PyResult<OperatingPoint> {
+        let n = self.model.mesh.n_controls;
+        let delcon = delcon.unwrap_or_else(|| vec![0.0; n]);
+        if delcon.len() != n {
+            return Err(PyValueError::new_err(format!(
+                "delcon holds {} values; the configuration has {n} controls",
+                delcon.len()
+            )));
+        }
+        Ok(OperatingPoint {
+            alpha,
+            beta,
+            wrot: Vec3::new(wrot[0], wrot[1], wrot[2]),
+            delcon,
+            mach: self.mach,
+            xyz_ref: self.xyz_ref,
+            cdref: self.cdref,
+        })
+    }
+
+    fn deldes(&self) -> Vec<f64> {
+        vec![0.0; self.model.mesh.n_designs]
+    }
+
+    /// One state, exact (`Prepared::solve`) or `fast` (`solve_fast`).
+    fn solve(&self, p: &OperatingPoint, fast: bool) -> Result<Solution, SolveError> {
+        let m = &self.model;
+        let deldes = self.deldes();
+        if fast {
+            self.prepared.solve_fast(&m.case.avl, &m.mesh, p, &deldes)
+        } else {
+            self.prepared.solve(&m.case.avl, &m.mesh, p, &deldes)
+        }
+    }
+}
+
+#[pymethods]
+impl Prepared {
+    /// The setup's Mach number.
+    #[getter]
+    fn mach(&self) -> f64 {
+        self.mach
+    }
+
+    /// The setup's reference point (x, y, z in the .avl file's length unit).
+    #[getter]
+    fn xyz_ref(&self) -> [f64; 3] {
+        self.xyz_ref
+    }
+
+    /// The baseline drag added to CD (the run case's CDo).
+    #[getter]
+    fn cdref(&self) -> f64 {
+        self.cdref
+    }
+
+    /// Solve one state: `alpha` and `beta` in radians, `wrot` the rotation
+    /// rate in geometry axes per unit speed and length (AVL's WROT),
+    /// `delcon` the control deflections in degrees (zero when left out).
+    /// Returns a dict of CL, CD, CY, Cl, Cm, Cn, CLff, CDff, CYff, e (the
+    /// moments in geometry axes, as `volar grid` writes them).
+    /// With `fast`, the velocities come from the stored unit velocities
+    /// (`Prepared::solve_fast`, equal to round-off, as `volar grid --fast`).
+    #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, fast = false))]
+    fn evaluate<'py>(
+        &self,
+        py: Python<'py>,
+        alpha: f64,
+        beta: f64,
+        wrot: [f64; 3],
+        delcon: Option<Vec<f64>>,
+        fast: bool,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let p = self.point(alpha, beta, wrot, delcon)?;
+        let s = py
+            .detach(|| self.solve(&p, fast))
+            .map_err(|e| solve_err(&e))?;
+        outputs(py, &s)
+    }
+
+    // T806.
+    /// `evaluate`'s state as numpy arrays: a dict of each strip's
+    /// `le` (N, 3) and `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`,
+    /// `cd`, `cdv`, `cm_c4`, `cm_LE`, `xcp` (N), as `volar solve --json`
+    /// names them per strip, `surface` (N, the strip's surface from 0)
+    /// and `dcp` (one per vortex), plus `outputs`, `evaluate`'s dict.
+    #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, fast = false))]
+    fn evaluate_arrays<'py>(
+        &self,
+        py: Python<'py>,
+        alpha: f64,
+        beta: f64,
+        wrot: [f64; 3],
+        delcon: Option<Vec<f64>>,
+        fast: bool,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let p = self.point(alpha, beta, wrot, delcon)?;
+        let s = py
+            .detach(|| self.solve(&p, fast))
+            .map_err(|e| solve_err(&e))?;
+        let d = arrays(py, &self.model, &s, self.xyz_ref)?;
+        d.set_item("outputs", outputs(py, &s)?)?;
+        Ok(d)
+    }
+
+    /// Solve many states at once, in parallel over the states, each as
+    /// `evaluate` solves it (bit for bit; with `fast`, as
+    /// `Prepared::solve_batch`): `states` is a list of dicts with any of
+    /// `evaluate`'s state keywords. Returns one dict per state, in order;
+    /// a state that fails raises ValueError naming its index.
+    #[pyo3(signature = (states, *, fast = false))]
+    fn evaluate_batch<'py>(
+        &self,
+        py: Python<'py>,
+        states: Vec<Bound<'py, PyDict>>,
+        fast: bool,
+    ) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        let mut points = Vec::with_capacity(states.len());
+        for (k, s) in states.iter().enumerate() {
+            let get = |key: &str| -> PyResult<Option<Bound<'py, PyAny>>> { s.get_item(key) };
+            for key in s.keys() {
+                let key: String = key.extract()?;
+                if !["alpha", "beta", "wrot", "delcon"].contains(&key.as_str()) {
+                    return Err(PyValueError::new_err(format!(
+                        "state {k}: unknown key {key:?}"
+                    )));
+                }
+            }
+            let alpha = get("alpha")?
+                .map(|v| v.extract())
+                .transpose()?
+                .unwrap_or(0.0);
+            let beta = get("beta")?
+                .map(|v| v.extract())
+                .transpose()?
+                .unwrap_or(0.0);
+            let wrot = get("wrot")?
+                .map(|v| v.extract())
+                .transpose()?
+                .unwrap_or([0.0; 3]);
+            let delcon = get("delcon")?.map(|v| v.extract()).transpose()?;
+            points.push(
+                self.point(alpha, beta, wrot, delcon)
+                    .map_err(|e| PyValueError::new_err(format!("state {k}: {}", e.value(py))))?,
+            );
+        }
+        let solved: Vec<Result<Solution, SolveError>> = py.detach(|| {
+            if fast {
+                let m = &self.model;
+                self.prepared
+                    .solve_batch(&m.case.avl, &m.mesh, &points, &self.deldes())
+            } else {
+                use rayon::prelude::*;
+                points.par_iter().map(|p| self.solve(p, false)).collect()
+            }
+        });
+        solved
+            .iter()
+            .enumerate()
+            .map(|(k, r)| match r {
+                Ok(s) => outputs(py, s),
+                Err(e) => Err(PyValueError::new_err(format!("state {k}: {e}"))),
+            })
+            .collect()
+    }
+}
+
+/// The strip keys of `Prepared.evaluate_arrays`, as `volar solve --json`
+/// names a strip's values (T806).
+const STRIP_KEYS: [&str; 12] = [
+    "chord", "area", "c_cl", "ai", "cl_norm", "cl", "cd", "cdv", "cm_c4", "cm_LE", "xcp", "surface",
+];
+
+/// A solved state's arrays (T806): each strip's values in strip order
+/// (`volar_aero::outsurf::strip_force_blocks`, the numbers `volar solve
+/// --json` writes per strip), `le` as an (N, 3) array, `surface` the
+/// strip's surface (from 0), and `dcp`, each vortex's loading (SFFORC's
+/// DCP) in vortex order.
+fn arrays<'py>(
+    py: Python<'py>,
+    model: &Loaded,
+    s: &Solution,
+    xyz_ref: [f64; 3],
+) -> PyResult<Bound<'py, PyDict>> {
+    use numpy::{PyArray1, PyArray2};
+    let blocks = volar_aero::outsurf::strip_force_blocks(
+        &model.mesh,
+        s,
+        xyz_ref,
+        volar_aero::exec::AxisOptions::default().dir(),
+    );
+    let n = model.mesh.strips.len();
+    let mut le: Vec<Vec<f64>> = Vec::with_capacity(n);
+    let mut cols: Vec<Vec<f64>> = vec![Vec::with_capacity(n); STRIP_KEYS.len() - 1];
+    let mut surface: Vec<i64> = Vec::with_capacity(n);
+    for (k, b) in blocks.iter().enumerate() {
+        for t in &b.strips {
+            le.push(t.le.to_vec());
+            let v = [
+                t.chord,
+                t.area,
+                t.cnc,
+                t.dwwake,
+                t.cl_perp,
+                t.cl,
+                t.cd,
+                t.cdv,
+                t.cm_c4,
+                t.cm_le,
+                t.xcp_raw(),
+            ];
+            for (c, x) in cols.iter_mut().zip(v) {
+                c.push(x);
+            }
+            surface.push(i64::try_from(k).expect("surface count fits i64"));
+        }
+    }
+    let d = PyDict::new(py);
+    d.set_item(
+        "le",
+        PyArray2::from_vec2(py, &le).map_err(|e| PyValueError::new_err(e.to_string()))?,
+    )?;
+    for (key, c) in STRIP_KEYS.iter().zip(cols) {
+        d.set_item(*key, PyArray1::from_vec(py, c))?;
+    }
+    d.set_item("surface", PyArray1::from_vec(py, surface))?;
+    d.set_item("dcp", PyArray1::from_slice(py, &s.dcp))?;
+    Ok(d)
+}
+
+/// T2211: a UserWarning `point N: ...` for each point whose `Mach`
+/// value the solve refuses, as `volar sweep` prints it (T2206, T2213).
+fn warn_mach(py: Python<'_>, sweep: &volar_io::sweep::SweepFile, rows: &[Vec<f64>]) -> PyResult<()> {
+    let Some(k) = sweep.parameters.iter().position(|p| p.path == "Mach") else {
+        return Ok(());
+    };
+    for (i, p) in rows.iter().enumerate() {
+        if let Err(e) = volar_aero::mach::prandtl_glauert(p[k]) {
+            let text = std::ffi::CString::new(format!("point {}: {e}", i + 1))
+                .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            PyErr::warn(
+                py,
+                &py.get_type::<pyo3::exceptions::PyUserWarning>(),
+                &text,
+                1,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// `volar.modes`'s `case`: one run case or a list of them.
+enum Cases {
+    One(usize),
+    Many(Vec<usize>),
+}
+
+impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
+    type Error = PyErr;
+
+    fn extract(ob: pyo3::Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        // A string is a sequence too; refuse it before trying a list.
+        if !ob.is_instance_of::<pyo3::types::PyString>() {
+            if let Ok(c) = ob.extract::<usize>() {
+                return Ok(Cases::One(c));
+            }
+            if let Ok(cs) = ob.extract::<Vec<usize>>() {
+                return Ok(Cases::Many(cs));
+            }
+        }
+        let kind = ob.get_type().name()?;
+        Err(pyo3::exceptions::PyTypeError::new_err(format!(
+            "argument 'case': expected a run case number (an int from 1 up), a list of them or None, not {kind}"
+        )))
+    }
+}
+
+/// The modes of run case `case` (from 1) of the configuration at `path`,
+/// as `volar modes FILE --json -q --case N` gives that case: a dict with
+/// `case`, `state` (`alpha`, `beta`, `velocity`, `mass`), `eigenvalues`
+/// (`re`, `im` each) and `modes` (each mode's eigenvalue, eigenvector,
+/// name and time scales). `levels` ("A,IIL" and the like) adds each named
+/// mode's MIL-F-8785C level, `mass_sensitivities=True` each mode's
+/// eigenvalue change per unit of each mass property, `conditions=True`
+/// each eigenvalue's condition number and `eispack=True` EISPACK RG's
+/// order. `case=None` gives every run case's dict, in a list, and a list
+/// of cases (`case=[1, 3]`, or a tuple or range) their dicts, each case once
+/// in run-file order as `volar modes --case 3,1` lists them. Raises
+/// ValueError when the file can't be loaded, a case is not in the run file
+/// or has no modes (the message `volar modes` prints).
+#[pyfunction]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false))]
+fn modes<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    case: Option<Cases>,
+    levels: Option<&str>,
+    mass_sensitivities: bool,
+    conditions: bool,
+    eispack: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let levels = levels
+        .map(volar_cli::cli::levels)
+        .transpose()
+        .map_err(PyValueError::new_err)?;
+    let o = volar_cli::modes_json::CaseOptions {
+        eispack,
+        conditions,
+        levels,
+        mass_sensitivities,
+    };
+    // Without a case, every case of the run file, as a list.
+    let (wanted, one) = match case {
+        Some(Cases::One(c)) => (vec![c], true),
+        Some(Cases::Many(cs)) if cs.is_empty() => {
+            return Err(PyValueError::new_err("the list of run cases is empty"));
+        }
+        Some(Cases::Many(cs)) => (cs, false),
+        None => (Vec::new(), false),
+    };
+    let cases = py
+        .detach(|| volar_cli::modes_json::file_cases_json(&path, &wanted, &o))
+        .map_err(PyValueError::new_err)?;
+    let mut texts = Vec::with_capacity(cases.len());
+    for c in cases {
+        texts.push(c.map_err(PyValueError::new_err)?.to_string());
+    }
+    let loads = py.import("json")?.getattr("loads")?;
+    if one {
+        return loads.call1((texts.pop().expect("one case asked for"),));
+    }
+    let list = pyo3::types::PyList::empty(py);
+    for t in texts {
+        list.append(loads.call1((t,))?)?;
+    }
+    Ok(list.into_any())
+}
+
+/// A sweep file's checks before solving, as `volar check --json FILE.toml`
+/// prints them: a dict with `file` (the path as given), `status` ("ok" or
+/// "error"), `points` (the point count; None when refused), `error`
+/// (None, or a dict with `line`, from the message's "line N: " or None,
+/// and `message`, the rest), `mach_warnings` (a dict with `point` and
+/// `message` for each point whose Mach value lies outside 0 <= Mach < 1)
+/// and `dropped_trims` (a dict with `path` and `message` for each swept
+/// variable whose trim in the base run case the sweep drops).
+/// Never raises for a refused file; the dict says why.
+#[pyfunction]
+fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("file", path.display().to_string())?;
+    let refused = |message: String| -> PyResult<Bound<'_, PyDict>> {
+        let e = PyDict::new(py);
+        match message
+            .strip_prefix("line ")
+            .and_then(|r| r.split_once(": "))
+        {
+            Some((n, rest)) if n.parse::<usize>().is_ok() => {
+                e.set_item("line", n.parse::<usize>().unwrap_or(0))?;
+                e.set_item("message", rest)?;
+            }
+            _ => {
+                e.set_item("line", py.None())?;
+                e.set_item("message", &message)?;
+            }
+        }
+        Ok(e)
+    };
+    let checked = volar_aero::sweep::checked_sweep_file(&path)
+        .map_err(|e| e.to_string())
+        .and_then(|(s, model, _, run)| match s.derived_error() {
+            Some(e) => Err(format!("line {}: {}", e.line, e.message)),
+            None => Ok((s, model, run)),
+        });
+    match checked {
+        Ok((s, model, run)) => {
+            let rows = s.points();
+            d.set_item("status", "ok")?;
+            d.set_item("points", rows.len())?;
+            d.set_item("error", py.None())?;
+            let warned = pyo3::types::PyList::empty(py);
+            if let Some(k) = s.parameters.iter().position(|p| p.path == "Mach") {
+                for (i, p) in rows.iter().enumerate() {
+                    if let Err(e) = volar_aero::mach::prandtl_glauert(p[k]) {
+                        let w = PyDict::new(py);
+                        w.set_item("point", i + 1)?;
+                        w.set_item("message", e.to_string())?;
+                        warned.append(w)?;
+                    }
+                }
+            }
+            d.set_item("mach_warnings", warned)?;
+            // T2364: the base case's trims the sweep drops.
+            let dropped = pyo3::types::PyList::empty(py);
+            for (p, m) in volar_cli::sweep_trims::dropped_trims(&s, &model, &run) {
+                let w = PyDict::new(py);
+                w.set_item("path", p)?;
+                w.set_item("message", m)?;
+                dropped.append(w)?;
+            }
+            d.set_item("dropped_trims", dropped)?;
+        }
+        Err(message) => {
+            d.set_item("status", "error")?;
+            d.set_item("points", py.None())?;
+            d.set_item("error", refused(message)?)?;
+            d.set_item("mach_warnings", pyo3::types::PyList::empty(py))?;
+            d.set_item("dropped_trims", pyo3::types::PyList::empty(py))?;
+        }
+    }
+    Ok(d)
+}
+
+// T807.
+/// A sweep file's CSV, what `volar sweep FILE` writes, byte for byte
+/// (`volar_aero::sweep::run_sweep_file`). `fast` overrides the file's
+/// `fast` key when given.
+/// With `points` (a list of points, one value per parameter in the file's
+/// order) only those points run, in order, as a zip sweep over them.
+/// Without `points`, each point whose `Mach` value lies outside
+/// 0 <= Mach < 1 gives a UserWarning `point N: ...` first, as `volar sweep`
+/// prints it; that point's row fails.
+#[pyfunction]
+#[pyo3(signature = (path, *, fast = None, points = None))]
+fn sweep_csv(
+    py: Python<'_>,
+    path: std::path::PathBuf,
+    fast: Option<bool>,
+    points: Option<Vec<Vec<f64>>>,
+) -> PyResult<String> {
+    // T1789: `points`.
+    let axes = volar_aero::exec::AxisOptions::default();
+    if let Some(p) = &points {
+        let (sweep, ..) = volar_aero::sweep::checked_sweep_file(&path)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let n = sweep.parameters.len();
+        if p.is_empty() {
+            return Err(PyValueError::new_err("points: give at least one point"));
+        }
+        if let Some(k) = p.iter().position(|q| q.len() != n) {
+            return Err(PyValueError::new_err(format!(
+                "points: point {} has {} values, the sweep file has {n} parameters",
+                k + 1,
+                p[k].len()
+            )));
+        }
+    }
+    // T2214: the refused Mach points warn before solving, as `volar sweep`
+    // does (T2213); they still run and fail in the CSV.
+    if points.is_none()
+        && let Ok((sweep, ..)) = volar_aero::sweep::checked_sweep_file(&path)
+    {
+        warn_mach(py, &sweep, &sweep.points())?;
+    }
+    py.detach(|| match &points {
+        Some(p) => volar_aero::sweep::run_sweep_file_points(&path, axes, fast, p, &mut |_, _| {}),
+        None => volar_aero::sweep::run_sweep_file(&path, axes, fast),
+    })
+    .map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+// T1789.
+/// The text of a CSV the sweep file at `path` wrote (`csv`, a path) with
+/// its failed rows solved again, every other line as in the file: what
+/// `volar sweep FILE --rerun-failed CSV` writes. Raises OSError when the
+/// CSV can't be read and ValueError with `volar sweep`'s message when it
+/// is not this sweep's CSV or the sweep is refused.
+#[pyfunction]
+#[pyo3(signature = (path, csv, *, fast = None))]
+fn rerun_failed(
+    py: Python<'_>,
+    path: std::path::PathBuf,
+    csv: std::path::PathBuf,
+    fast: Option<bool>,
+) -> PyResult<String> {
+    let bytes = std::fs::read(&csv).map_err(|e| {
+        pyo3::exceptions::PyOSError::new_err(format!("can't read {}: {e}", csv.display()))
+    })?;
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    py.detach(|| {
+        volar_aero::sweep::rerun_failed_csv(
+            &path,
+            &text,
+            volar_aero::exec::AxisOptions::default(),
+            fast,
+            &mut |_, _| {},
+        )
+    })
+    .map_err(|e| match e {
+        volar_aero::sweep::RerunError::Sweep(e) => PyValueError::new_err(e.to_string()),
+        other => PyValueError::new_err(format!("{}: {other}", csv.display())),
+    })
+}
+
+// T1802.
+/// The failed points of the CSV the sweep file at `path` wrote (`csv`, a
+/// path; the sweep file's `csv` key when not given) as `[[parameter]]`
+/// TOML tables to paste into a sweep file, as the VS Code sweep editor's
+/// "Copy as parameters" copies them; "" when no point failed. Raises
+/// OSError when the CSV can't be read and ValueError when it is not this
+/// sweep's CSV, the file names no CSV, or the sweep file is refused.
+#[pyfunction]
+#[pyo3(signature = (path, csv = None))]
+fn failed_parameters(
+    path: std::path::PathBuf,
+    csv: Option<std::path::PathBuf>,
+) -> PyResult<String> {
+    let csv = match csv {
+        Some(c) => c,
+        None => {
+            let text = std::fs::read_to_string(&path).map_err(|e| {
+                pyo3::exceptions::PyOSError::new_err(format!("can't read {}: {e}", path.display()))
+            })?;
+            let sweep = volar_io::sweep::parse_sweep(&text)
+                .map_err(|e| PyValueError::new_err(format!("{}: {e}", path.display())))?;
+            let name = sweep.csv.ok_or_else(|| {
+                PyValueError::new_err(format!("{}: the sweep file has no csv key", path.display()))
+            })?;
+            path.parent().unwrap_or(std::path::Path::new("")).join(name)
+        }
+    };
+    let bytes = std::fs::read(&csv).map_err(|e| {
+        pyo3::exceptions::PyOSError::new_err(format!("can't read {}: {e}", csv.display()))
+    })?;
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    volar_aero::sweep::failed_parameters(&path, &text).map_err(|e| match e {
+        volar_aero::sweep::RerunError::Sweep(e) => PyValueError::new_err(e.to_string()),
+        other => PyValueError::new_err(format!("{}: {other}", csv.display())),
+    })
+}
+
+// T807; T1778 added `summary`.
+/// A sweep file's results as columns, ready for
+/// `pandas.DataFrame(...)`: each parameter and output column of
+/// `sweep_csv`'s table under its CSV name as a float64 numpy array (NaN
+/// in the outputs of a failed point), then `error`, a list holding each
+/// failed point's message and None for a solved one. The numbers equal
+/// the CSV's bit for bit. With `summary=True` it returns the pair
+/// `(columns, summary)`, `summary` being `sweep_summary`'s dict of the
+/// same points (the columns dict stays ready for pandas; with pandas
+/// installed an `sp_level` column is then an ordered `pandas.Categorical`
+/// of the levels 1 to 4; without pandas it stays a float64 array).
+#[pyfunction]
+#[pyo3(signature = (path, *, fast = None, summary = false))]
+fn sweep<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    fast: Option<bool>,
+    summary: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    use numpy::PyArray1;
+    let text = sweep_csv(py, path, fast, None)?;
+    let table = volar_aero::sweep::read_sweep_file_csv(&text)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let d = PyDict::new(py);
+    for (k, name) in table.parameters.iter().enumerate() {
+        let col: Vec<f64> = table.rows.iter().map(|r| r.values[k]).collect();
+        d.set_item(name, PyArray1::from_vec(py, col))?;
+    }
+    for (k, name) in table.outputs.iter().enumerate() {
+        let col: Vec<f64> = table
+            .rows
+            .iter()
+            .map(|r| r.result.as_ref().map_or(f64::NAN, |v| v[k]))
+            .collect();
+        d.set_item(name, PyArray1::from_vec(py, col))?;
+    }
+    let errors: Vec<Option<String>> = table
+        .rows
+        .iter()
+        .map(|r| r.result.as_ref().err().cloned())
+        .collect();
+    d.set_item("error", errors)?;
+    if !summary {
+        return Ok(d.into_any());
+    }
+    let s =
+        volar_aero::sweep::sweep_summary(&text).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    // T1920: with pandas, an sp_level column becomes an ordered categorical
+    // of the levels 1 to 4 (NaN: no level), so value_counts gives the
+    // summary's level_counts.
+    if let (Ok(pd), Some(col)) = (py.import("pandas"), d.get_item("sp_level")?) {
+        let kw = PyDict::new(py);
+        kw.set_item("categories", vec![1.0_f64, 2.0, 3.0, 4.0])?;
+        kw.set_item("ordered", true)?;
+        d.set_item(
+            "sp_level",
+            pd.getattr("Categorical")?.call((col,), Some(&kw))?,
+        )?;
+    }
+    let pair = pyo3::types::PyTuple::new(py, [d.into_any(), summary_dict(py, s)?.into_any()])?;
+    Ok(pair.into_any())
+}
+
+// T1768; T1891 added geometries and design_sets; T1934 the derived check;
+// T2362 dropped_trims.
+/// A sweep file's points and files, as `volar sweep --dry-run`
+/// gives them, without solving: a dict with `parameters` (the paths),
+/// `points` (a float64 numpy array, one row per point, one column per
+/// parameter), `model`, `mass` and `run` (the paths `volar sweep` reads;
+/// None for a companion file that does not exist), and `geometries` and
+/// `design_sets` (how many geometries and design-variable settings the
+/// points make; None when the model does not parse) and `mach_warnings`
+/// (a dict with `point` and `message` for each point whose Mach value
+/// lies outside 0 <= Mach < 1, as the dry run's JSON lists them) and
+/// `dropped_trims` (a dict with `path` and `message` for each swept path
+/// whose trim in the base run case the sweep drops), and `levels` (a dict
+/// with `category` and `class`) only when `[output]` has `hq_category`
+/// and `hq_class`.
+/// Raises ValueError with
+/// `volar sweep`'s message for a sweep it would refuse before solving
+/// (also a `[[derived]]` expression that divides by zero at a point,
+/// `line N: ...`). Each point whose `Mach` value lies outside
+/// 0 <= Mach < 1 gives a UserWarning `point N: ...` with the message the
+/// dry run prints.
+#[pyfunction]
+fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Bound<'py, PyDict>> {
+    use numpy::PyArrayMethods;
+    let (sweep, model, mass, run) = volar_aero::sweep::checked_sweep_file(&path)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let rows = sweep.points();
+    // T1934: a derived expression that divides by zero, as `--dry-run`
+    // refuses it (T1933).
+    if let Some(e) = sweep.derived_error() {
+        return Err(PyValueError::new_err(format!(
+            "line {}: {}",
+            e.line, e.message
+        )));
+    }
+    // T2211: each point whose Mach value the solve refuses is a warning,
+    // as `volar sweep --dry-run` prints it (T2206).
+    warn_mach(py, &sweep, &rows)?;
+    let d = PyDict::new(py);
+    let names: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();
+    d.set_item("parameters", names)?;
+    let width = sweep.parameters.len();
+    let flat: Vec<f64> = rows.iter().flatten().copied().collect();
+    let array = numpy::PyArray1::from_vec(py, flat)
+        .reshape([rows.len(), width])
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    d.set_item("points", array)?;
+    let shown = |p: &std::path::Path| std::fs::read(p).is_ok().then(|| p.to_path_buf());
+    d.set_item("model", &model)?;
+    d.set_item("mass", shown(&mass))?;
+    d.set_item("run", shown(&run))?;
+    // T1891: the geometries and design sets, as `--dry-run --json` gives them.
+    let groups = volar_aero::sweep::dry_run_groups(&sweep, &model);
+    d.set_item("geometries", groups.as_ref().map(|g| g.geometries))?;
+    d.set_item("design_sets", groups.as_ref().map(|g| g.design_sets))?;
+    // The refused Mach points, as the dry run's JSON lists them.
+    let warned = pyo3::types::PyList::empty(py);
+    if let Some(k) = sweep.parameters.iter().position(|p| p.path == "Mach") {
+        for (i, p) in rows.iter().enumerate() {
+            if let Err(e) = volar_aero::mach::prandtl_glauert(p[k]) {
+                let w = PyDict::new(py);
+                w.set_item("point", i + 1)?;
+                w.set_item("message", e.to_string())?;
+                warned.append(w)?;
+            }
+        }
+    }
+    d.set_item("mach_warnings", warned)?;
+    // T2362: the base case's trims the sweep drops, as the dry run's JSON
+    // lists them (T2354).
+    let dropped = pyo3::types::PyList::empty(py);
+    for (p, m) in volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run) {
+        let w = PyDict::new(py);
+        w.set_item("path", p)?;
+        w.set_item("message", m)?;
+        dropped.append(w)?;
+    }
+    d.set_item("dropped_trims", dropped)?;
+    // T2435: the sp_level column's category and class, when given, as the
+    // dry run's JSON has them (T1921).
+    if let Some((category, class)) = &sweep.hq {
+        let l = PyDict::new(py);
+        l.set_item("category", category)?;
+        l.set_item("class", class)?;
+        d.set_item("levels", l)?;
+    }
+    Ok(d)
+}
+
+// T1776; T1777 added `text=`.
+/// The summary of a CSV `volar sweep` wrote, as `volar sweep
+/// --summary CSV --json` prints it: a dict with `solved`, `failed`,
+/// `failed_rows` (rows from 1) and `columns`, a list of dicts with `name`,
+/// `least` and `greatest`, each a `(value, row)` tuple or None for a
+/// column without values; a column with `missing` counts its solved rows
+/// without a value, and an `sp_level` column has `level_counts`, its rows
+/// at levels 1 to 4 (MIL-F-8785C: 1 satisfactory, 2 acceptable, 3
+/// controllable, 4 worse than Level 3), its `least` and `greatest` being
+/// those level numbers. Raises OSError when the file can't be read and
+/// ValueError with `volar sweep`'s message for a file that is not a sweep
+/// CSV. `text=` summarises the CSV text itself (what `sweep_csv`
+/// returns) instead of a file; give one of the two (TypeError otherwise).
+#[pyfunction]
+#[pyo3(signature = (path=None, *, text=None))]
+fn sweep_summary<'py>(
+    py: Python<'py>,
+    path: Option<std::path::PathBuf>,
+    text: Option<String>,
+) -> PyResult<Bound<'py, PyDict>> {
+    use pyo3::exceptions::{PyOSError, PyTypeError};
+    let s = match (path, text) {
+        (Some(_), Some(_)) => {
+            return Err(PyTypeError::new_err("give a CSV path or text=, not both"));
+        }
+        (None, None) => return Err(PyTypeError::new_err("give a CSV path or text=")),
+        (None, Some(t)) => {
+            volar_aero::sweep::sweep_summary(&t).map_err(|e| PyValueError::new_err(e.to_string()))?
+        }
+        (Some(path), None) => {
+            let bytes = std::fs::read(&path)
+                .map_err(|e| PyOSError::new_err(format!("can't read {}: {e}", path.display())))?;
+            volar_aero::sweep::sweep_summary(&String::from_utf8_lossy(&bytes))
+                .map_err(|e| PyValueError::new_err(format!("{}: {e}", path.display())))?
+        }
+    };
+    summary_dict(py, s)
+}
+
+/// The `sweep_summary` dict of a summary (T1776).
+fn summary_dict(py: Python<'_>, s: volar_aero::sweep::SweepSummary) -> PyResult<Bound<'_, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("solved", s.solved)?;
+    d.set_item("failed", s.failed)?;
+    d.set_item("failed_rows", s.failed_rows)?;
+    let columns = s
+        .columns
+        .into_iter()
+        .map(|c| {
+            let col = PyDict::new(py);
+            col.set_item("name", c.name)?;
+            col.set_item("least", c.least)?;
+            col.set_item("greatest", c.greatest)?;
+            // T1898: as the CLI's JSON, only when some solved row is NaN.
+            if c.missing > 0 {
+                col.set_item("missing", c.missing)?;
+            }
+            // T1915: the sp_level column's rows at each level.
+            if let Some(n) = c.level_counts {
+                col.set_item("level_counts", n.to_vec())?;
+            }
+            Ok(col)
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    d.set_item("columns", columns)?;
+    Ok(d)
+}
+
+#[pymodule]
+fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(load, m)?)?;
+    m.add_function(wrap_pyfunction!(sweep_csv, m)?)?;
+    m.add_function(wrap_pyfunction!(sweep, m)?)?;
+    m.add_function(wrap_pyfunction!(sweep_points, m)?)?;
+    m.add_function(wrap_pyfunction!(check_sweep, m)?)?;
+    m.add_function(wrap_pyfunction!(modes, m)?)?;
+    m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;
+    m.add_function(wrap_pyfunction!(rerun_failed, m)?)?;
+    m.add_function(wrap_pyfunction!(failed_parameters, m)?)?;
+    m.add_class::<Model>()?;
+    m.add_class::<Prepared>()?;
+    m.add("OUTPUTS", OUTPUTS.to_vec())?;
+    // T1894: the run-case names a sweep parameter may set (besides the
+    // model's controls, design variables and model paths).
+    m.add("RUN_CASE_NAMES", volar_aero::sweep::RUN_CASE_NAMES.to_vec())?;
+    // T1895: the sweep's mode columns (`MODE.QUANTITY`).
+    m.add("MODE_COLUMNS", volar_aero::sweep::MODE_COLUMNS.to_vec())?;
+    // T1987: what each sp_level number means.
+    let levels = PyDict::new(m.py());
+    for (k, w) in volar_aero::sweep::LEVEL_WORDS.iter().enumerate() {
+        levels.set_item(k + 1, *w)?;
+    }
+    m.add("LEVELS", levels)?;
+    // T1992: the MIL-F-8785C requirement each named mode's level is judged by.
+    let reqs = PyDict::new(m.py());
+    for (key, name) in [
+        ("short_period", volar_dyn::ModeName::ShortPeriod),
+        ("phugoid", volar_dyn::ModeName::Phugoid),
+        ("dutch_roll", volar_dyn::ModeName::DutchRoll),
+        ("roll", volar_dyn::ModeName::Roll),
+        ("spiral", volar_dyn::ModeName::Spiral),
+    ] {
+        reqs.set_item(key, volar_dyn::hq::requirement(name))?;
+    }
+    m.add("REQUIREMENTS", reqs)?;
+    Ok(())
+}

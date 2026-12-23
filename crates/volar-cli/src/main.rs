@@ -1,0 +1,888 @@
+//! `volar`: the VOLAR command-line program.
+//!
+//! Each subcommand is one job on AVL's files. Subcommands whose task is not
+//! done yet are listed so `--help` shows the plan, and say so when run.
+
+mod check;
+mod diagnostic;
+mod diff_mrf;
+mod fmt;
+mod input;
+mod locus;
+mod mass;
+mod modes;
+mod polars;
+mod replay;
+mod response;
+mod runcases;
+mod solve;
+mod state_from;
+mod stl;
+mod sweep;
+
+use std::process::ExitCode;
+
+use clap::Parser;
+use volar_cli::cli::{Cli, Command};
+
+fn run(cli: Cli) -> ExitCode {
+    if let Some((name, task)) = cli.command.pending_task() {
+        eprintln!("volar {name}: not implemented yet (task {task})");
+        return ExitCode::FAILURE;
+    }
+    // T1671: `--mass FILE` instead of the .mass file beside the .avl file
+    // (it must exist), for every place the command reads one.
+    if let Some(m) = cli.command.mass_file() {
+        if let Err(e) = std::fs::read(m) {
+            eprintln!("can't read {}: {e}", m.display());
+            return ExitCode::FAILURE;
+        }
+        volar_cli::mass_file::set(m.clone());
+    }
+    match cli.command {
+        Command::Check {
+            file,
+            json,
+            controls,
+            designs,
+            limits,
+            names,
+            solve,
+            polars,
+        } => {
+            // T2223: a sweep file gets the sweep's own checks.
+            if file.extension().is_some_and(|e| e == "toml") {
+                if controls || designs || limits || names || solve || polars.is_some() {
+                    eprintln!(
+                        "volar check: {} is a sweep file: its check takes only --json",
+                        file.display()
+                    );
+                    return ExitCode::FAILURE;
+                }
+                return sweep::check(&file, json);
+            }
+            let code = check::run(
+                &file,
+                json,
+                (controls, designs),
+                limits,
+                names,
+                polars.as_deref(),
+            );
+            if !solve || code != std::process::ExitCode::SUCCESS {
+                code
+            } else {
+                solve::run(
+                    &file,
+                    volar_cli::cli::CaseArg::All,
+                    &solve::Overrides::default(),
+                    solve::Listings {
+                        quiet: true,
+                        check_solve: true,
+                        polars,
+                        ..solve::Listings::default()
+                    },
+                )
+            }
+        }
+        Command::Mass {
+            file,
+            avl,
+            json,
+            apparent,
+        } => mass::run(&file, avl.as_deref(), json, apparent),
+        Command::Fmt {
+            file,
+            check,
+            write,
+            quiet,
+        } => fmt::run(&file, fmt::Mode::of(check, write), quiet),
+        Command::Runcases {
+            file,
+            avl,
+            json,
+            needs_trim,
+            case,
+        } => runcases::run(&file, avl.as_deref(), json, needs_trim, &case),
+        Command::DiffMrf { a, b, tol } => diff_mrf::run(&a, &b, tol),
+        Command::Solve {
+            // T1671: read through volar_cli::mass_file.
+            mass: _,
+            file,
+            case,
+            run,
+            quiet,
+            output,
+            force,
+            alpha,
+            beta,
+            mach,
+            controls,
+            designs,
+            surfaces,
+            strips,
+            elements,
+            bodies,
+            json,
+            mrf,
+            trace,
+            timing,
+            listing,
+            polars,
+            karman_tsien,
+            wave_drag,
+            kappa,
+        } => solve::run(
+            &file,
+            case,
+            &solve::Overrides {
+                alpha,
+                beta,
+                mach,
+                controls,
+                designs,
+                cl: None,
+                ..Default::default()
+            },
+            solve::Listings {
+                run,
+                quiet,
+                output,
+                force,
+                surfaces,
+                strips,
+                elements,
+                bodies,
+                json,
+                derivs: None,
+                hinge: false,
+                shear: false,
+                trim: false,
+                mrf,
+                trace,
+                listing,
+                polars,
+                karman_tsien,
+                wave_drag,
+                kappa,
+                alpha_dot: false,
+                lag_along: false,
+                lag_pairs: Vec::new(),
+                mrf_file: None,
+                max_iterations: None,
+                as_run: false,
+                loads: None,
+                loads_json: false,
+                loads_resultant: false,
+                loads_couples: false,
+                timing,
+                check_solve: false,
+                grid: None,
+            },
+        ),
+        Command::Derivs {
+            // T1671: read through volar_cli::mass_file.
+            mass: _,
+            file,
+            case,
+            run,
+            quiet,
+            output,
+            force,
+            alpha,
+            beta,
+            mach,
+            roll_rate,
+            pitch_rate,
+            yaw_rate,
+            controls,
+            state_from,
+            designs,
+            body,
+            mixed,
+            alpha_dot,
+            lag,
+            lag_pairs,
+            mrf,
+            polars,
+            karman_tsien,
+            wave_drag,
+            kappa,
+            json,
+        } => {
+            // T1656: the state a `volar trim --json` output reached (clap
+            // refuses it with the options it stands for).
+            let (alpha, beta, rates, controls) = match &state_from {
+                None => (alpha, beta, [roll_rate, pitch_rate, yaw_rate], controls),
+                Some(path) => match state_from::read(path, &case) {
+                    Ok(s) => (Some(s.alpha), Some(s.beta), s.rates, s.controls),
+                    Err(msg) => {
+                        eprintln!("volar derivs: {msg}");
+                        return ExitCode::FAILURE;
+                    }
+                },
+            };
+            solve::run(
+                &file,
+                case,
+                &solve::Overrides {
+                    alpha,
+                    beta,
+                    mach,
+                    controls,
+                    designs,
+                    cl: None,
+                    rates,
+                    ..Default::default()
+                },
+                solve::Listings {
+                    run,
+                    quiet,
+                    output,
+                    force,
+                    derivs: Some(if body {
+                        solve::Derivs::Body
+                    } else if mixed {
+                        solve::Derivs::Mixed
+                    } else {
+                        solve::Derivs::Stability
+                    }),
+                    json,
+                    mrf_file: mrf,
+                    alpha_dot,
+                    lag_along: lag == volar_cli::cli::LagAxis::Along,
+                    lag_pairs,
+                    polars,
+                    karman_tsien,
+                    wave_drag,
+                    kappa,
+                    ..Default::default()
+                },
+            )
+        }
+        Command::Hinge {
+            // T1671: read through volar_cli::mass_file.
+            mass: _,
+            file,
+            case,
+            run,
+            quiet,
+            output,
+            force,
+            alpha,
+            beta,
+            mach,
+            controls,
+            designs,
+            mrf,
+            polars,
+            karman_tsien,
+            wave_drag,
+            kappa,
+            json,
+        } => solve::run(
+            &file,
+            case,
+            &solve::Overrides {
+                alpha,
+                beta,
+                mach,
+                controls,
+                designs,
+                cl: None,
+                ..Default::default()
+            },
+            solve::Listings {
+                run,
+                quiet,
+                output,
+                force,
+                hinge: true,
+                json,
+                mrf_file: mrf,
+                polars,
+                karman_tsien,
+                wave_drag,
+                kappa,
+                ..Default::default()
+            },
+        ),
+        Command::Locus {
+            file,
+            case,
+            speed,
+            level,
+            mass,
+            approximate,
+            rate_terms,
+            lag,
+            lag_pairs,
+            polars,
+            karman_tsien,
+            wave_drag,
+            kappa,
+            json,
+            quiet,
+            output,
+            force,
+        } => {
+            let swept = match (speed, mass) {
+                (Some(s), _) if level => locus::Swept::LevelSpeed(s),
+                (Some(s), _) => locus::Swept::Speed(s),
+                (None, Some(m)) => locus::Swept::Mass(m),
+                (None, None) => unreachable!("clap requires --speed or --mass"),
+            };
+            locus::run(
+                &file,
+                case,
+                swept,
+                (approximate, rate_terms, &lag_model(lag, lag_pairs)),
+                (polars.as_deref(), karman_tsien, wave_drag, kappa),
+                (quiet, json, output.as_deref().map(|p| (p, force))),
+            )
+        }
+        Command::Polars {
+            // T1671: read through volar_cli::mass_file.
+            mass: _,
+            file,
+            case,
+            run,
+            polars,
+            strips,
+            alpha,
+            mach,
+            beta,
+            controls,
+            designs,
+            timing,
+            karman_tsien,
+            wave_drag,
+            critical_mach,
+            kappa,
+            output,
+            force,
+            json,
+            quiet,
+        } => polars::run(
+            &file,
+            (case, run.as_deref(), polars.as_deref()),
+            polars::State {
+                alphas: &alpha,
+                strips: strips.as_ref().map(|s| s.0.as_slice()),
+                mach,
+                beta,
+                controls: &controls,
+                designs: &designs,
+                timing,
+                karman_tsien,
+                wave_drag,
+                kappa,
+                critical_mach,
+            },
+            (output.as_deref(), force),
+            (json, quiet),
+        ),
+        Command::Run {
+            file,
+            avl,
+            json,
+            polars,
+            karman_tsien,
+            wave_drag,
+            kappa,
+            designs,
+            output,
+            force,
+            quiet,
+        } => {
+            let avl = avl.unwrap_or_else(|| volar_io::case::companion_path(&file, "avl"));
+            solve::run(
+                &avl,
+                volar_cli::cli::CaseArg::All,
+                &solve::Overrides {
+                    designs,
+                    ..solve::Overrides::default()
+                },
+                solve::Listings {
+                    run: Some(file),
+                    json,
+                    output,
+                    force,
+                    quiet,
+                    as_run: true,
+                    polars,
+                    karman_tsien,
+                    wave_drag,
+                    kappa,
+                    ..solve::Listings::default()
+                },
+            )
+        }
+        Command::Loads {
+            // T1671: read through volar_cli::mass_file.
+            mass: _,
+            file,
+            case,
+            run,
+            q,
+            polars,
+            karman_tsien,
+            wave_drag,
+            kappa,
+            designs,
+            json,
+            resultant,
+            couples,
+            output,
+            force,
+            quiet,
+        } => solve::run(
+            &file,
+            case,
+            &solve::Overrides {
+                designs,
+                ..solve::Overrides::default()
+            },
+            solve::Listings {
+                output,
+                force,
+                loads: Some(q),
+                loads_json: json,
+                loads_resultant: resultant,
+                loads_couples: couples,
+                polars,
+                karman_tsien,
+                wave_drag,
+                kappa,
+                run,
+                quiet,
+                ..solve::Listings::default()
+            },
+        ),
+        Command::Grid {
+            // T1671: read through volar_cli::mass_file.
+            mass: _,
+            file,
+            case,
+            run,
+            designs,
+            vary,
+            states,
+            fast,
+            polars,
+            karman_tsien,
+            wave_drag,
+            kappa,
+            derivatives,
+            json,
+            timing,
+            output,
+            force,
+            quiet,
+        } => solve::run(
+            &file,
+            volar_cli::cli::CaseArg::One(case),
+            &solve::Overrides {
+                designs,
+                ..solve::Overrides::default()
+            },
+            solve::Listings {
+                run,
+                output,
+                force,
+                quiet,
+                timing,
+                polars,
+                karman_tsien,
+                wave_drag,
+                kappa,
+                grid: Some(solve::Grid {
+                    axes: vary.into_iter().map(|(n, s)| (n, s.values())).collect(),
+                    fast,
+                    derivatives,
+                    json,
+                    states,
+                }),
+                ..solve::Listings::default()
+            },
+        ),
+        Command::Response {
+            file,
+            case,
+            control,
+            gust,
+            step,
+            doublet,
+            time,
+            dt,
+            degrees,
+            approximate,
+            rate_terms,
+            lag,
+            lag_pairs,
+            polars,
+            karman_tsien,
+            wave_drag,
+            kappa,
+            json,
+            quiet,
+            output,
+            force,
+        } => {
+            let input = match (control, gust) {
+                (Some(name), _) => response::Input::Control {
+                    name,
+                    step,
+                    doublet,
+                },
+                (None, Some(axis)) => response::Input::Gust {
+                    axis: ["u", "v", "w"]
+                        .iter()
+                        .position(|a| *a == axis)
+                        .expect("clap checked the axis"),
+                    step,
+                },
+                (None, None) => unreachable!("clap requires --control or --gust"),
+            };
+            response::run(
+                &file,
+                case,
+                &input,
+                (time, dt),
+                (degrees, approximate, rate_terms, &lag_model(lag, lag_pairs)),
+                (polars.as_deref(), karman_tsien, wave_drag, kappa),
+                (quiet, json, output.as_deref().map(|p| (p, force))),
+            )
+        }
+        Command::Modes {
+            // T1671: read through volar_cli::mass_file.
+            mass: _,
+            file,
+            case,
+            run,
+            json,
+            eig,
+            locus,
+            quiet,
+            table,
+            conditions,
+            levels,
+            mass_sensitivities,
+            order,
+            approximate,
+            rate_terms,
+            lag,
+            lag_pairs,
+            polars,
+            karman_tsien,
+            wave_drag,
+            kappa,
+            cl,
+            velocity,
+            cm_zero,
+            roll_zero,
+            yaw_zero,
+            animate,
+            dt_frame,
+            movie_time,
+            output,
+            force,
+        } => match animate {
+            Some(dir) => modes::animate(
+                &file,
+                (case, run.as_deref()),
+                &dir,
+                quiet,
+                (dt_frame, movie_time),
+            ),
+            None => modes::run(
+                &file,
+                (case, run.as_deref()),
+                (
+                    json,
+                    table,
+                    order == volar_cli::cli::ModeOrder::Eispack,
+                    conditions,
+                    (levels, mass_sensitivities),
+                ),
+                [
+                    eig.as_deref().map(|p| (p, force)),
+                    locus.as_deref().map(|p| (p, force)),
+                ],
+                quiet,
+                (approximate, rate_terms, &lag_model(lag, lag_pairs)),
+                (polars.as_deref(), karman_tsien, wave_drag, kappa),
+                &modes::Targets {
+                    cl,
+                    velocity,
+                    zero_moments: zero_moments(&cm_zero, &roll_zero, &yaw_zero),
+                },
+                output.as_deref().map(|p| (p, force)),
+            ),
+        },
+        Command::Trim {
+            // T1671: read through volar_cli::mass_file.
+            mass: _,
+            file,
+            case,
+            run,
+            quiet,
+            output,
+            force,
+            alpha,
+            beta,
+            mach,
+            controls,
+            designs,
+            max_iterations,
+            polars,
+            karman_tsien,
+            wave_drag,
+            kappa,
+            cl,
+            velocity,
+            cm_zero,
+            roll_zero,
+            yaw_zero,
+            elements,
+            mrf,
+            json,
+        } => solve::run(
+            &file,
+            case,
+            &solve::Overrides {
+                alpha,
+                beta,
+                mach,
+                controls,
+                designs,
+                cl,
+                velocity,
+                zero_moments: zero_moments(&cm_zero, &roll_zero, &yaw_zero),
+                ..Default::default()
+            },
+            solve::Listings {
+                run,
+                quiet,
+                max_iterations,
+                output,
+                force,
+                elements,
+                trim: true,
+                trace: !json,
+                json,
+                mrf,
+                polars,
+                karman_tsien,
+                wave_drag,
+                kappa,
+                ..Default::default()
+            },
+        ),
+        Command::Shear {
+            // T1671: read through volar_cli::mass_file.
+            mass: _,
+            file,
+            case,
+            run,
+            quiet,
+            output,
+            force,
+            alpha,
+            beta,
+            mach,
+            controls,
+            designs,
+            mrf,
+            polars,
+            karman_tsien,
+            wave_drag,
+            kappa,
+            json,
+        } => solve::run(
+            &file,
+            case,
+            &solve::Overrides {
+                alpha,
+                beta,
+                mach,
+                controls,
+                designs,
+                cl: None,
+                ..Default::default()
+            },
+            solve::Listings {
+                run,
+                quiet,
+                output,
+                force,
+                shear: true,
+                listing: vec![volar_aero::Listing::Vm],
+                mrf_file: mrf,
+                json,
+                polars,
+                karman_tsien,
+                wave_drag,
+                kappa,
+                ..Default::default()
+            },
+        ),
+        Command::Sweep {
+            summary: Some(csv),
+            failed: true,
+            ..
+        } => sweep::failed_rows(&csv),
+        Command::Sweep {
+            summary: Some(csv),
+            json,
+            ..
+        } => sweep::summary(&csv, json),
+        Command::Sweep {
+            file: Some(file),
+            dry_run: true,
+            json,
+            ..
+        } => sweep::dry_run(&file, json),
+        Command::Sweep {
+            file: Some(file),
+            failed_parameters: Some(csv),
+            ..
+        } => sweep::failed_parameters(&file, &csv),
+        Command::Sweep {
+            file,
+            fast,
+            exact,
+            progress,
+            output,
+            parquet,
+            force,
+            no_summary,
+            rerun_failed,
+            json,
+            quiet,
+            ..
+        } => sweep::run(
+            &file.expect("clap requires FILE without --summary"),
+            if fast {
+                Some(true)
+            } else if exact {
+                Some(false)
+            } else {
+                None
+            },
+            progress,
+            (output.as_deref(), parquet.as_deref(), force),
+            (no_summary, quiet),
+            (rerun_failed.as_deref(), json),
+        ),
+        Command::Replay {
+            file,
+            keys,
+            dir,
+            check,
+            round_off,
+            skip_mode_shapes,
+            json,
+        } => replay::run(
+            &file,
+            &keys,
+            dir.as_deref(),
+            check.as_deref(),
+            volar_cli::logcheck::Rules {
+                round_off,
+                skip_mode_shapes,
+            },
+            json,
+        ),
+        Command::Completions { shell } => {
+            // T915: the script on stdout, as `volar-xtask assets` writes it.
+            let mut cmd = <Cli as clap::CommandFactory>::command();
+            let mut out = Vec::new();
+            clap_complete::generate(shell, &mut cmd, "volar", &mut out);
+            if std::io::Write::write_all(&mut std::io::stdout().lock(), &out).is_err() {
+                return ExitCode::FAILURE;
+            }
+            ExitCode::SUCCESS
+        }
+        Command::Stl {
+            file,
+            output,
+            format,
+            ascii,
+            chord_points,
+            sharp_te,
+            body_points,
+            scale,
+            info,
+            quiet,
+        } => stl::run(
+            &file,
+            output.as_deref(),
+            &stl::Options {
+                format,
+                ascii,
+                chord_points,
+                sharp_te,
+                body_points,
+                scale,
+                info,
+                quiet,
+            },
+        ),
+    }
+}
+
+/// The stack of the thread `volar` runs on. Windows gives the main thread
+/// 1 MiB, which the subcommands' large stack frames overflowed in debug
+/// builds (`volar solve`, CI on #515); Linux and macOS give 8 MiB.
+const STACK_BYTES: usize = 64 << 20;
+
+fn main() -> ExitCode {
+    // T1716: sweep and replay name their mass file elsewhere; say where
+    // instead of clap's "unexpected argument".
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if let Some(why) = volar_cli::cli::refused_mass(&args) {
+        eprintln!("{why}");
+        return ExitCode::from(2);
+    }
+    std::thread::Builder::new()
+        .name("volar".into())
+        .stack_size(STACK_BYTES)
+        .spawn(|| run(Cli::parse()))
+        .expect("spawn the volar thread")
+        .join()
+        .unwrap_or_else(|e| std::panic::resume_unwind(e))
+}
+
+/// The rate terms' lag model of `--lag` and `--lag-pairs` (T1332, T1333).
+fn lag_model(
+    lag: volar_cli::cli::LagAxis,
+    pairs: Vec<(String, String)>,
+) -> volar_cli::dynamics::LagModel {
+    if !pairs.is_empty() {
+        volar_cli::dynamics::LagModel::Named(pairs)
+    } else if lag == volar_cli::cli::LagAxis::Along {
+        volar_cli::dynamics::LagModel::Along
+    } else {
+        volar_cli::dynamics::LagModel::X
+    }
+}
+
+/// T1631: `volar trim`'s `--cm-zero`, `--roll-zero` and `--yaw-zero`
+/// controls with the moment each drives to zero and the option's name.
+fn zero_moments(
+    cm: &[String],
+    roll: &[String],
+    yaw: &[String],
+) -> Vec<(volar_io::run::tables::Constraint, String, &'static str)> {
+    use volar_io::run::tables::Constraint;
+    let mut out = Vec::new();
+    for (names, c, flag) in [
+        (cm, Constraint::PitchMoment, "--cm-zero"),
+        (roll, Constraint::RollMoment, "--roll-zero"),
+        (yaw, Constraint::YawMoment, "--yaw-zero"),
+    ] {
+        out.extend(names.iter().map(|n| (c, n.clone(), flag)));
+    }
+    out
+}

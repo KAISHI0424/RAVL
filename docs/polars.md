@@ -1,12 +1,12 @@
 # Section polars
 
-RAVL can take each section's profile drag and pitching moment from
+VOLAR can take each section's profile drag and pitching moment from
 measured or computed polars (for example XFOIL's) instead of AVL's
-`CDCL` three-point drag curve. This is RAVL's own feature (improvement
+`CDCL` three-point drag curve. This is VOLAR's own feature (improvement
 plan P1-P7). Nothing changes unless you ask for it: without polars every
 solve and trim is AVL's, bit for bit.
 
-## The two file formats (`ravl_io::polar`)
+## The two file formats (`volar_io::polar`)
 
 **XFOIL polar files** (XFOIL's `PACC` save files). `read_xfoil_polar`
 reads one into an `XfoilPolar`: the header (`Calculated polar for:`, the
@@ -25,7 +25,7 @@ polar into a `PolarSet` (its Reynolds and Mach numbers from the header),
 or gives `ToSetError` when the header lacks them. `XfoilPolar::column`
 and `XfoilPolar::values` reach a column by name.
 
-**Polar CSV files**, RAVL's own: a header naming `CSV_COLUMNS`
+**Polar CSV files**, VOLAR's own: a header naming `CSV_COLUMNS`
 (`re,mach,alpha,cl,cd,cm`, any case and order, other columns ignored),
 then one row per point. Rows of one Reynolds and Mach number form one
 `PolarSet`, with alpha increasing in file order:
@@ -64,7 +64,7 @@ Wing, 2, root.csv
 Wing, 3, tip.csv
 ```
 
-`ravl_aero::polar::read_side_file` reads it into `SpanPolars` (the tables,
+`volar_aero::polar::read_side_file` reads it into `SpanPolars` (the tables,
 and per surface and section the table it uses); `case_polars` finds and
 reads the side file of a loaded case, or gives `None` when there is none.
 A line may also name an XFOIL polar file instead of a CSV (a file whose
@@ -90,31 +90,31 @@ anything, a table name with a folder part or one that would replace the
 case's own `.avl`, mass, run or side file.
 `polar_summary` lists, per surface and section, the table a section uses
 and that table's Reynolds, Mach and cl ranges (`SectionPolarSummary`), for
-`ravl check` and the GUI's tree; `polar_summary_text` prints it, one line
+`volar check` and the GUI's tree; `polar_summary_text` prints it, one line
 per section, `none` for a section without a polar.
 
 A side file whose first line is `swept` switches on simple sweep theory
-(`side_file_swept`), and `ravl check --polars` says so after its count
+(`side_file_swept`), and `volar check --polars` says so after its count
 line (T1438). Every command honours it (Kaishi's choice, 2026-12-20,
-T1456): `ravl polars` for NAME.polars or `--polars FILE` (T1457), and
+T1456): `volar polars` for NAME.polars or `--polars FILE` (T1457), and
 every other `--polars FILE` read (solve, trim, run, derivs, hinge, shear,
 loads, grid, modes, response, locus) puts the polars on the mesh swept (`SpanPolars::swept`), so
-`ravl solve b737.avl --polars swept.polars` trims as
+`volar solve b737.avl --polars swept.polars` trims as
 `trim_case_with_polars` with that file as b737.polars
-(ravl-cli test polars_swept_cli.rs), and `ravl check --polars FILE --solve`
+(volar-cli test polars_swept_cli.rs), and `volar check --polars FILE --solve`
 names it in its summary line (`NAME.avl: solved 1 run case, with simple
 sweep theory, 0 failed, 0 warnings`, T1458). A text listing solved with
 it (solve, trim, run, derivs, hinge, shear) opens with the line `Section
 polars: swept.polars (simple sweep theory)`; with plain polars the
-listings stay AVL's (T1461). `ravl modes` prints the same line first, and
-`ravl locus` as a `#` comment before its table; `ravl response` stays a
+listings stay AVL's (T1461). `volar modes` prints the same line first, and
+`volar locus` as a `#` comment before its table; `volar response` stays a
 bare CSV (T1481). On b737 with one table on every section
-(cd 0.0062 at cl 0.25 for Re 1e6, 0.004 for Re 1e8; the ravl-cli test
-polars_swept_cli.rs writes it), `ravl solve b737.avl --polars swept.polars`
+(cd 0.0062 at cl 0.25 for Re 1e6, 0.004 for Re 1e8; the volar-cli test
+polars_swept_cli.rs writes it), `volar solve b737.avl --polars swept.polars`
 trims run case 1 to CDvis 0.01523, against 0.02144 with the same file
 without the line: the swept wing's strips read their polar at a larger
 cl over a smaller dynamic pressure (T1463). For `test.avl` with `test.polars` behind
-that line, the side file's part of `ravl check test.avl --polars
+that line, the side file's part of `volar check test.avl --polars
 test-swept.polars` is:
 
 ```text
@@ -129,7 +129,7 @@ V-stab  section 2: none
 test-swept.polars: note: no section polar covers strips 37-41 (they keep the CDCL or zero profile drag)
 ```
 
-## How a strip's cd and cm are found (`ravl_aero::polar`)
+## How a strip's cd and cm are found (`volar_aero::polar`)
 
 - `lookup` gives a `SectionPolar` (cd, cm and their slopes `dcd/dcl` and
   `dcm/dcl`) at the strip's section lift coefficient cl: linear in cl
@@ -197,7 +197,7 @@ test-swept.polars: note: no section polar covers strips 37-41 (they keep the CDC
   each exactly as `solve_with_span_polars` solves it alone;
   `solve_batch_with_polars_clamps` adds each state's clamped strips.
 - Sweep tables: `polar_row` turns a state into a sweep row and its clamp
-  count, `polar_table_csv` writes the sweep table of `ravl_aero::sweep`
+  count, `polar_table_csv` writes the sweep table of `volar_aero::sweep`
   with a `CLAMPED_COLUMN` (`clamped`, the number of clamped strips) before
   `error`, and `read_polar_table_csv` reads it back exactly.
 - Section polars from a sweep: `strip_polars` turns an alpha sweep's
@@ -237,7 +237,7 @@ test-swept.polars: note: no section polar covers strips 37-41 (they keep the CDC
   `save_case_polars_with_sweep` write it first, and
   `PolarSession::for_case`, `solve_case_with_polars` and
   `trim_case_with_polars` then use the swept session.
-- Simple sweep theory (RAVL's option, off by default):
+- Simple sweep theory (VOLAR's option, off by default):
   `PolarSetup::swept` sets the setup's `sweep_cos` to each strip's
   `quarter_chord_sweep_cos`; every lookup through the setup then asks the
   polar at `cl / cos^2` and scales the cd and cm it gives by `cos^2`, back
@@ -267,28 +267,28 @@ SYSMAT's system bit for bit.
 
 ## Command line
 
-Every `ravl` command that solves takes the side file with `--polars FILE`
-(see [docs/cli.md](cli.md)), and `ravl check` and `ravl polars` read
+Every `volar` command that solves takes the side file with `--polars FILE`
+(see [docs/cli.md](cli.md)), and `volar check` and `volar polars` read
 NAME.polars beside the .avl file unless `--polars` names another:
 
-- `ravl solve`, `ravl trim`, `ravl run`: the totals, strips and trim with
+- `volar solve`, `volar trim`, `volar run`: the totals, strips and trim with
   the polars' drag and moments; a case that needs trim is trimmed with
   them.
-- `ravl derivs`, `ravl hinge`, `ravl shear`: AVL's listings at the state
+- `volar derivs`, `volar hinge`, `volar shear`: AVL's listings at the state
   solved (and trimmed) with the polars.
-- `ravl loads`: the viscous loads hold each strip's polar drag; with
+- `volar loads`: the viscous loads hold each strip's polar drag; with
   `--couples` a `couple` line per strip holds its section moment (T1118).
-- `ravl modes`: each case trimmed with the polars from a fresh session
-  (as `ravl trim --polars`), then its eigenvalues.
-- `ravl response`, `ravl locus`: the system of `ravl modes --polars` (the
+- `volar modes`: each case trimmed with the polars from a fresh session
+  (as `volar trim --polars`), then its eigenvalues.
+- `volar response`, `volar locus`: the system of `volar modes --polars` (the
   case trimmed with the polars, then SYSMAT), its time response to a
   control step or gust, and its root locus over speed or mass.
-- `ravl grid`: each state of the sweep with the polars, one setup per
+- `volar grid`: each state of the sweep with the polars, one setup per
   Mach number and reference point.
-- `ravl polars`: every strip's polar over an alpha sweep about a run
+- `volar polars`: every strip's polar over an alpha sweep about a run
   case's state (its Reynolds and Mach number, cl, cd and cm, and its
   table's cd and cm at that cl), as CSV or JSON.
-- `ravl check`: the side file's sections and tables, the strips no section
+- `volar check`: the side file's sections and tables, the strips no section
   covers, and its errors with their line.
 
 A strip whose lookup reads past a table's edge (cl, Reynolds or Mach
@@ -297,19 +297,19 @@ or per grid state (see [docs/cli-json.md](cli-json.md)). On test.avl with
 its run file and side file beside it:
 
 ```console
-$ ravl check test.avl
-$ ravl solve test.avl --polars test.polars
-$ ravl trim test.avl --polars test.polars --json
-$ ravl derivs test.avl --polars test.polars
-$ ravl hinge test.avl --polars test.polars
-$ ravl shear test.avl --polars test.polars
-$ ravl loads test.avl --polars test.polars -o test-loads.csv
-$ ravl run test.run --polars test.polars
-$ ravl modes test.avl --polars test.polars
-$ ravl response test.avl --polars test.polars --control elevator --step 1 --time 2
-$ ravl locus test.avl --polars test.polars --speed 20:40:3
-$ ravl grid test.avl --polars test.polars --vary alpha=0:8:3
-$ ravl polars test.avl --alpha 0,4,8 --json
+$ volar check test.avl
+$ volar solve test.avl --polars test.polars
+$ volar trim test.avl --polars test.polars --json
+$ volar derivs test.avl --polars test.polars
+$ volar hinge test.avl --polars test.polars
+$ volar shear test.avl --polars test.polars
+$ volar loads test.avl --polars test.polars -o test-loads.csv
+$ volar run test.run --polars test.polars
+$ volar modes test.avl --polars test.polars
+$ volar response test.avl --polars test.polars --control elevator --step 1 --time 2
+$ volar locus test.avl --polars test.polars --speed 20:40:3
+$ volar grid test.avl --polars test.polars --vary alpha=0:8:3
+$ volar polars test.avl --alpha 0,4,8 --json
 ```
 
 ## From XFOIL to a side file
@@ -333,10 +333,10 @@ H-stab, 1, naca2412.csv
 H-stab, 2, naca2412.csv
 ```
 
-and `ravl check` shows what each section gets:
+and `volar check` shows what each section gets:
 
 ```console
-$ ravl check test.avl --polars xfoil.polars
+$ volar check test.avl --polars xfoil.polars
  Mach =    0.0000
 
     0 Bodies
@@ -361,45 +361,45 @@ Every command of the section before then takes `--polars xfoil.polars`;
 with test.run beside it, for example:
 
 ```console
-$ ravl polars test.avl --polars xfoil.polars --alpha 0,4 --json
+$ volar polars test.avl --polars xfoil.polars --alpha 0,4 --json
 ```
 
 At alpha 4, H-stab strip 29 sits at Re 946805 and cl 0.4356, inside the
-table, so its `table_cd` of 0.007087 is `ravl_aero::polar::lookup` of
+table, so its `table_cd` of 0.007087 is `volar_aero::polar::lookup` of
 naca2412.csv there (between the Re 500000 and Re 1000000 sets). Most wing
 strips run at Re 2050000, past the table's largest Reynolds number, and
-`ravl polars` names them on stderr.
+`volar polars` names them on stderr.
 
 ## Choosing the Reynolds numbers to run
 
 A table that does not reach a strip's Reynolds number clamps its lookup
 there, so run XFOIL (or another source) over the strips' range
-(`tools/polars/README.md`, "Which Reynolds numbers to run"). RAVL gives
+(`tools/polars/README.md`, "Which Reynolds numbers to run"). VOLAR gives
 that range, over the strips that have a section polar, in four places
 (T1453, T1454, T1480, T1484-T1487):
 
 - `re_range` (`[lo, hi]`, null when no strip has a polar) in every
-  `--polars --json` output: `ravl polars`, each case of `ravl solve`,
-  `derivs`, `hinge`, `shear`, `trim` and `run`, `ravl modes` per case,
-  `ravl response` and `ravl locus`, and once in `ravl grid` (no `--vary`
+  `--polars --json` output: `volar polars`, each case of `volar solve`,
+  `derivs`, `hinge`, `shear`, `trim` and `run`, `volar modes` per case,
+  `volar response` and `volar locus`, and once in `volar grid` (no `--vary`
   quantity moves it);
 - a note on stderr after a Reynolds number clamp warning, in the text
-  output of those commands (`ravl polars` CSV included);
-- a note line per such run case in `ravl check --polars FILE --solve`.
+  output of those commands (`volar polars` CSV included);
+- a note line per such run case in `volar check --polars FILE --solve`.
 
 For test.avl with test.run and test.polars the strips with a polar run
 from Re 872386.4824748174 to Re 2050269.5977858643; the tables' 500000
 to 2000000 leave the top of that range (wing root strips) clamped.
 For b737 (run case 1, with b737.mass's units) with one table on every
 section of every surface (the swept side file of
-crates/ravl-cli/tests/polars_swept_cli.rs) the strips run from Re
+crates/volar-cli/tests/polars_swept_cli.rs) the strips run from Re
 7113613.576856506 to Re 249925948.07127154; that test's table, at
 1000000 and 100000000, leaves the top of the range clamped (T1493).
 
 ## Cost
 
 Polars add a table lookup per strip and state on top of the exact solve.
-The cost budget (`cargo run --release -p ravl-aero --example budget`,
+The cost budget (`cargo run --release -p volar-aero --example budget`,
 limits in `tools/bench/budget.txt`) times a 25-alpha sweep with one table
 on every section against the same sweep without polars. Measured on
 2026-12-11 (4 cores): b737 388 ms with polars, 397 ms without (0.98x,
@@ -416,10 +416,10 @@ the trimmed state's clamped strips).
 ## Example
 
 ```rust
-use ravl_aero::exec::{OperatingPoint, Prepared};
-use ravl_aero::polar::{SpanPolars, isa, solve_with_span_polars, strip_reynolds};
-use ravl_geom::{Vec3, mesh::Mesh};
-use ravl_io::{avl::parse_avl, polar::read_polar_csv};
+use volar_aero::exec::{OperatingPoint, Prepared};
+use volar_aero::polar::{SpanPolars, isa, solve_with_span_polars, strip_reynolds};
+use volar_geom::{Vec3, mesh::Mesh};
+use volar_io::{avl::parse_avl, polar::read_polar_csv};
 
 let avl = parse_avl(
     "Wing\n0.0\n0 0 0.0\n8.0 1.0 8.0\n0.25 0.0 0.0\n0.0\n\
@@ -480,10 +480,10 @@ about axes in the plane of symmetry: those section moments roll and yaw
 the airplane (Cl -0.023, Cn -0.039 at the trim, which holds only CL and
 Cm) and the phugoid picks up bank angle and side drift
 (`b737_polar_coupling_source`); `symmetry_plane_warnings` names such
-surfaces (`SymmetryPlaneWarning`), and `ravl check --polars` prints each
+surfaces (`SymmetryPlaneWarning`), and `volar check --polars` prints each
 as a `FILE: warning: ...` line after the side file's report (T1181; in
 the JSON, `symmetry_plane_warnings`); the commands that solve with
-`--polars` (`ravl solve`, `trim`, `derivs`, `hinge`, `shear`, `loads`,
+`--polars` (`volar solve`, `trim`, `derivs`, `hinge`, `shear`, `loads`,
 `run`, `grid`, `modes`, `response`, `locus`) prints them once per run on
 stderr, unless `-q` (T1509-T1512). At an inner table point, and within
 `ROW_SLOPE_BAND` (round-off) of one, `set_at_cl` gives the mean of the two
@@ -542,17 +542,17 @@ with the unswept one of the first table; `b737_swept_trim` checks it.
 | swept Dutch roll, imaginary (rad/s) | 1.867021 | 1.868391 | 0.001370 |
 | swept roll mode (1/s) | -2.527518 | -2.539197 | -0.011679 |
 
-## Critical Mach number per strip (`ravl_aero::compress`)
+## Critical Mach number per strip (`volar_aero::compress`)
 
-`ravl_aero::compress::critical_mach` gives a section's critical Mach number from Korn's equation with simple sweep theory, as W. H. Mason gives it (AIAA 90-3262): `M_dd = kappa / cos L - (t/c) / cos^2 L - cl / (10 cos^3 L)` and `M_cr = M_dd - (0.1/80)^(1/3)`, the offset from Lock's drag rise `cd = 20 (M - M_cr)^4`. `kappa` is the section's technology factor (`KAPPA_CONVENTIONAL` 0.87, `KAPPA_SUPERCRITICAL` 0.95) and `L` the quarter-chord sweep, which `quarter_chord_sweep` takes from a strip's two edges. `strip_critical_machs` does every strip at its own cl and t/c. `strip_thickness_ratios` gives each strip's t/c: the largest full thickness of each section's shape (`section_thickness_ratio`, 0 for a flat section) blended across the strip with the `CDCL` weights (`strip_thickness.rs`). With t/c 0.12, cl 0.5 and kappa 0.95, M_dd is 0.7800 and M_cr 0.6723 unswept, and M_dd is 0.8600 at 30 degrees (`korn_critical_mach.rs`). It is an estimate for flagging strips near drag rise. The solve does not use it. `lock_wave_drag` gives Lock's wave drag `20 (M - M_cr)^4` above the critical Mach number (exactly 0 at and below it; 1.25e-4 at `M_cr + 0.05`; slope 0.1 at Korn's drag divergence), and `strip_wave_drags` every strip's (`lock_wave_drag.rs`). `SpanPolars::wave_drag` (a `WaveDrag` from `WaveDrag::new`: kappa, every strip's thickness ratio and sweep) adds it to each strip's profile drag in polar solves and trims (`WaveDrag::add`), with its slope in cl (`WaveDrag::at`: `8 (M - M_cr)^3 / cos^3 L`), and `ravl solve` and `ravl trim --polars FILE --wave-drag KAPPA` turn it on (`polar_wave_drag.rs`). The rise is looked up at each strip's solved cl in the swept setup too (`PolarSetup::swept`), so a 30 degree swept wing gains exactly `WaveDrag::at` on every strip (`polar_wave_swept.rs`). `ravl polars --critical-mach --wave-drag KAPPA` gives each row's wave drag in a column `cdw` after `mcr`, and its `mcr` then uses the given kappa, so each cdw is `lock_wave_drag` of the row's own mcr (without `--wave-drag`, mcr is the conventional 0.87's, or `--kappa KAPPA`'s). In JSON, every output made with `--wave-drag` holds the top-level `wave_drag`, the kappa (T1355); `ravl grid --json --polars` rows (T1371) and the cases of `ravl solve`, `trim` and `run --json` (T1412) and of `ravl derivs`, `hinge` and `shear --json` (T1415) hold `cdw` (`ravl loads --json` at its top, T1417; `ravl modes --json` cases at their trimmed state, T1418, and `ravl response` and `locus --json` at their top, T1419), the wave drag's share of CD: each strip's wave drag taken through the solve's own lookups and projection (`wave_drag_share`; `wave_drag_share_with_conditions` and `PolarSession::wave_drag_share` for a session's own strip conditions and swept setup, T1427), so it equals the rise of CD and CDvis over the same solve without `--wave-drag` to rounding, and `ravl polars --json` rows hold each strip's own `cdw` (T1360) and each alpha its share through the sweep's own session, swept side files too (T1428).
+`volar_aero::compress::critical_mach` gives a section's critical Mach number from Korn's equation with simple sweep theory, as W. H. Mason gives it (AIAA 90-3262): `M_dd = kappa / cos L - (t/c) / cos^2 L - cl / (10 cos^3 L)` and `M_cr = M_dd - (0.1/80)^(1/3)`, the offset from Lock's drag rise `cd = 20 (M - M_cr)^4`. `kappa` is the section's technology factor (`KAPPA_CONVENTIONAL` 0.87, `KAPPA_SUPERCRITICAL` 0.95) and `L` the quarter-chord sweep, which `quarter_chord_sweep` takes from a strip's two edges. `strip_critical_machs` does every strip at its own cl and t/c. `strip_thickness_ratios` gives each strip's t/c: the largest full thickness of each section's shape (`section_thickness_ratio`, 0 for a flat section) blended across the strip with the `CDCL` weights (`strip_thickness.rs`). With t/c 0.12, cl 0.5 and kappa 0.95, M_dd is 0.7800 and M_cr 0.6723 unswept, and M_dd is 0.8600 at 30 degrees (`korn_critical_mach.rs`). It is an estimate for flagging strips near drag rise. The solve does not use it. `lock_wave_drag` gives Lock's wave drag `20 (M - M_cr)^4` above the critical Mach number (exactly 0 at and below it; 1.25e-4 at `M_cr + 0.05`; slope 0.1 at Korn's drag divergence), and `strip_wave_drags` every strip's (`lock_wave_drag.rs`). `SpanPolars::wave_drag` (a `WaveDrag` from `WaveDrag::new`: kappa, every strip's thickness ratio and sweep) adds it to each strip's profile drag in polar solves and trims (`WaveDrag::add`), with its slope in cl (`WaveDrag::at`: `8 (M - M_cr)^3 / cos^3 L`), and `volar solve` and `volar trim --polars FILE --wave-drag KAPPA` turn it on (`polar_wave_drag.rs`). The rise is looked up at each strip's solved cl in the swept setup too (`PolarSetup::swept`), so a 30 degree swept wing gains exactly `WaveDrag::at` on every strip (`polar_wave_swept.rs`). `volar polars --critical-mach --wave-drag KAPPA` gives each row's wave drag in a column `cdw` after `mcr`, and its `mcr` then uses the given kappa, so each cdw is `lock_wave_drag` of the row's own mcr (without `--wave-drag`, mcr is the conventional 0.87's, or `--kappa KAPPA`'s). In JSON, every output made with `--wave-drag` holds the top-level `wave_drag`, the kappa (T1355); `volar grid --json --polars` rows (T1371) and the cases of `volar solve`, `trim` and `run --json` (T1412) and of `volar derivs`, `hinge` and `shear --json` (T1415) hold `cdw` (`volar loads --json` at its top, T1417; `volar modes --json` cases at their trimmed state, T1418, and `volar response` and `locus --json` at their top, T1419), the wave drag's share of CD: each strip's wave drag taken through the solve's own lookups and projection (`wave_drag_share`; `wave_drag_share_with_conditions` and `PolarSession::wave_drag_share` for a session's own strip conditions and swept setup, T1427), so it equals the rise of CD and CDvis over the same solve without `--wave-drag` to rounding, and `volar polars --json` rows hold each strip's own `cdw` (T1360) and each alpha its share through the sweep's own session, swept side files too (T1428).
 
-## Karman-Tsien correction (`ravl_aero::compress`, an option)
+## Karman-Tsien correction (`volar_aero::compress`, an option)
 
-Section polars measured at Mach 0 can be used at higher Mach numbers through the Karman-Tsien rule, `c = c0 / (beta + M^2 / (1 + beta) * c0 / 2)` with `beta = sqrt(1 - M^2)` (`karman_tsien`, `karman_tsien_inverse`, `karman_tsien_slope`). `lookup_karman_tsien` takes the solve's cl back to the table's Mach-0 lift, looks cd and cm up there at Mach 0, gives cd as it is and cm through the rule, and carries the slopes by the chain rule. At Mach 0 it is `lookup` bit for bit (`karman_tsien.rs`). `SpanPolars::karman_tsien` makes every strip lookup of a polar solve or trim use it (`polar_karman_tsien.rs`), and `ravl solve --polars FILE --karman-tsien` and `ravl trim --polars FILE --karman-tsien` turn it on. With the rule on, a solve or trim (and `ravl derivs`, `hinge`, `shear`, `run` and `loads`, T1381, and `modes`, `response` and `locus` at each trimmed case, T1384) names on stderr the strips whose Korn critical Mach number (conventional kappa, `--kappa KAPPA`'s, or the kappa of `--wave-drag` when it is given, so the strips named are the ones the rule adds drag to; the strip's cl and `strip_thickness_ratios`) its Mach number passes, where the rule no longer holds. `ravl grid` names them once for all its states, each at its own Mach number. It also names, in a second line, the strips within 0.05 below their critical Mach number at any of its states. A second line names the strips whose critical Mach number is less than 0.05 above the Mach number (`mcr - 0.05 < M <= mcr`, plan C3): drag rise is near there.
+Section polars measured at Mach 0 can be used at higher Mach numbers through the Karman-Tsien rule, `c = c0 / (beta + M^2 / (1 + beta) * c0 / 2)` with `beta = sqrt(1 - M^2)` (`karman_tsien`, `karman_tsien_inverse`, `karman_tsien_slope`). `lookup_karman_tsien` takes the solve's cl back to the table's Mach-0 lift, looks cd and cm up there at Mach 0, gives cd as it is and cm through the rule, and carries the slopes by the chain rule. At Mach 0 it is `lookup` bit for bit (`karman_tsien.rs`). `SpanPolars::karman_tsien` makes every strip lookup of a polar solve or trim use it (`polar_karman_tsien.rs`), and `volar solve --polars FILE --karman-tsien` and `volar trim --polars FILE --karman-tsien` turn it on. With the rule on, a solve or trim (and `volar derivs`, `hinge`, `shear`, `run` and `loads`, T1381, and `modes`, `response` and `locus` at each trimmed case, T1384) names on stderr the strips whose Korn critical Mach number (conventional kappa, `--kappa KAPPA`'s, or the kappa of `--wave-drag` when it is given, so the strips named are the ones the rule adds drag to; the strip's cl and `strip_thickness_ratios`) its Mach number passes, where the rule no longer holds. `volar grid` names them once for all its states, each at its own Mach number. It also names, in a second line, the strips within 0.05 below their critical Mach number at any of its states. A second line names the strips whose critical Mach number is less than 0.05 above the Mach number (`mcr - 0.05 < M <= mcr`, plan C3): drag rise is near there.
 
 ### Karman-Tsien against Prandtl-Glauert (T1286)
 
-AVL scales the whole lattice by Prandtl-Glauert; the Karman-Tsien option changes only the section polars' lookups. With no polar tables, a polar solve with the rule on or off gives the plain solve bit for bit, and the plain solve gives AVL's totals on T363's dumps of vanilla at Mach 0.3, 0.6 and 0.8 to 1e-12 of the row's peak (crates/ravl-aero/tests/kt_vs_pg.rs). For scale, the rule's own lift at the dumps' CL, taking the incompressible lift as `CL0 = CL beta` (`karman_tsien(CL0, M)`), against Prandtl-Glauert's `CL`:
+AVL scales the whole lattice by Prandtl-Glauert; the Karman-Tsien option changes only the section polars' lookups. With no polar tables, a polar solve with the rule on or off gives the plain solve bit for bit, and the plain solve gives AVL's totals on T363's dumps of vanilla at Mach 0.3, 0.6 and 0.8 to 1e-12 of the row's peak (crates/volar-aero/tests/kt_vs_pg.rs). For scale, the rule's own lift at the dumps' CL, taking the incompressible lift as `CL0 = CL beta` (`karman_tsien(CL0, M)`), against Prandtl-Glauert's `CL`:
 
 | Mach | CL (Prandtl-Glauert) | CL0 = CL beta | Karman-Tsien CL | ratio |
 | --- | --- | --- | --- | --- |
@@ -570,35 +570,35 @@ The rule lifts less than Prandtl-Glauert at positive lift, more so at higher Mac
 
 ## Critical Mach outputs per command
 
-Every command that names strips near or past their Korn critical Mach number takes `--kappa KAPPA` for the technology factor (default 0.87, `KAPPA_CONVENTIONAL`). With `--wave-drag KAPPA` the wave drag's kappa is used instead, and `--kappa` is refused next to it. Apart from `ravl polars`, `--kappa` needs `--karman-tsien`. "Two lines" are the stderr lines above: the strips past the critical Mach number, then the strips within 0.05 below it. The last column says where the JSON holds `cdw`, the wave drag's share of CD (or, for `ravl polars`, each strip's wave drag).
+Every command that names strips near or past their Korn critical Mach number takes `--kappa KAPPA` for the technology factor (default 0.87, `KAPPA_CONVENTIONAL`). With `--wave-drag KAPPA` the wave drag's kappa is used instead, and `--kappa` is refused next to it. Apart from `volar polars`, `--kappa` needs `--karman-tsien`. "Two lines" are the stderr lines above: the strips past the critical Mach number, then the strips within 0.05 below it. The last column says where the JSON holds `cdw`, the wave drag's share of CD (or, for `volar polars`, each strip's wave drag).
 
 | Command | stderr | JSON | `cdw` with `--wave-drag` |
 | --- | --- | --- | --- |
-| `ravl solve` | two lines per case | each case's `critical_mach_strips` and `near_critical_strips` (T1347, T1376) | each case's (T1412) |
-| `ravl trim` | two lines per case | as `ravl solve` | as `ravl solve` |
-| `ravl run` | two lines per case | as `ravl solve` | as `ravl solve` |
-| `ravl derivs` | two lines per case (T1381) | each case's two lists (T1386) | each case's (T1415) |
-| `ravl hinge` | two lines per case (T1381) | each case's two lists (T1386) | each case's (T1415) |
-| `ravl shear` | two lines per case (T1381) | each case's two lists (T1386) | each case's (T1415) |
-| `ravl loads` | two lines (T1381) | the two lists at the top (T1387) | at the top (T1417) |
-| `ravl grid` | one line for all states and one band line (T1374) | each row's two lists (T1370, T1375) | each row's (T1371) |
-| `ravl modes` | two lines per trimmed case (T1384) | each case's two lists (T1385) | each case's (T1418) |
-| `ravl response` | two lines for its trimmed case (T1384) | `--json` (T1296): the two lists at the top (T1391) | at the top (T1419) |
-| `ravl locus` | two lines per trimmed case (T1384) | `--json` (T1392): the two lists at the top (T1393) | at the top (T1419) |
-| `ravl polars` | none | with `--critical-mach`, each row's `mcr` (and `cdw` with `--wave-drag`) and the top-level `kappa` (T1360, T1377); `--kappa` needs `--critical-mach` | with `--critical-mach`, each row's, per strip (T1360); each alpha's share (T1428) |
+| `volar solve` | two lines per case | each case's `critical_mach_strips` and `near_critical_strips` (T1347, T1376) | each case's (T1412) |
+| `volar trim` | two lines per case | as `volar solve` | as `volar solve` |
+| `volar run` | two lines per case | as `volar solve` | as `volar solve` |
+| `volar derivs` | two lines per case (T1381) | each case's two lists (T1386) | each case's (T1415) |
+| `volar hinge` | two lines per case (T1381) | each case's two lists (T1386) | each case's (T1415) |
+| `volar shear` | two lines per case (T1381) | each case's two lists (T1386) | each case's (T1415) |
+| `volar loads` | two lines (T1381) | the two lists at the top (T1387) | at the top (T1417) |
+| `volar grid` | one line for all states and one band line (T1374) | each row's two lists (T1370, T1375) | each row's (T1371) |
+| `volar modes` | two lines per trimmed case (T1384) | each case's two lists (T1385) | each case's (T1418) |
+| `volar response` | two lines for its trimmed case (T1384) | `--json` (T1296): the two lists at the top (T1391) | at the top (T1419) |
+| `volar locus` | two lines per trimmed case (T1384) | `--json` (T1392): the two lists at the top (T1393) | at the top (T1419) |
+| `volar polars` | none | with `--critical-mach`, each row's `mcr` (and `cdw` with `--wave-drag`) and the top-level `kappa` (T1360, T1377); `--kappa` needs `--critical-mach` | with `--critical-mach`, each row's, per strip (T1360); each alpha's share (T1428) |
 
 ## Tests
 
 The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
-`polar_lookup.rs`, `polar_reynolds.rs`, `polar_mach.rs`, `polar_xfoil_csv.rs` (ravl-io). The lookups and the
+`polar_lookup.rs`, `polar_reynolds.rs`, `polar_mach.rs`, `polar_xfoil_csv.rs` (volar-io). The lookups and the
 side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side_file.rs`, `polar_side_file_props.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
-`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `polar_swept_side_file.rs`, `polar_span_swept.rs`, `polar_symmetry_warnings.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs`, `korn_critical_mach.rs`, `karman_tsien.rs`, `polar_karman_tsien.rs`, and this page's own examples, `polar_doc_blocks.rs` (ravl-aero).
+`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `polar_swept_side_file.rs`, `polar_span_swept.rs`, `polar_symmetry_warnings.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs`, `korn_critical_mach.rs`, `karman_tsien.rs`, `polar_karman_tsien.rs`, and this page's own examples, `polar_doc_blocks.rs` (volar-aero).
 
-Swept side files through the command line (ravl-cli test
-polars_swept_cli.rs, on b737 with one table on every section): `ravl
-solve` trims as the library's swept session, `ravl grid` rows, `ravl
-modes` trims, `ravl loads` viscous loads and the `--wave-drag` share equal
-the swept session's to 1e-12, `ravl polars` strips carry the normal Mach
-number, and `ravl check` and every JSON output name the sweep.
+Swept side files through the command line (volar-cli test
+polars_swept_cli.rs, on b737 with one table on every section): `volar
+solve` trims as the library's swept session, `volar grid` rows, `volar
+modes` trims, `volar loads` viscous loads and the `--wave-drag` share equal
+the swept session's to 1e-12, `volar polars` strips carry the normal Mach
+number, and `volar check` and every JSON output name the sweep.

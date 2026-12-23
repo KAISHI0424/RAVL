@@ -2289,6 +2289,75 @@ def test_loads_that_are_refused(tmp_path, monkeypatch):
         volar.loads("missing.avl")
 
 
+# T2640: several run cases in one call.
+
+
+def plain(value):
+    """`value` with its numpy arrays as lists, to compare bit for bit."""
+    if isinstance(value, dict):
+        return {k: plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [plain(v) for v in value]
+    return value.tolist() if hasattr(value, "tolist") else value
+
+
+@pytest.mark.parametrize("sample, cases", [("bd", 7), ("supra", 5)])
+@pytest.mark.parametrize("name", ["solve", "derivatives", "hinge_moments", "shear", "loads"])
+def test_several_run_cases_equal_one_case_calls(name, sample, cases):
+    avl = RUNS / f"{sample}.avl"
+    function = getattr(volar, name)
+    ones = [plain(function(avl, case)) for case in range(1, cases + 1)]
+    every = function(avl, None)
+    assert isinstance(every, list)
+    assert plain(every) == ones
+    # Each once, in run-file order; a tuple and a range too.
+    assert plain(function(avl, [3, 1, 3])) == [ones[0], ones[2]]
+    assert plain(function(avl, (2,))) == [ones[1]]
+    assert plain(function(avl, case=range(1, 3))) == ones[:2]
+
+
+# Cases of other Mach numbers and reference points don't share a setup.
+def test_run_cases_with_their_own_setups(tmp_path):
+    for name in ["bd.avl", "fuseBD.dat"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    blocks = (RUNS / "bd.run").read_text().split(" ---------------------------------------------\n")
+    assert len(blocks) == 8
+    for case, (key, value) in {2: ("Mach", 0.3), 4: ("X_cg", 3.9), 5: ("CDo", 0.05)}.items():
+        lines = blocks[case].split("\n")
+        at = next(k for k, line in enumerate(lines) if line.startswith(f" {key} "))
+        lines[at] = f" {key:<9} = {value}"
+        blocks[case] = "\n".join(lines)
+    (tmp_path / "bd.run").write_text(" ---------------------------------------------\n".join(blocks))
+    avl = tmp_path / "bd.avl"
+    got = volar.solve(avl, None)
+    assert got == [volar.solve(avl, case) for case in range(1, 8)]
+    assert got == derivs_json(avl, "--case", "all", command="solve")["cases"]
+    assert [c["state"]["Mach"] for c in got] == [0, 0.3, 0, 0, 0, 0, 0]
+    assert got[3]["reference"]["xyz"][0] == 3.9 != got[2]["reference"]["xyz"][0]
+    assert got[4]["totals"]["CDvis"] == pytest.approx(got[5]["totals"]["CDvis"] + 0.05 - 0.017, rel=1e-12)
+
+
+@pytest.mark.parametrize("name", ["solve", "derivatives", "hinge_moments", "shear", "loads"])
+def test_several_run_cases_that_are_refused(name, tmp_path):
+    function = getattr(volar, name)
+    avl = RUNS / "supra.avl"
+    with pytest.raises(ValueError, match="^the list of run cases is empty$"):
+        function(avl, [])
+    with pytest.raises(ValueError, match="^run cases count from 1$"):
+        function(avl, [1, 0])
+    with pytest.raises(ValueError) as one:
+        function(avl, 9)
+    with pytest.raises(ValueError) as several:
+        function(avl, [1, 9])
+    assert str(several.value) == str(one.value)
+    for wrong in ["1", 1.5, ["1"]]:
+        with pytest.raises(TypeError, match="^argument 'case': expected a run case number"):
+            function(avl, wrong)
+    # Without a run file there is AVL's one default case.
+    (tmp_path / "plane.avl").write_bytes((RUNS / "plane.avl").read_bytes())
+    assert plain(function(tmp_path / "plane.avl", None)) == [plain(function(tmp_path / "plane.avl"))]
+
+
 # T2617: the strips' section polars.
 
 

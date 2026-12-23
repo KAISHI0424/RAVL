@@ -85,6 +85,12 @@ def main(folder: pathlib.Path) -> None:
     loads = volar.loads(folder / "plane.avl", 1, q=500.0)
     up: float = float(loads["force"][loads["kind"] == "surface"][:, 2].sum())
     print(up, loads["q"], int(loads["vortex"][0]))
+    lifts: list[float] = [c["totals"]["CL"] for c in volar.solve(folder / "bd.avl", None)]
+    slopes = volar.derivatives(folder / "bd.avl", [1, 2])
+    print(lifts, slopes[0]["neutral_point"], len(volar.shear(folder / "bd.avl", range(1, 3))))
+    print(volar.hinge_moments(folder / "bd.avl", None)[0]["Sref"])
+    print(volar.loads(folder / "bd.avl", [1])[0]["q"])
+    print(volar.derivatives(folder / "bd.avl", None, axes="body")[0]["listing"])
     strips = volar.strip_polars(folder / "test.avl", [0.0, 4.0], polars=folder / "other.polars")
     second: float = float(strips["cd"][strips["strip"] == 2][0])
     print(second, volar.strip_polars(folder / "test.avl", 2)["table_cm"].shape)

@@ -63,7 +63,7 @@ struct Model {
 #[pyclass(frozen, module = "volar")]
 struct Prepared {
     model: Arc<Loaded>,
-    prepared: RustPrepared,
+    prepared: Arc<RustPrepared>,
     /// The run case (from 1) `Model.prepare` was given.
     case: usize,
     mach: f64,
@@ -136,7 +136,7 @@ impl Model {
             .map_err(|e| solve_err(&e))?;
         Ok(Prepared {
             model: Arc::clone(m),
-            prepared,
+            prepared: Arc::new(prepared),
             case,
             mach,
             xyz_ref,
@@ -643,8 +643,9 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Paths {
 /// How the outputs of the sweep file at `path`'s base run case change with
 /// the model paths `paths` (one, a list, "all" for every path of the
 /// model, or "shape" for those that change the airplane's shape), as
-/// `volar sweep FILE --sensitivities PATH,... --json` gives them: a dict with `case`, `columns` (the outputs' names) and `paths`,
-/// one dict per path with `path`, its `value` and the `step` used,
+/// `volar sweep FILE --sensitivities PATH,... --json` gives them: a dict
+/// with `case`, `columns` (the outputs' names) and `paths`, one dict per
+/// path with `path`, its `value` and the `step` used,
 /// `derivatives` and `bounds` (each output's derivative and its error
 /// bound, by name), `relative_error` and `error` (the message of a path
 /// whose sides can't be solved, its numbers None). `tol` halves each step
@@ -1244,11 +1245,9 @@ fn summary_dict(py: Python<'_>, s: volar_aero::sweep::SweepSummary) -> PyResult<
     Ok(d)
 }
 
-/// A run case [`solved_case`] solved: the configuration, its setup, the
-/// case's constraints and its state. `solved.steps` is empty for a case
-/// that needs no trim.
+/// A run case [`solved_case`] solved: its setup, the case's constraints
+/// and its state. `solved.steps` is empty for a case that needs no trim.
 struct SolvedRun {
-    model: Model,
     setup: Prepared,
     run: RunConstraints,
     solved: Trimmed,
@@ -1266,16 +1265,22 @@ impl SolvedRun {
     }
 }
 
-/// The configuration at `path` and its run case `case` (from 1), solved
-/// as `volar solve` and its listings solve it: directly when the case sets
-/// every variable itself, else trimmed from a fresh state. Raises
-/// ValueError with the message those commands print for a case that is not
-/// there or can't be solved.
-fn solved_case(py: Python<'_>, path: &std::path::Path, case: usize) -> PyResult<SolvedRun> {
+/// Run case `case` (from 1) of `model`, read from `path`, solved as `volar
+/// solve` and its listings solve it: directly when the case sets every
+/// variable itself, else trimmed from a fresh state. `earlier` is another
+/// case's setup, used again when this case has its Mach number and
+/// reference point. Raises ValueError with the message those commands
+/// print for a case that is not there or can't be solved.
+fn solved_case(
+    py: Python<'_>,
+    path: &std::path::Path,
+    model: &Model,
+    case: usize,
+    earlier: Option<&Prepared>,
+) -> PyResult<SolvedRun> {
     if case == 0 {
         return Err(PyValueError::new_err("run cases count from 1"));
     }
-    let model = load(path.to_path_buf())?;
     let (file, run_file) = (&model.inner.case.avl, &model.inner.case.run);
     let n_controls = model.inner.mesh.n_controls;
     let run_name = match run_file {
@@ -1296,7 +1301,21 @@ fn solved_case(py: Python<'_>, path: &std::path::Path, case: usize) -> PyResult<
         case - 1,
         AxisOptions::default(),
     );
-    let setup = model.prepare(case, None, None, None)?;
+    let same = |s: &&Prepared| {
+        s.mach.to_bits() == run.mach.to_bits()
+            && s.xyz_ref.map(f64::to_bits) == run.xyz_ref.map(f64::to_bits)
+    };
+    let setup = match earlier.filter(same) {
+        Some(s) => Prepared {
+            model: Arc::clone(&s.model),
+            prepared: Arc::clone(&s.prepared),
+            case,
+            mach: s.mach,
+            xyz_ref: s.xyz_ref,
+            cdref: run.cdref,
+        },
+        None => model.prepare(case, None, None, None)?,
+    };
     let solved = match direct {
         Ok(point) => {
             let solution = py.detach(|| setup.solve(&point, false)).map_err(|e| {
@@ -1317,12 +1336,62 @@ fn solved_case(py: Python<'_>, path: &std::path::Path, case: usize) -> PyResult<
         })?,
         Err(e) => return Err(PyValueError::new_err(format!("{run_name}: {e}"))),
     };
-    Ok(SolvedRun {
-        model,
-        setup,
-        run,
-        solved,
-    })
+    Ok(SolvedRun { setup, run, solved })
+}
+
+// T2640.
+/// `answer` of each run case `cases` names of the configuration at `path`:
+/// of one case its own value, of several (each once, in run-file order) or
+/// of `None`, every run case, a list.
+fn of_cases<'py>(
+    py: Python<'py>,
+    path: &std::path::Path,
+    cases: Option<Cases>,
+    answer: impl Fn(&Loaded, usize, &SolvedRun) -> PyResult<Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let empty = matches!(&cases, Some(Cases::Many(cs)) if cs.is_empty());
+    if empty {
+        return Err(PyValueError::new_err("the list of run cases is empty"));
+    }
+    let model = load(path.to_path_buf())?;
+    let wanted = match cases {
+        Some(Cases::One(case)) => {
+            let r = solved_case(py, path, &model, case, None)?;
+            return answer(&model.inner, case, &r);
+        }
+        Some(Cases::Many(mut cs)) => {
+            cs.sort_unstable();
+            cs.dedup();
+            cs
+        }
+        None => {
+            let n = match &model.inner.case.run {
+                RunFile::Read { tables, .. } => tables.nrun,
+                _ => 1,
+            };
+            if n == 0 {
+                let run = volar_io::case::companion_path(path, "run");
+                let message = format!("{} holds no run cases", run.display());
+                return Err(PyValueError::new_err(message));
+            }
+            (1..=n).collect()
+        }
+    };
+    let list = pyo3::types::PyList::empty(py);
+    let mut earlier: Option<Prepared> = None;
+    for case in wanted {
+        let r = solved_case(py, path, &model, case, earlier.as_ref())?;
+        list.append(answer(&model.inner, case, &r)?)?;
+        earlier = Some(r.setup);
+    }
+    Ok(list.into_any())
+}
+
+/// A JSON value as Python's `json.loads` gives it.
+fn json_loads<'py>(py: Python<'py>, value: &serde_json::Value) -> PyResult<Bound<'py, PyAny>> {
+    py.import("json")?
+        .getattr("loads")?
+        .call1((value.to_string(),))
 }
 
 /// One run case solved, as `volar solve FILE --json --case N` gives that
@@ -1334,31 +1403,33 @@ fn solved_case(py: Python<'_>, path: &std::path::Path, case: usize) -> PyResult<
 /// `dcp` and `x_c`, as `--elements` gives them. A case that is not there
 /// or can't be solved raises ValueError with the message `volar solve`
 /// prints.
+/// `case=None` gives every run case's dict, in a list, and a list of cases
+/// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
+/// order; cases of one Mach number and reference point share one setup.
 #[pyfunction]
-#[pyo3(signature = (path, case = 1, *, elements = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = false))]
 fn solve<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
-    case: usize,
+    case: Option<Cases>,
     elements: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
-    let r = solved_case(py, &path, case)?;
-    let steps = r.steps(py).map_err(|e| {
-        PyValueError::new_err(format!("run case {case}: {}", e.to_string().trim_end()))
-    })?;
-    let c = &r.model.inner.case;
-    let solved = SolvedCase {
-        case,
-        title: &run_title(&c.run, case),
-        point: &r.solved.point,
-        solution: &r.solved.solution,
-        steps: &steps,
-        deldes: &r.setup.deldes(),
-        elements,
-    };
-    let text = solve_json(&c.avl, &r.model.inner.mesh, &solved).to_string();
-    py.import("json")?.getattr("loads")?.call1((text,))
+    of_cases(py, &path, case, |m, case, r| {
+        let steps = r.steps(py).map_err(|e| {
+            PyValueError::new_err(format!("run case {case}: {}", e.to_string().trim_end()))
+        })?;
+        let solved = SolvedCase {
+            case,
+            title: &run_title(&m.case.run, case),
+            point: &r.solved.point,
+            solution: &r.solved.solution,
+            steps: &steps,
+            deldes: &r.setup.deldes(),
+            elements,
+        };
+        json_loads(py, &solve_json(&m.case.avl, &m.mesh, &solved))
+    })
 }
 
 /// One run case's hinge moments, as `volar hinge FILE --json --case N`
@@ -1370,21 +1441,22 @@ fn solve<'py>(
 /// pressure, Sref and Cref; None where AVL prints no moment). A case that
 /// is not there or can't be trimmed raises ValueError with the message
 /// `volar hinge` prints.
+/// `case=None` gives every run case's dict, in a list, and a list of cases
+/// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
+/// order; cases of one Mach number and reference point share one setup.
 #[pyfunction]
-#[pyo3(signature = (path, case = 1))]
+#[pyo3(signature = (path, case = Some(Cases::One(1))))]
 fn hinge_moments<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
-    case: usize,
+    case: Option<Cases>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::hinge_json::{density_velocity, hinge_json};
-    let SolvedRun {
-        model, solved: t, ..
-    } = solved_case(py, &path, case)?;
-    let c = &model.inner.case;
-    let air = density_velocity(&c.run, case);
-    let text = hinge_json(&c.avl, air, case, &t.point, &t.solution).to_string();
-    py.import("json")?.getattr("loads")?.call1((text,))
+    of_cases(py, &path, case, |m, case, r| {
+        let (c, t) = (&m.case, &r.solved);
+        let air = density_velocity(&c.run, case);
+        json_loads(py, &hinge_json(&c.avl, air, case, &t.point, &t.solution))
+    })
 }
 
 /// One run case's shear force and bending moment along each surface, as
@@ -1396,40 +1468,39 @@ fn hinge_moments<'py>(
 /// (Vz/(q Sref)) and `moment` (Mx/(q Bref Sref)) from the root to the
 /// tip. A case that is not there or can't be trimmed raises ValueError
 /// with the message `volar shear` prints.
+/// `case=None` gives every run case's dict, in a list, and a list of cases
+/// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
+/// order; cases of one Mach number and reference point share one setup.
 #[pyfunction]
-#[pyo3(signature = (path, case = 1))]
+#[pyo3(signature = (path, case = Some(Cases::One(1))))]
 fn shear<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
-    case: usize,
+    case: Option<Cases>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyArray1;
-    let SolvedRun {
-        model, solved: t, ..
-    } = solved_case(py, &path, case)?;
-    let avl = &model.inner.case.avl;
-    let mut value =
-        volar_cli::shear_json::shear_json(avl, &model.inner.mesh, case, &t.point, &t.solution);
-    let mut columns = Vec::new();
-    for surface in value["surfaces"].as_array_mut().into_iter().flatten() {
-        let stations = surface["stations"].take();
-        let d = PyDict::new(py);
-        for name in ["y", "shear", "moment"] {
-            // A null is a number JSON can't hold: NaN in the array.
-            let column = stations.as_array().into_iter().flatten();
-            let column = column.map(|s| s[name].as_f64().unwrap_or(f64::NAN));
-            d.set_item(name, PyArray1::from_vec(py, column.collect()))?;
+    use volar_cli::shear_json::shear_json;
+    of_cases(py, &path, case, |m, case, r| {
+        let t = &r.solved;
+        let mut value = shear_json(&m.case.avl, &m.mesh, case, &t.point, &t.solution);
+        let mut columns = Vec::new();
+        for surface in value["surfaces"].as_array_mut().into_iter().flatten() {
+            let stations = surface["stations"].take();
+            let d = PyDict::new(py);
+            for name in ["y", "shear", "moment"] {
+                // A null is a number JSON can't hold: NaN in the array.
+                let column = stations.as_array().into_iter().flatten();
+                let column = column.map(|s| s[name].as_f64().unwrap_or(f64::NAN));
+                d.set_item(name, PyArray1::from_vec(py, column.collect()))?;
+            }
+            columns.push(d);
         }
-        columns.push(d);
-    }
-    let loaded = py
-        .import("json")?
-        .getattr("loads")?
-        .call1((value.to_string(),))?;
-    for (surface, d) in loaded.get_item("surfaces")?.try_iter()?.zip(columns) {
-        surface?.set_item("stations", d)?;
-    }
-    Ok(loaded)
+        let loaded = json_loads(py, &value)?;
+        for (surface, d) in loaded.get_item("surfaces")?.try_iter()?.zip(columns) {
+            surface?.set_item("stations", d)?;
+        }
+        Ok(loaded)
+    })
 }
 
 /// The loads of one run case, as `volar loads FILE --json --case N` gives
@@ -1441,14 +1512,17 @@ fn shear<'py>(
 /// vortex's), `point` and `force` (N, 3) in geometry axes. A case that is
 /// not there or can't be trimmed raises ValueError with the message
 /// `volar loads` prints.
+/// `case=None` gives every run case's dict, in a list, and a list of cases
+/// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
+/// order; cases of one Mach number and reference point share one setup.
 #[pyfunction]
-#[pyo3(signature = (path, case = 1, *, q = 1.0))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0))]
 fn loads<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
-    case: usize,
+    case: Option<Cases>,
     q: f64,
-) -> PyResult<Bound<'py, PyDict>> {
+) -> PyResult<Bound<'py, PyAny>> {
     use numpy::{PyArray1, PyArray2};
     use volar_aero::loads::Load;
     if !(q.is_finite() && q >= 0.0) {
@@ -1456,54 +1530,55 @@ fn loads<'py>(
             "q must be a finite number of zero or more",
         ));
     }
-    let r = solved_case(py, &path, case)?;
-    let found = r
-        .setup
-        .prepared
-        .loads(&r.model.inner.mesh, &r.solved.point, &r.setup.deldes())
-        .map_err(|e| {
-            let name = path.display();
-            PyValueError::new_err(format!(
-                "can't compute the loads of run case {case} of {name}: {e}"
-            ))
-        })?;
-    let mut kinds = Vec::with_capacity(found.len());
-    let mut index = [const { Vec::<i64>::new() }; 3];
-    let (mut points, mut forces) = (Vec::new(), Vec::new());
-    for load in &found {
-        let (kind, a, b, vortex, point, force) = match load {
-            Load::Surface(l) => {
-                let vortex = l.vortex as i64;
-                ("surface", l.surface, l.strip, vortex, l.point, l.force)
+    of_cases(py, &path, case, |m, case, r| {
+        let found = r
+            .setup
+            .prepared
+            .loads(&m.mesh, &r.solved.point, &r.setup.deldes())
+            .map_err(|e| {
+                let name = path.display();
+                PyValueError::new_err(format!(
+                    "can't compute the loads of run case {case} of {name}: {e}"
+                ))
+            })?;
+        let mut kinds = Vec::with_capacity(found.len());
+        let mut index = [const { Vec::<i64>::new() }; 3];
+        let (mut points, mut forces) = (Vec::new(), Vec::new());
+        for load in &found {
+            let (kind, a, b, vortex, point, force) = match load {
+                Load::Surface(l) => {
+                    let vortex = l.vortex as i64;
+                    ("surface", l.surface, l.strip, vortex, l.point, l.force)
+                }
+                Load::Viscous(l) => ("viscous", l.surface, l.strip, -1, l.point, l.force),
+                Load::Body(l) => ("body", l.body, l.segment, -1, l.point, l.force),
+                // Only the section polars give couples.
+                Load::Couple(l) => ("couple", l.surface, l.strip, -1, l.point, l.moment),
+            };
+            kinds.push(kind);
+            for (column, value) in index.iter_mut().zip([a as i64, b as i64, vortex]) {
+                column.push(value);
             }
-            Load::Viscous(l) => ("viscous", l.surface, l.strip, -1, l.point, l.force),
-            Load::Body(l) => ("body", l.body, l.segment, -1, l.point, l.force),
-            // Only the section polars give couples.
-            Load::Couple(l) => ("couple", l.surface, l.strip, -1, l.point, l.moment),
-        };
-        kinds.push(kind);
-        for (column, value) in index.iter_mut().zip([a as i64, b as i64, vortex]) {
-            column.push(value);
+            points.push(vec![point.x, point.y, point.z]);
+            forces.push(vec![q * force.x, q * force.y, q * force.z]);
         }
-        points.push(vec![point.x, point.y, point.z]);
-        forces.push(vec![q * force.x, q * force.y, q * force.z]);
-    }
-    let rows = |v: &[Vec<f64>]| {
-        PyArray2::from_vec2(py, v).map_err(|e| PyValueError::new_err(e.to_string()))
-    };
-    let d = PyDict::new(py);
-    d.set_item("case", case)?;
-    d.set_item("q", q)?;
-    d.set_item("kind", py.import("numpy")?.call_method1("array", (kinds,))?)?;
-    for (name, column) in ["surface_or_body", "strip_or_segment", "vortex"]
-        .into_iter()
-        .zip(index)
-    {
-        d.set_item(name, PyArray1::from_vec(py, column))?;
-    }
-    d.set_item("point", rows(&points)?)?;
-    d.set_item("force", rows(&forces)?)?;
-    Ok(d)
+        let rows = |v: &[Vec<f64>]| {
+            PyArray2::from_vec2(py, v).map_err(|e| PyValueError::new_err(e.to_string()))
+        };
+        let d = PyDict::new(py);
+        d.set_item("case", case)?;
+        d.set_item("q", q)?;
+        d.set_item("kind", py.import("numpy")?.call_method1("array", (kinds,))?)?;
+        for (name, column) in ["surface_or_body", "strip_or_segment", "vortex"]
+            .into_iter()
+            .zip(index)
+        {
+            d.set_item(name, PyArray1::from_vec(py, column))?;
+        }
+        d.set_item("point", rows(&points)?)?;
+        d.set_item("force", rows(&forces)?)?;
+        Ok(d.into_any())
+    })
 }
 
 /// The derivative listing `axes=` names.
@@ -1529,22 +1604,24 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// axis forces, body axis moments) or "body" (SB: `CXu` to `Cnr`, no
 /// neutral point or spiral ratio). A case that is not there or can't be
 /// trimmed raises ValueError with the message `volar derivs` prints.
+/// `case=None` gives every run case's dict, in a list, and a list of cases
+/// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
+/// order; cases of one Mach number and reference point share one setup.
 #[pyfunction]
-#[pyo3(signature = (path, case = 1, *, axes = "stability"))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability"))]
 fn derivatives<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
-    case: usize,
+    case: Option<Cases>,
     axes: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::derivs_json::derivs_json;
     let kind = derivative_axes(axes)?;
-    let SolvedRun {
-        model, solved: t, ..
-    } = solved_case(py, &path, case)?;
-    let file = &model.inner.case.avl;
-    let text = derivs_json(file, kind, case, &t.point, &t.solution).to_string();
-    py.import("json")?.getattr("loads")?.call1((text,))
+    of_cases(py, &path, case, |m, case, r| {
+        let t = &r.solved;
+        let value = derivs_json(&m.case.avl, kind, case, &t.point, &t.solution);
+        json_loads(py, &value)
+    })
 }
 
 #[pymodule]

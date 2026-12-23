@@ -105,6 +105,9 @@ at each alpha (degrees), solved with the section polars of the side file
 beside the .avl file (or `polars=FILE`), and its table's `table_cd` and
 `table_cm` (NaN for a strip without a section polar). Strips that read their
 table past an edge give a `UserWarning`.
+`derivatives`, `solve`, `hinge_moments`, `shear` and `loads` take several run
+cases as `modes` does (T2640): `volar.solve("bd.avl", [1, 3])` returns those
+cases' dicts in a list, and `volar.solve("bd.avl", None)` every run case's.
 `volar.sensitivities("sweep.toml", "all", sort="CD", top=5)` (T2616) returns
 the dict `volar sweep FILE --sensitivities PATH,... --json` prints: how the
 outputs of the sweep file's base run case change with model paths (one, a

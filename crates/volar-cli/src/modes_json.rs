@@ -426,6 +426,10 @@ pub fn file_cases_json(
 pub struct CaseSetup {
     /// The side file of section polars (T2672).
     pub polars: Option<std::path::PathBuf>,
+    /// With `polars`: their tables read with the Karman-Tsien rule
+    /// (`--karman-tsien`, T2705), the critical Mach numbers at this
+    /// technology factor.
+    pub karman_tsien: Option<f64>,
     /// The targets of `volar modes --cl` and `--velocity` (T2679).
     pub targets: crate::trim_edit::TrimTargets,
     /// The controls trimmed to zero moment (T2682), as
@@ -442,8 +446,11 @@ pub struct CaseSetup {
 /// (T2672), each case trimmed as `volar modes --polars` trims it. The
 /// object then also holds `clamped`, `re_range` and `re_range_at` as the
 /// program gives them, and `swept` (the program's own is at its top); the
-/// text beside it names the strips read past a table's edge at the trimmed
-/// state ([`crate::strip_polars::clamp_note`]), `None` when there are none.
+/// texts beside it name the strips read past a table's edge at the trimmed
+/// state ([`crate::strip_polars::clamp_note`]), if there are any. With the
+/// Karman-Tsien rule the object also has `karman_tsien`,
+/// `critical_mach_strips` and `near_critical_strips`, and the texts those of
+/// [`crate::critical::critical_notes`].
 /// Each case is first edited for `setup`'s targets, as `volar modes --cl` and
 /// `--velocity` edit it, and its controls named there trimmed to zero moment.
 ///
@@ -457,9 +464,12 @@ pub fn file_cases_json_with(
     wanted: &[usize],
     o: &CaseOptions,
     setup: &CaseSetup,
-) -> Result<Vec<Result<(Value, Option<String>), String>>, String> {
+) -> Result<Vec<Result<(Value, Vec<String>), String>>, String> {
     use crate::dynamics::{LagModel, named_pairs, session_systems_model};
     use crate::strip_polars::{add_state_json, clamp_note, read_polars};
+    if setup.polars.is_none() && setup.karman_tsien.is_some() {
+        return Err("the Karman-Tsien rule needs section polars".to_string());
+    }
     if setup.polars.is_some() && (setup.approximate || setup.rate_terms.is_some()) {
         return Err("section polars can't go with approximate or rate terms".to_string());
     }
@@ -492,11 +502,14 @@ pub fn file_cases_json_with(
         )?);
     crate::trim_edit::edit_loaded(&mut loaded, path, wanted, &targets);
     let refs = volar_aero::references(&loaded.file.header);
-    let polars = setup
+    let mut polars = setup
         .polars
         .as_deref()
         .map(|side| read_polars(side, &loaded.file, path).map(|p| p.with_mesh(&loaded.mesh)))
         .transpose()?;
+    if let Some(p) = &mut polars {
+        p.span.karman_tsien = setup.karman_tsien.is_some();
+    }
     let outcomes = match &polars {
         Some(p) => crate::dynamics::polar_systems(&loaded, wanted, (&p.span, p.scales))?,
         None => {
@@ -515,15 +528,26 @@ pub fn file_cases_json_with(
             crate::dynamics::Outcome::System(cs) => {
                 let mut v = case_json(&cs, refs.bref, loaded.unitl, o)
                     .map_err(|e| format!("run case {k} of {}: {e}", loaded.run_name))?;
-                let mut note = None;
+                let mut notes = Vec::new();
                 if let (Some(p), Some(clamps)) = (&polars, &cs.clamped) {
                     add_state_json(&mut v, clamps, &cs.re_range);
                     v["swept"] = Value::Bool(p.swept);
                     if !clamps.is_empty() {
-                        note = Some(clamp_note(clamps));
+                        notes.push(clamp_note(clamps));
                     }
                 }
-                Ok((v, note))
+                let files = (&loaded.file, &loaded.mesh, path);
+                if let Some(kappa) = setup.karman_tsien
+                    && let Some((critical, mach)) =
+                        crate::critical::case_criticals(files, &cs, kappa)?
+                {
+                    let (past, near) = crate::critical::critical_bands(&critical, mach);
+                    v["karman_tsien"] = Value::Bool(true);
+                    v["critical_mach_strips"] = past.into();
+                    v["near_critical_strips"] = near.into();
+                    notes.extend(crate::critical::critical_notes(&critical, mach));
+                }
+                Ok((v, notes))
             }
             crate::dynamics::Outcome::Skipped(lines) => Err(lines.join("\n")),
         })

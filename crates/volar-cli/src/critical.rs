@@ -5,7 +5,9 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
-use volar_aero::compress::{StripCritical, state_critical_rows, strip_thickness_ratios};
+use volar_aero::compress::{
+    StripCritical, state_critical_rows, strip_critical_machs, strip_thickness_ratios,
+};
 use volar_aero::{OperatingPoint, Solution};
 use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
@@ -71,6 +73,26 @@ pub fn strip_criticals(
 ) -> Result<Vec<StripCritical>, String> {
     let t = thickness_ratios(file, avl_path)?;
     Ok(state_critical_rows(mesh, point, solution, &t, kappa))
+}
+
+/// Every strip's critical Mach number at the trimmed state of a dynamics
+/// case `cs` (T1385, T2705), from its `strip_cl`, and the state's Mach
+/// number; `None` for a case without strip cl, one trimmed without section
+/// polars.
+///
+/// # Errors
+/// As [`strip_criticals`].
+pub fn case_criticals(
+    (file, mesh, avl_path): (&AvlFile, &Mesh, &Path),
+    cs: &crate::dynamics::CaseSystem,
+    kappa: f64,
+) -> Result<Option<(Vec<f64>, f64)>, String> {
+    let Some((cl, mach)) = &cs.strip_cl else {
+        return Ok(None);
+    };
+    let t = thickness_ratios(file, avl_path)
+        .map_err(|e| format!("run case {} of {}: {e}", cs.case, avl_path.display()))?;
+    Ok(Some((strip_critical_machs(mesh, cl, &t, kappa), *mach)))
 }
 
 /// Every strip's thickness ratio, the airfoils read beside `avl_path`.

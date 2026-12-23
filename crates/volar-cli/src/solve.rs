@@ -884,12 +884,11 @@ pub(crate) fn warn_dynamics_critical(
     polars: &Polars,
     kappa: Option<f64>,
 ) -> Result<(), String> {
-    use volar_aero::compress::{KAPPA_CONVENTIONAL, strip_critical_machs, strip_thickness_ratios};
+    use volar_aero::compress::KAPPA_CONVENTIONAL;
     if !polars.span.karman_tsien {
         return Ok(());
     }
     let name = avl_path.display().to_string();
-    let dir = avl_path.parent().unwrap_or(Path::new(""));
     let kappa = polars
         .span
         .wave_drag
@@ -897,12 +896,10 @@ pub(crate) fn warn_dynamics_critical(
         .map_or(kappa.unwrap_or(KAPPA_CONVENTIONAL), |w| w.kappa);
     for (k, outcome) in outcomes {
         if let volar_cli::dynamics::Outcome::System(cs) = outcome
-            && let Some((cl, mach)) = &cs.strip_cl
+            && let Some((critical, mach)) =
+                volar_cli::critical::case_criticals((file, mesh, avl_path), cs, kappa)?
         {
-            let t = strip_thickness_ratios(file, dir)
-                .map_err(|e| format!("run case {k} of {name}: {e}"))?;
-            let critical = strip_critical_machs(mesh, cl, &t, kappa);
-            print_critical_lines(command, *k, &name, *mach, &critical);
+            print_critical_lines(command, *k, &name, mach, &critical);
         }
     }
     Ok(())
@@ -920,17 +917,10 @@ pub(crate) fn case_critical_lists(
     cs: &volar_cli::dynamics::CaseSystem,
     kappa: f64,
 ) -> Result<Option<CriticalLists>, String> {
-    use volar_aero::compress::{strip_critical_machs, strip_thickness_ratios};
-    let Some((cl, mach)) = &cs.strip_cl else {
-        return Ok(None);
-    };
-    let dir = avl_path.parent().unwrap_or(Path::new(""));
-    let t = strip_thickness_ratios(file, dir)
-        .map_err(|e| format!("run case {} of {}: {e}", cs.case, avl_path.display()))?;
-    Ok(Some(critical_bands(
-        &strip_critical_machs(mesh, cl, &t, kappa),
-        *mach,
-    )))
+    Ok(
+        volar_cli::critical::case_criticals((file, mesh, avl_path), cs, kappa)?
+            .map(|(critical, mach)| critical_bands(&critical, mach)),
+    )
 }
 
 /// What `volar grid` (T950) sweeps and how.

@@ -79,7 +79,7 @@ class _PolarKeys(_KarmanKeys, total=False):
     swept: bool
 
 # The same keys where `polars=` was given.
-class _PolarState(TypedDict):
+class _PolarState(_KarmanKeys):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
@@ -272,7 +272,7 @@ class _ModesCase(TypedDict):
     modes: list[_Mode]
 
 # With `polars=` (T2672).
-class _PolarModesCase(_ModesCase):
+class _PolarModesCase(_ModesCase, _KarmanKeys):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
@@ -549,6 +549,8 @@ class Prepared:
         delcon: Optional[Sequence[float]] = None,
         *,
         polars: _Path,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
     ) -> _PolarOutputs: ...
     @overload
     def evaluate_arrays(
@@ -570,6 +572,8 @@ class Prepared:
         delcon: Optional[Sequence[float]] = None,
         *,
         polars: _Path,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
     ) -> _PolarArrays: ...
     @overload
     def derivatives(
@@ -599,7 +603,12 @@ class Prepared:
     ) -> list[dict[str, float]]: ...
     @overload
     def evaluate_batch(
-        self, states: Sequence[dict[str, object]], *, polars: _Path
+        self,
+        states: Sequence[dict[str, object]],
+        *,
+        polars: _Path,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
     ) -> list[_PolarOutputs]: ...
     @overload
     def trim(
@@ -618,6 +627,8 @@ class Prepared:
         cl: Optional[float] = None,
         alpha: Optional[float] = None,
         polars: _Path,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
     ) -> _PolarTrimmed: ...
 
 def load(path: _Path) -> Model: ...
@@ -972,6 +983,7 @@ def strip_polars(
     case: int = 1,
     *,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
 ) -> _StripPolars: ...
 @overload
 def modes(
@@ -1003,6 +1015,8 @@ def modes(
     conditions: bool = False,
     eispack: bool = False,
     polars: _Path,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     velocity: Optional[float] = None,
     cl: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
@@ -1039,6 +1053,8 @@ def modes(
     conditions: bool = False,
     eispack: bool = False,
     polars: _Path,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     velocity: Optional[float] = None,
     cl: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,

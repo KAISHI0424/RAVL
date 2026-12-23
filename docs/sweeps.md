@@ -197,7 +197,9 @@ the least and greatest value and its row (from 1; NaN takes no part, the first r
 output's least or greatest value, in all or per parameter value
 (`BestRows`, `sweep_best.rs`), and `first_rows` the first row where an
 output reaches a value (`FirstRows`, with an `Unreached` for each parameter
-value whose rows never do, `sweep_first.rs`). With the `serde`
+value whose rows never do, `sweep_first.rs`); `between_rows` then gives the
+value of the varying parameter where a straight line from the row before
+meets that value (`BetweenRows`, one `Between` per row). With the `serde`
 feature (on by default) both serialize, a range as `[value, row]` and a
 column without one as `null`, for the sweep editor.
 

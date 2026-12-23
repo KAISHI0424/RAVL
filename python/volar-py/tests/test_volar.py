@@ -528,6 +528,151 @@ def test_karman_tsien_refusals(tmp_path):
         volar.solve_table(avl, karman_tsien=True)
 
 
+def test_karman_tsien_for_prepared_states_equals_the_program(tmp_path):
+    """T2705: `trim` and the evaluate functions on b737 at Mach 0.3 and 0.78
+    against `volar solve`, `trim` and `grid` with `--karman-tsien`."""
+    data = ROOT / "tests" / "data"
+    for f in ["polars-b737/b737.polars", "polars/root.csv"]:
+        (tmp_path / pathlib.Path(f).name).write_bytes((data / f).read_bytes())
+    avl, side = RUNS / "b737.avl", tmp_path / "b737.polars"
+    lists = ["critical_mach_strips", "near_critical_strips"]
+    keys = [*lists, "clamped", "re_range", "re_range_at", "karman_tsien", "swept"]
+
+    def said(call):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            got = call()
+        return got, [str(w.message) for w in caught]
+
+    past = {}
+    for mach, kappa in [(0.3, None), (0.78, None), (0.78, 0.95)]:
+        setup = volar.load(avl).prepare(mach=mach)
+        kwargs = {"polars": side, "karman_tsien": True}
+        options = [f"--mach={mach}", f"--polars={side}", "--karman-tsien"]
+        if kappa is not None:
+            kwargs["kappa"] = kappa
+            options.append(f"--kappa={kappa}")
+        for command, more, flags in [("solve", {}, []), ("trim", {"cl": 0.6}, ["--cl=0.6"])]:
+            args = [VOLAR, command, str(avl), "--json", "-q", *options, *flags]
+            out = subprocess.run(args, capture_output=True, text=True, check=True)
+            head = f"volar {command}: warning: "
+            printed = [x.removeprefix(head) for x in out.stderr.splitlines() if x.startswith(head)]
+            whole = json.loads(out.stdout)
+            (want,) = whole["cases"]
+            trimmed, warned = said(lambda: setup.trim(**more, **kwargs))
+            assert warned == printed, (mach, kappa, command)
+            assert trimmed["outputs"]["CD"] == want["totals"]["CD"]
+            for key in keys:
+                assert trimmed[key] == (whole if key in ("karman_tsien", "swept") else want)[key], key
+            past[mach, kappa] = trimmed["critical_mach_strips"]
+        # The states of a grid about the run case trimmed at its own Mach number.
+        base, _ = said(lambda: volar.load(avl).prepare().trim(**kwargs))
+        states = [{**base["state"], "alpha": math.radians(a)} for a in [0.0, 2.0, 4.0]]
+        args = [f"--vary=mach={mach}:0.8:2", "--vary=alpha=0:4:3", *options[1:]]
+        rows = derivs_json(avl, *args, command="grid")["rows"]
+        assert len(rows) == 6 and all(row["mach"] == mach for row in rows[:3])
+        batch, batch_said = said(lambda: setup.evaluate_batch(states, **kwargs))
+        for k, (state, row) in enumerate(zip(states, rows)):
+            got, one_said = said(lambda: setup.evaluate(**state, **kwargs))
+            assert got == batch[k]
+            assert (got["CL"], got["CD"], got["Cm"]) == tuple(row["outputs"][n] for n in ("CL", "CD", "Cm"))
+            for key in lists:
+                assert got[key] == row.get(key, []), (mach, k, key)
+            arrays, arrays_said = said(lambda: setup.evaluate_arrays(**state, **kwargs))
+            assert {key: arrays[key] for key in keys} == {key: got[key] for key in keys}
+            assert one_said == arrays_said
+            of_batch = [w for w in batch_said if w.startswith(f"state {k}: ")]
+            assert of_batch == [w.replace("state: ", f"state {k}: ", 1) for w in one_said]
+            assert len(one_said) == sum(bool(got[key]) for key in ["clamped", *lists])
+    assert past[0.3, None] == [] and len(past[0.78, 0.95]) < len(past[0.78, None])
+
+
+def test_karman_tsien_modes_and_strip_polars_equal_the_program(tmp_path):
+    """T2705: `volar.modes` and `volar.strip_polars` on b737 with its run
+    case at Mach 0.3 and 0.78 against the program with `--karman-tsien`."""
+    data = ROOT / "tests" / "data"
+    for f in ["polars-b737/b737.polars", "polars/root.csv"]:
+        (tmp_path / pathlib.Path(f).name).write_bytes((data / f).read_bytes())
+    for f in RUNS.glob("*"):
+        if f.stem in ("b737", "a1", "a2", "a3") or f.suffix == ".dat":
+            (tmp_path / f.name).write_bytes(f.read_bytes())
+    avl, side = tmp_path / "b737.avl", tmp_path / "b737.polars"
+    run_text = (RUNS / "b737.run").read_text()
+    (line,) = [x for x in run_text.splitlines() if x.strip().startswith("Mach ")]
+    lists = ["critical_mach_strips", "near_critical_strips"]
+    past = {}
+    for mach, kappa in [(0.3, None), (0.78, None), (0.78, 0.95)]:
+        (tmp_path / "b737.run").write_text(run_text.replace(line, f" Mach      =  {mach}"))
+        kwargs = {"polars": side, "karman_tsien": True}
+        flags = [f"--polars={side}", "--karman-tsien"]
+        more = {} if kappa is None else {"kappa": kappa}
+        args = [VOLAR, "modes", str(avl), "--json", "-q", *flags]
+        args += [] if kappa is None else [f"--kappa={kappa}"]
+        out = subprocess.run(args, capture_output=True, text=True, check=True)
+        whole = json.loads(out.stdout)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            got = volar.modes(avl, None, **kwargs, **more)
+        assert whole["karman_tsien"] is True
+        assert got == [{**c, "karman_tsien": True, "swept": whole["swept"]} for c in whole["cases"]]
+        head = "volar modes: warning: "
+        critical = [x.removeprefix(head) for x in out.stderr.splitlines() if "critical Mach on" in x]
+        said = [str(w.message) for w in caught]
+        assert [x for x in said if "critical Mach on" in x] == critical
+        assert len(critical) == sum(bool(c[key]) for c in got for key in lists)
+        assert len(said) == len(critical) + sum(bool(c["clamped"]) for c in got)
+        past[mach, kappa] = got[0]["critical_mach_strips"]
+
+        alphas = [0.0, 3.0]
+        rows, warned, _ = polars_csv(str(avl), "--alpha=0,3", "-q", *flags)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            table = volar.strip_polars(avl, alphas, **kwargs)
+            without = volar.strip_polars(avl, alphas, polars=side)
+        assert [str(w.message) for w in caught][: len(warned)] == warned
+        assert list(table) == list(rows[0])
+        for column, values in table.items():
+            want = [float(r[column] or "nan") for r in rows]
+            assert all(same(float(a), b) for a, b in zip(values.tolist(), want)), column
+        # The same strip cl (to round-off: it is taken to Mach 0 and back),
+        # other table values where a section polar covers the strip.
+        assert table["cl"].tolist() == pytest.approx(without["cl"].tolist(), rel=1e-12, abs=1e-15)
+        covered = table["table_cm"] == table["table_cm"]
+        assert covered.any()
+        assert (table["table_cm"][covered] != without["table_cm"][covered]).any()
+    assert past[0.3, None] == [] and len(past[0.78, 0.95]) < len(past[0.78, None])
+    for kwargs, text in [
+        ({"karman_tsien": True}, "karman_tsien needs polars"),
+        ({"polars": side, "kappa": 0.9}, "kappa needs karman_tsien=True"),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.modes(avl, **kwargs)
+        assert str(e.value) == text
+
+
+def test_karman_tsien_refusals_of_prepared_states(tmp_path):
+    polar_folder(tmp_path, "test")
+    setup, side = volar.load(tmp_path / "test.avl").prepare(), tmp_path / "test.polars"
+    for call in [
+        setup.trim,
+        setup.evaluate,
+        setup.evaluate_arrays,
+        lambda **k: setup.evaluate_batch([{}], **k),
+    ]:
+        for kwargs, text in [
+            ({"karman_tsien": True}, "karman_tsien needs polars"),
+            ({"kappa": 0.9}, "kappa needs karman_tsien=True"),
+            ({"polars": side, "kappa": 0.9}, "kappa needs karman_tsien=True"),
+            (
+                {"polars": side, "karman_tsien": True, "kappa": 0.0},
+                "kappa must be a finite number above zero",
+            ),
+        ]:
+            with pytest.raises(ValueError) as e:
+                call(**kwargs)
+            assert str(e.value) == text
+
+
 # T2630: trimming with section polars.
 
 

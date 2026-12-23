@@ -127,6 +127,8 @@ pub enum Outcome<'a> {
         controls: bool,
         /// With `--designs` (T1269): add [`json_designs`]' list.
         designs: bool,
+        /// With `--airfoils` (T2582): [`json_airfoils`]' list.
+        airfoils: Option<serde_json::Value>,
         /// With `--limits`: the file's counts against AVL's array limits.
         limits: Option<Vec<volar_geom::input::LimitUse>>,
         /// `<name>.mass` beside the file, if any (T298): `volar mass --json`'s
@@ -249,6 +251,115 @@ pub fn designs_text(name: &str, file: &AvlFile) -> String {
         .collect()
 }
 
+/// A section's airfoil, for `volar check --airfoils` (T2582).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AirfoilUse<'a> {
+    /// The surface's number (from 1, images not counted) and name, and the
+    /// section's number in it.
+    pub surface: usize,
+    pub surface_name: &'a str,
+    pub section: usize,
+    /// The keyword the airfoil comes from; `None` for AVL's flat section,
+    /// also where an `AFILE` can't be read (a warning says so).
+    pub keyword: Option<&'static str>,
+    /// The `NACA` number or the `AFILE` name.
+    pub name: Option<String>,
+    /// The part of the airfoil that is used.
+    pub x_range: [f64; 2],
+    /// Largest thickness and camber, `[x, value]` in chords.
+    pub thickness: Option<[f64; 2]>,
+    pub camber: Option<[f64; 2]>,
+}
+
+/// The airfoil of every section of `file`, in file order (T2582), with the
+/// files of folder `dir`.
+pub fn airfoil_uses<'a>(file: &'a AvlFile, dir: &Path) -> Vec<AirfoilUse<'a>> {
+    use volar_io::avl::Airfoil;
+    let mut out = Vec::new();
+    for (i, surface) in file.surfaces.iter().enumerate() {
+        for (j, section) in surface.sections.iter().enumerate() {
+            // A file that loads has no section without a shape.
+            let Ok(shape) = volar_geom::section::solid_shape(section, dir) else {
+                continue;
+            };
+            let spec = section.airfoil.as_ref();
+            let (keyword, name) = match spec.map(|a| &a.shape) {
+                None => (None, None),
+                Some(Airfoil::Naca(d)) => (Some("NACA"), Some(format!("{d:04}"))),
+                Some(Airfoil::Coordinates(_)) => (Some("AIRFOIL"), None),
+                Some(Airfoil::File(f)) => (Some("AFILE"), Some(f.clone())),
+            };
+            out.push(AirfoilUse {
+                surface: i + 1,
+                surface_name: surface.name.as_str(),
+                section: j + 1,
+                keyword,
+                name,
+                x_range: spec.map_or([0.0, 1.0], |a| a.x_range_used()),
+                thickness: shape.largest_thickness(),
+                camber: shape.largest_camber(),
+            });
+        }
+    }
+    out
+}
+
+/// `volar check --airfoils --json`'s `airfoils` list (T2582).
+pub fn json_airfoils(uses: &[AirfoilUse<'_>]) -> serde_json::Value {
+    let at = |p: Option<[f64; 2]>| p.map(|[x, value]| serde_json::json!({"value": value, "x": x}));
+    uses.iter()
+        .map(|u| {
+            serde_json::json!({
+                "surface": u.surface,
+                "surface_name": u.surface_name,
+                "section": u.section,
+                "keyword": u.keyword,
+                "name": u.name,
+                "x_range": u.x_range,
+                "thickness": at(u.thickness),
+                "camber": at(u.camber),
+            })
+        })
+        .collect()
+}
+
+/// `volar check --airfoils`' text (T2582): one line per section.
+pub fn airfoils_text(name: &str, uses: &[AirfoilUse<'_>]) -> String {
+    let mut out = String::new();
+    for u in uses {
+        let source = match (u.keyword, &u.name) {
+            (None, _) => "no airfoil".to_string(),
+            (Some(k), None) => format!("{k} points"),
+            (Some(k), Some(n)) => format!("{k} {n}"),
+        };
+        let [from, to] = u.x_range;
+        let part = if [from, to] == [0.0, 1.0] {
+            String::new()
+        } else {
+            format!(" from x/c {from} to {to}")
+        };
+        let size = |what: &str, p: Option<[f64; 2]>| match p {
+            Some([x, v]) => format!(
+                "{what} {:.2} % at {:.0} % of the chord",
+                100.0 * v,
+                100.0 * x
+            ),
+            None => format!("no {what}"),
+        };
+        let shape = if u.thickness.is_none() && u.camber.is_none() {
+            "flat".to_string()
+        } else {
+            let (t, c) = (size("thickness", u.thickness), size("camber", u.camber));
+            format!("{t}, {c}")
+        };
+        out.push_str(&format!(
+            "{name}: airfoil: surface {} ({}), section {}: {source}{part}: {shape}\n",
+            u.surface, u.surface_name, u.section
+        ));
+    }
+    out
+}
+
 /// What `volar check --json` prints: one JSON object on one line, keys in
 /// alphabetical order (schema in `docs/cli-json.md`).
 pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
@@ -259,6 +370,7 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             latin1,
             controls,
             designs,
+            airfoils,
             limits,
             mass,
             polars,
@@ -288,6 +400,9 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             }
             if *designs {
                 v["designs_used"] = json_designs(file);
+            }
+            if let Some(a) = airfoils {
+                v["airfoils"] = a.clone();
             }
             if let Some(m) = mass {
                 v["mass"] = m.clone();
@@ -328,12 +443,14 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
 /// ([`volar_geom::input::limits_text`]), or with `json` a `limits` list.
 /// With `designs` (T1269), each DESIGN line follows ([`designs_text`]), or
 /// with `json` a `designs_used` list ([`json_designs`]).
+/// With `airfoils` (T2582), each section's airfoil ([`airfoils_text`]), or
+/// with `json` an `airfoils` list ([`json_airfoils`]).
 /// With `names` (text only), AVL's "Building ..." lines
 /// ([`building_lines`]) come before the report.
 pub fn run(
     path: &Path,
     json: bool,
-    (controls, designs): (bool, bool),
+    (controls, designs, airfoils): (bool, bool, bool),
     limits: bool,
     names: bool,
     polars: Option<&Path>,
@@ -376,6 +493,7 @@ pub fn run(
                 latin1,
                 controls,
                 designs,
+                airfoils: airfoils.then(|| json_airfoils(&airfoil_uses(file, dir))),
                 mass: if crate::input::is_stdin(path) {
                     None
                 } else {
@@ -476,6 +594,9 @@ pub fn run(
             }
             if designs {
                 print!("{}", designs_text(&name, &file));
+            }
+            if airfoils {
+                print!("{}", airfoils_text(&name, &airfoil_uses(&file, dir)));
             }
             if controls {
                 use std::io::Write;
@@ -989,6 +1110,7 @@ mod tests {
                     latin1: false,
                     controls: false,
                     designs: false,
+                    airfoils: None,
                     limits: None,
                     mass: None,
                     polars: None,
@@ -1102,7 +1224,7 @@ mod tests {
                 dropped_bodies: Vec::new(),
                 warnings: ws.iter().map(|(l, m)| volar_io::Warning::new(*l, m.clone())).collect(),
             };
-            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, designs: false, limits: None, mass: None, polars: None });
+            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, designs: false, airfoils: None, limits: None, mass: None, polars: None });
             proptest::prop_assert!(out.ends_with('\n'));
             proptest::prop_assert_eq!(out.matches('\n').count(), 1);
             let v: serde_json::Value = serde_json::from_str(&out).unwrap();

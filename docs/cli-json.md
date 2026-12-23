@@ -80,6 +80,23 @@ the file in order (the text form prints one line each).
 | `section` | number | The section's number in its surface, from 1 |
 | `weight` | number | The incidence change per unit design variable (1 when the line gives none) |
 
+## `volar check --json --airfoils <file.avl>` (T2582)
+
+A file that loads gets one more key, `airfoils`: the airfoil of each section
+in file order (the text form prints one line each).
+
+```json
+"airfoils":[{"camber":{"value":0.02,"x":0.4},"keyword":"NACA","name":"2412","section":1,"surface":2,"surface_name":"Tail","thickness":{"value":0.12,"x":0.3},"x_range":[0.0,1.0]}]
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `surface`, `surface_name`, `section` | number, string, number | As in `designs_used` |
+| `keyword` | string or null | `NACA`, `AIRFOIL` or `AFILE`; `null` for a flat section, also where an `AFILE` can't be read (`warnings` says so) |
+| `name` | string or null | The `NACA` number (at least 4 digits) or the `AFILE` name |
+| `x_range` | array | The part of the airfoil that is used, `[0,1]` for all of it |
+| `thickness`, `camber` | object or null | The largest one: `value` as a fraction of the chord (camber below 0 when it is downward) at chord fraction `x`; `null` for a section without any |
+
 ## `volar check --json --controls <file.avl>` (T279)
 
 A file that loads gets one more key, `controls`: AVL's control variables

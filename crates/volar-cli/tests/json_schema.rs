@@ -2002,6 +2002,38 @@ fn check_designs_output() {
     }
 }
 
+/// T2582: `volar check --airfoils --json` validates, flat sections and
+/// cambered ones; wrong types, places and extra keys fail the schema.
+#[test]
+fn check_airfoils_output() {
+    let s = schema("check.schema.json");
+    let v = volar(
+        &runs_dir(),
+        &["check", "--json", "--airfoils", "asondnaca.avl"],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["airfoils"][3]["keyword"], "NACA");
+    let flat = volar(
+        &runs_dir(),
+        &["check", "--json", "--airfoils", "vanilla.avl"],
+    );
+    assert_eq!(check_against(&flat, &s), None);
+    assert_eq!(flat["airfoils"][2]["thickness"], json!(null));
+    for (key, wrong) in [
+        ("section", json!(0)),
+        ("keyword", json!("NAC")),
+        ("name", json!(2412)),
+        ("x_range", json!([0.0])),
+        ("thickness", json!({"value": 0.1})),
+        ("camber", json!({"value": 0.1, "x": 1.5})),
+        ("read", json!(true)),
+    ] {
+        let mut m = v.clone();
+        m["airfoils"][0][key] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "{key} {wrong}");
+    }
+}
+
 /// T1274: `volar modes --polars --json` names the side file and each
 /// case's clamped strips at its trimmed state, the same as `volar trim
 /// --polars --json`'s for the case; without `--polars` neither key; the

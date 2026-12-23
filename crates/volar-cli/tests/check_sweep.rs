@@ -127,7 +127,14 @@ fn mach_values_warn_but_pass() {
 fn a_sweep_file_takes_only_json() {
     let dir = folder("options");
     std::fs::write(dir.join("s.toml"), BASE).unwrap();
-    for opt in ["--controls", "--designs", "--limits", "--names", "--solve"] {
+    for opt in [
+        "--controls",
+        "--designs",
+        "--airfoils",
+        "--limits",
+        "--names",
+        "--solve",
+    ] {
         let (code, out, err) = volar(&dir, &["check", "s.toml", opt]);
         assert_eq!(code, Some(1), "{opt}");
         assert!(out.is_empty(), "{opt}");

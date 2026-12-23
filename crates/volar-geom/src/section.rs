@@ -147,7 +147,53 @@ impl SectionShape {
     }
 }
 
+/// The highest point of a sampled curve as `[x, value]`: the top of the
+/// parabola through the highest sample and its neighbours, or the sample
+/// itself at an end or where they make no parabola.
+fn peak(x: &[f64], y: impl Fn(usize) -> f64) -> [f64; 2] {
+    let Some(k) = (0..x.len()).max_by(|&a, &b| y(a).total_cmp(&y(b)).then(b.cmp(&a))) else {
+        return [0.0, 0.0];
+    };
+    let top = [x[k], y(k)];
+    if k == 0 || k + 1 == x.len() {
+        return top;
+    }
+    let (a, b) = (x[k - 1] - x[k], x[k + 1] - x[k]);
+    let (ya, yb) = (y(k - 1) - y(k), y(k + 1) - y(k));
+    // y = p d^2 + q d about the highest sample.
+    let p = (ya / a - yb / b) / (a - b);
+    let q = ya / a - p * a;
+    let d = -q / (2.0 * p);
+    if p < 0.0 && d > a && d < b {
+        [x[k] + d, y(k) - q * q / (4.0 * p)]
+    } else {
+        top
+    }
+}
+
 impl SectionShape {
+    /// The largest thickness, a fraction of the chord, and where it is, as
+    /// `[x, thickness]` (T2582), from the parabola through the stations
+    /// round it. `None` for a section without thickness.
+    pub fn largest_thickness(&self) -> Option<[f64; 2]> {
+        (!self.has_no_thickness()).then(|| peak(&self.x, |i| self.thickness[i]))
+    }
+
+    /// The largest camber, a fraction of the chord, and where it is, as
+    /// `[x, camber]` (T2582): the height of the middle of the surface
+    /// points over the straight line between its ends, below 0 when it is
+    /// largest downward. `None` without camber (within
+    /// [`crate::outline::THICKNESS_TOLERANCE`]).
+    pub fn largest_camber(&self) -> Option<[f64; 2]> {
+        let mid = |i: usize| 0.5 * (self.z_upper[i] + self.z_lower[i]);
+        let last = self.stations().checked_sub(1)?;
+        let line = |i: usize| (1.0 - self.x[i]) * mid(0) + self.x[i] * mid(last);
+        let up = peak(&self.x, |i| mid(i) - line(i));
+        let [x, down] = peak(&self.x, |i| line(i) - mid(i));
+        let [x, camber] = if down > up[1] { [x, -down] } else { up };
+        (camber.abs() > crate::outline::THICKNESS_TOLERANCE).then_some([x, camber])
+    }
+
     /// Whether the section has no thickness at any station (within
     /// [`crate::outline::THICKNESS_TOLERANCE`] of 0).
     pub fn has_no_thickness(&self) -> bool {

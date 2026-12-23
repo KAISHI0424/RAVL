@@ -46,6 +46,7 @@ fn run(cli: Cli) -> ExitCode {
             json,
             controls,
             designs,
+            airfoils,
             limits,
             names,
             solve,
@@ -53,7 +54,9 @@ fn run(cli: Cli) -> ExitCode {
         } => {
             // T2223: a sweep file gets the sweep's own checks.
             if file.extension().is_some_and(|e| e == "toml") {
-                if controls || designs || limits || names || solve || polars.is_some() {
+                if [controls, designs, airfoils, limits, names, solve].contains(&true)
+                    || polars.is_some()
+                {
                     eprintln!(
                         "volar check: {} is a sweep file: its check takes only --json",
                         file.display()
@@ -65,7 +68,7 @@ fn run(cli: Cli) -> ExitCode {
             let code = check::run(
                 &file,
                 json,
-                (controls, designs),
+                (controls, designs, airfoils),
                 limits,
                 names,
                 polars.as_deref(),

@@ -1,4 +1,4 @@
-check --json --controls --designs --limits --names --solve --polars
+check --json --controls --designs --airfoils --limits --names --solve --polars
 mass --avl --json --apparent
 fmt --check --write --quiet
 runcases --avl --json --needs-trim --case

@@ -12,6 +12,27 @@
     }
   ],
   "$defs": {
+    "airfoil_peak": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "value",
+        "x"
+      ],
+      "additionalProperties": false
+    },
     "polar_range": {
       "type": "array",
       "items": {
@@ -70,6 +91,65 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/control"
+          }
+        },
+        "airfoils": {
+          "description": "volar check --airfoils --json (T2582): the airfoil of each section in file order: where it comes from (null for a flat section), the part of it that is used, and its largest thickness and camber as fractions of the chord with their chord fraction x (null for none)",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "surface_name": {
+                "type": "string"
+              },
+              "section": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "keyword": {
+                "enum": [
+                  "NACA",
+                  "AIRFOIL",
+                  "AFILE",
+                  null
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "x_range": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "thickness": {
+                "$ref": "#/$defs/airfoil_peak"
+              },
+              "camber": {
+                "$ref": "#/$defs/airfoil_peak"
+              }
+            },
+            "required": [
+              "surface",
+              "surface_name",
+              "section",
+              "keyword",
+              "name",
+              "x_range",
+              "thickness",
+              "camber"
+            ],
+            "additionalProperties": false
           }
         },
         "designs_used": {

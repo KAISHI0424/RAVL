@@ -4,7 +4,7 @@
 .SH NAME
 volar\-check \- Load a configuration (.avl) as AVL does and report its problems
 .SH SYNOPSIS
-\fBvolar check\fR [\fB\-\-json\fR] [\fB\-\-controls\fR] [\fB\-\-designs\fR] [\fB\-\-limits\fR] [\fB\-\-names\fR] [\fB\-\-solve\fR] [\fB\-\-polars\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar check\fR [\fB\-\-json\fR] [\fB\-\-controls\fR] [\fB\-\-designs\fR] [\fB\-\-airfoils\fR] [\fB\-\-limits\fR] [\fB\-\-names\fR] [\fB\-\-solve\fR] [\fB\-\-polars\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Load a configuration (.avl) as AVL does and report its problems
 .SH OPTIONS
@@ -17,6 +17,9 @@ After the report, print AVL\*(Aqs variable/constraint table with the D1 ... Dn c
 .TP
 \fB\-\-designs\fR
 After the report, list each DESIGN line: its design variable, surface, section and weight (with \-\-json: a "designs_used" list)
+.TP
+\fB\-\-airfoils\fR
+After the report, list each section\*(Aqs airfoil: its NACA number or file, and its largest thickness and camber with their places along the chord (with \-\-json: an "airfoils" list)
 .TP
 \fB\-\-limits\fR
 After the report, print the file\*(Aqs counts against AVL 3.52\*(Aqs array limits (with \-\-json: a "limits" list)

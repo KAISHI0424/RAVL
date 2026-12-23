@@ -49,6 +49,12 @@ testdes.avl: design Des4: surface 1 (WING), section 4, weight 1
 testdes.avl: design Des5: surface 1 (WING), section 5, weight 1
 ```
 
+Which airfoil each section has, with its largest thickness and camber:
+
+```console
+$ volar check vanilla.avl --airfoils
+```
+
 Which run cases need trim, and which constraints drive them (the notes go
 to stderr after the run cases):
 

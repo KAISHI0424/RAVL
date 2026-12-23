@@ -82,6 +82,11 @@ pub enum Command {
         /// surface, section and weight (with --json: a "designs_used" list)
         #[arg(long)]
         designs: bool,
+        /// After the report, list each section's airfoil: its NACA number or
+        /// file, and its largest thickness and camber with their places
+        /// along the chord (with --json: an "airfoils" list)
+        #[arg(long)]
+        airfoils: bool,
         /// After the report, print the file's counts against AVL 3.52's array
         /// limits (with --json: a "limits" list)
         #[arg(long)]
@@ -2040,6 +2045,7 @@ mod tests {
                 "polars",
                 "sweep",
                 "replay",
+                "airfoil",
                 "completions"
             ]
         );

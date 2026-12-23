@@ -124,6 +124,8 @@ test("full.json: every field, in order, with its value", async () => {
       ["derived.0.expr", "2 * WING.section2.chord"],
       ["output.columns", "CL, Cm"],
       ["output.sensitivities", "Sref"],
+      ["output.sensitivity_steps", "2.5e-7"],
+      ["output.sensitivity_tol", "0.00001"],
       ["output.hq", "A,IIL"],
       ["output.csv", "out.csv"],
       ["sweep.max_points", "100"],
@@ -1369,6 +1371,15 @@ test("T1757: the explained fields carry their hints", async () => {
     // T1973: the columns field names the mode columns' mass file.
     ["output.columns", "a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia)"],
     ["output.sensitivities", "model paths: adds a d(COLUMN)/d(PATH) column per path and output column"],
+    // T2608: their steps and tolerance.
+    [
+      "output.sensitivity_steps",
+      "one step per path, in the paths' order and units; empty: 0.0001 times the value, at least 0.0001",
+    ],
+    [
+      "output.sensitivity_tol",
+      "halve the steps until every error bound is within this fraction of its output, such as 1e-5; adds an error(PATH) column per path; empty: one step, no bounds",
+    ],
     ["output.hq", HINT_T1983],
     // T1979: the CSV file.
     ["output.csv", HINT_T1979],
@@ -1861,4 +1872,41 @@ test("T2592: New Sweep File's trimmed drag polar", () => {
     ["alpha", "polar"],
   );
   assert.ok(sweepKinds(2)[1].detail.startsWith("Run case 2 trimmed at ten lift coefficients"));
+});
+
+test("T2608: the sensitivities' steps and tolerance fields", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const set = (key: string, value: unknown) => ({ change: { op: "set", table: "output", key, value } });
+  assert.deepStrictEqual(
+    f.changeOf(full, "output.sensitivity_steps", " 0.5, 1e-3 "),
+    set("sensitivity_steps", [0.5, 1e-3]),
+  );
+  assert.deepStrictEqual(f.changeOf(full, "output.sensitivity_steps", ""), set("sensitivity_steps", null));
+  assert.deepStrictEqual(f.changeOf(full, "output.sensitivity_tol", "1e-6"), set("sensitivity_tol", 1e-6));
+  assert.deepStrictEqual(f.changeOf(full, "output.sensitivity_tol", " "), set("sensitivity_tol", null));
+  assert.deepStrictEqual(f.changeOf(full, "output.sensitivity_steps", "0.5 x"), {
+    error: 'Sensitivity steps: "x" is not a number',
+  });
+  assert.deepStrictEqual(f.changeOf(full, "output.sensitivity_tol", "1 2"), {
+    error: 'Sensitivity tolerance: "1 2" is not a number',
+  });
+  // The server's refusal is that field's note.
+  const msg = "line 10: `sensitivity_steps` has 1 step for 2 sensitivity paths";
+  assert.strictEqual(f.refusedNote("output.sensitivity_steps", msg), msg);
+  assert.strictEqual(f.refusedNote("output.sensitivity_tol", msg), msg);
+  assert.strictEqual(f.refusedNote("output.sensitivity_", msg), null);
+  // Only with sensitivities; empty from a file (or an older server) without them.
+  const ids = (sweep: Record<string, unknown>) =>
+    f
+      .fieldsOf({ ...full, sweep })
+      .fields.filter((x) => x.id.startsWith("output.sensitivity_"))
+      .map((x) => [x.id, x.value, x.caption]);
+  assert.deepStrictEqual(ids({ ...full.sweep, sensitivities: [] }), []);
+  const empty = [
+    ["output.sensitivity_steps", "", "Steps"],
+    ["output.sensitivity_tol", "", "Tolerance"],
+  ];
+  assert.deepStrictEqual(ids({ ...full.sweep, sensitivity_steps: [], sensitivity_tol: null }), empty);
+  assert.deepStrictEqual(ids({ ...full.sweep, sensitivity_steps: undefined, sensitivity_tol: undefined }), empty);
 });

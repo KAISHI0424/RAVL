@@ -236,7 +236,7 @@ again (T1961).
 
 | `C.op` | Other keys | Change |
 |---|---|---|
-| `set` | `table` (`sweep` or `output`), `key`, `value` | Sets the key (string, number, boolean or array); `value: null` removes it. A missing table is added at the end |
+| `set` | `table` (`sweep` or `output`), `key`, `value` | Sets the key (string, number, boolean or array); `value: null` removes it. A missing table is added at the end. A new `sensitivities` list (T2608) keeps each path's step in `sensitivity_steps` (0.0001 for an added path), and `null` also removes `sensitivity_steps` and `sensitivity_tol` |
 | `addParameter` | `path`, `values` | A new `[[parameter]]` right after the last one |
 | `removeParameter` | `index` | Removes it with its comments |
 | `moveParameter` | `from`, `to` | Reorders the parameters; each keeps its text |

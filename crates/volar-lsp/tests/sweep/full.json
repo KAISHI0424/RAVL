@@ -101,6 +101,11 @@
     },
     "mass": "plane.mass",
     "max_points": 100,
+    "mode_system": {
+      "approximate": false,
+      "lag": "along",
+      "rate_terms": true
+    },
     "model": "plane.avl",
     "parameters": [
       {

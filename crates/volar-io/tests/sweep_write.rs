@@ -162,6 +162,7 @@ fn small_files_exact() {
         fast: Some(true),
         derived: Vec::new(),
         hq: None,
+        mode_system: volar_io::sweep::ModeSystem::default(),
     };
     assert_eq!(
         write_sweep(&f),
@@ -357,6 +358,7 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                     fast,
                     derived: Vec::new(),
                     hq: None,
+                    mode_system: volar_io::sweep::ModeSystem::default(),
                 }
             },
         )
@@ -372,6 +374,23 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
         })
         .prop_map(|(mut f, hq)| {
             f.hq = hq.map(|(a, b)| (a.to_string(), b.to_string()));
+            f
+        })
+        // T1603: every set of mode options the parser takes.
+        .prop_flat_map(|f| {
+            (
+                Just(f),
+                prop::option::of(any::<bool>()),
+                prop::option::of(any::<bool>()),
+                prop::option::of(prop::sample::select(volar_io::sweep::LAG_AXES.to_vec())),
+            )
+        })
+        .prop_map(|(mut f, approximate, rate_terms, lag)| {
+            f.mode_system = volar_io::sweep::ModeSystem {
+                approximate,
+                rate_terms,
+                lag: lag.filter(|_| rate_terms == Some(true)).map(str::to_string),
+            };
             f
         })
 }

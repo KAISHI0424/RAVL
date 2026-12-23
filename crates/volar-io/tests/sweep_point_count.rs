@@ -36,6 +36,7 @@ fn file(sampling: Sampling, values: Vec<Values>) -> SweepFile {
         fast: None,
         derived: Vec::new(),
         hq: None,
+        mode_system: volar_io::sweep::ModeSystem::default(),
     }
 }
 

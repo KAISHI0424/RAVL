@@ -130,6 +130,7 @@ the Sweeps view's tooltip shows; empty otherwise), and `S` is:
 | `model`, `mass`, `run`, `csv` | string (`mass`, `run`, `csv` or `null`) | The file names as written |
 | `case`, `max_points` | number or `null` | `[sweep]` `case` and `max_points` |
 | `hq` | object or `null` | T1913: `[output]` `hq_category` and `hq_class` as `{"category", "class"}` (the `sp_level` column's MIL-F-8785C category and class) |
+| `mode_system` | object or `null` | T1603: `[output]` `approximate`, `rate_terms` and `lag` as `{"approximate", "rate_terms", "lag"}`, each `null` when the file doesn't have it; `null` with none of them |
 | `fast` | boolean or `null` | `[sweep]` `fast` |
 | `sampling` | object | `{"kind": "factorial"}`, `{"kind": "zip"}` or `{"kind": "lhs", "samples", "seed"}`; `seed` is a string (a u64 does not fit a JavaScript number) |
 | `parameters` | array | In file order: `path`, `line` (of its `[[parameter]]` header, from 1) and `values`: `{"kind": "list", "values"}`, `{"kind": "count", "start", "stop", "count"}`, `{"kind": "step", "start", "stop", "step"}` or `{"kind": "bounds", "start", "stop"}` (Latin hypercube) |

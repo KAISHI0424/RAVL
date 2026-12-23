@@ -552,7 +552,7 @@ fn with_sweep_table(fragment: &str) -> String {
 fn every_fragment_parses_and_a_misspelled_key_fails() {
     let page = page();
     let frags = fragments(&page);
-    assert_eq!(frags.len(), 5, "{frags:#?}");
+    assert_eq!(frags.len(), 6, "{frags:#?}");
     let mut keys_checked = 0;
     for frag in &frags {
         let text = with_sweep_table(frag);
@@ -574,6 +574,8 @@ fn every_fragment_parses_and_a_misspelled_key_fails() {
             "expr",
             "hq_category",
             "hq_class",
+            "rate_terms",
+            "lag",
         ] {
             let line = format!("\n{key} =");
             if !frag.contains(&line) {
@@ -587,6 +589,7 @@ fn every_fragment_parses_and_a_misspelled_key_fails() {
         }
     }
     // path and values three times (T1560: the trim target's too), columns
-    // twice, expr, and (T1905) hq_category and hq_class.
-    assert_eq!(keys_checked, 11);
+    // three times, expr, (T1905) hq_category and hq_class, and (T1603)
+    // rate_terms and lag.
+    assert_eq!(keys_checked, 14);
 }

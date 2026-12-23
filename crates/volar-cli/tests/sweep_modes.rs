@@ -66,18 +66,11 @@ fn columns() -> Vec<String> {
 /// `volar modes --json` of case 1 in `dir`: for each mode name the first
 /// mode of that name with a non-negative imaginary part, as
 /// `[re, im, damping ratio, natural frequency, condition number]`.
-fn modes_json(dir: &Path, name: &str) -> Vec<Option<[f64; 5]>> {
-    let out = volar(
-        dir,
-        &[
-            "modes",
-            &format!("{name}.avl"),
-            "--json",
-            "--conditions",
-            "--case",
-            "1",
-        ],
-    );
+fn modes_json(dir: &Path, name: &str, flags: &[&str]) -> Vec<Option<[f64; 5]>> {
+    let avl = format!("{name}.avl");
+    let mut args = vec!["modes", &avl, "--json", "--conditions", "--case", "1"];
+    args.extend(flags);
+    let out = volar(dir, &args);
     assert_eq!(
         out.status.code(),
         Some(0),
@@ -118,6 +111,19 @@ type Param<'a> = (&'a str, &'a [f64], &'a str, &'a dyn Fn(f64) -> String);
 /// Sweeps `name` over `params` (path, values, the run-file line each
 /// value goes on) and checks every row against `volar modes --json`.
 fn check(name: &str, extra: &[&str], params: &[Param<'_>]) {
+    check_with(name, extra, params, "", &[]);
+}
+
+/// [`check`] with `output` added to the `[output]` table (T1603) and
+/// `flags` to `volar modes`; the CSV.
+fn check_with(
+    name: &str,
+    extra: &[&str],
+    params: &[Param<'_>],
+    output: &str,
+    flags: &[&str],
+) -> String {
+    let tag = format!("{name}{}", flags.concat());
     let cols = columns();
     let quoted: Vec<String> = cols.iter().map(|c| format!("{c:?}")).collect();
     let mut toml = format!("[sweep]\nmodel = \"{name}.avl\"\ncase = 1\n\n");
@@ -129,10 +135,10 @@ fn check(name: &str, extra: &[&str], params: &[Param<'_>]) {
         ));
     }
     toml.push_str(&format!(
-        "[output]\ncolumns = [\"CL\", {}]\n",
+        "[output]\ncolumns = [\"CL\", {}]\n{output}",
         quoted.join(", ")
     ));
-    let dir = folder(&format!("{name}-sweep"), name, extra, &[]);
+    let dir = folder(&format!("{tag}-sweep"), name, extra, &[]);
     std::fs::write(dir.join("s.toml"), &toml).unwrap();
     let out = volar(&dir, &["sweep", "s.toml"]);
     assert_eq!(
@@ -163,8 +169,8 @@ fn check(name: &str, extra: &[&str], params: &[Param<'_>]) {
             .map(|(k, (_, _, key, fmt))| (*key, fmt(cells[k].parse().unwrap())))
             .collect();
         let edits: Vec<(&str, &str)> = edits.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        let d = folder(&format!("{name}-{rows}"), name, extra, &edits);
-        let want = modes_json(&d, name);
+        let d = folder(&format!("{tag}-{rows}"), name, extra, &edits);
+        let want = modes_json(&d, name, flags);
         let _ = std::fs::remove_dir_all(&d);
         for (m, w) in MODES.iter().zip(&want) {
             let got: Vec<&str> = QUANTITIES
@@ -188,6 +194,55 @@ fn check(name: &str, extra: &[&str], params: &[Param<'_>]) {
     assert_eq!(rows, params.iter().map(|p| p.1.len()).product::<usize>());
     // Most modes are found on every row.
     assert!(named >= 4 * rows, "{named} of {rows} rows");
+    text
+}
+
+/// T1603: `[output]` `approximate`, `rate_terms` and `lag` build each
+/// point's system as `volar modes` does with those options, alone and
+/// together; each choice gives other modes, and a key at its default the
+/// same text as no key.
+#[test]
+fn mode_options_equal_volar_modes() {
+    let params: [Param<'_>; 2] = [
+        ("beta", &[0.0, 2.0], "beta         ->", &|x| {
+            format!(" beta         ->  beta        =   {x}")
+        }),
+        ("Mach", &[0.0, 0.3], "Mach      =", &|x| {
+            format!(" Mach      =   {x}")
+        }),
+    ];
+    let run = |output: &str, flags: &[&str]| check_with("plane", &[], &params, output, flags);
+    let plain = run("", &[]);
+    let texts = [
+        plain.clone(),
+        run("approximate = true\n", &["--approximate"]),
+        run("rate_terms = true\n", &["--rate-terms"]),
+        run(
+            "lag = \"along\"\nrate_terms = true\n",
+            &["--rate-terms", "--lag", "along"],
+        ),
+        run(
+            "approximate = true\nrate_terms = true\nlag = \"along\"\n",
+            &["--approximate", "--rate-terms", "--lag", "along"],
+        ),
+    ];
+    for (i, a) in texts.iter().enumerate() {
+        for (j, b) in texts.iter().enumerate().skip(i + 1) {
+            assert_ne!(a, b, "{i} {j}");
+        }
+        // The options leave the point itself alone: only mode cells move.
+        for (x, y) in plain.lines().zip(a.lines()) {
+            assert_eq!(
+                x.split(',').take(3).collect::<Vec<_>>(),
+                y.split(',').take(3).collect::<Vec<_>>()
+            );
+        }
+    }
+    assert_eq!(run("approximate = false\nrate_terms = false\n", &[]), plain);
+    assert_eq!(
+        run("rate_terms = true\nlag = \"x\"\n", &["--rate-terms"]),
+        texts[2]
+    );
 }
 
 #[test]

@@ -279,8 +279,15 @@ pub const HQ_CLASSES: [(&str, &str); 5] = [
     ("IV", "high-maneuverability airplanes"),
 ];
 
-/// T2289: completion inside `hq_category = "` and `hq_class = "` of the
-/// `[output]` table: [`HQ_CATEGORIES`] or [`HQ_CLASSES`].
+/// T1603: the values of `[output]` `lag`, with what each means.
+pub const LAG_AXES: [(&str, &str); 2] = [
+    ("x", "the wake lag along x, Etkin's tail lag (the default)"),
+    ("along", "the wake lag along the freestream"),
+];
+
+/// T2289: completion inside `hq_category = "`, `hq_class = "` and (T1603)
+/// `lag = "` of the `[output]` table: [`HQ_CATEGORIES`], [`HQ_CLASSES`] or
+/// [`LAG_AXES`].
 pub fn sweep_levels_completion(
     text: &str,
     pos: lsp_types::Position,
@@ -313,6 +320,8 @@ pub fn sweep_levels_completion(
         &HQ_CATEGORIES
     } else if open("hq_class") {
         &HQ_CLASSES
+    } else if open("lag") {
+        &LAG_AXES
     } else {
         return Vec::new();
     };
@@ -586,6 +595,15 @@ pub fn key_detail(table: &str, key: &str) -> &'static str {
         (_, "sensitivities") => "the model paths to differentiate by central differences",
         (_, "hq_category") => "the MIL-F-8785C flight phase category: \"A\", \"B\" or \"C\"",
         (_, "hq_class") => "the MIL-F-8785C class: \"I\", \"IIL\", \"IIC\", \"III\" or \"IV\"",
+        (_, "approximate") => {
+            "true or false: the mode columns by Etkin's approximate expressions (volar modes --approximate)"
+        }
+        (_, "rate_terms") => {
+            "true or false: the alpha-dot and beta-dot terms in the mode columns' system (volar modes --rate-terms)"
+        }
+        (_, "lag") => {
+            "how rate_terms takes the wake lag: \"x\" (default) or \"along\" (the freestream)"
+        }
         _ => "",
     }
 }
@@ -3587,6 +3605,15 @@ fn form(s: &SweepFile) -> Value {
         "max_points": s.max_points,
         // T1913: the `sp_level` column's category and class, or null.
         "hq": s.hq.as_ref().map(|(a, b)| json!({"category": a, "class": b})),
+        // T1603: the mode columns' options the file has (each null when
+        // not given), or null with none of them.
+        "mode_system": (s.mode_system != volar_io::sweep::ModeSystem::default()).then(|| {
+            json!({
+                "approximate": s.mode_system.approximate,
+                "rate_terms": s.mode_system.rate_terms,
+                "lag": s.mode_system.lag,
+            })
+        }),
         "fast": s.fast,
     })
 }

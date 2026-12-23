@@ -25,4 +25,7 @@ columns = ["CL", "Cm"]
 sensitivities = ["Sref"]
 hq_category = "A"
 hq_class = "IIL"
+approximate = false
+rate_terms = true
+lag = "along"
 csv = "out-failed.csv"

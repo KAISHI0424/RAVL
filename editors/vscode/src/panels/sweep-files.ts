@@ -144,6 +144,12 @@ export interface SweepForm {
   readonly csv: string | null;
   /** T1913: the `sp_level` column's category and class (absent from an older server). */
   readonly hq?: { readonly category: string; readonly class: string } | null;
+  /** T1603: how the mode columns' system is built; null without the keys. */
+  readonly mode_system?: {
+    readonly approximate: boolean | null;
+    readonly rate_terms: boolean | null;
+    readonly lag: string | null;
+  } | null;
 }
 
 /**
@@ -197,7 +203,14 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
   }
   const list = (xs: readonly { readonly name: string }[]) => `[${xs.map((x) => str(x.name)).join(", ")}]`;
   const hq = sweep.hq ?? null;
-  if (sweep.columns.length > 0 || sweep.sensitivities.length > 0 || sweep.csv !== null || hq !== null) {
+  const modes = sweep.mode_system ?? null;
+  if (
+    sweep.columns.length > 0 ||
+    sweep.sensitivities.length > 0 ||
+    sweep.csv !== null ||
+    hq !== null ||
+    modes !== null
+  ) {
     out.push("", "[output]");
     if (sweep.columns.length > 0) {
       out.push(`columns = ${list(sweep.columns)}`);
@@ -208,6 +221,17 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
     // T1913: the levels' category and class go with the sp_level column.
     if (hq !== null) {
       out.push(`hq_category = ${str(hq.category)}`, `hq_class = ${str(hq.class)}`);
+    }
+    // T1603: and the options the mode columns' system is built with.
+    if (modes !== null) {
+      for (const key of ["approximate", "rate_terms"] as const) {
+        if (modes[key] !== null) {
+          out.push(`${key} = ${modes[key]}`);
+        }
+      }
+      if (modes.lag !== null) {
+        out.push(`lag = ${str(modes.lag)}`);
+      }
     }
     if (sweep.csv !== null) {
       const csv = sweep.csv.toLowerCase().endsWith(".csv") ? sweep.csv.slice(0, -4) : sweep.csv;

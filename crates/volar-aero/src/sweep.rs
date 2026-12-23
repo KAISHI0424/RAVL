@@ -1257,30 +1257,66 @@ pub struct ModeBase {
     pub unitl: f64,
 }
 
+/// The mode columns a sweep asks for: their indices into
+/// [`MODE_COLUMNS`], the category and class of `sp_level` and (T1603) how
+/// each point's system is built.
+#[derive(Clone, Copy)]
+struct Wanted<'a> {
+    columns: &'a [usize],
+    hq: Option<(volar_dyn::hq::Category, volar_dyn::hq::AircraftClass)>,
+    system: &'a volar_io::sweep::ModeSystem,
+}
+
 /// The mode cells of one trimmed point (T1554), in the order of `wanted`
 /// (indices into [`MODE_COLUMNS`]): `SYSMAT` at the point (`parval` with
 /// the trimmed state stored as `MODE` stores it), the eigenmodes ordered
 /// as `volar modes` lists them (by real part, the positive imaginary part
 /// first) and named; each mode's cells come from the first of that name
 /// with a non-negative imaginary part, and are `NaN` when there is none.
+///
+/// T1603: `approximate` takes the system by Etkin's approximate
+/// expressions (`APPMAT`, as the MODE menu's `C` after `N`) and
+/// `rate_terms` adds the alpha-dot and beta-dot terms of the point's
+/// state, solved on `prepared` (the point's own setup).
 fn mode_cells(
-    file: &volar_io::avl::AvlFile,
-    mesh: &volar_geom::mesh::Mesh,
-    parval: [f64; volar_io::run::tables::IPTOT],
-    unitl: f64,
+    (file, mesh): (&volar_io::avl::AvlFile, &volar_geom::mesh::Mesh),
+    ModeBase { parval, unitl }: ModeBase,
     t: &crate::exec::Trimmed,
-    wanted: &[usize],
-    hq: Option<(volar_dyn::hq::Category, volar_dyn::hq::AircraftClass)>,
+    Wanted {
+        columns: wanted,
+        hq,
+        system: options,
+    }: Wanted<'_>,
+    prepared: &crate::Prepared,
+    deldes: &[f64],
 ) -> Result<Vec<String>, String> {
     use volar_io::run::tables::Parameter as P;
     let refs = crate::exec::references(&file.header);
     let mut parval = parval;
     crate::exec::store_converged(t, &refs, &mut parval);
     let inp = crate::sys_inputs(file, mesh, parval, unitl, &t.solution);
-    let system = volar_dyn::sysmat::sysmat(&inp).map_err(|missing| {
-        let lines: Vec<&str> = missing.iter().map(|m| m.message().trim()).collect();
-        format!("modes: {}", lines.join(" "))
-    })?;
+    let mut system = volar_dyn::sysmat::sysmat(&inp)
+        .and_then(|s| {
+            if options.approximate == Some(true) {
+                volar_dyn::sysmat::appmat(&inp, s.r)
+            } else {
+                Ok(s)
+            }
+        })
+        .map_err(|missing| {
+            let lines: Vec<&str> = missing.iter().map(|m| m.message().trim()).collect();
+            format!("modes: {}", lines.join(" "))
+        })?;
+    if options.rate_terms == Some(true) {
+        let terms = if options.lag.as_deref() == Some("along") {
+            crate::lag::rate_terms_along(prepared, file, mesh, &t.point, deldes)
+        } else {
+            crate::lag::rate_terms(prepared, file, mesh, &t.point, deldes)
+        }
+        .map_err(|e| format!("modes: no rate terms: {e}"))?;
+        system = volar_dyn::lagterms::with_rate_terms(&system, &inp, &terms)
+            .map_err(|e| format!("modes: no rate terms: {e}"))?;
+    }
     let vee = parval[P::Velocity as usize];
     let mut modes = volar_dyn::eigen::eigenmodes(&system.a, vee, refs.bref, unitl)
         .map_err(|e| format!("modes: {}", e.0))?;
@@ -1691,7 +1727,21 @@ pub fn sweep_file_csv_trimmed(
                                 AxisOptions::default(),
                             );
                             let more = again.map_err(|e| format!("modes: {e}")).and_then(|t2| {
-                                mode_cells(&edited, mesh, parval, m.unitl, &t2, &wanted_modes, hq)
+                                mode_cells(
+                                    (&edited, mesh),
+                                    ModeBase {
+                                        parval,
+                                        unitl: m.unitl,
+                                    },
+                                    &t2,
+                                    Wanted {
+                                        columns: &wanted_modes,
+                                        hq,
+                                        system: &sweep.mode_system,
+                                    },
+                                    prepared,
+                                    &deldes,
+                                )
                             });
                             match more {
                                 Ok(more) => cells.extend(more),

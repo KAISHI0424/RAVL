@@ -71,7 +71,26 @@ pub struct SweepFile {
     /// `sp_level` column (`[output]` `hq_category` and `hq_class`, given
     /// together), if given.
     pub hq: Option<(String, String)>,
+    /// T1603: how the mode columns' system is built.
+    pub mode_system: ModeSystem,
 }
+
+/// T1603: how a sweep's mode columns build each point's system
+/// (`[output]` `approximate`, `rate_terms` and `lag`), as `volar modes`'
+/// options of those names; `None` is a key the file doesn't have.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModeSystem {
+    /// Etkin's approximate expressions (`--approximate`).
+    pub approximate: Option<bool>,
+    /// The alpha-dot and beta-dot terms (`--rate-terms`).
+    pub rate_terms: Option<bool>,
+    /// How the rate terms take the wake lag (`--lag`), one of
+    /// [`LAG_AXES`]; only with `rate_terms = true`.
+    pub lag: Option<String>,
+}
+
+/// T1603: the values `[output]` `lag` takes, as `volar modes --lag` names them.
+pub const LAG_AXES: [&str; 2] = ["x", "along"];
 
 /// T1905: the categories `[output]` `hq_category` takes, as `volar modes --levels` names them.
 pub const HQ_CATEGORIES: [&str; 3] = ["A", "B", "C"];
@@ -304,7 +323,16 @@ pub const PARAMETER_KEYS: [&str; 6] = ["path", "values", "start", "stop", "count
 pub const DERIVED_KEYS: [&str; 2] = ["path", "expr"];
 
 /// The keys the `[output]` table may hold (T2287).
-pub const OUTPUT_KEYS: [&str; 5] = ["columns", "csv", "sensitivities", "hq_category", "hq_class"];
+pub const OUTPUT_KEYS: [&str; 8] = [
+    "columns",
+    "csv",
+    "sensitivities",
+    "hq_category",
+    "hq_class",
+    "approximate",
+    "rate_terms",
+    "lag",
+];
 
 /// A parameter's values.
 #[derive(Debug, Clone, PartialEq)]
@@ -494,6 +522,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         fast: None,
         derived: Vec::new(),
         hq: None,
+        mode_system: ModeSystem::default(),
     };
     let (mut sampling, mut samples, mut seed) = (None, None, None);
     let mut model = None;
@@ -739,6 +768,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
             return cx.err(ok.span().start, "`output` must be a table");
         };
         let (mut category, mut class) = (None, None);
+        let mut lag_at = None;
         for (k, v) in cx.items(t, "[output]", &OUTPUT_KEYS)? {
             let key = k.get_ref().as_ref();
             if key == "csv" {
@@ -763,6 +793,30 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
                     );
                 }
                 *slot = Some((s, v.span().start));
+                continue;
+            }
+            // T1603: how the mode columns' system is built.
+            if key == "approximate" || key == "rate_terms" {
+                let DeValue::Boolean(b) = v.get_ref() else {
+                    return cx.err(v.span().start, format!("`{key}` must be true or false"));
+                };
+                if key == "approximate" {
+                    file.mode_system.approximate = Some(*b);
+                } else {
+                    file.mode_system.rate_terms = Some(*b);
+                }
+                continue;
+            }
+            if key == "lag" {
+                let s = cx.string(key, v)?;
+                if !LAG_AXES.contains(&s.as_str()) {
+                    return cx.err(
+                        v.span().start,
+                        format!("`lag` must be \"x\" or \"along\", not `{s}`"),
+                    );
+                }
+                file.mode_system.lag = Some(s);
+                lag_at = Some(k.span().start);
                 continue;
             }
             let DeValue::Array(a) = v.get_ref() else {
@@ -796,6 +850,12 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
             (None, Some((_, at))) => return cx.err(at, "`hq_class` needs `hq_category`"),
             (None, None) => None,
         };
+        // As `volar modes`, whose --lag needs --rate-terms.
+        if let Some(at) = lag_at
+            && file.mode_system.rate_terms != Some(true)
+        {
+            return cx.err(at, "`lag` needs `rate_terms = true`");
+        }
     }
     Ok(file)
 }
@@ -806,7 +866,8 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
 /// `[[parameter]]` table per parameter (`path` then `values`, or
 /// `start`/`stop` with `count` or `step`, or the bounds alone), each
 /// table after a blank line, and `[output]` when there are columns, sensitivities, a
-/// `csv` or (T1905) `hq_category` and `hq_class` (all columns on one line). Numbers in Rust's shortest round-trip form, so
+/// `csv`, (T1905) `hq_category` and `hq_class` or (T1603) `approximate`,
+/// `rate_terms` or `lag` (all columns on one line). Numbers in Rust's shortest round-trip form, so
 /// [`parse_sweep`] reads every value back bit for bit; strings as TOML
 /// basic strings with escapes.
 ///
@@ -885,6 +946,7 @@ pub fn write_sweep(file: &SweepFile) -> String {
         || file.csv.is_some()
         || !file.sensitivities.is_empty()
         || file.hq.is_some()
+        || file.mode_system != ModeSystem::default()
     {
         out.push_str("\n[output]\n");
         if !file.columns.is_empty() {
@@ -902,6 +964,17 @@ pub fn write_sweep(file: &SweepFile) -> String {
                 toml_string(a),
                 toml_string(b)
             );
+        }
+        for (key, on) in [
+            ("approximate", file.mode_system.approximate),
+            ("rate_terms", file.mode_system.rate_terms),
+        ] {
+            if let Some(on) = on {
+                let _ = writeln!(out, "{key} = {on}");
+            }
+        }
+        if let Some(l) = &file.mode_system.lag {
+            let _ = writeln!(out, "lag = {}", toml_string(l));
         }
         if let Some(c) = &file.csv {
             let _ = writeln!(out, "csv = {}", toml_string(c));

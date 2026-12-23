@@ -83,6 +83,7 @@
     "hq": null,
     "mass": null,
     "max_points": null,
+    "mode_system": null,
     "model": "m.avl",
     "parameters": [
       {

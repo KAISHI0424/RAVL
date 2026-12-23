@@ -177,6 +177,9 @@ offers to remove the values, the Sweeps tree shows a warning, and Python's
 - A parameter's `path` is swept once; an output column is listed once.
 - `hq_category` and `hq_class` (T1905) come together, with the names
   `volar modes --levels` takes (upper case).
+- `approximate` and `rate_terms` (T1603) are `true` or `false`; `lag` is
+  `"x"` or `"along"` and needs `rate_terms = true`, as `volar modes --lag`
+  needs `--rate-terms`.
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
   keep the TOML parser's message.
 
@@ -414,6 +417,20 @@ columns = ["CL", "short_period.zeta", "short_period.wn", "dutch_roll.zeta"]
 columns = ["CL", "cap", "sp_level"]
 hq_category = "A"
 hq_class = "IIL"
+```
+
+Three more keys build every point's system as `volar modes` does with the
+option of the same name (T1603), for all the mode columns: `approximate`
+(Etkin's approximate expressions, `--approximate`), `rate_terms` (the
+alpha-dot and beta-dot terms, `--rate-terms`) and `lag` (how those take
+the wake lag, `--lag`: `"x"`, the default, or `"along"` the freestream).
+Without them the full system is used, as before:
+
+```toml
+[output]
+columns = ["short_period.zeta", "dutch_roll.zeta"]
+rate_terms = true
+lag = "along"
 ```
 
 Every point then goes through EXEC as `volar modes` takes a run file

@@ -83,6 +83,7 @@ fn full_file() {
             fast: None,
             derived: Vec::new(),
             hq: None,
+            mode_system: volar_io::sweep::ModeSystem::default(),
         }
     );
     let v: Vec<Vec<f64>> = f.parameters.iter().map(|p| p.values.values()).collect();
@@ -504,6 +505,77 @@ fn hq_keys() {
         (
             "hq_category = 'A'\nhq_class = ''\n",
             "line 9: `hq_class` must be a non-empty string",
+        ),
+    ] {
+        assert_eq!(
+            parse_sweep(&text(extra)).unwrap_err().to_string(),
+            msg,
+            "{extra}"
+        );
+    }
+}
+
+/// T1603: `[output]` `approximate`, `rate_terms` and `lag`, as `volar modes`
+/// takes them (`--lag` needs `--rate-terms`); a round trip keeps them.
+#[test]
+fn mode_system_keys() {
+    use volar_io::sweep::ModeSystem;
+    let text = |extra: &str| {
+        format!(
+            "[sweep]\nmodel = 'a.avl'\n[[parameter]]\npath = 'alpha'\nvalues = [1]\n[output]\ncolumns = ['roll.re']\n{extra}"
+        )
+    };
+    let system = |approximate, rate_terms, lag: Option<&str>| ModeSystem {
+        approximate,
+        rate_terms,
+        lag: lag.map(str::to_string),
+    };
+    for (extra, want) in [
+        ("", ModeSystem::default()),
+        ("approximate = true\n", system(Some(true), None, None)),
+        ("approximate = false\n", system(Some(false), None, None)),
+        ("rate_terms = true\n", system(None, Some(true), None)),
+        ("rate_terms = false\n", system(None, Some(false), None)),
+        // In either order.
+        (
+            "lag = 'along'\nrate_terms = true\n",
+            system(None, Some(true), Some("along")),
+        ),
+        (
+            "rate_terms = true\nlag = 'x'\napproximate = true\n",
+            system(Some(true), Some(true), Some("x")),
+        ),
+    ] {
+        let f = parse_sweep(&text(extra)).unwrap();
+        assert_eq!(f.mode_system, want, "{extra}");
+        let back = parse_sweep(&volar_io::sweep::write_sweep(&f)).unwrap();
+        assert_eq!(back.mode_system, want, "{extra}");
+    }
+    for (extra, msg) in [
+        (
+            "approximate = 1\n",
+            "line 8: `approximate` must be true or false",
+        ),
+        (
+            "approximate = true\nrate_terms = 'yes'\n",
+            "line 9: `rate_terms` must be true or false",
+        ),
+        (
+            "rate_terms = true\nlag = 'z'\n",
+            "line 9: `lag` must be \"x\" or \"along\", not `z`",
+        ),
+        (
+            "rate_terms = true\nlag = 'Along'\n",
+            "line 9: `lag` must be \"x\" or \"along\", not `Along`",
+        ),
+        (
+            "rate_terms = true\nlag = 1\n",
+            "line 9: `lag` must be a non-empty string",
+        ),
+        ("lag = 'x'\n", "line 8: `lag` needs `rate_terms = true`"),
+        (
+            "rate_terms = false\nlag = 'x'\n",
+            "line 9: `lag` needs `rate_terms = true`",
         ),
     ] {
         assert_eq!(

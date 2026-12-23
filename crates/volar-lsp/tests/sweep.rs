@@ -81,6 +81,9 @@ columns = ["CL", "Cm"]
 sensitivities = ["Sref"]
 hq_category = "A"
 hq_class = "IIL"
+approximate = false
+rate_terms = true
+lag = "along"
 csv = "out.csv"
 "#;
 
@@ -133,6 +136,7 @@ fn the_form_of_a_file_with_every_key_is_exact() {
             "max_points": 100,
             "fast": true,
             "hq": {"category": "A", "class": "IIL"},
+            "mode_system": {"approximate": false, "rate_terms": true, "lag": "along"},
         },
         // T1740: each named file's error, as the diagnostics give it.
         "files": {"model": d[0].message, "mass": d[1].message, "run": d[2].message},
@@ -1384,6 +1388,9 @@ fn the_extensions_rerun_sweep_parses() {
     // T1913: the levels' category and class too.
     assert_eq!(s.hq, full.hq);
     assert!(s.hq.is_some());
+    // T1603: and how the mode columns' system is built.
+    assert_eq!(s.mode_system, full.mode_system);
+    assert_eq!(s.mode_system.lag.as_deref(), Some("along"));
     assert_eq!(s.derived.len(), 1);
     assert_eq!(s.csv.as_deref(), Some("out-failed.csv"));
 }
@@ -2569,6 +2576,14 @@ fn levels_completion() {
         }
     }
     assert!(!volar_cli_levels_ok("D,I") && !volar_cli_levels_ok("A,V"));
+    // T1603: and inside `lag = "`, each taken by the parser.
+    let lag = "[output]\nrate_terms = true\nlag = \"\n";
+    let lags = volar_lsp::sweep::sweep_levels_completion(lag, Position::new(2, 7));
+    assert_eq!(
+        lags.iter().map(|i| i.label.as_str()).collect::<Vec<_>>(),
+        volar_io::sweep::LAG_AXES
+    );
+    assert!(volar_lsp::sweep::sweep_levels_completion(lag, Position::new(2, 6)).is_empty());
     let item = volar_lsp::sweep::sweep_levels_completion(text, Position::new(1, 15)).remove(2);
     assert_eq!(
         item.detail.as_deref(),

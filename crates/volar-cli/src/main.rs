@@ -245,11 +245,11 @@ fn run(cli: Cli) -> ExitCode {
                     output,
                     force,
                     derivs: Some(if body {
-                        solve::Derivs::Body
+                        volar_cli::derivs_json::Derivs::Body
                     } else if mixed {
-                        solve::Derivs::Mixed
+                        volar_cli::derivs_json::Derivs::Mixed
                     } else {
-                        solve::Derivs::Stability
+                        volar_cli::derivs_json::Derivs::Stability
                     }),
                     json,
                     mrf_file: mrf,

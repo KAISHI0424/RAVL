@@ -866,7 +866,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 24  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best added
+    assert seen == 25  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives added
 
 
 def test_arrays_stub_keys():
@@ -1954,3 +1954,62 @@ def test_sweep_best_stubs_follow_the_schema():
     for part, name in [(schema, "_SweepBest"), (row, "_BestRow")]:
         req, opt, _ = dicts[name]
         assert req == set(part["required"]) == set(part["properties"]) and not opt, name
+
+
+# T2624: a run case's derivatives.
+
+
+def derivs_json(avl, *args, code=0):
+    out = subprocess.run(
+        [VOLAR, "derivs", str(avl), "--json", "-q", *args], capture_output=True, text=True
+    )
+    assert out.returncode == code, out.stderr
+    return json.loads(out.stdout) if out.stdout else out.stderr
+
+
+@pytest.mark.parametrize("axes, args", [("stability", []), ("mixed", ["--mixed"]), ("body", ["--body"])])
+@pytest.mark.parametrize("sample, cases", [("plane", 1), ("b737", 1), ("bd", 7), ("supra", 5)])
+def test_derivatives_equal_volar_derivs_json(sample, cases, axes, args):
+    avl = RUNS / f"{sample}.avl"
+    want = derivs_json(avl, "--case", "all", *args)["cases"]
+    assert len(want) == cases
+    listing = {"stability": "ST", "mixed": "SM", "body": "SB"}[axes]
+    for record in want:
+        got = volar.derivatives(avl, record["case"], axes=axes)
+        # Every number bit for bit, and the keys in the program's order.
+        assert json.dumps(got) == json.dumps(record)
+        assert got["listing"] == listing
+        assert len(got["derivatives"]) == (36 if axes == "body" else 30)
+        assert ("neutral_point" in got) == (axes != "body")
+        assert [c["name"] for c in got["controls"]] == volar.load(avl).controls
+    if axes == "stability":
+        assert volar.derivatives(str(avl)) == want[0]
+
+
+def test_derivatives_that_are_refused(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for name in ["plane.avl", "plane.run"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+
+    def message(*args, **kw):
+        with pytest.raises(ValueError) as e:
+            volar.derivatives("plane.avl", *args, **kw)
+        return str(e.value)
+
+    printed = derivs_json("plane.avl", "--case", "9", code=1)
+    assert printed == f"volar derivs: {message(9)}\n"
+    assert message(0) == "run cases count from 1"
+    assert message(axes="wind") == 'axes must be "stability", "mixed" or "body", not "wind"'
+    # A case AVL can't trim: the program's `skipped` message.
+    run = (tmp_path / "plane.run").read_text().splitlines()
+    at = next(k for k, line in enumerate(run) if line.startswith(" alpha        -> "))
+    run[at] = " alpha        ->  CL          =   50.0000"
+    (tmp_path / "plane.run").write_text("\n".join(run) + "\n")
+    skipped = derivs_json("plane.avl", code=1)["skipped"]
+    assert [(s["case"], s["message"]) for s in skipped] == [(1, message(1))]
+    # No run file: AVL's default case, and only that one.
+    (tmp_path / "plane.run").unlink()
+    assert volar.derivatives("plane.avl") == derivs_json("plane.avl")["cases"][0]
+    assert derivs_json("plane.avl", "--case", "2", code=1) == f"volar derivs: {message(2)}\n"
+    with pytest.raises(OSError):
+        volar.derivatives("missing.avl")

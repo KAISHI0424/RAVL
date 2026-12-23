@@ -21,7 +21,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use volar_aero::exec::{
     AxisOptions, OperatingPoint, Prepared as RustPrepared, RunConstraints, Session, Solution,
-    SolveError, TRIM_ITERATIONS, case_constraints, exec_with_setup,
+    SolveError, TRIM_ITERATIONS, TrimError, Trimmed, case_constraints, exec_with_setup,
 };
 use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
@@ -188,6 +188,25 @@ impl Prepared {
         vec![0.0; self.model.mesh.n_designs]
     }
 
+    /// EXEC on `run` from a fresh state, about this setup.
+    fn trimmed(&self, py: Python<'_>, run: &RunConstraints) -> Result<Trimmed, TrimError> {
+        let m = &self.model;
+        let start = Session::new().start(run, m.mesh.n_controls);
+        py.detach(|| {
+            exec_with_setup(
+                &self.prepared,
+                &m.case.avl,
+                &m.mesh,
+                &run.icon,
+                &run.conval,
+                &start,
+                &self.deldes(),
+                TRIM_ITERATIONS,
+                AxisOptions::default(),
+            )
+        })
+    }
+
     /// One state, exact (`Prepared::solve`) or `fast` (`solve_fast`).
     fn solve(&self, p: &OperatingPoint, fast: bool) -> Result<Solution, SolveError> {
         let m = &self.model;
@@ -312,24 +331,9 @@ impl Prepared {
             run.icon[Variable::Alpha as usize] = constraint.index();
             run.conval[constraint.index() - 1] = value;
         }
-        let start = Session::new().start(&run, m.mesh.n_controls);
-        let t = py
-            .detach(|| {
-                exec_with_setup(
-                    &self.prepared,
-                    &m.case.avl,
-                    &m.mesh,
-                    &run.icon,
-                    &run.conval,
-                    &start,
-                    &self.deldes(),
-                    TRIM_ITERATIONS,
-                    AxisOptions::default(),
-                )
-            })
-            .map_err(|e| {
-                PyValueError::new_err(format!("run case {case}: {}", e.to_string().trim_end()))
-            })?;
+        let t = self.trimmed(py, &run).map_err(|e| {
+            PyValueError::new_err(format!("run case {case}: {}", e.to_string().trim_end()))
+        })?;
         let p = &t.point;
         let state = PyDict::new(py);
         state.set_item("alpha", p.alpha)?;
@@ -1134,6 +1138,67 @@ fn summary_dict(py: Python<'_>, s: volar_aero::sweep::SweepSummary) -> PyResult<
     Ok(d)
 }
 
+/// One run case's stability and control derivatives, as `volar derivs FILE
+/// --json --case N` gives that case: the case (from 1) is trimmed from a
+/// fresh state, and the dict holds `case`, `listing`, `derivatives` (AVL's
+/// names, `CLa` to `Cnr`), one dict per control in `controls` and per
+/// design variable in `designs` (each with its `name`), `neutral_point`
+/// (Xnp) and `spiral` (Clb Cnr / Clr Cnb), None where AVL prints neither.
+/// `axes` picks AVL's listing: "stability" (ST), "mixed" (SM: stability
+/// axis forces, body axis moments) or "body" (SB: `CXu` to `Cnr`, no
+/// neutral point or spiral ratio). A case that is not there or can't be
+/// trimmed raises ValueError with the message `volar derivs` prints.
+#[pyfunction]
+#[pyo3(signature = (path, case = 1, *, axes = "stability"))]
+fn derivatives<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    case: usize,
+    axes: &str,
+) -> PyResult<Bound<'py, PyAny>> {
+    use volar_cli::derivs_json::{Derivs, derivs_json};
+    let kind = match axes {
+        "stability" => Derivs::Stability,
+        "mixed" => Derivs::Mixed,
+        "body" => Derivs::Body,
+        _ => {
+            return Err(PyValueError::new_err(format!(
+                "axes must be \"stability\", \"mixed\" or \"body\", not {axes:?}"
+            )));
+        }
+    };
+    if case == 0 {
+        return Err(PyValueError::new_err("run cases count from 1"));
+    }
+    let model = load(path.clone())?;
+    let file = &model.inner.case.avl;
+    let run_name = match &model.inner.case.run {
+        RunFile::Read { .. } => volar_io::case::companion_path(&path, "run")
+            .display()
+            .to_string(),
+        _ => format!(
+            "{} (no run-case file read: AVL's one default case)",
+            path.display()
+        ),
+    };
+    let run = case_constraints(
+        &model.inner.case.run,
+        &file.header,
+        model.inner.mesh.n_controls,
+        case - 1,
+    )
+    .map_err(|e| PyValueError::new_err(format!("{run_name}: {e}")))?;
+    let setup = model.prepare(case, None, None, None)?;
+    let t = setup.trimmed(py, &run).map_err(|e| {
+        PyValueError::new_err(format!(
+            "run case {case} of {run_name}: {}",
+            e.to_string().trim_end()
+        ))
+    })?;
+    let text = derivs_json(file, kind, case, &t.point, &t.solution).to_string();
+    py.import("json")?.getattr("loads")?.call1((text,))
+}
+
 #[pymodule]
 fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(load, m)?)?;
@@ -1142,6 +1207,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sweep_points, m)?)?;
     m.add_function(wrap_pyfunction!(check_sweep, m)?)?;
     m.add_function(wrap_pyfunction!(modes, m)?)?;
+    m.add_function(wrap_pyfunction!(derivatives, m)?)?;
     m.add_function(wrap_pyfunction!(sensitivities, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_best, m)?)?;

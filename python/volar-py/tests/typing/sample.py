@@ -63,6 +63,11 @@ def main(folder: pathlib.Path) -> None:
         sens = mode.get("mass_sensitivities")
         if sens is not None:
             print(sens["ixx"]["re"], mode["vector"][0]["state"])
+    derivs = volar.derivatives(folder / "plane.avl", 1)
+    slope_a: float = derivs["derivatives"]["CLa"]
+    neutral: Optional[float] = derivs["neutral_point"]
+    body = volar.derivatives(folder / "plane.avl", axes="body")
+    print(slope_a, neutral, body["derivatives"]["CXu"], body["controls"][0]["name"])
     every = volar.modes(folder / "bd.avl", None)
     listed = volar.modes(folder / "bd.avl", [1, 2])
     print(alpha, len(every), listed[0]["case"], every[0]["eigenvalues"][0]["im"])

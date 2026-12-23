@@ -18,7 +18,7 @@ use volar_aero::{
     stability_rates, stability_summary, strip_force_blocks, strip_forces_text, surface_force_rows,
     surface_forces_text, total_force_values, total_forces_text, variable_derivatives, vinfab,
 };
-use volar_aero::{BodyMomentDerivatives, Listing, SolvedState, body_moment_derivatives_text};
+use volar_aero::{Listing, SolvedState, body_moment_derivatives_text};
 use volar_aero::{
     Session, TRIM_ITERATIONS, TrimStep, Trimmed, case_constraints, exec, trim_listing,
 };
@@ -35,6 +35,7 @@ use volar_io::run::tables::{Constraint, ICTOT, Parameter, UNNAMED, Variable};
 
 use serde_json::{Value, json};
 use volar_cli::cli::CaseArg;
+use volar_cli::derivs_json::{Derivs, derivs_json, stability_parts};
 use volar_io::avl::AvlFile;
 
 use crate::check::{error_text, warning_lines};
@@ -1329,18 +1330,6 @@ fn columns<'a>(
         .collect()
 }
 
-/// The derivative listing `volar derivs` prints after the total forces.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Derivs {
-    /// AVL's ST: the stability-axis derivatives, neutral point and
-    /// spiral parameter.
-    Stability,
-    /// AVL's SB: the geometry-axis (body-axis) derivatives.
-    Body,
-    /// AVL's SM (T703): stability-axis forces with body-axis moments.
-    Mixed,
-}
-
 /// A number in the geometry JSON's rules: a JSON number when finite (the
 /// shortest form that reads back to the same bits), else `"NaN"`,
 /// `"Infinity"` or `"-Infinity"`.
@@ -1861,125 +1850,6 @@ impl Model<'_> {
         })
     }
 
-    /// The ST (or, for `Derivs::Mixed`, SM) derivatives of a solved case.
-    fn stability_parts(
-        &self,
-        kind: Derivs,
-        point: &OperatingPoint,
-        solution: &Solution,
-    ) -> BodyMomentDerivatives {
-        let refs = references(&self.file.header);
-        let dir = AxisOptions::default().dir();
-        let t = &solution.totals;
-        let fs = vinfab(point.alpha, point.beta);
-        let rates = stability_rates(point.wrot, point.alpha, dir);
-        let xref = point.xyz_ref[0];
-        if kind == Derivs::Mixed {
-            return body_moment_derivatives(t, &fs, &rates, dir, xref, refs);
-        }
-        let (controls, designs) = variable_derivatives(t, point.alpha, dir);
-        BodyMomentDerivatives {
-            forces: force_derivatives(t, &fs, &rates, refs),
-            moments: moment_derivatives(t, &fs, &rates, point.alpha, dir, refs),
-            controls,
-            designs,
-            summary: stability_summary(t, &fs, &rates, point.alpha, xref, refs),
-        }
-    }
-
-    /// `volar derivs --json` (T735): one case's ST, SM or SB derivatives at
-    /// full precision, keyed by AVL's names.
-    fn derivs_json(&self, kind: Derivs, s: &Solved) -> Value {
-        let file = self.file;
-        let refs = references(&file.header);
-        let dir = AxisOptions::default().dir();
-        let named = |names: &[&str], rows: Vec<Vec<(String, f64)>>| -> Value {
-            names
-                .iter()
-                .zip(rows)
-                .map(|(n, row)| {
-                    let mut o = serde_json::Map::new();
-                    o.insert("name".into(), json!(n));
-                    for (k, v) in row {
-                        o.insert(k, number(v));
-                    }
-                    Value::Object(o)
-                })
-                .collect()
-        };
-        let (controls, designs) = (file.control_names(), file.design_names());
-        if kind == Derivs::Body {
-            let m = body_axis_derivatives(&s.solution.totals, dir, refs);
-            let six = |c: &volar_aero::BodyAxisDeriv| {
-                ["CX", "CY", "CZ", "Cl", "Cm", "Cn"]
-                    .iter()
-                    .map(|q| (*q).to_string())
-                    .zip(c.rows())
-                    .collect::<Vec<_>>()
-            };
-            let mut d = serde_json::Map::new();
-            for (vars, cols) in [(["u", "v", "w"], &m.velocity), (["p", "q", "r"], &m.rate)] {
-                for (var, c) in vars.iter().zip(cols) {
-                    for (q, v) in six(c) {
-                        d.insert(format!("{q}{var}"), number(v));
-                    }
-                }
-            }
-            return json!({
-                "case": s.case,
-                "listing": "SB",
-                "derivatives": d,
-                "controls": named(&controls, m.controls.iter().map(six).collect()),
-                "designs": named(&designs, m.designs.iter().map(six).collect()),
-            });
-        }
-        let p = self.stability_parts(kind, &s.point, &s.solution);
-        let mut d = serde_json::Map::new();
-        for (q, x) in [
-            ("CL", &p.forces.cl),
-            ("CY", &p.forces.cy),
-            ("CD", &p.forces.cd),
-            ("Cl", &p.moments.cl),
-            ("Cm", &p.moments.cm),
-            ("Cn", &p.moments.cn),
-        ] {
-            for (var, v) in [
-                ("a", x.alpha),
-                ("b", x.beta),
-                ("p", x.p),
-                ("q", x.q),
-                ("r", x.r),
-            ] {
-                d.insert(format!("{q}{var}"), number(v));
-            }
-        }
-        let eight = |c: &VariableDerivative, f: &FarFieldValues| {
-            [
-                ("CL", c.cl),
-                ("CY", c.cy),
-                ("CD", c.cd),
-                ("Cl", c.roll),
-                ("Cm", c.pitch),
-                ("Cn", c.yaw),
-                ("CDff", f.cd),
-                ("e", f.spanef),
-            ]
-            .map(|(k, v)| (k.to_string(), v))
-            .to_vec()
-        };
-        let ff = &s.solution.far_field;
-        let opt = |v: Option<f64>| v.map_or(Value::Null, number);
-        json!({
-            "case": s.case,
-            "listing": if kind == Derivs::Mixed { "SM" } else { "ST" },
-            "derivatives": d,
-            "controls": named(&controls, p.controls.iter().zip(&ff.d).map(|(c, f)| eight(c, f)).collect()),
-            "designs": named(&designs, p.designs.iter().zip(&ff.g).map(|(c, f)| eight(c, f)).collect()),
-            "neutral_point": opt(p.summary.neutral_point),
-            "spiral": opt(p.summary.spiral),
-        })
-    }
-
     /// EXEC on run case `case` (from 1) with the overrides, from a fresh
     /// session's state (zero angles, rates and deflections), the bodies set
     /// up about the case's own reference point (T759, T396).
@@ -2116,7 +1986,7 @@ impl Model<'_> {
                 } else if self.listings.shear {
                     with_clamps(self.shear_json(s))
                 } else if let Some(kind) = self.listings.derivs {
-                    let mut v = self.derivs_json(kind, s);
+                    let mut v = derivs_json(self.file, kind, s.case, &s.point, &s.solution);
                     // T1115: the alpha-dot block's numbers.
                     if self.listings.alpha_dot {
                         v["alpha_dot"] = self.alpha_dot_json(s)?;
@@ -3476,7 +3346,7 @@ impl Model<'_> {
                 );
             }
             Some(kind) => {
-                let d = self.stability_parts(kind, &point, &solution);
+                let d = stability_parts(&self.file.header, kind, &point, &solution);
                 let design_names = file.design_names();
                 let text = if kind == Derivs::Mixed {
                     body_moment_derivatives_text

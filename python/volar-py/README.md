@@ -75,6 +75,11 @@ its failed points as `[[parameter]]` tables to paste into a sweep file.
 a list of those cases' dicts (each case once, in run-file order, as
 `volar modes --case 3,1` lists them) and `case=None` one for every
 run case.
+`volar.derivatives("plane.avl", 1)` (T2624) returns run case 1's stability
+and control derivatives as `volar derivs --json` gives them:
+`["derivatives"]["CLa"]`, `["neutral_point"]`, `["spiral"]` and a dict per
+control. `axes="body"` gives AVL's body axis listing (SB) and
+`axes="mixed"` stability axis forces with body axis moments (SM).
 `volar.sensitivities("sweep.toml", "all", sort="CD", top=5)` (T2616) returns
 the dict `volar sweep FILE --sensitivities PATH,... --json` prints: how the
 outputs of the sweep file's base run case change with model paths (one, a

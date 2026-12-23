@@ -9,9 +9,11 @@
 //! which `.mass` file a command reads ([`mass_file`]), and the per-case
 //! JSON of `volar modes --json` ([`modes_json`]), and the table of
 //! `volar sweep --sensitivities` ([`sensitivities`]), and the JSON of
-//! `volar sweep --summary --best` ([`sweep_best`]).
+//! `volar sweep --summary --best` ([`sweep_best`]), and the per-case JSON
+//! of `volar derivs --json` ([`derivs_json`]).
 
 pub mod cli;
+pub mod derivs_json;
 pub mod dynamics;
 pub mod logcheck;
 pub mod mass_file;

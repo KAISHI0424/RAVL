@@ -42,6 +42,25 @@ class _Trimmed(TypedDict):
     outputs: dict[str, float]
     iterations: int
 
+# `volar.derivatives`'s dicts (T2624): `volar derivs --json`'s case objects,
+# as docs/schema/derivs.schema.json describes them. A control's or design
+# variable's dict holds its `name` and its derivatives by AVL's names.
+class _StabilityDerivatives(TypedDict):
+    case: int
+    listing: Literal["ST", "SM"]
+    derivatives: dict[str, float]
+    controls: list[dict[str, Union[str, float]]]
+    designs: list[dict[str, Union[str, float]]]
+    neutral_point: Optional[float]
+    spiral: Optional[float]
+
+class _BodyDerivatives(TypedDict):
+    case: int
+    listing: Literal["SB"]
+    derivatives: dict[str, float]
+    controls: list[dict[str, Union[str, float]]]
+    designs: list[dict[str, Union[str, float]]]
+
 class _MassSensitivities(TypedDict):
     mass: _Complex
     ixx: _Complex
@@ -270,6 +289,12 @@ def sweep(
 ) -> tuple[dict[str, object], _SweepSummary]: ...
 def sweep_points(path: _Path) -> _SweepPoints: ...
 def check_sweep(path: _Path) -> _CheckSweep: ...
+@overload
+def derivatives(
+    path: _Path, case: int = 1, *, axes: Literal["stability", "mixed"] = "stability"
+) -> _StabilityDerivatives: ...
+@overload
+def derivatives(path: _Path, case: int = 1, *, axes: Literal["body"]) -> _BodyDerivatives: ...
 def sensitivities(
     path: _Path,
     paths: Union[str, Sequence[str]],

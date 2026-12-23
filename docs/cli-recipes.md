@@ -477,6 +477,69 @@ These differences are induced drag only: supra.run's `CDo` is the same at
 every point, so the sections' own drag, which a flap also changes, is not
 in them. The next section shows how to add it to a solve.
 
+## Which dimensions cut the trimmed drag
+
+`sensitivities` in a sweep file asks how each output changes with a
+dimension of the model. When the run case trims, as here, the airplane is
+balanced again after each small change, so the numbers are those of an
+airplane that still flies level at the same `CL`. This sweep asks about
+the Supra's wing tip chord, how far aft the tail sits, and the tail's
+angle:
+
+```toml
+# Which dimensions of the Supra sailplane cut its trimmed drag: run case 2
+# trims alpha to CL and the controls to zero moments, at each CL below and
+# again for a small change of each dimension.
+[sweep]
+model = "supra.avl"
+case = 2
+
+[[parameter]]
+path = "CL"
+values = [0.4, 0.7, 1]
+
+[output]
+columns = ["CL", "CD"]
+sensitivities = ["Outer Wing.section5.chord", "Stab.translate_x", "Stab.angle"]
+```
+
+```console
+$ volar sweep drag-dimensions.toml -o drag-dimensions.csv
+```
+
+The column `d(CD)/d(Stab.translate_x)` is the change of `CD` for one unit
+more of the tail's x position, in the units of the `.avl` file (inches
+and degrees here). In millionths of `CD`:
+
+| CL | Tip chord, per inch | Tail further aft, per inch | Tail angle, per degree |
+|----|---------------------|----------------------------|------------------------|
+| 0.4 | -2.140 | -0.091 | 0.010 |
+| 0.7 | -5.252 | -0.547 | -0.025 |
+| 1 | -11.013 | -2.885 | -0.042 |
+
+A negative number means that more of the dimension cuts the drag. The tip
+chord does most, and more so at high lift. The tail angle does almost
+nothing: `d(trim(elevator))/d(Stab.angle)` is about -1.01, so the elevator
+gives back each degree that the tail gains.
+
+The numbers are slopes, so they rank small changes. Check a large change
+by editing the model and trimming it. At `CL` 1 the slope promises 29
+millionths for a tail 10 inches further aft, and the edited airplane saves
+18. For one inch more tip chord it promises 11, and the edited airplane
+saves 13.
+
+They also leave out two things. The
+sections' own drag is supra.run's fixed `CDo`, so the friction of the added
+wing area is not counted. `CL` and `CD` keep the reference area `Sref`
+of the file, so the lift force stays the same while the wing grows.
+
+To see how exact the numbers are, `--sensitivities` prints each one with an
+error bound. It uses the run case as supra.run has it, without the sweep:
+
+```console
+$ volar sweep drag-dimensions.toml --sensitivities Stab.translate_x,Stab.angle
+```
+
 ## Profile drag from section polars
 
 `volar solve --polars FILE` takes each strip's profile drag and section

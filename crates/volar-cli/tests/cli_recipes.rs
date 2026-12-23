@@ -67,7 +67,7 @@ fn every_recipe_runs() {
         .unwrap()
         .replace("\r\n", "\n");
     let list = recipes(&page);
-    assert_eq!(list.len(), 96);
+    assert_eq!(list.len(), 98);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -152,6 +152,13 @@ fn every_recipe_runs() {
             .replace("\r\n", "\n");
     assert!(page.contains(&format!("```toml\n{sweep}```\n")));
     std::fs::write(dir.join("flap-polars.toml"), sweep).unwrap();
+    // T2603: the dimensions that cut the trimmed drag.
+    let sweep =
+        std::fs::read_to_string(workspace_root().join("tests/data/recipes/drag-dimensions.toml"))
+            .unwrap()
+            .replace("\r\n", "\n");
+    assert!(page.contains(&format!("```toml\n{sweep}```\n")));
+    std::fs::write(dir.join("drag-dimensions.toml"), sweep).unwrap();
     // The side files and keystrokes shown on the page are the ones used.
     // (Not test.polars: a side file beside test.avl would join its
     // `volar check` report, T1132.)
@@ -240,6 +247,7 @@ fn every_recipe_runs() {
     assert!(column(5).windows(2).all(|w| w[1] > w[0]));
     assert!(column(7).windows(2).all(|w| w[1] < w[0]));
     flap_polars(&page, &dir);
+    drag_dimensions(&page, &dir);
     // T1215: the twist changes the strips' polars of the same sweep.
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
     let (plain, twisted) = (
@@ -601,4 +609,73 @@ fn flap_polars(page: &str, dir: &Path) {
             assert_eq!(x.to_bits(), want.to_bits(), "row {k} {name}: {x} {want}");
         }
     }
+}
+
+/// T2603: the page's table of drag sensitivities is the CSV's, so are the
+/// numbers in the text below it, and the tail arm's derivative at CL = 1 is
+/// the difference of two `volar trim` runs on edited files.
+fn drag_dimensions(page: &str, dir: &Path) {
+    let csv = std::fs::read_to_string(dir.join("drag-dimensions.csv")).unwrap();
+    let t = volar_aero::sweep::read_sweep_file_csv(&csv).unwrap();
+    assert_eq!(t.parameters, ["target(CL)"]);
+    let cell = |k: usize, name: &str| {
+        let at = t.outputs.iter().position(|o| o == name).unwrap();
+        t.rows[k].result.as_ref().unwrap()[at]
+    };
+    let cl = [0.4, 0.7, 1.0];
+    assert_eq!(t.rows.len(), cl.len());
+    for (k, cl) in cl.into_iter().enumerate() {
+        assert_eq!(t.rows[k].values, [cl]);
+        let d = |path: &str| 1e6 * cell(k, &format!("d(CD)/d({path})"));
+        let (chord, arm, angle) = (
+            d("Outer Wing.section5.chord"),
+            d("Stab.translate_x"),
+            d("Stab.angle"),
+        );
+        let line = format!("| {cl} | {chord:.3} | {arm:.3} | {angle:.3} |\n");
+        assert!(page.contains(&line), "{line}");
+        // The elevator gives back what the tail angle adds, and the lift
+        // stays the target.
+        let elevator = cell(k, "d(trim(elevator))/d(Stab.angle)");
+        assert!((elevator + 1.01).abs() < 0.005, "{elevator}");
+        assert!(cell(k, "d(CL)/d(Stab.translate_x)").abs() < 1e-9);
+    }
+    let arm = 1e6 * cell(2, "d(CD)/d(Stab.translate_x)");
+    let chord = 1e6 * cell(2, "d(CD)/d(Outer Wing.section5.chord)");
+    assert_eq!(
+        (format!("{:.0}", -10.0 * arm), format!("{:.0}", -chord)),
+        ("29".into(), "11".into())
+    );
+
+    let text = std::fs::read_to_string(dir.join("supra.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    for ext in ["run", "mass"] {
+        std::fs::copy(
+            dir.join(format!("supra.{ext}")),
+            dir.join(format!("supra-edit.{ext}")),
+        )
+        .unwrap();
+    }
+    let trimmed_cd = |old: &str, new: &str| {
+        assert_eq!(text.matches(old).count(), 1, "{old}");
+        std::fs::write(dir.join("supra-edit.avl"), text.replace(old, new)).unwrap();
+        let out = run(dir, "volar trim supra-edit.avl --case 2 --cl 1 --json");
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        v["cases"][0]["totals"]["CD"].as_f64().unwrap()
+    };
+    let tail = "\n37.5 0.0  2.1";
+    let cd = |x: f64| trimmed_cd(tail, &format!("\n{x} 0.0  2.1"));
+    // The page's two large changes.
+    let base = cd(37.5);
+    assert_eq!(base.to_bits(), cell(2, "CD").to_bits());
+    let tip = trimmed_cd("35.50        2.3 ", "35.50        3.3 ");
+    let saved = |cd: f64| format!("{:.0}", 1e6 * (base - cd));
+    assert_eq!((saved(cd(47.5)), saved(tip)), ("18".into(), "13".into()));
+    // The same step as the sweep's, 1e-4 of the value.
+    let (up, down) = (37.5 + 37.5e-4, 37.5 - 37.5e-4);
+    let want = cd(up) - cd(down);
+    let got = cell(2, "d(CD)/d(Stab.translate_x)") * (up - down);
+    assert!(want.abs() > 1e-8, "{want}");
+    assert!((got - want).abs() < 1e-14, "{got} {want}");
 }

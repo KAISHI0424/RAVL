@@ -1,0 +1,14 @@
+# Which dimensions of the Supra sailplane cut its trimmed drag: run case 2
+# trims alpha to CL and the controls to zero moments, at each CL below and
+# again for a small change of each dimension.
+[sweep]
+model = "supra.avl"
+case = 2
+
+[[parameter]]
+path = "CL"
+values = [0.4, 0.7, 1]
+
+[output]
+columns = ["CL", "CD"]
+sensitivities = ["Outer Wing.section5.chord", "Stab.translate_x", "Stab.angle"]

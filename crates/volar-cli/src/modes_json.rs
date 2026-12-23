@@ -417,7 +417,13 @@ pub fn file_cases_json(
     wanted: &[usize],
     o: &CaseOptions,
 ) -> Result<Vec<Result<Value, String>>, String> {
-    let cases = file_cases_json_with(path, wanted, o, None)?;
+    let cases = file_cases_json_with(
+        path,
+        wanted,
+        o,
+        None,
+        &crate::trim_edit::TrimTargets::default(),
+    )?;
     Ok(cases.into_iter().map(|c| c.map(|(v, _)| v)).collect())
 }
 
@@ -427,6 +433,8 @@ pub fn file_cases_json(
 /// program gives them, and `swept` (the program's own is at its top); the
 /// text beside it names the strips read past a table's edge at the trimmed
 /// state ([`crate::strip_polars::clamp_note`]), `None` when there are none.
+/// Each case is first edited for `targets` (T2679), as `volar modes --cl` and
+/// `--velocity` edit it.
 ///
 /// # Errors
 /// As [`file_cases_json`], and when the side file is refused.
@@ -436,9 +444,10 @@ pub fn file_cases_json_with(
     wanted: &[usize],
     o: &CaseOptions,
     polars: Option<&std::path::Path>,
+    targets: &crate::trim_edit::TrimTargets,
 ) -> Result<Vec<Result<(Value, Option<String>), String>>, String> {
     use crate::strip_polars::{add_state_json, clamp_note, read_polars};
-    let loaded = load_quiet(path)?;
+    let mut loaded = load_quiet(path)?;
     // T2239: the run file's cases only, as `volar modes` refuses others.
     let n = match &loaded.run {
         volar_io::case::RunFile::Read { tables, .. } => tables.nrun,
@@ -456,6 +465,7 @@ pub fn file_cases_json_with(
     };
     let wanted = wanted_cases(asked, n, &loaded.run_name)?;
     let wanted = wanted.as_slice();
+    crate::trim_edit::edit_loaded(&mut loaded, path, wanted, targets);
     let refs = volar_aero::references(&loaded.file.header);
     let polars = polars
         .map(|side| read_polars(side, &loaded.file, path).map(|p| p.with_mesh(&loaded.mesh)))

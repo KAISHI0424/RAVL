@@ -123,23 +123,7 @@ fn edit_for_targets(
         moment_zero,
         ..Default::default()
     };
-    if t.is_empty() {
-        return Ok(());
-    }
-    // The mass file's values for --velocity, as `volar trim` reads them.
-    let mass_file = volar_io::mass::read_mass_file(&volar_cli::mass_file::path_for(path)).ok();
-    let mass = volar_io::run::mass::MassValues::from_file(mass_file.as_ref());
-    let r = references(&loaded.file.header);
-    let refs = volar_io::run::flight::FlightReferences {
-        sref: r.sref,
-        cref: r.cref,
-        bref: r.bref,
-    };
-    if let RunFile::Read { tables, .. } = &mut loaded.run {
-        for &case in wanted {
-            volar_cli::trim_edit::edit_case(tables, case, &t, refs, &mass);
-        }
-    }
+    volar_cli::trim_edit::edit_loaded(loaded, path, wanted, &t);
     Ok(())
 }
 

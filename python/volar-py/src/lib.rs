@@ -756,14 +756,17 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// order. `polars` names a side file of section polars: each case is then
 /// trimmed with their drag and moments, as `volar modes --polars` trims
 /// it, its dict also has `clamped`, `re_range`, `re_range_at` and `swept`,
-/// and strips read past a table's edge give a UserWarning. `case=None` gives every run case's dict, in a list, and a list
+/// and strips read past a table's edge give a UserWarning. `velocity` trims
+/// each case for level flight at that speed (in the .mass file's units) and
+/// `cl` trims its alpha to that lift coefficient first, as `volar modes
+/// --velocity` and `--cl` do; give one of them. `case=None` gives every run case's dict, in a list, and a list
 /// of cases (`case=[1, 3]`, or a tuple or range) their dicts, each case once
 /// in run-file order as `volar modes --case 3,1` lists them. Raises
 /// ValueError when the file can't be loaded, a case is not in the run file
 /// or has no modes (the message `volar modes` prints).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, velocity = None, cl = None))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -773,7 +776,25 @@ fn modes<'py>(
     conditions: bool,
     eispack: bool,
     polars: Option<std::path::PathBuf>,
+    velocity: Option<f64>,
+    cl: Option<f64>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    if velocity.is_some() && cl.is_some() {
+        return Err(PyValueError::new_err("give either velocity or cl"));
+    }
+    if velocity.is_some_and(|v| !(v.is_finite() && v > 0.0)) {
+        return Err(PyValueError::new_err(
+            "velocity must be a finite number above zero",
+        ));
+    }
+    if cl.is_some_and(|c| !c.is_finite()) {
+        return Err(PyValueError::new_err("cl must be finite"));
+    }
+    let targets = TrimTargets {
+        cl,
+        velocity,
+        ..TrimTargets::default()
+    };
     let levels = levels
         .map(volar_cli::cli::levels)
         .transpose()
@@ -798,7 +819,13 @@ fn modes<'py>(
     }
     let cases = py
         .detach(|| {
-            volar_cli::modes_json::file_cases_json_with(&path, &wanted, &o, polars.as_deref())
+            volar_cli::modes_json::file_cases_json_with(
+                &path,
+                &wanted,
+                &o,
+                polars.as_deref(),
+                &targets,
+            )
         })
         .map_err(PyValueError::new_err)?;
     let mut texts = Vec::with_capacity(cases.len());

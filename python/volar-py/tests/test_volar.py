@@ -1739,6 +1739,51 @@ def test_modes_with_section_polars_equal_the_cli(tmp_path):
         assert printed == f"volar modes: {e.value}\n"
 
 
+@pytest.mark.parametrize("sample, speeds", [("plane", [28, 34, 40, 46.5, 60]), ("bd", [20, 25, 30, 35.5, 50])])
+def test_modes_at_a_speed_or_lift_equal_the_cli(sample, speeds):
+    """T2679: `velocity=` and `cl=` give `volar modes --velocity/--cl`'s
+    cases bit for bit; the velocity is the state's, and changes the modes."""
+    path = RUNS / f"{sample}.avl"
+
+    def program(*flags):
+        args = [VOLAR, "modes", str(path), "--json", "-q", *flags]
+        r = subprocess.run(args, capture_output=True, text=True)
+        return json.loads(r.stdout)
+
+    values = []
+    for v in speeds:
+        got = volar.modes(path, 1, velocity=v, levels="A,I")
+        assert got == program("--case", "1", "--velocity", str(v), "--levels", "A,I")["cases"][0]
+        assert got["state"]["velocity"] == v
+        values.append(got["eigenvalues"][0]["re"])
+    assert len(set(values)) == len(speeds)
+    alphas = []
+    for cl in [0.3, 0.7]:
+        got = volar.modes(path, None, cl=cl)
+        assert got == program("--cl", str(cl))["cases"] and got
+        alphas.append(got[0]["state"]["alpha"])
+    assert alphas[0] < alphas[1]
+    # A lift no trim reaches: the program lists the case as skipped.
+    skipped = program("--case", "1", "--cl", "500")["skipped"]
+    with pytest.raises(ValueError) as e:
+        volar.modes(path, 1, cl=500)
+    assert "Cannot trim" in str(e.value)
+    assert [s["message"] for s in skipped] == [str(e.value)]
+
+
+def test_modes_target_refusals():
+    path = RUNS / "plane.avl"
+    for kwargs, said in [
+        ({"velocity": 30, "cl": 0.5}, "give either velocity or cl"),
+        ({"velocity": 0}, "velocity must be a finite number above zero"),
+        ({"velocity": math.inf}, "velocity must be a finite number above zero"),
+        ({"cl": math.nan}, "cl must be finite"),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.modes(path, 1, **kwargs)
+        assert str(e.value) == said
+
+
 def test_modes_refusals():
     with pytest.raises(ValueError, match="^can't read "):
         volar.modes(RUNS / "gone.avl")

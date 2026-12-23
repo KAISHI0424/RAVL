@@ -110,6 +110,33 @@ pub fn edit_case(
     }
 }
 
+/// Edits the `wanted` run cases (from 1) of the configuration `loaded` from
+/// `path` for `t`, as `volar trim` edits its case (T1663): the mass file's
+/// values for `--velocity` are read from the file the command would read.
+pub fn edit_loaded(
+    loaded: &mut crate::dynamics::Loaded,
+    path: &std::path::Path,
+    wanted: &[usize],
+    t: &TrimTargets,
+) {
+    if t.is_empty() {
+        return;
+    }
+    let mass_file = volar_io::mass::read_mass_file(&crate::mass_file::path_for(path)).ok();
+    let mass = MassValues::from_file(mass_file.as_ref());
+    let r = volar_aero::references(&loaded.file.header);
+    let refs = volar_io::run::flight::FlightReferences {
+        sref: r.sref,
+        cref: r.cref,
+        bref: r.bref,
+    };
+    if let volar_io::case::RunFile::Read { tables, .. } = &mut loaded.run {
+        for &case in wanted {
+            edit_case(tables, case, t, refs, &mass);
+        }
+    }
+}
+
 /// AVL's default case (no run file read) solved directly at `t`'s values
 /// instead: its rates are zero, so the angles, the Mach number and the
 /// controls set directly are all that changes.

@@ -871,6 +871,8 @@ def modes(
     conditions: bool = False,
     eispack: bool = False,
     polars: None = None,
+    velocity: Optional[float] = None,
+    cl: Optional[float] = None,
 ) -> _ModesCase: ...
 @overload
 def modes(
@@ -882,6 +884,8 @@ def modes(
     conditions: bool = False,
     eispack: bool = False,
     polars: _Path,
+    velocity: Optional[float] = None,
+    cl: Optional[float] = None,
 ) -> _PolarModesCase: ...
 @overload
 def modes(
@@ -893,6 +897,8 @@ def modes(
     conditions: bool = False,
     eispack: bool = False,
     polars: None = None,
+    velocity: Optional[float] = None,
+    cl: Optional[float] = None,
 ) -> list[_ModesCase]: ...
 @overload
 def modes(
@@ -904,6 +910,8 @@ def modes(
     conditions: bool = False,
     eispack: bool = False,
     polars: _Path,
+    velocity: Optional[float] = None,
+    cl: Optional[float] = None,
 ) -> list[_PolarModesCase]: ...
 @overload
 def sweep_summary(path: _Path) -> _SweepSummary: ...

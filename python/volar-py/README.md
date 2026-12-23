@@ -85,7 +85,10 @@ its failed points as `[[parameter]]` tables to paste into a sweep file.
 `eispack=True` as the options of the same names). `polars="test.polars"`
 (T2672) trims each case with a side file's section polars first, as `volar
 modes --polars` does, and the dict says with `clamped`, `re_range`,
-`re_range_at` and `swept` how the tables were read. `case=[1, 3]` returns
+`re_range_at` and `swept` how the tables were read. `velocity=40` (T2679)
+trims the case for level flight at that speed first (in the .mass file's
+units), or `cl=0.6` to that lift coefficient, as `volar modes --velocity`
+and `--cl` do, so a loop over speeds needs no run files. `case=[1, 3]` returns
 a list of those cases' dicts (each case once, in run-file order, as
 `volar modes --case 3,1` lists them) and `case=None` one for every
 run case.

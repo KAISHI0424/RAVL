@@ -67,7 +67,7 @@ fn every_recipe_runs() {
         .unwrap()
         .replace("\r\n", "\n");
     let list = recipes(&page);
-    assert_eq!(list.len(), 95);
+    assert_eq!(list.len(), 96);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -145,6 +145,13 @@ fn every_recipe_runs() {
             .unwrap();
     assert!(page.contains(&format!("```toml\n{sweep}```\n")));
     std::fs::write(dir.join("trimmed-polar.toml"), sweep).unwrap();
+    // T2600: the flap settings' polars.
+    let sweep =
+        std::fs::read_to_string(workspace_root().join("tests/data/recipes/flap-polars.toml"))
+            .unwrap()
+            .replace("\r\n", "\n");
+    assert!(page.contains(&format!("```toml\n{sweep}```\n")));
+    std::fs::write(dir.join("flap-polars.toml"), sweep).unwrap();
     // The side files and keystrokes shown on the page are the ones used.
     // (Not test.polars: a side file beside test.avl would join its
     // `volar check` report, T1132.)
@@ -232,6 +239,7 @@ fn every_recipe_runs() {
     // Alpha rises and the elevator goes trailing edge up with lift, steadily.
     assert!(column(5).windows(2).all(|w| w[1] > w[0]));
     assert!(column(7).windows(2).all(|w| w[1] < w[0]));
+    flap_polars(&page, &dir);
     // T1215: the twist changes the strips' polars of the same sweep.
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
     let (plain, twisted) = (
@@ -549,4 +557,48 @@ fn plot_script_usage_matches_the_recipe() {
         .collect();
     assert_eq!(usage, block);
     assert!(block.iter().any(|l| l.contains(" --save ")));
+}
+
+/// T2600: the flap polars' table on the page is the CSV's (for each CL the
+/// flap setting with the least CD, that CD and the one at no flap), and
+/// three points equal `volar trim --json` bit for bit.
+fn flap_polars(page: &str, dir: &Path) {
+    let csv = std::fs::read_to_string(dir.join("flap-polars.csv")).unwrap();
+    let t = volar_aero::sweep::read_sweep_file_csv(&csv).unwrap();
+    assert_eq!(t.parameters, ["flap", "target(CL)"]);
+    assert_eq!(t.outputs[..4], ["CL", "CD", "CDff", "e"]);
+    assert_eq!(t.rows.len(), 20);
+    let cd = |r: &volar_aero::sweep::SweepFileRow| r.result.as_ref().unwrap()[1];
+    for cl in [0.2, 0.4, 0.6, 0.8, 1.0] {
+        let rows: Vec<_> = t.rows.iter().filter(|r| r.values[1] == cl).collect();
+        assert_eq!(rows.len(), 4);
+        let best = rows.iter().min_by(|a, b| cd(a).total_cmp(&cd(b))).unwrap();
+        let none = rows.iter().find(|r| r.values[0] == 0.0).unwrap();
+        let line = format!(
+            "| {cl} | {} | {:.6} | {:.6} |\n",
+            best.values[0],
+            cd(best),
+            cd(none)
+        );
+        assert!(page.contains(&line), "{line}");
+        // The rest of CD is the run case's CDo, the same at every point.
+        for r in rows {
+            let v = r.result.as_ref().unwrap();
+            assert!((v[1] - v[2] - 0.015).abs() < 1.5e-3, "{v:?}");
+        }
+    }
+    for k in [0, 11, 19] {
+        let (flap, cl) = (t.rows[k].values[0], t.rows[k].values[1]);
+        let out = run(
+            dir,
+            &format!("volar trim supra.avl --case 2 --cl {cl} --control=flap={flap} --json"),
+        );
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let totals = &v["cases"][0]["totals"];
+        let got = t.rows[k].result.as_ref().unwrap();
+        for (name, x) in [("CL", got[0]), ("CD", got[1])] {
+            let want = totals[name].as_f64().unwrap_or_else(|| panic!("{totals}"));
+            assert_eq!(x.to_bits(), want.to_bits(), "row {k} {name}: {x} {want}");
+        }
+    }
 }

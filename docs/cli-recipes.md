@@ -435,6 +435,48 @@ $ volar sweep trimmed-polar.toml -o trimmed-polar.csv
 $ volar sweep --summary trimmed-polar.csv
 ```
 
+A second parameter gives one polar for each of its values. This sweep
+trims the Supra sailplane at every flap setting and every CL (20 points,
+the first parameter changing slowest):
+
+```toml
+# Trimmed drag polars of the Supra sailplane at four flap settings: run case
+# 2 trims alpha to CL and the controls to zero moments, at each CL below.
+[sweep]
+model = "supra.avl"
+case = 2
+
+[[parameter]]
+path = "flap"
+values = [-3, 0, 3, 6]
+
+[[parameter]]
+path = "CL"
+values = [0.2, 0.4, 0.6, 0.8, 1]
+
+[output]
+columns = ["CL", "CD", "CDff", "e"]
+```
+
+```console
+$ volar sweep flap-polars.toml -o flap-polars.csv
+```
+
+For each CL, the rows with the least `CD` show which setting to fly. The
+flap goes down as the lift goes up:
+
+| CL | Best flap (degrees) | CD there | CD with the flap at 0 |
+|----|---------------------|----------|-----------------------|
+| 0.2 | -3 | 0.015733 | 0.015764 |
+| 0.4 | 0 | 0.017920 | 0.017920 |
+| 0.6 | 0 | 0.021572 | 0.021572 |
+| 0.8 | 3 | 0.026699 | 0.026724 |
+| 1 | 6 | 0.033307 | 0.033372 |
+
+These differences are induced drag only: supra.run's `CDo` is the same at
+every point, so the sections' own drag, which a flap also changes, is not
+in them. The next section shows how to add it to a solve.
+
 ## Profile drag from section polars
 
 `volar solve --polars FILE` takes each strip's profile drag and section

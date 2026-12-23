@@ -312,6 +312,36 @@ impl CaseSolids {
     }
 }
 
+/// Why [`CaseSolids::with_wing_options`] can't mesh the surfaces again
+/// (task T2569).
+#[derive(Debug, Clone, PartialEq)]
+pub enum WingOptionsError {
+    /// The options themselves are bad ([`crate::loft::MeshOptions::check`]).
+    Options(crate::loft::WingMeshError),
+    /// A surface's new mesh fails.
+    Surface {
+        /// The surface (0-based, in file order).
+        index: usize,
+        /// Its name in the `.avl` file.
+        name: String,
+        /// Why.
+        error: crate::loft::WingMeshError,
+    },
+}
+
+impl std::fmt::Display for WingOptionsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WingOptionsError::Options(e) => write!(f, "{e}"),
+            WingOptionsError::Surface { name, error, .. } => {
+                write!(f, "surface {}: {error}", name.trim())
+            }
+        }
+    }
+}
+
+impl std::error::Error for WingOptionsError {}
+
 impl CaseSolids {
     /// The solids with every surface (and its `YDUPLICATE` image) meshed
     /// again with blunt trailing edges of at most `fraction` chords closed
@@ -320,14 +350,15 @@ impl CaseSolids {
     /// ([`CaseSolids::with_plates`]).
     ///
     /// # Errors
-    /// [`crate::loft::WingMeshError::SharpTe`] for a bad fraction; a surface
+    /// [`crate::loft::WingMeshError::SharpTe`] (as
+    /// [`WingOptionsError::Options`]) for a bad fraction; a surface
     /// that meshed before always meshes again (the closed edge is checked).
     pub fn with_sharp_trailing_edges(
         &self,
         file: &AvlFile,
         dir: &Path,
         fraction: f64,
-    ) -> Result<CaseSolids, crate::loft::WingMeshError> {
+    ) -> Result<CaseSolids, WingOptionsError> {
         let options = crate::loft::MeshOptions {
             sharp_te: Some(fraction),
             ..Default::default()
@@ -342,16 +373,16 @@ impl CaseSolids {
     /// stay as they are.
     ///
     /// # Errors
-    /// [`crate::loft::MeshOptions::check`]'s errors; a surface whose new
-    /// mesh fails (a resampled or closed outline that folds) gives its
-    /// error.
+    /// [`WingOptionsError::Options`] for bad options; the first surface
+    /// whose new mesh fails (a resampled or closed outline that folds) as
+    /// [`WingOptionsError::Surface`].
     pub fn with_wing_options(
         &self,
         file: &AvlFile,
         dir: &Path,
         options: &crate::loft::MeshOptions,
-    ) -> Result<CaseSolids, crate::loft::WingMeshError> {
-        options.check()?;
+    ) -> Result<CaseSolids, WingOptionsError> {
+        options.check().map_err(WingOptionsError::Options)?;
         let mut out = self.clone();
         let mut meshes = std::collections::HashMap::new();
         for s in &mut out.solids {
@@ -372,7 +403,13 @@ impl CaseSolids {
                             error: crate::outline::OutlineError::NoThickness,
                             ..
                         }) => None,
-                        Err(e) => return Err(e),
+                        Err(error) => {
+                            return Err(WingOptionsError::Surface {
+                                index,
+                                name: surface.name.clone(),
+                                error,
+                            });
+                        }
                     };
                     meshes.entry(index).or_insert(m)
                 }

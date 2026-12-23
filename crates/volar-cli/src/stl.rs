@@ -97,8 +97,8 @@ fn kind_word(k: SolidKind) -> &'static str {
 ///
 /// # Errors
 /// The text of [`volar_geom::solids::LayoutFailed`], or of the
-/// [`volar_geom::loft::WingMeshError`] of a wing that can't be meshed at the
-/// chord points asked for.
+/// [`volar_geom::solids::WingOptionsError`] of a surface that can't be meshed
+/// at the chord points asked for.
 pub fn solids(
     file: &volar_io::avl::AvlFile,
     dir: &Path,

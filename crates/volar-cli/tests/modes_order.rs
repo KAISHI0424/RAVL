@@ -5,7 +5,8 @@
 //! - plane and supra: case by case, the k-th eigenvalue equals the k-th
 //!   mode of AVL's `N` listing (tests/data/modenc/plane-nc.log and
 //!   supra-n.log) to its printed digits (half a unit of the last digit),
-//!   in the text, `--json` and `--table`.
+//!   in the text, `--json` and `--table`. bd2 and bdc (T1577) the same
+//!   way, but for real eigenvalues that change places in some cases.
 //! - The default output, and `--order real`, are unchanged byte for byte;
 //!   the eispack output holds the same lines, only reordered; the JSON
 //!   keys stay the same.
@@ -79,14 +80,21 @@ fn printed(text: &str) -> BTreeMap<usize, Vec<(f64, f64)>> {
     m
 }
 
+/// Whether an eigenvalue is AVL's to its printed digits.
+fn same_value((a, b): (f64, f64), (re, im): &(String, String)) -> bool {
+    let (r, i) = (re.parse::<f64>().unwrap(), im.parse::<f64>().unwrap());
+    (a - r).abs() <= 1.0001 * half_unit(re) && (b - i).abs() <= 1.0001 * half_unit(im)
+}
+
 fn assert_same_order(what: &str, ours: &[(f64, f64)], avl: &[(String, String)]) {
     assert_eq!(ours.len(), avl.len(), "{what}");
-    for (k, ((a, b), (re, im))) in ours.iter().zip(avl).enumerate() {
-        let (r, i) = (re.parse::<f64>().unwrap(), im.parse::<f64>().unwrap());
+    for (k, (&(a, b), theirs)) in ours.iter().zip(avl).enumerate() {
         assert!(
-            (a - r).abs() <= 1.0001 * half_unit(re) && (b - i).abs() <= 1.0001 * half_unit(im),
-            "{what}: mode {}: ours {a} {b}, AVL's {re} {im}",
-            k + 1
+            same_value((a, b), theirs),
+            "{what}: mode {}: ours {a} {b}, AVL's {} {}",
+            k + 1,
+            theirs.0,
+            theirs.1
         );
     }
 }
@@ -129,6 +137,55 @@ fn eispack_order_equals_avls_mode_listing() {
         assert_ne!(ours, default, "{sample}");
         for (k, listing) in &avl {
             assert_same_order(&format!("{sample} case {k}"), &ours[k], listing);
+        }
+    }
+}
+
+/// T1577: bd2 and bdc, whose fuselage body keeps AVL's stale setup through
+/// the session's seven cases. Every eigenvalue equals AVL's to its printed
+/// digits. In the later cases RG's places for the real ones follow the
+/// system's last digits, as volar-aero's `mode_nc.rs` found (T1018), so
+/// there the real eigenvalues may change places, and nothing else: every
+/// complex pair stands at AVL's place in every case. Which cases do is
+/// pinned with glibc's math only, as in `mode_nc.rs`; elsewhere case 1
+/// still holds AVL's order.
+#[test]
+fn eispack_order_on_the_samples_with_a_body() {
+    let root = workspace_root();
+    for (sample, want) in [("bd2", &[7usize][..]), ("bdc", &[4, 5, 6])] {
+        let log = std::fs::read_to_string(root.join(format!("tests/data/modenc/{sample}-n.log")));
+        let avl = log_listings(&log.unwrap());
+        assert_eq!(avl.len(), 7, "{sample}");
+        let path = runs_dir().join(format!("{sample}.avl"));
+        let ours = printed(&modes(&[path.to_str().unwrap(), "--order", "eispack"]));
+        assert_eq!(ours.len(), 7, "{sample}");
+        let mut swapped = Vec::new();
+        for (case, listing) in &avl {
+            let what = format!("{sample} case {case}");
+            let mut mine = ours[case].clone();
+            let moved: Vec<usize> = (0..mine.len())
+                .filter(|&k| !same_value(mine[k], &listing[k]))
+                .collect();
+            if !moved.is_empty() {
+                // Only real eigenvalues, and AVL's list is one of theirs
+                // in another order.
+                assert!(moved.iter().all(|&k| mine[k].1 == 0.0), "{what}: {mine:?}");
+                for (i, &k) in moved.iter().enumerate() {
+                    let from = moved[i..]
+                        .iter()
+                        .copied()
+                        .find(|&j| same_value(mine[j], &listing[k]))
+                        .unwrap_or_else(|| panic!("{what}: no {:?} in {mine:?}", listing[k]));
+                    mine.swap(k, from);
+                }
+                swapped.push(*case);
+            }
+            assert_same_order(&what, &mine, listing);
+        }
+        if volar_testdata::GLIBC_MATH {
+            assert_eq!(swapped, want, "{sample}");
+        } else {
+            assert!(!swapped.contains(&1), "{sample}: {swapped:?}");
         }
     }
 }

@@ -250,6 +250,54 @@ fn xrange_control_and_body_hovers() {
     );
 }
 
+// T2578: the hover on a NACA number names the section, and for one that is
+// no 4-digit section what AVL makes of it (T2572).
+#[test]
+fn naca_numbers_name_their_section() {
+    let on = |number: &str| {
+        let t = format!(
+            "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n8 1\nSECTION\n0 0 0 1 0\nNACA\n{number}\n"
+        );
+        let s = show(&t, 11, 1);
+        let head = format!(
+            "11:1 0-{} | **NACA** - NACA 4-digit section whose camber line is used\\n\\n",
+            number.len()
+        );
+        s.strip_prefix(&head)
+            .unwrap_or_else(|| panic!("{number}: {s}"))
+            .strip_suffix("NACA line, column 1")
+            .unwrap_or_else(|| panic!("{number}: {s}"))
+            .to_string()
+    };
+    let file =
+        |n| format!("Use the real section's file with AFILE (`volar airfoil {n}` writes it)");
+    for (number, text) in [
+        ("0012", "NACA 0012: symmetric (no camber), 12 % thickness".to_string()),
+        ("12", "NACA 0012: symmetric (no camber), 12 % thickness".into()),
+        ("0000", "NACA 0000: symmetric (no camber), 0 % thickness".into()),
+        ("2412", "NACA 2412: 2 % camber at 40 % of the chord, 12 % thickness".into()),
+        ("9999", "NACA 9999: 9 % camber at 90 % of the chord, 99 % thickness".into()),
+        ("4012", "NACA 4012 is not a 4-digit section: AVL 3.52 and VOLAR read it as 4 % camber at 0 % of the chord, 12 % thickness".into()),
+        ("23012", format!("NACA 23012: design lift coefficient 0.30, highest camber near 15 % of the chord, 12 % thickness\\n\\nNot a 4-digit section: AVL 3.52 and VOLAR read it as 23 % camber at 0 % of the chord, 12 % thickness. {}", file(23012))),
+        ("23112", format!("NACA 23112: design lift coefficient 0.30, highest camber near 15 % of the chord, reflexed at the rear, 12 % thickness\\n\\nNot a 4-digit section: AVL 3.52 and VOLAR read it as 23 % camber at 10 % of the chord, 12 % thickness. {}", file(23112))),
+        ("91015", String::new()),
+        ("44021", format!("NACA 44021: design lift coefficient 0.60, highest camber near 20 % of the chord, 21 % thickness\\n\\nNot a 4-digit section: AVL 3.52 and VOLAR read it as 44 % camber at 0 % of the chord, 21 % thickness. {}", file(44021))),
+        ("64212", "NACA 64212 is not a 4-digit section: AVL 3.52 and VOLAR read it as 64 % camber at 20 % of the chord, 12 % thickness".into()),
+        ("651212", "NACA 651212 is not a 4-digit section: AVL 3.52 and VOLAR read it as 651 % camber at 20 % of the chord, 12 % thickness".into()),
+    ] {
+        if text.is_empty() {
+            // The largest design lift: 9 x 0.15.
+            assert!(on(number).starts_with("NACA 91015: design lift coefficient 1.35, highest camber near 5 % of"));
+            continue;
+        }
+        assert_eq!(on(number), format!("{text}\\n\\n"));
+    }
+    // No plain digits, or more than AVL's integer holds: the column alone.
+    for number in ["-2412", "2412.0", "99999999999"] {
+        assert_eq!(on(number), "", "{number}");
+    }
+}
+
 #[test]
 fn positions_are_utf16_and_line_ends_are_lsp_line_ends() {
     // "😀" is two UTF-16 units; the title spans 0..8 in UTF-16.

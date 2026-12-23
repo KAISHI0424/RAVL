@@ -211,6 +211,51 @@ pub fn column_markdown(data: Data, index: usize) -> Option<String> {
     ))
 }
 
+/// What the digits under `NACA` name (T2578): the camber and thickness AVL
+/// takes from them and, for a 5-digit number, which AVL takes apart the
+/// same way (T2572), the section it really names. `None` for text that is
+/// no plain number of digits.
+fn naca_text(digits: &str) -> Option<String> {
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let n: i32 = digits.parse().ok()?;
+    let (camber, at, thickness) = (n / 1000, n % 1000 / 100, n % 100);
+    let read = format!(
+        "{camber} % camber at {} % of the chord, {thickness} % thickness",
+        10 * at
+    );
+    if n <= 9999 && camber == 0 {
+        return Some(format!(
+            "NACA {n:04}: symmetric (no camber), {thickness} % thickness"
+        ));
+    }
+    if n <= 9999 && at > 0 {
+        return Some(format!("NACA {n:04}: {read}"));
+    }
+    let misread = format!("AVL 3.52 and VOLAR read it as {read}");
+    let real = volar_geom::naca_airfoil::Naca::parse(&n.to_string());
+    Some(if real.is_ok() && n > 9999 {
+        // Hundredths: 0.15 per unit of the first digit.
+        let lift = 15 * camber.div_euclid(10);
+        let reflex = if at == 1 {
+            ", reflexed at the rear"
+        } else {
+            ""
+        };
+        format!(
+            "NACA {n}: design lift coefficient {}.{:02}, highest camber near {} % of the \
+             chord{reflex}, {thickness} % thickness\n\nNot a 4-digit section: {misread}. Use the \
+             real section's file with AFILE (`volar airfoil {n}` writes it)",
+            lift / 100,
+            lift % 100,
+            5 * (camber % 10),
+        )
+    } else {
+        format!("NACA {n:04} is not a 4-digit section: {misread}")
+    })
+}
+
 /// The 0-based character column of UTF-16 offset `utf16` in `line`.
 fn char_column(line: &str, utf16: u32) -> usize {
     let mut units = 0u32;
@@ -302,7 +347,14 @@ pub fn avl_hover_at(text: &str, path: Option<&std::path::Path>, pos: Position) -
         Role::Data(d) => {
             let ds = data_fields(d, fs);
             let i = ds.iter().position(hit)?;
-            let md = column_markdown(d, i)?;
+            let mut md = column_markdown(d, i)?;
+            // T2578: which section the number is.
+            if d == Data::Naca
+                && let Some(section) = naca_text(ds[i].text)
+                && let Some(end) = md.rfind("\n\n")
+            {
+                md.insert_str(end, &format!("\n\n{section}"));
+            }
             Some(markdown_hover(md, pos.line, raw, &ds[i]))
         }
         Role::Title | Role::Name | Role::FileName => {

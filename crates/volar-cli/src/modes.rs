@@ -85,10 +85,14 @@ pub(crate) fn load_with_run(
     };
     let run_name = run_path.display().to_string();
     let RunFile::Read { tables, .. } = &run else {
-        return Err(fail(format!(
-            "{run_name}: can't be read; the eigenvalues need its run cases (mass, \
-             inertia, velocity)"
-        )));
+        // T2728: the section polars' commands need less of a run case.
+        let need = match command {
+            "polars" | "stall" => {
+                "the strips' Reynolds numbers need its run cases (velocity, density)"
+            }
+            _ => "the eigenvalues need its run cases (mass, inertia, velocity)",
+        };
+        return Err(fail(format!("{run_name}: can't be read; {need}")));
     };
     if tables.nrun == 0 {
         return Err(fail(format!("{run_name} holds no run cases")));

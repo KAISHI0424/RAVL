@@ -438,6 +438,8 @@ impl Sweep<'_> {
                 k,
                 &designs,
             );
+            // T1574: whose tables the ends of `re_range` read.
+            v["re_range_at"] = re_range_at(&v, file, &session.polars, &session.weights);
             if self.karman_tsien {
                 v["karman_tsien"] = serde_json::Value::Bool(true);
             }
@@ -531,6 +533,43 @@ fn re_range(csv: &str) -> Option<(&str, &str)> {
     let lo = res.iter().min_by(|a, b| a.0.total_cmp(&b.0))?;
     let hi = res.iter().max_by(|a, b| a.0.total_cmp(&b.0))?;
     Some((lo.1, hi.1))
+}
+
+/// `volar polars --json`'s `re_range_at` (T1574): for the low and the high
+/// end of `v`'s `re_range` the first strip printed with that Reynolds
+/// number, its surface's name in the `.avl` file and the sections (from 1)
+/// beside it that have a table, the ones to extend when a lookup clamps
+/// there; null when `re_range` is.
+fn re_range_at(
+    v: &serde_json::Value,
+    file: &volar_io::avl::AvlFile,
+    span: &volar_aero::polar::SpanPolars,
+    weights: &[volar_aero::polar::StripWeight],
+) -> serde_json::Value {
+    let strips = || {
+        let alphas = v["alphas"].as_array().into_iter().flatten();
+        alphas.flat_map(|a| a["strips"].as_array().into_iter().flatten())
+    };
+    let end = |k: usize| {
+        let re = &v["re_range"][k];
+        let strip = strips().find(|s| !s["table_cd"].is_null() && &s["re"] == re)?;
+        let strip = usize::try_from(strip["strip"].as_u64()?).ok()?;
+        let w = weights.get(strip - 1)?;
+        let sections: Vec<usize> = [w.section, w.section + 1]
+            .into_iter()
+            .filter(|&i| span.sections[w.surface][i].is_some())
+            .map(|i| i + 1)
+            .collect();
+        Some(serde_json::json!({
+            "strip": strip,
+            "surface": file.surfaces[w.surface].name,
+            "sections": sections,
+        }))
+    };
+    match (end(0), end(1)) {
+        (Some(low), Some(high)) => serde_json::json!({"low": low, "high": high}),
+        _ => serde_json::Value::Null,
+    }
 }
 
 /// The sweep's CSV as `volar polars --json` gives it (T1166,

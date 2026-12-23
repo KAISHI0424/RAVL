@@ -60,6 +60,30 @@
         }
       ]
     },
+    "re_range_at": {
+      "description": "T1574: whose tables the ends of re_range read, the ones to extend when a lookup clamps there (null when re_range is)",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "low": {
+              "$ref": "#/$defs/range_end"
+            },
+            "high": {
+              "$ref": "#/$defs/range_end"
+            }
+          },
+          "required": [
+            "low",
+            "high"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "alphas": {
       "type": "array",
       "minItems": 1,
@@ -97,10 +121,39 @@
     "polars",
     "swept",
     "re_range",
+    "re_range_at",
     "alphas"
   ],
   "additionalProperties": false,
   "$defs": {
+    "range_end": {
+      "description": "The first strip printed with that Reynolds number: its number (from 1), its surface's name in the .avl file, and the sections beside it that have a table (from 1)",
+      "type": "object",
+      "properties": {
+        "strip": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "surface": {
+          "type": "string"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 1,
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "strip",
+        "surface",
+        "sections"
+      ],
+      "additionalProperties": false
+    },
     "number": {
       "oneOf": [
         {

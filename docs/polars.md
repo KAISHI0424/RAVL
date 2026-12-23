@@ -417,7 +417,9 @@ that range, over the strips that have a section polar, in four places
   `--polars --json` output: `volar polars`, each case of `volar solve`,
   `derivs`, `hinge`, `shear`, `trim` and `run`, `volar modes` per case,
   `volar response` and `volar locus`, and once in `volar grid` (no `--vary`
-  quantity moves it);
+  quantity moves it); `volar polars --json` also names the strip, surface
+  and sections at each end (`re_range_at`, T1574), so you know which
+  section's table to extend;
 - a note on stderr after a Reynolds number clamp warning, in the text
   output of those commands (`volar polars` CSV included);
 - a note line per such run case in `volar check --polars FILE --solve`.

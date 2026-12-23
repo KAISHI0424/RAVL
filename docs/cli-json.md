@@ -658,7 +658,7 @@ rules). The schema is `docs/schema/polars.schema.json`. For a copy of
 `test.avl` with its side file, `--alpha 0,4`, shortened (`...`):
 
 ```text
-{"alphas":[{"alpha":0.0,"strips":[{"cd":0.022747652315728565,"cl":0.5782872703019577,"cm":-0.022363854292215136,"mach":0.0,"re":2050269.5977858643,"strip":1,"table_cd":0.010203599455420365,"table_cm":-0.02464048582898194},...]},...],"case":1,"designs":{},"file":"polar.avl","polars":"polar.polars","re_range":[872386.4824748174,2050269.5977858643],"run":"polar.run","swept":false}
+{"alphas":[{"alpha":0.0,"strips":[{"cd":0.022747652315728565,"cl":0.5782872703019577,"cm":-0.022363854292215136,"mach":0.0,"re":2050269.5977858643,"strip":1,"table_cd":0.010203599455420365,"table_cm":-0.02464048582898194},...]},...],"case":1,"designs":{},"file":"polar.avl","polars":"polar.polars","re_range":[872386.4824748174,2050269.5977858643],"re_range_at":{"high":{"sections":[1,2],"strip":1,"surface":"Wing"},"low":{"sections":[1,2],"strip":30,"surface":"H-stab"}},"run":"polar.run","swept":false}
 ```
 
 | Key | Type | Meaning |
@@ -673,6 +673,7 @@ rules). The schema is `docs/schema/polars.schema.json`. For a copy of
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' cd |
 | `kappa` | number | Only with `--critical-mach` (T1377): the technology factor the strips' `mcr` use, 0.87 (conventional) or `--wave-drag`'s (T1362) |
 | `re_range` | array or null | The smallest and largest Reynolds number of the strips with a section polar, over every alpha (null when none has one); run the tables over it so no lookup clamps (T1453) |
+| `re_range_at` | object or null | Whose tables the ends of `re_range` read (T1574): `low` and `high`, each the first strip printed with that Reynolds number (`strip`, from 1), its `surface` and the `sections` beside it that have a table (from 1), the ones to extend when a lookup clamps there; null when `re_range` is |
 | `alphas` | array | One object per `--alpha` value, in the order given: `alpha` (degrees) and `strips`, and with `--wave-drag` (T1428) `cdw`, the wave drag's share of CD at that alpha (through the sweep's own polar session, so a swept side file's too; `volar solve --json`'s case `cdw` at the same state for an unswept one) |
 
 Each strip holds `strip` (its number, from 1), `re` (the Reynolds number),

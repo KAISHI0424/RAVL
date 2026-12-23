@@ -163,13 +163,22 @@ pub(crate) use volar_cli::modes_json::wanted_cases;
 ///
 /// `volar modes --polars --table` (T1299): the line under a case's table
 /// naming the side file and how many strips' polar lookups were clamped
-/// at the case's trimmed state (the JSON's `clamped`, T1274).
-fn polars_footer(side: &Path, clamped: Option<&volar_aero::polar::StripClamps>) -> String {
-    let n = clamped.map_or(0, |c| c.len());
-    let strips = if n == 1 { "strip" } else { "strips" };
+/// at the case's trimmed state (the JSON's `clamped`, T1274). With
+/// --karman-tsien (T1506) also how many strips are `past` Korn's critical
+/// Mach there (the JSON's `critical_mach_strips`, T1385).
+fn polars_footer(
+    side: &Path,
+    clamped: Option<&volar_aero::polar::StripClamps>,
+    past: Option<usize>,
+) -> String {
+    let strips = |n: usize| format!("{n} strip{}", if n == 1 { "" } else { "s" });
+    let past = past.map_or(String::new(), |n| {
+        format!(", {} past Korn's critical Mach", strips(n))
+    });
     format!(
-        "   polars: {}, {n} {strips} clamped at the trimmed state\n",
-        side.display()
+        "   polars: {}, {} clamped at the trimmed state{past}\n",
+        side.display(),
+        strips(clamped.map_or(0, |c| c.len()))
     )
 }
 
@@ -337,6 +346,18 @@ pub fn run(
                 } else {
                     values.sort_by(order);
                 }
+                let past_near = if karman_tsien {
+                    match crate::solve::case_critical_lists(
+                        (&loaded.file, &loaded.mesh, path),
+                        &cs,
+                        kappa_used,
+                    ) {
+                        Ok(c) => c,
+                        Err(msg) => return fail(msg),
+                    }
+                } else {
+                    None
+                };
                 if json || table {
                     match eigenmodes(&cs.system.a, cs.parval[ip::VEE], refs.bref, loaded.unitl) {
                         Ok(mut modes) => {
@@ -391,9 +412,11 @@ pub fn run(
                                     t.push_str(&levels_text(&modes, &infos, &cs.inputs, l));
                                 }
                                 // T1299: with --polars, a footer naming the side
-                                // file and the strips clamped at the trimmed state.
+                                // file and the strips clamped at the trimmed state
+                                // (and, T1506, those past the critical Mach).
                                 if let Some(side) = polars {
-                                    t.push_str(&polars_footer(side, cs.clamped.as_ref()));
+                                    let past = past_near.as_ref().map(|(past, _)| past.len());
+                                    t.push_str(&polars_footer(side, cs.clamped.as_ref(), past));
                                 }
                                 tables.push(t);
                             } else {
@@ -436,18 +459,7 @@ pub fn run(
                     )
                 }));
                 cdws.push(cs.cdw);
-                critical.push(if karman_tsien {
-                    match crate::solve::case_critical_lists(
-                        (&loaded.file, &loaded.mesh, path),
-                        &cs,
-                        kappa_used,
-                    ) {
-                        Ok(c) => c,
-                        Err(msg) => return fail(msg),
-                    }
-                } else {
-                    None
-                });
+                critical.push(past_near);
                 states.push(serde_json::json!({
                     "alpha": number(cs.alpha),
                     "beta": number(cs.beta),

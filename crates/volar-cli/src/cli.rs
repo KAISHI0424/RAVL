@@ -581,7 +581,8 @@ pub enum Command {
         /// Print each case's modes as a table instead: name, eigenvalue,
         /// natural frequency, damping ratio, period and time to half or
         /// double amplitude (a VOLAR addition); with --polars a footer names
-        /// the side file and the strips clamped at the trimmed state
+        /// the side file and the strips clamped at the trimmed state, and
+        /// with --karman-tsien also counts those past Korn's critical Mach
         #[arg(long, conflicts_with = "json")]
         table: bool,
         /// With --table or --json: each mode's eigenvalue condition number

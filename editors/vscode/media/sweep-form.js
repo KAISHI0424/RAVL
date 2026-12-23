@@ -188,9 +188,9 @@ export function refusedNote(id, message) {
   // output columns and sensitivities; T1964: and the sampling fields;
   // T1965: and the run case; T1966: and the CSV file; T1967: and the
   // Levels for field; T1968: and the model, mass and run files; T2608:
-  // and the sensitivities' steps and tolerance.
+  // and the sensitivities' steps and tolerance; T2687: and the factor.
   const fields =
-    /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities|sensitivity_(steps|tol)|csv|hq)|sweep\.(sampling|samples|seed|case|model|mass|run))$/;
+    /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities|sensitivity_(steps|tol)|kappa|csv|hq)|sweep\.(sampling|samples|seed|case|model|mass|run))$/;
   if (typeof id !== "string" || !fields.test(id)) {
     return null;
   }

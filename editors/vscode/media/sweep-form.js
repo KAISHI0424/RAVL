@@ -532,7 +532,7 @@ export const FIELD_HINTS = {
  * "Run-case parameters" and the model paths).
  */
 export const PARAMETER_PATH_HINT =
-  "a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable or a model path";
+  "a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable, a trim target of the base run case (such as CL) or a model path";
 
 /** T1913: a category and class the Levels for field takes ("A,IIL"), as `volar modes --levels` names them. */
 export const LEVELS_TEXT = /^([ABC]),(I|IIL|IIC|III|IV)$/;

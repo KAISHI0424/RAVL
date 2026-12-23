@@ -1280,7 +1280,7 @@ test("T1758: a run case the run file does not have gets a note", async () => {
 });
 
 const HINT_T1975 =
-  "a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable or a model path";
+  "a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable, a trim target of the base run case (such as CL) or a model path";
 
 const HINT_T1976 =
   "list (values): the values as listed; count (start, stop, count): evenly spaced, both ends included; " +

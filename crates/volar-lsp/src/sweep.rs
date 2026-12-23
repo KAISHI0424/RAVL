@@ -187,8 +187,64 @@ fn name_meaning(name: &str, controls: &[String], designs: &[String]) -> Option<&
         n if designs.iter().any(|d| d == n) => {
             "a design variable of the model: its sections' incidence change (times each DESIGN line's weight), in degrees"
         }
+        // T2589: the trim targets (T1560), with AVL's signs for Cl and Cn.
+        "CL" => "the lift coefficient the base run case trims to",
+        "CY" => "the side-force coefficient the base run case trims to",
+        "Cl" => {
+            "the rolling-moment coefficient the base run case trims to, with the sign AVL prints"
+        }
+        "Cm" => "the pitching-moment coefficient the base run case trims to",
+        "Cn" => {
+            "the yawing-moment coefficient the base run case trims to, with the sign AVL prints"
+        }
         _ => return None,
     })
+}
+
+/// T2589: the trim targets ([`volar_io::sweep::TARGET_NAMES`]) a parameter
+/// of the sweep file `text` may name, in that order, for the `path` value
+/// on line `at` (from 0). The file need not parse: the `[sweep]` table's
+/// `model`, `run` and `case` lines and the other parameters' `path` lines
+/// are enough.
+fn typed_targets(text: &str, path: Option<&std::path::Path>, at: usize) -> Vec<&'static str> {
+    let mut table = "";
+    let mut head = String::from("[sweep]\n");
+    // A parameter of its own, so that a file with only this one parses.
+    let mut others = vec!["?"];
+    for (k, l) in text.lines().enumerate() {
+        let t = l.trim();
+        if t.starts_with('[') {
+            table = t;
+            continue;
+        }
+        let Some((key, value)) = t.split_once('=') else {
+            continue;
+        };
+        match (table, key.trim()) {
+            ("[sweep]", "model" | "run" | "case") => {
+                head.push_str(t);
+                head.push('\n');
+            }
+            ("[[parameter]]", "path") if k != at => {
+                let name = value.split('"').nth(1).unwrap_or("");
+                if !name.is_empty() && !others.contains(&name) {
+                    others.push(name);
+                }
+            }
+            _ => {}
+        }
+    }
+    for name in others {
+        head.push_str(&format!("[[parameter]]\npath = \"{name}\"\nvalues = [0]\n"));
+    }
+    let Ok(s) = volar_io::sweep::parse_sweep(&head) else {
+        return Vec::new();
+    };
+    volar_io::sweep::TARGET_NAMES
+        .iter()
+        .map(|&(n, _)| n)
+        .filter(|n| target_error(n, &s, path).is_none())
+        .collect()
 }
 
 /// The flight phase categories and airplane classes `volar modes --levels`
@@ -678,6 +734,14 @@ pub fn sweep_path_completion(
             for n in controls.iter().chain(&designs) {
                 if !names.contains(n) {
                     names.push(n.clone());
+                }
+            }
+        }
+        // T2589: the targets the base run case trims to.
+        if !derived {
+            for n in typed_targets(text, path, pos.line as usize) {
+                if !names.iter().any(|m| m == n) {
+                    names.push(n.to_string());
                 }
             }
         }
@@ -1956,6 +2020,9 @@ fn values_hover(
             && !controls.contains(&p.path)
             && !designs.contains(&p.path)
             && !in_model()
+            // T2589: a trim target of the base run case.
+            && (volar_io::sweep::target_constraint(&p.path).is_none()
+                || target_error(&p.path, &s, path).is_some())
         {
             return None;
         }

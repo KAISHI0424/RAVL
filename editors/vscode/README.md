@@ -162,7 +162,9 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   (run-case values, the model's controls, design variables and model
   paths), each with what it sets; a `[[derived]]` path and an `[output]`
   sensitivities item offer the model paths, and a columns item the known
-  columns, whose meaning hovering an item also shows. At the start of a
+  columns, whose meaning hovering an item also shows. A parameter's `path`
+  also offers the trim targets the base run case uses (`CL`, `CY`, `Cl`,
+  `Cm`, `Cn`): sweeping one trims each point to that value. At the start of a
   line, completion offers the table's keys it doesn't hold yet, and inside
   `sampling = "`, `hq_category = "` and `hq_class = "` the names they take,
   each with its meaning. Hovering a key or a table header says what it
@@ -482,7 +484,7 @@ The line under each field while it has no note (T1981):
 | Seed | the random seed: the same seed gives the same points on every system |
 | Most points | refuse the sweep when it has more points than this |
 | Fast path | reuse one setup for every state: totals equal a fresh solve to round-off, much faster |
-| Parameter N | a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable or a model path |
+| Parameter N | a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable, a trim target of the base run case (such as CL) or a model path |
 | Values | list (values): the values as listed; count (start, stop, count): evenly spaced, both ends included; step (start, stop, step): from start while not past stop; bounds (start, stop): a range for lhs sampling |
 | Derived N | a model path set at each point from the expression (no column in the CSV) |
 | Expression | numbers, the sweep's parameter paths, + - * /, unary minus and parentheses |

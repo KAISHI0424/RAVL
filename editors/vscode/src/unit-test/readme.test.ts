@@ -1108,3 +1108,14 @@ test("T2366: README names the dropped-trim notes", () => {
     ),
   );
 });
+
+// T2589: the README names the trim targets a sweep's path may take.
+test("T2589: README names the trim targets", () => {
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  const text = readme.replace(/\s+/g, " ");
+  assert.ok(
+    text.includes(
+      "A parameter's `path` also offers the trim targets the base run case uses (`CL`, `CY`, `Cl`, `Cm`, `Cn`): sweeping one trims each point to that value.",
+    ),
+  );
+});

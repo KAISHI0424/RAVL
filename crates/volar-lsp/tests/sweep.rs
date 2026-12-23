@@ -2152,6 +2152,76 @@ fn model_path_values_hover() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T2589: a parameter's completion offers the trim targets the base run
+/// case uses, also while the file doesn't parse, and hovering a target's
+/// values says what it sets.
+#[test]
+fn target_completion_and_hover() {
+    use lsp_types::{HoverContents, Position};
+    let here = volar_testdata::runs_dir().join("s.sweep.toml");
+    let names = volar_io::sweep::TARGET_NAMES.map(|(n, _)| n);
+    let offered = |text: &str, line: u32, ch: u32| -> Vec<(String, String)> {
+        volar_lsp::sweep::sweep_path_completion(text, Some(&here), Position::new(line, ch))
+            .into_iter()
+            .filter(|i| names.contains(&i.label.as_str()))
+            .map(|i| (i.label, i.detail.unwrap()))
+            .collect()
+    };
+    let words = |n: &str| match n {
+        "CL" => "the lift coefficient the base run case trims to",
+        "CY" => "the side-force coefficient the base run case trims to",
+        "Cl" => {
+            "the rolling-moment coefficient the base run case trims to, with the sign AVL prints"
+        }
+        "Cm" => "the pitching-moment coefficient the base run case trims to",
+        _ => "the yawing-moment coefficient the base run case trims to, with the sign AVL prints",
+    };
+    let with = |l: &[&str]| -> Vec<(String, String)> {
+        l.iter()
+            .map(|n| ((*n).to_string(), words(n).to_string()))
+            .collect()
+    };
+    // Half typed.
+    let half = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"C\n";
+    assert_eq!(offered(half, 4, 9), with(&["CL", "Cl", "Cm", "Cn"]));
+    // Beside a parameter that sets the elevator, Cm is of no use; the line
+    // typed on does not count.
+    let two = "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"elevator\"\nvalues = [1]\n\n[[parameter]]\npath = \"alpha\"\n";
+    assert_eq!(offered(two, 8, 9), with(&["CL", "Cl", "Cn"]));
+    assert_eq!(offered(two, 4, 9), with(&["Cl", "Cm", "Cn"]));
+    // The case and run file the `[sweep]` table names; none without trims.
+    let square = half.replace("plane.avl", "square.avl");
+    assert_eq!(offered(&square, 4, 9), []);
+    let run = square.replace("\n\n", "\nrun = \"w.run\"\n\n");
+    assert_eq!(offered(&run, 5, 9), with(&["CL"]));
+    let missing = half.replace("\n\n", "\ncase = 99\n\n");
+    assert_eq!(offered(&missing, 5, 9), []);
+    // Never as a derived path.
+    let derived = half.replace("[[parameter]]", "[[derived]]");
+    assert_eq!(offered(&derived, 4, 9), []);
+
+    let hover = |text: &str, line: u32| {
+        volar_lsp::sweep::sweep_value_hover_at(text, Some(&here), Position::new(line, 0)).map(|h| {
+            match h.contents {
+                HoverContents::Markup(m) => m.value,
+                _ => panic!(),
+            }
+        })
+    };
+    for n in ["CL", "Cl", "Cm", "Cn"] {
+        let text = half.replace("\"C", &format!("\"{n}\"")) + "values = [0.3, -0.5]\n";
+        assert_eq!(
+            hover(&text, 5),
+            Some(format!(
+                "**{n}**: {}.\n\nThis list: -0.5 to 0.3 (2 values).",
+                words(n)
+            ))
+        );
+        // A base case that trims nothing to it: the diagnostic says so.
+        assert_eq!(hover(&text.replace("plane", "square"), 5), None);
+    }
+}
+
 /// T2280: completion inside a `path = "..."` value lists every name a
 /// parameter may set, with what it sets; nothing outside the quotes.
 #[test]

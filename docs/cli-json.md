@@ -725,6 +725,11 @@ null for the other kinds), `point` and `force` (x, y, z in geometry
 axes; for a `couple`, its moment, as in the CSV). With several run cases and `--output DIR`, each case's object goes
 into `DIR/NAME_caseK.json`.
 
+With `--per-strip` (T2664) `loads` has one object per strip instead:
+`kind` (`strip`, or `body` for a body segment), `surface_or_body`,
+`strip_or_segment`, `point` (the strip's quarter-chord point), `force`,
+and `moment` about that point (zero for a body segment).
+
 ## `volar replay --json <file.avl> <keys> --check <log>` (T1537)
 
 With `--check LOG`, `--json` prints the verdict as one JSON object on

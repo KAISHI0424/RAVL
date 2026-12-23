@@ -137,7 +137,14 @@
     "loads": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/load"
+        "oneOf": [
+          {
+            "$ref": "#/$defs/load"
+          },
+          {
+            "$ref": "#/$defs/strip_load"
+          }
+        ]
       }
     },
     "resultant": {
@@ -271,6 +278,44 @@
         "vortex",
         "point",
         "force"
+      ],
+      "additionalProperties": false
+    },
+    "strip_load": {
+      "description": "With --per-strip (T2664): a strip's summed force and its moment about the strip's quarter-chord point, or a body segment's force at its own point (moment 0)",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "strip",
+            "body"
+          ]
+        },
+        "surface_or_body": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "strip_or_segment": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "point": {
+          "$ref": "#/$defs/vector"
+        },
+        "force": {
+          "$ref": "#/$defs/vector"
+        },
+        "moment": {
+          "$ref": "#/$defs/vector"
+        }
+      },
+      "required": [
+        "kind",
+        "surface_or_body",
+        "strip_or_segment",
+        "point",
+        "force",
+        "moment"
       ],
       "additionalProperties": false
     },

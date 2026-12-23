@@ -1815,6 +1815,26 @@ fn loads_output() {
     let csv = csv_of(&dir, &args);
     assert!(csv.lines().any(|l| l.starts_with("viscous,")));
     compare(&v, &csv);
+
+    // T2664: `--per-strip`'s rows have a moment and no vortex; the schema
+    // takes them with couples too and refuses a mix of the two shapes.
+    for more in [&[][..], &["--couples"]] {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args([&args[..], &["--json", "--per-strip"], more].concat())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        let mut v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(check_against(&v, &s), None);
+        assert_eq!(v["loads"][0]["kind"], "strip");
+        v["loads"][0]["vortex"] = Value::from(0);
+        assert!(check_against(&v, &s).is_some());
+        v["loads"][0].as_object_mut().unwrap().remove("vortex");
+        v["loads"][0].as_object_mut().unwrap().remove("moment");
+        assert!(check_against(&v, &s).is_some());
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

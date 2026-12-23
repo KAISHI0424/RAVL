@@ -412,6 +412,7 @@ Usage: `volar loads [OPTIONS] <FILE>`
 | `--json` |  |  | Print the loads as one JSON object instead of the CSV (see docs/cli-json.md); with several run cases, NAME_caseK.json files |
 | `--resultant` |  |  | Also print on stderr the summed force of each kind of load (surface, viscous, body; with --polars the section couples too) and in all, with its moment about the run case's reference point, then the total as coefficients (`CX CY CZ Cl Cm Cn`, AVL's body axes, with the run case's `CDo`) |
 | `--couples` |  |  | With --polars, also write one couple line per strip: its section pitching moment (at the quarter-chord point, the moment vector in the force columns; see docs/loads.md) |
+| `--per-strip` |  |  | Sum the loads strip by strip, for a beam model: one row per strip with its force and its moment about the strip's quarter-chord point (with --couples its section moment too), then the body loads |
 | `-o`, `--output` | `<FILE\|DIR>` |  | Write the CSV into this file instead of standard output; with several run cases, the folder for their files (made if missing) |
 | `--force` |  |  | Replace an existing --output file (or case files in the folder) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |

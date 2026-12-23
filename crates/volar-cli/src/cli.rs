@@ -999,6 +999,12 @@ pub enum Command {
         /// in the force columns; see docs/loads.md)
         #[arg(long, requires = "polars")]
         couples: bool,
+        /// Sum the loads strip by strip, for a beam model: one row per strip
+        /// with its force and its moment about the strip's quarter-chord
+        /// point (with --couples its section moment too), then the body
+        /// loads
+        #[arg(long = "per-strip")]
+        per_strip: bool,
         /// Write the CSV into this file instead of standard output; with
         /// several run cases, the folder for their files (made if missing)
         #[arg(short, long, value_name = "FILE|DIR")]

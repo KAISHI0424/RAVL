@@ -140,6 +140,11 @@ number here against the run and the solve's JSON to 1e-12.
 its indices, point and force, numbers that read back to the same bits)
 and `volar_aero::loads::read_csv` reads them back (`CsvError`).
 
+`strip_loads` sums loads strip by strip for a beam model: one `StripLoad`
+per strip, its force and its moment about the strip's quarter-chord point
+(a couple adds its moment). `write_strip_csv` writes them
+(`STRIP_CSV_HEADER`), with the body loads after them.
+
 ```rust
 use volar_aero::loads::{Load, element_loads, read_csv, resultant, scaled, write_csv};
 use volar_aero::{OperatingPoint, Prepared, references};
@@ -190,6 +195,8 @@ assert!((f.z - want).abs() <= 1e-12 * want.abs());
   testcdcl-section and plane.
 - `viscous_loads.rs`: element plus viscous loads sum to the totals on
   the two samples with a polar; none without one.
+- `strip_loads.rs`: each strip's force and moment are its loads' about
+  any point; couples, bodies, empty strips and the CSV.
 - `vortex_forces_fast.rs`, `vortex_forces_batch.rs`: the fast and batch
   forces.
 
@@ -201,6 +208,14 @@ it from a fresh session when it needs trim as `volar solve` does, and
 writes `Prepared::loads` of that state as `write_csv` does. `--q` (default
 1) multiplies every force; a negative, NaN or infinite value is refused
 with exit code 2.
+
+`--per-strip` (T2664) writes what a beam model takes instead: one `strip`
+row per strip with its force `fx,fy,fz` and its moment `mx,my,mz` about
+`x,y,z`, the strip's quarter-chord point (viscous drag included, and with
+`--couples` the section moments), then the `body` rows with a zero moment.
+Without `--couples` the section moments of `--polars` are not in the rows.
+`--json --per-strip` holds the same rows, and `--resultant` still sums
+every load.
 
 ## From Python: one force and moment per strip
 

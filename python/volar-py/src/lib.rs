@@ -940,6 +940,11 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("RUN_CASE_NAMES", volar_aero::sweep::RUN_CASE_NAMES.to_vec())?;
     // T1895: the sweep's mode columns (`MODE.QUANTITY`).
     m.add("MODE_COLUMNS", volar_aero::sweep::MODE_COLUMNS.to_vec())?;
+    // T2598: the roll and yaw moment columns with AVL's printed signs.
+    m.add(
+        "PRINTED_MOMENTS",
+        volar_aero::sweep::PRINTED_MOMENTS.to_vec(),
+    )?;
     // T1987: what each sp_level number means.
     let levels = PyDict::new(m.py());
     for (k, w) in volar_aero::sweep::LEVEL_WORDS.iter().enumerate() {

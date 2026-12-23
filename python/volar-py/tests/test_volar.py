@@ -417,6 +417,39 @@ def test_mode_columns(tmp_path):
     assert "short_period.cond" in volar.MODE_COLUMNS
 
 
+def test_printed_moments(tmp_path):
+    """T2598: a sweep's `volar.PRINTED_MOMENTS` columns are `volar solve
+    --json`'s (`volar trim --json`'s for the trimmed plane) Cl, Cl', Cn
+    and Cn' at each point, bit for bit, and `Cl` and `Cn` the opposite of
+    the body-axis ones; the README lists them in order."""
+    data = ROOT / "tests" / "data" / "sweepfile"
+    cases = [(data / "sub.avl", "solve", [-4, 0.5, 5]), (RUNS / "plane.avl", "trim", [-3, 6])]
+    columns = json.dumps(["Cl", "Cn", *volar.PRINTED_MOMENTS])
+    for model, command, betas in cases:
+        path = tmp_path / "s.toml"
+        path.write_text(
+            f"[sweep]\nmodel = {json.dumps(str(model))}\ncase = 1\n"
+            f'[[parameter]]\npath = "beta"\nvalues = {betas}\n'
+            f'[[parameter]]\npath = "rudder"\nvalues = [2.5]\n[output]\ncolumns = {columns}\n'
+        )
+        got = volar.sweep(path)
+        assert got["error"] == [None] * len(betas)
+        for k, beta in enumerate(betas):
+            args = [VOLAR, command, str(model), "--case", "1", "--json", "-q"]
+            args += [f"--beta={beta}", "--control=rudder=2.5"]
+            run = subprocess.run(args, check=True, capture_output=True, text=True)
+            totals = json.loads(run.stdout)["cases"][0]["totals"]
+            want = [totals[n] for n in ("Cl", "Cl'", "Cn", "Cn'")]
+            assert abs(want[2]) > 1e-6, (model.name, beta, want)
+            for name, w in zip(volar.PRINTED_MOMENTS, want):
+                assert float(got[name][k]) == w, (model.name, beta, name)
+            assert float(got["Cl"][k]) == -want[0]
+            assert float(got["Cn"][k]) == -want[2]
+    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
+    listed = readme.split("`volar.PRINTED_MOMENTS`", 1)[1].split("(", 1)[1].split(")", 1)[0]
+    assert volar.PRINTED_MOMENTS == [n.strip("` ") for n in listed.split(",")]
+
+
 def test_sweep_mode_columns_hold_nan_where_the_csv_does(tmp_path):
     """T1896: mode columns come back as float64 arrays, NaN where the CLI's
     CSV cell is empty (a failed point: at Sref 1200 plane's trim fails) or
@@ -625,7 +658,7 @@ def test_docstrings():
     seen = 0
     for name in dir(volar):
         obj = getattr(volar, name)
-        if name.startswith("_") or inspect.ismodule(obj) or name in ("OUTPUTS", "RUN_CASE_NAMES", "MODE_COLUMNS", "LEVELS", "REQUIREMENTS"):
+        if name.startswith("_") or inspect.ismodule(obj) or name in ("OUTPUTS", "RUN_CASE_NAMES", "MODE_COLUMNS", "PRINTED_MOMENTS", "LEVELS", "REQUIREMENTS"):
             continue
         members = [(name, obj)]
         if inspect.isclass(obj):

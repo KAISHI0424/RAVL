@@ -106,7 +106,10 @@ for d in points["dropped_trims"]:
 
 `outputs`' moments are in geometry axes, as `volar grid` writes them (AVL's
 listings and `volar solve --json` print Cl and Cn with the opposite sign,
-in its standard axes). Angles are radians, `wrot` is the rotation rate in geometry axes per
+in its standard axes). A sweep file's `[output]` `columns` (and `volar grid
+--printed-moments`) take those printed values too: `volar.PRINTED_MOMENTS`
+(`Cl_std`, `Cl_stab`, `Cn_std`, `Cn_stab`) are `volar solve --json`'s `Cl`,
+`Cl'`, `Cn` and `Cn'` (`_std` in body axes, `_stab` in stability axes). Angles are radians, `wrot` is the rotation rate in geometry axes per
 unit speed and length (AVL's WROT), `delcon` the control deflections in
 degrees. `evaluate` and `evaluate_batch` (parallel over the states) give
 the `volar` program's exact solves bit for bit; `fast=True` gives `volar

@@ -775,3 +775,74 @@ fn docs_console_lines_are_the_output() {
     }
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+/// T1575: docs/loads.md's JSON form of the worked example is the run's
+/// `coefficients` and `resultant`: the same keys, each number to 1e-12 of
+/// its object's largest, and the coefficients those of the stderr line.
+#[test]
+fn docs_json_example_holds() {
+    let page = std::fs::read_to_string(workspace_root().join("docs/loads.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let (_, rest) = page
+        .split_once("### A worked example")
+        .and_then(|(_, r)| r.split_once("```json\n"))
+        .unwrap();
+    let doc: serde_json::Value = serde_json::from_str(rest.split_once("```\n").unwrap().0).unwrap();
+    let d = scratch("docjson");
+    let out = volar(
+        &d,
+        &[
+            "loads",
+            "test.avl",
+            "--polars",
+            "test.polars",
+            "--couples",
+            "--resultant",
+            "--json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let run: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    // Every number by its path.
+    fn numbers(v: &serde_json::Value, at: String, out: &mut Vec<(String, f64)>) {
+        match v {
+            serde_json::Value::Object(o) => {
+                for (k, x) in o {
+                    numbers(x, format!("{at}/{k}"), out);
+                }
+            }
+            serde_json::Value::Array(a) => {
+                for (k, x) in a.iter().enumerate() {
+                    numbers(x, format!("{at}/{k}"), out);
+                }
+            }
+            x => out.push((at, x.as_f64().unwrap())),
+        }
+    }
+    assert_eq!(doc.as_object().unwrap().len(), 2);
+    for (key, count) in [("coefficients", 6), ("resultant", 24)] {
+        let (mut shown, mut fresh) = (Vec::new(), Vec::new());
+        numbers(&doc[key], String::new(), &mut shown);
+        numbers(&run[key], String::new(), &mut fresh);
+        assert_eq!(shown.len(), count, "{key}");
+        let size = fresh.iter().fold(0.0f64, |a, x| a.max(x.1.abs()));
+        assert!(size > 1.0);
+        assert_eq!(fresh.len(), count, "{key}");
+        for ((a, x), (b, y)) in shown.iter().zip(&fresh) {
+            assert_eq!(a, b);
+            assert!((x - y).abs() <= 1e-12 * size, "{key}{a}: {x:e} vs {y:e}");
+        }
+    }
+    let line = page
+        .lines()
+        .find(|l| l.starts_with("volar loads: case 1: coefficients "))
+        .unwrap();
+    for (key, want) in ["CX", "CY", "CZ", "Cl", "Cm", "Cn"]
+        .iter()
+        .zip(coefficient_numbers(line))
+    {
+        assert_eq!(doc["coefficients"][key].as_f64(), Some(want), "{key}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}

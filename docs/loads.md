@@ -97,6 +97,21 @@ of x and z turn), plus the run case's `CDo` along the wind. The couples
 carry the section moments: without them `Cm` would be missing the
 couple line's -0.2096 over `q Sref Cref`.
 
+With `--json` the same run prints one object (docs/cli-json.md) that holds
+these sums at full precision under two keys, beside the loads (T1575):
+
+```json
+{
+  "coefficients": {"CX": 0.03431385596701911, "CY": -1.9677527282380413e-17, "CZ": -1.264168980541457, "Cl": 5.41967255037086e-17, "Cm": 4.1131919918668824e-18, "Cn": 6.730862612061572e-18},
+  "resultant": {
+    "couple": {"force": [0.0, 0.0, 0.0], "moment": [-2.303929616531697e-19, -0.20958875637606414, -7.047314121155779e-19]},
+    "surface": {"force": [-0.39175805645651496, -1.574202182590433e-16, 10.105153120816567], "moment": [-4.335590669619626e-15, 0.16298823347495356, -5.584883479624615e-16]},
+    "total": {"force": [-0.27451084773615286, -1.574202182590433e-16, 10.113351844331657], "moment": [-4.335738040296688e-15, 3.290553593493506e-17, -5.384690089649258e-16]},
+    "viscous": {"force": [0.1172472087203621, 0.0, 0.008198723515090274], "moment": [1.0503208545953324e-18, 0.04660052290111051, 1.713039432527097e-17]}
+  }
+}
+```
+
 The `CDo` term is clearest on bd (bd.run case 1: `CDo` 0.017, trimmed to
 alpha 6.421272104175518 degrees, no polars):
 

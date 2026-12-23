@@ -429,6 +429,10 @@ fn run(cli: Cli) -> ExitCode {
             file,
             case,
             run,
+            alpha,
+            beta,
+            mach,
+            controls,
             q,
             polars,
             karman_tsien,
@@ -445,6 +449,10 @@ fn run(cli: Cli) -> ExitCode {
             &file,
             case,
             &solve::Overrides {
+                alpha,
+                beta,
+                mach,
+                controls,
                 designs,
                 ..solve::Overrides::default()
             },

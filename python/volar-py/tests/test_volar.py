@@ -2206,14 +2206,18 @@ def test_overrides_of_the_other_functions(sample, control):
         assert curves["CL"] == want["CL"]
         for g, w in zip(curves["surfaces"], want["surfaces"]):
             assert g["stations"]["moment"].tolist() == [x["moment"] for x in w["stations"]]
-        # `volar loads` has no such options: the forces add up to the CL.
         solved = volar.solve(avl, **kwargs)
         table = volar.solve_table(avl, 1, **kwargs)
         assert table["CL"].tolist() == [solved["totals"]["CL"]]
         assert table[f"deflection({control})"].tolist() == [
             next(c["deflection"] for c in solved["controls"] if c["name"] == control)
         ]
-        fx, _, fz = volar.loads(avl, **kwargs)["force"].sum(axis=0) / solved["reference"]["Sref"]
+        # T2648: `volar loads` takes the same options; the forces add up to CL.
+        loads = volar.loads(avl, **kwargs)
+        want = derivs_json(avl, *args, command="loads")["loads"]
+        assert loads["force"].tolist() == [x["force"] for x in want]
+        assert loads["point"].tolist() == [x["point"] for x in want]
+        fx, _, fz = loads["force"].sum(axis=0) / solved["reference"]["Sref"]
         alpha = math.radians(solved["state"]["alpha"])
         lift = fz * math.cos(alpha) - fx * math.sin(alpha)
         assert lift == pytest.approx(solved["totals"]["CL"], rel=1e-9)

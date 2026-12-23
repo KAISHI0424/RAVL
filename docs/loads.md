@@ -74,6 +74,11 @@ along the wind (`CX`, `CY`, `CZ`; `CDo` is no load) and over
 `q Sref Bref` or `q Sref Cref` (`Cl`, `Cn`; `Cm`), the numbers the FT
 listing prints.
 
+`--alpha`, `--beta` (degrees), `--mach` and `--control NAME=DEG` (T2648)
+set those directly instead of the run case's values, as `volar solve`'s
+options of the same names do: `volar loads test.avl --alpha 8` gives the
+loads at 8 degrees.
+
 ```console
 $ volar loads test.avl --polars test.polars --couples --resultant > loads.csv
 volar loads: case 1: surface force -3.9175805645651496e-1 -1.574202182590433e-16 1.0105153120816567e1 moment -4.335590669619626e-15 1.6298823347495356e-1 -5.584883479624615e-16

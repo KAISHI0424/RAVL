@@ -48,7 +48,7 @@ pub struct Options {
     pub body_points: usize,
     /// Scale every coordinate (task T636).
     pub scale: Option<Scale>,
-    /// Print [`info_lines`] and [`overlap_lines`] after the summary (tasks
+    /// Print [`info_lines`], [`airfoil_lines`] and [`overlap_lines`] after the summary (tasks
     /// T637, T2563).
     pub info: bool,
     /// `--quiet` (T1515): no `.avl` warnings on stderr.
@@ -252,6 +252,15 @@ pub fn info_lines(c: &CaseSolids) -> String {
     text
 }
 
+/// The airfoil lines of `volar stl --info` (task T2585): every section of
+/// the surfaces `skip` does not leave out, as `volar check --airfoils` words
+/// it, so also those of a surface with no thickness to mesh.
+pub fn airfoil_lines(file: &volar_io::avl::AvlFile, dir: &Path, skip: &[String]) -> String {
+    let mut uses = crate::check::airfoil_uses(file, dir);
+    uses.retain(|u| !skip.iter().any(|s| skip_means(s, u.surface_name)));
+    crate::check::airfoils_text("volar stl", &uses)
+}
+
 /// The notes `volar stl --info` ends with (task T2563): a line per pair of
 /// solids whose insides overlap ([`volar_geom::overlap::solid_contacts`]), by
 /// their names in the STL. Solids that only touch get none. The corners are
@@ -379,7 +388,8 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
     }
     eprint!("{}", summary(&out_name, &c));
     if options.info {
-        eprint!("{}{}", info_lines(&c), overlap_lines(&c));
+        let airfoils = airfoil_lines(&file, dir, &options.skip);
+        eprint!("{}{airfoils}{}", info_lines(&c), overlap_lines(&c));
     }
     ExitCode::SUCCESS
 }

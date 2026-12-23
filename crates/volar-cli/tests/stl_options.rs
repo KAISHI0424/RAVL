@@ -395,7 +395,7 @@ fn help_text() {
          \x20     --skip <NAME>                Leave out the surface or body NAME (as the .avl file names it, in any case) and its YDUPLICATE image; may be given again\n\
          \x20     --body-points <N>            Points around each body ring [default: 24]\n\
          \x20     --scale <K|m>                Multiply every coordinate by K, or give m to convert to metres with the Lunit of FILE's .mass file (FILE with the extension .mass; units m, cm, mm, ft, in)\n\
-         \x20     --info                       Also print each solid's triangle count, area, enclosed volume and bounding box (after any scaling) on stderr, and name the pairs of solids that overlap\n\
+         \x20     --info                       Also print each solid's triangle count, area, enclosed volume and bounding box (after any scaling) and each section's airfoil on stderr, and name the pairs of solids that overlap\n\
          \x20 -q, --quiet                      Leave out the .avl and .run files' warnings on stderr (errors are still printed)\n\
          \x20 -h, --help                       Print help\n\
          \x20 -V, --version                    Print version\n"

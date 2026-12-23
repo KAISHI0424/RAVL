@@ -776,6 +776,31 @@ sweep the checks refuse (since T1921 also an `sp_level` column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.
 
+## `volar sweep FILE --sensitivities PATH,... --json` (T2604)
+
+With `--sensitivities`, `volar sweep` prints how the outputs of the sweep
+file's base run case change with model paths (docs/sweep.md,
+"Sensitivities"); `--json` prints the table as one JSON object (schema
+`docs/schema/sweep-sensitivities.schema.json`). For the
+`tests/data/sweepfile` sweep and `Sref`:
+
+```json
+{"case":1,"columns":["Alpha","CL",...],"paths":[{"bounds":{"Alpha":...},"derivatives":{"Alpha":...},"error":null,"path":"Sref","relative_error":...,"step":...,"value":...}]}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `case` | integer | The base run case, from 1 |
+| `columns` | array | The outputs' names in the CSV's order; a case that trims ends them with its trimmed variables |
+| `paths` | array | One object per path, in the order given |
+
+Each path has `path`, its `value` in the model and the `step` used, then
+`derivatives` and `bounds` (objects by output name), `relative_error` (the
+largest bound as a fraction of its output, which `--tol` limits) and
+`error`. A path whose sides can't be solved has its message in `error` and
+`null` in the other three, and the exit code is 1 with nothing on standard
+error.
+
 ## `volar sweep FILE --rerun-failed <file.csv> --json` (T1792)
 
 With `--rerun-failed CSV` the CSV goes to `--output` or the sweep file's

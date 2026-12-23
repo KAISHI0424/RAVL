@@ -761,13 +761,14 @@ fn run(cli: Cli) -> ExitCode {
             output,
             force,
             quiet,
+            json,
             ..
         } if !sensitivities.is_empty() => sweep::sensitivities(
             &file,
             &sensitivities,
             tol,
             (output.as_deref(), force),
-            quiet,
+            (quiet, json),
         ),
         Command::Sweep {
             file,

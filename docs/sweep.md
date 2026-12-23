@@ -678,7 +678,8 @@ the case trims. A path that the file lists with a step in
 `sensitivity_steps` starts from that step (T2607). A path whose
 sides can't be solved keeps its row, with the reason in `error`, and the
 command's exit code is 1
-(`crates/volar-cli/tests/sweep_sensitivities.rs`).
+(`crates/volar-cli/tests/sweep_sensitivities.rs`). `--json` prints the
+table as one JSON object (docs/cli-json.md).
 
 On the sub sample (as the sampling examples above), CL and Cn with their
 derivatives with respect to the reference area at two angles of attack:

@@ -3878,3 +3878,116 @@ fn cli_json_modes_section_names_python() {
         "{text}"
     );
 }
+
+/// T2604: `volar sweep FILE --sensitivities PATH,... --json` against its
+/// schema: a direct base case, one that trims and a path that fails; its
+/// numbers are the CSV's bit for bit.
+#[test]
+fn sweep_sensitivities_output() {
+    let s = schema("sweep-sensitivities.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-json-sens-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = workspace_root().join("tests/data/sweepfile");
+    for f in ["sub.avl", "sub.dat", "sub.run", "sweep.toml"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    for f in ["plane.avl", "plane.run", "plane.mass"] {
+        std::fs::copy(volar_testdata::runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let sweep = |model: &str| {
+        format!(
+            "[sweep]\nmodel = \"{model}\"\ncase = 1\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n"
+        )
+    };
+    std::fs::write(dir.join("plane.toml"), sweep("plane.avl")).unwrap();
+    std::fs::write(
+        dir.join("w.avl"),
+        "Three sections\n0.0\n0 0 0\n4 1 4\n0 0 0\nSURFACE\nW\n2 1.0 4 0.0\n\
+         SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\nSECTION\n0 2 0 1 0\n",
+    )
+    .unwrap();
+    // The first path's step moves its section onto the next one.
+    std::fs::write(
+        dir.join("w.toml"),
+        sweep("w.avl")
+            + "[output]\nsensitivities = [\"W.section2.yle\"]\nsensitivity_steps = [0.99]\n",
+    )
+    .unwrap();
+    let volar = |args: &[&str]| {
+        Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["sweep"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for (file, paths, code) in [
+        ("sweep.toml", "Sref,Cref", 0),
+        ("plane.toml", "STAB.angle", 0),
+        ("w.toml", "W.section2.yle,Sref", 1),
+    ] {
+        let out = volar(&[file, "--sensitivities", paths, "--json"]);
+        assert_eq!(out.status.code(), Some(code), "{file}");
+        assert!(out.stderr.is_empty(), "{file}");
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{file}");
+        assert_mutations_fail(&v, &s, file);
+        let item = &s["properties"]["paths"]["items"];
+        assert_eq!(v["case"], 1);
+        let csv = String::from_utf8(volar(&[file, "-q", "--sensitivities", paths]).stdout).unwrap();
+        let mut lines = csv.lines();
+        let header: Vec<&str> = lines.next().unwrap().split(',').collect();
+        let columns: Vec<&str> = v["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c.as_str().unwrap())
+            .collect();
+        assert_eq!(header.len(), 4 + 2 * columns.len());
+        let trims = columns.iter().filter(|c| c.starts_with("trim(")).count();
+        assert_eq!(trims > 0, file == "plane.toml");
+        let rows = v["paths"].as_array().unwrap();
+        assert_eq!(rows.len(), paths.split(',').count());
+        for (r, line) in rows.iter().zip(lines.by_ref()) {
+            assert_mutations_fail(r, item, file);
+            let cells: Vec<&str> = line.split(',').collect();
+            let same = |j: &Value, cell: &str| {
+                let x: f64 = cell.parse().unwrap();
+                match j.as_f64() {
+                    Some(y) => assert_eq!(x.to_bits(), y.to_bits(), "{cell}"),
+                    None => assert!(x.is_nan() && j.is_null(), "{cell} {j}"),
+                }
+            };
+            assert_eq!(r["path"], cells[0]);
+            same(&r["value"], cells[1]);
+            same(&r["step"], cells[2]);
+            let failed = r["path"] == "W.section2.yle";
+            assert_eq!(r["error"].is_string(), failed);
+            if failed {
+                let e = r["error"].as_str().unwrap();
+                assert!(e.starts_with("geometry: surface 'W'"), "{e}");
+                assert!(r["derivatives"].is_null() && r["bounds"].is_null());
+                assert!(r["relative_error"].is_null());
+                continue;
+            }
+            for (k, c) in columns.iter().enumerate() {
+                assert_eq!(header[3 + 2 * k], format!("d({c})"));
+                same(&r["derivatives"][c], cells[3 + 2 * k]);
+                same(&r["bounds"][c], cells[4 + 2 * k]);
+            }
+            for key in ["derivatives", "bounds"] {
+                assert_eq!(r[key].as_object().unwrap().len(), columns.len());
+            }
+            let e = r["relative_error"].as_f64().unwrap();
+            assert!(e > 0.0 && e < 1e-3, "{e}");
+        }
+        assert_eq!(lines.next(), None);
+    }
+    // Refusals print on stderr, nothing on stdout.
+    let out = volar(&["sweep.toml", "--sensitivities", "Lift", "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty() && !out.stderr.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}

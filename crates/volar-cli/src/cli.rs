@@ -1380,7 +1380,7 @@ pub enum Command {
     /// the sweep file), else to standard output. A summary (points solved
     /// and failed, each column's range) follows on stderr. The sweep
     /// file's mass key names the mass file (there is no --mass here).
-    #[command(group(clap::ArgGroup::new("json_of").args(["summary", "dry_run", "rerun_failed"])))]
+    #[command(group(clap::ArgGroup::new("json_of").args(["summary", "dry_run", "rerun_failed", "sensitivities"])))]
     #[command(group(clap::ArgGroup::new("failed_of").args(["summary"])))]
     Sweep {
         /// The sweep file (TOML); its model, mass and run files are read
@@ -1392,9 +1392,9 @@ pub enum Command {
         /// output, without solving again
         #[arg(long, value_name = "CSV", conflicts_with_all = ["file", "fast", "exact", "progress", "output", "parquet", "force", "no_summary"])]
         summary: Option<PathBuf>,
-        /// With --summary, --dry-run or --rerun-failed (whose CSV then
-        /// goes to a file): print it as one JSON object (see
-        /// docs/cli-json.md)
+        /// With --summary, --dry-run, --sensitivities or --rerun-failed
+        /// (whose CSV then goes to a file): print it as one JSON object
+        /// (see docs/cli-json.md)
         #[arg(long, requires = "json_of")]
         json: bool,
         /// With --summary: print only the CSV's failed rows (its header
@@ -1450,7 +1450,7 @@ pub enum Command {
         /// as CSV: each path's value and step, then every output's
         /// derivative and its error bound. A case that trims is trimmed
         /// again on each side, and its trimmed variables follow
-        #[arg(long, value_name = "PATH,...", value_delimiter = ',', conflicts_with_all = ["summary", "dry_run", "rerun_failed", "failed_parameters", "fast", "exact", "progress", "parquet", "no_summary", "json"])]
+        #[arg(long, value_name = "PATH,...", value_delimiter = ',', conflicts_with_all = ["summary", "dry_run", "rerun_failed", "failed_parameters", "fast", "exact", "progress", "parquet", "no_summary"])]
         sensitivities: Vec<String>,
         /// With --sensitivities: halve each path's step until every error
         /// bound is within this fraction of its output (at most 8 times);

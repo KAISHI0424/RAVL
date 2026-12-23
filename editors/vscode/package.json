@@ -110,6 +110,10 @@
         "url": "./out/schemas/sweep-rerun.schema.json"
       },
       {
+        "fileMatch": "*.volar-sweep-sensitivities.json",
+        "url": "./out/schemas/sweep-sensitivities.schema.json"
+      },
+      {
         "fileMatch": "*.volar-sweep-summary.json",
         "url": "./out/schemas/sweep-summary.schema.json"
       }

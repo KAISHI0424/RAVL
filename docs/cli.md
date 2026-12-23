@@ -556,7 +556,7 @@ Usage: `volar sweep [OPTIONS] [FILE]`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--summary` | `<CSV>` |  | Instead of running a sweep, print the summary of a CSV it wrote (points solved and failed, each column's range) on standard output, without solving again |
-| `--json` |  |  | With --summary, --dry-run or --rerun-failed (whose CSV then goes to a file): print it as one JSON object (see docs/cli-json.md) |
+| `--json` |  |  | With --summary, --dry-run, --sensitivities or --rerun-failed (whose CSV then goes to a file): print it as one JSON object (see docs/cli-json.md) |
 | `--failed` |  |  | With --summary: print only the CSV's failed rows (its header line and those lines, as in the file) instead of the summary |
 | `--fast` |  |  | Solve each geometry's states in batches with a shared setup (equal to round-off) instead of each alone; overrides the file's fast key |
 | `--exact` |  |  | Solve each state alone (bit for bit volar solve's); overrides the file's fast key |

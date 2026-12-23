@@ -11,7 +11,9 @@ use volar_aero::sweep::{SweepSummary, run_sweep_file_with, sweep_summary};
 
 /// `volar sweep FILE --sensitivities PATH,...` (T1558): the base case's
 /// sensitivities (`volar_aero::sweep::base_sensitivities`) as CSV to
-/// `output` (an existing file refused unless `force`) or stdout. Exit
+/// `output` (an existing file refused unless `force`) or stdout; with
+/// `json` (T2604) as one JSON object, and nothing on stderr for a file and
+/// paths that are not refused. Exit
 /// code 1 when the file or a path is refused, and when a path's sides
 /// can't be solved (its row says why).
 pub fn sensitivities(
@@ -19,13 +21,13 @@ pub fn sensitivities(
     paths: &[String],
     tol: Option<f64>,
     (output, force): (Option<&Path>, bool),
-    quiet: bool,
+    (quiet, json): (bool, bool),
 ) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("volar sweep: {msg}");
         ExitCode::FAILURE
     };
-    if !quiet {
+    if !quiet && !json {
         model_warnings(path);
     }
     if let Some(o) = output
@@ -42,7 +44,11 @@ pub fn sensitivities(
         }
         Err(e) => return fail(e.to_string()),
     };
-    let text = volar_aero::sweep::base_sensitivities_csv(&columns, &rows);
+    let text = if json {
+        format!("{}\n", sensitivities_json(path, &columns, &rows))
+    } else {
+        volar_aero::sweep::base_sensitivities_csv(&columns, &rows)
+    };
     let written = match output {
         Some(o) => std::fs::write(o, text).map_err(|e| format!("can't write {}: {e}", o.display())),
         None => std::io::stdout()
@@ -54,10 +60,45 @@ pub fn sensitivities(
         return fail(e);
     }
     let failed = rows.iter().filter(|r| r.derivatives.is_err()).count();
+    if failed > 0 && json {
+        return ExitCode::FAILURE;
+    }
     if failed > 0 {
         return fail(format!("{failed} of {} paths failed", rows.len()));
     }
     ExitCode::SUCCESS
+}
+
+/// [`sensitivities`]' JSON object (docs/schema/sweep-sensitivities.schema.json).
+fn sensitivities_json(
+    path: &Path,
+    columns: &[String],
+    rows: &[volar_aero::geomsens::TrimmedSensitivity],
+) -> serde_json::Value {
+    let case = volar_aero::sweep::checked_sweep_file(path).map_or(1, |c| c.0.case.unwrap_or(1));
+    // By column name; NaN is null.
+    let by_name = |v: &[f64]| -> serde_json::Map<String, serde_json::Value> {
+        let pairs = columns.iter().zip(v);
+        pairs
+            .map(|(c, x)| (c.clone(), serde_json::json!(x)))
+            .collect()
+    };
+    let paths: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|r| {
+            let d = r.derivatives.as_ref().ok();
+            serde_json::json!({
+                "path": r.path,
+                "value": r.value,
+                "step": r.step,
+                "derivatives": d.map(|d| by_name(d)),
+                "bounds": d.map(|_| by_name(&r.error)),
+                "relative_error": d.map(|_| r.relative_error),
+                "error": r.derivatives.as_ref().err(),
+            })
+        })
+        .collect();
+    serde_json::json!({"case": case, "columns": columns, "paths": paths})
 }
 
 /// Runs `path`. `fast` forces the solve path (`None`: the file's `fast`

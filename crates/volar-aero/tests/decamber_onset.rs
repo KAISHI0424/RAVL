@@ -55,6 +55,10 @@ fn stalling() -> PolarSet {
 
 impl Wing {
     fn new(tip_x: f64, tip_chord: f64) -> Self {
+        Self::with(tip_x, tip_chord, stalling())
+    }
+
+    fn with(tip_x: f64, tip_chord: f64, polar: PolarSet) -> Self {
         let text = format!(
             "Wing\n0.0\n0 0 0.0\n8.0 1.0 8.0\n0.25 0.0 0.0\n0.0\n\
              SURFACE\nWing\n6 1.0 12 1.0\nYDUPLICATE\n0.0\n\
@@ -74,7 +78,7 @@ impl Wing {
             xyz_ref: r,
             cdref: 0.0,
         };
-        let section = StripSection::new(stalling()).unwrap();
+        let section = StripSection::new(polar).unwrap();
         let sections = vec![Some(section); mesh.strips.len()];
         Self {
             mesh,
@@ -86,8 +90,11 @@ impl Wing {
     }
 
     fn sweep(&self, degrees: &[f64]) -> StallSweep {
+        self.sweep_with(degrees, DecamberOptions::default())
+    }
+
+    fn sweep_with(&self, degrees: &[f64], opts: DecamberOptions) -> StallSweep {
         let alphas: Vec<f64> = degrees.iter().map(|a| a.to_radians()).collect();
-        let opts = DecamberOptions::default();
         stall_sweep(
             &self.prep,
             &self.mesh,
@@ -100,7 +107,15 @@ impl Wing {
     }
 
     fn onset(&self, sweep: &StallSweep, tol: f64) -> Result<Option<StallOnset>, DecamberError> {
-        let opts = DecamberOptions::default();
+        self.onset_with(sweep, tol, DecamberOptions::default())
+    }
+
+    fn onset_with(
+        &self,
+        sweep: &StallSweep,
+        tol: f64,
+        opts: DecamberOptions,
+    ) -> Result<Option<StallOnset>, DecamberError> {
         stall_onset(
             &self.prep,
             &self.mesh,
@@ -206,6 +221,70 @@ fn a_middle_state_that_does_not_solve() {
         matches!(error, DecamberError::NotConverged { .. }),
         "{error}"
     );
+}
+
+/// `cl = 2 pi alpha` to 12 deg, then a drop to a third within 1 deg.
+fn sharp() -> PolarSet {
+    let two_pi = 2.0 * std::f64::consts::PI;
+    let mut rows: Vec<(f64, f64)> = (-10..=12)
+        .map(f64::from)
+        .map(|a| (a, two_pi * a.to_radians()))
+        .collect();
+    rows.extend([(13.0, 0.45), (20.0, 0.45), (40.0, 0.5)]);
+    PolarSet {
+        alpha: rows.iter().map(|r| r.0).collect(),
+        cl: rows.iter().map(|r| r.1).collect(),
+        cd: vec![0.01; rows.len()],
+        cm: vec![0.0; rows.len()],
+        ..stalling()
+    }
+}
+
+/// T2718: with `DecamberOptions::follow` the peak has no gap, so any
+/// tolerance is reached: the angle is the same to 1e-6 deg from sweeps of
+/// every step, for the rounded polar and one that drops sharply, where the
+/// plain search stops short.
+#[test]
+fn following_the_paths_reaches_any_tolerance() {
+    let follow = DecamberOptions {
+        follow: true,
+        ..DecamberOptions::default()
+    };
+    for (name, tip_x, tip_chord, polar, gap) in [
+        ("rounded, rectangular", 0.0, 1.0, stalling(), true),
+        ("rounded, tapered", 0.175, 0.3, stalling(), false),
+        ("sharp, rectangular", 0.0, 1.0, sharp(), true),
+        ("sharp, tapered", 0.175, 0.3, sharp(), true),
+    ] {
+        let wing = Wing::with(tip_x, tip_chord, polar);
+        let sweep = |step: f64| wing.sweep_with(&steps(step, 18.0), follow);
+        let onset = |step: f64, tol: f64| {
+            let found = wing.onset_with(&sweep(step), tol, follow);
+            found.unwrap_or_else(|e| panic!("{name}: {e}")).unwrap()
+        };
+        let fine = onset(0.7, 1e-7);
+        for step in [0.5, 1.0, 1.4, 2.0] {
+            let got = onset(step, 1e-6);
+            let (alpha, below) = (got.alpha.to_degrees(), got.below.unwrap().to_degrees());
+            assert!(below < alpha && alpha - below <= 1e-6 + 1e-12, "{name}");
+            let off = alpha - fine.alpha.to_degrees();
+            assert!((-1e-7..=1e-6).contains(&off), "{name} {step}: {off:e}");
+            assert_eq!(got.strip, fine.strip, "{name} {step}");
+        }
+        // The state below has no strip past its peak, the one above has, by
+        // hardly more than the tolerance where the lift does not jump.
+        let ends = [fine.below.unwrap().to_degrees(), fine.alpha.to_degrees()];
+        let ends = wing.sweep_with(&[&[ends[0] - 0.5][..], &ends].concat(), follow);
+        let margin = |k: usize| {
+            let m = stall_margins(&wing.sections, ends.points[k].solution.as_ref().unwrap());
+            m.iter().flatten().copied().fold(f64::MAX, f64::min)
+        };
+        assert!((0.0..1e-5).contains(&margin(1)), "{name}: {}", margin(1));
+        assert!(margin(2) < 0.0, "{name}: {}", margin(2));
+        // The plain search stops at the gap where there is one.
+        let plain = wing.onset(&wing.sweep(&steps(1.0, 18.0)), 1e-6);
+        assert_eq!(plain.is_err(), gap, "{name}: {plain:?}");
+    }
 }
 
 /// No stalled state: none. A sweep whose first state is stalled: that state,

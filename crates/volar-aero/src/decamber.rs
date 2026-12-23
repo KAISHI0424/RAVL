@@ -869,7 +869,9 @@ const SPLITS: [f64; 5] = [0.5, 0.375, 0.625, 0.25, 0.75];
 /// [`decamber`]'s error when no state tried inside an interval solves: right
 /// where a strip reaches a sharp peak there is a gap without solutions
 /// (0.003 deg wide on a rectangular wing of aspect ratio 8), so a
-/// `tolerance` below about 0.005 deg may not be reached.
+/// `tolerance` below about 0.005 deg may not be reached. With
+/// [`DecamberOptions::follow`] there is no such gap, and 1e-6 deg is reached
+/// at rounded and sharp peaks (T2718).
 ///
 /// # Panics
 /// If `tolerance` is not above zero, or `sweep` has another strip count.

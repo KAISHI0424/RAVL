@@ -3876,6 +3876,41 @@ def test_strip_polars_equal_volar_polars(tmp_path, monkeypatch, sample, empty):
         assert np.array_equal(one[column], got[column][third], equal_nan=column != "strip"), column
 
 
+def test_strip_polars_critical_mach_equals_the_program(tmp_path):
+    """T2706: `critical_mach=True` adds `volar polars --critical-mach`'s
+    column `mcr`, with `kappa` its `--kappa`, on b737; the other columns stay."""
+    for f in ["polars-b737/b737.polars", "polars/root.csv"]:
+        (tmp_path / pathlib.Path(f).name).write_bytes((ROOT / "tests" / "data" / f).read_bytes())
+    avl, side = RUNS / "b737.avl", tmp_path / "b737.polars"
+    alphas, seen = [-2.0, 1.0, 6.5], []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        plain = volar.strip_polars(avl, alphas, polars=side)
+        for kwargs, flags in [
+            ({}, []),
+            ({"kappa": 0.95}, ["--kappa=0.95"]),
+            ({"karman_tsien": True}, ["--karman-tsien"]),
+        ]:
+            args = ["--alpha=-2,1,6.5", "-q", f"--polars={side}", "--critical-mach", *flags]
+            rows, _, _ = polars_csv(str(avl), *args)
+            got = volar.strip_polars(avl, alphas, polars=side, critical_mach=True, **kwargs)
+            assert list(got) == list(rows[0]) == [*plain, "mcr"]
+            assert got["mcr"].tolist() == [float(r["mcr"]) for r in rows]
+            seen.append(got["mcr"])
+            if "karman_tsien" not in kwargs:
+                for column, values in plain.items():
+                    assert got[column].tobytes() == values.tobytes(), column
+    # A better section's critical Mach number is higher on every strip.
+    assert (seen[1] > seen[0]).all()
+    for kwargs, text in [
+        ({"kappa": 0.9}, "kappa needs critical_mach=True"),
+        ({"critical_mach": True, "kappa": -1.0}, "kappa must be a finite number above zero"),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.strip_polars(avl, 0.0, polars=side, **kwargs)
+        assert str(e.value) == text
+
+
 def test_strip_polars_that_are_refused(tmp_path, monkeypatch):
     polar_folder(tmp_path, "test")
     monkeypatch.chdir(tmp_path)

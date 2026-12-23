@@ -389,7 +389,11 @@ class _SweepFirst(TypedDict):
     unreached: list[_Unreached]
 
 # `volar.strip_polars`'s columns (T2617), one entry per strip and alpha.
-class _StripPolars(TypedDict):
+class _StripPolarsMcr(TypedDict, total=False):
+    # With `critical_mach=True` (T2706).
+    mcr: _Floats
+
+class _StripPolars(_StripPolarsMcr):
     strip: npt.NDArray[np.int64]
     re: _Floats
     mach: _Floats
@@ -984,6 +988,8 @@ def strip_polars(
     *,
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
+    critical_mach: bool = False,
+    kappa: Optional[float] = None,
 ) -> _StripPolars: ...
 @overload
 def modes(

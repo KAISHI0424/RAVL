@@ -51,7 +51,8 @@ Reynolds numbers of the setup's run case, equal to `volar grid --polars`;
 each dict then has the same four keys, and a warning from `evaluate_batch`
 names the state's index. All four, and `volar.modes`, take
 `karman_tsien=True` and `kappa=` (T2705) as `volar.solve` does;
-`volar.strip_polars` takes `karman_tsien=True`.
+`volar.strip_polars` takes `karman_tsien=True`, and `critical_mach=True`
+(with `kappa=`, T2706) for a column `mcr`, each row's critical Mach number.
 
 A trim that stops raises `ValueError` with AVL's message, such as `run case
 1: Cannot trim.  Alpha too large.  a = ...`.

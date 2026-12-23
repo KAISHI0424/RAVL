@@ -565,11 +565,61 @@ pub enum Refused {
     Case(String),
 }
 
+/// `--critical-mach` (T1348): `csv` with a last column `mcr`, each row's
+/// Korn critical Mach number (`volar_aero::compress::critical_mach` of the
+/// row's cl, the strip's thickness ratio and quarter-chord sweep,
+/// conventional kappa, or `--wave-drag`'s, T1362). With `--wave-drag` (T1360) also a column `cdw`,
+/// each row's Lock wave drag (`WaveDrag::at` of the row's cl and Mach
+/// number, with the given kappa), the part of `cd` the rule added.
+///
+/// # Errors
+/// The first section whose shape can't be built, as a message.
+///
+/// # Panics
+/// When `csv` is not `volar polars`' table for `mesh`.
+pub fn with_critical_mach(
+    csv: &str,
+    file: &AvlFile,
+    mesh: &Mesh,
+    path: &Path,
+    kappa: f64,
+    wave: Option<&volar_aero::polar::WaveDrag>,
+) -> Result<String, String> {
+    use volar_aero::compress::{critical_mach, quarter_chord_sweep, strip_thickness_ratios};
+    let dir = path.parent().unwrap_or(Path::new(""));
+    let t = strip_thickness_ratios(file, dir).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut lines = csv.lines();
+    let cdw = if wave.is_some() { ",cdw" } else { "" };
+    let mut out = format!("{},mcr{cdw}\n", lines.next().unwrap_or_default());
+    for row in lines {
+        let f: Vec<&str> = row.split(',').collect();
+        let j = f[0].parse::<usize>().expect("the CSV's strip") - 1;
+        let cl = f[4].parse::<f64>().expect("the CSV's cl");
+        let mcr = critical_mach(
+            cl,
+            t[j],
+            quarter_chord_sweep(&mesh.strips[j]),
+            // T1362, T1378: the wave drag's kappa, else --kappa's.
+            kappa,
+        );
+        match wave {
+            None => out.push_str(&format!("{row},{mcr}\n")),
+            Some(w) => {
+                let mach = f[2].parse::<f64>().expect("the CSV's Mach number");
+                let (cdw, _) = w.at(j, cl, mach);
+                out.push_str(&format!("{row},{mcr},{cdw}\n"));
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// `volar polars FILE --alpha ... --case K [--polars SIDE]`'s CSV
 /// (`volar_aero::polar::STRIP_POLARS_HEADER`'s columns) for the
 /// configuration at `path`, its run case `k` (from 1) and the `alphas`
 /// (degrees), and the warnings it prints for strips read past a table's
-/// edge ([`clamp_warnings`]). `karman_tsien` is `--karman-tsien` (T2705).
+/// edge ([`clamp_warnings`]). `karman_tsien` is `--karman-tsien` (T2705) and
+/// `critical_mach` the factor of `--critical-mach --kappa` (T2706).
 ///
 /// # Errors
 /// [`Refused`], with the message `volar polars` prints.
@@ -579,7 +629,7 @@ pub enum Refused {
 /// use volar_cli::strip_polars::{Refused, file_case_csv};
 /// let root = volar_testdata::workspace_root();
 /// let plane = root.join("reference/avl-3.52/runs/plane.avl");
-/// let e = file_case_csv(&plane, &[0.0], 1, None, false).unwrap_err();
+/// let e = file_case_csv(&plane, &[0.0], 1, None, false, None).unwrap_err();
 /// assert!(matches!(e, Refused::File(m) if m.contains(" has no side file ")));
 /// ```
 pub fn file_case_csv(
@@ -588,6 +638,7 @@ pub fn file_case_csv(
     k: usize,
     side: Option<&Path>,
     karman_tsien: bool,
+    critical_mach: Option<f64>,
 ) -> Result<(String, Vec<String>), Refused> {
     if side.is_none() && !companion_path(path, "polars").is_file() {
         return Err(Refused::File(no_side_file(path)));
@@ -645,6 +696,12 @@ pub fn file_case_csv(
     let csv = session
         .strip_polars_csv_for_with(&prep, &case.avl, mesh, &points, &deldes)
         .map_err(|e| Refused::Case(format!("run case {k} of {}: {e}", path.display())))?;
+    let csv = match critical_mach {
+        Some(kappa) => {
+            with_critical_mach(&csv, &case.avl, mesh, path, kappa, None).map_err(Refused::Case)?
+        }
+        None => csv,
+    };
     let clamps = clamps(&session, &prep, &case.avl, mesh, &points, &deldes);
     Ok((csv, clamp_warnings(path, k, alphas, &clamps)))
 }

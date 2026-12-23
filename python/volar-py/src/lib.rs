@@ -1154,10 +1154,13 @@ enum Alphas {
 /// past an edge gives a UserWarning with the words `volar polars` prints.
 /// `karman_tsien=True` reads the tables, measured at Mach 0, with the
 /// Karman-Tsien rule, as `volar polars --karman-tsien` does.
+/// `critical_mach=True` adds the column `mcr`, each row's Korn critical Mach
+/// number, `kappa` its technology factor (0.87 when left out).
 /// Raises OSError when a file is missing, and ValueError with `volar
 /// polars`' message when a file, the run case or a state is refused.
 #[pyfunction]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, karman_tsien = false))]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, karman_tsien = false, critical_mach = false, kappa = None))]
 fn strip_polars<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1165,6 +1168,8 @@ fn strip_polars<'py>(
     case: usize,
     polars: Option<std::path::PathBuf>,
     karman_tsien: bool,
+    critical_mach: bool,
+    kappa: Option<f64>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
     use volar_cli::strip_polars::{Refused, file_case_csv};
@@ -1178,8 +1183,19 @@ fn strip_polars<'py>(
     if alphas.iter().any(|a| !a.is_finite()) {
         return Err(PyValueError::new_err("alpha must be finite"));
     }
+    let kappa = critical_kappa(critical_mach, kappa)?;
+    let critical = critical_mach.then_some(kappa);
     let (csv, warnings) = py
-        .detach(|| file_case_csv(&path, &alphas, case, polars.as_deref(), karman_tsien))
+        .detach(|| {
+            file_case_csv(
+                &path,
+                &alphas,
+                case,
+                polars.as_deref(),
+                karman_tsien,
+                critical,
+            )
+        })
         .map_err(|e| match e {
             Refused::File(m) => PyOSError::new_err(m),
             Refused::Case(m) => PyValueError::new_err(m),

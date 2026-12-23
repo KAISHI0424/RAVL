@@ -388,7 +388,14 @@ impl Sweep<'_> {
         }
         // T1348: each row's Korn critical Mach number.
         let csv = if self.critical_mach {
-            with_critical_mach(&csv, file, mesh, path, self.kappa, self.wave.as_ref())?
+            volar_cli::strip_polars::with_critical_mach(
+                &csv,
+                file,
+                mesh,
+                path,
+                self.kappa,
+                self.wave.as_ref(),
+            )?
         } else {
             csv
         };
@@ -484,49 +491,6 @@ impl Sweep<'_> {
         };
         Ok((csv, json))
     }
-}
-
-/// `--critical-mach` (T1348): `csv` with a last column `mcr`, each row's
-/// Korn critical Mach number (`volar_aero::compress::critical_mach` of the
-/// row's cl, the strip's thickness ratio and quarter-chord sweep,
-/// conventional kappa, or `--wave-drag`'s, T1362). With `--wave-drag` (T1360) also a column `cdw`,
-/// each row's Lock wave drag (`WaveDrag::at` of the row's cl and Mach
-/// number, with the given kappa), the part of `cd` the rule added.
-fn with_critical_mach(
-    csv: &str,
-    file: &volar_io::avl::AvlFile,
-    mesh: &Mesh,
-    path: &Path,
-    kappa: f64,
-    wave: Option<&volar_aero::polar::WaveDrag>,
-) -> Result<String, String> {
-    use volar_aero::compress::{critical_mach, quarter_chord_sweep, strip_thickness_ratios};
-    let dir = path.parent().unwrap_or(Path::new(""));
-    let t = strip_thickness_ratios(file, dir).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut lines = csv.lines();
-    let cdw = if wave.is_some() { ",cdw" } else { "" };
-    let mut out = format!("{},mcr{cdw}\n", lines.next().unwrap_or_default());
-    for row in lines {
-        let f: Vec<&str> = row.split(',').collect();
-        let j = f[0].parse::<usize>().expect("the CSV's strip") - 1;
-        let cl = f[4].parse::<f64>().expect("the CSV's cl");
-        let mcr = critical_mach(
-            cl,
-            t[j],
-            quarter_chord_sweep(&mesh.strips[j]),
-            // T1362, T1378: the wave drag's kappa, else --kappa's.
-            kappa,
-        );
-        match wave {
-            None => out.push_str(&format!("{row},{mcr}\n")),
-            Some(w) => {
-                let mach = f[2].parse::<f64>().expect("the CSV's Mach number");
-                let (cdw, _) = w.at(j, cl, mach);
-                out.push_str(&format!("{row},{mcr},{cdw}\n"));
-            }
-        }
-    }
-    Ok(out)
 }
 
 /// The smallest and largest Reynolds numbers of the CSV's rows with a

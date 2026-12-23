@@ -30,6 +30,7 @@ def main(folder: pathlib.Path) -> None:
     side_strips = prepared.evaluate_arrays(alpha=0.1, polars="test.polars")
     kt_modes = volar.modes("test.avl", polars="test.polars", karman_tsien=True, kappa=0.95)
     print(kt_modes["near_critical_strips"], volar.strip_polars("test.avl", 2.0, karman_tsien=True)["cd"])
+    print(volar.strip_polars("test.avl", 2.0, critical_mach=True, kappa=0.95)["mcr"])
     kt_trim = prepared.trim(polars="test.polars", karman_tsien=True, kappa=0.95)
     print(kt_trim["critical_mach_strips"], prepared.evaluate(polars="t.polars", karman_tsien=True)["karman_tsien"])
     print(drag, with_side["swept"], side_strips["cdv"].sum(), side_strips["clamped"])

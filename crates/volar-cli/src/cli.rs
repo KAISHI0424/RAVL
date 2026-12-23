@@ -207,7 +207,8 @@ pub enum Command {
         #[arg(long, value_name = "K|m", value_parser = scale)]
         scale: Option<Scale>,
         /// Also print each solid's triangle count, area, enclosed volume
-        /// and bounding box (after any scaling) on stderr
+        /// and bounding box (after any scaling) on stderr, and name the
+        /// pairs of solids that overlap
         #[arg(long)]
         info: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors

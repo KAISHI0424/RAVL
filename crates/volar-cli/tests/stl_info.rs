@@ -4,6 +4,8 @@
 //!   `volar_testdata::exact_match_tol` of its quantity's size), and on every sample each line
 //!   carries the library's `SolidInfo` of the solid written (count, area,
 //!   volume, bounding box), in the STL's names and order.
+//! - After them comes a note per pair of solids that overlap (T2563), and
+//!   none for supra's wings, which only share a section.
 //! - `--scale 2` multiplies every area by exactly 4, volume by 8 and bound
 //!   by 2 (the sums scale exactly with a power of two).
 //! - `--info` doesn't change the file, and prints nothing when no file is
@@ -16,6 +18,8 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use assert_cmd::Command;
+use volar_geom::loft::MeshOptions;
+use volar_geom::overlap::strictly_inside;
 use volar_geom::solids::{CaseSolids, case_solids};
 use volar_testdata::runs_dir;
 
@@ -84,7 +88,8 @@ struct Line {
     bounds: [[f64; 3]; 2],
 }
 
-/// The info lines of `volar stl --info`'s stderr (those after the summary).
+/// The info lines of `volar stl --info`'s stderr (those after the summary,
+/// without the overlap notes).
 fn info(err: &str) -> Vec<Line> {
     let mut lines = err.lines();
     for l in lines.by_ref() {
@@ -93,6 +98,7 @@ fn info(err: &str) -> Vec<Line> {
         }
     }
     lines
+        .filter(|l| !l.starts_with("volar stl: note: "))
         .map(|l| {
             let rest = l.strip_prefix("volar stl: ").unwrap();
             let (name, rest) = rest.split_once(": ").unwrap();
@@ -297,4 +303,113 @@ fn ellipsoid_converges_at_second_order() {
     let last = errors[3];
     assert!(last.0.abs() < 1.2e-3 && last.1.abs() < 1.2e-3, "{last:?}");
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2563: the pairs of solids that overlap, by the notes on stderr.
+fn overlaps(name: &str, args: &[&str]) -> Vec<(String, String)> {
+    let dir = scratch(&format!("over-{name}"));
+    let out = dir.join("s.stl");
+    let (_, err, code) = run_stl(&runs_dir(), name, args, &out);
+    assert_eq!(code, 0, "{name}: {err}");
+    std::fs::remove_dir_all(&dir).unwrap();
+    let notes: Vec<&str> = err
+        .lines()
+        .skip_while(|l| !l.starts_with("volar stl: note: "))
+        .collect();
+    notes
+        .iter()
+        .map(|l| {
+            let pair = l
+                .strip_prefix("volar stl: note: ")
+                .and_then(|l| l.strip_suffix(" overlap"))
+                .unwrap();
+            let (a, b) = pair.split_once(" and ").unwrap();
+            (a.to_string(), b.to_string())
+        })
+        .collect()
+}
+
+/// The pairs where a grid point of the shared part of their boxes is
+/// strictly inside both: found by counting points, not by triangles.
+fn overlaps_by_points(c: &CaseSolids) -> Vec<(String, String)> {
+    let names = c.stl_solids();
+    let mut out = Vec::new();
+    for i in 0..c.solids.len() {
+        for j in i + 1..c.solids.len() {
+            let [a, b] = [i, j].map(|k| c.solids[k].info().bounds.unwrap());
+            let lo: [f64; 3] = std::array::from_fn(|k| a[0][k].max(b[0][k]));
+            let hi: [f64; 3] = std::array::from_fn(|k| a[1][k].min(b[1][k]));
+            if (0..3).any(|k| lo[k] >= hi[k]) {
+                continue;
+            }
+            const N: usize = 16;
+            let hit = (0..N * N * N).any(|m| {
+                let at = [m % N, m / N % N, m / N / N];
+                let p = std::array::from_fn(|k| {
+                    lo[k] + (hi[k] - lo[k]) * (at[k] as f64 + 0.5) / N as f64
+                });
+                [i, j]
+                    .iter()
+                    .all(|&k| strictly_inside(p, &c.solids[k].triangles))
+            });
+            if hit {
+                out.push((names[i].name.clone(), names[j].name.clone()));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn overlapping_solids_are_named() {
+    let pairs = |v: &[(&str, &str)]| -> Vec<(String, String)> {
+        v.iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
+    };
+    let flat = ["--info", "--flat-thickness", "0.12"];
+    assert_eq!(
+        overlaps("b737.avl", &flat),
+        pairs(&[
+            ("Wing", "Fuselage_V_Bottom"),
+            ("Wing", "Fuselage_V_Top"),
+            ("Wing_YDUP", "Fuselage_V_Bottom"),
+            ("Wing_YDUP", "Fuselage_V_Top"),
+            ("Stab", "Fin"),
+            ("Stab", "Fuselage_V_Top"),
+            ("Fuselage_H", "Fuselage_V_Bottom"),
+            ("Fuselage_H", "Fuselage_V_Top"),
+        ])
+    );
+    assert_eq!(overlaps("plane.avl", &flat), pairs(&[("STAB", "FIN")]));
+    assert_eq!(overlaps("bd.avl", &flat), []);
+    // Without --info nothing is said.
+    assert_eq!(overlaps("plane.avl", &flat[1..]), []);
+    // Every pair whose insides share a grid point is named.
+    for name in ["b737.avl", "plane.avl", "bd.avl"] {
+        let dir = runs_dir();
+        let bytes = std::fs::read(dir.join(name)).unwrap();
+        let file = volar_geom::input::load_avl_bytes(&bytes, &dir).unwrap();
+        let options = MeshOptions {
+            flat_thickness: Some(0.12),
+            ..MeshOptions::default()
+        };
+        let c = case_solids(&file, &dir, false, 24)
+            .unwrap()
+            .with_flat_thickness(&file, &dir, false, &options)
+            .unwrap()
+            .with_touching_pairs_merged(&file);
+        let named = overlaps(name, &flat);
+        let found = overlaps_by_points(&c);
+        assert_eq!(found.is_empty(), name == "bd.avl", "{name}: {found:?}");
+        for p in found {
+            assert!(named.contains(&p), "{name}: {p:?}");
+        }
+    }
+    // No sample's own solids overlap; supra's wings share a section.
+    for name in samples() {
+        if !expected(&name).solids.is_empty() {
+            assert_eq!(overlaps(&name, &["--info"]), [], "{name}");
+        }
+    }
 }

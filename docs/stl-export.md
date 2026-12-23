@@ -93,7 +93,7 @@ per solid.
 | `--flat-thickness FRACTION` | leave them out | Write the surfaces whose sections have no thickness too, with a NACA 4-digit thickness of FRACTION of the chord. FRACTION is above 0 and at most 1 |
 | `--body-points N` | 24 | Points around each body ring; N is at least 3 |
 | `--scale K` or `--scale m` | no scaling | Multiply every coordinate by K, or convert to metres with the `Lunit` of the `.mass` file beside the `.avl` file (same name, extension `.mass`; units `m`, `cm`, `mm`, `ft`, `in`, as written) |
-| `--info` | off | After writing, print one line per solid: its triangle count, area, enclosed volume and the x, y and z ranges of its corners, after any scaling |
+| `--info` | off | After writing, print one line per solid: its triangle count, area, enclosed volume and the x, y and z ranges of its corners, after any scaling. Then a note names each pair of solids that overlap, since a CFD mesher wants them apart or merged |
 | `-q`, `--quiet` | off | Leave out the `.avl` file's warnings on stderr; errors, skipped surfaces and the summary are still printed |
 
 A bad count, fraction or factor is a usage error (exit code 2). A file

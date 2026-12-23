@@ -124,7 +124,7 @@ Usage: `volar stl [OPTIONS] <FILE>`
 | `--flat-thickness` | `<FRACTION>` |  | Give sections that have no thickness (no airfoil in the .avl file, or only a camber line) the thickness of a NACA 4-digit section, FRACTION of the chord at its thickest, so flat tails and fins are written too [default: leave such surfaces out] |
 | `--body-points` | `<N>` | `24` | Points around each body ring |
 | `--scale` | `<K\|m>` |  | Multiply every coordinate by K, or give m to convert to metres with the Lunit of FILE's .mass file (FILE with the extension .mass; units m, cm, mm, ft, in) |
-| `--info` |  |  | Also print each solid's triangle count, area, enclosed volume and bounding box (after any scaling) on stderr |
+| `--info` |  |  | Also print each solid's triangle count, area, enclosed volume and bounding box (after any scaling) on stderr, and name the pairs of solids that overlap |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `volar diff-mrf`

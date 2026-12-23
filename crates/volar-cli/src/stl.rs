@@ -16,6 +16,7 @@ use std::process::ExitCode;
 
 use volar_cli::cli::{Format, Scale};
 use volar_geom::loft::MeshOptions;
+use volar_geom::overlap::{Contact, solid_contacts};
 use volar_geom::solids::{CaseSolids, SolidKind, case_solids, mass_file_metres};
 
 use crate::check::{error_text, warning_lines};
@@ -45,7 +46,8 @@ pub struct Options {
     pub body_points: usize,
     /// Scale every coordinate (task T636).
     pub scale: Option<Scale>,
-    /// Print [`info_lines`] after the summary (task T637).
+    /// Print [`info_lines`] and [`overlap_lines`] after the summary (tasks
+    /// T637, T2563).
     pub info: bool,
     /// `--quiet` (T1515): no `.avl` warnings on stderr.
     pub quiet: bool,
@@ -205,6 +207,35 @@ pub fn info_lines(c: &CaseSolids) -> String {
     text
 }
 
+/// The notes `volar stl --info` ends with (task T2563): a line per pair of
+/// solids whose insides overlap ([`volar_geom::overlap::solid_contacts`]), by
+/// their names in the STL. Solids that only touch get none. The corners are
+/// compared as a binary STL holds them, in `f32`: two surfaces that share a
+/// section (supra's inner and outer wing) differ there by `f64` rounding
+/// only, which is no overlap.
+pub fn overlap_lines(c: &CaseSolids) -> String {
+    let names = c.stl_solids();
+    let mut solids = c.solids.clone();
+    for x in solids
+        .iter_mut()
+        .flat_map(|s| &mut s.triangles)
+        .flat_map(|t| &mut t.vertices)
+        .flatten()
+    {
+        *x = f64::from(*x as f32);
+    }
+    solid_contacts(&solids)
+        .iter()
+        .filter(|p| p.contact == Contact::Overlap)
+        .map(|p| {
+            format!(
+                "volar stl: note: {} and {} overlap\n",
+                names[p.first].name, names[p.second].name
+            )
+        })
+        .collect()
+}
+
 /// The line `volar stl` prints after writing `out_name`.
 pub fn summary(out_name: &str, c: &CaseSolids) -> String {
     let triangles: usize = c.solids.iter().map(|s| s.triangles.len()).sum();
@@ -299,7 +330,7 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
     }
     eprint!("{}", summary(&out_name, &c));
     if options.info {
-        eprint!("{}", info_lines(&c));
+        eprint!("{}{}", info_lines(&c), overlap_lines(&c));
     }
     ExitCode::SUCCESS
 }

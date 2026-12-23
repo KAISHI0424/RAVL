@@ -135,7 +135,7 @@ def main(folder: pathlib.Path) -> None:
     print(volar.solve_table(folder / "test.avl", polars=side)["CD"][0])
     print(volar.shear(folder / "plane.avl", alpha=1)["alpha"])
     grid_columns = volar.grid(folder / "plane.avl", {"alpha": [0, 2], "beta": np.linspace(0, 4, 3)})
-    print(list(grid_columns), volar.grid("plane.avl", states=folder / "t.csv", derivatives=True))
+    print(list(grid_columns), volar.grid("plane.avl", states=folder / "t.csv", polars=folder / "p"))
     strips = volar.strip_polars(folder / "test.avl", [0.0, 4.0], polars=folder / "other.polars")
     second: float = float(strips["cd"][strips["strip"] == 2][0])
     print(second, volar.strip_polars(folder / "test.avl", 2)["table_cm"].shape)

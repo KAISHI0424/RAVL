@@ -2757,6 +2757,38 @@ def test_grid_states_case_and_critical_mach(tmp_path):
     assert third["CL"].tolist() != volar.grid(bd, {"alpha": [0, 3]}, case=1)["CL"].tolist()
 
 
+def test_grid_with_section_polars_equals_the_cli(tmp_path):
+    """T2681: `polars=` gives `volar grid --polars`'s table bit for bit
+    (swept and with derivatives too), and a warning naming the strips read
+    past a table's edge at any state, as the program prints it."""
+    polar_folder(tmp_path, "test")
+    avl, plain = tmp_path / "test.avl", tmp_path / "test.polars"
+    swept = tmp_path / "swept.polars"
+    swept.write_text("swept\n" + plain.read_text())
+    drags, edges = [], set()
+    for values, spec in [([0, 2, 4, 6, 8], "0:8:5"), ([0, 30], "0:30:2")]:
+        for side in [plain, swept]:
+            args = [VOLAR, "grid", str(avl), "-q", "--vary", f"alpha={spec}", f"--polars={side}", "--derivatives"]
+            r = subprocess.run(args, check=True, capture_output=True, text=True)
+            said = [x.partition("warning: ")[2] for x in r.stderr.splitlines() if "warning: run case" in x]
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                got = volar.grid(avl, {"alpha": values}, polars=side, derivatives=True)
+            head, *lines = r.stdout.splitlines()
+            names = head.split(",")
+            same_table(got, (names, [x.split(",", len(names) - 1) for x in lines]))
+            # The program first warns of the run case's own state too.
+            assert len(said) == 2 and [str(w.message) for w in caught] == said[1:]
+            edges.add(said[1])
+            drags.append(got["CD"][-1])
+    assert len(set(drags)) == 4 and len(edges) >= 2
+    assert volar.grid(avl, {"alpha": [0, 8]})["CD"][-1] not in drags
+    with pytest.raises(ValueError, match="^give either fast or polars$"):
+        volar.grid(avl, {"alpha": [0]}, polars=plain, fast=True)
+    with pytest.raises(OSError, match="can't read"):
+        volar.grid(avl, {"alpha": [0]}, polars=tmp_path / "gone.polars")
+
+
 def test_grid_refusals(tmp_path):
     path = str(RUNS / "plane.avl")
 

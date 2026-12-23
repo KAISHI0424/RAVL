@@ -656,6 +656,7 @@ def grid(
     critical_mach: bool = False,
     kappa: Optional[float] = None,
     fast: bool = False,
+    polars: Optional[_Path] = None,
 ) -> dict[str, object]: ...
 @overload
 def hinge_moments(

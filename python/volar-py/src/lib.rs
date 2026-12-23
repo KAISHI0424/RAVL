@@ -1957,9 +1957,12 @@ fn solve<'py>(
 /// table `volar grid` wrote, whose states are solved. The table's own
 /// `alpha` and `beta` are in radians, as the CSV's. `derivatives`,
 /// `printed_moments`, `critical_mach` (with `kappa`) and `fast` are the
-/// program's options. The numbers equal the CSV's bit for bit.
+/// program's options. `polars` names a side file of section polars whose
+/// drag and moments each state is solved with, as `volar grid --polars`
+/// does (not with `fast`); a UserWarning names the strips read past a
+/// table's edge at any state. The numbers equal the CSV's bit for bit.
 #[pyfunction]
-#[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false))]
+#[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false, polars = None))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn grid<'py>(
     py: Python<'py>,
@@ -1972,8 +1975,11 @@ fn grid<'py>(
     critical_mach: bool,
     kappa: Option<f64>,
     fast: bool,
+    polars: Option<std::path::PathBuf>,
 ) -> PyResult<Bound<'py, PyDict>> {
-    use volar_cli::grid_table::{Columns, critical_lists, rows, table_states, vary_states};
+    use volar_cli::grid_table::{
+        Columns, critical_lists, polar_grid, rows, table_states, vary_states,
+    };
     let refuse = |e: String| PyValueError::new_err(e);
     let kappa = critical_kappa(critical_mach, kappa)?;
     let mut axes: Vec<(String, Vec<f64>)> = Vec::new();
@@ -1991,8 +1997,15 @@ fn grid<'py>(
     if axes.is_empty() == states.is_none() {
         return Err(refuse("give either vary or states".into()));
     }
+    if fast && polars.is_some() {
+        return Err(refuse("give either fast or polars".into()));
+    }
     let model = load(path.clone())?;
-    let base = solved_case(py, &path, &model, case, None, &TrimTargets::default(), None)?;
+    let polars = polars
+        .map(|side| read_side(&model.inner, &side).map(Arc::new))
+        .transpose()?;
+    let targets = TrimTargets::default();
+    let base = solved_case(py, &path, &model, case, None, &targets, polars.as_ref())?;
     let (m, point) = (&model.inner, &base.solved.point);
     let name = path.display().to_string();
     let named = (&m.case.avl, name.as_str());
@@ -2007,8 +2020,18 @@ fn grid<'py>(
         ),
     };
     let deldes = base.setup.deldes();
-    let (results, _) =
-        py.detach(|| volar_aero::sweep::solve_grid(&m.case.avl, &m.mesh, &points, &deldes, fast));
+    let (file, mesh) = (&m.case.avl, &m.mesh);
+    let results = if let Some(side) = &base.side {
+        let (span, reynolds) = (&side.polars.span, &side.reynolds);
+        let (results, _, clamps, ..) = py
+            .detach(|| polar_grid(file, mesh, &points, &deldes, span, reynolds, false))
+            .map_err(|e| refuse(format!("can't solve run case {case} of {name}: {e}")))?;
+        warn_clamped(py, m, case, &clamps)?;
+        results
+    } else {
+        py.detach(|| volar_aero::sweep::solve_grid(file, mesh, &points, &deldes, fast))
+            .0
+    };
     let critical = if critical_mach {
         let t = volar_cli::critical::thickness_ratios(&m.case.avl, &path)
             .map_err(|e| refuse(format!("run case {case} of {name}: {e}")))?;

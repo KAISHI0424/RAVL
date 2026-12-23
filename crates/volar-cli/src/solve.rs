@@ -848,146 +848,10 @@ fn resultant_json(res: &[Resultant]) -> Value {
     )
 }
 
-/// `volar grid --polars` (T1104): each state solved with the section
-/// polars' drag and moments (`solve_with_span_polars_clamps`, as `volar
-/// solve --polars` solves one), one `Prepared` per Mach number and
-/// reference point. Returns the solutions in `points`' order, the setups
-/// built, every strip whose lookups clamped at any state (what clamped,
-/// joined over the states), and each state's own clamped strips (T1172;
-/// none for a failed state). The side file's own stops (the strips'
-/// spacing) end the whole grid. With `cdw` (T1371), each solved state's
-/// wave drag share of CDvis too (`volar_aero::polar::wave_drag_share`,
-/// from the same setup).
-fn polar_grid(
-    file: &AvlFile,
-    mesh: &volar_geom::mesh::Mesh,
-    points: &[OperatingPoint],
-    deldes: &[f64],
-    span: &volar_aero::polar::SpanPolars,
-    reynolds: &[f64],
-    cdw: bool,
-) -> Result<PolarGrid, volar_aero::polar::PolarSolveError> {
-    use rayon::prelude::*;
-    use volar_aero::polar::{PolarSolveError, solve_with_span_polars_clamps, wave_drag_share};
-    let key = |p: &OperatingPoint| (p.mach.to_bits(), p.xyz_ref.map(f64::to_bits));
-    let mut groups: Vec<GridGroup> = Vec::new();
-    for (k, p) in points.iter().enumerate() {
-        match groups.iter_mut().find(|(g, _)| *g == key(p)) {
-            Some((_, members)) => members.push(k),
-            None => groups.push((key(p), vec![k])),
-        }
-    }
-    type Solved = Result<volar_aero::Solution, volar_aero::SolveError>;
-    let mut results: Vec<Option<Solved>> = (0..points.len()).map(|_| None).collect();
-    let solved: Vec<(usize, PolarState)> = groups
-        .par_iter()
-        .flat_map_iter(|(_, members)| {
-            let first = &points[members[0]];
-            let prep =
-                volar_aero::Prepared::new(file, mesh, first.mach, first.xyz_ref, first.xyz_ref);
-            let states: Vec<(usize, PolarState)> = match prep {
-                Err(e) => members
-                    .iter()
-                    .map(|&k| (k, Err(PolarSolveError::Solve(e.clone()))))
-                    .collect(),
-                Ok(prep) => members
-                    .par_iter()
-                    .map(|&k| {
-                        let r = solve_with_span_polars_clamps(
-                            &prep,
-                            file,
-                            mesh,
-                            &points[k],
-                            deldes,
-                            Some(span),
-                            reynolds,
-                        );
-                        let r = r.and_then(|(s, c)| {
-                            let share = if cdw {
-                                Some(wave_drag_share(
-                                    &prep,
-                                    file,
-                                    mesh,
-                                    &points[k],
-                                    deldes,
-                                    Some(span),
-                                    reynolds,
-                                )?)
-                            } else {
-                                None
-                            };
-                            Ok((s, c, share))
-                        });
-                        (k, r)
-                    })
-                    .collect(),
-            };
-            states
-        })
-        .collect();
-    let mut clamped: Vec<(usize, volar_aero::polar::Clamped)> = Vec::new();
-    let mut each: Vec<volar_aero::polar::StripClamps> = vec![Vec::new(); points.len()];
-    let mut shares: Vec<Option<f64>> = vec![None; points.len()];
-    for (k, r) in solved {
-        let r = match r {
-            Err(PolarSolveError::Solve(e)) => Err(e),
-            Err(e) => return Err(e),
-            Ok(r) => Ok(r),
-        };
-        if let Ok((_, clamps, _)) = &r {
-            for &(strip, c) in clamps {
-                match clamped.iter_mut().find(|(s, _)| *s == strip) {
-                    Some((_, all)) => {
-                        all.cl |= c.cl;
-                        all.reynolds |= c.reynolds;
-                        all.mach |= c.mach;
-                    }
-                    None => clamped.push((strip, c)),
-                }
-            }
-        }
-        results[k] = Some(r.map(|(s, c, share)| {
-            each[k] = c;
-            shares[k] = share;
-            s
-        }));
-    }
-    clamped.sort_by_key(|&(s, _)| s);
-    let results = results
-        .into_iter()
-        .map(|r| r.expect("every state solved"))
-        .collect();
-    Ok((results, groups.len(), clamped, each, shares))
-}
-
 /// `volar grid --polars`'s extras for the JSON rows: each state's clamped
 /// strips (T1172), and with `--wave-drag` its wave drag's share of CDvis
 /// (T1371).
 type GridPolarExtras = (Vec<volar_aero::polar::StripClamps>, Vec<Option<f64>>);
-
-/// What [`polar_grid`] returns: the states' solutions, the setups built
-/// and the clamped strips, joined and per state, and each state's wave
-/// drag share of CDvis (T1371; `None` unless asked for and solved).
-type PolarGrid = (
-    Vec<Result<volar_aero::Solution, volar_aero::SolveError>>,
-    usize,
-    volar_aero::polar::StripClamps,
-    Vec<volar_aero::polar::StripClamps>,
-    Vec<Option<f64>>,
-);
-/// A setup's key in [`polar_grid`] (Mach number and reference point
-/// bits) and the states it serves.
-type GridGroup = ((u64, [u64; 3]), Vec<usize>);
-/// One state of [`polar_grid`]: its solution, clamped strips and wave
-/// drag share.
-type PolarState = Result<
-    (
-        volar_aero::Solution,
-        volar_aero::polar::StripClamps,
-        Option<f64>,
-    ),
-    volar_aero::polar::PolarSolveError,
->;
 
 /// `--karman-tsien` (T1344, T1045): the warning naming the strips whose
 /// critical Mach number (`critical`, one per strip) `mach` passes, and the
@@ -2260,7 +2124,9 @@ impl Model<'_> {
     /// to solve has its error in the table.
     fn grid_csv(&self, case: usize, point: &OperatingPoint, g: &Grid) -> Result<String, Stop> {
         use volar_aero::sweep::{solve_grid, table_csv};
-        use volar_cli::grid_table::{Columns, critical_lists, rows, table_states, vary_states};
+        use volar_cli::grid_table::{
+            Columns, critical_lists, polar_grid, rows, table_states, vary_states,
+        };
         let file = self.file;
         let model = (file, self.name);
         let (points, table_mach) = match &g.states {

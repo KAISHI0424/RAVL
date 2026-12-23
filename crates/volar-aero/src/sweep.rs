@@ -1440,11 +1440,46 @@ fn mode_cells(
         .collect())
 }
 
+/// The constraint (from 1) that sets variable `v` (from 0) to its own
+/// value.
+fn own_constraint(v: usize) -> usize {
+    use volar_io::run::tables::{ICTOT, IVTOT, Variable};
+    if v < IVTOT {
+        Variable::ALL[v].default_constraint().index()
+    } else {
+        ICTOT + (v - IVTOT + 1)
+    }
+}
+
+/// The variables (from 0) `icon` drives by another constraint than their
+/// own value.
+pub(crate) fn trimmed_variables(icon: &[usize]) -> Vec<usize> {
+    (0..icon.len())
+        .filter(|&v| icon[v] != own_constraint(v))
+        .collect()
+}
+
+/// Variable `v`'s name (from 0) as a sweep file has it.
+pub(crate) fn variable_name<'a>(v: usize, controls: &[&'a str]) -> &'a str {
+    let ivtot = volar_io::run::tables::IVTOT;
+    if v < ivtot {
+        RUN_CASE_NAMES[v]
+    } else {
+        controls[v - ivtot]
+    }
+}
+
 /// A trimmed state's value of variable `v` (from 0: alpha, beta, the
 /// three rates, then the controls) in the run file's units: degrees,
 /// `pb/2V`, `qc/2V`, `rb/2V` (stability or body axes as `axes` say, the
 /// inverse of [`crate::exec::CaseValues::point`]) and the deflections.
-fn run_file_value(p: &OperatingPoint, v: usize, bref: f64, cref: f64, axes: AxisOptions) -> f64 {
+pub(crate) fn run_file_value(
+    p: &OperatingPoint,
+    v: usize,
+    bref: f64,
+    cref: f64,
+    axes: AxisOptions,
+) -> f64 {
     let rtd = 180.0 / std::f64::consts::PI;
     let dir = axes.dir();
     let (ca, sa) = if axes.stability_axis_rates {
@@ -1506,7 +1541,7 @@ pub fn sweep_file_csv_trimmed(
 ) -> Result<String, SweepFileError> {
     use crate::exec::{Session, TRIM_ITERATIONS, exec_with_setup};
     use rayon::prelude::*;
-    use volar_io::run::tables::{ICTOT, IVTOT, Variable};
+    use volar_io::run::tables::IVTOT;
     if let (Some(path), Some(&line)) =
         (sweep.sensitivities.first(), sweep.sensitivity_lines.first())
     {
@@ -1599,23 +1634,11 @@ pub fn sweep_file_csv_trimmed(
         Slot::Control(k) => Some(IVTOT + k),
         _ => None,
     };
-    let own = |v: usize| {
-        if v < IVTOT {
-            Variable::ALL[v].default_constraint().index()
-        } else {
-            ICTOT + (v - IVTOT + 1)
-        }
-    };
-    let trimmed: Vec<usize> = (0..base.icon.len())
-        .filter(|&v| base.icon[v] != own(v) && !slots.iter().any(|s| direct(s) == Some(v)))
+    let trimmed: Vec<usize> = trimmed_variables(&base.icon)
+        .into_iter()
+        .filter(|&v| !slots.iter().any(|s| direct(s) == Some(v)))
         .collect();
-    let variable = |v: usize| {
-        if v < IVTOT {
-            RUN_CASE_NAMES[v]
-        } else {
-            controls[v - IVTOT]
-        }
-    };
+    let variable = |v: usize| variable_name(v, &controls);
     // T1560: a target must still drive a variable.
     for (slot, p) in slots.iter().zip(&sweep.parameters) {
         if let Slot::Target(c) = *slot
@@ -1693,8 +1716,8 @@ pub fn sweep_file_csv_trimmed(
                 let mut deldes = base_deldes.to_vec();
                 for (slot, &x) in slots.iter().zip(&rows[i]) {
                     if let Some(v) = direct(slot) {
-                        c.icon[v] = own(v);
-                        c.conval[own(v) - 1] = x;
+                        c.icon[v] = own_constraint(v);
+                        c.conval[own_constraint(v) - 1] = x;
                     }
                     match *slot {
                         Slot::Run(5) => c.mach = x,

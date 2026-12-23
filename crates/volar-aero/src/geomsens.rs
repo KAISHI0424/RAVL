@@ -7,7 +7,7 @@
 //! The paths are done in parallel. A VOLAR addition; the adjoint is left
 //! for later (plan B6).
 
-use crate::exec::{AxisOptions, CaseValues};
+use crate::exec::{AxisOptions, CaseValues, RunConstraints};
 use crate::sweep::{DERIVATIVES, OUTPUTS, row_with_derivatives, solve_grid};
 
 /// The number of values a sensitivity holds: [`OUTPUTS`] then
@@ -64,6 +64,188 @@ pub fn outputs(
     Ok(out)
 }
 
+/// One path's central differences of any outputs: [`Sensitivity`] and
+/// [`Estimated`] for as many columns as the evaluation gives.
+struct Differences {
+    path: String,
+    value: f64,
+    step: f64,
+    derivatives: Result<Vec<f64>, String>,
+    error: Vec<f64>,
+    halvings: u32,
+}
+
+/// Each path's value in `file` and its starting step.
+fn starts(
+    file: &volar_io::avl::AvlFile,
+    paths: &[(String, Option<f64>)],
+) -> Result<Vec<(f64, f64)>, String> {
+    let mut starts = Vec::with_capacity(paths.len());
+    for (path, step) in paths {
+        let x = volar_io::avl::model_value(file, path)?;
+        let h = step.unwrap_or_else(|| default_step(x));
+        if !(h.is_finite() && h > 0.0) {
+            return Err(format!("`{path}`: the step must be positive, not {h}"));
+        }
+        starts.push((x, h));
+    }
+    Ok(starts)
+}
+
+/// Evaluates an edited `.avl` file: its outputs or why there are none.
+type Evaluate<'a> = &'a (dyn Fn(&volar_io::avl::AvlFile) -> Result<Vec<f64>, String> + Sync);
+
+/// `eval` of `file` with `path` at `v`.
+fn side(
+    file: &volar_io::avl::AvlFile,
+    path: &str,
+    v: f64,
+    eval: Evaluate<'_>,
+) -> Result<Vec<f64>, String> {
+    let mut f = file.clone();
+    volar_io::avl::set_model_value(&mut f, path, v).expect("checked by starts");
+    eval(&f)
+}
+
+/// Central differences of `eval` over `paths`, in parallel.
+fn differences(
+    file: &volar_io::avl::AvlFile,
+    paths: &[(String, Option<f64>)],
+    eval: Evaluate<'_>,
+) -> Result<Vec<Differences>, String> {
+    use rayon::prelude::*;
+    let starts = starts(file, paths)?;
+    Ok(paths
+        .par_iter()
+        .zip(starts)
+        .map(|((path, _), (x, h))| {
+            // The values actually set, so the divisor is their exact
+            // difference.
+            let (up, down) = (x + h, x - h);
+            let derivatives = side(file, path, up, eval).and_then(|plus| {
+                let minus = side(file, path, down, eval)?;
+                Ok(plus
+                    .iter()
+                    .zip(&minus)
+                    .map(|(p, m)| (p - m) / (up - down))
+                    .collect())
+            });
+            Differences {
+                path: path.clone(),
+                value: x,
+                step: h,
+                derivatives,
+                error: Vec::new(),
+                halvings: 0,
+            }
+        })
+        .collect())
+}
+
+/// [`differences`] with [`estimated_sensitivities`]' step control.
+fn estimated_differences(
+    file: &volar_io::avl::AvlFile,
+    paths: &[(String, Option<f64>)],
+    tol: f64,
+    eval: Evaluate<'_>,
+) -> Result<Vec<Differences>, String> {
+    use rayon::prelude::*;
+    if !(tol.is_finite() && tol > 0.0) {
+        return Err(format!("the tolerance must be positive, not {tol}"));
+    }
+    let starts = starts(file, paths)?;
+    let center = eval(file);
+    Ok(paths
+        .par_iter()
+        .zip(starts)
+        .map(|((path, _), (x, h0))| {
+            let diff = |h: f64| -> Result<(Vec<f64>, f64), String> {
+                let (up, down) = (x + h, x - h);
+                let plus = side(file, path, up, eval)?;
+                let minus = side(file, path, down, eval)?;
+                let big = plus
+                    .iter()
+                    .zip(&minus)
+                    .fold(0.0f64, |m, (p, q)| m.max(p.abs()).max(q.abs()));
+                let d = plus
+                    .iter()
+                    .zip(&minus)
+                    .map(|(p, q)| (p - q) / (up - down))
+                    .collect();
+                Ok((d, big))
+            };
+            let fail = |e: String, h: f64| Differences {
+                path: path.clone(),
+                value: x,
+                step: h,
+                derivatives: Err(e),
+                error: Vec::new(),
+                halvings: 0,
+            };
+            let center = match &center {
+                Ok(c) => c,
+                Err(e) => return fail(e.clone(), h0),
+            };
+            let mut wide = match diff(2.0 * h0) {
+                Ok(d) => d,
+                Err(e) => return fail(e, h0),
+            };
+            let mut best: Option<(f64, Differences)> = None;
+            let mut h = h0;
+            for halvings in 0..=MAX_HALVINGS {
+                let narrow = match diff(h) {
+                    Ok(d) => d,
+                    Err(e) => return best.map_or_else(|| fail(e, h), |(_, b)| b),
+                };
+                let big = wide.1.max(narrow.1);
+                let error: Vec<f64> = wide
+                    .0
+                    .iter()
+                    .zip(&narrow.0)
+                    .map(|(w, n)| (w - n).abs() / 3.0 + 4.0 * f64::EPSILON * big / h)
+                    .collect();
+                let worst = (0..error.len()).fold(0.0f64, |m, k| {
+                    let scale = center[k].abs().max(narrow.0[k].abs()).max(1e-3);
+                    m.max(error[k] / scale)
+                });
+                if best.as_ref().is_none_or(|(w, _)| worst < *w) {
+                    let this = Differences {
+                        path: path.clone(),
+                        value: x,
+                        step: h,
+                        derivatives: Ok(narrow.0.clone()),
+                        error,
+                        halvings,
+                    };
+                    best = Some((worst, this));
+                }
+                if worst <= tol {
+                    break;
+                }
+                wide = narrow;
+                h /= 2.0;
+            }
+            best.expect("one step tried").1
+        })
+        .collect())
+}
+
+/// The outputs' array from as many values.
+fn array(v: &[f64]) -> [f64; COLUMNS] {
+    v.try_into().expect("one value per column")
+}
+
+impl From<Differences> for Sensitivity {
+    fn from(d: Differences) -> Self {
+        Self {
+            path: d.path,
+            value: d.value,
+            step: d.step,
+            derivatives: d.derivatives.map(|v| array(&v)),
+        }
+    }
+}
+
 /// The sensitivities of the outputs to each `(path, step)` of `paths` (a
 /// `None` step takes [`default_step`] of the path's value), by central
 /// differences on `file` at the state `base`, the paths in parallel.
@@ -83,40 +265,11 @@ pub fn sensitivities(
     axes: AxisOptions,
     fast: bool,
 ) -> Result<Vec<Sensitivity>, String> {
-    use rayon::prelude::*;
-    let mut values = Vec::with_capacity(paths.len());
-    for (path, step) in paths {
-        let x = volar_io::avl::model_value(file, path)?;
-        let h = step.unwrap_or_else(|| default_step(x));
-        if !(h.is_finite() && h > 0.0) {
-            return Err(format!("`{path}`: the step must be positive, not {h}"));
-        }
-        values.push((x, h));
-    }
-    Ok(paths
-        .par_iter()
-        .zip(values)
-        .map(|((path, _), (x, h))| {
-            let side = |v: f64| {
-                let mut f = file.clone();
-                volar_io::avl::set_model_value(&mut f, path, v).expect("checked above");
-                outputs(&f, model_dir, latin1, base, deldes, axes, fast)
-            };
-            // The values actually set, so the divisor is their exact
-            // difference.
-            let (up, down) = (x + h, x - h);
-            let derivatives = side(up).and_then(|plus| {
-                let minus = side(down)?;
-                Ok(std::array::from_fn(|k| (plus[k] - minus[k]) / (up - down)))
-            });
-            Sensitivity {
-                path: path.clone(),
-                value: x,
-                step: h,
-                derivatives,
-            }
-        })
-        .collect())
+    let eval = |f: &volar_io::avl::AvlFile| {
+        outputs(f, model_dir, latin1, base, deldes, axes, fast).map(|v| v.to_vec())
+    };
+    let d = differences(file, paths, &eval)?;
+    Ok(d.into_iter().map(Sensitivity::from).collect())
 }
 
 /// A sensitivity with its error estimate (T803, plan B6b).
@@ -157,92 +310,137 @@ pub fn estimated_sensitivities(
     axes: AxisOptions,
     fast: bool,
 ) -> Result<Vec<Estimated>, String> {
-    use rayon::prelude::*;
-    if !(tol.is_finite() && tol > 0.0) {
-        return Err(format!("the tolerance must be positive, not {tol}"));
-    }
-    let mut starts = Vec::with_capacity(paths.len());
-    for (path, step) in paths {
-        let x = volar_io::avl::model_value(file, path)?;
-        let h = step.unwrap_or_else(|| default_step(x));
-        if !(h.is_finite() && h > 0.0) {
-            return Err(format!("`{path}`: the step must be positive, not {h}"));
-        }
-        starts.push((x, h));
-    }
-    let center = outputs(file, model_dir, latin1, base, deldes, axes, fast);
-    Ok(paths
-        .par_iter()
-        .zip(starts)
-        .map(|((path, _), (x, h0))| {
-            let side = |v: f64| {
-                let mut f = file.clone();
-                volar_io::avl::set_model_value(&mut f, path, v).expect("checked above");
-                outputs(&f, model_dir, latin1, base, deldes, axes, fast)
-            };
-            let diff = |h: f64| -> Result<([f64; COLUMNS], f64), String> {
-                let (up, down) = (x + h, x - h);
-                let (plus, minus) = (side(up)?, side(down)?);
-                let big =
-                    (0..COLUMNS).fold(0.0f64, |m, k| m.max(plus[k].abs()).max(minus[k].abs()));
-                Ok((
-                    std::array::from_fn(|k| (plus[k] - minus[k]) / (up - down)),
-                    big,
-                ))
-            };
-            let fail = |e: String, h: f64| Estimated {
-                sensitivity: Sensitivity {
-                    path: path.clone(),
-                    value: x,
-                    step: h,
-                    derivatives: Err(e),
-                },
-                error: [f64::NAN; COLUMNS],
-                halvings: 0,
-            };
-            let center = match &center {
-                Ok(c) => *c,
-                Err(e) => return fail(e.clone(), h0),
-            };
-            let mut wide = match diff(2.0 * h0) {
-                Ok(d) => d,
-                Err(e) => return fail(e, h0),
-            };
-            let mut best: Option<(f64, Estimated)> = None;
-            let mut h = h0;
-            for halvings in 0..=MAX_HALVINGS {
-                let narrow = match diff(h) {
-                    Ok(d) => d,
-                    Err(e) => return best.map_or_else(|| fail(e, h), |(_, b)| b),
-                };
-                let big = wide.1.max(narrow.1);
-                let error: [f64; COLUMNS] = std::array::from_fn(|k| {
-                    (wide.0[k] - narrow.0[k]).abs() / 3.0 + 4.0 * f64::EPSILON * big / h
-                });
-                let worst = (0..COLUMNS).fold(0.0f64, |m, k| {
-                    let scale = center[k].abs().max(narrow.0[k].abs()).max(1e-3);
-                    m.max(error[k] / scale)
-                });
-                let this = Estimated {
-                    sensitivity: Sensitivity {
-                        path: path.clone(),
-                        value: x,
-                        step: h,
-                        derivatives: Ok(narrow.0),
-                    },
-                    error,
-                    halvings,
-                };
-                if best.as_ref().is_none_or(|(w, _)| worst < *w) {
-                    best = Some((worst, this));
-                }
-                if worst <= tol {
-                    break;
-                }
-                wide = narrow;
-                h /= 2.0;
-            }
-            best.expect("one step tried").1
+    let eval = |f: &volar_io::avl::AvlFile| {
+        outputs(f, model_dir, latin1, base, deldes, axes, fast).map(|v| v.to_vec())
+    };
+    let d = estimated_differences(file, paths, tol, &eval)?;
+    Ok(d.into_iter()
+        .map(|d| Estimated {
+            error: if d.error.is_empty() {
+                [f64::NAN; COLUMNS]
+            } else {
+                array(&d.error)
+            },
+            halvings: d.halvings,
+            sensitivity: d.into(),
+        })
+        .collect())
+}
+
+/// The sensitivity of a trimmed state's columns ([`trimmed_columns`]) to
+/// one model path (T1557).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrimmedSensitivity {
+    /// The model path.
+    pub path: String,
+    /// Its value in the file.
+    pub value: f64,
+    /// The step used.
+    pub step: f64,
+    /// `d(column)/d(value)` for each of [`trimmed_columns`], or why a side
+    /// could not be built or trimmed.
+    pub derivatives: Result<Vec<f64>, String>,
+    /// Each column's error bound as [`Estimated::error`]; empty without a
+    /// tolerance or when `derivatives` is an error.
+    pub error: Vec<f64>,
+    /// How many times the starting step was halved.
+    pub halvings: u32,
+}
+
+/// The columns of a trimmed state (T1557): [`OUTPUTS`], [`DERIVATIVES`],
+/// then [`crate::sweep::trim_column`] of each variable `base` drives by
+/// another constraint (`trim(alpha)`, `trim(elevator)`), in run-file order
+/// and units. `controls` are the file's control names.
+#[must_use]
+pub fn trimmed_columns(base: &RunConstraints, controls: &[&str]) -> Vec<String> {
+    let mut out: Vec<String> = OUTPUTS
+        .iter()
+        .chain(&DERIVATIVES)
+        .map(|c| (*c).to_string())
+        .collect();
+    out.extend(
+        crate::sweep::trimmed_variables(&base.icon)
+            .into_iter()
+            .map(|v| crate::sweep::trim_column(crate::sweep::variable_name(v, controls))),
+    );
+    out
+}
+
+/// [`trimmed_columns`]' values of `file` (meshed in `model_dir`) trimmed to
+/// `base`'s constraints from a fresh session, as `volar trim` trims a run
+/// case ([`crate::exec::exec`] with [`crate::exec::TRIM_ITERATIONS`]).
+///
+/// # Errors
+/// The geometry's or the trim's message.
+pub fn trimmed_outputs(
+    file: &volar_io::avl::AvlFile,
+    model_dir: &std::path::Path,
+    latin1: bool,
+    base: &RunConstraints,
+    deldes: &[f64],
+    axes: AxisOptions,
+) -> Result<Vec<f64>, String> {
+    let mesh = volar_geom::mesh::Mesh::from_avl(file, model_dir, latin1)
+        .map_err(|e| format!("geometry: {e}"))?;
+    let start = crate::exec::Session::new().start(base, file.control_names().len());
+    let t = crate::exec::exec(
+        file,
+        &mesh,
+        &base.icon,
+        &base.conval,
+        &start,
+        deldes,
+        crate::exec::TRIM_ITERATIONS,
+        axes,
+        base.xyz_ref,
+    )
+    .map_err(|e| e.to_string().trim_end().to_string())?;
+    let refs = crate::exec::references(&file.header);
+    let row = row_with_derivatives(&t.point, &Ok(t.solution), refs, axes);
+    let mut out = row.result?.to_vec();
+    out.extend(row.derivatives.unwrap_or([f64::NAN; 6]));
+    let (bref, cref) = (file.header.bref_used(), file.header.cref_used());
+    out.extend(
+        crate::sweep::trimmed_variables(&base.icon)
+            .into_iter()
+            .map(|v| crate::sweep::run_file_value(&t.point, v, bref, cref, axes)),
+    );
+    Ok(out)
+}
+
+/// The sensitivities of a trimmed state (T1557): as [`sensitivities`], but
+/// each side is trimmed again to `base`'s constraints, so a column's
+/// derivative is that of the balanced airplane (CD at the same CL, say) and
+/// the trimmed variables have derivatives of their own. With `tol`, the
+/// steps and error bounds are [`estimated_sensitivities`]'.
+///
+/// # Errors
+/// As [`sensitivities`]; also a `tol` that is not positive.
+#[allow(clippy::too_many_arguments)]
+pub fn trimmed_sensitivities(
+    file: &volar_io::avl::AvlFile,
+    model_dir: &std::path::Path,
+    latin1: bool,
+    base: &RunConstraints,
+    deldes: &[f64],
+    paths: &[(String, Option<f64>)],
+    tol: Option<f64>,
+    axes: AxisOptions,
+) -> Result<Vec<TrimmedSensitivity>, String> {
+    let eval =
+        |f: &volar_io::avl::AvlFile| trimmed_outputs(f, model_dir, latin1, base, deldes, axes);
+    let d = match tol {
+        Some(tol) => estimated_differences(file, paths, tol, &eval)?,
+        None => differences(file, paths, &eval)?,
+    };
+    Ok(d.into_iter()
+        .map(|d| TrimmedSensitivity {
+            path: d.path,
+            value: d.value,
+            step: d.step,
+            derivatives: d.derivatives,
+            error: d.error,
+            halvings: d.halvings,
         })
         .collect())
 }

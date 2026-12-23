@@ -618,6 +618,17 @@ scale, keeping the best step tried. On the analytic cases (`Sref` for
 every column, `Cref` for Cm, CL, CD and CY) the bound holds the true
 error for coarse and fine steps and tolerances (`geomsens.rs`).
 
+When the base case trims (alpha to a CL, the elevator to a zero pitching
+moment), a sensitivity at the fixed state leaves the airplane out of
+balance. `geomsens::trimmed_sensitivities` (T1557) trims each side again
+to the run case's constraints, as `volar trim` does, so the derivatives
+are those of the balanced airplane: the drag at the same CL, and (after
+the outputs, `trimmed_columns` names them) the trimmed alpha and
+deflections themselves. A tolerance adds the step control and bounds
+above. Tests: `geomsens.rs` (the balance holds, and the chain rule through
+alpha and the elevator) and `crates/volar-cli/tests/trimmed_sensitivities.rs`
+(the difference of two `volar trim --json` runs on edited files).
+
 The `[output]` key `sensitivities` (T804, plan B6c) lists model paths;
 the CSV then has, after the output columns, a column `d(COLUMN)/d(PATH)`
 for each path and each output column, path by path. Each cell is

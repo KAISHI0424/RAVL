@@ -25,7 +25,7 @@ import {
 import { RERUN_CHOICES, freeSweepName, starterSweep } from "./panels/sweep-files";
 import { Debouncer, affects } from "./commands/autorun";
 import { COMMANDS, SETTINGS_QUERY } from "./commands/messages";
-import { NACA_AIRFOIL_COMMAND, useNacaAirfoil, type NacaFix } from "./commands/naca";
+import { NACA_AIRFOIL_COMMAND, NEW_AIRFOIL_COMMAND, newAirfoilFile, useNacaAirfoil, type NacaFix } from "./commands/naca";
 import { registerCommands } from "./commands/palette";
 import { terminalEnv, volarProgram } from "./program";
 import { readSettings } from "./settings";
@@ -261,6 +261,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       vscode.commands.registerCommand(NACA_AIRFOIL_COMMAND, (fix: NacaFix) => useNacaAirfoil(c, fix)),
     );
   }
+  context.subscriptions.push(
+    vscode.commands.registerCommand(NEW_AIRFOIL_COMMAND, async (uri?: vscode.Uri) => {
+      // T2581: beside the .avl file, never over a file.
+      const avl = uri ?? vscode.window.activeTextEditor?.document.uri;
+      if (avl === undefined || avl.scheme !== "file" || !/\.avl$/i.test(avl.fsPath)) {
+        void vscode.window.showWarningMessage("VOLAR: open an .avl file first.");
+        return undefined;
+      }
+      if (client === undefined) {
+        void vscode.window.showWarningMessage("VOLAR: this needs the volar-lsp server, which is not running.");
+        return undefined;
+      }
+      return newAirfoilFile(client, avl);
+    }),
+  );
   context.subscriptions.push(
     vscode.commands.registerCommand(NEW_SWEEP_FILE_COMMAND, async (uri?: vscode.Uri) => {
       // T1762: a starter sweep file beside the .avl file, never over one.

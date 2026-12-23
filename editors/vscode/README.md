@@ -14,17 +14,22 @@ surface (and its `YDUPLICATE` image); clicking a surface jumps to its
 `SURFACE` line; Escape clears the highlight. The view redraws as you edit,
 and when the model's airfoil or body files (`.dat`) change on disk.
 
-**Airfoil and body files:** hovering the file name under `AFILE` or
-`BFILE` in an `.avl` file shows the shape's name (the file's first line)
-and how many points it holds, or why the file can't be read. On the line
-under `AFILE` or `BFILE`, completion lists the `.dat` files beside the
-`.avl` file and one folder down, and a name whose file is missing gets a
-quick fix to the nearest one. A file name that reads shows the shape's
-name and point count after it, and on its link's tooltip.
-A `NACA` number that AVL misreads, such as `23012`, gets a warning and a
-quick fix that writes the real section to a file and names it with `AFILE`.
-Hovering the number says which section it is, and completion under `NACA`
-lists the common ones.
+**Airfoil and body files:**
+
+- File names: hovering the file name under `AFILE` or `BFILE` in an `.avl`
+  file shows the shape's name (the file's first line) and how many points it
+  holds, or why the file can't be read. A file name that reads shows the
+  shape's name and point count after it, and on its link's tooltip.
+- On the line under `AFILE` or `BFILE`, completion lists the `.dat` files
+  beside the `.avl` file and one folder down, and a name whose file is
+  missing gets a quick fix to the nearest one.
+- A `NACA` number that AVL misreads, such as `23012`, gets a warning and a
+  quick fix that writes the real section to a file and names it with
+  `AFILE`. Hovering the number says which section it is, and completion
+  under `NACA` lists the common ones.
+- **VOLAR: New Airfoil File...** asks for the digits of a NACA airfoil
+  (`23012`, or `2412 11.5` for 11.5 % thickness) and writes its coordinates
+  beside the model, for an `AFILE` line. It never writes over a file.
 
 **Mass files:**
 
@@ -389,6 +394,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Show 3D Geometry** | yes | yes | yes | yes |
 | **VOLAR: Open Sweep Editor** | yes | yes |  |  |
 | **VOLAR: New Sweep File** | yes | yes |  |  |
+| **VOLAR: New Airfoil File...** | yes | yes |  |  |
 | **VOLAR: Run Case** | yes | yes |  | yes |
 | **VOLAR: Trim** | yes | yes |  | yes |
 | **VOLAR: Trim to This CL...** |  |  |  | yes |

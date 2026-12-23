@@ -280,22 +280,8 @@ pub fn naca_fixes(
         let Ok(naca) = Naca::parse(digits) else {
             continue;
         };
-        let content = naca.file_text(100, volar_geom::naca_shape::TrailingEdge::Open);
-        let place = (1..100).find_map(|k| {
-            let file = if k == 1 {
-                format!("naca{digits}.dat")
-            } else {
-                format!("naca{digits}-{k}.dat")
-            };
-            let path = dir.join(&file);
-            if std::fs::symlink_metadata(&path).is_err() {
-                return Some((file, path, true));
-            }
-            let same =
-                std::fs::read_to_string(&path).is_ok_and(|t| t.replace("\r\n", "\n") == content);
-            same.then_some((file, path, false))
-        });
-        let Some((file, path, new)) = place else {
+        let place = crate::airfoil::airfoil_file(dir, &format!("naca{digits}"), &naca);
+        let Some(crate::airfoil::AirfoilFile { file, path, text }) = place else {
             continue;
         };
         let same: Vec<_> = found.iter().filter(|f| f.0 == *digits).collect();
@@ -333,7 +319,7 @@ pub fn naca_fixes(
                     "uri": uri,
                     "path": path.to_string_lossy(),
                     "file": file,
-                    "text": new.then_some(content),
+                    "text": text,
                     "edits": edits,
                 })]),
             }),

@@ -142,6 +142,14 @@ first 20 rows of `SweepFile::points` (one value per parameter, in file
 order). `total` is the point count (`null` when too large to count);
 `points` is `null` when the sweep has more than 100 000 points.
 
+`volar/airfoil` (T2581) takes `textDocument` (a model on disk) and
+`airfoil`, the digits of a NACA 4- or 5-digit section and optionally a
+thickness in percent (`"2412"`, `"2412 11.5"`). It answers `{"name", "file",
+"path", "text"}`, the file "New Airfoil File" writes beside the model:
+`text` is what `volar airfoil` prints, or `null` when `file` holds it
+already. A file with other text is kept (`naca2412-2.dat` is next). For an
+airfoil that does not exist the answer is `{"error"}`. Nothing is written.
+
 `volar/sweepSummary` (T1771) takes the same parameters and answers the
 summary behind the editor's "Show summary" button: `null` for a document
 that is not a sweep file; otherwise `{"csv", "summary", "error"}`. `csv`

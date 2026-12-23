@@ -16,6 +16,7 @@
 /// The error for bad `volar/run` parameters.
 const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions is true or false)";
 
+pub mod airfoil;
 pub mod completion;
 pub mod diagnostics;
 pub mod document;
@@ -1124,6 +1125,22 @@ impl Server {
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
+        }
+        if r.method == airfoil::METHOD {
+            let doc = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            );
+            let (Ok(p), Some(input)) = (doc, r.params.get("airfoil").and_then(|v| v.as_str()))
+            else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/airfoil parameters".to_string(),
+                );
+            };
+            let path = diagnostics::uri_to_path(&p.uri);
+            let answer = path.map(|path| airfoil::airfoil(&path, input));
+            return Response::new_ok(r.id, answer.unwrap_or_default());
         }
         if r.method == sweep::POINTS_METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(

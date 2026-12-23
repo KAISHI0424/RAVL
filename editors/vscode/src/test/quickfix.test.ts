@@ -188,4 +188,62 @@ suite("sweep quick fixes", () => {
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
+
+  // T2581: New Airfoil File, with the box's answers typed by the test.
+  test("New Airfoil File writes a section beside the model", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-new-airfoil-"));
+    const avl = vscode.Uri.file(path.join(dir, "w.avl"));
+    fs.writeFileSync(avl.fsPath, "w\n0\n0 0 0\n1 1 1\n0 0 0\n");
+    const { showInputBox, showInformationMessage } = vscode.window;
+    let refusals: unknown[] = [];
+    const said: string[] = [];
+    const run = async (typed: string | undefined, before: string[] = []) => {
+      refusals = [];
+      Object.assign(vscode.window, {
+        showInputBox: async (o: vscode.InputBoxOptions) => {
+          for (const t of [...before, ...(typed === undefined ? [] : [typed])]) {
+            refusals.push(await o.validateInput?.(t));
+          }
+          return typed;
+        },
+        showInformationMessage: (m: string) => (said.push(m), Promise.resolve(undefined)),
+      });
+      try {
+        return await vscode.commands.executeCommand<vscode.Uri | undefined>("volar.newAirfoilFile", avl);
+      } finally {
+        Object.assign(vscode.window, { showInputBox, showInformationMessage });
+      }
+    };
+    const files = () => fs.readdirSync(dir).sort();
+    const first = await run("23012", ["", "4012"]);
+    assert.deepStrictEqual(refusals, [
+      "NACA : give the 4 or 5 digits of a NACA section, such as 2412 or 23012",
+      "NACA 4012: a camber (the first digit) needs its position (the second)",
+      undefined,
+    ]);
+    assert.strictEqual(path.basename(first?.fsPath ?? ""), "naca23012.dat");
+    assert.strictEqual(vscode.window.activeTextEditor?.document.uri.fsPath, first?.fsPath);
+    const text = fs.readFileSync(path.join(dir, "naca23012.dat"), "utf8");
+    assert.ok(text.startsWith("NACA 23012\n 1.0000278  0.0012597\n"), text.slice(0, 60));
+    // The same again opens the file; another text in it is kept.
+    assert.strictEqual((await run("23012"))?.fsPath, first?.fsPath);
+    assert.deepStrictEqual(files(), ["naca23012.dat", "w.avl"]);
+    fs.writeFileSync(path.join(dir, "naca2412-t11.5.dat"), "mine\n");
+    assert.strictEqual(path.basename((await run("2412 11.5"))?.fsPath ?? ""), "naca2412-t11.5-2.dat");
+    assert.strictEqual(fs.readFileSync(path.join(dir, "naca2412-t11.5.dat"), "utf8"), "mine\n");
+    assert.deepStrictEqual(said, [
+      "VOLAR: naca23012.dat (NACA 23012) is written; a section uses it with AFILE",
+      "VOLAR: naca23012.dat (NACA 23012) is there already; a section uses it with AFILE",
+      "VOLAR: naca2412-t11.5-2.dat (NACA 2412 at 11.5 % thickness) is written; a section uses it with AFILE",
+    ]);
+    // Escape writes nothing.
+    assert.strictEqual(await run(undefined), undefined);
+    assert.deepStrictEqual(files(), ["naca23012.dat", "naca2412-t11.5-2.dat", "naca2412-t11.5.dat", "w.avl"]);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
 });

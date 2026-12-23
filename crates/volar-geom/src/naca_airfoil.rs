@@ -171,6 +171,12 @@ impl Naca {
         })
     }
 
+    /// The thickness [`Naca::with_thickness`] gave, in percent; `None` for
+    /// the digits' own.
+    pub fn own_thickness(&self) -> Option<f64> {
+        self.percent
+    }
+
     /// `NACA 23012`, or `NACA 23012 at 11.5 % thickness`.
     pub fn name(&self) -> String {
         match self.percent {

@@ -177,6 +177,11 @@
         "icon": "$(new-file)"
       },
       {
+        "command": "volar.newAirfoilFile",
+        "title": "VOLAR: New Airfoil File...",
+        "icon": "$(new-file)"
+      },
+      {
         "command": "volar.runCase",
         "title": "VOLAR: Run Case",
         "icon": "$(play)"
@@ -477,6 +482,11 @@
           "group": "1_volar"
         },
         {
+          "command": "volar.newAirfoilFile",
+          "when": "resourceLangId == avl",
+          "group": "1_volar"
+        },
+        {
           "command": "volar.checkSweep",
           "when": "resourceLangId == volar-sweep",
           "group": "1_volar"
@@ -485,6 +495,10 @@
       "commandPalette": [
         {
           "command": "volar.newSweepFile",
+          "when": "editorLangId == avl"
+        },
+        {
+          "command": "volar.newAirfoilFile",
           "when": "editorLangId == avl"
         },
         {

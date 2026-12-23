@@ -74,7 +74,7 @@ first line that is not a comment has no comma); it becomes a one-set
 table through `XfoilPolar::to_set`. Several files may be listed for one
 section, separated by `;` (`Wing, 1, re3e5.pol; re1e6.pol`), to combine
 XFOIL runs at several Reynolds numbers into one table; two polars of the
-same Reynolds and Mach number are refused. Errors are `SideFileError` (the line and what is wrong: an unknown
+same Reynolds and Mach number are refused. Errors are `SideFileError` (the line, `SideFileError::line`, and what is wrong: an unknown
 surface, a section number out of range, a section named twice, a CSV that
 could not be read) and `CasePolarsError`, which names the side file.
 
@@ -94,6 +94,14 @@ case's own `.avl`, mass, run or side file.
 and that table's Reynolds, Mach and cl ranges (`SectionPolarSummary`), for
 `volar check` and the GUI's tree; `polar_summary_text` prints it, one line
 per section, `none` for a section without a polar.
+
+A line `flap CONTROL, 0 = up.csv; 10 = ten.csv; 20 = twenty.csv` gives a
+control one polar per deflection (degrees, increasing), each with the same
+rows of alpha, for the stall model (T1594, [decambering.md](decambering.md)).
+`volar_aero::side_flaps::read_side_file_with_flaps` reads them with the other
+lines, as a `FlapTable` per control, and `write_flap_line` writes one
+(`side_flaps.rs`).
+`read_side_file` refuses them, since its lookups have no use for them.
 
 A side file whose first line is `swept` switches on simple sweep theory
 (`side_file_swept`), and `volar check --polars` says so after its count

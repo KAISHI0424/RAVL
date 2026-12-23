@@ -649,6 +649,28 @@ pub enum SideFileError {
         /// What went wrong (the reader's or the system's message).
         message: String,
     },
+    /// A flap line ([`crate::side_flaps`], T1594) that is refused.
+    Flap {
+        /// The line.
+        line: usize,
+        /// What is wrong with it.
+        problem: crate::side_flaps::FlapLineProblem,
+    },
+}
+
+impl SideFileError {
+    /// The line the reader stopped on, from 1.
+    #[must_use]
+    pub fn line(&self) -> usize {
+        match self {
+            Self::Syntax { line }
+            | Self::UnknownSurface { line, .. }
+            | Self::BadSection { line, .. }
+            | Self::Repeated { line, .. }
+            | Self::Csv { line, .. }
+            | Self::Flap { line, .. } => *line,
+        }
+    }
 }
 
 impl std::fmt::Display for SideFileError {
@@ -675,6 +697,7 @@ impl std::fmt::Display for SideFileError {
                 path,
                 message,
             } => write!(f, "line {line}: {}: {message}", path.display()),
+            Self::Flap { line, problem } => write!(f, "line {line}: {problem}"),
         }
     }
 }
@@ -686,7 +709,7 @@ impl std::error::Error for SideFileError {}
 /// blank or a `#` comment holds a comma, otherwise an XFOIL polar file
 /// ([`volar_io::polar::read_xfoil_polar`]) turned into one set
 /// ([`volar_io::polar::XfoilPolar::to_set`]).
-fn read_table_text(text: &str) -> Result<Vec<PolarSet>, String> {
+pub(crate) fn read_table_text(text: &str) -> Result<Vec<PolarSet>, String> {
     let first = text
         .lines()
         .map(str::trim)
@@ -723,7 +746,8 @@ pub fn side_file_swept(text: &str) -> bool {
 /// several lines is read once and shared. A line holding only the
 /// keyword [`SWEPT_KEYWORD`] switches on simple sweep theory for the case
 /// ([`side_file_swept`] tells; [`PolarSession::for_case`] honours it) and
-/// adds no polar.
+/// adds no polar. Flap tables are refused:
+/// [`crate::side_flaps::read_side_file_with_flaps`] reads them.
 ///
 /// # Errors
 /// [`SideFileError`], with the line it stopped on.
@@ -750,6 +774,10 @@ pub fn read_side_file(
         let t = l.trim();
         if t.is_empty() || t.starts_with('#') || t == SWEPT_KEYWORD {
             continue;
+        }
+        if crate::side_flaps::flap_line(t, file).is_some() {
+            let problem = crate::side_flaps::FlapLineProblem::NotUsed;
+            return Err(SideFileError::Flap { line, problem });
         }
         let parts: Vec<&str> = t.split(',').map(str::trim).collect();
         let [name, section, csv] = parts[..] else {

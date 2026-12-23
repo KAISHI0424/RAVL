@@ -78,4 +78,4 @@ Past stall more than one solution can fit. `--decamber` follows the one that com
 
 ## In the library
 
-`volar_aero::decamber` also has an angle of attack sweep with CLmax and the onset of stall (`stall_sweep`, `stall_onset`; `DecamberOptions::follow` switches the search for unreached states on), the lift's derivatives at a stalled state (`state_derivative`), flap tables (`FlapTable`) and the block itself (`stall_listing`). `volar_cli::decambered::decambered_state` is what `--decamber` calls, and `volar_cli::stall_table::stall_table` what `volar stall` calls.
+`volar_aero::decamber` also has an angle of attack sweep with CLmax and the onset of stall (`stall_sweep`, `stall_onset`; `DecamberOptions::follow` switches the search for unreached states on), the lift's derivatives at a stalled state (`state_derivative`), flap tables (`FlapTable`, from a side file's `flap` lines with `volar_aero::side_flaps`, see [polars.md](polars.md)) and the block itself (`stall_listing`). `volar_cli::decambered::decambered_state` is what `--decamber` calls, and `volar_cli::stall_table::stall_table` what `volar stall` calls.

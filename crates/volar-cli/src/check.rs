@@ -627,7 +627,6 @@ enum SideReport {
 
 /// Reads `side` for `file`; `Err` when it can't be read.
 fn side_report(side: &Path, file: &AvlFile) -> Result<SideReport, String> {
-    use volar_aero::polar::SideFileError;
     let name = side.display().to_string();
     let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {name}: {e}"))?;
     let dir = side.parent().unwrap_or(Path::new(""));
@@ -641,13 +640,7 @@ fn side_report(side: &Path, file: &AvlFile) -> Result<SideReport, String> {
             symmetry: volar_aero::polar::symmetry_plane_warnings(&p, file),
         },
         Err(e) => {
-            let line = match &e {
-                SideFileError::Syntax { line }
-                | SideFileError::UnknownSurface { line, .. }
-                | SideFileError::BadSection { line, .. }
-                | SideFileError::Repeated { line, .. }
-                | SideFileError::Csv { line, .. } => *line,
-            };
+            let line = e.line();
             let full = e.to_string();
             let prefix = format!("line {line}: ");
             let message = full.strip_prefix(&prefix).unwrap_or(&full).to_string();

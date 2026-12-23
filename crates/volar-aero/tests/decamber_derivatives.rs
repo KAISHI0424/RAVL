@@ -141,6 +141,102 @@ fn state_derivatives_past_stall_match_central_differences() {
     }
 }
 
+/// T2713: the controls at a stalled state in sideslip and rolling, on a wing
+/// with an outer flap and ailerons deflected opposite on the two sides,
+/// against central differences of the decambered solve with the control moved
+/// to 1e-6 of the largest strip derivative; per degree, the section polars
+/// held.
+#[test]
+fn control_derivatives_past_stall_match_central_differences() {
+    let text = "Flapped wing\n0.0\n0 0 0.0\n8.0 1.0 8.0\n0.25 0.0 0.0\n0.0\n\
+                SURFACE\nWing\n6 1.0 12 1.0\nYDUPLICATE\n0.0\n\
+                SECTION\n0 0 0 1 0\nCONTROL\nflap 1.0 0.75 0 0 0 1\n\
+                SECTION\n0.3 2 0.1 1 0\nCONTROL\nflap 1.0 0.75 0 0 0 1\n\
+                CONTROL\naileron 1.5 0.7 0 0 0 -1\n\
+                SECTION\n0.6 4 0.2 0.8 0\nCONTROL\naileron 1.5 0.7 0 0 0 -1\n";
+    let file = parse_avl(text).unwrap();
+    let mesh = Mesh::from_avl(&file, std::path::Path::new("."), false).unwrap();
+    assert_eq!(mesh.n_controls, 2);
+    let r = [0.25, 0.0, 0.0];
+    let prep = Prepared::new(&file, &mesh, 0.0, r, r).unwrap();
+    let camber = prep.strip_camber(&mesh).unwrap();
+    let sec = StripSection::new(stalling()).unwrap();
+    let mut sections = vec![Some(sec.clone()); mesh.strips.len()];
+    // One strip without a polar.
+    sections[3] = None;
+    let at = |alpha: f64, delcon: [f64; 2]| OperatingPoint {
+        alpha,
+        beta: 3f64.to_radians(),
+        wrot: Vec3::new(0.01, 0.0, 0.004),
+        delcon: delcon.to_vec(),
+        mach: 0.0,
+        xyz_ref: r,
+        cdref: 0.0,
+    };
+    let tight = DecamberOptions {
+        tolerance: 1e-14,
+        ..DecamberOptions::default()
+    };
+    let solve = |p: &OperatingPoint, start: &[f64]| -> Decambered {
+        let cl0 = prep.strip_cl0(&mesh, p, &[]);
+        let s = camber.matrix(&mesh, volar_aero::vinfab(p.alpha, p.beta).v, p.wrot);
+        decamber(&cl0, &s, &sections, start, tight).unwrap()
+    };
+    let controls = [2.0, 1.5];
+    let mut start = vec![0.0; mesh.strips.len()];
+    for deg in 0..=15 {
+        start = solve(&at(f64::from(deg).to_radians(), controls), &start).delta;
+    }
+    let point = at(15f64.to_radians(), controls);
+    let sol = solve(&point, &start);
+    let past = |i: usize| {
+        let eff = sec.curve.effective_alpha(sol.cl[i], sol.delta[i]);
+        sections[i].is_some() && eff.to_degrees() > 14.0
+    };
+    let stalled = (0..mesh.strips.len()).filter(|&i| past(i)).count();
+    assert!(stalled > 0 && stalled < mesh.strips.len(), "{stalled}");
+    let h = 1e-3;
+    for k in 0..2 {
+        let control = StateVariable::Control(k);
+        let d = state_derivative(&prep, &mesh, &camber, &point, &sections, &sol, control).unwrap();
+        let moved = |h: f64| {
+            let mut c = controls;
+            c[k] += h;
+            solve(&at(point.alpha, c), &sol.delta)
+        };
+        let (up, down) = (moved(h), moved(-h));
+        let peak = d.cl.iter().fold(0.0_f64, |m, c| m.max(c.abs()));
+        assert!(peak > 1e-3, "control {k}: peak {peak}");
+        for i in 0..mesh.strips.len() {
+            for (what, got, u, l) in [
+                ("cl", d.cl[i], up.cl[i], down.cl[i]),
+                ("delta", d.delta[i], up.delta[i], down.delta[i]),
+            ] {
+                let fd = (u - l) / (2.0 * h);
+                assert!(
+                    (got - fd).abs() <= 1e-6 * peak,
+                    "control {k} strip {i} {what}: {got} vs {fd} (peak {peak})"
+                );
+            }
+        }
+        assert_eq!(d.wing, wing_cl(&mesh, &d.cl));
+        assert_eq!(d.delta[3], 0.0);
+        // The unit solutions' change is the difference of two deflections'.
+        let units = |deg: f64| {
+            let mut c = [0.0; 2];
+            c[k] = deg;
+            prep.unit_gammas_at(&at(point.alpha, c), &[])
+        };
+        let (one, none) = (units(1.0), units(0.0));
+        for (u, own) in prep.control_gammas(k).iter().enumerate() {
+            let top = one[u].iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+            for (i, x) in own.iter().enumerate() {
+                assert!((x - (one[u][i] - none[u][i])).abs() <= 1e-14 * top.max(1e-300));
+            }
+        }
+    }
+}
+
 fn wing_cl(mesh: &Mesh, cl: &[f64]) -> f64 {
     let area: Vec<f64> = mesh.strips.iter().map(|s| s.chord * s.width).collect();
     cl.iter().zip(&area).map(|(c, a)| c * a).sum::<f64>() / area.iter().sum::<f64>()

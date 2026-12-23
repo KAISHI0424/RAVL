@@ -2177,6 +2177,17 @@ impl Prepared {
         &self.g0[u]
     }
 
+    /// The change of the unit solutions per degree of control `k` (from 0;
+    /// AVL's `GAM_U_D`), one circulation per vortex for each flow unit
+    /// ([`Prepared::unit_gamma`]'s order).
+    ///
+    /// # Panics
+    /// If the model has no control `k`.
+    #[must_use]
+    pub fn control_gammas(&self, k: usize) -> &[Vec<f64>; crate::unit::UNITS] {
+        &self.gd[k]
+    }
+
     /// This setup about another reference point `xyz_ref` (the bodies'
     /// setup point moving with it, as [`Prepared::new`]`(file, mesh, mach,
     /// xyz_ref, xyz_ref)` builds it). Without bodies no new factorization

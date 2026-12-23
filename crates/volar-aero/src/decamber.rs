@@ -1041,7 +1041,8 @@ pub fn stall_sweep_while(
 pub struct StateDerivative {
     /// `d delta_i / d x`, per strip (zero for strips without a section).
     pub delta: Vec<f64>,
-    /// `d cl_i / d x`, per strip (per radian for the angles).
+    /// `d cl_i / d x`, per strip (per radian for the angles, per degree for
+    /// a control).
     pub cl: Vec<f64>,
     /// The wing's `d CL / d x` (area-weighted as in [`stall_sweep`]).
     pub wing: f64,
@@ -1062,10 +1063,15 @@ pub enum StateVariable {
     RotationY,
     /// About its z axis: yaw.
     RotationZ,
+    /// Control `k`'s deflection (from 0), degrees (T2713): the lattice's
+    /// lift changes, each strip's section polar is held (a flapped
+    /// section's own polar is [`flapped_sections`]' matter).
+    Control(usize),
 }
 
 impl StateVariable {
-    /// Every variable.
+    /// Every variable of the flow (not the controls, whose number is the
+    /// model's).
     pub const ALL: [Self; 5] = [
         Self::Alpha,
         Self::Beta,
@@ -1085,6 +1091,7 @@ impl StateVariable {
             Self::RotationX => axis(1.0, 0.0, 0.0),
             Self::RotationY => axis(0.0, 1.0, 0.0),
             Self::RotationZ => axis(0.0, 0.0, 1.0),
+            Self::Control(_) => (Vec3::ZERO, Vec3::ZERO),
         }
     }
 }
@@ -1129,11 +1136,17 @@ pub fn alpha_derivative(
 /// `1 - cl_p' / slope`), then
 /// `d cl / d x = dcl0/d x + dS/d x delta + S d delta / d x`. The lattice's
 /// circulations are linear in the freestream and the rotation, so its
-/// changes are theirs at the freestream's or rotation's own derivative.
+/// changes are theirs at the freestream's or rotation's own derivative; a
+/// control changes the lattice's unit circulations
+/// ([`crate::exec::Prepared::control_gammas`]), not the strips' camber
+/// sensitivities.
 ///
 /// # Errors
 /// [`DecamberError::SingularJacobian`] (step 0) when `J` is singular, and
 /// [`residuals`]' error.
+///
+/// # Panics
+/// For a [`StateVariable::Control`] the model does not have.
 #[allow(clippy::too_many_arguments)]
 pub fn state_derivative(
     prepared: &crate::exec::Prepared,
@@ -1149,8 +1162,14 @@ pub fn state_derivative(
     let s = camber.matrix(mesh, vinf, point.wrot);
     let (dv, dw) = variable.flow(point);
     let ds = camber.matrix(mesh, dv, dw);
-    let units = prepared.unit_gammas_at(point, &vec![0.0; mesh.n_designs]);
-    let dcl0 = strip_cl_units(mesh, &units, [dv.x, dv.y, dv.z, dw.x, dw.y, dw.z]);
+    let dcl0 = if let StateVariable::Control(k) = variable {
+        let (v, w) = (vinf, point.wrot);
+        let flow = [v.x, v.y, v.z, w.x, w.y, w.z];
+        strip_cl_units(mesh, prepared.control_gammas(k), flow)
+    } else {
+        let units = prepared.unit_gammas_at(point, &vec![0.0; mesh.n_designs]);
+        strip_cl_units(mesh, &units, [dv.x, dv.y, dv.z, dw.x, dw.y, dw.z])
+    };
     let active: Vec<usize> = (0..n).filter(|&i| sections[i].is_some()).collect();
     let delta = &solution.delta;
     // The lattice lift's change at fixed decambering.

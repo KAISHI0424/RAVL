@@ -1,0 +1,14 @@
+# The trimmed drag polar of plane.avl: run case 1 trims alpha to CL and the
+# controls to zero moments, at each CL below.
+[sweep]
+model = "plane.avl"
+case = 1
+
+[[parameter]]
+path = "CL"
+start = 0.1
+stop = 1
+count = 10
+
+[output]
+columns = ["CL", "CD", "CDff", "e"]

@@ -399,6 +399,42 @@ $ volar grid vanilla.avl --vary mach=0:0.6:4 --vary xref=0:1:2 --fast --timing
 $ volar grid plane.avl --states pitch.csv --derivatives -o pitch-derivatives.csv
 ```
 
+## The trimmed drag polar
+
+`volar sweep` runs a sweep file (see [sweep.md](sweep.md)). This one asks
+for the drag of an airplane that flies in balance at each lift
+coefficient: run case 1 of plane.run trims alpha to a CL, and the
+controls to zero moments, so sweeping `CL` trims all of them again at
+every point:
+
+```toml
+# The trimmed drag polar of plane.avl: run case 1 trims alpha to CL and the
+# controls to zero moments, at each CL below.
+[sweep]
+model = "plane.avl"
+case = 1
+
+[[parameter]]
+path = "CL"
+start = 0.1
+stop = 1
+count = 10
+
+[output]
+columns = ["CL", "CD", "CDff", "e"]
+```
+
+`--dry-run` prints the points without solving. The CSV holds the target,
+the forces, the Newton steps, then the angle of attack and each control's
+deflection that balance the airplane there; `--summary` gives each
+column's range:
+
+```console
+$ volar sweep trimmed-polar.toml --dry-run
+$ volar sweep trimmed-polar.toml -o trimmed-polar.csv
+$ volar sweep --summary trimmed-polar.csv
+```
+
 ## Profile drag from section polars
 
 `volar solve --polars FILE` takes each strip's profile drag and section

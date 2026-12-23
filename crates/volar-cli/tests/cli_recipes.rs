@@ -67,7 +67,7 @@ fn every_recipe_runs() {
         .unwrap()
         .replace("\r\n", "\n");
     let list = recipes(&page);
-    assert_eq!(list.len(), 92);
+    assert_eq!(list.len(), 95);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -139,6 +139,12 @@ fn every_recipe_runs() {
         dir.join("b737-wing.polars"),
     )
     .unwrap();
+    // T2591: the trimmed polar's sweep file, the one the page shows.
+    let sweep =
+        std::fs::read_to_string(workspace_root().join("tests/data/sweepfile/trimmed-polar.toml"))
+            .unwrap();
+    assert!(page.contains(&format!("```toml\n{sweep}```\n")));
+    std::fs::write(dir.join("trimmed-polar.toml"), sweep).unwrap();
     // The side files and keystrokes shown on the page are the ones used.
     // (Not test.polars: a side file beside test.avl would join its
     // `volar check` report, T1132.)
@@ -195,6 +201,37 @@ fn every_recipe_runs() {
     assert_eq!(shown, 5);
     assert_eq!(quiet, 4);
     assert_eq!(checked, 1);
+    // T2591: every point of the trimmed polar flies at its CL, with the
+    // elevator that balances it there.
+    let polar = std::fs::read_to_string(dir.join("trimmed-polar.csv")).unwrap();
+    let polar = volar_aero::sweep::read_sweep_file_csv(&polar).unwrap();
+    assert_eq!(polar.parameters, ["target(CL)"]);
+    assert_eq!(
+        polar.outputs,
+        [
+            "CL",
+            "CD",
+            "CDff",
+            "e",
+            "iterations",
+            "trim(alpha)",
+            "trim(aileron)",
+            "trim(elevator)",
+            "trim(rudder)"
+        ]
+    );
+    assert_eq!(polar.rows.len(), 10);
+    let column = |k: usize| -> Vec<f64> {
+        let row = |r: &volar_aero::sweep::SweepFileRow| r.result.as_ref().unwrap()[k];
+        polar.rows.iter().map(row).collect()
+    };
+    for (k, (row, cl)) in polar.rows.iter().zip(column(0)).enumerate() {
+        assert!((row.values[0] - (k + 1) as f64 / 10.0).abs() < 1e-15);
+        assert!((cl - row.values[0]).abs() < 1e-9, "{cl}");
+    }
+    // Alpha rises and the elevator goes trailing edge up with lift, steadily.
+    assert!(column(5).windows(2).all(|w| w[1] > w[0]));
+    assert!(column(7).windows(2).all(|w| w[1] < w[0]));
     // T1215: the twist changes the strips' polars of the same sweep.
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
     let (plain, twisted) = (

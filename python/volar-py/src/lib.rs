@@ -382,7 +382,11 @@ fn arrays<'py>(
 
 /// T2211: a UserWarning `point N: ...` for each point whose `Mach`
 /// value the solve refuses, as `volar sweep` prints it (T2206, T2213).
-fn warn_mach(py: Python<'_>, sweep: &volar_io::sweep::SweepFile, rows: &[Vec<f64>]) -> PyResult<()> {
+fn warn_mach(
+    py: Python<'_>,
+    sweep: &volar_io::sweep::SweepFile,
+    rows: &[Vec<f64>],
+) -> PyResult<()> {
     let Some(k) = sweep.parameters.iter().position(|p| p.path == "Mach") else {
         return Ok(());
     };
@@ -726,8 +730,8 @@ fn sweep<'py>(
     if !summary {
         return Ok(d.into_any());
     }
-    let s =
-        volar_aero::sweep::sweep_summary(&text).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let s = volar_aero::sweep::sweep_summary(&text)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
     // T1920: with pandas, an sp_level column becomes an ordered categorical
     // of the levels 1 to 4 (NaN: no level), so value_counts gives the
     // summary's level_counts.
@@ -859,9 +863,8 @@ fn sweep_summary<'py>(
             return Err(PyTypeError::new_err("give a CSV path or text=, not both"));
         }
         (None, None) => return Err(PyTypeError::new_err("give a CSV path or text=")),
-        (None, Some(t)) => {
-            volar_aero::sweep::sweep_summary(&t).map_err(|e| PyValueError::new_err(e.to_string()))?
-        }
+        (None, Some(t)) => volar_aero::sweep::sweep_summary(&t)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?,
         (Some(path), None) => {
             let bytes = std::fs::read(&path)
                 .map_err(|e| PyOSError::new_err(format!("can't read {}: {e}", path.display())))?;

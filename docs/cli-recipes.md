@@ -615,6 +615,105 @@ One percent of span does what the slope says to within 2 percent. Ten percent
 gives 87 percent of it, because each further inch helps less. The two rows
 beside 1 give the slope back: half their difference is 223.9 too.
 
+## The least sweep angle that clears drag rise
+
+Past its critical Mach number a wing section's drag starts to climb. Sweeping
+the wing back raises that Mach number, but it costs induced drag, so you want
+the least sweep that does the job. This wing starts out straight
+(swept-wing.avl):
+
+```text
+Straight wing, span 10, chord 1, NACA 0012
+0.74
+0 0 0
+10 1 10
+0.25 0 0
+SURFACE
+WING
+6 1.0 20 1.0
+YDUPLICATE
+0
+SECTION
+0 0 0 1 0
+NACA
+0012
+SECTION
+0 5 0 1 0
+NACA
+0012
+```
+
+Its run case holds `CL` 0.5 at Mach 0.74 (swept-wing.run):
+
+```text
+ Run case  1:  cruise
+
+ alpha        ->  CL          =   0.5
+ beta         ->  beta        =   0.0
+ pb/2V        ->  pb/2V       =   0.0
+ qc/2V        ->  qc/2V       =   0.0
+ rb/2V        ->  rb/2V       =   0.0
+
+ Mach      =   0.74
+```
+
+The sweep file moves the tip's leading edge aft and counts the strips past
+their critical Mach number in the column `past_mcr` (see
+[sweep.md](sweep.md)). `kappa = 0.95` stands for a supercritical section:
+
+```toml
+# How far aft the wing tip must go before no strip is past its critical Mach
+# number: the run case holds CL 0.5 at Mach 0.74.
+[sweep]
+model = "swept-wing.avl"
+
+[[parameter]]
+path = "WING.section2.xle"
+start = 0
+stop = 3.5
+step = 0.05
+
+[output]
+columns = ["CL", "CDff", "past_mcr"]
+kappa = 0.95
+```
+
+```console
+$ volar sweep sweep-angle.toml -o sweep-angle.csv
+```
+
+The chord is the same from root to tip, so the sweep angle is the arctangent
+of the tip's `xle` over the half span, 5. Some of the 71 rows:
+
+| Tip `xle` | Sweep angle (degrees) | Strips past, of 40 | CDff |
+|-----------|-----------------------|--------------------|------|
+| 0.00 | 0.0 | 40 | 0.00814 |
+| 1.50 | 16.7 | 38 | 0.00848 |
+| 2.00 | 21.8 | 34 | 0.00864 |
+| 2.50 | 26.6 | 30 | 0.00882 |
+| 2.75 | 28.8 | 10 | 0.00892 |
+| 2.80 | 29.2 | 4 | 0.00894 |
+| 2.85 | 29.7 | 0 | 0.00896 |
+| 3.50 | 35.0 | 0 | 0.00921 |
+
+The first row with no strip past is the answer: about 29.7 degrees. It costs
+10 percent more induced drag than the straight wing at the same lift. The
+wing tips clear drag rise first. To see which strips are last, move the tip
+in a copy of the file (swept-wing-28.avl has it at 2.8) and list them:
+
+```console
+$ volar solve swept-wing-28.avl --critical-mach --kappa 0.95
+```
+
+Two strips of each half, near the middle of its span, have the highest lift
+coefficients and are still past by 0.0001: strips 10 and 11, and their mirror
+images 30 and 31. The last half degree of sweep is for them alone.
+
+With a conventional section (`kappa` 0.87, or no `kappa` line) all 40 strips
+are still past at 29.7 degrees. The answer also holds only for this lift
+coefficient, Mach number and thickness: at a higher `CL` the wing needs more
+sweep.
+
 ## Profile drag from section polars
 
 `volar solve --polars FILE` takes each strip's profile drag and section

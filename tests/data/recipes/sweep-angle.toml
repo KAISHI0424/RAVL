@@ -1,0 +1,14 @@
+# How far aft the wing tip must go before no strip is past its critical Mach
+# number: the run case holds CL 0.5 at Mach 0.74.
+[sweep]
+model = "swept-wing.avl"
+
+[[parameter]]
+path = "WING.section2.xle"
+start = 0
+stop = 3.5
+step = 0.05
+
+[output]
+columns = ["CL", "CDff", "past_mcr"]
+kappa = 0.95

@@ -758,6 +758,7 @@ fn run(cli: Cli) -> ExitCode {
             file: Some(file),
             sensitivities,
             tol,
+            columns,
             output,
             force,
             quiet,
@@ -765,7 +766,7 @@ fn run(cli: Cli) -> ExitCode {
             ..
         } if !sensitivities.is_empty() => sweep::sensitivities(
             &file,
-            &sensitivities,
+            (&sensitivities, &columns),
             tol,
             (output.as_deref(), force),
             (quiet, json),

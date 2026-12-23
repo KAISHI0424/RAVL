@@ -2910,6 +2910,9 @@ fn load_model(
 /// the sweep file (`sensitivity_tol`) gives one.
 pub const DEFAULT_SENSITIVITY_TOL: f64 = 1e-6;
 
+/// The word for every model path in [`base_sensitivities`]' paths.
+pub const ALL_PATHS: &str = "all";
+
 /// The sensitivities of the sweep file at `path`'s base run case, as the
 /// run file has it (its parameters and `[[derived]]` values left out), to
 /// the model paths `paths` (T1558): the column names, then per path
@@ -2917,7 +2920,9 @@ pub const DEFAULT_SENSITIVITY_TOL: f64 = 1e-6;
 /// [`crate::geomsens::trimmed_sensitivities`] when the case trims. Without
 /// `tol` the file's `sensitivity_tol` counts, else
 /// [`DEFAULT_SENSITIVITY_TOL`]; a path the file lists with a step
-/// (`sensitivity_steps`) starts from it (T2607).
+/// (`sensitivity_steps`) starts from it (T2607). The single path
+/// [`ALL_PATHS`] stands for every model path of the model, in
+/// [`volar_io::avl::model_paths`]' order (T2609).
 ///
 /// # Errors
 /// As [`run_sweep_file`]; [`RunSweepError::Sensitivity`] for a path the
@@ -2947,6 +2952,13 @@ pub fn base_sensitivities(
     let step = |p: &String| {
         let at = sweep.sensitivities.iter().position(|s| s == p)?;
         control.steps.get(at).copied()
+    };
+    let every;
+    let paths = if paths == [ALL_PATHS] {
+        every = volar_io::avl::model_paths(&case.avl);
+        &every
+    } else {
+        paths
     };
     let paths: Vec<(String, Option<f64>)> = paths.iter().map(|p| (p.clone(), step(p))).collect();
     match crate::exec::case_values(&case.run, &case.avl.header, controls.len(), ir - 1) {
@@ -2990,6 +3002,43 @@ pub fn base_sensitivities(
         }
         Err(e) => Err(base_err(e)),
     }
+}
+
+/// [`base_sensitivities`]' result with only the columns `wanted`, in that
+/// order (T2609). The relative errors stay those of every column.
+///
+/// # Errors
+/// [`RunSweepError::Sensitivity`]: a name that is no column, or is given
+/// twice.
+pub fn pick_sensitivity_columns(
+    columns: &[String],
+    rows: Vec<crate::geomsens::TrimmedSensitivity>,
+    wanted: &[String],
+) -> Result<(Vec<String>, Vec<crate::geomsens::TrimmedSensitivity>), RunSweepError> {
+    let mut at: Vec<usize> = Vec::with_capacity(wanted.len());
+    for w in wanted {
+        let refuse = |m: String| Err(RunSweepError::Sensitivity(m));
+        match columns.iter().position(|c| c == w) {
+            Some(k) if at.contains(&k) => return refuse(format!("column `{w}` is given twice")),
+            Some(k) => at.push(k),
+            None => {
+                let known = columns.join(", ");
+                return refuse(format!("`{w}` is not a column ({known})"));
+            }
+        }
+    }
+    let pick = |v: &[f64]| -> Vec<f64> { at.iter().map(|&k| v[k]).collect() };
+    let rows = rows
+        .into_iter()
+        .map(|mut r| {
+            if let Ok(d) = &r.derivatives {
+                r.error = pick(&r.error);
+                r.derivatives = Ok(pick(d));
+            }
+            r
+        })
+        .collect();
+    Ok((wanted.to_vec(), rows))
 }
 
 /// [`base_sensitivities`]' result as CSV: `path,value,step`, then

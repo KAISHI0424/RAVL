@@ -1449,7 +1449,8 @@ pub enum Command {
         /// outputs change with these model paths (WING.section2.chord),
         /// as CSV: each path's value and step, then every output's
         /// derivative and its error bound. A case that trims is trimmed
-        /// again on each side, and its trimmed variables follow
+        /// again on each side, and its trimmed variables follow. The word
+        /// all takes every path of the model
         #[arg(long, value_name = "PATH,...", value_delimiter = ',', conflicts_with_all = ["summary", "dry_run", "rerun_failed", "failed_parameters", "fast", "exact", "progress", "parquet", "no_summary"])]
         sensitivities: Vec<String>,
         /// With --sensitivities: halve each path's step until every error
@@ -1457,6 +1458,15 @@ pub enum Command {
         /// without it the file's sensitivity_tol, or 1e-6
         #[arg(long, value_name = "TOL", value_parser = positive, requires = "sensitivities")]
         tol: Option<f64>,
+        /// With --sensitivities: print only these outputs' derivatives and
+        /// bounds, in this order
+        #[arg(
+            long,
+            value_name = "NAME,...",
+            value_delimiter = ',',
+            requires = "sensitivities"
+        )]
+        columns: Vec<String>,
     },
     /// Feed an AVL keystroke file (what one types after starting avl
     /// FILE) through VOLAR's replays of AVL's OPER and MODE menus and print

@@ -10,7 +10,8 @@ use volar_aero::exec::AxisOptions;
 use volar_aero::sweep::{SweepSummary, run_sweep_file_with, sweep_summary};
 
 /// `volar sweep FILE --sensitivities PATH,...` (T1558): the base case's
-/// sensitivities (`volar_aero::sweep::base_sensitivities`) as CSV to
+/// sensitivities (`volar_aero::sweep::base_sensitivities`), only the
+/// columns `wanted` when there are any (T2609), as CSV to
 /// `output` (an existing file refused unless `force`) or stdout; with
 /// `json` (T2604) as one JSON object, and nothing on stderr for a file and
 /// paths that are not refused. Exit
@@ -18,7 +19,7 @@ use volar_aero::sweep::{SweepSummary, run_sweep_file_with, sweep_summary};
 /// can't be solved (its row says why).
 pub fn sensitivities(
     path: &Path,
-    paths: &[String],
+    (paths, wanted): (&[String], &[String]),
     tol: Option<f64>,
     (output, force): (Option<&Path>, bool),
     (quiet, json): (bool, bool),
@@ -37,12 +38,27 @@ pub fn sensitivities(
         return fail(format!("{} exists; add --force to replace it", o.display()));
     }
     let axes = AxisOptions::default();
+    // Without paths only the columns: refuse a wrong name before the solves.
+    if !wanted.is_empty()
+        && let Ok((columns, rows)) = volar_aero::sweep::base_sensitivities(path, &[], tol, axes)
+        && let Err(e) = volar_aero::sweep::pick_sensitivity_columns(&columns, rows, wanted)
+    {
+        return fail(format!("--columns: {e}"));
+    }
     let (columns, rows) = match volar_aero::sweep::base_sensitivities(path, paths, tol, axes) {
         Ok(r) => r,
         Err(e @ volar_aero::sweep::RunSweepError::Sensitivity(_)) => {
             return fail(format!("--sensitivities: {e}"));
         }
         Err(e) => return fail(e.to_string()),
+    };
+    let (columns, rows) = if wanted.is_empty() {
+        (columns, rows)
+    } else {
+        match volar_aero::sweep::pick_sensitivity_columns(&columns, rows, wanted) {
+            Ok(r) => r,
+            Err(e) => return fail(format!("--columns: {e}")),
+        }
     };
     let text = if json {
         format!("{}\n", sensitivities_json(path, &columns, &rows))

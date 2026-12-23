@@ -237,6 +237,115 @@ fn the_files_steps_and_tolerance_count() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// T2609: `all` is every path of the model, each row as when asked for by
+/// name; `--columns` keeps those columns' cells, in its order.
+#[test]
+fn every_path_and_chosen_columns() {
+    let d = folder("all");
+    let avl = volar_io::case::load(&d.join("sub.avl")).unwrap().avl;
+    let paths = volar_io::avl::model_paths(&avl);
+    assert!(paths.len() > 20);
+    let all = volar(
+        &d,
+        &["sweep", "sweep.toml", "--sensitivities=all", "--tol=1e-3"],
+    );
+    let (head, rows) = table(&all);
+    let names: Vec<&String> = rows.iter().map(|r| &r[0]).collect();
+    assert_eq!(names, paths.iter().collect::<Vec<_>>());
+    // Every third path by name.
+    let some: Vec<&str> = paths.iter().step_by(3).map(String::as_str).collect();
+    let list = format!("--sensitivities={}", some.join(","));
+    let (_, by_name) = table(&volar(&d, &["sweep", "sweep.toml", &list, "--tol=1e-3"]));
+    assert_eq!(by_name.len(), some.len());
+    for (r, k) in by_name.iter().zip((0..rows.len()).step_by(3)) {
+        assert_eq!(*r, rows[k]);
+    }
+    let picked = volar(
+        &d,
+        &[
+            "sweep",
+            "sweep.toml",
+            &list,
+            "--tol=1e-3",
+            "--columns",
+            "Cma,CL",
+        ],
+    );
+    let (h, few) = table(&picked);
+    assert_eq!(
+        h,
+        [
+            "path",
+            "value",
+            "step",
+            "d(Cma)",
+            "bound(Cma)",
+            "d(CL)",
+            "bound(CL)",
+            "error"
+        ]
+    );
+    let at: Vec<usize> = h
+        .iter()
+        .map(|c| head.iter().position(|x| x == c).unwrap())
+        .collect();
+    for (r, full) in few.iter().zip(&by_name) {
+        let want: Vec<&String> = at.iter().map(|&k| &full[k]).collect();
+        assert_eq!(r.iter().collect::<Vec<_>>(), want);
+    }
+    // The JSON keeps them too.
+    let json = volar(
+        &d,
+        &[
+            "sweep",
+            "sweep.toml",
+            "--sensitivities=Sref",
+            "--columns=CL",
+            "--json",
+        ],
+    );
+    let v: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(v["columns"], serde_json::json!(["CL"]));
+    assert_eq!(v["paths"][0]["bounds"].as_object().unwrap().len(), 1);
+    let known: Vec<&str> = head[3..head.len() - 1]
+        .iter()
+        .step_by(2)
+        .map(|c| &c[2..c.len() - 1])
+        .collect();
+    for (args, code, want) in [
+        (
+            &["--sensitivities=Sref", "--columns=CL,Lift"][..],
+            1,
+            format!(
+                "volar sweep: --columns: `Lift` is not a column ({})\n",
+                known.join(", ")
+            ),
+        ),
+        (
+            &["--sensitivities=Sref", "--columns=CL,CL"],
+            1,
+            "volar sweep: --columns: column `CL` is given twice\n".to_string(),
+        ),
+        // `all` stands alone.
+        (
+            &["--sensitivities=Sref,all"],
+            1,
+            format!(
+                "volar sweep: --sensitivities: {}\n",
+                volar_io::avl::model_value(&avl, "all").unwrap_err()
+            ),
+        ),
+    ] {
+        let out = volar(&d, &[&["sweep", "sweep.toml"], args].concat());
+        assert_eq!(out.status.code(), Some(code), "{args:?}");
+        assert!(out.stdout.is_empty());
+        assert_eq!(String::from_utf8_lossy(&out.stderr), want);
+    }
+    let out = volar(&d, &["sweep", "sweep.toml", "--columns=CL"]);
+    assert_eq!(out.status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn refusals_and_failed_paths() {
     let d = folder("refused");

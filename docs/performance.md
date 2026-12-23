@@ -45,10 +45,11 @@ What the table shows:
   vectors on any number of threads (`unit_solutions_once.rs`).
 - **Decambering's strip camber solutions** (T1034, `Prepared::strip_camber`,
   VOLAR's own): six right-hand sides per strip, back-substituted with the
-  setup's factors and refined once, in parallel. b737 (137 strips, 822
-  right-hand sides, 1505 vortices): 0.67 s on 4 cores once per geometry
+  setup's factors in blocks of 48, in parallel. b737 (137 strips, 822
+  right-hand sides, 1505 vortices): 0.06 s on 4 cores once per geometry
   (`crates/volar-aero/tests/decamber_sensitivity.rs::b737_cost`,
-  2026-12-20); the sensitivity matrix at a flight state then takes
+  2026-12-23; 0.67 s until T1591, one at a time and refined once, which
+  changes nothing above 1e-12 of the peak, T1585); the sensitivity matrix at a flight state then takes
   0.5 ms. A whole decambered state (strip lift, matrix and a warm-started
   Newton solve) takes 0.77 ms on b737, 0.027 of an exact state, under
   the plan's 5 ms (T1042; budgeted as `decamber_vs_exact` in

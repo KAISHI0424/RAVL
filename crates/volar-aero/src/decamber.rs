@@ -57,6 +57,20 @@ pub fn strip_cl_gamma(mesh: &Mesh, gam: &[f64]) -> Vec<f64> {
         .collect()
 }
 
+/// Right-hand sides substituted at once by [`StripCamber::new`] (T1591).
+const BLOCK: usize = 48;
+
+/// Solve `aic x = b` for every `b` of `rhs` with the factors `lu`, all in
+/// one blocked substitution (T1591).
+fn solve_block(lu: &Lu, rhs: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, LuError> {
+    let n = rhs.first().map_or(0, Vec::len);
+    let mut x = faer::Mat::from_fn(n, rhs.len(), |i, c| rhs[c][i]);
+    lu.solve_block_in_place(x.as_mut())?;
+    Ok((0..rhs.len())
+        .map(|c| (0..n).map(|i| x[(i, c)]).collect())
+        .collect())
+}
+
 /// The unit circulations of every strip's camber change (T1034): for strip
 /// `j` and unit `u` (freestream x, y, z, rotation x, y, z), each vortex's
 /// circulation per radian of strip `j`'s camber.
@@ -67,8 +81,9 @@ pub struct StripCamber {
 
 impl StripCamber {
     /// Solve the six unit right-hand sides of every strip's camber change
-    /// with the factors `lu` of `aic` (one step of iterative refinement,
-    /// as the unit solutions get), in parallel over the right-hand sides.
+    /// with the factors `lu` of `aic`, in blocks solved in parallel. The
+    /// unit solutions' step of iterative refinement is left out (T1585): the
+    /// solutions differ from refined ones by round-off only.
     /// `xyzref` and `bodies` (the bodies' velocities at the control
     /// points, six per vortex) as for the unit solutions.
     ///
@@ -82,8 +97,23 @@ impl StripCamber {
         bodies: Option<&[Vec3]>,
     ) -> Result<Self, LuError> {
         use rayon::prelude::*;
+        let rhs = Self::rhs(mesh, aic, xyzref, bodies);
+        let solved: Vec<Vec<Vec<f64>>> = rhs
+            .par_chunks(BLOCK)
+            .map(|b| solve_block(lu, b))
+            .collect::<Result<_, _>>()?;
+        let mut it = solved.into_iter().flatten();
+        let units = (0..mesh.strips.len())
+            .map(|_| std::array::from_fn(|_| it.next().expect("six solutions per strip")))
+            .collect();
+        Ok(Self { units })
+    }
+
+    /// The six unit right-hand sides of every strip's camber change, strip
+    /// by strip.
+    fn rhs(mesh: &Mesh, aic: &Aic, xyzref: [f64; 3], bodies: Option<&[Vec3]>) -> Vec<Vec<f64>> {
         let n = mesh.vortices.len();
-        let rhs: Vec<Vec<f64>> = (0..mesh.strips.len())
+        (0..mesh.strips.len())
             .flat_map(|j| {
                 let dn = camber_normal(mesh, j);
                 let first = mesh.strips[j].first_vortex;
@@ -102,16 +132,7 @@ impl StripCamber {
                     })
                     .collect::<Vec<_>>()
             })
-            .collect();
-        let solved: Vec<Vec<f64>> = rhs
-            .par_iter()
-            .map(|b| crate::unit::solve_refined(lu, aic, b))
-            .collect::<Result<_, _>>()?;
-        let mut it = solved.into_iter();
-        let units = (0..mesh.strips.len())
-            .map(|_| std::array::from_fn(|_| it.next().expect("six solutions per strip")))
-            .collect();
-        Ok(Self { units })
+            .collect()
     }
 
     /// Strip `j`'s unit circulations (`[u][i]`).
@@ -956,7 +977,10 @@ pub fn stall_listing(
     );
     let mut stalled = 0;
     for (i, s) in mesh.strips.iter().enumerate() {
-        let _ = write!(out, " {:5} {:9.4} {:9.5}", i + 1, s.le.y, solution.cl[i]);
+        // A lift that prints as zero has no sign: a fin's is round-off.
+        let cl = solution.cl[i];
+        let cl = if cl.abs() < 5e-6 { 0.0 } else { cl };
+        let _ = write!(out, " {:5} {:9.4} {cl:9.5}", i + 1, s.le.y);
         match (&sections[i], margins[i]) {
             (Some(sec), Some(m)) => {
                 let eff = sec
@@ -1145,4 +1169,83 @@ pub fn flapped_sections(
             StripSection::new(polar).map(Some)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::exec::Prepared;
+    use volar_testdata::runs_dir;
+
+    /// T1585, T1591: on plane, bd (with a body) and b737 every unit
+    /// circulation of the blocked substitution is within 1e-12 of its
+    /// solution's peak of the one solved alone and refined, and so is the
+    /// sensitivity matrix; any number of threads gives the same bits.
+    #[test]
+    fn blocked_solutions_equal_refined_ones() {
+        for name in ["plane.avl", "bd.avl", "b737.avl"] {
+            let case = volar_io::case::load(&runs_dir().join(name)).unwrap();
+            let mesh = Mesh::from_avl(&case.avl, &runs_dir(), false).unwrap();
+            let h = &case.avl.header;
+            let prep = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
+            let got = prep.strip_camber(&mesh).unwrap();
+            for threads in 1..=3 {
+                let pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
+                let other = pool.build().unwrap();
+                let other = other.install(|| prep.strip_camber(&mesh).unwrap());
+                assert!(got == other, "{name}: {threads} threads");
+            }
+
+            let bodies = prep.body_velocities();
+            let rhs = StripCamber::rhs(&mesh, prep.aic(), h.xyz_ref, bodies);
+            assert_eq!(rhs.len(), UNITS * mesh.strips.len());
+            let refined: Vec<Vec<f64>> = rhs
+                .iter()
+                .map(|b| crate::unit::solve_refined(prep.lu(), prep.aic(), b).unwrap())
+                .collect();
+            for (k, want) in refined.iter().enumerate() {
+                let g = &got.unit_gamma(k / UNITS)[k % UNITS];
+                let peak = want.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+                for (i, (a, b)) in g.iter().zip(want).enumerate() {
+                    assert!(
+                        (a - b).abs() <= 1e-12 * peak,
+                        "{name} solution {k} vortex {i}: {a} vs {b} (peak {peak})"
+                    );
+                }
+            }
+            let mut it = refined.into_iter();
+            let refined = StripCamber {
+                units: (0..mesh.strips.len())
+                    .map(|_| std::array::from_fn(|_| it.next().unwrap()))
+                    .collect(),
+            };
+            let v = crate::vinfab(0.07, 0.03).v;
+            let w = Vec3::new(0.01, -0.02, 0.015);
+            let (a, b) = (got.matrix(&mesh, v, w), refined.matrix(&mesh, v, w));
+            let peak = b.iter().flatten().fold(0.0_f64, |m, x| m.max(x.abs()));
+            assert!(peak > 1.0, "{name}: {peak}");
+            for (a, b) in a.iter().flatten().zip(b.iter().flatten()) {
+                assert!((a - b).abs() <= 1e-12 * peak, "{name}: {a} vs {b}");
+            }
+        }
+    }
+
+    /// Factors of another matrix size are refused.
+    #[test]
+    fn a_factorization_of_another_size_is_refused() {
+        let lu = Lu::from_rows(2, &[2.0, 0.0, 0.0, 4.0]).unwrap();
+        let solved = solve_block(&lu, &[vec![2.0, 2.0], vec![4.0, -4.0]]).unwrap();
+        assert_eq!(solved, [[1.0, 0.5], [2.0, -1.0]]);
+        assert_eq!(
+            solve_block(&lu, &[]).err(),
+            solve_block(&lu, &[vec![]]).err()
+        );
+        assert!(matches!(
+            solve_block(&lu, &[vec![1.0; 3]]),
+            Err(LuError::RhsLength {
+                expected: 2,
+                got: 3
+            })
+        ));
+    }
 }

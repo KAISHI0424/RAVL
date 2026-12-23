@@ -2125,9 +2125,15 @@ impl Prepared {
     /// # Errors
     /// [`SolveError::Singular`] when the stored factors refuse a solve.
     pub fn strip_camber(&self, mesh: &Mesh) -> Result<crate::decamber::StripCamber, SolveError> {
-        let bodies = self.body_v.as_ref().map(|b| b.at_control.as_slice());
+        let bodies = self.body_velocities();
         crate::decamber::StripCamber::new(mesh, &self.aic, self.lu(), self.xyz_ref, bodies)
             .map_err(SolveError::Singular)
+    }
+
+    /// The bodies' velocities at the control points (six per vortex), `None`
+    /// without a body.
+    pub(crate) fn body_velocities(&self) -> Option<&[volar_geom::Vec3]> {
+        self.body_v.as_ref().map(|b| b.at_control.as_slice())
     }
 
     /// Each strip's lift coefficient from the circulation at `point`

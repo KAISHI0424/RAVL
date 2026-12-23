@@ -196,15 +196,15 @@ fn listings_equal_the_librarys_polar_solve() {
 }
 
 #[test]
-fn without_polars_for_any_section_there_is_no_profile_drag() {
+fn without_polars_for_any_section_the_cdcl_drag_stays() {
     let d = scratch("none");
     std::fs::write(d.join("empty.polars"), "# nothing\n\n").unwrap();
     let got = stdout(&d, &["solve", "hb.avl", "--polars", "empty.polars"]);
-    let cdvis: Vec<&str> = got.lines().filter(|l| l.contains("CDvis")).collect();
-    assert_eq!(cdvis.len(), 1, "{got}");
-    assert!(cdvis[0].starts_with("  CDvis =   0.00000 "), "{}", cdvis[0]);
-    // The plain solve has AVL's CDCL drag there.
+    // T2657 (Kaishi's choice of 2026-12-23): strips no polar covers keep
+    // AVL's CDCL drag, so the listing is the plain solve's to the letter.
     let plain = stdout(&d, &["solve", "hb.avl"]);
+    assert_eq!(got, plain);
+    assert_eq!(plain.matches("CDvis").count(), 1, "{plain}");
     assert!(!plain.contains("CDvis =   0.00000 "), "{plain}");
 }
 
@@ -451,10 +451,11 @@ fn trimmed_cases_trim_with_the_polars() {
     // Without the flag, the CDCL trim: another state.
     let plain = stdout(&d, &["solve", "hb.avl"]);
     assert_ne!(plain, want);
-    // An empty side file (beside the .avl file, as the library reads
-    // it): no profile drag in the trim.
+    // T2657: an empty side file (beside the .avl file, as the library
+    // reads it) leaves the CDCL drag in the trim: the plain one's text.
     std::fs::write(d.join("hb.polars"), "").unwrap();
     let empty = stdout(&d, &["solve", "hb.avl", "--polars", "hb.polars"]);
     assert_eq!(empty, trimmed_ft(&d));
-    assert!(empty.contains("  CDvis =   0.00000 "), "{empty}");
+    assert_eq!(empty, plain);
+    assert!(!empty.contains("  CDvis =   0.00000 "), "{empty}");
 }

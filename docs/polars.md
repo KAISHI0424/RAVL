@@ -144,7 +144,10 @@ test-swept.polars: note: no section polar covers strips 37-41 (they keep the CDC
   AVL's own `CDCL` weights: `strip_weights` gives each strip's
   `StripWeight` (its surface, left section and fraction), and
   `strip_lookup` blends. A section without a polar counts as zero, as a
-  section without `CDCL` does in AVL.
+  section without `CDCL` does in AVL. A strip with a polar at neither
+  section keeps the `.avl` file's own `CDCL` drag
+  (`StripWeight::cdcl_drag`, T2657), or none without one; a `CDCL` whose
+  CL values can't be ordered adds none there, as AVL's CDCL returns zeros.
 - Each strip's Reynolds number is `V c / nu`: `strip_reynolds` takes the
   speed, the length unit and an `Atmosphere` from the ISA (`isa`, with
   its constants `ISA_T0`, `ISA_P0`, `ISA_LAPSE`, `ISA_R`, `ISA_G0`, and
@@ -179,9 +182,9 @@ test-swept.polars: note: no section polar covers strips 37-41 (they keep the CDC
 
 - `polar_drag` and `polar_moment` build the per-strip functions that
   `Prepared::solve_with_polars` and `Prepared::solve_with_polar_moments`
-  take. The drag replaces `CDCL`'s; the section moment adds `cm` times the
-  strip's chord, its area and its local dynamic pressure to the strip's
-  moment about its spanwise axis.
+  take. The drag replaces `CDCL`'s on the strips the polars cover; the
+  section moment adds `cm` times the strip's chord, its area and its local
+  dynamic pressure to the strip's moment about its spanwise axis.
   Their slopes enter the derivatives, so the stability derivatives and the
   trim Jacobian include them.
 - `solve_with_span_polars` does both in one call at given Reynolds
@@ -632,7 +635,7 @@ The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
 `polar_lookup.rs`, `polar_reynolds.rs`, `polar_mach.rs`, `polar_xfoil_csv.rs` (volar-io). The lookups and the
 side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side_file.rs`, `polar_side_file_props.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
-`polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
+`polar_drag.rs`, `polar_uncovered_cdcl.rs`, `section_moment.rs`, `polar_solve.rs`,
 `case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `polar_swept_side_file.rs`, `polar_span_swept.rs`, `polar_symmetry_warnings.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs`, `korn_critical_mach.rs`, `karman_tsien.rs`, `polar_karman_tsien.rs`, and this page's own examples, `polar_doc_blocks.rs` (volar-aero).
 
 Swept side files through the command line (volar-cli test

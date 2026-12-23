@@ -124,6 +124,7 @@ fn a_section_without_a_polar_counts_as_zero() {
         surface: 0,
         section: 0,
         frac: 0.25,
+        cdcl: None,
     };
     let polars = SpanPolars {
         sweep_cos: None,

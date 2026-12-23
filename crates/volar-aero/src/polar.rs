@@ -507,6 +507,20 @@ pub struct StripWeight {
     pub section: usize,
     /// The weight of the right section; the left one gets `1 - frac`.
     pub frac: f64,
+    /// The strip's own `CDCL` polar (`CLCD(1:6)`, when AVL calls the strip
+    /// viscous), blended from the sections' as `MAKESURF` does it: its
+    /// profile drag when neither section has a section polar (T2657).
+    pub cdcl: Option<[f64; 6]>,
+}
+
+impl StripWeight {
+    /// The strip's `CDCL` drag `(cd, dcd/dcl)` at `cl`, for a strip no
+    /// section polar covers; `None` without a `CDCL`, or with one whose
+    /// CL values are out of order (AVL's CDCL then returns zeros).
+    #[must_use]
+    pub fn cdcl_drag(&self, cl: f64) -> Option<(f64, f64)> {
+        self.cdcl.and_then(|p| crate::cdcl::cdcl(&p, cl).ok())
+    }
 }
 
 /// Every strip's [`StripWeight`], in the mesh's strip order (each surface,
@@ -522,12 +536,15 @@ pub fn strip_weights(
     let mut last: Vec<StripWeight> = Vec::new();
     for avl in volar_geom::strips::avl_surfaces(file) {
         if !avl.image {
-            last = volar_geom::strips::surface_strips(&file.surfaces[avl.surface])?
+            let surface = &file.surfaces[avl.surface];
+            last = volar_geom::strips::surface_strips(surface)?
                 .iter()
-                .map(|s| StripWeight {
+                .zip(volar_geom::strips::surface_strip_polars(surface)?)
+                .map(|(s, p)| StripWeight {
                     surface: avl.surface,
                     section: s.section,
                     frac: s.frac,
+                    cdcl: p.viscous.then_some(p.clcd),
                 })
                 .collect();
         }
@@ -1436,8 +1453,9 @@ pub fn write_side_file_with_sweep(
 
 /// The strips' profile drag for [`crate::exec::Prepared::solve_with_polars`]
 /// from span polars: strip `j`'s [`strip_lookup`] at its Reynolds number
-/// `reynolds[j]` and Mach number `mach`, as `(cd, dcd/dcl)`; `None` for a
-/// strip whose sections have no polar.
+/// `reynolds[j]` and Mach number `mach`, as `(cd, dcd/dcl)`. A strip whose
+/// sections have no polar keeps its `CDCL` ([`StripWeight::cdcl_drag`],
+/// T2657), `None` when it has none.
 ///
 /// # Panics
 /// (When called) if `weights` or `reynolds` lack strip `j`.
@@ -1454,6 +1472,7 @@ pub fn polar_drag<'a>(
             None => p,
         })
         .map(|p| (p.cd, p.dcd_dcl))
+        .or_else(|| weights[j].cdcl_drag(cl))
     }
 }
 
@@ -1900,7 +1919,9 @@ impl<'s, 'p> SharedLookup<'s, 'p> {
     fn drag(&self, j: usize, cl: f64) -> Option<(f64, f64)> {
         let p = self.at(j, cl);
         self.seen.borrow_mut()[j] = p.map_or(Clamped::default(), |p| p.clamped);
+        // T2657: a strip no polar covers keeps its CDCL.
         p.map(|p| (p.cd, p.dcd_dcl))
+            .or_else(|| self.setup.weights[j].cdcl_drag(cl))
     }
 
     fn moment(&self, j: usize, cl: f64) -> Option<(f64, f64)> {

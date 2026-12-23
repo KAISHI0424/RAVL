@@ -2789,6 +2789,39 @@ def test_grid_with_section_polars_equals_the_cli(tmp_path):
         volar.grid(avl, {"alpha": [0]}, polars=tmp_path / "gone.polars")
 
 
+def test_grid_karman_tsien_and_wave_drag_equal_the_cli(tmp_path):
+    """T2684: `karman_tsien=` and `wave_drag=` with section polars give the
+    options' tables bit for bit over Mach 0.5 to 0.8."""
+    polar_folder(tmp_path, "test")
+    avl, side = tmp_path / "test.avl", tmp_path / "test.polars"
+    vary = {"mach": [0.5, 0.65, 0.8], "alpha": [0, 4]}
+    drags = {}
+    for name, kwargs, flags in [
+        ("plain", {}, []),
+        ("kt", {"karman_tsien": True}, ["--karman-tsien"]),
+        ("lock", {"wave_drag": 0.87}, ["--wave-drag", "0.87"]),
+        ("both", {"karman_tsien": True, "wave_drag": 0.8}, ["--karman-tsien", "--wave-drag", "0.8"]),
+    ]:
+        args = ["--vary", "mach=0.5:0.8:3", "--vary", "alpha=0:4:2", f"--polars={side}", "--critical-mach"]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            got = volar.grid(avl, vary, polars=side, critical_mach=True, **kwargs)
+        same_table(got, cli_grid(avl, *args, *flags))
+        drags[name] = got["CD"]
+    # Lock's term only adds drag, and does so at the highest Mach number.
+    assert (drags["lock"] >= drags["plain"]).all() and drags["lock"][-1] > drags["plain"][-1]
+    assert drags["kt"][-1] != drags["plain"][-1] and drags["both"][-1] != drags["kt"][-1]
+    for kwargs, said in [
+        ({"karman_tsien": True}, "karman_tsien needs polars"),
+        ({"wave_drag": 0.9}, "wave_drag needs polars"),
+        ({"polars": side, "wave_drag": 0}, "wave_drag must be a finite number above zero"),
+        ({"polars": side, "wave_drag": 0.9, "kappa": 0.9}, "give either wave_drag or kappa"),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.grid(avl, vary, **kwargs)
+        assert str(e.value) == said
+
+
 def test_grid_refusals(tmp_path):
     path = str(RUNS / "plane.avl")
 

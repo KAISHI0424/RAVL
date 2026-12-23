@@ -1960,9 +1960,12 @@ fn solve<'py>(
 /// program's options. `polars` names a side file of section polars whose
 /// drag and moments each state is solved with, as `volar grid --polars`
 /// does (not with `fast`); a UserWarning names the strips read past a
-/// table's edge at any state. The numbers equal the CSV's bit for bit.
+/// table's edge at any state. With `polars`, `karman_tsien=True` reads the
+/// tables as measured at Mach 0 and `wave_drag` adds Lock's wave drag with
+/// that technology factor (which `critical_mach` then uses too), as the
+/// options of those names. The numbers equal the CSV's bit for bit.
 #[pyfunction]
-#[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false, polars = None))]
+#[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false, polars = None, karman_tsien = false, wave_drag = None))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn grid<'py>(
     py: Python<'py>,
@@ -1976,12 +1979,31 @@ fn grid<'py>(
     kappa: Option<f64>,
     fast: bool,
     polars: Option<std::path::PathBuf>,
+    karman_tsien: bool,
+    wave_drag: Option<f64>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use volar_cli::grid_table::{
         Columns, critical_lists, polar_grid, rows, table_states, vary_states,
     };
     let refuse = |e: String| PyValueError::new_err(e);
+    if polars.is_none() && (karman_tsien || wave_drag.is_some()) {
+        let option = if karman_tsien {
+            "karman_tsien"
+        } else {
+            "wave_drag"
+        };
+        return Err(refuse(format!("{option} needs polars")));
+    }
+    if wave_drag.is_some_and(|k| !(k.is_finite() && k > 0.0)) {
+        return Err(refuse(
+            "wave_drag must be a finite number above zero".into(),
+        ));
+    }
+    if wave_drag.is_some() && kappa.is_some() {
+        return Err(refuse("give either wave_drag or kappa".into()));
+    }
     let kappa = critical_kappa(critical_mach, kappa)?;
+    let kappa = wave_drag.unwrap_or(kappa);
     let mut axes: Vec<(String, Vec<f64>)> = Vec::new();
     // The dict's own order: its first name changes slowest.
     let items = vary.map(PyMappingMethods::items).transpose()?;
@@ -2002,7 +2024,18 @@ fn grid<'py>(
     }
     let model = load(path.clone())?;
     let polars = polars
-        .map(|side| read_side(&model.inner, &side).map(Arc::new))
+        .map(|side| {
+            let m = &model.inner;
+            let mut p = read_side(m, &side)?;
+            p.span.karman_tsien = karman_tsien;
+            if let Some(kappa) = wave_drag {
+                let dir = path.parent().unwrap_or(std::path::Path::new(""));
+                let drag = volar_aero::polar::WaveDrag::new(&m.case.avl, &m.mesh, dir, kappa)
+                    .map_err(|e| refuse(format!("wave_drag: {e}")))?;
+                p.span.wave_drag = Some(drag);
+            }
+            Ok::<_, PyErr>(Arc::new(p))
+        })
         .transpose()?;
     let targets = TrimTargets::default();
     let base = solved_case(py, &path, &model, case, None, &targets, polars.as_ref())?;

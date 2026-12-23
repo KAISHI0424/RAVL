@@ -657,6 +657,8 @@ def grid(
     kappa: Optional[float] = None,
     fast: bool = False,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    wave_drag: Optional[float] = None,
 ) -> dict[str, object]: ...
 @overload
 def hinge_moments(

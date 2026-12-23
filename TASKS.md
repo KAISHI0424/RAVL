@@ -2592,7 +2592,7 @@ Kaishi asked on 2026-12-20 to bring Phases 10 and 11 close to 100 %, so follow-u
 | T2681 | [auto] | S | Python: `volar.grid(..., polars=FILE)`, each state solved with a side file's section polars as `volar grid --polars` does | T2599 | test.avl over five alphas equals the CSV bit for bit; strips read past a table's edge give the UserWarning the program prints | done (2026-12-23, `task/T2681-python-grid-polars`; `polars` and `fast` together are refused, as the program does) |
 | T2682 | [auto] | S | Python: `volar.modes(..., cm_zero=, roll_zero=, yaw_zero=)`, controls trimmed to zero moment as `volar modes --cm-zero` and the like, so a speed sweep holds pitch trim | T2679 | plane and bd over three speeds with `cm_zero="elevator"` equal the program bit for bit; an unknown control raises its message | done (2026-12-23, `task/T2682-python-modes-zero-moments`) |
 | T2683 | [auto] | S | A Python example in docs/dynamics.md: short-period and phugoid damping over speed at pitch trim, from `volar.modes(velocity=, cm_zero=)` | T2682 | a test runs the block on plane and checks the numbers it prints | todo |
-| T2684 | [auto] | S | Python: `volar.grid(..., karman_tsien=True, wave_drag=KAPPA)` with section polars, as `volar grid --karman-tsien/--wave-drag` | T2681 | each option equals the CSV bit for bit on test.avl at Mach 0.5 to 0.8; either without `polars` raises ValueError | todo |
+| T2684 | [auto] | S | Python: `volar.grid(..., karman_tsien=True, wave_drag=KAPPA)` with section polars, as `volar grid --karman-tsien/--wave-drag` | T2681 | each option equals the CSV bit for bit on test.avl at Mach 0.5 to 0.8; either without `polars` raises ValueError | done (2026-12-23, `task/T2684-python-grid-compress`) |
 
 ## Things only Kaishi can provide
 

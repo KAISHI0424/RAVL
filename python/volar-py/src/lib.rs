@@ -1431,6 +1431,80 @@ fn shear<'py>(
     Ok(loaded)
 }
 
+/// The loads of one run case, as `volar loads FILE --json --case N` gives
+/// them, for a structural model: the case (from 1) is solved (or trimmed
+/// from a fresh state), and the dict holds `case`, `q` (the dynamic
+/// pressure the forces are multiplied by) and one entry per load in numpy
+/// columns: `kind` ("surface", "viscous" or "body"), `surface_or_body`,
+/// `strip_or_segment` and `vortex` (from 0; -1 for a load that is not a
+/// vortex's), `point` and `force` (N, 3) in geometry axes. A case that is
+/// not there or can't be trimmed raises ValueError with the message
+/// `volar loads` prints.
+#[pyfunction]
+#[pyo3(signature = (path, case = 1, *, q = 1.0))]
+fn loads<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    case: usize,
+    q: f64,
+) -> PyResult<Bound<'py, PyDict>> {
+    use numpy::{PyArray1, PyArray2};
+    use volar_aero::loads::Load;
+    if !(q.is_finite() && q >= 0.0) {
+        return Err(PyValueError::new_err(
+            "q must be a finite number of zero or more",
+        ));
+    }
+    let r = solved_case(py, &path, case)?;
+    let found = r
+        .setup
+        .prepared
+        .loads(&r.model.inner.mesh, &r.solved.point, &r.setup.deldes())
+        .map_err(|e| {
+            let name = path.display();
+            PyValueError::new_err(format!(
+                "can't compute the loads of run case {case} of {name}: {e}"
+            ))
+        })?;
+    let mut kinds = Vec::with_capacity(found.len());
+    let mut index = [const { Vec::<i64>::new() }; 3];
+    let (mut points, mut forces) = (Vec::new(), Vec::new());
+    for load in &found {
+        let (kind, a, b, vortex, point, force) = match load {
+            Load::Surface(l) => {
+                let vortex = l.vortex as i64;
+                ("surface", l.surface, l.strip, vortex, l.point, l.force)
+            }
+            Load::Viscous(l) => ("viscous", l.surface, l.strip, -1, l.point, l.force),
+            Load::Body(l) => ("body", l.body, l.segment, -1, l.point, l.force),
+            // Only the section polars give couples.
+            Load::Couple(l) => ("couple", l.surface, l.strip, -1, l.point, l.moment),
+        };
+        kinds.push(kind);
+        for (column, value) in index.iter_mut().zip([a as i64, b as i64, vortex]) {
+            column.push(value);
+        }
+        points.push(vec![point.x, point.y, point.z]);
+        forces.push(vec![q * force.x, q * force.y, q * force.z]);
+    }
+    let rows = |v: &[Vec<f64>]| {
+        PyArray2::from_vec2(py, v).map_err(|e| PyValueError::new_err(e.to_string()))
+    };
+    let d = PyDict::new(py);
+    d.set_item("case", case)?;
+    d.set_item("q", q)?;
+    d.set_item("kind", py.import("numpy")?.call_method1("array", (kinds,))?)?;
+    for (name, column) in ["surface_or_body", "strip_or_segment", "vortex"]
+        .into_iter()
+        .zip(index)
+    {
+        d.set_item(name, PyArray1::from_vec(py, column))?;
+    }
+    d.set_item("point", rows(&points)?)?;
+    d.set_item("force", rows(&forces)?)?;
+    Ok(d)
+}
+
 /// The derivative listing `axes=` names.
 fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
     use volar_cli::derivs_json::Derivs;
@@ -1484,6 +1558,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(solve, m)?)?;
     m.add_function(wrap_pyfunction!(hinge_moments, m)?)?;
     m.add_function(wrap_pyfunction!(shear, m)?)?;
+    m.add_function(wrap_pyfunction!(loads, m)?)?;
     m.add_function(wrap_pyfunction!(sensitivities, m)?)?;
     m.add_function(wrap_pyfunction!(strip_polars, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;

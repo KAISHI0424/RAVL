@@ -82,6 +82,9 @@ def main(folder: pathlib.Path) -> None:
     wing = curves["surfaces"][0]
     root: float = float(wing["stations"]["moment"][0])
     print(curves["title"], curves["CL"], wing["name"], wing["y_max"], root)
+    loads = volar.loads(folder / "plane.avl", 1, q=500.0)
+    up: float = float(loads["force"][loads["kind"] == "surface"][:, 2].sum())
+    print(up, loads["q"], int(loads["vortex"][0]))
     strips = volar.strip_polars(folder / "test.avl", [0.0, 4.0], polars=folder / "other.polars")
     second: float = float(strips["cd"][strips["strip"] == 2][0])
     print(second, volar.strip_polars(folder / "test.avl", 2)["table_cm"].shape)

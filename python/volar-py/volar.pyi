@@ -327,6 +327,17 @@ class _Shear(TypedDict):
     Bref: float
     surfaces: list[_ShearSurface]
 
+# `volar.loads`'s columns (T2638), one entry per load.
+class _Loads(TypedDict):
+    case: int
+    q: float
+    kind: npt.NDArray[np.str_]
+    surface_or_body: npt.NDArray[np.int64]
+    strip_or_segment: npt.NDArray[np.int64]
+    vortex: npt.NDArray[np.int64]
+    point: _Floats
+    force: _Floats
+
 class _Arrays(TypedDict):
     le: _Floats
     chord: _Floats
@@ -447,6 +458,7 @@ def derivatives(path: _Path, case: int = 1, *, axes: Literal["body"]) -> _BodyDe
 def solve(path: _Path, case: int = 1, *, elements: bool = False) -> _Solved: ...
 def hinge_moments(path: _Path, case: int = 1) -> _HingeMoments: ...
 def shear(path: _Path, case: int = 1) -> _Shear: ...
+def loads(path: _Path, case: int = 1, *, q: float = 1.0) -> _Loads: ...
 def sensitivities(
     path: _Path,
     paths: Union[str, Sequence[str]],

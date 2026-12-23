@@ -867,7 +867,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 30  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives added
+    assert seen == 31  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads added
 
 
 def test_arrays_stub_keys():
@@ -2240,6 +2240,50 @@ def test_shear_that_is_refused(tmp_path, monkeypatch):
         volar.shear("plane.avl", 0)
     with pytest.raises(OSError):
         volar.shear("missing.avl")
+
+
+# T2638: a run case's loads.
+
+
+@pytest.mark.parametrize("sample, cases", [("plane", 1), ("b737", 1), ("bd", 7), ("supra", 5), ("vanilla", 5)])
+def test_loads_equal_volar_loads_json(sample, cases):
+    avl = RUNS / f"{sample}.avl"
+    kinds = set()
+    for case in range(1, cases + 1):
+        q = [1.0, 612.5][case % 2]
+        want = derivs_json(avl, f"--case={case}", f"--q={q}", command="loads")
+        got = volar.loads(avl, case, q=q)
+        assert (got["case"], got["q"]) == (want["case"], want["q"]) == (case, q)
+        n = len(want["loads"])
+        assert got["point"].shape == got["force"].shape == (n, 3) and n > 50
+        # Every number bit for bit, in the program's order.
+        for name in ["kind", "surface_or_body", "strip_or_segment", "vortex", "point", "force"]:
+            column = [-1 if load[name] is None else load[name] for load in want["loads"]]
+            assert got[name].tolist() == column, name
+        kinds |= set(got["kind"].tolist())
+        # The forces add up to the case's CL.
+        solved = volar.solve(avl, case)
+        alpha = math.radians(solved["state"]["alpha"])
+        fx, _, fz = got["force"].sum(axis=0) / (q * solved["reference"]["Sref"])
+        assert fz * math.cos(alpha) - fx * math.sin(alpha) == pytest.approx(solved["totals"]["CL"], rel=1e-9)
+    # bd and supra have a fuselage body.
+    assert "surface" in kinds and ("body" in kinds) == (sample in ["bd", "supra"])
+    assert volar.loads(str(avl))["q"] == 1
+
+
+def test_loads_that_are_refused(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for name in ["plane.avl", "plane.run"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    with pytest.raises(ValueError) as e:
+        volar.loads("plane.avl", 9)
+    printed = derivs_json("plane.avl", "--case", "9", code=1, command="loads")
+    assert printed == f"volar loads: {e.value}\n"
+    for q in [math.nan, math.inf, -1]:
+        with pytest.raises(ValueError, match="^q must be a finite number of zero or more$"):
+            volar.loads("plane.avl", q=q)
+    with pytest.raises(OSError):
+        volar.loads("missing.avl")
 
 
 # T2617: the strips' section polars.

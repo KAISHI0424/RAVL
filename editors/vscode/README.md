@@ -295,7 +295,9 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
 - Export STL leaves out surfaces that have no airfoil, such as flat tails,
   unless `volar.stlFlatThickness` gives them a thickness.
 - When Export STL is done, a message names the file, with a **Show in
-  Folder** button, or gives the exit code of a failed export. It needs the
+  Folder** button. When Run Sweep is done, a message has the number of
+  points solved and failed, with an **Open CSV** button. A run that fails
+  gives its exit code. These messages need the
   terminal's shell integration, which VS Code sets up by itself for bash,
   zsh, fish and PowerShell.
 - **VOLAR: Copy Failed Points as Parameters** (a sweep file's palette entry

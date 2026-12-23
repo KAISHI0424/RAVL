@@ -16,12 +16,14 @@ import {
   pickedColumns,
   rerunNote,
   runAllSummary,
+  OPEN_CSV,
   SHOW_FILE,
   stlCommand,
   stlDone,
   stlFile,
   stopNote,
   sweepCommand,
+  sweepDone,
   checkSweepCommand,
 } from "./messages";
 import { allCasesTables, failedCases, mergedRuns, MODES_TABLE } from "../panels/results-tables";
@@ -127,6 +129,27 @@ async function tellStlDone(out: string, code: number): Promise<void> {
     // Files of a remote window are not on this computer: VS Code's own Explorer has them.
     const reveal = vscode.env.remoteName === undefined ? "revealFileInOS" : "revealInExplorer";
     await vscode.commands.executeCommand(reveal, vscode.Uri.file(out));
+  }
+}
+
+/** T2570: the message after Run Sweep on `uri`; its button opens the CSV it wrote. */
+async function tellSweepDone(client: LanguageClient, uri: vscode.Uri, code: number): Promise<void> {
+  // The server reads the sweep file of an open document only.
+  const summary =
+    code === 0
+      ? await vscode.workspace
+          .openTextDocument(uri)
+          .then(() => client.sendRequest<unknown>("volar/sweepSummary", { textDocument: { uri: uri.toString() } }))
+          .then(undefined, () => undefined)
+      : undefined;
+  const { text, csv, failed } = sweepDone(code, summary);
+  if (csv === undefined) {
+    void (failed ? vscode.window.showErrorMessage(text) : vscode.window.showInformationMessage(text));
+    return;
+  }
+  const say = failed ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
+  if ((await say(text, OPEN_CSV)) === OPEN_CSV) {
+    await vscode.window.showTextDocument(vscode.Uri.file(csv));
   }
 }
 
@@ -705,7 +728,9 @@ export function registerCommands(
         void vscode.window.showWarningMessage(MESSAGES.noSweep);
         return false;
       }
-      return runInTerminal("VOLAR sweep", sweepCommand(uri.fsPath), folderOf(uri), programEnv());
+      return runInTerminal("VOLAR sweep", sweepCommand(uri.fsPath), folderOf(uri), programEnv(), (code) => {
+        void tellSweepDone(client, uri, code);
+      });
     }),
     // T2226: the same targets, checked with `volar check` (T2223).
     vscode.commands.registerCommand(COMMANDS.checkSweep, (arg?: unknown) => {

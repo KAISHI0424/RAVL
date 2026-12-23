@@ -55,6 +55,31 @@ export function stlDone(out: string, code: number): string {
     : `VOLAR: Export STL failed (exit code ${code}); its terminal says why.`;
 }
 
+/** T2570: the button that opens the CSV a sweep wrote. */
+export const OPEN_CSV = "Open CSV";
+
+/**
+ * T2570: what Run Sweep says once `volar sweep` ended with the exit code
+ * `code`: `summary` is the `volar/sweepSummary` answer after it. `csv` is
+ * the written file, `failed` whether points failed (a warning).
+ */
+export function sweepDone(code: number, summary: unknown): { text: string; csv?: string; failed: boolean } {
+  if (code !== 0) {
+    return { text: `VOLAR: Run Sweep failed (exit code ${code}); its terminal says why.`, failed: true };
+  }
+  const s = summary as { csv?: unknown; summary?: { solved?: unknown; failed?: unknown } | null } | null | undefined;
+  if (typeof s?.csv !== "string") {
+    return { text: "VOLAR: the sweep is done; its CSV is in the terminal.", failed: false };
+  }
+  const wrote = `wrote ${s.csv.replace(/^.*[\\/]/, "")}`;
+  const { solved, failed } = s.summary ?? {};
+  if (typeof solved !== "number" || typeof failed !== "number") {
+    return { text: `VOLAR: the sweep is done; ${wrote}.`, csv: s.csv, failed: false };
+  }
+  const points = `${solved + failed} point${solved + failed === 1 ? "" : "s"}`;
+  return { text: `VOLAR: ${points}: ${solved} solved, ${failed} failed; ${wrote}.`, csv: s.csv, failed: failed > 0 };
+}
+
 /**
  * The terminal command that writes the STL file of `avl` (the `.avl` path)
  * beside it; T2565: flat surfaces get the thickness `flat` (0: left out).

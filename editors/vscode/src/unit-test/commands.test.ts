@@ -20,6 +20,7 @@ import {
   stlDone,
   stlFile,
   sweepCommand,
+  sweepDone,
   checkSweepCommand,
 } from "../commands/messages";
 import { ALL_CASES_QUANTITIES } from "../settings";
@@ -167,6 +168,45 @@ test("terminal command lines and messages, exact", () => {
   assert.strictEqual(quoted('a "b"'), '"a \\"b\\""');
   assert.strictEqual(MESSAGES.noCases, "VOLAR: this file has no run cases.");
   assert.strictEqual(MESSAGES.busy, "VOLAR: cases are running already; stop them first (VOLAR: Stop Running Cases).");
+});
+
+// T2570: what Run Sweep says once its terminal's command ended.
+test("Run Sweep's last message, exact", () => {
+  const counts = (solved: number, failed: number, csv = "/r/out.csv") => ({
+    csv,
+    summary: { solved, failed },
+    error: null,
+  });
+  const csv = "/r/out.csv";
+  assert.deepStrictEqual(sweepDone(0, counts(6, 0)), {
+    text: "VOLAR: 6 points: 6 solved, 0 failed; wrote out.csv.",
+    csv,
+    failed: false,
+  });
+  assert.deepStrictEqual(sweepDone(0, counts(4, 2, "C:\\My Planes\\out.csv")), {
+    text: "VOLAR: 6 points: 4 solved, 2 failed; wrote out.csv.",
+    csv: "C:\\My Planes\\out.csv",
+    failed: true,
+  });
+  assert.strictEqual(sweepDone(0, counts(1, 0)).text, "VOLAR: 1 point: 1 solved, 0 failed; wrote out.csv.");
+  // No volar program for the summary: the file, without counts.
+  assert.deepStrictEqual(sweepDone(0, { csv, summary: null, error: "no program" }), {
+    text: "VOLAR: the sweep is done; wrote out.csv.",
+    csv,
+    failed: false,
+  });
+  // No csv key, or no answer.
+  for (const none of [{ csv: null, summary: null, error: "the sweep file has no csv key" }, null, undefined]) {
+    assert.deepStrictEqual(sweepDone(0, none), {
+      text: "VOLAR: the sweep is done; its CSV is in the terminal.",
+      failed: false,
+    });
+  }
+  // A failed run never speaks of an older CSV.
+  assert.deepStrictEqual(sweepDone(1, counts(6, 0)), {
+    text: "VOLAR: Run Sweep failed (exit code 1); its terminal says why.",
+    failed: true,
+  });
 });
 
 // T1721: what Run All Cases says when done.

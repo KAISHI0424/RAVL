@@ -307,4 +307,68 @@ suite("stand-in volar", () => {
     assert.deepStrictEqual([after.summary.failed, after.summary.failed_rows], [0, []]);
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   });
+
+  // T2570: after Run Sweep's terminal command, one message with the points
+  // solved and failed and a button that opens the CSV; the exit code of a
+  // run that fails. The program in the terminal writes the CSV, and the
+  // stand-in answers its summary.
+  test("Run Sweep says when it is done", async function () {
+    if (process.platform !== "linux") {
+      this.skip();
+    }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-done-"));
+    const program = path.join(dir, "volar");
+    const write = (body: string) =>
+      fs.writeFileSync(program, `#!/bin/sh\n[ "$2" = --summary ] && exec "$VOLAR_CLI" "$@"\n${body}\n`, {
+        mode: 0o755,
+      });
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(
+      file.fsPath,
+      '[sweep]\nmodel = "vanilla.avl"\n\n[[parameter]]\npath = "alpha"\nvalues = [0, 2]\n\n[output]\ncsv = "stand-in.csv"\n',
+    );
+    const config = vscode.workspace.getConfiguration("volar");
+    const before = vscode.window.terminals.length;
+    const said: string[][] = [];
+    const { showInformationMessage, showWarningMessage, showErrorMessage } = vscode.window;
+    let answer: string | undefined;
+    const say =
+      (kind: string) =>
+      (...words: string[]) => {
+        said.push([kind, ...words]);
+        return Promise.resolve(answer);
+      };
+    Object.assign(vscode.window, {
+      showInformationMessage: say("info"),
+      showWarningMessage: say("warning"),
+      showErrorMessage: say("error"),
+    });
+    const run = async () => {
+      assert.strictEqual(await vscode.commands.executeCommand("volar.runSweep", file), true);
+      return until("the message", () => (said.length > 0 ? said.splice(0) : undefined));
+    };
+    try {
+      await config.update("cliPath", program, vscode.ConfigurationTarget.Global);
+      write("printf 'alpha,CL,error\\n' > stand-in.csv");
+      assert.deepStrictEqual(await run(), [
+        ["warning", "VOLAR: 6 points: 4 solved, 2 failed; wrote stand-in.csv.", "Open CSV"],
+      ]);
+      write("printf 'alpha,CL,error\\n# rerun\\n' > stand-in.csv");
+      answer = "Open CSV";
+      assert.deepStrictEqual(await run(), [
+        ["info", "VOLAR: 6 points: 6 solved, 0 failed; wrote stand-in.csv.", "Open CSV"],
+      ]);
+      await until("the CSV's editor", () =>
+        vscode.window.activeTextEditor?.document.uri.fsPath === path.join(dir, "stand-in.csv") ? true : undefined,
+      );
+      write("exit 4");
+      assert.deepStrictEqual(await run(), [["error", "VOLAR: Run Sweep failed (exit code 4); its terminal says why."]]);
+    } finally {
+      Object.assign(vscode.window, { showInformationMessage, showWarningMessage, showErrorMessage });
+      await config.update("cliPath", undefined, vscode.ConfigurationTarget.Global);
+      vscode.window.terminals.slice(before).forEach((t) => t.dispose());
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
+  });
 });

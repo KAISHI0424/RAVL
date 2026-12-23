@@ -29,7 +29,9 @@ B). This page shows the library path and `volar grid`, its command line
 - A row may carry the roll and yaw moments as AVL prints them
   (`SweepRow::printed_moments`, from `volar_aero::sweep::printed_moments`,
   T2596): when every solved row does, the table has the `PRINTED_MOMENTS`
-  columns before `error` (`header_printed`).
+  columns before `error` (`header_printed`). In the same way a table can count
+  the strips past their critical Mach number at each state (`SweepRow::past_mcr`,
+  T2678) in a last column before `error` (`PAST_MCR`, `header_critical`).
 - `volar_aero::sweep::grid` builds a full-factorial set of states from a
   base state and `SweepAxis` lists (a `SweepVariable`: alpha, beta, a
   rate component or a control by name; the first axis changes slowest;

@@ -133,6 +133,7 @@ proptest! {
                 result: if failed { Err("failed".into()) } else { Ok(o[..10].try_into().unwrap()) },
                 derivatives: (!failed).then(|| o[10..].try_into().unwrap()),
                 printed_moments: None,
+                past_mcr: None,
             })
             .collect();
         let all_failed = rows.iter().all(|r| r.result.is_err());
@@ -172,6 +173,7 @@ proptest! {
                 result: if failed { Err("failed".into()) } else { Ok(o[..10].try_into().unwrap()) },
                 derivatives: (derivatives && !failed).then(|| o[10..16].try_into().unwrap()),
                 printed_moments: (!failed).then(|| o[16..].try_into().unwrap()),
+                past_mcr: None,
             })
             .collect();
         let solved = rows.iter().any(|r| r.result.is_ok());
@@ -201,6 +203,68 @@ proptest! {
     }
 }
 
+/// T2678: the count of strips past their critical Mach number is the last
+/// column before `error`, beside any of the others, and reads back; some
+/// solved states with it and others without are refused, as is a failed
+/// state with it.
+#[test]
+fn past_mcr_is_the_last_column() {
+    use volar_aero::sweep::{PAST_MCR, TableError, header_critical, header_printed};
+    let r = |ok: bool, count: Option<usize>, full: bool| SweepRow {
+        alpha: 0.1,
+        beta: 0.0,
+        wrot: [0.0; 3],
+        delcon: vec![1.0, -2.0],
+        mach: full.then_some(0.8),
+        result: if ok { Ok([1.5; 10]) } else { Err("x".into()) },
+        derivatives: (ok && full).then_some([3.0; 6]),
+        printed_moments: (ok && full).then_some([2.0; 4]),
+        past_mcr: count,
+    };
+    for full in [false, true] {
+        let rows = [
+            r(true, Some(0), full),
+            r(false, None, full),
+            r(true, Some(137), full),
+        ];
+        let text = table_csv(&rows).unwrap();
+        let mut lines = text.lines();
+        let head = lines.next().unwrap();
+        assert_eq!(head, header_critical(2, full, full, full, true));
+        let without = header_printed(2, full, full, full);
+        assert_eq!(
+            head,
+            without.replace(",error", &format!(",{PAST_MCR},error"))
+        );
+        let ends: Vec<Vec<&str>> = lines.map(|l| l.rsplit(',').take(2).collect()).collect();
+        assert_eq!(ends, [["", "0"], ["x", ""], ["", "137"]]);
+        assert_eq!(read_table_csv(&text).unwrap(), rows);
+        // A count is a whole number of strips.
+        for bad in ["1.5", "-1", "many", ""] {
+            let text = text.replace(",137,", &format!(",{bad},"));
+            assert_eq!(
+                read_table_csv(&text),
+                Err(TableError::Line { line: 4 }),
+                "{bad}"
+            );
+        }
+        // Nor is there one beside an error.
+        let text = text.replace(",,x", ",3,x");
+        assert_eq!(read_table_csv(&text), Err(TableError::Line { line: 3 }));
+    }
+    for (rows, row) in [
+        ([r(true, Some(1), false), r(true, None, false)], 1),
+        ([r(true, None, false), r(true, Some(1), false)], 1),
+        ([r(true, Some(1), false), r(false, Some(1), false)], 1),
+    ] {
+        assert_eq!(table_csv(&rows), Err(TableError::PastMcr { row }));
+    }
+    assert_eq!(
+        TableError::PastMcr { row: 1 }.to_string(),
+        "state 1 has a past_mcr where the others have none, or none where they have"
+    );
+}
+
 /// T2596: some solved states with the moments and others without are
 /// refused, as is a failed state with them; a header with only some of the
 /// four columns is no table header.
@@ -216,6 +280,7 @@ fn mixed_printed_moments_are_refused() {
         result: if ok { Ok([1.0; 10]) } else { Err("x".into()) },
         derivatives: None,
         printed_moments: moments.then_some([2.0; 4]),
+        past_mcr: None,
     };
     for (rows, row) in [
         ([r(true, true), r(true, false)], 1),

@@ -994,14 +994,9 @@ fn polar_grid(
 }
 
 /// `volar grid --polars`'s extras for the JSON rows: each state's clamped
-/// strips (T1172) and its strips past Korn's critical Mach (T1370) and in
-/// the band below it (T1375), and with `--wave-drag` its wave drag's
-/// share of CDvis (T1371).
-type GridPolarExtras = (
-    Vec<volar_aero::polar::StripClamps>,
-    Vec<(Vec<usize>, Vec<usize>)>,
-    Vec<Option<f64>>,
-);
+/// strips (T1172), and with `--wave-drag` its wave drag's share of CDvis
+/// (T1371).
+type GridPolarExtras = (Vec<volar_aero::polar::StripClamps>, Vec<Option<f64>>);
 
 /// What [`polar_grid`] returns: the states' solutions, the setups built
 /// and the clamped strips, joined and per state, and each state's wave
@@ -2365,20 +2360,7 @@ impl Model<'_> {
                     })?;
                 self.warn_clamps(case, &clamps);
                 self.warn_grid_critical_mach(case, &points, &results)?;
-                // T1370: each state's strips past Korn's critical Mach, and
-                // (T1375) those in the band below theirs.
-                let critical = points
-                    .iter()
-                    .zip(&results)
-                    .map(|(p, r)| match r {
-                        Ok(solution) => {
-                            let machs = self.critical_machs(case, p, solution)?;
-                            Ok(critical_bands(&machs, p.mach))
-                        }
-                        Err(_) => Ok((Vec::new(), Vec::new())),
-                    })
-                    .collect::<Result<Vec<_>, Stop>>()?;
-                (results, setups, Some((each, critical, shares)))
+                (results, setups, Some((each, shares)))
             }
             None => {
                 let (results, setups) = self.timed(GRID_STAGE, || {
@@ -2386,6 +2368,28 @@ impl Model<'_> {
                 });
                 (results, setups, None)
             }
+        };
+        // T1370: each state's strips past Korn's critical Mach, and (T1375)
+        // those in the band below theirs; T2678: without polars too.
+        let critical = if self.karman_tsien() || self.listings.critical_mach {
+            let t = volar_cli::critical::thickness_ratios(file, self.path)
+                .map_err(|e| Stop::Error(format!("run case {case} of {}: {e}", self.name)))?;
+            let kappa = self.critical_kappa();
+            let lists = |p: &OperatingPoint, s: &volar_aero::Solution| {
+                let rows = volar_cli::critical::strip_criticals_with(self.mesh, &t, p, s, kappa);
+                let machs: Vec<f64> = rows.iter().map(|r| r.mach).collect();
+                critical_bands(&machs, p.mach)
+            };
+            points
+                .iter()
+                .zip(&results)
+                .map(|(p, r)| {
+                    r.as_ref()
+                        .map_or_else(|_| CriticalLists::default(), |s| lists(p, s))
+                })
+                .collect()
+        } else {
+            vec![CriticalLists::default(); points.len()]
         };
         if self.listings.timing {
             let plural = |n: usize| if n == 1 { "" } else { "s" };
@@ -2405,7 +2409,8 @@ impl Model<'_> {
         let rows: Vec<_> = points
             .iter()
             .zip(&results)
-            .map(|(p, r)| {
+            .zip(&critical)
+            .map(|((p, r), (past, _))| {
                 let mut row = if g.derivatives {
                     row_with_derivatives(p, r, refs, AxisOptions::default())
                 } else {
@@ -2420,6 +2425,9 @@ impl Model<'_> {
                         .as_ref()
                         .ok()
                         .map(|s| printed_moments(p, s, refs, AxisOptions::default()));
+                }
+                if self.listings.critical_mach && r.is_ok() {
+                    row.past_mcr = Some(past.len());
                 }
                 row
             })
@@ -2436,7 +2444,7 @@ impl Model<'_> {
         }
         if g.json {
             let re_range = self.case_re_range(case)?;
-            return Ok(self.grid_json(case, &rows, g, each.as_ref(), &re_range));
+            return Ok(self.grid_json(case, &rows, g, (each.as_ref(), &critical), &re_range));
         }
         Ok(csv)
     }
@@ -2492,7 +2500,7 @@ impl Model<'_> {
         case: usize,
         rows: &[volar_aero::sweep::SweepRow],
         g: &Grid,
-        clamps: Option<&GridPolarExtras>,
+        (clamps, critical): (Option<&GridPolarExtras>, &[CriticalLists]),
         re_range: &ReRange,
     ) -> String {
         use volar_aero::sweep::{DERIVATIVES, OUTPUTS, PRINTED_MOMENTS};
@@ -2528,14 +2536,23 @@ impl Model<'_> {
                         .as_ref()
                         .map_or(Value::Null, |v| named(&PRINTED_MOMENTS, v));
                 }
+                if let Some(n) = r.past_mcr {
+                    row["past_mcr"] = json!(n);
+                } else if self.listings.critical_mach {
+                    row["past_mcr"] = Value::Null;
+                }
                 // T1172: with `--polars`, the state's clamped strips.
-                if let Some((c, critical, shares)) = clamps {
+                if let Some((c, _)) = clamps {
                     row["clamped"] = clamped_json(&c[k]);
+                }
+                if clamps.is_some() || self.listings.critical_mach {
                     // T1370: the strips past Korn's critical Mach there
                     // (empty without --karman-tsien).
                     row["critical_mach_strips"] = json!(critical[k].0);
                     // T1375: the strips within CRITICAL_BAND below theirs.
                     row["near_critical_strips"] = json!(critical[k].1);
+                }
+                if let Some((_, shares)) = clamps {
                     // T1371: with --wave-drag, Lock's wave drag's share of
                     // CDvis (the same lookups and projection as CD's).
                     if let Some(cdw) = shares[k] {
@@ -2568,6 +2585,10 @@ impl Model<'_> {
         // T1350: the tables read with the Karman-Tsien rule.
         if self.karman_tsien() {
             v["karman_tsien"] = Value::Bool(true);
+        }
+        // T2678: the critical Mach numbers' kappa.
+        if self.listings.critical_mach {
+            v["kappa"] = number(self.critical_kappa());
         }
         // T1355: Lock's wave drag's kappa.
         if let Some(k) = self.listings.wave_drag {

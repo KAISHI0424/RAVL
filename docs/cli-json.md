@@ -664,6 +664,12 @@ the solve's CDvis, so it equals the rise of `CD` over the same grid
 without `--wave-drag`; `--derivatives` does not change it, and a state
 that failed to solve has none (T1416).
 
+With `--critical-mach` (T2678), with or without `--polars`, each row holds
+`past_mcr`, how many strips are past their critical Mach number at that state
+(null for a failed one), and the lists `critical_mach_strips` and
+`near_critical_strips` name them; the object holds `kappa`, Korn's technology
+factor used. The CSV has `past_mcr` as its last column before `error`.
+
 ## `volar polars --json <file.avl> --alpha ...` (T1166)
 
 The strip polar sweep of `volar polars` as one object instead of the CSV,

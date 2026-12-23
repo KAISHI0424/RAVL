@@ -38,8 +38,8 @@ const KARMAN_TSIEN_HELP: &str = "With --polars: the polar tables were measured a
 /// `--kappa`'s help on the commands with `--karman-tsien` (T1434).
 const KAPPA_HELP: &str = "With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own)";
 
-/// `--kappa`'s help on `volar solve`, which also has `--critical-mach`
-/// (T1338).
+/// `--kappa`'s help on `volar solve` and `volar grid`, which also have
+/// `--critical-mach` (T1338, T2678).
 const KAPPA_SOLVE_HELP: &str = "With --karman-tsien or --critical-mach: the technology factor of the critical Mach checks (the warnings, the table and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own)";
 
 /// `--wave-drag`'s longer help on `volar solve` and `volar trim`.
@@ -1058,7 +1058,10 @@ pub enum Command {
     /// VOLAR addition): every combination of the --vary values, as a CSV
     /// table of the inputs (angles in radians), forces, moments and
     /// Trefftz-plane values
-    #[command(group(clap::ArgGroup::new("grid_files").args(["output", "parquet"]).multiple(true)))]
+    #[command(
+        group(clap::ArgGroup::new("grid_files").args(["output", "parquet"]).multiple(true)),
+        group(clap::ArgGroup::new("critical_checks").args(["karman_tsien", "critical_mach"]).multiple(true))
+    )]
     Grid {
         /// The .avl file (with the .run file beside it)
         file: PathBuf,
@@ -1112,8 +1115,16 @@ pub enum Command {
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
-        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag", help = KAPPA_HELP)]
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "critical_checks", conflicts_with = "wave_drag", help = KAPPA_SOLVE_HELP)]
         kappa: Option<f64>,
+        /// Add a column past_mcr: how many strips are past their critical
+        /// Mach number at each state, from Korn's equation (each strip's
+        /// cl, thickness ratio and quarter-chord sweep, a conventional
+        /// section or --kappa's or --wave-drag's factor; VOLAR's own);
+        /// with --json each row names them in critical_mach_strips and
+        /// those within 0.05 below in near_critical_strips
+        #[arg(long = "critical-mach")]
+        critical_mach: bool,
         /// Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma
         #[arg(long)]
         derivatives: bool,
@@ -2336,7 +2347,7 @@ mod tests {
                         WAVE_DRAG_HELP
                     };
                     assert_eq!(help(c, "wave-drag").as_deref(), Some(wave), "{name}");
-                    let kappa = if name == "solve" {
+                    let kappa = if matches!(name, "solve" | "grid") {
                         KAPPA_SOLVE_HELP
                     } else {
                         KAPPA_HELP

@@ -493,6 +493,7 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            critical_mach,
             derivatives,
             printed_moments,
             json,
@@ -518,6 +519,7 @@ fn run(cli: Cli) -> ExitCode {
                 karman_tsien,
                 wave_drag,
                 kappa,
+                critical_mach,
                 grid: Some(solve::Grid {
                     axes: vary.into_iter().map(|(n, s)| (n, s.values())).collect(),
                     fast,

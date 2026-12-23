@@ -2453,6 +2453,7 @@ pub fn polar_row(
                 result: Err(e.to_string().replace(',', ";").replace(['\n', '\r'], " ")),
                 derivatives: None,
                 printed_moments: None,
+                past_mcr: None,
             };
             (row, None)
         }

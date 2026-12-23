@@ -373,7 +373,10 @@ fn afile_name_hover_says_what_the_file_holds() {
     let base = "**Airfoil file** - XFOIL-type coordinates, relative to the .avl file's folder";
     assert_eq!(
         value(volar_lsp::hover::avl_hover_at(&text, Some(&avl), at).unwrap()),
-        format!("{base}\n\n`sd7037.dat`: SD7037, 160 points.")
+        format!(
+            "{base}\n\n`sd7037.dat`: SD7037, 160 points. Thickness 9.24 % at 28 % of the chord, \
+             camber 3.03 % at 42 % of the chord."
+        )
     );
     assert_eq!(
         value(volar_lsp::hover::avl_hover_at(&text, None, at).unwrap()),
@@ -401,5 +404,91 @@ fn afile_name_hover_says_what_the_file_holds() {
         volar_lsp::hover::shape_file_words(&dir.join("none.dat"), "none.dat"),
         "`none.dat`: NONE, 0 points."
     );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T2583: the size of the airfoil in an AFILE name's hover: ag35 (as
+/// `volar check --airfoils` prints it for bd.avl), a symmetric, a flat and
+/// a downward cambered one; none for a file without a shape, and none for
+/// a BFILE.
+#[test]
+fn afile_name_hover_gives_thickness_and_camber() {
+    let dir = std::env::temp_dir().join(format!("volar-afile-size-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        volar_testdata::runs_dir().join("ag35.dat"),
+        dir.join("ag35.dat"),
+    )
+    .unwrap();
+    let naca = |d: &str| {
+        volar_geom::naca_airfoil::Naca::parse(d)
+            .unwrap()
+            .file_text(100, volar_geom::naca_shape::TrailingEdge::Open)
+    };
+    std::fs::write(dir.join("sym.dat"), naca("0012")).unwrap();
+    let down: String = naca("2412")
+        .lines()
+        .rev()
+        .filter_map(|l| {
+            let (x, y) = l.trim().split_once(' ')?;
+            Some(format!(
+                "{} {}\n",
+                x.parse::<f64>().ok()?,
+                -y.trim().parse::<f64>().ok()?
+            ))
+        })
+        .collect();
+    std::fs::write(dir.join("down.dat"), format!("DOWN\n{down}")).unwrap();
+    std::fs::write(dir.join("up.dat"), naca("2412")).unwrap();
+    std::fs::write(dir.join("none.dat"), "NONE\nx y\n").unwrap();
+    let hover = |keyword: &str, file: &str| {
+        let text = format!(
+            "T\n0\n0 0 0\n1 1 1\n0 0 0\n{}\n{keyword}\n{file}\n",
+            if keyword == "BFILE" {
+                "BODY\nB\n9 1"
+            } else {
+                "SURFACE\nW\n4 1\nSECTION\n0 0 0 1 0"
+            }
+        );
+        let line = text.lines().position(|l| l == file).unwrap() as u32;
+        let path = dir.join("m.avl");
+        let h = volar_lsp::hover::avl_hover_at(&text, Some(&path), Position::new(line, 1)).unwrap();
+        match h.contents {
+            lsp_types::HoverContents::Markup(m) => {
+                m.value.split_once("\n\n").unwrap().1.to_string()
+            }
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(
+        hover("AFILE", "ag35.dat"),
+        "`ag35.dat`: AG 35, 180 points. Thickness 8.72 % at 28 % of the chord, camber 2.40 % at 37 % of the chord."
+    );
+    // A part of the airfoil used does not change the file.
+    assert_eq!(
+        hover("AFILE 0.0 0.5", "ag35.dat"),
+        hover("AFILE", "ag35.dat")
+    );
+    assert_eq!(
+        hover("AFILE", "sym.dat"),
+        "`sym.dat`: NACA 0012, 199 points. Thickness 12.00 % at 30 % of the chord, no camber."
+    );
+    // Upside down only the camber's sign changes. The file's camber is over
+    // the line from its foremost point, 0.16 % above the mean line's start.
+    let up = "Thickness 12.01 % at 30 % of the chord, camber 1.91 % at 42 % of the chord.";
+    assert_eq!(
+        hover("AFILE", "up.dat"),
+        format!("`up.dat`: NACA 2412, 199 points. {up}")
+    );
+    assert_eq!(
+        hover("AFILE", "down.dat"),
+        format!(
+            "`down.dat`: DOWN, 199 points. {}",
+            up.replace("camber ", "camber -")
+        )
+    );
+    assert_eq!(hover("AFILE", "none.dat"), "`none.dat`: NONE, 0 points.");
+    assert_eq!(hover("BFILE", "ag35.dat"), "`ag35.dat`: AG 35, 180 points.");
     std::fs::remove_dir_all(dir).unwrap();
 }

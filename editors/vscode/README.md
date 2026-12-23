@@ -20,6 +20,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   file shows the shape's name (the file's first line) and how many points it
   holds, or why the file can't be read. A file name that reads shows the
   shape's name and point count after it, and on its link's tooltip.
+  Under `AFILE` the hover also gives the airfoil's largest thickness and
+  camber and where they are.
 - On the line under `AFILE` or `BFILE`, completion lists the `.dat` files
   beside the `.avl` file and one folder down, and a name whose file is
   missing gets a quick fix to the nearest one.

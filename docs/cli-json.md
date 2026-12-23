@@ -95,7 +95,7 @@ in file order (the text form prints one line each).
 | `keyword` | string or null | `NACA`, `AIRFOIL` or `AFILE`; `null` for a flat section, also where an `AFILE` can't be read (`warnings` says so) |
 | `name` | string or null | The `NACA` number (at least 4 digits) or the `AFILE` name |
 | `x_range` | array | The part of the airfoil that is used, `[0,1]` for all of it |
-| `thickness`, `camber` | object or null | The largest one: `value` as a fraction of the chord (camber below 0 when it is downward) at chord fraction `x`; `null` for a section without any |
+| `thickness`, `camber` | object or null | The largest one: `value` as a fraction of the chord (camber below 0 when it is downward, and measured from the line between the camber line's ends) at chord fraction `x`; `null` for a section without any |
 
 ## `volar check --json --controls <file.avl>` (T279)
 

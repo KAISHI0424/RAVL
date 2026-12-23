@@ -384,7 +384,14 @@ pub fn avl_hover_at(text: &str, path: Option<&std::path::Path>, pos: Position) -
                 (Role::FileName, Some(p)) => {
                     let name = volar_io::avl::file_name(lr.line.text).unwrap_or_default();
                     let dir = p.parent().unwrap_or(std::path::Path::new(""));
-                    format!("{md}\n\n{}", shape_file_words(&dir.join(&name), &name))
+                    let file = dir.join(&name);
+                    let words = shape_file_words(&file, &name);
+                    if owner(&all, index) == Some("BFIL") {
+                        format!("{md}\n\n{words}")
+                    } else {
+                        // T2583: how thick and how cambered the airfoil is.
+                        format!("{md}\n\n{words}{}", airfoil_size(&file))
+                    }
                 }
                 _ => md,
             };
@@ -392,6 +399,18 @@ pub fn avl_hover_at(text: &str, path: Option<&std::path::Path>, pos: Position) -
         }
         Role::Other => None,
     }
+}
+
+/// T2583: " Thickness 9.24 % at 28 % of the chord, camber 3.03 % at 42 % of
+/// the chord." for an airfoil file, as `volar check --airfoils` says; empty
+/// for one AVL can't take a shape from.
+fn airfoil_size(file: &std::path::Path) -> String {
+    let Some(Ok(shape)) = volar_geom::section::file_shape(file, [0.0, 1.0]) else {
+        return String::new();
+    };
+    let words = shape.size_words();
+    let (first, rest) = words.split_at(1);
+    format!(" {}{rest}.", first.to_ascii_uppercase())
 }
 
 /// T2395: "`NAME`: SD7037-092-88, 61 points." for an airfoil or body file

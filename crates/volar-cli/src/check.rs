@@ -266,7 +266,9 @@ pub struct AirfoilUse<'a> {
     pub name: Option<String>,
     /// The part of the airfoil that is used.
     pub x_range: [f64; 2],
-    /// Largest thickness and camber, `[x, value]` in chords.
+    /// The largest thickness and camber in words, and each as `[x, value]`
+    /// in chords.
+    pub words: String,
     pub thickness: Option<[f64; 2]>,
     pub camber: Option<[f64; 2]>,
 }
@@ -296,6 +298,7 @@ pub fn airfoil_uses<'a>(file: &'a AvlFile, dir: &Path) -> Vec<AirfoilUse<'a>> {
                 keyword,
                 name,
                 x_range: spec.map_or([0.0, 1.0], |a| a.x_range_used()),
+                words: shape.size_words(),
                 thickness: shape.largest_thickness(),
                 camber: shape.largest_camber(),
             });
@@ -338,23 +341,9 @@ pub fn airfoils_text(name: &str, uses: &[AirfoilUse<'_>]) -> String {
         } else {
             format!(" from x/c {from} to {to}")
         };
-        let size = |what: &str, p: Option<[f64; 2]>| match p {
-            Some([x, v]) => format!(
-                "{what} {:.2} % at {:.0} % of the chord",
-                100.0 * v,
-                100.0 * x
-            ),
-            None => format!("no {what}"),
-        };
-        let shape = if u.thickness.is_none() && u.camber.is_none() {
-            "flat".to_string()
-        } else {
-            let (t, c) = (size("thickness", u.thickness), size("camber", u.camber));
-            format!("{t}, {c}")
-        };
         out.push_str(&format!(
-            "{name}: airfoil: surface {} ({}), section {}: {source}{part}: {shape}\n",
-            u.surface, u.surface_name, u.section
+            "{name}: airfoil: surface {} ({}), section {}: {source}{part}: {}\n",
+            u.surface, u.surface_name, u.section, u.words
         ));
     }
     out

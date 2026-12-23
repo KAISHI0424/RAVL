@@ -194,6 +194,25 @@ impl SectionShape {
         (camber.abs() > crate::outline::THICKNESS_TOLERANCE).then_some([x, camber])
     }
 
+    /// The largest thickness and camber in words (T2582), such as
+    /// "thickness 12.00 % at 30 % of the chord, no camber"; "flat" for a
+    /// section with neither.
+    pub fn size_words(&self) -> String {
+        let (t, c) = (self.largest_thickness(), self.largest_camber());
+        if t.is_none() && c.is_none() {
+            return "flat".to_string();
+        }
+        let size = |what: &str, p: Option<[f64; 2]>| match p {
+            Some([x, v]) => format!(
+                "{what} {:.2} % at {:.0} % of the chord",
+                100.0 * v,
+                100.0 * x
+            ),
+            None => format!("no {what}"),
+        };
+        format!("{}, {}", size("thickness", t), size("camber", c))
+    }
+
     /// Whether the section has no thickness at any station (within
     /// [`crate::outline::THICKNESS_TOLERANCE`] of 0).
     pub fn has_no_thickness(&self) -> bool {
@@ -259,25 +278,36 @@ pub fn section_shape(
         return Ok(SectionShape::flat());
     };
     let range = spec.x_range_used();
-    let from_points = |p: &[[f64; 2]]| {
-        let (x, y): (Vec<f64>, Vec<f64>) = p.iter().map(|q| (q[0], q[1])).unzip();
-        crate::airfoil::section_airfoil(&x, &y, range).map(SectionShape::from)
-    };
     match &spec.shape {
         Airfoil::Naca(d) => Ok(crate::naca::naca4(*d, range).into()),
-        Airfoil::Coordinates(p) => from_points(p),
+        Airfoil::Coordinates(p) => points_shape(p, range),
         Airfoil::File(name) => {
-            let points = volar_io::text::read_text(&dir.join(name))
-                .ok()
-                .and_then(|t| volar_io::coords::read_coordinates(&t).ok())
-                .map(|c| c.points)
-                .filter(|p| !p.is_empty());
-            match points {
-                Some(p) => from_points(&p),
-                None => Ok(SectionShape::zero_camber()),
-            }
+            file_shape(&dir.join(name), range).unwrap_or_else(|| Ok(SectionShape::zero_camber()))
         }
     }
+}
+
+/// The shape of an airfoil's points between the chord fractions `range`.
+fn points_shape(
+    p: &[[f64; 2]],
+    range: [f64; 2],
+) -> Result<SectionShape, crate::spline::SplineError> {
+    let (x, y): (Vec<f64>, Vec<f64>) = p.iter().map(|q| (q[0], q[1])).unzip();
+    crate::airfoil::section_airfoil(&x, &y, range).map(SectionShape::from)
+}
+
+/// The shape of the airfoil file at `path` between the chord fractions
+/// `range`; `None` when it can't be read or has no points.
+pub fn file_shape(
+    path: &std::path::Path,
+    range: [f64; 2],
+) -> Option<Result<SectionShape, crate::spline::SplineError>> {
+    volar_io::text::read_text(path)
+        .ok()
+        .and_then(|t| volar_io::coords::read_coordinates(&t).ok())
+        .map(|c| c.points)
+        .filter(|p| !p.is_empty())
+        .map(|p| points_shape(&p, range))
 }
 
 /// The shape of `section` for the solids VOLAR exports: [`section_shape`],

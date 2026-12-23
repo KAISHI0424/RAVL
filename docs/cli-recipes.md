@@ -682,6 +682,12 @@ kappa = 0.95
 $ volar sweep sweep-angle.toml -o sweep-angle.csv
 ```
 
+The first row with no strip past is the answer, and `--first` finds it:
+
+```console
+$ volar sweep --summary sweep-angle.csv --first past_mcr=0
+```
+
 The chord is the same from root to tip, so the sweep angle is the arctangent
 of the tip's `xle` over the half span, 5. Some of the 71 rows:
 
@@ -696,7 +702,7 @@ of the tip's `xle` over the half span, 5. Some of the 71 rows:
 | 2.85 | 29.7 | 0 | 0.00896 |
 | 3.50 | 35.0 | 0 | 0.00921 |
 
-The first row with no strip past is the answer: about 29.7 degrees. It costs
+The answer is about 29.7 degrees, a tip 2.85 aft. It costs
 10 percent more induced drag than the straight wing at the same lift. The
 wing tips clear drag rise first. To see which strips are last, move the tip
 in a copy of the file (swept-wing-28.avl has it at 2.8) and list them:

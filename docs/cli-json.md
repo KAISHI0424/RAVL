@@ -867,6 +867,31 @@ as one JSON object (schema `docs/schema/sweep-best.schema.json`). For the
 Rows that failed and values that are NaN take no part, so a parameter value
 with no others has no row. The first of equal rows is taken.
 
+## `volar sweep --json --summary <file.csv> --first COLUMN=VALUE` (T2689)
+
+With `--first COLUMN=VALUE`, `volar sweep --summary` prints the first row of
+the CSV, in file order, where that output reaches the value: it equals it, or
+lies on the other side of it than the first solved row. `--per PARAMETER`
+gives one such row for each value of a parameter; `--json` prints them as one
+JSON object (schema `docs/schema/sweep-first.schema.json`). For the
+`tests/data/sweepfile` sweep and `--first CL=0.1`:
+
+```json
+{"column":"CL","per":null,"rows":[{"outputs":{"CL":0.15104171188076249,...},"parameters":{"alpha":4.0,"rudder":0.0},"row":5}],"unreached":[],"value":0.1}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `column` | string | The output looked at |
+| `value` | number | The value to reach |
+| `per` | string or null | The parameter of `--per` |
+| `rows` | array | The rows found, as `--best` gives them |
+| `unreached` | array | For each value of `per` whose rows never reach the value: `at` (that value), and `least` and `greatest`, the output's range there (null when no solved row has a value) |
+
+Without `--json` the unreached values are notes on standard error. When no row
+at all reaches the value, the message says so with the output's range,
+standard output stays empty and the exit code is 1.
+
 ## `volar sweep --json --summary <file.csv>` (T1309)
 
 With `--summary CSV`, `volar sweep` reads a CSV it wrote and prints its

@@ -892,6 +892,89 @@ fn best_prints_the_best_lines() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T2689: `--summary CSV --first COLUMN=VALUE` prints the header and the
+/// first line that reaches the value as it is in the file, names the
+/// parameter values that never do, and fails when none does.
+#[test]
+fn first_prints_the_line_that_reaches_a_value() {
+    let dir = folder(&sweep_text());
+    let csv = "flap,target(CL),past_mcr,error\r\n0,1,4.0,\r\n0,2,0e0,\r\n5,1,8,\r\n5,2,3,\r\n\
+               7,1,2,\r\n9,1,,singular\r\n";
+    std::fs::write(dir.join("b.csv"), csv).unwrap();
+    let line = |k: usize| csv.split_inclusive('\n').nth(k).unwrap();
+    let notes = "volar sweep: note: `past_mcr` never reaches 0 at flap = 5 (it goes from 3 to 8)\n\
+                 volar sweep: note: `past_mcr` never reaches 0 at flap = 7 (it stays 2)\n\
+                 volar sweep: note: `past_mcr` never reaches 0 at flap = 9 (no solved row has a value)\n";
+    let at_two = "volar sweep: note: `past_mcr` never reaches 3.5 at target(CL) = 2 \
+                  (it goes from 0 to 3)\n";
+    for (args, rows, err) in [
+        (&["--first", "past_mcr=0"][..], &[2][..], ""),
+        (&["--first= past_mcr = 5 "], &[3], ""),
+        (&["--first=past_mcr=0", "--per=flap"], &[2], notes),
+        (&["--first=past_mcr=3.5", "--per=CL"], &[5], at_two),
+    ] {
+        let out = volar(&dir, &[&["--summary", "b.csv"], args].concat());
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stderr), err, "{args:?}");
+        let want: String = std::iter::once(&0).chain(rows).map(|&k| line(k)).collect();
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), want, "{args:?}");
+    }
+    for (args, code, want) in [
+        (
+            &["--first=past_mcr=-1"][..],
+            1,
+            "volar sweep: b.csv: `past_mcr` never reaches -1 (it goes from 0 to 8)\n",
+        ),
+        (
+            &["--first=past_mcr=-1", "--json"],
+            1,
+            "volar sweep: b.csv: `past_mcr` never reaches -1 (it goes from 0 to 8)\n",
+        ),
+        (
+            &["--first=CL=0"],
+            1,
+            "volar sweep: b.csv: `CL` is not an output column (past_mcr)\n",
+        ),
+        (
+            &["--first=past_mcr=0", "--per=past_mcr"],
+            1,
+            "volar sweep: b.csv: `past_mcr` is not a parameter column (flap, target(CL))\n",
+        ),
+        (
+            &["--first=past_mcr"],
+            2,
+            "error: invalid value 'past_mcr' for '--first <COLUMN=VALUE>': \
+             expected COLUMN=VALUE, such as past_mcr=0\n",
+        ),
+        (
+            &["--first==0"],
+            2,
+            "error: invalid value '=0' for '--first <COLUMN=VALUE>': \
+             expected COLUMN=VALUE, such as past_mcr=0\n",
+        ),
+        (
+            &["--first=past_mcr=inf"],
+            2,
+            "error: invalid value 'past_mcr=inf' for '--first <COLUMN=VALUE>': \
+             `inf` is not a finite number\n",
+        ),
+        (&["--first=past_mcr=0", "--best=past_mcr"], 2, "error: "),
+        (&["--first=past_mcr=0", "--greatest"], 2, "error: "),
+        (&["--first=past_mcr=0", "--failed"], 2, "error: "),
+        (&["--per=flap"], 2, "error: "),
+    ] {
+        let out = volar(&dir, &[&["--summary", "b.csv"], args].concat());
+        assert_eq!(out.status.code(), Some(code), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.starts_with(want), "{args:?}: {err}");
+        assert!(code == 2 || err == want, "{args:?}: {err}");
+    }
+    let out = volar(&dir, &["s.toml", "--first=CL=0"]);
+    assert_eq!(out.status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1787: `--rerun-failed CSV` solves the failed rows again and writes the
 /// whole table: for the sweepfile sweep, a CSV whose rows 2 and 5 failed
 /// becomes the fresh sweep's CSV byte for byte (also through the csv key

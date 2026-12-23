@@ -4104,6 +4104,106 @@ fn sweep_sensitivities_output() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Each picked row of `got` fits the schema `s` and is `table`'s, bit for
+/// bit.
+fn assert_csv_rows(
+    got: &[Value],
+    table: &volar_aero::sweep::SweepFileTable,
+    s: &Value,
+    file: &str,
+) {
+    for r in got {
+        assert_mutations_fail(r, &s["properties"]["rows"]["items"], file);
+        let row = &table.rows[usize::try_from(r["row"].as_u64().unwrap()).unwrap() - 1];
+        let same = |j: &Value, names: &[String], values: &[f64]| {
+            assert_eq!(j.as_object().unwrap().len(), names.len());
+            for (n, x) in names.iter().zip(values) {
+                match j[n].as_f64() {
+                    Some(y) => assert_eq!(x.to_bits(), y.to_bits(), "{n}"),
+                    None => assert!(x.is_nan() && j[n].is_null(), "{n}"),
+                }
+            }
+        };
+        same(&r["parameters"], &table.parameters, &row.values);
+        same(&r["outputs"], &table.outputs, row.result.as_ref().unwrap());
+    }
+}
+
+/// T2689: `volar sweep --summary CSV --first COLUMN=VALUE --json` against
+/// its schema: the rows found are the CSV's bit for bit, and a parameter
+/// value whose rows never reach the value has its range.
+#[test]
+fn sweep_first_output() {
+    let s = schema("sweep-first.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-json-first-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = "a,CL,e,error\n1,0.5,NaN,\n2,,,singular\n1,0.25,-0.1,\n3,0.7,2,\n";
+    std::fs::write(dir.join("f.csv"), text).unwrap();
+    let table = volar_aero::sweep::read_sweep_file_csv(text).unwrap();
+    let never = |at: Value, range: Value| json!({"at": at, "least": range, "greatest": range});
+    for (args, value, per, rows, unreached) in [
+        (
+            &["--first=CL=0.3"][..],
+            0.3,
+            Value::Null,
+            vec![3],
+            json!([]),
+        ),
+        (
+            &["--first", "e=-0.1"],
+            -0.1,
+            Value::Null,
+            vec![3],
+            json!([]),
+        ),
+        (
+            &["--first=CL=0.3", "--per=a"],
+            0.3,
+            json!("a"),
+            vec![3],
+            json!([
+                never(json!(2.0), Value::Null),
+                never(json!(3.0), json!(0.7))
+            ]),
+        ),
+        (
+            &["--first=CL=0.7", "--per=a"],
+            0.7,
+            json!("a"),
+            vec![4],
+            json!([
+                {"at": 1.0, "least": 0.25, "greatest": 0.5},
+                never(json!(2.0), Value::Null),
+            ]),
+        ),
+    ] {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["sweep", "--summary", "f.csv", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        assert!(out.stderr.is_empty(), "{args:?}");
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{args:?}");
+        assert_mutations_fail(&v, &s, "f.csv");
+        for u in v["unreached"].as_array().unwrap() {
+            assert_mutations_fail(u, &s["properties"]["unreached"]["items"], "f.csv");
+        }
+        assert_eq!(v["value"], value);
+        assert_eq!(v["per"], per);
+        assert_eq!(v["unreached"], unreached, "{args:?}");
+        let got = v["rows"].as_array().unwrap();
+        let numbers: Vec<u64> = got.iter().map(|r| r["row"].as_u64().unwrap()).collect();
+        assert_eq!(numbers, rows, "{args:?}");
+        assert_csv_rows(got, &table, &s, "f.csv");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// T2601: `volar sweep --summary CSV --best COLUMN --json` against its
 /// schema, its numbers the CSV's bit for bit; the page's example.
 #[test]
@@ -4150,21 +4250,7 @@ fn sweep_best_output() {
         let got = v["rows"].as_array().unwrap();
         let numbers: Vec<u64> = got.iter().map(|r| r["row"].as_u64().unwrap()).collect();
         assert_eq!(numbers, rows, "{file} {args:?}");
-        for r in got {
-            assert_mutations_fail(r, &s["properties"]["rows"]["items"], file);
-            let row = &table.rows[usize::try_from(r["row"].as_u64().unwrap()).unwrap() - 1];
-            let same = |j: &Value, names: &[String], values: &[f64]| {
-                assert_eq!(j.as_object().unwrap().len(), names.len());
-                for (n, x) in names.iter().zip(values) {
-                    match j[n].as_f64() {
-                        Some(y) => assert_eq!(x.to_bits(), y.to_bits(), "{n}"),
-                        None => assert!(x.is_nan() && j[n].is_null(), "{n}"),
-                    }
-                }
-            };
-            same(&r["parameters"], &table.parameters, &row.values);
-            same(&r["outputs"], &table.outputs, row.result.as_ref().unwrap());
-        }
+        assert_csv_rows(got, &table, &s, file);
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

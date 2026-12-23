@@ -1,8 +1,9 @@
 //! The JSON of `volar sweep --summary CSV --best COLUMN` (T2601), shared by
-//! the program and the Python module's `volar.sweep_best` (T2620).
+//! the program and the Python module's `volar.sweep_best` (T2620), and of
+//! `--first COLUMN=VALUE` (T2689).
 
 use serde_json::{Map, Value, json};
-use volar_aero::sweep::{BestRows, SweepFileTable};
+use volar_aero::sweep::{BestRows, FirstRows, SweepFileTable};
 
 /// The rows `found` in `table` by the output `column` as one JSON object
 /// (docs/schema/sweep-best.schema.json). A NaN is null.
@@ -12,6 +13,13 @@ use volar_aero::sweep::{BestRows, SweepFileTable};
 /// must be [`volar_aero::sweep::best_rows`]' answer for `table`.
 #[must_use]
 pub fn best_json(table: &SweepFileTable, column: &str, greatest: bool, found: &BestRows) -> Value {
+    let rows = rows_json(table, &found.rows);
+    json!({"column": column, "greatest": greatest, "per": found.per, "rows": rows})
+}
+
+/// The rows `picked` (from 0) of `table`, each with its number from 1, its
+/// parameters and its outputs by name.
+fn rows_json(table: &SweepFileTable, picked: &[usize]) -> Vec<Value> {
     let by_name = |names: &[String], values: &[f64]| -> Value {
         let pairs = names.iter().zip(values);
         pairs
@@ -19,8 +27,7 @@ pub fn best_json(table: &SweepFileTable, column: &str, greatest: bool, found: &B
             .collect::<Map<_, _>>()
             .into()
     };
-    let rows: Vec<Value> = found
-        .rows
+    picked
         .iter()
         .map(|&k| {
             let r = &table.rows[k];
@@ -31,6 +38,68 @@ pub fn best_json(table: &SweepFileTable, column: &str, greatest: bool, found: &B
                 "outputs": by_name(&table.outputs, outputs),
             })
         })
+        .collect()
+}
+
+/// `--first`'s argument: the column and the value after the last `=`.
+///
+/// # Errors
+/// The message for text that is not `COLUMN=VALUE` with a finite number.
+pub fn parse_first(text: &str) -> Result<(String, f64), String> {
+    let (column, value) = text
+        .rsplit_once('=')
+        .map(|(c, v)| (c.trim(), v.trim()))
+        .filter(|(c, _)| !c.is_empty())
+        .ok_or("expected COLUMN=VALUE, such as past_mcr=0")?;
+    match value.parse::<f64>() {
+        Ok(v) if v.is_finite() => Ok((column.to_string(), v)),
+        _ => Err(format!("`{value}` is not a finite number")),
+    }
+}
+
+/// The rows `found` in `table` where the output `column` first reaches
+/// `value`, as one JSON object (docs/schema/sweep-first.schema.json).
+///
+/// # Panics
+/// If `found` is not [`volar_aero::sweep::first_rows`]' answer for `table`,
+/// as [`best_json`].
+#[must_use]
+pub fn first_json(table: &SweepFileTable, column: &str, value: f64, found: &FirstRows) -> Value {
+    let unreached: Vec<Value> = found
+        .unreached
+        .iter()
+        .map(|u| {
+            json!({
+                "at": u.at,
+                "least": u.range.map(|r| r.0),
+                "greatest": u.range.map(|r| r.1),
+            })
+        })
         .collect();
-    json!({"column": column, "greatest": greatest, "per": found.per, "rows": rows})
+    json!({
+        "column": column,
+        "value": value,
+        "per": found.per,
+        "rows": rows_json(table, &found.rows),
+        "unreached": unreached,
+    })
+}
+
+/// One line for each group of rows that never reaches the value.
+#[must_use]
+pub fn unreached_lines(column: &str, value: f64, found: &FirstRows) -> Vec<String> {
+    let per = found.per.as_deref().unwrap_or_default();
+    found
+        .unreached
+        .iter()
+        .map(|u| {
+            let at = u.at.map_or(String::new(), |v| format!(" at {per} = {v}"));
+            let range = match u.range {
+                Some((a, b)) if a == b => format!("it stays {a}"),
+                Some((a, b)) => format!("it goes from {a} to {b}"),
+                None => "no solved row has a value".to_string(),
+            };
+            format!("`{column}` never reaches {value}{at} ({range})")
+        })
+        .collect()
 }

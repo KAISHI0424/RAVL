@@ -8,7 +8,8 @@ use std::process::ExitCode;
 
 use volar_aero::exec::AxisOptions;
 use volar_aero::sweep::{
-    SweepSummary, best_rows, read_sweep_file_csv, run_sweep_file_with, sweep_summary,
+    SweepFileTable, SweepSummary, best_rows, first_rows, read_sweep_file_csv, run_sweep_file_with,
+    sweep_summary,
 };
 use volar_cli::sensitivities::{Options, Refused, table, table_json};
 
@@ -624,6 +625,41 @@ pub fn best(
     (column, greatest, per): (&str, bool, Option<&str>),
     json: bool,
 ) -> ExitCode {
+    picked(csv, |table| {
+        let found = best_rows(table, column, greatest, per)?;
+        let v = json.then(|| volar_cli::sweep_best::best_json(table, column, greatest, &found));
+        Ok((found.rows, v))
+    })
+}
+
+/// `volar sweep --summary CSV --first COLUMN=VALUE` (T2689): the rows
+/// [`first_rows`] picks, printed as [`best`] prints its own. Rows of one
+/// parameter value that never reach the value are named on stderr (with
+/// `json`, in the object); when no row at all reaches it, that is the
+/// error and the exit code is 1.
+pub fn first(csv: &Path, (column, value, per): (&str, f64, Option<&str>), json: bool) -> ExitCode {
+    picked(csv, |table| {
+        let found = first_rows(table, column, value, per)?;
+        let lines = volar_cli::sweep_best::unreached_lines(column, value, &found);
+        if found.rows.is_empty() {
+            return Err(lines.join("; "));
+        }
+        let v = json.then(|| volar_cli::sweep_best::first_json(table, column, value, &found));
+        if !json {
+            for l in lines {
+                eprintln!("volar sweep: note: {l}");
+            }
+        }
+        Ok((found.rows, v))
+    })
+}
+
+/// The rows (from 0) a search picks, and their JSON when it is wanted.
+type Picked = (Vec<usize>, Option<serde_json::Value>);
+
+/// Reads `csv` and prints what `pick` finds in it: the JSON when it gives
+/// one, else the header line and the rows' lines as in the file.
+fn picked(csv: &Path, pick: impl Fn(&SweepFileTable) -> Result<Picked, String>) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("volar sweep: {msg}");
         ExitCode::FAILURE
@@ -636,19 +672,17 @@ pub fn best(
         Ok(t) => t,
         Err(e) => return fail(format!("{}: {e}", csv.display())),
     };
-    let found = match best_rows(&table, column, greatest, per) {
-        Ok(r) => r,
+    let (rows, json) = match pick(&table) {
+        Ok(p) => p,
         Err(e) => return fail(format!("{}: {e}", csv.display())),
     };
-    let out = if json {
-        let v = volar_cli::sweep_best::best_json(&table, column, greatest, &found);
+    let out = if let Some(v) = json {
         format!("{v}\n")
     } else {
         // Line k of the file (from 0) is row k (from 1; the header is 0).
         let lines: Vec<&str> = text.split_inclusive('\n').collect();
-        let picked = found.rows.iter().map(|k| k + 1);
         std::iter::once(0)
-            .chain(picked)
+            .chain(rows.iter().map(|k| k + 1))
             .map(|k| lines.get(k).copied().unwrap_or(""))
             .collect()
     };

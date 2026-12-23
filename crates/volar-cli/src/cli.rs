@@ -1462,6 +1462,7 @@ pub enum Command {
     /// file's mass key names the mass file (there is no --mass here).
     #[command(group(clap::ArgGroup::new("json_of").args(["summary", "dry_run", "rerun_failed", "sensitivities"])))]
     #[command(group(clap::ArgGroup::new("failed_of").args(["summary"])))]
+    #[command(group(clap::ArgGroup::new("picked").args(["best", "first"])))]
     Sweep {
         /// The sweep file (TOML); its model, mass and run files are read
         /// relative to its folder
@@ -1492,10 +1493,23 @@ pub enum Command {
         )]
         best: Option<String>,
         /// With --best: the greatest value instead of the least
-        #[arg(long, requires = "best")]
+        #[arg(long, requires = "best", conflicts_with = "first")]
         greatest: bool,
-        /// With --best: one row for each value of this parameter column
-        #[arg(long, value_name = "PARAMETER", requires = "best")]
+        /// With --summary: print only the first row where this output
+        /// reaches the value (equals it, or lies on the other side of it
+        /// than the first solved row), such as past_mcr=0
+        #[arg(
+            long,
+            value_name = "COLUMN=VALUE",
+            requires = "failed_of",
+            conflicts_with = "failed",
+            allow_hyphen_values = true,
+            value_parser = crate::sweep_best::parse_first
+        )]
+        first: Option<(String, f64)>,
+        /// With --best or --first: one row for each value of this parameter
+        /// column
+        #[arg(long, value_name = "PARAMETER", requires = "picked")]
         per: Option<String>,
         /// Solve each geometry's states in batches with a shared setup
         /// (equal to round-off) instead of each alone; overrides the

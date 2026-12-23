@@ -2448,23 +2448,13 @@ pub struct BestRows {
     pub rows: Vec<usize>,
 }
 
-/// The rows of `table` with the least value of the output
-/// `column`, or with `greatest` the greatest (T2601): one row of the whole
-/// table, or with `per` one for each value of that parameter, in the order
-/// the values first appear. `per` is the column's name, or for a target a
-/// trim is driven to, `target(CL)`, also the sweep file's path `CL`. The
-/// first row wins a tie. Failed rows and
-/// values that are NaN take no part, so a parameter value with nothing else
-/// has no row.
-///
-/// # Errors
-/// The message when `column` is no output or `per` no parameter.
-pub fn best_rows(
+/// The output column `column` and the parameter column `per` names, for
+/// [`best_rows`] and [`first_rows`].
+fn picked_columns(
     table: &SweepFileTable,
     column: &str,
-    greatest: bool,
     per: Option<&str>,
-) -> Result<BestRows, String> {
+) -> Result<(usize, Option<usize>), String> {
     let find = |names: &[String], name: &str, kind: &str| {
         names.iter().position(|n| n == name).ok_or_else(|| {
             let known = if names.is_empty() {
@@ -2485,6 +2475,27 @@ pub fn best_rows(
             }
         })
         .transpose()?;
+    Ok((k, per))
+}
+
+/// The rows of `table` with the least value of the output
+/// `column`, or with `greatest` the greatest (T2601): one row of the whole
+/// table, or with `per` one for each value of that parameter, in the order
+/// the values first appear. `per` is the column's name, or for a target a
+/// trim is driven to, `target(CL)`, also the sweep file's path `CL`. The
+/// first row wins a tie. Failed rows and
+/// values that are NaN take no part, so a parameter value with nothing else
+/// has no row.
+///
+/// # Errors
+/// The message when `column` is no output or `per` no parameter.
+pub fn best_rows(
+    table: &SweepFileTable,
+    column: &str,
+    greatest: bool,
+    per: Option<&str>,
+) -> Result<BestRows, String> {
+    let (k, per) = picked_columns(table, column, per)?;
     // Per parameter value, its best row so far and the value there.
     let mut best: Vec<(f64, Option<(usize, f64)>)> = Vec::new();
     for (at, row) in table.rows.iter().enumerate() {
@@ -2506,6 +2517,100 @@ pub fn best_rows(
     Ok(BestRows {
         per: per.map(|p| table.parameters[p].clone()),
         rows: best.into_iter().filter_map(|(_, b)| Some(b?.0)).collect(),
+    })
+}
+
+/// What [`first_rows`] gives.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FirstRows {
+    /// The parameter column's name, when one was asked for.
+    pub per: Option<String>,
+    /// The rows, from 0.
+    pub rows: Vec<usize>,
+    /// The parameter's values (one entry without a parameter) whose rows
+    /// never reach the value.
+    pub unreached: Vec<Unreached>,
+}
+
+/// Rows that never reach the value [`first_rows`] looks for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Unreached {
+    /// The parameter's value there, when one was asked for.
+    pub at: Option<f64>,
+    /// The column's least and greatest value there; `None` when no solved
+    /// row has one.
+    pub range: Option<(f64, f64)>,
+}
+
+/// The first row of `table` where the output `column` reaches `value`
+/// (T2689): the first one that equals it or lies on the other side of it
+/// than the first solved row, so a count that falls to 0 and a lift
+/// coefficient that rises past 0.5 are both found. One row of the whole
+/// table, or with `per` (named as for [`best_rows`]) one for each value of
+/// that parameter, in the order the values first appear. Rows are taken in
+/// file order; failed rows and values that are NaN take no part.
+///
+/// # Errors
+/// The message when `column` is no output or `per` no parameter.
+pub fn first_rows(
+    table: &SweepFileTable,
+    column: &str,
+    value: f64,
+    per: Option<&str>,
+) -> Result<FirstRows, String> {
+    /// One parameter value's rows so far.
+    struct Group {
+        at: f64,
+        /// Whether the first solved row lies above `value`.
+        above: Option<bool>,
+        found: Option<usize>,
+        range: Option<(f64, f64)>,
+    }
+    let (k, per) = picked_columns(table, column, per)?;
+    let mut groups: Vec<Group> = Vec::new();
+    for (at, row) in table.rows.iter().enumerate() {
+        let key = per.map_or(0.0, |p| row.values[p]);
+        let slot = groups.iter().position(|g| g.at == key).unwrap_or_else(|| {
+            groups.push(Group {
+                at: key,
+                above: None,
+                found: None,
+                range: None,
+            });
+            groups.len() - 1
+        });
+        let group = &mut groups[slot];
+        let Ok(values) = &row.result else { continue };
+        let v = values[k];
+        if v.is_nan() || group.found.is_some() {
+            continue;
+        }
+        let above = *group.above.get_or_insert(v > value);
+        if v == value || (v > value) != above {
+            group.found = Some(at);
+        }
+        let (least, greatest) = group.range.unwrap_or((v, v));
+        group.range = Some((least.min(v), greatest.max(v)));
+    }
+    if groups.is_empty() && per.is_none() {
+        groups.push(Group {
+            at: 0.0,
+            above: None,
+            found: None,
+            range: None,
+        });
+    }
+    Ok(FirstRows {
+        per: per.map(|p| table.parameters[p].clone()),
+        rows: groups.iter().filter_map(|g| g.found).collect(),
+        unreached: groups
+            .iter()
+            .filter(|g| g.found.is_none())
+            .map(|g| Unreached {
+                at: per.map(|_| g.at),
+                range: g.range,
+            })
+            .collect(),
     })
 }
 

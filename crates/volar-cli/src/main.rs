@@ -771,6 +771,13 @@ fn run(cli: Cli) -> ExitCode {
         } => sweep::best(&csv, (&column, greatest, per.as_deref()), json),
         Command::Sweep {
             summary: Some(csv),
+            first: Some((column, value)),
+            per,
+            json,
+            ..
+        } => sweep::first(&csv, (&column, value, per.as_deref()), json),
+        Command::Sweep {
+            summary: Some(csv),
             json,
             ..
         } => sweep::summary(&csv, json),

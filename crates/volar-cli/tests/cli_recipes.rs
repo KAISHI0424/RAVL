@@ -123,7 +123,7 @@ fn every_recipe_runs() {
         .unwrap()
         .replace("\r\n", "\n");
     let list = recipes(&page);
-    assert_eq!(list.len(), 105);
+    assert_eq!(list.len(), 106);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -872,6 +872,16 @@ fn least_sweep_angle(page: &str, dir: &Path) {
     }
     assert!(page.contains(&format!("{table}\n")), "{table}");
     assert!((t.rows[first].values[0] - 2.85).abs() < 1e-9);
+    // `--first past_mcr=0` prints that row's line.
+    let out = run(
+        dir,
+        "volar sweep --summary sweep-angle.csv --first past_mcr=0",
+    );
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        format!("{}\n{}\n", lines[0], lines[first + 1])
+    );
     assert!(page.contains(&format!("about {:.1} degrees", degrees(first))));
     assert_eq!(
         format!("{:.0}", 100.0 * (cdff[first] / cdff[0] - 1.0)),

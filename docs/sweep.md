@@ -75,7 +75,9 @@ on standard output; with `--json` as one object
 (T1785) prints only the CSV's header line and its failed rows' lines, as
 in the file, and `--summary CSV --best CD` (T2601) the header and the row
 where CD is least (`--greatest`: greatest; `--per PARAMETER`: one row for
-each value of that parameter; `CL` also names the column `target(CL)`). `volar sweep FILE --rerun-failed CSV` (T1787) solves only
+each value of that parameter; `CL` also names the column `target(CL)`).
+`--summary CSV --first past_mcr=0` (T2689) prints the header and the first
+row where the output reaches the value or crosses it, with `--per` too. `volar sweep FILE --rerun-failed CSV` (T1787) solves only
 the failed rows of a CSV that FILE wrote (its parameter columns and points
 must be FILE's) and writes the whole table with those lines replaced, the
 others as in the file, where a sweep writes its CSV (`--output`, the csv

@@ -572,7 +572,8 @@ Usage: `volar sweep [OPTIONS] [FILE]`
 | `--failed` |  |  | With --summary: print only the CSV's failed rows (its header line and those lines, as in the file) instead of the summary |
 | `--best` | `<COLUMN>` |  | With --summary: print only the row with this output's least value (the CSV's header line and that line, as in the file) instead of the summary; the first of equal rows |
 | `--greatest` |  |  | With --best: the greatest value instead of the least |
-| `--per` | `<PARAMETER>` |  | With --best: one row for each value of this parameter column |
+| `--first` | `<COLUMN=VALUE>` |  | With --summary: print only the first row where this output reaches the value (equals it, or lies on the other side of it than the first solved row), such as past_mcr=0 |
+| `--per` | `<PARAMETER>` |  | With --best or --first: one row for each value of this parameter column |
 | `--fast` |  |  | Solve each geometry's states in batches with a shared setup (equal to round-off) instead of each alone; overrides the file's fast key |
 | `--exact` |  |  | Solve each state alone (bit for bit volar solve's); overrides the file's fast key |
 | `--progress` |  |  | Print the points solved so far on stderr as the sweep runs |

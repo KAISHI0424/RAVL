@@ -4,7 +4,7 @@
 .SH NAME
 volar\-stl \- Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each
 .SH SYNOPSIS
-\fBvolar stl\fR [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-format\fR] [\fB\-\-ascii\fR] [\fB\-\-chord\-points\fR] [\fB\-\-sharp\-te\fR] [\fB\-\-flat\-thickness\fR] [\fB\-\-body\-points\fR] [\fB\-\-scale\fR] [\fB\-\-info\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar stl\fR [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-format\fR] [\fB\-\-ascii\fR] [\fB\-\-chord\-points\fR] [\fB\-\-sharp\-te\fR] [\fB\-\-flat\-thickness\fR] [\fB\-\-skip\fR] [\fB\-\-body\-points\fR] [\fB\-\-scale\fR] [\fB\-\-info\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each
 .SH OPTIONS
@@ -38,6 +38,9 @@ Close every blunt trailing edge whose gap is at most FRACTION of the chord (both
 .TP
 \fB\-\-flat\-thickness\fR \fI<FRACTION>\fR
 Give sections that have no thickness (no airfoil in the .avl file, or only a camber line) the thickness of a NACA 4\-digit section, FRACTION of the chord at its thickest, so flat tails and fins are written too [default: leave such surfaces out]
+.TP
+\fB\-\-skip\fR \fI<NAME>\fR
+Leave out the surface or body NAME (as the .avl file names it, in any case) and its YDUPLICATE image; may be given again
 .TP
 \fB\-\-body\-points\fR \fI<N>\fR [default: 24]
 Points around each body ring

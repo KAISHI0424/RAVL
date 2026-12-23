@@ -198,6 +198,10 @@ pub enum Command {
         /// and fins are written too [default: leave such surfaces out]
         #[arg(long, value_name = "FRACTION", value_parser = flat_thickness)]
         flat_thickness: Option<f64>,
+        /// Leave out the surface or body NAME (as the .avl file names it,
+        /// in any case) and its YDUPLICATE image; may be given again
+        #[arg(long, value_name = "NAME")]
+        skip: Vec<String>,
         /// Points around each body ring
         #[arg(long, value_name = "N", default_value_t = 24, value_parser = at_least::<3>)]
         body_points: usize,

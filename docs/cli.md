@@ -122,6 +122,7 @@ Usage: `volar stl [OPTIONS] <FILE>`
 | `--chord-points` | `<N>` |  | Resample every wing section to N points along the chord, on each of the upper and lower surfaces (cosine spacing, dense at the edges) [default: each airfoil's own points] |
 | `--sharp-te` | `<FRACTION>` |  | Close every blunt trailing edge whose gap is at most FRACTION of the chord (both edge points move to their midpoint), so the thin edge strip of sliver triangles goes away [default: keep every edge as the airfoil gives it] |
 | `--flat-thickness` | `<FRACTION>` |  | Give sections that have no thickness (no airfoil in the .avl file, or only a camber line) the thickness of a NACA 4-digit section, FRACTION of the chord at its thickest, so flat tails and fins are written too [default: leave such surfaces out] |
+| `--skip` | `<NAME>` |  | Leave out the surface or body NAME (as the .avl file names it, in any case) and its YDUPLICATE image; may be given again |
 | `--body-points` | `<N>` | `24` | Points around each body ring |
 | `--scale` | `<K\|m>` |  | Multiply every coordinate by K, or give m to convert to metres with the Lunit of FILE's .mass file (FILE with the extension .mass; units m, cm, mm, ft, in) |
 | `--info` |  |  | Also print each solid's triangle count, area, enclosed volume and bounding box (after any scaling) on stderr, and name the pairs of solids that overlap |

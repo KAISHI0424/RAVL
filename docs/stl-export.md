@@ -52,8 +52,12 @@ the surfaces written without the option, stay exactly as they were.
 
 The flat surfaces of a model are not always tails: `b737.avl` also draws its
 fuselage as crossed flat surfaces, which become thick slabs of the same
-FRACTION. Remove such surfaces from a copy of the file, or delete their
-solids by name, before meshing.
+FRACTION. Leave them out by name:
+
+```sh
+volar stl b737.avl --flat-thickness 0.12 --skip "Fuselage H" \
+    --skip "Fuselage V Top" --skip "Fuselage V Bottom" --info
+```
 
 With `YDUPLICATE`, the surface's mirror image is a solid of its own. When
 the surface's root section lies on the mirror plane, the surface and its
@@ -91,6 +95,7 @@ per solid.
 | `--chord-points N` | each airfoil's own points | Resample every wing section to N points on each of the upper and lower surfaces (cosine spacing, dense at both edges); N is at least 2 |
 | `--sharp-te FRACTION` | keep every edge | Close each blunt trailing edge whose gap is at most FRACTION of the chord: both edge points move to their midpoint, so the edge strip of sliver triangles goes away. FRACTION is a number from 0 up |
 | `--flat-thickness FRACTION` | leave them out | Write the surfaces whose sections have no thickness too, with a NACA 4-digit thickness of FRACTION of the chord. FRACTION is above 0 and at most 1 |
+| `--skip NAME` | write everything | Leave out the surface or body NAME, as the `.avl` file names it (in any case), and its image; give it once per name. A name the file does not have is an error that lists its names |
 | `--body-points N` | 24 | Points around each body ring; N is at least 3 |
 | `--scale K` or `--scale m` | no scaling | Multiply every coordinate by K, or convert to metres with the `Lunit` of the `.mass` file beside the `.avl` file (same name, extension `.mass`; units `m`, `cm`, `mm`, `ft`, `in`, as written) |
 | `--info` | off | After writing, print one line per solid: its triangle count, area, enclosed volume and the x, y and z ranges of its corners, after any scaling. Then a note names each pair of solids that overlap, since a CFD mesher wants them apart or merged |

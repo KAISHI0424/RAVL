@@ -80,7 +80,8 @@ fn options_match_the_help() {
             "--output",
             "--quiet",
             "--scale",
-            "--sharp-te"
+            "--sharp-te",
+            "--skip"
         ]
     );
     // Each one has a row in the options table.

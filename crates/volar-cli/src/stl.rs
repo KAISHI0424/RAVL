@@ -25,7 +25,7 @@ use crate::check::{error_text, warning_lines};
 pub const BODY_POINTS: usize = 24;
 
 /// How `volar stl` builds and writes the solids (task T634).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Options {
     /// The file format (task T669).
     pub format: Format,
@@ -42,6 +42,8 @@ pub struct Options {
     /// of the chord (`volar_geom::loft::MeshOptions::flat_thickness`, task
     /// T2552); `None` leaves their surfaces out.
     pub flat_thickness: Option<f64>,
+    /// Surfaces and bodies to leave out, by name (task T2568).
+    pub skip: Vec<String>,
     /// Points around each body ring.
     pub body_points: usize,
     /// Scale every coordinate (task T636).
@@ -61,6 +63,7 @@ impl Default for Options {
             chord_points: None,
             sharp_te: None,
             flat_thickness: None,
+            skip: Vec::new(),
             body_points: BODY_POINTS,
             scale: None,
             info: false,
@@ -87,7 +90,8 @@ fn kind_word(k: SolidKind) -> &'static str {
 }
 
 /// The solids `volar stl` writes for a loaded file: [`case_solids`] with
-/// `options`' body points, the wings meshed again at its chord points and
+/// `options`' body points and without the surfaces and bodies it skips, the
+/// wings meshed again at its chord points and
 /// with its sharp trailing edges when it gives them
 /// ([`CaseSolids::with_wing_options`]), then touching pairs merged.
 ///
@@ -101,7 +105,8 @@ pub fn solids(
     latin1: bool,
     options: &Options,
 ) -> Result<CaseSolids, String> {
-    let mut c = case_solids(file, dir, latin1, options.body_points).map_err(|e| e.to_string())?;
+    let c = case_solids(file, dir, latin1, options.body_points).map_err(|e| e.to_string())?;
+    let mut c = without_named(c, file, &options.skip);
     let wing = MeshOptions {
         chord_points: options.chord_points,
         sharp_te: options.sharp_te,
@@ -117,6 +122,46 @@ pub fn solids(
         .with_flat_thickness(file, dir, latin1, &wing)
         .map_err(|e| e.to_string())?;
     Ok(c.with_touching_pairs_merged(file))
+}
+
+/// Whether `--skip NAME` means the surface or body named `name`: the same
+/// text in any case, without the blanks around it (task T2568).
+fn skip_means(skip: &str, name: &str) -> bool {
+    skip.trim().to_lowercase() == name.trim().to_lowercase()
+}
+
+/// The error for a `--skip` name that `file` does not have, with the names
+/// it has; `None` when it has them all.
+pub fn unknown_skip(file: &volar_io::avl::AvlFile, skip: &[String]) -> Option<String> {
+    let surfaces = file.surfaces.iter().map(|s| s.name.as_str());
+    let names: Vec<&str> = surfaces
+        .chain(file.bodies.iter().map(|b| b.name.as_str()))
+        .collect();
+    let unknown = skip
+        .iter()
+        .find(|s| !names.iter().any(|n| skip_means(s, n)))?;
+    let list: Vec<&str> = names.iter().map(|n| n.trim()).collect();
+    Some(format!(
+        "no surface or body is named {unknown:?}; the file has: {}",
+        list.join(", ")
+    ))
+}
+
+/// `c` without the surfaces and bodies `skip` names, their images and the
+/// notes about them. A name several of them share leaves them all out.
+fn without_named(mut c: CaseSolids, file: &volar_io::avl::AvlFile, skip: &[String]) -> CaseSolids {
+    let stays = |k: SolidKind| {
+        let name = match k {
+            SolidKind::Surface { index } | SolidKind::SurfaceImage { index } => {
+                &file.surfaces[index].name
+            }
+            SolidKind::Body { index } | SolidKind::BodyImage { index } => &file.bodies[index].name,
+        };
+        !skip.iter().any(|s| skip_means(s, name))
+    };
+    c.solids.retain(|s| stays(s.kind));
+    c.skipped.retain(|s| stays(s.kind));
+    c
 }
 
 /// The `.mass` file `--scale m` reads: `file` with the extension `.mass`.
@@ -285,6 +330,10 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
         let _ = std::io::stderr()
             .lock()
             .write_all(&warning_lines(&name, &file, latin1));
+    }
+    if let Some(e) = unknown_skip(&file, &options.skip) {
+        eprintln!("volar stl: {name}: {e}");
+        return ExitCode::FAILURE;
     }
     let c = match solids(&file, dir, latin1, options) {
         Ok(c) => c,

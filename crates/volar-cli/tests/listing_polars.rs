@@ -65,9 +65,11 @@ tables' edges (lift coefficient on strips 1-10, 13-22, 25, 31; Reynolds number o
 13-14)\n";
 
 /// T1480: the note after the Reynolds number clamps (strips 1-2, 13-14):
-/// the range of the strips with a polar, as `volar polars` notes it.
+/// the range of the strips with a polar, as `volar polars` notes it, and
+/// whose tables its ends read (T2658).
 const RE_RANGE: &str = "note: run case 1 of test.avl: re_range: Re 872386.4824748174 to \
-Re 2050269.5977858643 over the strips with a polar\n";
+Re 2050269.5977858643 over the strips with a polar (lowest: strip 30, H-stab sections 1 and 2; \
+highest: strip 1, Wing sections 1 and 2)\n";
 
 #[test]
 fn listings_equal_the_polar_solve() {

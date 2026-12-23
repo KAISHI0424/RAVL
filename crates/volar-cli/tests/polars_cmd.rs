@@ -334,7 +334,8 @@ fn clamp_notes_name_the_library_clamps() {
 }
 
 /// T1454's note for run case 1 of `name`: the smallest and largest `re`
-/// of the CSV's rows with a `table_cd`, as the CSV writes them.
+/// of the CSV's rows with a `table_cd`, as the CSV writes them, each with
+/// its first strip and that strip's tables (T2658).
 fn re_note(csv: &str, name: &str) -> String {
     let rows: Vec<Vec<&str>> = csv
         .lines()
@@ -345,9 +346,21 @@ fn re_note(csv: &str, name: &str) -> String {
     let re = |f: &Vec<&str>| f[1].parse::<f64>().unwrap();
     let lo = rows.iter().min_by(|a, b| re(a).total_cmp(&re(b))).unwrap()[1];
     let hi = rows.iter().max_by(|a, b| re(a).total_cmp(&re(b))).unwrap()[1];
+    let first = |end: &str| rows.iter().find(|f| f[1] == end).unwrap()[0];
+    // Strips 1-24 are the wing's and its image's, 25-36 the tail's.
+    let at = |end: &str| {
+        let strip = first(end);
+        let surface = match strip.parse::<usize>().unwrap() {
+            1..=24 => "Wing",
+            25..=36 => "H-stab",
+            other => panic!("strip {other} has no table"),
+        };
+        format!("strip {strip}, {surface} sections 1 and 2")
+    };
+    let (low, high) = (at(lo), at(hi));
     format!(
         "volar polars: note: run case 1 of {name}.avl: re_range: Re {lo} to Re {hi} \
-         over the strips with a polar"
+         over the strips with a polar (lowest: {low}; highest: {high})"
     )
 }
 
@@ -367,7 +380,8 @@ fn re_range_note_on_reynolds_clamps() {
     assert_eq!(
         note,
         "volar polars: note: run case 1 of test.avl: re_range: Re 872386.4824748174 to \
-         Re 2050269.5977858643 over the strips with a polar"
+         Re 2050269.5977858643 over the strips with a polar (lowest: strip 30, H-stab \
+         sections 1 and 2; highest: strip 1, Wing sections 1 and 2)"
     );
     let json = volar(
         &d,

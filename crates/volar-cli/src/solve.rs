@@ -1352,6 +1352,17 @@ impl Model<'_> {
             })
     }
 
+    /// `--polars` (T2656, T2658): the end of a `re_range` note, whose
+    /// tables to extend (each end's first strip, its surface and sections).
+    fn range_ends_text(&self, reynolds: &[f64]) -> String {
+        use volar_cli::strip_polars::StripTables;
+        let ends = self.polars.as_ref().and_then(|p| {
+            let w = volar_aero::polar::strip_weights(self.file).ok()?;
+            StripTables::at_range_ends(self.file, &p.span, &w, reynolds)
+        });
+        StripTables::ends_text(ends)
+    }
+
     /// `--polars --json` (T1484): run case `case`'s `re_range`, the
     /// [`Model::strip_re_range`] of its strips' Reynolds numbers as
     /// `[lo, hi]`, or null when no strip has a polar.
@@ -1385,9 +1396,10 @@ impl Model<'_> {
         let Some((lo, hi)) = self.strip_re_range(reynolds) else {
             return;
         };
+        let at = self.range_ends_text(reynolds);
         eprintln!(
             "{}: note: run case {case} of {}: re_range: Re {lo} to Re {hi} over the strips \
-             with a polar",
+             with a polar{at}",
             self.command(),
             self.name
         );
@@ -2636,16 +2648,7 @@ impl Model<'_> {
                             }
                         };
                         if let Some((lo, hi)) = self.strip_re_range(&reynolds) {
-                            // T2656: whose tables to extend.
-                            let at = volar_aero::polar::strip_weights(self.file)
-                                .ok()
-                                .and_then(|w| {
-                                    volar_cli::strip_polars::StripTables::at_range_ends(
-                                        self.file, &p.span, &w, &reynolds,
-                                    )
-                                })
-                                .map(|[l, h]| format!(" (lowest: {l}; highest: {h})"))
-                                .unwrap_or_default();
+                            let at = self.range_ends_text(&reynolds);
                             text.push_str(&format!(
                                 "{}: run case {k}: note: re_range: Re {lo} to Re {hi} over the \
                                  strips with a polar{at}\n",

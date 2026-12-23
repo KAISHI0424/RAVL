@@ -421,7 +421,8 @@ that range, over the strips that have a section polar, in four places
   and sections at each end (`re_range_at`, T1574), so you know which
   section's table to extend;
 - a note on stderr after a Reynolds number clamp warning, in the text
-  output of those commands (`volar polars` CSV included);
+  output of those commands (`volar polars` CSV included), which names the
+  strip, surface and sections at each end (T2658);
 - a note line per such run case in `volar check --polars FILE --solve`,
   which names the strip, surface and sections at each end too (T2656).
 

@@ -282,12 +282,25 @@ fn lookups_past_the_tables_are_named_on_stderr() {
     );
     assert_eq!(out.status.code(), Some(0));
     // T1480: then the strips' Reynolds number range (every strip has a
-    // polar; equal chords give one number, to its last bits).
+    // polar; equal chords give one number, to its last bits, so which strip
+    // is first at each end is read from the library's numbers, T2658).
+    let case = volar_io::case::load(&d.join("hb.avl")).unwrap();
+    let mesh = Mesh::from_avl(&case.avl, &d, false).unwrap();
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("hb.run not read")
+    };
+    let re = strip_reynolds_for_case(&mesh, &tables.parval[0], 1.0).unwrap();
+    let first = |end: f64| 1 + re.iter().position(|&r| r == end).unwrap();
+    let low = first(re.iter().copied().fold(f64::INFINITY, f64::min));
+    let high = first(re.iter().copied().fold(0.0, f64::max));
     assert_eq!(
         text(&out.stderr),
         note("Reynolds number on strips 1-10")
-            + "volar solve: note: run case 1 of hb.avl: re_range: Re 242346.47407496424 to \
-               Re 242346.47407496427 over the strips with a polar\n"
+            + &format!(
+                "volar solve: note: run case 1 of hb.avl: re_range: Re 242346.47407496424 to \
+                 Re 242346.47407496427 over the strips with a polar (lowest: strip {low}, WING \
+                 sections 1 and 2; highest: strip {high}, WING sections 1 and 2)\n"
+            )
     );
     // --json: the clamp warning alone.
     let json = volar(&d, &["solve", "hb.avl", "--polars", "hb.polars", "--json"]);

@@ -183,6 +183,13 @@ impl StripTables {
         };
         Some([end(lo)?, end(hi)?])
     }
+
+    /// The end of a `re_range` note naming both ends:
+    /// ` (lowest: ...; highest: ...)`, or nothing without them.
+    pub fn ends_text(ends: Option<[Self; 2]>) -> String {
+        ends.map(|[l, h]| format!(" (lowest: {l}; highest: {h})"))
+            .unwrap_or_default()
+    }
 }
 
 impl std::fmt::Display for StripTables {

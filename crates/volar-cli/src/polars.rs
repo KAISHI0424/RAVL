@@ -417,9 +417,19 @@ impl Sweep<'_> {
             && re_clamped
             && let Some((lo, hi)) = re_range(&csv)
         {
+            // T2658: whose tables to extend.
+            use volar_cli::strip_polars::StripTables;
+            let end = |re: &str| {
+                let strip = csv.lines().skip(1).find_map(|l| {
+                    let f: Vec<&str> = l.split(',').collect();
+                    (f[1] == re && !f[7].is_empty()).then(|| f[0].parse().ok())?
+                })?;
+                StripTables::of(file, &session.polars, &session.weights, strip)
+            };
+            let at = StripTables::ends_text(end(lo).zip(end(hi)).map(|(l, h)| [l, h]));
             eprintln!(
                 "volar polars: note: run case {k} of {}: re_range: Re {lo} to Re {hi} \
-                 over the strips with a polar",
+                 over the strips with a polar{at}",
                 path.display()
             );
         }

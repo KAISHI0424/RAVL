@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 use volar_aero::exec::{OperatingPoint, Solution};
-use volar_aero::{AxisOptions, ShearStation, references, shear_bending, total_force_values};
+use volar_aero::{AxisOptions, references, shear_bending, torsion, total_force_values};
 use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 
@@ -13,27 +13,41 @@ use crate::modes_json::number;
 /// `volar shear --json`'s object of run case `case` (from 1) of `file`
 /// solved at `point`: the curves at full precision, each surface's
 /// stations from its root to its tip, with the VM listing's header
-/// numbers.
+/// numbers. With `torsion_at` (T2668) each station has its `torsion` too,
+/// about that fraction of the strips' chords.
 pub fn shear_json(
     file: &AvlFile,
     mesh: &Mesh,
     case: usize,
     p: &OperatingPoint,
     solution: &Solution,
+    torsion_at: Option<f64>,
 ) -> Value {
     let axes = AxisOptions::default();
     let refs = references(&file.header);
     let cnc: Vec<f64> = solution.strips.iter().map(|x| x.cnc).collect();
-    let station = |x: &ShearStation| json!({"y": number(x.y), "shear": number(x.shear), "moment": number(x.moment)});
+    let torsions = torsion_at.map(|at| torsion(mesh, &solution.strips, refs, at));
     let surfaces: Vec<Value> = mesh
         .surfaces
         .iter()
         .zip(shear_bending(mesh, &cnc, refs))
-        .map(|(surface, c)| {
+        .enumerate()
+        .map(|(n, (surface, c))| {
             let stations: Vec<Value> = std::iter::once(&c.root)
                 .chain(&c.strips)
                 .chain(std::iter::once(&c.tip))
-                .map(station)
+                .enumerate()
+                .map(|(k, x)| {
+                    let mut v = json!({
+                        "y": number(x.y),
+                        "shear": number(x.shear),
+                        "moment": number(x.moment),
+                    });
+                    if let Some(t) = &torsions {
+                        v["torsion"] = number(t[n][k]);
+                    }
+                    v
+                })
                 .collect();
             json!({
                 "name": surface.name,

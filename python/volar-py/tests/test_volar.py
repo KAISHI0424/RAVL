@@ -2562,6 +2562,38 @@ def test_shear_equals_volar_shear_json(sample, cases):
     assert first["case"] == 1 and first["CL"] == want[0]["CL"]
 
 
+def test_shear_torsion_equals_volar_shear_json(tmp_path):
+    """T2668: `torsion=True` and `at=` as `volar shear --torsion --at`."""
+    polar_folder(tmp_path, "test")
+    side = tmp_path / "test.polars"
+    for avl, options, kwargs in [
+        (RUNS / "bd.avl", [], {}),
+        (RUNS / "plane.avl", ["--at=0.4"], {"at": 0.4}),
+        (RUNS / "bd.avl", ["--at=1", "--case=3"], {"at": 1, "case": 3}),
+        (tmp_path / "test.avl", [f"--polars={side}"], {"polars": side}),
+    ]:
+        want = derivs_json(avl, "--torsion", *options, command="shear")["cases"][0]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # strips read past the tables' edges
+            got = volar.shear(avl, torsion=True, **kwargs)
+        most = 0.0
+        for g, w in zip(got["surfaces"], want["surfaces"], strict=True):
+            assert list(g["stations"]) == ["y", "shear", "moment", "torsion"]
+            for name, column in g["stations"].items():
+                assert column.tolist() == [s[name] for s in w["stations"]], name
+            most = max(most, abs(g["stations"]["torsion"]).max())
+        assert most > 1e-5
+    # plane has one vortex per strip, on the quarter chord: no arm there,
+    # nose up about an axis behind it.
+    a, b = [volar.shear(RUNS / "plane.avl", torsion=True, at=at) for at in [0.25, 0.4]]
+    roots = [x["surfaces"][0]["stations"]["torsion"][0] for x in [a, b]]
+    assert abs(roots[0]) < 1e-15 and roots[1] > 1e-3
+    with pytest.raises(ValueError, match="^at needs torsion$"):
+        volar.shear(RUNS / "plane.avl", at=0.4)
+    with pytest.raises(ValueError, match="^at must be a finite number$"):
+        volar.shear(RUNS / "plane.avl", torsion=True, at=math.inf)
+
+
 def test_shear_that_is_refused(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     for name in ["plane.avl", "plane.run"]:

@@ -750,6 +750,8 @@ fn shear_outputs() {
         &["shear", "--json", "--case", "all", "vanilla.avl"][..],
         &["shear", "--json", "bd.avl"],
         &["shear", "--json", "testdes.avl"],
+        // T2668: with the torsion.
+        &["shear", "--json", "--torsion", "bd.avl"],
     ] {
         let v = volar(&dir, args);
         if let Some(e) = check_against(&v, &s) {
@@ -758,7 +760,7 @@ fn shear_outputs() {
         assert_mutations_fail(&v, &s, args[args.len() - 1]);
         cases += v["cases"].as_array().unwrap().len();
     }
-    assert_eq!(cases, 7);
+    assert_eq!(cases, 8);
     let v = volar(&dir, &["shear", "--json", "test.avl"]);
     for (ptr, wrong) in [
         ("/cases/0/case", json!(0)),

@@ -1,11 +1,12 @@
 //! AVL's spanwise shear and bending moment (the `VM` command, `OUTVM` in
 //! getvm.f): each surface's spanloading integrated from the tip inward.
 
+use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
 use volar_io::fortran_fmt::{fortran_f, fortran_g, fortran_list_real};
 
 use crate::outtot::byte_field;
-use crate::sfforc::References;
+use crate::sfforc::{References, StripForce};
 
 /// One station of a surface's shear and bending-moment curve.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -111,6 +112,83 @@ pub fn shear_bending(mesh: &Mesh, cnc: &[f64], refs: References) -> Vec<SurfaceS
         .collect()
 }
 
+/// The torsional moment along each surface (T2668, VOLAR's own; OUTVM has
+/// shear and bending only), `T/(q*Bref*Sref)` at [`shear_bending`]'s
+/// stations: the root, each strip and the tip (zero).
+///
+/// The elastic axis runs through the point `at` of every strip's chord (0
+/// the leading edge, 1 the trailing edge, `x` aft). A station's torsion is
+/// the moment about the axis there of what the surface carries outboard of
+/// it: every strip further out, and half of the station's own strip, whose
+/// middle it is; the root carries all of them. The strips' forces and
+/// moments are SFFORC's (`strips`, [`crate::Solution::strips`]), drag and the
+/// section polars' moments included.
+///
+/// The axis points from the left to the right edge of the station's strip,
+/// so on a wing (either side) a positive torsion twists the nose up.
+///
+/// # Panics
+/// If `strips` does not hold one entry per strip of `mesh`.
+#[must_use]
+pub fn torsion(mesh: &Mesh, strips: &[StripForce], refs: References, at: f64) -> Vec<Vec<f64>> {
+    assert_eq!(strips.len(), mesh.strips.len(), "one force per strip");
+    let sub = |a: Vec3, b: Vec3| Vec3::new(a.x - b.x, a.y - b.y, a.z - b.z);
+    let add = |a: Vec3, b: Vec3| Vec3::new(a.x + b.x, a.y + b.y, a.z + b.z);
+    let times = |a: Vec3, k: f64| Vec3::new(a.x * k, a.y * k, a.z * k);
+    let cross = |a: Vec3, b: Vec3| {
+        Vec3::new(
+            a.y * b.z - a.z * b.y,
+            a.z * b.x - a.x * b.z,
+            a.x * b.y - a.y * b.x,
+        )
+    };
+    let on_axis = |le: Vec3, chord: f64| Vec3::new(le.x + at * chord, le.y, le.z);
+    // The moment `m` along the axis from `l` to `r`.
+    let along = |m: Vec3, l: Vec3, r: Vec3| {
+        let e = sub(r, l);
+        let size = (e.x * e.x + e.y * e.y + e.z * e.z).sqrt();
+        if size == 0.0 {
+            0.0
+        } else {
+            (m.x * e.x + m.y * e.y + m.z * e.z) / size / refs.sref / refs.bref
+        }
+    };
+    mesh.surfaces
+        .iter()
+        .enumerate()
+        .map(|(n, surface)| {
+            let zero = Vec3::new(0.0, 0.0, 0.0);
+            let range = mesh.surface_strips(n);
+            let mut out = vec![0.0; range.len() + 2];
+            // What is carried outboard: its force, and its moment about `p`.
+            let (mut force, mut moment, mut p) = (zero, zero, zero);
+            for (k, j) in range.enumerate().rev() {
+                let (s, f) = (&mesh.strips[j], &strips[j]);
+                let here = on_axis(s.le, s.chord);
+                moment = add(moment, cross(sub(p, here), force));
+                p = here;
+                // The strip's own, moved from its quarter-chord point.
+                let area = s.chord * s.width;
+                let own = times(f.cf, area);
+                let arm = Vec3::new((0.25 - at) * s.chord, 0.0, 0.0);
+                let own_moment = add(times(f.cm_c4, area * s.chord), cross(arm, own));
+                let (l, r) = (
+                    on_axis(s.le_left, s.chord_left),
+                    on_axis(s.le_right, s.chord_right),
+                );
+                out[k + 1] = along(add(moment, times(own_moment, 0.5)), l, r);
+                force = add(force, own);
+                moment = add(moment, own_moment);
+                if k == 0 {
+                    let edge = if surface.reflected { r } else { l };
+                    out[0] = along(add(moment, cross(sub(p, edge), force)), l, r);
+                }
+            }
+            out
+        })
+        .collect()
+}
+
 /// The head of the VM listings: the configuration's title and the state.
 #[derive(Debug, Clone, Copy)]
 pub struct ShearHeader<'a> {
@@ -133,6 +211,30 @@ pub struct ShearHeader<'a> {
 // Ported from AVL 3.52 getvm.f: OUTVM (the listing)
 #[must_use]
 pub fn shear_bending_text(head: &ShearHeader, surfaces: &[(&str, &SurfaceShear)]) -> String {
+    listing(head, surfaces, None)
+}
+
+/// [`shear_bending_text`] with a fourth column (T2668, VOLAR's own):
+/// [`torsion`]'s value at each station, one list per surface.
+///
+/// # Panics
+/// If `torsion` does not hold one value per station.
+#[must_use]
+pub fn shear_torsion_text(
+    head: &ShearHeader,
+    surfaces: &[(&str, &SurfaceShear)],
+    torsion: &[Vec<f64>],
+) -> String {
+    assert_eq!(torsion.len(), surfaces.len(), "one torsion per surface");
+    listing(head, surfaces, Some(torsion))
+}
+
+/// OUTVM's listing, with the torsion's column when it is given.
+fn listing(
+    head: &ShearHeader,
+    surfaces: &[(&str, &SurfaceShear)],
+    torsion: Option<&[Vec<f64>]>,
+) -> String {
     let f83 = |x: f64| fortran_f(x, 8, 3);
     let mut out = format!(
         "\n Shear/q and Bending Moment/q vs Y\n  Configuration: {}\n  Mach  = {}\n  \
@@ -151,13 +253,24 @@ pub fn shear_bending_text(head: &ShearHeader, surfaces: &[(&str, &SurfaceShear)]
         out += &format!(" Surface: {:>3}  \n{}\n", n + 1, byte_field(name, 40));
         out += &format!("     2Ymin/Bref = {}\n", fortran_list_real(s.y_min));
         out += &format!("     2Ymax/Bref = {}\n", fortran_list_real(s.y_max));
-        out += "   2Y/Bref      Vz/(q*Sref)      Mx/(q*Bref*Sref)\n";
-        for p in std::iter::once(&s.root).chain(&s.strips).chain([&s.tip]) {
+        out += "   2Y/Bref      Vz/(q*Sref)      Mx/(q*Bref*Sref)";
+        let torsion = torsion.map(|t| &t[n]);
+        if let Some(t) = torsion {
+            assert_eq!(t.len(), s.strips.len() + 2, "one torsion per station");
+            out += "   T/(q*Bref*Sref)";
+        }
+        out.push('\n');
+        for (k, p) in std::iter::once(&s.root)
+            .chain(&s.strips)
+            .chain([&s.tip])
+            .enumerate()
+        {
             out += &format!(
-                "{}{}   {}\n",
+                "{}{}   {}{}\n",
                 fortran_f(p.y, 10, 4),
                 fortran_g(p.shear, 14, 6),
-                fortran_g(p.moment, 14, 6)
+                fortran_g(p.moment, 14, 6),
+                torsion.map_or(String::new(), |t| format!("   {}", fortran_g(t[k], 14, 6)))
             );
         }
     }

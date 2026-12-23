@@ -255,7 +255,10 @@ pub use gamsum::{Circulation, Flow, body_strengths, gamsum};
 pub use gdcalc::{
     control_state_rhs, control_state_solutions, design_state_rhs, design_state_solutions,
 };
-pub use getvm::{ShearHeader, ShearStation, SurfaceShear, shear_bending, shear_bending_text};
+pub use getvm::{
+    ShearHeader, ShearStation, SurfaceShear, shear_bending, shear_bending_text, shear_torsion_text,
+    torsion,
+};
 pub use hinge::{HingeMoment, hinge_moments};
 pub use influence::{CoreSize, FieldPoint, Horseshoe, ImagePlanes, vvor, vvor_par};
 pub use lattice::{bound_points, control_points, horseshoes};

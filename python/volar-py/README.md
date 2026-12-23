@@ -113,7 +113,8 @@ AVL prints no moments, with the density and velocity both 1).
 `volar.shear("plane.avl", 1)` (T2636) returns run case 1's shear force and
 bending moment along each surface as `volar shear --json` gives them, the
 stations of each dict in `["surfaces"]` as numpy columns `y`, `shear` and
-`moment` from the root to the tip.
+`moment` from the root to the tip; `torsion=True` (T2668) adds `torsion`,
+about the elastic axis at the chord fraction `at=` (0.25).
 `volar.loads("plane.avl", 1, q=1.0)` (T2638) returns the force of every
 vortex, strip drag polar and body segment as `volar loads --json` gives them,
 in numpy columns: `kind`, `surface_or_body`, `strip_or_segment`, `vortex`

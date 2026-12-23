@@ -489,7 +489,9 @@ Each case holds `case` (from 1), the listing's header: `title` (the `.avl` title
 and `surfaces`, in the `.avl` file's order (images included), each with
 its `name`, `y_min` and `y_max` (2Ymin/Bref, 2Ymax/Bref) and `stations`:
 the root, one station per strip and the tip, each `{"y", "shear",
-"moment"}` (2Y/Bref, Vz/(q*Sref), Mx/(q*Bref*Sref)). Other errors print
+"moment"}` (2Y/Bref, Vz/(q*Sref), Mx/(q*Bref*Sref)), with `--torsion`
+(T2668) its `torsion` too, T/(q*Bref*Sref) (see
+[listings.md](listings.md#torsion-along-a-surface)). Other errors print
 the text's message on stderr, no JSON, and exit code 1.
 
 ## `volar modes --json <file.avl>` (T912, T857, T742)

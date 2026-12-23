@@ -589,6 +589,9 @@ pub struct Listings {
     /// instead of one force per vortex, the moment about this fraction of
     /// the strip's chord (`--at`, T2666).
     pub loads_per_strip: Option<f64>,
+    /// `volar shear --torsion` (T2668): each station's torsional moment
+    /// about this fraction of the chord (`--at`).
+    pub torsion: Option<f64>,
     /// `volar solve --timing` (T355): each case's stage times on stderr.
     pub timing: bool,
     /// `volar check --solve` (T941): solve every run case and print what
@@ -1693,6 +1696,7 @@ impl Model<'_> {
                         s.case,
                         &s.point,
                         &s.solution,
+                        self.listings.torsion,
                     ))
                 } else if let Some(kind) = self.listings.derivs {
                     let mut v = derivs_json(self.file, kind, s.case, &s.point, &s.solution);
@@ -2866,6 +2870,9 @@ impl Model<'_> {
                 axes,
             };
             self.push_mrf(&state, &l.listing)?;
+            if let Some(at) = l.torsion {
+                return Ok(state.shear_torsion_text(at));
+            }
             return Ok(l
                 .listing
                 .iter()

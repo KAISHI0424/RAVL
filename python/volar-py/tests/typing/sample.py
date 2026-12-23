@@ -112,6 +112,8 @@ def main(folder: pathlib.Path) -> None:
         folder / "test.avl", [1], polars=folder / "test.polars", per_strip=True
     )
     print(polar_strips[0]["moment"].shape, polar_strips[0]["re_range"])
+    twisted = volar.shear(folder / "plane.avl", 1, torsion=True, at=0.4)
+    print(float(twisted["surfaces"][0]["stations"]["torsion"][0]))
     side = folder / "test.polars"
     polar_solved = volar.solve(folder / "test.avl", polars=side)
     strips_re: Optional[list[float]] = polar_solved["re_range"]

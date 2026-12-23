@@ -84,6 +84,19 @@ fn solve_err(e: &SolveError) -> PyErr {
     PyValueError::new_err(e.to_string())
 }
 
+/// The chord fraction `at`, 0.25 unless given: a ValueError without the
+/// option `needs` it belongs to (`on`), or for one that is not finite.
+fn chord_fraction(at: Option<f64>, on: bool, needs: &str) -> PyResult<f64> {
+    if at.is_some() && !on {
+        return Err(PyValueError::new_err(format!("at needs {needs}")));
+    }
+    let at = at.unwrap_or(0.25);
+    if !at.is_finite() {
+        return Err(PyValueError::new_err("at must be a finite number"));
+    }
+    Ok(at)
+}
+
 // T2630, T2641.
 /// The section polars of the side file `side` for the configuration `m`: a
 /// file that isn't there or can't be opened is an OSError, one whose
@@ -1935,7 +1948,10 @@ fn hinge_moments<'py>(
 /// `surfaces`, one dict per surface (images included) with its `name`,
 /// `y_min`, `y_max` and `stations`: numpy columns `y` (2Y/Bref), `shear`
 /// (Vz/(q Sref)) and `moment` (Mx/(q Bref Sref)) from the root to the
-/// tip. A case that is not there or can't be trimmed raises ValueError
+/// tip. `torsion=True` adds a column `torsion` (T/(q Bref Sref)), the
+/// torsional moment about the elastic axis at the fraction `at` of the
+/// chord (0.25 unless given), as `volar shear --torsion --at` does; it is
+/// positive nose up on a wing. A case that is not there or can't be trimmed raises ValueError
 /// with the message `volar shear` prints.
 /// `case=None` gives every run case's dict, in a list, and a list of cases
 /// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
@@ -1952,7 +1968,7 @@ fn hinge_moments<'py>(
 /// `high`, each a dict of `strip`, `surface` and `sections`, from 1); a
 /// UserWarning names the clamped strips too.
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, polars = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, polars = None, torsion = false, at = None))]
 #[allow(clippy::too_many_arguments)]
 fn shear<'py>(
     py: Python<'py>,
@@ -1963,19 +1979,31 @@ fn shear<'py>(
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
     polars: Option<std::path::PathBuf>,
+    torsion: bool,
+    at: Option<f64>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyArray1;
     use volar_cli::shear_json::shear_json;
+    let at = chord_fraction(at, torsion, "torsion")?;
+    let names = ["y", "shear", "moment", "torsion"];
+    let names = &names[..if torsion { 4 } else { 3 }];
     let overrides = Overrides::new(alpha, beta, mach, controls).with_polars(polars);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let t = &r.solved;
-        let mut value = shear_json(&m.case.avl, &m.mesh, case, &t.point, &t.solution);
+        let mut value = shear_json(
+            &m.case.avl,
+            &m.mesh,
+            case,
+            &t.point,
+            &t.solution,
+            torsion.then_some(at),
+        );
         r.add_side(&m.case.avl, &mut value)?;
         let mut columns = Vec::new();
         for surface in value["surfaces"].as_array_mut().into_iter().flatten() {
             let stations = surface["stations"].take();
             let d = PyDict::new(py);
-            for name in ["y", "shear", "moment"] {
+            for &name in names {
                 // A null is a number JSON can't hold: NaN in the array.
                 let column = stations.as_array().into_iter().flatten();
                 let column = column.map(|s| s[name].as_f64().unwrap_or(f64::NAN));
@@ -2047,13 +2075,7 @@ fn loads<'py>(
     if couples && polars.is_none() {
         return Err(PyValueError::new_err("couples needs polars"));
     }
-    if at.is_some() && !per_strip {
-        return Err(PyValueError::new_err("at needs per_strip"));
-    }
-    let at = at.unwrap_or(0.25);
-    if !at.is_finite() {
-        return Err(PyValueError::new_err("at must be a finite number"));
-    }
+    let at = chord_fraction(at, per_strip, "per_strip")?;
     let overrides = Overrides::new(alpha, beta, mach, controls).with_polars(polars);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let (prepared, point) = (&r.setup.prepared, &r.solved.point);

@@ -358,6 +358,27 @@ class _Shear(_PolarKeys):
     Bref: float
     surfaces: list[_ShearSurface]
 
+# With `torsion=True` (T2668).
+class _TorsionStations(_Stations):
+    torsion: _Floats
+
+class _TorsionSurface(TypedDict):
+    name: str
+    y_min: float
+    y_max: float
+    stations: _TorsionStations
+
+class _ShearTorsion(_PolarKeys):
+    case: int
+    title: str
+    Mach: float
+    alpha: float
+    beta: float
+    CL: float
+    Sref: float
+    Bref: float
+    surfaces: list[_TorsionSurface]
+
 # `volar.loads`'s columns (T2638), one entry per load.
 class _Loads(TypedDict):
     case: int
@@ -631,6 +652,7 @@ def shear(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    torsion: Literal[False] = False,
 ) -> _Shear: ...
 @overload
 def shear(
@@ -642,7 +664,34 @@ def shear(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    torsion: Literal[False] = False,
 ) -> list[_Shear]: ...
+@overload
+def shear(
+    path: _Path,
+    case: int = 1,
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
+    torsion: Literal[True],
+    at: Optional[float] = None,
+) -> _ShearTorsion: ...
+@overload
+def shear(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
+    torsion: Literal[True],
+    at: Optional[float] = None,
+) -> list[_ShearTorsion]: ...
 @overload
 def loads(
     path: _Path,

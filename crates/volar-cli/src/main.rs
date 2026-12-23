@@ -180,6 +180,7 @@ fn run(cli: Cli) -> ExitCode {
                 loads_resultant: false,
                 loads_couples: false,
                 loads_per_strip: None,
+                torsion: None,
                 timing,
                 check_solve: false,
                 grid: None,
@@ -719,6 +720,8 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            torsion,
+            at,
             json,
         } => solve::run(
             &file,
@@ -745,6 +748,7 @@ fn run(cli: Cli) -> ExitCode {
                 karman_tsien,
                 wave_drag,
                 kappa,
+                torsion: torsion.then(|| at.unwrap_or(0.25)),
                 ..Default::default()
             },
         ),

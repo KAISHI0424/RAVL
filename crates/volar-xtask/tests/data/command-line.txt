@@ -9,7 +9,7 @@ derivs --case --run --mass --alpha --beta --mach --roll-rate --pitch-rate --yaw-
 hinge --case --run --mass --alpha --beta --mach --control --design --mrf --polars --karman-tsien --wave-drag --kappa --json -o --output --force -q --quiet
 modes --case --run --mass --json --eig --locus --table --conditions --levels --mass-sensitivities --order --approximate --rate-terms --lag --lag-pairs --polars --karman-tsien --wave-drag --kappa --cl --velocity --cm-zero --roll-zero --yaw-zero --animate --dt-frame --movie-time -q --quiet -o --output --force
 trim --case --run --mass --alpha --beta --mach --control --design --max-iterations --polars --karman-tsien --wave-drag --kappa --cl --velocity --cm-zero --roll-zero --yaw-zero --elements --mrf --json -o --output --force -q --quiet
-shear --case --run --mass --alpha --beta --mach --control --design --mrf --polars --karman-tsien --wave-drag --kappa --json -o --output --force -q --quiet
+shear --case --run --mass --alpha --beta --mach --control --design --mrf --polars --karman-tsien --wave-drag --kappa --torsion --at --json -o --output --force -q --quiet
 run --avl --json --polars --karman-tsien --wave-drag --kappa --design -o --output --force -q --quiet
 loads --case --run --mass --alpha --beta --mach --control --q --polars --karman-tsien --wave-drag --kappa --design --json --resultant --couples --per-strip --at -o --output --force -q --quiet
 grid --case --run --mass --design --vary --states --fast --polars --karman-tsien --wave-drag --kappa --derivatives --printed-moments --json --timing -o --output --parquet --force -q --quiet

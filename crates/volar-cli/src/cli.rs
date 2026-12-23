@@ -867,6 +867,21 @@ pub enum Command {
         wave_drag: Option<f64>,
         #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag", help = KAPPA_HELP)]
         kappa: Option<f64>,
+        /// Add each station's torsional moment about the strips' elastic
+        /// axis to the text or the JSON (VOLAR's own): of what the surface
+        /// carries outboard, positive nose up on a wing
+        #[arg(long, conflicts_with = "mrf")]
+        torsion: bool,
+        /// With --torsion: the elastic axis's fraction of the chord behind
+        /// the leading edge [default: 0.25]
+        #[arg(
+            long,
+            value_name = "X/C",
+            requires = "torsion",
+            value_parser = finite,
+            allow_negative_numbers = true
+        )]
+        at: Option<f64>,
         /// Print each case's shear and bending-moment curves as one JSON
         /// object instead (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]

@@ -103,6 +103,9 @@ column gives a `SweepFileError`. `PRINTED_MOMENTS` (T2595: `Cl_std`,
 listing prints them, since `OUTPUTS`' `Cl` and `Cn` are about the
 geometry's axes; `printed_moments` gives them for a solved state
 (volar-cli's `sweep_printed_moments` test).
+`input_columns` names the columns before the outputs (the parameters', then
+the `[[derived]]` paths; T1602) and `input_values` gives their values at a
+point (`sweep_derived.rs`).
 
 `run_sweep_file` does it all from the sweep file's path: it loads the
 `model` with its `mass` and `run` files (relative to the sweep file's

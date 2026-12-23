@@ -54,6 +54,15 @@ names the state's index. All four, and `volar.modes`, take
 `volar.strip_polars` takes `karman_tsien=True`, and `critical_mach=True`
 (with `kappa=`, T2706) for a column `mcr`, each row's critical Mach number.
 
+`setup.stall(np.radians(np.linspace(0, 16, 17)), polars="stall.polars")`
+(T2710) is the lift curve past stall, `volar stall`'s: every strip's lift held
+to its section polar by decambering (docs/decambering.md),
+at each angle in turn, so begin below stall. Its dict holds numpy arrays,
+angles in radians: `CL` and the lattice's own `CL_lattice` per angle; `cl`,
+`decambering`, `alpha_eff` and `stalled` per angle and strip; and
+`alpha_stall` per strip. `CLmax` and `onset` say where the lift peaks and where
+stall starts. An angle without a solution has NaN and its reason in `message`.
+
 A trim that stops raises `ValueError` with AVL's message, such as `run case
 1: Cannot trim.  Alpha too large.  a = ...`.
 

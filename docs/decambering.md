@@ -52,6 +52,8 @@ volar stall: stall starts at alpha 9.7754 deg, on strip 6 (Wing, y 2.1737)
 
 Start below stall. Each state starts from the one before, so angles that go up past stall and back down (`--alpha 0:20:21,20:0:21`) show the lift coming back later than it was lost.
 
+From Python, `setup.stall(alphas, polars=FILE)` gives the same curve and every strip's lift, decambering and effective angle as numpy arrays (`python/volar-py/README.md`).
+
 ## The method
 
 Mukherjee and Gopalarathnam's decambering, one variable per strip:

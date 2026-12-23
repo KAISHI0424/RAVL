@@ -1506,7 +1506,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 34  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 35  # Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -3917,6 +3917,129 @@ def test_strip_polars_equal_volar_polars(tmp_path, monkeypatch, sample, empty):
     third = got["alpha"] == 4.25
     for column in got:
         assert np.array_equal(one[column], got[column][third], equal_nan=column != "strip"), column
+
+
+def stall_folder(folder):
+    polar_folder(folder, "test")
+    for f in ["stall.polars", "stall.csv"]:
+        (folder / f).write_bytes((ROOT / "tests" / "data" / "polars" / f).read_bytes())
+
+
+def volar_json(*args, code=0):
+    out = subprocess.run([VOLAR, *args, "--json", "-q"], capture_output=True, text=True)
+    assert out.returncode == code, out.stderr
+    return json.loads(out.stdout), out.stderr
+
+
+@pytest.mark.parametrize("beta, flap, mach", [(0.0, 0.0, 0.0), (5.0, -3.0, 0.3)])
+def test_stall_equals_volar_stall(tmp_path, monkeypatch, beta, flap, mach):
+    """T2710: `Prepared.stall` up past stall and back: every number of `volar
+    stall --json`, and each strip's of `volar solve --decamber --json` at
+    the end of its way there, bit for bit."""
+    import numpy as np
+
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    degrees = [0.0, 3.0, 6.0, 9.0, 12.0, 15.0, 12.0, 6.0, 0.0]
+    # The run case trims with the elevator; the setup's states name theirs.
+    options = [f"--beta={beta}", f"--mach={mach}", f"--control=flap={flap}"]
+    options += ["--control=elevator=0", "--polars=stall.polars"]
+    want, err = volar_json("stall", "test.avl", "--alpha=0:15:6,12,6,0", *options)
+    model = volar.load("test.avl")
+    setup = model.prepare(mach=mach)
+    state = {
+        "beta": math.radians(beta),
+        "delcon": [flap if name == "flap" else 0.0 for name in model.controls],
+        "polars": "stall.polars",
+    }
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        got = setup.stall([math.radians(a) for a in degrees], **state)
+    note = err.splitlines()[0].removeprefix("volar stall: warning: ")
+    assert [str(w.message) for w in caught] == [f"run case 1 of test.avl: {note}"]
+    n, strips = len(degrees), 41
+    assert got["alpha"].tolist() == [math.radians(a) for a in degrees]
+    for key in ["CL", "CL_lattice", "on_branch"]:
+        assert got[key].shape == (n,)
+        assert got[key].tolist() == [p[key] for p in want["points"]], key
+    for key in ["cl", "decambering", "alpha_eff", "stalled"]:
+        assert got[key].shape == (n, strips), key
+    assert got["on_branch"].dtype == got["stalled"].dtype == np.bool_
+    past = [(np.flatnonzero(row) + 1).tolist() for row in got["stalled"]]
+    assert past == [p["stalled"] for p in want["points"]]
+    assert max(map(len, past)) > 10 and past[0] == []
+    assert got["message"] == [None] * n
+    assert got["warning"] == [p["warning"] for p in want["points"]]
+    assert got["CLmax"]["CL"] == want["CLmax"]["CL"]
+    assert math.degrees(got["CLmax"]["alpha"]) == want["CLmax"]["alpha"]
+    onset, ends = got["onset"], want["onset"]
+    assert (onset["strip"], onset["message"]) == (ends["at"]["strip"], None)
+    assert [math.degrees(onset[k]) for k in ["alpha", "below"]] == [ends["alpha"], ends["below"]]
+    # `stalled` is the angle the section sees past its polar's peak.
+    with np.errstate(invalid="ignore"):
+        assert (got["stalled"] == (got["alpha_eff"] > got["alpha_stall"])).all()
+
+    # Strip by strip, 0 deg to 15 deg a degree at a time.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got = setup.stall(np.radians(np.arange(16.0)), **state)
+    solved, _ = volar_json("solve", "test.avl", "--alpha=15", "--decamber", *options)
+    rows = solved["cases"][0]["decambered"]["strips"]
+    assert len(rows) == strips
+    bare = 0
+    for j, row in enumerate(rows):
+        assert got["cl"][-1, j] == row["cl"]
+        if row["alpha_eff"] is None:
+            assert row["decambering"] is None
+            assert np.isnan(got["alpha_eff"][:, j]).all() and np.isnan(got["alpha_stall"][j])
+            assert (got["decambering"][:, j] == 0.0).all() and not got["stalled"][:, j].any()
+            bare += 1
+        else:
+            assert math.degrees(got["decambering"][-1, j]) == row["decambering"]
+            assert math.degrees(got["alpha_eff"][-1, j]) == row["alpha_eff"]
+            assert math.isclose(math.degrees(got["alpha_stall"][j]), row["alpha_stall"], rel_tol=1e-15)
+    # The fin has no polar.
+    assert bare == 5
+
+
+def test_stall_without_a_solution_and_refusals(tmp_path, monkeypatch):
+    """T2710: an angle no solution is found at keeps its row; what the
+    method refuses."""
+    import numpy as np
+
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    setup = volar.load("test.avl").prepare()
+    options = ["--control=elevator=0", "--polars=stall.polars"]
+    want, _ = volar_json("stall", "test.avl", "--alpha=0,10,60,0", *options, code=1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got = setup.stall([math.radians(a) for a in [0, 10, 60, 0]], polars="stall.polars")
+        none = setup.stall(math.radians(60), polars="stall.polars")
+        calm = setup.stall(0.0, polars="stall.polars")
+    points = want["points"]
+    assert got["message"] == [p["message"] for p in points] and isinstance(got["message"][2], str)
+    assert np.isnan(got["CL"]).tolist() == [False, False, True, False]
+    assert got["CL_lattice"].tolist() == [p["CL_lattice"] for p in points]
+    for key in ["cl", "decambering", "alpha_eff"]:
+        assert np.isnan(got[key][2]).all() and not np.isnan(got[key][3]).all(), key
+    assert not got["stalled"][2].any() and not got["on_branch"][2] and got["on_branch"][3]
+    assert (none["CLmax"], none["onset"]) == (None, None)
+    assert calm["CLmax"] == {"CL": got["CL"][0], "alpha": 0.0} and calm["onset"] is None
+
+    for args, kwargs, kind, text in [
+        ([[]], {}, ValueError, "the list of alphas is empty"),
+        ([math.nan], {}, ValueError, "alpha must be finite"),
+        ([0.0], {"delcon": [1.0]}, ValueError, "delcon holds 1 values; the configuration has 4 controls"),
+        ([0.0], {"polars": "none.polars"}, OSError, "can't read none.polars: "),
+        ([0.0], {"polars": "bad.polars"}, ValueError, "bad.polars"),
+    ]:
+        (tmp_path / "bad.polars").write_text("Wing 1\n")
+        with pytest.raises(kind) as e:
+            setup.stall(*args, **{"polars": "stall.polars", **kwargs})
+        assert text in str(e.value)
+    with pytest.raises(TypeError):
+        setup.stall(0.0)
 
 
 def test_strip_polars_critical_mach_equals_the_program(tmp_path):

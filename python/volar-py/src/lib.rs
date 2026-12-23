@@ -677,6 +677,65 @@ impl Prepared {
         json_loads(py, &derivs_json(&m.case.avl, kind, self.case, &p, &s))
     }
 
+    // T2710.
+    /// The lift curve past stall, as `volar stall` sweeps it: every strip's
+    /// lift held to its section polar by decambering, at each angle of
+    /// attack of `alpha` (radians; one or several, in the order given, each
+    /// state started from the one before, so begin below stall). `beta`,
+    /// `wrot` and `delcon` are `evaluate`'s, and `polars` names the side file
+    /// of section polars, read at the Reynolds numbers of the setup's run
+    /// case. Returns a dict of numpy arrays, angles in radians: per angle
+    /// `alpha`, `CL` (from the decambered strips), `CL_lattice` (the
+    /// lattice's own) and `on_branch` (False for the nearest solution found,
+    /// off the branch of the state before); per angle and strip `cl`,
+    /// `decambering`, `alpha_eff` (the angle the section sees) and `stalled`;
+    /// per strip `alpha_stall`, the angle of its polar's largest lift. A
+    /// strip without a polar has NaN in `alpha_eff` and `alpha_stall`; an
+    /// angle without a solution has NaN and False, and its reason in the
+    /// list `message` (None otherwise). The list `warning` says past stall
+    /// which of several possible solutions a state is. `CLmax` is a dict of
+    /// the largest `CL` and its `alpha`, and `onset` one of where stall
+    /// starts: `alpha`, `below` (the largest angle found with no strip
+    /// stalled), `strip` (from 1) and `message`; None when no state is
+    /// solved or stalled. Strips outside a polar table's Reynolds or Mach
+    /// numbers give a UserWarning.
+    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars))]
+    fn stall<'py>(
+        &self,
+        py: Python<'py>,
+        alpha: Alphas,
+        beta: f64,
+        wrot: [f64; 3],
+        delcon: Option<Vec<f64>>,
+        polars: std::path::PathBuf,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let alphas = alpha.list()?;
+        let m = &self.model;
+        let args = SideArgs::new(Some(polars), false, None, None)?;
+        let point = self.point(0.0, beta, wrot, delcon)?;
+        let side = self
+            .side(args, self.case, false)?
+            .expect("a side file is given");
+        let name = m.case.avl_path.display();
+        let head = format!("run case {} of {name}", self.case);
+        let table = py
+            .detach(|| {
+                volar_cli::stall_table::stall_table(
+                    &self.prepared,
+                    (&m.case.avl, &m.mesh),
+                    &side.polars.span,
+                    &side.reynolds,
+                    &point,
+                    &alphas,
+                )
+            })
+            .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;
+        if let Some(note) = table.clamp_note() {
+            warn(py, format!("{head}: {note}"))?;
+        }
+        stall_dict(py, &table)
+    }
+
     /// Solve many states at once, in parallel over the states, each as
     /// `evaluate` solves it (bit for bit; with `fast`, as
     /// `Prepared::solve_batch`): `states` is a list of dicts with any of
@@ -774,6 +833,89 @@ impl Prepared {
             })
             .collect()
     }
+}
+
+/// `Prepared.stall`'s dict.
+fn stall_dict<'py>(
+    py: Python<'py>,
+    table: &volar_cli::stall_table::StallTable,
+) -> PyResult<Bound<'py, PyDict>> {
+    use numpy::{PyArray1, PyArray2};
+    let points = &table.sweep.points;
+    let n = table.sections.len();
+    let (mut cl, mut delta, mut eff, mut stalled) = (vec![], vec![], vec![], vec![]);
+    for (k, p) in points.iter().enumerate() {
+        let mut past = vec![false; n];
+        for strip in table.stalled(k).unwrap_or_default() {
+            past[strip - 1] = true;
+        }
+        stalled.push(past);
+        let Ok(d) = &p.solution else {
+            for rows in [&mut cl, &mut delta, &mut eff] {
+                rows.push(vec![f64::NAN; n]);
+            }
+            continue;
+        };
+        let sees = table.sections.iter().enumerate().map(|(i, s)| {
+            s.as_ref()
+                .map_or(f64::NAN, |s| s.curve.effective_alpha(d.cl[i], d.delta[i]))
+        });
+        eff.push(sees.collect());
+        cl.push(d.cl.clone());
+        delta.push(d.delta.clone());
+    }
+    let d = PyDict::new(py);
+    let column = |values: Vec<f64>| PyArray1::from_vec(py, values);
+    let rows = |rows: &[Vec<f64>]| {
+        PyArray2::from_vec2(py, rows).map_err(|e| PyValueError::new_err(e.to_string()))
+    };
+    d.set_item("alpha", column(points.iter().map(|p| p.alpha).collect()))?;
+    let lift = points.iter().map(|p| p.cl.unwrap_or(f64::NAN)).collect();
+    d.set_item("CL", column(lift))?;
+    d.set_item("CL_lattice", column(table.lattice.clone()))?;
+    let on = points.iter().map(|p| p.solution.is_ok() && p.on_branch);
+    d.set_item("on_branch", PyArray1::from_iter(py, on))?;
+    d.set_item("cl", rows(&cl)?)?;
+    d.set_item("decambering", rows(&delta)?)?;
+    d.set_item("alpha_eff", rows(&eff)?)?;
+    let past = PyArray2::from_vec2(py, &stalled);
+    d.set_item(
+        "stalled",
+        past.map_err(|e| PyValueError::new_err(e.to_string()))?,
+    )?;
+    let peaks = table.sections.iter().map(|s| {
+        s.as_ref().map_or(f64::NAN, |s| {
+            volar_aero::decamber::stall_alpha(&s.polar).to_radians()
+        })
+    });
+    d.set_item("alpha_stall", column(peaks.collect()))?;
+    let why =
+        |p: &volar_aero::decamber::StallPoint| p.solution.as_ref().err().map(ToString::to_string);
+    d.set_item("message", points.iter().map(why).collect::<Vec<_>>())?;
+    let warnings: Vec<_> = points.iter().map(|p| p.warning.clone()).collect();
+    d.set_item("warning", warnings)?;
+    let clmax = table.sweep.clmax.map(|(cl, alpha)| {
+        let d = PyDict::new(py);
+        d.set_item("CL", cl)?;
+        d.set_item("alpha", alpha)?;
+        PyResult::Ok(d)
+    });
+    d.set_item("CLmax", clmax.transpose()?)?;
+    let onset = match (&table.onset, table.sweep.onset) {
+        (Ok(Some(o)), _) => Some((o.alpha, o.below, o.strip, None)),
+        (Err(e), Some((alpha, strip))) => Some((alpha, None, strip, Some(e))),
+        _ => None,
+    };
+    let onset = onset.map(|(alpha, below, strip, message)| {
+        let d = PyDict::new(py);
+        d.set_item("alpha", alpha)?;
+        d.set_item("below", below)?;
+        d.set_item("strip", strip + 1)?;
+        d.set_item("message", message)?;
+        PyResult::Ok(d)
+    });
+    d.set_item("onset", onset.transpose()?)?;
+    Ok(d)
 }
 
 /// The strip keys of `Prepared.evaluate_arrays`, as `volar solve --json`
@@ -1150,11 +1292,29 @@ fn sensitivities<'py>(
     py.import("json")?.getattr("loads")?.call1((text,))
 }
 
-/// `volar.strip_polars`'s `alpha`: one angle or several.
+/// `volar.strip_polars`' and `Prepared.stall`'s `alpha`: one angle or
+/// several.
 #[derive(FromPyObject)]
 enum Alphas {
     One(f64),
     Many(Vec<f64>),
+}
+
+impl Alphas {
+    /// The angles; a ValueError without any, or for one that is not finite.
+    fn list(self) -> PyResult<Vec<f64>> {
+        let alphas = match self {
+            Alphas::One(a) => vec![a],
+            Alphas::Many(a) if a.is_empty() => {
+                return Err(PyValueError::new_err("the list of alphas is empty"));
+            }
+            Alphas::Many(a) => a,
+        };
+        if alphas.iter().any(|a| !a.is_finite()) {
+            return Err(PyValueError::new_err("alpha must be finite"));
+        }
+        Ok(alphas)
+    }
 }
 
 /// Each strip's section polar over an alpha sweep (degrees) about a run
@@ -1187,16 +1347,7 @@ fn strip_polars<'py>(
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
     use volar_cli::strip_polars::{Refused, file_case_csv};
-    let alphas = match alpha {
-        Alphas::One(a) => vec![a],
-        Alphas::Many(a) if a.is_empty() => {
-            return Err(PyValueError::new_err("the list of alphas is empty"));
-        }
-        Alphas::Many(a) => a,
-    };
-    if alphas.iter().any(|a| !a.is_finite()) {
-        return Err(PyValueError::new_err("alpha must be finite"));
-    }
+    let alphas = alpha.list()?;
     let kappa = critical_kappa(critical_mach, kappa)?;
     let critical = critical_mach.then_some(kappa);
     let (csv, warnings) = py

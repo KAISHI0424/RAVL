@@ -131,13 +131,14 @@ fn table(
     let prep = Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
         .map_err(|e| in_case(e.to_string()))?;
     let reynolds = &session.conditions.reynolds;
+    let radians: Vec<f64> = state.alphas.iter().map(|a| a.to_radians()).collect();
     let table = stall_table(
         &prep,
         (file, mesh),
         &session.polars,
         reynolds,
         &point,
-        state.alphas,
+        &radians,
     )
     .map_err(in_case)?;
     let text = if json {

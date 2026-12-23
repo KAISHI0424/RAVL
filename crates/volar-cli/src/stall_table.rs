@@ -44,7 +44,7 @@ pub struct StallTable {
     pub onset: Result<Option<StallOnset>, String>,
 }
 
-/// The sweep of `alphas` (degrees, in the order given: up and back down
+/// The sweep of `alphas` (radians, in the order given: up and back down
 /// follows the stalled branch down) about the state `point`, the strips'
 /// polars read at the Reynolds numbers `reynolds`. States that Newton's steps
 /// from the last one don't reach come from
@@ -66,8 +66,7 @@ pub fn stall_table(
         follow: true,
         ..DecamberOptions::default()
     };
-    let radians: Vec<f64> = alphas.iter().map(|a| a.to_radians()).collect();
-    let sweep = stall_sweep(prep, mesh, &camber, point, &radians, &sections, opts);
+    let sweep = stall_sweep(prep, mesh, &camber, point, alphas, &sections, opts);
     let tolerance = ONSET_TOLERANCE.to_radians();
     let onset = stall_onset(
         prep, mesh, &camber, point, &sections, opts, &sweep, tolerance,
@@ -76,7 +75,7 @@ pub fn stall_table(
     let area: Vec<f64> = mesh.strips.iter().map(|s| s.chord * s.width).collect();
     let total: f64 = area.iter().sum();
     let designs = vec![0.0; mesh.n_designs];
-    let lattice = radians
+    let lattice = alphas
         .iter()
         .map(|&alpha| {
             let p = OperatingPoint {

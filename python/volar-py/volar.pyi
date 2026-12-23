@@ -506,6 +506,31 @@ class _Arrays(TypedDict):
 
 class _PolarArrays(_Arrays, _PolarState): ...
 
+class _ClMax(TypedDict):
+    CL: float
+    alpha: float
+
+class _StallOnset(TypedDict):
+    alpha: float
+    below: Optional[float]
+    strip: int
+    message: Optional[str]
+
+class _Stall(TypedDict):
+    alpha: _Floats
+    CL: _Floats
+    CL_lattice: _Floats
+    on_branch: npt.NDArray[np.bool_]
+    cl: _Floats
+    decambering: _Floats
+    alpha_eff: _Floats
+    stalled: npt.NDArray[np.bool_]
+    alpha_stall: _Floats
+    message: list[Optional[str]]
+    warning: list[Optional[str]]
+    CLmax: Optional[_ClMax]
+    onset: Optional[_StallOnset]
+
 class Model:
     """A configuration loaded by `volar.load`."""
 
@@ -620,6 +645,15 @@ class Prepared:
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
     ) -> list[_PolarOutputs]: ...
+    def stall(
+        self,
+        alpha: Union[float, Sequence[float], _Floats],
+        beta: float = 0.0,
+        wrot: Sequence[float] = ...,
+        delcon: Optional[Sequence[float]] = None,
+        *,
+        polars: _Path,
+    ) -> _Stall: ...
     @overload
     def trim(
         self,

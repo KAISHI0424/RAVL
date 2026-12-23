@@ -15,6 +15,9 @@ def main(folder: pathlib.Path) -> None:
     print(model.title, model.n_cases, names, volar.OUTPUTS)
     prepared = model.prepare(1, mach=0.3, xyz_ref=[0.0, 0.0, 0.0], cdref=0.01)
     print(prepared.mach, prepared.xyz_ref, prepared.cdref)
+    curve = prepared.stall(np.radians(np.linspace(0, 16, 17)), polars=folder / "stall.polars")
+    if curve["CLmax"] is not None and curve["onset"] is not None:
+        print(curve["CLmax"]["alpha"] - curve["onset"]["alpha"], curve["stalled"].sum(axis=1), curve["message"][0])
     outputs: dict[str, float] = prepared.evaluate(0.1, 0.0, [0.0, 0.0, 0.0], [1.0], fast=True)
     arrays = prepared.evaluate_arrays(alpha=0.1)
     batch: list[dict[str, float]] = prepared.evaluate_batch([{"alpha": 0.1}], fast=False)

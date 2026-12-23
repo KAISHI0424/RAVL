@@ -310,10 +310,15 @@ def test_a_refused_trim_names_the_case_and_the_reason(tmp_path):
     message = str(refused.value)
     assert message.startswith("run case 1: Cannot trim.  Alpha too large.  a =")
     assert reason.endswith(message.removeprefix("run case 1: "))
-    # Two variables on one constraint leave the system singular.
-    avl = run_with(tmp_path, ("beta", "CL          =  0.390510"))
+    # A rudder that turns nothing (gain 0) can't trim the yawing moment. Its
+    # column is zeros, so the matrix is singular on every math library; two
+    # variables on one constraint are so only up to round-off.
+    avl = run_with(tmp_path)
+    text = avl.read_text(encoding="latin-1")
+    assert text.count("rudder  1.0 ") == 2
+    avl.write_text(text.replace("rudder  1.0 ", "rudder  0.0 "), encoding="latin-1")
     reason = solved(avl, 1, code=1)["message"]
-    with pytest.raises(ValueError, match="^run case 1: matrix is singular") as refused:
+    with pytest.raises(ValueError, match="^run case 1: matrix is singular: zero pivot") as refused:
         volar.load(avl).prepare().trim()
     assert reason.endswith(str(refused.value).removeprefix("run case 1: "))
 

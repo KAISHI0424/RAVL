@@ -73,6 +73,12 @@ its failed points as `[[parameter]]` tables to paste into a sweep file.
 a list of those cases' dicts (each case once, in run-file order, as
 `volar modes --case 3,1` lists them) and `case=None` one for every
 run case.
+`volar.sensitivities("sweep.toml", "all", sort="CD", top=5)` (T2616) returns
+the dict `volar sweep FILE --sensitivities PATH,... --json` prints: how the
+outputs of the sweep file's base run case change with model paths (one, a
+list, or `"all"`), each derivative with an error bound (docs/sweep.md,
+"Sensitivities"). `tol`, `columns`, `sort` and `top` are the options of
+those names.
 For example, the plane sample's short period with its MIL-F-8785C level:
 
 ```python

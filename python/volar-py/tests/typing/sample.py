@@ -32,6 +32,12 @@ def main(folder: pathlib.Path) -> None:
     columns = volar.sweep(sweep_file)
     pair = volar.sweep(sweep_file, summary=True)
     points = volar.sweep_points(sweep_file)
+    strongest = volar.sensitivities(sweep_file, "all", sort="CD", top=5)
+    volar.sensitivities(sweep_file, ["Sref"], tol=1e-3, columns=["CL"])
+    for dim in strongest["paths"]:
+        if dim["derivatives"] is not None:
+            slope: Optional[float] = dim["derivatives"]["CD"]
+            print(dim["path"], dim["value"], slope, dim["error"])
     print(columns["CL"], pair[1]["failed_rows"], points["points"].shape, points["model"].name)
     summary = volar.sweep_summary(folder / "out.csv")
     again = volar.sweep_summary(text=text)

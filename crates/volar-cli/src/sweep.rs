@@ -8,9 +8,10 @@ use std::process::ExitCode;
 
 use volar_aero::exec::AxisOptions;
 use volar_aero::sweep::{SweepSummary, run_sweep_file_with, sweep_summary};
+use volar_cli::sensitivities::{Options, Refused, table, table_json};
 
 /// `volar sweep FILE --sensitivities PATH,...` (T1558): the base case's
-/// sensitivities (`volar_aero::sweep::base_sensitivities`), only the
+/// sensitivities (`volar_cli::sensitivities::table`), only the
 /// columns `wanted` when there are any (T2609), the `top` strongest rows by
 /// the column `sort` when it is given (T2613), as CSV to
 /// `output` (an existing file refused unless `force`) or stdout; with
@@ -39,46 +40,23 @@ pub fn sensitivities(
     {
         return fail(format!("{} exists; add --force to replace it", o.display()));
     }
-    let axes = AxisOptions::default();
-    // Sorted by a column that need not be printed.
-    let arrange = |columns: Vec<String>, rows| {
-        use volar_aero::sweep::{pick_sensitivity_columns, sort_sensitivities};
-        let rows = match sort {
-            Some(by) => {
-                sort_sensitivities(&columns, rows, by, top).map_err(|e| format!("--sort: {e}"))?
-            }
-            None => rows,
-        };
-        if wanted.is_empty() {
-            return Ok((columns, rows));
-        }
-        pick_sensitivity_columns(&columns, rows, wanted).map_err(|e| format!("--columns: {e}"))
+    let wanted = Options {
+        tol,
+        columns: wanted.to_vec(),
+        sort: sort.map(str::to_string),
+        top,
     };
-    // Without paths only the columns: refuse a wrong name before the solves.
-    if (sort.is_some() || !wanted.is_empty())
-        && let Ok((columns, rows)) = volar_aero::sweep::base_sensitivities(path, &[], tol, axes)
-        && let Err(e) = arrange(columns, rows)
-    {
-        return fail(e);
-    }
-    let (columns, rows) = match volar_aero::sweep::base_sensitivities(path, paths, tol, axes) {
-        Ok(r) => r,
-        Err(e @ volar_aero::sweep::RunSweepError::Sensitivity(_)) => {
-            return fail(format!("--sensitivities: {e}"));
-        }
-        Err(e) => return fail(e.to_string()),
-    };
-    // The paths that failed count also when `top` leaves them out.
-    let total = rows.len();
-    let failed = rows.iter().filter(|r| r.derivatives.is_err()).count();
-    let (columns, rows) = match arrange(columns, rows) {
-        Ok(r) => r,
-        Err(e) => return fail(e),
+    let table = match table(path, paths, &wanted) {
+        Ok(t) => t,
+        Err(Refused::Sweep(e)) => return fail(e),
+        Err(Refused::Paths(e)) => return fail(format!("--sensitivities: {e}")),
+        Err(Refused::Sort(e)) => return fail(format!("--sort: {e}")),
+        Err(Refused::Columns(e)) => return fail(format!("--columns: {e}")),
     };
     let text = if json {
-        format!("{}\n", sensitivities_json(path, &columns, &rows))
+        format!("{}\n", table_json(path, &table))
     } else {
-        volar_aero::sweep::base_sensitivities_csv(&columns, &rows)
+        volar_aero::sweep::base_sensitivities_csv(&table.columns, &table.rows)
     };
     let written = match output {
         Some(o) => std::fs::write(o, text).map_err(|e| format!("can't write {}: {e}", o.display())),
@@ -90,45 +68,13 @@ pub fn sensitivities(
     if let Err(e) = written {
         return fail(e);
     }
-    if failed > 0 && json {
+    if table.failed > 0 && json {
         return ExitCode::FAILURE;
     }
-    if failed > 0 {
-        return fail(format!("{failed} of {total} paths failed"));
+    if table.failed > 0 {
+        return fail(format!("{} of {} paths failed", table.failed, table.total));
     }
     ExitCode::SUCCESS
-}
-
-/// [`sensitivities`]' JSON object (docs/schema/sweep-sensitivities.schema.json).
-fn sensitivities_json(
-    path: &Path,
-    columns: &[String],
-    rows: &[volar_aero::geomsens::TrimmedSensitivity],
-) -> serde_json::Value {
-    let case = volar_aero::sweep::checked_sweep_file(path).map_or(1, |c| c.0.case.unwrap_or(1));
-    // By column name; NaN is null.
-    let by_name = |v: &[f64]| -> serde_json::Map<String, serde_json::Value> {
-        let pairs = columns.iter().zip(v);
-        pairs
-            .map(|(c, x)| (c.clone(), serde_json::json!(x)))
-            .collect()
-    };
-    let paths: Vec<serde_json::Value> = rows
-        .iter()
-        .map(|r| {
-            let d = r.derivatives.as_ref().ok();
-            serde_json::json!({
-                "path": r.path,
-                "value": r.value,
-                "step": r.step,
-                "derivatives": d.map(|d| by_name(d)),
-                "bounds": d.map(|_| by_name(&r.error)),
-                "relative_error": d.map(|_| r.relative_error),
-                "error": r.derivatives.as_ref().err(),
-            })
-        })
-        .collect();
-    serde_json::json!({"case": case, "columns": columns, "paths": paths})
 }
 
 /// Runs `path`. `fast` forces the solve path (`None`: the file's `fast`

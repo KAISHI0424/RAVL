@@ -580,6 +580,86 @@ fn modes<'py>(
     Ok(list.into_any())
 }
 
+/// `volar.sensitivities`'s `paths`: one model path (or "all") or a list.
+enum Paths {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl<'a, 'py> FromPyObject<'a, 'py> for Paths {
+    type Error = PyErr;
+
+    fn extract(ob: pyo3::Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        if let Ok(p) = ob.extract::<String>() {
+            return Ok(Paths::One(p));
+        }
+        if let Ok(ps) = ob.extract::<Vec<String>>() {
+            return Ok(Paths::Many(ps));
+        }
+        let kind = ob.get_type().name()?;
+        Err(pyo3::exceptions::PyTypeError::new_err(format!(
+            "argument 'paths': expected a model path (a str) or a list of them, not {kind}"
+        )))
+    }
+}
+
+/// How the outputs of the sweep file at `path`'s base run case change with
+/// the model paths `paths` (one, a list, or "all" for every path of the
+/// model), as `volar sweep FILE --sensitivities PATH,... --json` gives
+/// them: a dict with `case`, `columns` (the outputs' names) and `paths`,
+/// one dict per path with `path`, its `value` and the `step` used,
+/// `derivatives` and `bounds` (each output's derivative and its error
+/// bound, by name), `relative_error` and `error` (the message of a path
+/// whose sides can't be solved, its numbers None). `tol` halves each step
+/// until every bound is within that fraction of its output, `columns`
+/// keeps only those outputs, `sort` puts the path first that changes that
+/// output most for the same relative change of its value, and `top` keeps
+/// so many of the sorted paths. Raises ValueError when the file, a path or
+/// an output's name is refused (the message `volar sweep` prints).
+#[pyfunction]
+#[pyo3(signature = (path, paths, *, tol = None, columns = None, sort = None, top = None))]
+fn sensitivities<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    paths: Paths,
+    tol: Option<f64>,
+    columns: Option<Vec<String>>,
+    sort: Option<String>,
+    top: Option<usize>,
+) -> PyResult<Bound<'py, PyAny>> {
+    use volar_cli::sensitivities::{Options, Refused, table, table_json};
+    let refused = |m: &str| Err(PyValueError::new_err(m.to_string()));
+    let paths = match paths {
+        Paths::One(p) => vec![p],
+        Paths::Many(ps) if ps.is_empty() => return refused("the list of paths is empty"),
+        Paths::Many(ps) => ps,
+    };
+    if tol.is_some_and(|t| !(t > 0.0 && t.is_finite())) {
+        return refused("tol must be a finite number above zero");
+    }
+    match top {
+        Some(_) if sort.is_none() => return refused("top needs sort"),
+        Some(0) => return refused("top must be at least 1"),
+        _ => {}
+    }
+    let options = Options {
+        tol,
+        columns: columns.unwrap_or_default(),
+        sort,
+        top,
+    };
+    let text = py
+        .detach(|| table(&path, &paths, &options).map(|t| table_json(&path, &t).to_string()))
+        .map_err(|e| {
+            PyValueError::new_err(match e {
+                Refused::Sweep(m) | Refused::Paths(m) => m,
+                Refused::Sort(m) => format!("sort: {m}"),
+                Refused::Columns(m) => format!("columns: {m}"),
+            })
+        })?;
+    py.import("json")?.getattr("loads")?.call1((text,))
+}
+
 /// A sweep file's checks before solving, as `volar check --json FILE.toml`
 /// prints them: a dict with `file` (the path as given), `status` ("ok" or
 /// "error"), `points` (the point count; None when refused), `error`
@@ -1017,6 +1097,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sweep_points, m)?)?;
     m.add_function(wrap_pyfunction!(check_sweep, m)?)?;
     m.add_function(wrap_pyfunction!(modes, m)?)?;
+    m.add_function(wrap_pyfunction!(sensitivities, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;
     m.add_function(wrap_pyfunction!(rerun_failed, m)?)?;
     m.add_function(wrap_pyfunction!(failed_parameters, m)?)?;

@@ -866,7 +866,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 22  # check_sweep, modes, Prepared.trim added
+    assert seen == 23  # check_sweep, modes, Prepared.trim, sensitivities added
 
 
 def test_arrays_stub_keys():
@@ -1765,3 +1765,110 @@ def test_readme_names_the_typed_modes_dicts():
     assert "(`tests/typing/wrong.py`)" in text
     assert (ROOT / "python" / "volar-py" / "tests" / "typing" / "wrong.py").is_file()
     assert (ROOT / "docs" / "schema" / "modes.schema.json").is_file()
+
+
+# T2616: a base case's sensitivities.
+
+
+def cli_sensitivities(path, paths, *args, code=0):
+    """`volar sweep FILE --sensitivities PATHS --json`'s object."""
+    out = subprocess.run(
+        [VOLAR, "sweep", str(path), f"--sensitivities={paths}", "--json", *args],
+        capture_output=True,
+        text=True,
+    )
+    assert (out.returncode, out.stderr) == (code, "")
+    return json.loads(out.stdout)
+
+
+def plane_sweep(folder):
+    """A sweep file whose base case, plane's first, needs trim."""
+    model = (RUNS / "plane.avl").as_posix()
+    path = folder / "plane.toml"
+    path.write_text(
+        f'[sweep]\nmodel = "{model}"\ncase = 1\n\n[[parameter]]\npath = "CL"\nvalues = [0.1]\n',
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_sensitivities_equal_the_programs_json(tmp_path):
+    direct = ROOT / "tests" / "data" / "sweepfile" / "sweep.toml"
+    trimmed = plane_sweep(tmp_path)
+    # Every path of the direct case, and sorted by an output not kept.
+    every = volar.sensitivities(direct, "all", tol=1e-3)
+    assert every == cli_sensitivities(direct, "all", "--tol=1e-3")
+    assert len(every["paths"]) > 20
+    strongest = volar.sensitivities(direct, "all", tol=1e-3, columns=["CL", "Cma"], sort="CD", top=3)
+    assert strongest == cli_sensitivities(
+        direct, "all", "--tol=1e-3", "--columns=CL,Cma", "--sort=CD", "--top=3"
+    )
+    assert strongest["columns"] == ["CL", "Cma"]
+    size = {p["path"]: abs(p["derivatives"]["CD"] * p["value"]) for p in every["paths"]}
+    best = sorted(size, key=size.get, reverse=True)[:3]
+    assert [p["path"] for p in strongest["paths"]] == best
+    # A case that trims: its trimmed variables follow the outputs.
+    got = volar.sensitivities(trimmed, ["Sref", "Cref"])
+    assert got == cli_sensitivities(trimmed, "Sref,Cref")
+    assert got["case"] == 1
+    assert "trim(alpha)" in got["columns"]
+    # One path as a string is the list of it.
+    assert volar.sensitivities(direct, "Sref") == volar.sensitivities(direct, ["Sref"])
+
+
+def test_sensitivities_of_a_path_that_fails(tmp_path):
+    for name in ["sub.avl", "sub.run", "sub.dat", "sweep.toml"]:
+        (tmp_path / name).write_bytes((ROOT / "tests" / "data" / "sweepfile" / name).read_bytes())
+    run = tmp_path / "sub.run"
+    lines = run.read_text().splitlines()
+    at = next(k for k, line in enumerate(lines) if line.lstrip().startswith("Mach"))
+    lines[at] = " Mach      =   1.2"
+    run.write_text("\n".join(lines) + "\n")
+    got = volar.sensitivities(tmp_path / "sweep.toml", "Sref")
+    assert got == cli_sensitivities(tmp_path / "sweep.toml", "Sref", code=1)
+    (row,) = got["paths"]
+    assert row["derivatives"] is None and row["bounds"] is None and row["relative_error"] is None
+    assert "Mach" in row["error"]
+
+
+def test_sensitivities_refusals(tmp_path):
+    direct = ROOT / "tests" / "data" / "sweepfile" / "sweep.toml"
+
+    def says(*args, **kwargs):
+        with pytest.raises(ValueError) as refused:
+            volar.sensitivities(*args, **kwargs)
+        return str(refused.value)
+
+    # The program's own messages, its "did you mean" included.
+    for path in ["Lift", "Sref,all", "sref"]:
+        out = subprocess.run(
+            [VOLAR, "sweep", str(direct), f"--sensitivities={path}"], capture_output=True, text=True
+        )
+        assert out.stderr == f"volar sweep: --sensitivities: {says(direct, path.split(','))}\n"
+    surface = volar.sensitivities(direct, "all", tol=1.0, columns=["CL"])["paths"]
+    wing = next(p["path"] for p in surface if p["path"].endswith(".section2.yle"))
+    assert says(direct, wing.removesuffix("le")).endswith("; did you mean `yle`?")
+    assert says(direct, "Sref", sort="Lift").startswith("sort: `Lift` is not a column (CL, CD,")
+    assert says(direct, "Sref", columns=["CL", "CL"]) == "columns: column `CL` is given twice"
+    assert says(direct, []) == "the list of paths is empty"
+    for tol in [0.0, -1.0, math.nan, math.inf]:
+        assert says(direct, "Sref", tol=tol) == "tol must be a finite number above zero"
+    assert says(direct, "Sref", top=2) == "top needs sort"
+    assert says(direct, "Sref", sort="CL", top=0) == "top must be at least 1"
+    assert "missing.toml" in says(tmp_path / "missing.toml", "Sref")
+    with pytest.raises(TypeError, match="expected a model path .a str. or a list of them, not int"):
+        volar.sensitivities(direct, 3)
+
+
+def test_sensitivities_stubs_follow_the_schema(tmp_path):
+    schema = json.loads(
+        (ROOT / "docs" / "schema" / "sweep-sensitivities.schema.json").read_text(encoding="utf-8")
+    )
+    dicts = _stub_dicts()
+    row = schema["properties"]["paths"]["items"]
+    for part, name in [(schema, "_Sensitivities"), (row, "_PathSensitivity")]:
+        req, opt, _ = dicts[name]
+        assert req == set(part["required"]) == set(part["properties"]) and not opt, name
+    got = volar.sensitivities(plane_sweep(tmp_path), "Sref")
+    assert set(got) == dicts["_Sensitivities"][0]
+    assert set(got["paths"][0]) == dicts["_PathSensitivity"][0]

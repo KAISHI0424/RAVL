@@ -156,6 +156,20 @@ class _CheckSweep(TypedDict):
     mach_warnings: list[_MachWarning]
     dropped_trims: list[_DroppedTrim]
 
+class _PathSensitivity(TypedDict):
+    path: str
+    value: float
+    step: float
+    derivatives: Optional[dict[str, Optional[float]]]
+    bounds: Optional[dict[str, Optional[float]]]
+    relative_error: Optional[float]
+    error: Optional[str]
+
+class _Sensitivities(TypedDict):
+    case: int
+    columns: list[str]
+    paths: list[_PathSensitivity]
+
 class _Arrays(TypedDict):
     le: _Floats
     chord: _Floats
@@ -245,6 +259,15 @@ def sweep(
 ) -> tuple[dict[str, object], _SweepSummary]: ...
 def sweep_points(path: _Path) -> _SweepPoints: ...
 def check_sweep(path: _Path) -> _CheckSweep: ...
+def sensitivities(
+    path: _Path,
+    paths: Union[str, Sequence[str]],
+    *,
+    tol: Optional[float] = None,
+    columns: Optional[Sequence[str]] = None,
+    sort: Optional[str] = None,
+    top: Optional[int] = None,
+) -> _Sensitivities: ...
 @overload
 def modes(
     path: _Path,

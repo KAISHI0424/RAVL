@@ -63,7 +63,7 @@ suite("server", () => {
     assert.ok(api.runner);
     const runs = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     assert.ok(runs);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-bundled-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar bündled 翼 "));
     for (const f of ["vanilla.avl", "vanilla.run", "vanilla.mass", "sd7037.dat"]) {
       if (fs.existsSync(path.join(runs, f))) {
         fs.copyFileSync(path.join(runs, f), path.join(dir, f));

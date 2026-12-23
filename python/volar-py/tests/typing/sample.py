@@ -68,6 +68,9 @@ def main(folder: pathlib.Path) -> None:
     neutral: Optional[float] = derivs["neutral_point"]
     body = volar.derivatives(folder / "plane.avl", axes="body")
     print(slope_a, neutral, body["derivatives"]["CXu"], body["controls"][0]["name"])
+    strips = volar.strip_polars(folder / "test.avl", [0.0, 4.0], polars=folder / "other.polars")
+    second: float = float(strips["cd"][strips["strip"] == 2][0])
+    print(second, volar.strip_polars(folder / "test.avl", 2)["table_cm"].shape)
     every = volar.modes(folder / "bd.avl", None)
     listed = volar.modes(folder / "bd.avl", [1, 2])
     print(alpha, len(every), listed[0]["case"], every[0]["eigenvalues"][0]["im"])

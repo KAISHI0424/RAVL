@@ -80,6 +80,12 @@ and control derivatives as `volar derivs --json` gives them:
 `["derivatives"]["CLa"]`, `["neutral_point"]`, `["spiral"]` and a dict per
 control. `axes="body"` gives AVL's body axis listing (SB) and
 `axes="mixed"` stability axis forces with body axis moments (SM).
+`volar.strip_polars("test.avl", [0, 4, 8])` (T2617) returns `volar polars`'
+table as numpy columns: each strip's Reynolds and Mach number, cl, cd and cm
+at each alpha (degrees), solved with the section polars of the side file
+beside the .avl file (or `polars=FILE`), and its table's `table_cd` and
+`table_cm` (NaN for a strip without a section polar). Strips that read their
+table past an edge give a `UserWarning`.
 `volar.sensitivities("sweep.toml", "all", sort="CD", top=5)` (T2616) returns
 the dict `volar sweep FILE --sensitivities PATH,... --json` prints: how the
 outputs of the sweep file's base run case change with model paths (one, a

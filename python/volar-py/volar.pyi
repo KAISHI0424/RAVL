@@ -200,6 +200,18 @@ class _SweepBest(TypedDict):
     per: Optional[str]
     rows: list[_BestRow]
 
+# `volar.strip_polars`'s columns (T2617), one entry per strip and alpha.
+class _StripPolars(TypedDict):
+    strip: npt.NDArray[np.int64]
+    re: _Floats
+    mach: _Floats
+    alpha: _Floats
+    cl: _Floats
+    cd: _Floats
+    cm: _Floats
+    table_cd: _Floats
+    table_cm: _Floats
+
 class _Arrays(TypedDict):
     le: _Floats
     chord: _Floats
@@ -304,6 +316,13 @@ def sensitivities(
     sort: Optional[str] = None,
     top: Optional[int] = None,
 ) -> _Sensitivities: ...
+def strip_polars(
+    path: _Path,
+    alpha: Union[float, Sequence[float]],
+    case: int = 1,
+    *,
+    polars: Optional[_Path] = None,
+) -> _StripPolars: ...
 @overload
 def modes(
     path: _Path,

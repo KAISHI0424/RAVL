@@ -7,8 +7,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use volar_aero::polar::PolarSession;
-use volar_aero::{AxisOptions, DirectError, Prepared, Session, TRIM_ITERATIONS};
+use volar_aero::Prepared;
 use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::tables::Parameter;
 
@@ -334,64 +333,17 @@ impl Sweep<'_> {
     /// clamp notes printed on stderr (T1169), or the error message.
     fn run(&self, k: usize) -> Result<(String, Option<String>), String> {
         let (path, file, mesh) = (self.path, &self.case.avl, self.mesh);
-        let mut session = match self.explicit {
-            None => match PolarSession::for_case(self.case, mesh, k - 1) {
-                Ok(Some(s)) => s,
-                Ok(None) => unreachable!("the side file is there"),
-                Err(e) => return Err(format!("run case {k} of {}: {e}", path.display())),
-            },
-            // The given side file with the run case's strip conditions,
-            // as `PolarSession::for_case` builds them for NAME.polars.
-            Some(p) => {
-                let RunFile::Read { tables, .. } = &self.case.run else {
-                    unreachable!("load refuses a case without run cases")
-                };
-                let conditions = volar_aero::polar::strip_conditions_in_units(
-                    mesh,
-                    &tables.parval[k - 1],
-                    p.scales,
-                )
-                .map_err(|e| format!("run case {k} of {}: {e}", self.run_name))?;
-                let session = PolarSession::new(p.span.clone(), file, mesh, conditions)
-                    .map_err(|e| format!("run case {k} of {}: {e}", path.display()))?;
-                // T1457: the given file's `swept` line, as for NAME.polars.
-                if p.swept {
-                    session.swept(mesh)
-                } else {
-                    session
-                }
-            }
-        };
+        let mut session =
+            volar_cli::strip_polars::session(self.case, mesh, k, self.run_name, self.explicit)?;
         session.polars.karman_tsien = self.karman_tsien;
         session.polars.wave_drag.clone_from(&self.wave);
         // The run case's state: as given, or trimmed from a fresh session.
-        let axes = AxisOptions::default();
         let deldes = self.deldes;
-        let run = &self.case.run;
         let mut stages: Vec<(&str, std::time::Duration)> = Vec::new();
         let begun = std::time::Instant::now();
-        let base =
-            match volar_aero::operating_point(run, &file.header, mesh.n_controls, k - 1, axes) {
-                Ok(p) => p,
-                Err(DirectError::Trimmed { .. }) => {
-                    let c = volar_aero::case_constraints(run, &file.header, mesh.n_controls, k - 1)
-                        .map_err(|e| format!("{}: {e}", self.run_name))?;
-                    let start = std::time::Instant::now();
-                    let trimmed =
-                        Session::new().exec(file, mesh, &c, deldes, TRIM_ITERATIONS, axes);
-                    stages.push((TRIM_STAGE, start.elapsed()));
-                    trimmed
-                        .map_err(|e| {
-                            format!(
-                                "run case {k} of {}: {}",
-                                self.run_name,
-                                e.to_string().trim_end()
-                            )
-                        })?
-                        .point
-                }
-                Err(e) => return Err(format!("{}: {e}", self.run_name)),
-            };
+        let (base, trim) =
+            volar_cli::strip_polars::base_state(self.case, mesh, k, self.run_name, deldes)?;
+        stages.extend(trim.map(|t| (TRIM_STAGE, t)));
         let points: Vec<_> = self
             .alphas
             .iter()
@@ -427,33 +379,11 @@ impl Sweep<'_> {
             );
         }
         // T1169: the strips whose lookups went past a table's edge at each
-        // alpha, as `solve --polars` notes them (the same solves, with the
-        // design variables of `--design`, as `strip_polars_csv_for_with`
-        // solves; T1457: a swept session's lookups through the polars
-        // swept the same way, `SpanPolars::swept`, bit for bit).
-        let checked = match &session.sweep_cos {
-            Some(_) => session.polars.clone().swept(mesh),
-            None => session.polars.clone(),
-        };
-        let clamps = volar_aero::polar::solve_batch_with_polars_clamps(
-            &prep,
-            file,
-            mesh,
-            &points,
-            deldes,
-            Some(&checked),
-            &session.conditions.reynolds,
-        );
-        for (a, r) in self.alphas.iter().zip(&clamps) {
-            if let Ok((_, c)) = r
-                && !c.is_empty()
-            {
-                eprintln!(
-                    "volar polars: warning: run case {k} of {} at alpha {a}: {}",
-                    path.display(),
-                    crate::solve::clamp_note(c)
-                );
-            }
+        // alpha.
+        use volar_cli::strip_polars::{clamp_warnings, clamps};
+        let clamps = clamps(&session, &prep, file, mesh, &points, deldes);
+        for w in clamp_warnings(path, k, self.alphas, &clamps) {
+            eprintln!("volar polars: warning: {w}");
         }
         // T1348: each row's Korn critical Mach number.
         let csv = if self.critical_mach {
@@ -482,10 +412,7 @@ impl Sweep<'_> {
         // T1454: in CSV, a Reynolds number clamp gets the strips' range
         // (those with a polar, every alpha, the rows printed), as the
         // JSON's `re_range` has it, to choose the tables' runs by.
-        let re_clamped = clamps
-            .iter()
-            .flatten()
-            .any(|(_, c)| c.iter().any(|(_, k)| k.reynolds));
+        let re_clamped = clamps.iter().flatten().any(|(_, k)| k.reynolds);
         if !self.json
             && re_clamped
             && let Some((lo, hi)) = re_range(&csv)

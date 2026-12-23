@@ -10,7 +10,8 @@
 //! JSON of `volar modes --json` ([`modes_json`]), and the table of
 //! `volar sweep --sensitivities` ([`sensitivities`]), and the JSON of
 //! `volar sweep --summary --best` ([`sweep_best`]), and the per-case JSON
-//! of `volar derivs --json` ([`derivs_json`]).
+//! of `volar derivs --json` ([`derivs_json`]), and the strip polars
+//! behind `volar polars` ([`strip_polars`]).
 
 pub mod cli;
 pub mod derivs_json;
@@ -20,6 +21,7 @@ pub mod mass_file;
 pub mod modes_json;
 pub mod mrf_diff;
 pub mod sensitivities;
+pub mod strip_polars;
 pub mod sweep_best;
 #[cfg(feature = "parquet")]
 pub mod sweep_parquet;

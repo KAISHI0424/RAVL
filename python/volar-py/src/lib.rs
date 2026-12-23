@@ -472,6 +472,17 @@ fn arrays<'py>(
     Ok(d)
 }
 
+/// A UserWarning at the caller's line.
+fn warn(py: Python<'_>, text: String) -> PyResult<()> {
+    let text = std::ffi::CString::new(text).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    PyErr::warn(
+        py,
+        &py.get_type::<pyo3::exceptions::PyUserWarning>(),
+        &text,
+        1,
+    )
+}
+
 /// T2211: a UserWarning `point N: ...` for each point whose `Mach`
 /// value the solve refuses, as `volar sweep` prints it (T2206, T2213).
 fn warn_mach(
@@ -484,14 +495,7 @@ fn warn_mach(
     };
     for (i, p) in rows.iter().enumerate() {
         if let Err(e) = volar_aero::mach::prandtl_glauert(p[k]) {
-            let text = std::ffi::CString::new(format!("point {}: {e}", i + 1))
-                .map_err(|e| PyValueError::new_err(e.to_string()))?;
-            PyErr::warn(
-                py,
-                &py.get_type::<pyo3::exceptions::PyUserWarning>(),
-                &text,
-                1,
-            )?;
+            warn(py, format!("point {}: {e}", i + 1))?;
         }
     }
     Ok(())
@@ -662,6 +666,79 @@ fn sensitivities<'py>(
             })
         })?;
     py.import("json")?.getattr("loads")?.call1((text,))
+}
+
+/// `volar.strip_polars`'s `alpha`: one angle or several.
+#[derive(FromPyObject)]
+enum Alphas {
+    One(f64),
+    Many(Vec<f64>),
+}
+
+/// Each strip's section polar over an alpha sweep (degrees) about a run
+/// case's state, as `volar polars FILE --alpha A,B,... --case N` prints it:
+/// a dict of numpy arrays under the CSV's column names, one entry per strip
+/// and alpha. `strip` holds integers from 1; `re`, `mach`, `alpha`, `cl`,
+/// `cd`, `cm` and the section table's `table_cd` and `table_cm` at that cl
+/// are float64, NaN where the CSV's cell is empty (a strip without a
+/// section polar). `polars` names the side file, NAME.polars beside the
+/// .avl file when left out. Each alpha at which strips read their tables
+/// past an edge gives a UserWarning with the words `volar polars` prints.
+/// Raises OSError when a file is missing, and ValueError with `volar
+/// polars`' message when a file, the run case or a state is refused.
+#[pyfunction]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None))]
+fn strip_polars<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    alpha: Alphas,
+    case: usize,
+    polars: Option<std::path::PathBuf>,
+) -> PyResult<Bound<'py, PyDict>> {
+    use numpy::PyArray1;
+    use volar_cli::strip_polars::{Refused, file_case_csv};
+    let alphas = match alpha {
+        Alphas::One(a) => vec![a],
+        Alphas::Many(a) if a.is_empty() => {
+            return Err(PyValueError::new_err("the list of alphas is empty"));
+        }
+        Alphas::Many(a) => a,
+    };
+    if alphas.iter().any(|a| !a.is_finite()) {
+        return Err(PyValueError::new_err("alpha must be finite"));
+    }
+    let (csv, warnings) = py
+        .detach(|| file_case_csv(&path, &alphas, case, polars.as_deref()))
+        .map_err(|e| match e {
+            Refused::File(m) => PyOSError::new_err(m),
+            Refused::Case(m) => PyValueError::new_err(m),
+        })?;
+    for w in warnings {
+        warn(py, w)?;
+    }
+    let mut lines = csv.lines();
+    let names: Vec<&str> = lines.next().unwrap_or_default().split(',').collect();
+    let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
+    let bad = |cell: &str| PyValueError::new_err(format!("`{cell}` is not a number"));
+    let d = PyDict::new(py);
+    for (k, name) in names.iter().enumerate() {
+        let cells = rows.iter().map(|r| r[k]);
+        if k == 0 {
+            let column = cells
+                .map(|c| c.parse::<i64>().map_err(|_| bad(c)))
+                .collect::<PyResult<Vec<_>>>()?;
+            d.set_item(*name, PyArray1::from_vec(py, column))?;
+            continue;
+        }
+        let column = cells
+            .map(|c| match c {
+                "" => Ok(f64::NAN),
+                c => c.parse::<f64>().map_err(|_| bad(c)),
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        d.set_item(*name, PyArray1::from_vec(py, column))?;
+    }
+    Ok(d)
 }
 
 /// A sweep file's checks before solving, as `volar check --json FILE.toml`
@@ -1209,6 +1286,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(modes, m)?)?;
     m.add_function(wrap_pyfunction!(derivatives, m)?)?;
     m.add_function(wrap_pyfunction!(sensitivities, m)?)?;
+    m.add_function(wrap_pyfunction!(strip_polars, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_best, m)?)?;
     m.add_function(wrap_pyfunction!(rerun_failed, m)?)?;

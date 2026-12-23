@@ -36,6 +36,7 @@ use volar_io::run::tables::{Constraint, ICTOT, Parameter, UNNAMED, Variable};
 use serde_json::{Value, json};
 use volar_cli::cli::CaseArg;
 use volar_cli::derivs_json::{Derivs, derivs_json, stability_parts};
+pub(crate) use volar_cli::strip_polars::{Polars, clamp_note, read_polars, strip_runs};
 use volar_io::avl::AvlFile;
 
 use crate::check::{error_text, warning_lines};
@@ -626,30 +627,6 @@ pub struct Listings {
     pub lag_pairs: Vec<(String, String)>,
 }
 
-/// `--polars` (T1032): the section polars and the units of the run
-/// case's velocity and density and of the geometry (T1125:
-/// `volar_aero::polar::unit_scales` of the `.mass` file, SI without one)
-/// for the strips' Reynolds numbers.
-pub(crate) struct Polars {
-    pub(crate) span: volar_aero::polar::SpanPolars,
-    pub(crate) scales: volar_aero::polar::UnitScales,
-    /// The side file's `swept` line (T1456): simple sweep theory on, set
-    /// on `span` by [`Polars::with_mesh`] once the mesh is built.
-    pub(crate) swept: bool,
-}
-
-impl Polars {
-    /// These polars on `mesh`: swept (`SpanPolars::swept`) when the side
-    /// file has the `swept` line (T1456, Kaishi's choice of 2026-12-20:
-    /// every `--polars` read honours it), unchanged otherwise.
-    pub(crate) fn with_mesh(mut self, mesh: &Mesh) -> Self {
-        if self.swept && self.span.sweep_cos.is_none() {
-            self.span = self.span.swept(mesh);
-        }
-        self
-    }
-}
-
 /// `re_range` in JSON (T1484, T1485): `[lo, hi]`, or null for `None`.
 pub(crate) fn re_range_value(range: Option<(f64, f64)>) -> Value {
     range.map_or(Value::Null, |(lo, hi)| json!([number(lo), number(hi)]))
@@ -659,30 +636,6 @@ pub(crate) fn re_range_value(range: Option<(f64, f64)>) -> Value {
 /// from `side`.
 pub(crate) fn swept_header(side: &Path) -> String {
     format!("Section polars: {} (simple sweep theory)\n", side.display())
-}
-
-/// Reads `--polars FILE` (T1032) for the configuration `file` at
-/// `avl_path`: the side file (its CSVs relative to it) and the `.mass`
-/// file's units (a unit name VOLAR doesn't know is refused). `Err` holds
-/// the message.
-pub(crate) fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Result<Polars, String> {
-    let shown = side.display();
-    let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {shown}: {e}"))?;
-    let dir = side.parent().unwrap_or(Path::new(""));
-    let span =
-        volar_aero::polar::read_side_file(&text, file, dir).map_err(|e| format!("{shown}: {e}"))?;
-    // T1456: the `swept` line switches on simple sweep theory
-    // (`Polars::with_mesh` applies it).
-    let swept = volar_aero::polar::side_file_swept(&text);
-    let mass_path = volar_cli::mass_file::path_for(avl_path);
-    let mass = volar_io::mass::read_mass_file(&mass_path).ok();
-    let scales = volar_aero::polar::unit_scales(mass.as_ref())
-        .map_err(|e| format!("{}: {e}", mass_path.display()))?;
-    Ok(Polars {
-        span,
-        scales,
-        swept,
-    })
 }
 
 /// T1509: `command`'s stderr lines for the section polars `span` (read
@@ -820,9 +773,6 @@ pub(crate) fn with_wave_drag(
     }
     Ok(polars)
 }
-
-/// What a clamp note names, and whether a strip's lookup clamped it.
-type ClampKind = (&'static str, fn(&volar_aero::polar::Clamped) -> bool);
 
 /// One resultant of `volar loads --resultant` (T1164): the kind
 /// (`surface`, `viscous`, `body`, `couple` or `total`), the summed force
@@ -1130,54 +1080,6 @@ type PolarState = Result<
     ),
     volar_aero::polar::PolarSolveError,
 >;
-
-/// `--polars` (T1100): the strips (numbered from 1, runs as `a-b`) whose
-/// polar lookups went past a table's edge, by what was outside: the lift
-/// coefficient, the Reynolds number, the Mach number.
-pub(crate) fn clamp_note(clamps: &volar_aero::polar::StripClamps) -> String {
-    let kinds: [ClampKind; 3] = [
-        ("lift coefficient", |c| c.cl),
-        ("Reynolds number", |c| c.reynolds),
-        ("Mach number", |c| c.mach),
-    ];
-    let mut parts = Vec::new();
-    for (name, on) in kinds {
-        let strips: Vec<usize> = clamps
-            .iter()
-            .filter(|(_, c)| on(c))
-            .map(|(j, _)| j + 1)
-            .collect();
-        if strips.is_empty() {
-            continue;
-        }
-        parts.push(format!("{name} on {}", strip_runs(&strips)));
-    }
-    format!(
-        "section polars read past their tables' edges ({})",
-        parts.join("; ")
-    )
-}
-
-/// `strip 3` or `strips 1-4, 9`: strip numbers (from 1, increasing) with
-/// their runs joined as `a-b`.
-pub(crate) fn strip_runs(strips: &[usize]) -> String {
-    let mut runs: Vec<String> = Vec::new();
-    let mut k = 0;
-    while k < strips.len() {
-        let mut e = k;
-        while e + 1 < strips.len() && strips[e + 1] == strips[e] + 1 {
-            e += 1;
-        }
-        runs.push(if e == k {
-            strips[k].to_string()
-        } else {
-            format!("{}-{}", strips[k], strips[e])
-        });
-        k = e + 1;
-    }
-    let s = if strips.len() == 1 { "" } else { "s" };
-    format!("strip{s} {}", runs.join(", "))
-}
 
 /// `--karman-tsien` (T1344, T1045): the warning naming the strips whose
 /// critical Mach number (`critical`, one per strip) `mach` passes, and the

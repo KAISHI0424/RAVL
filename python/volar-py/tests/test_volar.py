@@ -16,6 +16,7 @@ import math
 import os
 import pathlib
 import subprocess
+import warnings
 
 import pytest
 
@@ -866,7 +867,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 25  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives added
+    assert seen == 26  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars added
 
 
 def test_arrays_stub_keys():
@@ -2013,3 +2014,97 @@ def test_derivatives_that_are_refused(tmp_path, monkeypatch):
     assert derivs_json("plane.avl", "--case", "2", code=1) == f"volar derivs: {message(2)}\n"
     with pytest.raises(OSError):
         volar.derivatives("missing.avl")
+
+
+# T2617: the strips' section polars.
+
+
+def polar_folder(folder, sample):
+    data = ROOT / "tests" / "data" / "polars"
+    source = {"test": "test", "testcdcl-section": "section"}[sample]
+    files = [(RUNS / f"{sample}.avl", f"{sample}.avl"), (RUNS / "sd7037.dat", "sd7037.dat")]
+    files += [(data / f"{source}.{e}", f"{sample}.{e}") for e in ["run", "polars"]]
+    files += [(data / f, f) for f in ["root.csv", "tip.csv"]]
+    for source, name in files:
+        (folder / name).write_bytes(source.read_bytes())
+
+
+def polars_csv(*args, code=0):
+    out = subprocess.run([VOLAR, "polars", *args], capture_output=True, text=True)
+    assert out.returncode == code, out.stderr
+    warned = [
+        line.removeprefix("volar polars: warning: ")
+        for line in out.stderr.splitlines()
+        if line.startswith("volar polars: warning: run case ")
+    ]
+    return list(csv.DictReader(io.StringIO(out.stdout))), warned, out.stderr
+
+
+@pytest.mark.parametrize("sample, empty", [("test", 5), ("testcdcl-section", 0)])
+def test_strip_polars_equal_volar_polars(tmp_path, monkeypatch, sample, empty):
+    np = pytest.importorskip("numpy")
+    polar_folder(tmp_path, sample)
+    monkeypatch.chdir(tmp_path)
+    name = f"{sample}.avl"
+    alphas = [-3.0, 0.0, 4.25, 12.5]
+    args = "--alpha=" + ",".join(map(str, alphas))
+    rows, warned, _ = polars_csv(name, args, "-q")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        got = volar.strip_polars(name, alphas)
+    assert [str(w.message) for w in caught] == warned
+    assert all(w.category is UserWarning for w in caught)
+    assert list(got) == list(rows[0])
+    for column, values in got.items():
+        assert values.shape == (len(rows),)
+        if column == "strip":
+            assert values.dtype == np.int64
+            assert values.tolist() == [int(r[column]) for r in rows]
+            continue
+        assert values.dtype == np.float64
+        want = [float(r[column] or "nan") for r in rows]
+        assert all(same(a, b) for a, b in zip(values.tolist(), want)), column
+        missing = sum(r[column] == "" for r in rows)
+        assert np.isnan(values).sum() == missing
+        # `empty` strips have no section polar.
+        assert missing == (empty * len(alphas) if column.startswith("table_") else 0), column
+    # One angle, and a side file of another name.
+    (tmp_path / "other.polars").write_bytes((tmp_path / f"{sample}.polars").read_bytes())
+    (tmp_path / f"{sample}.polars").unlink()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        one = volar.strip_polars(name, 4.25, polars="other.polars")
+    third = got["alpha"] == 4.25
+    for column in got:
+        assert np.array_equal(one[column], got[column][third], equal_nan=column != "strip"), column
+
+
+def test_strip_polars_that_are_refused(tmp_path, monkeypatch):
+    polar_folder(tmp_path, "test")
+    monkeypatch.chdir(tmp_path)
+
+    def message(kind, *args, **kw):
+        with pytest.raises(kind) as e:
+            volar.strip_polars(*args, **kw)
+        return str(e.value)
+
+    def printed(*args):
+        return polars_csv(*args, "--alpha=0", "-q", code=1)[2].removesuffix("\n")
+
+    assert printed("test.avl", "--case=9") == f"volar polars: {message(ValueError, 'test.avl', 0, 9)}"
+    want = printed("test.avl", "--polars=missing.polars")
+    assert want == f"volar polars: {message(OSError, 'test.avl', 0, polars='missing.polars')}"
+    (tmp_path / "bad.polars").write_text("Wing 1\n")
+    want = printed("test.avl", "--polars=bad.polars")
+    assert want == f"volar polars: {message(ValueError, 'test.avl', 0, polars='bad.polars')}"
+    assert "is not a run case number" in message(ValueError, "test.avl", 0, 0)
+    assert message(ValueError, "test.avl", []) == "the list of alphas is empty"
+    for bad in [math.nan, [0.0, math.inf]]:
+        assert message(ValueError, "test.avl", bad) == "alpha must be finite"
+    (tmp_path / "test.polars").unlink()
+    want = printed("test.avl")
+    assert want == f"volar polars: {message(OSError, 'test.avl', 0)}"
+    (tmp_path / "test.run").unlink()
+    (tmp_path / "test.polars").write_text("")
+    want = printed("test.avl")
+    assert want == f"volar polars: {message(ValueError, 'test.avl', 0)}"

@@ -865,6 +865,24 @@ def test_sweep_points_levels_follow_the_dry_run(tmp_path):
     assert "levels" not in volar.sweep_points(f)
 
 
+def test_sweep_points_derived_follow_the_dry_run(tmp_path):
+    """T2593: `sweep_points` gives the dry run's `derived` paths and values,
+    bit for bit the CSV's columns after the parameters."""
+    path = sweep_folder(tmp_path)
+    assert "derived" not in volar.sweep_points(path)
+    text = path.read_text() + '\n[[derived]]\npath = "Sref"\nexpr = "0.3 + alpha * alpha"\n'
+    path.write_text(text)
+    cli = json.loads(subprocess.run([VOLAR, "sweep", str(path), "--dry-run", "--json"], check=True,
+                                    capture_output=True, text=True).stdout)
+    got = volar.sweep_points(path)
+    assert got["derived"]["paths"] == cli["derived"]["paths"] == ["Sref"]
+    assert got["derived"]["points"].tolist() == cli["derived"]["points"]
+    assert got["geometries"] == cli["geometries"] == len({p[0] ** 2 for p in cli["points"]})
+    table = volar.sweep(path)
+    assert table["Sref"].tolist() == [p[0] for p in cli["derived"]["points"]]
+    assert table["Sref"].tolist() == [0.3 + a * a for a in table["alpha"]]
+
+
 def test_readme_names_the_sweep_points_levels():
     """The README's `sweep_points` sentence names the `levels` key."""
     readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
@@ -1096,7 +1114,7 @@ def test_sweep_points_stub_keys(tmp_path):
     keys = fields["_SweepPointsBase"]
     path = sweep_folder(tmp_path)
     assert list(volar.sweep_points(path).keys()) == keys
-    assert fields["_SweepPoints"] == ["levels"]
+    assert fields["_SweepPoints"] == ["levels", "derived"]
     hq = path.parent / "hq.toml"
     hq.write_text(
         f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n'
@@ -1439,7 +1457,7 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     assert lits["status"] == check["properties"]["status"]["enum"]
     dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
     req, opt, _ = dicts["_SweepPoints"]
-    assert req == set(dry["required"]) and opt == {"levels"}
+    assert req == set(dry["required"]) and opt == {"levels", "derived"}
     # derived_error is a ValueError in Python (T1934), never a key.
     assert set(dry["properties"]) - req - opt == {"derived_error"}
     for schema, key, stub in [
@@ -1448,6 +1466,7 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
         (check, "dropped_trims", "_DroppedTrim"),
         (dry, "mach_warnings", "_MachWarning"),
         (dry, "dropped_trims", "_DroppedTrim"),
+        (dry, "derived", "_SweepDerived"),
     ]:
         item = one_object(schema["properties"][key])
         req, opt, _ = dicts[stub]

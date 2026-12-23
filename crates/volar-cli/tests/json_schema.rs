@@ -3562,6 +3562,34 @@ fn sweep_dry_run_output() {
     for f in ["sub.avl", "sub.dat", "sub.run"] {
         std::fs::copy(data.join(f), dir.join(f)).unwrap();
     }
+    // T2593: `derived` with its table.
+    let text = std::fs::read_to_string(data.join("sweep.toml")).unwrap()
+        + "\n[[derived]]\npath = \"Sref\"\nexpr = \"1 + rudder\"\n";
+    std::fs::write(dir.join("sweep.toml"), text).unwrap();
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["sweep", "sweep.toml", "--dry-run", "--json"])
+        .output()
+        .unwrap();
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&v, &s), None, "{v}");
+    for key in ["paths", "points"] {
+        let mut bad = v.clone();
+        bad["derived"].as_object_mut().unwrap().remove(key);
+        assert!(check_against(&bad, &s).is_some(), "{key} missing");
+        let mut bad = v.clone();
+        bad["derived"][key] = serde_json::json!([]);
+        assert!(check_against(&bad, &s).is_some(), "{key} empty");
+        let mut bad = v.clone();
+        bad["derived"][key][0] = serde_json::json!(1);
+        assert!(check_against(&bad, &s).is_some(), "{key} of a wrong type");
+    }
+    let mut bad = v.clone();
+    bad["derived"]["extra"] = serde_json::json!(1);
+    assert!(check_against(&bad, &s).is_some(), "an unknown key refused");
+    assert_eq!(v["derived"]["points"].as_array().unwrap().len(), 6);
+    assert_eq!(v["geometries"], 2);
     let text = std::fs::read_to_string(data.join("sweep.toml"))
         .unwrap()
         .replace(

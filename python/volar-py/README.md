@@ -31,7 +31,9 @@ file as `volar sweep --dry-run` does and returns its `parameters`, its
 `points` (a numpy array, one row per point) and the `model`, `mass` and
 `run` paths it reads, with (T1891) the `geometries` and `design_sets` the
 points make and (T2435) the `levels` dict when `[output]` has
-`hq_category` and `hq_class`, solving nothing; `volar.RUN_CASE_NAMES` (T1894) lists the
+`hq_category` and `hq_class`, solving nothing; with `[[derived]]` tables
+also (T2593) `derived`, their `paths` and their values as `points`, one
+row per point; `volar.RUN_CASE_NAMES` (T1894) lists the
 run-case names a parameter may set besides the model's own names, and
 `volar.MODE_COLUMNS` (T1895) the `[output]` mode columns.
 `volar.sweep_summary("out.csv")`

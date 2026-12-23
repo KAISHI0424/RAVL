@@ -56,10 +56,10 @@ warnings come first on stderr, as `volar solve` prints them; `-q`
 for a sweep the library refuses or a file that can't be written; rows
 that fail are in the CSV and the summary. `volar sweep --dry-run FILE`
 (T1767) makes the same checks as a run before its first solve, then
-prints the points as CSV (a header of the parameter paths, one row per
-point) on stdout and `volar sweep: N points; model M, mass X, run R` on
+prints the points as CSV (the table's first columns: the parameters and,
+since T2593, the derived values, one row per point) on stdout and `volar sweep: N points; model M, mass X, run R` on
 stderr (`none` for a companion file that does not exist), then (T1556)
-`volar sweep: G geometries from P` when model paths are swept and `volar
+`volar sweep: G geometries from P` when model paths are swept or derived and `volar
 sweep: D design sets from X` when design variables are, solving
 nothing (T2206: a `Mach` parameter value outside 0 <= Mach < 1 gets
 `volar sweep: warning: point N: Mach ...` on stderr, as the run would

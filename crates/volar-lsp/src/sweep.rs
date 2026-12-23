@@ -3102,10 +3102,10 @@ pub fn sweep_points_at(text: &str, path: Option<&std::path::Path>) -> Value {
     let parameters: Vec<&str> = s.parameters.iter().map(|p| p.path.as_str()).collect();
     let mut out = json!({"parameters": parameters, "total": total, "points": points});
     if let Some(path) = path.filter(|_| built) {
-        let groups = if s
-            .parameters
-            .iter()
-            .all(|p| RUN_CASE_NAMES.contains(&p.path.as_str()))
+        let groups = if s.derived.is_empty()
+            && s.parameters
+                .iter()
+                .all(|p| RUN_CASE_NAMES.contains(&p.path.as_str()))
         {
             Some((1, 1))
         } else {

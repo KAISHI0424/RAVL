@@ -141,7 +141,7 @@ fn every_recipe_runs() {
     .unwrap();
     // T2591: the trimmed polar's sweep file, the one the page shows.
     let sweep =
-        std::fs::read_to_string(workspace_root().join("tests/data/sweepfile/trimmed-polar.toml"))
+        std::fs::read_to_string(workspace_root().join("tests/data/recipes/trimmed-polar.toml"))
             .unwrap();
     assert!(page.contains(&format!("```toml\n{sweep}```\n")));
     std::fs::write(dir.join("trimmed-polar.toml"), sweep).unwrap();

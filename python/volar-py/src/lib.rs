@@ -762,7 +762,9 @@ fn sweep<'py>(
 /// `dropped_trims` (a dict with `path` and `message` for each swept path
 /// whose trim in the base run case the sweep drops), and `levels` (a dict
 /// with `category` and `class`) only when `[output]` has `hq_category`
-/// and `hq_class`.
+/// and `hq_class`, and `derived` (a dict with `paths` and `points`, a
+/// float64 array with one row per point and one column per path) only when
+/// the sweep has `[[derived]]` tables.
 /// Raises ValueError with
 /// `volar sweep`'s message for a sweep it would refuse before solving
 /// (also a `[[derived]]` expression that divides by zero at a point,
@@ -795,6 +797,21 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
         .reshape([rows.len(), width])
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
     d.set_item("points", array)?;
+    // T2593: the derived values, as the dry run's JSON has them.
+    if !sweep.derived.is_empty() {
+        let l = PyDict::new(py);
+        let paths: Vec<&str> = sweep.derived.iter().map(|d| d.path.as_str()).collect();
+        l.set_item("paths", paths)?;
+        let flat: Vec<f64> = rows
+            .iter()
+            .flat_map(|p| volar_aero::sweep::input_values(&sweep, p).split_off(width))
+            .collect();
+        let array = numpy::PyArray1::from_vec(py, flat)
+            .reshape([rows.len(), sweep.derived.len()])
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        l.set_item("points", array)?;
+        d.set_item("derived", l)?;
+    }
     let shown = |p: &std::path::Path| std::fs::read(p).is_ok().then(|| p.to_path_buf());
     d.set_item("model", &model)?;
     d.set_item("mass", shown(&mass))?;

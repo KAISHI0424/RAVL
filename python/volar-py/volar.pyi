@@ -117,6 +117,12 @@ class _SweepPointsBase(TypedDict):
 class _SweepPoints(_SweepPointsBase, total=False):
     # Only when [output] has hq_category and hq_class.
     levels: _SweepLevels
+    # Only when the sweep has [[derived]] tables.
+    derived: _SweepDerived
+
+class _SweepDerived(TypedDict):
+    paths: list[str]
+    points: _Floats
 
 class _DroppedTrim(TypedDict):
     path: str

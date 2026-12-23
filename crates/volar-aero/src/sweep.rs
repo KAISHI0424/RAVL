@@ -2489,10 +2489,11 @@ pub fn dry_run_groups(
     sweep: &volar_io::sweep::SweepFile,
     model: &std::path::Path,
 ) -> Option<PointGroups> {
-    if sweep
-        .parameters
-        .iter()
-        .all(|p| RUN_CASE_NAMES.contains(&p.path.as_str()))
+    if sweep.derived.is_empty()
+        && sweep
+            .parameters
+            .iter()
+            .all(|p| RUN_CASE_NAMES.contains(&p.path.as_str()))
     {
         return Some(PointGroups {
             model_paths: Vec::new(),

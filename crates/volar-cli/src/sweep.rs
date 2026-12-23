@@ -342,6 +342,8 @@ fn print_mach_warnings(who: &str, sweep: &volar_io::sweep::SweepFile, points: &[
 /// fails, with `volar sweep`'s message. With `json` (T1769) stdout holds
 /// one JSON object instead (`parameters`, `points`, `model`, `mass`,
 /// `run`; `null` for a companion that does not exist) and stderr nothing.
+/// T2593: with `[[derived]]` tables each row ends with their values, as
+/// the CSV's do, and the JSON has `derived` (`{paths, points}`).
 ///
 /// T1556: when a parameter is not a run-case name, the model is parsed
 /// (not built) to tell model paths and design variables apart, and the
@@ -385,6 +387,17 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         if let Some((a, b)) = &sweep.hq {
             v["levels"] = serde_json::json!({"category": a, "class": b});
         }
+        // T2593: the derived values, one row per point as the points are.
+        if !sweep.derived.is_empty() && sweep.derived_error().is_none() {
+            let n = sweep.parameters.len();
+            let paths: Vec<&str> = sweep.derived.iter().map(|d| d.path.as_str()).collect();
+            let values: Vec<Vec<f64>> = sweep
+                .points()
+                .iter()
+                .map(|p| volar_aero::sweep::input_values(&sweep, p).split_off(n))
+                .collect();
+            v["derived"] = serde_json::json!({"paths": paths, "points": values});
+        }
         // T1932: the first derived expression that divides by zero at a
         // point, which the run refuses before its first solve.
         if let Some(e) = sweep.derived_error() {
@@ -411,16 +424,16 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         return ExitCode::FAILURE;
     }
     let mut out = String::new();
-    let header: Vec<String> = sweep
-        .parameters
-        .iter()
-        .map(|p| volar_aero::sweep::parameter_column(&p.path))
-        .collect();
+    // T2593: with the derived values, as the CSV has them.
+    let header = volar_aero::sweep::input_columns(&sweep);
     out.push_str(&header.join(","));
     out.push('\n');
     let points = sweep.points();
     for p in &points {
-        let row: Vec<String> = p.iter().map(|v| format!("{v}")).collect();
+        let row: Vec<String> = volar_aero::sweep::input_values(&sweep, p)
+            .iter()
+            .map(|v| format!("{v}"))
+            .collect();
         out.push_str(&row.join(","));
         out.push('\n');
     }

@@ -1222,10 +1222,11 @@ pub fn parameter_column(path: &str) -> String {
 /// `volar sweep --dry-run` reports them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PointGroups {
-    /// The parameters that are model paths, in the file's order.
+    /// The parameters that are model paths, in the file's order, then
+    /// (T2593) the `[[derived]]` paths.
     pub model_paths: Vec<String>,
-    /// How many geometries the points build: their distinct model-path
-    /// values (bit for bit), 1 without model paths.
+    /// How many geometries the points build: their distinct model-path and
+    /// derived values (bit for bit), 1 without either.
     pub geometries: usize,
     /// The parameters that are design variables, in the file's order.
     pub designs: Vec<String>,
@@ -1262,9 +1263,25 @@ pub fn point_groups(sweep: &SweepFile, file: &crate::avl::AvlFile) -> PointGroup
             .collect();
         seen.len().max(1)
     };
+    // T2593: a derived value moves the geometry too, whatever it depends on.
+    let geometries = {
+        let seen: std::collections::HashSet<Vec<u64>> = points
+            .iter()
+            .map(|p| {
+                let derived = sweep.derived_values(p).unwrap_or_default();
+                let own = model.iter().map(|&k| p[k]);
+                own.chain(derived).map(f64::to_bits).collect()
+            })
+            .collect();
+        seen.len().max(1)
+    };
     PointGroups {
-        model_paths: model.iter().map(|&k| paths[k].to_string()).collect(),
-        geometries: distinct(&model),
+        model_paths: model
+            .iter()
+            .map(|&k| paths[k].to_string())
+            .chain(sweep.derived.iter().map(|d| d.path.clone()))
+            .collect(),
+        geometries,
         designs: design.iter().map(|&k| paths[k].to_string()).collect(),
         design_sets: distinct(&design),
     }

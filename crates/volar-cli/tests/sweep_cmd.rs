@@ -541,6 +541,78 @@ fn dry_run_counts_geometries_and_design_sets() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T2593: the dry run shows the derived values as the CSV's first columns,
+/// and counts the geometries they make, also when they follow a run-case
+/// parameter.
+#[test]
+fn dry_run_shows_the_derived_values() {
+    let dir = folder(
+        "[sweep]\nmodel = \"sub.avl\"\ncase = 1\n\n\
+         [[parameter]]\npath = \"alpha\"\nvalues = [-2, 0, 2]\n\n\
+         [[derived]]\npath = \"Sref\"\nexpr = \"0.3 + alpha * alpha\"\n\n\
+         [[derived]]\npath = \"Bref\"\nexpr = \"4 - alpha / 3\"\n\n\
+         [output]\ncolumns = [\"CL\"]\n",
+    );
+    let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
+    let run = volar(&dir, &["s.toml"]);
+    assert_eq!(run.status.code(), Some(0));
+    let first = |csv: &str, n: usize| -> String {
+        csv.lines()
+            .map(|l| l.split(',').take(n).collect::<Vec<_>>().join(",") + "\n")
+            .collect()
+    };
+    let csv = text(run.stdout);
+    assert!(csv.starts_with("alpha,Sref,Bref,CL,error\n"), "{csv}");
+    let out = volar(&dir, &["s.toml", "--dry-run"]);
+    assert_eq!(text(out.stdout), first(&csv, 3));
+    let files = format!(
+        "volar sweep: 3 points; model {}, mass none, run {}\n",
+        Path::new("sub.avl").display(),
+        Path::new("sub.run").display()
+    );
+    // Sref is the same at -2 and 2, Bref is not.
+    assert_eq!(
+        text(out.stderr),
+        format!("{files}volar sweep: 3 geometries from Sref, Bref\n")
+    );
+    let json = |args: &[&str]| -> serde_json::Value {
+        serde_json::from_slice(&volar(&dir, args).stdout).unwrap()
+    };
+    let v = json(&["s.toml", "--dry-run", "--json"]);
+    assert_eq!(v["parameters"], serde_json::json!(["alpha"]));
+    assert_eq!(v["geometries"], 3);
+    assert_eq!(
+        v["derived"],
+        serde_json::json!({
+            "paths": ["Sref", "Bref"],
+            "points": [[4.3, 4.0 + 2.0 / 3.0], [0.3, 4.0], [4.3, 4.0 - 2.0 / 3.0]]
+        })
+    );
+    // Sref alone: two geometries; the editor's preview counts the same.
+    let s = std::fs::read_to_string(dir.join("s.toml")).unwrap();
+    let one = s.replace(
+        "[[derived]]\npath = \"Bref\"\nexpr = \"4 - alpha / 3\"\n",
+        "",
+    );
+    assert_ne!(one, s);
+    std::fs::write(dir.join("one.toml"), &one).unwrap();
+    let v = json(&["one.toml", "--dry-run", "--json"]);
+    assert_eq!(v["geometries"], 2);
+    let preview = volar_lsp::sweep::sweep_points_at(&one, Some(&dir.join("one.toml")));
+    assert_eq!(preview["geometries"], 2);
+    // No derived table, no key.
+    let plain = one.replace(
+        "[[derived]]\npath = \"Sref\"\nexpr = \"0.3 + alpha * alpha\"\n",
+        "",
+    );
+    assert!(!plain.contains("derived"));
+    std::fs::write(dir.join("plain.toml"), plain).unwrap();
+    let v = json(&["plain.toml", "--dry-run", "--json"]);
+    assert!(v.get("derived").is_none());
+    assert_eq!(v["geometries"], 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1769: `--dry-run --json` prints the dry run as one JSON object.
 #[test]
 fn dry_run_as_json() {

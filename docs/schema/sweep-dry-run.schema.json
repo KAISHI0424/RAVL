@@ -86,6 +86,35 @@
       ],
       "additionalProperties": false
     },
+    "derived": {
+      "type": "object",
+      "description": "T2593: only when the sweep has [[derived]] tables (and none divides by zero): their paths in file order, and one row per point with each one's value there.",
+      "properties": {
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 1
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "paths",
+        "points"
+      ],
+      "additionalProperties": false
+    },
     "derived_error": {
       "type": "object",
       "description": "T1932: only when a [[derived]] expression divides by zero at a point: the first such expression's line and the message the run refuses it with.",

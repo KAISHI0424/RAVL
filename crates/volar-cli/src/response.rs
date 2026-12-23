@@ -149,39 +149,34 @@ pub fn run(
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
-    let (system, (clamped, re_range, re_range_at), (critical, cdw)) =
-        match outcomes.into_iter().next() {
-            Some((_, Outcome::System(cs))) => {
-                // T1391: with --karman-tsien, the strips past Korn's critical
-                // Mach and near it at the trimmed state, for `--json`.
-                let critical = if json && karman_tsien {
-                    let kappa = wave_drag
-                        .unwrap_or(kappa.unwrap_or(volar_aero::compress::KAPPA_CONVENTIONAL));
-                    match crate::solve::case_critical_lists(
-                        (&loaded.file, &loaded.mesh, path),
-                        &cs,
-                        kappa,
-                    ) {
-                        Ok(c) => c,
-                        Err(msg) => return fail(msg),
-                    }
-                } else {
-                    None
-                };
-                (
-                    cs.system,
-                    (cs.clamped, cs.re_range, cs.re_range_at),
-                    (critical, cs.cdw),
-                )
-            }
-            Some((_, Outcome::Skipped(lines))) => {
-                for l in &lines {
-                    eprintln!("volar response: {l}");
+    let (system, (clamped, re_range), (critical, cdw)) = match outcomes.into_iter().next() {
+        Some((_, Outcome::System(cs))) => {
+            // T1391: with --karman-tsien, the strips past Korn's critical
+            // Mach and near it at the trimmed state, for `--json`.
+            let critical = if json && karman_tsien {
+                let kappa =
+                    wave_drag.unwrap_or(kappa.unwrap_or(volar_aero::compress::KAPPA_CONVENTIONAL));
+                match crate::solve::case_critical_lists(
+                    (&loaded.file, &loaded.mesh, path),
+                    &cs,
+                    kappa,
+                ) {
+                    Ok(c) => c,
+                    Err(msg) => return fail(msg),
                 }
-                return ExitCode::FAILURE;
+            } else {
+                None
+            };
+            (cs.system, (cs.clamped, cs.re_range), (critical, cs.cdw))
+        }
+        Some((_, Outcome::Skipped(lines))) => {
+            for l in &lines {
+                eprintln!("volar response: {l}");
             }
-            None => return fail(format!("run case {case} got no system")),
-        };
+            return ExitCode::FAILURE;
+        }
+        None => return fail(format!("run case {case} got no system")),
+    };
     let t = times(end, dt);
     let states = match (input, control) {
         (Input::Control { step, doublet, .. }, Some(i)) => {
@@ -210,13 +205,10 @@ pub fn run(
         v["run"] = serde_json::Value::String(loaded.run_name.clone());
         v["case"] = serde_json::json!(case);
         if let Some(p) = polars {
-            v["polars"] = serde_json::Value::String(p.display().to_string());
-            v["swept"] = crate::solve::swept_json(p);
+            volar_cli::strip_polars::add_side_json(&mut v, p);
             if let Some(c) = &clamped {
-                v["clamped"] = crate::solve::clamped_json(c);
-                // T1485: the trimmed case's Reynolds number range.
-                v["re_range"] = crate::solve::re_range_value(re_range);
-                v["re_range_at"] = volar_cli::strip_polars::StripTables::ends_json(re_range_at);
+                // T1485: with the trimmed case's Reynolds number range.
+                volar_cli::strip_polars::add_state_json(&mut v, c, &re_range);
             }
         }
         if karman_tsien {

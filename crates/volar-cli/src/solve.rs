@@ -38,10 +38,10 @@ use volar_cli::derivs_json::{Derivs, derivs_json, stability_parts};
 use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
 use volar_cli::shear_json::shear_json;
 use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
-use volar_cli::strip_polars::StripTables;
 pub(crate) use volar_cli::strip_polars::{
     Polars, clamp_note, clamped_json, polar_loads, read_polars, strip_runs,
 };
+use volar_cli::strip_polars::{ReRange, StripTables, add_side_json, add_state_json};
 use volar_cli::trim_edit::{control_index, edit_default_constraints, edit_default_point};
 use volar_io::avl::AvlFile;
 
@@ -628,11 +628,6 @@ pub struct Listings {
     pub lag_pairs: Vec<(String, String)>,
 }
 
-/// `re_range` in JSON (T1484, T1485): `[lo, hi]`, or null for `None`.
-pub(crate) fn re_range_value(range: Option<(f64, f64)>) -> Value {
-    range.map_or(Value::Null, |(lo, hi)| json!([number(lo), number(hi)]))
-}
-
 /// T1461: the line before a text listing solved with swept polars read
 /// from `side`.
 pub(crate) fn swept_header(side: &Path) -> String {
@@ -727,16 +722,6 @@ pub(crate) fn emit(text: &str, output: Option<(&Path, bool)>) -> Result<(), Stri
             written.map_err(|e| format!("can't write {}: {e}", out.display()))
         }
     }
-}
-
-/// The JSON outputs' `swept` key (T1459): whether the side file at
-/// `side` has the `swept` line (simple sweep theory on); `false` when it
-/// can't be read.
-pub(crate) fn swept_json(side: &Path) -> serde_json::Value {
-    serde_json::Value::Bool(
-        std::fs::read(side)
-            .is_ok_and(|b| volar_aero::polar::side_file_swept(&String::from_utf8_lossy(&b))),
-    )
 }
 
 /// `read_polars`, then the tables read with the Karman-Tsien rule when
@@ -1341,54 +1326,25 @@ impl Model<'_> {
         }
     }
 
-    /// `--polars` (T1480): the smallest and largest of `reynolds` (each
-    /// strip's) over the strips with a polar; `None` without `--polars`
-    /// or when no strip has one.
-    fn strip_re_range(&self, reynolds: &[f64]) -> Option<(f64, f64)> {
-        let polars = self.polars.as_ref()?;
-        let uncovered = crate::check::uncovered_strips(&polars.span, self.file);
-        reynolds
-            .iter()
-            .enumerate()
-            .filter(|(j, _)| !uncovered.contains(&(j + 1)))
-            .map(|(_, &re)| re)
-            .fold(None, |r: Option<(f64, f64)>, x| {
-                Some(r.map_or((x, x), |(lo, hi)| (lo.min(x), hi.max(x))))
-            })
+    /// `--polars` (T1480, T2656): the range of `reynolds` (each strip's)
+    /// over the strips with a polar and its ends' tables; nothing without
+    /// `--polars` or when no strip has one.
+    fn re_range(&self, reynolds: &[f64]) -> ReRange {
+        let weights = volar_aero::polar::strip_weights(self.file).ok();
+        self.polars
+            .as_ref()
+            .zip(weights)
+            .map(|(p, w)| ReRange::new(self.file, &p.span, &w, reynolds))
+            .unwrap_or_default()
     }
 
-    /// `--polars` (T2656, T2658): the end of a `re_range` note, whose
-    /// tables to extend (each end's first strip, its surface and sections).
-    fn range_ends_text(&self, reynolds: &[f64]) -> String {
-        StripTables::ends_text(self.range_ends(reynolds))
-    }
-
-    /// The first strip at each end of [`Model::strip_re_range`].
-    fn range_ends(&self, reynolds: &[f64]) -> Option<[StripTables; 2]> {
-        let polars = self.polars.as_ref()?;
-        let w = volar_aero::polar::strip_weights(self.file).ok()?;
-        StripTables::at_range_ends(self.file, &polars.span, &w, reynolds)
-    }
-
-    /// `--polars --json` (T2659): run case `case`'s `re_range_at`, as
-    /// `volar polars --json` has it; null when `re_range` is.
-    fn re_range_at_json(&self, case: usize) -> Result<Value, Stop> {
+    /// `--polars --json` (T1484, T2659): run case `case`'s
+    /// [`Model::re_range`].
+    fn case_re_range(&self, case: usize) -> Result<ReRange, Stop> {
         let Some(polars) = &self.polars else {
-            return Ok(Value::Null);
+            return Ok(ReRange::default());
         };
-        let reynolds = self.strip_reynolds(case, polars.scales)?;
-        Ok(StripTables::ends_json(self.range_ends(&reynolds)))
-    }
-
-    /// `--polars --json` (T1484): run case `case`'s `re_range`, the
-    /// [`Model::strip_re_range`] of its strips' Reynolds numbers as
-    /// `[lo, hi]`, or null when no strip has a polar.
-    fn re_range_json(&self, case: usize) -> Result<Value, Stop> {
-        let Some(polars) = &self.polars else {
-            return Ok(Value::Null);
-        };
-        let reynolds = self.strip_reynolds(case, polars.scales)?;
-        Ok(re_range_value(self.strip_re_range(&reynolds)))
+        Ok(self.re_range(&self.strip_reynolds(case, polars.scales)?))
     }
 
     /// `--polars` (T1480): after a Reynolds number clamp, the smallest and
@@ -1410,10 +1366,11 @@ impl Model<'_> {
         {
             return;
         }
-        let Some((lo, hi)) = self.strip_re_range(reynolds) else {
+        let re = self.re_range(reynolds);
+        let Some((lo, hi)) = re.range else {
             return;
         };
-        let at = self.range_ends_text(reynolds);
+        let at = StripTables::ends_text(re.ends);
         eprintln!(
             "{}: note: run case {case} of {}: re_range: Re {lo} to Re {hi} over the strips \
              with a polar{at}",
@@ -1711,10 +1668,8 @@ impl Model<'_> {
                 // T1386: and the critical-Mach strips.
                 let with_clamps = |mut v: Value| {
                     if self.polars.is_some() {
-                        v["clamped"] = clamped_json(&s.clamps);
-                        // T1484: the strips' Reynolds number range.
-                        v["re_range"] = self.re_range_json(s.case)?;
-                        v["re_range_at"] = self.re_range_at_json(s.case)?;
+                        // T1484: with the strips' Reynolds number range.
+                        add_state_json(&mut v, &s.clamps, &self.case_re_range(s.case)?);
                     }
                     self.add_critical_json(s, &mut v)?;
                     // T1415: and the wave drag's share of CD (T1412).
@@ -1780,8 +1735,7 @@ impl Model<'_> {
         });
         // T1101: the side file `--polars` read, as given.
         if let Some(p) = &self.listings.polars {
-            out["polars"] = Value::String(p.display().to_string());
-            out["swept"] = swept_json(p);
+            add_side_json(&mut out, p);
         }
         // T1350: the tables read with the Karman-Tsien rule.
         if self.karman_tsien() {
@@ -1833,11 +1787,9 @@ impl Model<'_> {
         // T1171: with `--polars`, the strips whose lookups went past a
         // table's edge, by what was outside (the warning's strips).
         if self.polars.is_some() {
-            case["clamped"] = clamped_json(&s.clamps);
-            // T1484: the strips' Reynolds number range (as `volar polars
-            // --json` has it, T1453).
-            case["re_range"] = self.re_range_json(s.case)?;
-            case["re_range_at"] = self.re_range_at_json(s.case)?;
+            // T1484: with the strips' Reynolds number range (as `volar
+            // polars --json` has it, T1453).
+            add_state_json(&mut case, &s.clamps, &self.case_re_range(s.case)?);
         }
         self.add_critical_json(s, &mut case)?;
         // T1412: with --wave-drag, Lock's wave drag's share of CD (as T1371
@@ -2255,15 +2207,11 @@ impl Model<'_> {
             v["cdw"] = number(cdw);
         }
         if let Some(p) = &self.listings.polars {
-            v["polars"] = Value::String(p.display().to_string());
-            v["swept"] = swept_json(p);
-            // T1214: the strips whose polar lookups went past a table's
-            // edges, as the listings' JSON names them (T1174).
-            v["clamped"] = clamped_json(clamps);
-            // T2662: the strips' Reynolds number range and whose tables
-            // its ends read, as `volar solve --json` has them.
-            v["re_range"] = self.re_range_json(case)?;
-            v["re_range_at"] = self.re_range_at_json(case)?;
+            add_side_json(&mut v, p);
+            // T1214, T2662: the strips whose polar lookups went past a
+            // table's edges and the strips' Reynolds number range, as the
+            // listings' JSON has them.
+            add_state_json(&mut v, clamps, &self.case_re_range(case)?);
         }
         if let Some((r, c)) = res {
             v["resultant"] = resultant_json(r);
@@ -2428,8 +2376,8 @@ impl Model<'_> {
                 .map_err(|e| Stop::Error(format!("can't write {}: {e}", p.display())))?;
         }
         if g.json {
-            let re_range = (self.re_range_json(case)?, self.re_range_at_json(case)?);
-            return Ok(self.grid_json(case, &rows, g, each.as_ref(), re_range));
+            let re_range = self.case_re_range(case)?;
+            return Ok(self.grid_json(case, &rows, g, each.as_ref(), &re_range));
         }
         Ok(csv)
     }
@@ -2486,7 +2434,7 @@ impl Model<'_> {
         rows: &[volar_aero::sweep::SweepRow],
         g: &Grid,
         clamps: Option<&GridPolarExtras>,
-        (re_range, re_range_at): (Value, Value),
+        re_range: &ReRange,
     ) -> String {
         use volar_aero::sweep::{DERIVATIVES, OUTPUTS, PRINTED_MOMENTS};
         let named = |names: &[&str], values: &[f64]| -> Value {
@@ -2552,13 +2500,11 @@ impl Model<'_> {
         });
         // T1113: the side file `--polars` read, as given.
         if let Some(p) = &self.listings.polars {
-            v["polars"] = Value::String(p.display().to_string());
-            v["swept"] = swept_json(p);
+            add_side_json(&mut v, p);
             // T1486: the strips' Reynolds number range, the same at every
             // row (the run case's velocity and density set it; no --vary
             // quantity moves it).
-            v["re_range"] = re_range;
-            v["re_range_at"] = re_range_at;
+            re_range.add_json(&mut v);
         }
         // T1350: the tables read with the Karman-Tsien rule.
         if self.karman_tsien() {
@@ -2687,8 +2633,9 @@ impl Model<'_> {
                                 continue;
                             }
                         };
-                        if let Some((lo, hi)) = self.strip_re_range(&reynolds) {
-                            let at = self.range_ends_text(&reynolds);
+                        let re = self.re_range(&reynolds);
+                        if let Some((lo, hi)) = re.range {
+                            let at = StripTables::ends_text(re.ends);
                             text.push_str(&format!(
                                 "{}: run case {k}: note: re_range: Re {lo} to Re {hi} over the \
                                  strips with a polar{at}\n",

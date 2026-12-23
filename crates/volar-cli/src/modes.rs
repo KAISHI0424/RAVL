@@ -29,6 +29,7 @@ use volar_io::case::{RunFile, companion_path};
 use crate::check::{error_text, warning_lines};
 use crate::solve::{number, run_file};
 use volar_cli::modes_json::{Hq, order, rg_ordered};
+use volar_cli::strip_polars::{ReRange, add_side_json, add_state_json, side_swept};
 
 /// Loads the configuration at `path` for `volar <command>` (modes,
 /// response): its warnings (unless `quiet`) and errors on stderr, the
@@ -316,9 +317,9 @@ pub fn run(
     // Each case's modes with their unit-norm eigenvectors (T857), for
     // `--json`.
     let mut vectors: Vec<serde_json::Value> = Vec::new();
-    // With --polars (T1274), each case's clamped strips (and, T1485, its re_range, T2660, whose ends) at its trimmed
-    // state, for `--json`.
-    let mut clamps: Vec<Option<[serde_json::Value; 3]>> = Vec::new();
+    // With --polars (T1274, T1485), each case's clamped strips and
+    // Reynolds number range at its trimmed state, for `--json`.
+    let mut clamps: Vec<Option<(volar_aero::polar::StripClamps, ReRange)>> = Vec::new();
     // With --polars --karman-tsien (T1385), each case's strips past Korn's
     // critical Mach and near it, for `--json`.
     let mut critical: Vec<Option<(Vec<usize>, Vec<usize>)>> = Vec::new();
@@ -452,13 +453,7 @@ pub fn run(
                 }
                 runs.push((k, values));
                 // T1485: with the trimmed case's Reynolds number range.
-                clamps.push(cs.clamped.as_ref().map(|c| {
-                    [
-                        crate::solve::clamped_json(c),
-                        crate::solve::re_range_value(cs.re_range),
-                        volar_cli::strip_polars::StripTables::ends_json(cs.re_range_at.clone()),
-                    ]
-                }));
+                clamps.push(cs.clamped.clone().map(|c| (c, cs.re_range.clone())));
                 cdws.push(cs.cdw);
                 critical.push(past_near);
                 states.push(serde_json::json!({
@@ -474,7 +469,7 @@ pub fn run(
         }
     }
     let failed = !skipped.is_empty();
-    let swept = polars.filter(|p| crate::solve::swept_json(p) == serde_json::Value::Bool(true));
+    let swept = polars.filter(|p| side_swept(p));
     let eig_text = swept_eig_text(&eig_file(&loaded.file.header.title, &runs), swept);
     if let Some(eig) = eig
         && let Err(e) = std::fs::write(eig, &eig_text)
@@ -503,10 +498,8 @@ pub fn run(
                     let mut c = serde_json::json!(
                         {"case": k, "state": state, "eigenvalues": eig, "modes": modes}
                     );
-                    if let Some([clamped, re_range, at]) = clamped {
-                        c["clamped"] = clamped;
-                        c["re_range"] = re_range;
-                        c["re_range_at"] = at;
+                    if let Some((clamps, re_range)) = clamped {
+                        add_state_json(&mut c, &clamps, &re_range);
                     }
                     // T1385: with --karman-tsien, the strips past Korn's
                     // critical Mach and near it.
@@ -562,8 +555,7 @@ pub fn run(
             }
         }
         if let Some(p) = polars {
-            v["polars"] = serde_json::Value::String(p.display().to_string());
-            v["swept"] = crate::solve::swept_json(p);
+            add_side_json(&mut v, p);
         }
         // T1350: the tables read with the Karman-Tsien rule.
         if karman_tsien {

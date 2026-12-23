@@ -630,7 +630,7 @@ fn polars_json(
     let re_range = res.fold(None, |r: Option<(f64, f64)>, x| {
         Some(r.map_or((x, x), |(lo, hi)| (lo.min(x), hi.max(x))))
     });
-    json!({
+    let mut v = json!({
         "re_range": re_range.map_or(Value::Null, |(lo, hi)| json!([number(lo), number(hi)])),
         "file": path.display().to_string(),
         "run": run,
@@ -639,12 +639,12 @@ fn polars_json(
             .iter()
             .map(|(name, v)| (name.clone(), number(*v)))
             .collect::<Map<String, Value>>(),
-        "polars": side.display().to_string(),
-        "swept": crate::solve::swept_json(side),
         "alphas": given
             .iter()
             .zip(alphas)
             .map(|(&a, strips)| json!({"alpha": number(a), "strips": strips}))
             .collect::<Vec<_>>(),
-    })
+    });
+    volar_cli::strip_polars::add_side_json(&mut v, side);
+    v
 }

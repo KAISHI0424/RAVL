@@ -22,6 +22,8 @@ use volar_io::avl::AvlFile;
 use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::tables::Parameter;
 
+use crate::modes_json::number;
+
 /// `--polars` (T1032): the section polars and the units of the run
 /// case's velocity and density and of the geometry (T1125:
 /// `volar_aero::polar::unit_scales` of the `.mass` file, SI without one)
@@ -296,6 +298,64 @@ pub fn polar_loads(
         prep.loads_with_polars(mesh, point, deldes, &drag)
     }
     .map_err(PolarSolveError::Solve)
+}
+
+/// The Reynolds numbers of the strips that have a section polar, as every
+/// `--polars` JSON output and Python dict gives them (T2663).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ReRange {
+    /// `re_range`: the smallest and largest ([`covered_re_range`]).
+    pub range: Option<(f64, f64)>,
+    /// `re_range_at`: the first strip at each end
+    /// ([`StripTables::at_range_ends`]).
+    pub ends: Option<[StripTables; 2]>,
+}
+
+impl ReRange {
+    /// The range of `reynolds`, each strip's (`weights`).
+    pub fn new(
+        file: &AvlFile,
+        span: &SpanPolars,
+        weights: &[StripWeight],
+        reynolds: &[f64],
+    ) -> Self {
+        Self {
+            range: covered_re_range(span, weights, reynolds),
+            ends: StripTables::at_range_ends(file, span, weights, reynolds),
+        }
+    }
+
+    /// Sets `v`'s `re_range` (`[lo, hi]`) and `re_range_at`, null when no
+    /// strip has a polar.
+    pub fn add_json(&self, v: &mut Value) {
+        v["re_range"] = self
+            .range
+            .map_or(Value::Null, |(lo, hi)| json!([number(lo), number(hi)]));
+        v["re_range_at"] = StripTables::ends_json(self.ends.clone());
+    }
+}
+
+/// `--polars --json` (T2663): `v`'s `polars`, the side file `side` as
+/// given, and `swept` (T1459), whether it has the `swept` line (simple
+/// sweep theory on; false when it can't be read).
+pub fn add_side_json(v: &mut Value, side: &Path) {
+    v["polars"] = Value::String(side.display().to_string());
+    v["swept"] = Value::Bool(side_swept(side));
+}
+
+/// Whether the side file at `side` has the `swept` line; false when it
+/// can't be read.
+#[must_use]
+pub fn side_swept(side: &Path) -> bool {
+    std::fs::read(side)
+        .is_ok_and(|b| volar_aero::polar::side_file_swept(&String::from_utf8_lossy(&b)))
+}
+
+/// `--polars --json` (T2663): what the polars add to a solved state's
+/// object `v`: `clamped` ([`clamped_json`]) and `re`'s two keys.
+pub fn add_state_json(v: &mut Value, clamps: &StripClamps, re: &ReRange) {
+    v["clamped"] = clamped_json(clamps);
+    re.add_json(v);
 }
 
 /// `--polars --json` (T1171, T1172): one object per clamped strip (from

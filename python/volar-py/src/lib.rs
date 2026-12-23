@@ -26,7 +26,7 @@ use volar_aero::exec::{
 };
 use volar_aero::polar::{PolarSolveError, StripClamps, solve_with_span_polars_clamps};
 use volar_cli::strip_polars::{
-    PolarTrimError, Polars, StripTables, case_reynolds, clamp_note, clamped_json, covered_re_range,
+    PolarTrimError, Polars, ReRange, add_state_json, case_reynolds, clamp_note,
     exec_with_side_polars, polar_loads, read_polars,
 };
 use volar_cli::trim_edit::{
@@ -104,42 +104,32 @@ fn side_reynolds(m: &Loaded, case: usize, polars: &Polars) -> PyResult<Vec<f64>>
     })
 }
 
-/// `re_range`, the smallest and largest of `reynolds` over the strips with
-/// a polar, and `re_range_at`, whose tables those two read, as the
-/// program's JSON has them (both null when no strip has a polar).
-fn range_json(
-    file: &AvlFile,
-    polars: &Polars,
-    reynolds: &[f64],
-) -> PyResult<[(&'static str, serde_json::Value); 2]> {
+/// The range of `reynolds` over the strips with a polar and whose tables
+/// its ends read, for `re_range` and `re_range_at`.
+fn re_range(file: &AvlFile, polars: &Polars, reynolds: &[f64]) -> PyResult<ReRange> {
     let weights = volar_aero::polar::strip_weights(file)
         .map_err(|e| PyValueError::new_err(format!("spanwise spacing: {e:?}")))?;
-    let range = covered_re_range(&polars.span, &weights, reynolds);
-    let ends = StripTables::at_range_ends(file, &polars.span, &weights, reynolds);
-    Ok([
-        (
-            "re_range",
-            serde_json::json!(range.map(|(lo, hi)| [lo, hi])),
-        ),
-        ("re_range_at", StripTables::ends_json(ends)),
-    ])
+    Ok(ReRange::new(file, &polars.span, &weights, reynolds))
 }
 
-/// `d`'s `clamped`, the strips read past a table's edge as the program's
-/// JSON names them, and a UserWarning in the program's words when there
-/// are any.
-fn set_clamped(
+/// `d`'s `clamped`, `re_range` and `re_range_at`, as the program's JSON
+/// has them.
+fn set_state(
     py: Python<'_>,
     d: &Bound<'_, PyDict>,
-    m: &Loaded,
-    case: usize,
     clamps: &StripClamps,
+    re: &ReRange,
 ) -> PyResult<()> {
-    d.set_item("clamped", json_loads(py, &clamped_json(clamps))?)?;
-    warn_clamped(py, m, case, clamps)
+    let mut v = serde_json::json!({});
+    add_state_json(&mut v, clamps, re);
+    for (key, v) in v.as_object().into_iter().flatten() {
+        d.set_item(key, json_loads(py, v)?)?;
+    }
+    Ok(())
 }
 
-/// The UserWarning of [`set_clamped`].
+/// A UserWarning in the program's words naming the strips read past a
+/// table's edge, when there are any.
 fn warn_clamped(py: Python<'_>, m: &Loaded, case: usize, clamps: &StripClamps) -> PyResult<()> {
     if clamps.is_empty() {
         return Ok(());
@@ -505,8 +495,8 @@ impl Prepared {
                     .map_err(|e| {
                         PyValueError::new_err(format!("can't solve run case {case} of {name}: {e}"))
                     })?;
-                let range = range_json(&m.case.avl, &polars, &reynolds)?;
-                (t, Some((clamps, range)))
+                let re = re_range(&m.case.avl, &polars, &reynolds)?;
+                (t, Some((clamps, re)))
             }
         };
         let p = &t.point;
@@ -519,11 +509,9 @@ impl Prepared {
         d.set_item("state", state)?;
         d.set_item("outputs", outputs(py, &t.solution)?)?;
         d.set_item("iterations", t.steps.len())?;
-        if let Some((clamps, range)) = clamps {
-            set_clamped(py, &d, m, case, &clamps)?;
-            for (key, v) in range {
-                d.set_item(key, json_loads(py, &v)?)?;
-            }
+        if let Some((clamps, re)) = clamps {
+            set_state(py, &d, &clamps, &re)?;
+            warn_clamped(py, m, case, &clamps)?;
         }
         Ok(d)
     }
@@ -1469,10 +1457,8 @@ impl SolvedRun {
         let Some(side) = &self.side else {
             return Ok(());
         };
-        value["clamped"] = clamped_json(&side.clamps);
-        for (key, v) in range_json(file, &side.polars, &side.reynolds)? {
-            value[key] = v;
-        }
+        let re = re_range(file, &side.polars, &side.reynolds)?;
+        add_state_json(value, &side.clamps, &re);
         Ok(())
     }
 }
@@ -2159,10 +2145,8 @@ fn loads<'py>(
             d.set_item("moment", rows(&moments)?)?;
         }
         if let Some(side) = &r.side {
-            d.set_item("clamped", json_loads(py, &clamped_json(&side.clamps))?)?;
-            for (key, v) in range_json(&m.case.avl, &side.polars, &side.reynolds)? {
-                d.set_item(key, json_loads(py, &v)?)?;
-            }
+            let re = re_range(&m.case.avl, &side.polars, &side.reynolds)?;
+            set_state(py, &d, &side.clamps, &re)?;
         }
         Ok(d.into_any())
     })

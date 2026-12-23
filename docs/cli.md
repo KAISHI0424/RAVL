@@ -3,7 +3,7 @@
 <!-- Generated from the program's own argument definitions by
      `cargo run -p volar-xtask -- cli-docs docs/cli.md`; do not edit by hand. -->
 
-VOLAR: a Rust port of MIT's AVL (Drela and Youngren)
+VOLAR (VOrtex LAttice in Rust): a port of MIT's AVL (Drela and Youngren)
 
 Usage: `volar <COMMAND>`
 

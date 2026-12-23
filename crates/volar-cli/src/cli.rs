@@ -48,8 +48,8 @@ const WAVE_DRAG_SOLVE_HELP: &str = "With --polars: add Lock's wave drag, 20 (M -
     bin_name = "volar",
     version = env!("CARGO_PKG_VERSION"),
     long_version = LONG_VERSION,
-    about = "VOLAR: a Rust port of MIT's AVL (Drela and Youngren)",
-    long_about = "VOLAR: a Rust port of MIT's AVL 3.52 (Mark Drela and Harold Youngren), \
+    about = "VOLAR (VOrtex LAttice in Rust): a port of MIT's AVL (Drela and Youngren)",
+    long_about = "VOLAR (VOrtex LAttice in Rust): a port of MIT's AVL 3.52 (Mark Drela and Harold Youngren), \
                   a vortex-lattice program for aerodynamics and flight dynamics.",
     propagate_version = true,
     subcommand_required = true,

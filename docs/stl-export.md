@@ -119,3 +119,6 @@ written gives exit code 1, and no file is written.
   It rates many triangles as thin (quality below 0.05), because a panel is
   as long as the span between two sections; `snappyHexMesh` only needs the
   surface closed, not its triangles even.
+  It says the same (2026-12-23) of `bd.avl` and `plane.avl` with
+  `--flat-thickness 0.12`: closed, no illegal triangles, and 4 and 3
+  connected parts for their 4 and 3 solids.

@@ -720,8 +720,150 @@ pub struct StallSweep {
     pub clmax: Option<(f64, f64)>,
     /// The first solved state with a strip past its section's stall angle
     /// ([`stall_alpha`]): its angle (radians) and the strip (from 0)
-    /// furthest past it.
+    /// furthest past it. [`stall_onset`] finds the angle between two states.
     pub onset: Option<(f64, usize)>,
+}
+
+/// Which strips of a solved state are past their section's CLmax.
+struct PastStall {
+    /// How many.
+    count: usize,
+    /// The one furthest past, from 0.
+    worst: Option<usize>,
+}
+
+impl PastStall {
+    /// The strips of `d` whose effective angle passes [`stall_alpha`].
+    fn of(sections: &[Option<StripSection>], d: &Decambered) -> Self {
+        let mut worst: Option<(f64, usize)> = None;
+        let mut count = 0;
+        for (i, sec) in sections.iter().enumerate() {
+            let Some(sec) = sec else { continue };
+            let past = sec.curve.effective_alpha(d.cl[i], d.delta[i]).to_degrees()
+                - stall_alpha(&sec.polar);
+            if past > 0.0 {
+                count += 1;
+                if worst.is_none_or(|(w, _)| past > w) {
+                    worst = Some((past, i));
+                }
+            }
+        }
+        Self {
+            count,
+            worst: worst.map(|(_, i)| i),
+        }
+    }
+}
+
+/// The decambered state of `base` at angle `alpha` (radians), started from
+/// the decambering `start`.
+fn state_at(
+    prepared: &crate::exec::Prepared,
+    (mesh, camber): (&Mesh, &StripCamber),
+    base: &crate::exec::OperatingPoint,
+    alpha: f64,
+    sections: &[Option<StripSection>],
+    start: &[f64],
+    opts: DecamberOptions,
+) -> Result<Decambered, DecamberError> {
+    let p = crate::exec::OperatingPoint {
+        alpha,
+        ..base.clone()
+    };
+    let cl0 = prepared.strip_cl0(mesh, &p, &vec![0.0; mesh.n_designs]);
+    let s = camber.matrix(mesh, crate::vinfab(p.alpha, p.beta).v, p.wrot);
+    decamber(&cl0, &s, sections, start, opts)
+}
+
+/// Where stall starts, between the angles of a sweep ([`stall_onset`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StallOnset {
+    /// The angle (radians) of the state found with a strip past its
+    /// section's CLmax, `tolerance` or less from [`StallOnset::below`].
+    pub alpha: f64,
+    /// The angle (radians) of the nearest state found with none; `None`
+    /// when the sweep's first solved state is stalled already, whose angle
+    /// is then `alpha`.
+    pub below: Option<f64>,
+    /// The strip (from 0) furthest past its CLmax at `alpha`.
+    pub strip: usize,
+}
+
+/// Where [`stall_onset`] tries to split its interval, in order: a state with
+/// a strip right at its polar's peak, where the lift slope jumps, may not
+/// solve while one beside it does.
+const SPLITS: [f64; 5] = [0.5, 0.375, 0.625, 0.25, 0.75];
+
+/// The angle where stall starts in `sweep` ([`stall_sweep`] with the same
+/// arguments), found between its states (T1588): the interval from the last
+/// state before [`StallSweep::onset`] to that one is halved (or split a
+/// little off the middle where that state does not solve), each middle state
+/// started from the decambering of the interval's unstalled end, until
+/// it is `tolerance` (radians) wide or less, so the angle does not depend on
+/// the sweep's step. `None` when no state of the sweep is stalled.
+///
+/// # Errors
+/// [`decamber`]'s error when no state tried inside an interval solves: right
+/// where a strip reaches a sharp peak there is a gap without solutions
+/// (0.003 deg wide on a rectangular wing of aspect ratio 8), so a
+/// `tolerance` below about 0.005 deg may not be reached.
+///
+/// # Panics
+/// If `tolerance` is not above zero, or `sweep` has another strip count.
+#[allow(clippy::too_many_arguments)]
+pub fn stall_onset(
+    prepared: &crate::exec::Prepared,
+    mesh: &Mesh,
+    camber: &StripCamber,
+    base: &crate::exec::OperatingPoint,
+    sections: &[Option<StripSection>],
+    opts: DecamberOptions,
+    sweep: &StallSweep,
+    tolerance: f64,
+) -> Result<Option<StallOnset>, DecamberError> {
+    assert!(tolerance > 0.0, "a tolerance above zero");
+    let Some((mut alpha, mut strip)) = sweep.onset else {
+        return Ok(None);
+    };
+    // The last solved state before the first stalled one.
+    let before = sweep
+        .points
+        .iter()
+        .filter_map(|p| Some((p.alpha, p.solution.as_ref().ok()?)))
+        .take_while(|(_, d)| PastStall::of(sections, d).worst.is_none())
+        .last();
+    let Some((mut below, d)) = before else {
+        return Ok(Some(StallOnset {
+            alpha,
+            below: None,
+            strip,
+        }));
+    };
+    let mut start = d.delta.clone();
+    while (alpha - below).abs() > tolerance {
+        let state = |t: f64| {
+            let mid = below + t * (alpha - below);
+            let from = (mesh, camber);
+            state_at(prepared, from, base, mid, sections, &start, opts).map(|d| (mid, d))
+        };
+        let (mid, d) = SPLITS[1..]
+            .iter()
+            .fold(state(SPLITS[0]), |found, &t| found.or_else(|_| state(t)))?;
+        if mid == below || mid == alpha {
+            break;
+        }
+        if let Some(worst) = PastStall::of(sections, &d).worst {
+            (alpha, strip) = (mid, worst);
+        } else {
+            below = mid;
+            start = d.delta;
+        }
+    }
+    Ok(Some(StallOnset {
+        alpha,
+        below: Some(below),
+        strip,
+    }))
 }
 
 /// An alpha sweep with decambering (T1037): at each angle of `alphas`
@@ -747,21 +889,21 @@ pub fn stall_sweep(
 ) -> StallSweep {
     let area: Vec<f64> = mesh.strips.iter().map(|s| s.chord * s.width).collect();
     let total: f64 = area.iter().sum();
-    let deldes = vec![0.0; mesh.n_designs];
     let mut start = vec![0.0; mesh.strips.len()];
     let mut from: Option<f64> = None;
     let mut points = Vec::with_capacity(alphas.len());
     let mut clmax: Option<(f64, f64)> = None;
     let mut onset: Option<(f64, usize)> = None;
     for &alpha in alphas {
-        let p = crate::exec::OperatingPoint {
+        let solution = state_at(
+            prepared,
+            (mesh, camber),
+            base,
             alpha,
-            ..base.clone()
-        };
-        let cl0 = prepared.strip_cl0(mesh, &p, &deldes);
-        let vinf = crate::vinfab(p.alpha, p.beta).v;
-        let s = camber.matrix(mesh, vinf, p.wrot);
-        let solution = decamber(&cl0, &s, sections, &start, opts);
+            sections,
+            &start,
+            opts,
+        );
         let cl = solution
             .as_ref()
             .ok()
@@ -775,24 +917,12 @@ pub fn stall_sweep(
             if clmax.is_none_or(|(m, _)| c > m) {
                 clmax = Some((c, alpha));
             }
-            let mut worst: Option<(f64, usize)> = None;
-            let mut past_count = 0;
-            for (i, sec) in sections.iter().enumerate() {
-                let Some(sec) = sec else { continue };
-                let past = sec.curve.effective_alpha(d.cl[i], d.delta[i]).to_degrees()
-                    - stall_alpha(&sec.polar);
-                if past > 0.0 {
-                    past_count += 1;
-                    if worst.is_none_or(|(w, _)| past > w) {
-                        worst = Some((past, i));
-                    }
-                }
-            }
+            let past = PastStall::of(sections, d);
             if onset.is_none() {
-                onset = worst.map(|(_, i)| (alpha, i));
+                onset = past.worst.map(|i| (alpha, i));
             }
-            if past_count > 0 {
-                warning = Some(branch_warning(alpha, past_count, sections.len(), started));
+            if past.count > 0 {
+                warning = Some(branch_warning(alpha, past.count, sections.len(), started));
             }
         }
         points.push(StallPoint {

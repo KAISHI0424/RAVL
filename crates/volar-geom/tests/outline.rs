@@ -97,6 +97,7 @@ fn check_valid(o: &Outline, label: &str) -> Result<(), String> {
 #[test]
 fn every_thick_sample_section_closes_counter_clockwise() {
     let (mut valid, mut flat, mut blunt) = (0, 0, 0);
+    let mut sharp = Vec::new();
     let mut noisy = Vec::new();
     let mut errors = Vec::new();
     for (label, s) in sample_shapes() {
@@ -129,6 +130,11 @@ fn every_thick_sample_section_closes_counter_clockwise() {
                 }
                 valid += 1;
                 blunt += usize::from(o.blunt_trailing_edge);
+                if !o.blunt_trailing_edge {
+                    let gap = (s.z_upper[n - 1] - s.z_lower[n - 1]).abs();
+                    assert!(gap < 1e-15, "{label}: {gap}");
+                    sharp.push(label);
+                }
             }
             Err(OutlineError::NoThickness) => {
                 assert!(
@@ -145,6 +151,7 @@ fn every_thick_sample_section_closes_counter_clockwise() {
     }
     assert_eq!(errors, Vec::<String>::new());
     assert_eq!((valid, flat, blunt), EXPECTED);
+    assert_eq!(sharp, SHARP);
     // The camber-only airfoils of d81 and d81t: thickness noise only.
     let expected_noisy: Vec<String> = ["d81", "d81t"]
         .iter()
@@ -155,9 +162,13 @@ fn every_thick_sample_section_closes_counter_clockwise() {
 
 /// (closed outlines, flat sections refused, blunt trailing edges) on the
 /// 520 sample sections: every thick sample section (the 178 of T036) closes,
-/// and all of them end in a blunt trailing edge (AVL's NACA thickness is
-/// the open one; the sample airfoil files are open too).
-const EXPECTED: (usize, usize, usize) = (178, 342, 178);
+/// and all but [`SHARP`] end in a blunt trailing edge (AVL's NACA thickness
+/// is the open one; the sample airfoil files are open too).
+const EXPECTED: (usize, usize, usize) = (178, 342, 176);
+
+/// The sample sections with a closed trailing edge: AVL's extraction leaves
+/// 5e-17 between its two points, which is no gap (task T2576).
+const SHARP: [&str; 2] = ["d81.avl line 40", "d81t.avl line 40"];
 
 #[test]
 fn naca_0012_hand_values() {

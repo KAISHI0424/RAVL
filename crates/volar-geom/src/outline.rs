@@ -9,7 +9,8 @@
 //! its last point back to its first: across the trailing-edge gap for a
 //! blunt trailing edge, or with no gap for a sharp one, whose single
 //! trailing-edge point is the first point only. A leading edge where both
-//! surfaces meet is one point too, so no point appears twice.
+//! surfaces meet is one point too, so no point appears twice. Points within
+//! [`THICKNESS_TOLERANCE`] of each other meet.
 //!
 //! The points are AVL's (see [`SectionShape`]): a NACA section's camber
 //! height ahead of the maximum camber is AVL's, not the published one, unless
@@ -128,8 +129,16 @@ pub fn closed_outline(shape: &SectionShape) -> Result<Outline, OutlineError> {
     if let Some(station) = (1..n - 1).find(|&i| upper(i) == lower(i)) {
         return Err(OutlineError::Pinched { station });
     }
-    let sharp_le = upper(0) == lower(0);
-    let blunt_te = upper(n - 1) != lower(n - 1);
+    // An edge as thick as rounding noise is sharp: the camber-line
+    // extraction gives a closed trailing edge upper and lower points an ulp
+    // apart, either way round (task T2576). The loft joins them too
+    // ([`crate::loft::EDGE_TOLERANCE`]).
+    let one_point = |i: usize| {
+        let (u, l) = (upper(i), lower(i));
+        (u[0] - l[0]).abs() <= THICKNESS_TOLERANCE && (u[1] - l[1]).abs() <= THICKNESS_TOLERANCE
+    };
+    let sharp_le = one_point(0);
+    let blunt_te = !one_point(n - 1);
     let mut points = Vec::with_capacity(2 * n);
     // Upper surface, trailing edge to leading edge.
     points.extend((0..n).rev().map(upper));

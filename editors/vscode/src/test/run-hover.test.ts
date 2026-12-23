@@ -773,4 +773,64 @@ suite(".run file hovers", () => {
       )) ?? [];
     assert.ok(actions.some((a) => a.title === "Write the unit Lunit in place of m, as AVL 3.52 does"));
   });
+
+  // T2550: vanilla.run holds NUL bytes where AVL writes the unit (T2548).
+  test("vanilla.run's unprintable units get a hint and a fix", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    await ext.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-nul-unit-"));
+    for (const f of ["vanilla.avl", "vanilla.run"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const uri = vscode.Uri.file(path.join(dir, "vanilla.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const lines = doc.getText().split(/\r?\n/);
+    const row = lines.findIndex((l) => l.startsWith(" alpha     ="));
+    assert.strictEqual(lines[row], ` alpha     =   8.24035     ${"\0".repeat(32)}`);
+    const range = new vscode.Range(row, 0, row + 1, 0);
+    const hints = async () =>
+      ((await vscode.commands.executeCommand<vscode.InlayHint[]>("vscode.executeInlayHintProvider", uri, range)) ?? [])
+        .filter((h) => h.position.line === row)
+        .map((h) => `${h.position.character} ${typeof h.label === "string" ? h.label : ""}`);
+    const end = Date.now() + 20000;
+    let got = await hints();
+    while (got.length === 0 && Date.now() < end) {
+      await new Promise((r) => setTimeout(r, 100));
+      got = await hints();
+    }
+    // Right after the value.
+    assert.deepStrictEqual(got, [`${" alpha     =   8.24035".length} deg`]);
+    const actions =
+      (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+        "vscode.executeCodeActionProvider",
+        uri,
+        new vscode.Range(row, 3, row, 3),
+      )) ?? [];
+    const fix = actions.find((a) => a.title === "Write the unit deg as AVL 3.52 does");
+    assert.ok(fix, actions.map((a) => a.title).join("\n"));
+    assert.ok(fix.edit);
+    assert.ok(await vscode.workspace.applyEdit(fix.edit));
+    assert.strictEqual(doc.lineAt(row).text.trimEnd(), " alpha     =   8.24035     deg");
+    // The other lines keep their bytes, and the hint is gone.
+    assert.deepStrictEqual(
+      doc
+        .getText()
+        .split(/\r?\n/)
+        .filter((_, i) => i !== row),
+      lines.filter((_, i) => i !== row),
+    );
+    const gone = Date.now() + 20000;
+    got = await hints();
+    while (got.length > 0 && Date.now() < gone) {
+      await new Promise((r) => setTimeout(r, 100));
+      got = await hints();
+    }
+    assert.deepStrictEqual(got, []);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
 });

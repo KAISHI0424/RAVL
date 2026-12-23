@@ -269,8 +269,7 @@ export function namesFor(answer, id) {
   if (id === "output.sensitivities" || /^derived\.\d+\.path$/.test(id)) {
     // Model paths: header values and dotted paths (not run-case, control
     // or design names).
-    const header = ["Mach", "Sref", "Cref", "Bref", "Xref", "Yref", "Zref", "Zsym", "CDp"];
-    return pathOptions(answer).filter((p) => p.includes(".") || header.includes(p));
+    return pathOptions(answer).filter((p) => p.includes(".") || HEADER_PATHS.includes(p));
   }
   return [];
 }
@@ -727,9 +726,40 @@ export function parseList(text, label) {
   return { value: values };
 }
 
-/** Names separated by commas or spaces. */
-export function parseNames(text) {
-  return text.split(/[\s,]+/).filter((p) => p !== "");
+/** The header values a model path may be (volar-io's `HEADER_KEYS`). */
+const HEADER_PATHS = ["Mach", "Sref", "Cref", "Bref", "Xref", "Yref", "Zref", "Zsym", "CDp"];
+
+/**
+ * Names separated by commas, or by spaces. T2611: a surface's name may hold
+ * a space ("Outer Wing.section5.chord"), so the words between two commas
+ * are split only into names of `known` (the model's paths), or, when that
+ * fails, when each word looks like a path by itself (a header value or a
+ * word with a dot); otherwise they stay one name. Without `known` (the
+ * columns, which hold no spaces) every space splits.
+ */
+export function parseNames(text, known) {
+  const parts = text.split(/,/).map((p) => p.trim().split(/\s+/).filter((w) => w !== ""));
+  if (known === undefined) {
+    return parts.flat();
+  }
+  const isKnown = new Set([...known, ...HEADER_PATHS]);
+  return parts.flatMap((words) => {
+    if (words.length === 0) {
+      return [];
+    }
+    // best[k]: the first k words as known names, the longest ones first.
+    const best = [[]];
+    for (let end = 1; end <= words.length; end++) {
+      for (let start = 0; start < end && best[end] === undefined; start++) {
+        const name = words.slice(start, end).join(" ");
+        if (best[start] !== undefined && isKnown.has(name)) {
+          best[end] = [...best[start], name];
+        }
+      }
+    }
+    const paths = words.every((w) => w.includes(".") || HEADER_PATHS.includes(w));
+    return best[words.length] ?? (paths ? words : [words.join(" ")]);
+  });
 }
 
 /**
@@ -845,7 +875,7 @@ export function changeOf(answer, id, text) {
     }
     case "output.columns":
     case "output.sensitivities": {
-      const names = parseNames(t);
+      const names = key === "columns" ? parseNames(t) : parseNames(t, namesFor(answer, id));
       return set("output", key, names.length === 0 ? null : names);
     }
     default:

@@ -42,6 +42,7 @@ interface Field {
 type Answer = { schema: number; error: unknown; sweep: unknown };
 type Result = { change?: Record<string, unknown>; error?: string };
 interface FormModule {
+  parseNames(text: string, known?: string[]): string[];
   fieldsOf(a: unknown): { error: { line: number; message: string } | null; fields: Field[] };
   changeOf(a: Answer, id: string, text: string): Result;
   addParameter(a: Answer): Record<string, unknown>;
@@ -1909,4 +1910,45 @@ test("T2608: the sensitivities' steps and tolerance fields", async () => {
   ];
   assert.deepStrictEqual(ids({ ...full.sweep, sensitivity_steps: [], sensitivity_tol: null }), empty);
   assert.deepStrictEqual(ids({ ...full.sweep, sensitivity_steps: undefined, sensitivity_tol: undefined }), empty);
+});
+
+test("T2611: a path whose surface name holds a space stays one name", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const paths = ["alpha", "Sref", "Outer Wing.section5.chord", "Outer Wing.angle", "Wing.angle", "Fuse pod.scale_x"];
+  const withModel = { ...full, paths };
+  const known = f.namesFor(withModel, "output.sensitivities");
+  const cases: [string, string[]][] = [
+    ["Outer Wing.section5.chord", ["Outer Wing.section5.chord"]],
+    ["Sref, Outer Wing.section5.chord,Fuse  pod.scale_x ,", ["Sref", "Outer Wing.section5.chord", "Fuse pod.scale_x"]],
+    // Spaces alone, every name known; the longest name wins.
+    ["Sref Outer Wing.angle Wing.angle Cref", ["Sref", "Outer Wing.angle", "Wing.angle", "Cref"]],
+    // Words that look like paths, one not of the model.
+    ["Sref STAB.angel", ["Sref", "STAB.angel"]],
+    // Not a known name: refused as typed, not in pieces.
+    ["Outer Wing.section9.chord", ["Outer Wing.section9.chord"]],
+    [" , ", []],
+    ["", []],
+  ];
+  for (const [text, want] of cases) {
+    assert.deepStrictEqual(f.parseNames(text, known), want, text);
+    const value = want.length === 0 ? null : want;
+    assert.deepStrictEqual(f.changeOf(withModel, "output.sensitivities", text), {
+      change: { op: "set", table: "output", key: "sensitivities", value },
+    });
+  }
+  // A list goes through the form unchanged, also when the model did not read.
+  const list = ["Outer Wing.section5.chord", "Sref", "Fuse pod.scale_x"];
+  const sweep = { ...full.sweep, sensitivities: list.map((name) => ({ name, line: 29 })) };
+  for (const a of [
+    { ...withModel, sweep },
+    { ...full, paths: ["alpha", "beta"], sweep },
+  ]) {
+    const shown = f.fieldsOf(a).fields.find((x) => x.id === "output.sensitivities")?.value ?? "";
+    assert.deepStrictEqual(f.parseNames(shown, f.namesFor(a, "output.sensitivities")), list);
+  }
+  // Columns hold no spaces: every space splits, known or not.
+  assert.deepStrictEqual(f.changeOf(withModel, "output.columns", "CL CD,Cmm  Cm"), {
+    change: { op: "set", table: "output", key: "columns", value: ["CL", "CD", "Cmm", "Cm"] },
+  });
 });

@@ -189,11 +189,15 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         }
     }
     // T1631: controls trimmed to zero moment.
-    let moment_zero =
-        match resolve_zero_moments(&overrides.zero_moments, &controls, &control_names, &name) {
-            Ok(m) => m,
-            Err(msg) => return fail(msg),
-        };
+    let moment_zero = match volar_cli::trim_edit::resolve_zero_moments(
+        &overrides.zero_moments,
+        &controls,
+        &control_names,
+        &name,
+    ) {
+        Ok(m) => m,
+        Err(msg) => return fail(msg),
+    };
     const RATE_FLAGS: [&str; 3] = ["--roll-rate", "--pitch-rate", "--yaw-rate"];
     let rate_flag = (0..3)
         .find(|&i| overrides.rates[i].is_some())
@@ -654,43 +658,6 @@ pub(crate) fn warn_symmetry_plane(
     for w in volar_aero::polar::symmetry_plane_warnings(span, file) {
         eprintln!("{command}: warning: {}: {w}", side.display());
     }
-}
-
-/// The controls `--cm-zero`, `--roll-zero` and `--yaw-zero` name, by
-/// index, with their moment constraints (T1631; `volar modes` too, T1663),
-/// or the message for an unknown or twice-named control. `controls` are
-/// the ones `--control` sets.
-pub(crate) fn resolve_zero_moments(
-    zero_moments: &[(Constraint, String, &'static str)],
-    controls: &[(usize, f64)],
-    control_names: &[&str],
-    name: &str,
-) -> Result<Vec<(usize, Constraint)>, String> {
-    let mut moment_zero = Vec::new();
-    for (c, wanted, flag) in zero_moments {
-        match control_names.iter().position(|n| n == wanted) {
-            Some(i) if controls.iter().any(|&(k, _)| k == i) => {
-                return Err(format!(
-                    "{flag} {wanted}: --control already sets {wanted:?}"
-                ));
-            }
-            Some(i) if moment_zero.iter().any(|&(k, _)| k == i) => {
-                return Err(format!("{flag} {wanted}: {wanted:?} is already trimmed"));
-            }
-            Some(i) => moment_zero.push((i, *c)),
-            None => {
-                let list = if control_names.is_empty() {
-                    "it has none".to_string()
-                } else {
-                    format!("its controls: {}", control_names.join(", "))
-                };
-                return Err(format!(
-                    "{flag} {wanted}: {name} has no control named {wanted:?} ({list})"
-                ));
-            }
-        }
-    }
-    Ok(moment_zero)
 }
 
 /// T1523: the refusal of an existing `--output` FILE without `--force`,

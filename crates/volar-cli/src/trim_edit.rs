@@ -192,3 +192,44 @@ pub fn control_index(names: &[&str], wanted: &str, name: &str) -> Result<usize, 
         format!("{name} has no control named {wanted:?} ({list})")
     })
 }
+
+/// The controls `--cm-zero`, `--roll-zero` and `--yaw-zero` name, by
+/// index, with their moment constraints (T1631; `volar modes` too, T1663),
+/// or the message for an unknown or twice-named control. `controls` are
+/// the ones `--control` sets; each moment comes with its control's name
+/// and the option's, for the messages.
+///
+/// # Errors
+/// The message, starting with the option's name.
+pub fn resolve_zero_moments(
+    zero_moments: &[(Constraint, String, &'static str)],
+    controls: &[(usize, f64)],
+    control_names: &[&str],
+    name: &str,
+) -> Result<Vec<(usize, Constraint)>, String> {
+    let mut moment_zero = Vec::new();
+    for (c, wanted, flag) in zero_moments {
+        match control_names.iter().position(|n| n == wanted) {
+            Some(i) if controls.iter().any(|&(k, _)| k == i) => {
+                return Err(format!(
+                    "{flag} {wanted}: --control already sets {wanted:?}"
+                ));
+            }
+            Some(i) if moment_zero.iter().any(|&(k, _)| k == i) => {
+                return Err(format!("{flag} {wanted}: {wanted:?} is already trimmed"));
+            }
+            Some(i) => moment_zero.push((i, *c)),
+            None => {
+                let list = if control_names.is_empty() {
+                    "it has none".to_string()
+                } else {
+                    format!("its controls: {}", control_names.join(", "))
+                };
+                return Err(format!(
+                    "{flag} {wanted}: {name} has no control named {wanted:?} ({list})"
+                ));
+            }
+        }
+    }
+    Ok(moment_zero)
+}

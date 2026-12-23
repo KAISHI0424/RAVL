@@ -115,8 +115,12 @@ fn edit_for_targets(
 ) -> Result<(), String> {
     let name = path.display().to_string();
     let control_names = loaded.file.control_names();
-    let moment_zero =
-        crate::solve::resolve_zero_moments(&targets.zero_moments, &[], &control_names, &name)?;
+    let moment_zero = volar_cli::trim_edit::resolve_zero_moments(
+        &targets.zero_moments,
+        &[],
+        &control_names,
+        &name,
+    )?;
     let t = volar_cli::trim_edit::TrimTargets {
         cl: targets.cl,
         velocity: targets.velocity,

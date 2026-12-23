@@ -1771,6 +1771,42 @@ def test_modes_at_a_speed_or_lift_equal_the_cli(sample, speeds):
     assert [s["message"] for s in skipped] == [str(e.value)]
 
 
+@pytest.mark.parametrize("sample, roll", [("plane", "aileron"), ("bd", None)])
+def test_modes_trimmed_to_zero_moments_equal_the_cli(sample, roll):
+    """T2682: `cm_zero`, `roll_zero` and `yaw_zero` give the options' cases
+    bit for bit, and an unknown or twice-named control raises their
+    message under the keyword's name."""
+    path = RUNS / f"{sample}.avl"
+
+    def program(*flags, code=0):
+        args = [VOLAR, "modes", str(path), "--json", "-q", "--case", "1", *flags]
+        r = subprocess.run(args, capture_output=True, text=True)
+        assert r.returncode == code, r.stderr
+        return json.loads(r.stdout)["cases"][0] if code == 0 else r.stderr.strip()
+
+    for v in [30, 38.5, 55]:
+        got = volar.modes(path, 1, velocity=v, cm_zero="elevator")
+        assert got == program("--velocity", str(v), "--cm-zero", "elevator")
+        assert got["state"]["velocity"] == v
+        more = dict(cm_zero=["elevator"], yaw_zero=("rudder",))
+        flags = ["--cm-zero", "elevator", "--yaw-zero", "rudder"]
+        if roll:
+            more["roll_zero"] = roll
+            flags += ["--roll-zero", roll]
+        assert volar.modes(path, 1, velocity=v, **more) == program("--velocity", str(v), *flags)
+    for kwargs, flags in [
+        ({"cm_zero": "elevtor"}, ["--cm-zero", "elevtor"]),
+        ({"cm_zero": "elevator", "yaw_zero": "elevator"}, ["--cm-zero", "elevator", "--yaw-zero", "elevator"]),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.modes(path, 1, **kwargs)
+        said = program(*flags, code=1).removeprefix("volar modes: --")
+        assert str(e.value).replace("_", "-") == said
+    for bad in (3, ["elevator", 3]):
+        with pytest.raises(TypeError, match="control's name"):
+            volar.modes(path, 1, cm_zero=bad)
+
+
 def test_modes_target_refusals():
     path = RUNS / "plane.avl"
     for kwargs, said in [

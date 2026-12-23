@@ -88,7 +88,9 @@ modes --polars` does, and the dict says with `clamped`, `re_range`,
 `re_range_at` and `swept` how the tables were read. `velocity=40` (T2679)
 trims the case for level flight at that speed first (in the .mass file's
 units), or `cl=0.6` to that lift coefficient, as `volar modes --velocity`
-and `--cl` do, so a loop over speeds needs no run files. `case=[1, 3]` returns
+and `--cl` do, so a loop over speeds needs no run files;
+`cm_zero="elevator"` (T2682; also `roll_zero` and `yaw_zero`, a name or a
+list) trims that control to zero moment too. `case=[1, 3]` returns
 a list of those cases' dicts (each case once, in run-file order, as
 `volar modes --case 3,1` lists them) and `case=None` one for every
 run case.

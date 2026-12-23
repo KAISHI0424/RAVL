@@ -759,14 +759,17 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// and strips read past a table's edge give a UserWarning. `velocity` trims
 /// each case for level flight at that speed (in the .mass file's units) and
 /// `cl` trims its alpha to that lift coefficient first, as `volar modes
-/// --velocity` and `--cl` do; give one of them. `case=None` gives every run case's dict, in a list, and a list
+/// --velocity` and `--cl` do; give one of them. `cm_zero`, `roll_zero` and
+/// `yaw_zero` name the control, or a list of controls, trimmed to zero
+/// pitching, rolling or yawing moment, as the options of those names.
+/// `case=None` gives every run case's dict, in a list, and a list
 /// of cases (`case=[1, 3]`, or a tuple or range) their dicts, each case once
 /// in run-file order as `volar modes --case 3,1` lists them. Raises
 /// ValueError when the file can't be loaded, a case is not in the run file
 /// or has no modes (the message `volar modes` prints).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, velocity = None, cl = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -778,6 +781,9 @@ fn modes<'py>(
     polars: Option<std::path::PathBuf>,
     velocity: Option<f64>,
     cl: Option<f64>,
+    cm_zero: Option<Names>,
+    roll_zero: Option<Names>,
+    yaw_zero: Option<Names>,
 ) -> PyResult<Bound<'py, PyAny>> {
     if velocity.is_some() && cl.is_some() {
         return Err(PyValueError::new_err("give either velocity or cl"));
@@ -795,6 +801,15 @@ fn modes<'py>(
         velocity,
         ..TrimTargets::default()
     };
+    let mut zero_moments = Vec::new();
+    for (names, moment, option) in [
+        (cm_zero, Constraint::PitchMoment, "cm_zero"),
+        (roll_zero, Constraint::RollMoment, "roll_zero"),
+        (yaw_zero, Constraint::YawMoment, "yaw_zero"),
+    ] {
+        let names = names.map_or_else(Vec::new, |n| n.0);
+        zero_moments.extend(names.into_iter().map(|n| (moment, n, option)));
+    }
     let levels = levels
         .map(volar_cli::cli::levels)
         .transpose()
@@ -825,6 +840,7 @@ fn modes<'py>(
                 &o,
                 polars.as_deref(),
                 &targets,
+                &zero_moments,
             )
         })
         .map_err(PyValueError::new_err)?;
@@ -846,6 +862,27 @@ fn modes<'py>(
         list.append(loads.call1((t,))?)?;
     }
     Ok(list.into_any())
+}
+
+/// One control's name, or a list of them.
+struct Names(Vec<String>);
+
+impl<'a, 'py> FromPyObject<'a, 'py> for Names {
+    type Error = PyErr;
+
+    fn extract(ob: pyo3::Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        if let Ok(n) = ob.extract::<String>() {
+            return Ok(Names(vec![n]));
+        }
+        ob.extract::<Vec<String>>().map(Names).map_err(|_| {
+            let kind = ob.get_type();
+            pyo3::exceptions::PyTypeError::new_err(format!(
+                "expected a control's name (a str) or a list of them, not {}",
+                kind.name()
+                    .map_or_else(|_| "that".into(), |n| n.to_string())
+            ))
+        })
+    }
 }
 
 /// `volar.sensitivities`'s `paths`: one model path (or "all" or "shape")

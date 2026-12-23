@@ -873,6 +873,9 @@ def modes(
     polars: None = None,
     velocity: Optional[float] = None,
     cl: Optional[float] = None,
+    cm_zero: Union[str, Sequence[str], None] = None,
+    roll_zero: Union[str, Sequence[str], None] = None,
+    yaw_zero: Union[str, Sequence[str], None] = None,
 ) -> _ModesCase: ...
 @overload
 def modes(
@@ -886,6 +889,9 @@ def modes(
     polars: _Path,
     velocity: Optional[float] = None,
     cl: Optional[float] = None,
+    cm_zero: Union[str, Sequence[str], None] = None,
+    roll_zero: Union[str, Sequence[str], None] = None,
+    yaw_zero: Union[str, Sequence[str], None] = None,
 ) -> _PolarModesCase: ...
 @overload
 def modes(
@@ -899,6 +905,9 @@ def modes(
     polars: None = None,
     velocity: Optional[float] = None,
     cl: Optional[float] = None,
+    cm_zero: Union[str, Sequence[str], None] = None,
+    roll_zero: Union[str, Sequence[str], None] = None,
+    yaw_zero: Union[str, Sequence[str], None] = None,
 ) -> list[_ModesCase]: ...
 @overload
 def modes(
@@ -912,6 +921,9 @@ def modes(
     polars: _Path,
     velocity: Optional[float] = None,
     cl: Optional[float] = None,
+    cm_zero: Union[str, Sequence[str], None] = None,
+    roll_zero: Union[str, Sequence[str], None] = None,
+    yaw_zero: Union[str, Sequence[str], None] = None,
 ) -> list[_PolarModesCase]: ...
 @overload
 def sweep_summary(path: _Path) -> _SweepSummary: ...

@@ -423,6 +423,7 @@ pub fn file_cases_json(
         o,
         None,
         &crate::trim_edit::TrimTargets::default(),
+        &[],
     )?;
     Ok(cases.into_iter().map(|c| c.map(|(v, _)| v)).collect())
 }
@@ -434,7 +435,9 @@ pub fn file_cases_json(
 /// text beside it names the strips read past a table's edge at the trimmed
 /// state ([`crate::strip_polars::clamp_note`]), `None` when there are none.
 /// Each case is first edited for `targets` (T2679), as `volar modes --cl` and
-/// `--velocity` edit it.
+/// `--velocity` edit it, and its controls named in `zero_moments`
+/// ([`crate::trim_edit::resolve_zero_moments`]) trimmed to zero moment
+/// (T2682).
 ///
 /// # Errors
 /// As [`file_cases_json`], and when the side file is refused.
@@ -445,6 +448,7 @@ pub fn file_cases_json_with(
     o: &CaseOptions,
     polars: Option<&std::path::Path>,
     targets: &crate::trim_edit::TrimTargets,
+    zero_moments: &[(volar_io::run::tables::Constraint, String, &'static str)],
 ) -> Result<Vec<Result<(Value, Option<String>), String>>, String> {
     use crate::strip_polars::{add_state_json, clamp_note, read_polars};
     let mut loaded = load_quiet(path)?;
@@ -465,7 +469,16 @@ pub fn file_cases_json_with(
     };
     let wanted = wanted_cases(asked, n, &loaded.run_name)?;
     let wanted = wanted.as_slice();
-    crate::trim_edit::edit_loaded(&mut loaded, path, wanted, targets);
+    let mut targets = targets.clone();
+    targets
+        .moment_zero
+        .extend(crate::trim_edit::resolve_zero_moments(
+            zero_moments,
+            &targets.controls,
+            &loaded.file.control_names(),
+            &path.display().to_string(),
+        )?);
+    crate::trim_edit::edit_loaded(&mut loaded, path, wanted, &targets);
     let refs = volar_aero::references(&loaded.file.header);
     let polars = polars
         .map(|side| read_polars(side, &loaded.file, path).map(|p| p.with_mesh(&loaded.mesh)))

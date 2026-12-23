@@ -70,6 +70,26 @@ pub fn naca4(designation: i32, x_range: [f64; 2]) -> NacaSection {
     let c = f64::from(icam) / 100.0;
     let p = f64::from(ipos) / 10.0;
     let t = f64::from(ithk) / 100.0;
+    section(c, p, t, x_range)
+}
+
+/// The symmetric NACA 4-digit section of any thickness `t` (a fraction of
+/// the chord, not only whole percents), at the stations of [`naca4`]:
+/// `naca_symmetric(0.12)` is `naca4(12, [0.0, 1.0])` bit for bit. For
+/// `volar stl --flat-thickness` (task T2552).
+pub fn naca_symmetric(t: f64) -> NacaSection {
+    section(0.0, 0.0, t, [0.0, 1.0])
+}
+
+/// The full thickness of a NACA 4-digit section of thickness `t` at chord
+/// fraction `x`.
+pub(crate) fn thickness_at(t: f64, x: f64) -> f64 {
+    station(0.0, 0.0, t, x).1
+}
+
+/// The section with maximum camber `c` at `p` and thickness `t`, as
+/// [`naca4`] samples it.
+fn section(c: f64, p: f64, t: f64, x_range: [f64; 2]) -> NacaSection {
     let [xfmin, xfmax] = x_range;
 
     let n = NACA_STATIONS;

@@ -112,11 +112,7 @@ impl Outline {
 /// where the polygon would not be simple.
 pub fn closed_outline(shape: &SectionShape) -> Result<Outline, OutlineError> {
     let n = shape.stations();
-    if shape
-        .thickness
-        .iter()
-        .all(|&t| t.abs() <= THICKNESS_TOLERANCE)
-    {
+    if shape.has_no_thickness() {
         return Err(OutlineError::NoThickness);
     }
     if let Some(station) = shape

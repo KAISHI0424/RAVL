@@ -214,6 +214,49 @@ impl CaseSolids {
         if chord_points < 2 {
             return Err(PlateError::ChordPoints(chord_points));
         }
+        Ok(self.with_flat_surfaces(file, dir, latin1, |s| {
+            crate::plate::plate_mesh(s, dir, ratio, chord_points)
+                .map_err(|e| format!("no plate: {e}"))
+        }))
+    }
+
+    /// The solids with every surface skipped for having no thickness lofted
+    /// with a NACA 4-digit thickness of `options.flat_thickness` of the
+    /// chord on its flat sections
+    /// ([`crate::section::SectionShape::with_flat_thickness`], task T2552)
+    /// and the other `options`, with its `YDUPLICATE` image, in AVL's order.
+    /// Solids already there and other skips stay; a surface that still can't
+    /// be meshed stays skipped with the new reason. Without a
+    /// `flat_thickness` nothing changes.
+    ///
+    /// # Errors
+    /// [`crate::loft::MeshOptions::check`]'s errors.
+    pub fn with_flat_thickness(
+        &self,
+        file: &AvlFile,
+        dir: &Path,
+        latin1: bool,
+        options: &crate::loft::MeshOptions,
+    ) -> Result<CaseSolids, crate::loft::WingMeshError> {
+        options.check()?;
+        if options.flat_thickness.is_none() {
+            return Ok(self.clone());
+        }
+        Ok(self.with_flat_surfaces(file, dir, latin1, |s| {
+            crate::loft::wing_mesh_opts(s, dir, options).map_err(|e| e.to_string())
+        }))
+    }
+
+    /// The solids with every surface skipped for having no thickness
+    /// replaced by its `mesh` and that mesh's `YDUPLICATE` image, in AVL's
+    /// order; where `mesh` fails the surface stays skipped with its reason.
+    fn with_flat_surfaces(
+        &self,
+        file: &AvlFile,
+        dir: &Path,
+        latin1: bool,
+        mesh: impl Fn(&volar_io::avl::Surface) -> Result<crate::loft::IndexedMesh, String>,
+    ) -> CaseSolids {
         let mut out = self.clone();
         out.skipped.clear();
         for sk in &self.skipped {
@@ -233,7 +276,7 @@ impl CaseSolids {
                 out.skipped.push(sk.clone());
                 continue;
             }
-            match crate::plate::plate_mesh(s, dir, ratio, chord_points) {
+            match mesh(s) {
                 Ok(m) => {
                     // After every solid of an earlier surface.
                     let at = out
@@ -259,13 +302,13 @@ impl CaseSolids {
                     }
                     out.solids.splice(at..at, new);
                 }
-                Err(e) => out.skipped.push(Skipped {
-                    reason: format!("no plate: {e}"),
+                Err(reason) => out.skipped.push(Skipped {
+                    reason,
                     ..sk.clone()
                 }),
             }
         }
-        Ok(out)
+        out
     }
 }
 

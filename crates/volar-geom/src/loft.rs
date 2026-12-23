@@ -57,6 +57,29 @@ pub fn section_ring(shape: &SectionShape, at: &PlacedSection) -> Ring {
     }
 }
 
+/// The ring of a section whose thickness is not the file's but was added
+/// (`shape` from [`SectionShape::with_flat_thickness`], task T2552). The
+/// camber line, midway between the two surfaces, is placed as AVL places
+/// the section ([`place_point`]); the thickness goes along the surface's
+/// unit normal `n`, not along z, so that a fin is thick in y.
+fn thickened_ring(shape: &SectionShape, at: &PlacedSection, n: Vec3) -> Ring {
+    let e = crate::plate::chord_direction(at);
+    let c = at.chord.abs();
+    let side = |x: &[f64], z: &[f64]| -> Vec<Vec3> {
+        (0..shape.stations())
+            .map(|i| {
+                let xc = 0.5 * (shape.x_upper[i] + shape.x_lower[i]);
+                let zc = 0.5 * (shape.z_upper[i] + shape.z_lower[i]);
+                place_point(at, xc, zc) + c * (x[i] - xc) * e + c * (z[i] - zc) * n
+            })
+            .collect()
+    };
+    Ring {
+        upper: side(&shape.x_upper, &shape.z_upper),
+        lower: side(&shape.x_lower, &shape.z_lower),
+    }
+}
+
 /// Leading- and trailing-edge gaps up to this fraction of a ring's chord
 /// are closed into one vertex by [`loft_rings`]. Sample airfoils (`d81.avl`)
 /// end with gaps of about 1e-17 chords, rounding noise of the camber-line
@@ -321,6 +344,14 @@ pub enum WingMeshError {
         /// Why.
         error: crate::outline::OutlineError,
     },
+    /// A section to be given a thickness ([`MeshOptions::flat_thickness`])
+    /// has no direction for it: every leading edge lies on its chord line.
+    NoSpan {
+        /// Section index in the surface (from 0).
+        section: usize,
+        /// The section's line in the `.avl` file.
+        line: usize,
+    },
     /// The rings could not be lofted.
     Loft(LoftError),
     /// [`wing_mesh_with`] was asked for fewer than 2 chordwise points.
@@ -330,6 +361,8 @@ pub enum WingMeshError {
     SharpTe(f64),
     /// [`MeshOptions::max_aspect`] is not a positive finite number.
     MaxAspect(f64),
+    /// [`MeshOptions::flat_thickness`] is not a number above 0 and at most 1.
+    FlatThickness(f64),
 }
 
 impl std::fmt::Display for WingMeshError {
@@ -344,6 +377,10 @@ impl std::fmt::Display for WingMeshError {
             WingMeshError::Outline { line, error, .. } => {
                 write!(f, "section at line {line}: {error}")
             }
+            WingMeshError::NoSpan { line, .. } => write!(
+                f,
+                "section at line {line}: the leading edges have no span direction off the chord"
+            ),
             WingMeshError::Loft(e) => write!(f, "{e}"),
             WingMeshError::ChordPoints(n) => {
                 write!(f, "{n} chordwise points: a wing mesh needs at least 2")
@@ -351,6 +388,10 @@ impl std::fmt::Display for WingMeshError {
             WingMeshError::MaxAspect(x) => {
                 write!(f, "panel aspect limit {x} must be a positive finite number")
             }
+            WingMeshError::FlatThickness(x) => write!(
+                f,
+                "flat section thickness {x} must be a number above 0 and at most 1"
+            ),
             WingMeshError::SharpTe(x) => write!(
                 f,
                 "sharp trailing edge fraction {x} must be a finite number from 0 up"
@@ -443,7 +484,12 @@ pub fn wing_mesh_sharp_te(
     {
         return Err(WingMeshError::ChordPoints(n));
     }
-    wing_mesh_options(surface, dir, chord_points, Some(sharp_te), None)
+    let options = MeshOptions {
+        chord_points,
+        sharp_te: Some(sharp_te),
+        ..MeshOptions::default()
+    };
+    wing_mesh_options(surface, dir, &options)
 }
 
 fn wing_mesh_stations(
@@ -451,7 +497,11 @@ fn wing_mesh_stations(
     dir: &std::path::Path,
     chord_points: Option<usize>,
 ) -> Result<IndexedMesh, WingMeshError> {
-    wing_mesh_options(surface, dir, chord_points, None, None)
+    let options = MeshOptions {
+        chord_points,
+        ..MeshOptions::default()
+    };
+    wing_mesh_options(surface, dir, &options)
 }
 
 /// The most rings [`refine_rings`] inserts in one interval.
@@ -527,6 +577,10 @@ pub struct MeshOptions {
     /// Insert rings so panels are at most about this many times longer
     /// spanwise than wide ([`refine_rings`]).
     pub max_aspect: Option<f64>,
+    /// Give sections with no thickness a NACA 4-digit one of this fraction
+    /// of the chord ([`SectionShape::with_flat_thickness`], task T2552).
+    /// `None`: a surface with such a section has no mesh.
+    pub flat_thickness: Option<f64>,
 }
 
 impl MeshOptions {
@@ -536,7 +590,8 @@ impl MeshOptions {
     /// [`WingMeshError::ChordPoints`] for fewer than 2 points,
     /// [`WingMeshError::SharpTe`] for a fraction that is not a finite number
     /// from 0 up, [`WingMeshError::MaxAspect`] for an aspect limit that is
-    /// not a positive finite number (checked in that order).
+    /// not a positive finite number, [`WingMeshError::FlatThickness`] for a
+    /// thickness that is not above 0 and at most 1 (checked in that order).
     pub fn check(&self) -> Result<(), WingMeshError> {
         if let Some(n) = self.chord_points
             && n < 2
@@ -553,6 +608,11 @@ impl MeshOptions {
         {
             return Err(WingMeshError::MaxAspect(k));
         }
+        if let Some(t) = self.flat_thickness
+            && !(t > 0.0 && t <= 1.0)
+        {
+            return Err(WingMeshError::FlatThickness(t));
+        }
         Ok(())
     }
 }
@@ -562,40 +622,56 @@ impl MeshOptions {
 pub const DEFAULT_MAX_ASPECT: f64 = 50.0;
 
 /// The wing mesh of `surface` built as `options` say (tasks T643, T666,
-/// T667).
+/// T667, T2552).
 ///
 /// # Errors
-/// [`WingMeshError::ChordPoints`], [`WingMeshError::SharpTe`] or
-/// [`WingMeshError::MaxAspect`] for bad options, else as [`wing_mesh`].
+/// [`WingMeshError::ChordPoints`], [`WingMeshError::SharpTe`],
+/// [`WingMeshError::MaxAspect`] or [`WingMeshError::FlatThickness`] for bad
+/// options, else as [`wing_mesh`].
 pub fn wing_mesh_opts(
     surface: &volar_io::avl::Surface,
     dir: &std::path::Path,
     options: &MeshOptions,
 ) -> Result<IndexedMesh, WingMeshError> {
     options.check()?;
-    wing_mesh_options(
-        surface,
-        dir,
-        options.chord_points,
-        options.sharp_te,
-        options.max_aspect,
-    )
+    wing_mesh_options(surface, dir, options)
 }
 
 fn wing_mesh_options(
     surface: &volar_io::avl::Surface,
     dir: &std::path::Path,
-    chord_points: Option<usize>,
-    sharp_te: Option<f64>,
-    max_aspect: Option<f64>,
+    options: &MeshOptions,
 ) -> Result<IndexedMesh, WingMeshError> {
+    let &MeshOptions {
+        chord_points,
+        sharp_te,
+        max_aspect,
+        flat_thickness,
+    } = options;
     let intervals = crate::placement::surface_intervals(surface);
+    // The normals of the sections, for those given a thickness (T2552).
+    let normals = match (flat_thickness, intervals.last()) {
+        (Some(_), Some(last)) => {
+            let placed: Vec<_> = intervals
+                .iter()
+                .map(|i| i.left)
+                .chain([last.right])
+                .collect();
+            crate::plate::section_normals(&placed)
+        }
+        _ => Vec::new(),
+    };
     let mut rings = Vec::with_capacity(surface.sections.len());
     for (k, sec) in surface.sections.iter().enumerate() {
         let shape = crate::section::section_shape(sec, dir).map_err(|_| WingMeshError::Shape {
             section: k,
             line: sec.line,
         })?;
+        let thickened = flat_thickness
+            .filter(|_| shape.has_no_thickness())
+            .map(|t| shape.with_flat_thickness(t));
+        let was_flat = thickened.is_some();
+        let shape = thickened.unwrap_or(shape);
         let outline_error = |error| WingMeshError::Outline {
             section: k,
             line: sec.line,
@@ -625,7 +701,25 @@ fn wing_mesh_options(
                 None => return Err(WingMeshError::Loft(LoftError::TooFewRings(1))),
             },
         };
-        rings.push(section_ring(&shape, &at));
+        if !was_flat {
+            rings.push(section_ring(&shape, &at));
+            continue;
+        }
+        let Some(&Some(mut n)) = normals.get(k) else {
+            return Err(WingMeshError::NoSpan {
+                section: k,
+                line: sec.line,
+            });
+        };
+        // A root section on the mirror plane stays on it, so that it still
+        // meets its image's, unless the surface stands on that plane.
+        if surface.y_duplicate == Some(at.le.y) {
+            let on_plane = Vec3::new(n.x, 0.0, n.z).normalize_or_zero();
+            if on_plane != Vec3::ZERO {
+                n = on_plane;
+            }
+        }
+        rings.push(thickened_ring(&shape, &at, n));
     }
     if let Some(k) = max_aspect {
         rings = refine_rings(&rings, k);

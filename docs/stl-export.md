@@ -31,8 +31,24 @@ Each surface is lofted through its sections in file order:
   wider gap is a blunt edge and gets a strip of its own. Gaps of rounding
   noise would otherwise leave slivers that single-precision STL flattens to
   nothing.
-- A surface with no thickness (only flat default sections) can't be a solid
-  and is skipped with a note, as is a surface whose outline folds over.
+- A surface with a section of no thickness (AVL's flat default, or an
+  airfoil that is only a camber line) can't be a solid and is skipped with a
+  note, as is a surface whose outline folds over. Many models have flat
+  tails and fins; `--flat-thickness` writes them too (below).
+
+### Flat tails and fins
+
+`--flat-thickness FRACTION` gives every section without a thickness that of
+a NACA 4-digit section, FRACTION of the chord at its thickest (0.12 makes a
+flat section a NACA 0012). A camber line is kept, with half the thickness on
+each side. The thickness is measured off the surface, so a fin gets thick in
+y and a V-tail across its own plane. Sections that have a thickness, and
+the surfaces written without the option, stay exactly as they were.
+
+The flat surfaces of a model are not always tails: `b737.avl` also draws its
+fuselage as crossed flat surfaces, which become thick slabs of the same
+FRACTION. Remove such surfaces from a copy of the file, or delete their
+solids by name, before meshing.
 
 With `YDUPLICATE`, the surface's mirror image is a solid of its own. When
 the surface's root section lies on the mirror plane, the surface and its
@@ -69,6 +85,7 @@ per solid.
 | `--ascii` | binary | ASCII STL: a `solid NAME` block per solid, numbers that read back exactly (STL only) |
 | `--chord-points N` | each airfoil's own points | Resample every wing section to N points on each of the upper and lower surfaces (cosine spacing, dense at both edges); N is at least 2 |
 | `--sharp-te FRACTION` | keep every edge | Close each blunt trailing edge whose gap is at most FRACTION of the chord: both edge points move to their midpoint, so the edge strip of sliver triangles goes away. FRACTION is a number from 0 up |
+| `--flat-thickness FRACTION` | leave them out | Write the surfaces whose sections have no thickness too, with a NACA 4-digit thickness of FRACTION of the chord. FRACTION is above 0 and at most 1 |
 | `--body-points N` | 24 | Points around each body ring; N is at least 3 |
 | `--scale K` or `--scale m` | no scaling | Multiply every coordinate by K, or convert to metres with the `Lunit` of the `.mass` file beside the `.avl` file (same name, extension `.mass`; units `m`, `cm`, `mm`, `ft`, `in`, as written) |
 | `--info` | off | After writing, print one line per solid: its triangle count, area, enclosed volume and the x, y and z ranges of its corners, after any scaling |

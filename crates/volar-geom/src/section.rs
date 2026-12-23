@@ -147,6 +147,51 @@ impl SectionShape {
     }
 }
 
+impl SectionShape {
+    /// Whether the section has no thickness at any station (within
+    /// [`crate::outline::THICKNESS_TOLERANCE`] of 0).
+    pub fn has_no_thickness(&self) -> bool {
+        self.thickness
+            .iter()
+            .all(|t| t.abs() <= crate::outline::THICKNESS_TOLERANCE)
+    }
+
+    /// A section with no thickness (every station within
+    /// [`crate::outline::THICKNESS_TOLERANCE`] of 0) given the thickness of
+    /// a NACA 4-digit section, `fraction` of the chord at its thickest
+    /// (task T2552). AVL's flat section becomes [`crate::naca::naca_symmetric`];
+    /// a section with a camber line keeps its stations, slopes and camber
+    /// line, with half the thickness set off on each side normal to it, as
+    /// NACA sections are built (`NACA 2400` becomes `NACA 2412` with 0.12).
+    /// A section that has a thickness is returned as it is.
+    ///
+    /// This is VOLAR's own: AVL's lattice does not use the thickness.
+    pub fn with_flat_thickness(&self, fraction: f64) -> SectionShape {
+        if !self.has_no_thickness() {
+            return self.clone();
+        }
+        if self.kind == SectionKind::Flat {
+            return SectionShape {
+                kind: SectionKind::Flat,
+                ..crate::naca::naca_symmetric(fraction).into()
+            };
+        }
+        let mut out = self.clone();
+        for i in 0..self.stations() {
+            let thk = crate::naca::thickness_at(fraction, self.x[i]);
+            let th = self.slope[i].atan();
+            let xc = 0.5 * (self.x_upper[i] + self.x_lower[i]);
+            let zc = 0.5 * (self.z_upper[i] + self.z_lower[i]);
+            out.thickness[i] = thk;
+            out.x_lower[i] = xc + 0.5 * thk * th.sin();
+            out.x_upper[i] = xc - 0.5 * thk * th.sin();
+            out.z_lower[i] = zc - 0.5 * thk * th.cos();
+            out.z_upper[i] = zc + 0.5 * thk * th.cos();
+        }
+        out
+    }
+}
+
 /// The shape AVL builds for `section` of a file in folder `dir`: its last
 /// `NACA`, `AIRFOIL` or `AFILE` (with its x/c range), or AVL's flat section
 /// without one. An `AFILE` that can't be read, or has no points, gives

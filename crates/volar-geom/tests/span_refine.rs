@@ -110,6 +110,7 @@ fn option_errors_and_planar_volume() {
         chord_points: c,
         sharp_te: t,
         max_aspect: k,
+        ..MeshOptions::default()
     };
     for k in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         let e = wing_mesh_opts(s, Path::new("."), &opts(None, None, Some(k))).unwrap_err();

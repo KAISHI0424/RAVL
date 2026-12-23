@@ -192,6 +192,12 @@ pub enum Command {
         /// edge as the airfoil gives it]
         #[arg(long, value_name = "FRACTION", value_parser = fraction)]
         sharp_te: Option<f64>,
+        /// Give sections that have no thickness (no airfoil in the .avl
+        /// file, or only a camber line) the thickness of a NACA 4-digit
+        /// section, FRACTION of the chord at its thickest, so flat tails
+        /// and fins are written too [default: leave such surfaces out]
+        #[arg(long, value_name = "FRACTION", value_parser = flat_thickness)]
+        flat_thickness: Option<f64>,
         /// Points around each body ring
         #[arg(long, value_name = "N", default_value_t = 24, value_parser = at_least::<3>)]
         body_points: usize,
@@ -1835,6 +1841,14 @@ fn fraction(s: &str) -> Result<f64, String> {
     match s.parse::<f64>() {
         Ok(f) if f.is_finite() && f >= 0.0 => Ok(f),
         _ => Err("must be a finite number from 0 up (a fraction of the chord)".into()),
+    }
+}
+
+/// A number above 0 and at most 1, for `--flat-thickness`.
+fn flat_thickness(s: &str) -> Result<f64, String> {
+    match s.parse::<f64>() {
+        Ok(t) if t > 0.0 && t <= 1.0 => Ok(t),
+        _ => Err("must be a number above 0 and at most 1 (a fraction of the chord)".into()),
     }
 }
 

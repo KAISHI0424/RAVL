@@ -7,8 +7,8 @@
 //! `YDUPLICATE` image; a surface and its image that touch on the symmetry
 //! plane are merged into one solid, so no wall is left between them. The
 //! binary header lists the solids' names. Surfaces with no thickness (flat
-//! default sections) and bodies that can't be meshed are skipped with a
-//! note.
+//! default sections; unless `--flat-thickness` gives them one, task T2552)
+//! and bodies that can't be meshed are skipped with a note.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -37,6 +37,10 @@ pub struct Options {
     /// Close blunt trailing edges up to this fraction of the chord
     /// (`volar_geom::loft::MeshOptions::sharp_te`, task T668).
     pub sharp_te: Option<f64>,
+    /// Give sections with no thickness a NACA 4-digit one of this fraction
+    /// of the chord (`volar_geom::loft::MeshOptions::flat_thickness`, task
+    /// T2552); `None` leaves their surfaces out.
+    pub flat_thickness: Option<f64>,
     /// Points around each body ring.
     pub body_points: usize,
     /// Scale every coordinate (task T636).
@@ -54,6 +58,7 @@ impl Default for Options {
             ascii: false,
             chord_points: None,
             sharp_te: None,
+            flat_thickness: None,
             body_points: BODY_POINTS,
             scale: None,
             info: false,
@@ -95,16 +100,20 @@ pub fn solids(
     options: &Options,
 ) -> Result<CaseSolids, String> {
     let mut c = case_solids(file, dir, latin1, options.body_points).map_err(|e| e.to_string())?;
+    let wing = MeshOptions {
+        chord_points: options.chord_points,
+        sharp_te: options.sharp_te,
+        flat_thickness: options.flat_thickness,
+        ..MeshOptions::default()
+    };
     if options.chord_points.is_some() || options.sharp_te.is_some() {
-        let wing = MeshOptions {
-            chord_points: options.chord_points,
-            sharp_te: options.sharp_te,
-            ..MeshOptions::default()
-        };
         c = c
             .with_wing_options(file, dir, &wing)
             .map_err(|e| e.to_string())?;
     }
+    c = c
+        .with_flat_thickness(file, dir, latin1, &wing)
+        .map_err(|e| e.to_string())?;
     Ok(c.with_touching_pairs_merged(file))
 }
 

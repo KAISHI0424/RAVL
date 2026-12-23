@@ -26,6 +26,7 @@
 
 use crate::Vec3;
 use crate::loft::{IndexedMesh, LoftError, Ring, cosine_stations, loft_rings, place_point};
+use crate::placement::PlacedSection;
 use crate::section::{SectionKind, SectionShape};
 
 /// Why a surface has no plate.
@@ -98,6 +99,29 @@ pub fn camber_points(shape: &SectionShape, n: usize) -> (Vec<f64>, Vec<f64>) {
     (x, z)
 }
 
+/// The unit chord direction of a placed section, incidence included.
+pub(crate) fn chord_direction(at: &PlacedSection) -> Vec3 {
+    (place_point(at, 1.0, 0.0) - place_point(at, 0.0, 0.0)).normalize_or_zero()
+}
+
+/// The unit surface normal at each placed section: `e x d`, with `e` its
+/// chord direction and `d` the leading-edge line through its neighbours,
+/// less its part along `e`. `None` where every leading edge lies on the
+/// section's chord line.
+pub(crate) fn section_normals(placed: &[PlacedSection]) -> Vec<Option<Vec3>> {
+    let last = placed.len().saturating_sub(1);
+    placed
+        .iter()
+        .enumerate()
+        .map(|(k, at)| {
+            let e = chord_direction(at);
+            let d = placed[(k + 1).min(last)].le - placed[k.saturating_sub(1)].le;
+            let n = e.cross(d - d.dot(e) * e).normalize_or_zero();
+            (n != Vec3::ZERO).then_some(n)
+        })
+        .collect()
+}
+
 /// The plate of `surface` (see the module help): thickness `ratio` times
 /// each section's chord, `chord_points` points along each camber line. The
 /// surface only, without its `YDUPLICATE` image.
@@ -129,7 +153,7 @@ pub fn plate_mesh(
             surface.sections.len(),
         )));
     };
-    let last = placed.len() - 1;
+    let normals = section_normals(&placed);
     let mut rings = Vec::with_capacity(placed.len());
     for (k, sec) in surface.sections.iter().enumerate() {
         let shape = crate::section::section_shape(sec, dir).map_err(|_| PlateError::Shape {
@@ -137,15 +161,12 @@ pub fn plate_mesh(
             line: sec.line,
         })?;
         let at = placed[k];
-        let e = (place_point(&at, 1.0, 0.0) - place_point(&at, 0.0, 0.0)).normalize_or_zero();
-        let d = placed[(k + 1).min(last)].le - placed[k.saturating_sub(1)].le;
-        let n = e.cross(d - d.dot(e) * e).normalize_or_zero();
-        if n == Vec3::ZERO {
+        let Some(n) = normals[k] else {
             return Err(PlateError::NoSpan {
                 section: k,
                 line: sec.line,
             });
-        }
+        };
         let half = 0.5 * ratio * at.chord.abs() * n;
         let (x, z) = camber_points(&shape, chord_points);
         let camber: Vec<Vec3> = x

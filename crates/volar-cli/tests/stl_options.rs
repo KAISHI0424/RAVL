@@ -385,16 +385,17 @@ fn help_text() {
          \x20 <FILE>  The .avl file\n\
          \n\
          Options:\n\
-         \x20 -o, --output <OUT>         The file to write [default: FILE with the format's extension]\n\
-         \x20     --format <FORMAT>      The file format: stl, obj (Wavefront OBJ, a group per solid) or vtk (VTK legacy PolyData for ParaView, a solid_id per cell) [default: stl] [possible values: stl, obj, vtk]\n\
-         \x20     --ascii                Write ASCII STL (a `solid NAME` block per solid, numbers that read back exactly) instead of binary\n\
-         \x20     --chord-points <N>     Resample every wing section to N points along the chord, on each of the upper and lower surfaces (cosine spacing, dense at the edges) [default: each airfoil's own points]\n\
-         \x20     --sharp-te <FRACTION>  Close every blunt trailing edge whose gap is at most FRACTION of the chord (both edge points move to their midpoint), so the thin edge strip of sliver triangles goes away [default: keep every edge as the airfoil gives it]\n\
-         \x20     --body-points <N>      Points around each body ring [default: 24]\n\
-         \x20     --scale <K|m>          Multiply every coordinate by K, or give m to convert to metres with the Lunit of FILE's .mass file (FILE with the extension .mass; units m, cm, mm, ft, in)\n\
-         \x20     --info                 Also print each solid's triangle count, area, enclosed volume and bounding box (after any scaling) on stderr\n\
-         \x20 -q, --quiet                Leave out the .avl and .run files' warnings on stderr (errors are still printed)\n\
-         \x20 -h, --help                 Print help\n\
-         \x20 -V, --version              Print version\n"
+         \x20 -o, --output <OUT>               The file to write [default: FILE with the format's extension]\n\
+         \x20     --format <FORMAT>            The file format: stl, obj (Wavefront OBJ, a group per solid) or vtk (VTK legacy PolyData for ParaView, a solid_id per cell) [default: stl] [possible values: stl, obj, vtk]\n\
+         \x20     --ascii                      Write ASCII STL (a `solid NAME` block per solid, numbers that read back exactly) instead of binary\n\
+         \x20     --chord-points <N>           Resample every wing section to N points along the chord, on each of the upper and lower surfaces (cosine spacing, dense at the edges) [default: each airfoil's own points]\n\
+         \x20     --sharp-te <FRACTION>        Close every blunt trailing edge whose gap is at most FRACTION of the chord (both edge points move to their midpoint), so the thin edge strip of sliver triangles goes away [default: keep every edge as the airfoil gives it]\n\
+         \x20     --flat-thickness <FRACTION>  Give sections that have no thickness (no airfoil in the .avl file, or only a camber line) the thickness of a NACA 4-digit section, FRACTION of the chord at its thickest, so flat tails and fins are written too [default: leave such surfaces out]\n\
+         \x20     --body-points <N>            Points around each body ring [default: 24]\n\
+         \x20     --scale <K|m>                Multiply every coordinate by K, or give m to convert to metres with the Lunit of FILE's .mass file (FILE with the extension .mass; units m, cm, mm, ft, in)\n\
+         \x20     --info                       Also print each solid's triangle count, area, enclosed volume and bounding box (after any scaling) on stderr\n\
+         \x20 -q, --quiet                      Leave out the .avl and .run files' warnings on stderr (errors are still printed)\n\
+         \x20 -h, --help                       Print help\n\
+         \x20 -V, --version                    Print version\n"
     );
 }

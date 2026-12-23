@@ -74,6 +74,7 @@ fn options_match_the_help() {
             "--ascii",
             "--body-points",
             "--chord-points",
+            "--flat-thickness",
             "--format",
             "--info",
             "--output",

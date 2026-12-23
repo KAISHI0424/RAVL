@@ -5,9 +5,13 @@ build-backend = "maturin"
 [project]
 name = "RAVL_Aerospace"
 description = "RAVL: a Rust port of MIT's AVL 3.52 vortex-lattice code, from Python"
+readme = "README.md"
 license = { text = "GPL-3.0-or-later" }
 requires-python = ">=3.9"
 dynamic = ["version"]
+
+[project.urls]
+Repository = "https://github.com/KAISHI0424/RAVL"
 
 [tool.maturin]
 module-name = "ravl"

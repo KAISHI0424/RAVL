@@ -1,0 +1,146 @@
+name: Python release
+
+# T2551 (a CI-change task, for T809): on a tag `py-vX.Y.Z` that matches the
+# version in python/ravl-py/Cargo.toml, build the wheels (Linux, Windows,
+# macOS) and the source archive of RAVL_Aerospace and publish them to PyPI
+# by trusted publishing: PyPI trusts this file in the `pypi` environment, so
+# no password or token exists. A pull request that changes this file (or a
+# manual run) is a dry run: the same builds and checks, nothing published.
+
+on:
+  push:
+    tags: ["py-v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/release-py.yml"
+      - "python/ravl-py/pyproject.toml"
+  workflow_dispatch:
+
+concurrency:
+  group: release-py-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the tag against the package's version
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("python/ravl-py/Cargo.toml","rb"))["package"]["version"])')
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "py-v$version" ]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match the package's version, py-v$version"
+              exit 1
+            fi
+          else
+            echo "Dry run: would publish RAVL_Aerospace $version"
+          fi
+
+  wheel:
+    name: release wheel (${{ matrix.os }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Zig's linker targets glibc 2.28, so the wheel installs on older
+          # Linux systems than the runner.
+          - { os: ubuntu-latest, args: "--zig --compatibility manylinux_2_28" }
+          - { os: windows-latest, args: "" }
+          # One wheel for Apple-silicon and Intel Macs.
+          - { os: macos-latest, args: "--target universal2-apple-darwin" }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "maturin[zig]>=1.5,<2" pytest numpy pandas
+      - name: Build the wheel
+        run: maturin build --release --locked --manifest-path python/ravl-py/Cargo.toml --out dist ${{ matrix.args }}
+      - name: Install it
+        run: python -m pip install --no-index --find-links dist RAVL_Aerospace
+      - name: The ravl program the tests compare with
+        run: cargo build --release --locked -p ravl-cli
+      - name: Python tests
+        run: |
+          exe=target/release/ravl
+          if [ "$RUNNER_OS" = "Windows" ]; then exe="$exe.exe"; fi
+          RAVL_BIN="$PWD/$exe" python -m pytest -q -W error::UserWarning python/ravl-py/tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-wheel-${{ matrix.os }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  sdist:
+    name: source archive
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "maturin>=1.5,<2" numpy
+      - run: maturin sdist --manifest-path python/ravl-py/Cargo.toml --out dist
+      - name: It builds and imports from the archive alone
+        run: |
+          python -m pip wheel --no-deps -w /tmp/from-sdist dist/*.tar.gz
+          python -m pip install --no-index /tmp/from-sdist/*.whl
+          cd /tmp && python -c 'import ravl; print(ravl.OUTPUTS)'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  check:
+    name: check the packages
+    needs: [wheel, sdist]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Three wheels and one source archive, as PyPI wants them
+        run: |
+          ls -l dist
+          test "$(ls dist/*.whl | wc -l)" = 3
+          test "$(ls dist/*.tar.gz | wc -l)" = 1
+          pipx run twine check --strict dist/*
+
+  publish:
+    name: publish to PyPI
+    needs: check
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/RAVL_Aerospace/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1

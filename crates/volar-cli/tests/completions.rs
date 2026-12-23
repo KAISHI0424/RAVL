@@ -98,6 +98,7 @@ fn polars_options_complete() {
         "design",
         "timing",
         "output",
+        "parquet",
         "force",
         "json",
         "quiet",

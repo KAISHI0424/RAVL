@@ -307,13 +307,18 @@ fn completions_offer_each_subcommands_options() {
             .mut_subcommand("solve", |s| s.mut_arg("controls", |a| a.short('c')))
             .mut_subcommand("fmt", |s| s.arg(short_only()));
         let fixture = String::from_utf8(completion_of(more.clone(), shell)).unwrap();
-        let named = ["mass: -j", "solve: -c", "fmt: -x"];
+        // (Changing a subcommand moves it in clap's order: compare sorted.)
+        let sorted = |mut lines: Vec<String>| {
+            lines.sort();
+            lines
+        };
+        let named = ["fmt: -x", "mass: -j", "solve: -c"];
         assert_eq!(
-            completion_differences(&fixture, shell, &cmd),
+            sorted(completion_differences(&fixture, shell, &cmd)),
             named.map(|n| format!("{shell}: volar {n} offered but not an option"))
         );
         assert_eq!(
-            completion_differences(&script, shell, &more),
+            sorted(completion_differences(&script, shell, &more)),
             named.map(|n| format!("{shell}: volar {n} not offered"))
         );
         assert_eq!(

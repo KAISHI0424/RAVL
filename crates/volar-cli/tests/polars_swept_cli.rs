@@ -915,9 +915,9 @@ fn swept_listings_name_the_sweep() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
-/// T1481: `volar modes` (eigenvalues and `--table`) and `volar locus`
-/// with the swept file open with T1461's line (locus as a `#` comment,
-/// like its table's own head); with plain polars the outputs carry no
+/// T1481: `volar modes --table` and `volar locus` with the swept file open
+/// with T1461's line (locus as a `#` comment, like its table's own head),
+/// and `volar modes`' eigenvalues hold it in their second line (T2631); with plain polars the outputs carry no
 /// such line, and the rest is the same shape. `volar response` stays a
 /// bare CSV.
 #[test]
@@ -941,8 +941,21 @@ fn modes_and_locus_name_the_sweep() {
             out(&a)
         };
         let (swept, plain) = (run("swept.polars"), run("plain.polars"));
-        let body = swept.strip_prefix(header).expect("the header line first");
+        // T2631: the eigenvalue text keeps AVL's three header lines.
+        let body = if extra.is_empty() {
+            assert_eq!(
+                swept.lines().nth(1),
+                Some(&*format!("# {}", header.trim_end()))
+            );
+            swept.replacen(&format!("# {header}"), "# \n", 1)
+        } else {
+            swept
+                .strip_prefix(header)
+                .expect("the header line first")
+                .to_string()
+        };
         assert!(!plain.contains("Section polars"), "{extra:?}");
+        assert_eq!(swept.matches("Section polars").count(), 1, "{extra:?}");
         assert_eq!(body.lines().count(), plain.lines().count(), "{extra:?}");
         assert_ne!(body, plain, "{extra:?}");
     }
@@ -979,9 +992,9 @@ fn modes_and_locus_name_the_sweep() {
 
 /// T1483: `volar modes --eig` with the swept file names it in the second
 /// header line, the one AVL leaves blank, so AVL's reader (EIGINP, which
-/// skips three lines) still finds the same eigenvalues as the text output
-/// shows; a line more would be a read error. With plain polars the file
-/// is the text output, byte for byte.
+/// skips three lines) still finds the same eigenvalues; a line more would
+/// be a read error. The file is the text output, byte for byte, with
+/// swept (T2631) and with plain polars.
 #[test]
 fn the_eigenvalue_file_names_the_sweep() {
     let d = b737("modes-eig-header");
@@ -998,13 +1011,13 @@ fn the_eigenvalue_file_names_the_sweep() {
     };
     let line = "Section polars: swept.polars (simple sweep theory)\n";
     let (text, eig) = run("swept.polars");
-    let body = text.strip_prefix(line).unwrap();
-    assert_ne!(eig, body);
-    assert_eq!(eig.replacen(&format!("# {line}"), "# \n", 1), body);
+    assert_eq!(eig, text);
     assert_eq!(
         eig.lines().nth(1).unwrap(),
         format!("# {}", line.trim_end())
     );
+    let body = &eig.replacen(&format!("# {line}"), "# \n", 1);
+    assert_ne!(&eig, body);
     // AVL's reader: the same numbers as without the words.
     let read = |t: &str| volar_dyn::eigen::read_eig_file(t).unwrap();
     let data = read(&eig);

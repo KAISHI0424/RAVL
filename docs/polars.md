@@ -106,9 +106,11 @@ names it in its summary line (`NAME.avl: solved 1 run case, with simple
 sweep theory, 0 failed, 0 warnings`, T1458). A text listing solved with
 it (solve, trim, run, derivs, hinge, shear) opens with the line `Section
 polars: swept.polars (simple sweep theory)`; with plain polars the
-listings stay AVL's (T1461). `volar modes` prints the same line first, and
-`volar locus` as a `#` comment before its table; `volar response` stays a
-bare CSV (T1481). On b737 with one table on every section
+listings stay AVL's (T1461). `volar modes --table` prints the same line first, and
+`volar locus` as a `#` comment before its table; the eigenvalue text of
+`volar modes` and its `--eig` file hold it in their second line, which AVL
+leaves blank, so AVL's MODE menu still reads them (T1483, T2631);
+`volar response` stays a bare CSV (T1481). On b737 with one table on every section
 (cd 0.0062 at cl 0.25 for Re 1e6, 0.004 for Re 1e8; the volar-cli test
 polars_swept_cli.rs writes it), `volar solve b737.avl --polars swept.polars`
 trims run case 1 to CDvis 0.01523, against 0.02144 with the same file

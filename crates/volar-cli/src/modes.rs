@@ -473,10 +473,10 @@ pub fn run(
         }
     }
     let failed = !skipped.is_empty();
-    let eig_text = eig_file(&loaded.file.header.title, &runs);
     let swept = polars.filter(|p| crate::solve::swept_json(p) == serde_json::Value::Bool(true));
+    let eig_text = swept_eig_text(&eig_file(&loaded.file.header.title, &runs), swept);
     if let Some(eig) = eig
-        && let Err(e) = std::fs::write(eig, swept_eig_text(&eig_text, swept))
+        && let Err(e) = std::fs::write(eig, &eig_text)
     {
         return fail(format!("can't write {}: {e}", eig.display()));
     }
@@ -587,10 +587,11 @@ pub fn run(
         }
         eig_text
     };
-    // T1481: text solved with swept polars names the sweep first, as the
-    // listings of T1461 do.
+    // T1481: a table solved with swept polars names the sweep first, as
+    // the listings of T1461 do (T2631: the eigenvalue text names it in the
+    // header line AVL leaves blank).
     let out = match swept {
-        Some(p) if !json => crate::solve::swept_header(p) + &out,
+        Some(p) if table => crate::solve::swept_header(p) + &out,
         _ => out,
     };
     // T1522: or into the --output file.
@@ -602,7 +603,7 @@ pub fn run(
     }
 }
 
-/// `--eig`'s file (T1483): AVL's text, naming the side file in its second
+/// The eigenvalue text and `--eig`'s file (T1483, T2631): AVL's, naming the side file in its second
 /// line when the system was trimmed with swept polars. AVL's reader
 /// (EIGINP) skips exactly three header lines whatever they hold and then
 /// reads numbers, so the sweep can stand in the one AVL leaves blank

@@ -175,6 +175,39 @@ assert!(x[0][je::Q] < 0.0);
 assert!(x[1][je::Q].abs() < 1e-6);
 ```
 
+### In Python, over speed
+
+`volar.modes` of the Python module (`python/volar-py`) takes the targets of
+`volar modes --velocity` and `--cm-zero`, so a loop over speeds needs no run
+files. With the plane sample's files in the current folder:
+
+```python
+import volar
+
+for v in (40, 50, 60, 70):  # ft/s, the .mass file's units
+    case = volar.modes("plane.avl", 1, velocity=v, cm_zero="elevator")
+    modes = {m["name"]: m for m in case["modes"]}
+    sp, ph = modes["short_period"], modes["phugoid"]
+    print(
+        f"{v} alpha {case['state']['alpha']:.2f}",
+        f"short period {sp['damping_ratio']:.3f} at {sp['natural_frequency']:.2f} rad/s,",
+        f"phugoid {ph['damping_ratio']:.4f} at {ph['natural_frequency']:.3f} rad/s",
+    )
+```
+
+prints
+
+```text
+40 alpha 6.10 short period 0.718 at 6.05 rad/s, phugoid 0.0205 at 0.839 rad/s
+50 alpha 2.44 short period 0.722 at 7.57 rad/s, phugoid 0.0125 at 0.672 rad/s
+60 alpha 0.46 short period 0.723 at 9.07 rad/s, phugoid 0.0116 at 0.560 rad/s
+70 alpha -0.73 short period 0.723 at 10.58 rad/s, phugoid 0.0142 at 0.480 rad/s
+```
+
+Each case is level flight at that speed with the elevator holding pitch trim.
+The short period's frequency grows with speed while its damping ratio hardly
+changes; the phugoid slows down as the airplane speeds up.
+
 ## Animation
 
 MODE's `X` command animates one mode: the eigenvector is scaled so that its largest state change is half of its reference (`EVNORM`: positions over `Bref`, speeds over `V`, rates over `V / Bref`, Euler angles over 0.5 rad), times the user's factor `EIGENF`, and the real part of `EFAC exp(lambda t) v` is added to the trimmed pose. Positions are in Earth axes in the geometry's length unit (x aft, y right, z up, as AVL draws them); angles are bank, elevation and heading in radians. With camera panning on (AVL's default) the trimmed aircraft stays put; with it off it flies its trimmed path. Both come as CSV (`time,x,y,z,phi,theta,psi`) or JSON for the GUI.

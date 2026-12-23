@@ -3430,3 +3430,28 @@ def test_loads_page_makes_nodal_loads(tmp_path, monkeypatch):
     assert abs(there - moment).max() > 1e-3 * m_max
     # Every node lies within the wing's span and aft of its nose.
     assert (np.abs(node[:, 1]) < 5.0).all() and (node[:, 0] > 0.0).all()
+
+
+def test_dynamics_page_python_block_runs(tmp_path, monkeypatch, capsys):
+    """T2683: docs/dynamics.md's Python block, run as written in a folder
+    with the plane sample, prints the text block below it, and what the page
+    says of the numbers holds."""
+    page = (ROOT / "docs" / "dynamics.md").read_text(encoding="utf-8").replace("\r\n", "\n")
+    blocks = page.split("```python\n")[1:]
+    assert len(blocks) == 1
+    code, rest = blocks[0].split("```", 1)
+    want = rest.split("```text\n")[1].split("```")[0]
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    monkeypatch.chdir(tmp_path)
+    exec(compile(code, "dynamics.md", "exec"), {})
+    assert capsys.readouterr().out == want
+    found = []
+    for v in (40, 50, 60, 70):
+        case = volar.modes("plane.avl", 1, velocity=v, cm_zero="elevator")
+        modes = {m["name"]: m for m in case["modes"]}
+        found.append((modes["short_period"], modes["phugoid"]))
+    for (sp, ph), (sp2, ph2) in zip(found, found[1:]):
+        assert sp2["natural_frequency"] > 1.1 * sp["natural_frequency"]
+        assert abs(sp2["damping_ratio"] / sp["damping_ratio"] - 1) < 0.01
+        assert ph2["natural_frequency"] < ph["natural_frequency"]

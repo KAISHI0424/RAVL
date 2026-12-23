@@ -1,0 +1,343 @@
+//! T2727: a side file's flap tables in `volar stall`, `volar solve
+//! --decamber` and `volar check`.
+//!
+//! tests/data/flap-tables: a flat wing of span 8 and chord 1 with a flap on
+//! its outer panels, and a side file with one polar for every section and a
+//! flap table at 0, 10 and 20 deg whose polars gain 0.045 of lift and lose
+//! 0.2 deg of stall angle per degree. The table of `volar stall` is
+//! `stall_sweep`'s on `flapped_sections`' polars bit for bit, and `volar
+//! solve --decamber`'s strips lie on the polar of their own deflection to
+//! 1e-9. Every command that has no use for the tables refuses them.
+
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use serde_json::{Value, json};
+use volar_aero::Prepared;
+use volar_aero::decamber::{
+    DecamberOptions, FlapTable, StripSection, flapped_sections, stall_margins, stall_sweep,
+};
+use volar_geom::mesh::Mesh;
+use volar_io::polar::PolarSet;
+use volar_testdata::workspace_root;
+
+fn data() -> PathBuf {
+    workspace_root().join("tests/data/flap-tables")
+}
+
+/// A copy of the data's folder.
+fn scratch(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!(
+        "volar-stall-flaps-{tag}-{}",
+        volar_testdata::test_id()
+    ));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for e in std::fs::read_dir(data()).unwrap() {
+        let p = e.unwrap().path();
+        std::fs::copy(&p, d.join(p.file_name().unwrap())).unwrap();
+    }
+    d
+}
+
+fn volar(dir: &Path, args: &[&str]) -> (Option<i32>, String, String) {
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
+    (out.status.code(), text(out.stdout), text(out.stderr))
+}
+
+fn polar(name: &str) -> PolarSet {
+    let csv = std::fs::read_to_string(data().join(name)).unwrap();
+    let mut sets = volar_io::polar::read_polar_csv(&csv).unwrap();
+    assert_eq!(sets.len(), 1, "{name}");
+    sets.remove(0)
+}
+
+/// The polar at `flap` degrees, row by row between the table's.
+fn polar_at(flap: f64) -> PolarSet {
+    let (lo, hi, t) = if flap <= 10.0 {
+        (polar("up.csv"), polar("ten.csv"), flap / 10.0)
+    } else {
+        (polar("ten.csv"), polar("twenty.csv"), (flap - 10.0) / 10.0)
+    };
+    let mid = |a: &[f64], b: &[f64]| -> Vec<f64> {
+        a.iter().zip(b).map(|(a, b)| a + t * (b - a)).collect()
+    };
+    PolarSet {
+        cl: mid(&lo.cl, &hi.cl),
+        cd: mid(&lo.cd, &hi.cd),
+        cm: mid(&lo.cm, &hi.cm),
+        ..lo
+    }
+}
+
+fn mesh() -> (volar_io::avl::AvlFile, Mesh) {
+    let file = volar_io::case::load(&data().join("wing.avl")).unwrap().avl;
+    let mesh = Mesh::from_avl(&file, &data(), false).unwrap();
+    (file, mesh)
+}
+
+/// The strips whose middle is on an outer panel (|y| > 2), which the flap
+/// moves.
+fn outer(mesh: &Mesh) -> Vec<bool> {
+    mesh.strips
+        .iter()
+        .map(|s| (s.le.y + 0.5 * s.width).abs() > 2.0)
+        .collect()
+}
+
+#[test]
+fn volar_stall_is_the_librarys_sweep_on_the_flapped_polars() {
+    let d = scratch("sweep");
+    let (file, mesh) = mesh();
+    let xyz = file.header.xyz_ref;
+    let prep = Prepared::new(&file, &mesh, 0.0, xyz, xyz).unwrap();
+    let camber = prep.strip_camber(&mesh).unwrap();
+    let base = vec![Some(StripSection::new(polar("up.csv")).unwrap()); mesh.strips.len()];
+    let table = FlapTable::new(
+        vec![0.0, 10.0, 20.0],
+        vec![polar("up.csv"), polar("ten.csv"), polar("twenty.csv")],
+    )
+    .unwrap();
+    let alphas: Vec<f64> = (0..=10).map(|k| 2.0 * f64::from(k)).collect();
+    let radians: Vec<f64> = alphas.iter().map(|a| a.to_radians()).collect();
+    let area: f64 = mesh.strips.iter().map(|s| s.chord * s.width).sum();
+    let mut largest = Vec::new();
+    for flap in [0.0, 5.0, 10.0, 17.5] {
+        let state = volar_aero::OperatingPoint {
+            alpha: 0.0,
+            beta: 0.0,
+            wrot: volar_geom::Vec3::ZERO,
+            delcon: vec![flap],
+            mach: 0.0,
+            xyz_ref: xyz,
+            cdref: 0.0,
+        };
+        let sections = flapped_sections(&mesh, &base, 0, &table, &[flap]).unwrap();
+        let opts = DecamberOptions {
+            follow: true,
+            ..DecamberOptions::default()
+        };
+        let sweep = stall_sweep(&prep, &mesh, &camber, &state, &radians, &sections, opts);
+        let control = format!("flap={flap}");
+        let args = ["stall", "wing.avl", "--alpha=0:20:11", "--control"];
+        let args = [&args[..], &[&control, "--json", "-q"]].concat();
+        let (code, out, err) = volar(&d, &args);
+        assert_eq!(code, Some(0), "{flap}: {err}");
+        assert!(err.starts_with("volar stall: warning: section polars read past"));
+        let v: Value = serde_json::from_str(&out).unwrap();
+        let points = v["points"].as_array().unwrap();
+        assert_eq!(points.len(), alphas.len());
+        let mut most = 0;
+        for (k, p) in points.iter().enumerate() {
+            let at = format!("flap {flap}, alpha {}", alphas[k]);
+            let want = sweep.points[k].solution.as_ref().unwrap();
+            let cl: f64 = want
+                .cl
+                .iter()
+                .zip(&mesh.strips)
+                .map(|(cl, s)| cl * (s.chord * s.width))
+                .sum::<f64>()
+                / area;
+            assert_eq!(p["alpha"], json!(alphas[k]), "{at}");
+            assert_eq!(p["CL"], json!(cl), "{at}");
+            let past: Vec<usize> = stall_margins(&sections, want)
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| m.is_some_and(|m| m < 0.0))
+                .map(|(j, _)| j + 1)
+                .collect();
+            assert_eq!(p["stalled"], json!(past), "{at}");
+            most = most.max(past.len());
+        }
+        assert!(most > 10, "flap {flap}: at most {most} strips stall");
+        largest.push(v["CLmax"]["CL"].as_f64().unwrap());
+        // Without its flap lines the side file gives the flapped strips the
+        // unflapped polar: the same lattice, another lift past stall.
+        std::fs::write(
+            d.join("plain.polars"),
+            "Wing, 1, up.csv\nWing, 2, up.csv\nWing, 3, up.csv\n",
+        )
+        .unwrap();
+        let (_, plain, _) = volar(&d, &[&args[..], &["--polars=plain.polars"]].concat());
+        let plain: Value = serde_json::from_str(&plain).unwrap();
+        let last = |v: &Value, key: &str| v["points"][10][key].clone();
+        assert_eq!(last(&v, "CL_lattice"), last(&plain, "CL_lattice"));
+        assert_eq!(last(&v, "CL") == last(&plain, "CL"), flap == 0.0, "{flap}");
+    }
+    assert!(largest[1] > largest[0] && largest[2] > largest[1]);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn volar_solve_puts_each_strip_on_its_deflections_polar() {
+    let d = scratch("solve");
+    let (_, mesh) = mesh();
+    let outer = outer(&mesh);
+    assert_eq!(outer.iter().filter(|o| **o).count(), mesh.strips.len() / 2);
+    for (alpha, flap) in [
+        (6.0, 0.0),
+        (6.0, 5.0),
+        (18.0, 5.0),
+        (16.0, 10.0),
+        (15.0, 17.5),
+    ] {
+        let at = format!("alpha {alpha}, flap {flap}");
+        let (alpha_arg, control) = (format!("--alpha={alpha}"), format!("--control=flap={flap}"));
+        let args = [
+            "solve",
+            "wing.avl",
+            &alpha_arg,
+            &control,
+            "--polars=wing.polars",
+        ];
+        let (code, out, _) = volar(&d, &[&args[..], &["--decamber", "--json"]].concat());
+        assert_eq!(code, Some(0), "{at}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        let strips = v["cases"][0]["decambered"]["strips"].as_array().unwrap();
+        assert_eq!(strips.len(), mesh.strips.len());
+        for (j, s) in strips.iter().enumerate() {
+            let here = polar_at(if outer[j] { flap } else { 0.0 });
+            let num = |key: &str| s[key].as_f64().unwrap();
+            let on = here.at_alpha(num("alpha_eff")).unwrap().cl;
+            let off = num("cl") - on;
+            assert!(off.abs() <= 1e-9, "{at}: strip {}: {off:e} off", j + 1);
+            // The rows' largest lift: 14 deg less 0.2 per degree of flap, on
+            // the table's rows of whole degrees.
+            if outer[j] && [0.0, 5.0, 10.0].contains(&flap) {
+                let peak = 14.0 - 0.2 * flap;
+                let got = num("alpha_stall");
+                assert!((got - peak).abs() <= 1.0, "{at}: strip {}: {got}", j + 1);
+            } else if !outer[j] {
+                assert_eq!(num("alpha_stall"), 14.0, "{at}: strip {}", j + 1);
+            }
+        }
+    }
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// docs/decambering.md's example is what the program prints.
+#[test]
+fn the_page_shows_the_commands_output() {
+    let page = workspace_root().join("docs/decambering.md");
+    let page = std::fs::read_to_string(page).unwrap();
+    let page = page.replace("\r\n", "\n");
+    let at = page.find("--control flap=10` finds:").unwrap();
+    let block = page[at..].split("```text\n").nth(1).unwrap();
+    let block = block.split("```").next().unwrap();
+    let args = ["stall", "wing.avl", "--alpha", "0:20:11", "--control"];
+    let mut shown = String::new();
+    for flap in ["flap=0", "flap=10"] {
+        let (code, _, err) = volar(&data(), &[&args[..], &[flap]].concat());
+        assert_eq!(code, Some(0));
+        let lines: Vec<&str> = err.lines().skip(1).collect();
+        shown.push_str(&format!("{flap}\n{}\n", lines.join("\n")));
+    }
+    assert_eq!(block, shown);
+}
+
+#[test]
+fn a_deflection_outside_the_table() {
+    let d = scratch("outside");
+    let (_, mesh) = mesh();
+    let first = outer(&mesh).iter().position(|o| *o).unwrap() + 1;
+    let why = |flap: &str| {
+        format!("strip {first}: flap deflection {flap} deg is outside its flap table's 0 to 20 deg")
+    };
+    for flap in ["20.5", "-1"] {
+        let control = format!("--control=flap={flap}");
+        let (code, out, err) = volar(&d, &["stall", "wing.avl", "--alpha=0", &control]);
+        assert_eq!((code, out.as_str()), (Some(1), ""), "{flap}");
+        let want = format!("volar stall: run case 1 of wing.avl: {}\n", why(flap));
+        assert_eq!(err, want);
+        let args = ["solve", "wing.avl", "--alpha=0", &control, "--decamber"];
+        let (code, out, err) = volar(&d, &[&args[..], &["--polars=wing.polars", "-q"]].concat());
+        assert_eq!((code, out.as_str()), (Some(1), ""), "{flap}");
+        let want = format!(
+            "volar solve: run case 1 of wing.avl: --decamber: {}",
+            why(flap)
+        );
+        assert_eq!(err.lines().last(), Some(want.as_str()));
+    }
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn the_other_commands_refuse_flap_tables() {
+    let d = scratch("refused");
+    let why = "wing.polars: line 4: flap tables are only read by `volar stall`, `volar solve \
+               --decamber` and `volar check`";
+    for args in [
+        &["solve", "wing.avl"][..],
+        &["solve", "wing.avl", "--json"],
+        &["derivs", "wing.avl"],
+        &["hinge", "wing.avl"],
+        &["shear", "wing.avl"],
+        &["trim", "wing.avl", "--cl=0.3"],
+        &["grid", "wing.avl", "--vary=alpha=0:1:2"],
+        &["polars", "wing.avl", "--alpha=0"],
+    ] {
+        let (code, out, err) = volar(&d, &[args, &["--polars=wing.polars"]].concat());
+        assert_eq!((code, out.as_str()), (Some(1), ""), "{args:?}: {err}");
+        assert!(err.trim_end().ends_with(why), "{args:?}: {err}");
+    }
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn volar_check_names_the_tables() {
+    let d = scratch("check");
+    let (code, with, err) = volar(&d, &["check", "wing.avl"]);
+    assert_eq!((code, err.as_str()), (Some(0), ""));
+    let line = "wing.polars: flap table: control flap, 3 deflections from 0 to 20 deg\n";
+    assert!(with.contains(line), "{with}");
+    let (_, json_with, _) = volar(&d, &["check", "wing.avl", "--polars=wing.polars", "--json"]);
+
+    let side = std::fs::read_to_string(d.join("wing.polars")).unwrap();
+    let plain: String = side.split_inclusive('\n').take(3).collect();
+    std::fs::write(d.join("wing.polars"), &plain).unwrap();
+    let (_, without, _) = volar(&d, &["check", "wing.avl"]);
+    assert_eq!(with.replace(line, ""), without);
+    let (_, json_without, _) = volar(&d, &["check", "wing.avl", "--polars=wing.polars", "--json"]);
+    let parse = |t: &str| -> Value { serde_json::from_str(t).unwrap() };
+    let mut v = parse(&json_with);
+    let flaps = v["polars"].as_object_mut().unwrap().remove("flaps");
+    let want = json!([{"control": "flap", "deflections": [0.0, 10.0, 20.0]}]);
+    assert_eq!(flaps, Some(want));
+    assert_eq!(v, parse(&json_without));
+
+    // One deflection is a table too.
+    std::fs::write(
+        d.join("wing.polars"),
+        format!("{plain}flap flap, 2.5 = up.csv\n"),
+    )
+    .unwrap();
+    let (_, one, _) = volar(&d, &["check", "wing.avl"]);
+    assert!(
+        one.contains("control flap, 1 deflection from 2.5 to 2.5 deg\n"),
+        "{one}"
+    );
+
+    // What is wrong with a flap line stops the check at that line.
+    for (text, problem) in [
+        (
+            format!("{plain}flap slat, 0 = up.csv\n"),
+            "wing.polars:4: error: ",
+        ),
+        (
+            format!("swept\n{side}"),
+            "wing.polars:5: error: flap tables don't go with the `swept` line\n",
+        ),
+    ] {
+        std::fs::write(d.join("wing.polars"), text).unwrap();
+        let (code, out, _) = volar(&d, &["check", "wing.avl"]);
+        assert_eq!(code, Some(1));
+        assert!(out.contains(problem), "{out}");
+    }
+    std::fs::remove_dir_all(&d).unwrap();
+}

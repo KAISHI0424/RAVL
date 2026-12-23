@@ -143,7 +143,10 @@ the text prints after its count, and (T1176) `uncovered_strips`: the
 strips (from 1) no section polar covers, as the text's note names them,
 and (T1437) `swept`: whether the side file has the `swept` line (simple
 sweep theory, which every command reading the file uses, T1456; `--solve`
-is text only and names it in its summary line, T1458), and (T1181)
+is text only and names it in its summary line, T1458), and (T2727), only
+when the side file has `flap` lines, `flaps`: each flap table's `control`
+and its `deflections` in degrees (read by `volar stall` and
+`volar solve --decamber`), and (T1181)
 `symmetry_plane_warnings`: one object per polar on a surface in the plane
 of symmetry whose cm is not zero at cl 0 (`surface`, `table` from 1,
 `cm`, and the text's warning as `message`); or, when the side file stops, `error`

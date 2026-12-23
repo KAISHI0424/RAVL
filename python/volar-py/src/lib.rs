@@ -27,7 +27,7 @@ use volar_aero::exec::{
 use volar_aero::polar::{PolarSolveError, StripClamps, solve_with_span_polars_clamps};
 use volar_cli::strip_polars::{
     PolarTrimError, Polars, ReRange, add_state_json, case_reynolds, clamp_note,
-    exec_with_side_polars, polar_loads, read_polars,
+    exec_with_side_polars, polar_loads, read_polars, read_polars_with_flaps,
 };
 use volar_cli::trim_edit::{
     TrimTargets, control_index, edit_case, edit_default_constraints, edit_default_point,
@@ -111,7 +111,13 @@ fn side_opens(side: &std::path::Path) -> PyResult<()> {
 /// contents are refused a ValueError, each with the program's message.
 fn read_side(m: &Loaded, side: &std::path::Path) -> PyResult<Polars> {
     side_opens(side)?;
-    read_polars(side, &m.case.avl, &m.case.avl_path)
+    on_mesh(m, read_polars(side, &m.case.avl, &m.case.avl_path))
+}
+
+/// The polars read, on the configuration's mesh; a ValueError with the
+/// program's message.
+fn on_mesh(m: &Loaded, polars: Result<Polars, String>) -> PyResult<Polars> {
+    polars
         .map(|p| p.with_mesh(&m.mesh))
         .map_err(PyValueError::new_err)
 }
@@ -684,7 +690,8 @@ impl Prepared {
     /// state started from the one before, so begin below stall). `beta`,
     /// `wrot` and `delcon` are `evaluate`'s, and `polars` names the side file
     /// of section polars, read at the Reynolds numbers of the setup's run
-    /// case. Returns a dict of numpy arrays, angles in radians: per angle
+    /// case; with its flap tables the strips a control moves stall on their
+    /// deflection's polar. Returns a dict of numpy arrays, angles in radians: per angle
     /// `alpha`, `CL` (from the decambered strips), `CL_lattice` (the
     /// lattice's own) and `on_branch` (False for the nearest solution found,
     /// off the branch of the state before); per angle and strip `cl`,
@@ -711,11 +718,11 @@ impl Prepared {
     ) -> PyResult<Bound<'py, PyDict>> {
         let alphas = alpha.list()?;
         let m = &self.model;
-        let args = SideArgs::new(Some(polars), false, None, None)?;
         let point = self.point(0.0, beta, wrot, delcon)?;
-        let side = self
-            .side(args, self.case, false)?
-            .expect("a side file is given");
+        side_opens(&polars)?;
+        let polars = read_polars_with_flaps(&polars, &m.case.avl, &m.case.avl_path);
+        let polars = on_mesh(m, polars)?;
+        let reynolds = side_reynolds(m, self.case, &polars)?;
         let name = m.case.avl_path.display();
         let head = format!("run case {} of {name}", self.case);
         let table = py
@@ -723,8 +730,8 @@ impl Prepared {
                 volar_cli::stall_table::stall_table(
                     &self.prepared,
                     (&m.case.avl, &m.mesh),
-                    &side.polars.span,
-                    &side.reynolds,
+                    (&polars.span, &polars.flaps),
+                    &reynolds,
                     &point,
                     &alphas,
                 )

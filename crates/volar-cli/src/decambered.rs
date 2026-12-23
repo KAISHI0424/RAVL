@@ -6,10 +6,11 @@
 
 use serde_json::{Value, json};
 use volar_aero::decamber::{
-    DecamberOptions, Decambered, StallPoint, StripCamber, StripSection, stall_alpha, stall_listing,
-    stall_margins, stall_sweep_while,
+    DecamberOptions, Decambered, StallPoint, StripCamber, StripSection, flapped_sections,
+    stall_alpha, stall_listing, stall_margins, stall_sweep_while,
 };
 use volar_aero::polar::{SpanPolars, strip_weights};
+use volar_aero::side_flaps::SideFlap;
 use volar_aero::strip_sections::{StripSections, strip_sections};
 use volar_aero::{OperatingPoint, Prepared};
 use volar_geom::mesh::Mesh;
@@ -52,19 +53,28 @@ pub fn approach(alpha: f64) -> Vec<f64> {
 
 /// What decambering a state at the Mach number `mach` needs: each strip's
 /// section polar at the Reynolds number `reynolds[j]` (and which strips are
-/// outside a table), and the strips' camber solutions.
+/// outside a table), and the strips' camber solutions. The strips a control
+/// of `flaps` moves get its table's polar at their deflection, from the
+/// control values `delcon` (degrees; T2727).
 ///
 /// # Errors
-/// The message of polars that give a strip no lift curve.
+/// The message of polars that give a strip no lift curve, or of a deflection
+/// outside its flap table.
 pub fn strips(
     prep: &Prepared,
     (file, mesh): (&AvlFile, &Mesh),
-    polars: &SpanPolars,
+    (polars, flaps): (&SpanPolars, &[SideFlap]),
     reynolds: &[f64],
-    mach: f64,
+    (mach, delcon): (f64, &[f64]),
 ) -> Result<(StripSections, StripCamber), String> {
     let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
-    let sections = strip_sections(polars, &weights, reynolds, mach).map_err(|e| e.to_string())?;
+    let mut sections =
+        strip_sections(polars, &weights, reynolds, mach).map_err(|e| e.to_string())?;
+    for flap in flaps {
+        let SideFlap { control, table } = flap;
+        sections.sections = flapped_sections(mesh, &sections.sections, *control, table, delcon)
+            .map_err(|e| e.to_string())?;
+    }
     let camber = prep.strip_camber(mesh).map_err(|e| e.to_string())?;
     Ok((sections, camber))
 }
@@ -82,11 +92,12 @@ pub fn strips(
 pub fn decambered_state(
     prep: &Prepared,
     (file, mesh): (&AvlFile, &Mesh),
-    polars: &SpanPolars,
+    polars: (&SpanPolars, &[SideFlap]),
     reynolds: &[f64],
     point: &OperatingPoint,
 ) -> Result<DecamberedState, String> {
-    let (sections, camber) = strips(prep, (file, mesh), polars, reynolds, point.mach)?;
+    let at = (point.mach, &point.delcon[..]);
+    let (sections, camber) = strips(prep, (file, mesh), polars, reynolds, at)?;
     let sections = sections.sections;
     let alphas = approach(point.alpha);
     // States Newton's steps don't reach from the last one, right at a peak or

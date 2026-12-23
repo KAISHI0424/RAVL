@@ -9,7 +9,7 @@ use std::path::Path;
 use volar_io::avl::AvlFile;
 
 use crate::decamber::{DecamberError, FlapTable, FlapTableProblem};
-use crate::polar::{SideFileError, SpanPolars, read_side_file, read_table_text};
+use crate::polar::{SideFileError, SpanPolars, read_side_file, read_table_text, side_file_swept};
 
 /// The word a flap line starts with.
 pub const FLAP_KEYWORD: &str = "flap";
@@ -29,6 +29,9 @@ pub struct SideFlap {
 pub enum FlapLineProblem {
     /// The reader has no use for flap tables ([`read_side_file`]).
     NotUsed,
+    /// The side file also has the `swept` line: simple sweep theory would
+    /// turn a flap's polars too, by a hinge line's sweep nobody gave.
+    Swept,
     /// Not `flap CONTROL, DEG = FILE; DEG = FILE; ...`.
     Syntax,
     /// No control of the `.avl` file has this name.
@@ -52,7 +55,11 @@ pub enum FlapLineProblem {
 impl std::fmt::Display for FlapLineProblem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NotUsed => write!(f, "flap tables are not used here"),
+            Self::NotUsed => write!(
+                f,
+                "flap tables are only read by `volar stall`, `volar solve --decamber` and `volar check`"
+            ),
+            Self::Swept => write!(f, "flap tables don't go with the `swept` line"),
             Self::Syntax => write!(
                 f,
                 "expected `flap control, degrees = polar file; degrees = polar file; ...`"
@@ -103,7 +110,13 @@ pub fn read_side_file_with_flaps(
         others.push('\n');
     }
     let polars = read_side_file(&others, file, dir);
-    let flaps = read_flaps(&lines, file, dir);
+    let flaps = match lines.first() {
+        Some(&(line, _)) if side_file_swept(text) => {
+            let problem = FlapLineProblem::Swept;
+            Err(SideFileError::Flap { line, problem })
+        }
+        _ => read_flaps(&lines, file, dir),
+    };
     match (polars, flaps) {
         (Ok(polars), Ok(flaps)) => Ok((polars, flaps)),
         (Err(a), Err(b)) => Err(if b.line() < a.line() { b } else { a }),

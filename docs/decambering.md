@@ -66,8 +66,24 @@ A strip's polar is read at its own Reynolds and Mach numbers and blended from th
 
 Past stall more than one solution can fit. `--decamber` follows the one that comes from 0 deg, a degree at a time, and a warning on stderr says so when a strip is past its largest lift. At a sharp peak or inside a stall jump the steps can stop short of a solution. Then the strips' equations are followed through the polars' rows, from the last state and from states near it, to one that fits; the warning calls it the nearest found, and the next degree goes on from the state before it.
 
+## Flaps
+
+A flap that moves changes where its strips stall. A line `flap CONTROL, 0 = up.csv; 10 = ten.csv; 20 = twenty.csv` in the side file gives a control one polar per deflection, in degrees, all with the same rows of alpha. `volar stall` and `--decamber` then put each strip the control moves on the polar of its own deflection, and the other strips stay on their sections' polars. On a flat wing with a flap on its outer half (`tests/data/flap-tables`), `volar stall wing.avl --alpha 0:20:11` with `--control flap=0` and then with `--control flap=10` finds:
+
+```text
+flap=0
+volar stall: largest CL 1.31265 at alpha 18.0000 deg
+volar stall: stall starts at alpha 16.7500 deg, on strip 2 (Wing, y 0.0861)
+flap=10
+volar stall: largest CL 1.45629 at alpha 16.0000 deg
+volar stall: stall starts at alpha 16.0000 deg, on strip 8 (Wing, y 1.8040)
+```
+
+The flap adds lift, and stall starts earlier, just inside it. A deflection between two of the table's gets the straight line between their rows, and one outside the table is an error that names the strip. `volar check wing.avl` lists the tables. The other commands refuse a side file with `flap` lines, and so do these two when it has the `swept` line.
+
 ## Limits
 
+- In `volar solve --decamber`, AVL's listings above the block take a flapped strip's profile drag from its sections' polars, not from the flap table.
 - The strips are solved, the listings are not: CLtot, the moments and the derivatives above the block stay the lattice's.
 - Drag and moments past stall are the polars' at the strip's lift in `volar solve --polars`, which knows no stalled side; read them only before stall.
 - An effective angle outside a polar's rows is an error that names the strip. Give the polar more rows.

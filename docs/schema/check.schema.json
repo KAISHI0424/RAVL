@@ -273,6 +273,32 @@
                   "description": "T1437: whether the side file holds the swept line (simple sweep theory, as volar polars uses it for the case).",
                   "type": "boolean"
                 },
+                "flaps": {
+                  "description": "T2727: the flap tables of volar stall and volar solve --decamber, only when the side file has flap lines: each one's control and deflections in degrees.",
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "control": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "deflections": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "required": [
+                      "control",
+                      "deflections"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
                 "symmetry_plane_warnings": {
                   "description": "T1181: the polars on surfaces in the plane of symmetry whose cm is not zero at cl 0 (they roll and yaw the airplane), as the text's warning lines give them.",
                   "type": "array",

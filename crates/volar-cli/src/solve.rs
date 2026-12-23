@@ -40,7 +40,7 @@ use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
 use volar_cli::shear_json::shear_json;
 use volar_cli::solve_json::{SolvedCase, add_elements_json, run_title, solve_json};
 pub(crate) use volar_cli::strip_polars::{
-    Polars, clamp_note, clamped_json, polar_loads, read_polars, strip_runs,
+    Polars, clamp_note, clamped_json, polar_loads, read_polars, read_polars_with_flaps, strip_runs,
 };
 use volar_cli::strip_polars::{ReRange, StripTables, add_side_json, add_state_json};
 use volar_cli::trim_edit::{control_index, edit_default_constraints, edit_default_point};
@@ -243,8 +243,14 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             }
         }
     }
+    // T2727: the stall model reads flap tables too.
+    let read = if listings.decamber {
+        read_polars_with_flaps
+    } else {
+        read_polars
+    };
     let polars = match &listings.polars {
-        Some(p) => match read_polars(p, &file, path) {
+        Some(p) => match read(p, &file, path) {
             Ok(mut polars) => {
                 polars.span.karman_tsien = listings.karman_tsien;
                 // T1354: Lock's wave drag over each strip's profile drag.
@@ -1256,7 +1262,7 @@ impl Model<'_> {
         let state = volar_cli::decambered::decambered_state(
             &prep,
             (file, mesh),
-            &polars.span,
+            (&polars.span, &polars.flaps),
             &reynolds,
             point,
         )

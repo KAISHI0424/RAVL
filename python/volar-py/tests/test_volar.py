@@ -4002,6 +4002,35 @@ def test_stall_equals_volar_stall(tmp_path, monkeypatch, beta, flap, mach):
     assert bare == 5
 
 
+def test_stall_reads_flap_tables(tmp_path, monkeypatch):
+    """T2727: a side file's flap tables in `Prepared.stall`: `volar stall`'s
+    numbers bit for bit; other readers refuse them."""
+    for f in (ROOT / "tests" / "data" / "flap-tables").iterdir():
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    monkeypatch.chdir(tmp_path)
+    model = volar.load("wing.avl")
+    setup = model.prepare()
+    degrees = [2.0 * k for k in range(11)]
+    alphas = [math.radians(a) for a in degrees]
+    for flap in [0.0, 5.0, 17.5]:
+        args = ["--alpha=0:20:11", f"--control=flap={flap}"]
+        want, _ = volar_json("stall", "wing.avl", *args)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            got = setup.stall(alphas, delcon=[flap], polars="wing.polars")
+        assert got["CL"].tolist() == [p["CL"] for p in want["points"]]
+        past = [[j + 1 for j, s in enumerate(row) if s] for row in got["stalled"]]
+        assert past == [p["stalled"] for p in want["points"]]
+        assert len(past[-1]) > 10
+        assert got["CLmax"]["CL"] == want["CLmax"]["CL"]
+    with pytest.raises(ValueError) as e:
+        setup.stall(alphas, delcon=[21.0], polars="wing.polars")
+    outside = "strip 9: flap deflection 21 deg is outside its flap table's 0 to 20 deg"
+    assert outside in str(e.value)
+    with pytest.raises(ValueError, match="wing.polars: line 4: flap tables are only read by"):
+        volar.solve("wing.avl", polars="wing.polars")
+
+
 def test_stall_without_a_solution_and_refusals(tmp_path, monkeypatch):
     """T2710: an angle no solution is found at keeps its row; what the
     method refuses."""

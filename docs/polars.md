@@ -101,7 +101,12 @@ rows of alpha, for the stall model (T1594, [decambering.md](decambering.md)).
 `volar_aero::side_flaps::read_side_file_with_flaps` reads them with the other
 lines, as a `FlapTable` per control, and `write_flap_line` writes one
 (`side_flaps.rs`).
-`read_side_file` refuses them, since its lookups have no use for them.
+`volar stall`, `volar solve --decamber` and Python's `Prepared.stall` give
+the strips the control moves the polar of their deflection, between the
+table's by straight lines (T2727); a deflection outside the table stops with
+the strip's name. `volar check` lists the tables, one line each. Every other
+command refuses the lines, as `read_side_file` does, since its lookups have
+no use for them, and so does a side file with the `swept` line below.
 
 A side file whose first line is `swept` switches on simple sweep theory
 (`side_file_swept`), and `volar check --polars` says so after its count

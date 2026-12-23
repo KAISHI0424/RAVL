@@ -70,7 +70,7 @@ fn read(text: &str, dir: &Path) -> Result<Vec<SideFlap>, SideFileError> {
 fn the_lines_among_the_others() {
     let dir = folder("lines");
     let text = "# polars\nWing, 1, a.csv\n  flap aileron ,-5=b.csv;0 = a.csv ; 5.5 = c.csv\n\
-                flap fence, 2, b.csv\n\nflap\tflap, 0 = a.csv\nswept\nWing, 2, c.csv\n";
+                flap fence, 2, b.csv\n\nflap\tflap, 0 = a.csv\nWing, 2, c.csv\n";
     let file = plane();
     let (polars, flaps) = read_side_file_with_flaps(text, &file, &dir).unwrap();
     // The surface lines as without the flap lines.
@@ -112,6 +112,11 @@ fn refusals() {
             "#\nflap slat, 0 = a.csv",
             2,
             "no control is named slat".into(),
+        ),
+        (
+            "flap flap, 0 = a.csv\nswept",
+            1,
+            "flap tables don't go with the `swept` line".into(),
         ),
         (
             twice,
@@ -180,7 +185,11 @@ fn refusals() {
     // The plain reader has no use for them.
     let e = read_side_file("Wing, 1, a.csv\nflap flap, 0 = a.csv\n", &plane(), &dir);
     let e = e.unwrap_err();
-    assert_eq!(e.to_string(), "line 2: flap tables are not used here");
+    assert_eq!(
+        e.to_string(),
+        "line 2: flap tables are only read by `volar stall`, `volar solve --decamber` and \
+         `volar check`"
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

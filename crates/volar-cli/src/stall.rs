@@ -110,11 +110,9 @@ fn table(
         run: loaded.run,
     };
     let (file, mesh) = (&case.avl, &loaded.mesh);
-    let explicit = given
-        .map(|g| crate::solve::read_polars(g, file, path))
-        .transpose()?;
+    let polars = volar_cli::strip_polars::read_polars_with_flaps(&side, file, path)?;
     let session =
-        volar_cli::strip_polars::session(&case, mesh, k, &loaded.run_name, explicit.as_ref())?;
+        volar_cli::strip_polars::session(&case, mesh, k, &loaded.run_name, Some(&polars))?;
     if !quiet {
         warn_symmetry_plane("volar stall", &side, &session.polars, file);
     }
@@ -135,7 +133,7 @@ fn table(
     let table = stall_table(
         &prep,
         (file, mesh),
-        &session.polars,
+        (&session.polars, &polars.flaps),
         reynolds,
         &point,
         &radians,

@@ -620,6 +620,9 @@ enum SideReport {
         /// The polars that would roll and yaw a symmetric airplane
         /// (`volar_aero::polar::symmetry_plane_warnings`, T1181).
         symmetry: Vec<volar_aero::polar::SymmetryPlaneWarning>,
+        /// The controls with a flap table and its deflections in degrees
+        /// (T2727), in the side file's order.
+        flaps: Vec<(String, Vec<f64>)>,
     },
     /// It stops at `line` with `message`.
     Stop { line: usize, message: String },
@@ -630,14 +633,25 @@ fn side_report(side: &Path, file: &AvlFile) -> Result<SideReport, String> {
     let name = side.display().to_string();
     let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {name}: {e}"))?;
     let dir = side.parent().unwrap_or(Path::new(""));
-    Ok(match volar_aero::polar::read_side_file(&text, file, dir) {
-        Ok(p) => SideReport::Counts {
+    let read = volar_aero::side_flaps::read_side_file_with_flaps(&text, file, dir);
+    Ok(match read {
+        Ok((p, flaps)) => SideReport::Counts {
             with: p.sections.iter().flatten().filter(|s| s.is_some()).count(),
             total: p.sections.iter().map(Vec::len).sum(),
             tables: p.tables.len(),
             summary: volar_aero::polar::polar_summary(&p, file),
             uncovered: uncovered_strips(&p, file),
             symmetry: volar_aero::polar::symmetry_plane_warnings(&p, file),
+            flaps: {
+                let names = file.control_names();
+                flaps
+                    .iter()
+                    .map(|f| {
+                        let name = names[f.control].to_string();
+                        (name, f.table.deflections().to_vec())
+                    })
+                    .collect()
+            },
         },
         Err(e) => {
             let line = e.line();
@@ -695,7 +709,8 @@ fn strip_runs(strips: &[usize]) -> String {
 /// (`true`: exit code 1), else `FILE: K of N sections have a polar (T
 /// polar tables)`, the line `FILE: simple sweep theory on (swept)` when
 /// the side file has the `swept` line (T1438), followed by one line per section
-/// (`volar_aero::polar::polar_summary_text`, T1132) and, when some strips
+/// (`volar_aero::polar::polar_summary_text`, T1132), one line per flap
+/// table (`FILE: flap table: ...`, T2727) and, when some strips
 /// have no section polar, a note naming them (T1173), then one
 /// `FILE: warning: ...` line per polar that would roll and yaw a
 /// symmetric airplane (T1181). `Err` when the side file can't be read.
@@ -709,6 +724,7 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
             summary,
             uncovered,
             symmetry,
+            flaps,
         } => {
             // T1438: a side file with the `swept` line says so.
             let swept = if std::fs::read(side)
@@ -723,6 +739,16 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
                 if tables == 1 { "" } else { "s" },
                 volar_aero::polar::polar_summary_text(&summary)
             );
+            // T2727: the flap tables of the stall model.
+            for (control, at) in &flaps {
+                text.push_str(&format!(
+                    "{name}: flap table: control {control}, {} deflection{} from {} to {} deg\n",
+                    at.len(),
+                    if at.len() == 1 { "" } else { "s" },
+                    at[0],
+                    at[at.len() - 1]
+                ));
+            }
             // T1173: the strips no section polar covers.
             if !uncovered.is_empty() {
                 text.push_str(&format!(
@@ -748,7 +774,8 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
 /// `uncovered_strips` of the text's note (T1176), its
 /// `symmetry_plane_warnings` (T1181: surface, table from 1, cm, message)
 /// and whether it has the
-/// `swept` line (T1437), or its stop
+/// `swept` line (T1437), its `flaps` when it has flap tables (T2727:
+/// `control` and `deflections` in degrees), or its stop
 /// as `error` (`line`, `message`; a file that can't be read has line
 /// `null`). `true` when it stops (exit code 1).
 pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
@@ -762,8 +789,9 @@ pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
             summary,
             uncovered,
             symmetry,
-        }) => (
-            json!({
+            flaps,
+        }) => {
+            let mut report = json!({
                 "file": name,
                 "sections_with_polar": with,
                 "sections": total,
@@ -783,9 +811,16 @@ pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
                     .collect::<Vec<_>>(),
                 // T1437: the side file's `swept` line.
                 "swept": volar_cli::strip_polars::side_swept(side),
-            }),
-            false,
-        ),
+            });
+            // T2727: only a side file with flap lines has the key.
+            if !flaps.is_empty() {
+                report["flaps"] = flaps
+                    .iter()
+                    .map(|(control, at)| json!({"control": control, "deflections": at}))
+                    .collect();
+            }
+            (report, false)
+        }
         Ok(SideReport::Stop { line, message }) => (
             json!({"file": name, "error": {"line": line, "message": message}}),
             true,

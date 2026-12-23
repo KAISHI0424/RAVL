@@ -1180,6 +1180,32 @@ fn solve_polars_output() {
     }
 }
 
+/// T2727: `volar check --json` of a side file with flap tables has `flaps`.
+#[test]
+fn check_flap_tables_output() {
+    let s = schema("check.schema.json");
+    let dir = workspace_root().join("tests/data/flap-tables");
+    let v = volar(
+        &dir,
+        &["check", "--json", "wing.avl", "--polars", "wing.polars"],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    let flaps = json!([{"control": "flap", "deflections": [0.0, 10.0, 20.0]}]);
+    assert_eq!(v["polars"]["flaps"], flaps);
+    for wrong in [
+        json!([]),
+        json!(null),
+        json!([{"control": "flap"}]),
+        json!([{"control": "", "deflections": [0.0]}]),
+        json!([{"control": "flap", "deflections": []}]),
+        json!([{"control": "flap", "deflections": ["0"]}]),
+    ] {
+        let mut m = v.clone();
+        m["polars"]["flaps"] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "flaps {wrong}");
+    }
+}
+
 /// T1111: `volar derivs`, `hinge` and `shear` with `--json --polars`
 /// name the side file, as their schemas allow.
 #[test]

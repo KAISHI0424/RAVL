@@ -10,9 +10,10 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use volar_aero::exec::exec_with_polars;
 use volar_aero::polar::{
-    PolarSession, PolarSolveError, SpanPolars, StripClamps, StripWeight, UnitScales, polar_drag,
-    polar_moment, strip_weights,
+    PolarSession, PolarSolveError, SideFileError, SpanPolars, StripClamps, StripWeight, UnitScales,
+    polar_drag, polar_moment, read_side_file, strip_weights,
 };
+use volar_aero::side_flaps::{SideFlap, read_side_file_with_flaps};
 use volar_aero::{
     AxisOptions, DirectError, OperatingPoint, Prepared, RunConstraints, Session, TRIM_ITERATIONS,
     TrimError, TrimOptions, Trimmed, case_constraints, operating_point,
@@ -38,6 +39,9 @@ pub struct Polars {
     /// The side file's `swept` line (T1456): simple sweep theory on, set
     /// on `span` by [`Polars::with_mesh`] once the mesh is built.
     pub swept: bool,
+    /// The side file's flap tables (T1594), for the stall model; empty from
+    /// [`read_polars`], which refuses them.
+    pub flaps: Vec<SideFlap>,
 }
 
 impl Polars {
@@ -57,11 +61,35 @@ impl Polars {
 /// file's units (a unit name VOLAR doesn't know is refused). `Err` holds
 /// the message.
 pub fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Result<Polars, String> {
+    read_with(side, avl_path, |text, dir| {
+        read_side_file(text, file, dir).map(|span| (span, Vec::new()))
+    })
+}
+
+/// [`read_polars`] of a side file that may hold flap tables too (T2727).
+///
+/// # Errors
+/// As [`read_polars`].
+pub fn read_polars_with_flaps(
+    side: &Path,
+    file: &AvlFile,
+    avl_path: &Path,
+) -> Result<Polars, String> {
+    read_with(side, avl_path, |text, dir| {
+        read_side_file_with_flaps(text, file, dir)
+    })
+}
+
+/// [`read_polars`] with `read` for the side file's text and folder.
+fn read_with(
+    side: &Path,
+    avl_path: &Path,
+    read: impl Fn(&str, &Path) -> Result<(SpanPolars, Vec<SideFlap>), SideFileError>,
+) -> Result<Polars, String> {
     let shown = side.display();
     let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {shown}: {e}"))?;
     let dir = side.parent().unwrap_or(Path::new(""));
-    let span =
-        volar_aero::polar::read_side_file(&text, file, dir).map_err(|e| format!("{shown}: {e}"))?;
+    let (span, flaps) = read(&text, dir).map_err(|e| format!("{shown}: {e}"))?;
     // T1456: the `swept` line switches on simple sweep theory
     // (`Polars::with_mesh` applies it).
     let swept = volar_aero::polar::side_file_swept(&text);
@@ -73,6 +101,7 @@ pub fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Result<Polar
         span,
         scales,
         swept,
+        flaps,
     })
 }
 

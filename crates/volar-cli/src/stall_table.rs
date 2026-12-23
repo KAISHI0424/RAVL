@@ -10,6 +10,7 @@ use volar_aero::decamber::{
     DecamberOptions, StallOnset, StallSweep, StripSection, stall_margins, stall_onset, stall_sweep,
 };
 use volar_aero::polar::SpanPolars;
+use volar_aero::side_flaps::SideFlap;
 use volar_aero::strip_sections::StripSections;
 use volar_aero::{OperatingPoint, Prepared};
 use volar_geom::mesh::Mesh;
@@ -46,21 +47,24 @@ pub struct StallTable {
 
 /// The sweep of `alphas` (radians, in the order given: up and back down
 /// follows the stalled branch down) about the state `point`, the strips'
-/// polars read at the Reynolds numbers `reynolds`. States that Newton's steps
+/// polars read at the Reynolds numbers `reynolds` and those of the flap
+/// tables at the state's deflections. States that Newton's steps
 /// from the last one don't reach come from
 /// [`DecamberOptions::follow`]. The design variables are zero.
 ///
 /// # Errors
-/// The message of polars that give a strip no lift curve.
+/// The message of polars that give a strip no lift curve, or of a deflection
+/// outside its flap table.
 pub fn stall_table(
     prep: &Prepared,
     (file, mesh): (&AvlFile, &Mesh),
-    polars: &SpanPolars,
+    polars: (&SpanPolars, &[SideFlap]),
     reynolds: &[f64],
     point: &OperatingPoint,
     alphas: &[f64],
 ) -> Result<StallTable, String> {
-    let (sections, camber) = strips(prep, (file, mesh), polars, reynolds, point.mach)?;
+    let at = (point.mach, &point.delcon[..]);
+    let (sections, camber) = strips(prep, (file, mesh), polars, reynolds, at)?;
     let StripSections { sections, clamped } = sections;
     let opts = DecamberOptions {
         follow: true,

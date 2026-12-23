@@ -91,3 +91,9 @@ written gives exit code 1, and no file is written.
 - Every solid RAVL writes is closed and outward facing: RAVL's tests read
   each sample's STL back and check that every edge is shared by exactly two
   triangles and that the enclosed volume is positive.
+- OpenFOAM's own `surfaceCheck` (v1912, 2026-12-22) agrees on `b737.avl`
+  (with `--scale m`) and `bd.avl`: "Surface is closed. All edges connected
+  to two faces.", no illegal triangles, and one connected part per solid.
+  It rates many triangles as thin (quality below 0.05), because a panel is
+  as long as the span between two sections; `snappyHexMesh` only needs the
+  surface closed, not its triangles even.

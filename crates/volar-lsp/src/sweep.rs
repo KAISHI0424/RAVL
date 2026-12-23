@@ -3076,7 +3076,10 @@ pub const PREVIEW_BUILD_MAX: usize = 100_000;
 /// "points": [[value...]...]}` with the first [`PREVIEW_POINTS`] of
 /// `SweepFile::points` (one value per parameter, in file order), `total`
 /// its point count (`null` when too large to count) and `points` `null`
-/// when the sweep has more than [`PREVIEW_BUILD_MAX`] points.
+/// when the sweep has more than [`PREVIEW_BUILD_MAX`] points. T2594: with
+/// `[[derived]]` tables also `derived`, `{"paths", "points"}` as `volar
+/// sweep --dry-run --json` gives it, one row per point given (left out
+/// when an expression divides by zero at one of them).
 pub fn sweep_points(text: &str) -> Value {
     sweep_points_at(text, None)
 }
@@ -3092,15 +3095,21 @@ pub fn sweep_points_at(text: &str, path: Option<&std::path::Path>) -> Value {
     };
     let total = s.point_count();
     let built = matches!(total, Some(n) if n <= PREVIEW_BUILD_MAX);
-    let points = if built {
+    let points = built.then(|| {
         let mut p = s.points();
         p.truncate(PREVIEW_POINTS);
-        json!(p)
-    } else {
-        Value::Null
-    };
+        p
+    });
     let parameters: Vec<&str> = s.parameters.iter().map(|p| p.path.as_str()).collect();
     let mut out = json!({"parameters": parameters, "total": total, "points": points});
+    // T2594: the derived values at those points, as the dry run gives them.
+    if let Some(points) = points.filter(|_| !s.derived.is_empty()) {
+        let values: Result<Vec<_>, _> = points.iter().map(|p| s.derived_values(p)).collect();
+        if let Ok(values) = values {
+            let paths: Vec<&str> = s.derived.iter().map(|d| d.path.as_str()).collect();
+            out["derived"] = json!({"paths": paths, "points": values});
+        }
+    }
     if let Some(path) = path.filter(|_| built) {
         let groups = if s.derived.is_empty()
             && s.parameters

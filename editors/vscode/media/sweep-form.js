@@ -130,7 +130,9 @@ export function previewOf(points) {
   if (points === null || points === undefined) {
     return { caption: "The file does not parse: no points to preview.", header: [], rows: [] };
   }
-  const header = ["#", ...points.parameters];
+  // T2594: the derived values' columns follow the parameters', as in the CSV.
+  const derived = points.derived ?? { paths: [], points: [] };
+  const header = ["#", ...points.parameters, ...derived.paths];
   if (points.points === null) {
     const caption =
       points.total === null
@@ -138,7 +140,7 @@ export function previewOf(points) {
         : `${points.total} points: too many to preview.`;
     return { caption, header: [], rows: [] };
   }
-  const rows = points.points.map((p, i) => [String(i + 1), ...p.map((v) => String(v))]);
+  const rows = points.points.map((p, i) => [String(i + 1), ...[...p, ...(derived.points[i] ?? [])].map(String)]);
   // T1892: how many geometries and design sets the points make, when
   // more than one (the server gives them once the model parses).
   const groups = [

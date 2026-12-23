@@ -142,7 +142,11 @@ a document that is not a sweep file or does not parse; otherwise
 `{"parameters": [path...], "total": n, "points": [[value...]...]}`, the
 first 20 rows of `SweepFile::points` (one value per parameter, in file
 order). `total` is the point count (`null` when too large to count);
-`points` is `null` when the sweep has more than 100 000 points.
+`points` is `null` when the sweep has more than 100 000 points. With
+`[[derived]]` tables `derived` (T2594) holds their `paths` and, as
+`points`, their values at the same rows; it is left out when an expression
+divides by zero at one of them. The preview shows them after the
+parameters, as the CSV does.
 
 `volar/airfoil` (T2581) takes `textDocument` (a model on disk) and
 `airfoil`, the digits of a NACA 4- or 5-digit section and optionally a

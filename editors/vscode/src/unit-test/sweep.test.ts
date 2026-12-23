@@ -568,6 +568,41 @@ test("T1748: the points preview's rows", async () => {
   });
 });
 
+test("T2594: the points preview shows the derived values after the parameters", async () => {
+  const f = await form();
+  const answer = {
+    parameters: ["alpha", "WING.section1.chord"],
+    total: 3,
+    points: [
+      [0, 0.9],
+      [2.5, 1.1],
+      [5, 1.37],
+    ],
+    derived: {
+      paths: ["WING.section2.chord", "Sref"],
+      points: [
+        [0.425, 10],
+        [0.515, 11],
+        [-1e-7, 12],
+      ],
+    },
+    geometries: 3,
+    design_sets: 1,
+  };
+  assert.deepStrictEqual(f.previewOf(answer), {
+    caption: "All 3 points (3 geometries):",
+    header: ["#", "alpha", "WING.section1.chord", "WING.section2.chord", "Sref"],
+    rows: [
+      ["1", "0", "0.9", "0.425", "10"],
+      ["2", "2.5", "1.1", "0.515", "11"],
+      ["3", "5", "1.37", "-1e-7", "12"],
+    ],
+  });
+  const plain = { ...answer, derived: undefined };
+  assert.deepStrictEqual(f.previewOf(plain).header, ["#", "alpha", "WING.section1.chord"]);
+  assert.deepStrictEqual(f.previewOf(plain).rows[2], ["3", "5", "1.37"]);
+});
+
 test("T1749: a preview stays while the sweep is the same", async () => {
   const f = await form();
   const full = answer("full") as Answer & { sweep: Record<string, unknown>; points: number };
@@ -1319,7 +1354,10 @@ test("T1757: the explained fields carry their hints", async () => {
     ["parameter.1.path", HINT_T1975],
     ["parameter.1.kind", HINT_T1976],
     // T1974: the derived value's fields.
-    ["derived.0.path", "a model path set at each point from the expression (its CSV column comes after the parameters')"],
+    [
+      "derived.0.path",
+      "a model path set at each point from the expression (its CSV column comes after the parameters')",
+    ],
     ["derived.0.expr", "numbers, the sweep's parameter paths, + - * /, unary minus and parentheses"],
     // T1973: the columns field names the mode columns' mass file.
     ["output.columns", "a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia)"],

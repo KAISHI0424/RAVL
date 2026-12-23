@@ -1125,11 +1125,16 @@ fn the_first_points_are_the_sweeps_points() {
         want.truncate(PREVIEW_POINTS);
         assert_eq!(want.len(), shown);
         let paths: Vec<&str> = parsed.parameters.iter().map(|p| p.path.as_str()).collect();
-        assert_eq!(
-            sweep_points(text),
-            json!({"parameters": paths, "total": total, "points": want}),
-            "{text}"
-        );
+        // T2594: FULL's derived values come with them.
+        let mut answer = json!({"parameters": paths, "total": total, "points": want});
+        assert_eq!(text == FULL, !parsed.derived.is_empty());
+        if !parsed.derived.is_empty() {
+            let of = |p: &Vec<f64>| parsed.derived_values(p).unwrap();
+            let paths: Vec<&str> = parsed.derived.iter().map(|d| d.path.as_str()).collect();
+            answer["derived"] =
+                json!({"paths": paths, "points": want.iter().map(of).collect::<Vec<_>>()});
+        }
+        assert_eq!(sweep_points(text), answer, "{text}");
     }
     // The factorial order: the last parameter varies fastest.
     assert_eq!(sweep_points(factorial)["points"][5], json!([2.0, 0.0]));
@@ -1148,6 +1153,31 @@ fn the_first_points_are_the_sweeps_points() {
         json!({"parameters": ["alpha"], "total": null, "points": null})
     );
     assert_eq!(sweep_points("[sweep]\n"), Value::Null);
+}
+
+/// T2594: with `[[derived]]` tables the answer has their values at the
+/// points shown; without one, or when one divides by zero there, none.
+#[test]
+fn the_points_come_with_their_derived_values() {
+    let text = "[sweep]\nmodel = \"m.avl\"\n\
+                [[parameter]]\npath = \"Bref\"\nstart = 1\nstop = 30\ncount = 30\n\
+                [[derived]]\npath = \"Sref\"\nexpr = \"0.05 * Bref\"\n\
+                [[derived]]\npath = \"Cref\"\nexpr = \"1 / (Bref - 25)\"\n";
+    let got = sweep_points(text);
+    let want: Vec<[f64; 2]> = (1..=PREVIEW_POINTS)
+        .map(|k| [0.05 * k as f64, 1.0 / (k as f64 - 25.0)])
+        .collect();
+    assert_eq!(
+        got["derived"],
+        json!({"paths": ["Sref", "Cref"], "points": want})
+    );
+    assert_eq!(got["points"].as_array().unwrap().len(), PREVIEW_POINTS);
+    let zero = sweep_points(&text.replace("- 25", "- 5"));
+    assert!(zero.get("derived").is_none());
+    assert_eq!(zero["points"], got["points"]);
+    let plain = sweep_points(&text[..text.find("[[derived]]").unwrap()]);
+    assert!(plain.get("derived").is_none());
+    assert_eq!(plain["points"], got["points"]);
 }
 
 /// T1748: the request answers for open sweep files only.

@@ -600,6 +600,9 @@ fn dry_run_shows_the_derived_values() {
     assert_eq!(v["geometries"], 2);
     let preview = volar_lsp::sweep::sweep_points_at(&one, Some(&dir.join("one.toml")));
     assert_eq!(preview["geometries"], 2);
+    // T2594: and shows the same values.
+    assert_eq!(preview["derived"], v["derived"]);
+    assert_eq!(v["derived"]["points"].as_array().unwrap().len(), 3);
     // No derived table, no key.
     let plain = one.replace(
         "[[derived]]\npath = \"Sref\"\nexpr = \"0.3 + alpha * alpha\"\n",

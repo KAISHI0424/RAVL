@@ -37,18 +37,18 @@ Mukherjee and Gopalarathnam's decambering, one variable per strip:
 
 A strip's polar is read at its own Reynolds and Mach numbers and blended from the two sections beside it (`strip_sections`). A strip with a polar on one side only takes that one whole. With the side file's `swept` line, simple sweep theory turns the polar into the streamwise strip's: angles times the cosine of the sweep, coefficients times its square.
 
-Past stall more than one solution can fit. `--decamber` follows the one that comes from 0 deg, a degree at a time, and a warning on stderr says so when a strip is past its largest lift.
+Past stall more than one solution can fit. `--decamber` follows the one that comes from 0 deg, a degree at a time, and a warning on stderr says so when a strip is past its largest lift. At a sharp peak or inside a stall jump the steps can stop short of a solution. Then the strips' equations are followed through the polars' rows, from the last state and from states near it, to one that fits; the warning calls it the nearest found, and the next degree goes on from the state before it.
 
 ## Limits
 
 - The strips are solved, the listings are not: CLtot, the moments and the derivatives above the block stay the lattice's.
 - Drag and moments past stall are the polars' at the strip's lift in `volar solve --polars`, which knows no stalled side; read them only before stall.
 - An effective angle outside a polar's rows is an error that names the strip. Give the polar more rows.
-- States right at a sharp peak, or inside the jump of an abrupt stall, may not converge; the error says so.
+- Far past stall no solution may be found, or only after many seconds on a model with many strips; the error names the angle where it stopped. AVL's plane with a polar that peaks at 22.5 deg solves to 31 deg, b737 with it to 20 deg.
 - Not with `--karman-tsien` or `--design`.
 - With `--json` each case has the same numbers, unrounded, and the wing's lift in `decambered` ([cli-json.md](cli-json.md)).
 - Bodies and the flow separated from a stalled strip have no effect on the others beyond the lattice's.
 
 ## In the library
 
-`volar_aero::decamber` also has an angle of attack sweep with CLmax and the onset of stall (`stall_sweep`, `stall_onset`), the lift's derivatives at a stalled state (`state_derivative`), flap tables (`FlapTable`) and the block itself (`stall_listing`). `volar_cli::decambered::decambered_state` is what `--decamber` calls.
+`volar_aero::decamber` also has an angle of attack sweep with CLmax and the onset of stall (`stall_sweep`, `stall_onset`; `DecamberOptions::follow` switches the search for unreached states on), the lift's derivatives at a stalled state (`state_derivative`), flap tables (`FlapTable`) and the block itself (`stall_listing`). `volar_cli::decambered::decambered_state` is what `--decamber` calls.

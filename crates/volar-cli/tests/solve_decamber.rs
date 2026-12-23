@@ -230,6 +230,75 @@ fn the_json_has_the_librarys_numbers() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// T2716: AVL's plane with a section polar that peaks at 22.5 deg. Newton's
+/// steps from one whole degree to the next stop at 23 deg; the states past
+/// it now solve, the first with a warning that says how it was found, and
+/// the last one, 31 deg, too.
+#[test]
+fn past_the_jump_of_the_plane() {
+    let dir =
+        std::env::temp_dir().join(format!("volar-decamber-jump-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for e in ["avl", "run", "mass"] {
+        let name = format!("plane.{e}");
+        std::fs::copy(runs_dir().join(&name), dir.join(&name)).unwrap();
+    }
+    let mut csv = String::from("re,mach,alpha,cl,cd,cm\n");
+    for a in -40..=60 {
+        let cl = 1.5 * (4.0 * f64::from(a).to_radians()).sin();
+        writeln!(csv, "1e6,0,{a},{cl},0.01,0").unwrap();
+    }
+    std::fs::write(dir.join("sin.csv"), csv).unwrap();
+    let case = volar_io::case::load(&dir.join("plane.avl")).unwrap();
+    let mut side = String::new();
+    for s in &case.avl.surfaces {
+        for k in 1..=s.sections.len() {
+            writeln!(side, "{}, {k}, sin.csv", s.name.trim()).unwrap();
+        }
+    }
+    std::fs::write(dir.join("sin.polars"), side).unwrap();
+    for (deg, found) in [(22, false), (23, true), (31, false)] {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["solve", "plane.avl", "--json", "--control=elevator=0"])
+            .args([
+                "--polars=sin.polars",
+                "--decamber",
+                &format!("--alpha={deg}"),
+            ])
+            .output()
+            .unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(out.status.code(), Some(0), "{deg} deg: {err}");
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let d = &v["cases"][0]["decambered"];
+        let stalled = d["stalled"].as_array().unwrap().len();
+        assert!((1..56).contains(&stalled), "{deg} deg: {stalled}");
+        // Every strip on its polar: the lift there at its effective angle.
+        for s in d["strips"].as_array().unwrap() {
+            let e = s["alpha_eff"].as_f64().unwrap();
+            let row = |a: f64| 1.5 * (4.0 * a.to_radians()).sin();
+            let (lo, t) = (e.floor(), e - e.floor());
+            let on = row(lo) + t * (row(lo + 1.0) - row(lo));
+            let cl = s["cl"].as_f64().unwrap();
+            assert!((cl - on).abs() < 1e-9, "{deg} deg: {cl} vs {on}: {s}");
+        }
+        let warning = d["warning"].as_str().unwrap();
+        assert!(err.contains(warning), "{err}");
+        let how = if found {
+            "this one is the nearest found to the branch from alpha 22.000 deg"
+        } else {
+            "this one continues the branch from alpha "
+        };
+        if GLIBC_MATH {
+            assert!(warning.contains(how), "{deg} deg: {warning}");
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// docs/decambering.md's block is the pinned one's first lines, strips 13 to
 /// 15 and last line, and the page names every column.
 #[test]

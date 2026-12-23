@@ -180,6 +180,7 @@ pub mod cdcl;
 pub mod compress;
 pub mod convergence;
 pub mod decamber;
+mod decamber_path;
 pub mod dermatb;
 pub mod dermatm;
 pub mod dermats;

@@ -454,6 +454,12 @@ pub struct DecamberOptions {
     /// The largest change of any strip's decambering in one step,
     /// radians (a longer Newton step is scaled down to it).
     pub max_step: f64,
+    /// Where Newton's steps stop short of a solution, look for one along
+    /// paths through the polars' rows, from zero lift and from full stall,
+    /// and take the one nearest the start (T1587, T1590). States that
+    /// Newton's steps solve stay the same. `false`, the default, gives
+    /// Newton's error.
+    pub follow: bool,
 }
 
 impl Default for DecamberOptions {
@@ -465,6 +471,7 @@ impl Default for DecamberOptions {
             // test stops 2 degrees past CLmax.
             max_iterations: 200,
             max_step: 0.02,
+            follow: false,
         }
     }
 }
@@ -494,16 +501,55 @@ pub struct Decambered {
 /// `cl_p'` each polar's slope at the strip's effective angle; a step is
 /// scaled down to `max_step` and then halved (up to 30 times) until the
 /// largest residual drops (or the effective angles stay inside the
-/// polars).
+/// polars). Where that stops short, at a sharp peak, inside a stall jump or
+/// far past stall, [`DecamberOptions::follow`] finds the solution nearest
+/// `start` on paths that pass the polars' rows one by one; `iterations`
+/// then counts Newton's steps and those paths' pieces.
 ///
 /// # Errors
-/// [`DecamberError::NotConverged`] after `max_iterations` steps,
-/// [`DecamberError::SingularJacobian`], and [`residuals`]' error for an
+/// [`DecamberError::NotConverged`] after `max_iterations` steps when no
+/// solution is found from `start`, and [`residuals`]' error for an
 /// effective angle outside a polar at the start.
 ///
 /// # Panics
 /// If the lengths of `cl0`, `s`, `sections` and `start` differ.
 pub fn decamber(
+    cl0: &[f64],
+    s: &[Vec<f64>],
+    sections: &[Option<StripSection>],
+    start: &[f64],
+    opts: DecamberOptions,
+) -> Result<Decambered, DecamberError> {
+    newton_or_nearest(cl0, s, sections, start, opts).map(|(found, _)| found)
+}
+
+/// [`decamber`], and whether the solution is off the paths of
+/// [`DecamberOptions::follow`].
+fn newton_or_nearest(
+    cl0: &[f64],
+    s: &[Vec<f64>],
+    sections: &[Option<StripSection>],
+    start: &[f64],
+    opts: DecamberOptions,
+) -> Result<(Decambered, bool), DecamberError> {
+    let error = match newton(cl0, s, sections, start, opts) {
+        Err(e @ DecamberError::NotConverged { .. }) if opts.follow => e,
+        found => return found.map(|d| (d, false)),
+    };
+    let DecamberError::NotConverged { iterations, .. } = error else {
+        return Err(error);
+    };
+    let Some((delta, pieces)) = crate::decamber_path::nearest(cl0, s, sections, start) else {
+        return Err(error);
+    };
+    // The path's solution is one but for round-off.
+    let mut found = newton(cl0, s, sections, &delta, opts).map_err(|_| error)?;
+    found.iterations += iterations + pieces;
+    Ok((found, true))
+}
+
+/// [`decamber`]'s Newton iteration.
+fn newton(
     cl0: &[f64],
     s: &[Vec<f64>],
     sections: &[Option<StripSection>],
@@ -686,8 +732,13 @@ pub struct StallPoint {
     /// Set when the state is solved and some strip is past its section's
     /// CLmax ([`stall_alpha`]): post-stall decambering can have several
     /// solutions, so the text says which branch this one is
-    /// ([`branch_warning`]).
+    /// ([`branch_warning`], or for a state that is not `on_branch` that it
+    /// is the nearest one to the branch).
     pub warning: Option<String>,
+    /// `false` for a solved state that Newton's steps from the branch do not
+    /// reach, found by [`DecamberOptions::follow`]: a sweep's next states
+    /// go on from the branch, not from it.
+    pub on_branch: bool,
 }
 
 /// The warning of a solved post-stall state (T1039, plan D6): `past`
@@ -699,13 +750,19 @@ pub struct StallPoint {
 /// from alpha 16.500 deg`.
 #[must_use]
 pub fn branch_warning(alpha: f64, past: usize, total: usize, from: Option<f64>) -> String {
+    stall_warning(alpha, past, total, from, "continues the branch from")
+}
+
+/// [`branch_warning`] with `how` this solution goes with the state at
+/// `from`.
+fn stall_warning(alpha: f64, past: usize, total: usize, from: Option<f64>, how: &str) -> String {
     let start = from.map_or_else(
         || "zero decambering".to_owned(),
         |a| format!("alpha {:.3} deg", a.to_degrees()),
     );
     format!(
         "alpha {:.3} deg: {past} of {total} strips past their section's CLmax; \
-         post-stall solutions are not unique, this one continues the branch from {start}",
+         post-stall solutions are not unique, this one {how} {start}",
         alpha.to_degrees()
     )
 }
@@ -756,7 +813,8 @@ impl PastStall {
 }
 
 /// The decambered state of `base` at angle `alpha` (radians), started from
-/// the decambering `start`.
+/// the decambering `start`, and whether it is off the paths of
+/// [`DecamberOptions::follow`].
 fn state_at(
     prepared: &crate::exec::Prepared,
     (mesh, camber): (&Mesh, &StripCamber),
@@ -765,14 +823,14 @@ fn state_at(
     sections: &[Option<StripSection>],
     start: &[f64],
     opts: DecamberOptions,
-) -> Result<Decambered, DecamberError> {
+) -> Result<(Decambered, bool), DecamberError> {
     let p = crate::exec::OperatingPoint {
         alpha,
         ..base.clone()
     };
     let cl0 = prepared.strip_cl0(mesh, &p, &vec![0.0; mesh.n_designs]);
     let s = camber.matrix(mesh, crate::vinfab(p.alpha, p.beta).v, p.wrot);
-    decamber(&cl0, &s, sections, start, opts)
+    newton_or_nearest(&cl0, &s, sections, start, opts)
 }
 
 /// Where stall starts, between the angles of a sweep ([`stall_onset`]).
@@ -844,7 +902,7 @@ pub fn stall_onset(
         let state = |t: f64| {
             let mid = below + t * (alpha - below);
             let from = (mesh, camber);
-            state_at(prepared, from, base, mid, sections, &start, opts).map(|d| (mid, d))
+            state_at(prepared, from, base, mid, sections, &start, opts).map(|(d, _)| (mid, d))
         };
         let (mid, d) = SPLITS[1..]
             .iter()
@@ -875,6 +933,8 @@ pub fn stall_onset(
 /// state with a strip whose effective angle passes its section's stall
 /// angle, and that strip. Each state records the branch it followed
 /// ([`StallPoint::from`]) and, past a section's CLmax, a warning (T1039):
+/// with [`DecamberOptions::follow`] a state Newton's steps don't reach is
+/// the nearest solution found, and the sweep goes on from the state before;
 /// a sweep that goes up past stall and back down follows the stalled
 /// branch on the way down, so a sharp stall polar gives a hysteresis loop.
 #[must_use]
@@ -895,7 +955,7 @@ pub fn stall_sweep(
     let mut clmax: Option<(f64, f64)> = None;
     let mut onset: Option<(f64, usize)> = None;
     for &alpha in alphas {
-        let solution = state_at(
+        let found = state_at(
             prepared,
             (mesh, camber),
             base,
@@ -904,6 +964,8 @@ pub fn stall_sweep(
             &start,
             opts,
         );
+        let on_branch = !matches!(found, Ok((_, true)));
+        let solution = found.map(|(d, _)| d);
         let cl = solution
             .as_ref()
             .ok()
@@ -911,8 +973,10 @@ pub fn stall_sweep(
         let mut warning = None;
         let started = from;
         if let Ok(d) = &solution {
-            start.clone_from(&d.delta);
-            from = Some(alpha);
+            if on_branch {
+                start.clone_from(&d.delta);
+                from = Some(alpha);
+            }
             let c = cl.expect("a solved state has a lift");
             if clmax.is_none_or(|(m, _)| c > m) {
                 clmax = Some((c, alpha));
@@ -922,7 +986,13 @@ pub fn stall_sweep(
                 onset = past.worst.map(|i| (alpha, i));
             }
             if past.count > 0 {
-                warning = Some(branch_warning(alpha, past.count, sections.len(), started));
+                let how = if on_branch {
+                    "continues the branch from"
+                } else {
+                    "is the nearest found to the branch from"
+                };
+                let total = sections.len();
+                warning = Some(stall_warning(alpha, past.count, total, started, how));
             }
         }
         points.push(StallPoint {
@@ -931,6 +1001,7 @@ pub fn stall_sweep(
             cl,
             from: started,
             warning,
+            on_branch,
         });
     }
     StallSweep {

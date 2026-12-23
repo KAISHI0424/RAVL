@@ -73,7 +73,12 @@ pub fn decambered_state(
         .sections;
     let camber = prep.strip_camber(mesh).map_err(|e| e.to_string())?;
     let alphas = approach(point.alpha);
-    let opts = DecamberOptions::default();
+    // States Newton's steps don't reach from the last one, right at a peak or
+    // inside a stall jump, come from paths through the polars (T2716).
+    let opts = DecamberOptions {
+        follow: true,
+        ..DecamberOptions::default()
+    };
     let sweep = stall_sweep(prep, mesh, &camber, point, &alphas, &sections, opts);
     for p in &sweep.points {
         if let Err(e) = &p.solution {

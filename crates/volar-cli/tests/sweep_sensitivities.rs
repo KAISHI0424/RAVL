@@ -250,6 +250,10 @@ fn refusals_and_failed_paths() {
     let lift = volar_io::case::load(&d.join("sub.avl")).unwrap().avl;
     let why = volar_io::avl::model_value(&lift, "Lift").unwrap_err();
     assert_eq!(err, format!("volar sweep: --sensitivities: {why}\n"));
+    // T2605: the refusal names the key meant.
+    let wing_y = format!("{}.section2.y", lift.surfaces[0].name.trim());
+    let (_, err) = fails(&["sweep", "sweep.toml", "--sensitivities", &wing_y], 1);
+    assert!(err.ends_with("; did you mean `yle`?\n"), "{err}");
     for tol in ["0", "-1", "nan", "x"] {
         let t = format!("--tol={tol}");
         let (_, err) = fails(&["sweep", "sweep.toml", "--sensitivities=Sref", &t], 2);

@@ -118,7 +118,7 @@ fn refusals_are_exact() {
         ),
         (
             "WING.section1.twist",
-            "`WING.section1.twist`: `twist` is not a section key (xle, yle, zle, chord, ainc, claf, or CONTROL.key)",
+            "`WING.section1.twist`: `twist` is not a section key (xle, yle, zle, chord, ainc, claf, or CONTROL.key); did you mean `ainc`?",
         ),
         (
             "WING.section1.claf",
@@ -356,4 +356,64 @@ fn sweep_doc_names_key_meaning() {
         text.contains("`volar_io::avl::key_meaning(path)` (T2278) says what the path's key sets")
     );
     assert!(text.contains("the editor's hover on a model path's `values` line shows it"));
+}
+
+/// T2605: a refusal names the key an everyday word or another case stands
+/// for, and nothing for an unrelated word.
+#[test]
+fn everyday_words_name_the_key_meant() {
+    let avl = runs("plane.avl");
+    let section = "(xle, yle, zle, chord, ainc, claf, or CONTROL.key)";
+    let surface = "(angle, cspace, ydup, scale_x, scale_y, scale_z, translate_x, translate_y, \
+                   translate_z, or sectionK.key)";
+    for (word, key) in [
+        ("x", Some("xle")),
+        ("y", Some("yle")),
+        ("z", Some("zle")),
+        ("c", Some("chord")),
+        ("Chord", Some("chord")),
+        ("YLE", Some("yle")),
+        ("twist", Some("ainc")),
+        ("angle", Some("ainc")),
+        ("incidence", Some("ainc")),
+        ("span", None),
+        ("", None),
+        ("xy", None),
+    ] {
+        let hint = key.map_or(String::new(), |k| format!("; did you mean `{k}`?"));
+        let path = format!("WING.section2.{word}");
+        assert_eq!(
+            model_value(&avl, &path).unwrap_err(),
+            format!("`{path}`: `{word}` is not a section key {section}{hint}")
+        );
+        // The key named is one the section takes.
+        if let Some(k) = key {
+            assert!(
+                model_value(&avl, &format!("WING.section2.{k}")).is_ok(),
+                "{k}"
+            );
+        }
+    }
+    for (word, key) in [
+        ("x", Some("translate_x")),
+        ("y", Some("translate_y")),
+        ("z", Some("translate_z")),
+        ("Angle", Some("angle")),
+        ("incidence", Some("angle")),
+        ("twist", Some("sectionK.ainc")),
+        ("chord", Some("sectionK.chord")),
+        ("xle", Some("sectionK.xle")),
+        ("span", None),
+    ] {
+        let hint = key.map_or(String::new(), |k| format!("; did you mean `{k}`?"));
+        let path = format!("WING.{word}");
+        assert_eq!(
+            model_value(&avl, &path).unwrap_err(),
+            format!("`{path}`: `{word}` is not a SURFACE key {surface}{hint}")
+        );
+        if let Some(k) = key {
+            let path = format!("WING.{}", k.replace("sectionK", "section1"));
+            assert!(model_value(&avl, &path).is_ok(), "{path}");
+        }
+    }
 }

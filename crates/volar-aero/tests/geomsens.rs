@@ -164,7 +164,7 @@ fn refusals_and_failed_sides() {
     };
     assert_eq!(
         run(&[("WING.chord", None)]).unwrap_err(),
-        "`WING.chord`: `chord` is not a SURFACE key (angle, cspace, ydup, scale_x, scale_y, scale_z, translate_x, translate_y, translate_z, or sectionK.key)"
+        "`WING.chord`: `chord` is not a SURFACE key (angle, cspace, ydup, scale_x, scale_y, scale_z, translate_x, translate_y, translate_z, or sectionK.key); did you mean `sectionK.chord`?"
     );
     for h in [0.0, -1.0, f64::NAN] {
         assert_eq!(

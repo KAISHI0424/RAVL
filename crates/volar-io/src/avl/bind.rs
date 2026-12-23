@@ -250,6 +250,46 @@ fn starts_block(path: &str, name: &str) -> bool {
     }
 }
 
+/// The section key a word stands for (T2605): the key in another case, or
+/// the everyday word for it.
+fn section_word(word: &str) -> Option<&'static str> {
+    let word = word.to_ascii_lowercase();
+    if let Some(k) = SECTION_KEYS.iter().find(|k| **k == word) {
+        return Some(k);
+    }
+    Some(match word.as_str() {
+        "x" => "xle",
+        "y" => "yle",
+        "z" => "zle",
+        "c" => "chord",
+        "angle" | "twist" | "incidence" => "ainc",
+        _ => return None,
+    })
+}
+
+/// The end of a refusal that knows what was meant.
+fn meant(key: Option<String>) -> String {
+    key.map_or_else(String::new, |k| format!("; did you mean `{k}`?"))
+}
+
+/// [`meant`] for a word after a surface's name: its own key in another case
+/// or everyday word, else a section's key.
+fn surface_hint(word: &str) -> String {
+    let lower = word.to_ascii_lowercase();
+    let own = SURFACE_KEYS.iter().find(|k| **k == lower).copied();
+    let own = own.or(match lower.as_str() {
+        "x" => Some("translate_x"),
+        "y" => Some("translate_y"),
+        "z" => Some("translate_z"),
+        "incidence" => Some("angle"),
+        _ => None,
+    });
+    meant(
+        own.map(str::to_string)
+            .or_else(|| section_word(word).map(|k| format!("sectionK.{k}"))),
+    )
+}
+
 fn surface_slot<'a>(s: &'a mut Surface, path: &str, rest: &str) -> Result<&'a mut f64, String> {
     if let Some(after) = rest.strip_prefix("section")
         && let Some((number, tail)) = after.split_once('.')
@@ -269,8 +309,9 @@ fn surface_slot<'a>(s: &'a mut Surface, path: &str, rest: &str) -> Result<&'a mu
     let name = s.name.clone();
     let k = key_index(&SURFACE_KEYS, rest).ok_or_else(|| {
         format!(
-            "`{path}`: `{rest}` is not a SURFACE key ({}, or sectionK.key)",
-            SURFACE_KEYS.join(", ")
+            "`{path}`: `{rest}` is not a SURFACE key ({}, or sectionK.key){}",
+            SURFACE_KEYS.join(", "),
+            surface_hint(rest)
         )
     })?;
     Ok(match k {
@@ -322,8 +363,9 @@ fn section_slot<'a>(
         });
     }
     Err(format!(
-        "`{path}`: `{rest}` is not a section key ({}, or CONTROL.key)",
-        SECTION_KEYS.join(", ")
+        "`{path}`: `{rest}` is not a section key ({}, or CONTROL.key){}",
+        SECTION_KEYS.join(", "),
+        meant(section_word(rest).map(str::to_string))
     ))
 }
 

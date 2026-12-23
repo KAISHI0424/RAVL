@@ -554,16 +554,11 @@ fn re_range_at(
         let re = &v["re_range"][k];
         let strip = strips().find(|s| !s["table_cd"].is_null() && &s["re"] == re)?;
         let strip = usize::try_from(strip["strip"].as_u64()?).ok()?;
-        let w = weights.get(strip - 1)?;
-        let sections: Vec<usize> = [w.section, w.section + 1]
-            .into_iter()
-            .filter(|&i| span.sections[w.surface][i].is_some())
-            .map(|i| i + 1)
-            .collect();
+        let t = volar_cli::strip_polars::StripTables::of(file, span, weights, strip)?;
         Some(serde_json::json!({
-            "strip": strip,
-            "surface": file.surfaces[w.surface].name,
-            "sections": sections,
+            "strip": t.strip,
+            "surface": t.surface,
+            "sections": t.sections,
         }))
     };
     match (end(0), end(1)) {

@@ -11,6 +11,9 @@
 //!   one only.
 //! - `--strips` names strips among those printed; without a table on any
 //!   printed strip both keys are null.
+//! - T2656: `volar check --polars FILE --solve`'s note names the same
+//!   strips, surfaces and sections as the JSON, on test.avl, b737 and the
+//!   side file with one table per strip.
 
 use std::path::{Path, PathBuf};
 
@@ -160,4 +163,80 @@ fn one_table_and_chosen_strips() {
     let v = volar(&d, &[&base[..], &["--strips", "37"]].concat());
     assert_eq!(v["re_range"], Value::Null);
     assert_eq!(v["re_range_at"], Value::Null);
+}
+
+/// `volar check FILE.avl --polars SIDE --solve`'s one `re_range` line.
+fn check_note(dir: &Path, name: &str, side: &str) -> String {
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(dir)
+        .args(["check", &format!("{name}.avl"), "--polars", side, "--solve"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    let lines: Vec<&str> = text.lines().filter(|l| l.contains("re_range")).collect();
+    assert!(!lines.is_empty(), "{text}");
+    lines[0].to_string()
+}
+
+#[test]
+fn checks_note_names_the_same_ends() {
+    let d = scratch("check");
+    std::fs::write(
+        d.join("some.polars"),
+        "Wing, 1, root.csv\nH-stab, 2, tip.csv\n",
+    )
+    .unwrap();
+    let mut single = 0;
+    for (name, side) in [
+        ("test", "test.polars"),
+        ("test", "some.polars"),
+        ("b737", "b737.polars"),
+    ] {
+        let file = format!("{name}.avl");
+        let v = volar(
+            &d,
+            &[
+                "polars",
+                &file,
+                "--alpha=0",
+                "--json",
+                "-q",
+                "--polars",
+                side,
+            ],
+        );
+        let end = |end: &str| {
+            let at = &v["re_range_at"][end];
+            let secs: Vec<u64> = at["sections"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s.as_u64().unwrap())
+                .collect();
+            let secs = match secs[..] {
+                [a] => format!("section {a}"),
+                [a, b] => format!("sections {a} and {b}"),
+                _ => panic!("{secs:?}"),
+            };
+            format!(
+                "strip {}, {} {secs}",
+                at["strip"],
+                at["surface"].as_str().unwrap()
+            )
+        };
+        let (low, high) = (end("low"), end("high"));
+        single += usize::from(low.contains("section ")) + usize::from(high.contains("section "));
+        assert_eq!(
+            check_note(&d, name, side),
+            format!(
+                "{file}: run case 1: note: re_range: Re {} to Re {} over the strips with a \
+                 polar (lowest: {low}; highest: {high})",
+                v["re_range"][0].as_f64().unwrap(),
+                v["re_range"][1].as_f64().unwrap()
+            ),
+            "{side}"
+        );
+    }
+    assert_eq!(single, 2, "one table per strip names one section");
 }

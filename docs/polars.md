@@ -422,7 +422,8 @@ that range, over the strips that have a section polar, in four places
   section's table to extend;
 - a note on stderr after a Reynolds number clamp warning, in the text
   output of those commands (`volar polars` CSV included);
-- a note line per such run case in `volar check --polars FILE --solve`.
+- a note line per such run case in `volar check --polars FILE --solve`,
+  which names the strip, surface and sections at each end too (T2656).
 
 For test.avl with test.run and test.polars the strips with a polar run
 from Re 872386.4824748174 to Re 2050269.5977858643; the tables' 500000

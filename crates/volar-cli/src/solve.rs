@@ -2636,9 +2636,19 @@ impl Model<'_> {
                             }
                         };
                         if let Some((lo, hi)) = self.strip_re_range(&reynolds) {
+                            // T2656: whose tables to extend.
+                            let at = volar_aero::polar::strip_weights(self.file)
+                                .ok()
+                                .and_then(|w| {
+                                    volar_cli::strip_polars::StripTables::at_range_ends(
+                                        self.file, &p.span, &w, &reynolds,
+                                    )
+                                })
+                                .map(|[l, h]| format!(" (lowest: {l}; highest: {h})"))
+                                .unwrap_or_default();
                             text.push_str(&format!(
                                 "{}: run case {k}: note: re_range: Re {lo} to Re {hi} over the \
-                                 strips with a polar\n",
+                                 strips with a polar{at}\n",
                                 self.name
                             ));
                         }

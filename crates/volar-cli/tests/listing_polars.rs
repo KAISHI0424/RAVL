@@ -287,7 +287,8 @@ fn check_solve_notes_the_reynolds_range() {
         [
             "test.avl: solved 1 run case, 0 failed, 0 warnings",
             "test.avl: run case 1: note: re_range: Re 872386.4824748174 to Re \
-             2050269.5977858643 over the strips with a polar",
+             2050269.5977858643 over the strips with a polar (lowest: strip 30, H-stab \
+             sections 1 and 2; highest: strip 1, Wing sections 1 and 2)",
         ]
     );
     assert_eq!(out.matches("re_range").count(), 1);

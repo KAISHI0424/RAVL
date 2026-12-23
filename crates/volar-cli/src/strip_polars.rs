@@ -132,6 +132,71 @@ pub fn covered_re_range(
         })
 }
 
+/// Whose tables a strip reads (T1574): its surface's name in the `.avl`
+/// file and the sections (from 1) beside it that have one, the ones to
+/// extend when its lookup clamps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StripTables {
+    /// The strip, from 1.
+    pub strip: usize,
+    /// Its surface's name.
+    pub surface: String,
+    /// The one or two sections with a table, from 1.
+    pub sections: Vec<usize>,
+}
+
+impl StripTables {
+    /// Strip `strip`'s (from 1), `None` when there is no such strip.
+    pub fn of(
+        file: &AvlFile,
+        span: &SpanPolars,
+        weights: &[StripWeight],
+        strip: usize,
+    ) -> Option<Self> {
+        let w = weights.get(strip.checked_sub(1)?)?;
+        let sections = [w.section, w.section + 1]
+            .into_iter()
+            .filter(|&i| span.sections[w.surface][i].is_some())
+            .map(|i| i + 1)
+            .collect();
+        Some(Self {
+            strip,
+            surface: file.surfaces[w.surface].name.clone(),
+            sections,
+        })
+    }
+
+    /// The first strip at each end of [`covered_re_range`]; `None` when no
+    /// strip has a polar (T2656).
+    pub fn at_range_ends(
+        file: &AvlFile,
+        span: &SpanPolars,
+        weights: &[StripWeight],
+        reynolds: &[f64],
+    ) -> Option<[Self; 2]> {
+        let (lo, hi) = covered_re_range(span, weights, reynolds)?;
+        let end = |re: f64| {
+            (1..=weights.len())
+                .filter(|&j| reynolds[j - 1] == re)
+                .filter_map(|j| Self::of(file, span, weights, j))
+                .find(|t| !t.sections.is_empty())
+        };
+        Some([end(lo)?, end(hi)?])
+    }
+}
+
+impl std::fmt::Display for StripTables {
+    /// `strip 30, V-stab section 2`, or `sections 1 and 2`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "strip {}, {} section", self.strip, self.surface)?;
+        match self.sections[..] {
+            [a, b] => write!(f, "s {a} and {b}"),
+            [a] => write!(f, " {a}"),
+            _ => write!(f, "s without a table"),
+        }
+    }
+}
+
 /// Why [`exec_with_side_polars`] gives no trim.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PolarTrimError {

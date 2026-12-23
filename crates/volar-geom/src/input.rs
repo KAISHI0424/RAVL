@@ -1545,8 +1545,8 @@ pub fn thickness_leftover_warnings(file: &AvlFile, dir: &std::path::Path) -> Vec
 /// (task T2572): AVL splits any number into thousands, hundreds and the
 /// rest, so `NACA 23012`, a real 5-digit section, becomes 23 % camber at
 /// the leading edge. A camber without a position (`NACA 4012`) is no
-/// section either. VOLAR copies AVL; the warning is on the section's
-/// `SECTION` line. AVL says nothing.
+/// section either. VOLAR copies AVL; the warning is on the line of the
+/// section's values (after `SECTION`). AVL says nothing.
 pub fn naca_warnings(file: &AvlFile) -> Vec<Warning> {
     let mut out = Vec::new();
     for s in &file.surfaces {

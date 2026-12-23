@@ -192,3 +192,153 @@ pub fn avl_file_fixes(
     }
     out
 }
+
+/// T2577: the command of [`naca_fixes`]' action, which the editor runs: its
+/// one argument is `{"uri", "path", "file", "text", "edits"}`. It writes
+/// `text` to `path` (not when `text` is null: the file is there already)
+/// and then makes `edits` in the document `uri`.
+pub const NACA_COMMAND: &str = "volar.useNacaAirfoil";
+
+/// T2577: the quick fix for a `NACA` number that AVL misreads though the
+/// section exists (T2572's warning), on lines `first..=last` (from 0) of
+/// `text`: its section's `SECTION` or values line, the `NACA` line or the
+/// number. The action
+/// writes the section's coordinates beside the model ([`NACA_COMMAND`]) and
+/// makes an `AFILE` of every such `NACA` in the file. A file of that name
+/// with other text in it is kept, and `naca23012-2.dat` (and on) written.
+pub fn naca_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    dir: &Path,
+    (first, last): (u32, u32),
+    published: &[lsp_types::Diagnostic],
+) -> Vec<lsp_types::CodeAction> {
+    use volar_geom::naca_airfoil::Naca;
+    let raw = lsp_lines(text);
+    // The current SECTION line and its values line, which has the warnings.
+    let (mut section, mut values) = ((0, 0), false);
+    let mut keyword = None;
+    // Each misread number: its digits, its section's two lines, its keyword
+    // and itself.
+    let mut found: Vec<(String, (u32, u32), Range, Range)> = Vec::new();
+    for r in roles(text) {
+        let line = r.line.number - 1;
+        let range = |len: usize| {
+            let base = r.line.column - 1;
+            Range::new(
+                Position::new(line as u32, utf16_column(raw[line], base)),
+                Position::new(line as u32, utf16_column(raw[line], base + len)),
+            )
+        };
+        let word = || {
+            r.line
+                .text
+                .split_whitespace()
+                .next()
+                .map_or(0, |w| w.chars().count())
+        };
+        if std::mem::take(&mut values) {
+            section.1 = line as u32;
+        }
+        match r.role {
+            Role::Keyword("SECT") => (section.0, values) = (line as u32, true),
+            Role::Keyword("NACA") => keyword = Some(range(word())),
+            Role::Data(crate::layout::Data::Naca) => {
+                let Some(keyword) = keyword.take() else {
+                    continue;
+                };
+                let digits: String = r
+                    .line
+                    .text
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect();
+                let warned = published.iter().any(|d| {
+                    d.range.start.line == section.1
+                        && d.message
+                            .contains(&format!("NACA {digits} is not a 4-digit section"))
+                });
+                if warned && digits.chars().count() == word() && Naca::parse(&digits).is_ok() {
+                    found.push((digits.clone(), section, keyword, range(digits.len())));
+                }
+            }
+            _ => {}
+        }
+    }
+    let at = |f: &(String, (u32, u32), Range, Range)| {
+        [f.1.0, f.1.1, f.2.start.line, f.3.start.line]
+            .iter()
+            .any(|l| (first..=last).contains(l))
+    };
+    let mut out = Vec::new();
+    let mut done: Vec<&str> = Vec::new();
+    for (digits, ..) in found.iter().filter(|f| at(f)) {
+        if done.contains(&digits.as_str()) {
+            continue;
+        }
+        done.push(digits);
+        let Ok(naca) = Naca::parse(digits) else {
+            continue;
+        };
+        let content = naca.file_text(100, volar_geom::naca_shape::TrailingEdge::Open);
+        let place = (1..100).find_map(|k| {
+            let file = if k == 1 {
+                format!("naca{digits}.dat")
+            } else {
+                format!("naca{digits}-{k}.dat")
+            };
+            let path = dir.join(&file);
+            if std::fs::symlink_metadata(&path).is_err() {
+                return Some((file, path, true));
+            }
+            let same =
+                std::fs::read_to_string(&path).is_ok_and(|t| t.replace("\r\n", "\n") == content);
+            same.then_some((file, path, false))
+        });
+        let Some((file, path, new)) = place else {
+            continue;
+        };
+        let same: Vec<_> = found.iter().filter(|f| f.0 == *digits).collect();
+        let edits: Vec<lsp_types::TextEdit> = same
+            .iter()
+            .flat_map(|f| {
+                [
+                    lsp_types::TextEdit::new(f.2, "AFILE".to_string()),
+                    lsp_types::TextEdit::new(f.3, file.clone()),
+                ]
+            })
+            .collect();
+        let fixes: Vec<lsp_types::Diagnostic> = published
+            .iter()
+            .filter(|d| {
+                d.message
+                    .contains(&format!("NACA {digits} is not a 4-digit section"))
+            })
+            .cloned()
+            .collect();
+        let sections = match same.len() {
+            1 => "1 section".to_string(),
+            n => format!("{n} sections"),
+        };
+        let title = format!("Use the real NACA {digits} for {sections} (AFILE {file})");
+        out.push(lsp_types::CodeAction {
+            title: title.clone(),
+            kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+            diagnostics: Some(fixes),
+            is_preferred: Some(true),
+            command: Some(lsp_types::Command {
+                title,
+                command: NACA_COMMAND.to_string(),
+                arguments: Some(vec![serde_json::json!({
+                    "uri": uri,
+                    "path": path.to_string_lossy(),
+                    "file": file,
+                    "text": new.then_some(content),
+                    "edits": edits,
+                })]),
+            }),
+            ..lsp_types::CodeAction::default()
+        });
+    }
+    out
+}

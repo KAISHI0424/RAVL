@@ -25,6 +25,7 @@ import {
 import { RERUN_CHOICES, freeSweepName, starterSweep } from "./panels/sweep-files";
 import { Debouncer, affects } from "./commands/autorun";
 import { COMMANDS, SETTINGS_QUERY } from "./commands/messages";
+import { NACA_AIRFOIL_COMMAND, useNacaAirfoil, type NacaFix } from "./commands/naca";
 import { registerCommands } from "./commands/palette";
 import { terminalEnv, volarProgram } from "./program";
 import { readSettings } from "./settings";
@@ -253,6 +254,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       await vscode.commands.executeCommand("vscode.openWith", target, SWEEP_EDITOR_VIEW_TYPE);
     }),
   );
+  // T2577: volar-lsp's quick fix for a NACA number AVL misreads.
+  if (client !== undefined) {
+    const c = client;
+    context.subscriptions.push(
+      vscode.commands.registerCommand(NACA_AIRFOIL_COMMAND, (fix: NacaFix) => useNacaAirfoil(c, fix)),
+    );
+  }
   context.subscriptions.push(
     vscode.commands.registerCommand(NEW_SWEEP_FILE_COMMAND, async (uri?: vscode.Uri) => {
       // T1762: a starter sweep file beside the .avl file, never over one.

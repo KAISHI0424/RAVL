@@ -283,3 +283,98 @@ fn vanilla_afile_link_tooltips() {
     let tip = "sd7037.dat: SD7037, 160 points.".to_string();
     assert_eq!(tips, [(28, tip.clone()), (45, tip)]);
 }
+
+/// T2577: a NACA number that AVL misreads offers the real section as an
+/// AFILE, for every section that has it.
+#[test]
+fn misread_naca_number_gets_a_quick_fix() {
+    let dir = scratch("naca-fix");
+    let path = dir.join("w.avl");
+    let uri = path_to_uri(&path).unwrap();
+    let head = "w\n0.0\n0 0 0.0\n1. 1. 1.\n0. 0. 0.\nSURFACE\nWing\n4 1.0 40 1.0\n";
+    let text = format!(
+        "{head}SECTION\n0 0 0 1 0\nNACA\n23012\n! note\nSECTION\n0 1 0 1 0\n  NACA 0.0 0.9\n  23012 ! mine\n\
+         SECTION\n0 2 0 1 0\nNACA\n4012\nSECTION\n0 3 0 1 0\nNACA\n2412\n\
+         SECTION\n0 4 0 1 0\nNACA\n23112\nSECTION\n0 5 0 1 0\nNACA\n23012\nAFILE\nx.dat\n"
+    );
+    let published = avl_diagnostics(&text, Some(&path));
+    let fixes = |first: u32, last: u32| {
+        volar_lsp::links::naca_fixes(&text, &uri, &dir, (first, last), &published)
+    };
+    let want = volar_geom::naca_airfoil::Naca::parse("23012")
+        .unwrap()
+        .file_text(100, volar_geom::naca_shape::TrailingEdge::Open);
+    let edit = |line: u32, from: u32, to: u32, new: &str| {
+        serde_json::json!({
+            "range": {"start": {"line": line, "character": from}, "end": {"line": line, "character": to}},
+            "newText": new,
+        })
+    };
+    let edits = |file: &str| {
+        serde_json::json!([
+            edit(10, 0, 4, "AFILE"),
+            edit(11, 0, 5, file),
+            edit(15, 2, 6, "AFILE"),
+            edit(16, 2, 7, file),
+        ])
+    };
+    let argument = |a: &lsp_types::CodeAction| {
+        let c = a.command.as_ref().unwrap();
+        assert_eq!(c.command, "volar.useNacaAirfoil");
+        assert_eq!(c.title, a.title);
+        let [x] = &c.arguments.as_ref().unwrap()[..] else {
+            panic!("one argument");
+        };
+        x.clone()
+    };
+    // From the SECTION, the keyword and the number line of either section.
+    for line in [8, 9, 10, 11, 13, 14, 15, 16] {
+        let all = fixes(line, line);
+        assert_eq!(all.len(), 1, "line {line}");
+        let a = &all[0];
+        assert_eq!(
+            a.title,
+            "Use the real NACA 23012 for 2 sections (AFILE naca23012.dat)"
+        );
+        let marked = a.diagnostics.as_ref().unwrap();
+        let lines: Vec<u32> = marked.iter().map(|d| d.range.start.line).collect();
+        assert_eq!(lines, [9, 14]);
+        let x = argument(a);
+        assert_eq!(x["uri"], serde_json::json!(uri));
+        assert_eq!(
+            x["path"],
+            dir.join("naca23012.dat").to_string_lossy().as_ref()
+        );
+        assert_eq!(x["file"], "naca23012.dat");
+        assert_eq!(x["text"], want);
+        assert_eq!(x["edits"], edits("naca23012.dat"));
+    }
+    // Not elsewhere, nor for 4012 (no such section), 2412 (read right) and a
+    // NACA line that a later AFILE replaces.
+    for line in [0, 12, 17, 18, 19, 20, 21, 24, 29, 30, 31, 32, 33, 34] {
+        assert!(fixes(line, line).is_empty(), "line {line}");
+    }
+    let titles: Vec<String> = fixes(0, 1000).into_iter().map(|a| a.title).collect();
+    assert_eq!(
+        titles,
+        [
+            "Use the real NACA 23012 for 2 sections (AFILE naca23012.dat)",
+            "Use the real NACA 23112 for 1 section (AFILE naca23112.dat)"
+        ]
+    );
+    // The same file is used again; another one is left alone.
+    std::fs::write(dir.join("naca23012.dat"), want.replace('\n', "\r\n")).unwrap();
+    let x = argument(&fixes(8, 8)[0]);
+    assert_eq!(
+        (&x["file"], &x["text"]),
+        (&"naca23012.dat".into(), &serde_json::Value::Null)
+    );
+    std::fs::write(dir.join("naca23012.dat"), "mine\n").unwrap();
+    let x = argument(&fixes(8, 8)[0]);
+    assert_eq!(
+        (&x["file"], &x["text"]),
+        (&"naca23012-2.dat".into(), &want.into())
+    );
+    assert_eq!(x["edits"], edits("naca23012-2.dat"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

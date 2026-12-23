@@ -575,6 +575,14 @@ impl Server {
                                 &published,
                             )
                             .into_iter()
+                            // T2577: a 5-digit NACA section as an AFILE.
+                            .chain(links::naca_fixes(
+                                doc.text(),
+                                uri,
+                                dir,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            ))
                             .map(lsp_types::CodeActionOrCommand::CodeAction)
                             .collect()
                         }

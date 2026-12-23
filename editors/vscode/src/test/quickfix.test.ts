@@ -135,4 +135,57 @@ suite("sweep quick fixes", () => {
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
+
+  // T2577: NACA 23012, which AVL misreads (T2572), becomes an AFILE of the
+  // real section, written beside the model; the warnings go away.
+  test("NACA 23012 becomes the real section's file", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-fix-naca-"));
+    const section = (y: number, airfoil: string) => `SECTION\n0 ${y} 0 1 0\n${airfoil}\n`;
+    const wing = (airfoil: string) =>
+      `wing\n0.0\n0 0 0.0\n6. 1. 6.\n0.25 0. 0.\nSURFACE\nWing\n8 1.0 20 1.0\n${section(0, airfoil)}${section(3, airfoil)}`;
+    const uri = vscode.Uri.file(path.join(dir, "w.avl"));
+    fs.writeFileSync(uri.fsPath, wing("NACA\n23012"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    assert.strictEqual(doc.languageId, "avl");
+    const until = async (what: string, ok: () => boolean) => {
+      const end = Date.now() + 20000;
+      while (!ok()) {
+        assert.ok(Date.now() < end, `timed out waiting for ${what}`);
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    };
+    await until("the warnings", () => vscode.languages.getDiagnostics(uri).length === 2);
+    const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+      "vscode.executeCodeActionProvider",
+      uri,
+      new vscode.Range(11, 0, 11, 0),
+      vscode.CodeActionKind.QuickFix.value,
+    );
+    const title = "Use the real NACA 23012 for 2 sections (AFILE naca23012.dat)";
+    const fix = actions.find((a) => a.title === title);
+    assert.ok(fix?.command, actions.map((a) => a.title).join("; "));
+    const [name, args] = [fix.command.command, fix.command.arguments ?? []];
+    assert.strictEqual(await vscode.commands.executeCommand(name, ...args), true);
+    assert.strictEqual(doc.getText(), wing("AFILE\nnaca23012.dat"));
+    const lines = fs.readFileSync(path.join(dir, "naca23012.dat"), "utf8").split("\n");
+    assert.deepStrictEqual([lines[0], lines[100], lines.length], ["NACA 23012", " 0.0000000  0.0000000", 201]);
+    await until("no warnings", () => vscode.languages.getDiagnostics(uri).length === 0);
+    // The file is never written over.
+    const { showErrorMessage } = vscode.window;
+    const said: string[] = [];
+    Object.assign(vscode.window, { showErrorMessage: (m: string) => (said.push(m), Promise.resolve(undefined)) });
+    try {
+      assert.strictEqual(await vscode.commands.executeCommand(name, ...args), false);
+    } finally {
+      Object.assign(vscode.window, { showErrorMessage });
+    }
+    assert.ok(said.length === 1 && said[0].startsWith("VOLAR: can't write naca23012.dat: EEXIST"), said.join());
+    assert.strictEqual(doc.getText(), wing("AFILE\nnaca23012.dat"));
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
 });

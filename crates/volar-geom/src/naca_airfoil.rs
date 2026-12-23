@@ -185,4 +185,24 @@ impl Naca {
             .chain(lower.into_iter().skip(1))
             .collect()
     }
+
+    /// The text of an airfoil file with [`Naca::coordinates`]: the
+    /// section's name, then an `x y` line per point with 7 decimals.
+    pub fn file_text(&self, n: usize, te: TrailingEdge) -> String {
+        let mut out = format!("{}\n", self.name());
+        for [x, y] in self.coordinates(n, te) {
+            out.push_str(&format!("{} {}\n", number(x), number(y)));
+        }
+        out
+    }
+}
+
+/// `x` with 7 decimals, 10 characters wide, and no `-0.0000000`.
+fn number(x: f64) -> String {
+    let t = format!("{x:10.7}");
+    if t.trim_start() == "-0.0000000" {
+        " 0.0000000".to_string()
+    } else {
+        t
+    }
 }

@@ -29,7 +29,7 @@ fn volar(dir: &Path, args: &[&str]) -> Vec<u8> {
 
 /// A folder with the sweepfile sample and plane.
 fn folder(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-printed-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-printed-{tag}-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let data = workspace_root().join("tests/data/sweepfile");

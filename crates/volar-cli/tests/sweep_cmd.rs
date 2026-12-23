@@ -20,7 +20,7 @@ fn folder(sweep: &str) -> PathBuf {
     static N: AtomicUsize = AtomicUsize::new(0);
     let d = std::env::temp_dir().join(format!(
         "volar-sweep-cmd-{}-{}",
-        std::process::id(),
+        volar_testdata::test_id(),
         N.fetch_add(1, Ordering::Relaxed)
     ));
     let _ = std::fs::remove_dir_all(&d);

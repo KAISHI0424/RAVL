@@ -31,7 +31,10 @@ fn text(b: &[u8]) -> String {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-loads-cases-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-loads-cases-{tag}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     d
 }

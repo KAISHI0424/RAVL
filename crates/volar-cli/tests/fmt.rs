@@ -209,7 +209,7 @@ fn usage_errors() {
 
 /// A fresh folder holding a copy of every file of the samples' folder.
 fn copy_of_runs(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("volar-fmt-{}-{tag}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-fmt-{}-{tag}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for e in std::fs::read_dir(runs_dir()).unwrap() {

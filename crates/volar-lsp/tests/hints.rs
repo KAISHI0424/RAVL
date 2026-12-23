@@ -218,7 +218,10 @@ fn afile_names_show_their_shape() {
         base
     );
     let lone = std::env::temp_dir()
-        .join("volar-no-such-folder-t2401")
+        .join(format!(
+            "volar-no-such-folder-t2401-{}",
+            volar_testdata::test_id()
+        ))
         .join("vanilla.avl");
     assert_eq!(
         json(volar_lsp::hints::avl_inlay_hints_at(

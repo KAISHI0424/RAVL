@@ -15,7 +15,7 @@ use volar_testdata::{runs_dir, workspace_root};
 
 /// A folder of its own with test.avl, its polars and their tables.
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("volar-kt-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-kt-{name}-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
     for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {

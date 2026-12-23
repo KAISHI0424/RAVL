@@ -22,7 +22,10 @@ fn volar(dir: &Path, args: &[&str]) -> Output {
 
 #[test]
 fn output_files_hold_the_stdout() {
-    let d = std::env::temp_dir().join(format!("volar-dynamics-output-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-dynamics-output-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for f in [

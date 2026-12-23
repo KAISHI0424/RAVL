@@ -180,7 +180,8 @@ fn zero_width_strips_make_the_sums_nan() {
 /// `pi/4 c^4 b / 64`; the tensors scale with `UNITL**3` and `UNITL**5`.
 #[test]
 fn flat_rectangular_wing_matches_the_plate_formula() {
-    let dir = std::env::temp_dir().join("volar-apparent-mass");
+    let dir =
+        std::env::temp_dir().join(format!("volar-apparent-mass-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     let text = "Plate\n0.0\n0 0 0\n2.0 0.5 4.0\n0 0 0\nSURFACE\nWing\n\
                 4 1.0 8 1.0\nSECTION\n0 0 0 0.5 0\nSECTION\n0 4 0 0.5 0\n";

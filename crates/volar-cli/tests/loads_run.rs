@@ -41,7 +41,10 @@ fn ok(dir: &Path, args: &[&str]) -> String {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-loads-run-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-loads-run-{tag}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

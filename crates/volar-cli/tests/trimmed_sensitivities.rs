@@ -40,7 +40,7 @@ fn trim(dir: &Path, chord: f64) -> [f64; 4] {
 
 #[test]
 fn a_trimmed_sensitivity_is_the_difference_of_two_trims() {
-    let dir = std::env::temp_dir().join(format!("volar-trimsens-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-trimsens-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["plane.run", "plane.mass"] {

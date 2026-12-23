@@ -10,7 +10,10 @@ const BASE: &str = "[sweep]\nmodel = \"sub.avl\"\nrun = \"sub.run\"\ncase = 1\n\
                     [output]\ncolumns = [\"CL\"]\n";
 
 fn folder(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("volar-check-sweep-{}-{tag}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-check-sweep-{}-{tag}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["sub.avl", "sub.dat", "sub.run"] {

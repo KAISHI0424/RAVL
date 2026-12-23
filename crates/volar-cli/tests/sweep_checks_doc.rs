@@ -35,8 +35,10 @@ fn listed() -> Vec<String> {
 /// A dry run's stderr for BASE changed by `edit`, in a fresh copy of the
 /// sample folder (`mass` copies plane.mass beside it as sub.mass).
 fn refusal(tag: &str, text: &str, mass: bool) -> String {
-    let dir: PathBuf =
-        std::env::temp_dir().join(format!("volar-checks-doc-{}-{tag}", std::process::id()));
+    let dir: PathBuf = std::env::temp_dir().join(format!(
+        "volar-checks-doc-{}-{tag}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["sub.avl", "sub.dat", "sub.run"] {
@@ -76,8 +78,10 @@ fn check_refusal(tag: &str, text: &str, mass: bool) -> String {
         .unwrap()
         .replace("\r\n", "\n");
     assert!(page.contains("`volar check FILE.toml` (T2223,"));
-    let dir: PathBuf =
-        std::env::temp_dir().join(format!("volar-checks-doc-{}-c-{tag}", std::process::id()));
+    let dir: PathBuf = std::env::temp_dir().join(format!(
+        "volar-checks-doc-{}-c-{tag}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["sub.avl", "sub.dat", "sub.run"] {
@@ -173,8 +177,10 @@ fn the_listed_mach_warning_is_exact() {
         .find(|l| l.starts_with("``warning: "))
         .expect("the warning line");
     let want = line.trim_matches('`');
-    let dir: PathBuf =
-        std::env::temp_dir().join(format!("volar-checks-doc-{}-mach", std::process::id()));
+    let dir: PathBuf = std::env::temp_dir().join(format!(
+        "volar-checks-doc-{}-mach",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["sub.avl", "sub.dat", "sub.run"] {
@@ -221,7 +227,7 @@ fn documented_dropped_trim_note_is_the_dry_run_s() {
     let start = block.find("```text\n").unwrap() + 8;
     let documented = block[start..start + block[start..].find("\n```").unwrap()].to_string();
     let data = workspace_root().join("tests/data/sweepfile");
-    let dir = std::env::temp_dir().join(format!("volar-doc-trim-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-doc-trim-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["sub.avl", "sub.dat", "sub.run"] {

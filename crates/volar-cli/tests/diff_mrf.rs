@@ -77,7 +77,10 @@ fn fields(line: &str) -> Vec<(usize, f64)> {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-diff-mrf-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-diff-mrf-{tag}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

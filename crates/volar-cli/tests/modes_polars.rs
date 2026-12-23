@@ -53,7 +53,10 @@ fn scratch() -> PathBuf {
     // One folder per call: the tests run in parallel in one process.
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let k = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let d = std::env::temp_dir().join(format!("volar-modes-polars-{}-{k}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-modes-polars-{}-{k}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for f in ["test.avl", "sd7037.dat"] {

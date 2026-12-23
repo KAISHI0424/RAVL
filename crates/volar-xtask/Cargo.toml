@@ -18,5 +18,8 @@ clap_complete = { workspace = true }
 clap_mangen = { workspace = true }
 volar-cli = { path = "../volar-cli" }
 
+[dev-dependencies]
+volar-testdata = { path = "../volar-testdata" }
+
 [lints]
 workspace = true

@@ -19,8 +19,10 @@ fn plane() -> String {
 
 /// Runs `sweep` from a fresh folder of its own.
 fn run(name: &str, sweep: &str) -> Result<String, String> {
-    let d: PathBuf =
-        std::env::temp_dir().join(format!("volar-sweep-derived-{name}-{}", std::process::id()));
+    let d: PathBuf = std::env::temp_dir().join(format!(
+        "volar-sweep-derived-{name}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("sweep.toml"), sweep).unwrap();
@@ -34,7 +36,10 @@ fn run(name: &str, sweep: &str) -> Result<String, String> {
 /// through `sweep_file_csv_models_with`.
 fn untrimmed(sweep: &str) -> String {
     let runs = workspace_root().join("reference/avl-3.52/runs");
-    let dir = std::env::temp_dir().join(format!("volar-sweep-derived-avl-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-sweep-derived-avl-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("plane-{:?}.avl", std::thread::current().id()));
     std::fs::copy(runs.join("plane.avl"), &path).unwrap();
@@ -184,7 +189,10 @@ fn bad_derived_values_name_their_line() {
 fn a_csv_with_derived_columns_is_rerun() {
     use volar_aero::sweep::{failed_parameters, rerun_failed_csv};
     let sweep = derived_sweep("", "\"CL\", \"CD\"");
-    let d = std::env::temp_dir().join(format!("volar-sweep-derived-rerun-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-sweep-derived-rerun-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let path = d.join("sweep.toml");

@@ -37,7 +37,7 @@ fn recipes(page: &str) -> Vec<(String, String)> {
 }
 
 fn sample_copy() -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-cli-recipes-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-cli-recipes-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for e in std::fs::read_dir(runs_dir()).unwrap() {
@@ -474,7 +474,10 @@ fn every_polars_subcommand_has_a_recipe() {
 /// printed digits.
 #[test]
 fn json_plot_recipe_numbers() {
-    let dir = std::env::temp_dir().join(format!("volar-cli-recipes-json-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-cli-recipes-json-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs_dir().join("test.avl"), dir.join("test-polars.avl")).unwrap();

@@ -48,7 +48,10 @@ fn ok(dir: &Path, args: &[&str]) -> String {
 /// A folder holding the samples, `same.mass` (a copy of bd.mass) and
 /// `other.mass` (bd.mass with Lunit 0.03 m).
 fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-mass-option-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-mass-option-{tag}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for e in std::fs::read_dir(runs_dir()).unwrap() {

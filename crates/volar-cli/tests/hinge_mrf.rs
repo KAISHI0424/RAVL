@@ -40,7 +40,10 @@ fn text(b: &[u8]) -> String {
 
 /// A scratch file path for this test, removed first.
 fn scratch(tag: &str) -> PathBuf {
-    let p = std::env::temp_dir().join(format!("volar-hinge-mrf-{}-{tag}.txt", std::process::id()));
+    let p = std::env::temp_dir().join(format!(
+        "volar-hinge-mrf-{}-{tag}.txt",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_file(&p);
     p
 }
@@ -227,7 +230,7 @@ fn every_case_and_refusals() {
     let missing = std::env::temp_dir()
         .join(format!(
             "volar-hinge-mrf-{}-no-such-folder",
-            std::process::id()
+            volar_testdata::test_id()
         ))
         .join("hm.txt");
     let mrf = format!("--mrf={}", missing.display());

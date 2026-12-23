@@ -45,7 +45,10 @@ fn stdout(dir: &Path, args: &[&str]) -> String {
 /// `volar replay plane.avl` of `keys` (a keystroke file per call).
 fn replay(name: &str, keys: &str) -> String {
     let dir = runs_dir();
-    let path = std::env::temp_dir().join(format!("volar-la-{name}-{}.keys", std::process::id()));
+    let path = std::env::temp_dir().join(format!(
+        "volar-la-{name}-{}.keys",
+        volar_testdata::test_id()
+    ));
     std::fs::write(&path, keys).unwrap();
     let out = stdout(&dir, &["replay", "plane.avl", path.to_str().unwrap()]);
     std::fs::remove_file(path).unwrap();

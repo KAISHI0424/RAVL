@@ -28,7 +28,7 @@ use volar_theory::analytic::spheroid_apparent_mass;
 const FINENESS: [f64; 3] = [6.0, 10.0, 15.0];
 
 fn work_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("volar_munk_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar_munk_{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

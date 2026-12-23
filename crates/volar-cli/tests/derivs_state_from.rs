@@ -38,7 +38,10 @@ fn ok(out: &Output, what: &str) -> String {
 
 /// A folder of this test's own for the JSON files it writes.
 fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-state-from-{}-{tag}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-state-from-{}-{tag}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

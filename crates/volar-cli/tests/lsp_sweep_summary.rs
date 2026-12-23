@@ -16,7 +16,10 @@ use volar_lsp::{SWEEP_LANGUAGE, Server};
 use volar_testdata::workspace_root;
 
 fn folder(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-lsp-sweep-{tag}-cli-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-lsp-sweep-{tag}-cli-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let data = workspace_root().join("tests/data/sweepfile");

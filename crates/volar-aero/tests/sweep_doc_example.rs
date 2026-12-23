@@ -33,7 +33,7 @@ fn the_documented_example_solves() {
     let sweep = volar_io::sweep::parse_sweep(&text).unwrap();
     let count = sweep.point_count().unwrap();
     assert_eq!(count, 3 * 5 * 5);
-    let dir = std::env::temp_dir().join(format!("volar-sweep-doc-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-sweep-doc-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in std::fs::read_dir(runs_dir()).unwrap() {
@@ -110,7 +110,8 @@ fn run_example(
 ) {
     let text = sampling_example(name);
     let sweep = volar_io::sweep::parse_sweep(&text).unwrap();
-    let dir = std::env::temp_dir().join(format!("volar-sweep-{name}-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-sweep-{name}-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let data = workspace_root().join("tests/data/sweepfile");
@@ -216,7 +217,7 @@ fn derived_example() -> String {
 }
 
 fn sub_rows(text: &str, tag: &str) -> volar_aero::sweep::SweepFileTable {
-    let dir = std::env::temp_dir().join(format!("volar-sweep-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-sweep-{tag}-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let data = workspace_root().join("tests/data/sweepfile");
@@ -387,7 +388,10 @@ fn the_mode_columns_example_names_the_modes() {
     let start = page[..at].rfind("```toml\n").unwrap() + "```toml\n".len();
     let text = &page[start..start + page[start..].find("```").unwrap()];
     assert!(text.contains("model = \"b737.avl\""));
-    let dir = std::env::temp_dir().join(format!("volar-sweep-modes-doc-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-sweep-modes-doc-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in std::fs::read_dir(runs_dir()).unwrap() {
@@ -429,7 +433,8 @@ fn the_missing_mode_example_gives_nan() {
     let text = &page[start..start + page[start..].find("```").unwrap()];
     assert!(text.contains("model = \"bd.avl\"\ncase = 4\n"));
     assert!(page.contains("its `spiral.re` line reads `no values; 2 rows NaN`"));
-    let dir = std::env::temp_dir().join(format!("volar-sweep-nan-doc-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-sweep-nan-doc-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in std::fs::read_dir(runs_dir()).unwrap() {

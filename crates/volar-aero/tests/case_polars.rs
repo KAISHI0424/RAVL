@@ -14,7 +14,10 @@ const AVL: &str = "Side\n0.0\n0 0 0.0\n6.0 1.0 8.0\n0.25 0.0 0.0\n0.0\n\
 const CSV: &str = "re,mach,alpha,cl,cd,cm\n1e6,0,-4,-0.3,0.009,-0.01\n1e6,0,8,0.9,0.012,-0.03\n";
 
 fn folder(test: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-case-polars-{}-{test}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-case-polars-{}-{test}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(d.join("polars")).unwrap();
     std::fs::write(d.join("wing.avl"), AVL).unwrap();
     std::fs::write(d.join("polars").join("root.csv"), CSV).unwrap();

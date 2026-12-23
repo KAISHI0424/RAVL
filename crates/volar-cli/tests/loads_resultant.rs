@@ -63,7 +63,7 @@ fn text(b: &[u8]) -> String {
 fn scratch(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
         "volar-loads-resultant-{tag}-{}",
-        std::process::id()
+        volar_testdata::test_id()
     ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
@@ -478,7 +478,7 @@ fn json_holds_the_lines() {
 fn every_case_prints_its_own_lines() {
     let d = std::env::temp_dir().join(format!(
         "volar-loads-resultant-cases-{}",
-        std::process::id()
+        volar_testdata::test_id()
     ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
@@ -650,7 +650,10 @@ fn docs_worked_example_holds() {
         close(number_after(&page, key), want, size, key);
     }
     // bd: the CDo term.
-    let bd = std::env::temp_dir().join(format!("volar-loads-resultant-bd-{}", std::process::id()));
+    let bd = std::env::temp_dir().join(format!(
+        "volar-loads-resultant-bd-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&bd);
     std::fs::create_dir_all(&bd).unwrap();
     for f in ["bd.avl", "bd.run", "bd.mass"] {

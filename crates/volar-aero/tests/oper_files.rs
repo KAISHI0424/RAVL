@@ -13,7 +13,10 @@ use volar_testdata::{runs_dir, workspace_root};
 
 /// A fresh folder holding the files the session starts with.
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("volar-oper-files-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-oper-files-{tag}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let data = workspace_root().join("tests/data/operfile");

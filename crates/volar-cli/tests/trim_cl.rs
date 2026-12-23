@@ -48,7 +48,7 @@ fn cl(dir: &Path, args: &[&str]) -> f64 {
 /// `name`'s `.run` file, every `alpha -> CL = ...` line's value
 /// replaced by `x` (as RUNSAV writes it, F10.6).
 fn edited_copy(name: &str, x: f64, tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-trim-cl-{}-{tag}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-trim-cl-{}-{tag}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for e in std::fs::read_dir(runs_dir()).unwrap() {

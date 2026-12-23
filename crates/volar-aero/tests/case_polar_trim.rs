@@ -59,7 +59,7 @@ fn folder(test: &str, rho: f64, side: bool) -> Case {
 fn folder_cl(test: &str, rho: f64, side: bool, cl: f64) -> Case {
     let d = std::env::temp_dir().join(format!(
         "volar-case-polar-trim-{}-{test}",
-        std::process::id()
+        volar_testdata::test_id()
     ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();

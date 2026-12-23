@@ -122,7 +122,7 @@ fn states_and_steps_bit_for_bit() {
 
 #[test]
 fn a_failed_trim_is_skipped() {
-    let dir = std::env::temp_dir().join(format!("volar-trim-json-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-trim-json-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs_dir().join("circle.avl"), dir.join("circle.avl")).unwrap();

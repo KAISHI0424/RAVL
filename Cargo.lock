@@ -2112,6 +2112,7 @@ dependencies = [
  "clap_complete",
  "clap_mangen",
  "volar-cli",
+ "volar-testdata",
 ]
 
 [[package]]

@@ -27,7 +27,8 @@ fn text(b: &[u8]) -> String {
 }
 
 fn fixture() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("volar-json-skipped-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-json-skipped-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs_dir().join("circle.avl"), dir.join("circle.avl")).unwrap();

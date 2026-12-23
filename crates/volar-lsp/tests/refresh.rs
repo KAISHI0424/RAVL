@@ -50,7 +50,7 @@ fn refresh_goes_out_only_when_the_client_takes_it() {
 fn watched_run_file_change_refreshes_sweeps() {
     use lsp_server::Notification;
     let data = volar_testdata::workspace_root().join("tests/data/sweepfile");
-    let dir = std::env::temp_dir().join(format!("volar-watch-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-watch-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["sub.avl", "sub.dat", "sub.run"] {
@@ -126,7 +126,7 @@ fn url_of(p: &std::path::Path) -> String {
 fn watched_airfoil_change_republishes_avl_files() {
     use lsp_server::Notification;
     let runs = volar_testdata::runs_dir();
-    let dir = std::env::temp_dir().join(format!("volar-watch-dat-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-watch-dat-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let avl = dir.join("vanilla.avl");
@@ -171,7 +171,7 @@ fn watched_airfoil_change_republishes_avl_files() {
 fn watched_model_change_republishes_run_files() {
     use lsp_server::Notification;
     let runs = volar_testdata::runs_dir();
-    let dir = std::env::temp_dir().join(format!("volar-watch-run-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-watch-run-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let model = String::from_utf8_lossy(&std::fs::read(runs.join("bd.avl")).unwrap()).into_owned();

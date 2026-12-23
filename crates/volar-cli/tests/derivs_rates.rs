@@ -41,7 +41,10 @@ fn ok(out: &Output, what: &str) {
 /// A fresh copy of the sample folder, with `edits` (from, to) applied to
 /// bd.run (its line ends made LF), each matching once.
 fn copy(tag: &str, edits: &[(&str, &str)]) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-derivs-rates-{}-{tag}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-derivs-rates-{}-{tag}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for e in std::fs::read_dir(runs_dir()).unwrap() {

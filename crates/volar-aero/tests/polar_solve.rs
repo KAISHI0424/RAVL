@@ -23,7 +23,10 @@ const ROOT: &str = "re,mach,alpha,cl,cd,cm\n\
 const TIP: &str = "re,mach,alpha,cl,cd,cm\n1e6,0,-4,-0.2,0.010,0.01\n1e6,0,8,0.7,0.020,-0.01\n";
 
 fn folder(test: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-polar-solve-{}-{test}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-polar-solve-{}-{test}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("wing.avl"), AVL).unwrap();
     std::fs::write(d.join("root.csv"), ROOT).unwrap();

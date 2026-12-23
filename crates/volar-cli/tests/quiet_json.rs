@@ -23,7 +23,7 @@ fn volar(dir: &Path, args: &[&str]) -> Output {
 /// The samples in a fresh folder, with suprabad.mass and suprabad.run
 /// (supra's), root.csv and suprabad.polars (its first section on it).
 fn scratch() -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-quiet-json-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-quiet-json-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for e in std::fs::read_dir(runs_dir()).unwrap() {

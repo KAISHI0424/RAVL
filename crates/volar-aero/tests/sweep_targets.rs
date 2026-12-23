@@ -17,7 +17,10 @@ fn model(name: &str) -> PathBuf {
 }
 
 fn folder(name: &str, sweep: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-sweep-targets-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-sweep-targets-{name}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("sweep.toml"), sweep).unwrap();

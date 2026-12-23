@@ -99,7 +99,10 @@ fn states_are_avls() {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-modes-json-{}-{tag}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-modes-json-{}-{tag}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for ext in ["avl", "mass"] {

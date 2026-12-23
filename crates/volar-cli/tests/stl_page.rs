@@ -157,7 +157,7 @@ fn examples_run() {
         .filter(|l| !l.is_empty())
         .collect();
     assert_eq!(commands.len(), 4);
-    let dir = std::env::temp_dir().join(format!("volar-stlpage-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-stlpage-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     copy_dir(&runs_dir(), &dir);
     for c in commands {

@@ -68,7 +68,7 @@ fn geometry_dumps_stay_small_and_their_size_is_pinned() {
 
 #[test]
 fn a_file_over_the_limit_is_refused_and_crlf_does_not_count() {
-    let dir = std::env::temp_dir().join(format!("volar-sizes-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-sizes-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     // A copy of the largest solver dump padded past the limit.
     let largest = dumps("solver.txt")

@@ -30,7 +30,10 @@ fn text(b: &[u8]) -> String {
 
 /// A scratch file path for this test, removed first.
 fn scratch(tag: &str) -> PathBuf {
-    let p = std::env::temp_dir().join(format!("volar-output-{}-{tag}.txt", std::process::id()));
+    let p = std::env::temp_dir().join(format!(
+        "volar-output-{}-{tag}.txt",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_file(&p);
     p
 }
@@ -110,7 +113,7 @@ fn refusals() {
     let missing = std::env::temp_dir()
         .join(format!(
             "volar-output-{}-no-such-folder",
-            std::process::id()
+            volar_testdata::test_id()
         ))
         .join("out.txt");
     let output = format!("--output={}", missing.display());

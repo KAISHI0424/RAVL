@@ -25,7 +25,7 @@ struct Case {
 fn b737() -> Case {
     let dir = std::env::temp_dir().join(format!(
         "volar-sweep-chain-{}-{:?}",
-        std::process::id(),
+        volar_testdata::test_id(),
         std::thread::current().id()
     ));
     std::fs::create_dir_all(&dir).unwrap();

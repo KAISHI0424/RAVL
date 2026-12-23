@@ -302,7 +302,7 @@ fn chosen_steps_and_a_tolerance() {
 /// with its derivatives, on a row that is solved; the other path's stay.
 #[test]
 fn a_failed_side_leaves_the_error_cell_empty() {
-    let dir = std::env::temp_dir().join(format!("volar-senserr-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-senserr-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let model = "Three sections\n0.0\n0 0 0\n4 1 4\n0 0 0\nSURFACE\nW\n2 1.0 4 0.0\n\

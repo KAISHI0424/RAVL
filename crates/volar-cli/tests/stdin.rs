@@ -89,7 +89,7 @@ fn check_from_stdin() {
 
 #[test]
 fn shape_files_come_from_the_current_folder() {
-    let scratch = std::env::temp_dir().join(format!("volar-stdin-{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!("volar-stdin-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch).unwrap();
     let dir = runs_dir();

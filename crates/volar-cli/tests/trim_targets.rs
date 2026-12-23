@@ -35,7 +35,10 @@ fn text(b: &[u8]) -> String {
 /// A copy of the sample folder with each line of `name`'s `.run` file that
 /// starts with `from` replaced by `to`; `count` lines must match.
 fn edited_copy(name: &str, edits: &[(&str, &str, usize)], tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-trim-targets-{}-{tag}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-trim-targets-{}-{tag}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for e in std::fs::read_dir(runs_dir()).unwrap() {

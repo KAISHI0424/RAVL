@@ -44,7 +44,7 @@ fn copy_dir(from: &Path, to: &Path) {
 #[test]
 fn every_row_gives_its_code() {
     let page = page();
-    let dir = std::env::temp_dir().join(format!("volar-exitcodes-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-exitcodes-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     copy_dir(&runs_dir(), &dir);
     std::fs::write(dir.join("refused.avl"), "Title\n").unwrap();

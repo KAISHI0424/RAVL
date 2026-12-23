@@ -22,7 +22,10 @@ use volar_geom::mesh::Mesh;
 use volar_testdata::{runs_dir, workspace_root};
 
 fn folder(name: &str, mach: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("volar-polars-cdw-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-polars-cdw-{name}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["test.avl", "sd7037.dat"] {

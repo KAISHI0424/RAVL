@@ -193,7 +193,7 @@ fn xtask() -> Command {
 
 #[test]
 fn xtask_writes_every_asset() {
-    let dir = std::env::temp_dir().join(format!("volar-xtask-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-xtask-test-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     let out = xtask().arg("assets").arg(&dir).output().unwrap();
     assert!(out.status.success());
@@ -250,7 +250,7 @@ fn xtask_usage_errors() {
 #[test]
 fn xtask_reports_write_errors() {
     // A file where the folder should be.
-    let file = std::env::temp_dir().join(format!("volar-xtask-file-{}", std::process::id()));
+    let file = std::env::temp_dir().join(format!("volar-xtask-file-{}", volar_testdata::test_id()));
     std::fs::write(&file, "x").unwrap();
     for task in ["assets", "man"] {
         let out = xtask().arg(task).arg(&file).output().unwrap();

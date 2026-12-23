@@ -202,7 +202,7 @@ fn run_cases_and_missing_input() {
 
 #[test]
 fn folder_files() {
-    let dir = std::env::temp_dir().join(format!("volar-mode-save-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-mode-save-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut f = EigFolder(dir.clone());

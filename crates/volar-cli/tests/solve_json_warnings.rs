@@ -40,7 +40,7 @@ fn two_wings(gap: f64) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "volar-cli-json-warnings-{}-{}",
         gap.to_bits(),
-        std::process::id()
+        volar_testdata::test_id()
     ));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("wings.avl");

@@ -213,7 +213,7 @@ fn json_and_table_take_the_approximate_system() {
 #[test]
 fn approximate_refuses_animate() {
     let p = sample("plane.avl");
-    let dir = std::env::temp_dir().join(format!("volar-approximate-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-approximate-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     let out = Command::cargo_bin("volar")
         .unwrap()

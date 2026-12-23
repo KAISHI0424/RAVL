@@ -116,7 +116,7 @@ fn every_sample_with_a_mass_file() {
 fn scenario(mass: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "volar-check-mass-{}-{}",
-        std::process::id(),
+        volar_testdata::test_id(),
         mass.len()
     ));
     let _ = std::fs::remove_dir_all(&dir);

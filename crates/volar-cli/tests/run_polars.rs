@@ -27,7 +27,7 @@ fn text(b: &[u8]) -> String {
 }
 
 fn scratch() -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-run-polars-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-run-polars-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for f in ["test.avl", "sd7037.dat"] {

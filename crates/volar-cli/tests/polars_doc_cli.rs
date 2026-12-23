@@ -52,7 +52,10 @@ fn scratch() -> PathBuf {
 /// [`scratch`] in a folder of its own per `tag`, for tests running at
 /// the same time.
 fn scratch_named(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-polars-doc-cli-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-polars-doc-cli-{tag}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for f in ["test.avl", "sd7037.dat"] {
@@ -240,7 +243,10 @@ fn swept_check_example_is_the_output() {
         + "```text\n".len();
     let want = &page[start..start + page[start..].find("```").unwrap()];
     // Its own folder: `scratch()`'s is shared with the other tests.
-    let dir = std::env::temp_dir().join(format!("volar-polars-doc-swept-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-polars-doc-swept-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["test.avl", "sd7037.dat"] {
@@ -290,7 +296,10 @@ fn xfoil_walk_through_check_is_the_output() {
         .unwrap()
         .split_once('\n')
         .unwrap();
-    let dir = std::env::temp_dir().join(format!("volar-polars-xfoil-doc-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-polars-xfoil-doc-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["test.avl", "sd7037.dat"] {

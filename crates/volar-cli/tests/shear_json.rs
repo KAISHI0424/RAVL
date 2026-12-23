@@ -104,7 +104,7 @@ fn agrees_with_text(dir: &Path, file: &str, v: &Value) -> usize {
         let k = c["case"].as_u64().unwrap().to_string();
         let out_file = std::env::temp_dir().join(format!(
             "volar-shear-json-{}-{file}-{k}.txt",
-            std::process::id()
+            volar_testdata::test_id()
         ));
         let mrf = format!("--mrf={}", out_file.display());
         let out = volar(dir, &["shear", file, "--case", &k, &mrf]);

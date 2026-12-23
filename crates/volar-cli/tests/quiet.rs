@@ -29,7 +29,7 @@ fn text(b: &[u8]) -> String {
 /// bd's `.avl`, `.run` and `.mass` alone (no airfoil or body files), its
 /// `.run` file's first `beta` parameter line renamed to an unknown one.
 fn fixture() -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-quiet-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-quiet-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for ext in ["avl", "run", "mass"] {

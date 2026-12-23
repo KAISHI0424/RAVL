@@ -41,7 +41,7 @@ fn exact_words_on_b737_and_bd() {
     // Off header lines, without a path, or with no model beside it: none.
     assert_eq!(hover(&t, Some(&bd), 46, 3), None);
     assert_eq!(hover(&t, None, 44, 3), None);
-    let lone = std::env::temp_dir().join(format!("volar-run-hover-{}", std::process::id()));
+    let lone = std::env::temp_dir().join(format!("volar-run-hover-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&lone).unwrap();
     assert_eq!(hover(&t, Some(&lone.join("bd.run")), 44, 3), None);
     std::fs::remove_dir_all(&lone).unwrap();
@@ -523,7 +523,7 @@ fn run_file_marks() {
     );
     // No path, or no model beside: no marks (the controls are unknown).
     assert!(marks(&bad, None).is_empty());
-    let lone = std::env::temp_dir().join(format!("volar-run-marks-{}", std::process::id()));
+    let lone = std::env::temp_dir().join(format!("volar-run-marks-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&lone).unwrap();
     assert!(marks(&bad, Some(&lone.join("bd.run"))).is_empty());
     std::fs::remove_dir_all(&lone).unwrap();
@@ -787,7 +787,10 @@ fn control_names_go_to_their_control_lines() {
     );
     // No .avl beside it, or no path: none.
     assert!(run_definition(&text, None, Position::new(row("rudder"), 3)).is_none());
-    let lone = std::env::temp_dir().join("volar-t2466-none.run");
+    let lone = std::env::temp_dir().join(format!(
+        "volar-t2466-none-{}.run",
+        volar_testdata::test_id()
+    ));
     assert!(run_definition(&text, Some(&lone), Position::new(row("rudder"), 3)).is_none());
     // Every sample: every control in a constraint line finds its lines,
     // each holding that name.
@@ -877,7 +880,7 @@ fn control_names_reference_their_run_lines() {
         assert!(back.iter().any(|l| l.range.start.line == 103));
     }
     // A control named on the constraint side counts too.
-    let dir = std::env::temp_dir().join(format!("volar-t2469-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-t2469-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("bd.avl"), &avl).unwrap();
     let edited = run.replacen(
@@ -1114,7 +1117,7 @@ fn renaming_a_design_keeps_avls_grouping() {
 #[test]
 fn renaming_from_a_sweep_path() {
     use volar_lsp::sweep::{sweep_rename, sweep_rename_range};
-    let dir = std::env::temp_dir().join(format!("volar-t2476-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-t2476-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["bd.avl", "bd.run", "supra.avl"] {
         std::fs::write(dir.join(f), read(&runs().join(f))).unwrap();
@@ -1688,7 +1691,7 @@ fn resetting_a_constraint_line() {
 /// T2502: a parameter's hover says when its value is AVL's starting value.
 #[test]
 fn parameter_hovers_name_avls_starting_values() {
-    let dir = std::env::temp_dir().join(format!("volar-t2502-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-t2502-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["bd.avl", "bd.run"] {
         std::fs::write(dir.join(f), read(&runs().join(f))).unwrap();
@@ -1763,7 +1766,7 @@ fn parameter_hovers_name_avls_starting_values() {
 fn resetting_a_parameter_line() {
     use volar_lsp::run::{run_parameter_hover, run_reset_parameter};
     let uri: lsp_types::Uri = "file:///r.run".parse().unwrap();
-    let dir = std::env::temp_dir().join(format!("volar-t2504-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-t2504-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["bd.avl", "bd.run"] {
         std::fs::write(dir.join(f), read(&runs().join(f))).unwrap();
@@ -2241,7 +2244,7 @@ fn rewriting_a_differing_unit() {
         }
     }
     // A copy of bd.run with density in slug/ft^3 beside bd.mass (kg, m).
-    let dir = std::env::temp_dir().join(format!("volar-t2539-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-t2539-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["bd.avl", "bd.mass"] {
         std::fs::write(dir.join(f), read(&runs().join(f))).unwrap();
@@ -2300,7 +2303,7 @@ fn writing_avl_units_everywhere() {
             );
         }
     }
-    let dir = std::env::temp_dir().join(format!("volar-t2542-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-t2542-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["bd.avl", "bd.mass"] {
         std::fs::write(dir.join(f), read(&runs().join(f))).unwrap();
@@ -2367,7 +2370,7 @@ fn differing_units_are_listed() {
             assert_eq!(rows, fixable, "{}", p.display());
         }
     }
-    let dir = std::env::temp_dir().join(format!("volar-t2544-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-t2544-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["bd.avl", "bd.mass"] {
         std::fs::write(dir.join(f), read(&runs().join(f))).unwrap();

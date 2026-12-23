@@ -38,7 +38,7 @@ const HEADER: &str = "W\n0.0\n1 0 0.0\n0.5 0.25 2.0\n0.0 0.0 0.0\n";
 
 /// A directory of its own for the body files.
 fn work_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("volar_wing_body_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar_wing_body_{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

@@ -19,7 +19,10 @@ fn plane() -> PathBuf {
 /// A fresh folder holding `sweep` as sweep.toml (the model named by its
 /// absolute path).
 fn folder(name: &str, sweep: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-sweep-trimmed-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-sweep-trimmed-{name}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("sweep.toml"), sweep).unwrap();

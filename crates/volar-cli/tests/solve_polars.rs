@@ -92,7 +92,7 @@ fn run_file(velocity: &str, density: &str) -> String {
 /// A folder holding hb.avl (testcdcl-section), hb.run, the side file
 /// hb.polars and its CSVs under polars/.
 fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-polars-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-polars-{tag}-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(d.join("polars")).unwrap();
     std::fs::copy(runs_dir().join("testcdcl-section.avl"), d.join("hb.avl")).unwrap();

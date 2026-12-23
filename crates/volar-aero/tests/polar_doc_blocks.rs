@@ -70,7 +70,10 @@ fn the_side_file_example_reads() {
         .into_iter()
         .find(|b| b.starts_with("re,mach,alpha,cl,cd,cm\n"))
         .unwrap();
-    let d = std::env::temp_dir().join(format!("volar-polar-doc-blocks-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-polar-doc-blocks-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("root.csv"), &csv).unwrap();
     std::fs::write(

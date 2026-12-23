@@ -384,7 +384,7 @@ fn afile_name_hover_says_what_the_file_holds() {
     );
     assert_eq!(value(volar_lsp::hover::avl_hover(&text, at).unwrap()), base);
     // In a folder without the airfoil file.
-    let dir = std::env::temp_dir().join(format!("volar-afile-hover-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-afile-hover-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let lone = dir.join("vanilla.avl");
@@ -413,7 +413,7 @@ fn afile_name_hover_says_what_the_file_holds() {
 /// a BFILE.
 #[test]
 fn afile_name_hover_gives_thickness_and_camber() {
-    let dir = std::env::temp_dir().join(format!("volar-afile-size-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-afile-size-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(

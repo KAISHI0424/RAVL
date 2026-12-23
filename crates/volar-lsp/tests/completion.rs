@@ -196,7 +196,10 @@ fn every_keyword_line_of_every_sample_offers_completion() {
 /// nothing new without a path.
 #[test]
 fn afile_line_completes_dat_files() {
-    let dir = std::env::temp_dir().join(format!("volar-afile-complete-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-afile-complete-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("foils")).unwrap();
     for f in ["b.dat", "a.DAT", "notes.txt", "foils/c.dat"] {

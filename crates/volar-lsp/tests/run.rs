@@ -71,7 +71,10 @@ fn without_the_program_the_answer_says_so() {
     let edited = format!("{text}\n");
     assert_eq!(run_case(None, &path, 1, &edited)["stale"], json!(true));
     // A program that cannot start.
-    let missing = std::env::temp_dir().join("volar-no-such-program");
+    let missing = std::env::temp_dir().join(format!(
+        "volar-no-such-program-{}",
+        volar_testdata::test_id()
+    ));
     let got = run_case(Some(&missing), &path, 1, &text);
     assert_eq!(got["ok"], json!(false));
     let e = got["error"].as_str().unwrap();
@@ -81,7 +84,12 @@ fn without_the_program_the_answer_says_so() {
     );
     // A file that is not on disk is stale.
     assert_eq!(
-        run_case(None, &std::env::temp_dir().join("volar-none.avl"), 1, "")["stale"],
+        run_case(
+            None,
+            &std::env::temp_dir().join(format!("volar-none-{}.avl", volar_testdata::test_id())),
+            1,
+            ""
+        )["stale"],
         json!(true)
     );
 }
@@ -200,7 +208,10 @@ fn cases(s: &mut Server, uri: &str) -> Value {
 
 /// A unique scratch folder for one test.
 fn scratch(name: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-lsp-runcases-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-lsp-runcases-{name}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

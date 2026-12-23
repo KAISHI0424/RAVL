@@ -130,7 +130,7 @@ fn changes_change_the_page() {
 
 #[test]
 fn xtask_writes_the_page() {
-    let dir = std::env::temp_dir().join(format!("volar-clidocs-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-clidocs-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("cli.md");

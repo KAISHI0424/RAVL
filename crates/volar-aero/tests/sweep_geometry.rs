@@ -26,7 +26,10 @@ struct Case {
 /// plane.avl alone (plane.run's cases are trimmed), as AVL starts on it
 /// without a run file.
 fn plane() -> Case {
-    let dir = std::env::temp_dir().join(format!("volar-sweep-geometry-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-sweep-geometry-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("plane-{:?}.avl", std::thread::current().id()));
     std::fs::copy(runs().join("plane.avl"), &path).unwrap();
@@ -271,7 +274,10 @@ fn progress_reaches_the_total() {
 #[test]
 fn run_sweep_file_sweeps_the_geometry() {
     let c = plane();
-    let dir = std::env::temp_dir().join(format!("volar-sweep-geometry-run-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-sweep-geometry-run-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs().join("plane.avl"), dir.join("plane.avl")).unwrap();

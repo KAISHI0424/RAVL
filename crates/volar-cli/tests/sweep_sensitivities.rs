@@ -25,7 +25,7 @@ fn volar(dir: &Path, args: &[&str]) -> Output {
 
 /// A folder with the sweepfile sample, and plane with a trimmed sweep.
 fn folder(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-sens-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-sens-{tag}-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for f in ["sub.avl", "sub.run", "sub.dat", "sweep.toml"] {

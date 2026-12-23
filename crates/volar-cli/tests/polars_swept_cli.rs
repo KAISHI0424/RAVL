@@ -21,7 +21,10 @@ const TABLE: &str = "re,mach,alpha,cl,cd,cm\n\
 /// b737 copied into a fresh folder with section.csv, plain.polars (every
 /// section on it) and swept.polars (the same with the `swept` line).
 fn b737(test: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-polars-swept-{}-{test}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-polars-swept-{}-{test}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let src = volar_testdata::sample_path("b737.avl");

@@ -266,8 +266,8 @@ pub struct AirfoilUse<'a> {
     pub name: Option<String>,
     /// The part of the airfoil that is used.
     pub x_range: [f64; 2],
-    /// The largest thickness and camber in words, and each as `[x, value]`
-    /// in chords.
+    /// The airfoil in words ([`volar_geom::section::airfoil_words`]), and
+    /// its largest thickness and camber as `[x, value]` in chords.
     pub words: String,
     pub thickness: Option<[f64; 2]>,
     pub camber: Option<[f64; 2]>,
@@ -298,7 +298,7 @@ pub fn airfoil_uses<'a>(file: &'a AvlFile, dir: &Path) -> Vec<AirfoilUse<'a>> {
                 keyword,
                 name,
                 x_range: spec.map_or([0.0, 1.0], |a| a.x_range_used()),
-                words: shape.size_words(),
+                words: volar_geom::section::airfoil_words(section, &shape),
                 thickness: shape.largest_thickness(),
                 camber: shape.largest_camber(),
             });
@@ -330,19 +330,8 @@ pub fn json_airfoils(uses: &[AirfoilUse<'_>]) -> serde_json::Value {
 pub fn airfoils_text(name: &str, uses: &[AirfoilUse<'_>]) -> String {
     let mut out = String::new();
     for u in uses {
-        let source = match (u.keyword, &u.name) {
-            (None, _) => "no airfoil".to_string(),
-            (Some(k), None) => format!("{k} points"),
-            (Some(k), Some(n)) => format!("{k} {n}"),
-        };
-        let [from, to] = u.x_range;
-        let part = if [from, to] == [0.0, 1.0] {
-            String::new()
-        } else {
-            format!(" from x/c {from} to {to}")
-        };
         out.push_str(&format!(
-            "{name}: airfoil: surface {} ({}), section {}: {source}{part}: {}\n",
+            "{name}: airfoil: surface {} ({}), section {}: {}\n",
             u.surface, u.surface_name, u.section, u.words
         ));
     }

@@ -98,6 +98,7 @@
       "name": "Wing",
       "sections": [
         {
+          "airfoil": "AFILE sd7037.dat: thickness 9.24 % at 28 % of the chord, camber 3.03 % at 42 % of the chord",
           "controls": [
             {
               "line": 31,
@@ -115,6 +116,7 @@
           "line": 23
         },
         {
+          "airfoil": "AFILE sd7037.dat: thickness 9.24 % at 28 % of the chord, camber 3.03 % at 42 % of the chord",
           "controls": [
             {
               "line": 48,
@@ -140,6 +142,7 @@
       "name": "H-stab",
       "sections": [
         {
+          "airfoil": null,
           "controls": [
             {
               "line": 74,
@@ -153,6 +156,7 @@
           "line": 69
         },
         {
+          "airfoil": null,
           "controls": [
             {
               "line": 82,
@@ -174,6 +178,7 @@
       "name": "V-stab",
       "sections": [
         {
+          "airfoil": null,
           "controls": [
             {
               "line": 98,
@@ -187,6 +192,7 @@
           "line": 93
         },
         {
+          "airfoil": null,
           "controls": [
             {
               "line": 106,

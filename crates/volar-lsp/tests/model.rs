@@ -220,3 +220,55 @@ fn request_answers_open_documents_only() {
         (-32602, "bad volar/model parameters")
     );
 }
+
+/// T2584: every sample's sections have the airfoil `volar check --airfoils`
+/// lists (null for a flat one); a file with an error has none.
+#[test]
+fn sections_name_their_airfoil() {
+    let airfoils = |m: &serde_json::Value| -> Vec<Option<String>> {
+        let list = |v: &serde_json::Value, k: &str| v[k].as_array().unwrap().clone();
+        list(m, "surfaces")
+            .iter()
+            .flat_map(|s| list(s, "sections"))
+            .map(|s| s["airfoil"].as_str().map(str::to_string))
+            .collect()
+    };
+    let mut files = Vec::new();
+    avl_files(&runs_dir(), &mut files);
+    let mut named = 0;
+    for path in &files {
+        let dir = path.parent().unwrap();
+        let bytes = std::fs::read(path).unwrap();
+        let f = volar_geom::input::load_avl_bytes(&bytes, dir).unwrap();
+        let want: Vec<Option<String>> = f
+            .surfaces
+            .iter()
+            .flat_map(|s| &s.sections)
+            .map(|s| {
+                s.airfoil.as_ref()?;
+                let shape = volar_geom::section::solid_shape(s, dir).unwrap();
+                Some(volar_geom::section::airfoil_words(s, &shape))
+            })
+            .collect();
+        named += want.iter().flatten().count();
+        assert_eq!(
+            airfoils(&avl_model(&read(path), Some(path))),
+            want,
+            "{}",
+            path.display()
+        );
+    }
+    assert!(named > 100, "{named}");
+    let path = runs_dir().join("asondnaca.avl");
+    let text = read(&path);
+    let naca =
+        "NACA 2412: thickness 12.00 % at 30 % of the chord, camber 2.00 % at 40 % of the chord";
+    assert_eq!(
+        airfoils(&avl_model(&text, Some(&path)))[3].as_deref(),
+        Some(naca)
+    );
+    let broken = format!("{text}\nSURFACE\nX\nnot a number\n");
+    let m = avl_model(&broken, Some(&path));
+    assert_eq!(m["status"], "error");
+    assert!(airfoils(&m).iter().all(Option::is_none));
+}

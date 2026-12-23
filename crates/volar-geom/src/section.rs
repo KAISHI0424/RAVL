@@ -328,3 +328,25 @@ pub fn solid_shape(
     }
     section_shape(section, dir)
 }
+
+/// The airfoil of `section`, whose shape is `shape`, in words (T2582):
+/// where it comes from, the part of it that is used and
+/// [`SectionShape::size_words`], such as "NACA 2412: thickness 12.00 % at
+/// 30 % of the chord, camber 2.00 % at 40 % of the chord"; "no airfoil: flat"
+/// for a section without one.
+pub fn airfoil_words(section: &volar_io::avl::Section, shape: &SectionShape) -> String {
+    use volar_io::avl::Airfoil;
+    let size = shape.size_words();
+    let Some(spec) = &section.airfoil else {
+        return format!("no airfoil: {size}");
+    };
+    let source = match &spec.shape {
+        Airfoil::Naca(d) => format!("NACA {d:04}"),
+        Airfoil::Coordinates(_) => "AIRFOIL points".to_string(),
+        Airfoil::File(name) => format!("AFILE {name}"),
+    };
+    match spec.x_range_used() {
+        [0.0, 1.0] => format!("{source}: {size}"),
+        [from, to] => format!("{source} from x/c {from} to {to}: {size}"),
+    }
+}

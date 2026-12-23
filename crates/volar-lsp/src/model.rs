@@ -65,6 +65,16 @@ pub fn avl_model(text: &str, path: Option<&Path>) -> Value {
         ]
     });
 
+    // T2584: a section's airfoil in words, as `volar check --airfoils` says
+    // it; none for a flat section.
+    let outlined = loaded.as_ref().ok().filter(|f| same_shape(f));
+    let airfoil = |surface: usize, section: usize| {
+        let section = outlined?.surfaces.get(surface)?.sections.get(section)?;
+        section.airfoil.as_ref()?;
+        let shape = volar_geom::section::solid_shape(section, dir).ok()?;
+        Some(volar_geom::section::airfoil_words(section, &shape))
+    };
+
     let mut surfaces = Vec::new();
     let mut bodies = Vec::new();
     let mut title = None;
@@ -109,6 +119,7 @@ pub fn avl_model(text: &str, path: Option<&Path>) -> Value {
                 sections.push(json!({
                     "index": k + 1,
                     "detail": sec.detail,
+                    "airfoil": airfoil(si, k),
                     "line": line(sec),
                     "endLine": end(sec),
                     "controls": controls,

@@ -14,6 +14,8 @@ export interface Item {
 export interface Section {
   readonly index: number;
   readonly detail: string | null;
+  /** T2584: the airfoil in words, null for a flat section. */
+  readonly airfoil?: string | null;
   readonly line: number;
   readonly endLine: number;
   readonly controls: readonly Item[];

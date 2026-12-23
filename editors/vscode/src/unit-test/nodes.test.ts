@@ -418,3 +418,23 @@ test("a failed run marks its case", () => {
   assert.ok(!again.tooltip?.includes("failed"));
   assert.strictEqual(again.children.length, 4);
 });
+
+// T2584: a section's tooltip is its airfoil; flat sections have none, and
+// neither do sections of an older server's answer or a file with an error.
+test("section tooltips name the airfoil", () => {
+  const tips = (m: Model): (string | undefined)[] =>
+    buildNodes(m)
+      .filter((n) => n.label.startsWith("Surfaces"))
+      .flatMap((n) => n.children.flatMap((s) => s.children.map((sec) => sec.tooltip)));
+  const m = load("vanilla.avl");
+  const sd = "AFILE sd7037.dat: thickness 9.24 % at 28 % of the chord, camber 3.03 % at 42 % of the chord";
+  assert.deepStrictEqual(tips(m), [sd, sd, undefined, undefined, undefined, undefined]);
+  const old: Model = {
+    ...m,
+    surfaces: m.surfaces.map((s) => ({
+      ...s,
+      sections: s.sections.map((sec) => ({ ...sec, airfoil: undefined })),
+    })),
+  };
+  assert.ok(tips(old).every((t) => t === undefined));
+});

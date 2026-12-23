@@ -80,6 +80,7 @@
       "name": "WING",
       "sections": [
         {
+          "airfoil": "AFILE ag35.dat: thickness 8.72 % at 28 % of the chord, camber 2.40 % at 37 % of the chord",
           "controls": [],
           "designs": [],
           "detail": "y 0.0, chord 10.5",
@@ -88,6 +89,7 @@
           "line": 34
         },
         {
+          "airfoil": "AFILE ag35.dat: thickness 8.72 % at 28 % of the chord, camber 2.40 % at 37 % of the chord",
           "controls": [],
           "designs": [],
           "detail": "y 18.0, chord 10.0",
@@ -96,6 +98,7 @@
           "line": 39
         },
         {
+          "airfoil": "AFILE ag36.dat: thickness 8.18 % at 27 % of the chord, camber 2.26 % at 37 % of the chord",
           "controls": [],
           "designs": [],
           "detail": "y 41.66, chord 8.0",
@@ -104,6 +107,7 @@
           "line": 44
         },
         {
+          "airfoil": "AFILE ag37.dat: thickness 7.74 % at 27 % of the chord, camber 2.20 % at 35 % of the chord",
           "controls": [],
           "designs": [],
           "detail": "y 55.75, chord 5.50",
@@ -112,6 +116,7 @@
           "line": 49
         },
         {
+          "airfoil": "AFILE ag37.dat: thickness 7.74 % at 27 % of the chord, camber 2.20 % at 35 % of the chord",
           "controls": [],
           "designs": [],
           "detail": "y 57.64, chord 4.4",
@@ -120,6 +125,7 @@
           "line": 54
         },
         {
+          "airfoil": "AFILE ag37.dat: thickness 7.74 % at 27 % of the chord, camber 2.20 % at 35 % of the chord",
           "controls": [],
           "designs": [],
           "detail": "y 58.3, chord 3.375",
@@ -136,6 +142,7 @@
       "name": "Horizontal tail",
       "sections": [
         {
+          "airfoil": null,
           "controls": [
             {
               "line": 79,
@@ -149,6 +156,7 @@
           "line": 75
         },
         {
+          "airfoil": null,
           "controls": [
             {
               "line": 85,
@@ -170,6 +178,7 @@
       "name": "Vertical tail",
       "sections": [
         {
+          "airfoil": null,
           "controls": [
             {
               "line": 102,
@@ -183,6 +192,7 @@
           "line": 99
         },
         {
+          "airfoil": null,
           "controls": [
             {
               "line": 108,
@@ -196,6 +206,7 @@
           "line": 105
         },
         {
+          "airfoil": null,
           "controls": [
             {
               "line": 114,

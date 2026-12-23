@@ -322,6 +322,8 @@ export function buildNodes(
         id: `surface/${i}/section/${sec.index}`,
         label: `Section ${sec.index}`,
         description: sec.detail ?? undefined,
+        // T2584: "NACA 2412: thickness ..., camber ...".
+        ...(typeof sec.airfoil === "string" ? { tooltip: sec.airfoil } : {}),
         icon: "symbol-property",
         line: sec.line,
         children: [

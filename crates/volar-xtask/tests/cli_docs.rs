@@ -276,7 +276,7 @@ fn the_table_names_every_subcommand() {
 }
 
 /// T1295: the page's option tables and the command-line snapshot list the
-/// same long options per subcommand, and a difference is named.
+/// same options per subcommand, and a difference is named.
 #[test]
 fn option_tables_match_the_command_line_snapshot() {
     use volar_xtask::{command_line_of, option_differences};
@@ -304,6 +304,24 @@ fn option_tables_match_the_command_line_snapshot() {
         option_differences(&volar_xtask::cli_markdown_of(more), &snapshot),
         ["volar mass: --fixture only on the page"]
     );
+    // T1571: a short form added, or dropped from one side.
+    let more =
+        volar_xtask::command().mut_subcommand("mass", |s| s.mut_arg("json", |a| a.short('j')));
+    assert_eq!(
+        option_differences(&page, &command_line_of(&more)),
+        ["volar mass: -j only in the snapshot"]
+    );
+    assert_eq!(
+        option_differences(&volar_xtask::cli_markdown_of(more), &snapshot),
+        ["volar mass: -j only on the page"]
+    );
+    assert_eq!(
+        option_differences(
+            &page,
+            &snapshot.replacen("\nfmt --check --write -q ", "\nfmt --check --write ", 1)
+        ),
+        ["volar fmt: -q only on the page"]
+    );
     // A subcommand without a section.
     assert_eq!(
         option_differences(&page, "nosuch --x\n"),
@@ -311,7 +329,7 @@ fn option_tables_match_the_command_line_snapshot() {
     );
 }
 
-/// T1569: each subcommand's man page defines the same long options as
+/// T1569: each subcommand's man page defines the same options as
 /// the page's section for it, and a difference is named.
 #[test]
 fn man_pages_match_the_page() {
@@ -332,7 +350,7 @@ fn man_pages_match_the_page() {
             let man = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
             text += sub;
             for o in man_page_options(&man) {
-                text += " --";
+                text.push(' ');
                 text += &o;
             }
             text.push('\n');
@@ -369,5 +387,16 @@ fn man_pages_match_the_page() {
     assert_eq!(
         option_differences(&page, &as_line(&man_pages_of(more).unwrap())),
         ["volar mass: --fixture-flag only in the snapshot"]
+    );
+    // T1571: and one with a new short form.
+    let more = volar_xtask::command()
+        .mut_subcommand("mass", |s| s.mut_arg("json", |a| a.short('j')))
+        .mut_subcommand("solve", |s| s.mut_arg("run", |a| a.short('r')));
+    assert_eq!(
+        option_differences(&page, &as_line(&man_pages_of(more).unwrap())),
+        [
+            "volar mass: -j only in the snapshot",
+            "volar solve: -r only in the snapshot"
+        ]
     );
 }

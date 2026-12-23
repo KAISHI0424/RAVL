@@ -30,13 +30,14 @@ use volar_geom::mesh::Mesh;
 use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::names::RunNames;
 use volar_io::run::read::{RunGetError, RunTables, read_run_bytes};
-use volar_io::run::tables::{Constraint, ICTOT, Parameter, UNNAMED, Variable};
+use volar_io::run::tables::{Constraint, ICTOT, Parameter, Variable};
 
 use serde_json::{Value, json};
 use volar_cli::cli::CaseArg;
 use volar_cli::derivs_json::{Derivs, derivs_json, stability_parts};
 use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
 use volar_cli::shear_json::shear_json;
+use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
 pub(crate) use volar_cli::strip_polars::{Polars, clamp_note, read_polars, strip_runs};
 use volar_io::avl::AvlFile;
 
@@ -1240,16 +1241,6 @@ pub(crate) fn number(v: f64) -> Value {
     volar_cli::modes_json::number(v)
 }
 
-/// `(name, value)` pairs as a JSON object of numbers, in order.
-fn numbers(pairs: &[(&str, f64)]) -> Value {
-    Value::Object(
-        pairs
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), number(*v)))
-            .collect(),
-    )
-}
-
 impl Model<'_> {
     /// `volar solve`, `volar derivs` or `volar hinge`, for messages.
     fn command(&self) -> &'static str {
@@ -1874,93 +1865,9 @@ impl Model<'_> {
         }
     }
 
-    /// One solved case as JSON: the raw numbers the FT and FS listings
-    /// print (and the C.P. as the MRF file writes it).
+    /// One solved case as JSON ([`volar_cli::solve_json`]), with what the
+    /// section polars add.
     fn json(&self, s: &Solved) -> Result<Value, Stop> {
-        let (file, mesh) = (self.file, self.mesh);
-        let axes = AxisOptions::default();
-        let refs = references(&file.header);
-        let p = &s.point;
-        let v = &s.values;
-        let controls: Vec<Value> = file
-            .control_names()
-            .iter()
-            .zip(&p.delcon)
-            .map(|(n, d)| json!({"name": n, "deflection": number(*d)}))
-            .collect();
-        let designs: Vec<Value> = file
-            .design_names()
-            .iter()
-            .zip(&self.deldes)
-            .map(|(n, d)| json!({"name": n, "deflection": number(*d)}))
-            .collect();
-        let surfaces: Vec<Value> = strip_force_blocks(mesh, &s.solution, p.xyz_ref, axes.dir())
-            .iter()
-            .map(|b| {
-                let r = &b.surface;
-                let strips: Vec<Value> = b
-                    .strips
-                    .iter()
-                    .enumerate()
-                    .map(|(jj, t)| {
-                        let mut o = numbers(&[
-                            ("Xle", t.le[0]),
-                            ("Yle", t.le[1]),
-                            ("Zle", t.le[2]),
-                            ("chord", t.chord),
-                            ("area", t.area),
-                            ("c_cl", t.cnc),
-                            ("ai", t.dwwake),
-                            ("cl_norm", t.cl_perp),
-                            ("cl", t.cl),
-                            ("cd", t.cd),
-                            ("cdv", t.cdv),
-                            ("cm_c4", t.cm_c4),
-                            ("cm_LE", t.cm_le),
-                            ("xcp", t.xcp_raw()),
-                        ]);
-                        o["number"] = json!(b.first_strip + jj);
-                        // T1690: each vortex's Delta Cp (FE's dCp), front
-                        // to back, with --elements.
-                        if self.listings.elements {
-                            let st = &mesh.strips[b.first_strip - 1 + jj];
-                            let range = st.first_vortex..st.first_vortex + st.n_vortices;
-                            let dcp = &s.solution.dcp[range.clone()];
-                            o["dcp"] = dcp.iter().map(|x| number(*x)).collect::<Vec<_>>().into();
-                            // T1698: each vortex's chordwise place, the
-                            // bound leg's midpoint (FE's X) from the leading
-                            // edge over the chord.
-                            o["x_c"] = mesh.vortices[range]
-                                .iter()
-                                .map(|v| {
-                                    number((0.5 * (v.left.x + v.right.x) - st.le.x) / st.chord)
-                                })
-                                .collect::<Vec<_>>()
-                                .into();
-                        }
-                        o
-                    })
-                    .collect();
-                let mut o = numbers(&[
-                    ("area", r.area),
-                    ("mean_chord", r.mean_chord),
-                    ("CL", r.cl),
-                    ("CD", r.cd),
-                    ("Cm", r.cm),
-                    ("CY", r.cy),
-                    ("CY_stability", r.cy_stability),
-                    ("Cn", r.cn),
-                    ("Cl", r.cl_roll),
-                    ("CDv", r.cdv),
-                    ("CL_surface", r.cl_local),
-                    ("CD_surface", r.cd_local),
-                ]);
-                o["name"] = json!(r.name);
-                o["chordwise"] = json!(b.n_chord);
-                o["strips"] = Value::Array(strips);
-                o
-            })
-            .collect();
         // T770: EXEC's steps (a direct case's one step from running EXEC
         // on it, as AVL does).
         let steps = if s.steps.is_empty() {
@@ -1968,77 +1875,19 @@ impl Model<'_> {
         } else {
             s.steps.clone()
         };
-        let trim: Vec<Value> = steps
-            .iter()
-            .map(|t| {
-                let list = |v: &[f64]| v.iter().map(|x| number(*x)).collect::<Vec<_>>();
-                json!({
-                    "alpha": number(t.alpha),
-                    "beta": number(t.beta),
-                    "wrot": list(&[t.wrot.x, t.wrot.y, t.wrot.z]),
-                    "deflections": list(&t.delcon),
-                    "step": list(&t.step),
-                    "residuals": list(&t.residuals),
-                    "largest_residual": number(t.largest_residual),
-                })
-            })
-            .collect();
-        let mut case = json!({
-            "case": s.case,
-            "title": s.run_title.trim(),
-            "configuration": file.header.title,
-            "axes": if axes.standard_axes { "standard" } else { "geometry" },
-            "reference": {
-                "Sref": number(refs.sref),
-                "Cref": number(refs.cref),
-                "Bref": number(refs.bref),
-                "xyz": p.xyz_ref.iter().map(|x| number(*x)).collect::<Vec<_>>(),
+        let mut case = solve_json(
+            self.file,
+            self.mesh,
+            &SolvedCase {
+                case: s.case,
+                title: &s.run_title,
+                point: &s.point,
+                solution: &s.solution,
+                steps: &steps,
+                deldes: &self.deldes,
+                elements: self.listings.elements,
             },
-            "counts": {
-                "surfaces": mesh.surfaces.len(),
-                "strips": mesh.strips.len(),
-                "vortices": mesh.vortices.len(),
-            },
-            "state": numbers(&[
-                ("alpha", v.alpha),
-                ("beta", v.beta),
-                ("Mach", v.mach),
-                ("pb/2V", v.pb2v),
-                ("qc/2V", v.qc2v),
-                ("rb/2V", v.rb2v),
-                ("p'b/2V", v.pb2v_s),
-                ("r'b/2V", v.rb2v_s),
-            ]),
-            "controls": controls,
-            "designs": designs,
-            "totals": numbers(&[
-                ("CX", v.cx),
-                ("CY", v.cy),
-                ("CZ", v.cz),
-                ("Cl", v.cl_roll),
-                ("Cm", v.cm),
-                ("Cn", v.cn),
-                ("Cl'", v.cl_roll_s),
-                ("Cn'", v.cn_s),
-                ("CL", v.cl),
-                ("CD", v.cd),
-                ("CDvis", v.cdv),
-                ("CDind", v.cdi),
-                ("CLff", v.clff),
-                ("CDff", v.cdff),
-                ("CYff", v.cyff),
-                ("e", v.e),
-            ]),
-            "surfaces": surfaces,
-            "trim": trim,
-            // T940: VOLAR's own solver warnings (T995), as text.
-            "warnings": s
-                .solution
-                .warnings
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>(),
-        });
+        );
         // T1171: with `--polars`, the strips whose lookups went past a
         // table's edge, by what was outside (the warning's strips).
         if self.polars.is_some() {
@@ -2269,12 +2118,7 @@ impl Model<'_> {
         }
         let refs = references(&file.header);
         let values = total_force_values(&point, &solution, refs, axes);
-        let run_title = match run {
-            RunFile::Read { tables, .. } => tables.titles[case - 1]
-                .clone()
-                .unwrap_or_else(|| UNNAMED.trim_start().to_string()),
-            _ => UNNAMED.to_string(),
-        };
+        let run_title = run_title(run, case);
         Ok(Solved {
             case,
             point,

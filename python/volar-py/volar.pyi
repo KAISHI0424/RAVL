@@ -61,6 +61,81 @@ class _BodyDerivatives(TypedDict):
     controls: list[dict[str, Union[str, float]]]
     designs: list[dict[str, Union[str, float]]]
 
+# `volar.solve`'s dict (T2639): `volar solve --json`'s case object
+# (docs/schema/solve.schema.json). `state` and `totals` are dicts by the
+# schema's names (`alpha`, `pb/2V`, `CL`, `Cl'`, ...).
+class _Deflection(TypedDict):
+    name: str
+    deflection: float
+
+class _StripElements(TypedDict, total=False):
+    dcp: list[float]
+    x_c: list[float]
+
+class _SolvedStrip(_StripElements):
+    number: int
+    Xle: float
+    Yle: float
+    Zle: float
+    chord: float
+    area: float
+    c_cl: float
+    ai: float
+    cl_norm: float
+    cl: float
+    cd: float
+    cdv: float
+    cm_c4: float
+    cm_LE: float
+    xcp: float
+
+class _SolvedSurface(TypedDict):
+    name: str
+    chordwise: int
+    area: float
+    mean_chord: float
+    CL: float
+    CD: float
+    Cm: float
+    CY: float
+    CY_stability: float
+    Cn: float
+    Cl: float
+    CDv: float
+    CL_surface: float
+    CD_surface: float
+    strips: list[_SolvedStrip]
+
+class _SolvedReference(TypedDict):
+    Sref: float
+    Cref: float
+    Bref: float
+    xyz: list[float]
+
+class _TrimStep(TypedDict):
+    alpha: float
+    beta: float
+    wrot: list[float]
+    deflections: list[float]
+    step: list[float]
+    residuals: list[float]
+    largest_residual: float
+
+class _Solved(TypedDict):
+    case: int
+    title: str
+    configuration: str
+    axes: Literal["standard", "geometry"]
+    reference: _SolvedReference
+    counts: dict[str, int]
+    state: dict[str, float]
+    controls: list[_Deflection]
+    designs: list[_Deflection]
+    totals: dict[str, float]
+    surfaces: list[_SolvedSurface]
+    trim: list[_TrimStep]
+    warnings: list[str]
+
 # `volar.hinge_moments`'s dict (T2635): `volar hinge --json`'s case object
 # (docs/schema/hinge.schema.json).
 class _Hinge(TypedDict):
@@ -347,6 +422,7 @@ def derivatives(
 ) -> _StabilityDerivatives: ...
 @overload
 def derivatives(path: _Path, case: int = 1, *, axes: Literal["body"]) -> _BodyDerivatives: ...
+def solve(path: _Path, case: int = 1, *, elements: bool = False) -> _Solved: ...
 def hinge_moments(path: _Path, case: int = 1) -> _HingeMoments: ...
 def shear(path: _Path, case: int = 1) -> _Shear: ...
 def sensitivities(

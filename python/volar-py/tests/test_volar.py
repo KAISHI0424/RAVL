@@ -867,7 +867,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 28  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear added
+    assert seen == 29  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve added
 
 
 def test_arrays_stub_keys():
@@ -2014,6 +2014,70 @@ def test_derivatives_that_are_refused(tmp_path, monkeypatch):
     assert derivs_json("plane.avl", "--case", "2", code=1) == f"volar derivs: {message(2)}\n"
     with pytest.raises(OSError):
         volar.derivatives("missing.avl")
+
+
+# T2639: a run case solved in one call.
+
+
+# test's case sets every variable itself (no trim); the others are trimmed.
+@pytest.mark.parametrize(
+    "sample, cases", [("plane", 1), ("b737", 1), ("bd", 7), ("supra", 5), ("vanilla", 5), ("test", 1)]
+)
+def test_solve_equals_volar_solve_json(sample, cases):
+    avl = RUNS / f"{sample}.avl"
+    want = derivs_json(avl, "--case", "all", command="solve")["cases"]
+    assert len(want) == cases
+    for record in want:
+        got = volar.solve(avl, record["case"])
+        # Every number bit for bit, and the keys in the program's order.
+        assert json.dumps(got) == json.dumps(record)
+        assert len(got["surfaces"]) == got["counts"]["surfaces"]
+        assert sum(len(s["strips"]) for s in got["surfaces"]) == got["counts"]["strips"]
+    elements = volar.solve(str(avl), elements=True)
+    assert elements == derivs_json(avl, "--elements", command="solve")["cases"][0]
+    strips = [s for surface in elements["surfaces"] for s in surface["strips"]]
+    assert sum(len(s["dcp"]) for s in strips) == elements["counts"]["vortices"]
+
+
+def test_solve_that_is_refused(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for name in ["plane.avl", "plane.run"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+
+    def message(*args):
+        with pytest.raises(ValueError) as e:
+            volar.solve("plane.avl", *args)
+        return str(e.value)
+
+    printed = derivs_json("plane.avl", "--case", "9", code=1, command="solve")
+    assert printed == f"volar solve: {message(9)}\n"
+    assert message(0) == "run cases count from 1"
+    run = (tmp_path / "plane.run").read_text().splitlines()
+    at = next(k for k, line in enumerate(run) if line.startswith(" alpha        -> "))
+    run[at] = " alpha        ->  CL          =   50.0000"
+    (tmp_path / "plane.run").write_text("\n".join(run) + "\n")
+    skipped = derivs_json("plane.avl", code=1, command="solve")["skipped"]
+    assert [(s["case"], s["message"]) for s in skipped] == [(1, message(1))]
+    # No run file: AVL's default case, solved without a trim.
+    (tmp_path / "plane.run").unlink()
+    got = volar.solve("plane.avl")
+    assert got == derivs_json("plane.avl", command="solve")["cases"][0]
+    assert (got["title"], len(got["trim"])) == ("-unnamed-", 1)
+    with pytest.raises(OSError):
+        volar.solve("missing.avl")
+
+
+# The stub's dicts hold the schema's keys, case object and strips alike.
+def test_solve_stub_matches_the_schema():
+    dicts = _stub_dicts()
+    schema = json.loads((ROOT / "docs/schema/solve.schema.json").read_text())["$defs"]
+    for part, name in [("surface", "_SolvedSurface"), ("step", "_TrimStep"), ("named", "_Deflection")]:
+        req, opt, _ = dicts[name]
+        assert req == set(schema[part]["required"]) == set(schema[part]["properties"]) and not opt, name
+    assert dicts["_Solved"][0] == set(schema["case"]["required"])
+    req, opt, _ = dicts["_SolvedStrip"]
+    assert req == set(schema["strip"]["required"])
+    assert req | opt == set(schema["strip"]["properties"])
 
 
 # T2635: a run case's hinge moments.

@@ -20,8 +20,9 @@ use pyo3::exceptions::{PyIndexError, PyOSError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use volar_aero::exec::{
-    AxisOptions, OperatingPoint, Prepared as RustPrepared, RunConstraints, Session, Solution,
-    SolveError, TRIM_ITERATIONS, TrimError, Trimmed, case_constraints, exec_with_setup,
+    AxisOptions, DirectError, OperatingPoint, Prepared as RustPrepared, RunConstraints, Session,
+    Solution, SolveError, TRIM_ITERATIONS, TrimError, TrimStep, Trimmed, case_constraints,
+    exec_with_setup, operating_point,
 };
 use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
@@ -1215,17 +1216,41 @@ fn summary_dict(py: Python<'_>, s: volar_aero::sweep::SweepSummary) -> PyResult<
     Ok(d)
 }
 
-/// The configuration at `path` and its run case `case` (from 1), trimmed
-/// from a fresh state as `volar solve` and its listings trim it. Raises
+/// A run case [`solved_case`] solved: the configuration, its setup, the
+/// case's constraints and its state. `solved.steps` is empty for a case
+/// that needs no trim.
+struct SolvedRun {
+    model: Model,
+    setup: Prepared,
+    run: RunConstraints,
+    solved: Trimmed,
+}
+
+impl SolvedRun {
+    /// `volar solve --json`'s `trim`: EXEC's steps, a direct case's one
+    /// step too.
+    fn steps(&self, py: Python<'_>) -> Result<Vec<TrimStep>, TrimError> {
+        if self.solved.steps.is_empty() {
+            Ok(self.setup.trimmed(py, &self.run)?.steps)
+        } else {
+            Ok(self.solved.steps.clone())
+        }
+    }
+}
+
+/// The configuration at `path` and its run case `case` (from 1), solved
+/// as `volar solve` and its listings solve it: directly when the case sets
+/// every variable itself, else trimmed from a fresh state. Raises
 /// ValueError with the message those commands print for a case that is not
-/// there or can't be trimmed.
-fn solved_case(py: Python<'_>, path: &std::path::Path, case: usize) -> PyResult<(Model, Trimmed)> {
+/// there or can't be solved.
+fn solved_case(py: Python<'_>, path: &std::path::Path, case: usize) -> PyResult<SolvedRun> {
     if case == 0 {
         return Err(PyValueError::new_err("run cases count from 1"));
     }
     let model = load(path.to_path_buf())?;
-    let file = &model.inner.case.avl;
-    let run_name = match &model.inner.case.run {
+    let (file, run_file) = (&model.inner.case.avl, &model.inner.case.run);
+    let n_controls = model.inner.mesh.n_controls;
+    let run_name = match run_file {
         RunFile::Read { .. } => volar_io::case::companion_path(path, "run")
             .display()
             .to_string(),
@@ -1234,21 +1259,78 @@ fn solved_case(py: Python<'_>, path: &std::path::Path, case: usize) -> PyResult<
             path.display()
         ),
     };
-    let run = case_constraints(
-        &model.inner.case.run,
+    let run = case_constraints(run_file, &file.header, n_controls, case - 1)
+        .map_err(|e| PyValueError::new_err(format!("{run_name}: {e}")))?;
+    let direct = operating_point(
+        run_file,
         &file.header,
-        model.inner.mesh.n_controls,
+        n_controls,
         case - 1,
-    )
-    .map_err(|e| PyValueError::new_err(format!("{run_name}: {e}")))?;
+        AxisOptions::default(),
+    );
     let setup = model.prepare(case, None, None, None)?;
-    let t = setup.trimmed(py, &run).map_err(|e| {
-        PyValueError::new_err(format!(
-            "run case {case} of {run_name}: {}",
-            e.to_string().trim_end()
-        ))
+    let solved = match direct {
+        Ok(point) => {
+            let solution = py.detach(|| setup.solve(&point, false)).map_err(|e| {
+                let name = path.display();
+                PyValueError::new_err(format!("can't solve run case {case} of {name}: {e}"))
+            })?;
+            Trimmed {
+                point,
+                solution,
+                steps: Vec::new(),
+            }
+        }
+        Err(DirectError::Trimmed { .. }) => setup.trimmed(py, &run).map_err(|e| {
+            PyValueError::new_err(format!(
+                "run case {case} of {run_name}: {}",
+                e.to_string().trim_end()
+            ))
+        })?,
+        Err(e) => return Err(PyValueError::new_err(format!("{run_name}: {e}"))),
+    };
+    Ok(SolvedRun {
+        model,
+        setup,
+        run,
+        solved,
+    })
+}
+
+/// One run case solved, as `volar solve FILE --json --case N` gives that
+/// case: a dict of `state` (`alpha` and `beta` in degrees, `Mach`, the
+/// rates), `totals` (`CL`, `CD`, `Cm`, ...), `controls` and `designs`
+/// (each with its `name` and `deflection`), `surfaces` with their
+/// `strips`, `reference`, `counts`, `trim` (the Newton steps) and
+/// `warnings`. With `elements=True` each strip also has its vortices'
+/// `dcp` and `x_c`, as `--elements` gives them. A case that is not there
+/// or can't be solved raises ValueError with the message `volar solve`
+/// prints.
+#[pyfunction]
+#[pyo3(signature = (path, case = 1, *, elements = false))]
+fn solve<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    case: usize,
+    elements: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
+    let r = solved_case(py, &path, case)?;
+    let steps = r.steps(py).map_err(|e| {
+        PyValueError::new_err(format!("run case {case}: {}", e.to_string().trim_end()))
     })?;
-    Ok((model, t))
+    let c = &r.model.inner.case;
+    let solved = SolvedCase {
+        case,
+        title: &run_title(&c.run, case),
+        point: &r.solved.point,
+        solution: &r.solved.solution,
+        steps: &steps,
+        deldes: &r.setup.deldes(),
+        elements,
+    };
+    let text = solve_json(&c.avl, &r.model.inner.mesh, &solved).to_string();
+    py.import("json")?.getattr("loads")?.call1((text,))
 }
 
 /// One run case's hinge moments, as `volar hinge FILE --json --case N`
@@ -1268,7 +1350,9 @@ fn hinge_moments<'py>(
     case: usize,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::hinge_json::{density_velocity, hinge_json};
-    let (model, t) = solved_case(py, &path, case)?;
+    let SolvedRun {
+        model, solved: t, ..
+    } = solved_case(py, &path, case)?;
     let c = &model.inner.case;
     let air = density_velocity(&c.run, case);
     let text = hinge_json(&c.avl, air, case, &t.point, &t.solution).to_string();
@@ -1292,7 +1376,9 @@ fn shear<'py>(
     case: usize,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyArray1;
-    let (model, t) = solved_case(py, &path, case)?;
+    let SolvedRun {
+        model, solved: t, ..
+    } = solved_case(py, &path, case)?;
     let avl = &model.inner.case.avl;
     let mut value =
         volar_cli::shear_json::shear_json(avl, &model.inner.mesh, case, &t.point, &t.solution);
@@ -1347,7 +1433,9 @@ fn derivatives<'py>(
             )));
         }
     };
-    let (model, t) = solved_case(py, &path, case)?;
+    let SolvedRun {
+        model, solved: t, ..
+    } = solved_case(py, &path, case)?;
     let file = &model.inner.case.avl;
     let text = derivs_json(file, kind, case, &t.point, &t.solution).to_string();
     py.import("json")?.getattr("loads")?.call1((text,))
@@ -1362,6 +1450,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(check_sweep, m)?)?;
     m.add_function(wrap_pyfunction!(modes, m)?)?;
     m.add_function(wrap_pyfunction!(derivatives, m)?)?;
+    m.add_function(wrap_pyfunction!(solve, m)?)?;
     m.add_function(wrap_pyfunction!(hinge_moments, m)?)?;
     m.add_function(wrap_pyfunction!(shear, m)?)?;
     m.add_function(wrap_pyfunction!(sensitivities, m)?)?;

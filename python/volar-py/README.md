@@ -80,6 +80,10 @@ and control derivatives as `volar derivs --json` gives them:
 `["derivatives"]["CLa"]`, `["neutral_point"]`, `["spiral"]` and a dict per
 control. `axes="body"` gives AVL's body axis listing (SB) and
 `axes="mixed"` stability axis forces with body axis moments (SM).
+`volar.solve("plane.avl", 1)` (T2639) solves run case 1 as `volar solve
+--json` does and returns the same dict: `["totals"]["CL"]`,
+`["state"]["alpha"]` (degrees), each control's `deflection`, and the
+surfaces with their strips. `elements=True` adds each vortex's Delta Cp.
 `volar.hinge_moments("plane.avl", 1)` (T2635) returns run case 1's control
 hinge moments as `volar hinge --json` gives them: in `["hinges"]` a dict per
 control with its `chinge`, `deflection` (degrees) and `moment` (`None` where

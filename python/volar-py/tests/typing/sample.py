@@ -68,6 +68,10 @@ def main(folder: pathlib.Path) -> None:
     neutral: Optional[float] = derivs["neutral_point"]
     body = volar.derivatives(folder / "plane.avl", axes="body")
     print(slope_a, neutral, body["derivatives"]["CXu"], body["controls"][0]["name"])
+    answer = volar.solve(folder / "plane.avl", 1, elements=True)
+    lift: float = answer["totals"]["CL"]
+    strip = answer["surfaces"][0]["strips"][0]
+    print(lift, strip["cl"], strip["dcp"][0], answer["trim"][-1]["largest_residual"])
     hinge = volar.hinge_moments(folder / "plane.avl", 1)["hinges"][0]
     moment: Optional[float] = hinge["moment"]
     print(hinge["name"], hinge["chinge"] + hinge["deflection"], moment)

@@ -1499,6 +1499,63 @@ fn sweep_best<'py>(
     greatest: bool,
     per: Option<&str>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    let (table, name) = csv_table(path, text)?;
+    let Some(column) = column else {
+        return Err(pyo3::exceptions::PyTypeError::new_err(
+            "give the output column to compare",
+        ));
+    };
+    let found = volar_aero::sweep::best_rows(&table, column, greatest, per)
+        .map_err(|e| PyValueError::new_err(format!("{name}{e}")))?;
+    let json = volar_cli::sweep_best::best_json(&table, column, greatest, &found).to_string();
+    py.import("json")?.getattr("loads")?.call1((json,))
+}
+
+/// The first row of a CSV `volar sweep` wrote where the output `column`
+/// reaches `value` (equals it, or lies on the other side of it than the
+/// first solved row), as `volar sweep --summary CSV --first COLUMN=VALUE
+/// --json` prints it: a dict with `column`, `value`, `per`, `rows` (as
+/// `sweep_best` gives them) and `unreached`. `per` names a parameter: one
+/// row for each of its values, and in `unreached` a dict for each value
+/// whose rows never reach it, with `at` (that value) and the output's
+/// `least` and `greatest` there (None without a solved row). Failed rows
+/// and NaN take no part. `text=` reads the CSV text itself instead of a
+/// file. Raises OSError when the file can't be read, and ValueError with
+/// `volar sweep`'s message when no row at all reaches the value, for a file
+/// that is not a sweep CSV or a name that is no column of it.
+#[pyfunction]
+#[pyo3(signature = (path=None, column=None, value=None, *, text=None, per=None))]
+fn sweep_first<'py>(
+    py: Python<'py>,
+    path: Option<std::path::PathBuf>,
+    column: Option<&str>,
+    value: Option<f64>,
+    text: Option<String>,
+    per: Option<&str>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let (table, name) = csv_table(path, text)?;
+    let (Some(column), Some(value)) = (column, value) else {
+        return Err(pyo3::exceptions::PyTypeError::new_err(
+            "give the output column and the value to reach",
+        ));
+    };
+    if !value.is_finite() {
+        return Err(PyValueError::new_err(format!(
+            "`{value}` is not a finite number"
+        )));
+    }
+    let found = volar_cli::sweep_best::first_found(&table, column, value, per)
+        .map_err(|e| PyValueError::new_err(format!("{name}{e}")))?;
+    let json = volar_cli::sweep_best::first_json(&table, column, value, &found).to_string();
+    py.import("json")?.getattr("loads")?.call1((json,))
+}
+
+/// The table of a sweep's CSV, from its file or its text, and what goes in
+/// front of a message about it (`PATH: `, or nothing for the text).
+fn csv_table(
+    path: Option<std::path::PathBuf>,
+    text: Option<String>,
+) -> PyResult<(volar_aero::sweep::SweepFileTable, String)> {
     use pyo3::exceptions::{PyOSError, PyTypeError};
     let (text, name) = match (path, text) {
         (Some(_), Some(_)) => {
@@ -1513,15 +1570,9 @@ fn sweep_best<'py>(
             (text, format!("{}: ", path.display()))
         }
     };
-    let Some(column) = column else {
-        return Err(PyTypeError::new_err("give the output column to compare"));
-    };
-    let refused = |e: String| PyValueError::new_err(format!("{name}{e}"));
-    let table =
-        volar_aero::sweep::read_sweep_file_csv(&text).map_err(|e| refused(e.to_string()))?;
-    let found = volar_aero::sweep::best_rows(&table, column, greatest, per).map_err(refused)?;
-    let json = volar_cli::sweep_best::best_json(&table, column, greatest, &found).to_string();
-    py.import("json")?.getattr("loads")?.call1((json,))
+    let table = volar_aero::sweep::read_sweep_file_csv(&text)
+        .map_err(|e| PyValueError::new_err(format!("{name}{e}")))?;
+    Ok((table, name))
 }
 
 /// The `sweep_summary` dict of a summary (T1776).
@@ -2562,6 +2613,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(strip_polars, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_best, m)?)?;
+    m.add_function(wrap_pyfunction!(sweep_first, m)?)?;
     m.add_function(wrap_pyfunction!(rerun_failed, m)?)?;
     m.add_function(wrap_pyfunction!(failed_parameters, m)?)?;
     m.add_class::<Model>()?;

@@ -57,6 +57,24 @@ pub fn parse_first(text: &str) -> Result<(String, f64), String> {
     }
 }
 
+/// [`volar_aero::sweep::first_rows`]' answer, when at least one row reaches
+/// the value.
+///
+/// # Errors
+/// Its messages, and [`unreached_lines`] when no row at all reaches it.
+pub fn first_found(
+    table: &SweepFileTable,
+    column: &str,
+    value: f64,
+    per: Option<&str>,
+) -> Result<FirstRows, String> {
+    let found = volar_aero::sweep::first_rows(table, column, value, per)?;
+    if found.rows.is_empty() {
+        return Err(unreached_lines(column, value, &found).join("; "));
+    }
+    Ok(found)
+}
+
 /// The rows `found` in `table` where the output `column` first reaches
 /// `value`, as one JSON object (docs/schema/sweep-first.schema.json).
 ///

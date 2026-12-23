@@ -8,7 +8,7 @@ use std::process::ExitCode;
 
 use volar_aero::exec::AxisOptions;
 use volar_aero::sweep::{
-    SweepFileTable, SweepSummary, best_rows, first_rows, read_sweep_file_csv, run_sweep_file_with,
+    SweepFileTable, SweepSummary, best_rows, read_sweep_file_csv, run_sweep_file_with,
     sweep_summary,
 };
 use volar_cli::sensitivities::{Options, Refused, table, table_json};
@@ -633,20 +633,16 @@ pub fn best(
 }
 
 /// `volar sweep --summary CSV --first COLUMN=VALUE` (T2689): the rows
-/// [`first_rows`] picks, printed as [`best`] prints its own. Rows of one
+/// [`volar_aero::sweep::first_rows`] picks, printed as [`best`] prints its own. Rows of one
 /// parameter value that never reach the value are named on stderr (with
 /// `json`, in the object); when no row at all reaches it, that is the
 /// error and the exit code is 1.
 pub fn first(csv: &Path, (column, value, per): (&str, f64, Option<&str>), json: bool) -> ExitCode {
     picked(csv, |table| {
-        let found = first_rows(table, column, value, per)?;
-        let lines = volar_cli::sweep_best::unreached_lines(column, value, &found);
-        if found.rows.is_empty() {
-            return Err(lines.join("; "));
-        }
+        let found = volar_cli::sweep_best::first_found(table, column, value, per)?;
         let v = json.then(|| volar_cli::sweep_best::first_json(table, column, value, &found));
         if !json {
-            for l in lines {
+            for l in volar_cli::sweep_best::unreached_lines(column, value, &found) {
                 eprintln!("volar sweep: note: {l}");
             }
         }

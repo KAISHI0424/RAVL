@@ -341,6 +341,18 @@ class _SweepBest(TypedDict):
     per: Optional[str]
     rows: list[_BestRow]
 
+class _Unreached(TypedDict):
+    at: Optional[float]
+    least: Optional[float]
+    greatest: Optional[float]
+
+class _SweepFirst(TypedDict):
+    column: str
+    value: float
+    per: Optional[str]
+    rows: list[_BestRow]
+    unreached: list[_Unreached]
+
 # `volar.strip_polars`'s columns (T2617), one entry per strip and alpha.
 class _StripPolars(TypedDict):
     strip: npt.NDArray[np.int64]
@@ -948,3 +960,11 @@ def sweep_best(
 def sweep_best(
     *, column: str, text: str, greatest: bool = False, per: Optional[str] = None
 ) -> _SweepBest: ...
+@overload
+def sweep_first(
+    path: _Path, column: str, value: float, *, per: Optional[str] = None
+) -> _SweepFirst: ...
+@overload
+def sweep_first(
+    *, column: str, value: float, text: str, per: Optional[str] = None
+) -> _SweepFirst: ...

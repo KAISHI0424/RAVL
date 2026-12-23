@@ -1140,7 +1140,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 33  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid added
+    assert seen == 34  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -2412,6 +2412,91 @@ def test_sweep_best_stubs_follow_the_schema():
     dicts = _stub_dicts()
     row = schema["properties"]["rows"]["items"]
     for part, name in [(schema, "_SweepBest"), (row, "_BestRow")]:
+        req, opt, _ = dicts[name]
+        assert req == set(part["required"]) == set(part["properties"]) and not opt, name
+
+
+# T2690: the first row of a sweep that reaches a value.
+
+
+def test_sweep_first_equals_the_cli(tmp_path):
+    path = sweep_folder(tmp_path)
+    text = volar.sweep_csv(path)
+    out = tmp_path / "out.csv"
+    out.write_text(text)
+    table = volar.sweep(path)
+    for column in ["CL", "Cn"]:
+        x = table[column].tolist()
+        for value in [x[0], x[-1], (min(x) + max(x)) / 2]:
+            got = volar.sweep_first(out, column, value)
+            assert got == cli_best(out, f"--first={column}={value!r}")
+            assert volar.sweep_first(text=text, column=column, value=value) == got
+            (row,) = got["rows"]
+            reached = [v == value or (v > value) != (x[0] > value) for v in x]
+            assert row["row"] == reached.index(True) + 1
+            assert got["unreached"] == []
+    # Failed and NaN rows take no part; a CL that never gets there is named.
+    bad = tmp_path / "bad.csv"
+    bad.write_text("target(CL),CL,CD,error\n1,0.1,NaN,\n1,0.2,0.5,\n2,,,singular\n3,0.3,0.9,\n")
+    got = volar.sweep_first(bad, "CD", 0.5, per="CL")
+    assert got == cli_best(bad, "--first=CD=0.5", "--per=CL")
+    assert got == {
+        "column": "CD",
+        "value": 0.5,
+        "per": "target(CL)",
+        "rows": [{"row": 2, "parameters": {"target(CL)": 1.0}, "outputs": {"CL": 0.2, "CD": 0.5}}],
+        "unreached": [
+            {"at": 2.0, "least": None, "greatest": None},
+            {"at": 3.0, "least": 0.9, "greatest": 0.9},
+        ],
+    }
+
+
+def test_sweep_first_refusals(tmp_path):
+    csv_file = tmp_path / "x.csv"
+    csv_file.write_text("a,CL,error\n0,0.1,\n1,0.3,\n")
+    not_a_sweep = tmp_path / "y.csv"
+    not_a_sweep.write_text("not a sweep\n")
+    for name, column, value, per in [
+        (csv_file, "CD", 0, None),
+        (csv_file, "CL", 0.4, None),
+        (csv_file, "CL", 0.4, "a"),
+        (csv_file, "CL", 0.2, "b"),
+        (not_a_sweep, "CL", 0, None),
+    ]:
+        flags = [f"--first={column}={value}"] + ([f"--per={per}"] if per else [])
+        with pytest.raises(ValueError) as e:
+            volar.sweep_first(name, column, value, per=per)
+        assert str(e.value) == cli_best(name, *flags, code=1)
+        # From the text there is no path in front.
+        with pytest.raises(ValueError) as of_text:
+            volar.sweep_first(text=name.read_text(), column=column, value=value, per=per)
+        assert str(e.value) == f"{name}: {of_text.value}"
+    for value, shown in [(math.nan, "NaN"), (math.inf, "inf"), (-math.inf, "-inf")]:
+        with pytest.raises(ValueError) as e:
+            volar.sweep_first(csv_file, "CL", value)
+        assert str(e.value) == f"`{shown}` is not a finite number"
+    with pytest.raises(OSError, match=r"^can't read .*missing\.csv: "):
+        volar.sweep_first(tmp_path / "missing.csv", "CL", 0)
+    for args, kwargs, want in [
+        ((csv_file, "CL", 0), {"text": "a"}, "give a CSV path or text=, not both"),
+        ((), {"column": "CL", "value": 0}, "give a CSV path or text="),
+        ((csv_file, "CL"), {}, "give the output column and the value to reach"),
+        ((csv_file,), {"value": 0}, "give the output column and the value to reach"),
+    ]:
+        with pytest.raises(TypeError) as e:
+            volar.sweep_first(*args, **kwargs)
+        assert str(e.value) == want
+
+
+def test_sweep_first_stubs_follow_the_schema():
+    schema = json.loads(
+        (ROOT / "docs" / "schema" / "sweep-first.schema.json").read_text(encoding="utf-8")
+    )
+    dicts = _stub_dicts()
+    row = schema["properties"]["rows"]["items"]
+    never = schema["properties"]["unreached"]["items"]
+    for part, name in [(schema, "_SweepFirst"), (row, "_BestRow"), (never, "_Unreached")]:
         req, opt, _ = dicts[name]
         assert req == set(part["required"]) == set(part["properties"]) and not opt, name
 

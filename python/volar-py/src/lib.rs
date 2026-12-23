@@ -1215,6 +1215,66 @@ fn summary_dict(py: Python<'_>, s: volar_aero::sweep::SweepSummary) -> PyResult<
     Ok(d)
 }
 
+/// The configuration at `path` and its run case `case` (from 1), trimmed
+/// from a fresh state as `volar solve` and its listings trim it. Raises
+/// ValueError with the message those commands print for a case that is not
+/// there or can't be trimmed.
+fn solved_case(py: Python<'_>, path: &std::path::Path, case: usize) -> PyResult<(Model, Trimmed)> {
+    if case == 0 {
+        return Err(PyValueError::new_err("run cases count from 1"));
+    }
+    let model = load(path.to_path_buf())?;
+    let file = &model.inner.case.avl;
+    let run_name = match &model.inner.case.run {
+        RunFile::Read { .. } => volar_io::case::companion_path(path, "run")
+            .display()
+            .to_string(),
+        _ => format!(
+            "{} (no run-case file read: AVL's one default case)",
+            path.display()
+        ),
+    };
+    let run = case_constraints(
+        &model.inner.case.run,
+        &file.header,
+        model.inner.mesh.n_controls,
+        case - 1,
+    )
+    .map_err(|e| PyValueError::new_err(format!("{run_name}: {e}")))?;
+    let setup = model.prepare(case, None, None, None)?;
+    let t = setup.trimmed(py, &run).map_err(|e| {
+        PyValueError::new_err(format!(
+            "run case {case} of {run_name}: {}",
+            e.to_string().trim_end()
+        ))
+    })?;
+    Ok((model, t))
+}
+
+/// One run case's hinge moments, as `volar hinge FILE --json --case N`
+/// gives that case: the case (from 1) is trimmed from a fresh state, and
+/// the dict holds `case`, `Sref`, `Cref`, the run case's `density` and
+/// `velocity`, and `hinges`, one dict per control with its `name`,
+/// `chinge` (AVL's coefficient about the hinge line over Sref Cref),
+/// `deflection` (degrees) and `moment` (`chinge` times the dynamic
+/// pressure, Sref and Cref; None where AVL prints no moment). A case that
+/// is not there or can't be trimmed raises ValueError with the message
+/// `volar hinge` prints.
+#[pyfunction]
+#[pyo3(signature = (path, case = 1))]
+fn hinge_moments<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    case: usize,
+) -> PyResult<Bound<'py, PyAny>> {
+    use volar_cli::hinge_json::{density_velocity, hinge_json};
+    let (model, t) = solved_case(py, &path, case)?;
+    let c = &model.inner.case;
+    let air = density_velocity(&c.run, case);
+    let text = hinge_json(&c.avl, air, case, &t.point, &t.solution).to_string();
+    py.import("json")?.getattr("loads")?.call1((text,))
+}
+
 /// One run case's stability and control derivatives, as `volar derivs FILE
 /// --json --case N` gives that case: the case (from 1) is trimmed from a
 /// fresh state, and the dict holds `case`, `listing`, `derivatives` (AVL's
@@ -1244,34 +1304,8 @@ fn derivatives<'py>(
             )));
         }
     };
-    if case == 0 {
-        return Err(PyValueError::new_err("run cases count from 1"));
-    }
-    let model = load(path.clone())?;
+    let (model, t) = solved_case(py, &path, case)?;
     let file = &model.inner.case.avl;
-    let run_name = match &model.inner.case.run {
-        RunFile::Read { .. } => volar_io::case::companion_path(&path, "run")
-            .display()
-            .to_string(),
-        _ => format!(
-            "{} (no run-case file read: AVL's one default case)",
-            path.display()
-        ),
-    };
-    let run = case_constraints(
-        &model.inner.case.run,
-        &file.header,
-        model.inner.mesh.n_controls,
-        case - 1,
-    )
-    .map_err(|e| PyValueError::new_err(format!("{run_name}: {e}")))?;
-    let setup = model.prepare(case, None, None, None)?;
-    let t = setup.trimmed(py, &run).map_err(|e| {
-        PyValueError::new_err(format!(
-            "run case {case} of {run_name}: {}",
-            e.to_string().trim_end()
-        ))
-    })?;
     let text = derivs_json(file, kind, case, &t.point, &t.solution).to_string();
     py.import("json")?.getattr("loads")?.call1((text,))
 }
@@ -1285,6 +1319,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(check_sweep, m)?)?;
     m.add_function(wrap_pyfunction!(modes, m)?)?;
     m.add_function(wrap_pyfunction!(derivatives, m)?)?;
+    m.add_function(wrap_pyfunction!(hinge_moments, m)?)?;
     m.add_function(wrap_pyfunction!(sensitivities, m)?)?;
     m.add_function(wrap_pyfunction!(strip_polars, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;

@@ -11,11 +11,13 @@
 //! `volar sweep --sensitivities` ([`sensitivities`]), and the JSON of
 //! `volar sweep --summary --best` ([`sweep_best`]), and the per-case JSON
 //! of `volar derivs --json` ([`derivs_json`]), and the strip polars
-//! behind `volar polars` ([`strip_polars`]).
+//! behind `volar polars` ([`strip_polars`]), and the per-case JSON of
+//! `volar hinge --json` ([`hinge_json`]).
 
 pub mod cli;
 pub mod derivs_json;
 pub mod dynamics;
+pub mod hinge_json;
 pub mod logcheck;
 pub mod mass_file;
 pub mod modes_json;

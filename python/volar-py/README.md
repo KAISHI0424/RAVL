@@ -80,6 +80,10 @@ and control derivatives as `volar derivs --json` gives them:
 `["derivatives"]["CLa"]`, `["neutral_point"]`, `["spiral"]` and a dict per
 control. `axes="body"` gives AVL's body axis listing (SB) and
 `axes="mixed"` stability axis forces with body axis moments (SM).
+`volar.hinge_moments("plane.avl", 1)` (T2635) returns run case 1's control
+hinge moments as `volar hinge --json` gives them: in `["hinges"]` a dict per
+control with its `chinge`, `deflection` (degrees) and `moment` (`None` where
+AVL prints no moments, with the density and velocity both 1).
 `volar.strip_polars("test.avl", [0, 4, 8])` (T2617) returns `volar polars`'
 table as numpy columns: each strip's Reynolds and Mach number, cl, cd and cm
 at each alpha (degrees), solved with the section polars of the side file

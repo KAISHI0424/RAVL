@@ -68,6 +68,9 @@ def main(folder: pathlib.Path) -> None:
     neutral: Optional[float] = derivs["neutral_point"]
     body = volar.derivatives(folder / "plane.avl", axes="body")
     print(slope_a, neutral, body["derivatives"]["CXu"], body["controls"][0]["name"])
+    hinge = volar.hinge_moments(folder / "plane.avl", 1)["hinges"][0]
+    moment: Optional[float] = hinge["moment"]
+    print(hinge["name"], hinge["chinge"] + hinge["deflection"], moment)
     strips = volar.strip_polars(folder / "test.avl", [0.0, 4.0], polars=folder / "other.polars")
     second: float = float(strips["cd"][strips["strip"] == 2][0])
     print(second, volar.strip_polars(folder / "test.avl", 2)["table_cm"].shape)

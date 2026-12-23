@@ -61,6 +61,22 @@ class _BodyDerivatives(TypedDict):
     controls: list[dict[str, Union[str, float]]]
     designs: list[dict[str, Union[str, float]]]
 
+# `volar.hinge_moments`'s dict (T2635): `volar hinge --json`'s case object
+# (docs/schema/hinge.schema.json).
+class _Hinge(TypedDict):
+    name: str
+    chinge: float
+    deflection: float
+    moment: Optional[float]
+
+class _HingeMoments(TypedDict):
+    case: int
+    Sref: float
+    Cref: float
+    density: float
+    velocity: float
+    hinges: list[_Hinge]
+
 class _MassSensitivities(TypedDict):
     mass: _Complex
     ixx: _Complex
@@ -307,6 +323,7 @@ def derivatives(
 ) -> _StabilityDerivatives: ...
 @overload
 def derivatives(path: _Path, case: int = 1, *, axes: Literal["body"]) -> _BodyDerivatives: ...
+def hinge_moments(path: _Path, case: int = 1) -> _HingeMoments: ...
 def sensitivities(
     path: _Path,
     paths: Union[str, Sequence[str]],

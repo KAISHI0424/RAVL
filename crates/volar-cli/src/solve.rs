@@ -10,13 +10,13 @@ use std::process::ExitCode;
 
 use volar_aero::tpforc::FarFieldValues;
 use volar_aero::{
-    AxisOptions, BodyForceHeader, HingeRow, OperatingPoint, Solution, TotalForceHeader,
-    TotalForceValues, VariableColumn, VariableDerivative, body_axis_derivatives,
-    body_axis_derivatives_text, body_force_row, body_forces_text, element_blocks,
-    element_forces_text, force_derivatives, hinge_moment_dimensional, hinge_table,
-    moment_derivatives, operating_point, references, solve, stability_derivatives_text,
-    stability_rates, stability_summary, strip_force_blocks, strip_forces_text, surface_force_rows,
-    surface_forces_text, total_force_values, total_forces_text, variable_derivatives, vinfab,
+    AxisOptions, BodyForceHeader, OperatingPoint, Solution, TotalForceHeader, TotalForceValues,
+    VariableColumn, VariableDerivative, body_axis_derivatives, body_axis_derivatives_text,
+    body_force_row, body_forces_text, element_blocks, element_forces_text, force_derivatives,
+    hinge_table, moment_derivatives, operating_point, references, solve,
+    stability_derivatives_text, stability_rates, stability_summary, strip_force_blocks,
+    strip_forces_text, surface_force_rows, surface_forces_text, total_force_values,
+    total_forces_text, variable_derivatives, vinfab,
 };
 use volar_aero::{Listing, SolvedState, body_moment_derivatives_text};
 use volar_aero::{
@@ -36,6 +36,7 @@ use volar_io::run::tables::{Constraint, ICTOT, Parameter, UNNAMED, Variable};
 use serde_json::{Value, json};
 use volar_cli::cli::CaseArg;
 use volar_cli::derivs_json::{Derivs, derivs_json, stability_parts};
+use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
 pub(crate) use volar_cli::strip_polars::{Polars, clamp_note, read_polars, strip_runs};
 use volar_io::avl::AvlFile;
 
@@ -1249,24 +1250,6 @@ fn numbers(pairs: &[(&str, f64)]) -> Value {
     )
 }
 
-/// One HM line per control: its name, hinge moment and deflection.
-fn hinge_rows<'a>(
-    names: &[&'a str],
-    solution: &Solution,
-    point: &OperatingPoint,
-) -> Vec<HingeRow<'a>> {
-    names
-        .iter()
-        .zip(&solution.hinges)
-        .zip(&point.delcon)
-        .map(|((n, h), d)| HingeRow {
-            name: n,
-            chinge: h.value,
-            deflection: *d,
-        })
-        .collect()
-}
-
 impl Model<'_> {
     /// `volar solve`, `volar derivs` or `volar hinge`, for messages.
     fn command(&self) -> &'static str {
@@ -1643,16 +1626,10 @@ impl Model<'_> {
     }
 
     /// The run case's density and velocity, which scale the HM table's
-    /// moments (RUNINI's 1 and 0 without a run file).
+    /// moments.
     fn density_velocity(&self, case: usize) -> (f64, f64) {
         let edited = self.edited_run(case);
-        match edited.as_ref().unwrap_or(self.run) {
-            RunFile::Read { tables, .. } => (
-                tables.parval[case - 1][Parameter::Density as usize],
-                tables.parval[case - 1][Parameter::Velocity as usize],
-            ),
-            _ => (1.0, 0.0),
-        }
+        density_velocity(edited.as_ref().unwrap_or(self.run), case)
     }
 
     /// The case a `SolvedState` of run case `case` needs: the files as
@@ -1720,35 +1697,6 @@ impl Model<'_> {
             "Sref": number(refs.sref),
             "Bref": number(refs.bref),
             "surfaces": surfaces,
-        })
-    }
-
-    /// `volar hinge --json` (T736): one case's HM table at full
-    /// precision; `moment` is null where AVL prints no moment column
-    /// (density and velocity both 1).
-    fn hinge_json(&self, s: &Solved) -> Value {
-        let refs = references(&self.file.header);
-        let (density, velocity) = self.density_velocity(s.case);
-        let names = self.file.control_names();
-        let hinges: Vec<Value> = hinge_rows(&names, &s.solution, &s.point)
-            .iter()
-            .map(|r| {
-                json!({
-                    "name": r.name,
-                    "chinge": number(r.chinge),
-                    "deflection": number(r.deflection),
-                    "moment": hinge_moment_dimensional(r.chinge, refs, density, velocity)
-                        .map_or(Value::Null, number),
-                })
-            })
-            .collect();
-        json!({
-            "case": s.case,
-            "Sref": number(refs.sref),
-            "Cref": number(refs.cref),
-            "density": number(density),
-            "velocity": number(velocity),
-            "hinges": hinges,
         })
     }
 
@@ -1884,7 +1832,13 @@ impl Model<'_> {
                     Ok(v)
                 };
                 if self.listings.hinge {
-                    with_clamps(self.hinge_json(s))
+                    with_clamps(hinge_json(
+                        self.file,
+                        self.density_velocity(s.case),
+                        s.case,
+                        &s.point,
+                        &s.solution,
+                    ))
                 } else if self.listings.shear {
                     with_clamps(self.shear_json(s))
                 } else if let Some(kind) = self.listings.derivs {

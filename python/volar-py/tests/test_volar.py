@@ -867,7 +867,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 26  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars added
+    assert seen == 27  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments added
 
 
 def test_arrays_stub_keys():
@@ -1960,9 +1960,9 @@ def test_sweep_best_stubs_follow_the_schema():
 # T2624: a run case's derivatives.
 
 
-def derivs_json(avl, *args, code=0):
+def derivs_json(avl, *args, code=0, command="derivs"):
     out = subprocess.run(
-        [VOLAR, "derivs", str(avl), "--json", "-q", *args], capture_output=True, text=True
+        [VOLAR, command, str(avl), "--json", "-q", *args], capture_output=True, text=True
     )
     assert out.returncode == code, out.stderr
     return json.loads(out.stdout) if out.stdout else out.stderr
@@ -2014,6 +2014,65 @@ def test_derivatives_that_are_refused(tmp_path, monkeypatch):
     assert derivs_json("plane.avl", "--case", "2", code=1) == f"volar derivs: {message(2)}\n"
     with pytest.raises(OSError):
         volar.derivatives("missing.avl")
+
+
+# T2635: a run case's hinge moments.
+
+
+@pytest.mark.parametrize("sample, cases", [("plane", 1), ("b737", 1), ("bd", 7), ("supra", 5)])
+def test_hinge_moments_equal_volar_hinge_json(sample, cases):
+    avl = RUNS / f"{sample}.avl"
+    want = derivs_json(avl, "--case", "all", command="hinge")["cases"]
+    assert len(want) == cases
+    for record in want:
+        got = volar.hinge_moments(avl, record["case"])
+        # Every number bit for bit, and the keys in the program's order.
+        assert json.dumps(got) == json.dumps(record)
+        assert [h["name"] for h in got["hinges"]] == volar.load(avl).controls
+        # The moment is the coefficient times q Sref Cref (OUTHINGE), in the
+        # mass file's units: a common factor on every control.
+        q = got["density"] * got["velocity"] ** 2 / 2
+        scale = {round(h["moment"] / (h["chinge"] * q), 6) for h in got["hinges"] if h["chinge"]}
+        assert len(scale) == 1, scale
+    assert volar.hinge_moments(str(avl)) == want[0]
+
+
+def test_hinge_moments_without_units_and_refused(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for name in ["plane.avl", "plane.run"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+
+    def message(*args):
+        with pytest.raises(ValueError) as e:
+            volar.hinge_moments("plane.avl", *args)
+        return str(e.value)
+
+    printed = derivs_json("plane.avl", "--case", "9", code=1, command="hinge")
+    assert printed == f"volar hinge: {message(9)}\n"
+    assert message(0) == "run cases count from 1"
+    lines = (tmp_path / "plane.run").read_text().splitlines()
+
+    def edited(changes):
+        run = list(lines)
+        for start, new in changes.items():
+            run[next(k for k, line in enumerate(run) if line.startswith(start))] = new
+        (tmp_path / "plane.run").write_text("\n".join(run) + "\n")
+
+    # AVL prints no moments when the density and velocity are both 1.
+    edited({" velocity  =": " velocity  =   1.0", " density   =": " density   =   1.0"})
+    got = volar.hinge_moments("plane.avl")
+    assert (got["density"], got["velocity"]) == (1, 1)
+    assert [h["moment"] for h in got["hinges"]] == [None] * 3
+    assert got == derivs_json("plane.avl", command="hinge")["cases"][0]
+    edited({" velocity  =": " velocity  =   2.0", " density   =": " density   =   1.0"})
+    got = volar.hinge_moments("plane.avl")
+    assert None not in [h["moment"] for h in got["hinges"]]
+    # A case AVL can't trim: the program's `skipped` message.
+    edited({" alpha        -> ": " alpha        ->  CL          =   50.0000"})
+    skipped = derivs_json("plane.avl", code=1, command="hinge")["skipped"]
+    assert [(s["case"], s["message"]) for s in skipped] == [(1, message(1))]
+    with pytest.raises(OSError):
+        volar.hinge_moments("missing.avl")
 
 
 # T2617: the strips' section polars.

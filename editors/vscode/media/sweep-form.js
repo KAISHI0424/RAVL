@@ -518,7 +518,7 @@ export const FIELD_HINTS = {
   // T1977: the base run case.
   case: "the base run case of the run file, from 1 (default 1)",
   // T1974: the derived value's path and expression.
-  path: "a model path set at each point from the expression (no column in the CSV)",
+  path: "a model path set at each point from the expression (its CSV column comes after the parameters')",
   expr: "numbers, the sweep's parameter paths, + - * /, unary minus and parentheses",
   sensitivities: "model paths: adds a d(COLUMN)/d(PATH) column per path and output column",
   // T1983: with the levels the column holds.

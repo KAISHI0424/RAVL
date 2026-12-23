@@ -101,10 +101,19 @@ fn a_derived_chord_equals_setting_it_by_hand() {
     let got = untrimmed(&derived_sweep("", columns));
     let want = untrimmed(&by_hand_sweep("", columns));
     let table = read_sweep_file_csv(&got).unwrap();
-    assert_eq!(table.parameters, ["WING.section1.chord"]);
+    // T1602: the derived chord has its column, so the whole text is the
+    // hand-written sweep's, byte for byte.
+    assert_eq!(
+        table.parameters,
+        ["WING.section1.chord", "WING.section2.chord"]
+    );
+    assert_eq!(got, want);
+    for (row, &root) in table.rows.iter().zip(&ROOTS) {
+        assert_eq!(row.values[0].to_bits(), root.to_bits());
+        assert_eq!(row.values[1].to_bits(), taper(root).to_bits());
+    }
     assert!(!got.contains("trim("), "{got}");
     assert_eq!(got.lines().count(), 1 + ROOTS.len());
-    assert_eq!(outputs(&got, 1), outputs(&want, 2));
     // The derived chord changes the forces (it is really set): the same
     // root chords with the tip left alone give other CL values.
     let root_only = derived_sweep("", columns).replace(
@@ -112,10 +121,13 @@ fn a_derived_chord_equals_setting_it_by_hand() {
         "",
     );
     assert!(!root_only.contains("derived"));
-    let cl = |text: &str| -> Vec<String> {
-        outputs(text, 1).into_iter().map(|r| r[0].clone()).collect()
+    let cl_after = |text: &str, skip| -> Vec<String> {
+        outputs(text, skip)
+            .into_iter()
+            .map(|r| r[0].clone())
+            .collect()
     };
-    let (a, b) = (cl(&got), cl(&untrimmed(&root_only)));
+    let (a, b) = (cl_after(&got, 2), cl_after(&untrimmed(&root_only), 1));
     assert!(a.iter().zip(&b).all(|(x, y)| x != y), "{a:?} {b:?}");
 }
 
@@ -125,7 +137,7 @@ fn a_trimmed_sweep_sets_derived_values_too() {
     let got = run("trim", &derived_sweep("case = 1\n", columns)).unwrap();
     let want = run("trim-hand", &by_hand_sweep("case = 1\n", columns)).unwrap();
     assert!(got.lines().next().unwrap().contains("trim(alpha)"), "{got}");
-    assert_eq!(outputs(&got, 1), outputs(&want, 2));
+    assert_eq!(got, want);
 }
 
 #[test]
@@ -163,4 +175,50 @@ fn bad_derived_values_name_their_line() {
         .unwrap_err(),
         "line 8: `expr` of `Bref` divides by zero"
     );
+}
+
+/// T1602: the failed rows of a sweep with derived values are found and
+/// solved again; a CSV whose derived column is another expression's, or
+/// missing, is refused.
+#[test]
+fn a_csv_with_derived_columns_is_rerun() {
+    use volar_aero::sweep::{failed_parameters, rerun_failed_csv};
+    let sweep = derived_sweep("", "\"CL\", \"CD\"");
+    let d = std::env::temp_dir().join(format!("volar-sweep-derived-rerun-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let path = d.join("sweep.toml");
+    std::fs::write(&path, &sweep).unwrap();
+    let whole = volar_aero::sweep::run_sweep_file(&path, AxisOptions::default(), None).unwrap();
+    let mut lines: Vec<String> = whole.lines().map(str::to_string).collect();
+    let cells: Vec<&str> = lines[2].split(',').collect();
+    let empty = ",".repeat(cells.len() - 3);
+    lines[2] = format!("{},{}{empty},lost", cells[0], cells[1]);
+    let broken = lines.join("\n") + "\n";
+    let rerun = |csv: &str| {
+        rerun_failed_csv(&path, csv, AxisOptions::default(), None, &mut |_, _| {})
+            .map_err(|e| e.to_string())
+    };
+    assert_eq!(rerun(&broken).unwrap(), whole);
+    assert_eq!(
+        failed_parameters(&path, &broken).unwrap(),
+        "[[parameter]]\npath = \"WING.section1.chord\"\nvalues = [1.1]\n"
+    );
+    std::fs::write(&path, sweep.replace("+ 0.02", "+ 0.03")).unwrap();
+    let e = rerun(&broken).unwrap_err();
+    assert!(e.contains("row 1 is not the sweep file's point 1"), "{e}");
+    let without = &sweep[..sweep.find("[[derived]]").unwrap()];
+    std::fs::write(
+        &path,
+        format!("{without}[output]\ncolumns = [\"CL\", \"CD\"]\n"),
+    )
+    .unwrap();
+    let e = rerun(&broken).unwrap_err();
+    assert!(
+        e.contains(
+            "its parameter columns (WING.section1.chord, WING.section2.chord) are not the sweep file's (WING.section1.chord)"
+        ),
+        "{e}"
+    );
+    let _ = std::fs::remove_dir_all(&d);
 }

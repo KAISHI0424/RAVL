@@ -544,8 +544,9 @@ whose expression divides by zero stops the sweep with the
 `[[derived]]` line, before the model is built (T1936,
 `SweepFile::derived_error`; `--dry-run` refuses it too). Each derived value is set with `set_model_value`
 exactly as a parameter would be, so a derived chord gives the rows a
-zip sweep over the same values by hand gives, bit for bit; the CSV has
-no column for it. Derived values work in plain and trimmed sweeps.
+zip sweep over the same values by hand gives, bit for bit, and has its
+own CSV column after the parameters' (T1602), named by its path, so the
+table shows the tip chord each row used. Derived values work in plain and trimmed sweeps.
 Tests: `crates/volar-io/tests/sweep_derived.rs` and
 `crates/volar-aero/tests/sweep_derived.rs`.
 
@@ -572,7 +573,7 @@ expr = "0.05 * Bref"
 columns = ["CL", "Cn"]
 ```
 
-CSV header: `Bref,CL,Cn,error`
+CSV header: `Bref,Sref,CL,Cn,error`
 
 ## Sensitivities
 

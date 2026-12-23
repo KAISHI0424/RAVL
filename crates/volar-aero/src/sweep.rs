@@ -618,8 +618,8 @@ impl std::fmt::Display for SweepFileError {
 impl std::error::Error for SweepFileError {}
 
 /// A sweep file's run-case points solved, as CSV: one column per
-/// parameter (its path, the point's value in the file's units), then the
-/// `[output]` columns in their order ([`OUTPUTS`] when none are given),
+/// parameter (its path, the point's value in the file's units) and
+/// `[[derived]]` value (T1602; [`input_columns`]), then the `[output]` columns in their order ([`OUTPUTS`] when none are given),
 /// then `error`. The points come from [`bind_points`] on `base` and
 /// `base_deldes`, are solved with [`solve_grid`] (one call per distinct
 /// set of design changes, `fast` as it takes it) and written in the
@@ -674,6 +674,15 @@ pub fn sweep_file_csv_with(
             line,
             message: format!(
                 "sensitivity path `{path}` needs the model's folder (sweep_file_csv_models_with)"
+            ),
+        }));
+    }
+    if let Some(d) = sweep.derived.first() {
+        return Err(SweepFileError::Bind(BindError {
+            line: d.line,
+            message: format!(
+                "derived path `{}` needs the model's folder (sweep_file_csv_models_with)",
+                d.path
             ),
         }));
     }
@@ -1805,11 +1814,7 @@ fn csv_text<'a>(
     >,
 ) -> String {
     let with_derivatives = pick.iter().any(|(d, _)| *d);
-    let mut out: Vec<String> = sweep
-        .parameters
-        .iter()
-        .map(|p| parameter_column(&p.path))
-        .collect();
+    let mut out = input_columns(sweep);
     out.extend(columns.iter().cloned());
     for path in &sweep.sensitivities {
         out.extend(columns.iter().map(|c| sensitivity_column(c, path)));
@@ -1819,7 +1824,10 @@ fn csv_text<'a>(
     let mut text = out.join(",");
     text.push('\n');
     for (row_values, p, r, refs, sens) in rows {
-        let mut cells: Vec<String> = row_values.iter().map(f64::to_string).collect();
+        let mut cells: Vec<String> = input_values(sweep, row_values)
+            .iter()
+            .map(f64::to_string)
+            .collect();
         let r = match r {
             Ok(r) => r,
             Err(message) => {
@@ -1858,10 +1866,32 @@ fn csv_text<'a>(
     text
 }
 
+/// The columns of a sweep's table before the outputs: each parameter's
+/// ([`parameter_column`]), then (T1602) each `[[derived]]` path's.
+#[must_use]
+pub fn input_columns(sweep: &volar_io::sweep::SweepFile) -> Vec<String> {
+    let parameters = sweep.parameters.iter().map(|p| parameter_column(&p.path));
+    let derived = sweep.derived.iter().map(|d| d.path.clone());
+    parameters.chain(derived).collect()
+}
+
+/// The values of [`input_columns`] at the point `row` of `sweep`: its
+/// parameters', then its derived ones
+/// ([`volar_io::sweep::SweepFile::derived_values`]; `NaN` for an
+/// expression that divides by zero, which no sweep solves).
+#[must_use]
+pub fn input_values(sweep: &volar_io::sweep::SweepFile, row: &[f64]) -> Vec<f64> {
+    let derived = sweep
+        .derived_values(row)
+        .unwrap_or_else(|_| vec![f64::NAN; sweep.derived.len()]);
+    row.iter().copied().chain(derived).collect()
+}
+
 /// A sweep file's results read back from [`sweep_file_csv`]'s text (T1256).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SweepFileTable {
-    /// The parameter columns' paths, in order.
+    /// The parameter columns, in order, then the derived values' (T1602);
+    /// [`input_columns`] of the sweep file.
     pub parameters: Vec<String>,
     /// The output columns' names ([`OUTPUTS`] and [`DERIVATIVES`]), in order.
     pub outputs: Vec<String>,
@@ -1872,7 +1902,7 @@ pub struct SweepFileTable {
 /// One point of a [`SweepFileTable`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct SweepFileRow {
-    /// The parameters' values, as the file wrote them.
+    /// The parameters' and derived values, as the file wrote them.
     pub values: Vec<f64>,
     /// The outputs in column order, or the failed state's error text.
     pub result: Result<Vec<f64>, String>,
@@ -2376,11 +2406,7 @@ type FailedRows = (Vec<usize>, Vec<Vec<f64>>, Vec<String>);
 fn failed_rows_of(path: &std::path::Path, csv: &str) -> Result<FailedRows, RerunError> {
     let table = read_sweep_file_csv(csv).map_err(RerunError::Csv)?;
     let (sweep, ..) = checked_sweep_file(path).map_err(RerunError::Sweep)?;
-    let paths: Vec<String> = sweep
-        .parameters
-        .iter()
-        .map(|p| parameter_column(&p.path))
-        .collect();
+    let paths = input_columns(&sweep);
     if table.parameters != paths {
         return Err(RerunError::Mismatch(format!(
             "its parameter columns ({}) are not the sweep file's ({})",
@@ -2397,7 +2423,9 @@ fn failed_rows_of(path: &std::path::Path, csv: &str) -> Result<FailedRows, Rerun
         )));
     }
     let same = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits());
-    if let Some(k) = (0..points.len()).find(|&k| !same(&table.rows[k].values, &points[k])) {
+    if let Some(k) =
+        (0..points.len()).find(|&k| !same(&table.rows[k].values, &input_values(&sweep, &points[k])))
+    {
         return Err(RerunError::Mismatch(format!(
             "row {} is not the sweep file's point {}",
             k + 1,

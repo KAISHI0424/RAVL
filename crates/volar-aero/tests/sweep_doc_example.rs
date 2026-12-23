@@ -242,7 +242,7 @@ fn sub_rows(text: &str, tag: &str) -> volar_aero::sweep::SweepFileTable {
 fn the_derived_example_equals_a_zip_sweep_by_hand() {
     let text = derived_example();
     let derived = sub_rows(&text, "derived");
-    assert_eq!(derived.parameters, ["Bref"]);
+    assert_eq!(derived.parameters, ["Bref", "Sref"]);
     assert_eq!(derived.rows.len(), 3);
     // The same points by hand: Sref = 0.05 * Bref as a second parameter.
     let srefs: Vec<String> = [4.0f64, 5.0, 6.0]
@@ -262,7 +262,7 @@ fn the_derived_example_equals_a_zip_sweep_by_hand() {
     let zip = sub_rows(&by_hand, "derived-zip");
     assert_eq!(zip.parameters, ["Bref", "Sref"]);
     for (d, z) in derived.rows.iter().zip(&zip.rows) {
-        assert_eq!(d.values[0], z.values[0]);
+        assert_eq!(d.values, z.values);
         let (d, z) = (d.result.as_ref().unwrap(), z.result.as_ref().unwrap());
         assert_eq!(
             d.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),

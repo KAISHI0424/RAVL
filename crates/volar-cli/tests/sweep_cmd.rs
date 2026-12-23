@@ -689,7 +689,7 @@ fn dry_run_json_names_a_division_by_zero() {
     assert!(
         String::from_utf8(dry.stdout)
             .unwrap()
-            .starts_with("alpha,rudder\n")
+            .starts_with("alpha,rudder,Cref\n")
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

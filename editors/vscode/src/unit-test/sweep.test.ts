@@ -668,7 +668,7 @@ test("T1753: the names fields complete the name after the last comma", async () 
   const f = await form();
   const full = answer("full");
   const columns = f.namesFor(full, "output.columns");
-  assert.strictEqual(columns.length, 44); // 16 outputs, 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905)
+  assert.strictEqual(columns.length, 48); // 16 outputs, 4 moments as AVL prints them (T2595), 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905)
   assert.deepStrictEqual(columns.slice(0, 3), ["CL", "CD", "CY"]);
   assert.deepStrictEqual(f.listCompletions("CL, C", columns), [
     "CL, CD",
@@ -685,6 +685,10 @@ test("T1753: the names fields complete the name after the last comma", async () 
     "CL, Cmq",
     "CL, Cnr",
     "CL, Cma",
+    "CL, Cl_std",
+    "CL, Cl_stab",
+    "CL, Cn_std",
+    "CL, Cn_stab",
   ]);
   assert.deepStrictEqual(f.listCompletions("CL,Cm,dutch_roll.z", columns), ["CL,Cm, dutch_roll.zeta"]);
   assert.deepStrictEqual(f.listCompletions("", ["CL", "CD"]), ["CL", "CD"]);

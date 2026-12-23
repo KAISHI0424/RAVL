@@ -333,7 +333,9 @@ output column `CL`. The `Cl` and `Cn` targets are the run file's: in
 stability axes and with the signs AVL prints, while the output columns
 `Cl` and `Cn` are about the geometry's axes (x aft, z up), so a target
 `Cn` of 0.001 at a small angle of attack gives a `Cn` column of about
--0.001. A target is refused with its line when the base case
+-0.001. The output columns `Cl_std`, `Cl_stab`, `Cn_std` and `Cn_stab` (T2595)
+hold the moments as AVL's total forces listing prints them (`Cltot`,
+`Cl'tot`, `Cntot` and `Cn'tot`); the `_stab` ones equal the targets. A target is refused with its line when the base case
 trims no variable to it, or when the sweep also sets that variable
 directly (`alpha` beside `CL`). A control or design variable of the model
 with such a name comes first.

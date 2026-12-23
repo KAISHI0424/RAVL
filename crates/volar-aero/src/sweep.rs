@@ -16,6 +16,27 @@ pub const OUTPUTS: [&str; 10] = [
 /// prints them): CLa, CYb, Clp, Cmq, Cnr, Cma.
 pub const DERIVATIVES: [&str; 6] = ["CLa", "CYb", "Clp", "Cmq", "Cnr", "Cma"];
 
+/// The optional columns of the moments as AVL prints them (T2595), its
+/// `Cltot`, `Cl'tot`, `Cntot` and `Cn'tot` (named apart from `CLtot`, the
+/// lift): the `FT` listing's roll and yaw moments, in its axes and signs (by default x
+/// forward and z down, so `Cl_std` is minus [`OUTPUTS`]' `Cl`), and the
+/// `_stab` ones about the stability axes, which a run case's `Cl roll mom`
+/// and `Cn yaw  mom` constrain.
+pub const PRINTED_MOMENTS: [&str; 4] = ["Cl_std", "Cl_stab", "Cn_std", "Cn_stab"];
+
+/// [`PRINTED_MOMENTS`]' values of a solved state
+/// ([`crate::outtot::total_force_values`]).
+#[must_use]
+pub fn printed_moments(
+    point: &OperatingPoint,
+    solution: &Solution,
+    refs: References,
+    axes: AxisOptions,
+) -> [f64; 4] {
+    let v = crate::outtot::total_force_values(point, solution, refs, axes);
+    [v.cl_roll, v.cl_roll_s, v.cn, v.cn_s]
+}
+
 /// [`DERIVATIVES`]' values of a solved state, with the `ST` listing's
 /// definitions (`refs` of the file, `axes` the session's axis options).
 #[must_use]
@@ -590,8 +611,8 @@ fn bind_rows(
 pub enum SweepFileError {
     /// A parameter name ([`bind_points`]).
     Bind(BindError),
-    /// An `[output]` column that is none of [`OUTPUTS`], [`DERIVATIVES`]
-    /// and [`MODE_COLUMNS`], and its line.
+    /// An `[output]` column that is none of [`OUTPUTS`], [`DERIVATIVES`],
+    /// [`PRINTED_MOMENTS`] and [`MODE_COLUMNS`], and its line.
     Column {
         /// The column's name.
         name: String,
@@ -606,9 +627,10 @@ impl std::fmt::Display for SweepFileError {
             Self::Bind(e) => e.fmt(f),
             Self::Column { name, line } => write!(
                 f,
-                "line {line}: [output] column `{name}` is none of {}, {} and the mode columns {}",
+                "line {line}: [output] column `{name}` is none of {}, {}, {} and the mode columns {}",
                 OUTPUTS.join(", "),
                 DERIVATIVES.join(", "),
+                PRINTED_MOMENTS.join(", "),
                 MODE_COLUMNS.join(", ")
             ),
         }
@@ -870,8 +892,25 @@ pub fn sweep_file_csv_models_with(
                 .expect("checked above");
                 all.iter()
                     .flat_map(|s| {
-                        pick.iter().map(move |&(is_d, k)| match &s.derivatives {
-                            Ok(d) => d[if is_d { OUTPUTS.len() + k } else { k }].to_string(),
+                        pick.iter().map(|&p| match &s.derivatives {
+                            Ok(d) => match p {
+                                Pick::Output(k) => d[k],
+                                Pick::Derivative(k) => d[OUTPUTS.len() + k],
+                                // T2595: linear in Cl and Cn at the row's
+                                // state, as `total_force_values` makes them.
+                                Pick::Moment(k) => {
+                                    let (x, z) = (d[3], d[5]);
+                                    let (ca, sa) = (points[j].alpha.cos(), points[j].alpha.sin());
+                                    let dir = axes.dir();
+                                    [
+                                        dir * x,
+                                        dir * (x * ca + z * sa),
+                                        dir * z,
+                                        dir * (z * ca - x * sa),
+                                    ][k]
+                                }
+                            }
+                            .to_string(),
                             Err(_) => String::new(),
                         })
                     })
@@ -1709,14 +1748,22 @@ pub fn sensitivity_column(column: &str, path: &str) -> String {
 }
 
 /// Where each output column comes from (see [`output_columns`]).
-type Picks = Vec<(bool, usize)>;
+/// Where an `[output]` column comes from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Pick {
+    /// [`OUTPUTS`]`[k]`.
+    Output(usize),
+    /// [`DERIVATIVES`]`[k]`.
+    Derivative(usize),
+    /// [`PRINTED_MOMENTS`]`[k]`.
+    Moment(usize),
+}
 
 /// The `[output]` columns ([`OUTPUTS`] when none are given) and where each
-/// comes from: `(true, k)` for [`DERIVATIVES`]`[k]`, `(false, k)` for
-/// [`OUTPUTS`]`[k]`.
+/// comes from.
 fn output_columns(
     sweep: &volar_io::sweep::SweepFile,
-) -> Result<(Vec<String>, Picks), SweepFileError> {
+) -> Result<(Vec<String>, Vec<Pick>), SweepFileError> {
     let columns: Vec<String> = if sweep.columns.is_empty() {
         OUTPUTS.iter().map(|s| (*s).to_string()).collect()
     } else {
@@ -1724,19 +1771,15 @@ fn output_columns(
     };
     let mut pick = Vec::with_capacity(columns.len());
     for (i, c) in columns.iter().enumerate() {
-        match (
-            OUTPUTS.iter().position(|o| o == c),
-            DERIVATIVES.iter().position(|o| o == c),
-        ) {
-            (Some(k), _) => pick.push((false, k)),
-            (None, Some(k)) => pick.push((true, k)),
-            _ => {
-                return Err(SweepFileError::Column {
-                    name: c.clone(),
-                    line: sweep.column_lines.get(i).copied().unwrap_or(0),
-                });
-            }
-        }
+        let at = |names: &[&str]| names.iter().position(|o| o == c);
+        let found = at(&OUTPUTS)
+            .map(Pick::Output)
+            .or_else(|| at(&DERIVATIVES).map(Pick::Derivative))
+            .or_else(|| at(&PRINTED_MOMENTS).map(Pick::Moment));
+        pick.push(found.ok_or_else(|| SweepFileError::Column {
+            name: c.clone(),
+            line: sweep.column_lines.get(i).copied().unwrap_or(0),
+        })?);
     }
     Ok((columns, pick))
 }
@@ -1801,7 +1844,7 @@ fn csv_text<'a>(
     sweep: &volar_io::sweep::SweepFile,
     extra: &[String],
     columns: &[String],
-    pick: &[(bool, usize)],
+    pick: &[Pick],
     axes: AxisOptions,
     rows: impl Iterator<
         Item = (
@@ -1813,7 +1856,7 @@ fn csv_text<'a>(
         ),
     >,
 ) -> String {
-    let with_derivatives = pick.iter().any(|(d, _)| *d);
+    let with_derivatives = pick.iter().any(|p| matches!(p, Pick::Derivative(_)));
     let mut out = input_columns(sweep);
     out.extend(columns.iter().cloned());
     for path in &sweep.sensitivities {
@@ -1847,10 +1890,17 @@ fn csv_text<'a>(
         match &row.result {
             Ok(v) => {
                 let d = row.derivatives.unwrap_or([f64::NAN; 6]);
-                cells.extend(
-                    pick.iter()
-                        .map(|&(is_d, k)| if is_d { d[k] } else { v[k] }.to_string()),
-                );
+                let m = r
+                    .as_ref()
+                    .map_or([f64::NAN; 4], |s| printed_moments(p, s, refs, axes));
+                cells.extend(pick.iter().map(|&p| {
+                    match p {
+                        Pick::Output(k) => v[k],
+                        Pick::Derivative(k) => d[k],
+                        Pick::Moment(k) => m[k],
+                    }
+                    .to_string()
+                }));
                 cells.extend(sens.iter().cloned());
                 cells.push(String::new());
             }
@@ -1929,7 +1979,8 @@ impl std::error::Error for SweepCsvError {}
 /// [`sweep_file_csv`]'s text read back (T1256): the parameter columns,
 /// the output columns and each row's numbers (bit for bit, as Rust's
 /// shortest round-trip form writes them) or its error text. The output
-/// columns are the longest run of [`OUTPUTS`] and [`DERIVATIVES`] names
+/// columns are the longest run of [`OUTPUTS`], [`DERIVATIVES`],
+/// [`PRINTED_MOMENTS`] and later column names
 /// before `error` that leaves at least one parameter column. An error
 /// text keeps any commas it holds (it is the row's last field).
 ///
@@ -1953,7 +2004,8 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
         return Err(refuse("the header's last column is not 'error'"));
     }
     let names = &head[..head.len() - 1];
-    let output = |c: &str| OUTPUTS.contains(&c) || DERIVATIVES.contains(&c);
+    let output =
+        |c: &str| OUTPUTS.contains(&c) || DERIVATIVES.contains(&c) || PRINTED_MOMENTS.contains(&c);
     // T804: `d(CL)/d(PATH)` sensitivity columns count as outputs, and
     // T1553's `iterations` and `trim(VARIABLE)` columns.
     let known = |c: &&&str| {

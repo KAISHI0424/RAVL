@@ -2798,14 +2798,18 @@ fn all_cases(
     answer["cases"].as_array().cloned().unwrap_or_default()
 }
 
+/// How many of [`column_names`] come before the mode columns.
+const OTHER_COLUMNS: usize = 20;
+
 /// The `[output]` column names `volar sweep` knows (T1753): its outputs and
-/// derivatives (`volar_aero::sweep::OUTPUTS`, `DERIVATIVES`), then the mode
+/// derivatives (`volar_aero::sweep::OUTPUTS`, `DERIVATIVES`), the moments as
+/// AVL prints them (T2595, `PRINTED_MOMENTS`), then the mode
 /// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha`, `cap` and `sp_level`); a test
 /// checks they are the CLI's.
 pub fn column_names() -> Vec<String> {
-    const OUTPUTS: [&str; 16] = [
+    const OUTPUTS: [&str; OTHER_COLUMNS] = [
         "CL", "CD", "CY", "Cl", "Cm", "Cn", "CLff", "CDff", "CYff", "e", "CLa", "CYb", "Clp",
-        "Cmq", "Cnr", "Cma",
+        "Cmq", "Cnr", "Cma", "Cl_std", "Cl_stab", "Cn_std", "Cn_stab",
     ];
     const MODES: [&str; 5] = ["short_period", "phugoid", "dutch_roll", "roll", "spiral"];
     const QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
@@ -2826,9 +2830,9 @@ pub fn column_meaning(column: &str) -> String {
         "CL" => "the lift coefficient",
         "CD" => "the drag coefficient",
         "CY" => "the side-force coefficient",
-        "Cl" => "the rolling-moment coefficient",
+        "Cl" => "the rolling-moment coefficient about the geometry's x axis (aft): minus Cl_std",
         "Cm" => "the pitching-moment coefficient",
-        "Cn" => "the yawing-moment coefficient",
+        "Cn" => "the yawing-moment coefficient about the geometry's z axis (up): minus Cn_std",
         "CLff" => "the Trefftz-plane lift coefficient",
         "CDff" => "the Trefftz-plane induced drag coefficient",
         "CYff" => "the Trefftz-plane side-force coefficient",
@@ -2839,6 +2843,15 @@ pub fn column_meaning(column: &str) -> String {
         "Cmq" => "dCm/d(qc/2V)",
         "Cnr" => "dCn/d(rb/2V)",
         "Cma" => "dCm/dalpha, per radian",
+        // T2595.
+        "Cl_std" => "the rolling-moment coefficient in body axes, x forward (AVL's Cltot)",
+        "Cl_stab" => {
+            "the rolling-moment coefficient about the stability axes, which a run case trims (AVL's Cl'tot)"
+        }
+        "Cn_std" => "the yawing-moment coefficient in body axes, z down (AVL's Cntot)",
+        "Cn_stab" => {
+            "the yawing-moment coefficient about the stability axes, which a run case trims (AVL's Cn'tot)"
+        }
         "n_alpha" => "the short period's load factor per angle of attack, g per radian",
         "cap" => "the short period's control anticipation parameter, (rad/s)^2 per g",
         "sp_level" => "the short period's MIL-F-8785C level (needs `hq_category` and `hq_class`)",
@@ -3278,8 +3291,8 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                     &format!(
                         "[output] column `{}` is none of {} and the mode columns {}",
                         s.columns[k],
-                        names[..16].join(", "),
-                        names[16..].join(", ")
+                        names[..OTHER_COLUMNS].join(", "),
+                        names[OTHER_COLUMNS..].join(", ")
                     ),
                 ));
             }

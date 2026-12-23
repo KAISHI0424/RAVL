@@ -98,7 +98,11 @@ with the parameter's line. `sweep_file_csv` solves the bound points
 (`solve_grid`, one call per set of design changes) and writes one row per
 point: the parameters' values, the `[output]` columns (any of `OUTPUTS`
 and `DERIVATIVES`, `OUTPUTS` when none are given) and `error`; an unknown
-column gives a `SweepFileError`.
+column gives a `SweepFileError`. `PRINTED_MOMENTS` (T2595: `Cl_std`,
+`Cl_stab`, `Cn_std`, `Cn_stab`) are the roll and yaw moments as AVL's `FT`
+listing prints them, since `OUTPUTS`' `Cl` and `Cn` are about the
+geometry's axes; `printed_moments` gives them for a solved state
+(volar-cli's `sweep_printed_moments` test).
 
 `run_sweep_file` does it all from the sweep file's path: it loads the
 `model` with its `mass` and `run` files (relative to the sweep file's

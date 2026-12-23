@@ -471,15 +471,24 @@ fn body_loads_are_bit_for_bit() {
 /// derivatives, derivatives deflected, surfaces, strips, hinges), as the
 /// page writes them (`1.2e-16`, `none` for no hinge).
 fn seven_gaps(name: &str) -> [String; 7] {
-    let f = |g: f64| format!("{g:.1e}");
+    raw_gaps(name).map(printed_gap)
+}
+
+/// A gap as the page writes it.
+fn printed_gap(g: Option<f64>) -> String {
+    g.map_or("none".to_string(), |g| format!("{g:.1e}"))
+}
+
+/// [`seven_gaps`] as measured, before rounding to the page's two digits.
+fn raw_gaps(name: &str) -> [Option<f64>; 7] {
     [
-        f(gap_of(name, false)),
-        f(gap_of(name, true)),
-        f(gaps_of(name, false).1),
-        f(gaps_of(name, true).1),
-        f(surface_gap_of(name)),
-        f(strip_gap_of(name)),
-        hinge_far_gaps_of(name).0.map_or("none".to_string(), f),
+        Some(gap_of(name, false)),
+        Some(gap_of(name, true)),
+        Some(gaps_of(name, false).1),
+        Some(gaps_of(name, true).1),
+        Some(surface_gap_of(name)),
+        Some(strip_gap_of(name)),
+        hinge_far_gaps_of(name).0,
     ]
 }
 
@@ -611,4 +620,102 @@ fn musl_sentence_counts_the_tables() {
          {name}'s totals: {g} against {lim})"
     );
     assert!(page.replace('\n', " ").contains(&want), "{want}");
+}
+
+/// Every sample of the page's tables, in their order.
+fn samples() -> Vec<&'static str> {
+    SOLVER_CASES
+        .iter()
+        .chain(&VISCOUS_CASES)
+        .chain(&EXTRA_SOLVER_CASES)
+        .copied()
+        .collect()
+}
+
+/// T1568: the bound the page lists for the largest gap `gap` in gap
+/// column `column` (from 0): ten times it, as a power of ten rounded up,
+/// at least 1e-17 for the undeflected totals and 1e-16 elsewhere.
+fn listed_bound(gap: Option<f64>, column: usize) -> String {
+    let Some(g) = gap else {
+        return "none".to_string();
+    };
+    let mut power = if column == 0 { -17 } else { -16 };
+    while format!("1e{power}").parse::<f64>().unwrap() < 10.0 * g {
+        power += 1;
+    }
+    format!("1e{power}")
+}
+
+/// T1568: sample `name`'s row of the bounds table from its measured gaps,
+/// as the page writes it.
+fn bounds_row(name: &str, gaps: &[Option<f64>; 7]) -> String {
+    let cells: Vec<String> = gaps
+        .iter()
+        .enumerate()
+        .map(|(k, &g)| format!("{} | {}", listed_bound(g, k), printed_gap(g)))
+        .collect();
+    format!("| {name} | {} |", cells.join(" | "))
+}
+
+/// T1568: the rule for a row, on gaps at its edges.
+#[test]
+fn a_row_follows_the_pages_rule() {
+    let gaps = [
+        Some(1.8e-19),
+        Some(0.0),
+        Some(1.04e-16),
+        Some(9.96e-17),
+        Some(9.9e-18),
+        None,
+        Some(3.0e-3),
+    ];
+    assert_eq!(
+        bounds_row("x", &gaps),
+        "| x | 1e-17 | 1.8e-19 | 1e-16 | 0.0e0 | 1e-14 | 1.0e-16 | 1e-15 | 1.0e-16 \
+         | 1e-16 | 9.9e-18 | none | none | 1e-1 | 3.0e-3 |"
+    );
+}
+
+/// T1568: the bounds table's rows measured here with glibc's libm are the
+/// page's, cell for cell, to the two digits printed; with
+/// `VOLAR_PRINT_TABLES=1` they are printed whatever the page says (off
+/// glibc the gaps table's rows instead), to paste into docs/sweeps.md.
+#[test]
+fn measured_rows_are_the_pages() {
+    let page = sweeps_page();
+    // The page's two refresh commands run this test.
+    let commands: Vec<&str> = page
+        .lines()
+        .filter(|l| l.starts_with("$ VOLAR_PRINT_TABLES=1 cargo test --release "))
+        .collect();
+    assert_eq!(commands.len(), 2);
+    for c in &commands {
+        let test = "-p volar-aero --test fast_path_bound measured_rows -- --nocapture";
+        assert!(c.ends_with(test), "{c}");
+    }
+    assert!(commands[1].contains(" --target x86_64-unknown-linux-musl "));
+    let print = std::env::var("VOLAR_PRINT_TABLES").is_ok_and(|v| v == "1");
+    if !print && !GLIBC_MATH {
+        return;
+    }
+    let mut rows = Vec::new();
+    for name in samples() {
+        rows.push(if GLIBC_MATH {
+            bounds_row(name, &raw_gaps(name))
+        } else {
+            format!("| {name} | {} |", seven_gaps(name).join(" | "))
+        });
+    }
+    if print {
+        println!("{}", rows.join("\n"));
+        return;
+    }
+    let wrong: Vec<&String> = rows
+        .iter()
+        .filter(|r| !page.lines().any(|l| l == *r))
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "docs/sweeps.md: refresh with VOLAR_PRINT_TABLES=1:\n{wrong:#?}"
+    );
 }

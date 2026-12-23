@@ -90,7 +90,10 @@ trims the case for level flight at that speed first (in the .mass file's
 units), or `cl=0.6` to that lift coefficient, as `volar modes --velocity`
 and `--cl` do, so a loop over speeds needs no run files;
 `cm_zero="elevator"` (T2682; also `roll_zero` and `yaw_zero`, a name or a
-list) trims that control to zero moment too. `case=[1, 3]` returns
+list) trims that control to zero moment too. `rate_terms=True` (T2685) adds
+the alpha-dot and beta-dot terms of the lagged wake (`lag="along"` or
+`lag_pairs=[("WING", "STAB")]` choose the lags) and `approximate=True` takes
+Etkin's approximate equations, as `volar modes`' options do. `case=[1, 3]` returns
 a list of those cases' dicts (each case once, in run-file order, as
 `volar modes --case 3,1` lists them) and `case=None` one for every
 run case.

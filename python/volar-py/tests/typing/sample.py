@@ -140,6 +140,8 @@ def main(folder: pathlib.Path) -> None:
     second: float = float(strips["cd"][strips["strip"] == 2][0])
     print(second, volar.strip_polars(folder / "test.avl", 2)["table_cm"].shape)
     at_speeds = [volar.modes(folder / "bd.avl", velocity=v, cm_zero="elevator", roll_zero=["aileron"]) for v in (30, 40.0)]
+    volar.modes("bd.avl", None, rate_terms=True, lag="along", approximate=True)
+    volar.modes("bd.avl", rate_terms=True, lag_pairs=[("Wing", "Horizontal tail")])
     print(at_speeds[0]["state"], volar.modes("bd.avl", None, polars=side, cl=0.5)[0]["swept"])
     every = volar.modes(folder / "bd.avl", None)
     listed = volar.modes(folder / "bd.avl", [1, 2])

@@ -879,6 +879,10 @@ def modes(
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
+    rate_terms: bool = False,
+    lag: Optional[Literal["x", "along"]] = None,
+    lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
+    approximate: bool = False,
 ) -> _ModesCase: ...
 @overload
 def modes(
@@ -911,6 +915,10 @@ def modes(
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
+    rate_terms: bool = False,
+    lag: Optional[Literal["x", "along"]] = None,
+    lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
+    approximate: bool = False,
 ) -> list[_ModesCase]: ...
 @overload
 def modes(

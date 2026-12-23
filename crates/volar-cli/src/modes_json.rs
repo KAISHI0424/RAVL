@@ -417,40 +417,52 @@ pub fn file_cases_json(
     wanted: &[usize],
     o: &CaseOptions,
 ) -> Result<Vec<Result<Value, String>>, String> {
-    let cases = file_cases_json_with(
-        path,
-        wanted,
-        o,
-        None,
-        &crate::trim_edit::TrimTargets::default(),
-        &[],
-    )?;
+    let cases = file_cases_json_with(path, wanted, o, &CaseSetup::default())?;
     Ok(cases.into_iter().map(|c| c.map(|(v, _)| v)).collect())
 }
 
-/// [`file_cases_json`] with the section polars of the side file `polars`
+/// How [`file_cases_json_with`] trims each case and builds its system.
+#[derive(Debug, Clone, Default)]
+pub struct CaseSetup {
+    /// The side file of section polars (T2672).
+    pub polars: Option<std::path::PathBuf>,
+    /// The targets of `volar modes --cl` and `--velocity` (T2679).
+    pub targets: crate::trim_edit::TrimTargets,
+    /// The controls trimmed to zero moment (T2682), as
+    /// [`crate::trim_edit::resolve_zero_moments`] takes them.
+    pub zero_moments: Vec<(volar_io::run::tables::Constraint, String, &'static str)>,
+    /// Etkin's approximate expressions (`--approximate`, T2685).
+    pub approximate: bool,
+    /// The alpha-dot and beta-dot terms (`--rate-terms`, T2685) with these
+    /// wake lags; not with `polars`.
+    pub rate_terms: Option<crate::dynamics::LagModel>,
+}
+
+/// [`file_cases_json`] with the section polars of `setup`
 /// (T2672), each case trimmed as `volar modes --polars` trims it. The
 /// object then also holds `clamped`, `re_range` and `re_range_at` as the
 /// program gives them, and `swept` (the program's own is at its top); the
 /// text beside it names the strips read past a table's edge at the trimmed
 /// state ([`crate::strip_polars::clamp_note`]), `None` when there are none.
-/// Each case is first edited for `targets` (T2679), as `volar modes --cl` and
-/// `--velocity` edit it, and its controls named in `zero_moments`
-/// ([`crate::trim_edit::resolve_zero_moments`]) trimmed to zero moment
-/// (T2682).
+/// Each case is first edited for `setup`'s targets, as `volar modes --cl` and
+/// `--velocity` edit it, and its controls named there trimmed to zero moment.
 ///
 /// # Errors
-/// As [`file_cases_json`], and when the side file is refused.
+/// As [`file_cases_json`], and when the side file is refused, a control or
+/// a lagged surface is not there, or `setup` has both polars and one of the
+/// options that need AVL's own trim.
 #[allow(clippy::type_complexity)]
 pub fn file_cases_json_with(
     path: &std::path::Path,
     wanted: &[usize],
     o: &CaseOptions,
-    polars: Option<&std::path::Path>,
-    targets: &crate::trim_edit::TrimTargets,
-    zero_moments: &[(volar_io::run::tables::Constraint, String, &'static str)],
+    setup: &CaseSetup,
 ) -> Result<Vec<Result<(Value, Option<String>), String>>, String> {
+    use crate::dynamics::{LagModel, named_pairs, session_systems_model};
     use crate::strip_polars::{add_state_json, clamp_note, read_polars};
+    if setup.polars.is_some() && (setup.approximate || setup.rate_terms.is_some()) {
+        return Err("section polars can't go with approximate or rate terms".to_string());
+    }
     let mut loaded = load_quiet(path)?;
     // T2239: the run file's cases only, as `volar modes` refuses others.
     let n = match &loaded.run {
@@ -469,23 +481,33 @@ pub fn file_cases_json_with(
     };
     let wanted = wanted_cases(asked, n, &loaded.run_name)?;
     let wanted = wanted.as_slice();
-    let mut targets = targets.clone();
+    let mut targets = setup.targets.clone();
     targets
         .moment_zero
         .extend(crate::trim_edit::resolve_zero_moments(
-            zero_moments,
+            &setup.zero_moments,
             &targets.controls,
             &loaded.file.control_names(),
             &path.display().to_string(),
         )?);
     crate::trim_edit::edit_loaded(&mut loaded, path, wanted, &targets);
     let refs = volar_aero::references(&loaded.file.header);
-    let polars = polars
+    let polars = setup
+        .polars
+        .as_deref()
         .map(|side| read_polars(side, &loaded.file, path).map(|p| p.with_mesh(&loaded.mesh)))
         .transpose()?;
     let outcomes = match &polars {
         Some(p) => crate::dynamics::polar_systems(&loaded, wanted, (&p.span, p.scales))?,
-        None => crate::dynamics::session_systems(&loaded, wanted)?,
+        None => {
+            if let Some(LagModel::Named(names)) = &setup.rate_terms {
+                named_pairs(&loaded.mesh, names)
+                    .map_err(|e| format!("lag_pairs: {e} in {}", path.display()))?;
+            }
+            let lag = setup.rate_terms.clone().unwrap_or_default();
+            let rate_terms = setup.rate_terms.is_some();
+            session_systems_model(&loaded, wanted, setup.approximate, rate_terms, &lag)?
+        }
     };
     Ok(outcomes
         .into_iter()

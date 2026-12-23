@@ -1807,6 +1807,54 @@ def test_modes_trimmed_to_zero_moments_equal_the_cli(sample, roll):
             volar.modes(path, 1, cm_zero=bad)
 
 
+@pytest.mark.parametrize(
+    "sample, pair", [("plane", ("WING", "STAB")), ("bd", ("WING", "Horizontal tail")), ("supra", ("Inner Wing", "Stab"))]
+)
+def test_modes_rate_terms_equal_the_cli(sample, pair):
+    """T2685: `rate_terms`, `lag`, `lag_pairs` and `approximate` give the
+    options' cases bit for bit, and each changes the modes."""
+    path = RUNS / f"{sample}.avl"
+
+    def program(*flags):
+        args = [VOLAR, "modes", str(path), "--json", "-q", *flags]
+        return json.loads(subprocess.run(args, check=True, capture_output=True, text=True).stdout)["cases"]
+
+    seen = []
+    for kwargs, flags in [
+        ({}, []),
+        ({"rate_terms": True}, ["--rate-terms"]),
+        ({"rate_terms": True, "lag": "along"}, ["--rate-terms", "--lag", "along"]),
+        ({"rate_terms": True, "lag_pairs": [pair]}, ["--rate-terms", "--lag-pairs", ":".join(pair)]),
+        ({"approximate": True}, ["--approximate"]),
+        ({"approximate": True, "rate_terms": True}, ["--approximate", "--rate-terms"]),
+    ]:
+        got = volar.modes(path, None, **kwargs)
+        assert got and got == program(*flags), kwargs
+        if got[0]["eigenvalues"] not in seen:
+            seen.append(got[0]["eigenvalues"])
+    assert len(seen) == 6, (sample, len(seen))
+    x = volar.modes(path, None, rate_terms=True, lag="x")
+    assert x == volar.modes(path, None, rate_terms=True)
+
+
+def test_modes_rate_term_refusals():
+    path = RUNS / "plane.avl"
+    on = {"rate_terms": True}
+    for kwargs, said in [
+        ({"lag": "along"}, "lag needs rate_terms=True"),
+        ({"lag_pairs": [("WING", "STAB")]}, "lag_pairs needs rate_terms=True"),
+        ({**on, "lag": "y"}, 'lag must be "x" or "along", not "y"'),
+        ({**on, "lag": "x", "lag_pairs": [("WING", "STAB")]}, "give either lag or lag_pairs"),
+        ({**on, "lag_pairs": []}, "lag_pairs is empty"),
+        ({**on, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
+        ({"approximate": True, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
+        ({**on, "lag_pairs": [("WING", "Tail")]}, f'lag_pairs: no surface named "Tail" in {path}'),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.modes(path, 1, **kwargs)
+        assert str(e.value) == said
+
+
 def test_modes_target_refusals():
     path = RUNS / "plane.avl"
     for kwargs, said in [

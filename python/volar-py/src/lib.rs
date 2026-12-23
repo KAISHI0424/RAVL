@@ -762,6 +762,11 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// --velocity` and `--cl` do; give one of them. `cm_zero`, `roll_zero` and
 /// `yaw_zero` name the control, or a list of controls, trimmed to zero
 /// pitching, rolling or yawing moment, as the options of those names.
+/// `rate_terms=True` adds the alpha-dot and beta-dot terms of the lagged
+/// wake, `lag="along"` measuring the lags along the freestream instead of x
+/// and `lag_pairs=[("WING", "STAB")]` between those surfaces, and
+/// `approximate=True` takes Etkin's approximate equations, as `volar modes`'
+/// options do; neither goes with `polars`.
 /// `case=None` gives every run case's dict, in a list, and a list
 /// of cases (`case=[1, 3]`, or a tuple or range) their dicts, each case once
 /// in run-file order as `volar modes --case 3,1` lists them. Raises
@@ -769,7 +774,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// or has no modes (the message `volar modes` prints).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -784,7 +789,32 @@ fn modes<'py>(
     cm_zero: Option<Names>,
     roll_zero: Option<Names>,
     yaw_zero: Option<Names>,
+    rate_terms: bool,
+    lag: Option<&str>,
+    lag_pairs: Option<Vec<(String, String)>>,
+    approximate: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
+    use volar_cli::dynamics::LagModel;
+    let refuse = |text: &str| Err(PyValueError::new_err(text.to_string()));
+    if !rate_terms && lag.is_some() {
+        return refuse("lag needs rate_terms=True");
+    }
+    if !rate_terms && lag_pairs.is_some() {
+        return refuse("lag_pairs needs rate_terms=True");
+    }
+    if polars.is_some() && (rate_terms || approximate) {
+        return refuse("polars can't go with rate_terms or approximate");
+    }
+    let lag = match (lag, lag_pairs) {
+        (Some(_), Some(_)) => return refuse("give either lag or lag_pairs"),
+        (None, Some(pairs)) if pairs.is_empty() => return refuse("lag_pairs is empty"),
+        (None, Some(pairs)) => LagModel::Named(pairs),
+        (None | Some("x"), None) => LagModel::X,
+        (Some("along"), None) => LagModel::Along,
+        (Some(other), None) => {
+            return refuse(&format!("lag must be \"x\" or \"along\", not {other:?}"));
+        }
+    };
     if velocity.is_some() && cl.is_some() {
         return Err(PyValueError::new_err("give either velocity or cl"));
     }
@@ -832,17 +862,15 @@ fn modes<'py>(
     if let Some(side) = &polars {
         side_opens(side)?;
     }
+    let setup = volar_cli::modes_json::CaseSetup {
+        polars,
+        targets,
+        zero_moments,
+        approximate,
+        rate_terms: rate_terms.then_some(lag),
+    };
     let cases = py
-        .detach(|| {
-            volar_cli::modes_json::file_cases_json_with(
-                &path,
-                &wanted,
-                &o,
-                polars.as_deref(),
-                &targets,
-                &zero_moments,
-            )
-        })
+        .detach(|| volar_cli::modes_json::file_cases_json_with(&path, &wanted, &o, &setup))
         .map_err(PyValueError::new_err)?;
     let mut texts = Vec::with_capacity(cases.len());
     for c in cases {

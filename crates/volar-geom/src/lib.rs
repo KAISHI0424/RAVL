@@ -13,6 +13,7 @@ pub mod json;
 pub mod loft;
 pub mod mesh;
 pub mod naca;
+pub mod naca_airfoil;
 pub mod naca_shape;
 pub mod normals;
 pub mod outline;

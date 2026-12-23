@@ -192,6 +192,18 @@ parser:
 $ volar loads vanilla.avl --case 5 --json -o vanilla-loads.json
 ```
 
+A beam model has one node per strip, so `--per-strip` sums the loads there:
+each `strip` row's `fx,fy,fz` and `mx,my,mz` go to the node at its `x,y,z`.
+`--at` puts the nodes on the beam's elastic axis, here 40 % of the chord
+behind the leading edge (0.25 without it). The `body` rows after the strips
+are forces on the fuselage at their own points, for its nodes or none:
+
+```console
+$ volar loads bd.avl --case 1,3 --q 6000 --per-strip --at 0.4 -o beam
+beam/bd_case1.csv
+beam/bd_case3.csv
+```
+
 ## Where the time goes
 
 `--timing` prints how long each stage of each run case took on stderr
@@ -688,6 +700,13 @@ section moments too:
 
 ```console
 $ volar loads test-polars.avl --polars wing-stab.polars --couples --resultant -o test-loads-couples.csv
+```
+
+With `--per-strip` the couples go into the strips' moments, which a beam's
+twist needs:
+
+```console
+$ volar loads test-polars.avl --polars wing-stab.polars --couples --q 551.25 --per-strip --at 0.4 -o test-beam.csv
 ```
 
 The trim, the shear and bending moments, a whole run file, the side

@@ -49,6 +49,62 @@ fn sample_copy() -> PathBuf {
     d
 }
 
+/// T2667: the beam recipes' files. One `strip` row per strip, the body rows
+/// after them with no moment, the nodes at 40 % of the chord, and the
+/// section moments in the strips' only with `--couples`.
+fn beam_loads(dir: &Path) {
+    let rows = |file: &str| -> Vec<(String, Vec<f64>)> {
+        let text = std::fs::read_to_string(dir.join(file)).unwrap();
+        assert_eq!(
+            text.lines().next(),
+            Some(volar_aero::loads::STRIP_CSV_HEADER)
+        );
+        text.lines()
+            .skip(1)
+            .map(|l| {
+                let (kind, rest) = l.split_once(',').unwrap();
+                let rest = rest.split(',').map(|x| x.parse().unwrap()).collect();
+                (kind.to_string(), rest)
+            })
+            .collect()
+    };
+    let (one, three) = (rows("beam/bd_case1.csv"), rows("beam/bd_case3.csv"));
+    assert_ne!(one, three);
+    for r in [&one, &three] {
+        let n = r.iter().filter(|r| r.0 == "strip").count();
+        assert_eq!(n, 83);
+        assert!(r.len() > n);
+        assert!(r[..n].iter().all(|r| r.0 == "strip"));
+        assert!(r[n..].iter().all(|r| r.0 == "body" && r.1[8..] == [0.0; 3]));
+    }
+    // The recipe's own command without `--at` and without `--couples`.
+    let again = |more: &str| {
+        let line = format!(
+            "volar loads test-polars.avl --polars wing-stab.polars --q 551.25 --per-strip {more} -o beam-again.csv --force"
+        );
+        let out = run(dir, &line);
+        assert_eq!(out.status.code(), Some(0), "{line}");
+        rows("beam-again.csv")
+    };
+    let beam = rows("test-beam.csv");
+    assert_eq!(beam.len(), 41);
+    let quarter = again("--couples");
+    let plain = again("--at 0.4");
+    let edge = again("--couples --at 0");
+    let mut couples = 0;
+    for (((b, q), p), e) in beam.iter().zip(&quarter).zip(&plain).zip(&edge) {
+        // 0.4 of the chord from the 0 and 0.25 points.
+        let chord = 4.0 * (q.1[2] - e.1[2]);
+        assert!(chord > 0.0);
+        assert!((b.1[2] - (e.1[2] + 0.4 * chord)).abs() <= 1e-12 * chord.max(1.0));
+        assert_eq!(b.1[..8], p.1[..8]);
+        assert_eq!(b.1[5..8], q.1[5..8]);
+        couples += usize::from(b.1[9] != p.1[9]);
+    }
+    // The wing's and stabilizer's strips have a section moment.
+    assert!((20..41).contains(&couples), "{couples}");
+}
+
 fn run(dir: &Path, line: &str) -> std::process::Output {
     let words: Vec<&str> = line.split_whitespace().collect();
     assert_eq!(words[0], "volar", "{line}");
@@ -67,7 +123,7 @@ fn every_recipe_runs() {
         .unwrap()
         .replace("\r\n", "\n");
     let list = recipes(&page);
-    assert_eq!(list.len(), 101);
+    assert_eq!(list.len(), 103);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -218,7 +274,7 @@ fn every_recipe_runs() {
             shown += 1;
         }
     }
-    assert_eq!(shown, 5);
+    assert_eq!(shown, 6);
     assert_eq!(quiet, 4);
     assert_eq!(checked, 1);
     // T2591: every point of the trimmed polar flies at its CL, with the
@@ -255,6 +311,7 @@ fn every_recipe_runs() {
     flap_polars(&page, &dir);
     drag_dimensions(&page, &dir);
     strongest_dimension(&page, &dir);
+    beam_loads(&dir);
     // T1215: the twist changes the strips' polars of the same sweep.
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
     let (plain, twisted) = (
@@ -312,6 +369,7 @@ fn every_recipe_runs() {
         "test-flap.csv",
         "test-polars.json",
         "vanilla-loads.json",
+        "test-beam.csv",
     ] {
         assert!(dir.join(file).is_file(), "{file}");
     }

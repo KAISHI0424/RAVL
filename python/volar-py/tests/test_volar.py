@@ -360,7 +360,9 @@ def test_polars_in_every_listing_equal_the_programs(tmp_path, direct):
                 text=True,
             )
             assert out.returncode == 0, out.stderr
-            want = json.loads(out.stdout)["cases"][0]
+            answer = json.loads(out.stdout)
+            # The program says `swept` once for all its cases.
+            want = {**answer["cases"][0], "swept": answer["swept"]}
             with warnings.catch_warnings(record=True) as caught:
                 warnings.simplefilter("always")
                 got = getattr(volar, name)(where, polars=polars, **kwargs)
@@ -384,11 +386,49 @@ def test_polars_in_every_listing_equal_the_programs(tmp_path, direct):
             table = volar.solve_table(where, None, polars=polars)
             solved = volar.solve(where, polars=polars)
         plain = volar.solve(where)
-        assert not {"clamped", "re_range", "re_range_at"} & set(plain)
+        assert not {"clamped", "re_range", "re_range_at", "swept"} & set(plain)
         assert plain["totals"]["CD"] != solved["totals"]["CD"]
         assert table["CD"].tolist()[0] == solved["totals"]["CD"]
         assert table["alpha"].tolist()[0] == solved["state"]["alpha"]
     assert any(clamped)
+
+
+def test_swept_polars_say_so(tmp_path):
+    """T2670: `swept` in every dict solved with `polars=` is the program's:
+    true with the side file's `swept` line, and the solve is then the
+    program's swept one."""
+    polar_folder(tmp_path, "test")
+    # A swept wing, for which simple sweep theory changes the drag.
+    avl, plain = tmp_path / "test.avl", tmp_path / "test.polars"
+    text = avl.read_text(encoding="latin-1").replace("\r\n", "\n")
+    tip = "0.2     5.0    1.0     0.6     0.0   0          0\n"
+    assert text.count(tip) == 1
+    avl.write_text(text.replace(tip, "3" + tip[1:]), encoding="latin-1")
+    swept = tmp_path / "swept.polars"
+    swept.write_text("swept\n" + plain.read_text())
+    setup = volar.load(avl).prepare()
+    drags = []
+    for side, want in [(plain, False), (swept, True)]:
+        program = derivs_json(avl, f"--polars={side}", command="solve")
+        assert program["swept"] is want
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # strips read past the tables' edges
+            solve = volar.solve(avl, polars=side)
+            dicts = [
+                solve,
+                volar.solve(avl, None, polars=side)[0],
+                volar.derivatives(avl, polars=side),
+                volar.hinge_moments(avl, polars=side),
+                volar.shear(avl, polars=side),
+                volar.loads(avl, polars=side),
+                volar.loads(avl, polars=side, per_strip=True),
+                setup.trim(polars=side),
+            ]
+        assert [d["swept"] for d in dicts] == [want] * len(dicts)
+        assert solve["totals"] == program["cases"][0]["totals"]
+        assert dicts[-1]["outputs"]["CD"] == solve["totals"]["CD"]
+        drags.append(solve["totals"]["CD"])
+    assert drags[0] != drags[1]
 
 
 def test_polars_the_listings_refuse(tmp_path):
@@ -445,7 +485,7 @@ def test_trim_with_polars_equals_volar_trim(tmp_path):
         # The polars took part: another drag, and moments that move the
         # controls (the section moment) from the trim without them.
         plain = setup.trim(**kwargs)
-        assert not {"clamped", "re_range", "re_range_at"} & set(plain)
+        assert not {"clamped", "re_range", "re_range_at", "swept"} & set(plain)
         assert outputs["CD"] != plain["outputs"]["CD"]
         # The warning is the program's (without `-q`, which only leaves out
         # the files' warnings, it is the same line).
@@ -2667,7 +2707,7 @@ def test_loads_with_polars_equal_volar_loads(tmp_path):
             for name in ["kind", "surface_or_body", "strip_or_segment", "vortex", "point", "force"]:
                 column = [-1 if load[name] is None else load[name] for load in want["loads"]]
                 assert got[name].tolist() == column, (sample, name)
-            for key in ["clamped", "re_range", "re_range_at"]:
+            for key in ["clamped", "re_range", "re_range_at", "swept"]:
                 assert got[key] == want[key]
             assert got["re_range_at"]["low"]["sections"]
             clamped += len(got["clamped"])
@@ -2676,7 +2716,7 @@ def test_loads_with_polars_equal_volar_loads(tmp_path):
         assert kinds[1][: len(kinds[0])] == kinds[0]
         assert set(kinds[1][len(kinds[0]) :]) == {"couple"}
         plain = volar.loads(avl, case, q=612.5)
-        assert not {"clamped", "re_range", "re_range_at"} & set(plain)
+        assert not {"clamped", "re_range", "re_range_at", "swept"} & set(plain)
         assert ("body" in plain["kind"].tolist()) == (sample == "bd")
     assert clamped > 0
     # With an override, and as one of several cases.

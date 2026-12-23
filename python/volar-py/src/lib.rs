@@ -125,11 +125,12 @@ fn re_range(file: &AvlFile, polars: &Polars, reynolds: &[f64]) -> PyResult<ReRan
     Ok(ReRange::new(file, &polars.span, &weights, reynolds))
 }
 
-/// `d`'s `clamped`, `re_range` and `re_range_at`, as the program's JSON
-/// has them.
+/// `d`'s `clamped`, `re_range`, `re_range_at` and `swept`, as the program's
+/// JSON has them.
 fn set_state(
     py: Python<'_>,
     d: &Bound<'_, PyDict>,
+    polars: &Polars,
     clamps: &StripClamps,
     re: &ReRange,
 ) -> PyResult<()> {
@@ -138,7 +139,7 @@ fn set_state(
     for (key, v) in v.as_object().into_iter().flatten() {
         d.set_item(key, json_loads(py, v)?)?;
     }
-    Ok(())
+    d.set_item("swept", polars.swept)
 }
 
 /// A UserWarning in the program's words naming the strips read past a
@@ -452,9 +453,10 @@ impl Prepared {
     /// the Reynolds numbers of the run case's velocity and density, and
     /// the dict has `clamped`, a dict per strip read past a table's edge
     /// (`strip` from 1, `cl`, `reynolds`, `mach`: which edge), named in a
-    /// UserWarning too, and `re_range` and `re_range_at` (the strips'
-    /// smallest and largest Reynolds number and whose tables they read, as
-    /// `volar.solve` gives them). A side file that can't be read raises OSError.
+    /// UserWarning too, and `re_range`, `re_range_at` and `swept` (the
+    /// strips' smallest and largest Reynolds number, whose tables they read,
+    /// and whether simple sweep theory was on, as `volar.solve` gives them).
+    /// A side file that can't be read raises OSError.
     #[pyo3(signature = (case = None, *, cl = None, alpha = None, polars = None))]
     fn trim<'py>(
         &self,
@@ -509,7 +511,7 @@ impl Prepared {
                         PyValueError::new_err(format!("can't solve run case {case} of {name}: {e}"))
                     })?;
                 let re = re_range(&m.case.avl, &polars, &reynolds)?;
-                (t, Some((clamps, re)))
+                (t, Some((polars, clamps, re)))
             }
         };
         let p = &t.point;
@@ -522,8 +524,8 @@ impl Prepared {
         d.set_item("state", state)?;
         d.set_item("outputs", outputs(py, &t.solution)?)?;
         d.set_item("iterations", t.steps.len())?;
-        if let Some((clamps, re)) = clamps {
-            set_state(py, &d, &clamps, &re)?;
+        if let Some((polars, clamps, re)) = clamps {
+            set_state(py, &d, &polars, &clamps, &re)?;
             warn_clamped(py, m, case, &clamps)?;
         }
         Ok(d)
@@ -1465,13 +1467,15 @@ impl SolvedRun {
     /// What the section polars add to a case's JSON, as `volar solve
     /// --polars --json` and its listings have it: `clamped`, `re_range`,
     /// the strips' Reynolds number range (null when no strip has a polar),
-    /// and `re_range_at`, whose tables its ends read.
+    /// and `re_range_at`, whose tables its ends read; and `swept`, which
+    /// the program gives once for the whole file.
     fn add_side(&self, file: &AvlFile, value: &mut serde_json::Value) -> PyResult<()> {
         let Some(side) = &self.side else {
             return Ok(());
         };
         let re = re_range(file, &side.polars, &side.reynolds)?;
         add_state_json(value, &side.clamps, &re);
+        value["swept"] = side.polars.swept.into();
         Ok(())
     }
 }
@@ -1788,9 +1792,10 @@ fn json_loads<'py>(py: Python<'py>, value: &serde_json::Value) -> PyResult<Bound
 /// its dict has `clamped` (a dict per strip read past a table's edge:
 /// `strip` from 1, `cl`, `reynolds`, `mach`: which edge), `re_range`,
 /// the strips' smallest and largest Reynolds number (None when no strip
-/// has a polar), and `re_range_at`, whose tables those two read (`low` and
-/// `high`, each a dict of `strip`, `surface` and `sections`, from 1); a
-/// UserWarning names the clamped strips too.
+/// has a polar), `re_range_at`, whose tables those two read (`low` and
+/// `high`, each a dict of `strip`, `surface` and `sections`, from 1), and
+/// `swept`, whether the side file has the `swept` line, so simple sweep
+/// theory was on; a UserWarning names the clamped strips too.
 #[pyfunction]
 #[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = false, alpha = None, beta = None, mach = None, controls = None, polars = None))]
 #[allow(clippy::too_many_arguments)]
@@ -1914,9 +1919,10 @@ fn solve_table<'py>(
 /// its dict has `clamped` (a dict per strip read past a table's edge:
 /// `strip` from 1, `cl`, `reynolds`, `mach`: which edge), `re_range`,
 /// the strips' smallest and largest Reynolds number (None when no strip
-/// has a polar), and `re_range_at`, whose tables those two read (`low` and
-/// `high`, each a dict of `strip`, `surface` and `sections`, from 1); a
-/// UserWarning names the clamped strips too.
+/// has a polar), `re_range_at`, whose tables those two read (`low` and
+/// `high`, each a dict of `strip`, `surface` and `sections`, from 1), and
+/// `swept`, whether the side file has the `swept` line, so simple sweep
+/// theory was on; a UserWarning names the clamped strips too.
 #[pyfunction]
 #[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, polars = None))]
 #[allow(clippy::too_many_arguments)]
@@ -1964,9 +1970,10 @@ fn hinge_moments<'py>(
 /// its dict has `clamped` (a dict per strip read past a table's edge:
 /// `strip` from 1, `cl`, `reynolds`, `mach`: which edge), `re_range`,
 /// the strips' smallest and largest Reynolds number (None when no strip
-/// has a polar), and `re_range_at`, whose tables those two read (`low` and
-/// `high`, each a dict of `strip`, `surface` and `sections`, from 1); a
-/// UserWarning names the clamped strips too.
+/// has a polar), `re_range_at`, whose tables those two read (`low` and
+/// `high`, each a dict of `strip`, `surface` and `sections`, from 1), and
+/// `swept`, whether the side file has the `swept` line, so simple sweep
+/// theory was on; a UserWarning names the clamped strips too.
 #[pyfunction]
 #[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, polars = None, torsion = false, at = None))]
 #[allow(clippy::too_many_arguments)]
@@ -2043,10 +2050,11 @@ fn shear<'py>(
 /// `force` and its `moment` (N, 3) about `point`, the fraction `at` of the
 /// strip's chord (0.25 unless given), the couples in the moment; then the "body" entries with a zero
 /// moment. The dict then has no `vortex`.
-/// With `polars` the dict has `clamped` too, a dict per strip read past a table's edge (`strip` from
-/// 1, `cl`, `reynolds`, `mach`: which edge), named in a UserWarning too,
-/// and `re_range` and `re_range_at` (the strips' smallest and largest
-/// Reynolds number and whose tables they read, as `volar.solve` gives
+/// With `polars` the dict has `clamped` too, a dict per strip read past a
+/// table's edge (`strip` from 1, `cl`, `reynolds`, `mach`: which edge),
+/// named in a UserWarning too, and `re_range`, `re_range_at` and `swept`
+/// (the strips' smallest and largest Reynolds number, whose tables they
+/// read, and whether simple sweep theory was on, as `volar.solve` gives
 /// them).
 #[pyfunction]
 #[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0, alpha = None, beta = None, mach = None, controls = None, polars = None, couples = false, per_strip = false, at = None))]
@@ -2168,7 +2176,7 @@ fn loads<'py>(
         }
         if let Some(side) = &r.side {
             let re = re_range(&m.case.avl, &side.polars, &side.reynolds)?;
-            set_state(py, &d, &side.clamps, &re)?;
+            set_state(py, &d, &side.polars, &side.clamps, &re)?;
         }
         Ok(d.into_any())
     })
@@ -2208,9 +2216,10 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// its dict has `clamped` (a dict per strip read past a table's edge:
 /// `strip` from 1, `cl`, `reynolds`, `mach`: which edge), `re_range`,
 /// the strips' smallest and largest Reynolds number (None when no strip
-/// has a polar), and `re_range_at`, whose tables those two read (`low` and
-/// `high`, each a dict of `strip`, `surface` and `sections`, from 1); a
-/// UserWarning names the clamped strips too.
+/// has a polar), `re_range_at`, whose tables those two read (`low` and
+/// `high`, each a dict of `strip`, `surface` and `sections`, from 1), and
+/// `swept`, whether the side file has the `swept` line, so simple sweep
+/// theory was on; a UserWarning names the clamped strips too.
 #[pyfunction]
 #[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", alpha = None, beta = None, mach = None, controls = None, polars = None))]
 #[allow(clippy::too_many_arguments)]

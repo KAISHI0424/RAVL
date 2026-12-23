@@ -67,11 +67,13 @@ class _PolarKeys(TypedDict, total=False):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
+    swept: bool
 
 class _PolarTrimmed(_Trimmed):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
+    swept: bool
 
 # `volar.derivatives`'s dicts (T2624): `volar derivs --json`'s case objects,
 # as docs/schema/derivs.schema.json describes them. A control's or design
@@ -395,6 +397,7 @@ class _PolarLoads(_Loads):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
+    swept: bool
 
 # With `per_strip=True` (T2665): one entry per strip or body segment.
 class _StripLoads(TypedDict):
@@ -411,6 +414,7 @@ class _PolarStripLoads(_StripLoads):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
+    swept: bool
 
 class _Arrays(TypedDict):
     le: _Floats

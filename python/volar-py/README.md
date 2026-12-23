@@ -44,8 +44,8 @@ polars, their drag and moments taking part, as `volar trim --polars` does,
 at the Reynolds numbers of the run case's velocity and density. The dict
 then has `clamped` too: the strips that read their table past an edge
 (`strip` from 1, and whether in `cl`, `reynolds` or `mach`), which a
-`UserWarning` names as well; and `re_range` and `re_range_at` (T2661), as
-`volar.solve` gives them.
+`UserWarning` names as well; and `re_range` and `re_range_at` (T2661) and
+`swept` (T2670), as `volar.solve` gives them.
 
 A trim that stops raises `ValueError` with AVL's message, such as `run case
 1: Cannot trim.  Alpha too large.  a = ...`.
@@ -104,8 +104,10 @@ surfaces with their strips. `elements=True` adds each vortex's Delta Cp.
 `polars="test.polars"` (T2651) solves with a side file's section polars in
 all of them, as the program's `--polars` does: a case's dict then has
 `clamped` (the strips read past a table's edge, which a `UserWarning` names
-too), `re_range`, the strips' smallest and largest Reynolds number, and
-`re_range_at`, the strip, surface and sections whose tables those two read.
+too), `re_range`, the strips' smallest and largest Reynolds number,
+`re_range_at`, the strip, surface and sections whose tables those two read,
+and `swept` (T2670), true when the side file's `swept` line turned simple
+sweep theory on.
 `volar.hinge_moments("plane.avl", 1)` (T2635) returns run case 1's control
 hinge moments as `volar hinge --json` gives them: in `["hinges"]` a dict per
 control with its `chinge`, `deflection` (degrees) and `moment` (`None` where
@@ -120,8 +122,8 @@ vortex, strip drag polar and body segment as `volar loads --json` gives them,
 in numpy columns: `kind`, `surface_or_body`, `strip_or_segment`, `vortex`
 (-1 where the load has none), and `point` and `force` of shape (N, 3).
 `polars="test.polars"` (T2641) solves with a side file's section polars, as
-`volar loads --polars` does, and adds `clamped`, `re_range` and
-`re_range_at` (as `setup.trim`'s);
+`volar loads --polars` does, and adds `clamped`, `re_range`,
+`re_range_at` and `swept` (as `setup.trim`'s);
 `couples=True` adds each strip's section moment as a `couple` entry.
 `per_strip=True` (T2665) gives one force and one `moment` per strip instead,
 about the strip's quarter-chord point (or the chord fraction `at=`), for a

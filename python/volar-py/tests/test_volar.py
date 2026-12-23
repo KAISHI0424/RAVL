@@ -2501,6 +2501,35 @@ def test_sweep_first_stubs_follow_the_schema():
         assert req == set(part["required"]) == set(part["properties"]) and not opt, name
 
 
+# T2693: the elements' circulations and forces.
+
+
+@pytest.mark.parametrize("sample", ["plane", "bd", "b737"])
+def test_solve_elements_equal_the_cli(sample):
+    avl = RUNS / f"{sample}.avl"
+    for names in ["gamma,force", "gamma", "force,dcp", "dcp"]:
+        want = derivs_json(avl, "--case=all", f"--elements={names}", command="solve")["cases"]
+        assert volar.solve(avl, None, elements=names) == want
+    assert volar.solve(avl, None, elements=True) == want
+    # The numbers evaluate_arrays gives at the same state.
+    case = volar.solve(avl, elements="gamma,force")
+    strips = [t for s in case["surfaces"] for t in s["strips"]]
+    prepared = volar.load(str(avl)).prepare()
+    state = prepared.trim()["state"]
+    arrays = prepared.evaluate_arrays(**state)
+    assert [g for t in strips for g in t["gamma"]] == arrays["gamma"].tolist()
+    assert [f for t in strips for f in t["force"]] == arrays["vortex_force"].tolist()
+
+
+def test_solve_elements_refusals():
+    avl = RUNS / "plane.avl"
+    with pytest.raises(ValueError) as e:
+        volar.solve(avl, elements="gamma,lift")
+    assert str(e.value) == "`lift` is not one of dcp, gamma, force"
+    with pytest.raises(TypeError):
+        volar.solve(avl, elements=["gamma"])
+
+
 # T2624: a run case's derivatives.
 
 

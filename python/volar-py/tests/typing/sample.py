@@ -87,6 +87,9 @@ def main(folder: pathlib.Path) -> None:
     lift_slope: float = setup.derivatives(alpha=0.05, fast=True)["derivatives"]["CLa"]
     print(lift_slope, setup.derivatives(0.05, axes="body")["designs"])
     answer = volar.solve(folder / "plane.avl", 1, elements=True)
+    vortex = volar.solve(folder / "plane.avl", 1, elements="gamma,force")
+    tip = vortex["surfaces"][0]["strips"][0]
+    print(sum(tip["gamma"]), tip["force"][0][2])
     lift: float = answer["totals"]["CL"]
     strip = answer["surfaces"][0]["strips"][0]
     print(lift, strip["cl"], strip["dcp"][0], answer["trim"][-1]["largest_residual"])

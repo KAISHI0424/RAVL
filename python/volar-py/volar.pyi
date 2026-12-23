@@ -104,6 +104,9 @@ class _Deflection(TypedDict):
 class _StripElements(TypedDict, total=False):
     dcp: list[float]
     x_c: list[float]
+    # Only with `elements="gamma,force"` (T2693).
+    gamma: list[float]
+    force: list[list[float]]
     # Only with `critical_mach=True` (T2677).
     t_c: float
     sweep: float
@@ -623,7 +626,7 @@ def solve(
     path: _Path,
     case: int = 1,
     *,
-    elements: bool = False,
+    elements: Union[bool, str] = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
@@ -637,7 +640,7 @@ def solve(
     path: _Path,
     case: Optional[Sequence[int]],
     *,
-    elements: bool = False,
+    elements: Union[bool, str] = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,

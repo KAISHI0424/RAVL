@@ -1948,13 +1948,36 @@ fn json_loads<'py>(py: Python<'py>, value: &serde_json::Value) -> PyResult<Bound
         .call1((value.to_string(),))
 }
 
+/// `solve`'s `elements`: whether to give the element values, or the names
+/// of those wanted.
+#[derive(FromPyObject)]
+enum ElementsArg {
+    Flag(bool),
+    Names(String),
+}
+
+impl ElementsArg {
+    fn wanted(&self) -> PyResult<Option<volar_cli::solve_json::Elements>> {
+        use volar_cli::solve_json::Elements;
+        match self {
+            Self::Flag(on) => Ok(on.then(Elements::default)),
+            Self::Names(names) => Elements::parse(names)
+                .map(Some)
+                .map_err(PyValueError::new_err),
+        }
+    }
+}
+
 /// One run case solved, as `volar solve FILE --json --case N` gives that
 /// case: a dict of `state` (`alpha` and `beta` in degrees, `Mach`, the
 /// rates), `totals` (`CL`, `CD`, `Cm`, ...), `controls` and `designs`
 /// (each with its `name` and `deflection`), `surfaces` with their
 /// `strips`, `reference`, `counts`, `trim` (the Newton steps) and
 /// `warnings`. With `elements=True` each strip also has its vortices'
-/// `dcp` and `x_c`, as `--elements` gives them. A case that is not there
+/// `dcp` and `x_c`, as `--elements` gives them; `elements="gamma,force"`
+/// (or one of the two) adds their circulations over the flight speed,
+/// `gamma`, and their forces `[x, y, z]` per unit dynamic pressure in
+/// geometry axes, `force`. A case that is not there
 /// or can't be solved raises ValueError with the message `volar solve`
 /// prints.
 /// `case=None` gives every run case's dict, in a list, and a list of cases
@@ -1979,13 +2002,13 @@ fn json_loads<'py>(py: Python<'py>, value: &serde_json::Value) -> PyResult<Bound
 /// number the case passes), `near_critical_strips` (those within 0.05
 /// below it) and `kappa`, the technology factor used: `kappa=`, or 0.87.
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = false, alpha = None, beta = None, mach = None, controls = None, polars = None, critical_mach = false, kappa = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, polars = None, critical_mach = false, kappa = None))]
 #[allow(clippy::too_many_arguments)]
 fn solve<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
     case: Option<Cases>,
-    elements: bool,
+    elements: ElementsArg,
     alpha: Option<f64>,
     beta: Option<f64>,
     mach: Option<f64>,
@@ -1996,6 +2019,7 @@ fn solve<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
     let kappa = critical_kappa(critical_mach, kappa)?;
+    let elements = elements.wanted()?;
     let overrides = Overrides::new(alpha, beta, mach, controls).with_polars(polars);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let steps = r.steps(py).map_err(|e| {
@@ -2008,9 +2032,15 @@ fn solve<'py>(
             solution: &r.solved.solution,
             steps: &steps,
             deldes: &r.setup.deldes(),
-            elements,
+            elements: elements.is_some(),
         };
         let mut value = solve_json(&m.case.avl, &m.mesh, &solved);
+        if let Some(e) = elements.filter(|e| e.needs_json()) {
+            let (prep, point) = (&r.setup.prepared, &r.solved.point);
+            let deldes = r.setup.deldes();
+            volar_cli::solve_json::add_elements_json(&mut value, e, &m.mesh, prep, point, &deldes)
+                .map_err(|e| solve_err(&e))?;
+        }
         r.add_side(&m.case.avl, &mut value)?;
         if critical_mach {
             use volar_cli::critical::{add_lists_json, add_strips_json, strip_criticals};

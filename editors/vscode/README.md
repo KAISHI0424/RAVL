@@ -167,9 +167,10 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   `Cm`, `Cn`): sweeping one trims each point to that value. At the start of a
   line, completion offers the table's keys it doesn't hold yet, and inside
   `sampling = "`, `hq_category = "` and `hq_class = "` the names they take,
-  each with its meaning (inside `lag = "` too). Hovering a key or a table
-  header says what it sets or holds, and a misspelt key or table name gets a quick fix to the
-  nearest one the file accepts. The Outline view lists the file's tables,
+  each with its meaning. Hovering a key or a table header says what it
+  sets or holds, and a misspelt key or table name gets a quick fix to the
+  nearest one the file accepts. Inside `lag = "`, completion offers the two
+  ways `volar modes --lag` takes the wake lag. The Outline view lists the file's tables,
   each parameter and derived value by its path; each table folds, and the
   model, mass, run and CSV names open their files with Ctrl+click; the
   link's tooltip says what the file holds, as the hover does. Inside

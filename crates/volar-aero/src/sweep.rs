@@ -820,15 +820,7 @@ pub fn sweep_file_csv_models_with(
         return sweep_file_csv_with(sweep, file, mesh, base, base_deldes, axes, fast, progress);
     }
     let (columns, pick) = output_columns(sweep)?;
-    for (path, &line) in sweep.sensitivities.iter().zip(&sweep.sensitivity_lines) {
-        volar_io::avl::model_value(file, path)
-            .map_err(|message| SweepFileError::Bind(BindError { line, message }))?;
-    }
-    let sens_paths: Vec<(String, Option<f64>)> = sweep
-        .sensitivities
-        .iter()
-        .map(|p| (p.clone(), None))
-        .collect();
+    let sens_paths = sensitivity_paths(sweep, file)?;
     for &k in &model {
         let p = &sweep.parameters[k];
         volar_io::avl::model_value(file, &p.path).map_err(|message| {
@@ -1123,6 +1115,20 @@ pub fn sweep_file_csv_models_with(
             (v.as_slice(), &points[j], r, *refs, sens[j].as_slice())
         }),
     ))
+}
+
+/// The `[output]` sensitivity paths with the default step, after checking
+/// that each names a value of `file`.
+fn sensitivity_paths(
+    sweep: &volar_io::sweep::SweepFile,
+    file: &volar_io::avl::AvlFile,
+) -> Result<Vec<(String, Option<f64>)>, SweepFileError> {
+    for (path, &line) in sweep.sensitivities.iter().zip(&sweep.sensitivity_lines) {
+        volar_io::avl::model_value(file, path)
+            .map_err(|message| SweepFileError::Bind(BindError { line, message }))?;
+    }
+    let default = |p: &String| (p.clone(), None);
+    Ok(sweep.sensitivities.iter().map(default).collect())
 }
 
 /// The derived values (T1551) of every row, after checking that each
@@ -1523,9 +1529,15 @@ pub(crate) fn run_file_value(
 /// ...`) in its `error` cell. `fast` has no effect here: each trim is
 /// exact.
 ///
+/// With `[output]` `sensitivities` (T2602) each path adds, after the
+/// outputs, [`sensitivity_column`] of every output column, and at the end
+/// (before `error`) one of every [`trim_column`]:
+/// [`crate::geomsens::trimmed_sensitivities`] of the row's edited file and
+/// constraints, so each side is trimmed again.
+///
 /// # Errors
-/// [`SweepFileError`]: an unknown parameter name or output column, a
-/// target no variable is trimmed to, and sensitivity paths (a trimmed sensitivity is T1557).
+/// [`SweepFileError`]: an unknown parameter name, output column or
+/// sensitivity path, and a target no variable is trimmed to.
 #[allow(clippy::too_many_arguments)]
 pub fn sweep_file_csv_trimmed(
     sweep: &volar_io::sweep::SweepFile,
@@ -1542,16 +1554,7 @@ pub fn sweep_file_csv_trimmed(
     use crate::exec::{Session, TRIM_ITERATIONS, exec_with_setup};
     use rayon::prelude::*;
     use volar_io::run::tables::IVTOT;
-    if let (Some(path), Some(&line)) =
-        (sweep.sensitivities.first(), sweep.sensitivity_lines.first())
-    {
-        return Err(SweepFileError::Bind(BindError {
-            line,
-            message: format!(
-                "sensitivity path `{path}` needs a directly set base run case; a trimmed sweep has none yet"
-            ),
-        }));
-    }
+    let sens_paths = sensitivity_paths(sweep, file)?;
     // T1905: the category and class of `sp_level`.
     let hq = sweep.hq.as_ref().map(|(a, b)| hq_names(a, b));
     // T1554: the mode columns, apart from the other outputs.
@@ -1654,6 +1657,15 @@ pub fn sweep_file_csv_trimmed(
     let mut extra = vec![ITERATIONS_COLUMN.to_string()];
     extra.extend(trimmed.iter().map(|&v| trim_column(variable(v))));
     extra.extend(wanted_modes.iter().map(|&k| MODE_COLUMNS[k].to_string()));
+    // T2602: the trimmed variables' own sensitivities, path by path.
+    for (path, _) in &sens_paths {
+        extra.extend(
+            trimmed
+                .iter()
+                .map(|&v| sensitivity_column(&trim_column(variable(v)), path)),
+        );
+    }
+    let n_sens = sens_paths.len() * pick.len();
     let model: Vec<usize> = (0..slots.len())
         .filter(|&k| matches!(slots[k], Slot::Model))
         .collect();
@@ -1680,7 +1692,7 @@ pub fn sweep_file_csv_trimmed(
         References,
         Vec<String>,
     );
-    let empty = vec![String::new(); extra.len()];
+    let empty = vec![String::new(); n_sens + extra.len()];
     let solve_group = |members: &Vec<usize>| -> Vec<(usize, Trimmed)> {
         let mut edited = file.clone();
         for &k in &model {
@@ -1764,7 +1776,32 @@ pub fn sweep_file_csv_trimmed(
                 );
                 match r {
                     Ok(t) => {
-                        let mut cells = vec![t.steps.len().to_string()];
+                        // T2602: d(column)/d(path) of the state trimmed
+                        // again on each side (empty for a failed side).
+                        let sens = if sens_paths.is_empty() {
+                            Vec::new()
+                        } else {
+                            crate::geomsens::trimmed_sensitivities(
+                                &edited,
+                                model_dir,
+                                latin1,
+                                &c,
+                                &deldes,
+                                &sens_paths,
+                                None,
+                                axes,
+                            )
+                            .expect("checked above")
+                        };
+                        let cell = |d: &Result<Vec<f64>, String>, k: usize| {
+                            d.as_ref()
+                                .map_or_else(|_| String::new(), |d| d[k].to_string())
+                        };
+                        let mut cells: Vec<String> = sens
+                            .iter()
+                            .flat_map(|s| pick.iter().map(|&p| cell(&s.derivatives, p.index())))
+                            .collect();
+                        cells.push(t.steps.len().to_string());
                         cells.extend(
                             trimmed.iter().map(|&v| {
                                 run_file_value(&t.point, v, bref, cref, axes).to_string()
@@ -1811,6 +1848,10 @@ pub fn sweep_file_csv_trimmed(
                                 Err(e) => return (i, (t.point, Err(e), refs, empty.clone())),
                             }
                         }
+                        let first = crate::geomsens::COLUMNS + PRINTED_MOMENTS.len();
+                        cells.extend(sens.iter().flat_map(|s| {
+                            (0..trimmed.len()).map(|k| cell(&s.derivatives, first + k))
+                        }));
                         (i, (t.point, Ok(Ok(t.solution)), refs, cells))
                     }
                     Err(e) => (i, (start, Err(e.to_string()), refs, empty.clone())),
@@ -1870,6 +1911,17 @@ enum Pick {
     Derivative(usize),
     /// [`PRINTED_MOMENTS`]`[k]`.
     Moment(usize),
+}
+
+impl Pick {
+    /// Its place in [`crate::geomsens::trimmed_columns`].
+    fn index(self) -> usize {
+        match self {
+            Self::Output(k) => k,
+            Self::Derivative(k) => OUTPUTS.len() + k,
+            Self::Moment(k) => OUTPUTS.len() + DERIVATIVES.len() + k,
+        }
+    }
 }
 
 /// The `[output]` columns ([`OUTPUTS`] when none are given) and where each
@@ -2120,16 +2172,19 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
     let output =
         |c: &str| OUTPUTS.contains(&c) || DERIVATIVES.contains(&c) || PRINTED_MOMENTS.contains(&c);
     // T804: `d(CL)/d(PATH)` sensitivity columns count as outputs, and
-    // T1553's `iterations` and `trim(VARIABLE)` columns.
+    // T1553's `iterations` and `trim(VARIABLE)` columns (T2602: and theirs).
+    let trim = |c: &str| {
+        c.strip_prefix("trim(")
+            .is_some_and(|v| v.len() > 1 && v.ends_with(')'))
+    };
     let known = |c: &&&str| {
         output(c)
             || **c == ITERATIONS_COLUMN
             || MODE_COLUMNS.contains(*c)
-            || c.strip_prefix("trim(")
-                .is_some_and(|v| v.len() > 1 && v.ends_with(')'))
+            || trim(c)
             || c.strip_prefix("d(")
                 .and_then(|r| r.split_once(")/d("))
-                .is_some_and(|(o, p)| output(o) && p.ends_with(')') && p.len() > 1)
+                .is_some_and(|(o, p)| (output(o) || trim(o)) && p.ends_with(')') && p.len() > 1)
     };
     let n_out = names
         .iter()

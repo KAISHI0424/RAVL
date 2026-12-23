@@ -343,6 +343,10 @@ fn trimmed_sensitivities_hold_the_balance_and_the_chain_rule() {
     assert_eq!(
         names[COLUMNS..],
         [
+            "Cl_std",
+            "Cl_stab",
+            "Cn_std",
+            "Cn_stab",
             "trim(alpha)",
             "trim(aileron)",
             "trim(elevator)",

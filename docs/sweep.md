@@ -640,6 +640,12 @@ that row's state; a failed row leaves them empty.
 them (`crates/volar-aero/tests/sweep_sensitivity_columns.rs`,
 tests/data/sweepsens).
 
+When the base case trims, each side is trimmed again (T2602,
+`geomsens::trimmed_sensitivities`), so a column's derivative is that of
+the balanced airplane, and the trimmed variables get columns of their own,
+`d(trim(alpha))/d(PATH)`, after the last ones and before `error`
+(`crates/volar-aero/tests/sweep_trimmed.rs`).
+
 On the sub sample (as the sampling examples above), CL and Cn with their
 derivatives with respect to the reference area at two angles of attack:
 

@@ -8,7 +8,7 @@
 //! for later (plan B6).
 
 use crate::exec::{AxisOptions, CaseValues, RunConstraints};
-use crate::sweep::{DERIVATIVES, OUTPUTS, row_with_derivatives, solve_grid};
+use crate::sweep::{DERIVATIVES, OUTPUTS, PRINTED_MOMENTS, row_with_derivatives, solve_grid};
 
 /// The number of values a sensitivity holds: [`OUTPUTS`] then
 /// [`DERIVATIVES`].
@@ -348,7 +348,7 @@ pub struct TrimmedSensitivity {
 }
 
 /// The columns of a trimmed state (T1557): [`OUTPUTS`], [`DERIVATIVES`],
-/// then [`crate::sweep::trim_column`] of each variable `base` drives by
+/// [`PRINTED_MOMENTS`] (T2602), then [`crate::sweep::trim_column`] of each variable `base` drives by
 /// another constraint (`trim(alpha)`, `trim(elevator)`), in run-file order
 /// and units. `controls` are the file's control names.
 #[must_use]
@@ -356,6 +356,7 @@ pub fn trimmed_columns(base: &RunConstraints, controls: &[&str]) -> Vec<String> 
     let mut out: Vec<String> = OUTPUTS
         .iter()
         .chain(&DERIVATIVES)
+        .chain(&PRINTED_MOMENTS)
         .map(|c| (*c).to_string())
         .collect();
     out.extend(
@@ -396,9 +397,11 @@ pub fn trimmed_outputs(
     )
     .map_err(|e| e.to_string().trim_end().to_string())?;
     let refs = crate::exec::references(&file.header);
+    let moments = crate::sweep::printed_moments(&t.point, &t.solution, refs, axes);
     let row = row_with_derivatives(&t.point, &Ok(t.solution), refs, axes);
     let mut out = row.result?.to_vec();
     out.extend(row.derivatives.unwrap_or([f64::NAN; 6]));
+    out.extend(moments);
     let (bref, cref) = (file.header.bref_used(), file.header.cref_used());
     out.extend(
         crate::sweep::trimmed_variables(&base.icon)

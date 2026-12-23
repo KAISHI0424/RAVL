@@ -26,7 +26,7 @@ use volar_aero::exec::{
 };
 use volar_aero::polar::{PolarSolveError, StripClamps, solve_with_span_polars_clamps};
 use volar_cli::strip_polars::{
-    PolarTrimError, Polars, case_reynolds, clamp_note, clamped_json, covered_re_range,
+    PolarTrimError, Polars, StripTables, case_reynolds, clamp_note, clamped_json, covered_re_range,
     exec_with_side_polars, polar_loads, read_polars,
 };
 use volar_cli::trim_edit::{
@@ -1435,9 +1435,9 @@ impl SolvedRun {
     }
 
     /// What the section polars add to a case's JSON, as `volar solve
-    /// --polars --json` and its listings have it: `clamped` and
-    /// `re_range`, the strips' Reynolds number range (null when no strip
-    /// has a polar).
+    /// --polars --json` and its listings have it: `clamped`, `re_range`,
+    /// the strips' Reynolds number range (null when no strip has a polar),
+    /// and `re_range_at`, whose tables its ends read.
     fn add_side(&self, file: &AvlFile, value: &mut serde_json::Value) -> PyResult<()> {
         let Some(side) = &self.side else {
             return Ok(());
@@ -1447,6 +1447,12 @@ impl SolvedRun {
         let range = covered_re_range(&side.polars.span, &weights, &side.reynolds);
         value["clamped"] = clamped_json(&side.clamps);
         value["re_range"] = serde_json::json!(range.map(|(lo, hi)| [lo, hi]));
+        value["re_range_at"] = StripTables::ends_json(StripTables::at_range_ends(
+            file,
+            &side.polars.span,
+            &weights,
+            &side.reynolds,
+        ));
         Ok(())
     }
 }
@@ -1761,9 +1767,11 @@ fn json_loads<'py>(py: Python<'py>, value: &serde_json::Value) -> PyResult<Bound
 /// `polars` names a side file of section polars: each case is solved (or
 /// trimmed) with their drag and moments, as `volar solve --polars` does, and
 /// its dict has `clamped` (a dict per strip read past a table's edge:
-/// `strip` from 1, `cl`, `reynolds`, `mach`: which edge) and `re_range`,
+/// `strip` from 1, `cl`, `reynolds`, `mach`: which edge), `re_range`,
 /// the strips' smallest and largest Reynolds number (None when no strip
-/// has a polar); a UserWarning names the clamped strips too.
+/// has a polar), and `re_range_at`, whose tables those two read (`low` and
+/// `high`, each a dict of `strip`, `surface` and `sections`, from 1); a
+/// UserWarning names the clamped strips too.
 #[pyfunction]
 #[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = false, alpha = None, beta = None, mach = None, controls = None, polars = None))]
 #[allow(clippy::too_many_arguments)]
@@ -1885,9 +1893,11 @@ fn solve_table<'py>(
 /// `polars` names a side file of section polars: each case is solved (or
 /// trimmed) with their drag and moments, as `volar hinge --polars` does, and
 /// its dict has `clamped` (a dict per strip read past a table's edge:
-/// `strip` from 1, `cl`, `reynolds`, `mach`: which edge) and `re_range`,
+/// `strip` from 1, `cl`, `reynolds`, `mach`: which edge), `re_range`,
 /// the strips' smallest and largest Reynolds number (None when no strip
-/// has a polar); a UserWarning names the clamped strips too.
+/// has a polar), and `re_range_at`, whose tables those two read (`low` and
+/// `high`, each a dict of `strip`, `surface` and `sections`, from 1); a
+/// UserWarning names the clamped strips too.
 #[pyfunction]
 #[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, polars = None))]
 #[allow(clippy::too_many_arguments)]
@@ -1930,9 +1940,11 @@ fn hinge_moments<'py>(
 /// `polars` names a side file of section polars: each case is solved (or
 /// trimmed) with their drag and moments, as `volar shear --polars` does, and
 /// its dict has `clamped` (a dict per strip read past a table's edge:
-/// `strip` from 1, `cl`, `reynolds`, `mach`: which edge) and `re_range`,
+/// `strip` from 1, `cl`, `reynolds`, `mach`: which edge), `re_range`,
 /// the strips' smallest and largest Reynolds number (None when no strip
-/// has a polar); a UserWarning names the clamped strips too.
+/// has a polar), and `re_range_at`, whose tables those two read (`low` and
+/// `high`, each a dict of `strip`, `surface` and `sections`, from 1); a
+/// UserWarning names the clamped strips too.
 #[pyfunction]
 #[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, polars = None))]
 #[allow(clippy::too_many_arguments)]
@@ -2117,9 +2129,11 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `polars` names a side file of section polars: each case is solved (or
 /// trimmed) with their drag and moments, as `volar derivs --polars` does, and
 /// its dict has `clamped` (a dict per strip read past a table's edge:
-/// `strip` from 1, `cl`, `reynolds`, `mach`: which edge) and `re_range`,
+/// `strip` from 1, `cl`, `reynolds`, `mach`: which edge), `re_range`,
 /// the strips' smallest and largest Reynolds number (None when no strip
-/// has a polar); a UserWarning names the clamped strips too.
+/// has a polar), and `re_range_at`, whose tables those two read (`low` and
+/// `high`, each a dict of `strip`, `surface` and `sections`, from 1); a
+/// UserWarning names the clamped strips too.
 #[pyfunction]
 #[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", alpha = None, beta = None, mach = None, controls = None, polars = None))]
 #[allow(clippy::too_many_arguments)]

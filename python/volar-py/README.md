@@ -103,7 +103,8 @@ surfaces with their strips. `elements=True` adds each vortex's Delta Cp.
 `polars="test.polars"` (T2651) solves with a side file's section polars in
 all of them, as the program's `--polars` does: a case's dict then has
 `clamped` (the strips read past a table's edge, which a `UserWarning` names
-too) and `re_range`, the strips' smallest and largest Reynolds number.
+too), `re_range`, the strips' smallest and largest Reynolds number, and
+`re_range_at`, the strip, surface and sections whose tables those two read.
 `volar.hinge_moments("plane.avl", 1)` (T2635) returns run case 1's control
 hinge moments as `volar hinge --json` gives them: in `["hinges"]` a dict per
 control with its `chinge`, `deflection` (degrees) and `moment` (`None` where

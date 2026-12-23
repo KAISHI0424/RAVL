@@ -84,6 +84,9 @@ pub struct CaseSystem {
     /// number of the strips that have a polar (`None` when none has one,
     /// or without polars), as `volar solve --json`'s `re_range`.
     pub re_range: Option<(f64, f64)>,
+    /// The first strip at each end of `re_range`, whose tables to extend
+    /// (T2660), as `volar solve --json`'s `re_range_at`.
+    pub re_range_at: Option<[crate::strip_polars::StripTables; 2]>,
 }
 
 /// What a run case asked for got.
@@ -286,6 +289,9 @@ pub fn polar_systems(
                         strip_cl: Some((strip_cl, trimmed.point.mach)),
                         cdw,
                         re_range: crate::strip_polars::covered_re_range(span, &weights, &reynolds),
+                        re_range_at: crate::strip_polars::StripTables::at_range_ends(
+                            file, span, &weights, &reynolds,
+                        ),
                     })),
                 ));
             }
@@ -533,6 +539,7 @@ pub fn session_systems_model(
                         strip_cl: None,
                         cdw: None,
                         re_range: None,
+                        re_range_at: None,
                     })),
                 ));
             }

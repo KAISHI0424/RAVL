@@ -368,8 +368,10 @@ def test_polars_in_every_listing_equal_the_programs(tmp_path, direct):
                 rows = zip(*columns.values())
                 surface["stations"] = [dict(zip(columns, row)) for row in rows]
             assert got == want, (name, kwargs)
-            assert {"clamped", "re_range"} <= set(got)
+            assert {"clamped", "re_range", "re_range_at"} <= set(got)
             assert got["re_range"][0] <= got["re_range"][1]
+            for end in ("low", "high"):
+                assert set(got["re_range_at"][end]) == {"strip", "surface", "sections"}
             clamped.append(len(got["clamped"]))
         # The polars took part, and without them neither key is there.
         with warnings.catch_warnings():
@@ -377,7 +379,7 @@ def test_polars_in_every_listing_equal_the_programs(tmp_path, direct):
             table = volar.solve_table(where, None, polars=polars)
             solved = volar.solve(where, polars=polars)
         plain = volar.solve(where)
-        assert not {"clamped", "re_range"} & set(plain)
+        assert not {"clamped", "re_range", "re_range_at"} & set(plain)
         assert plain["totals"]["CD"] != solved["totals"]["CD"]
         assert table["CD"].tolist()[0] == solved["totals"]["CD"]
         assert table["alpha"].tolist()[0] == solved["state"]["alpha"]

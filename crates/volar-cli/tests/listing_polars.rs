@@ -201,6 +201,7 @@ fn dynamics_json_holds_the_reynolds_range() {
     );
     let solve: serde_json::Value = serde_json::from_str(&solve).unwrap();
     assert_eq!(solve["cases"][0]["re_range"], want);
+    assert!(solve["cases"][0]["re_range_at"]["low"].is_object());
     for args in [
         &["modes", "test.avl", "--json"][..],
         &[
@@ -228,7 +229,19 @@ fn dynamics_json_holds_the_reynolds_range() {
             }
             at(&json(&a))
         };
-        assert_eq!(run(Some("test.polars"))["re_range"], want, "{args:?}");
+        let got = run(Some("test.polars"));
+        assert_eq!(got["re_range"], want, "{args:?}");
+        // T2660: and whose tables its ends read, as solve's (T2659).
+        assert_eq!(
+            got["re_range_at"], solve["cases"][0]["re_range_at"],
+            "{args:?}"
+        );
+        assert_eq!(
+            run(Some("none.polars")).get("re_range_at"),
+            Some(&serde_json::Value::Null),
+            "{args:?}"
+        );
+        assert!(run(None).get("re_range_at").is_none(), "{args:?}");
         assert_eq!(
             run(Some("none.polars"))["re_range"],
             serde_json::Value::Null,
@@ -264,6 +277,19 @@ fn grid_json_holds_the_reynolds_range() {
     };
     let v = grid(Some("test.polars"));
     assert_eq!(v["re_range"], want);
+    // T2660: whose tables its ends read.
+    assert_eq!(
+        v["re_range_at"],
+        serde_json::json!({
+            "low": {"strip": 30, "surface": "H-stab", "sections": [1, 2]},
+            "high": {"strip": 1, "surface": "Wing", "sections": [1, 2]},
+        })
+    );
+    assert_eq!(
+        grid(Some("none.polars")).get("re_range_at"),
+        Some(&serde_json::Value::Null)
+    );
+    assert!(grid(None).get("re_range_at").is_none());
     assert_eq!(v["rows"].as_array().unwrap().len(), 4);
     assert_eq!(
         grid(Some("none.polars"))["re_range"],

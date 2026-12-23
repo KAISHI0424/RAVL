@@ -108,41 +108,41 @@ pub fn run(
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
-    let (inputs, r, terms, (clamped, re_range), (critical, cdw)) = match outcomes.into_iter().next()
-    {
-        Some((_, Outcome::System(cs))) => {
-            // T1393: with --karman-tsien, the strips past Korn's critical
-            // Mach and near it at the trimmed state, for `--json`.
-            let critical = if json && karman_tsien {
-                let kappa =
-                    wave_drag.unwrap_or(kappa.unwrap_or(volar_aero::compress::KAPPA_CONVENTIONAL));
-                match crate::solve::case_critical_lists(
-                    (&loaded.file, &loaded.mesh, path),
-                    &cs,
-                    kappa,
-                ) {
-                    Ok(c) => c,
-                    Err(msg) => return fail(msg),
-                }
-            } else {
-                None
-            };
-            (
-                cs.inputs,
-                cs.system.r,
-                cs.rate_terms,
-                (cs.clamped, cs.re_range),
-                (critical, cs.cdw),
-            )
-        }
-        Some((_, Outcome::Skipped(lines))) => {
-            for l in &lines {
-                eprintln!("volar locus: {l}");
+    let (inputs, r, terms, (clamped, re_range, re_range_at), (critical, cdw)) =
+        match outcomes.into_iter().next() {
+            Some((_, Outcome::System(cs))) => {
+                // T1393: with --karman-tsien, the strips past Korn's critical
+                // Mach and near it at the trimmed state, for `--json`.
+                let critical = if json && karman_tsien {
+                    let kappa = wave_drag
+                        .unwrap_or(kappa.unwrap_or(volar_aero::compress::KAPPA_CONVENTIONAL));
+                    match crate::solve::case_critical_lists(
+                        (&loaded.file, &loaded.mesh, path),
+                        &cs,
+                        kappa,
+                    ) {
+                        Ok(c) => c,
+                        Err(msg) => return fail(msg),
+                    }
+                } else {
+                    None
+                };
+                (
+                    cs.inputs,
+                    cs.system.r,
+                    cs.rate_terms,
+                    (cs.clamped, cs.re_range, cs.re_range_at),
+                    (critical, cs.cdw),
+                )
             }
-            return ExitCode::FAILURE;
-        }
-        None => return fail(format!("run case {case} got no system")),
-    };
+            Some((_, Outcome::Skipped(lines))) => {
+                for l in &lines {
+                    eprintln!("volar locus: {l}");
+                }
+                return ExitCode::FAILURE;
+            }
+            None => return fail(format!("run case {case} got no system")),
+        };
     let (label, rows) = match swept {
         Swept::Speed(s) => ("velocity", Ok(sweep_inputs(&inputs, ip::VEE, &s.values()))),
         Swept::LevelSpeed(s) => ("velocity", level_speed_inputs(&inputs, &s.values())),
@@ -186,6 +186,7 @@ pub fn run(
                 v["clamped"] = crate::solve::clamped_json(c);
                 // T1485: the trimmed case's Reynolds number range.
                 v["re_range"] = crate::solve::re_range_value(re_range);
+                v["re_range_at"] = volar_cli::strip_polars::StripTables::ends_json(re_range_at);
             }
         }
         if karman_tsien {

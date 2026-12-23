@@ -2404,7 +2404,7 @@ impl Model<'_> {
                 .map_err(|e| Stop::Error(format!("can't write {}: {e}", p.display())))?;
         }
         if g.json {
-            let re_range = self.re_range_json(case)?;
+            let re_range = (self.re_range_json(case)?, self.re_range_at_json(case)?);
             return Ok(self.grid_json(case, &rows, g, each.as_ref(), re_range));
         }
         Ok(csv)
@@ -2462,7 +2462,7 @@ impl Model<'_> {
         rows: &[volar_aero::sweep::SweepRow],
         g: &Grid,
         clamps: Option<&GridPolarExtras>,
-        re_range: Value,
+        (re_range, re_range_at): (Value, Value),
     ) -> String {
         use volar_aero::sweep::{DERIVATIVES, OUTPUTS, PRINTED_MOMENTS};
         let named = |names: &[&str], values: &[f64]| -> Value {
@@ -2534,6 +2534,7 @@ impl Model<'_> {
             // row (the run case's velocity and density set it; no --vary
             // quantity moves it).
             v["re_range"] = re_range;
+            v["re_range_at"] = re_range_at;
         }
         // T1350: the tables read with the Karman-Tsien rule.
         if self.karman_tsien() {

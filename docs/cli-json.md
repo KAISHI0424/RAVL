@@ -547,8 +547,8 @@ and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
 `velocity` and `mass` parameters. With `--polars` each case also holds `clamped`
 (T1274): the strips whose polar lookups went past a table's edge at the
 trimmed point, the same list as `volar trim --polars --json` gives for that case,
-and `re_range` (T1485), the strips' Reynolds number range as `volar solve
---json` gives it. With
+`re_range` (T1485), the strips' Reynolds number range, and `re_range_at`
+(T2660), whose tables its ends read, as `volar solve --json` gives them. With
 `--karman-tsien` too (T1385) each case holds `critical_mach_strips` and
 `near_critical_strips`, as `volar solve --json` gives them, and with
 `--wave-drag` (T1418) `cdw`, as `volar trim --json` gives it. In JSON
@@ -570,7 +570,7 @@ angles and rates carry `_deg`, as in the CSV), and `series` each column's
 values by name, the CSV's numbers bit for bit. With `--polars FILE`,
 `polars` names the side file and `clamped` the strips whose polar lookups
 went past a table's edge at the trimmed state, as `volar modes --json`
-names them (T1274), and `re_range` as there (T1485). `karman_tsien` (true) and `wave_drag` (the kappa) are
+names them (T1274), and `re_range` (T1485) and `re_range_at` (T2660) as there. `karman_tsien` (true) and `wave_drag` (the kappa) are
 there only with those options; with `--karman-tsien`, `critical_mach_strips`
 and `near_critical_strips` name the trimmed state's strips as `volar solve
 --json` does (T1391); with `--wave-drag`, `cdw` is the wave drag's share of
@@ -594,8 +594,8 @@ mode with no eigenvalue in a row (a complex pair split, or the value was
 dropped) is null there, where the table prints `-` (test.avl's run case
 swept with `--speed 1:200:5` shows some, T1394). With
 `--polars FILE`, `polars` names the side file, `clamped` the strips
-clamped at the trimmed state and `re_range` their Reynolds number range
-(T1485); `karman_tsien` and `wave_drag` are there
+clamped at the trimmed state, `re_range` their Reynolds number range
+(T1485) and `re_range_at` whose tables its ends read (T2660); `karman_tsien` and `wave_drag` are there
 only with those options; with `--karman-tsien`, `critical_mach_strips` and
 `near_critical_strips` name the trimmed state's strips as `volar solve
 --json` does (T1393); with `--wave-drag`, `cdw` is the wave drag's share of
@@ -623,6 +623,7 @@ schema is `docs/schema/grid.schema.json`. For `test.avl` with
 | `polars` | string | Only with `--polars FILE` (T1113): the side file as given; the outputs then hold the section polars' drag and moments |
 | `swept` | boolean | Only with `--polars FILE` (T1459): whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1456) |
 | `re_range` | array or null | Only with `--polars FILE` (T1486): the smallest and largest Reynolds number of the strips that have a section polar (null when none has one), the same at every row (the run case's velocity and density set it; no `--vary` quantity moves it), as `volar solve --json`'s case `re_range` |
+| `re_range_at` | object or null | Only with `--polars FILE` (T2660): whose tables the ends of `re_range` read, as `volar solve --json`'s; null when `re_range` is |
 
 Each row holds `alpha` and `beta` (radians), `wrot` (the rotation rate in
 geometry axes, per unit speed and length, as the CSV's `wx`, `wy`, `wz`),

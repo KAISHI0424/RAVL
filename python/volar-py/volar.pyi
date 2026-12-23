@@ -50,11 +50,23 @@ class _ClampedStrip(TypedDict):
     reynolds: bool
     mach: bool
 
+# Whose tables the ends of `re_range` read (T2660): the first strip there,
+# its surface's name and the sections beside it that have a table.
+class _RangeEnd(TypedDict):
+    strip: int
+    surface: str
+    sections: list[int]
+
+class _RangeEnds(TypedDict):
+    low: _RangeEnd
+    high: _RangeEnd
+
 # What a side file's section polars add to a case's dict (T2651; only with
 # `polars=`).
 class _PolarKeys(TypedDict, total=False):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
+    re_range_at: Optional[_RangeEnds]
 
 class _PolarTrimmed(_Trimmed):
     clamped: list[_ClampedStrip]

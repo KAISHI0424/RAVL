@@ -35,9 +35,64 @@ export const MESSAGES = {
   busy: "VOLAR: cases are running already; stop them first (VOLAR: Stop Running Cases).",
 } as const;
 
-/** A path quoted for a terminal command line (bash, zsh, PowerShell and cmd read double quotes). */
-export function quoted(path: string): string {
-  return JSON.stringify(path);
+/** T2588: how a terminal's shell reads quotes. */
+export type Shell = "posix" | "fish" | "powershell" | "cmd";
+
+/** T2588: the kind of the shell program `shell` (`vscode.env.shell`), by its name; "": the system's usual one. */
+export function shellOf(shell: string, windows: boolean): Shell {
+  const name = shell
+    .replace(/^.*[\\/]/, "")
+    .replace(/\.exe$/i, "")
+    .toLowerCase();
+  if (/^(powershell|pwsh)/.test(name)) {
+    return "powershell";
+  }
+  if (name === "cmd" || name === "fish") {
+    return name;
+  }
+  return name === "" && windows ? "powershell" : "posix";
+}
+
+/**
+ * A path as one word of a command line of `shell`. T2588: nothing in it is
+ * expanded: not `$` or a backquote (sh, bash, zsh, fish, PowerShell), not
+ * bash's and zsh's `!`, not cmd's `%NAME%`.
+ */
+export function quoted(path: string, shell: Shell): string {
+  switch (shell) {
+    case "posix":
+      return `'${path.replace(/'/g, "'\\''")}'`;
+    case "fish":
+      return `'${path.replace(/[\\']/g, "\\$&")}'`;
+    case "powershell":
+      // PowerShell also ends a string at a curly single quote.
+      return `'${path.replace(/['\u2018-\u201b]/g, "$&$&")}'`;
+    case "cmd":
+      // A `%` between quoted parts, after a caret: no variable's name is left between two of them.
+      return `"${path.replace(/%/g, '"^%"')}"`;
+  }
+}
+
+/**
+ * T2588: whether `reported`, the line a terminal says it ran, is `command`:
+ * the same, or what is left of it on the screen when it was longer than the
+ * terminal is wide and the shell wrote its end over its start, which is two
+ * pieces of the command one after the other.
+ */
+export function isLineOf(reported: string, command: string): boolean {
+  const line = reported.trim();
+  if (line === command) {
+    return true;
+  }
+  if (line.length < 20) {
+    return false;
+  }
+  for (let k = 1; k <= line.length; k++) {
+    if (!command.includes(line.slice(0, k))) {
+      return command.includes(line.slice(k - 1));
+    }
+  }
+  return true;
 }
 
 /** The STL file Export STL writes for `avl` (the `.avl` path): beside it, with its name. */
@@ -87,14 +142,14 @@ export function sweepDone(code: number, summary: unknown): { text: string; csv?:
  * The terminal command that writes the STL file of `avl` (the `.avl` path)
  * beside it; T2565: flat surfaces get the thickness `flat` (0: left out).
  */
-export function stlCommand(avl: string, flat = 0): string {
+export function stlCommand(avl: string, shell: Shell, flat = 0): string {
   const thickness = flat > 0 ? ` --flat-thickness ${flat}` : "";
-  return `volar stl ${quoted(avl)} -o ${quoted(stlFile(avl))}${thickness}`;
+  return `volar stl ${quoted(avl, shell)} -o ${quoted(stlFile(avl), shell)}${thickness}`;
 }
 
 /** The terminal command that runs the sweep file `file`; T2573: with `replace` it may replace the CSV. */
-export function sweepCommand(file: string, replace = false): string {
-  return `volar sweep ${quoted(file)}${replace ? " --force" : ""}`;
+export function sweepCommand(file: string, shell: Shell, replace = false): string {
+  return `volar sweep ${quoted(file, shell)}${replace ? " --force" : ""}`;
 }
 
 /** T2573: Run Sweep's question when the sweep's CSV `name` exists already, and its button. */
@@ -102,8 +157,8 @@ export const replaceQuestion = (name: string): string => `VOLAR: ${name} exists 
 export const REPLACE = "Replace";
 
 /** T2226: the terminal line that checks a sweep file (`volar check`, T2223). */
-export function checkSweepCommand(file: string): string {
-  return `volar check ${quoted(file)}`;
+export function checkSweepCommand(file: string, shell: Shell): string {
+  return `volar check ${quoted(file, shell)}`;
 }
 
 /**

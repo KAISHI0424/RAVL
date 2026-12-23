@@ -308,6 +308,9 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
 - The terminal uses the `volar` program Run Case uses, found through
   `volar.cliPath`, `VOLAR_CLI` or beside the server (its file must be called
   `volar`), else the one on `PATH`.
+- File names are quoted for the terminal's own shell (sh, bash, zsh, fish,
+  PowerShell or cmd), so a folder with spaces, `$`, `&` or accents in its
+  name works.
 - Export STL leaves out surfaces that have no airfoil, such as flat tails,
   unless `volar.stlFlatThickness` gives them a thickness.
 - When Export STL is done, a message names the file, with a **Show in

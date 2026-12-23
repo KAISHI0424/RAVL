@@ -2,7 +2,9 @@
 // context menus, codicons) and their fixed texts.
 
 import * as assert from "assert";
+import { spawnSync } from "child_process";
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import { test } from "node:test";
 import {
@@ -12,7 +14,9 @@ import {
   SETTINGS_QUERY,
   columnItems,
   pickedColumns,
+  isLineOf,
   quoted,
+  shellOf,
   rerunNote,
   stopNote,
   replaceQuestion,
@@ -23,6 +27,7 @@ import {
   sweepCommand,
   sweepDone,
   checkSweepCommand,
+  type Shell,
 } from "../commands/messages";
 import { ALL_CASES_QUANTITIES } from "../settings";
 
@@ -152,14 +157,17 @@ test("menus and when clauses, exact", () => {
 });
 
 test("terminal command lines and messages, exact", () => {
-  assert.strictEqual(stlCommand("/r/b737.avl"), 'volar stl "/r/b737.avl" -o "/r/b737.stl"');
+  assert.strictEqual(stlCommand("/r/b737.avl", "posix"), "volar stl '/r/b737.avl' -o '/r/b737.stl'");
   assert.strictEqual(
-    stlCommand("C:\\dev\\My Planes\\w.AVL"),
-    'volar stl "C:\\\\dev\\\\My Planes\\\\w.AVL" -o "C:\\\\dev\\\\My Planes\\\\w.stl"',
+    stlCommand("C:\\dev\\My Planes\\w.AVL", "powershell"),
+    "volar stl 'C:\\dev\\My Planes\\w.AVL' -o 'C:\\dev\\My Planes\\w.stl'",
   );
   // T2565: volar.stlFlatThickness.
-  assert.strictEqual(stlCommand("/r/bd.avl", 0), 'volar stl "/r/bd.avl" -o "/r/bd.stl"');
-  assert.strictEqual(stlCommand("/r/bd.avl", 0.12), 'volar stl "/r/bd.avl" -o "/r/bd.stl" --flat-thickness 0.12');
+  assert.strictEqual(stlCommand("/r/bd.avl", "posix", 0), "volar stl '/r/bd.avl' -o '/r/bd.stl'");
+  assert.strictEqual(
+    stlCommand("/r/bd.avl", "cmd", 0.12),
+    'volar stl "/r/bd.avl" -o "/r/bd.stl" --flat-thickness 0.12',
+  );
   // T2567: the message once the export ended.
   assert.strictEqual(stlFile("/r/My.avl/b737.AVL"), "/r/My.avl/b737.stl");
   assert.strictEqual(stlDone("/r/bd.stl", 0, false), "VOLAR: wrote bd.stl.");
@@ -171,16 +179,131 @@ test("terminal command lines and messages, exact", () => {
     stlDone("/r/bd.stl", 127, false),
     "VOLAR: Export STL failed (exit code 127); its terminal says why.",
   );
-  assert.strictEqual(sweepCommand("/r/fin.sweep.toml"), 'volar sweep "/r/fin.sweep.toml"');
+  assert.strictEqual(sweepCommand("/r/fin.sweep.toml", "posix"), "volar sweep '/r/fin.sweep.toml'");
   // T2573: replacing the CSV, once asked.
-  assert.strictEqual(sweepCommand("/r/fin.sweep.toml", true), 'volar sweep "/r/fin.sweep.toml" --force');
+  assert.strictEqual(sweepCommand("/r/fin.sweep.toml", "fish", true), "volar sweep '/r/fin.sweep.toml' --force");
   assert.strictEqual(replaceQuestion("out/a.csv"), "VOLAR: out/a.csv exists already. Replace it?");
   // T2226: the check's line, quoted the same way.
-  assert.strictEqual(checkSweepCommand("/r/fin.sweep.toml"), 'volar check "/r/fin.sweep.toml"');
-  assert.strictEqual(checkSweepCommand("C:\\My Planes\\f.toml"), 'volar check "C:\\\\My Planes\\\\f.toml"');
-  assert.strictEqual(quoted('a "b"'), '"a \\"b\\""');
+  assert.strictEqual(checkSweepCommand("/r/fin.sweep.toml", "posix"), "volar check '/r/fin.sweep.toml'");
+  assert.strictEqual(checkSweepCommand("C:\\My Planes\\f.toml", "cmd"), 'volar check "C:\\My Planes\\f.toml"');
   assert.strictEqual(MESSAGES.noCases, "VOLAR: this file has no run cases.");
   assert.strictEqual(MESSAGES.busy, "VOLAR: cases are running already; stop them first (VOLAR: Stop Running Cases).");
+});
+
+test("T2588: the terminal's kind of shell, by its program", () => {
+  const kinds: [string, boolean, string][] = [
+    ["/bin/bash", false, "posix"],
+    ["/bin/zsh", false, "posix"],
+    ["/usr/bin/fish", false, "fish"],
+    ["/opt/homebrew/bin/pwsh", false, "powershell"],
+    ["/snap/bin/pwsh-preview", false, "powershell"],
+    ["", false, "posix"],
+    ["", true, "powershell"],
+    ["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", true, "powershell"],
+    ["C:\\Program Files\\PowerShell\\7\\pwsh.exe", true, "powershell"],
+    ["C:\\WINDOWS\\system32\\CMD.EXE", true, "cmd"],
+    ["C:\\Program Files\\Git\\bin\\bash.exe", true, "posix"],
+  ];
+  for (const [shell, windows, kind] of kinds) {
+    assert.strictEqual(shellOf(shell, windows), kind, shell);
+  }
+});
+
+test("T2588: a quoted path, exact for each shell", () => {
+  const p = "/it's $HOME/`x`/50%/a!\\b \u2019.avl";
+  assert.strictEqual(quoted(p, "posix"), "'/it'\\''s $HOME/`x`/50%/a!\\b \u2019.avl'");
+  assert.strictEqual(quoted(p, "fish"), "'/it\\'s $HOME/`x`/50%/a!\\\\b \u2019.avl'");
+  assert.strictEqual(quoted(p, "powershell"), "'/it''s $HOME/`x`/50%/a!\\b \u2019\u2019.avl'");
+  assert.strictEqual(quoted("C:\\it's %PATH%\\a.avl", "cmd"), '"C:\\it\'s "^%"PATH"^%"\\a.avl"');
+});
+
+// T2588: each shell of this system reads the quoted path back as one word,
+// unchanged, whatever stands in it.
+test("T2588: real shells read a quoted path back unchanged", () => {
+  const windows = process.platform === "win32";
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-quote-"));
+  const echo = path.join(dir, "echo.js");
+  // In ASCII, so no console encoding gets in the way.
+  fs.writeFileSync(
+    echo,
+    "process.stdout.write(JSON.stringify(process.argv.slice(2).map((a) => Array.from(a, (c) => c.codePointAt(0)))));",
+  );
+  const names = [
+    "plain",
+    "two  spaces",
+    "b\u00fcndled \u7ffc \u{1f6e9}",
+    "it's",
+    "''",
+    "\u2018curly\u2019 \u201a\u201b",
+    "$HOME ${PATH} $(echo x) `echo y`",
+    "a!b !! !e",
+    "50% %PATH% %%PATH%%",
+    "a&b;c,d^e (f) [g] {h,i} #j ~k =l @m +n",
+    "-x",
+    ...(windows ? [] : ["a\\b\\\\c\\", 'say "hi"', "new\nline", "*?<>|"]),
+  ];
+  const run = (program: string, args: string[], verbatim = false) =>
+    spawnSync(program, args, { encoding: "utf8", windowsVerbatimArguments: verbatim });
+  const shells: [string, Shell, (line: string) => ReturnType<typeof run>][] = windows
+    ? [
+        ["cmd", "cmd", (l) => run("cmd.exe", ["/d", "/s", "/c", `"${l}"`], true)],
+        [
+          "powershell",
+          "powershell",
+          (l) =>
+            run("powershell.exe", [
+              "-NoProfile",
+              "-EncodedCommand",
+              Buffer.from(`& ${l}`, "utf16le").toString("base64"),
+            ]),
+        ],
+      ]
+    : [
+        ["sh", "posix", (l) => run("sh", ["-c", l])],
+        // With the history expansion of a terminal's bash.
+        ["bash", "posix", (l) => run("bash", ["--norc", "-c", `set -o history -o histexpand\n${l}`])],
+        ["zsh", "posix", (l) => run("zsh", ["-f", "-c", l])],
+        ["fish", "fish", (l) => run("fish", ["--no-config", "-c", l])],
+        ["pwsh", "powershell", (l) => run("pwsh", ["-NoProfile", "-Command", `& ${l}`])],
+      ];
+  let tried = 0;
+  for (const [program, shell, ask] of shells) {
+    const line = [process.execPath, echo, ...names].map((w) => quoted(w, shell)).join(" ");
+    const r = ask(line);
+    if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      continue;
+    }
+    tried += 1;
+    assert.strictEqual(r.status, 0, `${program}: ${r.stderr}`);
+    const words = (JSON.parse(r.stdout) as number[][]).map((w) => String.fromCodePoint(...w));
+    assert.deepStrictEqual(words, names, program);
+  }
+  assert.ok(tried >= 2, `only ${tried} shells here`);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("T2588: a terminal's report of a command longer than its width", () => {
+  const command = stlCommand("/tmp/volar-odd-42F9Fv/it's $HOME `x` & 50%/vanilla.avl", "posix");
+  assert.ok(isLineOf(command, command));
+  assert.ok(isLineOf(` ${command}\n`, command));
+  // As VS Code reported it: the end of the line over its start.
+  assert.ok(isLineOf("& 50%/vanilla.stl'tmp/volar-odd-42F9Fv/it'\\''s $HOME", command));
+  // For every width: the last row over the first, cut where the first ends.
+  for (let width = 20; width < command.length; width++) {
+    const last = command.slice(command.length - (command.length % width));
+    assert.ok(isLineOf(last + command.slice(last.length, width), command), String(width));
+  }
+  // Not another program's line, nor a short one.
+  for (const other of [
+    "source /tmp/volar-odd-42F9Fv/.venv/bin/activate",
+    "volar stl '/tmp/other.avl' -o '/tmp/other.stl'",
+    command.replace("volar stl", "volar sweep"),
+    "volar",
+    "volar stl",
+    "",
+  ]) {
+    assert.ok(!isLineOf(other, command), other);
+  }
 });
 
 // T2570: what Run Sweep says once its terminal's command ended.

@@ -128,6 +128,105 @@ suite("commands", () => {
     assert.strictEqual(a.results?.last?.case, 3);
   });
 
+  // T2588: from a folder whose name every shell would read otherwise, in the
+  // system's own default shell, with the volar program itself.
+  test("T2588: Export STL, Run Sweep and Check Sweep File work from a folder with an odd name", async function () {
+    if (!vscode.workspace.isTrusted || process.env.VOLAR_EXPECT_BUNDLED !== "1") {
+      this.skip();
+    }
+    this.timeout(150_000);
+    const windows = process.platform === "win32";
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), "volar-odd-"));
+    const dir = path.join(base, "it's b\u00fcndled \u7ffc $HOME `x` & 50%");
+    fs.mkdirSync(dir);
+    for (const f of ["vanilla.avl", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const sweep = (name: string, model: string) => {
+      const file = path.join(dir, `${name}.sweep.toml`);
+      fs.writeFileSync(
+        file,
+        `[sweep]\nmodel = "${model}"\n\n[[parameter]]\npath = "alpha"\nvalues = [0, 2]\n\n[output]\ncsv = "${name}.csv"\n`,
+      );
+      return vscode.Uri.file(file);
+    };
+    const good = sweep("good", "vanilla.avl");
+    const bad = sweep("bad", "none.avl");
+    const before = vscode.window.terminals.length;
+    const codes: [string, number | undefined][] = [];
+    // Every command each terminal ran (one), whatever line the shell reports for it.
+    const sub = vscode.window.onDidEndTerminalShellExecution((e) => codes.push([e.terminal.name, e.exitCode]));
+    // The messages after Export STL and Run Sweep come from the same report.
+    const said: string[] = [];
+    const { showInformationMessage: info } = vscode.window;
+    const say = (text: string) => {
+      said.push(text);
+      return Promise.resolve(undefined);
+    };
+    Object.assign(vscode.window, { showInformationMessage: say });
+    const until = async (done: () => boolean, ms = 40_000) => {
+      const end = Date.now() + ms;
+      while (!done() && Date.now() < end) {
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      return done();
+    };
+    const ends = (file: string, text: string) => fs.existsSync(file) && fs.readFileSync(file, "utf8").includes(text);
+    try {
+      const run = async (command: string, uri: vscode.Uri) =>
+        assert.strictEqual(await vscode.commands.executeCommand(command, uri), true);
+      await run(COMMANDS.exportStl, vscode.Uri.file(path.join(dir, "vanilla.avl")));
+      const stl = path.join(dir, "vanilla.stl");
+      assert.ok(await until(() => fs.existsSync(stl) && fs.statSync(stl).size > 84), "no STL file");
+      await run(COMMANDS.runSweep, good);
+      const csv = path.join(dir, "good.csv");
+      assert.ok(await until(() => ends(csv, "\n2,")), "no CSV file");
+      await run(COMMANDS.checkSweep, good);
+      await run(COMMANDS.checkSweep, bad);
+      // Where the shell tells its commands' ends (always on the CI's Linux): the exit codes.
+      const told = await until(() => codes.length >= 4, process.platform === "linux" ? 40_000 : 15_000);
+      if (process.platform === "linux") {
+        assert.ok(told, JSON.stringify(codes));
+      }
+      if (told) {
+        assert.deepStrictEqual(
+          codes.slice().sort((a, b) => a[0].localeCompare(b[0]) || (a[1] ?? 0) - (b[1] ?? 0)),
+          [
+            ["VOLAR check", 0],
+            ["VOLAR check", 1],
+            ["VOLAR STL", 0],
+            ["VOLAR sweep", 0],
+          ],
+        );
+        assert.ok(await until(() => said.length >= 2, 10_000), JSON.stringify(said));
+        assert.deepStrictEqual(said.sort(), [
+          "VOLAR: 2 points: 2 solved, 0 failed; wrote good.csv.",
+          "VOLAR: wrote vanilla.stl.",
+        ]);
+      }
+      // Only these files: nothing written elsewhere under a misread name.
+      assert.deepStrictEqual(fs.readdirSync(base), [path.basename(dir)]);
+      assert.deepStrictEqual(fs.readdirSync(dir).sort(), [
+        "bad.sweep.toml",
+        "good.csv",
+        "good.sweep.toml",
+        "sd7037.dat",
+        "vanilla.avl",
+        "vanilla.stl",
+      ]);
+    } finally {
+      sub.dispose();
+      Object.assign(vscode.window, { showInformationMessage: info });
+      vscode.window.terminals.slice(before).forEach((t) => t.dispose());
+      // Windows can't remove a folder a closing shell still stands in.
+      if (!windows) {
+        fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      }
+    }
+  });
+
   // T2566: the terminal finds the program volar.cliPath names, not PATH's.
   test("Export STL's terminal runs the volar program of volar.cliPath", async function () {
     if (!vscode.workspace.isTrusted) {

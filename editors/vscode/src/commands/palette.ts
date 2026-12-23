@@ -25,6 +25,8 @@ import {
   stlDone,
   stlFile,
   stopNote,
+  isLineOf,
+  shellOf,
   sweepCommand,
   sweepDone,
   checkSweepCommand,
@@ -105,7 +107,7 @@ function whenEnded(term: vscode.Terminal, command: string, done: (code: number) 
   const stop = () => subs.forEach((s) => s.dispose());
   const subs = [
     vscode.window.onDidEndTerminalShellExecution((e) => {
-      if (e.terminal !== term || e.execution.commandLine.value.trim() !== command) {
+      if (e.terminal !== term || !isLineOf(e.execution.commandLine.value, command)) {
         return;
       }
       stop();
@@ -198,6 +200,9 @@ export function runInTerminal(
   term.sendText(command);
   return true;
 }
+
+/** T2588: the kind of shell a new terminal starts (the default profile's). */
+const terminalShell = () => shellOf(vscode.env.shell, process.platform === "win32");
 
 const folderOf = (uri: vscode.Uri) => vscode.Uri.joinPath(uri, "..");
 
@@ -753,9 +758,15 @@ export function registerCommands(
       if (replace === undefined) {
         return false;
       }
-      return runInTerminal("VOLAR sweep", sweepCommand(uri.fsPath, replace), folderOf(uri), programEnv(), (code) => {
-        void tellSweepDone(client, uri, code);
-      });
+      return runInTerminal(
+        "VOLAR sweep",
+        sweepCommand(uri.fsPath, terminalShell(), replace),
+        folderOf(uri),
+        programEnv(),
+        (code) => {
+          void tellSweepDone(client, uri, code);
+        },
+      );
     }),
     // T2226: the same targets, checked with `volar check` (T2223).
     vscode.commands.registerCommand(COMMANDS.checkSweep, (arg?: unknown) => {
@@ -772,7 +783,7 @@ export function registerCommands(
         void vscode.window.showWarningMessage(MESSAGES.noSweep);
         return false;
       }
-      return runInTerminal("VOLAR check", checkSweepCommand(uri.fsPath), folderOf(uri), programEnv());
+      return runInTerminal("VOLAR check", checkSweepCommand(uri.fsPath, terminalShell()), folderOf(uri), programEnv());
     }),
     vscode.commands.registerCommand(COMMANDS.exportStl, (arg?: unknown) => {
       const uri = avlTarget(arg, tree);
@@ -780,7 +791,7 @@ export function registerCommands(
         void vscode.window.showWarningMessage(MESSAGES.noAvl);
         return false;
       }
-      const command = stlCommand(uri.fsPath, stlFlatThickness());
+      const command = stlCommand(uri.fsPath, terminalShell(), stlFlatThickness());
       // T2574: `volar stl` replaces an existing file without asking.
       const out = stlFile(uri.fsPath);
       const replaced = fs.existsSync(out);

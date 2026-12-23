@@ -99,6 +99,8 @@ def main(folder: pathlib.Path) -> None:
     print(slope_a, neutral, body["derivatives"]["CXu"], body["controls"][0]["name"])
     setup = volar.load(folder / "plane.avl").prepare()
     lift_slope: float = setup.derivatives(alpha=0.05, fast=True)["derivatives"]["CLa"]
+    polar_derivs = setup.derivatives(0.05, polars="test.polars", karman_tsien=True, kappa=0.95)
+    print(polar_derivs["swept"], polar_derivs["critical_mach_strips"])
     print(lift_slope, setup.derivatives(0.05, axes="body")["designs"])
     answer = volar.solve(folder / "plane.avl", 1, elements=True)
     vortex = volar.solve(folder / "plane.avl", 1, elements="gamma,force")

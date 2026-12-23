@@ -589,6 +589,9 @@ class Prepared:
         *,
         axes: Literal["stability", "mixed"] = "stability",
         fast: bool = False,
+        polars: Optional[_Path] = None,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
     ) -> _StabilityDerivatives: ...
     @overload
     def derivatives(
@@ -600,6 +603,9 @@ class Prepared:
         *,
         axes: Literal["body"],
         fast: bool = False,
+        polars: Optional[_Path] = None,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
     ) -> _BodyDerivatives: ...
     @overload
     def evaluate_batch(

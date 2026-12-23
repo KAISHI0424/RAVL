@@ -587,6 +587,49 @@ def test_karman_tsien_for_prepared_states_equals_the_program(tmp_path):
     assert past[0.3, None] == [] and len(past[0.78, 0.95]) < len(past[0.78, None])
 
 
+def test_prepared_derivatives_with_section_polars_equal_the_program(tmp_path):
+    """T2703: `Prepared.derivatives(polars=)` at `trim(polars=)`'s state is
+    `volar derivs --polars --json`'s case, bit for bit, for the three axes,
+    on test.avl and with the Karman-Tsien rule on b737 at Mach 0.78."""
+    polar_folder(tmp_path, "test")
+    for f in ["polars-b737/b737.polars", "polars/root.csv"]:
+        (tmp_path / pathlib.Path(f).name).write_bytes((ROOT / "tests" / "data" / f).read_bytes())
+    b737 = [RUNS / "b737.avl", tmp_path / "b737.polars", 0.78]
+    test = [tmp_path / "test.avl", tmp_path / "test.polars", None]
+    kt = {"karman_tsien": True, "kappa": 0.95}
+    for (avl, side, mach), more, flags in [
+        (test, {}, []),
+        (b737, kt, ["--karman-tsien", "--kappa=0.95"]),
+    ]:
+        setup = volar.load(avl).prepare(mach=mach)
+        flags = [*flags, *([] if mach is None else [f"--mach={mach}"])]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            state = setup.trim(polars=side, **more)["state"]
+        for axes in ["stability", "mixed", "body"]:
+            listing = [] if axes == "stability" else [f"--{axes}"]
+            whole = derivs_json(avl, f"--polars={side}", *listing, *flags)
+            (want,) = whole["cases"]
+            tops = {k: whole[k] for k in ("swept", "karman_tsien") if k in whole}
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                got = setup.derivatives(**state, axes=axes, polars=side, **more)
+                without = setup.derivatives(**state, axes=axes)
+            assert got == {**want, **tops}, axes
+            assert got["derivatives"] != without["derivatives"]
+            assert set(got) - set(without) >= {"clamped", "re_range", "re_range_at", "swept"}
+            named = [k for k in ("clamped", "critical_mach_strips", "near_critical_strips") if got.get(k)]
+            assert len(caught) == len(named)
+            assert all(str(w.message).startswith("state: ") for w in caught)
+        for kwargs, text in [
+            ({"polars": side, "fast": True}, "give either fast or polars"),
+            ({"karman_tsien": True}, "karman_tsien needs polars"),
+        ]:
+            with pytest.raises(ValueError) as e:
+                setup.derivatives(**kwargs)
+            assert str(e.value) == text
+
+
 def test_karman_tsien_modes_and_strip_polars_equal_the_program(tmp_path):
     """T2705: `volar.modes` and `volar.strip_polars` on b737 with its run
     case at Mach 0.3 and 0.78 against the program with `--karman-tsien`."""

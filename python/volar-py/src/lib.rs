@@ -640,8 +640,10 @@ impl Prepared {
     /// The stability and control derivatives at `evaluate`'s state, without
     /// a run case or a trim: `volar.derivatives`' dict (its `case` is the
     /// setup's own run case), `axes` as there. At `trim()["state"]` it is
-    /// what `volar.derivatives` returns for the case.
-    #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, axes = "stability", fast = false))]
+    /// what `volar.derivatives` returns for the case. `polars` (with
+    /// `karman_tsien` and `kappa`) solves with a side file's section polars
+    /// and adds the same keys as `evaluate`'s; not with `fast`.
+    #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, axes = "stability", fast = false, polars = None, karman_tsien = false, kappa = None))]
     #[allow(clippy::too_many_arguments)]
     fn derivatives<'py>(
         &self,
@@ -652,15 +654,27 @@ impl Prepared {
         delcon: Option<Vec<f64>>,
         axes: &str,
         fast: bool,
+        polars: Option<std::path::PathBuf>,
+        karman_tsien: bool,
+        kappa: Option<f64>,
     ) -> PyResult<Bound<'py, PyAny>> {
         use volar_cli::derivs_json::derivs_json;
         let kind = derivative_axes(axes)?;
+        let args = SideArgs::new(polars, karman_tsien, kappa, None)?;
         let p = self.point(alpha, beta, wrot, delcon)?;
+        let m = &self.model;
+        if let Some(side) = self.side(args, self.case, fast)? {
+            let (s, clamps) = self
+                .solve_with_polars(py, &p, &side.polars, &side.reynolds)
+                .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            let v = json_loads(py, &derivs_json(&m.case.avl, kind, self.case, &p, &s))?;
+            side.add_to(py, v.cast::<PyDict>()?, m, (&p, &s), &clamps, "state")?;
+            return Ok(v);
+        }
         let s = py
             .detach(|| self.solve(&p, fast))
             .map_err(|e| solve_err(&e))?;
-        let text = derivs_json(&self.model.case.avl, kind, self.case, &p, &s).to_string();
-        py.import("json")?.getattr("loads")?.call1((text,))
+        json_loads(py, &derivs_json(&m.case.avl, kind, self.case, &p, &s))
     }
 
     /// Solve many states at once, in parallel over the states, each as

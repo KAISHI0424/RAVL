@@ -574,6 +574,105 @@
             "type": "integer",
             "minimum": 1
           }
+        },
+        "decambered": {
+          "description": "Only with --decamber (T2714): the state with its strips decambered onto their section polars: the wing's lift coefficient CL from the strips', the strips (from 1, increasing) past their polar's largest lift, the note on the branch past stall (null before it), and every strip's numbers",
+          "type": "object",
+          "properties": {
+            "CL": {
+              "$ref": "#/$defs/float"
+            },
+            "stalled": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "warning": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "strips": {
+              "type": "array",
+              "items": {
+                "description": "One strip; the angles in degrees, null for a strip without a polar",
+                "type": "object",
+                "properties": {
+                  "strip": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "cl": {
+                    "$ref": "#/$defs/float"
+                  },
+                  "decambering": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/float"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "alpha_eff": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/float"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "alpha_stall": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/float"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "margin": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/float"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "strip",
+                  "cl",
+                  "decambering",
+                  "alpha_eff",
+                  "alpha_stall",
+                  "margin"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "CL",
+            "stalled",
+            "warning",
+            "strips"
+          ],
+          "additionalProperties": false
         }
       },
       "additionalProperties": false,

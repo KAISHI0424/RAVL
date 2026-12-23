@@ -1238,10 +1238,14 @@ impl Model<'_> {
         .map_err(|e| Stop::Error(format!("run case {case} of {}: {e}", self.name)))
     }
 
-    /// `volar solve --decamber` (T1592): the stall block of the state
-    /// `point` of run case `case` with its strips decambered, a line of
-    /// dashes above it; past stall, which branch it follows on stderr.
-    fn decambered_text(&self, case: usize, point: &OperatingPoint) -> Result<String, Stop> {
+    /// `volar solve --decamber` (T1592): the state `point` of run case
+    /// `case` with its strips decambered; past stall, which branch it
+    /// follows on stderr.
+    fn decambered(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+    ) -> Result<volar_cli::decambered::DecamberedState, Stop> {
         let run = format!("run case {case} of {}", self.name);
         let fail = |e: String| Stop::Error(format!("{run}: --decamber: {e}"));
         let polars = self.polars.as_ref().expect("clap: --polars");
@@ -1260,7 +1264,15 @@ impl Model<'_> {
         if let Some(w) = &state.warning {
             eprintln!("{}: warning: {run}: --decamber: {w}", self.command());
         }
-        let block = state.listing(mesh, point.alpha);
+        Ok(state)
+    }
+
+    /// The stall block of [`Self::decambered`]'s state, a line of dashes
+    /// above it.
+    fn decambered_text(&self, case: usize, point: &OperatingPoint) -> Result<String, Stop> {
+        let block = self
+            .decambered(case, point)?
+            .listing(self.mesh, point.alpha);
         Ok(format!(" {}\n{block}", "-".repeat(63)))
     }
 
@@ -1701,6 +1713,10 @@ impl Model<'_> {
         // gives grid rows).
         if let Some(cdw) = self.wave_drag_share(s.case, &s.point)? {
             case["cdw"] = number(cdw);
+        }
+        // T2714: the strips decambered onto their section polars.
+        if self.listings.decamber {
+            case["decambered"] = self.decambered(s.case, &s.point)?.json();
         }
         Ok(case)
     }

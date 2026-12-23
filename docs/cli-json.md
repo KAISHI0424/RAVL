@@ -371,6 +371,14 @@ Each case holds:
   drag's share of `CD` at the solved state, the strips' wave drag through
   the same lookups and projection as `CDvis`, so it equals the rise of
   `CDvis` over the same solve without `--wave-drag`;
+- `decambered` (T2714), only with `--decamber`: the state with its strips
+  decambered onto their section polars ([decambering.md](decambering.md)):
+  `CL`, the wing's lift coefficient from the strips'; `stalled`, the strips
+  (from 1) past their polar's largest lift; `warning`, which branch the
+  solution follows past stall, as stderr says it (null before stall); and
+  `strips`, one object per strip: `strip` (from 1), `cl`, and in degrees
+  `decambering` (its camber change), `alpha_eff`, `alpha_stall` and
+  `margin`, the block's columns, null for a strip without a polar;
 - each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
   `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999

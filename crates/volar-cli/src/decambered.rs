@@ -1,14 +1,21 @@
 //! A solved state's stalled strips by decambering (`volar solve --polars
 //! --decamber`, T1592): the section polars of a `--polars` side file as the
 //! strips' lift curves (`volar_aero::strip_sections`), solved up to the
-//! state's angle of attack (`volar_aero::decamber::stall_sweep`).
+//! state's angle of attack (`volar_aero::decamber::stall_sweep`), as a
+//! listing or as JSON (T2714).
 
-use volar_aero::decamber::{DecamberOptions, Decambered, StripSection, stall_listing, stall_sweep};
+use serde_json::{Value, json};
+use volar_aero::decamber::{
+    DecamberOptions, Decambered, StripSection, stall_alpha, stall_listing, stall_margins,
+    stall_sweep,
+};
 use volar_aero::polar::{SpanPolars, strip_weights};
 use volar_aero::strip_sections::strip_sections;
 use volar_aero::{OperatingPoint, Prepared};
 use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
+
+use crate::modes_json::number;
 
 /// A state with its strips decambered.
 #[derive(Debug, Clone)]
@@ -88,6 +95,45 @@ impl DecamberedState {
     #[must_use]
     pub fn listing(&self, mesh: &Mesh, alpha: f64) -> String {
         stall_listing(mesh, &self.sections, &self.solution, alpha)
+    }
+
+    /// The state as a case's `decambered` object (T2714): the wing's lift
+    /// `CL`, the `stalled` strips (from 1), the `warning` past stall, and
+    /// each strip's `cl`, its `decambering`, and by its section polar the
+    /// effective angle `alpha_eff`, the stall angle `alpha_stall` and the
+    /// `margin` left, all in degrees; null for a strip without a polar.
+    #[must_use]
+    pub fn json(&self) -> Value {
+        let margins = stall_margins(&self.sections, &self.solution);
+        let (cl, delta) = (&self.solution.cl, &self.solution.delta);
+        let strips: Vec<Value> = self
+            .sections
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let angle = |v: Option<f64>| v.map_or(Value::Null, number);
+                json!({
+                    "strip": i + 1,
+                    "cl": number(cl[i]),
+                    "decambering": angle(s.as_ref().map(|_| delta[i].to_degrees())),
+                    "alpha_eff": angle(s.as_ref().map(|s| {
+                        s.curve.effective_alpha(cl[i], delta[i]).to_degrees()
+                    })),
+                    "alpha_stall": angle(s.as_ref().map(|s| stall_alpha(&s.polar))),
+                    "margin": angle(margins[i]),
+                })
+            })
+            .collect();
+        let stalled: Vec<usize> = (0..margins.len())
+            .filter(|&i| margins[i].is_some_and(|m| m < 0.0))
+            .map(|i| i + 1)
+            .collect();
+        json!({
+            "CL": number(self.cl),
+            "stalled": stalled,
+            "warning": self.warning,
+            "strips": strips,
+        })
     }
 }
 

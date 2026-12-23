@@ -12,6 +12,7 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
+use serde_json::{Value, json};
 use volar_testdata::{GLIBC_MATH, runs_dir, workspace_root};
 
 const DASHES: &str = " ---------------------------------------------------------------\n";
@@ -139,6 +140,96 @@ fn the_block_follows_unchanged_listings() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// T2714: `--json` gives each case `decambered`, the numbers of
+/// `volar_cli::decambered` bit for bit, before stall and past it, with and
+/// without a polar on every strip; the rest of the JSON stays.
+#[test]
+fn the_json_has_the_librarys_numbers() {
+    let dir = scratch("json");
+    let case = volar_io::case::load(&dir.join("b737.avl")).unwrap();
+    let mesh = volar_geom::mesh::Mesh::from_avl(&case.avl, &dir, false).unwrap();
+    let h = &case.avl.header;
+    let prep = volar_aero::Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
+    // One polar at one Reynolds number: any Reynolds numbers read it.
+    let reynolds = vec![1e6; mesh.strips.len()];
+    for (side, deg, stalled) in [
+        ("full.polars", 4.0, 0),
+        ("full.polars", 8.0, 2),
+        ("wing.polars", 8.0, 2),
+    ] {
+        let polars = format!("--polars={side}");
+        let alpha = format!("--alpha={deg}");
+        let args = [
+            "--json",
+            "--mach=0.78",
+            "--control=elevator=0",
+            &polars,
+            &alpha,
+        ];
+        let (code, plain, quiet) = run(&dir, &args);
+        assert_eq!(code, Some(0), "{quiet}");
+        let (code, with, err) = run(&dir, &[&args[..], &["--decamber"]].concat());
+        assert_eq!(code, Some(0), "{err}");
+        let plain: Value = serde_json::from_str(&plain).unwrap();
+        let mut with: Value = serde_json::from_str(&with).unwrap();
+        let got = with["cases"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("decambered")
+            .unwrap();
+        assert_eq!(with, plain, "the rest unchanged");
+
+        let text = std::fs::read_to_string(dir.join(side)).unwrap();
+        let polars = volar_aero::polar::read_side_file(&text, &case.avl, &dir).unwrap();
+        let point = volar_aero::OperatingPoint {
+            alpha: f64::to_radians(deg),
+            beta: 0.0,
+            wrot: volar_geom::Vec3::ZERO,
+            delcon: vec![0.0; mesh.n_controls],
+            mach: h.mach,
+            xyz_ref: h.xyz_ref,
+            cdref: h.cdp_used(),
+        };
+        let want = volar_cli::decambered::decambered_state(
+            &prep,
+            (&case.avl, &mesh),
+            &polars,
+            &reynolds,
+            &point,
+        )
+        .unwrap();
+        let margins = volar_aero::decamber::stall_margins(&want.sections, &want.solution);
+        assert_eq!(got["CL"].as_f64(), Some(want.cl));
+        assert_eq!(got["warning"].as_str(), want.warning.as_deref());
+        assert_eq!(got["warning"].is_null(), stalled == 0);
+        let strips = got["strips"].as_array().unwrap();
+        assert_eq!(strips.len(), 137);
+        let mut past = Vec::new();
+        for (i, s) in strips.iter().enumerate() {
+            assert_eq!(s["strip"], i + 1);
+            assert_eq!(s["cl"].as_f64(), Some(want.solution.cl[i]));
+            assert_eq!(s["margin"].as_f64(), margins[i], "strip {}", i + 1);
+            if want.sections[i].is_none() {
+                for key in ["decambering", "alpha_eff", "alpha_stall", "margin"] {
+                    assert!(s[key].is_null(), "strip {} {key}", i + 1);
+                }
+                continue;
+            }
+            let num = |key: &str| s[key].as_f64().unwrap();
+            assert_eq!(num("decambering"), want.solution.delta[i].to_degrees());
+            // The polar's largest lift is at 14 deg.
+            assert_eq!(num("alpha_stall"), 14.0);
+            assert_eq!(num("margin"), 14.0 - num("alpha_eff"));
+            if num("margin") < 0.0 {
+                past.push(json!(i + 1));
+            }
+        }
+        assert_eq!(got["stalled"], Value::Array(past));
+        assert_eq!(got["stalled"].as_array().unwrap().len(), stalled, "{side}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// docs/decambering.md's block is the pinned one's first lines, strips 13 to
 /// 15 and last line, and the page names every column.
 #[test]
@@ -208,10 +299,6 @@ fn strips_without_a_polar_and_refusals() {
 
     for (extra, named) in [
         (&["--decamber"][..], "--polars"),
-        (
-            &["--decamber", "--polars", "full.polars", "--json"],
-            "--json",
-        ),
         (
             &["--decamber", "--polars", "full.polars", "--karman-tsien"],
             "--karman-tsien",

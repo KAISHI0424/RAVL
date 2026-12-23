@@ -1556,6 +1556,123 @@ fn solve_polars_clamped() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T2714: `volar solve --json --polars --decamber` gives each case
+/// `decambered`, with a polar on every section of plane.avl but its
+/// first surface's: before stall and past it (alpha 22) against the schema,
+/// which refuses each number, key and strip that is wrong.
+#[test]
+fn solve_decambered() {
+    let s = schema("solve.schema.json");
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-decambered-{}",
+        volar_testdata::test_id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for e in ["avl", "run", "mass"] {
+        let name = format!("plane.{e}");
+        std::fs::copy(runs_dir().join(&name), dir.join(&name)).unwrap();
+    }
+    let mut csv = String::from("re,mach,alpha,cl,cd,cm\n");
+    for a in -40..=60 {
+        let r = f64::from(a).to_radians();
+        csv += &format!("1e6,0,{a},{},0.01,0\n", (4.0 * r).sin() * 1.5);
+    }
+    std::fs::write(dir.join("stall.csv"), csv).unwrap();
+    let case = volar_io::case::load(&dir.join("plane.avl")).unwrap();
+    let (mut side, mut named) = (String::new(), Vec::new());
+    for f in &case.avl.surfaces {
+        if named.contains(&f.name) {
+            continue;
+        }
+        named.push(f.name.clone());
+        for k in 1..=f.sections.len() {
+            if named.len() > 1 {
+                side += &format!("{}, {k}, stall.csv\n", f.name.trim());
+            }
+        }
+    }
+    assert!(named.len() > 1);
+    std::fs::write(dir.join("some.polars"), &side).unwrap();
+    let first = case.avl.surfaces[0].name.trim();
+    for k in 1..=case.avl.surfaces[0].sections.len() {
+        side += &format!("{first}, {k}, stall.csv\n");
+    }
+    std::fs::write(dir.join("all.polars"), side).unwrap();
+    let solve = |polars: &str, alpha: &str| -> Value {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args([
+                "solve",
+                "--json",
+                "plane.avl",
+                "--decamber",
+                "--control=elevator=0",
+            ])
+            .args(["--polars", polars, "--alpha", alpha])
+            .output()
+            .unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(out.status.code(), Some(0), "{err}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let calm = solve("some.polars", "2");
+    let past = solve("all.polars", "22");
+    for v in [&calm, &past] {
+        assert_eq!(check_against(v, &s), None);
+        for key in ["CL", "stalled", "warning", "strips"] {
+            let mut bad = v.clone();
+            let d = bad.pointer_mut("/cases/0/decambered").unwrap();
+            d.as_object_mut().unwrap().remove(key).unwrap();
+            assert!(check_against(&bad, &s).is_some(), "without {key}");
+            bad = v.clone();
+            bad["cases"][0]["decambered"]["more"] = json!(1);
+            assert!(check_against(&bad, &s).is_some(), "an extra key");
+        }
+    }
+    let strips = |v: &Value| {
+        v["cases"][0]["decambered"]["strips"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let bare = |v: &Value| strips(v).iter().filter(|r| r["margin"].is_null()).count();
+    assert!(bare(&calm) > 0 && bare(&calm) < strips(&calm).len());
+    assert_eq!(bare(&past), 0);
+    assert_eq!(calm["cases"][0]["decambered"]["stalled"], json!([]));
+    assert!(calm["cases"][0]["decambered"]["warning"].is_null());
+    assert!(past["cases"][0]["decambered"]["warning"].is_string());
+    for (at, wrong) in [
+        ("CL", json!(null)),
+        ("stalled", json!([0])),
+        ("warning", json!("")),
+        ("strips/0/strip", json!(0)),
+        ("strips/0/cl", json!(null)),
+        ("strips/0/margin", json!("small")),
+        ("strips/0/alpha_eff", json!([1.0])),
+    ] {
+        let mut bad = past.clone();
+        *bad.pointer_mut(&format!("/cases/0/decambered/{at}"))
+            .unwrap() = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "{at} {wrong}");
+    }
+    for key in [
+        "strip",
+        "cl",
+        "decambering",
+        "alpha_eff",
+        "alpha_stall",
+        "margin",
+    ] {
+        let mut bad = past.clone();
+        let row = bad.pointer_mut("/cases/0/decambered/strips/0").unwrap();
+        row.as_object_mut().unwrap().remove(key).unwrap();
+        assert!(check_against(&bad, &s).is_some(), "without {key}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T1172: `volar grid --json --polars` gives each row its clamped strips
 /// (`clamped`), exactly `solve_with_span_polars_clamps`' strips and kinds
 /// at that state; the low-alpha rows have none; the plain grid's rows

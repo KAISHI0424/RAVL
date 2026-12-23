@@ -305,8 +305,9 @@ pub enum Command {
         /// Also print which strips stall (VOLAR's own): each strip's lift by
         /// decambering onto its section polar, its effective angle, its
         /// section's stall angle and the margin left; the other listings
-        /// stay the lattice's (see docs/decambering.md)
-        #[arg(long, requires = "polars", conflicts_with_all = ["karman_tsien", "designs", "json"])]
+        /// stay the lattice's (see docs/decambering.md); with --json, each
+        /// case's `decambered`
+        #[arg(long, requires = "polars", conflicts_with_all = ["karman_tsien", "designs"])]
         decamber: bool,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]

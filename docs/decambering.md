@@ -45,7 +45,8 @@ Past stall more than one solution can fit. `--decamber` follows the one that com
 - Drag and moments past stall are the polars' at the strip's lift in `volar solve --polars`, which knows no stalled side; read them only before stall.
 - An effective angle outside a polar's rows is an error that names the strip. Give the polar more rows.
 - States right at a sharp peak, or inside the jump of an abrupt stall, may not converge; the error says so.
-- Not with `--karman-tsien`, `--design` or `--json`.
+- Not with `--karman-tsien` or `--design`.
+- With `--json` each case has the same numbers, unrounded, and the wing's lift in `decambered` ([cli-json.md](cli-json.md)).
 - Bodies and the flow separated from a stalled strip have no effect on the others beyond the lattice's.
 
 ## In the library

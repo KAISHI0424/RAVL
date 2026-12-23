@@ -368,3 +368,96 @@ fn short_options_are_listed() {
         ["-a", "--al-pha", "--b"]
     );
 }
+
+/// T1572: after an option with a list of values each shell's script offers
+/// exactly those, and none after one that takes any text; a value added or
+/// dropped on one side is named.
+#[test]
+fn completions_offer_each_options_values() {
+    use volar_xtask::{completion_value_differences, completion_values};
+    let cmd = command();
+    // The options with a list, from clap.
+    let lists = |cmd: &clap::Command| -> Vec<(String, String, Vec<String>)> {
+        let mut out = Vec::new();
+        for s in cmd.get_subcommands() {
+            for a in s.get_arguments().filter(|a| a.get_action().takes_values()) {
+                let values: Vec<String> = a
+                    .get_possible_values()
+                    .iter()
+                    .map(|v| v.get_name().to_string())
+                    .collect();
+                if let (Some(l), false) = (a.get_long(), values.is_empty()) {
+                    out.push((s.get_name().to_string(), format!("--{l}"), values));
+                }
+            }
+        }
+        out
+    };
+    let known = lists(&cmd);
+    assert!(known.len() >= 6, "{known:?}");
+    for (sub, option, values) in [
+        ("stl", "--format", &["stl", "obj", "vtk"][..]),
+        ("modes", "--order", &["real", "eispack"]),
+    ] {
+        assert!(
+            known
+                .iter()
+                .any(|(s, o, v)| s == sub && o == option && v == values),
+            "{known:?}"
+        );
+    }
+    let more = cmd
+        .clone()
+        .mut_subcommand("stl", |s| {
+            s.mut_arg("format", |a| a.value_parser(["stl", "obj", "ply"]))
+        })
+        .mut_subcommand("mass", |s| {
+            s.arg(clap::Arg::new("kind").long("kind").value_parser(["one"]))
+        });
+    for shell in SHELLS {
+        let script = String::from_utf8(completion(shell)).unwrap();
+        let fixture = String::from_utf8(completion_of(more.clone(), shell)).unwrap();
+        if shell == Shell::PowerShell {
+            // Its generator writes no values: a list there would show here.
+            assert_eq!(completion_values(&script, shell, "stl", "--format"), None);
+            assert!(!script.contains("::new('eispack'"));
+            continue;
+        }
+        for (sub, option, values) in &known {
+            assert_eq!(
+                completion_values(&script, shell, sub, option).as_ref(),
+                Some(values),
+                "{shell}: {sub} {option}"
+            );
+        }
+        // A file, and an option or a subcommand that is not there.
+        assert_eq!(
+            completion_values(&script, shell, "stl", "--output"),
+            Some(vec![])
+        );
+        assert_eq!(completion_values(&script, shell, "stl", "--order"), None);
+        assert_eq!(completion_values(&script, shell, "nosuch", "--order"), None);
+        let none = Vec::<String>::new();
+        assert_eq!(completion_value_differences(&script, shell, &cmd), none);
+        assert_eq!(completion_value_differences(&fixture, shell, &more), none);
+        let sorted = |mut lines: Vec<String>| {
+            lines.sort();
+            lines
+        };
+        assert_eq!(
+            sorted(completion_value_differences(&script, shell, &more)),
+            [
+                format!("{shell}: volar mass: --kind: no entry"),
+                format!("{shell}: volar stl: --format: ply not offered"),
+                format!("{shell}: volar stl: --format: vtk offered but not allowed"),
+            ]
+        );
+        assert_eq!(
+            sorted(completion_value_differences(&fixture, shell, &cmd)),
+            [
+                format!("{shell}: volar stl: --format: ply offered but not allowed"),
+                format!("{shell}: volar stl: --format: vtk not offered"),
+            ]
+        );
+    }
+}

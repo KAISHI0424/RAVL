@@ -279,6 +279,113 @@ pub fn completion_differences(script: &str, shell: Shell, cmd: &clap::Command) -
     out
 }
 
+/// The values a completion script ([`completion_of`]) offers after the long
+/// option `option` (`--order`) of subcommand `name`, in its order (task
+/// T1572): empty when it offers none, as for a file or a number. `None`
+/// when the script has no block for the subcommand, no entry for the
+/// option there, and for PowerShell, whose generator writes no values.
+pub fn completion_values(
+    script: &str,
+    shell: Shell,
+    name: &str,
+    option: &str,
+) -> Option<Vec<String>> {
+    let lines: Vec<&str> = script.lines().collect();
+    let words = |s: &str| s.split_whitespace().map(str::to_string).collect();
+    match shell {
+        Shell::Bash => {
+            let key = format!("volar__subcmd__{})", name.replace('-', "__subcmd__"));
+            let at = lines.iter().position(|l| l.trim() == key)?;
+            let mut mine = lines[at + 1..]
+                .iter()
+                .take_while(|l| !l.trim().starts_with("volar__subcmd__"));
+            mine.find(|l| l.trim().strip_suffix(')') == Some(option))?;
+            let reply = mine.next()?;
+            let list = reply
+                .split_once("compgen -W \"")
+                .and_then(|(_, r)| r.split_once('"'));
+            Some(list.map_or(Vec::new(), |(list, _)| words(list)))
+        }
+        Shell::Zsh => {
+            let at = lines.iter().position(|l| l.trim() == format!("({name})"))?;
+            let entry = lines[at + 1..]
+                .iter()
+                .take_while(|l| l.trim() != ";;")
+                .find(|l| l[..l.find('[').unwrap_or(0)].contains(&format!("{option}=")))?;
+            // `'--order=[help]:ORDER:(real eispack)' \\`.
+            let list = entry
+                .trim_end_matches([' ', '\\'])
+                .strip_suffix(")'")
+                .and_then(|e| e.rsplit_once(":("));
+            Some(list.map_or(Vec::new(), |(_, list)| words(list)))
+        }
+        Shell::Fish => {
+            let key = format!("-n \"__fish_volar_using_subcommand {name}\"");
+            let flag = format!("-l {}", option.trim_start_matches('-'));
+            let at = lines.iter().position(|l| {
+                let head = &l[..l.find(" -d ").unwrap_or(l.len())];
+                let words: Vec<&str> = head.split_whitespace().collect();
+                l.contains(&key) && words.windows(2).any(|w| w.join(" ") == flag)
+            })?;
+            // `-a "real\t''` and one line for each further value; the last
+            // one ends with the quote.
+            let Some((_, first)) = lines[at].rsplit_once(" -a \"") else {
+                return Some(Vec::new());
+            };
+            let mut values = Vec::new();
+            for l in std::iter::once(&first).chain(&lines[at + 1..]) {
+                values.push(l.split("\\t").next().unwrap_or_default().to_string());
+                if l.ends_with('"') {
+                    break;
+                }
+            }
+            Some(values)
+        }
+        _ => None,
+    }
+}
+
+/// Where a completion script for `shell` and the values `cmd`'s options
+/// allow disagree (task T1572), one line each: `<shell>: volar <sub>:
+/// --<long>: <value> not offered`, `... <value> offered but not allowed`,
+/// or `... --<long>: no entry`. An option that takes any text or number has
+/// no list and must offer none. Empty when they agree, and for PowerShell
+/// ([`completion_values`]).
+pub fn completion_value_differences(
+    script: &str,
+    shell: Shell,
+    cmd: &clap::Command,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    if shell == Shell::PowerShell {
+        return out;
+    }
+    for s in cmd.get_subcommands() {
+        let name = s.get_name();
+        for a in s.get_arguments().filter(|a| a.get_action().takes_values()) {
+            let Some(long) = a.get_long() else { continue };
+            let allowed: Vec<String> = a
+                .get_possible_values()
+                .iter()
+                .filter(|v| !v.is_hide_set())
+                .map(|v| v.get_name().to_string())
+                .collect();
+            let at = format!("{shell}: volar {name}: --{long}");
+            let Some(offered) = completion_values(script, shell, name, &format!("--{long}")) else {
+                out.push(format!("{at}: no entry"));
+                continue;
+            };
+            for v in allowed.iter().filter(|v| !offered.contains(v)) {
+                out.push(format!("{at}: {v} not offered"));
+            }
+            for v in offered.iter().filter(|v| !allowed.contains(v)) {
+                out.push(format!("{at}: {v} offered but not allowed"));
+            }
+        }
+    }
+    out
+}
+
 /// The command line as text, one line per subcommand: its name and its
 /// options (`check --json --controls ...`). The snapshot
 /// `tests/data/command-line.txt` holds it for `volar`.

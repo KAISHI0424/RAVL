@@ -32,6 +32,9 @@ def main(folder: pathlib.Path) -> None:
     columns = volar.sweep(sweep_file)
     pair = volar.sweep(sweep_file, summary=True)
     points = volar.sweep_points(sweep_file)
+    best = volar.sweep_best(folder / "out.csv", "CD", per="CL")
+    top = volar.sweep_best(text=text, column="e", greatest=True)
+    print(best["rows"][0]["outputs"]["CD"], top["rows"][0]["parameters"]["CL"], top["per"])
     strongest = volar.sensitivities(sweep_file, "all", sort="CD", top=5)
     volar.sensitivities(sweep_file, ["Sref"], tol=1e-3, columns=["CL"])
     for dim in strongest["paths"]:

@@ -60,7 +60,9 @@ run-case names a parameter may set besides the model's own names, and
 --summary CSV --json` prints it (`solved`, `failed`, `failed_rows` and each
 column's `least` and `greatest` as `(value, row)` tuples, rows from 1);
 `volar.sweep_summary(text=csv_text)` (T1777) summarises `sweep_csv`'s text
-without a file, and `volar.sweep(path, summary=True)` (T1778) returns the
+without a file, `volar.sweep_best("out.csv", "CD", per="CL")` (T2620)
+gives the row with the least CD for each CL, as `volar sweep --summary CSV
+--best` does, and `volar.sweep(path, summary=True)` (T1778) returns the
 pair `(columns, summary)`. `volar.sweep_csv(path, points=[[...], ...])`
 (T1789) runs only the given points, and `volar.rerun_failed(path, csv)`
 returns a CSV's text with its failed rows solved again, as `volar sweep

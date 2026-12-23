@@ -8,7 +8,7 @@ use std::process::ExitCode;
 
 use volar_aero::exec::AxisOptions;
 use volar_aero::sweep::{
-    BestRows, SweepSummary, best_rows, read_sweep_file_csv, run_sweep_file_with, sweep_summary,
+    SweepSummary, best_rows, read_sweep_file_csv, run_sweep_file_with, sweep_summary,
 };
 use volar_cli::sensitivities::{Options, Refused, table, table_json};
 
@@ -636,38 +636,17 @@ pub fn best(
         Ok(t) => t,
         Err(e) => return fail(format!("{}: {e}", csv.display())),
     };
-    let BestRows { per, rows } = match best_rows(&table, column, greatest, per) {
+    let found = match best_rows(&table, column, greatest, per) {
         Ok(r) => r,
         Err(e) => return fail(format!("{}: {e}", csv.display())),
     };
     let out = if json {
-        let by_name = |names: &[String], values: &[f64]| -> serde_json::Value {
-            let pairs = names.iter().zip(values);
-            pairs
-                .map(|(n, v)| (n.clone(), serde_json::json!(v)))
-                .collect::<serde_json::Map<_, _>>()
-                .into()
-        };
-        let rows: Vec<serde_json::Value> = rows
-            .iter()
-            .map(|&k| {
-                let r = &table.rows[k];
-                let outputs = r.result.as_ref().expect("a solved row");
-                serde_json::json!({
-                    "row": k + 1,
-                    "parameters": by_name(&table.parameters, &r.values),
-                    "outputs": by_name(&table.outputs, outputs),
-                })
-            })
-            .collect();
-        let v = serde_json::json!({
-            "column": column, "greatest": greatest, "per": per, "rows": rows,
-        });
+        let v = volar_cli::sweep_best::best_json(&table, column, greatest, &found);
         format!("{v}\n")
     } else {
         // Line k of the file (from 0) is row k (from 1; the header is 0).
         let lines: Vec<&str> = text.split_inclusive('\n').collect();
-        let picked = rows.iter().map(|k| k + 1);
+        let picked = found.rows.iter().map(|k| k + 1);
         std::iter::once(0)
             .chain(picked)
             .map(|k| lines.get(k).copied().unwrap_or(""))

@@ -8,7 +8,8 @@
 //! `volar modes` edit a run case for their targets ([`trim_edit`]), and
 //! which `.mass` file a command reads ([`mass_file`]), and the per-case
 //! JSON of `volar modes --json` ([`modes_json`]), and the table of
-//! `volar sweep --sensitivities` ([`sensitivities`]).
+//! `volar sweep --sensitivities` ([`sensitivities`]), and the JSON of
+//! `volar sweep --summary --best` ([`sweep_best`]).
 
 pub mod cli;
 pub mod dynamics;
@@ -17,6 +18,7 @@ pub mod mass_file;
 pub mod modes_json;
 pub mod mrf_diff;
 pub mod sensitivities;
+pub mod sweep_best;
 #[cfg(feature = "parquet")]
 pub mod sweep_parquet;
 pub mod sweep_trims;

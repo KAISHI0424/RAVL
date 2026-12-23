@@ -170,6 +170,17 @@ class _Sensitivities(TypedDict):
     columns: list[str]
     paths: list[_PathSensitivity]
 
+class _BestRow(TypedDict):
+    row: int
+    parameters: dict[str, float]
+    outputs: dict[str, Optional[float]]
+
+class _SweepBest(TypedDict):
+    column: str
+    greatest: bool
+    per: Optional[str]
+    rows: list[_BestRow]
+
 class _Arrays(TypedDict):
     le: _Floats
     chord: _Floats
@@ -292,3 +303,11 @@ def modes(
 def sweep_summary(path: _Path) -> _SweepSummary: ...
 @overload
 def sweep_summary(*, text: str) -> _SweepSummary: ...
+@overload
+def sweep_best(
+    path: _Path, column: str, *, greatest: bool = False, per: Optional[str] = None
+) -> _SweepBest: ...
+@overload
+def sweep_best(
+    *, column: str, text: str, greatest: bool = False, per: Optional[str] = None
+) -> _SweepBest: ...

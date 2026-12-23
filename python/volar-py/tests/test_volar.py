@@ -866,7 +866,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 23  # check_sweep, modes, Prepared.trim, sensitivities added
+    assert seen == 24  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best added
 
 
 def test_arrays_stub_keys():
@@ -1872,3 +1872,85 @@ def test_sensitivities_stubs_follow_the_schema(tmp_path):
     got = volar.sensitivities(plane_sweep(tmp_path), "Sref")
     assert set(got) == dicts["_Sensitivities"][0]
     assert set(got["paths"][0]) == dicts["_PathSensitivity"][0]
+
+
+# T2620: the best rows of a sweep.
+
+
+def cli_best(csv_file, *args, code=0):
+    out = subprocess.run(
+        [VOLAR, "sweep", "--summary", str(csv_file), "--json", *args], capture_output=True, text=True
+    )
+    assert out.returncode == code, out.stderr
+    return json.loads(out.stdout) if code == 0 else out.stderr.strip().removeprefix("volar sweep: ")
+
+
+def test_sweep_best_equals_the_cli(tmp_path):
+    path = sweep_folder(tmp_path)
+    text = volar.sweep_csv(path)
+    out = tmp_path / "out.csv"
+    out.write_text(text)
+    table = volar.sweep(path)
+    parameter = text.split(",")[0]
+    for column in ["CL", "Cn"]:
+        for greatest in [False, True]:
+            got = volar.sweep_best(out, column, greatest=greatest)
+            flag = ["--greatest"] * greatest
+            assert got == cli_best(out, f"--best={column}", *flag)
+            assert volar.sweep_best(text=text, column=column, greatest=greatest) == got
+            (row,) = got["rows"]
+            want = max(table[column]) if greatest else min(table[column])
+            assert row["outputs"][column] == want == table[column][row["row"] - 1]
+            per = volar.sweep_best(out, column, greatest=greatest, per=parameter)
+            assert per == cli_best(out, f"--best={column}", f"--per={parameter}", *flag)
+            assert len(per["rows"]) == len(set(table[parameter])) > 1
+            assert row in per["rows"]
+    # Failed and NaN rows take no part.
+    bad = tmp_path / "bad.csv"
+    bad.write_text("target(CL),CL,CD,error\n1,0.1,NaN,\n1,0.2,0.5,\n2,,,singular\n")
+    got = volar.sweep_best(bad, "CD", per="CL")
+    assert got == cli_best(bad, "--best=CD", "--per=CL")
+    assert got == {
+        "column": "CD",
+        "greatest": False,
+        "per": "target(CL)",
+        "rows": [{"row": 2, "parameters": {"target(CL)": 1.0}, "outputs": {"CL": 0.2, "CD": 0.5}}],
+    }
+    assert volar.sweep_best(bad, "CL")["rows"][0]["outputs"]["CD"] is None
+
+
+def test_sweep_best_refusals(tmp_path):
+    csv_file = tmp_path / "x.csv"
+    csv_file.write_text("a,CL,error\n0,0.1,\n")
+    not_a_sweep = tmp_path / "y.csv"
+    not_a_sweep.write_text("not a sweep\n")
+    for name, column, per in [(csv_file, "CD", None), (csv_file, "CL", "b"), (not_a_sweep, "CL", None)]:
+        flags = [f"--best={column}"] + ([f"--per={per}"] if per else [])
+        with pytest.raises(ValueError) as e:
+            volar.sweep_best(name, column, per=per)
+        assert str(e.value) == cli_best(name, *flags, code=1)
+        # From the text there is no path in front.
+        with pytest.raises(ValueError) as of_text:
+            volar.sweep_best(text=name.read_text(), column=column, per=per)
+        assert str(e.value) == f"{name}: {of_text.value}"
+    with pytest.raises(OSError, match=r"^can't read .*missing\.csv: "):
+        volar.sweep_best(tmp_path / "missing.csv", "CL")
+    for args, kwargs, want in [
+        ((csv_file, "CL"), {"text": "a"}, "give a CSV path or text=, not both"),
+        ((), {"column": "CL"}, "give a CSV path or text="),
+        ((csv_file,), {}, "give the output column to compare"),
+    ]:
+        with pytest.raises(TypeError) as e:
+            volar.sweep_best(*args, **kwargs)
+        assert str(e.value) == want
+
+
+def test_sweep_best_stubs_follow_the_schema():
+    schema = json.loads(
+        (ROOT / "docs" / "schema" / "sweep-best.schema.json").read_text(encoding="utf-8")
+    )
+    dicts = _stub_dicts()
+    row = schema["properties"]["rows"]["items"]
+    for part, name in [(schema, "_SweepBest"), (row, "_BestRow")]:
+        req, opt, _ = dicts[name]
+        assert req == set(part["required"]) == set(part["properties"]) and not opt, name

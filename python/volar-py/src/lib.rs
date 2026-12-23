@@ -1060,6 +1060,51 @@ fn sweep_summary<'py>(
     summary_dict(py, s)
 }
 
+/// The rows of a CSV `volar sweep` wrote with the least value of the
+/// output `column` (with `greatest=True` the greatest), as `volar sweep
+/// --summary CSV --best COLUMN --json` prints them: a dict with `column`,
+/// `greatest`, `per` and `rows`, each a dict with `row` (from 1),
+/// `parameters` and `outputs` (values by column name, None for NaN). `per`
+/// names a parameter: one row for each of its values. Failed rows and NaN
+/// take no part; the first of equal rows is taken. `text=` reads the CSV
+/// text itself instead of a file. Raises OSError when the file can't be
+/// read, and ValueError with `volar sweep`'s message for a file that is
+/// not a sweep CSV or a name that is no column of it.
+#[pyfunction]
+#[pyo3(signature = (path=None, column=None, *, text=None, greatest=false, per=None))]
+fn sweep_best<'py>(
+    py: Python<'py>,
+    path: Option<std::path::PathBuf>,
+    column: Option<&str>,
+    text: Option<String>,
+    greatest: bool,
+    per: Option<&str>,
+) -> PyResult<Bound<'py, PyAny>> {
+    use pyo3::exceptions::{PyOSError, PyTypeError};
+    let (text, name) = match (path, text) {
+        (Some(_), Some(_)) => {
+            return Err(PyTypeError::new_err("give a CSV path or text=, not both"));
+        }
+        (None, None) => return Err(PyTypeError::new_err("give a CSV path or text=")),
+        (None, Some(t)) => (t, String::new()),
+        (Some(path), None) => {
+            let bytes = std::fs::read(&path)
+                .map_err(|e| PyOSError::new_err(format!("can't read {}: {e}", path.display())))?;
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            (text, format!("{}: ", path.display()))
+        }
+    };
+    let Some(column) = column else {
+        return Err(PyTypeError::new_err("give the output column to compare"));
+    };
+    let refused = |e: String| PyValueError::new_err(format!("{name}{e}"));
+    let table =
+        volar_aero::sweep::read_sweep_file_csv(&text).map_err(|e| refused(e.to_string()))?;
+    let found = volar_aero::sweep::best_rows(&table, column, greatest, per).map_err(refused)?;
+    let json = volar_cli::sweep_best::best_json(&table, column, greatest, &found).to_string();
+    py.import("json")?.getattr("loads")?.call1((json,))
+}
+
 /// The `sweep_summary` dict of a summary (T1776).
 fn summary_dict(py: Python<'_>, s: volar_aero::sweep::SweepSummary) -> PyResult<Bound<'_, PyDict>> {
     let d = PyDict::new(py);
@@ -1099,6 +1144,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(modes, m)?)?;
     m.add_function(wrap_pyfunction!(sensitivities, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;
+    m.add_function(wrap_pyfunction!(sweep_best, m)?)?;
     m.add_function(wrap_pyfunction!(rerun_failed, m)?)?;
     m.add_function(wrap_pyfunction!(failed_parameters, m)?)?;
     m.add_class::<Model>()?;

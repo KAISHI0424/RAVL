@@ -7,7 +7,11 @@
 //! 3D points.
 //!
 //! The section plane stays parallel to AVL's x-z plane, as AVL's own
-//! sections do (dihedral moves the leading edges, not the section planes).
+//! sections do (dihedral moves the leading edges, not the section planes),
+//! unless the surface is steep somewhere (task T2562): in a fin, sections
+//! parallel to the x-z plane would leave no volume between them. Every
+//! section of such a surface stands across the surface instead
+//! ([`steep_normals`]).
 
 use crate::Vec3;
 use crate::placement::PlacedSection;
@@ -43,6 +47,56 @@ pub fn place_point(at: &PlacedSection, x: f64, z: f64) -> Vec3 {
     )
 }
 
+/// [`place_point`] with the section standing in the plane of the x axis and
+/// the unit vector `n` (square to x) instead of the x-z plane: the height
+/// goes along `n`, and the incidence turns the section in that plane, about
+/// the surface's own span line, as AVL's flow condition takes it.
+/// `n = (0, 0, 1)` is [`place_point`].
+pub fn place_point_across(at: &PlacedSection, x: f64, z: f64, n: Vec3) -> Vec3 {
+    let up = z * at.chcos - x * at.chsin;
+    Vec3::new(
+        at.le.x + x * at.chcos + z * at.chsin,
+        at.le.y + up * n.y,
+        at.le.z + up * n.z,
+    )
+}
+
+/// The smallest `|n_z|` of a surface normal `n` that is not steep: cos 45
+/// degrees.
+const STEEP: f64 = std::f64::consts::FRAC_1_SQRT_2;
+
+/// For a surface that is steep somewhere, the unit normal each section
+/// stands along ([`place_point_across`]); `None` for any other surface, whose
+/// sections stay parallel to the x-z plane (task T2562).
+///
+/// The normal is AVL's (`amake.f`: `ENSY = -DZ`, `ENSZ = DY` over their
+/// length), from the leading edges of the section's neighbours in the y-z
+/// plane. The surface is steep when a normal is more than 45 degrees from
+/// vertical at some section. Then every section uses its normal, so that
+/// both sides of a winglet or a duct join up. With `mirror` (`YDUPLICATE`),
+/// a section on the mirror plane stays in it, so that it meets its image,
+/// unless the surface itself stands on that plane. A section whose neighbours
+/// share its y and z has no normal, and the surface counts as not steep.
+pub fn steep_normals(placed: &[PlacedSection], mirror: Option<f64>) -> Option<Vec<Vec3>> {
+    let last = placed.len().checked_sub(1)?;
+    let mut normals = (0..=last)
+        .map(|k| {
+            let d = placed[(k + 1).min(last)].le - placed[k.saturating_sub(1)].le;
+            let n = Vec3::new(0.0, -d.z, d.y).normalize_or_zero();
+            (n != Vec3::ZERO).then_some(n)
+        })
+        .collect::<Option<Vec<_>>>()?;
+    if normals.iter().all(|n| n.z.abs() >= STEEP) {
+        return None;
+    }
+    for (n, at) in normals.iter_mut().zip(placed) {
+        if mirror == Some(at.le.y) && n.z != 0.0 {
+            *n = Vec3::new(0.0, 0.0, n.z.signum());
+        }
+    }
+    Some(normals)
+}
+
 /// The ring of `shape` placed as `at`: every upper and lower point of the
 /// shape through [`place_point`].
 pub fn section_ring(shape: &SectionShape, at: &PlacedSection) -> Ring {
@@ -54,6 +108,21 @@ pub fn section_ring(shape: &SectionShape, at: &PlacedSection) -> Ring {
         lower: (0..n)
             .map(|i| place_point(at, shape.x_lower[i], shape.z_lower[i]))
             .collect(),
+    }
+}
+
+/// [`section_ring`] with the section standing along `n`
+/// ([`place_point_across`]).
+pub fn section_ring_across(shape: &SectionShape, at: &PlacedSection, n: Vec3) -> Ring {
+    let side = |x: &[f64], z: &[f64]| -> Vec<Vec3> {
+        x.iter()
+            .zip(z)
+            .map(|(&x, &z)| place_point_across(at, x, z, n))
+            .collect()
+    };
+    Ring {
+        upper: side(&shape.x_upper, &shape.z_upper),
+        lower: side(&shape.x_lower, &shape.z_lower),
     }
 }
 
@@ -649,17 +718,16 @@ fn wing_mesh_options(
         flat_thickness,
     } = options;
     let intervals = crate::placement::surface_intervals(surface);
+    let placed: Vec<_> = intervals
+        .iter()
+        .map(|i| i.left)
+        .chain(intervals.last().map(|i| i.right))
+        .collect();
+    let steep = steep_normals(&placed, surface.y_duplicate);
     // The normals of the sections, for those given a thickness (T2552).
-    let normals = match (flat_thickness, intervals.last()) {
-        (Some(_), Some(last)) => {
-            let placed: Vec<_> = intervals
-                .iter()
-                .map(|i| i.left)
-                .chain([last.right])
-                .collect();
-            crate::plate::section_normals(&placed)
-        }
-        _ => Vec::new(),
+    let normals = match flat_thickness {
+        Some(_) => crate::plate::section_normals(&placed),
+        None => Vec::new(),
     };
     let mut rings = Vec::with_capacity(surface.sections.len());
     for (k, sec) in surface.sections.iter().enumerate() {
@@ -694,13 +762,13 @@ fn wing_mesh_options(
             }
             None => shape,
         };
-        let at = match intervals.get(k) {
-            Some(i) => i.left,
-            None => match intervals.last() {
-                Some(i) => i.right,
-                None => return Err(WingMeshError::Loft(LoftError::TooFewRings(1))),
-            },
+        let Some(&at) = placed.get(k) else {
+            return Err(WingMeshError::Loft(LoftError::TooFewRings(1)));
         };
+        if let Some(n) = &steep {
+            rings.push(section_ring_across(&shape, &at, n[k]));
+            continue;
+        }
         if !was_flat {
             rings.push(section_ring(&shape, &at));
             continue;

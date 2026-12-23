@@ -23,6 +23,11 @@ Each surface is lofted through its sections in file order:
 - Every section's airfoil (`NACA`, `AIRFOIL`, `AFILE`, or the flat default)
   is placed as AVL places it: scaled to the chord, turned by the
   incidence, moved to the leading edge.
+- Sections stand parallel to the x-z plane, as in AVL, unless the surface
+  is steep somewhere (more than 45 degrees from level: a fin, a V-tail, a
+  winglet). Then every section of that surface stands across the surface,
+  so a vertical fin with `NACA 0009` is as thick in y as a level tail is
+  in z. A root section on the `YDUPLICATE` plane stays in that plane.
 - Neighbouring sections are joined by straight (ruled) panels, station by
   station, which is the linear blend of their shapes. Both ends are closed
   by flat tip caps split at the stations.

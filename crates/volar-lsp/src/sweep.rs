@@ -30,6 +30,12 @@ fn parameter_paths(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<String>
             out.push(n.to_string());
         }
     }
+    // T1560: the targets the base run case trims variables to.
+    for (name, _) in volar_io::sweep::TARGET_NAMES {
+        if !out.iter().any(|o| o == name) && target_error(name, s, path).is_none() {
+            out.push(name.to_string());
+        }
+    }
     for p in volar_io::avl::model_paths(&avl) {
         // `Mach` is a run-case name and a header value: listed once.
         if !out.contains(&p) {
@@ -2556,6 +2562,56 @@ fn sensitivity_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usi
         .collect()
 }
 
+/// The base run case's trimmed variables (T1560): each one's sweep path
+/// and the constraint it is trimmed to, by the run file's name for it;
+/// empty without a run file or such a case.
+fn base_trims(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(String, String)> {
+    use volar_io::run::tables::Variable;
+    let run = used_files(s, path)[1].clone();
+    let cases = all_cases(s, path, run.as_deref());
+    let case = s.case.unwrap_or(1) as u64;
+    let Some(rows) = cases
+        .iter()
+        .find(|c| c["number"].as_u64() == Some(case))
+        .and_then(|c| c["constraints"].as_array())
+    else {
+        return Vec::new();
+    };
+    rows.iter()
+        .map(|c| {
+            let v = c["variable"].as_str().unwrap_or("");
+            let name = Variable::ALL
+                .iter()
+                .position(|x| x.name().trim_ascii_end() == v.as_bytes())
+                .map_or(v, |k| RUN_CASE_NAMES[k]);
+            (
+                name.to_string(),
+                c["constraint"].as_str().unwrap_or("").to_string(),
+            )
+        })
+        .collect()
+}
+
+/// T1560: why `volar sweep` refuses a parameter named after the trim
+/// target `name` ([`volar_io::sweep::TARGET_NAMES`]): the base run case
+/// trims no variable to it, or only ones the sweep sets directly.
+fn target_error(name: &str, s: &SweepFile, path: Option<&std::path::Path>) -> Option<String> {
+    let constraint = volar_io::sweep::target_constraint(name)?.name();
+    let to_it: Vec<String> = base_trims(s, path)
+        .into_iter()
+        .filter(|(_, c)| c.as_bytes() == constraint.trim_ascii_end())
+        .map(|(v, _)| v)
+        .collect();
+    let swept = |v: &String| s.parameters.iter().any(|p| p.path == *v);
+    if to_it.iter().any(|v| !swept(v)) {
+        return None;
+    }
+    Some(volar_io::sweep::target_refusal(
+        name,
+        to_it.first().map(String::as_str),
+    ))
+}
+
 /// T1925: the parameters and derived paths `volar sweep` refuses to bind,
 /// when the model beside the sweep file reads: each one's line and
 /// `volar sweep`'s message (T1945: every one, not only the first), in the
@@ -2564,7 +2620,8 @@ fn sensitivity_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usi
 /// name) that name no value of the model, with
 /// `volar_io::avl::model_value`'s message; then (T1927) `[[derived]]` paths
 /// that are run-case, control or design names or name no value; then the
-/// other names that are none of the run-case, control and design names.
+/// other names that are none of the run-case, control and design names, and
+/// (T1560) the trim targets the base run case has no use for.
 fn binding_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, String)> {
     let Some(avl) = read_model(s, path) else {
         return Vec::new();
@@ -2601,14 +2658,17 @@ fn binding_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, 
         .parameters
         .iter()
         .filter(|p| !named(&p.path) && !volar_io::avl::is_model_path(&p.path))
-        .map(|p| {
-            (
-                p.line,
+        .filter_map(|p| {
+            let message = if volar_io::sweep::target_constraint(&p.path).is_some() {
+                // T1560.
+                target_error(&p.path, s, path)?
+            } else {
                 format!(
                     "`{}` is not a run-case variable, control or design variable",
                     p.path
-                ),
-            )
+                )
+            };
+            Some((p.line, message))
         });
     model.chain(derived).chain(plain).collect()
 }
@@ -2641,6 +2701,19 @@ fn used_cases(
     path: Option<&std::path::Path>,
     run: Option<&std::path::Path>,
 ) -> Vec<Value> {
+    all_cases(s, path, run)
+        .iter()
+        // T2346: and the variables a trim drives.
+        .map(|c| json!({"number": c["number"], "title": c["title"], "trim": c["trim"]}))
+        .collect()
+}
+
+/// [`used_cases`] with all that [`crate::run::run_cases`] gives of a case.
+fn all_cases(
+    s: &SweepFile,
+    path: Option<&std::path::Path>,
+    run: Option<&std::path::Path>,
+) -> Vec<Value> {
     let (Some(dir), Some(run)) = (
         path.map(|p| p.parent().unwrap_or(std::path::Path::new(""))),
         run,
@@ -2656,16 +2729,7 @@ fn used_cases(
         &String::from_utf8_lossy(&model_bytes),
         Some(&String::from_utf8_lossy(&run_bytes)),
     );
-    answer["cases"]
-        .as_array()
-        .map(|cases| {
-            cases
-                .iter()
-                // T2346: and the variables a trim drives.
-                .map(|c| json!({"number": c["number"], "title": c["title"], "trim": c["trim"]}))
-                .collect()
-        })
-        .unwrap_or_default()
+    answer["cases"].as_array().cloned().unwrap_or_default()
 }
 
 /// The `[output]` column names `volar sweep` knows (T1753): its outputs and

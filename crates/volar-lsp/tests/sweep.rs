@@ -1202,6 +1202,8 @@ fn the_form_lists_the_parameter_paths() {
     assert_eq!(avl.control_names(), controls);
     want.extend(controls.map(String::from));
     assert!(avl.design_names().is_empty());
+    // T1560: vanilla.run case 1 trims to these; its CL's alpha is swept.
+    want.extend(["Cl", "Cm", "Cn"].map(String::from));
     for p in volar_io::avl::model_paths(&avl) {
         if !want.contains(&p) {
             want.push(p);
@@ -1215,6 +1217,44 @@ fn the_form_lists_the_parameter_paths() {
     let missing = text.replace("vanilla.avl", "no-such.avl");
     assert_eq!(sweep_form_at(&missing, Some(&here))["paths"], names);
     assert_eq!(sweep_form(text)["paths"], names);
+}
+
+/// T1560: `paths` holds, after the control and design names, the trim
+/// targets the base run case trims a variable to that the sweep does not
+/// set itself; a sweep of one gets no diagnostic.
+#[test]
+fn the_paths_hold_the_base_cases_targets() {
+    let runs = volar_testdata::runs_dir();
+    let here = runs.join("s.sweep.toml");
+    let targets = |model: &str, swept: &str| {
+        let text = format!(
+            "[sweep]\nmodel = \"{model}\"\n[[parameter]]\npath = \"{swept}\"\nvalues = [0]\n"
+        );
+        let paths: Vec<String> =
+            serde_json::from_value(sweep_form_at(&text, Some(&here))["paths"].clone()).unwrap();
+        let names = volar_io::sweep::TARGET_NAMES.map(|(n, _)| n);
+        paths
+            .into_iter()
+            .filter(|p| names.contains(&p.as_str()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(targets("plane.avl", "Mach"), ["CL", "Cl", "Cm", "Cn"]);
+    assert_eq!(targets("plane.avl", "CL"), ["CL", "Cl", "Cm", "Cn"]);
+    assert_eq!(targets("plane.avl", "alpha"), ["Cl", "Cm", "Cn"]);
+    assert_eq!(targets("plane.avl", "rudder"), ["CL", "Cl", "Cm"]);
+    assert_eq!(targets("b737.avl", "Mach"), ["CL", "Cm"]);
+    assert!(targets("square.avl", "Mach").is_empty());
+    // plane.avl's paths in full: the targets come right after `rudder`.
+    let text = "[sweep]\nmodel = \"plane.avl\"\n[[parameter]]\npath = \"CL\"\nvalues = [0]\n";
+    let form = sweep_form_at(text, Some(&here));
+    let paths = form["paths"].as_array().unwrap();
+    let at = paths.iter().position(|p| p == "CL").unwrap();
+    assert_eq!(paths[at - 1], "rudder");
+    assert!(
+        sweep_diagnostics_at(text, Some(&here))
+            .iter()
+            .all(|d| d.severity != Some(DiagnosticSeverity::ERROR))
+    );
 }
 
 /// T1753: the column names are the CLI's own.

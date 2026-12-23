@@ -315,6 +315,29 @@ and the CSV gains the columns `iterations` (the Newton steps) and
 `trim(VARIABLE)` for each variable still trimmed (degrees, `pb/2V`, ...,
 deflections, as the run file gives them). A point whose trim fails keeps
 AVL's message in `error` (`Cannot trim.  Alpha too large. ...`).
+
+A parameter of such a sweep may also be a trim target of the base case
+(T1560): `CL`, `CY`, `Cl`, `Cm` or `Cn` (the run file's `CL`, `CY`, `Cl
+roll mom`, `Cm pitchmom` and `Cn yaw  mom`). Each point then trims the
+variable the base case drives to it to the point's value, as `volar trim
+--cl` does for the lift coefficient:
+
+```toml
+[[parameter]]
+path = "CL"
+values = [0.3, 0.5]
+```
+
+Its CSV column is `target(CL)`, so that it can't be mistaken for the
+output column `CL`. The `Cl` and `Cn` targets are the run file's: in
+stability axes and with the signs AVL prints, while the output columns
+`Cl` and `Cn` are about the geometry's axes (x aft, z up), so a target
+`Cn` of 0.001 at a small angle of attack gives a `Cn` column of about
+-0.001. A target is refused with its line when the base case
+trims no variable to it, or when the sweep also sets that variable
+directly (`alpha` beside `CL`). A control or design variable of the model
+with such a name comes first.
+
 Sensitivities of a trimmed sweep are refused for now (T1557).
 
 On the sub sample (as the sampling examples above), run case 2 trims

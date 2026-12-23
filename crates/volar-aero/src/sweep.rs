@@ -489,7 +489,9 @@ impl std::fmt::Display for BindError {
 
 impl std::error::Error for BindError {}
 
-pub use volar_io::sweep::{PointGroups, RUN_CASE_NAMES, point_groups};
+pub use volar_io::sweep::{
+    PointGroups, RUN_CASE_NAMES, TARGET_NAMES, parameter_column, point_groups,
+};
 
 /// The run-case values and design changes of each point of a sweep file
 /// ([`volar_io::sweep::SweepFile::points`]): each parameter's value set on
@@ -547,11 +549,15 @@ fn bind_rows(
             } else if let Some(k) = design_names.iter().position(|n| *n == name) {
                 Ok(Slot::Design(k))
             } else {
+                // T1560: this base sets every variable directly.
+                let message = if volar_io::sweep::target_constraint(name).is_some() {
+                    volar_io::sweep::target_refusal(name, None)
+                } else {
+                    format!("`{name}` is not a run-case variable, control or design variable")
+                };
                 Err(BindError {
                     line: p.line,
-                    message: format!(
-                        "`{name}` is not a run-case variable, control or design variable"
-                    ),
+                    message,
                 })
             }
         })
@@ -1339,7 +1345,10 @@ fn run_file_value(p: &OperatingPoint, v: usize, bref: f64, cref: f64, axes: Axis
 /// parameters as `volar trim` sets its options (a run-case variable or a
 /// control parameter makes that variable direct at the value, `Mach` and
 /// `CDo` replace the case's, a design variable sets its change, a model
-/// path edits the geometry as [`sweep_file_csv_models_with`] does) and is
+/// path edits the geometry as [`sweep_file_csv_models_with`] does; a
+/// [`TARGET_NAMES`] name (T1560) sets the value a variable is trimmed to,
+/// as `volar trim --cl` does, its column [`parameter_column`]'s
+/// `target(CL)`) and is
 /// trimmed with `EXEC` ([`crate::exec::exec_with_setup`],
 /// [`crate::exec::TRIM_ITERATIONS`]) from a fresh session's state (zero
 /// angles, rates and deflections), the bodies set up about the case's
@@ -1356,8 +1365,8 @@ fn run_file_value(p: &OperatingPoint, v: usize, bref: f64, cref: f64, axes: Axis
 /// exact.
 ///
 /// # Errors
-/// [`SweepFileError`]: an unknown parameter name or output column, and
-/// sensitivity paths (a trimmed sensitivity is T1557).
+/// [`SweepFileError`]: an unknown parameter name or output column, a
+/// target no variable is trimmed to, and sensitivity paths (a trimmed sensitivity is T1557).
 #[allow(clippy::too_many_arguments)]
 pub fn sweep_file_csv_trimmed(
     sweep: &volar_io::sweep::SweepFile,
@@ -1428,6 +1437,8 @@ pub fn sweep_file_csv_trimmed(
         Run(usize),
         Control(usize),
         Design(usize),
+        /// T1560: a constraint's value, by its index (from 0).
+        Target(usize),
         Model,
     }
     let mut slots = Vec::with_capacity(sweep.parameters.len());
@@ -1446,6 +1457,8 @@ pub fn sweep_file_csv_trimmed(
                 Slot::Control(k)
             } else if let Some(k) = designs.iter().position(|n| *n == name) {
                 Slot::Design(k)
+            } else if let Some(c) = volar_io::sweep::target_constraint(name) {
+                Slot::Target(c.index() - 1)
             } else if volar_io::avl::is_model_path(name) {
                 volar_io::avl::model_value(file, name).map_err(bind)?;
                 Slot::Model
@@ -1472,14 +1485,27 @@ pub fn sweep_file_csv_trimmed(
     let trimmed: Vec<usize> = (0..base.icon.len())
         .filter(|&v| base.icon[v] != own(v) && !slots.iter().any(|s| direct(s) == Some(v)))
         .collect();
-    let mut extra = vec![ITERATIONS_COLUMN.to_string()];
-    extra.extend(trimmed.iter().map(|&v| {
-        trim_column(if v < IVTOT {
+    let variable = |v: usize| {
+        if v < IVTOT {
             RUN_CASE_NAMES[v]
         } else {
             controls[v - IVTOT]
-        })
-    }));
+        }
+    };
+    // T1560: a target must still drive a variable.
+    for (slot, p) in slots.iter().zip(&sweep.parameters) {
+        if let Slot::Target(c) = *slot
+            && !trimmed.iter().any(|&v| base.icon[v] == c + 1)
+        {
+            let dropped = (0..base.icon.len()).find(|&v| base.icon[v] == c + 1);
+            return Err(SweepFileError::Bind(BindError {
+                line: p.line,
+                message: volar_io::sweep::target_refusal(&p.path, dropped.map(variable)),
+            }));
+        }
+    }
+    let mut extra = vec![ITERATIONS_COLUMN.to_string()];
+    extra.extend(trimmed.iter().map(|&v| trim_column(variable(v))));
     extra.extend(wanted_modes.iter().map(|&k| MODE_COLUMNS[k].to_string()));
     let model: Vec<usize> = (0..slots.len())
         .filter(|&k| matches!(slots[k], Slot::Model))
@@ -1550,6 +1576,7 @@ pub fn sweep_file_csv_trimmed(
                         Slot::Run(5) => c.mach = x,
                         Slot::Run(6) => c.cdref = x,
                         Slot::Design(k) => deldes[k] = x,
+                        Slot::Target(k) => c.conval[k] = x,
                         _ => {}
                     }
                 }
@@ -1778,7 +1805,11 @@ fn csv_text<'a>(
     >,
 ) -> String {
     let with_derivatives = pick.iter().any(|(d, _)| *d);
-    let mut out: Vec<String> = sweep.parameters.iter().map(|p| p.path.clone()).collect();
+    let mut out: Vec<String> = sweep
+        .parameters
+        .iter()
+        .map(|p| parameter_column(&p.path))
+        .collect();
     out.extend(columns.iter().cloned());
     for path in &sweep.sensitivities {
         out.extend(columns.iter().map(|c| sensitivity_column(c, path)));
@@ -2260,7 +2291,7 @@ impl std::error::Error for RerunError {}
 /// ([`run_sweep_file_points`]), every other line as in the text (line
 /// ends kept): what `volar sweep FILE --rerun-failed CSV` writes (T1787;
 /// here since T1789 for the Python API). The CSV must be one the file
-/// writes: its parameter columns are the file's parameter paths, its rows
+/// writes: its parameter columns are [`parameter_column`]'s, its rows
 /// its points in order (bit for bit), and the new rows' header equals its
 /// header. A CSV without failed rows comes back as it is.
 ///
@@ -2345,7 +2376,11 @@ type FailedRows = (Vec<usize>, Vec<Vec<f64>>, Vec<String>);
 fn failed_rows_of(path: &std::path::Path, csv: &str) -> Result<FailedRows, RerunError> {
     let table = read_sweep_file_csv(csv).map_err(RerunError::Csv)?;
     let (sweep, ..) = checked_sweep_file(path).map_err(RerunError::Sweep)?;
-    let paths: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();
+    let paths: Vec<String> = sweep
+        .parameters
+        .iter()
+        .map(|p| parameter_column(&p.path))
+        .collect();
     if table.parameters != paths {
         return Err(RerunError::Mismatch(format!(
             "its parameter columns ({}) are not the sweep file's ({})",
@@ -2375,7 +2410,7 @@ fn failed_rows_of(path: &std::path::Path, csv: &str) -> Result<FailedRows, Rerun
     Ok((
         failed,
         points,
-        paths.iter().map(|p| (*p).to_string()).collect(),
+        sweep.parameters.iter().map(|p| p.path.clone()).collect(),
     ))
 }
 

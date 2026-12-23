@@ -145,7 +145,10 @@ is trimmed with EXEC from a fresh session's state, bit for bit what
 geometry, Mach number and reference point sharing their setup; after the
 outputs come `ITERATIONS_COLUMN` (`iterations`, the Newton steps) and a
 `trim_column` (`trim(alpha)`, `trim(elevator)`) per variable still
-trimmed, in the run file's units, and a failed trim leaves AVL's message
+trimmed, in the run file's units, a `TARGET_NAMES` parameter (`CL`, `CY`,
+`Cl`, `Cm`, `Cn`; T1560) sets the value its variable is trimmed to at each
+point (`sweep_targets.rs`; `parameter_column` names its column
+`target(CL)`), and a failed trim leaves AVL's message
 (`Cannot trim.  Alpha too large. ...`) in `error`. With any of
 the `MODE_COLUMNS` in `[output]` (T1554) every point goes this way, and
 its `ModeBase` (the base case's `PARVAL` and the mass file's length

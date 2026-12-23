@@ -411,7 +411,11 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         return ExitCode::FAILURE;
     }
     let mut out = String::new();
-    let header: Vec<&str> = sweep.parameters.iter().map(|p| p.path.as_str()).collect();
+    let header: Vec<String> = sweep
+        .parameters
+        .iter()
+        .map(|p| volar_aero::sweep::parameter_column(&p.path))
+        .collect();
     out.push_str(&header.join(","));
     out.push('\n');
     let points = sweep.points();

@@ -1147,6 +1147,55 @@ impl SplitMix64 {
 /// from `volar_aero::sweep` by T1892, which re-exports it.)
 pub const RUN_CASE_NAMES: [&str; 7] = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
 
+/// The trim targets a sweep file's parameters may set (T1560), with the
+/// constraint each one is: the run file's `CL`, `CY`, `Cl roll mom`,
+/// `Cm pitchmom` and `Cn yaw  mom`. A parameter so named gives the value
+/// the base run case trims its variable to; a control or design variable
+/// of the model with that name comes first.
+pub const TARGET_NAMES: [(&str, crate::run::tables::Constraint); 5] = {
+    use crate::run::tables::Constraint;
+    [
+        ("CL", Constraint::Cl),
+        ("CY", Constraint::Cy),
+        ("Cl", Constraint::RollMoment),
+        ("Cm", Constraint::PitchMoment),
+        ("Cn", Constraint::YawMoment),
+    ]
+};
+
+/// The constraint of a [`TARGET_NAMES`] name.
+#[must_use]
+pub fn target_constraint(name: &str) -> Option<crate::run::tables::Constraint> {
+    TARGET_NAMES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|&(_, c)| c)
+}
+
+/// Why a [`TARGET_NAMES`] parameter is refused (T1560): `dropped` is the
+/// variable the base run case trims to it when the sweep sets that
+/// variable itself, else no variable of the base case is trimmed to it.
+#[must_use]
+pub fn target_refusal(name: &str, dropped: Option<&str>) -> String {
+    match dropped {
+        Some(v) => format!(
+            "`{name}` is the trim target of `{v}`, which the sweep sets directly: sweep one of them"
+        ),
+        None => format!("`{name}` is a trim target, but the base run case trims no variable to it"),
+    }
+}
+
+/// The CSV column of the parameter `path`: the path itself, or for a
+/// [`TARGET_NAMES`] name `target(CL)`, apart from the output column `CL`
+/// (T1560).
+#[must_use]
+pub fn parameter_column(path: &str) -> String {
+    match target_constraint(path) {
+        Some(_) => format!("target({path})"),
+        None => path.to_string(),
+    }
+}
+
 /// The geometries and design sets a sweep's points make (T1556), as
 /// `volar sweep --dry-run` reports them.
 #[derive(Debug, Clone, PartialEq, Eq)]

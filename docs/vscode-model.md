@@ -106,7 +106,9 @@ number of points the sweep runs, the count `volar sweep` checks against
 the names a parameter may set, in the order `volar sweep` binds them: the
 run-case names `alpha`, `beta`, `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`,
 then, when the model beside the sweep file reads, its control and design
-names and its model paths, each once), `"columns"` (T1753: the `[output]`
+names, the trim targets `CL`, `CY`, `Cl`, `Cm`, `Cn` the base run case
+trims a variable to that the sweep does not set (T1560) and its model
+paths, each once), `"columns"` (T1753: the `[output]`
 column names `volar sweep` knows: its outputs, derivatives and mode
 columns), `"uses"` (T1758: `{"mass", "run"}`, the files `volar sweep`
 reads: the named file beside the sweep file, or else the model's

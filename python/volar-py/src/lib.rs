@@ -24,6 +24,9 @@ use volar_aero::exec::{
     Solution, SolveError, TRIM_ITERATIONS, TrimError, TrimStep, Trimmed, case_constraints,
     exec_with_setup, operating_point,
 };
+use volar_cli::trim_edit::{
+    TrimTargets, control_index, edit_case, edit_default_constraints, edit_default_point,
+};
 use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
 use volar_io::case::{Case, RunFile};
@@ -1269,7 +1272,8 @@ impl SolvedRun {
 /// solve` and its listings solve it: directly when the case sets every
 /// variable itself, else trimmed from a fresh state. `earlier` is another
 /// case's setup, used again when this case has its Mach number and
-/// reference point. Raises ValueError with the message those commands
+/// reference point. `targets` change AVL's default case; a run file's
+/// cases come edited ([`Overrides::apply`]). Raises ValueError with the message those commands
 /// print for a case that is not there or can't be solved.
 fn solved_case(
     py: Python<'_>,
@@ -1277,6 +1281,7 @@ fn solved_case(
     model: &Model,
     case: usize,
     earlier: Option<&Prepared>,
+    targets: &TrimTargets,
 ) -> PyResult<SolvedRun> {
     if case == 0 {
         return Err(PyValueError::new_err("run cases count from 1"));
@@ -1292,15 +1297,21 @@ fn solved_case(
             path.display()
         ),
     };
-    let run = case_constraints(run_file, &file.header, n_controls, case - 1)
+    let mut run = case_constraints(run_file, &file.header, n_controls, case - 1)
         .map_err(|e| PyValueError::new_err(format!("{run_name}: {e}")))?;
-    let direct = operating_point(
+    let mut direct = operating_point(
         run_file,
         &file.header,
         n_controls,
         case - 1,
         AxisOptions::default(),
     );
+    if !matches!(run_file, RunFile::Read { .. }) {
+        edit_default_constraints(&mut run, targets);
+        if let Ok(p) = &mut direct {
+            edit_default_point(p, targets);
+        }
+    }
     let same = |s: &&Prepared| {
         s.mach.to_bits() == run.mach.to_bits()
             && s.xyz_ref.map(f64::to_bits) == run.xyz_ref.map(f64::to_bits)
@@ -1314,7 +1325,7 @@ fn solved_case(
             xyz_ref: s.xyz_ref,
             cdref: run.cdref,
         },
-        None => model.prepare(case, None, None, None)?,
+        None => model.prepare(case, Some(run.mach), None, None)?,
     };
     let solved = match direct {
         Ok(point) => {
@@ -1339,24 +1350,89 @@ fn solved_case(
     Ok(SolvedRun { setup, run, solved })
 }
 
+// T2646.
+/// `volar solve`'s `--alpha`, `--beta`, `--mach` and `--control`: angles
+/// and deflections in degrees.
+#[derive(Default)]
+struct Overrides {
+    alpha: Option<f64>,
+    beta: Option<f64>,
+    mach: Option<f64>,
+    controls: Vec<(String, f64)>,
+}
+
+impl Overrides {
+    /// The overrides by control index, with the run file's cases `cases`
+    /// of `model`, just read from `path`, edited for them.
+    fn apply(
+        &self,
+        model: &mut Model,
+        path: &std::path::Path,
+        cases: &[usize],
+    ) -> PyResult<TrimTargets> {
+        let numbers = [
+            ("alpha", self.alpha),
+            ("beta", self.beta),
+            ("mach", self.mach),
+        ];
+        let numbers = numbers.iter().filter_map(|(n, v)| Some((*n, (*v)?)));
+        let controls = self.controls.iter().map(|(n, v)| (n.as_str(), *v));
+        for (name, value) in numbers.chain(controls) {
+            if !value.is_finite() {
+                return Err(PyValueError::new_err(format!("{name} must be finite")));
+            }
+        }
+        let loaded = Arc::get_mut(&mut model.inner).expect("a model just read has one owner");
+        let names = loaded.case.avl.control_names();
+        let name = path.display().to_string();
+        let index = |(wanted, deg): &(String, f64)| {
+            let i = control_index(&names, wanted, &name).map_err(PyValueError::new_err)?;
+            Ok((i, *deg))
+        };
+        let targets = TrimTargets {
+            alpha: self.alpha,
+            beta: self.beta,
+            mach: self.mach,
+            controls: self.controls.iter().map(index).collect::<PyResult<_>>()?,
+            ..TrimTargets::default()
+        };
+        let r = volar_aero::references(&loaded.case.avl.header);
+        let refs = volar_io::run::flight::FlightReferences {
+            sref: r.sref,
+            cref: r.cref,
+            bref: r.bref,
+        };
+        // Only a velocity target reads the masses.
+        let mass = volar_io::run::mass::MassValues::from_file(None);
+        if let RunFile::Read { tables, .. } = &mut loaded.case.run {
+            for &case in cases.iter().filter(|c| **c > 0) {
+                edit_case(tables, case, &targets, refs, &mass);
+            }
+        }
+        Ok(targets)
+    }
+}
+
 // T2640.
 /// `answer` of each run case `cases` names of the configuration at `path`:
 /// of one case its own value, of several (each once, in run-file order) or
-/// of `None`, every run case, a list.
+/// of `None`, every run case, a list. `overrides` change each case first.
 fn of_cases<'py>(
     py: Python<'py>,
     path: &std::path::Path,
     cases: Option<Cases>,
+    overrides: &Overrides,
     answer: impl Fn(&Loaded, usize, &SolvedRun) -> PyResult<Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let empty = matches!(&cases, Some(Cases::Many(cs)) if cs.is_empty());
     if empty {
         return Err(PyValueError::new_err("the list of run cases is empty"));
     }
-    let model = load(path.to_path_buf())?;
+    let mut model = load(path.to_path_buf())?;
     let wanted = match cases {
         Some(Cases::One(case)) => {
-            let r = solved_case(py, path, &model, case, None)?;
+            let targets = overrides.apply(&mut model, path, &[case])?;
+            let r = solved_case(py, path, &model, case, None, &targets)?;
             return answer(&model.inner, case, &r);
         }
         Some(Cases::Many(mut cs)) => {
@@ -1377,10 +1453,11 @@ fn of_cases<'py>(
             (1..=n).collect()
         }
     };
+    let targets = overrides.apply(&mut model, path, &wanted)?;
     let list = pyo3::types::PyList::empty(py);
     let mut earlier: Option<Prepared> = None;
     for case in wanted {
-        let r = solved_case(py, path, &model, case, earlier.as_ref())?;
+        let r = solved_case(py, path, &model, case, earlier.as_ref(), &targets)?;
         list.append(answer(&model.inner, case, &r)?)?;
         earlier = Some(r.setup);
     }
@@ -1406,16 +1483,30 @@ fn json_loads<'py>(py: Python<'py>, value: &serde_json::Value) -> PyResult<Bound
 /// `case=None` gives every run case's dict, in a list, and a list of cases
 /// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
 /// order; cases of one Mach number and reference point share one setup.
+/// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
+/// deflections in degrees by name) set those of each case directly, as
+/// `volar solve`'s options of those names.
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = false, alpha = None, beta = None, mach = None, controls = None))]
+#[allow(clippy::too_many_arguments)]
 fn solve<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
     case: Option<Cases>,
     elements: bool,
+    alpha: Option<f64>,
+    beta: Option<f64>,
+    mach: Option<f64>,
+    controls: Option<std::collections::BTreeMap<String, f64>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
-    of_cases(py, &path, case, |m, case, r| {
+    let overrides = Overrides {
+        alpha,
+        beta,
+        mach,
+        controls: controls.unwrap_or_default().into_iter().collect(),
+    };
+    of_cases(py, &path, case, &overrides, |m, case, r| {
         let steps = r.steps(py).map_err(|e| {
             PyValueError::new_err(format!("run case {case}: {}", e.to_string().trim_end()))
         })?;
@@ -1450,7 +1541,7 @@ fn solve_table<'py>(
     use numpy::PyArray1;
     use volar_cli::solve_json::{SolvedCase, solve_json};
     let rows = std::cell::RefCell::new((Vec::<i64>::new(), Vec::<Vec<(String, f64)>>::new()));
-    of_cases(py, &path, case, |m, case, r| {
+    of_cases(py, &path, case, &Overrides::default(), |m, case, r| {
         let solved = SolvedCase {
             case,
             title: "",
@@ -1507,7 +1598,7 @@ fn hinge_moments<'py>(
     case: Option<Cases>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::hinge_json::{density_velocity, hinge_json};
-    of_cases(py, &path, case, |m, case, r| {
+    of_cases(py, &path, case, &Overrides::default(), |m, case, r| {
         let (c, t) = (&m.case, &r.solved);
         let air = density_velocity(&c.run, case);
         json_loads(py, &hinge_json(&c.avl, air, case, &t.point, &t.solution))
@@ -1535,7 +1626,7 @@ fn shear<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyArray1;
     use volar_cli::shear_json::shear_json;
-    of_cases(py, &path, case, |m, case, r| {
+    of_cases(py, &path, case, &Overrides::default(), |m, case, r| {
         let t = &r.solved;
         let mut value = shear_json(&m.case.avl, &m.mesh, case, &t.point, &t.solution);
         let mut columns = Vec::new();
@@ -1585,7 +1676,7 @@ fn loads<'py>(
             "q must be a finite number of zero or more",
         ));
     }
-    of_cases(py, &path, case, |m, case, r| {
+    of_cases(py, &path, case, &Overrides::default(), |m, case, r| {
         let found = r
             .setup
             .prepared
@@ -1672,7 +1763,7 @@ fn derivatives<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::derivs_json::derivs_json;
     let kind = derivative_axes(axes)?;
-    of_cases(py, &path, case, |m, case, r| {
+    of_cases(py, &path, case, &Overrides::default(), |m, case, r| {
         let t = &r.solved;
         let value = derivs_json(&m.case.avl, kind, case, &t.point, &t.solution);
         json_loads(py, &value)

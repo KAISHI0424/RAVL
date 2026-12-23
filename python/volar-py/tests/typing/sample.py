@@ -93,6 +93,8 @@ def main(folder: pathlib.Path) -> None:
     print(volar.derivatives(folder / "bd.avl", None, axes="body")[0]["listing"])
     table = volar.solve_table(folder / "bd.avl")
     print(float(table["CL"].max()), volar.solve_table(folder / "bd.avl", [1, 2])["case"].size)
+    turned = volar.solve(folder / "plane.avl", alpha=2, mach=0.1, controls={"elevator": -1.5})
+    print(turned["controls"][0]["deflection"])
     strips = volar.strip_polars(folder / "test.avl", [0.0, 4.0], polars=folder / "other.polars")
     second: float = float(strips["cd"][strips["strip"] == 2][0])
     print(second, volar.strip_polars(folder / "test.avl", 2)["table_cm"].shape)

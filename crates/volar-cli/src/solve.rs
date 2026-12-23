@@ -30,7 +30,7 @@ use volar_geom::mesh::Mesh;
 use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::names::RunNames;
 use volar_io::run::read::{RunGetError, RunTables, read_run_bytes};
-use volar_io::run::tables::{Constraint, ICTOT, Parameter, Variable};
+use volar_io::run::tables::{Constraint, Parameter};
 
 use serde_json::{Value, json};
 use volar_cli::cli::CaseArg;
@@ -39,6 +39,7 @@ use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
 use volar_cli::shear_json::shear_json;
 use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
 pub(crate) use volar_cli::strip_polars::{Polars, clamp_note, read_polars, strip_runs};
+use volar_cli::trim_edit::{control_index, edit_default_constraints, edit_default_point};
 use volar_io::avl::AvlFile;
 
 use crate::check::{error_text, warning_lines};
@@ -178,18 +179,9 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     let control_names = file.control_names();
     let mut controls = Vec::new();
     for (wanted, deg) in &overrides.controls {
-        match control_names.iter().position(|c| c == wanted) {
-            Some(i) => controls.push((i, *deg)),
-            None => {
-                let list = if control_names.is_empty() {
-                    "it has none".to_string()
-                } else {
-                    format!("its controls: {}", control_names.join(", "))
-                };
-                return fail(format!(
-                    "--control {wanted}={deg}: {name} has no control named {wanted:?} ({list})"
-                ));
-            }
+        match control_index(&control_names, wanted, &name) {
+            Ok(i) => controls.push((i, *deg)),
+            Err(why) => return fail(format!("--control {wanted}={deg}: {why}")),
         }
     }
     // T1631: controls trimmed to zero moment.
@@ -1663,23 +1655,7 @@ impl Model<'_> {
         if edited.is_none() {
             // AVL's default case (no run file): the overrides set the
             // values of the variables' own constraints.
-            let o = self.overrides;
-            if let Some(a) = o.alpha {
-                c.conval[Constraint::Alpha.index() - 1] = a;
-            }
-            if let Some(cl) = o.cl {
-                c.icon[Variable::Alpha as usize] = Constraint::Cl.index();
-                c.conval[Constraint::Cl.index() - 1] = cl;
-            }
-            if let Some(b) = o.beta {
-                c.conval[Constraint::Beta.index() - 1] = b;
-            }
-            if let Some(m) = o.mach {
-                c.mach = m;
-            }
-            for &(i, deg) in &self.controls {
-                c.conval[ICTOT + i] = deg;
-            }
+            edit_default_constraints(&mut c, &self.targets());
         }
         let start = Session::new().start(&c, n);
         let niter = self.listings.max_iterations.unwrap_or(TRIM_ITERATIONS);
@@ -1996,20 +1972,7 @@ impl Model<'_> {
     /// AVL's default case (no run file read) with the overrides: its
     /// rates are zero, so the angles set directly are all that changes.
     fn edited_default_point(&self, mut p: OperatingPoint) -> OperatingPoint {
-        let o = self.overrides;
-        let dtr = std::f64::consts::PI / 180.0;
-        if let Some(a) = o.alpha {
-            p.alpha = a * dtr;
-        }
-        if let Some(b) = o.beta {
-            p.beta = b * dtr;
-        }
-        if let Some(m) = o.mach {
-            p.mach = m;
-        }
-        for &(i, deg) in &self.controls {
-            p.delcon[i] = deg;
-        }
+        edit_default_point(&mut p, &self.targets());
         p
     }
 

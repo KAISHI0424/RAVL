@@ -2129,6 +2129,63 @@ def test_solve_that_is_refused(tmp_path, monkeypatch):
         volar.solve("missing.avl")
 
 
+# T2646: the options --alpha, --beta, --mach and --control.
+@pytest.mark.parametrize("sample, control, case", [("plane", "elevator", 1), ("bd", "rudder", 3), ("supra", "flap", 2)])
+@pytest.mark.parametrize("run_file", [True, False])
+def test_solve_overrides_equal_the_programs(sample, control, case, run_file, tmp_path):
+    avl = RUNS / f"{sample}.avl"
+    if not run_file:
+        # AVL's default case, changed directly.
+        for f in [*RUNS.glob("*.dat"), avl]:
+            (tmp_path / f.name).write_bytes(f.read_bytes())
+        avl, case = tmp_path / avl.name, 1
+    plain_case = volar.solve(avl, case)
+    seen = [plain_case]
+    for kwargs, args in [
+        ({"alpha": 3.25}, ["--alpha=3.25"]),
+        ({"beta": -2}, ["--beta=-2"]),
+        ({"mach": 0.3}, ["--mach=0.3"]),
+        ({"controls": {control: 1.5}}, [f"--control={control}=1.5"]),
+        (
+            {"alpha": 0, "beta": 1.1, "mach": 0.25, "controls": {control: -4}},
+            ["--alpha=0", "--beta=1.1", "--mach=0.25", f"--control={control}=-4"],
+        ),
+    ]:
+        got = volar.solve(avl, case, **kwargs)
+        want = derivs_json(avl, f"--case={case}", *args, command="solve")["cases"][0]
+        assert json.dumps(got) == json.dumps(want), kwargs
+        assert got not in seen
+        seen.append(got)
+        for name in {"alpha", "beta"} & set(kwargs):
+            assert got["state"][name] == pytest.approx(kwargs[name], abs=1e-12)
+        for name, value in kwargs.get("controls", {}).items():
+            assert next(c["deflection"] for c in got["controls"] if c["name"] == name) == value
+    assert volar.solve(avl, case, controls={}) == plain_case
+
+
+def test_solve_overrides_of_several_cases_and_refusals():
+    avl = RUNS / "bd.avl"
+    got = volar.solve(avl, None, alpha=1, mach=0.2)
+    assert got == derivs_json(avl, "--case=all", "--alpha=1", "--mach=0.2", command="solve")["cases"]
+    # The file's cases again: nothing of the edit is kept.
+    assert volar.solve(avl, 2) == derivs_json(avl, "--case=2", command="solve")["cases"][0]
+    with pytest.raises(ValueError) as e:
+        volar.solve(avl, controls={"aileron": 2})
+    printed = derivs_json(avl, "--control=aileron=2", code=1, command="solve")
+    assert printed == f"volar solve: --control aileron=2: {e.value}\n"
+    assert str(e.value).endswith('has no control named "aileron" (its controls: elevator, rudder)')
+    for kwargs, name in [
+        ({"alpha": math.nan}, "alpha"),
+        ({"beta": math.inf}, "beta"),
+        ({"mach": -math.inf}, "mach"),
+        ({"controls": {"rudder": math.nan}}, "rudder"),
+    ]:
+        with pytest.raises(ValueError, match=f"^{name} must be finite$"):
+            volar.solve(avl, **kwargs)
+    with pytest.raises(ValueError, match="^run cases count from 1$"):
+        volar.solve(avl, 0, alpha=1)
+
+
 # The stub's dicts hold the schema's keys, case object and strips alike.
 def test_solve_stub_matches_the_schema():
     dicts = _stub_dicts()

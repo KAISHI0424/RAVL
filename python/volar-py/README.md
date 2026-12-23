@@ -87,6 +87,8 @@ without a trim.
 --json` does and returns the same dict: `["totals"]["CL"]`,
 `["state"]["alpha"]` (degrees), each control's `deflection`, and the
 surfaces with their strips. `elements=True` adds each vortex's Delta Cp.
+`alpha=5`, `beta=2` (degrees), `mach=0.3` and `controls={"elevator": -2}`
+(T2646) set those directly instead of the run case's values.
 `volar.hinge_moments("plane.avl", 1)` (T2635) returns run case 1's control
 hinge moments as `volar hinge --json` gives them: in `["hinges"]` a dict per
 control with its `chinge`, `deflection` (degrees) and `moment` (`None` where

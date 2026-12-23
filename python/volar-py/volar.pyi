@@ -467,9 +467,27 @@ def derivatives(
     path: _Path, case: Optional[Sequence[int]], *, axes: Literal["body"]
 ) -> list[_BodyDerivatives]: ...
 @overload
-def solve(path: _Path, case: int = 1, *, elements: bool = False) -> _Solved: ...
+def solve(
+    path: _Path,
+    case: int = 1,
+    *,
+    elements: bool = False,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+) -> _Solved: ...
 @overload
-def solve(path: _Path, case: Optional[Sequence[int]], *, elements: bool = False) -> list[_Solved]: ...
+def solve(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    elements: bool = False,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+) -> list[_Solved]: ...
 def solve_table(
     path: _Path, case: Union[int, Sequence[int], None] = None
 ) -> dict[str, npt.NDArray[Any]]: ...

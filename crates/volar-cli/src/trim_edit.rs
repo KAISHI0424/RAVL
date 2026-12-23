@@ -3,6 +3,7 @@
 //! the `.run` file's lines would set it, and `--velocity` as OPER's C1 then
 //! V command sets it up.
 
+use volar_aero::exec::{OperatingPoint, RunConstraints};
 use volar_io::run::mass::MassValues;
 use volar_io::run::read::RunTables;
 use volar_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, Variable};
@@ -107,4 +108,60 @@ pub fn edit_case(
     if let Some(m) = t.mach {
         tables.parval[ir][Parameter::Mach as usize] = m;
     }
+}
+
+/// AVL's default case (no run file read) solved directly at `t`'s values
+/// instead: its rates are zero, so the angles, the Mach number and the
+/// controls set directly are all that changes.
+pub fn edit_default_point(p: &mut OperatingPoint, t: &TrimTargets) {
+    let dtr = std::f64::consts::PI / 180.0;
+    if let Some(a) = t.alpha {
+        p.alpha = a * dtr;
+    }
+    if let Some(b) = t.beta {
+        p.beta = b * dtr;
+    }
+    if let Some(m) = t.mach {
+        p.mach = m;
+    }
+    for &(i, deg) in &t.controls {
+        p.delcon[i] = deg;
+    }
+}
+
+/// The constraints of AVL's default case (no run file read) with `t`: the
+/// values of the variables' own constraints, or alpha driven to `t.cl`.
+pub fn edit_default_constraints(c: &mut RunConstraints, t: &TrimTargets) {
+    if let Some(a) = t.alpha {
+        c.conval[Constraint::Alpha.index() - 1] = a;
+    }
+    if let Some(cl) = t.cl {
+        c.icon[Variable::Alpha as usize] = Constraint::Cl.index();
+        c.conval[Constraint::Cl.index() - 1] = cl;
+    }
+    if let Some(b) = t.beta {
+        c.conval[Constraint::Beta.index() - 1] = b;
+    }
+    if let Some(m) = t.mach {
+        c.mach = m;
+    }
+    for &(i, deg) in &t.controls {
+        c.conval[ICTOT + i] = deg;
+    }
+}
+
+/// The index of control `wanted` among `names`, or why the configuration
+/// `name` (the file as given) has no such control.
+///
+/// # Errors
+/// The reason, with the controls there are.
+pub fn control_index(names: &[&str], wanted: &str, name: &str) -> Result<usize, String> {
+    names.iter().position(|c| *c == wanted).ok_or_else(|| {
+        let list = if names.is_empty() {
+            "it has none".to_string()
+        } else {
+            format!("its controls: {}", names.join(", "))
+        };
+        format!("{name} has no control named {wanted:?} ({list})")
+    })
 }

@@ -246,12 +246,20 @@ np.add.at(nodal_force, strip[~is_couple], force[~is_couple])
 arm = point - node[strip]
 moment = np.where(is_couple[:, None], force, np.cross(arm, force))
 np.add.at(nodal_moment, strip, moment)
+
+# Or let volar add them, about each strip's quarter-chord point.
+strips = volar.loads(
+    "test.avl", 1, q=551.25, polars="test.polars", couples=True, per_strip=True
+)
+quarter_chord, moment_there = strips["point"], strips["moment"]
 ```
 
 `strip` counts from 0 over the whole lattice, so row `j` of `node`,
 `nodal_force` and `nodal_moment` is strip `j + 1` of the listings; the axes
 are the geometry's (x aft, y right, z up). Together the rows make the
 solve's total force and its moment about any point, less the run case's
-baseline drag `CDo`. A configuration with bodies also has `body` loads,
+baseline drag `CDo`. `per_strip=True` (T2665) gives `--per-strip`'s rows:
+`strips["force"]` is `nodal_force`, and the moments differ only by the move
+from one node to the other. A configuration with bodies also has `body` loads,
 whose `strip_or_segment` counts the body's segments: leave them out
 (`loads["kind"] != "body"`) or give them nodes of their own.

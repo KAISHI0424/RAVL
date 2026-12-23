@@ -375,6 +375,22 @@ class _PolarLoads(_Loads):
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
 
+# With `per_strip=True` (T2665): one entry per strip or body segment.
+class _StripLoads(TypedDict):
+    case: int
+    q: float
+    kind: npt.NDArray[np.str_]
+    surface_or_body: npt.NDArray[np.int64]
+    strip_or_segment: npt.NDArray[np.int64]
+    point: _Floats
+    force: _Floats
+    moment: _Floats
+
+class _PolarStripLoads(_StripLoads):
+    clamped: list[_ClampedStrip]
+    re_range: Optional[list[float]]
+    re_range_at: Optional[_RangeEnds]
+
 class _Arrays(TypedDict):
     le: _Floats
     chord: _Floats
@@ -639,6 +655,7 @@ def loads(
     controls: Optional[dict[str, float]] = None,
     polars: None = None,
     couples: Literal[False] = False,
+    per_strip: Literal[False] = False,
 ) -> _Loads: ...
 @overload
 def loads(
@@ -652,6 +669,7 @@ def loads(
     controls: Optional[dict[str, float]] = None,
     polars: None = None,
     couples: Literal[False] = False,
+    per_strip: Literal[False] = False,
 ) -> list[_Loads]: ...
 @overload
 def loads(
@@ -665,6 +683,7 @@ def loads(
     controls: Optional[dict[str, float]] = None,
     polars: _Path,
     couples: bool = False,
+    per_strip: Literal[False] = False,
 ) -> _PolarLoads: ...
 @overload
 def loads(
@@ -678,7 +697,64 @@ def loads(
     controls: Optional[dict[str, float]] = None,
     polars: _Path,
     couples: bool = False,
+    per_strip: Literal[False] = False,
 ) -> list[_PolarLoads]: ...
+@overload
+def loads(
+    path: _Path,
+    case: int = 1,
+    *,
+    q: float = 1.0,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: None = None,
+    couples: Literal[False] = False,
+    per_strip: Literal[True],
+) -> _StripLoads: ...
+@overload
+def loads(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    q: float = 1.0,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: None = None,
+    couples: Literal[False] = False,
+    per_strip: Literal[True],
+) -> list[_StripLoads]: ...
+@overload
+def loads(
+    path: _Path,
+    case: int = 1,
+    *,
+    q: float = 1.0,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: _Path,
+    couples: bool = False,
+    per_strip: Literal[True],
+) -> _PolarStripLoads: ...
+@overload
+def loads(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    q: float = 1.0,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: _Path,
+    couples: bool = False,
+    per_strip: Literal[True],
+) -> list[_PolarStripLoads]: ...
 def sensitivities(
     path: _Path,
     paths: Union[str, Sequence[str]],

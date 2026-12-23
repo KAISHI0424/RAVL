@@ -2657,6 +2657,48 @@ def test_loads_with_polars_equal_volar_loads(tmp_path):
         assert got["clamped"] == want["clamped"]
 
 
+@pytest.mark.parametrize(
+    "sample, case, more",
+    [("test", 1, []), ("test", 1, ["--couples"]), ("bd", 3, None), ("plane", 1, None)],
+)
+def test_loads_per_strip_equal_volar_loads(tmp_path, sample, case, more):
+    """T2665: `per_strip=True` gives `volar loads --per-strip`'s CSV bit for
+    bit, with a `moment` column and no `vortex`."""
+    polar_folder(tmp_path, "test")
+    for source in sorted(RUNS.glob("bd.*")) + sorted(RUNS.glob("plane.*")) + sorted(RUNS.glob("*.dat")):
+        (tmp_path / source.name).write_bytes(source.read_bytes())
+    avl, polars = tmp_path / f"{sample}.avl", tmp_path / "test.polars"
+    options, args = {}, []
+    if more is not None:
+        options = {"polars": polars, "couples": bool(more)}
+        args = [f"--polars={polars}", *more]
+    command = [VOLAR, "loads", str(avl), f"--case={case}", "--q=612.5", "-q", "--per-strip", *args]
+    out = subprocess.run(command, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    head, *lines = out.stdout.splitlines()
+    assert head == "kind,surface_or_body,strip_or_segment,x,y,z,fx,fy,fz,mx,my,mz"
+    rows = [line.split(",") for line in lines]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # strips read past the tables' edges
+        got = volar.loads(avl, case, q=612.5, per_strip=True, **options)
+        several = volar.loads(avl, [case], q=612.5, per_strip=True, **options)
+        each = volar.loads(avl, case, q=612.5, **options)
+    assert got["kind"].tolist() == [r[0] for r in rows]
+    for k, name in [(1, "surface_or_body"), (2, "strip_or_segment")]:
+        assert got[name].tolist() == [int(r[k]) for r in rows]
+    for k, name in [(3, "point"), (6, "force"), (9, "moment")]:
+        assert got[name].shape == (len(rows), 3)
+        assert got[name].tolist() == [[float(x) for x in r[k : k + 3]] for r in rows], name
+        assert several[0][name].tolist() == got[name].tolist()
+    assert set(each) - set(got) == {"vortex"} and set(got) - set(each) == {"moment"}
+    assert set(got["kind"].tolist()) == ({"strip", "body"} if sample == "bd" else {"strip"})
+    n = len(set(each["strip_or_segment"][each["kind"] == "surface"].tolist()))
+    assert got["kind"].tolist().count("strip") == n > 20
+    # No force is lost.
+    total = each["force"][each["kind"] != "couple"].sum(axis=0)
+    assert got["force"].sum(axis=0) == pytest.approx(total, rel=1e-9, abs=1e-9 * abs(total).max())
+
+
 def test_loads_polars_that_are_refused(tmp_path):
     polar_folder(tmp_path, "test")
     avl, bad = tmp_path / "test.avl", tmp_path / "bad.polars"
@@ -2930,5 +2972,13 @@ def test_loads_page_makes_nodal_loads(tmp_path, monkeypatch):
         assert force[j] == pytest.approx(loads["force"][own].sum(axis=0), rel=1e-12, abs=1e-12)
         kind = (loads["strip_or_segment"] == j) & (loads["kind"] == "surface")
         assert node[j] == pytest.approx(loads["point"][kind].mean(axis=0), rel=1e-12, abs=1e-12)
+    # `per_strip=True` gives the same sums about the quarter-chord points.
+    strips = scope["strips"]
+    assert strips["strip_or_segment"].tolist() == list(range(41))
+    f_max, m_max = abs(force).max(), abs(moment).max()
+    assert strips["force"] == pytest.approx(force, rel=0, abs=1e-12 * f_max)
+    there = moment + np.cross(node - scope["quarter_chord"], force)
+    assert scope["moment_there"] == pytest.approx(there, rel=0, abs=1e-12 * max(m_max, f_max))
+    assert abs(there - moment).max() > 1e-3 * m_max
     # Every node lies within the wing's span and aft of its nose.
     assert (np.abs(node[:, 1]) < 5.0).all() and (node[:, 0] > 0.0).all()

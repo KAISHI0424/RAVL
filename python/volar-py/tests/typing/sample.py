@@ -106,6 +106,12 @@ def main(folder: pathlib.Path) -> None:
     past_edges: list[bool] = [c["cl"] for c in polar_loads["clamped"]]
     every_polar_case = volar.loads(folder / "test.avl", None, polars="test.polars")
     print(polar_loads["force"].sum(), past_edges, every_polar_case[0]["clamped"])
+    beam = volar.loads(folder / "plane.avl", 1, per_strip=True)
+    print(float(beam["moment"][:, 1].sum()))
+    polar_strips = volar.loads(
+        folder / "test.avl", [1], polars=folder / "test.polars", per_strip=True
+    )
+    print(polar_strips[0]["moment"].shape, polar_strips[0]["re_range"])
     side = folder / "test.polars"
     polar_solved = volar.solve(folder / "test.avl", polars=side)
     strips_re: Optional[list[float]] = polar_solved["re_range"]

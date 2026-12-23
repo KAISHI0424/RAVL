@@ -2023,14 +2023,19 @@ fn shear<'py>(
 /// `polars` names a side file of section polars: the case is solved (or
 /// trimmed) with them and the viscous loads hold their drag, as `volar
 /// loads --polars` does; with `couples=True` a "couple" entry per strip
-/// follows, its section moment in the force column. The dict then has
-/// `clamped` too, a dict per strip read past a table's edge (`strip` from
+/// follows, its section moment in the force column.
+/// `per_strip=True` sums the loads strip by strip for a beam model, as
+/// `volar loads --per-strip` does: one "strip" entry per strip with its
+/// `force` and its `moment` (N, 3) about `point`, the strip's quarter-chord
+/// point, the couples in the moment; then the "body" entries with a zero
+/// moment. The dict then has no `vortex`.
+/// With `polars` the dict has `clamped` too, a dict per strip read past a table's edge (`strip` from
 /// 1, `cl`, `reynolds`, `mach`: which edge), named in a UserWarning too,
 /// and `re_range` and `re_range_at` (the strips' smallest and largest
 /// Reynolds number and whose tables they read, as `volar.solve` gives
 /// them).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0, alpha = None, beta = None, mach = None, controls = None, polars = None, couples = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0, alpha = None, beta = None, mach = None, controls = None, polars = None, couples = false, per_strip = false))]
 #[allow(clippy::too_many_arguments)]
 fn loads<'py>(
     py: Python<'py>,
@@ -2043,9 +2048,10 @@ fn loads<'py>(
     controls: Option<std::collections::BTreeMap<String, f64>>,
     polars: Option<std::path::PathBuf>,
     couples: bool,
+    per_strip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::{PyArray1, PyArray2};
-    use volar_aero::loads::Load;
+    use volar_aero::loads::{Load, strip_loads};
     if !(q.is_finite() && q >= 0.0) {
         return Err(PyValueError::new_err(
             "q must be a finite number of zero or more",
@@ -2077,26 +2083,52 @@ fn loads<'py>(
                 "can't compute the loads of run case {case} of {name}: {e}"
             ))
         })?;
+        // Times q first, as the program does.
+        let times = |v: Vec3| Vec3::new(q * v.x, q * v.y, q * v.z);
+        let mut found = found;
+        for load in &mut found {
+            match load {
+                Load::Surface(l) => l.force = times(l.force),
+                Load::Viscous(l) => l.force = times(l.force),
+                Load::Body(l) => l.force = times(l.force),
+                // Only the section polars give couples.
+                Load::Couple(l) => l.moment = times(l.moment),
+            }
+        }
         let mut kinds = Vec::with_capacity(found.len());
         let mut index = [const { Vec::<i64>::new() }; 3];
         let (mut points, mut forces) = (Vec::new(), Vec::new());
+        let mut add =
+            |kind: &'static str, at: [usize; 2], vortex: i64, point: Vec3, force: Vec3| {
+                kinds.push(kind);
+                for (column, value) in index.iter_mut().zip([at[0] as i64, at[1] as i64, vortex]) {
+                    column.push(value);
+                }
+                points.push(vec![point.x, point.y, point.z]);
+                forces.push(vec![force.x, force.y, force.z]);
+            };
+        let mut moments = Vec::new();
+        if per_strip {
+            for s in strip_loads(&m.mesh, &found) {
+                add("strip", [s.surface, s.strip], -1, s.point, s.force);
+                moments.push(vec![s.moment.x, s.moment.y, s.moment.z]);
+            }
+        }
         for load in &found {
-            let (kind, a, b, vortex, point, force) = match load {
+            match load {
+                Load::Body(l) => {
+                    add("body", [l.body, l.segment], -1, l.point, l.force);
+                    moments.push(vec![0.0; 3]);
+                }
+                // Already in its strip's sum.
+                _ if per_strip => {}
                 Load::Surface(l) => {
                     let vortex = l.vortex as i64;
-                    ("surface", l.surface, l.strip, vortex, l.point, l.force)
+                    add("surface", [l.surface, l.strip], vortex, l.point, l.force);
                 }
-                Load::Viscous(l) => ("viscous", l.surface, l.strip, -1, l.point, l.force),
-                Load::Body(l) => ("body", l.body, l.segment, -1, l.point, l.force),
-                // Only the section polars give couples.
-                Load::Couple(l) => ("couple", l.surface, l.strip, -1, l.point, l.moment),
-            };
-            kinds.push(kind);
-            for (column, value) in index.iter_mut().zip([a as i64, b as i64, vortex]) {
-                column.push(value);
+                Load::Viscous(l) => add("viscous", [l.surface, l.strip], -1, l.point, l.force),
+                Load::Couple(l) => add("couple", [l.surface, l.strip], -1, l.point, l.moment),
             }
-            points.push(vec![point.x, point.y, point.z]);
-            forces.push(vec![q * force.x, q * force.y, q * force.z]);
         }
         let rows = |v: &[Vec<f64>]| {
             PyArray2::from_vec2(py, v).map_err(|e| PyValueError::new_err(e.to_string()))
@@ -2109,10 +2141,15 @@ fn loads<'py>(
             .into_iter()
             .zip(index)
         {
-            d.set_item(name, PyArray1::from_vec(py, column))?;
+            if !(per_strip && name == "vortex") {
+                d.set_item(name, PyArray1::from_vec(py, column))?;
+            }
         }
         d.set_item("point", rows(&points)?)?;
         d.set_item("force", rows(&forces)?)?;
+        if per_strip {
+            d.set_item("moment", rows(&moments)?)?;
+        }
         if let Some(side) = &r.side {
             d.set_item("clamped", json_loads(py, &clamped_json(&side.clamps))?)?;
             for (key, v) in range_json(&m.case.avl, &side.polars, &side.reynolds)? {

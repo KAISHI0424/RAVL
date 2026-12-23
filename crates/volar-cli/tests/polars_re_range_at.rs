@@ -14,6 +14,9 @@
 //! - T2656: `volar check --polars FILE --solve`'s note names the same
 //!   strips, surfaces and sections as the JSON, on test.avl, b737 and the
 //!   side file with one table per strip.
+//! - T2659: each case of `solve`, `derivs`, `hinge`, `shear`, `trim` and
+//!   `run --json` holds the same `re_range_at`; null without a table on any
+//!   strip, absent without `--polars`.
 
 use std::path::{Path, PathBuf};
 
@@ -239,4 +242,38 @@ fn checks_note_names_the_same_ends() {
         );
     }
     assert_eq!(single, 2, "one table per strip names one section");
+}
+
+#[test]
+fn every_listings_json_names_the_same_ends() {
+    let d = scratch("listings");
+    std::fs::write(d.join("none.polars"), "# no table\n").unwrap();
+    for (name, side) in [("test", "test.polars"), ("b737", "b737.polars")] {
+        let file = format!("{name}.avl");
+        let cases = format!("{name}.run");
+        let want = volar(&d, &["polars", &file, "--alpha=0", "--json", "-q"]);
+        let want = &want["re_range_at"];
+        assert!(want["low"]["strip"].is_u64());
+        for cmd in ["solve", "derivs", "hinge", "shear", "trim", "run"] {
+            let run = |side: Option<&str>| {
+                // `volar run` takes the run-case file.
+                let model = if cmd == "run" { &cases } else { &file };
+                let mut args = vec![cmd, model, "--json"];
+                if let Some(s) = side {
+                    args.extend(["--polars", s]);
+                }
+                volar(&d, &args)["cases"][0].clone()
+            };
+            let got = run(Some(side));
+            assert_eq!(&got["re_range_at"], want, "{cmd} {name}");
+            assert!(got["re_range"].is_array(), "{cmd} {name}");
+            // The other two on the small model alone.
+            if name != "test" {
+                continue;
+            }
+            let none = run(Some("none.polars"));
+            assert_eq!(none.get("re_range_at"), Some(&Value::Null), "{cmd} {name}");
+            assert!(run(None).get("re_range_at").is_none(), "{cmd} {name}");
+        }
+    }
 }

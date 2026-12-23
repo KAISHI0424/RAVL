@@ -354,6 +354,10 @@ Each case holds:
   Reynolds number of the strips that have a section polar at the case's
   state, as `[lo, hi]` (null when none has one), as `volar polars --json`
   gives it and the stderr note after a Reynolds number clamp names it;
+- `re_range_at` (T2659), only with `--polars`: whose tables the ends of
+  `re_range` read, as `volar polars --json` names them (T1574): `low` and
+  `high`, each a `strip` (from 1), its `surface` and the `sections` beside
+  it that have a table; null when `re_range` is;
 - `critical_mach_strips` (T1347), only with `--karman-tsien`: the strips
   (from 1) whose Korn critical Mach number the case's Mach number passes,
   the strips the stderr warning names; empty when none does;
@@ -411,7 +415,7 @@ numbers at full precision with the geometry JSON's rules. The schema is
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`volar solve --json`, and so is each case's `clamped` and `re_range`
+`volar solve --json`, and so is each case's `clamped`, `re_range` and `re_range_at`
 (with `--polars`, T1174, T1484) and its `critical_mach_strips` and `near_critical_strips` (with
 `--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
 Each case holds `case` (from 1), `listing` and the listing's numbers under AVL's
@@ -451,7 +455,7 @@ shortened (`...`):
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`volar solve --json`, and so is each case's `clamped` and `re_range`
+`volar solve --json`, and so is each case's `clamped`, `re_range` and `re_range_at`
 (with `--polars`, T1174, T1484) and its `critical_mach_strips` and `near_critical_strips` (with
 `--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
 Each case holds `case` (from 1), `Sref` and `Cref` (the `.avl` file's), `density`
@@ -477,7 +481,7 @@ schema is `docs/schema/shear.schema.json`. For `test.avl`, shortened
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`volar solve --json`, and so is each case's `clamped` and `re_range`
+`volar solve --json`, and so is each case's `clamped`, `re_range` and `re_range_at`
 (with `--polars`, T1174, T1484) and its `critical_mach_strips` and `near_critical_strips` (with
 `--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
 Each case holds `case` (from 1), the listing's header: `title` (the `.avl` title),

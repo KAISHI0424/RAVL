@@ -12,6 +12,7 @@ use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::tables::Parameter;
 
 use volar_cli::cli::CaseArg;
+use volar_cli::strip_polars::StripTables;
 use volar_geom::mesh::Mesh;
 
 use crate::modes::{load_with_run, wanted_cases};
@@ -418,7 +419,6 @@ impl Sweep<'_> {
             && let Some((lo, hi)) = re_range(&csv)
         {
             // T2658: whose tables to extend.
-            use volar_cli::strip_polars::StripTables;
             let end = |re: &str| {
                 let strip = csv.lines().skip(1).find_map(|l| {
                     let f: Vec<&str> = l.split(',').collect();
@@ -564,17 +564,9 @@ fn re_range_at(
         let re = &v["re_range"][k];
         let strip = strips().find(|s| !s["table_cd"].is_null() && &s["re"] == re)?;
         let strip = usize::try_from(strip["strip"].as_u64()?).ok()?;
-        let t = volar_cli::strip_polars::StripTables::of(file, span, weights, strip)?;
-        Some(serde_json::json!({
-            "strip": t.strip,
-            "surface": t.surface,
-            "sections": t.sections,
-        }))
+        StripTables::of(file, span, weights, strip)
     };
-    match (end(0), end(1)) {
-        (Some(low), Some(high)) => serde_json::json!({"low": low, "high": high}),
-        _ => serde_json::Value::Null,
-    }
+    StripTables::ends_json(end(0).zip(end(1)).map(|(l, h)| [l, h]))
 }
 
 /// The sweep's CSV as `volar polars --json` gives it (T1166,

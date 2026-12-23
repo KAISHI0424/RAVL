@@ -184,6 +184,13 @@ impl StripTables {
         Some([end(lo)?, end(hi)?])
     }
 
+    /// `re_range_at` (T1574, T2659): `low` and `high`, each its `strip`,
+    /// `surface` and `sections`, or null without them.
+    pub fn ends_json(ends: Option<[Self; 2]>) -> Value {
+        let end = |t: Self| json!({"strip": t.strip, "surface": t.surface, "sections": t.sections});
+        ends.map_or(Value::Null, |[l, h]| json!({"low": end(l), "high": end(h)}))
+    }
+
     /// The end of a `re_range` note naming both ends:
     /// ` (lowest: ...; highest: ...)`, or nothing without them.
     pub fn ends_text(ends: Option<[Self; 2]>) -> String {

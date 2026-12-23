@@ -38,6 +38,7 @@ use volar_cli::derivs_json::{Derivs, derivs_json, stability_parts};
 use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
 use volar_cli::shear_json::shear_json;
 use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
+use volar_cli::strip_polars::StripTables;
 pub(crate) use volar_cli::strip_polars::{
     Polars, clamp_note, clamped_json, polar_loads, read_polars, strip_runs,
 };
@@ -1355,12 +1356,24 @@ impl Model<'_> {
     /// `--polars` (T2656, T2658): the end of a `re_range` note, whose
     /// tables to extend (each end's first strip, its surface and sections).
     fn range_ends_text(&self, reynolds: &[f64]) -> String {
-        use volar_cli::strip_polars::StripTables;
-        let ends = self.polars.as_ref().and_then(|p| {
-            let w = volar_aero::polar::strip_weights(self.file).ok()?;
-            StripTables::at_range_ends(self.file, &p.span, &w, reynolds)
-        });
-        StripTables::ends_text(ends)
+        StripTables::ends_text(self.range_ends(reynolds))
+    }
+
+    /// The first strip at each end of [`Model::strip_re_range`].
+    fn range_ends(&self, reynolds: &[f64]) -> Option<[StripTables; 2]> {
+        let polars = self.polars.as_ref()?;
+        let w = volar_aero::polar::strip_weights(self.file).ok()?;
+        StripTables::at_range_ends(self.file, &polars.span, &w, reynolds)
+    }
+
+    /// `--polars --json` (T2659): run case `case`'s `re_range_at`, as
+    /// `volar polars --json` has it; null when `re_range` is.
+    fn re_range_at_json(&self, case: usize) -> Result<Value, Stop> {
+        let Some(polars) = &self.polars else {
+            return Ok(Value::Null);
+        };
+        let reynolds = self.strip_reynolds(case, polars.scales)?;
+        Ok(StripTables::ends_json(self.range_ends(&reynolds)))
     }
 
     /// `--polars --json` (T1484): run case `case`'s `re_range`, the
@@ -1697,6 +1710,7 @@ impl Model<'_> {
                         v["clamped"] = clamped_json(&s.clamps);
                         // T1484: the strips' Reynolds number range.
                         v["re_range"] = self.re_range_json(s.case)?;
+                        v["re_range_at"] = self.re_range_at_json(s.case)?;
                     }
                     self.add_critical_json(s, &mut v)?;
                     // T1415: and the wave drag's share of CD (T1412).
@@ -1819,6 +1833,7 @@ impl Model<'_> {
             // T1484: the strips' Reynolds number range (as `volar polars
             // --json` has it, T1453).
             case["re_range"] = self.re_range_json(s.case)?;
+            case["re_range_at"] = self.re_range_at_json(s.case)?;
         }
         self.add_critical_json(s, &mut case)?;
         // T1412: with --wave-drag, Lock's wave drag's share of CD (as T1371

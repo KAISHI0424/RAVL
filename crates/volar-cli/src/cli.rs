@@ -310,9 +310,19 @@ pub enum Command {
         strips: bool,
         /// Also print the vortex strengths and loads of each element (AVL's
         /// FE listing); with --json, each strip gains its vortices' Delta Cp
-        /// as "dcp" and their places along the chord as "x_c"
-        #[arg(long)]
-        elements: bool,
+        /// as "dcp" and their places along the chord as "x_c", and with
+        /// --elements=gamma,force also their circulations over the flight
+        /// speed as "gamma" and their forces [x, y, z] per unit dynamic
+        /// pressure in geometry axes as "force"
+        #[arg(
+            long,
+            value_name = "VALUES",
+            num_args = 0..=1,
+            require_equals = true,
+            default_missing_value = "dcp",
+            value_parser = crate::solve_json::Elements::parse
+        )]
+        elements: Option<crate::solve_json::Elements>,
         /// Also print the forces of each body (AVL's FB listing)
         #[arg(long)]
         bodies: bool,
@@ -799,9 +809,18 @@ pub enum Command {
         /// Also print the vortex strengths and loads of each element (AVL's
         /// FE listing) after each trimmed case; with --json, each strip
         /// gains its vortices' Delta Cp as "dcp" and their places along the
-        /// chord as "x_c"
-        #[arg(long)]
-        elements: bool,
+        /// chord as "x_c", and with --elements=gamma,force also their
+        /// circulations over the flight speed as "gamma" and their forces
+        /// [x, y, z] per unit dynamic pressure in geometry axes as "force"
+        #[arg(
+            long,
+            value_name = "VALUES",
+            num_args = 0..=1,
+            require_equals = true,
+            default_missing_value = "dcp",
+            value_parser = crate::solve_json::Elements::parse
+        )]
+        elements: Option<crate::solve_json::Elements>,
         /// Also write AVL's machine-readable files of each trimmed case
         /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and
         /// fs-N.txt for run case N) into this folder, made if missing, as

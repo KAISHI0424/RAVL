@@ -54,8 +54,8 @@ Also print the forces of each surface (AVL\*(Aqs FN listing)
 \fB\-\-strips\fR
 Also print the forces of each strip (AVL\*(Aqs FS listing)
 .TP
-\fB\-\-elements\fR
-Also print the vortex strengths and loads of each element (AVL\*(Aqs FE listing); with \-\-json, each strip gains its vortices\*(Aq Delta Cp as "dcp" and their places along the chord as "x_c"
+\fB\-\-elements\fR[=\fI<VALUES>\fR]
+Also print the vortex strengths and loads of each element (AVL\*(Aqs FE listing); with \-\-json, each strip gains its vortices\*(Aq Delta Cp as "dcp" and their places along the chord as "x_c", and with \-\-elements=gamma,force also their circulations over the flight speed as "gamma" and their forces [x, y, z] per unit dynamic pressure in geometry axes as "force"
 .TP
 \fB\-\-bodies\fR
 Also print the forces of each body (AVL\*(Aqs FB listing)

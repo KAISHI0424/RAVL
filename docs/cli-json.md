@@ -378,7 +378,11 @@ Each case holds:
   (-1, 2)); with `--elements` (T1690) also `dcp`, each of its vortices'
   Delta Cp, front to back (the FE listing's `dCp`), and (T1698) `x_c`,
   each vortex's place along the chord (the FE listing's `X`, the bound
-  leg's midpoint, minus `Xle`, over `chord`); with `--critical-mach`
+  leg's midpoint, minus `Xle`, over `chord`); with
+  `--elements=gamma,force` (T2655; either name alone too) also `gamma`,
+  each vortex's circulation over the flight speed in the geometry's length
+  unit, and `force`, its force `[x, y, z]` per unit dynamic pressure in
+  geometry axes, as `volar loads` lists it for `q` 1; with `--critical-mach`
   (T1338) also `t_c`, its thickness ratio, `sweep`, the size of its
   quarter-chord sweep in degrees, and `mcr`, its critical Mach number
   from Korn's equation at its `cl` with the top-level `kappa`.
@@ -395,7 +399,8 @@ with the same overrides, as one object in the form of `volar solve
 the converged `state`, `controls` and `totals`, the surfaces and strips,
 and `trim`, EXEC's Newton steps (one step for a case that needs no
 trim). A case whose trim fails is listed under `skipped` with AVL's
-message (exit code 1). `--elements` adds each strip's `dcp` (T1692).
+message (exit code 1). `--elements` adds each strip's `dcp` (T1692), and
+`--elements=gamma,force` the two values more (T2655).
 For `plane.avl` (trimmed in 3 steps), shortened (`...`):
 
 ```text

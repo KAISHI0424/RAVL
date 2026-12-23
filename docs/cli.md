@@ -172,7 +172,7 @@ Usage: `volar solve [OPTIONS] <FILE>`
 | `--critical-mach` |  |  | Also print each strip's critical Mach number from Korn's equation (its cl, thickness ratio and quarter-chord sweep, a conventional section or --kappa's or --wave-drag's factor; VOLAR's own), marking the strips past it and those within 0.05 below it; with --json, each strip gains "t_c", "sweep" and "mcr" |
 | `--surfaces` |  |  | Also print the forces of each surface (AVL's FN listing) |
 | `--strips` |  |  | Also print the forces of each strip (AVL's FS listing) |
-| `--elements` |  |  | Also print the vortex strengths and loads of each element (AVL's FE listing); with --json, each strip gains its vortices' Delta Cp as "dcp" and their places along the chord as "x_c" |
+| `--elements` | `<VALUES>` |  | Also print the vortex strengths and loads of each element (AVL's FE listing); with --json, each strip gains its vortices' Delta Cp as "dcp" and their places along the chord as "x_c", and with --elements=gamma,force also their circulations over the flight speed as "gamma" and their forces [x, y, z] per unit dynamic pressure in geometry axes as "force" |
 | `--bodies` |  |  | Also print the forces of each body (AVL's FB listing) |
 | `--json` |  |  | Print the state, total forces, and each surface's and strip's forces as one JSON object instead (see docs/cli-json.md) |
 | `--mrf` | `<DIR>` |  | Also write AVL's machine-readable files of each solved case (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and fs-N.txt for run case N) into this folder, made if missing |
@@ -325,7 +325,7 @@ Usage: `volar trim [OPTIONS] <FILE>`
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control to zero rolling moment (Cl), as a .run line `NAME -> Cl roll mom = 0` does; may be given once per control |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control to zero yawing moment (Cn), as a .run line `NAME -> Cn yaw mom = 0` does; may be given once per control |
-| `--elements` |  |  | Also print the vortex strengths and loads of each element (AVL's FE listing) after each trimmed case; with --json, each strip gains its vortices' Delta Cp as "dcp" and their places along the chord as "x_c" |
+| `--elements` | `<VALUES>` |  | Also print the vortex strengths and loads of each element (AVL's FE listing) after each trimmed case; with --json, each strip gains its vortices' Delta Cp as "dcp" and their places along the chord as "x_c", and with --elements=gamma,force also their circulations over the flight speed as "gamma" and their forces [x, y, z] per unit dynamic pressure in geometry axes as "force" |
 | `--mrf` | `<DIR>` |  | Also write AVL's machine-readable files of each trimmed case (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and fs-N.txt for run case N) into this folder, made if missing, as `volar solve --mrf` does |
 | `--json` |  |  | Print each trimmed case (its state, Newton steps, totals and forces) as one JSON object instead, as `volar solve --json` does (see docs/cli-json.md) |
 | `-o`, `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |

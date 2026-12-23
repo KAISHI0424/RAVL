@@ -38,7 +38,7 @@ use volar_cli::cli::CaseArg;
 use volar_cli::derivs_json::{Derivs, derivs_json, stability_parts};
 use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
 use volar_cli::shear_json::shear_json;
-use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
+use volar_cli::solve_json::{SolvedCase, add_elements_json, run_title, solve_json};
 pub(crate) use volar_cli::strip_polars::{
     Polars, clamp_note, clamped_json, polar_loads, read_polars, strip_runs,
 };
@@ -112,6 +112,9 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         eprintln!("volar {command}: {msg}");
         ExitCode::FAILURE
     };
+    if !listings.json && listings.elements.is_some_and(|e| e.needs_json()) {
+        return fail("--elements=gamma,force adds to the JSON: give --json too".to_string());
+    }
     // `volar loads` for several cases (T942): `--output` is a folder.
     let loads_dir = listings.loads.is_some() && !matches!(case, CaseArg::One(_));
     if loads_dir && listings.output.is_none() {
@@ -536,7 +539,7 @@ pub struct Listings {
     /// FS: the forces of each strip.
     pub strips: bool,
     /// FE: the vortex strengths and loads of each element.
-    pub elements: bool,
+    pub elements: Option<volar_cli::solve_json::Elements>,
     /// FB: the forces of each body.
     pub bodies: bool,
     /// `volar derivs` (T379): the derivative listing printed after FT.
@@ -1662,9 +1665,24 @@ impl Model<'_> {
                 solution: &s.solution,
                 steps: &steps,
                 deldes: &self.deldes,
-                elements: self.listings.elements,
+                elements: self.listings.elements.is_some(),
             },
         );
+        // T2655: the values `--elements` names beside `dcp`.
+        if let Some(e) = self.listings.elements.filter(|e| e.needs_json()) {
+            let fail = |e: String| {
+                Stop::Error(format!(
+                    "can't solve run case {} of {}: {e}",
+                    s.case, self.name
+                ))
+            };
+            let p = &s.point;
+            let prep =
+                volar_aero::Prepared::new(self.file, self.mesh, p.mach, p.xyz_ref, p.xyz_ref)
+                    .map_err(|e| fail(e.to_string()))?;
+            add_elements_json(&mut case, e, self.mesh, &prep, p, &self.deldes)
+                .map_err(|e| fail(e.to_string()))?;
+        }
         // T1171: with `--polars`, the strips whose lookups went past a
         // table's edge, by what was outside (the warning's strips).
         if self.polars.is_some() {
@@ -2687,7 +2705,7 @@ impl Model<'_> {
             let blocks = strip_force_blocks(mesh, &solution, xyz_ref, dir);
             out += &strip_forces_text(refs, xyz_ref, axes, &blocks);
         }
-        if l.elements {
+        if l.elements.is_some() {
             out += &element_forces_text(axes, &element_blocks(mesh, &solution, xyz_ref, dir));
         }
         if let (Some(kind), Some(_)) = (l.derivs, &l.mrf_file) {

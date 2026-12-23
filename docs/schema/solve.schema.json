@@ -143,6 +143,25 @@
             "$ref": "#/$defs/float"
           }
         },
+        "gamma": {
+          "type": "array",
+          "description": "Only with --elements=gamma (T2655): each vortex's circulation over the flight speed, in the geometry's length unit, front to back",
+          "items": {
+            "$ref": "#/$defs/float"
+          }
+        },
+        "force": {
+          "type": "array",
+          "description": "Only with --elements=force (T2655): each vortex's force per unit dynamic pressure, [x, y, z] in geometry axes, front to back",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/float"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
         "t_c": {
           "description": "Only with --critical-mach (T1338): the strip's thickness ratio, its sections' largest thickness over the chord",
           "$ref": "#/$defs/float"

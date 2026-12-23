@@ -207,3 +207,85 @@ pub fn solve_json(file: &AvlFile, mesh: &Mesh, s: &SolvedCase<'_>) -> Value {
             .collect::<Vec<_>>(),
     })
 }
+
+/// What `--elements` adds to each strip (T1690, T2655): always `dcp` and
+/// `x_c`, and the values asked for by name.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Elements {
+    /// `gamma`: each vortex's circulation.
+    pub gamma: bool,
+    /// `force`: each vortex's force.
+    pub force: bool,
+}
+
+impl Elements {
+    /// `--elements`' value: `dcp` (what it always gives), `gamma` and
+    /// `force`, separated by commas.
+    ///
+    /// # Errors
+    /// The message for any other name.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let mut e = Self::default();
+        for name in text.split(',').map(str::trim) {
+            match name {
+                "dcp" => {}
+                "gamma" => e.gamma = true,
+                "force" => e.force = true,
+                _ => return Err(format!("`{name}` is not one of dcp, gamma, force")),
+            }
+        }
+        Ok(e)
+    }
+
+    /// Whether it asks for more than `dcp`, which only the JSON gives.
+    #[must_use]
+    pub fn needs_json(self) -> bool {
+        self.gamma || self.force
+    }
+}
+
+/// Adds each strip's `gamma` (its vortices' circulations over the flight
+/// speed, front to back, in the geometry's length unit) and `force` (their
+/// forces `[x, y, z]` per unit dynamic pressure, geometry axes) to
+/// [`solve_json`]'s object, as `wanted` names them, from `prep`, a setup
+/// that serves `point`.
+///
+/// # Errors
+/// [`volar_aero::exec::SolveError`] as [`volar_aero::Prepared::vortex_forces`].
+pub fn add_elements_json(
+    value: &mut Value,
+    wanted: Elements,
+    mesh: &Mesh,
+    prep: &volar_aero::Prepared,
+    point: &OperatingPoint,
+    deldes: &[f64],
+) -> Result<(), volar_aero::exec::SolveError> {
+    let gamma = wanted
+        .gamma
+        .then(|| prep.circulations(mesh, point, deldes))
+        .transpose()?;
+    let force = wanted
+        .force
+        .then(|| prep.vortex_forces(mesh, point, deldes))
+        .transpose()?;
+    let surfaces = value["surfaces"].as_array_mut().into_iter().flatten();
+    for strip in surfaces.flat_map(|s| s["strips"].as_array_mut().into_iter().flatten()) {
+        let number_of = strip["number"]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok());
+        let Some(st) = number_of.and_then(|n| mesh.strips.get(n - 1)) else {
+            continue;
+        };
+        let range = st.first_vortex..st.first_vortex + st.n_vortices;
+        if let Some(g) = &gamma {
+            strip["gamma"] = g[range.clone()].iter().map(|x| number(*x)).collect();
+        }
+        if let Some(f) = &force {
+            strip["force"] = f[range]
+                .iter()
+                .map(|f| json!([number(f.force.x), number(f.force.y), number(f.force.z)]))
+                .collect();
+        }
+    }
+    Ok(())
+}

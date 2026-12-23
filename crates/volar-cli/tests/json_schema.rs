@@ -602,6 +602,26 @@ fn solve_outputs() {
             assert!(check_against(&bad, &s).is_some(), "{key} {wrong}");
         }
     }
+    // T2655: --elements=gamma,force adds the circulations and forces.
+    let v = volar(
+        &dir,
+        &["solve", "--json", "--elements=gamma,force", "vanilla.avl"],
+    );
+    if let Some(e) = check_against(&v, &s) {
+        panic!("vanilla --elements=gamma,force: {e}");
+    }
+    for (key, wrong) in [
+        ("gamma", json!(1.0)),
+        ("gamma", json!([null])),
+        ("force", json!([1.0, 2.0, 3.0])),
+        ("force", json!([[1.0, 2.0]])),
+        ("force", json!([[1.0, 2.0, "x"]])),
+    ] {
+        let mut bad = v.clone();
+        let strip = "/cases/0/surfaces/0/strips/0";
+        *bad.pointer_mut(&format!("{strip}/{key}")).unwrap() = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "{key} {wrong}");
+    }
     // T1338: --critical-mach adds each strip's critical Mach number, the
     // two lists and the kappa.
     let v = volar(&dir, &["solve", "--json", "--critical-mach", "vanilla.avl"]);

@@ -44,7 +44,8 @@ polars, their drag and moments taking part, as `volar trim --polars` does,
 at the Reynolds numbers of the run case's velocity and density. The dict
 then has `clamped` too: the strips that read their table past an edge
 (`strip` from 1, and whether in `cl`, `reynolds` or `mach`), which a
-`UserWarning` names as well.
+`UserWarning` names as well; and `re_range` and `re_range_at` (T2661), as
+`volar.solve` gives them.
 
 A trim that stops raises `ValueError` with AVL's message, such as `run case
 1: Cannot trim.  Alpha too large.  a = ...`.

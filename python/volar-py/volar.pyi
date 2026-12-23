@@ -70,6 +70,8 @@ class _PolarKeys(TypedDict, total=False):
 
 class _PolarTrimmed(_Trimmed):
     clamped: list[_ClampedStrip]
+    re_range: Optional[list[float]]
+    re_range_at: Optional[_RangeEnds]
 
 # `volar.derivatives`'s dicts (T2624): `volar derivs --json`'s case objects,
 # as docs/schema/derivs.schema.json describes them. A control's or design

@@ -104,6 +104,27 @@ fn side_reynolds(m: &Loaded, case: usize, polars: &Polars) -> PyResult<Vec<f64>>
     })
 }
 
+/// `re_range`, the smallest and largest of `reynolds` over the strips with
+/// a polar, and `re_range_at`, whose tables those two read, as the
+/// program's JSON has them (both null when no strip has a polar).
+fn range_json(
+    file: &AvlFile,
+    polars: &Polars,
+    reynolds: &[f64],
+) -> PyResult<[(&'static str, serde_json::Value); 2]> {
+    let weights = volar_aero::polar::strip_weights(file)
+        .map_err(|e| PyValueError::new_err(format!("spanwise spacing: {e:?}")))?;
+    let range = covered_re_range(&polars.span, &weights, reynolds);
+    let ends = StripTables::at_range_ends(file, &polars.span, &weights, reynolds);
+    Ok([
+        (
+            "re_range",
+            serde_json::json!(range.map(|(lo, hi)| [lo, hi])),
+        ),
+        ("re_range_at", StripTables::ends_json(ends)),
+    ])
+}
+
 /// `d`'s `clamped`, the strips read past a table's edge as the program's
 /// JSON names them, and a UserWarning in the program's words when there
 /// are any.
@@ -428,7 +449,9 @@ impl Prepared {
     /// the Reynolds numbers of the run case's velocity and density, and
     /// the dict has `clamped`, a dict per strip read past a table's edge
     /// (`strip` from 1, `cl`, `reynolds`, `mach`: which edge), named in a
-    /// UserWarning too. A side file that can't be read raises OSError.
+    /// UserWarning too, and `re_range` and `re_range_at` (the strips'
+    /// smallest and largest Reynolds number and whose tables they read, as
+    /// `volar.solve` gives them). A side file that can't be read raises OSError.
     #[pyo3(signature = (case = None, *, cl = None, alpha = None, polars = None))]
     fn trim<'py>(
         &self,
@@ -482,7 +505,8 @@ impl Prepared {
                     .map_err(|e| {
                         PyValueError::new_err(format!("can't solve run case {case} of {name}: {e}"))
                     })?;
-                (t, Some(clamps))
+                let range = range_json(&m.case.avl, &polars, &reynolds)?;
+                (t, Some((clamps, range)))
             }
         };
         let p = &t.point;
@@ -495,8 +519,11 @@ impl Prepared {
         d.set_item("state", state)?;
         d.set_item("outputs", outputs(py, &t.solution)?)?;
         d.set_item("iterations", t.steps.len())?;
-        if let Some(clamps) = clamps {
+        if let Some((clamps, range)) = clamps {
             set_clamped(py, &d, m, case, &clamps)?;
+            for (key, v) in range {
+                d.set_item(key, json_loads(py, &v)?)?;
+            }
         }
         Ok(d)
     }
@@ -1442,17 +1469,10 @@ impl SolvedRun {
         let Some(side) = &self.side else {
             return Ok(());
         };
-        let weights = volar_aero::polar::strip_weights(file)
-            .map_err(|e| PyValueError::new_err(format!("spanwise spacing: {e:?}")))?;
-        let range = covered_re_range(&side.polars.span, &weights, &side.reynolds);
         value["clamped"] = clamped_json(&side.clamps);
-        value["re_range"] = serde_json::json!(range.map(|(lo, hi)| [lo, hi]));
-        value["re_range_at"] = StripTables::ends_json(StripTables::at_range_ends(
-            file,
-            &side.polars.span,
-            &weights,
-            &side.reynolds,
-        ));
+        for (key, v) in range_json(file, &side.polars, &side.reynolds)? {
+            value[key] = v;
+        }
         Ok(())
     }
 }

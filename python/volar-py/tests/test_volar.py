@@ -403,7 +403,8 @@ def test_polars_the_listings_refuse(tmp_path):
 
 
 def polar_trim(setup, **kwargs):
-    """The trim's dict without `clamped`, `clamped` and the warnings."""
+    """The trim's dict without `clamped`, `clamped` and the warnings (T2661:
+    `re_range` and `re_range_at` stay in the dict)."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         trimmed = setup.trim(**kwargs)
@@ -425,6 +426,11 @@ def test_trim_with_polars_equals_volar_trim(tmp_path):
         record = solved(avl, 1, *args, f"--polars={side}", command=command)
         trimmed, clamped, said = polar_trim(setup, polars=side, **kwargs)
         assert clamped == record["clamped"], kwargs
+        # T2661: the strips' Reynolds number range and whose tables its ends
+        # read.
+        assert trimmed["re_range"] == record["re_range"]
+        assert trimmed["re_range_at"] == record["re_range_at"]
+        assert trimmed["re_range_at"]["high"]["surface"] == "Wing"
         state, outputs = trimmed["state"], trimmed["outputs"]
         assert math.degrees(state["alpha"]) == pytest.approx(record["state"]["alpha"], rel=1e-15)
         assert state["delcon"] == [c["deflection"] for c in record["controls"]]
@@ -434,7 +440,7 @@ def test_trim_with_polars_equals_volar_trim(tmp_path):
         # The polars took part: another drag, and moments that move the
         # controls (the section moment) from the trim without them.
         plain = setup.trim(**kwargs)
-        assert "clamped" not in plain
+        assert not {"clamped", "re_range", "re_range_at"} & set(plain)
         assert outputs["CD"] != plain["outputs"]["CD"]
         # The warning is the program's (without `-q`, which only leaves out
         # the files' warnings, it is the same line).
@@ -450,6 +456,11 @@ def test_trim_with_polars_equals_volar_trim(tmp_path):
         seen.append(len(clamped))
     # Some state reads a table past its edge.
     assert any(seen)
+    # A side file that covers no strip has no range (T2661).
+    side.write_text("# no table\n")
+    trimmed, clamped, said = polar_trim(setup, polars=side)
+    assert (clamped, said) == ([], [])
+    assert trimmed["re_range"] is None and trimmed["re_range_at"] is None
 
 
 def test_polars_a_trim_refuses(tmp_path):

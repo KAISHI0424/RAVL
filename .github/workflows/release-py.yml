@@ -2,7 +2,7 @@ name: Python release
 
 # T2551 (a CI-change task, for T809): on a tag `py-vX.Y.Z` that matches the
 # version in python/ravl-py/Cargo.toml, build the wheels (Linux, Windows,
-# macOS) and the source archive of RAVL_Aerospace and publish them to PyPI
+# macOS) and the source archive of volar and publish them to PyPI
 # by trusted publishing: PyPI trusts this file in the `pypi` environment, so
 # no password or token exists. A pull request that changes this file (or a
 # manual run) is a dry run: the same builds and checks, nothing published.
@@ -41,7 +41,7 @@ jobs:
               exit 1
             fi
           else
-            echo "Dry run: would publish RAVL_Aerospace $version"
+            echo "Dry run: would publish volar $version"
           fi
 
   wheel:
@@ -73,7 +73,7 @@ jobs:
       - name: Build the wheel
         run: maturin build --release --locked --manifest-path python/ravl-py/Cargo.toml --out dist ${{ matrix.args }}
       - name: Install it
-        run: python -m pip install --no-index --find-links dist RAVL_Aerospace
+        run: python -m pip install --no-index --find-links dist volar
       - name: The ravl program the tests compare with
         run: cargo build --release --locked -p ravl-cli
       - name: Python tests
@@ -134,7 +134,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/project/RAVL_Aerospace/
+      url: https://pypi.org/project/volar/
     permissions:
       id-token: write
     steps:

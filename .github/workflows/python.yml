@@ -48,7 +48,7 @@ jobs:
       - name: Build the wheel
         run: maturin build --release --manifest-path python/ravl-py/Cargo.toml --out dist
       - name: Install it
-        run: python -m pip install --no-index --find-links dist RAVL_Aerospace
+        run: python -m pip install --no-index --find-links dist volar
       - name: Python tests
         run: |
           exe=target/release/ravl

@@ -348,6 +348,33 @@ impl Prepared {
         Ok(d)
     }
 
+    // T2634.
+    /// The stability and control derivatives at `evaluate`'s state, without
+    /// a run case or a trim: `volar.derivatives`' dict (its `case` is the
+    /// setup's own run case), `axes` as there. At `trim()["state"]` it is
+    /// what `volar.derivatives` returns for the case.
+    #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, axes = "stability", fast = false))]
+    #[allow(clippy::too_many_arguments)]
+    fn derivatives<'py>(
+        &self,
+        py: Python<'py>,
+        alpha: f64,
+        beta: f64,
+        wrot: [f64; 3],
+        delcon: Option<Vec<f64>>,
+        axes: &str,
+        fast: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        use volar_cli::derivs_json::derivs_json;
+        let kind = derivative_axes(axes)?;
+        let p = self.point(alpha, beta, wrot, delcon)?;
+        let s = py
+            .detach(|| self.solve(&p, fast))
+            .map_err(|e| solve_err(&e))?;
+        let text = derivs_json(&self.model.case.avl, kind, self.case, &p, &s).to_string();
+        py.import("json")?.getattr("loads")?.call1((text,))
+    }
+
     /// Solve many states at once, in parallel over the states, each as
     /// `evaluate` solves it (bit for bit; with `fast`, as
     /// `Prepared::solve_batch`): `states` is a list of dicts with any of
@@ -1404,6 +1431,19 @@ fn shear<'py>(
     Ok(loaded)
 }
 
+/// The derivative listing `axes=` names.
+fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
+    use volar_cli::derivs_json::Derivs;
+    match axes {
+        "stability" => Ok(Derivs::Stability),
+        "mixed" => Ok(Derivs::Mixed),
+        "body" => Ok(Derivs::Body),
+        _ => Err(PyValueError::new_err(format!(
+            "axes must be \"stability\", \"mixed\" or \"body\", not {axes:?}"
+        ))),
+    }
+}
+
 /// One run case's stability and control derivatives, as `volar derivs FILE
 /// --json --case N` gives that case: the case (from 1) is trimmed from a
 /// fresh state, and the dict holds `case`, `listing`, `derivatives` (AVL's
@@ -1422,17 +1462,8 @@ fn derivatives<'py>(
     case: usize,
     axes: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
-    use volar_cli::derivs_json::{Derivs, derivs_json};
-    let kind = match axes {
-        "stability" => Derivs::Stability,
-        "mixed" => Derivs::Mixed,
-        "body" => Derivs::Body,
-        _ => {
-            return Err(PyValueError::new_err(format!(
-                "axes must be \"stability\", \"mixed\" or \"body\", not {axes:?}"
-            )));
-        }
-    };
+    use volar_cli::derivs_json::derivs_json;
+    let kind = derivative_axes(axes)?;
     let SolvedRun {
         model, solved: t, ..
     } = solved_case(py, &path, case)?;

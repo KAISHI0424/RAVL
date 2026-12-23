@@ -389,6 +389,28 @@ class Prepared:
         *,
         fast: bool = False,
     ) -> _Arrays: ...
+    @overload
+    def derivatives(
+        self,
+        alpha: float = 0.0,
+        beta: float = 0.0,
+        wrot: Sequence[float] = ...,
+        delcon: Optional[Sequence[float]] = None,
+        *,
+        axes: Literal["stability", "mixed"] = "stability",
+        fast: bool = False,
+    ) -> _StabilityDerivatives: ...
+    @overload
+    def derivatives(
+        self,
+        alpha: float = 0.0,
+        beta: float = 0.0,
+        wrot: Sequence[float] = ...,
+        delcon: Optional[Sequence[float]] = None,
+        *,
+        axes: Literal["body"],
+        fast: bool = False,
+    ) -> _BodyDerivatives: ...
     def evaluate_batch(
         self, states: Sequence[dict[str, object]], *, fast: bool = False
     ) -> list[dict[str, float]]: ...

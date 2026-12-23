@@ -867,7 +867,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 29  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve added
+    assert seen == 30  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives added
 
 
 def test_arrays_stub_keys():
@@ -2014,6 +2014,65 @@ def test_derivatives_that_are_refused(tmp_path, monkeypatch):
     assert derivs_json("plane.avl", "--case", "2", code=1) == f"volar derivs: {message(2)}\n"
     with pytest.raises(OSError):
         volar.derivatives("missing.avl")
+
+
+# T2634: the derivatives at a state of one's own.
+
+
+@pytest.mark.parametrize("sample, cases", [("plane", 1), ("b737", 1), ("bd", 7), ("supra", 5)])
+def test_prepared_derivatives_at_the_trimmed_state(sample, cases):
+    avl = RUNS / f"{sample}.avl"
+    model = volar.load(avl)
+    for case in range(1, cases + 1):
+        setup = model.prepare(case)
+        state = setup.trim()["state"]
+        for axes in ["stability", "mixed", "body"]:
+            got = setup.derivatives(**state, axes=axes)
+            want = volar.derivatives(avl, case, axes=axes)
+            assert got == want and list(got) == list(want), (case, axes)
+
+
+# Another state than the run case's: the program's options for each number.
+def test_prepared_derivatives_at_another_state():
+    avl = RUNS / "bd.avl"
+    setup = volar.load(avl).prepare(2)
+    fixed = ["--case=2", "--alpha=3.5", "--beta=-2", "--control=elevator=4", "--control=rudder=-1.5"]
+    # No roll, pitch or yaw rate: bd's case 2 is a banked turn.
+    fixed += ["--roll-rate=0", "--pitch-rate=0", "--yaw-rate=0"]
+    state = {"alpha": math.radians(3.5), "beta": math.radians(-2), "delcon": [4, -1.5]}
+    for axes, args in [("stability", []), ("mixed", ["--mixed"]), ("body", ["--body"])]:
+        want = derivs_json(avl, *fixed, *args)["cases"][0]
+        got = setup.derivatives(**state, axes=axes)
+        assert got["listing"] == want["listing"] and got["case"] == want["case"] == 2
+        size = max(abs(v) for v in want["derivatives"].values())
+        for key, value in want["derivatives"].items():
+            assert got["derivatives"][key] == pytest.approx(value, rel=1e-12, abs=1e-14 * size), key
+        for g, w in zip(got["controls"], want["controls"]):
+            assert g.pop("name") == w.pop("name")
+            assert g == pytest.approx(w, rel=1e-12, abs=1e-14 * size)
+        for key in {"neutral_point", "spiral"} & set(want):
+            assert got[key] == pytest.approx(want[key], rel=1e-10)
+        # `fast` is equal to round-off.
+        near = setup.derivatives(**state, axes=axes, fast=True)
+        assert near["derivatives"] == pytest.approx(got["derivatives"], rel=1e-9, abs=1e-11 * size)
+    # The derivatives are those of `evaluate`'s forces: CL's slope by a
+    # central difference (bd's lift is not linear in alpha).
+    h = 1e-5
+    lift = [setup.evaluate(**{**state, "alpha": state["alpha"] + s * h})["CL"] for s in (1, -1)]
+    slope = setup.derivatives(**state)["derivatives"]["CLa"]
+    assert slope == pytest.approx((lift[0] - lift[1]) / (2 * h), rel=1e-3)
+
+
+def test_prepared_derivatives_that_are_refused():
+    setup = volar.load(RUNS / "plane.avl").prepare()
+    with pytest.raises(ValueError) as e:
+        setup.derivatives(axes="wind")
+    assert str(e.value) == 'axes must be "stability", "mixed" or "body", not "wind"'
+    with pytest.raises(ValueError) as mine:
+        setup.derivatives(delcon=[1.0])
+    with pytest.raises(ValueError) as theirs:
+        setup.evaluate(delcon=[1.0])
+    assert str(mine.value) == str(theirs.value)
 
 
 # T2639: a run case solved in one call.

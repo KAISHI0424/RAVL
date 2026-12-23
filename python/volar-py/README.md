@@ -80,6 +80,9 @@ and control derivatives as `volar derivs --json` gives them:
 `["derivatives"]["CLa"]`, `["neutral_point"]`, `["spiral"]` and a dict per
 control. `axes="body"` gives AVL's body axis listing (SB) and
 `axes="mixed"` stability axis forces with body axis moments (SM).
+`setup.derivatives(alpha=0.05, beta=0.0, ...)` (T2634) returns the same dict
+at a state of your own (`evaluate`'s keywords, or `**setup.trim()["state"]`),
+without a trim.
 `volar.solve("plane.avl", 1)` (T2639) solves run case 1 as `volar solve
 --json` does and returns the same dict: `["totals"]["CL"]`,
 `["state"]["alpha"]` (degrees), each control's `deflection`, and the

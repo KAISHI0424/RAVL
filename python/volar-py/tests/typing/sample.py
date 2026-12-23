@@ -68,6 +68,9 @@ def main(folder: pathlib.Path) -> None:
     neutral: Optional[float] = derivs["neutral_point"]
     body = volar.derivatives(folder / "plane.avl", axes="body")
     print(slope_a, neutral, body["derivatives"]["CXu"], body["controls"][0]["name"])
+    setup = volar.load(folder / "plane.avl").prepare()
+    lift_slope: float = setup.derivatives(alpha=0.05, fast=True)["derivatives"]["CLa"]
+    print(lift_slope, setup.derivatives(0.05, axes="body")["designs"])
     answer = volar.solve(folder / "plane.avl", 1, elements=True)
     lift: float = answer["totals"]["CL"]
     strip = answer["surfaces"][0]["strips"][0]

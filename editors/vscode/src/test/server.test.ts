@@ -2,12 +2,14 @@
 // there is one (CI bundles it and sets VOLAR_EXPECT_BUNDLED=1).
 
 import * as assert from "assert";
+import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import { EXE, findServer } from "../server";
+import { BUNDLED } from "./bundled";
 
 /** Paths compare equal; on Windows the drive letter's case may differ
  *  (VS Code gives `d:` in one place and `D:` in another). */
@@ -26,7 +28,7 @@ suite("server", () => {
     assert.ok(ext);
     const api = await ext.activate();
     const bundled = path.join(ext.extensionPath, "server", EXE);
-    if (process.env.VOLAR_EXPECT_BUNDLED !== "1") {
+    if (!BUNDLED) {
       assert.ok(api.serverPath, "no server found (build it with cargo build -p volar-lsp)");
       return;
     }
@@ -50,7 +52,7 @@ suite("server", () => {
 
   // T1618: a fresh install runs cases, with no volar on PATH.
   test("the bundled volar runs a case", async function () {
-    if (process.env.VOLAR_EXPECT_BUNDLED !== "1") {
+    if (!BUNDLED) {
       this.skip();
     }
     const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
@@ -69,8 +71,15 @@ suite("server", () => {
     }
     const answer = await api.runner.run(vscode.Uri.file(path.join(dir, "vanilla.avl")), 1);
     assert.strictEqual(answer?.ok, true, answer?.error ?? "no answer");
-    const cases = (answer.result as { cases: { totals: { CL: number } }[] }).cases;
-    assert.ok(cases[0].totals.CL > 0.1, JSON.stringify(cases[0].totals));
+    // The numbers are `volar solve --json`'s of the same case.
+    const out = execFileSync(program, ["solve", "vanilla.avl", "--case", "1", "--json"], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    type Solve = { cases: { totals: { CL: number }; state: unknown }[] };
+    const [got, want] = [(answer.result as Solve).cases[0], (JSON.parse(out) as Solve).cases[0]];
+    assert.ok(want.totals.CL > 0.1, out.slice(0, 300));
+    assert.deepStrictEqual([got.totals, got.state], [want.totals, want.state]);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });

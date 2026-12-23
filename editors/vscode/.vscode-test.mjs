@@ -28,4 +28,14 @@ export default defineConfig([
       VOLAR_CLI: path.join(here, "test", "stand-in", process.platform === "win32" ? "volar.cmd" : "volar.js"),
     },
   },
+  {
+    // T2586: the tests that run cases, with a `volar` program that is not
+    // there, so that every run fails (T1618 bundles a real one for "main").
+    label: "no-program",
+    files: ["commands", "results", "tree"].map((f) => `out/test/${f}.test.js`),
+    workspaceFolder: "../../reference/avl-3.52/runs",
+    launchArgs: ["--disable-extensions"],
+    mocha: { ui: "tdd", timeout: 60000 },
+    env: { VOLAR_CLI: path.join(here, "no-such-volar"), VOLAR_EXPECT_BUNDLED: "" },
+  },
 ]);

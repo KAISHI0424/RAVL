@@ -10,6 +10,7 @@ import * as vscode from "vscode";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
 import type { VolarApi } from "../extension";
+import { solved } from "./bundled";
 
 suite("commands", () => {
   teardown(async () => {
@@ -25,8 +26,8 @@ suite("commands", () => {
     for (const c of Object.values(COMMANDS)) {
       assert.ok(all.includes(c), c);
     }
-    // Show Modes answers as volar/run does (ok: false in CI, which has no
-    // volar program), and the results panel shows the run.
+    // Show Modes answers as volar/run does (ok: false without a volar
+    // program), and the results panel shows the run.
     const vanilla = vscode.Uri.file(path.join(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "", "vanilla.avl"));
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vanilla));
     const ran: RunEvent[] = [];
@@ -38,7 +39,7 @@ suite("commands", () => {
       ran.map((e) => [e.case, e.modes]),
       [[1, true]],
     );
-    if (modes.ok) {
+    if (solved(modes)) {
       assert.ok(modes.modes !== null && modes.modes !== undefined, "the modes JSON");
     }
     // T1630: Trim with a CL target (given, so no input box) answers as
@@ -48,7 +49,7 @@ suite("commands", () => {
     sub2?.dispose();
     assert.ok(trimmed !== null && trimmed !== undefined && trimmed.schema === 1, JSON.stringify(trimmed));
     assert.deepStrictEqual(ran[1], { uri: vanilla.toString(), case: 1, answer: trimmed, trimCl: 0.8 });
-    if (trimmed.ok) {
+    if (solved(trimmed)) {
       const cl = (trimmed.result as { cases: { totals: { CL: number } }[] }).cases[0].totals.CL;
       assert.ok(Math.abs(cl - 0.8) < 1e-10, String(cl));
     }
@@ -71,7 +72,7 @@ suite("commands", () => {
       zeroMoments: { roll: ["aileron"] },
       modes: true,
     });
-    if (level.ok) {
+    if (solved(level)) {
       assert.ok(level.modes !== null && level.modes !== undefined, "the trimmed modes JSON");
     }
     // T1679: Trim to This CL with a given CL runs the trim as Trim does.
@@ -80,6 +81,10 @@ suite("commands", () => {
     sub4?.dispose();
     assert.ok(atCl !== null && atCl !== undefined && atCl.schema === 1, JSON.stringify(atCl));
     assert.deepStrictEqual(ran[3], { uri: vanilla.toString(), case: 1, answer: atCl, trimCl: 0.9 });
+    if (solved(atCl)) {
+      const cl = (atCl.result as { cases: { totals: { CL: number } }[] }).cases[0].totals.CL;
+      assert.ok(Math.abs(cl - 0.9) < 1e-10, String(cl));
+    }
     // T1625: Open Settings searches VS Code's settings for VOLAR's own.
     assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.openSettings), "@ext:volar.volar");
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
@@ -117,8 +122,9 @@ suite("commands", () => {
     // Run Case with a case number runs it (the results panel shows it).
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl"));
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
-    const answer = await vscode.commands.executeCommand<{ schema: number } | null>(COMMANDS.runCase, uri, 3);
+    const answer = await vscode.commands.executeCommand<RunAnswer | null>(COMMANDS.runCase, uri, 3);
     assert.strictEqual(answer?.schema, 1);
+    solved(answer);
     assert.strictEqual(a.results?.last?.case, 3);
   });
 

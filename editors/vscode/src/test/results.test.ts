@@ -9,8 +9,9 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { solved } from "./bundled";
 import { COMMANDS } from "../commands/messages";
-import type { RunEvent } from "../commands/report";
+import type { RunAnswer, RunEvent } from "../commands/report";
 import type { ResultsReport } from "../panels/results";
 import { resultTables, resultsCsv, resultsMarkdown, tableMarkdown, tableText } from "../panels/results-tables";
 
@@ -43,13 +44,13 @@ suite("results panel", () => {
     assert.strictEqual(results.last?.uri, uri.toString());
     const shown = results.current;
     assert.ok(shown);
-    if (results.last?.answer?.ok === true) {
+    if (solved(results.last?.answer)) {
       assert.strictEqual(r.heading, "Plane Vanilla, run case 1: -unnamed-");
       // 7, the Strips table (T1632), then each surface's strips (T1626) and
       // Delta Cp (T1694), folded.
       const surfaces = ["Wing", "Wing (YDUP)", "H-stab", "H-stab (YDUP)", "V-stab"];
       assert.deepStrictEqual(
-        resultTables(results.last.answer, 1).tables.map((t) => t.title),
+        resultTables(results.last?.answer as RunAnswer, 1).tables.map((t) => t.title),
         [
           "Reference",
           "Flight state",
@@ -67,15 +68,16 @@ suite("results panel", () => {
       assert.strictEqual(r.folded, 10);
       assert.strictEqual(shown.error, null);
     } else {
-      assert.notStrictEqual(process.env.VOLAR_EXPECT_BUNDLED, "1", String(shown.error));
       assert.strictEqual(r.heading, "run case 1");
       assert.strictEqual(r.tables, 0);
-      assert.ok(shown.error?.startsWith("can't find the volar program"), String(shown.error));
+      const cli = process.env.VOLAR_CLI ?? "";
+      const why = cli === "" ? "can't find the volar program: " : `can't run ${cli}: `;
+      assert.ok(shown.error?.startsWith(why), String(shown.error));
     }
     // T1626: a strip node scrolls the panel to its row (only after a run
     // that gave the strips; another case or no strips: nothing).
     assert.strictEqual(results.revealStrip(2, 0, 3), false, "another case");
-    if (results.last?.answer?.ok === true) {
+    if (solved(results.last?.answer)) {
       const scrolled = new Promise<ResultsReport>((resolve) => {
         const d = results.onDidReport((m) => {
           if (m.type === "scrolled") {
@@ -782,7 +784,7 @@ suite("results panel", () => {
       assert.strictEqual(runs.length, 2, "one re-run after the saves");
       assert.strictEqual(runs[1].case, 2);
       assert.strictEqual(runs[1].uri, uri.toString());
-      if (runs[0].answer?.ok === true) {
+      if (solved(runs[0].answer)) {
         assert.notStrictEqual(cl(runs[1]), undefined);
         // Case 2 trims CL, so the chord shows in alpha instead.
         const alpha = (e: RunEvent) =>

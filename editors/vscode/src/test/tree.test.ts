@@ -7,6 +7,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { BUNDLED, MISSING, solved } from "./bundled";
 import type { RunEvent } from "../commands/report";
 import type { Node } from "../tree/nodes";
 
@@ -161,7 +162,7 @@ suite("model tree", () => {
       assert.strictEqual(e.answer.schema, 1);
       assert.strictEqual(e.answer.stale, false);
       // T1719: once solved, the case's tooltip names the last run's CL and alpha.
-      if (e.answer.ok) {
+      if (solved(e.answer)) {
         const tip = await until("the last run in the tooltip", () => {
           const ran = tree
             .getChildren(tree.getChildren().find((n) => n.id === "runcases"))
@@ -353,6 +354,11 @@ suite("model tree", () => {
     // T1731: Run Failed Cases runs again only the cases whose run failed
     // (the tooltips say which), and the table keeps all five rows.
     const failedNow = cases.filter((c) => /\nlast run failed: /.test(c.tooltip ?? "")).map((c) => c.runCase);
+    if (BUNDLED) {
+      assert.deepStrictEqual(failedNow, [], "every case solves");
+    } else if (MISSING) {
+      assert.deepStrictEqual(failedNow, [1, 2, 3, 4, 5], "every case fails");
+    }
     const rerun: number[] = [];
     const rerunSub = a.runner.onDidRun((e) => rerun.push(e.case));
     const failedSummary = await vscode.commands.executeCommand<string>("volar.runFailedCases", node);

@@ -482,6 +482,7 @@ fn run(cli: Cli) -> ExitCode {
             json,
             timing,
             output,
+            parquet,
             force,
             quiet,
         } => solve::run(
@@ -508,6 +509,7 @@ fn run(cli: Cli) -> ExitCode {
                     printed_moments,
                     json,
                     states,
+                    parquet,
                 }),
                 ..solve::Listings::default()
             },

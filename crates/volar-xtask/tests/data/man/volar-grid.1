@@ -4,7 +4,7 @@
 .SH NAME
 volar\-grid \- Solve a full\-factorial grid of states about a run case\*(Aqs state (a VOLAR addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
 .SH SYNOPSIS
-\fBvolar grid\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-design\fR] [\fB\-\-vary\fR] [\fB\-\-states\fR] [\fB\-\-fast\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-derivatives\fR] [\fB\-\-printed\-moments\fR] [\fB\-\-json\fR] [\fB\-\-timing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar grid\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-design\fR] [\fB\-\-vary\fR] [\fB\-\-states\fR] [\fB\-\-fast\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-derivatives\fR] [\fB\-\-printed\-moments\fR] [\fB\-\-json\fR] [\fB\-\-timing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-parquet\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Solve a full\-factorial grid of states about a run case\*(Aqs state (a VOLAR addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
 .SH OPTIONS
@@ -57,8 +57,11 @@ Print on stderr how many states and factorized setups the grid took, and how lon
 \fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
 Write the table into this file instead of standard output
 .TP
+\fB\-\-parquet\fR \fI<FILE>\fR
+Also write the table as a Parquet file (one column per CSV column, null outputs in failed rows, an error column)
+.TP
 \fB\-\-force\fR
-Replace an existing \-\-output file
+Replace an existing \-\-output or \-\-parquet file
 .TP
 \fB\-q\fR, \fB\-\-quiet\fR
 Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)

@@ -1,6 +1,6 @@
-//! `volar sweep --parquet FILE` (T800, plan B5b): a sweep's CSV as one
-//! Parquet file, for tools that read columns faster than text. A VOLAR
-//! addition.
+//! `volar sweep --parquet FILE` (T800, plan B5b) and `volar grid --parquet
+//! FILE` (T1580): the CSV as one Parquet file, for tools that read columns
+//! faster than text. A VOLAR addition.
 //!
 //! The file holds one row group with one column per CSV column, in the
 //! CSV's order and under the CSV's names:

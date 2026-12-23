@@ -440,7 +440,8 @@ Usage: `volar grid [OPTIONS] <FILE>`
 | `--json` |  |  | Print the table as one JSON object instead (see docs/cli-json.md) |
 | `--timing` |  |  | Print on stderr how many states and factorized setups the grid took, and how long each stage took |
 | `-o`, `--output` | `<FILE>` |  | Write the table into this file instead of standard output |
-| `--force` |  |  | Replace an existing --output file |
+| `--parquet` | `<FILE>` |  | Also write the table as a Parquet file (one column per CSV column, null outputs in failed rows, an error column) |
+| `--force` |  |  | Replace an existing --output or --parquet file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `volar response`

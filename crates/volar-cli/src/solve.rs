@@ -124,6 +124,11 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             out.display()
         ));
     }
+    // T1580: and the grid's Parquet file.
+    let parquet = listings.grid.as_ref().and_then(|g| g.parquet.as_deref());
+    if let Some(msg) = refuse_existing(parquet.map(|p| (p, listings.force))) {
+        return fail(msg);
+    }
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) => return fail(format!("can't read {name}: {e}")),
@@ -1302,6 +1307,8 @@ pub struct Grid {
     /// `--states TABLE.csv` (T957): the states of a sweep table instead of
     /// `axes`.
     pub states: Option<PathBuf>,
+    /// `--parquet FILE` (T1580): the table also as a Parquet file.
+    pub parquet: Option<PathBuf>,
 }
 
 /// ST's columns of the controls or design variables.
@@ -2925,12 +2932,21 @@ impl Model<'_> {
                 row
             })
             .collect();
+        let csv = table_csv(&rows)
+            .map_err(|e| Stop::Error(format!("can't write the table of run case {case}: {e}")))?;
+        // T1580: the CSV's columns and numbers, as `volar sweep --parquet`.
+        if let Some(p) = &g.parquet {
+            volar_aero::sweep::read_sweep_file_csv(&csv)
+                .map_err(|e| e.to_string())
+                .and_then(|table| volar_cli::sweep_parquet::to_parquet(&table))
+                .and_then(|bytes| std::fs::write(p, bytes).map_err(|e| e.to_string()))
+                .map_err(|e| Stop::Error(format!("can't write {}: {e}", p.display())))?;
+        }
         if g.json {
             let re_range = self.re_range_json(case)?;
             return Ok(self.grid_json(case, &rows, g, each.as_ref(), re_range));
         }
-        table_csv(&rows)
-            .map_err(|e| Stop::Error(format!("can't write the table of run case {case}: {e}")))
+        Ok(csv)
     }
 
     /// `volar grid --states TABLE` (T957): the states a sweep table lists

@@ -1000,6 +1000,7 @@ pub enum Command {
     /// VOLAR addition): every combination of the --vary values, as a CSV
     /// table of the inputs (angles in radians), forces, moments and
     /// Trefftz-plane values
+    #[command(group(clap::ArgGroup::new("grid_files").args(["output", "parquet"]).multiple(true)))]
     Grid {
         /// The .avl file (with the .run file beside it)
         file: PathBuf,
@@ -1075,8 +1076,12 @@ pub enum Command {
         /// Write the table into this file instead of standard output
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file
-        #[arg(long, requires = "output")]
+        /// Also write the table as a Parquet file (one column per CSV
+        /// column, null outputs in failed rows, an error column)
+        #[arg(long, value_name = "FILE")]
+        parquet: Option<PathBuf>,
+        /// Replace an existing --output or --parquet file
+        #[arg(long, requires = "grid_files")]
         force: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)

@@ -117,7 +117,8 @@ rows 2 and 5 of a fresh sweep byte for byte.
 names, parameters `REQUIRED DOUBLE`, outputs `OPTIONAL DOUBLE` (null in a
 failed row) and `error` an optional UTF-8 string with the failed row's
 message; values equal the CSV's bit for bit, pages are plain and
-uncompressed. An existing file needs `--force`. Tests:
+uncompressed. An existing file needs `--force`. `volar grid --parquet FILE`
+(T1580) writes a grid's table by the same rules. Tests:
 `crates/volar-cli/tests/sweep_parquet.rs`.
 
 ### Checks before the first solve

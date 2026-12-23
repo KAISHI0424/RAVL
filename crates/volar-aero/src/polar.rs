@@ -158,7 +158,7 @@ fn blend(a: SectionPolar, b: SectionPolar, t: f64) -> SectionPolar {
 /// Where `x` falls among the sorted distinct `keys`: one index (exactly
 /// on a key, or clamped past an end) or two with the weight on the
 /// second, `f` mapping the variable (log for Reynolds numbers).
-fn bracket(keys: &[f64], x: f64, f: fn(f64) -> f64) -> (usize, usize, f64, bool) {
+pub(crate) fn bracket(keys: &[f64], x: f64, f: fn(f64) -> f64) -> (usize, usize, f64, bool) {
     let last = keys.len() - 1;
     if x.is_nan() || x <= keys[0] {
         return (0, 0, 0.0, x.is_nan() || x < keys[0]);

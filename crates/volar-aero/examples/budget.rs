@@ -8,6 +8,8 @@
 //! - a 48-state batch (`Prepared::solve_batch`) against 48 exact states;
 //! - a decambered state (T1042: `decamber::decamber` with its lattice lift
 //!   and sensitivity matrix) against an exact state;
+//! - the strips' camber solutions (T2709: `Prepared::strip_camber`) against
+//!   the setup;
 //! - the AIC matrix after the fin moves (T1605: `update_aic` on the fin's
 //!   rows and columns) against a full `normalwash_aic`.
 //!
@@ -268,6 +270,22 @@ mod run {
         // on every strip. The strips' camber solutions are setup, not
         // timed per state.
         let camber = prep.strip_camber(&mesh).unwrap();
+        // T2709: that setup over the model's own; b737 only (plane's takes
+        // about a millisecond).
+        if name == "b737" {
+            let camber_setup = best(3, || {
+                std::hint::black_box(prep.strip_camber(&mesh).unwrap());
+            });
+            println!(
+                "{name}: strip camber setup {:.1} ms, setup {:.1} ms",
+                camber_setup * 1e3,
+                setup_off * 1e3
+            );
+            ratios.insert(
+                format!("{name}.strip_camber_vs_setup"),
+                camber_setup / setup_off,
+            );
+        }
         let rows: Vec<f64> = (-15..=25).map(f64::from).collect();
         let lift = |a: f64| {
             let r = a.to_radians();
@@ -484,10 +502,11 @@ mod tests {
         )
         .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 17);
+        assert_eq!(b.len(), 18);
         assert!(b.contains_key("bd.grid_vs_fresh"));
         assert!(b.contains_key("b737.moved_sweep_vs_fresh"));
         assert!(b.contains_key("b737.unit_solutions_vs_lu"));
+        assert!(b.contains_key("b737.strip_camber_vs_setup"));
         for s in ["b737", "plane"] {
             for r in [
                 "fast_vs_exact",

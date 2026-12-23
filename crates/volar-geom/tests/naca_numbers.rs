@@ -30,10 +30,16 @@ fn warnings(numbers: &[&str]) -> Vec<(usize, String)> {
 
 fn message(section: usize, number: &str, read: [i32; 3]) -> String {
     let [c, p, t] = read;
+    // T2575: of these only 23012 is a real section.
+    let instead = if number == "23012" {
+        "`volar airfoil 23012` writes the real section for an AFILE line"
+    } else {
+        "give other airfoils as coordinates, with AFILE"
+    };
     format!(
         "surface 'Wing' section {section}: NACA {number} is not a 4-digit section; AVL 3.52 reads \
          it as {c} % camber at {p} % of the chord and {t} % thickness, and VOLAR does the same \
-         (give other airfoils as coordinates, with AFILE)"
+         ({instead})"
     )
 }
 

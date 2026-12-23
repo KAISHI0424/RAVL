@@ -29,6 +29,7 @@ pub struct FiveDigitLine {
 /// at 5 % chord per digit) and the third (`reflexed` or not); `None` for a
 /// line that was never published: only positions 1 to 5, and 2 to 5 with
 /// reflex, exist.
+#[allow(clippy::approx_constant, reason = "0.3180 is tabulated, not 1/pi")]
 pub fn five_digit_line(position: u32, reflexed: bool) -> Option<FiveDigitLine> {
     let (r, k1, k2_k1) = match (position, reflexed) {
         (1, false) => (0.0580, 361.400, 0.0),

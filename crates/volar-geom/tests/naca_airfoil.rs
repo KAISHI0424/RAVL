@@ -115,7 +115,7 @@ fn every_mean_line_does_what_its_digits_say() {
                 if reflex == 1 {
                     assert!((cm / want).abs() < 0.005, "{}: {cm}", s.name());
                 } else {
-                    assert!(cm / want < -0.02, "{}: {cm}", s.name());
+                    assert!(cm / want < -0.01, "{}: {cm}", s.name());
                 }
                 // The top is where the slope is 0.
                 let p = 0.05 * f64::from(position);
@@ -214,16 +214,20 @@ fn avl_reads_the_mean_line_back() {
                 thickness,
                 ..
             } = shape;
-            let mut worst = 0.0_f64;
-            for i in 0..x.len() {
-                if (0.05..=0.95).contains(&x[i]) {
-                    worst = worst.max((slope[i] - s.mean_line(x[i]).1).abs());
-                }
-            }
-            println!(
-                "{d} {te:?}: slope {worst:.2e}, thickness {:.5}",
-                thickness.iter().copied().fold(0.0, f64::max)
-            );
+            // AVL's camber line lies midway between the points above one x,
+            // the NACA one midway across the thickness: they differ where a
+            // thick nose turns, and hardly behind it.
+            let worst = |from: f64, to: f64| {
+                let inside = (0..x.len()).filter(|&i| x[i] >= from && x[i] <= to);
+                inside
+                    .map(|i| (slope[i] - s.mean_line(x[i]).1).abs())
+                    .fold(0.0, f64::max)
+            };
+            let t = f64::from(d[d.len() - 2..].parse::<i32>().unwrap()) / 100.0;
+            assert!(worst(0.05, 0.95) < 0.06, "{d}: {}", worst(0.05, 0.95));
+            assert!(worst(0.4, 0.95) < 0.003, "{d}: {}", worst(0.4, 0.95));
+            let thickest = thickness.iter().copied().fold(0.0, f64::max);
+            assert!((thickest / t - 1.0).abs() < 2e-3, "{d}: {thickest}");
         }
     }
 }

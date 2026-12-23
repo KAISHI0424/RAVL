@@ -161,18 +161,19 @@ fn every_row_gives_its_code() {
         if [
             "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge",
             "modes", "trim", "shear", "run", "loads", "grid", "response", "locus", "polars",
-            "replay",
+            "replay", "airfoil",
         ]
         .contains(&sub)
         {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 174);
+    assert_eq!(rows.len(), 178);
     assert_eq!(untrim_rows, 2);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",
         "trim", "shear", "run", "loads", "grid", "response", "locus", "polars", "replay",
+        "airfoil",
     ] {
         assert_eq!(
             seen[sub],

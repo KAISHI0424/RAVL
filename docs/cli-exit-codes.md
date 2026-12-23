@@ -165,6 +165,10 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar replay plane.avl w.keys --dir wfiles --check w.log --round-off --skip-mode-shapes` | The same log with MODE's eigenvector numbers left out too | 0 |
 | `volar replay plane.avl oper.keys --skip-mode-shapes` | `--skip-mode-shapes` without `--check` | 2 |
 | `volar replay plane.avl oper.keys --json` | `--json` without `--check` | 2 |
+| `volar airfoil 23012` | Prints NACA 23012's coordinates | 0 |
+| `volar airfoil 4012` | No such section: a camber without its position | 1 |
+| `volar airfoil 23012 -o plane.avl` | `plane.avl` exists and there is no `--force` | 1 |
+| `volar airfoil 23012 --points 151` | More points than AVL reads | 2 |
 | `volar completions bash` | Prints the bash completion script | 0 |
 | `volar completions tcsh` | Not a shell it knows | 2 |
 | `volar grid polar.avl --polars polar.polars --fast --vary alpha=0:2:2` | `--polars` needs the full solve, not `--fast` | 2 |

@@ -3,6 +3,7 @@
 //! Each subcommand is one job on AVL's files. Subcommands whose task is not
 //! done yet are listed so `--help` shows the plan, and say so when run.
 
+mod airfoil;
 mod check;
 mod diagnostic;
 mod diff_mrf;
@@ -793,6 +794,19 @@ fn run(cli: Cli) -> ExitCode {
                 skip_mode_shapes,
             },
             json,
+        ),
+        Command::Airfoil {
+            designation,
+            output,
+            points,
+            closed_te,
+            force,
+        } => airfoil::run(
+            &designation,
+            output.as_deref(),
+            usize::from(points),
+            closed_te,
+            force,
         ),
         Command::Completions { shell } => {
             // T915: the script on stdout, as `volar-xtask assets` writes it.

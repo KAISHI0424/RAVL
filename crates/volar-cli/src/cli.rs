@@ -1478,6 +1478,29 @@ pub enum Command {
         #[arg(long, requires = "check")]
         json: bool,
     },
+    /// Write a NACA 4- or 5-digit airfoil's coordinates, for an AFILE line
+    /// of a .avl file (AVL's own NACA line knows 4 digits only) (a VOLAR
+    /// addition)
+    Airfoil {
+        /// The section's digits: 2412, 23012, or 23112 (reflexed)
+        #[arg(value_name = "DIGITS")]
+        designation: String,
+        /// Write the coordinates into this file instead of standard output
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Points on each of the upper and lower surfaces, cosine-spaced
+        /// (2 to 150: AVL reads at most 300 in all)
+        #[arg(long, value_name = "N", default_value_t = 100,
+              value_parser = clap::value_parser!(u16).range(2..=150))]
+        points: u16,
+        /// Close the trailing edge; the published sections are open there,
+        /// by 0.25 % of the chord for a 12 % section
+        #[arg(long)]
+        closed_te: bool,
+        /// Replace an existing output file
+        #[arg(long, requires = "output")]
+        force: bool,
+    },
     /// Print a completion script for volar's subcommands and options in
     /// the given shell's language (install it as the shell's docs say)
     Completions {
@@ -1927,7 +1950,8 @@ impl Command {
             | Command::Sweep { .. }
             | Command::Replay { .. }
             | Command::Trim { .. }
-            | Command::Modes { .. } => None,
+            | Command::Modes { .. }
+            | Command::Airfoil { .. } => None,
         }
     }
 }

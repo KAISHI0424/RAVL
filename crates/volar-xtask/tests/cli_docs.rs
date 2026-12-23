@@ -106,7 +106,7 @@ fn every_option_is_on_the_page() {
             }
         }
     }
-    assert_eq!(options, 283);
+    assert_eq!(options, 287);
 }
 
 #[test]
@@ -170,14 +170,15 @@ const QUIET: [&str; 15] = [
 
 /// T1514: the subcommands without it: `check` reports the warnings as its
 /// output, `mass` and `runcases` report their own file's warnings as
-/// theirs, and `diff-mrf`, `replay` and `completions` print no `.avl`
+/// theirs, and `diff-mrf`, `replay`, `airfoil` and `completions` print no `.avl`
 /// warnings on stderr. (T1515 gave `fmt` and `stl` -q, T1555 `sweep`.)
-const NOT_QUIET: [&str; 6] = [
+const NOT_QUIET: [&str; 7] = [
     "check",
     "mass",
     "runcases",
     "diff-mrf",
     "replay",
+    "airfoil",
     "completions",
 ];
 

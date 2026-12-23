@@ -114,6 +114,9 @@ fn help_lists_every_subcommand() {
                 "  replay       Feed an AVL keystroke file (what one types after starting avl FILE) through VOLAR's replays of AVL's OPER and MODE menus and print their terminal text (a VOLAR addition); a command VOLAR does not replay stops it with exit code 2",
             ))
             .stdout(predicate::str::contains(
+                "  airfoil      Write a NACA 4- or 5-digit airfoil's coordinates, for an AFILE line of a .avl file (AVL's own NACA line knows 4 digits only) (a VOLAR addition)",
+            ))
+            .stdout(predicate::str::contains(
                 "  completions  Print a completion script for volar's subcommands and options in the given shell's language (install it as the shell's docs say)",
             ))
             .stdout(predicate::str::contains("  help         "));

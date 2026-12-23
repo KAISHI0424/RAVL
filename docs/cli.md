@@ -29,6 +29,7 @@ Usage: `volar <COMMAND>`
 | [`volar polars`](#volar-polars) | Write each strip's polar over an alpha sweep (a VOLAR addition): the run case's state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip's Reynolds and Mach number, alpha, cl, cd and cm with its table's cd and cm at that cl, as CSV |
 | [`volar sweep`](#volar-sweep) | Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column |
 | [`volar replay`](#volar-replay) | Feed an AVL keystroke file (what one types after starting avl FILE) through VOLAR's replays of AVL's OPER and MODE menus and print their terminal text (a VOLAR addition); a command VOLAR does not replay stops it with exit code 2 |
+| [`volar airfoil`](#volar-airfoil) | Write a NACA 4- or 5-digit airfoil's coordinates, for an AFILE line of a .avl file (AVL's own NACA line knows 4 digits only) (a VOLAR addition) |
 | [`volar completions`](#volar-completions) | Print a completion script for volar's subcommands and options in the given shell's language (install it as the shell's docs say) |
 
 ## Warnings and `-q`
@@ -587,6 +588,23 @@ Usage: `volar replay [OPTIONS] <FILE> <KEYS>`
 | `--round-off` |  |  | With --check: let a line differ in round-off numbers (below 1e-9 on both sides, one unit in AVL's last printed digit, or 15-digit numbers within 1e-12 relative); everything else stays exact |
 | `--skip-mode-shapes` |  |  | With --check: let the numbers of MODE's eigenvector lines (the four lines after each "mode N:" line) differ, since an eigenvector's scale and sign are not unique; their labels stay exact. Eigenvalue lines stay exact, so two real modes listed in the other order (bd2 and bdc's later run cases) still differ |
 | `--json` |  |  | With --check: print the verdict as one JSON object on standard output instead of the menus' text (docs/schema/replay.schema.json) |
+
+## `volar airfoil`
+
+Write a NACA 4- or 5-digit airfoil's coordinates, for an AFILE line of a .avl file (AVL's own NACA line knows 4 digits only) (a VOLAR addition)
+
+Usage: `volar airfoil [OPTIONS] <DIGITS>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<DIGITS>` | The section's digits: 2412, 23012, or 23112 (reflexed) |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `-o`, `--output` | `<FILE>` |  | Write the coordinates into this file instead of standard output |
+| `--points` | `<N>` | `100` | Points on each of the upper and lower surfaces, cosine-spaced (2 to 150: AVL reads at most 300 in all) |
+| `--closed-te` |  |  | Close the trailing edge; the published sections are open there, by 0.25 % of the chord for a 12 % section |
+| `--force` |  |  | Replace an existing output file |
 
 ## `volar completions`
 

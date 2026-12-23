@@ -57,6 +57,25 @@ $ volar runcases vanilla.run --needs-trim
 $ volar runcases vanilla.run --json --case 2
 ```
 
+## Use a NACA 5-digit airfoil
+
+A `NACA` line takes 4-digit sections only. AVL reads any other number as if
+it were one: `NACA 23012` becomes 23 % camber at the leading edge, and VOLAR
+does the same with a warning. Write the real section to a file and name that
+file after `AFILE`:
+
+```sh
+$ volar airfoil 23012 -o naca23012.dat
+```
+
+```text
+AFILE
+naca23012.dat
+```
+
+An aspect-ratio 6 wing then has a lift coefficient of 0.084 at zero angle of
+attack; with the line `NACA` `23012` it has 1.476, in AVL too.
+
 ## Solve and trim
 
 `volar solve` runs a run case as AVL's OPER menu does: directly when every

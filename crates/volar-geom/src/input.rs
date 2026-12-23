@@ -1559,12 +1559,18 @@ pub fn naca_warnings(file: &AvlFile) -> Vec<Warning> {
             if (0..=9999).contains(d) && (camber == 0 || at > 0) {
                 continue;
             }
+            // T2575: the way out for a section that does exist.
+            let instead = if crate::naca_airfoil::Naca::parse(&d.to_string()).is_ok() {
+                format!("`volar airfoil {d}` writes the real section for an AFILE line")
+            } else {
+                "give other airfoils as coordinates, with AFILE".to_string()
+            };
             out.push(Warning {
                 line: sec.line,
                 message: format!(
                     "surface '{}' section {}: NACA {d:04} is not a 4-digit section; AVL 3.52 \
                      reads it as {camber} % camber at {} % of the chord and {} % thickness, and \
-                     VOLAR does the same (give other airfoils as coordinates, with AFILE)",
+                     VOLAR does the same ({instead})",
                     s.name,
                     k + 1,
                     10 * at,

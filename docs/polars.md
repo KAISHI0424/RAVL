@@ -314,6 +314,37 @@ $ volar grid test.avl --polars test.polars --vary alpha=0:8:3
 $ volar polars test.avl --alpha 0,4,8 --json
 ```
 
+### When a case cannot be trimmed
+
+A run case no trim reaches stops with AVL's own message, after the
+command's name and the run case's, on stderr, with exit code 1. Every
+command above that trims shares it. For a copy of test.avl's files named
+`untrim` whose run case asks for a CL of 50 (`alpha -> CL = 50.0000`), with
+`--polars untrim.polars` and the options of the examples above:
+
+```text
+volar solve: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar trim: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar run: skipped run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar run: 1 of 1 run case failed to trim and was skipped
+volar derivs: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar hinge: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar shear: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar loads: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar modes: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar response: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar locus: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar grid: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar polars: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.15604223096796
+```
+
+`volar run` goes on with the file's other cases, so it also counts the
+skipped ones. `volar polars` trims without the polars (it looks its strips
+up at the trimmed state), so its last angle differs. With `--json`,
+`volar solve`, `trim`, `run` and `modes` put the message in the `skipped`
+list instead (see [docs/cli-json.md](cli-json.md)). A trim that runs out
+of steps says `Trim convergence failed` in the same place.
+
 ## From XFOIL to a side file
 
 `tools/polars/xfoil_to_csv.py` joins XFOIL polar files into one polar CSV

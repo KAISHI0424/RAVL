@@ -139,6 +139,15 @@ suite("commands", () => {
     });
     const config = vscode.workspace.getConfiguration("volar");
     const before = vscode.window.terminals.length;
+    const said: string[][] = [];
+    const { showInformationMessage: info, showErrorMessage: error } = vscode.window;
+    const say =
+      (kind: string) =>
+      (...words: string[]) => {
+        said.push([kind, ...words]);
+        return Promise.resolve(undefined);
+      };
+    Object.assign(vscode.window, { showInformationMessage: say("info"), showErrorMessage: say("error") });
     try {
       await config.update("cliPath", program, vscode.ConfigurationTarget.Global);
       await config.update("stlFlatThickness", 0.12, vscode.ConfigurationTarget.Global);
@@ -163,7 +172,28 @@ suite("commands", () => {
           "0.12",
         ]);
       }
+      // T2567: where the terminal tells when a command ends, one message with the
+      // file's name comes after a good export and one with the exit code after a bad one.
+      const tells = async (avlFile: vscode.Uri, at: number) => {
+        assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.exportStl, avlFile), true);
+        const term = vscode.window.terminals[at];
+        const end = Date.now() + 20000;
+        while (said.length === 0 && Date.now() < end) {
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        assert.ok(term.shellIntegration !== undefined, "no shell integration");
+        return said.splice(0);
+      };
+      if (process.platform === "linux") {
+        said.length = 0;
+        assert.deepStrictEqual(await tells(avl, before + 1), [["info", "VOLAR: wrote bd.stl.", "Show in Folder"]]);
+        fs.writeFileSync(program, "#!/bin/sh\nexit 3\n", { mode: 0o755 });
+        assert.deepStrictEqual(await tells(avl, before + 2), [
+          ["error", "VOLAR: Export STL failed (exit code 3); its terminal says why."],
+        ]);
+      }
     } finally {
+      Object.assign(vscode.window, { showInformationMessage: info, showErrorMessage: error });
       await config.update("cliPath", undefined, vscode.ConfigurationTarget.Global);
       await config.update("stlFlatThickness", undefined, vscode.ConfigurationTarget.Global);
       vscode.window.terminals.slice(before).forEach((t) => t.dispose());

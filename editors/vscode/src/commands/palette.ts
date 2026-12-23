@@ -16,7 +16,10 @@ import {
   pickedColumns,
   rerunNote,
   runAllSummary,
+  SHOW_FILE,
   stlCommand,
+  stlDone,
+  stlFile,
   stopNote,
   sweepCommand,
   checkSweepCommand,
@@ -88,14 +91,65 @@ function caseAtCursor(arg: unknown): number | undefined {
   return caseAtLine(editor.document.getText().split(/\r?\n/), editor.selection.active.line);
 }
 
-/** Runs `command` in the VOLAR terminal, in `cwd`; refused in untrusted folders. */
-/** T2566: `env`: what the terminal needs to find the `volar` program (src/program.ts). */
-export function runInTerminal(name: string, command: string, cwd: vscode.Uri, env?: Record<string, string>): boolean {
+/**
+ * T2567: calls `done` with the exit code when `term` has run `command`.
+ * Only a terminal with shell integration tells; without it, or when the
+ * shell reports no exit code, `done` is never called.
+ */
+function whenEnded(term: vscode.Terminal, command: string, done: (code: number) => void): void {
+  const stop = () => subs.forEach((s) => s.dispose());
+  const subs = [
+    vscode.window.onDidEndTerminalShellExecution((e) => {
+      if (e.terminal !== term || e.execution.commandLine.value.trim() !== command) {
+        return;
+      }
+      stop();
+      if (e.exitCode !== undefined) {
+        done(e.exitCode);
+      }
+    }),
+    vscode.window.onDidCloseTerminal((t) => {
+      if (t === term) {
+        stop();
+      }
+    }),
+  ];
+}
+
+/** T2567: the message after Export STL; its button shows the written file in the system's file manager. */
+async function tellStlDone(out: string, code: number): Promise<void> {
+  const text = stlDone(out, code);
+  if (code !== 0) {
+    void vscode.window.showErrorMessage(text);
+    return;
+  }
+  if ((await vscode.window.showInformationMessage(text, SHOW_FILE)) === SHOW_FILE) {
+    // Files of a remote window are not on this computer: VS Code's own Explorer has them.
+    const reveal = vscode.env.remoteName === undefined ? "revealFileInOS" : "revealInExplorer";
+    await vscode.commands.executeCommand(reveal, vscode.Uri.file(out));
+  }
+}
+
+/**
+ * Runs `command` in a new terminal called `name`, in `cwd`; refused in
+ * untrusted folders. T2566: `env`: what the terminal needs to find the
+ * `volar` program (src/program.ts). T2567: `done`: see `whenEnded`.
+ */
+export function runInTerminal(
+  name: string,
+  command: string,
+  cwd: vscode.Uri,
+  env?: Record<string, string>,
+  done?: (code: number) => void,
+): boolean {
   if (!vscode.workspace.isTrusted) {
     void vscode.window.showWarningMessage(MESSAGES.untrusted);
     return false;
   }
   const term = vscode.window.createTerminal({ name, cwd, env });
+  if (done !== undefined) {
+    whenEnded(term, command, done);
+  }
   term.show();
   term.sendText(command);
   return true;
@@ -676,7 +730,10 @@ export function registerCommands(
         void vscode.window.showWarningMessage(MESSAGES.noAvl);
         return false;
       }
-      return runInTerminal("VOLAR STL", stlCommand(uri.fsPath, stlFlatThickness()), folderOf(uri), programEnv());
+      const command = stlCommand(uri.fsPath, stlFlatThickness());
+      return runInTerminal("VOLAR STL", command, folderOf(uri), programEnv(), (code) => {
+        void tellStlDone(stlFile(uri.fsPath), code);
+      });
     }),
   ];
 }

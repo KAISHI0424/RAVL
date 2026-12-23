@@ -40,14 +40,28 @@ export function quoted(path: string): string {
   return JSON.stringify(path);
 }
 
+/** The STL file Export STL writes for `avl` (the `.avl` path): beside it, with its name. */
+export function stlFile(avl: string): string {
+  return avl.replace(/\.avl$/i, "") + ".stl";
+}
+
+/** T2567: the button that shows the written STL file in its folder. */
+export const SHOW_FILE = "Show in Folder";
+
+/** T2567: what Export STL says once `volar stl` ended with the exit code `code`. */
+export function stlDone(out: string, code: number): string {
+  return code === 0
+    ? `VOLAR: wrote ${out.replace(/^.*[\\/]/, "")}.`
+    : `VOLAR: Export STL failed (exit code ${code}); its terminal says why.`;
+}
+
 /**
  * The terminal command that writes the STL file of `avl` (the `.avl` path)
  * beside it; T2565: flat surfaces get the thickness `flat` (0: left out).
  */
 export function stlCommand(avl: string, flat = 0): string {
-  const out = avl.replace(/\.avl$/i, "") + ".stl";
   const thickness = flat > 0 ? ` --flat-thickness ${flat}` : "";
-  return `volar stl ${quoted(avl)} -o ${quoted(out)}${thickness}`;
+  return `volar stl ${quoted(avl)} -o ${quoted(stlFile(avl))}${thickness}`;
 }
 
 /** The terminal command that runs the sweep file `file`. */

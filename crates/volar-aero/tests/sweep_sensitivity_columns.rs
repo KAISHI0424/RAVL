@@ -329,4 +329,39 @@ fn a_failed_side_leaves_the_error_cell_empty() {
     assert!(error > 0.0 && error <= 1e-3, "{error}");
     assert!(cells[6].parse::<f64>().unwrap() > 1e-3, "{}", cells[6]);
     assert_eq!(cells[9], "");
+    // T2606: it reads back, those three without a number, and the summary
+    // counts them as missing.
+    let table = read_sweep_file_csv(&out).unwrap();
+    let row = table.rows[0].result.as_ref().unwrap();
+    for (k, v) in row.iter().enumerate() {
+        let cell = cells[1 + k];
+        assert_eq!(v.is_nan(), (2..5).contains(&k), "{k}: {v}");
+        assert!(cell.is_empty() || cell.parse::<f64>().unwrap().to_bits() == v.to_bits());
+    }
+    let summary = volar_aero::sweep::sweep_summary(&out).unwrap();
+    assert_eq!((summary.solved, summary.failed), (1, 0));
+    let missing: Vec<usize> = summary.columns.iter().map(|c| c.missing).collect();
+    assert_eq!(missing, [0, 0, 1, 1, 1, 0, 0, 0]);
+    assert_eq!(summary.columns[2].least, None);
+}
+
+/// T2606: only a sensitivity's cell may be empty in a solved row.
+#[test]
+fn an_empty_output_cell_is_still_refused() {
+    let head = "alpha,CL,trim(alpha),d(CL)/d(Sref),d(trim(alpha))/d(Sref),error(Sref),error\n";
+    let read = |row: &str| read_sweep_file_csv(&format!("{head}{row}\n"));
+    let v = read("0,1,2,,,,").unwrap().rows[0].result.clone().unwrap();
+    assert_eq!(v[..2], [1.0, 2.0]);
+    assert!(v[2..].iter().all(|x| x.is_nan()), "{v:?}");
+    for (row, want) in [
+        ("0,,2,3,4,5,", "line 2: not a number: ''"),
+        ("0,1,,3,4,5,", "line 2: not a number: ''"),
+        (",1,2,3,4,5,", "line 2: not a number: ''"),
+        ("0,1,2, ,4,5,", "line 2: not a number: ' '"),
+        ("0,1,2,x,4,5,", "line 2: not a number: 'x'"),
+        ("0,1,2,,,", "line 2: 6 fields, expected 7"),
+        ("0,,,3,,,failed", "line 2: a failed row with output values"),
+    ] {
+        assert_eq!(read(row).unwrap_err().to_string(), want, "{row}");
+    }
 }

@@ -243,3 +243,36 @@ fn an_empty_table_and_odd_names_round_trip() {
     assert_eq!(read_back(&p), expected(&table));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T2606: a sweep with a path whose side has no geometry still runs, and
+/// writes its summary and its Parquet file; those cells hold NaN.
+#[test]
+fn a_sensitivity_without_a_value_does_not_stop_the_run() {
+    let d = folder(
+        "[sweep]\nmodel = \"w.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = [2]\n\
+         [output]\ncolumns = [\"CL\"]\nsensitivities = [\"W.section2.yle\", \"Sref\"]\n\
+         sensitivity_steps = [0.99, 1e-4]\n",
+    );
+    let model = "Three sections\n0.0\n0 0 0\n4 1 4\n0 0 0\nSURFACE\nW\n2 1.0 4 0.0\n\
+                 SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\nSECTION\n0 2 0 1 0\n";
+    std::fs::write(d.join("w.avl"), model).unwrap();
+    let out = volar(&d, &["s.toml", "--parquet", "s.parquet"]);
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    assert!(err.contains("1 solved, 0 failed"), "{err}");
+    let line = err
+        .lines()
+        .find(|l| l.contains("d(CL)/d(W.section2.yle)"))
+        .unwrap();
+    assert!(line.contains("no values"), "{line}");
+    let (names, rows) = read_back(&d.join("s.parquet"));
+    let at = |n: &str| names.iter().position(|m| m == n).unwrap();
+    let number = |n: &str| {
+        let bits = rows[0][at(n)].clone().unwrap().unwrap();
+        f64::from_bits(bits)
+    };
+    assert!(number("d(CL)/d(W.section2.yle)").is_nan());
+    assert!(number("d(CL)/d(Sref)") < 0.0);
+    assert_eq!(rows[0][at("error")], None);
+    let _ = std::fs::remove_dir_all(&d);
+}

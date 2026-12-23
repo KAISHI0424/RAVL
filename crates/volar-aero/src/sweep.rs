@@ -2209,7 +2209,9 @@ impl std::error::Error for SweepCsvError {}
 /// columns are the longest run of [`OUTPUTS`], [`DERIVATIVES`],
 /// [`PRINTED_MOMENTS`] and later column names
 /// before `error` that leaves at least one parameter column. An error
-/// text keeps any commas it holds (it is the row's last field).
+/// text keeps any commas it holds (it is the row's last field). A
+/// sensitivity's empty cell in a solved row (T2606: a side of its path
+/// could not be built or solved) is NaN.
 ///
 /// # Errors
 /// [`SweepCsvError`]: a header that does not end in `error` or has no
@@ -2241,15 +2243,18 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
             .is_some_and(|v| v.len() > 1 && v.ends_with(')'))
     };
     let trim = |c: &str| named(c, "trim(");
+    let sensitivity = |c: &str| {
+        named(c, "error(")
+            || c.strip_prefix("d(")
+                .and_then(|r| r.split_once(")/d("))
+                .is_some_and(|(o, p)| (output(o) || trim(o)) && p.ends_with(')') && p.len() > 1)
+    };
     let known = |c: &&&str| {
         output(c)
             || **c == ITERATIONS_COLUMN
             || MODE_COLUMNS.contains(*c)
             || trim(c)
-            || named(c, "error(")
-            || c.strip_prefix("d(")
-                .and_then(|r| r.split_once(")/d("))
-                .is_some_and(|(o, p)| (output(o) || trim(o)) && p.ends_with(')') && p.len() > 1)
+            || sensitivity(c)
     };
     let n_out = names
         .iter()
@@ -2287,9 +2292,18 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
             .collect::<Result<Vec<_>, _>>()?;
         let error = f[fixed];
         let result = if error.is_empty() {
+            // T2606: a sensitivity's empty cell (a side that can't be
+            // built or solved) in a solved row is no number.
             Ok(f[n_par..fixed]
                 .iter()
-                .map(|s| num(s))
+                .zip(&names[n_par..])
+                .map(|(s, name)| {
+                    if s.is_empty() && sensitivity(name) {
+                        Ok(f64::NAN)
+                    } else {
+                        num(s)
+                    }
+                })
                 .collect::<Result<Vec<_>, _>>()?)
         } else {
             if f[n_par..fixed].iter().any(|s| !s.is_empty()) {

@@ -11,6 +11,9 @@
 //! - `error`: `OPTIONAL BYTE_ARRAY` (UTF-8 string), the failed state's
 //!   message, null in a row that solved.
 //!
+//! A sensitivity without a value in a solved row is NaN (T2606), as an
+//! undefined derivative is.
+//!
 //! The values are the numbers the CSV holds, read back from its text, so a
 //! reader gets them bit for bit. Pages are written plain and
 //! uncompressed (the crate is built without compression codecs), with no

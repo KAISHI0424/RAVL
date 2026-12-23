@@ -462,8 +462,13 @@ columns = ["CL", "CD", "CDff", "e"]
 $ volar sweep flap-polars.toml -o flap-polars.csv
 ```
 
-For each CL, the rows with the least `CD` show which setting to fly. The
-flap goes down as the lift goes up:
+For each CL, the row with the least `CD` shows which setting to fly:
+
+```console
+$ volar sweep --summary flap-polars.csv --best CD --per CL
+```
+
+The flap goes down as the lift goes up:
 
 | CL | Best flap (degrees) | CD there | CD with the flap at 0 |
 |----|---------------------|----------|-----------------------|

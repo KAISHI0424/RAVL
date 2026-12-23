@@ -2350,6 +2350,76 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
+/// What [`best_rows`] gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BestRows {
+    /// The parameter column's name, when one was asked for.
+    pub per: Option<String>,
+    /// The rows, from 0.
+    pub rows: Vec<usize>,
+}
+
+/// The rows of `table` with the least value of the output
+/// `column`, or with `greatest` the greatest (T2601): one row of the whole
+/// table, or with `per` one for each value of that parameter, in the order
+/// the values first appear. `per` is the column's name, or for a target a
+/// trim is driven to, `target(CL)`, also the sweep file's path `CL`. The
+/// first row wins a tie. Failed rows and
+/// values that are NaN take no part, so a parameter value with nothing else
+/// has no row.
+///
+/// # Errors
+/// The message when `column` is no output or `per` no parameter.
+pub fn best_rows(
+    table: &SweepFileTable,
+    column: &str,
+    greatest: bool,
+    per: Option<&str>,
+) -> Result<BestRows, String> {
+    let find = |names: &[String], name: &str, kind: &str| {
+        names.iter().position(|n| n == name).ok_or_else(|| {
+            let known = if names.is_empty() {
+                "none".to_string()
+            } else {
+                names.join(", ")
+            };
+            format!("`{name}` is not {kind} ({known})")
+        })
+    };
+    let k = find(&table.outputs, column, "an output column")?;
+    let per = per
+        .map(|p| {
+            let target = volar_io::sweep::parameter_column(p);
+            match table.parameters.iter().position(|n| *n == target) {
+                Some(at) if !table.parameters.iter().any(|n| n == p) => Ok(at),
+                _ => find(&table.parameters, p, "a parameter column"),
+            }
+        })
+        .transpose()?;
+    // Per parameter value, its best row so far and the value there.
+    let mut best: Vec<(f64, Option<(usize, f64)>)> = Vec::new();
+    for (at, row) in table.rows.iter().enumerate() {
+        let group = per.map_or(0.0, |p| row.values[p]);
+        let slot = match best.iter().position(|(g, _)| *g == group) {
+            Some(i) => i,
+            None => {
+                best.push((group, None));
+                best.len() - 1
+            }
+        };
+        let Ok(values) = &row.result else { continue };
+        let v = values[k];
+        let better = |old: f64| if greatest { v > old } else { v < old };
+        if !v.is_nan() && best[slot].1.is_none_or(|(_, old)| better(old)) {
+            best[slot].1 = Some((at, v));
+        }
+    }
+    Ok(BestRows {
+        per: per.map(|p| table.parameters[p].clone()),
+        rows: best.into_iter().filter_map(|(_, b)| Some(b?.0)).collect(),
+    })
+}
+
 /// What [`sweep_summary`] gives.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

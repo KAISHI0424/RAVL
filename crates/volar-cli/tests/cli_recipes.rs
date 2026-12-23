@@ -67,7 +67,7 @@ fn every_recipe_runs() {
         .unwrap()
         .replace("\r\n", "\n");
     let list = recipes(&page);
-    assert_eq!(list.len(), 98);
+    assert_eq!(list.len(), 99);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -577,6 +577,13 @@ fn flap_polars(page: &str, dir: &Path) {
     assert_eq!(t.outputs[..4], ["CL", "CD", "CDff", "e"]);
     assert_eq!(t.rows.len(), 20);
     let cd = |r: &volar_aero::sweep::SweepFileRow| r.result.as_ref().unwrap()[1];
+    let line = "volar sweep --summary flap-polars.csv --best CD --per CL";
+    assert!(page.contains(&format!("$ {line}\n")));
+    let out = run(dir, line);
+    let found = volar_aero::sweep::read_sweep_file_csv(&String::from_utf8(out.stdout).unwrap())
+        .unwrap()
+        .rows;
+    assert_eq!(found.len(), 5);
     for cl in [0.2, 0.4, 0.6, 0.8, 1.0] {
         let rows: Vec<_> = t.rows.iter().filter(|r| r.values[1] == cl).collect();
         assert_eq!(rows.len(), 4);
@@ -589,6 +596,8 @@ fn flap_polars(page: &str, dir: &Path) {
             cd(none)
         );
         assert!(page.contains(&line), "{line}");
+        // T2601: `--best` finds the same row.
+        assert!(found.contains(best), "{cl}");
         // The rest of CD is the run case's CDo, the same at every point.
         for r in rows {
             let v = r.result.as_ref().unwrap();

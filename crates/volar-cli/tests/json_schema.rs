@@ -3991,3 +3991,68 @@ fn sweep_sensitivities_output() {
     assert!(out.stdout.is_empty() && !out.stderr.is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T2601: `volar sweep --summary CSV --best COLUMN --json` against its
+/// schema, its numbers the CSV's bit for bit; the page's example.
+#[test]
+fn sweep_best_output() {
+    let s = schema("sweep-best.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-json-best-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = workspace_root().join("tests/data/sweepfile");
+    for f in ["sub.avl", "sub.dat", "sub.run", "sweep.toml"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let volar = |args: &[&str]| {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .arg("sweep")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        out.stdout
+    };
+    volar(&["sweep.toml", "-o", "s.csv", "-q", "--no-summary"]);
+    std::fs::write(
+        dir.join("nan.csv"),
+        "a,CL,e,error\n1,0.5,NaN,\n2,,,singular\n1,0.25,-0,\n",
+    )
+    .unwrap();
+    for (file, args, rows) in [
+        ("s.csv", &["--best=CL", "--greatest"][..], &[5][..]),
+        ("s.csv", &["--best=Cn"], &[4]),
+        ("nan.csv", &["--best=CL", "--greatest", "--per=a"], &[1]),
+        ("nan.csv", &["--best=e"], &[3]),
+    ] {
+        let out = volar(&[&["--summary", file, "--json"], args].concat());
+        let v: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{file}");
+        assert_mutations_fail(&v, &s, file);
+        assert_eq!(v["greatest"], args.contains(&"--greatest"));
+        assert_eq!(v["per"], args.get(2).map_or(Value::Null, |_| "a".into()));
+        let text = std::fs::read_to_string(dir.join(file)).unwrap();
+        let table = volar_aero::sweep::read_sweep_file_csv(&text).unwrap();
+        let got = v["rows"].as_array().unwrap();
+        let numbers: Vec<u64> = got.iter().map(|r| r["row"].as_u64().unwrap()).collect();
+        assert_eq!(numbers, rows, "{file} {args:?}");
+        for r in got {
+            assert_mutations_fail(r, &s["properties"]["rows"]["items"], file);
+            let row = &table.rows[usize::try_from(r["row"].as_u64().unwrap()).unwrap() - 1];
+            let same = |j: &Value, names: &[String], values: &[f64]| {
+                assert_eq!(j.as_object().unwrap().len(), names.len());
+                for (n, x) in names.iter().zip(values) {
+                    match j[n].as_f64() {
+                        Some(y) => assert_eq!(x.to_bits(), y.to_bits(), "{n}"),
+                        None => assert!(x.is_nan() && j[n].is_null(), "{n}"),
+                    }
+                }
+            };
+            same(&r["parameters"], &table.parameters, &row.values);
+            same(&r["outputs"], &table.outputs, row.result.as_ref().unwrap());
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

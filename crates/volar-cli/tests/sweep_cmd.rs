@@ -835,6 +835,63 @@ fn failed_prints_the_failed_lines() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T2601: `--summary CSV --best COLUMN` prints the header and the best
+/// row's line as it is in the file, one per value of `--per`'s parameter.
+#[test]
+fn best_prints_the_best_lines() {
+    let dir = folder(&sweep_text());
+    let csv =
+        "flap,target(CL),CD,error\r\n0,1,0.50,\r\n0,2,3e-1,\r\n5,1,0.40,\r\n5,2,,singular\r\n";
+    std::fs::write(dir.join("b.csv"), csv).unwrap();
+    let line = |k: usize| csv.split_inclusive('\n').nth(k).unwrap();
+    for (args, rows) in [
+        (&["--best", "CD"][..], &[2][..]),
+        (&["--best", "CD", "--greatest"], &[1]),
+        (&["--best=CD", "--per=CL"], &[3, 2]),
+        (&["--best=CD", "--per=flap", "--greatest"], &[1, 3]),
+    ] {
+        let out = volar(&dir, &[&["--summary", "b.csv"], args].concat());
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        assert!(out.stderr.is_empty());
+        let want: String = std::iter::once(&0).chain(rows).map(|&k| line(k)).collect();
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), want, "{args:?}");
+    }
+    std::fs::write(dir.join("bad.csv"), "nothing\n").unwrap();
+    let plain = volar(&dir, &["--summary", "bad.csv"]);
+    for (args, code, want) in [
+        (
+            &["--summary", "b.csv", "--best", "CL"][..],
+            1,
+            "volar sweep: b.csv: `CL` is not an output column (CD)\n",
+        ),
+        (
+            &["--summary", "b.csv", "--best=CD", "--per=CD"],
+            1,
+            "volar sweep: b.csv: `CD` is not a parameter column (flap, target(CL))\n",
+        ),
+        (
+            &["--summary", "bad.csv", "--best=CD"],
+            1,
+            std::str::from_utf8(&plain.stderr).unwrap(),
+        ),
+    ] {
+        let out = volar(&dir, args);
+        assert_eq!(out.status.code(), Some(code), "{args:?}");
+        assert!(out.stdout.is_empty());
+        assert_eq!(String::from_utf8_lossy(&out.stderr), want);
+    }
+    for args in [
+        &["s.toml", "--best=CD"][..],
+        &["--summary=b.csv", "--greatest"],
+        &["--summary=b.csv", "--per=flap"],
+        &["--summary=b.csv", "--best=CD", "--failed"],
+    ] {
+        let out = volar(&dir, args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1787: `--rerun-failed CSV` solves the failed rows again and writes the
 /// whole table: for the sweepfile sweep, a CSV whose rows 2 and 5 failed
 /// becomes the fresh sweep's CSV byte for byte (also through the csv key

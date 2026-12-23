@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use volar_aero::exec::AxisOptions;
-use volar_aero::sweep::{SweepSummary, run_sweep_file_with, sweep_summary};
+use volar_aero::sweep::{
+    BestRows, SweepSummary, best_rows, read_sweep_file_csv, run_sweep_file_with, sweep_summary,
+};
 use volar_cli::sensitivities::{Options, Refused, table, table_json};
 
 /// `volar sweep FILE --sensitivities PATH,...` (T1558): the base case's
@@ -607,6 +609,70 @@ pub fn failed_rows(csv: &Path) -> ExitCode {
     for &r in &s.failed_rows {
         out.push_str(lines.get(r).copied().unwrap_or(""));
     }
+    if let Err(e) = std::io::stdout().lock().write_all(out.as_bytes()) {
+        return fail(format!("can't write the output: {e}"));
+    }
+    ExitCode::SUCCESS
+}
+
+/// `volar sweep --summary CSV --best COLUMN` (T2601): the CSV's header line
+/// and the rows [`best_rows`] picks, each as in the file, or with `json`
+/// one object with each row's number, parameters and outputs. Exit code 1
+/// as for [`summary`] and for a name that is no column.
+pub fn best(
+    csv: &Path,
+    (column, greatest, per): (&str, bool, Option<&str>),
+    json: bool,
+) -> ExitCode {
+    let fail = |msg: String| {
+        eprintln!("volar sweep: {msg}");
+        ExitCode::FAILURE
+    };
+    let text = match std::fs::read(csv) {
+        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+        Err(e) => return fail(format!("can't read {}: {e}", csv.display())),
+    };
+    let table = match read_sweep_file_csv(&text) {
+        Ok(t) => t,
+        Err(e) => return fail(format!("{}: {e}", csv.display())),
+    };
+    let BestRows { per, rows } = match best_rows(&table, column, greatest, per) {
+        Ok(r) => r,
+        Err(e) => return fail(format!("{}: {e}", csv.display())),
+    };
+    let out = if json {
+        let by_name = |names: &[String], values: &[f64]| -> serde_json::Value {
+            let pairs = names.iter().zip(values);
+            pairs
+                .map(|(n, v)| (n.clone(), serde_json::json!(v)))
+                .collect::<serde_json::Map<_, _>>()
+                .into()
+        };
+        let rows: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|&k| {
+                let r = &table.rows[k];
+                let outputs = r.result.as_ref().expect("a solved row");
+                serde_json::json!({
+                    "row": k + 1,
+                    "parameters": by_name(&table.parameters, &r.values),
+                    "outputs": by_name(&table.outputs, outputs),
+                })
+            })
+            .collect();
+        let v = serde_json::json!({
+            "column": column, "greatest": greatest, "per": per, "rows": rows,
+        });
+        format!("{v}\n")
+    } else {
+        // Line k of the file (from 0) is row k (from 1; the header is 0).
+        let lines: Vec<&str> = text.split_inclusive('\n').collect();
+        let picked = rows.iter().map(|k| k + 1);
+        std::iter::once(0)
+            .chain(picked)
+            .map(|k| lines.get(k).copied().unwrap_or(""))
+            .collect()
+    };
     if let Err(e) = std::io::stdout().lock().write_all(out.as_bytes()) {
         return fail(format!("can't write the output: {e}"));
     }

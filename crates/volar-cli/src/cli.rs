@@ -1412,6 +1412,22 @@ pub enum Command {
         /// line and those lines, as in the file) instead of the summary
         #[arg(long, requires = "failed_of", conflicts_with = "json")]
         failed: bool,
+        /// With --summary: print only the row with this output's least
+        /// value (the CSV's header line and that line, as in the file)
+        /// instead of the summary; the first of equal rows
+        #[arg(
+            long,
+            value_name = "COLUMN",
+            requires = "failed_of",
+            conflicts_with = "failed"
+        )]
+        best: Option<String>,
+        /// With --best: the greatest value instead of the least
+        #[arg(long, requires = "best")]
+        greatest: bool,
+        /// With --best: one row for each value of this parameter column
+        #[arg(long, value_name = "PARAMETER", requires = "best")]
+        per: Option<String>,
         /// Solve each geometry's states in batches with a shared setup
         /// (equal to round-off) instead of each alone; overrides the
         /// file's fast key

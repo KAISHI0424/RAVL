@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/sweep-best.schema.json",
+  "title": "volar sweep --summary CSV --best COLUMN --json",
+  "description": "The rows of a sweep's CSV with an output's least or greatest value (T2601). See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "column": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The output compared."
+    },
+    "greatest": {
+      "type": "boolean",
+      "description": "true for the greatest value (--greatest), false for the least."
+    },
+    "per": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The parameter with one row for each of its values (--per), or null for one row in all."
+    },
+    "rows": {
+      "type": "array",
+      "description": "The rows, in the order the parameter's values first appear in the CSV; a value whose rows all failed has none.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "row": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The row in the CSV, from 1 (the header not counted)."
+          },
+          "parameters": {
+            "type": "object",
+            "description": "The row's parameters and derived values by name.",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "outputs": {
+            "type": "object",
+            "description": "The row's outputs by name (null for NaN).",
+            "additionalProperties": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "required": [
+          "row",
+          "parameters",
+          "outputs"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "column",
+    "greatest",
+    "per",
+    "rows"
+  ],
+  "additionalProperties": false
+}

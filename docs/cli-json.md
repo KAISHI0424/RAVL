@@ -816,6 +816,28 @@ sweep with rows 2 and 5 failed:
 {"dropped_trims":[],"rerun":{"after":0,"before":2},"summary":{"columns":[...],"failed":0,"failed_rows":[],"solved":6}}
 ```
 
+## `volar sweep --json --summary <file.csv> --best COLUMN` (T2601)
+
+With `--best COLUMN`, `volar sweep --summary` prints the row of the CSV
+where that output is least (with `--greatest`, greatest), and with `--per
+PARAMETER` one such row for each value of a parameter; `--json` prints them
+as one JSON object (schema `docs/schema/sweep-best.schema.json`). For the
+`tests/data/sweepfile` sweep and `--best CL --greatest`:
+
+```json
+{"column":"CL","greatest":true,"per":null,"rows":[{"outputs":{"CL":0.15104171188076249,...},"parameters":{...},"row":5}]}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `column` | string | The output compared |
+| `greatest` | boolean | Whether the greatest value was asked for |
+| `per` | string or null | The parameter of `--per` |
+| `rows` | array | The rows found: `row` (from 1), `parameters` and `outputs` by column name |
+
+Rows that failed and values that are NaN take no part, so a parameter value
+with no others has no row. The first of equal rows is taken.
+
 ## `volar sweep --json --summary <file.csv>` (T1309)
 
 With `--summary CSV`, `volar sweep` reads a CSV it wrote and prints its

@@ -1432,6 +1432,61 @@ fn solve<'py>(
     })
 }
 
+// T2644.
+/// The run cases of the configuration at `path` as one table, a row per
+/// case, ready for pandas: a dict of numpy columns with `case`, then
+/// `volar.solve`'s `state` (`alpha`, `beta`, `Mach`, the rates) and
+/// `totals` (`CL`, `CD`, ...) by name, and `deflection(NAME)` for each
+/// control. `case=None` (the default) takes every run case, a list those
+/// cases, each once in run-file order. A case that is not there or can't
+/// be solved raises ValueError with the message `volar solve` prints.
+#[pyfunction]
+#[pyo3(signature = (path, case = None))]
+fn solve_table<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    case: Option<Cases>,
+) -> PyResult<Bound<'py, PyDict>> {
+    use numpy::PyArray1;
+    use volar_cli::solve_json::{SolvedCase, solve_json};
+    let rows = std::cell::RefCell::new((Vec::<i64>::new(), Vec::<Vec<(String, f64)>>::new()));
+    of_cases(py, &path, case, |m, case, r| {
+        let solved = SolvedCase {
+            case,
+            title: "",
+            point: &r.solved.point,
+            solution: &r.solved.solution,
+            steps: &[],
+            deldes: &r.setup.deldes(),
+            elements: false,
+        };
+        let v = solve_json(&m.case.avl, &m.mesh, &solved);
+        // A null or a word is a number JSON can't hold.
+        let number = |v: &serde_json::Value| v.as_f64().unwrap_or(f64::NAN);
+        let mut row = Vec::new();
+        for part in ["state", "totals"] {
+            let part = v[part].as_object().into_iter().flatten();
+            row.extend(part.map(|(name, value)| (name.clone(), number(value))));
+        }
+        for c in v["controls"].as_array().into_iter().flatten() {
+            let name = c["name"].as_str().unwrap_or_default();
+            row.push((format!("deflection({name})"), number(&c["deflection"])));
+        }
+        let mut rows = rows.borrow_mut();
+        rows.0.push(case as i64);
+        rows.1.push(row);
+        Ok(py.None().into_bound(py))
+    })?;
+    let (cases, rows) = rows.into_inner();
+    let d = PyDict::new(py);
+    d.set_item("case", PyArray1::from_vec(py, cases))?;
+    for (k, (name, _)) in rows[0].iter().enumerate() {
+        let column = rows.iter().map(|row| row[k].1).collect();
+        d.set_item(name, PyArray1::from_vec(py, column))?;
+    }
+    Ok(d)
+}
+
 /// One run case's hinge moments, as `volar hinge FILE --json --case N`
 /// gives that case: the case (from 1) is trimmed from a fresh state, and
 /// the dict holds `case`, `Sref`, `Cref`, the run case's `density` and
@@ -1634,6 +1689,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(modes, m)?)?;
     m.add_function(wrap_pyfunction!(derivatives, m)?)?;
     m.add_function(wrap_pyfunction!(solve, m)?)?;
+    m.add_function(wrap_pyfunction!(solve_table, m)?)?;
     m.add_function(wrap_pyfunction!(hinge_moments, m)?)?;
     m.add_function(wrap_pyfunction!(shear, m)?)?;
     m.add_function(wrap_pyfunction!(loads, m)?)?;

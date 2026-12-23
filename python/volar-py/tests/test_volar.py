@@ -867,7 +867,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 31  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads added
+    assert seen == 32  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table added
 
 
 def test_arrays_stub_keys():
@@ -2314,6 +2314,45 @@ def test_several_run_cases_equal_one_case_calls(name, sample, cases):
     assert plain(function(avl, [3, 1, 3])) == [ones[0], ones[2]]
     assert plain(function(avl, (2,))) == [ones[1]]
     assert plain(function(avl, case=range(1, 3))) == ones[:2]
+
+
+# T2644: the run cases as one table.
+@pytest.mark.parametrize("sample, cases", [("bd", 7), ("supra", 5), ("plane", 1)])
+def test_solve_table_equals_solve(sample, cases):
+    avl = RUNS / f"{sample}.avl"
+    solved = volar.solve(avl, None)
+    table = volar.solve_table(avl)
+    first = solved[0]
+    names = [*first["state"], *first["totals"]]
+    controls = [f"deflection({c['name']})" for c in first["controls"]]
+    assert list(table) == ["case", *names, *controls] and len(controls) > 1
+    assert table["case"].dtype == "int64" and table["case"].tolist() == list(range(1, cases + 1))
+    for part in ["state", "totals"]:
+        for name in first[part]:
+            assert table[name].dtype == "float64"
+            assert table[name].tolist() == [c[part][name] for c in solved], name
+    for k, name in enumerate(controls):
+        assert table[name].tolist() == [c["controls"][k]["deflection"] for c in solved]
+    one = volar.solve_table(avl, 1)
+    assert {k: v.tolist() for k, v in one.items()} == {k: v.tolist()[:1] for k, v in table.items()}
+    if cases > 2:
+        two = volar.solve_table(avl, [3, 1])
+        assert two["case"].tolist() == [1, 3]
+        assert two["CD"].tolist() == [table["CD"][0], table["CD"][2]]
+    with pytest.raises(ValueError, match="^the list of run cases is empty$"):
+        volar.solve_table(avl, [])
+    with pytest.raises(ValueError) as table_error:
+        volar.solve_table(avl, 9)
+    with pytest.raises(ValueError) as solve_error:
+        volar.solve(avl, 9)
+    assert str(table_error.value) == str(solve_error.value)
+
+
+def test_solve_table_fits_pandas():
+    pandas = pytest.importorskip("pandas")
+    frame = pandas.DataFrame(volar.solve_table(RUNS / "supra.avl")).set_index("case")
+    assert frame.shape[0] == 5
+    assert frame["CL"].idxmax() == frame["alpha"].idxmax()
 
 
 # Cases of other Mach numbers and reference points don't share a setup.

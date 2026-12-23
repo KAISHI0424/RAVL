@@ -91,6 +91,8 @@ def main(folder: pathlib.Path) -> None:
     print(volar.hinge_moments(folder / "bd.avl", None)[0]["Sref"])
     print(volar.loads(folder / "bd.avl", [1])[0]["q"])
     print(volar.derivatives(folder / "bd.avl", None, axes="body")[0]["listing"])
+    table = volar.solve_table(folder / "bd.avl")
+    print(float(table["CL"].max()), volar.solve_table(folder / "bd.avl", [1, 2])["case"].size)
     strips = volar.strip_polars(folder / "test.avl", [0.0, 4.0], polars=folder / "other.polars")
     second: float = float(strips["cd"][strips["strip"] == 2][0])
     print(second, volar.strip_polars(folder / "test.avl", 2)["table_cm"].shape)

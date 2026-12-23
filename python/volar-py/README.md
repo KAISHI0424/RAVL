@@ -108,6 +108,10 @@ table past an edge give a `UserWarning`.
 `derivatives`, `solve`, `hinge_moments`, `shear` and `loads` take several run
 cases as `modes` does (T2640): `volar.solve("bd.avl", [1, 3])` returns those
 cases' dicts in a list, and `volar.solve("bd.avl", None)` every run case's.
+`volar.solve_table("bd.avl")` (T2644) returns the run cases as one table for
+pandas, a row per case: numpy columns `case`, `alpha`, `Mach`, `CL`, `CD` and
+the rest of `solve`'s `state` and `totals`, and `deflection(elevator)` for
+each control.
 `volar.sensitivities("sweep.toml", "all", sort="CD", top=5)` (T2616) returns
 the dict `volar sweep FILE --sensitivities PATH,... --json` prints: how the
 outputs of the sweep file's base run case change with model paths (one, a

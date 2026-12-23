@@ -5,7 +5,7 @@
 
 from os import PathLike
 from pathlib import Path
-from typing import Literal, Optional, Sequence, TypedDict, Union, overload
+from typing import Any, Literal, Optional, Sequence, TypedDict, Union, overload
 
 import numpy as np
 import numpy.typing as npt
@@ -470,6 +470,9 @@ def derivatives(
 def solve(path: _Path, case: int = 1, *, elements: bool = False) -> _Solved: ...
 @overload
 def solve(path: _Path, case: Optional[Sequence[int]], *, elements: bool = False) -> list[_Solved]: ...
+def solve_table(
+    path: _Path, case: Union[int, Sequence[int], None] = None
+) -> dict[str, npt.NDArray[Any]]: ...
 @overload
 def hinge_moments(path: _Path, case: int = 1) -> _HingeMoments: ...
 @overload

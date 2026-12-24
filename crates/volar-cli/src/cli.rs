@@ -1211,10 +1211,10 @@ pub enum Command {
         /// (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
-        /// What to print: one CSV row per vortex element, or AVL's
+        /// What to print: one CSV row per vortex element, AVL's
         /// cpoml.dat (the surfaces' grids, then the elements' centres and
         /// pressures, the lower and upper pressures swapped as AVL 3.52
-        /// has them)
+        /// has them), or a VTK file of the two surfaces for ParaView
         #[arg(long, value_enum, default_value_t = PressureFormat::Csv)]
         format: PressureFormat,
         /// Write the pressures to this file instead of stdout; an existing
@@ -2268,6 +2268,8 @@ pub enum PressureFormat {
     Csv,
     // AVL's cpoml.dat, its two pressures swapped as there.
     Avl,
+    // VTK legacy PolyData for ParaView (task T2800).
+    Vtk,
 }
 
 /// `volar stl --format` (task T669).

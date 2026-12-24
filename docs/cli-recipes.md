@@ -237,6 +237,7 @@ with its camber, thickness, twist and dihedral:
 ```console
 $ volar pressures vanilla.avl --alpha 5 -o cp.csv
 $ volar pressures vanilla.avl --alpha 5 --format avl -o cpoml.dat
+$ volar pressures vanilla.avl --alpha 5 --format vtk -o vanilla-cp.vtk
 ```
 
 The CSV's rows go with those of `volar loads` (the same surface, strip and
@@ -244,6 +245,13 @@ vortex numbers). The second command writes the file of AVL's `CPOM`, digit for
 digit. Take care with its last two columns: AVL 3.52 has them swapped, so
 that the upper surface of a lifting wing gets the higher pressure. The CSV has
 them the right way round.
+
+The third command writes the two surfaces for ParaView, one quad below and one
+above per vortex element with its pressure `cp`, and `side` (0 below, 1 above),
+`surface`, `strip` and `vortex` to pick a part by. Each strip has points of its
+own, so a narrow gap can show where the dihedral or the twist changes. AVL's
+file has a slip here too: the grid of a vertical fin leaves out the tip edge
+and has the edge next to the root twice. The VTK file has every edge.
 
 The thickness part is AVL's own estimate: a two-dimensional solution in each
 strip, at zero incidence and without compressibility.

@@ -34,7 +34,7 @@ Set a control\*(Aqs deflection directly (degrees); may be given once per control
 Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines scale); may be given once per design variable (they are zero otherwise, as in AVL)
 .TP
 \fB\-\-format\fR \fI<FORMAT>\fR [default: csv]
-What to print: one CSV row per vortex element, or AVL\*(Aqs cpoml.dat (the surfaces\*(Aq grids, then the elements\*(Aq centres and pressures, the lower and upper pressures swapped as AVL 3.52 has them)
+What to print: one CSV row per vortex element, AVL\*(Aqs cpoml.dat (the surfaces\*(Aq grids, then the elements\*(Aq centres and pressures, the lower and upper pressures swapped as AVL 3.52 has them), or a VTK file of the two surfaces for ParaView
 .br
 
 .br
@@ -44,6 +44,8 @@ What to print: one CSV row per vortex element, or AVL\*(Aqs cpoml.dat (the surfa
 csv
 .IP \(bu 2
 avl
+.IP \(bu 2
+vtk
 .RE
 .TP
 \fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR

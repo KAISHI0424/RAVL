@@ -2150,6 +2150,7 @@ impl Model<'_> {
         Ok(match format {
             volar_cli::cli::PressureFormat::Avl => volar_aero::oml::oml_text(&surfaces),
             volar_cli::cli::PressureFormat::Csv => volar_aero::oml::oml_csv(&surfaces),
+            volar_cli::cli::PressureFormat::Vtk => volar_aero::oml::oml_vtk(&surfaces),
         })
     }
 

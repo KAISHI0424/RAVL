@@ -474,7 +474,7 @@ Usage: `volar pressures [OPTIONS] <FILE>`
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale); may be given once per design variable (they are zero otherwise, as in AVL) |
-| `--format` | `csv, avl` | `csv` | What to print: one CSV row per vortex element, or AVL's cpoml.dat (the surfaces' grids, then the elements' centres and pressures, the lower and upper pressures swapped as AVL 3.52 has them) |
+| `--format` | `csv, avl, vtk` | `csv` | What to print: one CSV row per vortex element, AVL's cpoml.dat (the surfaces' grids, then the elements' centres and pressures, the lower and upper pressures swapped as AVL 3.52 has them), or a VTK file of the two surfaces for ParaView |
 | `-o`, `--output` | `<FILE>` |  | Write the pressures to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |

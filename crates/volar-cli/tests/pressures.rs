@@ -137,6 +137,43 @@ fn the_csv_rows_go_with_the_loads() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `--format vtk` (T2800): the CSV's pressures, all of the lower surface
+/// and then all of the upper one.
+#[test]
+fn the_vtk_file_has_the_csvs_pressures() {
+    let dir = scratch("vtk");
+    let avl = runs_dir().join("vanilla.avl");
+    let run = |f: &str| {
+        let args = ["--quiet", "--alpha", "5", "--format", f];
+        text(&volar(&dir, "pressures", &avl, &args))
+    };
+    let (vtk, csv) = (run("vtk"), run("csv"));
+    assert!(vtk.starts_with(
+        "# vtk DataFile Version 3.0\nVOLAR pressures: 0 Wing, 1 Wing (YDUP), 2 H-stab, \
+         3 H-stab (YDUP), 4 V-stab\nASCII\nDATASET POLYDATA\nPOINTS 1340 double\n"
+    ));
+    let (_, table) = vtk
+        .split_once("SCALARS cp double 1\nLOOKUP_TABLE default\n")
+        .unwrap();
+    let cp: Vec<f64> = table
+        .lines()
+        .take(588)
+        .map(|x| x.parse().unwrap())
+        .collect();
+    let rows: Vec<Vec<f64>> = csv
+        .lines()
+        .skip(1)
+        .map(|l| l.split(',').skip(9).map(|x| x.parse().unwrap()).collect())
+        .collect();
+    let want: Vec<f64> = [0, 1]
+        .iter()
+        .flat_map(|&side| rows.iter().map(move |r| r[side]))
+        .collect();
+    assert_eq!(cp, want);
+    assert!(cp.iter().all(|x| x.is_finite() && *x != 0.0));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_part_of_an_airfoil_is_refused() {
     let dir = scratch("part");

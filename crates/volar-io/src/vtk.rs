@@ -36,21 +36,26 @@ pub const TITLE_ROOM: usize = 255;
 /// line ends with `, +K more` for the K left out. `VOLAR solids: none` for no
 /// solids.
 pub fn title(names: &[&str]) -> String {
-    const HEAD: &str = "VOLAR solids: ";
+    title_after("VOLAR solids: ", names)
+}
+
+/// [`title`] with other first words, `head`, which stay whole.
+#[must_use]
+pub fn title_after(head: &str, names: &[&str]) -> String {
     if names.is_empty() {
-        return format!("{HEAD}none");
+        return format!("{head}none");
     }
     let entries: Vec<String> = names
         .iter()
         .enumerate()
         .map(|(i, n)| format!("{i} {n}"))
         .collect();
-    let all = format!("{HEAD}{}", entries.join(", "));
+    let all = format!("{head}{}", entries.join(", "));
     if all.len() <= TITLE_ROOM {
         return all;
     }
-    let mut best = format!("{HEAD}+{} more", names.len());
-    let mut text = HEAD.to_string();
+    let mut best = format!("{head}+{} more", names.len());
+    let mut text = head.to_string();
     for (i, e) in entries.iter().enumerate() {
         if i > 0 {
             text.push_str(", ");

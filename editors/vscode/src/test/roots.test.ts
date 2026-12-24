@@ -139,4 +139,46 @@ suite("Root locus panel", () => {
     assert.strictEqual((text.match(/<circle class="root /g) ?? []).length, plot.roots);
     assert.match(text, /<text class="note" [^>]*>Dutch roll<\/text><\/svg>\n<\/svg>\n$/);
   });
+
+  test("T2902: the compared case's roots are joined to the run's own", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { roots, results } = await ext.activate();
+    assert.ok(roots && results);
+    const plain = "bd.avl, every run case";
+    const drawn = (what: string, moved: boolean, title: string) =>
+      next(roots.onDidDraw, what, (d) => d.moved > 0 === moved && d.title === title);
+    let plot = drawn("the plot", false, plain);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showRootLocus", uri), true);
+    await plot;
+    await vscode.commands.executeCommand("volar.showModes", uri, 3);
+    const both = `${plain}. Thin lines: case 3 from case 2 (small circles)`;
+    plot = drawn("the lines", true, both);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.compareCase", 2), true);
+    const { moved, roots: count } = await plot;
+    assert.ok(moved >= 5 && moved <= 8, String(moved));
+    assert.ok(count > 7 * 4, "every case's roots are still there");
+    // Found again, they are still joined; Clear differences takes the lines away.
+    plot = drawn("the plot again", true, both);
+    roots.press("options/again");
+    await plot;
+    plot = drawn("no lines", false, plain);
+    assert.strictEqual(results.clearDifferences(), true);
+    await plot;
+    // A run without modes has no roots to join.
+    let lines = 0;
+    const sub = roots.onDidDraw((d) => (lines += d.moved));
+    await vscode.commands.executeCommand("volar.runCase", uri, 3);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.compareCase", 2), true);
+    plot = drawn("the plot at last", false, plain);
+    roots.press("options/again");
+    await plot;
+    sub.dispose();
+    assert.strictEqual(lines, 0);
+    assert.strictEqual(results.clearDifferences(), true);
+  });
 });

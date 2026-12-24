@@ -329,7 +329,9 @@ draws AVL's root map: every run case's eigenvalues in the case's colour, with
 the frequency in cycles at the right and the cases' parameters above it. A
 hover shows a mode's numbers and a click finds the mode in the results.
 **Overlay file...** lays an eigenvalue file (AVL's `W`) over the plot, and
-**Run again** finds the roots after an edit.
+**Run again** finds the roots after an edit. While the results panel compares
+the modes of two runs, a thin line joins each root to the same mode's in the
+other run, a small circle.
 
 **Mode animation:** the **Animate** button beside a mode in the results' Modes
 table, or in the root locus plot after a click on a root, moves the model in

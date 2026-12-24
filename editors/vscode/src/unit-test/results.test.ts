@@ -43,6 +43,7 @@ import {
   modeLabel,
   modeShapeRows,
   modeShapeTitle,
+  movedRoots,
   comparingLine,
   comparisonLine,
   notComparedLine,
@@ -1854,6 +1855,30 @@ test("odd shear answers", () => {
   const whole = tablesOf(surface([at(0, 1), at(-0.5, -2), at(-1, 1)])).find((x) => x.title === SHEAR_TABLE);
   assert.deepStrictEqual(whole?.rows[0], ["W: shear", "-2.0000000", "-0.5000"]);
   assert.ok(!whole.caption?.includes("No chart"));
+});
+
+test("T2902: where each root of bd's has moved from, with the CG aft", () => {
+  type Mode = { name: string; re: number; im: number };
+  const modes = (name: string) => (load(name) as unknown as { modes: { cases: { modes: Mode[] }[] } }).modes;
+  const [now, before] = [modes("bd-modes-aft"), modes("bd-modes")];
+  const [own, old] = [now.cases[0].modes, before.cases[0].modes];
+  const moves = movedRoots(now, before);
+  // The modes' table pairs them [0, 1, 2, 3, 4, 7, 5, 6]; the Dutch roll's lower root isn't drawn.
+  const pairs = [0, 1, 2, 3, 4, 7, 5, 6].map((k, i) => [own[i], old[k]]).filter(([r]) => r.im >= 0);
+  assert.strictEqual(pairs.length, 7);
+  assert.deepStrictEqual(
+    moves,
+    pairs.map(([r, b]) => ({ now: [r.re, r.im], from: [b.re, Math.abs(b.im)] })),
+  );
+  assert.ok(moves.every((m) => m.from[1] >= 0 && m.now[1] >= 0));
+  // From itself, every root stays; one that has no mode to come from has no line.
+  assert.ok(movedRoots(before, before).every((m) => m.now[0] === m.from[0] && m.now[1] === m.from[1]));
+  assert.strictEqual(movedRoots(now, { cases: [{ modes: [old[0]] }] }).length, 1);
+  // Runs without modes, or with an eigenvalue that isn't a number.
+  for (const none of [undefined, null, {}, { cases: [] }, { cases: [{}] }]) {
+    assert.deepStrictEqual([movedRoots(now, none), movedRoots(none, now)], [[], []]);
+  }
+  assert.strictEqual(movedRoots({ cases: [{ modes: [{ ...own[0], re: null }] }] }, before).length, 0);
 });
 
 // T2896: bd's modes with the CG at 3.4 and, further aft, at 5.0 (crates/volar-lsp/tests/run/bd-modes-aft.json).

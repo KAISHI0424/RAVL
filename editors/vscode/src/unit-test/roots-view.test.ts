@@ -77,6 +77,41 @@ test("T2845: other axes leave out the roots past them", async () => {
   assert.strictEqual(points.length, inside.length);
 });
 
+test("T2902: lines from the compared run's roots", async () => {
+  const { view, cases } = await drawing("bd");
+  const size = { width: 900, height: 700 };
+  const plain = view.rootsSvg(cases, size) as Drawn;
+  assert.ok(!plain.svg.includes("moved"));
+  // Case 2's roots from case 1's, then one past the axes at either end.
+  const at = (k: number, root: number): [number, number] => [cases[k].roots[root].re, cases[k].roots[root].im];
+  const moves = [0, 1, 2].map((r) => ({ now: at(1, r), from: at(0, r) }));
+  const past = [
+    { now: at(1, 0), from: [1e6, 0] },
+    { now: [0, 1e6], from: at(0, 0) },
+  ];
+  const drawn = view.rootsSvg(cases, size, undefined, { moved: { case: 2, moves: [...moves, ...past] } }) as Drawn;
+  assert.deepStrictEqual(drawn.points, plain.points, "the plot's own roots are where they were");
+  const place = (k: number, root: number) => {
+    const p = plain.points.find((q) => q.case === k && q.root === root);
+    assert.ok(p);
+    return [p.x, p.y].map((v) => v.toFixed(2));
+  };
+  const lines = [...drawn.svg.matchAll(/<path class="moved c1" d="M (\S+) (\S+) L (\S+) (\S+)"\/>/g)];
+  const ends = [...drawn.svg.matchAll(/<circle class="moved c1" cx="(\S+)" cy="(\S+)" r="2.5"\/>/g)];
+  assert.deepStrictEqual(
+    lines.map((m) => m.slice(1)),
+    [0, 1, 2].map((r) => [...place(0, r), ...place(1, r)]),
+  );
+  assert.deepStrictEqual(
+    ends.map((m) => m.slice(1)),
+    [0, 1, 2].map((r) => place(0, r)),
+  );
+  assert.ok(drawn.svg.lastIndexOf('class="moved') < drawn.svg.indexOf('<circle class="root'), "under the roots");
+  const file = view.rootsFile(cases, size, undefined, { moved: { case: 2, moves } }, "h") as string;
+  assert.ok(file.includes(".moved { fill: none; stroke-width: 1; }"));
+  assert.strictEqual(file.match(/<path class="moved/g)?.length, 3);
+});
+
 test("T2845: the parameters' and the hover box's text", async () => {
   const { view } = await drawing("plane");
   assert.deepStrictEqual([0, 18.7266123, 0.017, 1234.56, -2.1e-6, null].map(view.parameterText), [

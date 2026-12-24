@@ -47,6 +47,8 @@ export interface ComparedRun {
   /** What it is: "case 2", "case 2, trimmed to CL 0.5" or "the pinned run". */
   readonly label: string;
   readonly answer: RunAnswer | null;
+  /** T2902: the answer of the run on show itself. */
+  readonly own: RunAnswer | null;
 }
 
 /** T1648: controls trimmed to zero pitching (Cm), rolling (Cl) and yawing (Cn) moment, by name. */

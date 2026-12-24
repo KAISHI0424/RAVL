@@ -1208,7 +1208,7 @@ export class ResultsPanel implements vscode.Disposable {
     if (last === undefined || shown?.compared !== true) {
       return undefined;
     }
-    const at = { uri: last.uri, case: last.case };
+    const at = { uri: last.uri, case: last.case, own: last.answer };
     if (shown.comparedWith !== undefined) {
       const as = shown.comparedAs === undefined ? "" : `, ${shown.comparedAs}`;
       return { ...at, label: `case ${shown.comparedWith}${as}`, answer: this.other };
@@ -1219,7 +1219,7 @@ export class ResultsPanel implements vscode.Disposable {
 
   private post(): void {
     const c = this.comparedRun();
-    const same = (["uri", "case", "label", "answer"] as const).every((k) => c?.[k] === this.told?.[k]);
+    const same = (["uri", "case", "label", "answer", "own"] as const).every((k) => c?.[k] === this.told?.[k]);
     if (!same) {
       this.told = c;
       this.compares.fire(c);

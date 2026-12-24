@@ -649,6 +649,7 @@ suite("3D geometry panel", () => {
               uri: uri.toString(),
               case: at,
               label,
+              own: null,
               answer: { schema: 1, ok: true, result: before, error: null, stale: false },
             },
       );

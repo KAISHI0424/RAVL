@@ -16,9 +16,11 @@ const MARGIN = { left: 60, right: 64, top: 12, bottom: 44 };
  * unless given. T2846: `overlay`, roots `{case, re, im}` of a file, are
  * plus signs in their cases' colours, and `selected` ({case, root}, as in
  * `points`) has a larger one over it; `outside` counts the overlay's roots
- * past the axes.
+ * past the axes. T2902: `moved` ({case, moves: [{now, from}]}) joins the
+ * roots of a run of that case to where another run has the same modes, a
+ * small circle; a line with an end past the axes is left out.
  */
-export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], selected = null } = {}) {
+export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], selected = null, moved = null } = {}) {
   const { x, y } = axes;
   const [w, h] = [x.max - x.min, y.max - y.min];
   const wide = Math.max(40, size.width - MARGIN.left - MARGIN.right);
@@ -53,6 +55,16 @@ export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], se
   const crosses = others
     .filter(shown)
     .map((r) => `<path class="root over c${caseColour(r.case)}" d="${plus(at(r.re, r.im), 5)}"/>`);
+  const lines = (moved?.moves ?? [])
+    .filter((m) => [m.now, m.from].every(([re, im]) => shown({ re, im })))
+    .map(({ now, from }) => {
+      const [cx, cy] = at(...from).map((v) => v.toFixed(2));
+      const colour = `c${caseColour(moved.case)}`;
+      return (
+        `<path class="moved ${colour}" d="${line(at(...from), at(...now))}"/>` +
+        `<circle class="moved ${colour}" cx="${cx}" cy="${cy}" r="2.5"/>`
+      );
+    });
   const points = [];
   const marks = cases.flatMap((c, k) =>
     c.roots.flatMap((r, root) => {
@@ -86,6 +98,7 @@ export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], se
     }),
     `<path class="axis zero" d="${zeros.join(" ")}"/>`,
     ...crosses,
+    ...lines,
     ...marks,
   ];
   const height = Math.ceil(box.bottom + MARGIN.bottom);
@@ -150,6 +163,7 @@ export function rootsFile(cases, size, axes, options, heading, colours = {}) {
       ".half { stroke-opacity: 0.07; }",
       ".zero { stroke-dasharray: 1 3; }",
       ".root { fill: none; stroke-width: 2; }",
+      ".moved { fill: none; stroke-width: 1; }",
       `.selected { stroke: ${colour.text}; }`,
       ...CASE_COLOURS.map((c, k) => `.c${k} { stroke: ${colour[c]}; }`),
     ],

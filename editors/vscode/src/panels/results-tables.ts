@@ -1382,6 +1382,33 @@ export function sameModes(
   return same;
 }
 
+/** T2902: a mode's eigenvalue in the run on show, and the same mode's in the run it is compared with: [re, im]. */
+export interface Move {
+  readonly now: readonly [number, number];
+  readonly from: readonly [number, number];
+}
+
+/**
+ * T2902: how each root of `own` (`volar modes --json` of one case) with an
+ * omega of 0 or more has moved from the same mode's ({@link sameModes}) of
+ * `other`, whose root is taken above the axis too: one of two real roots
+ * may come from either of a pair. [] unless both have modes.
+ */
+export function movedRoots(own: unknown, other: unknown): Move[] {
+  type Root = { name?: unknown; re: number; im: number };
+  const roots = (m: unknown) =>
+    ((m as { cases?: { modes?: Root[] }[] } | null | undefined)?.cases?.[0]?.modes ?? []).filter(
+      (r) => Number.isFinite(r.re) && Number.isFinite(r.im),
+    );
+  const [now, before] = [roots(own), roots(other)];
+  const rows = (rs: Root[]) => rs.map((r) => [String(r.name), String(r.re), String(r.im)]);
+  const same = sameModes(rows(now), rows(before));
+  return now.flatMap((r, i) => {
+    const b = before[same[i] ?? -1];
+    return b === undefined || r.im < -1e-4 ? [] : [{ now: [r.re, r.im], from: [b.re, Math.abs(b.im)] } as Move];
+  });
+}
+
 /**
  * T1621: `now` with each table's differences from the table of the same
  * title in `before`, cells matched by row name (first cell) and column

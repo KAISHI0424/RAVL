@@ -70,14 +70,17 @@ add(
 add("options", "again", "Run again", "Find every run case's roots again, after an edit", () =>
   vscode.postMessage({ type: "again" }),
 );
+/** The heading, with (T2902) the runs that the thin lines join. */
+const headingText = () =>
+  `${message.heading}${message.moved ? `. Thin lines: case ${message.moved.case} from ${message.moved.label} (small circles)` : ""}`;
 /** The plot with its parameters as an SVG file. */
 const svgNow = () =>
   rootsFile(
     cases,
     size,
     axes,
-    { overlay: overlay?.roots, selected, notes: notes.list },
-    message.heading,
+    { overlay: overlay?.roots, selected, notes: notes.list, moved: message.moved },
+    headingText(),
     themeColours(),
   );
 add("options", "svg", "Save plot", "Save the plot with its parameters as an SVG or PNG file", async () => {
@@ -129,7 +132,9 @@ function drawParameters() {
 
 /** The axes with the typed limits, and why one was refused. */
 function limited() {
-  const own = rootAxes(cases);
+  // T2902: with room for the compared run's roots.
+  const from = (message.moved?.moves ?? []).map((m) => ({ re: m.from[0], im: m.from[1] }));
+  const own = rootAxes([...cases, { roots: from }]);
   const errors = [];
   const typed = Object.fromEntries(
     Object.entries(boxes).map(([name, box]) => {
@@ -149,7 +154,7 @@ function draw() {
   showTip(plot, null, null);
   cases = message === null ? [] : rootCases(message.result, message.apart);
   const ready = cases.some((c) => c.roots.length > 0);
-  heading.textContent = message?.heading ?? "VOLAR: Show Root Locus draws a file's roots here.";
+  heading.textContent = message === null ? "VOLAR: Show Root Locus draws a file's roots here." : headingText();
   drawParameters();
   element("toolbar").hidden = message === null;
   if (overlay === null) {
@@ -167,7 +172,7 @@ function draw() {
     const l = limited();
     [axes, errors] = [l.typed, l.errors];
     size = roomFor(plot);
-    const drawn = rootsSvg(cases, size, axes, { overlay: overlay?.roots, selected });
+    const drawn = rootsSvg(cases, size, axes, { overlay: overlay?.roots, selected, moved: message.moved });
     plot.innerHTML = drawn.svg;
     ({ points, outside } = drawn);
   } else {
@@ -194,6 +199,8 @@ function draw() {
     roots: points.length,
     crosses: plot.querySelectorAll(".over").length,
     selected: plot.querySelectorAll(".selected").length,
+    moved: plot.querySelectorAll("path.moved").length,
+    title: heading.textContent,
     parameters: [...element("parameters").rows].map((r) => [...r.cells].map((c) => c.textContent.trim())),
     note: note.textContent,
     limits,
@@ -230,6 +237,12 @@ window.addEventListener("message", ({ data: m }) => {
     }
     [message, selected, overlayError] = [m, null, ""];
     draw();
+  } else if (m.type === "compare") {
+    // T2902: another comparison, or none.
+    if (message !== null && message.uri === m.uri) {
+      message = { ...message, moved: m.moved };
+      draw();
+    }
   } else if (m.type === "overlay") {
     overlay = m.error === null ? { name: m.name, roots: m.roots } : null;
     overlayError = m.error === null ? "" : `${m.name}: ${m.error}`;

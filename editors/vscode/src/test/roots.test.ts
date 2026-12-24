@@ -6,6 +6,7 @@ import * as assert from "assert";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { layout } from "./layout";
 import { assertCopied, assertPictureOf } from "./png";
 import type { RootsDrawn, RootsPanel } from "../panels/roots";
 
@@ -52,6 +53,16 @@ suite("Root locus panel", () => {
     assert.strictEqual(plot.parameters.length, 8, "a heading and a row per case");
     assert.deepStrictEqual(plot.parameters[0].slice(0, 6), ["case", "alpha", "beta", "CL", "CDo", "bank"]);
     assert.deepStrictEqual([plot.parameters[2][0], plot.parameters[2][5]], ["2", "10"]);
+
+    // T2899: a narrow panel's plot stays in view: its limits, options and table are under it.
+    const thin = drawn("the narrow panel", (d) => d.place.width <= 400);
+    await layout(0.8, 0.2);
+    const { place } = await thin;
+    assert.deepStrictEqual([...place.under].sort(), ["limits", "options", "table"]);
+    assert.ok(place.top < 150, `the plot starts ${place.top} pixels down`);
+    const wide = drawn("the wide panel", (d) => d.place.width > 480);
+    await layout(0.2, 0.8);
+    assert.deepStrictEqual((await wide).place.under, []);
 
     const box = next(panel.onDidHover, "the hover box");
     panel.hover(2, 0);

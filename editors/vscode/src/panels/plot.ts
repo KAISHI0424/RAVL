@@ -42,6 +42,14 @@ const STYLE = `
   th { font-weight: normal; text-align: left; padding: 0 8px 0 0; color: var(--vscode-descriptionForeground); }
   td { text-align: right; padding: 0 28px 0 0; }
   #plot svg { display: block; }
+  /* T2899: a narrow panel's plot comes right after what chooses it; the limits, the options and the tables follow it. */
+  @media (max-width: 480px) {
+    body { display: flex; flex-direction: column; }
+    #toolbar { display: contents; }
+    #views, #curves { margin-bottom: 6px; }
+    #limits, #options { order: 1; margin-top: 6px; }
+    #tables, #table { order: 2; margin: 8px 0 0; }
+  }
 ${NOTE_STYLE}
   svg text { fill: currentColor; font-size: 11px; font-family: var(--vscode-font-family); }
   svg .name { font-size: 12px; }
@@ -52,6 +60,16 @@ ${NOTE_STYLE}
   .mark { fill: var(--vscode-foreground); stroke: var(--vscode-editor-background); stroke-width: 2; }
   #tip { position: fixed; pointer-events: none; padding: 4px 8px; font-size: 12px; white-space: nowrap; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); }
   #tip div:first-child { font-weight: 600; }`;
+
+/** T2899: where the plot is in its page: the page's size, the plot's top edge and the ids of the parts under it. */
+export interface PlotPlace {
+  readonly width: number;
+  /** The width of what is in it, wider than the page where that has to scroll. */
+  readonly content: number;
+  readonly height: number;
+  readonly top: number;
+  readonly under: readonly string[];
+}
 
 /** T2887: a note typed on a plot, its place as fractions of the plot's width and height. */
 export interface PlotNote {

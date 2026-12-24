@@ -5,7 +5,17 @@
 
 import { nearest } from "./plot-frame.js";
 import { Notes } from "./plot-notes.js";
-import { copyPicture, COPY_TITLE, follow, pngOf, roomFor, showTip, themeColours, toolbar } from "./plot-page.js";
+import {
+  copyPicture,
+  COPY_TITLE,
+  follow,
+  placeOf,
+  pngOf,
+  roomFor,
+  showTip,
+  themeColours,
+  toolbar,
+} from "./plot-page.js";
 import { PARAMETERS, caseColour, rootAxes, rootCases } from "./roots.js";
 import { parameterText, rootLines, rootsFile, rootsSvg } from "./roots-view.js";
 import { typedAxis } from "./trefftz.js";
@@ -189,6 +199,7 @@ function draw() {
     limits,
     errors,
     notes: plot.querySelectorAll(".note").length,
+    place: placeOf(plot),
   });
 }
 

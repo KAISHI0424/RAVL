@@ -6,7 +6,7 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { RunEvent } from "../commands/report";
 import { caseName } from "../tree/nodes";
-import { PlotPanel, fileName } from "./plot";
+import { PlotPanel, fileName, type PlotPlace } from "./plot";
 import { RanFiles } from "./ran-files";
 
 export const SHOW_TREFFTZ_COMMAND = "volar.showTrefftz";
@@ -20,7 +20,8 @@ const PAGE = {
 <div id="note" role="status" hidden></div>
 <div id="toolbar" role="toolbar" aria-label="Trefftz plane plot"><div id="views" role="group" aria-label="View"></div><div id="curves" role="group" aria-label="Curves"></div><div id="limits" role="group" aria-label="Limits"><label><span id="across-name">y limits</span> <input id="across"></label><label>cl limits <input id="load"></label></div><div id="options" role="group" aria-label="Options"></div></div>`,
   style: `
-  #tables { display: flex; flex-wrap: wrap; align-items: flex-start; margin-bottom: 8px; }
+  #tables { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 28px; margin-bottom: 8px; overflow-x: auto; }
+  #tables td:last-child { padding-right: 0; }
   .key { vertical-align: middle; }
   .curve { fill: none; stroke-width: 2; stroke-linejoin: round; }
   .arrow { stroke-width: 1.25; }
@@ -56,6 +57,8 @@ export interface TrefftzDrawn {
   readonly errors: readonly string[];
   /** T2887: the notes drawn on the plot. */
   readonly notes: number;
+  /** T2899: where the plot is in the page. */
+  readonly place: PlotPlace;
 }
 
 /** The one case of `volar solve --json` in a run's answer, or null. */
@@ -257,6 +260,7 @@ export class TrefftzPanel extends PlotPanel {
         limits: (m.limits as Record<string, string> | undefined) ?? {},
         errors: Array.isArray(m.errors) ? m.errors.map(String) : [],
         notes: Number(m.notes),
+        place: m.place as PlotPlace,
       });
     } else if (m.type === "pick" && this.shown !== undefined) {
       this.picked.fire({ ...this.shown, surface: Number(m.surface), strip: Number(m.strip) });

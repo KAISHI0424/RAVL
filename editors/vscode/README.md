@@ -311,7 +311,8 @@ run.
 **Plot options:** **Surface numbers** names the curves, the limits boxes take
 `auto` or a minimum and a maximum (and a step) such as `-4 6 2`, and **Save
 plot** saves the plot with its numbers, as an SVG file or, by the file type, as
-a PNG picture (the root locus plot too).
+a PNG picture (the root locus plot too). In a narrow panel the plot comes first
+and its limits, buttons and numbers follow it.
 
 **Notes on a plot:** press **Note**, click where the note goes and type it
 (AVL's `A nnotate`). Drag a note to move it, double-click it to change it, and

@@ -10,6 +10,7 @@ import {
   COPY_TITLE,
   follow,
   markPoints,
+  placeOf,
   pngOf,
   roomFor,
   showTip,
@@ -167,6 +168,7 @@ function draw() {
     limits,
     errors,
     notes: plot.querySelectorAll(".note").length,
+    place: placeOf(plot),
   });
 }
 

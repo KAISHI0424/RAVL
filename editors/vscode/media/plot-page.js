@@ -81,6 +81,20 @@ export function roomFor(plot, ratio = 0.75) {
   return { width, height: Math.max(180, Math.min(room, Math.round(ratio * width))) };
 }
 
+/** T2899: where `plot` is in its page, for the tests: the page's size, the plot's top edge and the ids of the parts under it. */
+export function placeOf(plot) {
+  const { top, bottom } = plot.getBoundingClientRect();
+  const at = window.scrollY;
+  const parts = [...document.querySelectorAll("body > [id], #toolbar > [id]")].filter((p) => p !== plot);
+  return {
+    width: window.innerWidth,
+    content: document.documentElement.scrollWidth,
+    height: window.innerHeight,
+    top: top + at,
+    under: parts.filter((p) => p.clientHeight > 0 && p.getBoundingClientRect().top >= bottom).map((p) => p.id),
+  };
+}
+
 /** Marks `marks` ({x, y}) on the plot, and nothing else, with dots of class `kind`: "mark" under the mouse, "chosen" by a click. */
 export function markPoints(plot, marks, kind = "mark") {
   plot.querySelectorAll(`.${kind}`).forEach((m) => m.remove());

@@ -81,6 +81,8 @@ export type ResultsReport =
   | { readonly type: "recent"; readonly items: readonly string[]; readonly pinned: readonly string[] }
   /** T1701: the chart's data was copied: how many strips and rows. */
   | { readonly type: "chart-copied"; readonly lines: number; readonly rows: number }
+  /** T2740: the chart was copied as SVG text this long. */
+  | { readonly type: "chart-svg-copied"; readonly characters: number }
   /** T1641: the report was copied (false without tables). */
   | { readonly type: "reported"; readonly copied: boolean }
   /** T1637: after Open all or Fold all under the table titled `title`: how many tables are folded. */
@@ -437,6 +439,11 @@ export class ResultsPanel implements vscode.Disposable {
           void vscode.env.clipboard
             .writeText(String(m.text ?? ""))
             .then(() => this.reports.fire({ type: "chart-copied", lines, rows }));
+        } else if (m.type === "copy-chart-svg") {
+          const svg = String(m.svg ?? "");
+          void vscode.env.clipboard
+            .writeText(svg)
+            .then(() => this.reports.fire({ type: "chart-svg-copied", characters: svg.length }));
         } else if (m.type === "save-chart") {
           const target = this.chartTarget;
           this.chartTarget = undefined;
@@ -848,6 +855,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "chart-copy"
       | "chart-flip"
       | "chart-save"
+      | "chart-copy-svg"
       | "diff-mode"
       | "back"
       | "sort"

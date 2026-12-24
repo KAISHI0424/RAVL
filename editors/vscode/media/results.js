@@ -754,10 +754,14 @@ function renderChart(table, columns) {
   const save = el("button", "Save SVG");
   save.className = "chart-save";
   save.title = "Save the chart as an .svg file (NAME-case-N.delta-cp.svg)";
-  save.addEventListener("click", () =>
-    vscode.postMessage({ type: "save-chart", svg: standaloneSvg(lines, title, panelColours(), undefined, chartFlip) }),
-  );
-  tr.firstChild.prepend(copy, flip, save, el("br"));
+  const svg = () => standaloneSvg(lines, title, panelColours(), undefined, chartFlip);
+  save.addEventListener("click", () => vscode.postMessage({ type: "save-chart", svg: svg() }));
+  // T2740: the same text on the clipboard.
+  const copySvg = el("button", "Copy SVG");
+  copySvg.className = "chart-copy-svg";
+  copySvg.title = "Copy the chart as SVG text, for pasting into Inkscape or a document";
+  copySvg.addEventListener("click", () => vscode.postMessage({ type: "copy-chart-svg", svg: svg() }));
+  tr.firstChild.prepend(copy, flip, save, copySvg, el("br"));
 }
 
 /** T1736: the colours the chart is drawn in (results.ts's styles), read from the VS Code theme. */
@@ -889,7 +893,7 @@ window.addEventListener("message", (e) => {
       e.data.button,
     )
       ? document.getElementById(e.data.button)
-      : ["chart-copy", "chart-flip", "chart-save"].includes(e.data.button)
+      : ["chart-copy", "chart-flip", "chart-save", "chart-copy-svg"].includes(e.data.button)
         ? document.querySelector(`button.${e.data.button}`)
         : e.data.button === "sort"
           ? // T1729: a sortable table's column heading (row: the column, from 0).

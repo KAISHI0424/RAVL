@@ -655,6 +655,11 @@ suite("results panel", () => {
     assert.ok(svg.endsWith("</svg>\n"), svg);
     assert.strictEqual(svg.match(/<circle /g)?.length, 8 + 6, svg);
     assert.ok(svg.includes(">H-stab strip 3</text>") && !svg.includes("var("), svg);
+    // T2740: Copy SVG puts the same text on the clipboard.
+    const copiedSvg = next("chart-svg-copied");
+    results.press("chart-copy-svg");
+    assert.deepStrictEqual(await copiedSvg, { type: "chart-svg-copied", characters: svg.length });
+    assert.strictEqual(await vscode.env.clipboard.readText(), svg);
     charted = next("chart");
     results.key("Escape");
     assert.deepStrictEqual(await charted, { type: "chart", title: null, row: null, points: 0, lines: [] });

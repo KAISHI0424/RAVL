@@ -2684,6 +2684,51 @@ impl Prepared {
         Ok(gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow).gam)
     }
 
+    /// The influence matrices of an off-body survey at `points`
+    /// ([`crate::offbody::off_body_matrices`]) at this setup's Mach number,
+    /// image planes and vortex cores. The bodies' rotational part is about
+    /// `xyz_ref`, as AVL builds it when the survey is run.
+    // Ported from AVL 3.52 obsetup.f: OBAIC
+    #[must_use]
+    pub fn off_body_matrices(
+        &self,
+        header: &Header,
+        mesh: &Mesh,
+        xyz_ref: [f64; 3],
+        points: &[Vec3],
+    ) -> crate::offbody::OffBodyMatrices {
+        let r = Vec3::new(xyz_ref[0], xyz_ref[1], xyz_ref[2]);
+        crate::offbody::off_body_matrices(
+            mesh,
+            self.beta,
+            &self.planes,
+            &self.core,
+            source_core(header),
+            &body_lines(mesh, self.beta, r, self.planes.iysym),
+            points,
+        )
+    }
+
+    /// The velocities of the solution at `point` at the points of an
+    /// off-body survey ([`crate::offbody::off_body_velocities`]).
+    ///
+    /// # Errors
+    /// As [`Prepared::vortex_forces`].
+    pub fn off_body_velocities(
+        &self,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+        matrices: &crate::offbody::OffBodyMatrices,
+    ) -> Result<Vec<crate::offbody::OffBodyVelocity>, SolveError> {
+        let gam = self.circulations(mesh, point, deldes)?;
+        let flow = Flow {
+            vinf: vinfab(point.alpha, point.beta).v,
+            wrot: point.wrot,
+        };
+        Ok(crate::offbody::off_body_velocities(matrices, &gam, &flow))
+    }
+
     /// Each body segment's force at `point` per unit dynamic pressure,
     /// with its point of application ([`crate::loads::BodyLoad`]), from
     /// this setup: the per-segment terms BDFORC sums into

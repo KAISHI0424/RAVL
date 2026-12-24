@@ -4,9 +4,9 @@ Every subroutine and function of AVL 3.52 (`reference/avl-3.52/src/`) and the EI
 
 Status values: `todo` (to port), `ported`, `replace` (rewritten differently in Rust, for example plotting in the GUI), `skip` (not needed, see notes).
 
-Rows by status (checked by `porting_map_lines.rs`): ported 96, partial 16, in progress 1, replace 85, skip 14, todo 8.
+Rows by status (checked by `porting_map_lines.rs`): ported 98, partial 16, in progress 1, replace 85, skip 14, todo 6.
 
-Still `todo`: `aoml.f` CPOML, CPTHK, CPDUMP, SRCPANEL; `obsetup.f` OBAIC, OBVELSUM, OBOPER, OUTOB.
+Still `todo`: `aoml.f` CPOML, CPTHK, CPDUMP, SRCPANEL; `obsetup.f` OBOPER, OUTOB.
 
 When a new AVL version arrives: diff the Fortran, find the changed routines here, and update their Rust items.
 
@@ -298,10 +298,10 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `OBAIC` | subroutine | 21 | | todo | OPER's OB command (off-body flow survey); the port is T1886 |
-| `OBVELSUM` | subroutine | 72 | | todo | OPER's OB command (off-body flow survey); the port is T1886 |
-| `OBOPER` | subroutine | 120 | | todo | OPER's OB command (off-body flow survey); the port is T1886 |
-| `OUTOB` | subroutine | 453 | | todo | OPER's OB command (off-body flow survey); the port is T1886 |
+| `OBAIC` | subroutine | 21 | `volar_aero::offbody::off_body_matrices`, `volar_aero::exec::Prepared::off_body_matrices` | ported | at the control points the matrices are the solver's own bit for bit (T2790, `off_body.rs`). AVL quirk kept: with as many points as vortices `VVOR` takes the cores meant for control points |
+| `OBVELSUM` | subroutine | 72 | `volar_aero::offbody::off_body_velocities` | ported | same summation order; tangent flow at the control points, the freestream far ahead (T2790, `off_body.rs`) |
+| `OBOPER` | subroutine | 120 | | todo | OPER's OB command (off-body flow survey); the port is T2791 |
+| `OUTOB` | subroutine | 453 | | todo | OPER's OB command (off-body flow survey); the port is T2791 |
 
 ### `plsubs.f`: Plotting (Xplot11)
 

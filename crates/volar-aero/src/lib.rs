@@ -202,6 +202,7 @@ pub mod modeanim;
 pub mod modeinputs;
 pub mod modesolve;
 pub mod mrf;
+pub mod offbody;
 pub mod oper;
 pub mod operx;
 pub mod options;
@@ -276,6 +277,9 @@ pub use mrf::{
     body_axis_derivatives_mrf, body_forces_mrf, body_moment_derivatives_mrf, element_forces_mrf,
     hinge_moments_mrf, shear_bending_mrf, spanload_mrf, stability_derivatives_mrf,
     strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
+};
+pub use offbody::{
+    MAX_POINTS, OffBodyMatrices, OffBodyVelocity, off_body_matrices, off_body_velocities,
 };
 pub use outbody::{BodyForceHeader, BodyForceRow, body_force_row, body_forces_text};
 pub use outele::{ElementRow, ElementStrip, ElementSurface, element_blocks, element_forces_text};

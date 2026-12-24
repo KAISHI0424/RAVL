@@ -85,13 +85,7 @@ pub(crate) fn load_with_run(
     };
     let run_name = run_path.display().to_string();
     let RunFile::Read { tables, .. } = &run else {
-        // T2728: the section polars' commands need less of a run case.
-        let need = match command {
-            "polars" | "stall" => {
-                "the strips' Reynolds numbers need its run cases (velocity, density)"
-            }
-            _ => "the eigenvalues need its run cases (mass, inertia, velocity)",
-        };
+        let need = volar_cli::modes_json::run_need(command);
         return Err(fail(format!("{run_name}: can't be read; {need}")));
     };
     if tables.nrun == 0 {

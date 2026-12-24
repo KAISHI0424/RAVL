@@ -282,7 +282,7 @@ pub fn modes_value(
 /// use volar_cli::dynamics::{Outcome, session_systems};
 /// use volar_cli::modes_json::{CaseOptions, case_json, load_quiet};
 /// let path = volar_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
-/// let loaded = load_quiet(&path).unwrap();
+/// let loaded = load_quiet(&path, "modes").unwrap();
 /// let bref = volar_aero::references(&loaded.file.header).bref;
 /// let (k, outcome) = session_systems(&loaded, &[1]).unwrap().remove(0);
 /// assert_eq!(k, 1);
@@ -326,13 +326,27 @@ pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Res
     }))
 }
 
-/// The configuration at `path` loaded as `volar modes -q` loads it (T2201):
+/// What `volar COMMAND` needs a run file for, as its message about one that
+/// can't be read says it (T2728): the section polars' commands less than
+/// the modes'.
+#[must_use]
+pub fn run_need(command: &str) -> &'static str {
+    match command {
+        "polars" | "stall" => "the strips' Reynolds numbers need its run cases (velocity, density)",
+        _ => "the eigenvalues need its run cases (mass, inertia, velocity)",
+    }
+}
+
+/// The configuration at `path` loaded as `volar COMMAND -q` loads it (T2201):
 /// the `.avl` file, its lattice, the `.run` file beside it (which must
 /// hold run cases) and `UNITL`, without printing warnings.
 ///
 /// # Errors
 /// The file can't be read or loaded, or the `.run` file holds no cases.
-pub fn load_quiet(path: &std::path::Path) -> Result<crate::dynamics::Loaded, String> {
+pub fn load_quiet(
+    path: &std::path::Path,
+    command: &str,
+) -> Result<crate::dynamics::Loaded, String> {
     use volar_io::case::{RunFile, companion_path};
     use volar_io::run::read::{RunGetError, RunTables, read_run_bytes};
     let name = path.display().to_string();
@@ -344,7 +358,7 @@ pub fn load_quiet(path: &std::path::Path) -> Result<crate::dynamics::Loaded, Str
     let run_path = companion_path(path, "run");
     let run_name = run_path.display().to_string();
     let run_bytes = std::fs::read(&run_path)
-        .map_err(|_| format!("{run_name}: can't be read; the eigenvalues need its run cases (mass, inertia, velocity)"))?;
+        .map_err(|_| format!("{run_name}: can't be read; {}", run_need(command)))?;
     let controls = file.control_name_bytes();
     let mut tables = RunTables::zeroed(controls.len());
     let report = read_run_bytes(
@@ -482,7 +496,7 @@ pub fn file_cases_json_with(
     if setup.polars.is_some() && (setup.approximate || setup.rate_terms.is_some()) {
         return Err("section polars can't go with approximate or rate terms".to_string());
     }
-    let mut loaded = load_quiet(path)?;
+    let mut loaded = load_quiet(path, "modes")?;
     // T2239: the run file's cases only, as `volar modes` refuses others.
     let n = match &loaded.run {
         volar_io::case::RunFile::Read { tables, .. } => tables.nrun,

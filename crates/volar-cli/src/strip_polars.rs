@@ -680,7 +680,7 @@ pub fn file_case_csv(
     if let Some(e) = [Some(path), side].into_iter().flatten().find_map(cant_read) {
         return Err(e);
     }
-    let loaded = crate::modes_json::load_quiet(path).map_err(Refused::Case)?;
+    let loaded = crate::modes_json::load_quiet(path, "polars").map_err(Refused::Case)?;
     let RunFile::Read { tables, .. } = &loaded.run else {
         return Err(Refused::Case(format!(
             "{} holds no run cases",

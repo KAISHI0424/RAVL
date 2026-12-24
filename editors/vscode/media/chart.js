@@ -3,6 +3,8 @@
 // (AVL's sign: positive where the strip lifts), the zero line drawn. Free of
 // the DOM, so the unit tests check its numbers.
 
+import { pictureFile } from "./plot-frame.js";
+
 /** The chart's size in pixels and the margin around the plot. */
 export const CHART = { width: 360, height: 160, pad: 30 };
 
@@ -198,43 +200,32 @@ export function chartTitle(lines, flip = false) {
   return Array.isArray(lines) && lines.length === 1 ? `${lines[0].label}: ${what}` : what;
 }
 
-/** T1736: the colours of a chart saved without a theme's (a light page's), by name. */
-export const CHART_COLOURS = {
-  background: "#ffffff",
-  text: "#616161",
-  frame: "#c8c8c8",
-  lines: ["#1a85ff", "#d18616", "#388a34", "#652d90"],
-};
+/** The colours of a saved chart's lines, by plot-frame.js's names. */
+export const CHART_LINES = ["blue", "orange", "green", "purple"];
 
 /**
- * T1736: the chart as an SVG file that needs no style sheet: `linesSvg`'s
- * markup with the SVG namespace, a background and `colours` (as
- * CHART_COLOURS; a missing one, or one that isn't a plain CSS colour,
- * takes its value there) written in; "" when no point is finite.
+ * T1736, T2872: the chart as an SVG file with `heading` above it (the run),
+ * written as the plot panels' files are, in `colours` (see pictureFile); ""
+ * when no point is finite.
  */
-export function standaloneSvg(lines, title, colours = {}, size = CHART, flip = false) {
+export function chartFile(lines, heading, title, colours = {}, size = CHART, flip = false) {
   const svg = linesSvg(lines, title, size, flip);
   if (svg === "") {
     return "";
   }
-  const plain = (c, or) => (typeof c === "string" && /^[#\w\s.,%()/-]+$/.test(c.trim()) ? c.trim() : or);
-  const [background, text, frame] = ["background", "text", "frame"].map((k) => plain(colours[k], CHART_COLOURS[k]));
-  const style = [
-    `svg { font: 10px sans-serif; fill: ${text}; }`,
-    `.frame { fill: none; stroke: ${frame}; }`,
-    `.zero { stroke: ${text}; stroke-dasharray: 3 3; }`,
-    `.line { fill: none; stroke-width: 1.5; }`,
-    ...CHART_COLOURS.lines.flatMap((or, k) => {
-      const c = plain(colours.lines?.[k], or);
-      return [`.line-${k} .line { stroke: ${c}; }`, `.line-${k} .dots, text.line-${k} { fill: ${c}; }`];
-    }),
-  ].join("\n");
-  const at = svg.indexOf("</title>") + "</title>".length;
-  return (
-    `<?xml version="1.0" encoding="UTF-8"?>\n` +
-    svg.slice(0, at).replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ') +
-    `\n<style>\n${style}\n</style>\n` +
-    `<rect width="${size.width}" height="${size.height}" fill="${background}"/>\n` +
-    `${svg.slice(at)}\n`
-  );
+  return pictureFile({
+    svg,
+    size,
+    heading,
+    texts: [],
+    styles: (colour) => [
+      `.frame { fill: none; stroke: ${colour.text}; stroke-opacity: 0.6; }`,
+      `.zero { stroke: ${colour.text}; stroke-dasharray: 3 3; }`,
+      `.line { fill: none; stroke-width: 1.5; }`,
+      ...CHART_LINES.map(
+        (c, k) => `.line-${k} .line { stroke: ${colour[c]}; } .line-${k} .dots, text.line-${k} { fill: ${colour[c]}; }`,
+      ),
+    ],
+    colours,
+  });
 }

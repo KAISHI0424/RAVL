@@ -684,6 +684,8 @@ suite("results panel", () => {
     assert.ok(svg.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" '), svg);
     assert.ok(svg.endsWith("</svg>\n"), svg);
     assert.strictEqual(svg.match(/<circle /g)?.length, 8 + 6, svg);
+    // T2872: under the run's heading.
+    assert.ok(svg.includes(` font-weight="bold">${results.current?.heading}</text>`), svg);
     assert.ok(svg.includes(">H-stab strip 3</text>") && !svg.includes("var("), svg);
     // T2740: Copy SVG puts the same text on the clipboard.
     const copiedSvg = next("chart-svg-copied");

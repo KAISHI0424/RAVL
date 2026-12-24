@@ -97,7 +97,7 @@ export function pictureFile({ svg, size, heading, texts, styles, colours = {} })
     `.axis { stroke: ${colour.text}; stroke-opacity: 0.6; fill: none; }`,
     ...styles(colour),
   ].join("\n");
-  const width = Math.max(size.width, ...texts.map((t) => t.x + 8 * t.text.length));
+  const width = Math.max(size.width, 24 + 9 * heading.length, ...texts.map((t) => t.x + 8 * t.text.length));
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${size.height + top}" viewBox="0 0 ${width} ${size.height + top}">`,

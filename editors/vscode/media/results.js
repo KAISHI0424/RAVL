@@ -36,7 +36,8 @@ import {
   stateOf,
   notedLines,
 } from "./results-state.js";
-import { addedLine, chartText, chartTitle, dotColumn, dotTarget, linesSvg, standaloneSvg } from "./chart.js";
+import { addedLine, chartFile, chartText, chartTitle, dotColumn, dotTarget, linesSvg } from "./chart.js";
+import { themeColours } from "./plot-page.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -812,7 +813,9 @@ function renderChart(table, columns) {
   const save = el("button", "Save SVG");
   save.className = "chart-save";
   save.title = "Save the chart as an .svg file (NAME-case-N.delta-cp.svg)";
-  const svg = () => standaloneSvg(lines, title, panelColours(), undefined, chartFlip);
+  // T2872: with the run's heading, as the plot panels' files have.
+  const svg = () =>
+    chartFile(lines, document.getElementById("heading").textContent, title, themeColours(), undefined, chartFlip);
   save.addEventListener("click", () => vscode.postMessage({ type: "save-chart", svg: svg() }));
   // T2740: the same text on the clipboard.
   const copySvg = el("button", "Copy SVG");
@@ -820,18 +823,6 @@ function renderChart(table, columns) {
   copySvg.title = "Copy the chart as SVG text, for pasting into Inkscape or a document";
   copySvg.addEventListener("click", () => vscode.postMessage({ type: "copy-chart-svg", svg: svg() }));
   tr.firstChild.prepend(copy, flip, save, copySvg, el("br"));
-}
-
-/** T1736: the colours the chart is drawn in (results.ts's styles), read from the VS Code theme. */
-function panelColours() {
-  const css = getComputedStyle(document.body);
-  const of = (name) => css.getPropertyValue(`--vscode-${name}`);
-  return {
-    background: of("editor-background"),
-    text: of("descriptionForeground"),
-    frame: of("panel-border"),
-    lines: ["blue", "orange", "green", "purple"].map((c) => of(`charts-${c}`)),
-  };
 }
 
 /** T1729: tell the extension the sorted tables' row orders. */

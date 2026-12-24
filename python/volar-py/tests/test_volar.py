@@ -15,6 +15,8 @@ import io
 import math
 import os
 import pathlib
+import re
+import shlex
 import subprocess
 import warnings
 
@@ -1491,7 +1493,6 @@ def test_docstrings():
     """T1780: help(volar.X) shows a docstring for every public function,
     class and member, without the project's task numbers."""
     import inspect
-    import re
 
     seen = 0
     for name in dir(volar):
@@ -1891,6 +1892,19 @@ def test_failed_point_error_is_the_csv_message(tmp_path):
     assert math.isnan(columns["CL"][1]) and not math.isnan(columns["CL"][0])
 
 
+def test_the_release_tests_with_the_same_packages():
+    """T2876: the release runs these tests with every package CI installs
+    for them, so a test that needs a new one can't stop a release."""
+    packages = {}
+    for name in ["python.yml", "release-py.yml"]:
+        workflow = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+        steps = [line.split("pip install", 1)[1] for line in workflow.splitlines() if "pip install" in line and "pytest" in line]
+        assert len(steps) == 1, (name, steps)
+        packages[name] = {re.match(r"[a-z]+", word).group() for word in shlex.split(steps[0])}
+    assert packages["python.yml"] >= {"maturin", "pytest", "numpy", "pandas", "pyarrow", "mypy"}
+    assert packages["release-py.yml"] == packages["python.yml"]
+
+
 def test_ci_fails_on_unasserted_warnings():
     """CI's pytest step turns a UserWarning no test asserts into a failure."""
     workflow = (ROOT / ".github" / "workflows" / "python.yml").read_text(encoding="utf-8")
@@ -2025,7 +2039,6 @@ def test_readme_names_every_public_name():
     volar.NAME, so a new function can't go undocumented."""
     readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
     import inspect
-    import re
 
     # The compiled extension module shows up as an attribute too.
     public = [n for n in dir(volar) if not n.startswith("_") and not inspect.ismodule(getattr(volar, n))]
@@ -4572,7 +4585,7 @@ def test_sweep_progress(tmp_path):
     mach.write_text(mach.read_text().replace("[output]", '[[parameter]]\npath = "Mach"\nvalues = [0, 1.5]\n\n[output]', 1))
     with pytest.warns(UserWarning):
         failed = volar.sweep_csv(mach)
-    (tmp_path / "failed.csv").write_text(failed)
+    (tmp_path / "failed.csv").write_bytes(failed.encode())
     redone = []
     assert volar.rerun_failed(mach, tmp_path / "failed.csv", progress=lambda *n: redone.append(n)) == failed
     assert redone[-1] == (6, 6)

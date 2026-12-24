@@ -2279,3 +2279,49 @@ fn cpom_writes_avls_file() {
     }
     assert_eq!(seen, 1070);
 }
+
+/// T2798: AVL's solutions after a `CPOM` use spoiled pivots
+/// (docs/avl-session-state.md); VOLAR's are those AVL gives without it. The
+/// page's table is the recorded logs'.
+#[test]
+fn cpom_leaves_later_solutions_alone() {
+    let data = workspace_root().join("tests/data/cpoml/pivots");
+    let page = std::fs::read_to_string(workspace_root().join("docs/avl-session-state.md"));
+    let page = page.unwrap();
+    let dir = scratch("cpom-pivots");
+    // The last FT block's CLtot, CYtot, Cmtot, CDind and e, as printed.
+    let values = |text: &str| -> Vec<String> {
+        let last = |label: &str| {
+            let (_, rest) = text.rsplit_once(label).unwrap();
+            let v = rest.split_whitespace().next().unwrap();
+            let zero = v.trim_start_matches(['-', '0', '.']).is_empty();
+            v.trim_start_matches(if zero { "-" } else { "" })
+                .to_string()
+        };
+        ["CLtot =", "CYtot =", "Cmtot =", "CDind =", " e ="]
+            .map(last)
+            .to_vec()
+    };
+    for sample in ["d81", "b737"] {
+        let avl = |kind: &str| {
+            let log = std::fs::read_to_string(data.join(format!("{sample}-{kind}.log"))).unwrap();
+            values(&log)
+        };
+        let (with, without) = (avl("with"), avl("without"));
+        assert_ne!(with, without, "{sample}");
+        for (kind, v) in [("without", &without), ("after", &with)] {
+            let row = format!("| {sample}, AVL {kind} `CPOM` | {} |\n", v.join(" | "));
+            assert!(page.contains(&row), "want {row}");
+        }
+        for kind in ["with", "without"] {
+            let keys = data.join(format!("{sample}-{kind}.keys"));
+            let avl_file = runs_dir().join(format!("{sample}.avl"));
+            let out = replay(&dir, &avl_file, &keys);
+            assert!(out.status.success(), "{sample}-{kind}");
+            let ours = String::from_utf8(out.stdout).unwrap();
+            assert_eq!(ours.matches("CLtot =").count(), 3, "{sample}-{kind}");
+            assert_eq!(values(&ours), without, "{sample}-{kind}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -256,6 +256,7 @@ class _Mode(_ModeBase, total=False):
     pair_level: _Level
     # And on the Dutch roll.
     roll_sideslip: float
+    omega2_phi_beta: float
     damping_frequency_rise: list[float]
     # Only with mass_sensitivities=True.
     mass_sensitivities: _MassSensitivities

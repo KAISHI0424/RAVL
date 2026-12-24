@@ -2829,7 +2829,7 @@ const OTHER_COLUMNS: usize = 21;
 /// The `[output]` column names `volar sweep` knows (T1753): its outputs and
 /// derivatives (`volar_aero::sweep::OUTPUTS`, `DERIVATIVES`), the moments as
 /// AVL prints them (T2595, `PRINTED_MOMENTS`), `past_mcr` (T2680), then the mode
-/// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha`, `cap`, `sp_level`, `dutch_roll.phi_beta` and `dutch_roll_level`); a test
+/// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha`, `cap`, `sp_level`, `dutch_roll.phi_beta`, `dutch_roll.omega2_phi_beta` and `dutch_roll_level`); a test
 /// checks they are the CLI's.
 pub fn column_names() -> Vec<String> {
     const OUTPUTS: [&str; OTHER_COLUMNS] = [
@@ -2868,6 +2868,7 @@ pub fn column_names() -> Vec<String> {
         "cap",
         "sp_level",
         "dutch_roll.phi_beta",
+        "dutch_roll.omega2_phi_beta",
         "dutch_roll_level",
     ];
     out.extend(more.map(str::to_string));
@@ -2911,6 +2912,9 @@ pub fn column_meaning(column: &str) -> String {
         "cap" => "the short period's control anticipation parameter, (rad/s)^2 per g",
         "sp_level" => "the short period's MIL-F-8785C level (needs `hq_category` and `hq_class`)",
         "dutch_roll.phi_beta" => "the Dutch roll's bank angle over its sideslip, |phi/beta|",
+        "dutch_roll.omega2_phi_beta" => {
+            "omega^2 |phi/beta| of the Dutch roll, (rad/s)^2; over 20 it raises the damping limits"
+        }
         "dutch_roll_level" => {
             "the Dutch roll's MIL-F-8785C level (needs `hq_category` and `hq_class`)"
         }

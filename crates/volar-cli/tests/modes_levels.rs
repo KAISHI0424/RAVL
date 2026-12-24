@@ -181,10 +181,13 @@ fn levels_equal_the_library() {
                 // T2732: the Dutch roll's ratio; nothing raised here.
                 if info.name == ModeName::DutchRoll {
                     assert_eq!(m["roll_sideslip"], serde_json::json!(info.roll_sideslip));
+                    let w = info.natural_frequency;
+                    let product = w * w * info.roll_sideslip.unwrap(); // T2741
+                    assert_eq!(m["omega2_phi_beta"], serde_json::json!(product));
                     let none = serde_json::json!([0.0, 0.0, 0.0]);
                     assert_eq!(m["damping_frequency_rise"], none);
                 } else {
-                    let keys = ["roll_sideslip", "damping_frequency_rise"];
+                    let keys = ["roll_sideslip", "omega2_phi_beta", "damping_frequency_rise"];
                     assert!(keys.iter().all(|k| m.get(k).is_none()));
                 }
             }
@@ -261,6 +264,7 @@ fn a_ratio_past_twenty_names_the_raised_limits() {
     let ratio = num(&roll["roll_sideslip"]);
     let product = num(&roll["natural_frequency"]).powi(2) * ratio;
     assert!((product - 28.611).abs() < 0.001, "{product}");
+    assert_eq!(num(&roll["omega2_phi_beta"]), product); // T2741
     for (k, per) in [0.014, 0.009, 0.004].into_iter().enumerate() {
         let rise = num(&roll["damping_frequency_rise"][k]);
         assert!((rise - per * (product - 20.0)).abs() <= 1e-15, "{rise}");

@@ -662,7 +662,7 @@ fn levels_text(
             let raised = if rise[0] > 0.0 {
                 format!(
                     ", omega^2 |phi/beta| {:.4e} (rad/s)^2 over 20 raises the damping times frequency limits of Levels 1, 2 and 3 by {:.4e}, {:.4e} and {:.4e} rad/s",
-                    w * w * ratio,
+                    volar_dyn::hq::omega2_phi_beta(w, ratio),
                     rise[0],
                     rise[1],
                     rise[2]

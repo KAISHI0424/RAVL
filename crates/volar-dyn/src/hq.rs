@@ -178,13 +178,21 @@ pub fn dutch_roll_level(zeta: f64, wn: f64, cat: Category, class: AircraftClass)
     dutch_roll_ratio_level(zeta, wn, 0.0, cat, class)
 }
 
+/// `omega^2 |phi/beta|` ((rad/s)^2; T2741) at frequency `wn` (rad/s) and
+/// roll-to-sideslip ratio `phi_beta`: what over 20 raises the Dutch roll's
+/// limits ([`dutch_roll_product_rise`]).
+#[must_use]
+pub fn omega2_phi_beta(wn: f64, phi_beta: f64) -> f64 {
+    wn * wn * phi_beta
+}
+
 /// How much Table VI's last footnote (p. 22; T1612) raises the least damping
 /// times frequency (rad/s) of Levels 1, 2 and 3 at frequency `wn` (rad/s) and
 /// roll-to-sideslip ratio `phi_beta`: 0.014, 0.009 and 0.004 times what
-/// `omega^2 |phi/beta|` is over 20 (rad/s)^2, zeros up to 20.
+/// [`omega2_phi_beta`] is over 20 (rad/s)^2, zeros up to 20.
 #[must_use]
 pub fn dutch_roll_product_rise(wn: f64, phi_beta: f64) -> [f64; 3] {
-    let over = (wn * wn * phi_beta - 20.0).max(0.0);
+    let over = (omega2_phi_beta(wn, phi_beta) - 20.0).max(0.0);
     [0.014 * over, 0.009 * over, 0.004 * over]
 }
 

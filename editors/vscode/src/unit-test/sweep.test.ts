@@ -678,7 +678,7 @@ test("T1753: the names fields complete the name after the last comma", async () 
   const f = await form();
   const full = answer("full");
   const columns = f.namesFor(full, "output.columns");
-  assert.strictEqual(columns.length, 51); // 16 outputs, 4 moments as AVL prints them (T2595), past_mcr (T2680), 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905), the Dutch roll's two (T2733)
+  assert.strictEqual(columns.length, 52); // 16 outputs, 4 moments as AVL prints them (T2595), past_mcr (T2680), 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905), the Dutch roll's three (T2733, T2741)
   assert.deepStrictEqual(columns.slice(0, 3), ["CL", "CD", "CY"]);
   assert.deepStrictEqual(f.listCompletions("CL, C", columns), [
     "CL, CD",
@@ -1983,8 +1983,8 @@ test("T2597: the mode columns' options go with a mode column", async () => {
   ];
   assert.deepStrictEqual(fields(["CL"], null), []);
   assert.deepStrictEqual(fields(["CL"], undefined), [], "an older server");
-  // Every column the server knows: the 30 mode columns, its last, and no other.
-  assert.strictEqual(full.columns.length, 51);
+  // Every column the server knows: the 31 mode columns, its last, and no other.
+  assert.strictEqual(full.columns.length, 52);
   for (const [k, name] of full.columns.entries()) {
     assert.deepStrictEqual(fields(["CL", name], null), k < 21 ? [] : none, name);
   }

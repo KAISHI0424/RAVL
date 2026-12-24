@@ -546,14 +546,14 @@ fn sp_level_column() {
 /// T2733: `dutch_roll.phi_beta` and `dutch_roll_level` are the Dutch roll's
 /// `roll_sideslip` (to 1e-12, as the sweep's modes are the command's) and
 /// `level` of `volar modes --json --levels` on suprad's five run cases (the
-/// last one's ratio raises the limits), b737 and plane (Level 2 for A,I); at
+/// last one's ratio raises the limits), a bd case, b737 and plane (Level 2 for A,I); at
 /// other Mach numbers the level is `dutch_roll_ratio_level` of the row's own
 /// numbers, also where the mode's other columns are not asked for.
 #[test]
 fn dutch_roll_columns() {
     use volar_dyn::hq::{AircraftClass as K, Category as C, Level, dutch_roll_ratio_level};
     let dir = folder("dutch-roll", "suprad", &["a1.dat"], &[]);
-    for name in ["b737", "plane"] {
+    for name in ["b737", "bd", "plane"] {
         for end in ["avl", "mass", "run"] {
             let f = format!("{name}.{end}");
             std::fs::copy(runs_dir().join(&f), dir.join(&f)).unwrap();
@@ -590,12 +590,12 @@ fn dutch_roll_columns() {
                 })
                 .collect()
         };
-    let all =
-        "\"dutch_roll_level\", \"dutch_roll.phi_beta\", \"dutch_roll.zeta\", \"dutch_roll.wn\"";
+    let all = "\"dutch_roll_level\", \"dutch_roll.phi_beta\", \"dutch_roll.zeta\", \
+               \"dutch_roll.wn\", \"dutch_roll.omega2_phi_beta\"";
     let mut seen = std::collections::BTreeSet::new();
     let mut largest = 0.0_f64;
     let cases = (1..=5).map(|case| ("suprad", 0.0, case));
-    for (name, mach, case) in cases.chain([("b737", 0.7, 1), ("plane", 0.0, 1)]) {
+    for (name, mach, case) in cases.chain([("b737", 0.7, 1), ("bd", 0.0, 2), ("plane", 0.0, 1)]) {
         for (cat, class, c, k) in [
             ("A", "I", C::A, K::I),
             ("B", "IIL", C::B, K::IIL),
@@ -616,7 +616,9 @@ fn dutch_roll_columns() {
                     Level::Worse => 4.0,
                 };
                 assert_eq!(r[1], want, "{at}: {r:?}");
-                largest = largest.max(r[4] * r[4] * r[2]);
+                // T2741: the product of the row's own numbers.
+                assert_eq!(r[5], r[4] * r[4] * r[2], "{at}: {r:?}");
+                largest = largest.max(r[5]);
                 seen.insert(want as i32);
             }
             // Alone, the same numbers.
@@ -640,6 +642,8 @@ fn dutch_roll_columns() {
             let roll = modes.iter().find(|m| m["name"] == "dutch_roll").unwrap();
             let ratio = roll["roll_sideslip"].as_f64().unwrap();
             assert!(close(ratio, rows[0][2]), "{at}: {ratio} {:?}", rows[0]);
+            let product = roll["omega2_phi_beta"].as_f64().unwrap();
+            assert!(close(product, rows[0][5]), "{at}: {product} {:?}", rows[0]);
             let word = ["one", "two", "three", "worse"][rows[0][1] as usize - 1];
             assert_eq!(roll["level"], word, "{at}");
         }

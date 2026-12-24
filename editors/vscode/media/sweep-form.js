@@ -280,7 +280,7 @@ export const LEVEL_COLUMNS = ["sp_level", "dutch_roll_level"];
 
 /** T2597: whether `volar sweep` builds the modes' system for column `name` (T1554, T1283, T1905). */
 export function isModeColumn(name) {
-  return /^(\w+\.(re|im|zeta|wn|cond)|n_alpha|cap|sp_level|dutch_roll\.phi_beta|dutch_roll_level)$/.test(name);
+  return /^(\w+\.(re|im|zeta|wn|cond)|n_alpha|cap|sp_level|dutch_roll\.(omega2_)?phi_beta|dutch_roll_level)$/.test(name);
 }
 
 /** T2597: the mode columns' options (T1603) the file has, each null when it doesn't (or from an older server). */

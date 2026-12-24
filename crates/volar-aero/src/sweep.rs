@@ -1342,10 +1342,11 @@ pub const LEVEL_WORDS: [&str; 4] = [
 /// `hq_class`, as a number: 1, 2 or 3, and 4 for worse than Level 3
 /// (`NaN` without a short period); and (T2733) the Dutch roll's
 /// roll-to-sideslip ratio `dutch_roll.phi_beta`
-/// ([`volar_dyn::ModeInfo::roll_sideslip`]) and its level
+/// ([`volar_dyn::ModeInfo::roll_sideslip`]), `dutch_roll.omega2_phi_beta`
+/// ([`volar_dyn::hq::omega2_phi_beta`], T2741) and its level
 /// `dutch_roll_level`, which that ratio raises the limits of
 /// ([`volar_dyn::hq::dutch_roll_ratio_level`]), as `sp_level` is written.
-pub const MODE_COLUMNS: [&str; 30] = [
+pub const MODE_COLUMNS: [&str; 31] = [
     "short_period.re",
     "short_period.im",
     "short_period.zeta",
@@ -1375,12 +1376,13 @@ pub const MODE_COLUMNS: [&str; 30] = [
     "cap",
     "sp_level",
     "dutch_roll.phi_beta",
+    "dutch_roll.omega2_phi_beta",
     "dutch_roll_level",
 ];
 
 /// The index in [`MODE_COLUMNS`] of the first handling-qualities column
 /// (`n_alpha`, then `cap`, T1283; `sp_level`, T1905; and the Dutch roll's
-/// ratio and level, T2733).
+/// ratio, `omega^2 |phi/beta|` and level, T2733, T2741).
 const HQ_FIRST: usize = MODE_PREFIXES.len() * MODE_QUANTITIES.len();
 
 /// T1905: a sweep file's `hq_category` and `hq_class` (checked by
@@ -1548,6 +1550,12 @@ fn mode_cells(
                 return dutch_roll.map_or(f64::NAN, ratio).to_string();
             }
             if c == HQ_FIRST + 4 {
+                let of = |i: &volar_dyn::ModeInfo| {
+                    volar_dyn::hq::omega2_phi_beta(i.natural_frequency, ratio(i))
+                };
+                return dutch_roll.map_or(f64::NAN, of).to_string();
+            }
+            if c == HQ_FIRST + 5 {
                 let (cat, class) = hq.expect("dutch_roll_level needs hq_category and hq_class");
                 return dutch_roll
                     .map_or(f64::NAN, |i| {

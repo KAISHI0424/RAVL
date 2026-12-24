@@ -402,6 +402,10 @@
           "description": "Only with --levels, on the Dutch roll (T2732): its roll-to-sideslip ratio |phi/beta| (volar_dyn::names::roll_sideslip_ratio)",
           "$ref": "#/$defs/float"
         },
+        "omega2_phi_beta": {
+          "description": "Only with --levels, on the Dutch roll (T2741): omega^2 |phi/beta|, the natural frequency squared times roll_sideslip, (rad/s)^2; over 20 it raises the damping limits (volar_dyn::hq::omega2_phi_beta)",
+          "$ref": "#/$defs/float"
+        },
         "damping_frequency_rise": {
           "description": "Only with --levels, on the Dutch roll (T2732): how much MIL-F-8785C Table VI's last footnote raises the least damping times frequency of Levels 1, 2 and 3, rad/s; zeros while omega^2 |phi/beta| is at most 20 (volar_dyn::hq::dutch_roll_product_rise)",
           "type": "array",

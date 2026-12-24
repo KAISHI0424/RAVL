@@ -431,11 +431,13 @@ flight phase category and aircraft class `[output]` names as
 CAT,CLASS` takes them: the worse of its damping level and its CAP
 frequency level (`volar modes --json --levels`'s `pair_level`), written
 as 1, 2 or 3, and 4 for worse than Level 3 (`NaN` without a short
-period). Two more are the Dutch roll's (T2733): `dutch_roll.phi_beta`,
+period). Three more are the Dutch roll's (T2733): `dutch_roll.phi_beta`,
 its roll-to-sideslip ratio |phi/beta| (`volar modes --json --levels`'s
-`roll_sideslip`), and `dutch_roll_level`, its level written the same way,
-with the limits that ratio raises ([dynamics.md](dynamics.md)). A level
-column without the two keys is refused before any point runs:
+`roll_sideslip`), `dutch_roll.omega2_phi_beta` (T2741), that ratio times
+the natural frequency squared, and `dutch_roll_level`, its level written
+the same way, with the limits the second raises where it is over 20
+([dynamics.md](dynamics.md)). A level column without the two keys is
+refused before any point runs:
 
 ```toml
 [output]

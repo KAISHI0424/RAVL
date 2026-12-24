@@ -1251,7 +1251,7 @@ def test_mode_columns(tmp_path):
     assert run.returncode == 1
     listed = run.stderr.split("and the mode columns ", 1)[1].strip().split(", ")
     assert volar.MODE_COLUMNS == listed
-    assert len(volar.MODE_COLUMNS) == 30  # T1283 added n_alpha and cap, T1905 sp_level, T2733 the Dutch roll's two
+    assert len(volar.MODE_COLUMNS) == 31  # T1283 added n_alpha and cap, T1905 sp_level, T2733 and T2741 the Dutch roll's three
     assert "short_period.cond" in volar.MODE_COLUMNS
 
 

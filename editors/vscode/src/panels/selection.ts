@@ -24,6 +24,12 @@ export function selectionOf(nodeId: string | undefined): Selection | null {
   return m === null ? null : { kind: m[1] as "surface" | "body", index: Number(m[2]) };
 }
 
+/** T2853: the surface or body (by its 0-based file index) that is a tree item itself, not a section of one. */
+export function partOf(nodeId: string | undefined): { kind: "surface" | "body"; index: number } | null {
+  const m = nodeId === undefined ? null : /^(surface|body)\/(\d+)$/.exec(nodeId);
+  return m === null ? null : { kind: m[1] as "surface" | "body", index: Number(m[2]) };
+}
+
 /** T1626: the run case, surface and strip (from 0) of a tree's strip node. */
 export function stripNodeOf(nodeId: string | undefined): { case: number; index: number; strip: number } | null {
   const m = nodeId === undefined ? null : /^runcase\/(\d+)\/strips\/(\d+)\/(\d+)$/.exec(nodeId);

@@ -327,6 +327,9 @@ reference point and the numbers of surfaces, strips, vortices and bodies as AVL
 counts them (those behind a surface are hidden). After a run, orange camber
 lines and normals are those with the controls deflected.
 
+The menu's second part hides single surfaces and bodies (AVL's `S`), as the eye
+button of a surface or body in the VOLAR Model tree does, there with its image.
+
 **Delta Cp:**
 
 - Delta Cp is AVL's DCP, the pressure difference across the surface at each
@@ -453,6 +456,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | --- | --- | --- | --- | --- |
 | **VOLAR: Show Version** | yes |  |  |  |
 | **VOLAR: Show 3D Geometry** | yes | yes | yes | yes |
+| **VOLAR: Hide or Show in 3D View** |  |  |  | yes |
 | **VOLAR: Open Sweep Editor** | yes | yes |  |  |
 | **VOLAR: New Sweep File** | yes | yes |  |  |
 | **VOLAR: New Airfoil File...** | yes | yes |  |  |

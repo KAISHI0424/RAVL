@@ -11,11 +11,11 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import { startClient } from "./server";
 import { serverPathSetting } from "./trust";
 import { watchSweepFolders } from "./sweep-watch";
-import { GeometryPanel, SHOW_GEOMETRY_COMMAND, VIEW_TYPE } from "./panels/geometry";
+import { GeometryPanel, SHOW_GEOMETRY_COMMAND, TOGGLE_IN_GEOMETRY_COMMAND, VIEW_TYPE } from "./panels/geometry";
 import { SHOW_TREFFTZ_COMMAND, TREFFTZ_VIEW_TYPE, TrefftzPanel } from "./panels/trefftz";
 import { ROOTS_VIEW_TYPE, RootsPanel, SHOW_ROOTS_COMMAND } from "./panels/roots";
 import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
-import { stripNodeOf } from "./panels/selection";
+import { partOf, stripNodeOf } from "./panels/selection";
 import {
   COPY_FAILED_PARAMETERS_COMMAND,
   RERUN_FAILED_SWEEP_COMMAND,
@@ -297,6 +297,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         return;
       }
       await geometry.show();
+    }),
+    // T2853: from the model tree's menu: its surface or body.
+    vscode.commands.registerCommand(TOGGLE_IN_GEOMETRY_COMMAND, async (node?: { readonly id?: string }) => {
+      const part = partOf(node?.id);
+      if (part !== null) {
+        await geometry?.togglePart(part.kind, part.index);
+      }
     }),
   );
   context.subscriptions.push(

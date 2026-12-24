@@ -7,6 +7,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { jumpColumn } from "../panels/columns";
+import { partOf } from "../panels/selection";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { RunEvent } from "../commands/report";
@@ -107,7 +108,10 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
             : // T1764: a sweep file runs.
               n.id.startsWith("sweeps/")
               ? "sweepFile"
-              : undefined);
+              : // T2853: a surface or body hides in the 3D view.
+                partOf(n.id) !== null
+                ? "geometryPart"
+                : undefined);
     item.description = n.description;
     item.tooltip = n.tooltip;
     item.iconPath = new vscode.ThemeIcon(

@@ -15,6 +15,8 @@ import { selectionOf, type Selection } from "./selection";
 export { selectionOf, type Selection };
 
 export const SHOW_GEOMETRY_COMMAND = "volar.showGeometry";
+/** T2853: hides a tree's surface or body in the panel, or shows it again. */
+export const TOGGLE_IN_GEOMETRY_COMMAND = "volar.toggleInGeometry";
 export const VIEW_TYPE = "volar.geometry";
 
 /** The panel's report after drawing (see media/geometry-scene.js `summary`). */
@@ -94,6 +96,8 @@ export interface ItemsReport {
   /** The loading arrows' scale, and why the last one typed was refused. */
   readonly scale: number;
   readonly scaleError: string | null;
+  /** T2853: the hidden surfaces and bodies by their places in the geometry: "surface/1", "body/0". */
+  readonly hidden: readonly string[];
 }
 
 export class GeometryPanel implements vscode.Disposable {
@@ -296,6 +300,18 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "show", scale: text });
   }
 
+  /**
+   * T2853: hide the `.avl` file's surface (with its image) or body `index`
+   * in the panel, opened when it isn't, or show it when it is hidden;
+   * onDidShowItems answers.
+   */
+  async togglePart(kind: "surface" | "body", index: number): Promise<void> {
+    if (this.panel === undefined || this.tree.document?.toString() !== this.shownUri) {
+      await this.show();
+    }
+    this.post({ type: "parts", kind, index });
+  }
+
   /** T1659, for tests: point the camera; the panel answers with onDidView. */
   setView(view: CameraView): void {
     this.post({ type: "view", view });
@@ -357,6 +373,7 @@ export class GeometryPanel implements vscode.Disposable {
         labels: Number(m.labels),
         scale: Number(m.scale),
         scaleError: (m.scaleError as string | null) ?? null,
+        hidden: Array.isArray(m.hidden) ? m.hidden.map(String) : [],
       });
     } else if (m.type === "coloured") {
       this.coloured.fire({
@@ -440,7 +457,7 @@ export class GeometryPanel implements vscode.Disposable {
   #head { display: flex; flex-wrap: wrap-reverse; align-items: center; padding: 4px 8px; gap: 2px 8px; }
   #status { flex: 1 1 auto; font-size: 12px; opacity: 0.8; }
   #toolbar { display: flex; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
-  #toolbar button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); padding: 1px 7px; margin-left: 4px; cursor: pointer; font-family: inherit; }
+  #toolbar button, #show-menu button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); padding: 1px 7px; margin-left: 4px; cursor: pointer; font-family: inherit; }
   #legend { position: absolute; top: calc(var(--head, 28px) + 8px); right: 8px; pointer-events: none; }
   #range { width: 9em; margin-left: 8px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 1px 4px; }
   #quantity { margin-left: 8px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; }
@@ -451,6 +468,8 @@ export class GeometryPanel implements vscode.Disposable {
   #show-menu label { display: block; padding: 2px 0; cursor: pointer; }
   #show-menu label[hidden] { display: none; }
   #show-menu .without { opacity: 0.6; }
+  #show-menu .title { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; padding: 6px 0 2px; border-top: 1px solid var(--vscode-menu-separatorBackground, var(--vscode-panel-border)); }
+  #show-menu { max-height: calc(100% - var(--head, 28px) - 24px); overflow-y: auto; box-sizing: border-box; }
   #show-menu .sub { padding-left: 20px; }
   #scale { width: 4em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 0 4px; }
   #scale.bad { border-color: var(--vscode-inputValidation-errorBorder); }

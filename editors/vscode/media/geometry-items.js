@@ -26,6 +26,30 @@ export const ITEMS = {
   bodyNumbers: { label: "Body numbers", bodies: true },
 };
 
+/** T2853: a surface's or body's key in `hidden`: its kind and place in the geometry (images included). */
+export const partKey = (kind, n) => `${kind}/${n}`;
+
+/** T2853: the drawing's surfaces and bodies as AVL's `S` lists them: `[{key, kind, source, label}]`. */
+export function parts(geometry) {
+  const list = (kind, all, what) =>
+    (all ?? []).map((p, n) => ({ key: partKey(kind, n), kind, source: p.source, label: `${what}${n + 1} ${p.name}` }));
+  return [...list("surface", geometry?.surfaces, ""), ...list("body", geometry?.bodies, "Body ")];
+}
+
+/** GLIMS (limits.f): `{min, max}` of the surfaces and bodies not in `hidden`; null when all are. */
+export function plottedLimits(geometry, hidden) {
+  const ends = [
+    ...geometry.surfaces
+      .filter((_, n) => !hidden.has(partKey("surface", n)))
+      .flatMap((s) => s.strips.map((q) => [q[0], q[3]])),
+    ...geometry.bodies
+      .filter((_, n) => !hidden.has(partKey("body", n)))
+      .map((b) => [b.nodes[0], b.nodes[b.nodes.length - 1]]),
+  ].flat();
+  const of = (f) => [0, 1, 2].map((k) => ends.reduce((m, p) => f(m, p[k]), ends[0][k]));
+  return ends.length === 0 ? null : { min: of(Math.min), max: of(Math.max) };
+}
+
 /** avl.f's CPFAC and ENFAC times CREF: the length of a loading arrow of DCP 1 and of a normal vector. */
 export function scales({ Cref, Bref }) {
   return { loading: Math.min(0.4 * Cref, 0.1 * Bref), normal: Math.min(0.3 * Cref, 0.06 * Bref) };
@@ -79,16 +103,18 @@ function mark(at, [ny, nz], size) {
 const sourceLine = (b) => b.nodes.slice(1).map((n, l) => [b.nodes[l].slice(0, 3), n.slice(0, 3)]);
 
 /** The bodies' loading arrows of the run: `DCPB` from each source segment's middle; none from a run without it. */
-function bodyLoading(geometry, run, length) {
+function bodyLoading(geometry, run, length, hidden) {
   if (run.bodies?.length !== geometry.bodies.length) {
     return [];
   }
   return geometry.bodies.flatMap((b, n) =>
-    sourceLine(b).flatMap(([p, q], l) => {
-      const at = add(p, add(q, p, -1), 0.5);
-      const dcp = run.bodies[n].dcp[l];
-      return dcp === undefined ? [] : [[at, add(at, dcp.map(Number), length)]];
-    }),
+    hidden.has(partKey("body", n))
+      ? []
+      : sourceLine(b).flatMap(([p, q], l) => {
+          const at = add(p, add(q, p, -1), 0.5);
+          const dcp = run.bodies[n].dcp[l];
+          return dcp === undefined ? [] : [[at, add(at, dcp.map(Number), length)]];
+        }),
   );
 }
 
@@ -119,12 +145,12 @@ function firstStrips(surfaces) {
 /**
  * T2852: HIDINIT's triangles (limits.f): two of each strip, as `project`
  * (a point to `[x, y, z]`, z growing towards the viewer) sees them, with the
- * strip's number.
+ * strip's number; none of a surface in `hidden`.
  */
-export function hidingTriangles(geometry, project) {
+export function hidingTriangles(geometry, project, hidden = new Set()) {
   const first = firstStrips(geometry.surfaces);
   return geometry.surfaces.flatMap((s, n) =>
-    s.strips.flatMap((q, j) => {
+    (hidden.has(partKey("surface", n)) ? [] : s.strips).flatMap((q, j) => {
       const [le1, le2, te2, te1] = q.map(project);
       return [
         [le1, te1, le2],
@@ -207,9 +233,11 @@ export function axesLines(limits, xyz) {
  * to], ...]}], numbers: [{text, at, colour, size, strip}]}`, colours by AVL's
  * names, the group AVL draws last being last, a number's size by AVL's
  * (1 for a strip's) and `strip` the one it lies on, for `seen`. No groups when the answers don't match, or
- * without the run an item needs. `scale` stretches the loading's arrows.
+ * without the run an item needs. `scale` stretches the loading's arrows;
+ * the surfaces and bodies in `hidden` (`partKey`s) are left out, the others
+ * keeping their numbers (T2853).
  */
-export function itemLines(id, geometry, items, result, scale = 1) {
+export function itemLines(id, geometry, items, result, scale = 1, hidden = new Set()) {
   const none = { groups: [], numbers: [] };
   if (
     geometry?.status !== "loaded" ||
@@ -223,7 +251,8 @@ export function itemLines(id, geometry, items, result, scale = 1) {
   const { Cref, Bref } = items.reference;
   const lengths = scales(items.reference);
   const surfaces = geometry.surfaces.map((s, n) => ({ ...items.surfaces[n], ...s }));
-  const each = (f) => surfaces.flatMap(f);
+  const each = (f) => surfaces.flatMap((s, n) => (hidden.has(partKey("surface", n)) ? [] : f(s, n)));
+  const bodies = geometry.bodies.filter((_, n) => !hidden.has(partKey("body", n)));
   const one = (colour, segments) => ({ groups: [{ colour, segments }], numbers: [] });
   const both = (first, second) => ({ groups: [first, second], numbers: [] });
   switch (id) {
@@ -296,10 +325,13 @@ export function itemLines(id, geometry, items, result, scale = 1) {
         }),
       );
       return both(
-        { colour: "green", segments: [...ends.flat(), ...bodyLoading(geometry, run, lengths.loading * scale)] },
+        {
+          colour: "green",
+          segments: [...each((_, n) => ends[n]), ...bodyLoading(geometry, run, lengths.loading * scale, hidden)],
+        },
         {
           colour: "red",
-          segments: surfaces.flatMap((s, n) =>
+          segments: each((s, n) =>
             ends[n].flatMap(([, end], k) => (k % s.chordwise === 0 ? [] : [[ends[n][k - 1][1], end]])),
           ),
         },
@@ -308,9 +340,9 @@ export function itemLines(id, geometry, items, result, scale = 1) {
     case "source": {
       // AVL's plus sign on each node has a fixed size on the paper; here it is the points' in the model.
       const half = 0.02 * Math.min(Cref, 0.5 * Bref);
-      const nodes = geometry.bodies.flatMap((b) => b.nodes.slice(0, -1).map((n) => n.slice(0, 3)));
+      const nodes = bodies.flatMap((b) => b.nodes.slice(0, -1).map((n) => n.slice(0, 3)));
       return both(
-        { colour: "magenta", segments: geometry.bodies.flatMap(sourceLine) },
+        { colour: "magenta", segments: bodies.flatMap(sourceLine) },
         {
           colour: "magenta",
           segments: nodes.flatMap((n) =>
@@ -323,7 +355,8 @@ export function itemLines(id, geometry, items, result, scale = 1) {
       );
     }
     case "axes": {
-      const { lines, numbers, cross } = axesLines(items.limits, run?.reference?.xyz ?? items.reference.xyz);
+      const limits = (hidden.size > 0 ? plottedLimits(geometry, hidden) : null) ?? items.limits;
+      const { lines, numbers, cross } = axesLines(limits, run?.reference?.xyz ?? items.reference.xyz);
       return {
         groups: [
           { colour: "darkgreen", segments: lines },
@@ -336,7 +369,7 @@ export function itemLines(id, geometry, items, result, scale = 1) {
       const first = firstStrips(surfaces);
       return {
         groups: [],
-        numbers: surfaces.flatMap((s, n) => {
+        numbers: each((s, n) => {
           // PLOTGEOM's JMID; of a surface of one strip AVL takes the strip before it.
           const j = Math.max(Math.floor(s.strips.length / 2) - 1, 0);
           return s.strips.length === 0
@@ -355,7 +388,7 @@ export function itemLines(id, geometry, items, result, scale = 1) {
       const first = firstStrips(surfaces);
       return {
         groups: [],
-        numbers: surfaces.flatMap((s, n) =>
+        numbers: each((s, n) =>
           s.leadingEdges.map((le, j) => ({
             text: String(first[n] + j),
             at: add(le, [0.4 * s.chords[j], 0, 0]),
@@ -368,12 +401,12 @@ export function itemLines(id, geometry, items, result, scale = 1) {
     }
     case "vortexNumbers": {
       const first = firstStrips(surfaces);
-      let vortex = 0;
+      const before = surfaces.map((_, n) => surfaces.slice(0, n).reduce((sum, s) => sum + s.legCentres.length, 0));
       return {
         groups: [],
-        numbers: surfaces.flatMap((s, n) =>
+        numbers: each((s, n) =>
           s.legCentres.map((at, k) => ({
-            text: String(++vortex),
+            text: String(before[n] + k + 1),
             at: add(at, add(s.controlPoints[k], at, -1), 0.5),
             colour: "red",
             size: 0.7,
@@ -385,14 +418,12 @@ export function itemLines(id, geometry, items, result, scale = 1) {
     case "bodyNumbers":
       return {
         groups: [],
-        numbers: geometry.bodies.map((b, n) => ({
-          text: String(n + 1),
-          at: bodyMiddle(b),
-          colour: "text",
-          size: 1.5,
-          // AVL draws a body's number whatever is in front of it.
-          strip: null,
-        })),
+        numbers: geometry.bodies.flatMap((b, n) =>
+          hidden.has(partKey("body", n))
+            ? []
+            : // AVL draws a body's number whatever is in front of it.
+              { text: String(n + 1), at: bodyMiddle(b), colour: "text", size: 1.5, strip: null },
+        ),
       };
     default:
       return none;

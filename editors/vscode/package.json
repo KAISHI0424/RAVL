@@ -191,6 +191,11 @@
         "icon": "$(globe)"
       },
       {
+        "command": "volar.toggleInGeometry",
+        "title": "VOLAR: Hide or Show in 3D View",
+        "icon": "$(eye)"
+      },
+      {
         "command": "volar.openSweepEditor",
         "title": "VOLAR: Open Sweep Editor",
         "icon": "$(list-tree)"
@@ -555,6 +560,10 @@
           "when": "editorLangId == avl || view == volar.model || activeWebviewPanelId == volar.geometry"
         },
         {
+          "command": "volar.toggleInGeometry",
+          "when": "false"
+        },
+        {
           "command": "volar.openSweepEditor",
           "when": "editorLangId == volar-sweep"
         },
@@ -722,6 +731,16 @@
           "command": "volar.showGeometry",
           "when": "view == volar.model && viewItem == configuration",
           "group": "1_export"
+        },
+        {
+          "command": "volar.toggleInGeometry",
+          "when": "view == volar.model && viewItem == geometryPart",
+          "group": "inline"
+        },
+        {
+          "command": "volar.toggleInGeometry",
+          "when": "view == volar.model && viewItem == geometryPart",
+          "group": "1_show"
         }
       ]
     }

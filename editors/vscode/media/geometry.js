@@ -33,6 +33,7 @@ import * as THREE from "three";
 import {
   buildScene,
   frame,
+  hiddenParts,
   highlighted,
   easedTargets,
   inView,
@@ -57,13 +58,14 @@ import {
   stripOfPanel,
   stripOutline,
   summary,
+  toggledParts,
   triadAxes,
   VIEWS,
   viewStateOf,
   keptSelection,
   SHOW_NOTHING,
 } from "./geometry-scene.js";
-import { hidingTriangles, ITEMS, itemLines, seen } from "./geometry-items.js";
+import { hidingTriangles, ITEMS, itemLines, partKey, parts, seen } from "./geometry-items.js";
 import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
 
 const vscode = acquireVsCodeApi();
@@ -109,6 +111,7 @@ let rangeError = null;
 let quantity = "cl";
 // T2847: the Show menu's items and the loading arrows' scale, kept in the state.
 let show = { ...SHOW_NOTHING };
+let hidden = new Set(); // T2853: the `partKey`s of the parts not drawn
 let itemsAnswer = null; // the `volar/geometryItems` answer
 let itemParts = []; // the items' lines in the scene
 let labels = []; // itemLines' numbers, on points of the model
@@ -204,7 +207,7 @@ function drawItems() {
   const result = run !== null && model !== null && run.uri === model.uri ? run.result : null;
   const shown = {};
   for (const id of show.items) {
-    const { groups, numbers } = itemLines(id, geometryAnswer, itemsAnswer, result, show.scale);
+    const { groups, numbers } = itemLines(id, geometryAnswer, itemsAnswer, result, show.scale, hidden);
     shown[id] = groups.length > 0 ? groups.reduce((n, g) => n + g.segments.length, 0) : numbers.length;
     for (const { colour, segments } of groups.filter((g) => g.segments.length > 0)) {
       const lines = new THREE.LineSegments(
@@ -227,7 +230,7 @@ function drawItems() {
     box.parentElement.title = without ? "Shown after a run of this file" : "";
   }
   showButton.hidden = itemsAnswer === null;
-  vscode.postMessage({ type: "items", shown, labels: labels.length, scale: show.scale, scaleError });
+  vscode.postMessage({ type: "items", shown, labels: labels.length, scale: show.scale, scaleError, hidden: [...hidden] });
 }
 
 /** T2847: puts the labels on their points as the camera sees them, but those behind a surface (T2852). */
@@ -237,7 +240,7 @@ function placeLabels(w, h) {
     // Behind the camera or past the far plane: no place, and it hides nothing.
     return p.z < -1 || p.z > 1 ? [NaN, NaN, NaN] : [p.x, p.y, -p.z];
   };
-  const triangles = labels.length > 0 ? hidingTriangles(geometryAnswer, project) : [];
+  const triangles = labels.length > 0 ? hidingTriangles(geometryAnswer, project, hidden) : [];
   document.getElementById("labels").replaceChildren(
     ...labels.flatMap(({ text, at, colour, size, strip }) => {
       const p = project(at);
@@ -334,6 +337,7 @@ function draw(geometry, keepView) {
   current = { scene, objects };
   framedAt = scene === null ? null : framed(scene.bounds).distance;
   colourSurfaces(false);
+  hideParts();
   drawItems();
   // T1687: a strip the new geometry lacks is no longer selected, and the
   // hover outline (drawn on the old geometry) goes.
@@ -503,6 +507,51 @@ const showBoxes = new Map(
   }),
 );
 
+// T2853: a tick box per surface and body, as AVL's `S` lists them.
+const partList = document.createElement("div");
+partList.id = "parts";
+showMenu.append(partList);
+
+/** T2853: leaves the hidden surfaces and bodies out of the drawing, and lists all of them in the Show menu. */
+function hideParts() {
+  hidden = hiddenParts(geometryAnswer, show.hidden);
+  for (const kind of ["surface", "body"]) {
+    (current?.objects ?? [])
+      .filter((o) => o.kind === kind)
+      .forEach((o, n) => {
+        for (const part of [o.mesh, o.lines].filter((p) => p !== null)) {
+          part.visible = !hidden.has(partKey(kind, n));
+        }
+      });
+  }
+  const rows = parts(geometryAnswer).map(({ key, label }) => {
+    const row = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = !hidden.has(key);
+    box.addEventListener("change", () => showParts([key], box.checked));
+    row.append(box, ` ${label}`);
+    return row;
+  });
+  const all = document.createElement("button");
+  all.textContent = "Show all";
+  all.hidden = hidden.size === 0;
+  all.addEventListener("click", () => showParts([...hidden], true));
+  const title = document.createElement("div");
+  title.className = "title";
+  title.append("Surfaces and bodies ", all);
+  partList.replaceChildren(...(rows.length === 0 ? [] : [title, ...rows]));
+}
+
+/** T2853: shows (`on`), hides or turns over (`on` undefined) the parts `keys`. */
+function showParts(keys, on) {
+  show = { ...show, hidden: toggledParts(geometryAnswer, show.hidden, keys, on) };
+  hideParts();
+  outlineHover(null);
+  drawItems();
+  render();
+}
+
 function showItem(id, on) {
   const items = Object.keys(ITEMS).filter((k) => (k === id ? on : show.items.includes(k)));
   show = { ...show, items };
@@ -590,6 +639,8 @@ window.addEventListener("message", (e) => {
     model = { uri: msg.uri };
     itemsAnswer = msg.items ?? null;
     selection = msg.selection ?? (same ? selection : null);
+    // T2853: another file shows all of its parts.
+    show = same ? show : { ...show, hidden: [] };
     draw(msg.geometry, same);
   } else if (msg.type === "select") {
     select(msg.selection);
@@ -606,6 +657,15 @@ window.addEventListener("message", (e) => {
     drawItems();
     paint();
     render();
+  } else if (msg.type === "parts") {
+    // T2853: the model tree's Hide or Show in 3D View: a surface with its image, or a body.
+    const keys = parts(geometryAnswer).filter((p) => p.kind === msg.kind && p.source === msg.index);
+    if (keys.length > 0) {
+      showParts(
+        keys.map((p) => p.key),
+        undefined,
+      );
+    }
   } else if (msg.type === "show") {
     // T2847: the extension's tests tick an item or type a scale.
     if (msg.scale === undefined) {
@@ -679,7 +739,7 @@ target.addEventListener("pointerup", (e) => {
   );
   const ray = new THREE.Raycaster();
   ray.setFromCamera(ndc, camera);
-  const hits = ray.intersectObjects(current.objects.filter((o) => o.mesh).map((o) => o.mesh));
+  const hits = ray.intersectObjects(current.objects.filter((o) => o.mesh?.visible).map((o) => o.mesh));
   if (hits.length > 0) {
     const surface = hits[0].object.userData.surface;
     const panels = geometryAnswer?.surfaces?.[surface]?.panels;
@@ -772,7 +832,7 @@ target.addEventListener("pointermove", (e) => {
     );
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc, camera);
-    const hit = ray.intersectObjects(current.objects.filter((o) => o.mesh).map((o) => o.mesh))[0];
+    const hit = ray.intersectObjects(current.objects.filter((o) => o.mesh?.visible).map((o) => o.mesh))[0];
     const surface = hit?.object.userData.surface;
     const panels = geometryAnswer?.surfaces?.[surface]?.panels;
     showTip(surface, panels === undefined ? -1 : panelOfTriangle(panels, hit.faceIndex), e.clientX, e.clientY);

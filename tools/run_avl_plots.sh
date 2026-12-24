@@ -18,6 +18,9 @@
 #   geometry-numbers.ps, whole-numbers.ps         the numbers of surfaces, strips,
 #                                                 vortices and bodies (O, LN, LS, LV,
 #                                                 LB), hidden behind surfaces and not
+#   geometry-some.ps, whole-some.ps               the same numbers with the axes, the
+#                                                 bound legs and the loading, without
+#                                                 surfaces 1 and 5 and the body (S)
 # all with run case 1 solved.
 #
 # Usage: tools/run_avl_plots.sh [avl-version]
@@ -55,6 +58,8 @@ declare -A KEYS=(
     [geometry-loading]='g\nch\nbo\nax\nlo\nh\n\n'
     [geometry-numbers]='g\no\nln\nls\nlv\nlb\n\nch\nbo\nax\nh\n\n'
     [whole-numbers]='g\no\nh\nln\nls\nlv\nlb\n\nch\nbo\nax\nh\n\n'
+    [geometry-some]='g\no\nln\nls\nlv\nlb\n\nch\nlo\ns\n-1\n-5\n-101\n\nh\n\n'
+    [whole-some]='g\no\nh\nln\nls\nlv\nlb\n\nch\nlo\ns\n-1\n-5\n-101\n\nh\n\n'
     [whole-legs]='g\no\nh\n\nax\ntr\nv\n30 40\nh\n\n'
     [whole-axes]='g\no\nh\n\nch\nbo\nh\n\n'
     [whole-camber]='g\no\nh\n\nch\nbo\nax\nca\nh\n\n'
@@ -65,7 +70,7 @@ declare -A KEYS=(
 declare -A PLOTS=(
     [vanilla]="trefftz-y trefftz-z trefftz-trace geometry-outline geometry-chord geometry-bound geometry-axes geometry-camber geometry-points geometry-trailing geometry-normals geometry-loading whole-legs whole-axes whole-camber whole-points whole-normals whole-loading geometry-numbers whole-numbers"
     [plane]="trefftz-y trefftz-trace trefftz-numbers trefftz-trace-numbers trefftz-limits trefftz-limits-ai roots roots-overlay"
-    [bd]="trefftz-y trefftz-z trefftz-trace roots geometry-outline geometry-axes geometry-loading whole-legs whole-axes whole-camber whole-points whole-normals whole-loading geometry-numbers whole-numbers"
+    [bd]="trefftz-y trefftz-z trefftz-trace roots geometry-outline geometry-axes geometry-loading whole-legs whole-axes whole-camber whole-points whole-normals whole-loading geometry-numbers whole-numbers geometry-some whole-some"
 )
 
 STATUS=0

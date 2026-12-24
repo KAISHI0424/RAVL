@@ -193,6 +193,43 @@ suite("3D geometry panel", () => {
     assert.strictEqual((await loading).shown.loading, segments + vortices + vortices - strips.length);
   });
 
+  test("T2853: surfaces and bodies hide from the tree, and all show again in another file", async () => {
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    const open = async (name: string) => {
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(sample(name)));
+      const shown = next<ItemsReport>(geometry.onDidShowItems, name, (r) => r.hidden.length === 0);
+      await tree.refresh();
+      await vscode.commands.executeCommand("volar.showGeometry");
+      await shown;
+    };
+    await open("bd.avl");
+    const toggle = async (id: string) => {
+      const done = next<ItemsReport>(geometry.onDidShowItems, id);
+      await vscode.commands.executeCommand("volar.toggleInGeometry", { id });
+      return await done;
+    };
+    const chords = next<ItemsReport>(geometry.onDidShowItems, "the chord lines", (r) => r.shown.chords > 0);
+    geometry.showItem("chords", true);
+    const whole = (await chords).shown.chords;
+    // The wing and its image, 60 of the 83 strips, and their two last chord lines.
+    const wing = await toggle("surface/0");
+    assert.deepStrictEqual(wing.hidden, ["surface/0", "surface/1"]);
+    assert.strictEqual(wing.shown.chords, whole - 62);
+    assert.deepStrictEqual((await toggle("body/0")).hidden, ["surface/0", "surface/1", "body/0"]);
+    assert.deepStrictEqual((await toggle("surface/0")).hidden, ["body/0"]);
+    // A section is no part: nothing happens. The tree's items carry the menu.
+    await vscode.commands.executeCommand("volar.toggleInGeometry", { id: "surface/0/section/1" });
+    const roots = await tree.getChildren();
+    const items = (id: string) => roots.find((n) => n.id === id)?.children.map((n) => tree.getTreeItem(n).contextValue);
+    assert.deepStrictEqual(items("surfaces"), ["geometryPart", "geometryPart", "geometryPart"]);
+    assert.deepStrictEqual(items("bodies"), ["geometryPart"]);
+    await open("vanilla.avl");
+    const again = next<ItemsReport>(geometry.onDidShowItems, "no items", (r) => !("chords" in r.shown));
+    geometry.showItem("chords", false);
+    assert.deepStrictEqual((await again).hidden, []);
+  });
+
   test("an edit that breaks the file redraws with nothing, the fix draws again", async () => {
     const uri = sample("vanilla.avl");
     const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));

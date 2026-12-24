@@ -7,7 +7,7 @@
 // Coordinates stay in AVL's axes (x aft, y right, z up); the panel's camera
 // uses z as up.
 
-import { ITEMS } from "./geometry-items.js";
+import { ITEMS, parts } from "./geometry-items.js";
 import { colourAt, fraction, isRange } from "./legend.js";
 
 /** The `volar/geometry` shape this panel reads. */
@@ -393,13 +393,42 @@ export function viewStateOf(uri, view, selection, range = { mode: "auto" }, quan
   return { schema: SCHEMA, uri, view: { ...view, target: [...view.target] }, selection, range, quantity, show };
 }
 
-/** T2847: the Show menu with nothing picked: its items, and the loading arrows' scale. */
-export const SHOW_NOTHING = { items: [], scale: 1 };
+/**
+ * T2847: the Show menu with nothing picked: its items, the loading arrows'
+ * scale and (T2853) the surfaces and bodies hidden (`hiddenParts`).
+ */
+export const SHOW_NOTHING = { items: [], scale: 1, hidden: [] };
+
+/**
+ * T2853: the keys (`partKey`) of the surfaces and bodies that `hidden`
+ * (`[{key, label}]`) names in `geometry`: a part renamed or moved by an edit
+ * shows again.
+ */
+export function hiddenParts(geometry, hidden) {
+  const names = new Map(parts(geometry).map((p) => [p.key, p.label]));
+  return new Set(hidden.filter((h) => names.get(h.key) === h.label).map((h) => h.key));
+}
+
+/**
+ * T2853: `hidden` after the parts `keys` are hidden (`on` false) or shown
+ * (true); without `on`, shown when all of them are hidden, else hidden.
+ */
+export function toggledParts(geometry, hidden, keys, on) {
+  const now = hiddenParts(geometry, hidden);
+  const show = on ?? keys.every((k) => now.has(k));
+  keys.forEach((k) => (show ? now.delete(k) : now.add(k)));
+  return parts(geometry)
+    .filter((p) => now.has(p.key))
+    .map(({ key, label }) => ({ key, label }));
+}
 
 /** T2847: the Show menu's part of a saved state: known items only, and a scale over 0. */
 function restoredShow(show) {
   const items = Array.isArray(show?.items) ? Object.keys(ITEMS).filter((id) => show.items.includes(id)) : [];
-  return { items, scale: Number.isFinite(show?.scale) && show.scale > 0 ? show.scale : 1 };
+  const hidden = (Array.isArray(show?.hidden) ? show.hidden : [])
+    .filter((h) => typeof h?.key === "string" && typeof h.label === "string")
+    .map(({ key, label }) => ({ key, label }));
+  return { items, hidden, scale: Number.isFinite(show?.scale) && show.scale > 0 ? show.scale : 1 };
 }
 
 /**

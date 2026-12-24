@@ -25,7 +25,7 @@ interface Label {
 }
 type Triangle = { id: number; corners: Point[] };
 interface Answers {
-  geometry: { surfaces: { strips: Point[][]; image: boolean }[]; bodies: { nodes: number[][] }[] };
+  geometry: { surfaces: { name: string; strips: Point[][]; image: boolean }[]; bodies: { nodes: number[][] }[] };
   items: { reference: { Bref: number; Cref: number; xyz: Point }; limits: { min: Point; max: Point } };
   case: {
     controls: { deflection: number }[];
@@ -38,9 +38,18 @@ interface Module {
   ITEMS: Record<string, { label: string; run?: boolean }>;
   scales(reference: { Cref: number; Bref: number }): { loading: number; normal: number };
   axisLimits(limits: { min: number[]; max: number[] }): { min: number; max: number; step: number }[];
-  hidingTriangles(geometry: unknown, project: (p: Point) => Point): Triangle[];
+  hidingTriangles(geometry: unknown, project: (p: Point) => Point, hidden?: Set<string>): Triangle[];
+  parts(geometry: unknown): { key: string; kind: string; source: number; label: string }[];
+  plottedLimits(geometry: unknown, hidden: Set<string>): { min: Point; max: Point } | null;
   seen(p: Point, id: number, triangles: Triangle[]): boolean;
-  itemLines(id: string, geometry: unknown, items: unknown, result: unknown, scale?: number): Lines;
+  itemLines(
+    id: string,
+    geometry: unknown,
+    items: unknown,
+    result: unknown,
+    scale?: number,
+    hidden?: Set<string>,
+  ): Lines;
 }
 
 const ROOT = path.resolve(__dirname, "..", "..");
@@ -243,7 +252,9 @@ class Paper {
   /** Each of `segments` is a line AVL draws in `colour` (which draws more, such as numbers). */
   contains(colour: string, segments: Segment[]): void {
     const drawn = pieces(this.lines.filter((l) => l.colour === COLOURS[colour]));
-    for (const [a, b] of segments.map((s) => s.map(this.to) as Piece)) {
+    const own = segments.map((s) => clipped(s.map(this.to) as Piece)).filter((s) => s !== null);
+    assert.ok(own.length > 0, `${this.sample} ${colour}: none on the page`);
+    for (const [a, b] of own) {
       assert.ok(
         drawn.some((l) => distanceTo(a, l) <= TOL && distanceTo(b, l) <= TOL),
         `${this.sample} ${colour}: AVL doesn't draw ${a} to ${b}`,
@@ -521,3 +532,96 @@ test("T2852: a number behind the wing is hidden from above, not from below", asy
     true,
   );
 });
+
+test("T2853: with surfaces and the body hidden, bd's plot is AVL's", async () => {
+  const m = await load();
+  const a = answers("bd");
+  const result = { cases: [a.case] };
+  const hidden = new Set(["surface/0", "surface/4", "body/0"]);
+  const item = (id: string) => m.itemLines(id, a.geometry, a.items, result, 1, hidden);
+  const plotted = {
+    ...a,
+    geometry: { surfaces: a.geometry.surfaces.filter((_, n) => !hidden.has(`surface/${n}`)), bodies: [] },
+  };
+  const paper = new Paper(plotted, "bd", "whole-some");
+  const [arrows, envelope] = item("loading").groups;
+  const from = arrows.segments.map(([p]) => paper.at(p));
+  assert.ok(from.length > 200);
+  assert.strictEqual(
+    paper.same("green", arrows.segments, (l) => l.width > 1),
+    arrows.segments.length,
+  );
+  paper.contains("red", [...envelope.segments, ...item("axes").groups[1].segments]);
+  paper.contains("darkgreen", item("axes").groups[0].segments);
+  paper.same("magenta", item("bound").groups[0].segments);
+  const numbers = ["surface", "strip", "vortex", "body"].map((s) => item(`${s}Numbers`).numbers);
+  const [surfaces, strips, vortices, bodies] = numbers;
+  assert.deepStrictEqual(
+    surfaces.map((l) => l.text),
+    ["2", "3", "4"],
+  );
+  assert.deepStrictEqual(bodies, []);
+  const order = a.geometry.surfaces.flatMap((s, n) => {
+    const own = strips.filter((l) => on(a, l.strip ?? 0) === n);
+    return s.image ? own.reverse() : own;
+  });
+  assert.strictEqual(order.length, strips.length);
+  paper.numbered("cyan", order);
+  const triangles = m.hidingTriangles(a.geometry, viewed(-45, 20), hidden);
+  assert.strictEqual(triangles.length, 2 * strips.length);
+  const seen = (l: Label) => m.seen(viewed(-45, 20)(l.at), l.strip ?? 0, triangles);
+  const sheet = paper.sheet("geometry-some");
+  sheet.numbered("cyan", order.filter(seen));
+  vortices.forEach((l) => assert.ok(!seen(l) || sheet.labelled("red", l), l.text));
+  surfaces.forEach((l) => assert.strictEqual(sheet.labelled("text", l), seen(l), l.text));
+
+  // GLIMS of every part is the server's; of none, the server's stands in.
+  const all = m.parts(a.geometry);
+  assert.deepStrictEqual(
+    all.map((p) => p.key),
+    [...a.geometry.surfaces.map((_, n) => `surface/${n}`), "body/0"],
+  );
+  assert.strictEqual(all[1].label, `2 ${a.geometry.surfaces[1].name}`);
+  const whole = m.plottedLimits(a.geometry, new Set());
+  assert.deepStrictEqual(whole, a.items.limits);
+  const none = new Set(all.map((p) => p.key));
+  assert.strictEqual(m.plottedLimits(a.geometry, none), null);
+  for (const id of Object.keys(m.ITEMS).filter((k) => k !== "axes")) {
+    const { groups, numbers: left } = m.itemLines(id, a.geometry, a.items, result, 1, none);
+    assert.ok(left.length === 0 && groups.every((g) => g.segments.length === 0), id);
+  }
+});
+
+test("T2853: hidden parts keep to their names, and toggle together", async () => {
+  const m = (await import(pathToFileURL(path.join(ROOT, "media", "geometry-scene.js")).href)) as {
+    hiddenParts(geometry: unknown, hidden: unknown[]): Set<string>;
+    toggledParts(geometry: unknown, hidden: unknown[], keys: string[], on?: boolean): unknown[];
+  };
+  const geometry = {
+    surfaces: [{ name: "Wing" }, { name: "Wing (YDUP)" }, { name: "Fin" }],
+    bodies: [{ name: "Pod" }],
+  };
+  const [wing, image, fin, pod] = [
+    { key: "surface/0", label: "1 Wing" },
+    { key: "surface/1", label: "2 Wing (YDUP)" },
+    { key: "surface/2", label: "3 Fin" },
+    { key: "body/0", label: "Body 1 Pod" },
+  ];
+  const pair = [wing.key, image.key];
+  assert.deepStrictEqual(m.toggledParts(geometry, [], pair), [wing, image]);
+  assert.deepStrictEqual(m.toggledParts(geometry, [pod, image], pair), [wing, image, pod], "one was shown: hide both");
+  assert.deepStrictEqual(m.toggledParts(geometry, [wing, image, pod], pair), [pod]);
+  assert.deepStrictEqual(m.toggledParts(geometry, [fin], [fin.key], false), [fin]);
+  assert.deepStrictEqual(m.toggledParts(geometry, [fin], [fin.key], true), []);
+  assert.deepStrictEqual([...m.hiddenParts(geometry, [fin, pod])], [fin.key, pod.key]);
+  // An edit that puts another surface there shows it.
+  const edited = { surfaces: [{ name: "Wing" }, { name: "Tail" }, { name: "Fin" }], bodies: [] };
+  assert.deepStrictEqual([...m.hiddenParts(edited, [wing, image, fin, pod])], [wing.key, fin.key]);
+  assert.deepStrictEqual([...m.hiddenParts(null, [wing])], []);
+});
+
+/** The surface (from 0) strip `strip` (from 1) lies on. */
+function on(a: Answers, strip: number): number {
+  let last = 0;
+  return a.geometry.surfaces.findIndex((s) => strip <= (last += s.strips.length));
+}

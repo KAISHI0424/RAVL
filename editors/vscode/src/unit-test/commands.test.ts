@@ -39,6 +39,8 @@ test("the commands, their titles and codicons, exact", () => {
   assert.deepStrictEqual(PKG.contributes.commands, [
     { command: "volar.showVersion", title: "VOLAR: Show Version" },
     { command: "volar.showGeometry", title: "VOLAR: Show 3D Geometry", icon: "$(globe)" },
+    // T2853: AVL's S for one surface or body.
+    { command: "volar.toggleInGeometry", title: "VOLAR: Hide or Show in 3D View", icon: "$(eye)" },
     { command: "volar.openSweepEditor", title: "VOLAR: Open Sweep Editor", icon: "$(list-tree)" },
     // T1762: a starter sweep file beside the .avl file.
     { command: "volar.newSweepFile", title: "VOLAR: New Sweep File", icon: "$(new-file)" },
@@ -140,6 +142,8 @@ test("menus and when clauses, exact", () => {
     { command: "volar.checkSweep", when: "view == volar.model && viewItem =~ /^sweepFile/", group: "1_run@4" },
     { command: "volar.exportStl", when: config, group: "1_export" },
     { command: "volar.showGeometry", when: config, group: "1_export" },
+    { command: "volar.toggleInGeometry", when: "view == volar.model && viewItem == geometryPart", group: "inline" },
+    { command: "volar.toggleInGeometry", when: "view == volar.model && viewItem == geometryPart", group: "1_show" },
   ]);
   const avl = "editorLangId == avl || view == volar.model";
   // T2554: the run-case commands also from the .run file itself.
@@ -151,6 +155,8 @@ test("menus and when clauses, exact", () => {
       command: "volar.showGeometry",
       when: "editorLangId == avl || view == volar.model || activeWebviewPanelId == volar.geometry",
     },
+    // It needs the surface or body: the tree's menu only.
+    { command: "volar.toggleInGeometry", when: "false" },
     { command: "volar.openSweepEditor", when: "editorLangId == volar-sweep" },
     { command: "volar.runCase", when: run },
     { command: "volar.trim", when: run },

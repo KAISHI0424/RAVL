@@ -49,7 +49,7 @@ import { readSettings } from "./settings";
 import { CaseRunner, openForServer } from "./commands/run";
 import { trimOptions } from "./commands/report";
 import { ModelStatusBar } from "./status/bar";
-import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine } from "./tree/provider";
+import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine, showFile } from "./tree/provider";
 import { HIDDEN, nulRuns } from "./nul-bytes";
 import type { RunCases } from "./tree/model";
 import { runFileOf, sameFile } from "./tree/nodes";
@@ -281,7 +281,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     // T1640: the 3D view shows the model tree's file: another one opens first.
     const animate = async (wanted: AnimationWanted) => {
       if (t.document?.toString() !== wanted.uri) {
-        await vscode.window.showTextDocument(vscode.Uri.parse(wanted.uri), { viewColumn: vscode.ViewColumn.One });
+        await showFile(vscode.Uri.parse(wanted.uri));
         await t.refresh();
       }
       await panel.animate(wanted);

@@ -1,5 +1,14 @@
 # volar (Python)
 
+```
+pip install volar
+```
+
+installs the last release from [PyPI](https://pypi.org/project/volar/)
+(wheels for Linux, Windows and macOS, Python 3.9 or later); the module is
+`volar` too. What was added since that release needs a build from the
+repository, at the end of this page.
+
 VOLAR from Python (T805): load a configuration (`volar.load` gives a
 `volar.Model`), prepare a setup about a run case's Mach number and
 reference point (`Model.prepare` gives a `volar.Prepared`), and evaluate
@@ -299,7 +308,7 @@ degrees. `evaluate` and `evaluate_batch` (parallel over the states) give
 the `volar` program's exact solves bit for bit; `fast=True` gives `volar
 grid --fast`'s (equal to round-off).
 
-Build and test (needs Rust and Python 3.9 or later):
+Build and test from the repository (needs Rust and Python 3.9 or later):
 
 ```
 pip install maturin pytest

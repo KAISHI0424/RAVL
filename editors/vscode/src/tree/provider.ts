@@ -277,16 +277,26 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
  * active panel).
  */
 export async function revealLine(uri: vscode.Uri, line: number): Promise<void> {
+  const editor = await showFile(uri);
+  const pos = new vscode.Position(line, 0);
+  editor.selection = new vscode.Selection(pos, pos);
+  editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+}
+
+/** T2838: show `uri`'s text editor: its tab where it is open already, else a new one beside the panels. */
+export async function showFile(uri: vscode.Uri): Promise<vscode.TextEditor> {
   const doc = await vscode.workspace.openTextDocument(uri);
   const shown = vscode.window.visibleTextEditors.map((e) => ({
     uri: e.document.uri.toString(),
     column: e.viewColumn,
   }));
-  const viewColumn = jumpColumn(uri.toString(), shown) ?? vscode.ViewColumn.One;
-  const editor = await vscode.window.showTextDocument(doc, { viewColumn, preserveFocus: false });
-  const pos = new vscode.Position(line, 0);
-  editor.selection = new vscode.Selection(pos, pos);
-  editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+  const tabs = vscode.window.tabGroups.all.flatMap((g) =>
+    g.tabs.flatMap((t) =>
+      t.input instanceof vscode.TabInputText ? [{ uri: t.input.uri.toString(), column: g.viewColumn }] : [],
+    ),
+  );
+  const viewColumn = jumpColumn(uri.toString(), shown, tabs) ?? vscode.ViewColumn.One;
+  return vscode.window.showTextDocument(doc, { viewColumn, preserveFocus: false });
 }
 
 /** T1763: the `*.sweep.toml` files beside `avl` that sweep it, by name. */

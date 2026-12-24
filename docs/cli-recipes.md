@@ -1143,3 +1143,14 @@ the wave drag's share of CD there, the rise above without the second grid:
 ```console
 $ volar grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 --vary mach=0.70:0.82:7 --json -o b737-drag-rise.json
 ```
+
+## The same from Python
+
+```sh
+pip install volar
+```
+
+installs the Python package, imported as `volar`, which loads the same
+files and gives the same numbers without the command line; its
+[page](../python/volar-py/README.md) starts with an example. The package
+does not bring the `volar` command.

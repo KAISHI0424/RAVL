@@ -477,8 +477,9 @@ struct Cell {
 /// of the wing. The elements follow in the mesh's order as in [`oml_csv`],
 /// all of the lower surface's first, with five values per quad: `cp`,
 /// `side` (0 below, 1 above) and [`oml_csv`]'s `surface`, `strip` and
-/// `vortex`. The title names the surfaces by number. A strip without a width
-/// has no numbers in AVL's grid and `nan` here, which VTK leaves out.
+/// `vortex`. The title names the surfaces by number. Where AVL's
+/// interpolation of an airfoil gives no number (d81's fuselage) the file has
+/// `nan`, which VTK leaves out.
 #[must_use]
 pub fn oml_vtk(surfaces: &[OmlSurface]) -> String {
     let mut points: Vec<[f64; 3]> = Vec::new();

@@ -1221,6 +1221,10 @@ pub enum Command {
         /// has them), or a VTK file of the two surfaces for ParaView
         #[arg(long, value_enum, default_value_t = PressureFormat::Csv)]
         format: PressureFormat,
+        /// Print the state, the reference values and the elements'
+        /// pressures as one JSON object instead (see docs/cli-json.md)
+        #[arg(long, conflicts_with = "format")]
+        json: bool,
         /// Write the pressures to this file instead of stdout; an existing
         /// file is refused unless --force
         #[arg(short, long, value_name = "FILE")]

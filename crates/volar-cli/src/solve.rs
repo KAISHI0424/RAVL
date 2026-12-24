@@ -612,7 +612,7 @@ pub struct Listings {
     pub survey: Option<(Vec<volar_geom::Vec3>, volar_cli::survey::SurveyFormat)>,
     /// `volar pressures` (T2799): instead of FT, the pressures on the
     /// outer surfaces in this format.
-    pub pressures: Option<volar_cli::cli::PressureFormat>,
+    pub pressures: Option<Option<volar_cli::cli::PressureFormat>>,
     /// `volar shear --torsion` (T2668): each station's torsional moment
     /// about this fraction of the chord (`--at`).
     pub torsion: Option<f64>,
@@ -2118,25 +2118,12 @@ impl Model<'_> {
                 );
             }
         }
-        let state = volar_aero::SurveyState {
-            refs: references(&file.header),
-            xyz_ref,
-            axes: AxisOptions::default(),
-            alpha: point.alpha,
-            beta: point.beta,
-            mach: point.mach,
-        };
+        let state = self.survey_state(point);
         Ok(match format {
             SurveyFormat::Listing => volar_aero::off_body_listing(&state, points, &v),
             SurveyFormat::Csv => volar_cli::survey::survey_csv(&state, points, &v),
             SurveyFormat::Json => {
-                let head = json!({
-                    "file": self.name,
-                    "run": self.run_json(),
-                    "case": case,
-                    "title": title.trim(),
-                    "designs": self.designs_json(),
-                });
+                let head = self.case_json(case, title);
                 let v = volar_cli::survey::survey_json(head, &state, points, &v);
                 format!("{v}\n")
             }
@@ -2144,11 +2131,13 @@ impl Model<'_> {
     }
 
     /// `volar pressures` (T2799): the outer surfaces with the pressures of
-    /// the loads `dcp`.
+    /// the loads `dcp`, as JSON without a `format`.
     fn pressures_text(
         &self,
+        (case, title): (usize, &str),
+        point: &OperatingPoint,
         dcp: &[f64],
-        format: volar_cli::cli::PressureFormat,
+        format: Option<volar_cli::cli::PressureFormat>,
     ) -> Result<String, Stop> {
         let surfaces = volar_aero::oml::oml_surfaces(self.mesh, dcp).map_err(|_| {
             let part = self.mesh.surfaces.iter().filter(|s| !s.full_airfoil_range);
@@ -2159,10 +2148,40 @@ impl Model<'_> {
                 names.join(", ")
             ))
         })?;
+        let Some(format) = format else {
+            let (head, state) = (self.case_json(case, title), self.survey_state(point));
+            let v = volar_cli::survey::pressures_json(head, &state, &surfaces);
+            return Ok(format!("{v}\n"));
+        };
         Ok(match format {
             volar_cli::cli::PressureFormat::Avl => volar_aero::oml::oml_text(&surfaces),
             volar_cli::cli::PressureFormat::Csv => volar_aero::oml::oml_csv(&surfaces),
             volar_cli::cli::PressureFormat::Vtk => volar_aero::oml::oml_vtk(&surfaces),
+        })
+    }
+
+    /// The solved state and the reference values for the survey's listing
+    /// and the JSON objects.
+    fn survey_state(&self, point: &OperatingPoint) -> volar_aero::SurveyState {
+        volar_aero::SurveyState {
+            refs: references(&self.file.header),
+            xyz_ref: point.xyz_ref,
+            axes: AxisOptions::default(),
+            alpha: point.alpha,
+            beta: point.beta,
+            mach: point.mach,
+        }
+    }
+
+    /// The first keys of the JSON of one run case: the files, the case, its
+    /// title and the design variables.
+    fn case_json(&self, case: usize, title: &str) -> Value {
+        json!({
+            "file": self.name,
+            "run": self.run_json(),
+            "case": case,
+            "title": title.trim(),
+            "designs": self.designs_json(),
         })
     }
 
@@ -2709,7 +2728,7 @@ impl Model<'_> {
             return self.survey_text(case, &point, points, *format, &run_title);
         }
         if let Some(format) = self.listings.pressures {
-            return self.pressures_text(&solution.dcp, format);
+            return self.pressures_text((case, &run_title), &point, &solution.dcp, format);
         }
         let axes = AxisOptions::default();
         let control_names = file.control_names();

@@ -589,6 +589,7 @@ fn run(cli: Cli) -> ExitCode {
             controls,
             designs,
             format,
+            json,
             output,
             force,
             quiet,
@@ -606,7 +607,7 @@ fn run(cli: Cli) -> ExitCode {
             solve::Listings {
                 output,
                 force,
-                pressures: Some(format),
+                pressures: Some((!json).then_some(format)),
                 run,
                 quiet,
                 ..solve::Listings::default()

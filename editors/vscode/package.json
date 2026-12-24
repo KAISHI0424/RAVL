@@ -82,6 +82,10 @@
         "url": "./out/schemas/polars.schema.json"
       },
       {
+        "fileMatch": "*.volar-pressures.json",
+        "url": "./out/schemas/pressures.schema.json"
+      },
+      {
         "fileMatch": "*.volar-replay.json",
         "url": "./out/schemas/replay.schema.json"
       },

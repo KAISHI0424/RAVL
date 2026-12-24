@@ -845,6 +845,31 @@ velocity over the freestream speed), `speed` (the velocity's size), `Mach`
 `beta` in degrees, and `cp0`, the incompressible pressure coefficient
 `1 - speed^2`.
 
+## `volar pressures --json <file.avl>` (T2802)
+
+The pressures on the lower and the upper surface of `volar pressures` as one
+object, the numbers as its CSV has them (full precision). The schema is
+`docs/schema/pressures.schema.json`. For `vanilla.avl` run case 5, shortened
+(`...`):
+
+```text
+{"case":5,"designs":{},"elements":[{"lower":{"cp":2.5089227953960025,"point":[0.02751116762190389,0.04425165814889124,-0.0008837075201258765]},"strip":0,"surface":0,"upper":{"cp":-2.3679407373300094,"point":[0.028496653260712643,0.03873780829183041,0.027336908839477432]},"vortex":0},...],"file":"vanilla.avl","reference":{"Bref":10.0,"Cref":0.9,"Sref":9.0,"xyz":[0.65,0.0,0.0]},"run":"vanilla.run","state":{"Mach":0.0,"alpha":10.040611237470678,"beta":20.0},"surfaces":["Wing","Wing (YDUP)","H-stab","H-stab (YDUP)","V-stab"],"title":"-unnamed-"}
+```
+
+`file`, `run`, `case`, `title`, `designs`, `state` and `reference` are those of
+`volar survey --json` above.
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `surfaces` | array | The surfaces' names, by their number |
+| `elements` | array | One object per vortex element, in the order of `volar loads` |
+
+Each element holds its `surface`, `strip` and `vortex` (from 0), and `lower`
+and `upper`: the element's centre `point` on that side of the airfoil (x, y, z
+in geometry axes) and the pressure coefficient `cp` there. Where AVL's
+interpolation of an airfoil gives no number (the last section of d81's
+fuselage), the points or the pressures are `"NaN"`, as in AVL's file.
+
 ## `volar replay --json <file.avl> <keys> --check <log>` (T1537)
 
 With `--check LOG`, `--json` prints the verdict as one JSON object on

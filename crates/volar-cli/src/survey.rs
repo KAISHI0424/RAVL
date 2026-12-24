@@ -1,8 +1,10 @@
-//! `volar survey` (T2792): where its points come from, and its CSV.
+//! `volar survey` (T2792): where its points come from, its CSV and its
+//! JSON, and the JSON of `volar pressures` (T2802).
 
 use std::path::Path;
 
 use serde_json::{Value, json};
+use volar_aero::oml::OmlSurface;
 use volar_aero::{OffBodyVelocity, SurveyState};
 use volar_geom::Vec3;
 
@@ -169,6 +171,55 @@ pub fn survey_csv(state: &SurveyState, points: &[Vec3], velocities: &[OffBodyVel
     out
 }
 
+/// Put the solved `state` and the `reference` values into the JSON object
+/// `head`, as `volar solve --json` names and rounds them.
+pub fn add_state(head: &mut Value, state: &SurveyState) {
+    // Divided, as AVL and `volar solve --json` have it.
+    let degrees = |a: f64| number(a / (std::f64::consts::PI / 180.0));
+    head["state"] = json!({
+        "alpha": degrees(state.alpha),
+        "beta": degrees(state.beta),
+        "Mach": number(state.mach),
+    });
+    head["reference"] = json!({
+        "Sref": number(state.refs.sref),
+        "Cref": number(state.refs.cref),
+        "Bref": number(state.refs.bref),
+        "xyz": state.xyz_ref.iter().map(|x| number(*x)).collect::<Vec<_>>(),
+    });
+}
+
+/// `volar pressures --json`'s object (T2802): `head` as in [`survey_json`]
+/// with the solved `state`, the `reference` values, the surfaces' names and
+/// one object per vortex element in the mesh's order, the numbers of
+/// [`volar_aero::oml::oml_csv`] (docs/schema/pressures.schema.json).
+#[must_use]
+pub fn pressures_json(mut head: Value, state: &SurveyState, surfaces: &[OmlSurface]) -> Value {
+    add_state(&mut head, state);
+    head["surfaces"] = surfaces.iter().map(|s| s.name.trim()).collect();
+    let mut elements: Vec<(usize, Value)> = Vec::new();
+    for (k, s) in surfaces.iter().enumerate() {
+        for (&[strip, vortex], e) in s.ids.iter().zip(&s.elements) {
+            // The lower side is 0, the upper one 1.
+            let side = |i: usize| {
+                let point = [e[i], e[2 + i], e[4 + i]].map(number);
+                json!({"point": point, "cp": number(e[6 + i])})
+            };
+            let one = json!({
+                "surface": k,
+                "strip": strip,
+                "vortex": vortex,
+                "lower": side(0),
+                "upper": side(1),
+            });
+            elements.push((vortex, one));
+        }
+    }
+    elements.sort_by_key(|e| e.0);
+    head["elements"] = elements.into_iter().map(|e| e.1).collect();
+    head
+}
+
 /// `volar survey --json`'s object (T2793): `head` (the file, the run file,
 /// the case, its title and the design variables) with the solved `state`,
 /// the `reference` values and one object per point, the numbers of
@@ -181,19 +232,7 @@ pub fn survey_json(
     velocities: &[OffBodyVelocity],
 ) -> Value {
     let list = |v: &[f64]| v.iter().map(|x| number(*x)).collect::<Vec<_>>();
-    // Divided, as AVL and `volar solve --json` have it.
-    let degrees = |a: f64| number(a / (std::f64::consts::PI / 180.0));
-    head["state"] = json!({
-        "alpha": degrees(state.alpha),
-        "beta": degrees(state.beta),
-        "Mach": number(state.mach),
-    });
-    head["reference"] = json!({
-        "Sref": number(state.refs.sref),
-        "Cref": number(state.refs.cref),
-        "Bref": number(state.refs.bref),
-        "xyz": list(&state.xyz_ref),
-    });
+    add_state(&mut head, state);
     let one = |(p, v): (&Vec3, &OffBodyVelocity)| {
         let r = volar_aero::offbody::survey_row(state.mach, *p, v);
         json!({

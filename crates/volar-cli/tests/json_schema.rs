@@ -25,6 +25,8 @@
 //!   against `shear.schema.json` (T737);
 //! - `volar survey --json` of vanilla, supra and a geometry with a design
 //!   variable against `survey.schema.json` (T2793);
+//! - `volar pressures --json` of vanilla, supra and d81 against
+//!   `pressures.schema.json` (T2802);
 //! - `volar hinge --json` of vanilla (`--case all`), b737 and testdes
 //!   against `hinge.schema.json` (T736);
 //! - `volar modes --json` of the nine SYS_CASES samples against
@@ -4849,4 +4851,93 @@ fn survey_designs_and_files() {
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T2802: `volar pressures --json` has the CSV's numbers bit for bit, in
+/// its order, and the state of `volar survey --json`; the missing
+/// numbers of d81's fuselage are strings.
+#[test]
+fn pressures_outputs() {
+    let s = schema("pressures.schema.json");
+    let (mut elements, mut strings) = (0, 0);
+    for (file, more) in [
+        ("vanilla.avl", &["--case", "5"][..]),
+        (
+            "supra.avl",
+            &["--alpha=3", "--mach=0.4", "--design=twist=1"],
+        ),
+        ("d81.avl", &["--alpha", "2"]),
+    ] {
+        let args = [&["pressures", file, "-q"], more].concat();
+        let text = survey_text(&runs_dir(), &[&args[..], &["--json"]].concat());
+        assert!(text.ends_with("}\n") && text.lines().count() == 1);
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{file}");
+        let csv = survey_text(&runs_dir(), &args);
+        let rows = csv.lines().skip(1);
+        let list = v["elements"].as_array().unwrap();
+        assert_eq!(list.len(), rows.clone().count(), "{file}");
+        for (e, row) in list.iter().zip(rows) {
+            let f: Vec<&str> = row.split(',').collect();
+            for (k, key) in ["surface", "strip", "vortex"].iter().enumerate() {
+                assert_eq!(e[key].to_string(), f[k], "{file}: {row}");
+            }
+            let sides = ["lower", "upper"].map(|k| &e[k]);
+            let points = sides.iter().flat_map(|s| s["point"].as_array().unwrap());
+            let numbers = points.chain(sides.iter().map(|s| &s["cp"]));
+            for (g, w) in numbers.zip(&f[3..]) {
+                strings += usize::from(g.is_string());
+                let w: f64 = w.parse().unwrap();
+                let same = real(g).to_bits() == w.to_bits() || (real(g).is_nan() && w.is_nan());
+                assert!(same, "{file}: {g} in {row}");
+            }
+        }
+        elements += list.len();
+        let line = ["--line=0,0,50:1,0,50:2", "--json"];
+        let survey = [&["survey", file, "-q"], more, &line].concat();
+        let survey: Value = serde_json::from_str(&survey_text(&runs_dir(), &survey)).unwrap();
+        for k in [
+            "file",
+            "run",
+            "case",
+            "title",
+            "designs",
+            "state",
+            "reference",
+        ] {
+            assert_eq!(v[k], survey[k], "{file} {k}");
+        }
+        let names = v["surfaces"].as_array().unwrap();
+        let last = list.last().unwrap()["surface"].as_u64().unwrap();
+        assert!(names.len() as u64 > last && names.iter().all(|n| n != ""));
+    }
+    // 64 elements without two pressures, 8 without two points.
+    assert_eq!((elements, strings), (1936, 64 * 2 + 8 * 6));
+    let args = ["pressures", "vanilla.avl", "--case", "5", "-q", "--json"];
+    let v = volar(&runs_dir(), &args);
+    let names = ["Wing", "Wing (YDUP)", "H-stab", "H-stab (YDUP)", "V-stab"];
+    assert_eq!(v["surfaces"], json!(names));
+    for (path, wrong) in [
+        ("/elements/0/strip", json!(-1)),
+        ("/elements/0/lower", json!(null)),
+        ("/elements/1/upper/point", json!([1.0, 2.0])),
+        ("/elements/1/cp", json!(1.0)),
+        ("/surfaces/0", json!(0)),
+    ] {
+        let mut m = v.clone();
+        let (at, key) = path.rsplit_once('/').unwrap();
+        match m.pointer_mut(at).unwrap() {
+            Value::Array(a) => a[key.parse::<usize>().unwrap()] = wrong.clone(),
+            o => o[key] = wrong.clone(),
+        }
+        assert!(check_against(&m, &s).is_some(), "{path} {wrong}");
+    }
+    // The JSON is a format of its own.
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(runs_dir())
+        .args([&args[..], &["--format", "vtk"]].concat())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
 }

@@ -92,8 +92,8 @@ fn center(c: [P; 4]) -> P {
     [0, 1, 2].map(|i| 0.25 * c.iter().map(|p| p[i]).sum::<f64>())
 }
 
-/// The bits, with one kind of NaN: d81's fuselage has elements without a
-/// width, whose strip AVL can't turn.
+/// The bits, with one kind of NaN: the airfoil of d81's last fuselage
+/// section has no heights at some points, as in AVL.
 fn bits(p: P) -> [u64; 3] {
     p.map(|x| if x.is_nan() { f64::NAN } else { x }.to_bits())
 }

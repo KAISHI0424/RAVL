@@ -4,7 +4,7 @@
 .SH NAME
 volar\-pressures \- Print the pressure coefficients on the wing\*(Aqs real upper and lower surfaces for a run case\*(Aqs solved (or trimmed) state, as AVL\*(Aqs CPOM finds them: each vortex element\*(Aqs load, half on either side, and the pressure from the airfoil\*(Aqs thickness
 .SH SYNOPSIS
-\fBvolar pressures\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-format\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar pressures\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-format\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Print the pressure coefficients on the wing\*(Aqs real upper and lower surfaces for a run case\*(Aqs solved (or trimmed) state, as AVL\*(Aqs CPOM finds them: each vortex element\*(Aqs load, half on either side, and the pressure from the airfoil\*(Aqs thickness
 .SH OPTIONS
@@ -47,6 +47,9 @@ avl
 .IP \(bu 2
 vtk
 .RE
+.TP
+\fB\-\-json\fR
+Print the state, the reference values and the elements\*(Aq pressures as one JSON object instead (see docs/cli\-json.md)
 .TP
 \fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
 Write the pressures to this file instead of stdout; an existing file is refused unless \-\-force

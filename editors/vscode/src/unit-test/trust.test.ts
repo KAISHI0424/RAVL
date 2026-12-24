@@ -31,6 +31,8 @@ test("the extension runs in Restricted Mode with the server path restricted", ()
     "volar.levels",
     // T1890: a column of the modes table.
     "volar.conditionNumbers",
+    // T2507: hints in a .run file.
+    "volar.startValueHints",
     // T2565: a number for `volar stl`.
     "volar.stlFlatThickness",
   ];

@@ -99,7 +99,9 @@ and when the model's airfoil or body files (`.dat`) change on disk.
 - Hovering a parameter's name (`velocity`, `CDo`, `X_cg`, ...) says what
   it is and its unit with the `.mass` file beside it, and when the line
   says another unit. It also says when the value is the one AVL starts a
-  new run case with, and a code action sets the value back to it. When
+  new run case with, and a code action sets the value back to it. The
+  setting `volar.startValueHints` shows that value after each parameter
+  that differs from it (`start 0`). When
   the `.mass` file names `ft`, `slug`, ..., it gives the value in SI units,
   and so does a hint at the end of the line (`= 19.6717 m/s`).
 - A parameter value with no unit after it, where AVL writes one, shows
@@ -481,6 +483,7 @@ or a file with x y z on each line (`volar survey` takes the same).
 | `volar.differences` | `"absolute"` | a change from another run as a difference or in percent |
 | `volar.allCasesColumns` | `["alpha", "CL", "CD", "Cm", "e"]` | the All cases table's numbers, in order |
 | `volar.conditionNumbers` | `false` | the Modes table adds each eigenvalue's condition number |
+| `volar.startValueHints` | `false` | in a `.run` file, AVL's starting value after each parameter that differs from it (`start 0`) |
 | `volar.stlFlatThickness` | `0` | Export STL gives flat surfaces this thickness, a fraction of the chord (0 leaves them out) |
 | `volar.levels` | `""` | a MIL-F-8785C category and class such as `A,IIL`: the Modes table adds each mode's level and the short period's CAP |
 

@@ -2444,3 +2444,120 @@ fn unprintable_units_get_hints() {
     assert!(!line.contains('\0'));
     assert_eq!(line.trim_end(), " alpha     =   8.24035     deg");
 }
+
+/// T2507: on every parameter line of every sample run file, a hint names
+/// AVL's starting value exactly where the hover doesn't say that the value
+/// is it, and the code action of T2504 can set it back.
+#[test]
+fn start_value_hints_match_the_hover_and_the_reset() {
+    use volar_lsp::run::{run_parameter_hover, run_reset_parameter, run_start_value_hints};
+    let all = lsp_types::Range::new(Position::new(0, 0), Position::new(u32::MAX, 0));
+    let uri: lsp_types::Uri = "file:///r.run".parse().unwrap();
+    let mut hinted = 0;
+    let mut own = 0;
+    for entry in std::fs::read_dir(runs()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("run") {
+            continue;
+        }
+        let t = read(&path);
+        let hints = run_start_value_hints(&t, &path, all);
+        assert!(hints.is_sorted_by_key(|h| h.position.line));
+        for (row, line) in t.lines().enumerate() {
+            let at = format!("{} {}: {line}", path.display(), row + 1);
+            let here: Vec<_> = hints
+                .iter()
+                .filter(|h| h.position.line as usize == row)
+                .collect();
+            let reset = run_reset_parameter(&t, &uri, &path, row as u32);
+            assert_eq!(here.len(), usize::from(reset.is_some()), "{at}");
+            let Some(h) = here.first() else {
+                let says = run_parameter_hover(&t, Some(&path), Position::new(row as u32, 2));
+                if says.is_some_and(|h| format!("{h:?}").contains("AVL 3.52 starts")) {
+                    own += 1;
+                }
+                continue;
+            };
+            hinted += 1;
+            assert_eq!(
+                h.position.character as usize,
+                line.trim_end().encode_utf16().count(),
+                "{at}"
+            );
+            let lsp_types::InlayHintLabel::String(label) = &h.label else {
+                panic!("label parts")
+            };
+            // The value the code action writes, to its six digits.
+            let start: f64 = label.strip_prefix("start ").unwrap().parse().unwrap();
+            let edits = reset.unwrap().edit.unwrap().changes.unwrap().into_values();
+            let written: f64 = edits
+                .flatten()
+                .next()
+                .unwrap()
+                .new_text
+                .trim()
+                .parse()
+                .unwrap();
+            assert!(
+                (start - written).abs() <= 1e-5 * written.abs(),
+                "{at}: {start} {written}"
+            );
+            let says = run_parameter_hover(&t, Some(&path), Position::new(row as u32, 2)).unwrap();
+            assert!(!format!("{says:?}").contains("AVL 3.52 starts"), "{at}");
+        }
+    }
+    assert!(
+        hinted > 50 && own > 50,
+        "{hinted} hints, {own} at the start"
+    );
+}
+
+#[test]
+fn start_value_hints_say_where_the_value_is_from() {
+    use volar_lsp::run::run_start_value_hints;
+    let dir = std::env::temp_dir().join(format!("volar-start-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs().join("bd.avl"), dir.join("bd.avl")).unwrap();
+    let path = dir.join("bd.run");
+    let t = " alpha  ->  CL  =  0.7\n velocity  =  12.5  Lunit/Tunit\n alpha     =   0.00000\n \
+             X_cg      =   3.60000     Lunit\n grav.acc. =   9.81\n mass      =   2.0\n velocity  =  abc\n \
+             nothing   =   1.0\n";
+    let all = lsp_types::Range::new(Position::new(0, 0), Position::new(u32::MAX, 0));
+    let got: Vec<_> = run_start_value_hints(t, &path, all)
+        .into_iter()
+        .map(|h| {
+            let (
+                lsp_types::InlayHintLabel::String(l),
+                Some(lsp_types::InlayHintTooltip::String(tip)),
+            ) = (h.label, h.tooltip)
+            else {
+                panic!("not text")
+            };
+            (h.position.line, l, tip)
+        })
+        .collect();
+    let want = [
+        (1, "start 0", "AVL starts a new run case's velocity at 0."),
+        (
+            3,
+            "start 3.4",
+            "AVL starts a new run case's X_cg at 3.4 (the .avl file's Xref).",
+        ),
+        (
+            4,
+            "start 1",
+            "AVL starts a new run case's grav.acc. at 1 (the .mass file's g, 1 without one).",
+        ),
+    ];
+    assert_eq!(
+        got,
+        want.map(|(l, a, b)| (l, a.to_string(), b.to_string())),
+        "not the constraint, a starting value, the mass, a word or an unknown name"
+    );
+    // Only the lines asked for.
+    let one = lsp_types::Range::new(Position::new(3, 0), Position::new(4, 0));
+    assert_eq!(run_start_value_hints(t, &path, one).len(), 1);
+    // Without the .avl file its values have no hint, the others do.
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(run_start_value_hints(t, &path, all).len(), 2);
+}

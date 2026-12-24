@@ -472,6 +472,11 @@
           "default": false,
           "markdownDescription": "Add each eigenvalue's condition number to the VOLAR Results panel's Modes table (`volar modes --conditions`): near 1 the eigenvalue is well defined; a large one means a small change of the model can move it a lot."
         },
+        "volar.startValueHints": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "In a `.run` file, show AVL's starting value after each parameter that differs from it, such as `start 0` after a velocity (AVL starts a new run case at 0, or at the `.avl` file's Mach, CDp and reference point and the `.mass` file's g and rho)."
+        },
         "volar.stlFlatThickness": {
           "type": "number",
           "default": 0,

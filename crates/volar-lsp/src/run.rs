@@ -2075,6 +2075,74 @@ pub fn run_si_hints(
     out
 }
 
+/// T2507: at the end of each parameter line inside `range` whose value is
+/// not AVL's starting value for a new run case (the one the parameter hover
+/// names), that value ("start 0"). The server gives them only with the
+/// client's `volar.startValueHints` setting.
+pub fn run_start_value_hints(
+    text: &str,
+    path: &Path,
+    range: lsp_types::Range,
+) -> Vec<lsp_types::InlayHint> {
+    use volar_io::run::tables::Parameter;
+    // Each parameter's default once: some read the files beside this one.
+    let mut defaults: Vec<Option<Option<(f64, &'static str)>>> = vec![None; Parameter::ALL.len()];
+    let mut out = Vec::new();
+    for (row, line) in crate::layout::lsp_lines(text).into_iter().enumerate() {
+        if line.contains("->") {
+            continue;
+        }
+        let Some((name, rest)) = line.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        let pos =
+            lsp_types::Position::new(row as u32, line.trim_end().encode_utf16().count() as u32);
+        if pos < range.start || pos >= range.end {
+            continue;
+        }
+        let Some(at) = Parameter::ALL
+            .iter()
+            .position(|p| String::from_utf8_lossy(&p.name()).trim_end() == name)
+        else {
+            continue;
+        };
+        let Some((default, whence)) =
+            *defaults[at].get_or_insert_with(|| parameter_default(Parameter::ALL[at], path))
+        else {
+            continue;
+        };
+        let Some(Ok(value)) = rest.split_whitespace().next().map(str::parse::<f64>) else {
+            continue;
+        };
+        if is_default(value, default) {
+            continue;
+        }
+        let start = crate::mass::short_number(default);
+        out.push(lsp_types::InlayHint {
+            position: pos,
+            label: lsp_types::InlayHintLabel::String(format!("start {start}")),
+            kind: None,
+            text_edits: None,
+            tooltip: Some(lsp_types::InlayHintTooltip::String(if whence == start {
+                format!("AVL starts a new run case's {name} at {start}.")
+            } else {
+                format!("AVL starts a new run case's {name} at {start} ({whence}).")
+            })),
+            padding_left: Some(true),
+            padding_right: None,
+            data: None,
+        });
+    }
+    out
+}
+
+/// Whether a parameter's value is AVL's starting value, to the six digits a
+/// run file holds.
+fn is_default(value: f64, default: f64) -> bool {
+    (value - default).abs() <= 1e-6 * default.abs().max(1e-30)
+}
+
 /// T2504: a code action on a parameter line whose value is not AVL's
 /// starting value (the one the parameter hover names): write that value as AVL's run
 /// file writer does (Fortran G14.6), in the value's field.
@@ -2099,7 +2167,7 @@ pub fn run_reset_parameter(
     let rest = &l[eq + 1..];
     let token = rest.split_whitespace().next()?;
     let value: Option<f64> = token.parse().ok();
-    if value.is_some_and(|v| (v - default).abs() <= 1e-6 * default.abs().max(1e-30)) {
+    if value.is_some_and(|v| is_default(v, default)) {
         return None;
     }
     let end = eq + 1 + rest.find(token)? + token.len();

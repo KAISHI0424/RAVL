@@ -27,6 +27,7 @@ test("the settings schema, exact", () => {
     "volar.allCasesColumns",
     "volar.levels",
     "volar.conditionNumbers",
+    "volar.startValueHints",
     "volar.stlFlatThickness",
   ]);
   assert.deepStrictEqual(
@@ -44,6 +45,7 @@ test("the settings schema, exact", () => {
       "volar.allCasesColumns": ["array", ["alpha", "CL", "CD", "Cm", "e"]],
       "volar.levels": ["string", ""],
       "volar.conditionNumbers": ["boolean", false],
+      "volar.startValueHints": ["boolean", false],
       "volar.stlFlatThickness": ["number", 0],
     },
   );

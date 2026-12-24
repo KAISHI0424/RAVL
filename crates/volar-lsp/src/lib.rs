@@ -125,6 +125,8 @@ pub struct Server {
     inlay_refresh: bool,
     /// T2382: the id of the next request to the client.
     next_request: i32,
+    /// T2507: the client's `volar.startValueHints` setting (off until it says so).
+    start_value_hints: bool,
 }
 
 impl Server {
@@ -308,6 +310,17 @@ impl Server {
                     self.refresh_inlay_hints();
                 }
             }
+            // T2507: the client's settings, `{"volar": {...}}`, at the start
+            // and whenever one changes.
+            lsp_types::notification::DidChangeConfiguration::METHOD => {
+                if let Some(p) = params::<lsp_types::DidChangeConfigurationParams>(&n) {
+                    let on = p.settings["volar"]["startValueHints"] == true;
+                    if on != self.start_value_hints {
+                        self.start_value_hints = on;
+                        self.refresh_inlay_hints();
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -403,6 +416,10 @@ impl Server {
                     h.extend(run::run_unit_hints(doc.text(), path.as_deref(), p.range));
                     // T2528: and SI values with a ft/slug .mass file.
                     h.extend(run::run_si_hints(doc.text(), path.as_deref(), p.range));
+                    // T2507: and AVL's starting values, with the setting.
+                    if let (true, Some(path)) = (self.start_value_hints, &path) {
+                        h.extend(run::run_start_value_hints(doc.text(), path, p.range));
+                    }
                     h
                 }
                 Some((doc, language)) if language == MASS_LANGUAGE => {

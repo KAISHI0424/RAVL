@@ -211,13 +211,13 @@ suite("Trefftz plane panel", () => {
     const marked = under("the row of strip 3", 2);
     panel.hover(0, 2);
     await marked;
-    const gone = under("no row once the plot is closed", null);
+    const unmarked = under("no row once the plot is closed", null);
     const tab = vscode.window.tabGroups.all
       .flatMap((g) => g.tabs)
       .find((t) => t.input instanceof vscode.TabInputWebview && t.label.startsWith("VOLAR Trefftz Plane"));
     assert.ok(tab);
     assert.ok(await vscode.window.tabGroups.close(tab));
-    await gone;
+    await unmarked;
 
     // T2867: the root locus names the five cases by their sideslip.
     const { roots } = await api();

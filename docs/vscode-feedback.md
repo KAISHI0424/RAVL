@@ -33,8 +33,11 @@ On Kaishi's Windows PC (VOLAR 0.0.1) and, with the newest version, on Linux.
 | The 3D view doesn't say which run case colours it, and its help covers the top of the colour scale | T2837 |
 | A click on a strip opens a second tab of the `.avl` file that is open already | T2838 |
 | Zeros show as "-0.00000" | T2839 |
-| `vanilla.run` shows runs of red "NUL", bytes AVL itself wrote | T2840 |
+| `vanilla.run` shows runs of red "NUL", bytes AVL itself wrote | T2840: not drawn |
 
 ## Kaishi's feedback
 
-None yet (T511 is open).
+| Found | Done |
+| --- | --- |
+| 2026-12-24: the red "NUL" bars in `vanilla.run` | T2840: not drawn (the file keeps the bytes) |
+| 2026-12-24: AVL's plots are missing or drawn in another way: "you need to cover all of them" | The Trefftz plane plot T2841 to T2844, the root locus T2845 and T2846, the geometry plot's items T2847 to T2857, the mode animation T1640 and T2858 |

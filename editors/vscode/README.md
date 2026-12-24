@@ -108,6 +108,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   the source action "Write AVL 3.52's units everywhere" fixes both kinds
   at once. With a `.mass` file beside it, the Problems view lists each
   differing unit as information.
+- NUL bytes that AVL left after a value (`vanilla.run` has some) are not
+  drawn; the file keeps them.
 - Between a constraint line's `->` and `=`, completion offers AVL's
   constraint names and the model's controls.
 - Lines AVL would skip or stop on are marked in `volar check`'s words, and

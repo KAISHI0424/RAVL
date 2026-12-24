@@ -42,6 +42,7 @@ import { CaseRunner, openForServer } from "./commands/run";
 import { trimOptions } from "./commands/report";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine } from "./tree/provider";
+import { HIDDEN, nulRuns } from "./nul-bytes";
 import type { RunCases } from "./tree/model";
 import { runFileOf, sameFile } from "./tree/nodes";
 import { sweepItemFile } from "./tree/sweeps";
@@ -74,6 +75,8 @@ export interface VolarApi {
   readonly runner: CaseRunner | undefined;
   /** The results panel (T120), if the server is running. */
   readonly results: ResultsPanel | undefined;
+  /** T2840: how many runs of NUL bytes are hidden in the visible editor of a file (0 when it has none). */
+  readonly nuls: (uri: vscode.Uri) => number;
 }
 
 let client: LanguageClient | undefined;
@@ -98,6 +101,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       return SETTINGS_QUERY;
     }),
   );
+  const nuls = hideNuls(context);
   const started = await startClient(context);
   client = started?.client;
   let tree: ModelTreeProvider | undefined;
@@ -366,7 +370,33 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       return got;
     }),
   );
-  return { version, client, tree, serverPath: started?.serverPath, status, geometry, sweepEditor, runner, results };
+  return { version, client, tree, serverPath: started?.serverPath, status, geometry, sweepEditor, runner, results, nuls };
+}
+
+/** T2840: hides the NUL bytes of the visible AVL files, now and as they change. */
+function hideNuls(context: vscode.ExtensionContext): (uri: vscode.Uri) => number {
+  const hidden = vscode.window.createTextEditorDecorationType({ textDecoration: HIDDEN });
+  const drawn = new Map<string, number>();
+  const languages: readonly string[] = [LANGUAGE_IDS.configuration, LANGUAGE_IDS.mass, LANGUAGE_IDS.run];
+  const draw = (e: vscode.TextEditor) => {
+    if (languages.includes(e.document.languageId)) {
+      const runs = nulRuns(e.document.getText());
+      e.setDecorations(
+        hidden,
+        runs.map((r) => new vscode.Range(r.line, r.start, r.line, r.end)),
+      );
+      drawn.set(e.document.uri.toString(), runs.length);
+    }
+  };
+  vscode.window.visibleTextEditors.forEach(draw);
+  context.subscriptions.push(
+    hidden,
+    vscode.window.onDidChangeVisibleTextEditors((all) => all.forEach(draw)),
+    vscode.workspace.onDidChangeTextDocument((c) =>
+      vscode.window.visibleTextEditors.filter((e) => e.document === c.document).forEach(draw),
+    ),
+  );
+  return (uri) => drawn.get(uri.toString()) ?? 0;
 }
 
 /** T2592: the run case of `avl` New Sweep File offers the trimmed drag polar of, if any. */

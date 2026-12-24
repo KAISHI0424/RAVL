@@ -7,10 +7,34 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { COMMANDS } from "../commands/messages";
 import type { VolarApi } from "../extension";
+import { nulRuns } from "../nul-bytes";
 
 suite("run cases from a .run file", () => {
   teardown(async () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  test("T2840: vanilla.run's NUL bytes are hidden, also after an edit", async () => {
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a);
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";
+    const runs = async (name: string) => {
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(folder, name)));
+      const editor = await vscode.window.showTextDocument(doc);
+      for (let k = 0; k < 40 && a.nuls(doc.uri) !== nulRuns(doc.getText()).length; k++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return { editor, n: a.nuls(doc.uri) };
+    };
+    assert.strictEqual((await runs("bd.run")).n, 0);
+    const { editor, n } = await runs("vanilla.run");
+    assert.strictEqual(n, nulRuns(editor.document.getText()).length);
+    assert.ok(n > 100, String(n));
+    // Without the first line that has some, one run fewer is hidden.
+    const line = editor.document.lineAt(nulRuns(editor.document.getText())[0].line);
+    await editor.edit((e) => e.delete(line.rangeIncludingLineBreak));
+    assert.strictEqual((await runs("vanilla.run")).n, n - 1);
+    await vscode.commands.executeCommand("workbench.action.files.revert");
   });
 
   test("bd.run: the cursor's case, and Run All Cases", async () => {

@@ -1403,38 +1403,21 @@ pub fn cg_margin(
             .map(|m| m.iter().map(|m| m.value).collect())
             .map_err(|error| MarginError::State(SensitivitySweepError::Eigen { index, error }))
     };
-    let unstable = |m: &[Eigenvalue]| m.iter().filter(|e| e.re > 0.0).count();
-    let Some(&first) = offsets.first() else {
-        return Ok(None);
-    };
-    let mut lo = first;
-    let start = unstable(&modes(0, lo)?);
-    for (index, &x) in offsets.iter().enumerate().skip(1) {
-        let mut at_hi = modes(index, x)?;
-        if unstable(&at_hi) == start {
-            lo = x;
-            continue;
+    if let [only] = offsets {
+        modes(0, *only)?;
+    }
+    for (index, w) in offsets.windows(2).enumerate() {
+        let at = |x: f64| modes(if x == w[0] { index } else { index + 1 }, x);
+        if let Some((scale, frequency, destabilizing)) =
+            count_change(at, w[0], w[1], 1e-6 * inp.cref)?
+        {
+            return Ok(Some(StabilityMargin {
+                scale,
+                value: inp.parval[ip::XCG] + scale,
+                frequency,
+                destabilizing,
+            }));
         }
-        let mut hi = x;
-        while (hi - lo).abs() > 1e-6 * inp.cref {
-            let mid = 0.5 * (lo + hi);
-            let m = modes(index, mid)?;
-            if unstable(&m) == start {
-                lo = mid;
-            } else {
-                (hi, at_hi) = (mid, m);
-            }
-        }
-        let on_axis = at_hi
-            .iter()
-            .min_by(|a, b| a.re.abs().total_cmp(&b.re.abs()))
-            .map_or(f64::NAN, |e| e.im.abs());
-        return Ok(Some(StabilityMargin {
-            scale: hi,
-            value: inp.parval[ip::XCG] + hi,
-            frequency: on_axis,
-            destabilizing: unstable(&at_hi) > start,
-        }));
     }
     Ok(None)
 }
@@ -1466,22 +1449,69 @@ fn margin_by(
         Ok(_) => (&states[..], None),
     };
     let order = track_modes(states).map_err(MarginError::Tracking)?;
-    let Some(c) = crossings(states, &order, &scales[..states.len()])
-        .into_iter()
-        .next()
-    else {
-        return Ok((None, stop));
-    };
-    let (lo, hi) = (scales[c.state], scales[c.state + 1]);
-    let r = refine_crossing(|s| solve(c.state, s).unwrap_or_default(), &c, lo, hi, 1e-10)
-        .expect("the crossing's own bracket crosses");
-    Ok((
-        Some(StabilityMargin {
-            scale: r.parameter,
-            value: base * r.parameter,
-            frequency: r.frequency,
-            destabilizing: c.destabilizing,
-        }),
-        stop,
-    ))
+    for c in crossings(states, &order, &scales[..states.len()]) {
+        let (lo, hi) = (scales[c.state], scales[c.state + 1]);
+        let modes = |s: f64| solve(c.state, s).unwrap_or_default();
+        let (scale, frequency, destabilizing) = match refine_crossing(modes, &c, lo, hi, 1e-10) {
+            Ok(r) => (r.parameter, r.frequency, c.destabilizing),
+            // T2816: a pair splits into two real roots (or two meet) inside
+            // the bracket, and the root nearest the crossing at each end is
+            // not the one that crosses.
+            Err(_) => {
+                let values = |s: f64| {
+                    let m = solve(c.state, s).map_err(MarginError::State)?;
+                    Ok(m.iter().map(|m| m.value).collect::<Vec<_>>())
+                };
+                match count_change(values, lo, hi, 1e-10)? {
+                    Some(found) => found,
+                    // As many at both ends: two tracks swapped, neither
+                    // crosses.
+                    None => continue,
+                }
+            }
+        };
+        let margin = StabilityMargin {
+            scale,
+            value: base * scale,
+            frequency,
+            destabilizing,
+        };
+        return Ok((Some(margin), stop));
+    }
+    Ok((None, stop))
+}
+
+fn unstable(modes: &[Eigenvalue]) -> usize {
+    modes.iter().filter(|e| e.re > 0.0).count()
+}
+
+/// Where between `lo` and `hi` the number of unstable modes first differs
+/// from `lo`'s, bisected to `tol`: that parameter, the imaginary part of the
+/// mode nearest the imaginary axis there, and whether there are more past
+/// it. `None` when `hi` has as many as `lo`.
+fn count_change(
+    modes_at: impl Fn(f64) -> Result<Vec<Eigenvalue>, MarginError>,
+    mut lo: f64,
+    mut hi: f64,
+    tol: f64,
+) -> Result<Option<(f64, f64, bool)>, MarginError> {
+    let start = unstable(&modes_at(lo)?);
+    let mut at_hi = modes_at(hi)?;
+    if unstable(&at_hi) == start {
+        return Ok(None);
+    }
+    while (hi - lo).abs() > tol {
+        let mid = 0.5 * (lo + hi);
+        let m = modes_at(mid)?;
+        if unstable(&m) == start {
+            lo = mid;
+        } else {
+            (hi, at_hi) = (mid, m);
+        }
+    }
+    let on_axis = at_hi
+        .iter()
+        .min_by(|a, b| a.re.abs().total_cmp(&b.re.abs()))
+        .map_or(f64::NAN, |e| e.im.abs());
+    Ok(Some((hi, on_axis, unstable(&at_hi) > start)))
 }

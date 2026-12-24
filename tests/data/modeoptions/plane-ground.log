@@ -1,0 +1,398 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ ** Open error on file: plane
+    Trying alternative: plane.avl
+
+ Reading file: plane.avl  ...
+
+ Configuration: Plane Vanilla                                               
+
+   Building surface: WING                                    
+  
+   Building duplicate image-surface: WING (YDUP)                             
+
+   Building surface: STAB                                    
+  
+   Building duplicate image-surface: STAB (YDUP)                             
+
+   Building surface: FIN                                     
+
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   56 Strips
+   56 Vortices
+
+    3 Control variables
+    0 Design parameters
+
+ ---------------------------------------------------------------
+ Trying to read file: plane.mass  ...
+
+ Mass distribution read ...
+
+ Mass        =   0.1773      Munit
+ Mass        =   0.1773      slug
+
+ Ref. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      ft
+
+ Ixx -Ixy -Ixz   |    1.350      -0.000      -0.000      |
+      Iyy -Iyz = |               0.7509      -0.000      |  slug-ft^2
+           Izz   |                            2.095      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.3209E-03  0.5672E-19  |  slug
+           mzz   |                           0.2131E-01  |
+
+ Ixx -Ixy -Ixz   |   0.3208     -0.1141E-17 -0.2256E-02  |
+      Iyy -Iyz = |               0.3530E-01 -0.1171E-19  |  slug-ft^2
+           Izz   |                           0.8543E-02  |
+
+ ---------------------------------------------------------------
+ Trying to read file: plane.run  ...
+
+
+ Run cases read  ...
+    1: -unnamed-                               
+
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>  
+ Operation of run case 1/1:  -unnamed-                               
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  CL          =  0.3905         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  aileron   ->  Cl roll mom =   0.000         
+  D2  elevator  ->  Cm pitchmom =   0.000         
+  D3  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/1)   c>  
+   ======================================
+    P rint default output for...
+        total     :   T
+        surfaces  :   F
+        strips    :   F
+        elements  :   F
+
+    H inge mom. output:   F
+    D erivative output:   F
+
+    T rail.leg forces :   F
+    V iscous forces   :   F
+    B ody forces      :   T
+    N ear-field forces:   F
+
+    A xis orient. :  Standard axis orientation,  X fwd, Z down         
+    R ate,mom axes:  Rates,moments about Stability Axes, X along Vinf  
+    Z  symmetry   :   0 @ Z =    0.0000
+    S pan axis x/c:      0.2500
+    CC core vortex radius/chord ratio:     0.00000
+    CW core radius/stripwidth ratio:     2.00000
+    CS source-doublet core/radius ratio:     1.00000
+
+ ..Select item to change   c>    
+ Currently:
+ Z Symmetry: No symmetry assumed
+ Enter symmetry flag: -1 Free surface
+                       0 no Z symmetry
+                       1 Ground plane
+ Enter Z for symmetry plane: 
+   ======================================
+    P rint default output for...
+        total     :   T
+        surfaces  :   F
+        strips    :   F
+        elements  :   F
+
+    H inge mom. output:   F
+    D erivative output:   F
+
+    T rail.leg forces :   F
+    V iscous forces   :   F
+    B ody forces      :   T
+    N ear-field forces:   F
+
+    A xis orient. :  Standard axis orientation,  X fwd, Z down         
+    R ate,mom axes:  Rates,moments about Stability Axes, X along Vinf  
+    Z  symmetry   :   1 @ Z =   -3.0000
+    S pan axis x/c:      0.2500
+    CC core vortex radius/chord ratio:     0.00000
+    CW core radius/stripwidth ratio:     2.00000
+    CS source-doublet core/radius ratio:     1.00000
+
+ ..Select item to change   c>  
+ Operation of run case 1/1:  -unnamed-                               
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  CL          =  0.3905         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  aileron   ->  Cl roll mom =   0.000         
+  D2  elevator  ->  Cm pitchmom =   0.000         
+  D3  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/1)   c>  
+ AVL   c>             3 Ixx         slug-ft^2                       
+
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       ft/s      slug/ft^3 ft                  Lunit     Lunit     slug      slug-ft^2 slug-ft^2 slug-ft^2
+ >  1  -0.145      0.00     0.391     0.835E-02  0.00      64.5     0.585E-03  0.00      1.00     0.246E-01 0.224     0.177      1.35     0.751      2.10    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>    Building normalwash AIC matrix...
+  Factoring normalwash AIC matrix...
+  Building source+doublet strength AIC matrix...
+  Building source+doublet velocity AIC matrix...
+  Building bound-vortex velocity matrix...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   aileron    elevator   rudder     
+   1 -0.231E+00 -0.000E+00  0.210E-32  0.159E-34 -0.000E+00 -0.337E-15  0.796E+00 -0.400E-15
+   2  0.492E-04 -0.000E+00 -0.420E-32  0.229E-22  0.113E-34 -0.677E-15  0.990E-04  0.118E-15
+   3  0.381E-11 -0.000E+00  0.210E-32 -0.229E-22 -0.113E-34  0.328E-15 -0.256E-11 -0.100E-15
+
+
+ Run case  1:  -unnamed-                               
+
+  mode 1:  -13.1073       0.00000    
+ u  :    -0.0000     0.0000      v  :     0.4603     0.0000      x  :  0.1376E-17   0.000    
+ w  :     0.0000     0.0000      p  :    -0.9614     0.0000      y  : -0.2270E-01   0.000    
+ q  :    -0.0000     0.0000      r  :    -0.0292     0.0000      z  : -0.1742E-16   0.000    
+ the:     0.0000     0.0000      phi:    -0.0733     0.0000      psi: -0.2226E-02   0.000    
+
+  mode 2: -0.248080       2.00947    
+ u  :    -0.0000     0.0000      v  :    37.5467     1.8651      x  :  0.2613E-16  0.8205E-17
+ w  :    -0.0000    -0.0000      p  :     0.5679     0.0997      y  :  0.7191      -2.204    
+ q  :     0.0000     0.0000      r  :    -0.1263     1.0368      z  : -0.3677E-16  0.1947E-16
+ the:    -0.0000    -0.0000      phi:    -0.0145     0.2844      psi: -0.5158      0.8187E-03
+
+  mode 3: -0.248080      -2.00947    
+ u  :    -0.0000    -0.0000      v  :    37.5467    -1.8651      x  :  0.2613E-16 -0.8205E-17
+ w  :    -0.0000     0.0000      p  :     0.5679    -0.0997      y  :  0.7191       2.204    
+ q  :     0.0000    -0.0000      r  :    -0.1263    -1.0368      z  : -0.3677E-16 -0.1947E-16
+ the:    -0.0000     0.0000      phi:    -0.0145    -0.2844      psi: -0.5158     -0.8187E-03
+
+  mode 4:  0.163881E-01   0.00000    
+ u  :     0.0000     0.0000      v  :    -3.4590     0.0000      x  :  0.8835E-15   0.000    
+ w  :     0.0000     0.0000      p  :     0.0144     0.0000      y  : -0.1050E+06   0.000    
+ q  :     0.0000     0.0000      r  :     0.4360     0.0000      z  :  0.5935E-15   0.000    
+ the:     0.0000     0.0000      phi:    -0.8802     0.0000      psi:  -26.60       0.000    
+
+  mode 5:  -7.17556       6.98212    
+ u  :     0.0755    -0.3342      v  :     0.0000     0.0000      x  : -0.2580E-01  0.1772E-01
+ w  :     9.0824    -1.6013      p  :     0.0000     0.0000      y  : -0.1912E-17 -0.5041E-17
+ q  :    -0.3344    -1.1211      r  :    -0.0000    -0.0000      z  : -0.4603E-01 -0.7530    
+ the:    -0.0542     0.1035      phi:     0.0000     0.0000      psi: -0.3593E-18 -0.8321E-18
+
+  mode 6:  -7.17556      -6.98212    
+ u  :     0.0755     0.3342      v  :     0.0000    -0.0000      x  : -0.2580E-01 -0.1772E-01
+ w  :     9.0824     1.6013      p  :     0.0000    -0.0000      y  : -0.1912E-17  0.5041E-17
+ q  :    -0.3344     1.1211      r  :    -0.0000     0.0000      z  : -0.4603E-01  0.7530    
+ the:    -0.0542    -0.1035      phi:     0.0000    -0.0000      psi: -0.3593E-18  0.8321E-18
+
+  mode 7: -0.584585E-02  0.526469    
+ u  :     5.5031    20.3494      v  :    -0.0000    -0.0000      x  :   38.59      -10.72    
+ w  :    -0.3571    -1.3442      p  :    -0.0000    -0.0000      y  : -0.1179E-14  0.1556E-15
+ q  :    -0.0612    -0.1718      r  :    -0.0000    -0.0000      z  :   12.58       40.38    
+ the:    -0.3250     0.1198      phi:     0.0000    -0.0000      psi:  0.8801E-18 -0.2029E-17
+
+  mode 8: -0.584585E-02 -0.526469    
+ u  :     5.5031   -20.3494      v  :    -0.0000     0.0000      x  :   38.59       10.72    
+ w  :    -0.3571     1.3442      p  :    -0.0000     0.0000      y  : -0.1179E-14 -0.1556E-15
+ q  :    -0.0612     0.1718      r  :    -0.0000     0.0000      z  :   12.58      -40.38    
+ the:    -0.3250    -0.1198      phi:     0.0000     0.0000      psi:  0.8801E-18  0.2029E-17
+
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       ft/s      slug/ft^3 ft                  Lunit     Lunit     slug      slug-ft^2 slug-ft^2 slug-ft^2
+ >  1  -0.231      0.00     0.391     0.835E-02  0.00      64.5     0.585E-03  0.00      1.00     0.246E-01 0.224     0.177      1.35     0.751      2.10    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ Run case  1...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   aileron    elevator   rudder     
+   1 -0.107E-14 -0.000E+00 -0.183E-49  0.550E-34 -0.000E+00  0.100E-14  0.855E-15 -0.507E-15
+
+      u         w         q        the        v         p         r        phi        x         y         z        psi    |  aileron     elevator    rudder      
+  -0.2905E-01  0.3829      0.1757      -32.18      0.1882E-17  0.7300E-16  0.1018E-16   0.000       0.000      -0.000       0.000       0.000        -0.1822E-16 -0.9066E-02  0.1396E-17
+   -1.001      -7.966       55.14      -0.000      0.3871E-16  0.2341E-14  0.5290E-15  -0.000       0.000      -0.000       0.000       0.000         0.5467E-15 -0.8461     -0.8984E-20
+  -0.3596E-02 -0.8916      -6.367       0.000      0.4228E-17  0.2016E-15 -0.3379E-16   0.000      -0.000       0.000      -0.000       0.000        -0.3265E-16  -1.181      0.8091E-17
+   -0.000      -0.000       1.000       0.000       0.000      -0.000      -0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000       0.000    
+   0.2996E-17  0.6896E-16  0.4275E-16  -0.000     -0.1490      -1.818      -63.59       32.18      -0.000       0.000      -0.000      -0.000        -0.4359      0.1384E-17 -0.1268    
+  -0.6586E-16  0.8291E-17  0.2983E-15  -0.000     -0.1953      -13.07       1.983      -0.000       0.000      -0.000       0.000      -0.000         -3.168      0.8659E-17 -0.9320E-02
+  -0.5174E-18  0.1174E-16 -0.2828E-17  -0.000      0.4967E-01 -0.4106     -0.3641      -0.000       0.000      -0.000       0.000      -0.000         0.3657E-01 -0.7652E-18  0.6406E-01
+   -0.000      -0.000       0.000       0.000       0.000       1.000       0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000       0.000    
+    1.000       0.000      -0.000     -0.2603      -0.000       0.000       0.000       0.000       0.000      -0.000       0.000      -0.000         -0.000      -0.000      -0.000    
+    0.000      -0.000       0.000      -0.000       1.000      -0.000      -0.000      0.2603      -0.000       0.000      -0.000       64.54          0.000       0.000       0.000    
+   -0.000       1.000      -0.000      -64.54       0.000       0.000       0.000       0.000       0.000      -0.000       0.000       0.000         -0.000      -0.000      -0.000    
+   -0.000      -0.000       0.000       0.000       0.000      -0.000       1.000      0.7099E-32  -0.000       0.000      -0.000       0.000          0.000       0.000       0.000    
+
+ Enter output filename (or <Return>): 
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       ft/s      slug/ft^3 ft                  Lunit     Lunit     slug      slug-ft^2 slug-ft^2 slug-ft^2
+ >  1  -0.231      0.00     0.391     0.835E-02  0.00      64.5     0.585E-03  0.00      1.00     0.246E-01 0.224     0.177      1.35     0.751      2.10    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ AVL   c>  

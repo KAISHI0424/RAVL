@@ -12,7 +12,6 @@ use crate::exec::{
 use crate::listings::{Listing, SolvedState};
 use crate::options::OperOptions;
 use crate::refmenu::References;
-use crate::sfforc::ForceOptions;
 use volar_geom::mesh::Mesh;
 use volar_io::avl::VortexCore;
 use volar_io::case::{Case, RunFile};
@@ -45,6 +44,10 @@ pub struct OperSolver {
     /// `DELDES`: the design-variable changes OPER's `DE` sets and `X`
     /// solves with (zeroed by `I`).
     pub deldes: Vec<f64>,
+    /// OPER's `O` menu as it was last left (T2783), `None` before: MODE's
+    /// trims take its axes, force options, symmetry plane, core sizes and
+    /// spanwise axis, also when no `X` came between.
+    pub menu: Option<OperOptions>,
     /// VOLAR's own (T1065): MODE's `N` and `C` add the alpha-dot and
     /// beta-dot terms to the system; OPER copies
     /// [`OperOptions::rate_terms`] here.
@@ -73,6 +76,7 @@ impl OperSolver {
             last_setup: None,
             rsys: [0.0; volar_dyn::sysmat::NSYS],
             deldes,
+            menu: None,
             rate_terms: false,
             lag_along: false,
             lag_pairs: Vec::new(),
@@ -137,11 +141,17 @@ pub(crate) fn follow(s: &mut OperSolver, tables: &RunTables, refs: Option<&Refer
         report,
     };
     if let Some(r) = refs {
-        let h = &mut s.case.avl.header;
-        h.sref = r.sref;
-        h.cref = r.cref;
-        h.bref = r.bref;
+        set_references(s, r);
     }
+}
+
+/// `RE`'s `S`, `C` and `B` for the solver's next `EXEC`, also MODE's
+/// (T2783).
+pub(crate) fn set_references(s: &mut OperSolver, r: &References) {
+    let h = &mut s.case.avl.header;
+    h.sref = r.sref;
+    h.cref = r.cref;
+    h.bref = r.bref;
 }
 
 /// OPER's `X` on run case `irun` (from 1): the reference point and `CDo`
@@ -254,6 +264,34 @@ pub fn exec_with_text(
     Ok(t)
 }
 
+/// What OPER's `O` menu changes for the solver's next `EXEC`: the symmetry
+/// plane and the core sizes (a change builds a new setup), the spanwise axis
+/// (the mesh is built again, the setup kept) and what the forces include
+/// (T991).
+// Ported from AVL 3.52 aoper.f: OPTGET (Z, CC, CW, CS, S, T, V, N)
+pub(crate) fn apply_options(s: &mut OperSolver, o: &OperOptions) {
+    let h = &mut s.case.avl.header;
+    h.izsym = o.izsym;
+    h.zsym = o.zsym;
+    h.core = Some(VortexCore {
+        chord_factor: o.cores[0],
+        width_factor: o.cores[1],
+        source_factor: o.cores[2],
+    });
+    // S: ENCALC again with the moved axis; the setup is kept.
+    if o.span_axis.to_bits() != s.span_axis.to_bits() {
+        let path = &s.case.avl_path;
+        let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+        let latin1 = std::fs::read(path).is_ok_and(|b| volar_io::text::decode(&b).latin1);
+        let mesh = Mesh::from_avl_with_span_axis(&s.case.avl, dir, latin1, o.span_axis)
+            .expect("the mesh built before builds again");
+        s.session.keep_setup_for(&mesh);
+        s.mesh = mesh;
+        s.span_axis = o.span_axis;
+    }
+    s.session.set_force_options(o.force_options());
+}
+
 /// `EXEC` on run case `ir` and the outputs, which show run case `shown`.
 fn execute_case(
     s: &mut OperSolver,
@@ -267,31 +305,8 @@ fn execute_case(
     let irun = ir;
     follow(s, tables, refs);
     if let Some(o) = options {
-        // OPTGET's Z, CC, CW, CS: the image plane and core sizes the
-        // next setup is built with (a change builds a new one).
-        let h = &mut s.case.avl.header;
-        h.izsym = o.izsym;
-        h.zsym = o.zsym;
-        h.core = Some(VortexCore {
-            chord_factor: o.cores[0],
-            width_factor: o.cores[1],
-            source_factor: o.cores[2],
-        });
-        // S: ENCALC again with the moved axis; the setup is kept.
-        if o.span_axis.to_bits() != s.span_axis.to_bits() {
-            let path = &s.case.avl_path;
-            let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
-            let latin1 = std::fs::read(path).is_ok_and(|b| volar_io::text::decode(&b).latin1);
-            let mesh = Mesh::from_avl_with_span_axis(&s.case.avl, dir, latin1, o.span_axis)
-                .expect("the mesh built before builds again");
-            s.session.keep_setup_for(&mesh);
-            s.mesh = mesh;
-            s.span_axis = o.span_axis;
-        }
+        apply_options(s, o);
     }
-    // T, V, N: what the forces include (T991).
-    s.session
-        .set_force_options(options.map_or_else(ForceOptions::default, OperOptions::force_options));
     s.last = None;
     let axes = options.map_or_else(AxisOptions::default, OperOptions::axis_options);
     let run = case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, irun - 1)

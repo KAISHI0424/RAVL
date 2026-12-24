@@ -8,7 +8,7 @@ use crate::exec::{
 };
 use crate::modeanim::MODE_ITERATIONS;
 use crate::modeinputs::sys_inputs;
-use crate::operx::{OperSolver, exec_with_text, follow};
+use crate::operx::{OperSolver, apply_options, exec_with_text, follow};
 use volar_dyn::eigen::{Mode, eigenmodes_rg_order};
 use volar_dyn::listing::sys_text;
 use volar_dyn::modemenu::ModeSolver;
@@ -141,7 +141,8 @@ impl ModeSolver for OperSolver {
 }
 
 /// MODE's trim and system on run case `ir` (from 1): `EXEC` with MODE's
-/// 10 iterations from the session's state (its text to `out`, the
+/// 10 iterations from the session's state, with the axes and the solver
+/// options OPER's `O` menu was left with (its text to `out`, the
 /// converged values stored in the run case), then `SYSMAT` or `APPMAT`
 /// at the state `EXEC` left (also when it did not converge), keeping
 /// `RSYS`.
@@ -153,11 +154,16 @@ fn trimmed_system(
     out: &mut String,
 ) -> Result<(StateSpace, SysInputs, crate::exec::OperatingPoint), String> {
     follow(s, tables, None);
+    let menu = s.menu.clone();
+    if let Some(o) = &menu {
+        apply_options(s, o);
+    }
+    let axes = menu.map_or_else(AxisOptions::default, |o| o.axis_options());
     s.last = None;
     let run = case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, ir - 1)
         .map_err(|e| e.to_string())?;
     let mut text = Vec::new();
-    let r = exec_with_text(s, &run, MODE_ITERATIONS, AxisOptions::default(), &mut text);
+    let r = exec_with_text(s, &run, MODE_ITERATIONS, axes, &mut text);
     out.push_str(&String::from_utf8_lossy(&text));
     // MODE builds the system whether EXEC converged or not.
     let (point, solution) = match r {

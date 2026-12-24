@@ -1489,7 +1489,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!(sessions.len(), 107);
+        assert_eq!(sessions.len(), 117);
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -1498,6 +1498,41 @@ fn every_recorded_session_matches_or_is_known() {
             assert!(f.contains(&n), "{n} matches off glibc");
         }
     }
+}
+
+/// T2783: what OPER's `O` and `RE` menus were left with reaches MODE's trims,
+/// also without an `X` in between: each recorded session (all replayed by
+/// [`every_recorded_session_matches_or_is_known`]) has its own eigenvalues.
+#[test]
+fn mode_follows_the_oper_menus() {
+    let data = workspace_root().join("tests/data/modeoptions");
+    let dir = scratch("mode-options");
+    let modes = |text: &[u8]| -> Vec<String> {
+        String::from_utf8_lossy(text)
+            .lines()
+            .filter(|l| l.starts_with("  mode "))
+            .map(|l| l.trim_end().to_string())
+            .collect()
+    };
+    let mut seen: Vec<(&str, Vec<String>)> = Vec::new();
+    for name in [
+        "std", "rates", "geom", "both", "bref", "refs", "core", "ground",
+    ] {
+        let keys = data.join(format!("plane-{name}.keys"));
+        let out = replay(&dir, &runs_dir().join("plane.avl"), &keys);
+        assert!(out.status.success(), "{name}");
+        let ours = modes(&out.stdout);
+        assert_eq!(ours.len(), 8, "{name}");
+        if volar_testdata::GLIBC_MATH {
+            let avl = std::fs::read(keys.with_extension("log")).unwrap();
+            assert_eq!(ours, modes(&avl), "{name}");
+        }
+        for (other, theirs) in &seen {
+            assert_ne!(theirs, &ours, "{other} and {name}");
+        }
+        seen.push((name, ours));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// T1540: `MSET i` at the top level.

@@ -1,0 +1,20 @@
+oper
+a a 8
+b b 2
+r r 0.05
+y y 0.03
+re
+c 1.5
+s 10
+
+x
+re
+b 20
+
+
+mode
+n
+s
+
+
+quit

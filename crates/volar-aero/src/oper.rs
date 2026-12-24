@@ -10,8 +10,8 @@ use volar_io::fortran_fmt::fortran_g;
 use crate::exec::TrimError;
 use crate::listings::Listing;
 use crate::operx::{
-    OperSolver, alpha_dot_listing, execute, execute_all, last_listing_as, symmetry_lines,
-    with_symmetry,
+    OperSolver, alpha_dot_listing, execute, execute_all, last_listing_as, set_references,
+    symmetry_lines, with_symmetry,
 };
 use crate::options::{OperOptions, options_menu};
 use crate::refmenu::{References, reference_menu};
@@ -409,6 +409,9 @@ fn run<'i>(
                 r.solution_stale = false;
                 let mut text = String::new();
                 let res = reference_menu(r, cx.tables, *cx.irun, lines, &mut text);
+                if let Some(s) = cx.solver.as_deref_mut() {
+                    set_references(s, r);
+                }
                 // X, Y, Z set LSRD false: the solver's bodies' setup is
                 // built again about the new point at the next X (without a
                 // solver the flag stays for the caller).
@@ -433,11 +436,11 @@ fn run<'i>(
                 let mut text = String::new();
                 let r = options_menu(o, lines, &mut text);
                 out.extend(text_bytes(&text, cx.latin1));
-                // VOLAR's own (T1065): MODE reads the rate-terms switch
-                // from the solver.
+                // MODE reads the menu from the solver (T2783), with VOLAR's
+                // own rate-terms switch (T1065).
                 if let Some(s) = cx.solver.as_deref_mut() {
+                    s.menu = Some(o.clone());
                     s.rate_terms = o.rate_terms;
-                    s.session.set_force_options(o.force_options());
                     s.lag_along = o.lag_along;
                     s.lag_pairs.clone_from(&o.lag_pairs);
                 }
